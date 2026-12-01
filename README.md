@@ -6,7 +6,7 @@ This repository records externally observable behavior, interoperability require
 
 ## Current milestone
 
-Completed **R03: hybrid/source mode synchronization behavior**, **R04: input-time transformation rules**, **R05: caret/selection behavior rules**, **R06: undo/redo consistency rules**, **R09: table editing behavior**, **R10: image insertion/resource paths**, the first-pass clean-room document model design, and a runnable **P0 structured-editor architecture prototype**.
+Completed **R03: hybrid/source mode synchronization behavior**, **R04: input-time transformation rules**, **R05: caret/selection behavior rules**, **R06: undo/redo consistency rules**, **R09: table editing behavior**, **R10: image insertion/resource paths**, the first-pass clean-room document model design, a runnable **P0 structured-editor architecture prototype**, and the first **source-preservation adapter** for byte-exact untouched round trips.
 
 Key artifacts:
 
@@ -24,6 +24,7 @@ Key artifacts:
 - [R09 table editing behavior](docs/table-editing.md)
 - [R10 image insertion and resource-path behavior](docs/image-path-rules.md)
 - [P0 editor prototype architecture assessment](docs/p0-editor-prototype.md)
+- [Source preservation adapter](docs/source-preservation-adapter.md)
 - [Runnable P0 prototype](prototype/)
 - [Controlled Markdown fixtures](fixtures/)
 - [macOS controlled experiment harness](experiments/)
@@ -49,7 +50,8 @@ Key artifacts:
 - Inline math, highlight, subscript, superscript, autolink, emoji, strict parsing, and extended pairing are preference-sensitive behavior areas.
 - Tables are rectangular structured objects with per-column alignment metadata; structural row/column commands, row-major Tab navigation, end-of-table row creation, and pipe escaping are externally observable requirements.
 - Images are semantic expandable objects with distinct parse/resolution states; paste behavior differs for image data vs file references, and tested copy/move operations rewrite destinations to absolute paths.
-- The P0 prototype validates ProseMirror as a plausible structured canonical tree and demonstrates asymmetric source-local vs hybrid-global undo using a replace transaction, but it intentionally does not yet preserve byte-exact untouched Markdown or Typora-specific input timing.
+- The P0 prototype validates ProseMirror as a plausible structured canonical tree and demonstrates asymmetric source-local vs hybrid-global undo using a replace transaction.
+- The first source-preservation adapter can retain byte-exact untouched source through hybrid/source switching and reuse unchanged top-level block slices after localized edits, but it is still coarse and does not yet model formatting-only commands or inline spans.
 
 ## Repository layout
 

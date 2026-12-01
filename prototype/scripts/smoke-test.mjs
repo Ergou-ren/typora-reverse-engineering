@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createServer } from 'vite'
 import { chromium } from 'playwright-core'
 
@@ -31,10 +32,14 @@ try {
 
   await page.getByRole('button', { name: 'Source Mode' }).click()
   await page.waitForSelector('.cm-editor', { timeout: 5_000 })
-  const initialSource = await page.locator('.cm-content').textContent()
+  const initialSource = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('.cm-line'))
+      .map((line) => line.textContent)
+      .join('\n'),
+  )
   assert(
-    initialSource?.includes('# P0 structured Markdown prototype'),
-    'hybrid content serializes into source projection',
+    initialSource?.includes('P0 structured Markdown prototype\n================================'),
+    'untouched setext heading survives hybrid serialization byte-for-byte',
   )
 
   await page.locator('.cm-content').click()
@@ -66,6 +71,26 @@ try {
     undoRemovedSourceEdit,
     'hybrid undo removes the source-mode replace transaction',
   )
+  const fixtureUrl = new URL('../../fixtures/mode-sync-valid.md', import.meta.url)
+  const fixtureMarkdown = readFileSync(fixtureUrl, 'utf8')
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'mode-sync-valid.md',
+    mimeType: 'text/markdown',
+    buffer: Buffer.from(fixtureMarkdown),
+  })
+  await page.waitForTimeout(900)
+  await page.getByRole('button', { name: 'Source Mode' }).click()
+  await page.waitForSelector('.cm-editor', { timeout: 5_000 })
+  const fixtureSource = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('.cm-line'))
+      .map((line) => line.textContent)
+      .join('\n'),
+  )
+  assert(
+    fixtureSource === fixtureMarkdown,
+    'valid R03 fixture round-trips byte-for-byte without edits',
+  )
+
   assert(
     browserErrors.length === 0,
     browserErrors.length ? `browser errors: ${browserErrors.join('; ')}` : 'no browser errors',

@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { HybridEditor, type HybridEditorHandle } from './HybridEditor'
 import { SourceEditor } from './SourceEditor'
+import {
+  preserveMarkdownSource,
+  type PreservationStats,
+} from './lib/sourcePreservation'
 import './App.css'
 
-const SAMPLE_MARKDOWN = `# P0 structured Markdown prototype
+const SAMPLE_MARKDOWN = `P0 structured Markdown prototype
+================================
 
 This prototype tests the core architecture derived from the reverse-engineering matrix: a **structured document tree** with separate *hybrid* and *source* projections.
 
@@ -81,9 +86,11 @@ export default function App() {
   const [documentKey, setDocumentKey] = useState(0)
   const [modelJson, setModelJson] = useState<unknown>(null)
   const [status, setStatus] = useState('ready')
+  const [preservationStats, setPreservationStats] = useState<PreservationStats | null>(null)
 
   const hybridRef = useRef<HybridEditorHandle | null>(null)
   const fallbackOpenRef = useRef<HTMLInputElement | null>(null)
+  const preservationBaseRef = useRef(SAMPLE_MARKDOWN)
 
   const dirty = canonicalMarkdown !== savedMarkdown
   const modelSummary = useMemo(() => summarizeModel(modelJson), [modelJson])
@@ -97,14 +104,24 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [documentKey, mode, refreshModel])
 
+  const adaptSerializedMarkdown = useCallback((serializedMarkdown: string) => {
+    const result = preserveMarkdownSource(preservationBaseRef.current, serializedMarkdown)
+    preservationBaseRef.current = result.markdown
+    setPreservationStats(result.stats)
+    return result.markdown
+  }, [])
+
   const flushHybrid = useCallback(() => {
     if (mode !== 'hybrid') return canonicalMarkdown
-    const markdown = hybridRef.current?.getMarkdown() ?? canonicalMarkdown
+    const serializedMarkdown = hybridRef.current?.getMarkdown() ?? canonicalMarkdown
+    const markdown = adaptSerializedMarkdown(serializedMarkdown)
     if (markdown !== canonicalMarkdown) setCanonicalMarkdown(markdown)
     return markdown
-  }, [canonicalMarkdown, mode])
+  }, [adaptSerializedMarkdown, canonicalMarkdown, mode])
 
   const loadDocument = useCallback((name: string, markdown: string, handle: FileHandleLike | null) => {
+    preservationBaseRef.current = markdown
+    setPreservationStats(null)
     setFileName(name)
     setFileHandle(handle)
     setCanonicalMarkdown(markdown)
@@ -194,7 +211,8 @@ export default function App() {
 
   const toggleMode = useCallback(() => {
     if (mode === 'hybrid') {
-      const markdown = hybridRef.current?.getMarkdown() ?? canonicalMarkdown
+      const serializedMarkdown = hybridRef.current?.getMarkdown() ?? canonicalMarkdown
+      const markdown = adaptSerializedMarkdown(serializedMarkdown)
       setCanonicalMarkdown(markdown)
       setMode('source')
       setStatus('source projection; undo is local to CodeMirror')
@@ -208,7 +226,7 @@ export default function App() {
       hybridRef.current?.focus()
       refreshModel()
     }, 0)
-  }, [canonicalMarkdown, mode, refreshModel])
+  }, [adaptSerializedMarkdown, canonicalMarkdown, mode, refreshModel])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -260,7 +278,8 @@ export default function App() {
               ref={hybridRef}
               initialMarkdown={canonicalMarkdown}
               onMarkdownChange={(markdown) => {
-                setCanonicalMarkdown(markdown)
+                const preservedMarkdown = adaptSerializedMarkdown(markdown)
+                setCanonicalMarkdown(preservedMarkdown)
                 setStatus('hybrid document transaction')
               }}
               onDocumentChange={(json) => setModelJson(json)}
@@ -273,6 +292,7 @@ export default function App() {
                 key={`source-${documentKey}`}
                 initialMarkdown={canonicalMarkdown}
                 onChange={(markdown) => {
+                  preservationBaseRef.current = markdown
                   setCanonicalMarkdown(markdown)
                   setStatus('source text edit')
                 }}
@@ -289,6 +309,8 @@ export default function App() {
             <div><dt>Characters</dt><dd>{canonicalMarkdown.length}</dd></div>
             <div><dt>Words</dt><dd>{countWords(canonicalMarkdown)}</dd></div>
             <div><dt>Structured nodes</dt><dd>{modelSummary.nodes || '—'}</dd></div>
+            <div><dt>Reused source blocks</dt><dd>{preservationStats ? `${preservationStats.reusedBlocks}/${preservationStats.serializedBlocks}` : '—'}</dd></div>
+            <div><dt>Byte-exact merge</dt><dd>{preservationStats ? (preservationStats.exact ? 'yes' : 'no') : '—'}</dd></div>
           </dl>
 
           <h3>Model node histogram</h3>
@@ -309,6 +331,7 @@ export default function App() {
             <li>Mode switching flushes pending hybrid edits before serializing.</li>
             <li>Returning from source commits one replace transaction into hybrid undo.</li>
             <li>Save reads directly from the active projection instead of waiting for a debounce.</li>
+            <li>Serializer output is merged with prior source spans for semantically unchanged blocks.</li>
           </ul>
 
           <p className="status-line">{status}</p>

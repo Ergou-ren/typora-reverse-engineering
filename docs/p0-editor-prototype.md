@@ -4,6 +4,8 @@ Date: 2026-12-01
 Status: first runnable architecture probe  
 Implementation path: `prototype/`
 
+Update: the first source-preservation adapter has since been integrated. See `docs/source-preservation-adapter.md`. Sections below that say “no preservation layer implemented” describe the pre-adapter P0 baseline.
+
 ## 1. Purpose
 
 The P0 prototype tests whether the architecture inferred from R03–R06 can support a clean-room Typora-like editor:
@@ -112,15 +114,17 @@ Commands run in `prototype/`:
 ```bash
 npm run lint
 npm run build
+npm test
 npm run smoke
 ```
 
-All three passed. `npm run smoke` launches headless Chrome against a temporary Vite server and verifies:
+All passed. `npm run smoke` launches headless Chrome against a temporary Vite server and verifies:
 
 1. the sample document renders in the structured hybrid editor;
 2. hybrid content serializes into the source projection;
 3. an edit made in source mode is committed back into the hybrid tree;
-4. hybrid undo removes that source-mode replace transaction.
+4. hybrid undo removes that source-mode replace transaction;
+5. untouched source formatting and the retained R03 valid fixture round-trip byte-for-byte when no semantic edit has occurred.
 
 The production build emits a large-chunk warning because Crepe bundles many language/highlighting modules; this is a packaging concern, not a correctness failure.
 
