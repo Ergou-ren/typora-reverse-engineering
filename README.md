@@ -6,7 +6,7 @@ This repository records externally observable behavior, interoperability require
 
 ## Current milestone
 
-Completed **R03: hybrid/source mode synchronization behavior**, **R04: input-time transformation rules**, **R05: caret/selection behavior rules**, and **R06: undo/redo consistency rules**.
+Completed **R03: hybrid/source mode synchronization behavior**, **R04: input-time transformation rules**, **R05: caret/selection behavior rules**, **R06: undo/redo consistency rules**, and the first-pass clean-room document model design.
 
 Key artifacts:
 
@@ -20,6 +20,7 @@ Key artifacts:
 - [R06 bounded static evidence index](docs/r06-static-evidence-index.md)
 - [R04 input-time transformation matrix](docs/r04-input-transform-matrix.md)
 - [R04 bounded static evidence index](docs/r04-static-evidence-index.md)
+- [Clean-room document model design](docs/document-model-design.md)
 - [Controlled Markdown fixtures](fixtures/)
 - [macOS controlled experiment harness](experiments/)
 - [Screenshot evidence](evidence/screenshots/)
@@ -40,6 +41,7 @@ Key artifacts:
 - Undo is asymmetric across modes: hybrid mode exposes global document undo, while source-mode undo remains local to source edits. After returning to hybrid, undo is LIFO across edit origins.
 - Redo works in the same mode/surface but did not cross a mode switch; saving does not clear hybrid undo history.
 - Typed Markdown is not equivalent to reparsing final Markdown after every keystroke: Enter is a structural commit boundary, headings convert late, while lists/quotes and complete inline constructs transform live.
+- Recommended architecture: a source-preserving structured Markdown document tree with separate hybrid/source projections, explicit position mapping, transactional input transformations, and split global/source-local undo.
 - Inline math, highlight, subscript, superscript, autolink, emoji, strict parsing, and extended pairing are preference-sensitive behavior areas.
 
 ## Repository layout
