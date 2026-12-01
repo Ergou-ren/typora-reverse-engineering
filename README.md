@@ -1,2 +1,49 @@
 # typora-reverse-engineering
+
 Clean-room reverse-engineering research, behavior specifications, and controlled experiment harness for recreating Typora-like Markdown editing.
+
+This repository records externally observable behavior, interoperability requirements, and controlled experiments. It is not a distribution of Typora and must not contain copied proprietary implementation, themes, icons, text assets, license logic, or activation bypass material.
+
+## Current milestone
+
+Completed **R03: hybrid/source mode synchronization behavior**.
+
+Key artifacts:
+
+- [Clean-room feature and UI behavior specification](docs/clean-room-spec.md)
+- [Global reverse-engineering roadmap](docs/reverse-engineering-roadmap.md)
+- [R03 mode synchronization matrix](docs/r03-mode-sync-matrix.md)
+- [R03 bounded static evidence index](docs/r03-static-evidence-index.md)
+- [Controlled Markdown fixtures](fixtures/)
+- [macOS controlled experiment harness](experiments/)
+- [Screenshot evidence](evidence/screenshots/)
+
+## Current high-level findings
+
+- Typora macOS 1.14.16 is a native Cocoa/WebKit hybrid application, not Electron.
+- Hybrid mode is structured rich-text editing over Markdown, not a separate Markdown editor plus preview.
+- Entering source mode without edits preserves controlled source text exactly across valid, malformed, inline, and long-line fixtures.
+- Malformed inline Markdown is preserved literally; an unclosed fenced code block can still become an interactive code block.
+- Hybrid edits are asynchronously synchronized. In controlled tests, switching modes after 0.2–1.0 seconds lost a simple edit, while waiting 1.2 seconds preserved it. Explicit save preserved the edit even at 0.2 seconds and protected it across an immediate mode switch.
+- Undo crosses modes for simple edits; redo did not cross modes in the tested sequences.
+- Source mode is a CodeMirror-based editor surface with soft wrapping, line numbers, whitespace display, active-line styling, bracket pairing, and Markdown-list indentation behavior.
+- Caret mapping includes hidden Markdown delimiter positions and cannot be implemented as simple visible-text offset mapping.
+
+## Repository layout
+
+```text
+docs/       behavior specifications, roadmap, evidence-backed matrices
+experiments/ controlled macOS/Typora probe scripts
+fixtures/    controlled Markdown inputs used by probes
+evidence/    screenshots and other retained evidence artifacts
+```
+
+## Experiment harness status
+
+The scripts in `experiments/` are evidence-preserving research artifacts, not a polished portable test suite. They were run on a macOS VM with Typora installed at `/Users/devin/Applications/Typora.app` and controlled files under `/Users/devin/repos/typora-ui-demo`.
+
+Use them primarily to understand the probe methodology. Before rerunning, review the hard-coded paths and close unrelated Typora windows. Do not use them against documents that matter.
+
+## Legal and clean-room boundary
+
+This project is for lawful interoperability research and independent reimplementation planning. It does not analyze or bypass Typora licensing/activation. Implementation work should use the behavior specifications and independently written code rather than copying Typora resources or proprietary implementation details.
