@@ -6,7 +6,7 @@ This repository records externally observable behavior, interoperability require
 
 ## Current milestone
 
-Completed **R03: hybrid/source mode synchronization behavior**, **R04: input-time transformation rules**, **R05: caret/selection behavior rules**, **R06: undo/redo consistency rules**, and the first-pass clean-room document model design.
+Completed **R03: hybrid/source mode synchronization behavior**, **R04: input-time transformation rules**, **R05: caret/selection behavior rules**, **R06: undo/redo consistency rules**, **R09: table editing behavior**, **R10: image insertion/resource paths**, and the first-pass clean-room document model design.
 
 Key artifacts:
 
@@ -21,6 +21,8 @@ Key artifacts:
 - [R04 input-time transformation matrix](docs/r04-input-transform-matrix.md)
 - [R04 bounded static evidence index](docs/r04-static-evidence-index.md)
 - [Clean-room document model design](docs/document-model-design.md)
+- [R09 table editing behavior](docs/table-editing.md)
+- [R10 image insertion and resource-path behavior](docs/image-path-rules.md)
 - [Controlled Markdown fixtures](fixtures/)
 - [macOS controlled experiment harness](experiments/)
 - [Screenshot evidence](evidence/screenshots/)
@@ -43,6 +45,8 @@ Key artifacts:
 - Typed Markdown is not equivalent to reparsing final Markdown after every keystroke: Enter is a structural commit boundary, headings convert late, while lists/quotes and complete inline constructs transform live.
 - Recommended architecture: a source-preserving structured Markdown document tree with separate hybrid/source projections, explicit position mapping, transactional input transformations, and split global/source-local undo.
 - Inline math, highlight, subscript, superscript, autolink, emoji, strict parsing, and extended pairing are preference-sensitive behavior areas.
+- Tables are rectangular structured objects with per-column alignment metadata; structural row/column commands, row-major Tab navigation, end-of-table row creation, and pipe escaping are externally observable requirements.
+- Images are semantic expandable objects with distinct parse/resolution states; paste behavior differs for image data vs file references, and tested copy/move operations rewrite destinations to absolute paths.
 
 ## Repository layout
 

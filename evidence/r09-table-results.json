@@ -1,0 +1,199 @@
+{
+  "add-row-above": {
+    "press": "Pressed @m13927: dispatched\ntext now shown: \"—\"\n6 element(s) appeared, 5 disappeared since the press — these appeared, with live refs; act on them directly (no query is needed first; refs to elements still present stay valid, refs to the ones that disappeared are gone):\n         @m13944 row {press,select,show_menu}\n          @m13945 cell {show_menu}\n           @m13946 textarea {press,set_text,show_menu}\n          @m13947 cell {show_menu}\n           @m13948 textarea {press,set_text,show_menu}\n         @m13949 column {show_menu}\n         @m13950 column {show_menu}\n         @m13951 group\n  @m13952 menubutton \"Edited\" [disabled=true] {press,show_menu}\n  @m13953 statictext = \"—\" [disabled=true]\n  @m13954 statictext = \"case3-r09-add-row-above.md\"\nalso changed since the press (their refs still hold): textarea reads none (was \"r2y\"); textarea reads none (was \"r2x\")",
+    "saved": "| A | B |\n| - | - |\n|  |  |\n| r1x | r1y |\n| r2x | r2y |\n",
+    "row_count": 4,
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/add-row-above.jpg"
+  },
+  "add-row-below": {
+    "press": "Pressed @m17149: dispatched\ntext now shown: \"—\"\n6 element(s) appeared, 5 disappeared since the press — these appeared, with live refs; act on them directly (no query is needed first; refs to elements still present stay valid, refs to the ones that disappeared are gone):\n         @m17165 row {press,select,show_menu}\n          @m17166 cell {show_menu}\n           @m17167 textarea {press,set_text,show_menu}\n          @m17168 cell {show_menu}\n           @m17169 textarea {press,set_text,show_menu}\n         @m17170 column {show_menu}\n         @m17171 column {show_menu}\n         @m17172 group\n  @m17173 menubutton \"Edited\" [disabled=true] {press,show_menu}\n  @m17174 statictext = \"—\" [disabled=true]\n  @m17175 statictext = \"case3-r09-add-row-below.md\"\nalso changed since the press (their refs still hold): textarea reads none (was \"r2y\"); textarea reads none (was \"r2x\")",
+    "saved": "| A | B |\n| - | - |\n| r1x | r1y |\n|  |  |\n| r2x | r2y |\n",
+    "row_count": 4,
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/add-row-below.jpg"
+  },
+  "add-column-before": {
+    "press": "Pressed @m20364: dispatched\ntext now shown: \"—\"\n7 element(s) appeared, 4 disappeared since the press — these appeared, with live refs; act on them directly (no query is needed first; refs to elements still present stay valid, refs to the ones that disappeared are gone):\n       @m20379 group\n        @m20380 group\n         @m20381 button \"Resize Table\" {press,show_menu}\n         @m20382 button \"Align Left\" {press,show_menu}\n         @m20383 button \"Align Center\" {press,show_menu}\n         @m20384 button \"Align Right\" {press,show_menu}\n         @m20385 button \"Delete Table\" {press,show_menu}\n        @m20386 table {show_menu}\n         @m20387 row {press,select,show_menu}\n          @m20388 cell {show_menu}\n           @m20389 textarea {press,set_text,show_menu}\n          @m20390 cell {show_menu}\n           @m20391 textarea = \"A\" {press,set_text,show_menu}\n            @m20392 statictext = \"A\"\n          @m20393 cell {show_menu}\n           @m20394 textarea = \"B\" {press,set_text,show_menu}\n(+26 ",
+    "saved": "|  | A | B |\n| - | - | - |\n|  | r1x | r1y |\n|  | r2x | r2y |\n",
+    "row_count": 3,
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/add-column-before.jpg"
+  },
+  "add-column-after": {
+    "press": "Pressed @m23615: dispatched\ntext now shown: \"—\"\n7 element(s) appeared, 4 disappeared since the press — these appeared, with live refs; act on them directly (no query is needed first; refs to elements still present stay valid, refs to the ones that disappeared are gone):\n       @m23629 group\n        @m23630 group\n         @m23631 button \"Resize Table\" {press,show_menu}\n         @m23632 button \"Align Left\" {press,show_menu}\n         @m23633 button \"Align Center\" {press,show_menu}\n         @m23634 button \"Align Right\" {press,show_menu}\n         @m23635 button \"Delete Table\" {press,show_menu}\n        @m23636 table {show_menu}\n         @m23637 row {press,select,show_menu}\n          @m23638 cell {show_menu}\n           @m23639 textarea = \"A\" {press,set_text,show_menu}\n            @m23640 statictext = \"A\"\n          @m23641 cell {show_menu}\n           @m23642 textarea {press,set_text,show_menu}\n          @m23643 cell {show_menu}\n           @m23644 textarea = \"B\" {press,set_text,show_menu}\n(+26 ",
+    "saved": "| A |  | B |\n| - | - | - |\n| r1x |  | r1y |\n| r2x |  | r2y |\n",
+    "row_count": 3,
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/add-column-after.jpg"
+  },
+  "delete-row": {
+    "press": "Pressed @m26840: dispatched\ntext now shown: \"—\"\n1 element(s) appeared, 12 disappeared since the press — these appeared, with live refs; act on them directly (no query is needed first; refs to elements still present stay valid, refs to the ones that disappeared are gone):\n       @m26853 group\n        @m26854 group\n         @m26855 button \"Resize Table\" {press,show_menu}\n         @m26856 button \"Align Left\" {press,show_menu}\n         @m26857 button \"Align Center\" {press,show_menu}\n         @m26858 button \"Align Right\" {press,show_menu}\n         @m26859 button \"Delete Table\" {press,show_menu}\n        @m26860 table {show_menu}\n         @m26861 row {press,select,show_menu}\n          @m26862 cell {show_menu}\n           @m26863 textarea = \"A\" {press,set_text,show_menu}\n            @m26864 statictext = \"A\"\n          @m26865 cell {show_menu}\n           @m26866 textarea = \"B\" {press,set_text,show_menu}\n            @m26867 statictext = \"B\"\n         @m26868 row {press,select,show_menu}\n(+12 more a",
+    "saved": "| A | B |\n| - | - |\n| r2x | r2y |\n",
+    "row_count": 2,
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/delete-row.jpg"
+  },
+  "delete-column": {
+    "press": "Pressed @m30064: dispatched\ntext now shown: \"—\"\n1 element(s) appeared, 15 disappeared since the press — these appeared, with live refs; act on them directly (no query is needed first; refs to elements still present stay valid, refs to the ones that disappeared are gone):\n       @m30076 group\n        @m30077 group\n         @m30078 button \"Resize Table\" {press,show_menu}\n         @m30079 button \"Align Left\" {press,show_menu}\n         @m30080 button \"Align Center\" {press,show_menu}\n         @m30081 button \"Align Right\" {press,show_menu}\n         @m30082 button \"Delete Table\" {press,show_menu}\n        @m30083 table {show_menu}\n         @m30084 row {press,select,show_menu}\n          @m30085 cell {show_menu}\n           @m30086 textarea = \"B\" {press,set_text,show_menu}\n            @m30087 statictext = \"B\"\n         @m30088 row {press,select,show_menu}\n          @m30089 cell {show_menu}\n           @m30090 textarea = \"r1y\" [focused=true] {press,set_text,show_menu}\n            @m30091 statictext ",
+    "saved": "| B |\n| - |\n| r1y |\n| r2y |\n",
+    "row_count": 3,
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/delete-column.jpg"
+  },
+  "copy-table": {
+    "press": "Pressed @m33282: dispatched\n5 disappeared since the press — re-query for their refs",
+    "saved": "| A | B |\n| - | - |\n| r1x | r1y |\n| r2x | r2y |\n",
+    "row_count": 3,
+    "clipboard_plaintext": "| A    | B    |\n| ---- | ---- |\n| r1x  | r1y  |\n| r2x  | r2y  |"
+  },
+  "prettify": {
+    "press": "Pressed @m36485: dispatched\ntext now shown: \"—\"\n1 element(s) appeared, 1 disappeared since the press — these appeared, with live refs; act on them directly (no query is needed first; refs to elements still present stay valid, refs to the ones that disappeared are gone):\n  @m36495 menubutton \"Edited\" [disabled=true] {press,show_menu}\n  @m36496 statictext = \"—\" [disabled=true]\n  @m36497 statictext = \"case3-r09-prettify.md\"",
+    "saved": "| A    | LongHeader |\n| ---- | ---------- |\n| r1x  | r1y-long   |\n| r2x  | r2y        |\n",
+    "row_count": 3,
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/prettify.jpg"
+  },
+  "move-row-down": {
+    "saved": "| A | B |\n| - | - |\n| r2x | r2y |\n| r1x | r1y |\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/move-row-down.jpg",
+    "method": "keyboard-only table navigation and Option+arrow move shortcut",
+    "interpretation": "Starting in first body row, Ctrl/Option+Down moved it below second body row; both move-up and move-down fixtures converge to the same swapped order."
+  },
+  "move-row-up": {
+    "saved": "| A | B |\n| - | - |\n| r2x | r2y |\n| r1x | r1y |\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/move-row-up.jpg",
+    "method": "keyboard-only table navigation and Option+arrow move shortcut",
+    "interpretation": "Starting in second body row, Ctrl/Option+Up moved it above first body row."
+  },
+  "move-column-right": {
+    "method": "physical click through Paragraph > Table menu",
+    "saved": "| B | A |\n| - | - |\n| r1y | r1x |\n| r2y | r2x |\n",
+    "row_count": 3,
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/move-column-right.jpg"
+  },
+  "move-column-left": {
+    "method": "physical click through Paragraph > Table menu",
+    "saved": "| B | A |\n| - | - |\n| r1y | r1x |\n| r2y | r2x |\n",
+    "row_count": 3,
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/move-column-left.jpg"
+  },
+  "align-left": {
+    "press": "Pressed @m51758: dispatched\ntext now shown: \"—\"\n1 element(s) appeared, 1 disappeared since the press — these appeared, with live refs; act on them directly (no query is needed first; refs to elements still present stay valid, refs to the ones that disappeared are gone):\n  @m52168 menubutton \"Edited\" [disabled=true] {press,show_menu}\n  @m52169 statictext = \"—\" [disabled=true]\n  @m52170 statictext = \"case3-r09-align-left.md\"\nalso changed since the press (their refs still hold): menuitem \"Undo\" is now [] (was [disabled=true])",
+    "saved": "| A | B |\n| :- | - |\n| r1x | r1y |\n| r2x | r2y |\n",
+    "row_count": 3
+  },
+  "align-center": {
+    "press": "Pressed @m54901: dispatched\ntext now shown: \"—\"\n1 element(s) appeared, 1 disappeared since the press — these appeared, with live refs; act on them directly (no query is needed first; refs to elements still present stay valid, refs to the ones that disappeared are gone):\n  @m55310 menubutton \"Edited\" [disabled=true] {press,show_menu}\n  @m55311 statictext = \"—\" [disabled=true]\n  @m55312 statictext = \"case3-r09-align-center.md\"\nalso changed since the press (their refs still hold): menuitem \"Undo\" is now [] (was [disabled=true])",
+    "saved": "| A | B |\n| :-: | - |\n| r1x | r1y |\n| r2x | r2y |\n",
+    "row_count": 3,
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/align-center.jpg"
+  },
+  "align-right": {
+    "press": "Pressed @m58044: dispatched\ntext now shown: \"—\"\n1 element(s) appeared, 1 disappeared since the press — these appeared, with live refs; act on them directly (no query is needed first; refs to elements still present stay valid, refs to the ones that disappeared are gone):\n  @m58452 menubutton \"Edited\" [disabled=true] {press,show_menu}\n  @m58453 statictext = \"—\" [disabled=true]\n  @m58454 statictext = \"case3-r09-align-right.md\"\nalso changed since the press (their refs still hold): menuitem \"Undo\" is now [] (was [disabled=true])",
+    "saved": "| A | B |\n| -: | - |\n| r1x | r1y |\n| r2x | r2y |\n",
+    "row_count": 3
+  },
+  "tab-at-end": {
+    "method": "physical coordinate click plus keyboard",
+    "saved": "| A | B |\n| - | - |\n| r1x | r1y |\n| r2x | r2y |\n|  |  |\n",
+    "row_count": 4,
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/tab-at-end.jpg"
+  },
+  "tab-middle-type": {
+    "saved": "| A | B |\n| - | - |\n| r1x | r1y |\n| r2x | r2y |\n| Z |  |\n",
+    "method": "corrected direct physical click on visible cell text",
+    "validity_note": "superseded: physical click focus was unreliable; use tab-after-shift-type and shift-tab-* keyboard-navigation probes"
+  },
+  "shift-tab-type": {
+    "saved": "| A | B |\n| - | - |\n| Z | r1y |\n| r2x | r2y |\n",
+    "method": "corrected direct physical click on visible cell text",
+    "validity_note": "superseded: physical click focus was unreliable; use shift-tab-once/twice/thrice probes"
+  },
+  "enter-cell": {
+    "saved": "| A | B |\n| - | - |\n| r1x | r1y |\n| r2x | Z |\n",
+    "method": "corrected direct physical click on visible cell text",
+    "validity_note": "superseded: physical click focus was unreliable; use enter-row1-col2, enter-last-cell, and plain-enter-after-selected-cell"
+  },
+  "type-pipe": {
+    "saved": "| A | B |\n| - | - |\n| r1x | r1y |\n| r2x | r2y\\|tail |\n",
+    "method": "corrected direct physical click on visible cell text",
+    "validity_note": "superseded: physical click focus was unreliable; use type-pipe-keynav"
+  },
+  "irregular-load": {
+    "table_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 139  app: ?  pid: 5854  provenance: axuielement  nodes: 24/413  truncated: false\n        @m74304 table {show_menu}\n         @m74305 row {press,select,show_menu}\n          @m74306 cell {show_menu}\n           @m74307 textarea = \"A\" {press,set_text,show_menu}\n            @m74308 statictext = \"A\"\n          @m74309 cell {show_menu}\n           @m74310 textarea = \"B\" {press,set_text,show_menu}\n            @m74311 statictext = \"B\"\n         @m74312 row {press,select,show_menu}\n          @m74313 cell {show_menu}\n           @m74314 textarea = \"one\" {press,set_text,show_menu}\n            @m74315 statictext = \"one\"\n          @m74316 cell {show_menu}\n           @m74317 textarea {press,set_text,show_menu}\n         @m74318 row {press,select,show_menu}\n          @m74319 cell {show_menu}\n           @m74320 textarea = \"x\" {press,set_text,show_menu}\n            @m74321 statictext = \"x\"\n          @m74322 cell {show_menu}\n           @m74323 textarea = \"y\" [focused=true] {press,set_text,show_menu}\n            @m74324 statictext = \"y\"\n         @m74325 column {show_menu}\n         @m74326 column {show_menu}\n         @m74327 group\nmatches: 1\n",
+    "saved": "| A | B |\n| - | - |\n| one |\n| x | y | z |\n",
+    "row_count": 3,
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/irregular-load.jpg"
+  },
+  "resize-grid-3x3": {
+    "method": "Resize Table grid selector, clicked third row/third column visual grid position",
+    "saved": "| A | B |  |\n| - | - | - |\n| r1x | r1y |  |\n| r2x | r2y |  |\n",
+    "row_count": 3,
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/resize-grid-3x3.jpg"
+  },
+  "shift-tab-once-type": {
+    "saved": "| A | B |\n| - | - |\n| r1x | r1y |\n| Z | r2y |\n",
+    "method": "keyboard-only navigation from initial end-of-table caret; delay after each key"
+  },
+  "shift-tab-twice-type": {
+    "saved": "| A | B |\n| - | - |\n| r1x | Z |\n| r2x | r2y |\n",
+    "method": "keyboard-only navigation from initial end-of-table caret; delay after each key"
+  },
+  "shift-tab-thrice-type": {
+    "saved": "| A | B |\n| - | - |\n| Z | r1y |\n| r2x | r2y |\n",
+    "method": "keyboard-only navigation from initial end-of-table caret; delay after each key"
+  },
+  "tab-after-shift-type": {
+    "saved": "| A | B |\n| - | - |\n| r1x | r1y |\n| Z | r2y |\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/tab-after-shift-type.jpg",
+    "method": "keyboard-only navigation from initial end-of-table caret; delay after each key"
+  },
+  "enter-cell-keynav": {
+    "saved": "| A | B |\n| - | - |\n| r1x | r1y |\n| Z | r2y |\n",
+    "method": "keyboard-only navigation from initial end-of-table caret; delay after each key",
+    "validity_note": "interpretation ambiguous because Right after selected cell may navigate; superseded by focused Enter row/col probes"
+  },
+  "type-pipe-keynav": {
+    "saved": "| A | B |\n| - | - |\n| r1x\\|tail | r1y |\n| r2x | r2y |\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/type-pipe-keynav.jpg",
+    "method": "keyboard-only navigation from initial end-of-table caret; delay after each key"
+  },
+  "enter-row1-col2": {
+    "saved": "| A | B |\n| - | - |\n| r1x | r1y |\n| r2x | Z |\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/enter-row1-col2.jpg",
+    "method": "keyboard navigation then Enter probe"
+  },
+  "enter-last-cell": {
+    "saved": "| A | B |\n| - | - |\n| r1x | r1y |\n| r2x | r2y |\n\nZ\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/enter-last-cell.jpg",
+    "method": "keyboard navigation then Enter probe"
+  },
+  "plain-enter-after-selected-cell": {
+    "saved": "| A | B |\n| - | - |\n| r1x | r1y |\n| r2x | r2y |\n\nZ\n",
+    "method": "keyboard navigation then Enter probe"
+  },
+  "move-column-right-3col": {
+    "saved": "| A | B | C |\n| - | - | - |\n| a1 | b1 | c1 |\n| a2 | b2 | c2 |\n",
+    "method": "direct physical click on target column cell, then menu",
+    "validity_note": "inconclusive: keyboard focus/navigation probe did not establish target cell; use two-column move-column-right runtime result plus menu/static evidence"
+  },
+  "move-column-left-3col": {
+    "saved": "| A | B | C |\n| - | - | - |\n| a1 | b1 | c1 |\n| a2 | b2 | c2 |\n",
+    "method": "direct physical click on target column cell, then menu",
+    "validity_note": "inconclusive: keyboard focus/navigation probe did not establish target cell; use two-column move-column-left runtime result plus menu/static evidence"
+  },
+  "move-col-right-from-col1": {
+    "saved": "| B | A | C |\n| - | - | - |\n| b1 | a1 | c1 |\n| b2 | a2 | c2 |\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/move-col-right-from-col1.jpg",
+    "method": "keyboard-only navigation then Ctrl+Command+Left/Right shortcut shown in menu"
+  },
+  "move-col-right-from-col2": {
+    "saved": "| A | C | B |\n| - | - | - |\n| a1 | c1 | b1 |\n| a2 | c2 | b2 |\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/move-col-right-from-col2.jpg",
+    "method": "keyboard-only navigation then Ctrl+Command+Left/Right shortcut shown in menu"
+  },
+  "move-col-left-from-col2": {
+    "saved": "| B | A | C |\n| - | - | - |\n| b1 | a1 | c1 |\n| b2 | a2 | c2 |\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/move-col-left-from-col2.jpg",
+    "method": "keyboard-only navigation then Ctrl+Command+Left/Right shortcut shown in menu"
+  },
+  "move-col-left-from-col3": {
+    "saved": "| A | C | B |\n| - | - | - |\n| a1 | c1 | b1 |\n| a2 | c2 | b2 |\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r09-selected-screenshots/move-col-left-from-col3.jpg",
+    "method": "keyboard-only navigation then Ctrl+Command+Left/Right shortcut shown in menu"
+  }
+}

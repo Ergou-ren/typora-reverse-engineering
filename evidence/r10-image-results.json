@@ -1,0 +1,116 @@
+{
+  "existing-relative": {
+    "input": "before\n\n![示例](assets/red.png)\n\nafter\n",
+    "saved": "before\n\n![示例](assets/red.png)\n\nafter\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r10-selected-screenshots/existing-relative.jpg",
+    "image_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 171  app: ?  pid: 5854  provenance: axuielement  nodes: 2/393  truncated: false\n        @m105529 image \"示例\" [url=file:///…/red.png]\n  @m105537 image \"case3-r10-existing-relative.md\"\nmatches: 2\n",
+    "textarea_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 171  app: ?  pid: 5854  provenance: axuielement  nodes: 7/394  truncated: false\n      @m105918 textarea \"Start writing...\" = \"before\\n\\n\\n\\nafter\\n\\n\" [focused=true] {press,set_text,show_menu}\n       @m105919 textarea = \"before\" {press,set_text,show_menu}\n        @m105920 statictext = \"before\"\n       @m105921 textarea {press,set_text,show_menu}\n        @m105922 image \"示例\" [url=file:///…/red.png]\n       @m105923 textarea = \"after\" {press,set_text,show_menu}\n        @m105924 statictext = \"after\"\nmatches: 4\n"
+  },
+  "missing-relative": {
+    "input": "before\n\n![missing](assets/nope.png)\n\nafter\n",
+    "saved": "before\n\n![missing](assets/nope.png)\n\nafter\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r10-selected-screenshots/missing-relative.jpg",
+    "image_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 172  app: ?  pid: 5854  provenance: axuielement  nodes: 1/397  truncated: false\n  @m106328 image \"case3-r10-missing-relative.md\"\nmatches: 1\n",
+    "textarea_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 172  app: ?  pid: 5854  provenance: axuielement  nodes: 11/398  truncated: false\n      @m106709 textarea \"Start writing...\" = \"before\\n\\n![missing](assets/nope.png)\\n\\nafter\\n\\n\" [focused=true] {press,set_text,show_menu}\n       @m106710 textarea = \"before\" {press,set_text,show_menu}\n        @m106711 statictext = \"before\"\n       @m106712 textarea = \"![missing](assets/nope.png)\" {press,set_text,show_menu}\n        @m106713 textarea = \"![missing](assets/nope.png)\" {press,set_text,show_menu}\n         @m106714 statictext = \"\\u{e602}\"\n         @m106715 statictext = \"![missing](\"\n         @m106716 statictext = \"assets/nope.png\"\n         @m106717 statictext = \")\"\n       @m106718 textarea = \"after\" {press,set_text,show_menu}\n        @m106719 statictext = \"after\"\nmatches: 5\n"
+  },
+  "absolute-path": {
+    "input": "before\n\n![abs](/Users/devin/repos/typora-ui-demo/assets/red.png)\n\nafter\n",
+    "saved": "before\n\n![abs](/Users/devin/repos/typora-ui-demo/assets/red.png)\n\nafter\n",
+    "image_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 173  app: ?  pid: 5854  provenance: axuielement  nodes: 2/393  truncated: false\n        @m107110 image \"abs\" [url=file:///…/red.png]\n  @m107119 image \"case3-r10-absolute-path.md\"\nmatches: 2\n",
+    "textarea_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 173  app: ?  pid: 5854  provenance: axuielement  nodes: 7/394  truncated: false\n      @m107499 textarea \"Start writing...\" = \"before\\n\\n\\n\\nafter\\n\\n\" [focused=true] {press,set_text,show_menu}\n       @m107500 textarea = \"before\" {press,set_text,show_menu}\n        @m107501 statictext = \"before\"\n       @m107502 textarea {press,set_text,show_menu}\n        @m107503 image \"abs\" [url=file:///…/red.png]\n       @m107504 textarea = \"after\" {press,set_text,show_menu}\n        @m107505 statictext = \"after\"\nmatches: 4\n"
+  },
+  "file-url": {
+    "input": "before\n\n![file](file:///Users/devin/repos/typora-ui-demo/assets/red.png)\n\nafter\n",
+    "saved": "before\n\n![file](file:///Users/devin/repos/typora-ui-demo/assets/red.png)\n\nafter\n",
+    "image_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 174  app: ?  pid: 5854  provenance: axuielement  nodes: 2/393  truncated: false\n        @m107897 image \"file\" [url=file:///…/red.png]\n  @m107906 image \"case3-r10-file-url.md\"\nmatches: 2\n",
+    "textarea_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 174  app: ?  pid: 5854  provenance: axuielement  nodes: 7/394  truncated: false\n      @m108286 textarea \"Start writing...\" = \"before\\n\\n\\n\\nafter\\n\\n\" [focused=true] {press,set_text,show_menu}\n       @m108287 textarea = \"before\" {press,set_text,show_menu}\n        @m108288 statictext = \"before\"\n       @m108289 textarea {press,set_text,show_menu}\n        @m108290 image \"file\" [url=file:///…/red.png]\n       @m108291 textarea = \"after\" {press,set_text,show_menu}\n        @m108292 statictext = \"after\"\nmatches: 4\n"
+  },
+  "encoded-space": {
+    "input": "before\n\n![space](assets/my%20image.png)\n\nafter\n",
+    "saved": "before\n\n![space](assets/my%20image.png)\n\nafter\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r10-selected-screenshots/encoded-space.jpg",
+    "image_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 175  app: ?  pid: 5854  provenance: axuielement  nodes: 2/393  truncated: false\n        @m108685 image \"space\" [url=file:///…/my%20image.png]\n  @m108693 image \"case3-r10-encoded-space.md\"\nmatches: 2\n",
+    "textarea_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 175  app: ?  pid: 5854  provenance: axuielement  nodes: 7/394  truncated: false\n      @m109074 textarea \"Start writing...\" = \"before\\n\\n\\n\\nafter\\n\\n\" [focused=true] {press,set_text,show_menu}\n       @m109075 textarea = \"before\" {press,set_text,show_menu}\n        @m109076 statictext = \"before\"\n       @m109077 textarea {press,set_text,show_menu}\n        @m109078 image \"space\" [url=file:///…/my%20image.png]\n       @m109079 textarea = \"after\" {press,set_text,show_menu}\n        @m109080 statictext = \"after\"\nmatches: 4\n"
+  },
+  "raw-space": {
+    "input": "before\n\n![space](assets/my image.png)\n\nafter\n",
+    "saved": "before\n\n![space](assets/my image.png)\n\nafter\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r10-selected-screenshots/raw-space.jpg",
+    "image_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 176  app: ?  pid: 5854  provenance: axuielement  nodes: 2/393  truncated: false\n        @m109471 image \"space\" [url=file:///…/my%20image.png]\n  @m109480 image \"case3-r10-raw-space.md\"\nmatches: 2\n",
+    "textarea_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 176  app: ?  pid: 5854  provenance: axuielement  nodes: 7/394  truncated: false\n      @m109860 textarea \"Start writing...\" = \"before\\n\\n\\n\\nafter\\n\\n\" [focused=true] {press,set_text,show_menu}\n       @m109861 textarea = \"before\" {press,set_text,show_menu}\n        @m109862 statictext = \"before\"\n       @m109863 textarea {press,set_text,show_menu}\n        @m109864 image \"space\" [url=file:///…/my%20image.png]\n       @m109865 textarea = \"after\" {press,set_text,show_menu}\n        @m109866 statictext = \"after\"\nmatches: 4\n"
+  },
+  "angle-space": {
+    "input": "before\n\n![space](<assets/my image.png>)\n\nafter\n",
+    "saved": "before\n\n![space](<assets/my image.png>)\n\nafter\n",
+    "image_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 177  app: ?  pid: 5854  provenance: axuielement  nodes: 2/393  truncated: false\n        @m110258 image \"space\" [url=file:///…/my%20image.png]\n  @m110267 image \"case3-r10-angle-space.md\"\nmatches: 2\n",
+    "textarea_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 177  app: ?  pid: 5854  provenance: axuielement  nodes: 7/394  truncated: false\n      @m110647 textarea \"Start writing...\" = \"before\\n\\n\\n\\nafter\\n\\n\" [focused=true] {press,set_text,show_menu}\n       @m110648 textarea = \"before\" {press,set_text,show_menu}\n        @m110649 statictext = \"before\"\n       @m110650 textarea {press,set_text,show_menu}\n        @m110651 image \"space\" [url=file:///…/my%20image.png]\n       @m110652 textarea = \"after\" {press,set_text,show_menu}\n        @m110653 statictext = \"after\"\nmatches: 4\n"
+  },
+  "title": {
+    "input": "before\n\n![alt](assets/red.png \"title here\")\n\nafter\n",
+    "saved": "before\n\n![alt](assets/red.png \"title here\")\n\nafter\n",
+    "image_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 178  app: ?  pid: 5854  provenance: axuielement  nodes: 2/393  truncated: false\n        @m111046 image \"alt\" [help=\"title here\",url=file:///…/red.png]\n  @m111054 image \"case3-r10-title.md\"\nmatches: 2\n",
+    "textarea_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 178  app: ?  pid: 5854  provenance: axuielement  nodes: 7/394  truncated: false\n      @m111435 textarea \"Start writing...\" = \"before\\n\\n\\n\\nafter\\n\\n\" [focused=true] {press,set_text,show_menu}\n       @m111436 textarea = \"before\" {press,set_text,show_menu}\n        @m111437 statictext = \"before\"\n       @m111438 textarea {press,set_text,show_menu}\n        @m111439 image \"alt\" [help=\"title here\",url=file:///…/red.png]\n       @m111440 textarea = \"after\" {press,set_text,show_menu}\n        @m111441 statictext = \"after\"\nmatches: 4\n"
+  },
+  "html-img": {
+    "input": "before\n\n<img src=\"assets/red.png\" width=\"48\" alt=\"htmlalt\">\n\nafter\n",
+    "saved": "before\n\n<img src=\"assets/red.png\" width=\"48\" alt=\"htmlalt\">\n\nafter\n",
+    "image_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 179  app: ?  pid: 5854  provenance: axuielement  nodes: 2/393  truncated: false\n        @m111832 image \"htmlalt\" [url=file:///…/red.png]\n  @m111841 image \"case3-r10-html-img.md\"\nmatches: 2\n",
+    "textarea_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 179  app: ?  pid: 5854  provenance: axuielement  nodes: 7/394  truncated: false\n      @m112221 textarea \"Start writing...\" = \"before\\n\\n\\n\\nafter\\n\\n\" [focused=true] {press,set_text,show_menu}\n       @m112222 textarea = \"before\" {press,set_text,show_menu}\n        @m112223 statictext = \"before\"\n       @m112224 textarea {press,set_text,show_menu}\n        @m112225 image \"htmlalt\" [url=file:///…/red.png]\n       @m112226 textarea = \"after\" {press,set_text,show_menu}\n        @m112227 statictext = \"after\"\nmatches: 4\n"
+  },
+  "inline-image": {
+    "input": "before ![inline](assets/red.png) after\n",
+    "saved": "before ![inline](assets/red.png) after\n",
+    "image_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 180  app: ?  pid: 5854  provenance: axuielement  nodes: 2/391  truncated: false\n        @m112619 image \"inline\" [url=file:///…/red.png]\n  @m112626 image \"case3-r10-inline-image.md\"\nmatches: 2\n",
+    "textarea_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 180  app: ?  pid: 5854  provenance: axuielement  nodes: 5/392  truncated: false\n      @m113007 textarea \"Start writing...\" = \"before  after\\n\\n\" [focused=true] {press,set_text,show_menu}\n       @m113008 textarea = \"before  after\" {press,set_text,show_menu}\n        @m113009 statictext = \"before \"\n        @m113010 image \"inline\" [url=file:///…/red.png]\n        @m113011 statictext = \" after\"\nmatches: 2\n"
+  },
+  "reference-image": {
+    "input": "before\n\n![ref][img]\n\n[img]: assets/red.png\n\nafter\n",
+    "saved": "before\n\n![ref][img]\n\n[img]: assets/red.png\n\nafter\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r10-selected-screenshots/reference-image.jpg",
+    "image_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 181  app: ?  pid: 5854  provenance: axuielement  nodes: 2/403  truncated: false\n        @m113403 image [url=file:///…/red.png]\n  @m113421 image \"case3-r10-reference-image.md\"\nmatches: 2\n",
+    "textarea_query": "macos accessibility snapshot v1 (line format: @ref role \"name\" = \"value\" #id [states] {actions}; indent = hierarchy)\ntarget: pid:5854  epoch: 181  app: ?  pid: 5854  provenance: axuielement  nodes: 17/404  truncated: false\n      @m113802 textarea \"Start writing...\" = \"before\\n\\n\\n\\nimg\\u{a0}assets/red.png\\u{a0}\\nafter\\n\\n\" [focused=true] {press,set_text,show_menu}\n       @m113803 textarea = \"before\" {press,set_text,show_menu}\n        @m113804 statictext = \"before\"\n       @m113805 textarea {press,set_text,show_menu}\n        @m113806 image [url=file:///…/red.png]\n       @m113807 group\n        @m113808 textarea = \"img\" {press,set_text,show_menu}\n         @m113809 statictext = \"[\"\n         @m113810 statictext = \"img\"\n         @m113811 statictext = \"] :\"\n        @m113812 statictext = \"\\u{a0}\"\n        @m113813 textarea = \"assets/red.png\" {press,set_text,show_menu}\n         @m113814 statictext = \"assets/red.png\"\n         @m113815 statictext = \"\\u{200b}\"\n        @m113816 statictext = \"\\u{a0}\"\n       @m113817 textarea = \"after\" {press,set_text,show_menu}\n        @m113818 statictext = \"after\"\nmatches: 6\n"
+  },
+  "paste-image-data": {
+    "method": "Set NSPasteboard PNG data from assets/red.png using JXA/AppKit, opened empty document, pressed Cmd+V, saved.",
+    "saved": "![image-20261201055652501](/Users/devin/Library/Application Support/typora-user-images/image-20261201055652501.png)",
+    "created_file": "/Users/devin/Library/Application Support/typora-user-images/image-20261201055652501.png",
+    "created_file_size": 311,
+    "source_file_size": 157,
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r10-selected-screenshots/paste-image-data-focused.jpg",
+    "observation": "Pasted image data was written under ~/Library/Application Support/typora-user-images with timestamped filename; Markdown used the absolute target path. The written PNG was re-encoded/larger than the source PNG data."
+  },
+  "paste-file-url": {
+    "method": "Set clipboard to POSIX file URL for assets/red.png, opened empty document, pressed Cmd+V, saved.",
+    "saved": "![red](/Users/devin/repos/typora-ui-demo/assets/red.png)",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r10-selected-screenshots/paste-file-url-focused.jpg",
+    "observation": "Pasting a file reference inserted an image link to the original absolute file path; no copy was made. Alt text used the basename without extension."
+  },
+  "copy-image-to": {
+    "method": "Opened image context menu, chose Copy Image to…, saved as assets/copied-red.png / copied-relative.png in the presented save panel.",
+    "saved_examples": [
+      "![red](/Users/devin/repos/typora-ui-demo/assets/copied-red.png)",
+      "![rel](/Users/devin/repos/typora-ui-demo/assets/copied-relative.png)"
+    ],
+    "copied_file_sizes": [
+      157,
+      157
+    ],
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r10-selected-screenshots/copy-image-to-after-save-panel.jpg",
+    "observation": "Copy copied exact image bytes and rewrote the image destination to the absolute target path even when the original Markdown path was relative and the target was inside the document assets folder."
+  },
+  "rename-or-move-image": {
+    "method": "Opened image context menu, chose Rename or Move Image to…, accepted deletion warning, saved target as assets/moved-target.png.",
+    "saved": "![move](/Users/devin/repos/typora-ui-demo/assets/moved-target.png)",
+    "warning_text": "Move image will delete the image file at original path, are you sure to continue?",
+    "source_exists_after": false,
+    "target_exists_after": true,
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r10-selected-screenshots/rename-move-warning.jpg",
+    "observation": "Rename/move is destructive to the original path after confirmation, creates the target file, and rewrites the Markdown destination to the absolute target path."
+  },
+  "typed-existing-image": {
+    "method": "Typed ![alt](assets/red.png) into empty document through computer text input, saved.",
+    "saved": "![alt](assets/red.png)",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r10-selected-screenshots/typed-existing-focused.jpg",
+    "observation": "Completed image syntax became a semantic image object while caret remained inside it: syntax was visibly expanded and image-specific actions appeared."
+  }
+}
