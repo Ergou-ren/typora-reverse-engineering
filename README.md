@@ -6,7 +6,7 @@ This repository records externally observable behavior, interoperability require
 
 ## Current milestone
 
-Completed **R03: hybrid/source mode synchronization behavior** and **R05: caret/selection behavior rules**.
+Completed **R03: hybrid/source mode synchronization behavior**, **R05: caret/selection behavior rules**, and **R06: undo/redo consistency rules**.
 
 Key artifacts:
 
@@ -16,6 +16,8 @@ Key artifacts:
 - [R03 bounded static evidence index](docs/r03-static-evidence-index.md)
 - [R05 caret and selection behavior rules](docs/r05-cursor-selection-rules.md)
 - [R05 bounded static evidence index](docs/r05-static-evidence-index.md)
+- [R06 undo/redo consistency rules](docs/r06-undo-redo-rules.md)
+- [R06 bounded static evidence index](docs/r06-static-evidence-index.md)
 - [Controlled Markdown fixtures](fixtures/)
 - [macOS controlled experiment harness](experiments/)
 - [Screenshot evidence](evidence/screenshots/)
@@ -33,6 +35,8 @@ Key artifacts:
 - Inline delimiters are hidden by default but revealed for the active/local inline construct; block-level markers remain structural and are not revealed as editable source text in hybrid mode.
 - In simple inline cases, arrow-key caret movement follows source offsets through hidden delimiters. Block-content start has special asymmetric clamping behavior.
 - Selections did not survive mode switches in controlled single-line tests; they collapsed to the right/end boundary.
+- Undo is asymmetric across modes: hybrid mode exposes global document undo, while source-mode undo remains local to source edits. After returning to hybrid, undo is LIFO across edit origins.
+- Redo works in the same mode/surface but did not cross a mode switch; saving does not clear hybrid undo history.
 
 ## Repository layout
 

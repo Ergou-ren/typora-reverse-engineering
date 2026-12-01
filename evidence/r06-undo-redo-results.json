@@ -1,0 +1,45 @@
+{
+  "target": "Typora macOS 1.14.16 build 7791",
+  "date": "2026-12-01",
+  "method": "controlled GUI keyboard probes. Cases marked saved used explicit Cmd+S to eliminate hybrid synchronization timing as a confound; controls without undo validate that input reached the document.",
+  "same_mode_typing": {
+    "hybrid_control": "abcxy",
+    "hybrid_undo1": "abc",
+    "hybrid_undo2": "abc",
+    "source_control": "abcxy",
+    "source_undo1": "abc",
+    "source_undo2": "abc",
+    "interpretation": "adjacent simple x/y insertions were grouped into one undo unit in this controlled sequence; exact grouping rule unresolved"
+  },
+  "source_then_hybrid": {
+    "control": "abcyx",
+    "undo1": "abcy",
+    "undo2": "abc",
+    "direct_source_edit_then_exit_control": "abcy",
+    "direct_source_edit_then_exit_undo1": "abc",
+    "direct_source_edit_then_exit_undo2": "abc",
+    "redo_in_hybrid_after_undo_in_hybrid": "abcy"
+  },
+  "hybrid_then_source_saved_to_control_sync": {
+    "control": "abcxy",
+    "exit_to_hybrid_undo1": "abcx",
+    "exit_to_hybrid_undo2": "abc",
+    "undo_inside_source1": "abcx",
+    "undo_inside_source2": "abcx",
+    "only_hybrid_edit_then_undo_inside_source": "abcx"
+  },
+  "redo": {
+    "hybrid_same_mode": "abcx",
+    "source_same_mode": "abcy",
+    "undo_in_hybrid_then_redo_after_entering_source": "abc",
+    "undo_in_source_then_redo_after_exiting_hybrid": "abc",
+    "redo_cleared_by_new_edit": "abcz"
+  },
+  "save_and_mode_switch": {
+    "savepoint_undo1": "abcx",
+    "savepoint_undo2": "abc",
+    "toggle_roundtrip_then_undo_saved": "abc",
+    "toggle_roundtrip_then_undo_nosave_wait2s": "abc"
+  },
+  "excluded_early_results": "Initial r06 cases without controls produced misleading outcomes because hybrid synchronization sometimes dropped x before undo testing and because caret position after mode transitions was not forced to document end. Those outputs are not used."
+}

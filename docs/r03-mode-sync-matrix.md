@@ -46,13 +46,15 @@ Earlier probe results produced before the AppleScript newline fix are excluded u
 
 1. **Mode switching alone does not normalize source text.** In controlled valid, malformed, inline, and long-line files, entering source mode and copying the full source buffer produced text exactly equal to the file content. Evidence: `R03RT-01` to `R03RT-04`.
 2. **Hybrid editing is asynchronously synchronized, and mode switching does not flush it.** A simple end-of-document insertion was lost when switching after 0.2–1.0 s in repeated controlled runs, but preserved at 1.2 s. Direct Cmd+S preserved the edit even at 0.2 s, and saving before an early mode switch also preserved it. Source-mode insertion was preserved even at 0.2 s. Evidence: `R03RT-15` to `R03RT-19`, `R03RT-31`, `R03RT-32`. This is controlled behavior, not yet a proven product-level debounce specification.
-3. **Undo crosses modes for simple edits; redo does not cross in the tested sequences.** Undo removed an insertion after hybrid→source and source→hybrid transitions. Redo after crossing modes was a no-op, while same-mode hybrid redo worked. Evidence: `R03RT-20` to `R03RT-25`.
+3. **R03 undo observations are superseded by R06.** R06 controls showed a more precise asymmetric rule: hybrid mode exposes global document undo, while source-mode undo does not expose pre-entry hybrid edits. Redo does not cross a mode switch in tested sequences. See `docs/r06-undo-redo-rules.md`.
 4. **Malformed inline Markdown is preserved literally rather than repaired.** Unclosed emphasis/link syntax remains visible as literal text in hybrid mode. An unclosed fenced code block is still treated as a code block and exposes the language input. Evidence: `R03RT-09` to `R03RT-11`.
 5. **Source mode is a distinct CodeMirror-based raw-text editor.** Static evidence shows line wrapping, line numbers, visible whitespace, active-line styling, bracket/tag auto-closing, and Markdown-list Enter/Tab behavior. Runtime evidence confirms soft wrapping visually. Evidence: `R03ST-01` to `R03ST-08`, `R03RT-06`.
 6. **Caret mapping is nontrivial and currently under-specified.** Hidden Markdown delimiters participate in movement, but heading/list probes show nonlinear or unexpected mappings. Do not implement caret sync as “visible character offset equals source offset.” Evidence: `R03RT-27` to `R03RT-30`, `R03U-01`.
 7. **Likely architecture: native layer receives synchronized full content plus source-mode flag.** This is static evidence only; exact dirty-state ownership remains unresolved. Evidence: `R03ST-09`, `R03U-04`.
 
 ## 4. Controlled behavior matrix
+
+**R06 correction note:** rows R03RT-20 to R03RT-25 were early timing-sensitive probes and should not be interpreted as final undo rules. Use `docs/r06-undo-redo-rules.md` as the authoritative undo/redo behavior matrix.
 
 Legend: H = hybrid mode, S = source mode. “copy exact” means Cmd+A/Cmd+C in source mode produced Unicode text exactly equal to the controlled file content.
 
@@ -167,10 +169,13 @@ Conclusion: caret sync must be a first-class mapping layer between structured ri
 
 ### Q4. Are undo/redo continuous across modes?
 
-- Undo: yes for simple insertion cases crossing either direction.
-- Redo: no across modes in tested sequences; same-mode redo works.
+**Superseded by R06 controlled results:**
 
-Static note: entering source mode clears CodeMirror-local history, so cross-mode undo must involve a higher-level document/editor history mechanism. The exact data structure is unknown and need not be copied.
+- Undo is asymmetric. Source-originated edits can be undone after returning to hybrid, but hybrid-originated edits are not exposed to undo while still inside source mode.
+- After returning to hybrid, undo is global/LIFO across hybrid- and source-originated edits.
+- Redo does not cross a mode switch in tested sequences; same-surface redo works in both modes.
+
+Static note: entering source mode clears CodeMirror-local history, so cross-mode undo must involve a higher-level document/editor history mechanism. The exact data structure is unknown and need not be copied. See `docs/r06-undo-redo-rules.md` for the controlled matrix.
 
 ### Q5. Which layer owns the dirty marker and document content?
 
