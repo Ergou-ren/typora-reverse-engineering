@@ -6,7 +6,7 @@ This repository records externally observable behavior, interoperability require
 
 ## Current milestone
 
-Completed **R03: hybrid/source mode synchronization behavior**.
+Completed **R03: hybrid/source mode synchronization behavior** and **R05: caret/selection behavior rules**.
 
 Key artifacts:
 
@@ -14,6 +14,8 @@ Key artifacts:
 - [Global reverse-engineering roadmap](docs/reverse-engineering-roadmap.md)
 - [R03 mode synchronization matrix](docs/r03-mode-sync-matrix.md)
 - [R03 bounded static evidence index](docs/r03-static-evidence-index.md)
+- [R05 caret and selection behavior rules](docs/r05-cursor-selection-rules.md)
+- [R05 bounded static evidence index](docs/r05-static-evidence-index.md)
 - [Controlled Markdown fixtures](fixtures/)
 - [macOS controlled experiment harness](experiments/)
 - [Screenshot evidence](evidence/screenshots/)
@@ -28,6 +30,9 @@ Key artifacts:
 - Undo crosses modes for simple edits; redo did not cross modes in the tested sequences.
 - Source mode is a CodeMirror-based editor surface with soft wrapping, line numbers, whitespace display, active-line styling, bracket pairing, and Markdown-list indentation behavior.
 - Caret mapping includes hidden Markdown delimiter positions and cannot be implemented as simple visible-text offset mapping.
+- Inline delimiters are hidden by default but revealed for the active/local inline construct; block-level markers remain structural and are not revealed as editable source text in hybrid mode.
+- In simple inline cases, arrow-key caret movement follows source offsets through hidden delimiters. Block-content start has special asymmetric clamping behavior.
+- Selections did not survive mode switches in controlled single-line tests; they collapsed to the right/end boundary.
 
 ## Repository layout
 

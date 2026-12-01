@@ -96,22 +96,23 @@ Legend: H = hybrid mode, S = source mode. “copy exact” means Cmd+A/Cmd+C in 
 Fixture: `aa **bb** cc`  
 Probe method: Cmd+Up in H, press Right Arrow N times, H→S, insert `|`, save, measure byte/character index of `|`.
 
-| Right-arrow count N | Saved result | `\|` index | Interpretation |
+| Right-arrow count N | Saved result | `|` index | Interpretation |
 |---:|---|---:|---|
-| 0 | `\|aa **bb** cc` | 0 | document-start position before visible text |
-| 2 | `aa \|**bb** cc` | 3 | after two visible characters, caret lands before the opening `**` delimiter |
-| 3 | `aa **|bb** cc` | 6 | next position enters delimiter/text boundary after opening `**` |
-| 4 | `aa **b|b** cc` | 7 | inside bold text |
-| 5 | `aa **bb|** cc` | 9 | before closing delimiter |
-| 6 | `aa **bb**| cc` | 11 | after closing delimiter |
-| 8 | `aa **bb** cc|` | 13 | end of line/content |
+| 0 | `|aa **bb** cc` | 0 | document-start/boundary position |
+| 2 | `aa| **bb** cc` | 2 | arrows move through plain visible text normally |
+| 3 | `aa |**bb** cc` | 3 | before the opening `**` delimiter |
+| 4 | `aa *|*bb** cc` | 4 | inside the opening delimiter |
+| 5 | `aa **|bb** cc` | 5 | after the opening delimiter, before bold text |
+| 6 | `aa **b|b** cc` | 6 | inside bold text |
+| 8 | `aa **bb*|* cc` | 8 | inside the closing delimiter |
+
 
 Observed implications:
 
-- Hidden delimiter positions are real caret stops.
-- A single visible character in H does not correspond to a fixed number of source characters.
-- The mapping is position- and construct-dependent.
-- The probe does not yet establish whether arrows traverse every delimiter as independent stops consistently across all inline constructs.
+- Hidden delimiter positions are real caret stops in this inline-bold case.
+- For the tested inline range, right-arrow count advanced one source character at a time, including hidden `*` characters.
+- Therefore visible-text position and source position diverge whenever hidden delimiters exist, even if raw source-offset movement is internally consistent.
+- The probe does not establish the same rule for headings, lists, links, tables, or code blocks.
 
 ## 6. Static source-mode facts
 

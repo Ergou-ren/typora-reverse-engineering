@@ -1,0 +1,208 @@
+{
+  "target": "Typora macOS 1.14.16 build 7791",
+  "date": "2026-12-01",
+  "method": "controlled GUI probes; insertion markers and clipboard copy; selection state validated by in-mode copy before mode-switch tests",
+  "inline_bold_forward_hybrid_to_source": {
+    "base": "aa **bb** cc",
+    "results": {
+      "0": {
+        "text": "|aa **bb** cc",
+        "index": 0
+      },
+      "2": {
+        "text": "aa| **bb** cc",
+        "index": 2
+      },
+      "3": {
+        "text": "aa |**bb** cc",
+        "index": 3
+      },
+      "4": {
+        "text": "aa *|*bb** cc",
+        "index": 4
+      },
+      "5": {
+        "text": "aa **|bb** cc",
+        "index": 5
+      },
+      "6": {
+        "text": "aa **b|b** cc",
+        "index": 6
+      },
+      "8": {
+        "text": "aa **bb*|* cc",
+        "index": 8
+      },
+      "9": {
+        "text": "aa **bb**| cc",
+        "index": 9
+      },
+      "10": {
+        "text": "aa **bb** |cc",
+        "index": 10
+      },
+      "12": {
+        "text": "aa **bb** cc|",
+        "index": 12
+      }
+    }
+  },
+  "inline_link_forward_hybrid_to_source": {
+    "base": "[x](u)",
+    "results": {
+      "0": {
+        "text": "|[x](u)",
+        "index": 0
+      },
+      "1": {
+        "text": "[|x](u)",
+        "index": 1
+      },
+      "2": {
+        "text": "[x|](u)",
+        "index": 2
+      },
+      "3": {
+        "text": "[x]|(u)",
+        "index": 3
+      },
+      "4": {
+        "text": "[x](|u)",
+        "index": 4
+      },
+      "5": {
+        "text": "[x](u|)",
+        "index": 5
+      }
+    }
+  },
+  "inline_bold_reverse_source_to_hybrid": {
+    "base": "aa **bb** cc",
+    "results": {
+      "0": {
+        "text": "|aa **bb** cc",
+        "index": 0
+      },
+      "3": {
+        "text": "aa |**bb** cc",
+        "index": 3
+      },
+      "6": {
+        "text": "aa **b|b** cc",
+        "index": 6
+      },
+      "7": {
+        "text": "aa **bb|** cc",
+        "index": 7
+      },
+      "9": {
+        "text": "aa **bb**| cc",
+        "index": 9
+      },
+      "11": {
+        "text": "aa **bb** c|c",
+        "index": 11
+      },
+      "13": {
+        "text": "aa **bb** cc|",
+        "index": 12,
+        "note": "requested source offset beyond end; clamped to end"
+      }
+    }
+  },
+  "hybrid_direct_insert_at_document_start": {
+    "heading": {
+      "base": "# abc",
+      "text": "# |abc",
+      "index": 2
+    },
+    "list": {
+      "base": "- ab",
+      "text": "- |ab",
+      "index": 2
+    },
+    "plain": {
+      "base": "abc",
+      "text": "|abc",
+      "index": 0
+    }
+  },
+  "hybrid_to_source_no_arrow_block_start_probe": {
+    "heading": {
+      "base": "# abc",
+      "text": "|# abc",
+      "index": 0
+    },
+    "list": {
+      "base": "- ab",
+      "text": "|- ab",
+      "index": 0
+    },
+    "note": "contrasts with direct hybrid insertion at content start index 2"
+  },
+  "source_to_hybrid_block_start_clamping": {
+    "heading": {
+      "base": "# abc",
+      "results": {
+        "0": {
+          "text": "# |abc",
+          "index": 2
+        },
+        "1": {
+          "text": "# |abc",
+          "index": 2
+        },
+        "2": {
+          "text": "# |abc",
+          "index": 2
+        },
+        "3": {
+          "text": "# a|bc",
+          "index": 3
+        }
+      }
+    },
+    "list": {
+      "base": "- ab",
+      "results": {
+        "0": {
+          "text": "- |ab",
+          "index": 2
+        },
+        "2": {
+          "text": "- |ab",
+          "index": 2
+        },
+        "3": {
+          "text": "- a|b",
+          "index": 3
+        }
+      }
+    }
+  },
+  "selection_mode_switch": {
+    "plain_base": "abcdef",
+    "in_mode_copy_control_hybrid": "bc",
+    "in_mode_copy_control_source": "bc",
+    "hybrid_to_source_copy_after_switch": "SENTINEL",
+    "source_to_hybrid_copy_after_switch": "SENTINEL",
+    "forward_selection_insert_after_switch": {
+      "text": "abc|def",
+      "index": 3
+    },
+    "backward_selection_insert_after_switch": {
+      "text": "abc|def",
+      "index": 3
+    },
+    "source_selection_insert_after_switch_to_hybrid": {
+      "text": "abc|def",
+      "index": 3
+    }
+  },
+  "visual_accessibility_observations": {
+    "inline_code_active": "While caret was inside inline code, accessibility tree exposed separate static text nodes for opening and closing backticks around the inline-code group.",
+    "link_active_visual": "While caret was inside link text, visual rendering expanded to [link text](docs/guide.md); accessibility tree did not reliably expose those generated metadata characters, so screenshots are the primary evidence.",
+    "broad_selection": "Fresh Cmd+A and triple-click paragraph selections did not expand inline metadata.",
+    "local_selection": "Double-click inside bold and local selection intersecting bold showed opening/closing ** metadata."
+  }
+}
