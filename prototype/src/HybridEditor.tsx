@@ -1,0 +1,91 @@
+import { useEffect, useImperativeHandle, useRef } from 'react'
+import { Crepe } from '@milkdown/crepe'
+import { editorViewCtx } from '@milkdown/kit/core'
+import { replaceAll } from '@milkdown/kit/utils'
+import type { Node as ProseMirrorNode } from '@milkdown/prose/model'
+import '@milkdown/crepe/theme/common/style.css'
+import '@milkdown/crepe/theme/frame.css'
+
+export interface HybridEditorHandle {
+  getMarkdown: () => string
+  getDocumentJson: () => unknown
+  replaceMarkdown: (markdown: string) => void
+  focus: () => void
+}
+
+interface HybridEditorProps {
+  initialMarkdown: string
+  onMarkdownChange: (markdown: string) => void
+  onDocumentChange?: (documentJson: unknown) => void
+  ref: React.Ref<HybridEditorHandle>
+}
+
+export function HybridEditor({
+  initialMarkdown,
+  onMarkdownChange,
+  onDocumentChange,
+  ref,
+}: HybridEditorProps) {
+  const hostRef = useRef<HTMLDivElement | null>(null)
+  const crepeRef = useRef<Crepe | null>(null)
+  const onMarkdownChangeRef = useRef(onMarkdownChange)
+  const onDocumentChangeRef = useRef(onDocumentChange)
+  const initialMarkdownRef = useRef(initialMarkdown)
+
+  useEffect(() => {
+    onMarkdownChangeRef.current = onMarkdownChange
+    onDocumentChangeRef.current = onDocumentChange
+  }, [onMarkdownChange, onDocumentChange])
+
+  useImperativeHandle(ref, () => ({
+    getMarkdown: () => crepeRef.current?.getMarkdown() ?? initialMarkdownRef.current,
+    getDocumentJson: () => {
+      const crepe = crepeRef.current
+      if (!crepe) return null
+      return crepe.editor.action((ctx) => ctx.get(editorViewCtx).state.doc.toJSON())
+    },
+    replaceMarkdown: (markdown: string) => {
+      const crepe = crepeRef.current
+      if (!crepe) return
+      crepe.editor.action(replaceAll(markdown, false))
+    },
+    focus: () => {
+      hostRef.current?.querySelector<HTMLElement>('.ProseMirror')?.focus()
+    },
+  }))
+
+  useEffect(() => {
+    if (!hostRef.current) return
+
+    const crepe = new Crepe({
+      root: hostRef.current,
+      defaultValue: initialMarkdownRef.current,
+      features: {
+        [Crepe.Feature.AI]: false,
+        [Crepe.Feature.TopBar]: false,
+      },
+    })
+
+    crepe.on((listener) => {
+      listener.markdownUpdated((_ctx, markdown) => {
+        onMarkdownChangeRef.current(markdown)
+      })
+      listener.updated((_ctx, doc: ProseMirrorNode) => {
+        onDocumentChangeRef.current?.(doc.toJSON())
+      })
+    })
+
+    let cancelled = false
+    void crepe.create().then(() => {
+      if (!cancelled) crepeRef.current = crepe
+    })
+
+    return () => {
+      cancelled = true
+      crepeRef.current = null
+      void crepe.destroy()
+    }
+  }, [])
+
+  return <div ref={hostRef} className="hybrid-editor" data-projection="hybrid" />
+}

@@ -6,7 +6,7 @@ This repository records externally observable behavior, interoperability require
 
 ## Current milestone
 
-Completed **R03: hybrid/source mode synchronization behavior**, **R04: input-time transformation rules**, **R05: caret/selection behavior rules**, **R06: undo/redo consistency rules**, **R09: table editing behavior**, **R10: image insertion/resource paths**, and the first-pass clean-room document model design.
+Completed **R03: hybrid/source mode synchronization behavior**, **R04: input-time transformation rules**, **R05: caret/selection behavior rules**, **R06: undo/redo consistency rules**, **R09: table editing behavior**, **R10: image insertion/resource paths**, the first-pass clean-room document model design, and a runnable **P0 structured-editor architecture prototype**.
 
 Key artifacts:
 
@@ -23,6 +23,8 @@ Key artifacts:
 - [Clean-room document model design](docs/document-model-design.md)
 - [R09 table editing behavior](docs/table-editing.md)
 - [R10 image insertion and resource-path behavior](docs/image-path-rules.md)
+- [P0 editor prototype architecture assessment](docs/p0-editor-prototype.md)
+- [Runnable P0 prototype](prototype/)
 - [Controlled Markdown fixtures](fixtures/)
 - [macOS controlled experiment harness](experiments/)
 - [Screenshot evidence](evidence/screenshots/)
@@ -47,6 +49,7 @@ Key artifacts:
 - Inline math, highlight, subscript, superscript, autolink, emoji, strict parsing, and extended pairing are preference-sensitive behavior areas.
 - Tables are rectangular structured objects with per-column alignment metadata; structural row/column commands, row-major Tab navigation, end-of-table row creation, and pipe escaping are externally observable requirements.
 - Images are semantic expandable objects with distinct parse/resolution states; paste behavior differs for image data vs file references, and tested copy/move operations rewrite destinations to absolute paths.
+- The P0 prototype validates ProseMirror as a plausible structured canonical tree and demonstrates asymmetric source-local vs hybrid-global undo using a replace transaction, but it intentionally does not yet preserve byte-exact untouched Markdown or Typora-specific input timing.
 
 ## Repository layout
 
@@ -54,6 +57,7 @@ Key artifacts:
 docs/       behavior specifications, roadmap, evidence-backed matrices
 experiments/ controlled macOS/Typora probe scripts
 fixtures/    controlled Markdown inputs used by probes
+prototype/   clean-room P0 structured Markdown editor architecture probe
 evidence/    screenshots and other retained evidence artifacts
 ```
 
