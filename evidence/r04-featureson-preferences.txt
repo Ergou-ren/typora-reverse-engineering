@@ -1,0 +1,6 @@
+  "autoPairExtendSymbol" => true
+  "enable_highlight" => true
+  "enable_inline_math" => true
+  "enable_subscript" => true
+  "enable_superscript" => true
+  "strict_mode" => true

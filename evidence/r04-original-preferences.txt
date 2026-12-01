@@ -1,0 +1,2 @@
+  "enable_inline_math" => false
+  "strict_mode" => true

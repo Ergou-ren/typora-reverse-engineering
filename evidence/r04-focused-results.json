@@ -1,0 +1,107 @@
+{
+  "heading-normal": {
+    "initial": "",
+    "input": "# alpha",
+    "saved": "# alpha",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-focused/heading-normal.png"
+  },
+  "heading-pause": {
+    "initial": "",
+    "input": "# <pause1.4>alpha",
+    "saved": "# alpha",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-focused/heading-pause.png"
+  },
+  "heading-keyspace": {
+    "initial": "",
+    "input": "#<keyspace>alpha",
+    "saved": "# alpha",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-focused/heading-keyspace.png"
+  },
+  "heading-enter": {
+    "initial": "",
+    "input": "# alpha<enter>",
+    "saved": "# alpha\n\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-focused/heading-enter.png"
+  },
+  "heading-second-para": {
+    "initial": "intro\n\n",
+    "input": "# alpha",
+    "saved": "intro\n\n# alpha\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-focused/heading-second-para.png"
+  },
+  "ordered-validword": {
+    "initial": "",
+    "input": "1. alpha",
+    "error": "TimeoutExpired(['osascript', '-e', 'tell application \"Typora\" to activate\\ndelay 0.15\\ntell application \"System Events\"\\nkey code 53\\n delay 0.15\\n keystroke \"s\" using command down\\n delay 0.55\\n\\nend tell'], 8)"
+  },
+  "quote-validword": {
+    "initial": "",
+    "input": "> alpha",
+    "error": "TimeoutExpired(['osascript', '-e', 'tell application \"Typora\" to activate\\ndelay 0.15\\ntell application \"System Events\"\\nkey code 53\\n delay 0.15\\n keystroke \"s\" using command down\\n delay 0.55\\n\\nend tell'], 8)"
+  },
+  "task-validword": {
+    "initial": "",
+    "input": "- [ ] alpha",
+    "error": "TimeoutExpired(['osascript', '-e', 'tell application \"Typora\" to activate\\ndelay 0.15\\ntell application \"System Events\"\\nkey code 53\\n delay 0.15\\n keystroke \"s\" using command down\\n delay 0.55\\n\\nend tell'], 8)"
+  },
+  "hr-after-paragraph": {
+    "initial": "intro\n\n",
+    "input": "---<enter>",
+    "saved": "intro\n\n---\n\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-focused/hr-after-paragraph.png"
+  },
+  "strike-slow": {
+    "initial": "",
+    "input": "~~strike~~ z",
+    "saved": "~~strike~~ z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-focused/strike-slow.png"
+  },
+  "math-simple": {
+    "initial": "",
+    "input": "$x$ z",
+    "saved": "$x$ z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-focused/math-simple.png"
+  },
+  "math-caret": {
+    "initial": "",
+    "input": "$x^2$ z",
+    "saved": "$x^2$ z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-focused/math-caret.png"
+  },
+  "image-inline": {
+    "initial": "",
+    "input": "![alt](img.png) z",
+    "saved": "![alt](img.png) z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-focused/image-inline.png"
+  },
+  "autopair-bracket": {
+    "initial": "",
+    "input": "[",
+    "saved": "[]",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-focused/autopair-bracket.png"
+  },
+  "autopair-paren": {
+    "initial": "",
+    "input": "(",
+    "saved": "()",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-focused/autopair-paren.png"
+  },
+  "autopair-star": {
+    "initial": "",
+    "input": "*",
+    "saved": "*",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-focused/autopair-star.png"
+  },
+  "autopair-dollar": {
+    "initial": "",
+    "input": "$",
+    "saved": "$",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-focused/autopair-dollar.png"
+  },
+  "autopair-backtick": {
+    "initial": "",
+    "input": "`",
+    "saved": "`",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-focused/autopair-backtick.png"
+  }
+}

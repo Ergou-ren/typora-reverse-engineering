@@ -1,0 +1,114 @@
+{
+  "block-h1": {
+    "input": "# abc",
+    "saved": "# abc",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots/block-h1.png"
+  },
+  "block-h2": {
+    "input": "## abc",
+    "saved": "## abc",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots/block-h2.png"
+  },
+  "block-h6": {
+    "input": "###### abc",
+    "saved": "###### abc",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots/block-h6.png"
+  },
+  "block-h7": {
+    "input": "####### abc",
+    "saved": "####### abc",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots/block-h7.png"
+  },
+  "block-ul-dash": {
+    "input": "- abc",
+    "saved": "- abc",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots/block-ul-dash.png"
+  },
+  "block-ul-star": {
+    "input": "* abc",
+    "saved": "* abc",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots/block-ul-star.png"
+  },
+  "block-ul-plus": {
+    "input": "+ abc",
+    "saved": "+ abc",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots/block-ul-plus.png"
+  },
+  "block-ol": {
+    "input": "1. abc",
+    "error": "TimeoutExpired(['osascript', '-e', 'tell application \"Typora\" to activate\\ndelay 0.15\\ntell application \"System Events\"\\nkeystroke \"s\" using command down\\n delay 0.45\\n\\nend tell'], 5)"
+  },
+  "block-quote": {
+    "input": "> abc",
+    "error": "TimeoutExpired(['osascript', '-e', 'tell application \"Typora\" to activate\\ndelay 0.15\\ntell application \"System Events\"\\nkeystroke \"s\" using command down\\n delay 0.45\\n\\nend tell'], 5)"
+  },
+  "block-hr": {
+    "input": "---\n",
+    "saved": "---\n\n---\n\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots/block-hr.png"
+  },
+  "block-codefence": {
+    "input": "```\nabc",
+    "saved": "```\nabc\n```\n\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots/block-codefence.png"
+  },
+  "block-math": {
+    "input": "$$\nx^2",
+    "saved": "$$\nx^2\n$$\n\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots/block-math.png"
+  },
+  "block-taskdash": {
+    "input": "- [ ] abc",
+    "error": "TimeoutExpired(['osascript', '-e', 'tell application \"Typora\" to activate\\ndelay 0.15\\ntell application \"System Events\"\\nkeystroke \"s\" using command down\\n delay 0.45\\n\\nend tell'], 5)"
+  },
+  "literal-taskbracket": {
+    "input": "[ ] abc",
+    "saved": "[ ] abc",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots/literal-taskbracket.png"
+  },
+  "inline-bold": {
+    "input": "**bold** z",
+    "saved": "**bold** z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots/inline-bold.png"
+  },
+  "inline-italic": {
+    "input": "*italic* z",
+    "saved": "*italic* z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots/inline-italic.png"
+  },
+  "inline-code": {
+    "input": "`code` z",
+    "saved": "`code` z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots/inline-code.png"
+  },
+  "inline-link": {
+    "input": "[link](https://example.com) z",
+    "saved": "[link](https://example.com) z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots/inline-link.png"
+  },
+  "inline-strike": {
+    "input": "~~strike~~ z",
+    "saved": "~strike~~ z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots/inline-strike.png"
+  },
+  "inline-highlight": {
+    "input": "==highlight== z",
+    "saved": "==highlight== z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots/inline-highlight.png"
+  },
+  "inline-math": {
+    "input": "$x^2$ z",
+    "saved": "$x^2$ z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots/inline-math.png"
+  },
+  "inline-subscript": {
+    "input": "H~2~O z",
+    "saved": "H~2~O z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots/inline-subscript.png"
+  },
+  "inline-superscript": {
+    "input": "X^2^ z",
+    "saved": "X^2^ z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots/inline-superscript.png"
+  }
+}

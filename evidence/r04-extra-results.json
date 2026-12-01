@@ -1,0 +1,86 @@
+{
+  "setext-h1": {
+    "initial": "title",
+    "input": "<enter>===<enter>",
+    "saved": "title\n\n===\n\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-extra/setext-h1.png"
+  },
+  "setext-h2": {
+    "initial": "title",
+    "input": "<enter>---<enter>",
+    "saved": "title\n\n---\n\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-extra/setext-h2.png"
+  },
+  "hr-at-document-start": {
+    "initial": "",
+    "input": "---<enter>",
+    "saved": "---\n\n---\n\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-extra/hr-at-document-start.png"
+  },
+  "table-pipes": {
+    "initial": "",
+    "input": "| A | B |<enter>| - | - |<enter>| x | y |",
+    "saved": "| A            | B    |\n| ------------ | ---- |\n| \\| - \\| - \\| |      |\n\n| x | y |",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-extra/table-pipes.png"
+  },
+  "table-no-leading-pipes": {
+    "initial": "",
+    "input": "A | B<enter>- | -<enter>x | y",
+    "saved": "A | B\n\n- | -\n- x | y",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-extra/table-no-leading-pipes.png"
+  },
+  "autolink": {
+    "initial": "",
+    "input": "https://example.com z",
+    "saved": "https://example.com z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-extra/autolink.png"
+  },
+  "emoji": {
+    "initial": "",
+    "input": ":smile: z",
+    "saved": ":smile: z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-extra/emoji.png"
+  },
+  "footnote-def": {
+    "initial": "",
+    "input": "[^1]: note<enter>",
+    "saved": "[^1]: note\n\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-extra/footnote-def.png"
+  },
+  "reference-def": {
+    "initial": "",
+    "input": "[id]: https://example.com<enter>",
+    "saved": "[id]: https://example.com\n\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-extra/reference-def.png"
+  },
+  "inline-footnote-ref": {
+    "initial": "",
+    "input": "text[^1] z",
+    "saved": "text[^1] z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-extra/inline-footnote-ref.png"
+  },
+  "escaped-emphasis": {
+    "initial": "",
+    "input": "\\*notitalic\\* z",
+    "saved": "\\*notitalic\\* z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-extra/escaped-emphasis.png"
+  },
+  "inline-bold-underscore": {
+    "initial": "",
+    "input": "__bold__ z",
+    "saved": "__bold__ z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-extra/inline-bold-underscore.png"
+  },
+  "inline-italic-underscore": {
+    "initial": "",
+    "input": "_italic_ z",
+    "saved": "_italic_ z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-extra/inline-italic-underscore.png"
+  },
+  "inline-nested-emphasis": {
+    "initial": "",
+    "input": "**bold *italic*** z",
+    "saved": "**bold *italic*** z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-extra/inline-nested-emphasis.png"
+  }
+}

@@ -1,0 +1,116 @@
+{
+  "heading-space": {
+    "initial": "",
+    "input": "# ",
+    "saved": "# ",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-featureson/heading-space.png"
+  },
+  "heading-normal": {
+    "initial": "",
+    "input": "# text",
+    "saved": "# text",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-featureson/heading-normal.png"
+  },
+  "heading-trailing-space": {
+    "initial": "",
+    "input": "# text ",
+    "saved": "# text ",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-featureson/heading-trailing-space.png"
+  },
+  "heading-enter": {
+    "initial": "",
+    "input": "# text<enter>",
+    "saved": "# text\n\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-featureson/heading-enter.png"
+  },
+  "ul-dash": {
+    "initial": "",
+    "input": "- text",
+    "saved": "- text",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-featureson/ul-dash.png"
+  },
+  "quote": {
+    "initial": "",
+    "input": "> text",
+    "saved": "> text",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-featureson/quote.png"
+  },
+  "ordered": {
+    "initial": "",
+    "input": "1. text",
+    "saved": "1. text",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-featureson/ordered.png"
+  },
+  "hr-after-paragraph": {
+    "initial": "intro\n\n",
+    "input": "---<enter>",
+    "saved": "intro\n\n---\n\n",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-featureson/hr-after-paragraph.png"
+  },
+  "inline-bold": {
+    "initial": "",
+    "input": "**bold** z",
+    "saved": "**bold** z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-featureson/inline-bold.png"
+  },
+  "inline-strike": {
+    "initial": "",
+    "input": "~~strike~~ z",
+    "saved": "~~strike~~ z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-featureson/inline-strike.png"
+  },
+  "inline-highlight": {
+    "initial": "",
+    "input": "==highlight== z",
+    "saved": "==highlight== z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-featureson/inline-highlight.png"
+  },
+  "inline-math": {
+    "initial": "",
+    "input": "$x$ z",
+    "saved": "$x$ z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-featureson/inline-math.png"
+  },
+  "inline-subscript": {
+    "initial": "",
+    "input": "H~2~O z",
+    "saved": "H~2~O z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-featureson/inline-subscript.png"
+  },
+  "inline-superscript": {
+    "initial": "",
+    "input": "X^2^ z",
+    "saved": "X^2^ z",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-featureson/inline-superscript.png"
+  },
+  "autopair-star": {
+    "initial": "",
+    "input": "*",
+    "saved": "*",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-featureson/autopair-star.png"
+  },
+  "autopair-dollar": {
+    "initial": "",
+    "input": "$",
+    "saved": "$$",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-featureson/autopair-dollar.png"
+  },
+  "autopair-backtick": {
+    "initial": "",
+    "input": "`",
+    "saved": "`",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-featureson/autopair-backtick.png"
+  },
+  "autopair-tilde": {
+    "initial": "",
+    "input": "~",
+    "saved": "~",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-featureson/autopair-tilde.png"
+  },
+  "autopair-equal": {
+    "initial": "",
+    "input": "=",
+    "saved": "=",
+    "screenshot": "/Users/devin/repos/typora-reverse-engineering/evidence/r04-screenshots-featureson/autopair-equal.png"
+  }
+}
