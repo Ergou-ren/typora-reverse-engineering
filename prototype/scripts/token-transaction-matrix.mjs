@@ -81,6 +81,20 @@ try {
   results.push({ id: 'type-strong-in-second-paragraph', ...(await snapshot()) })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('aa **bb**\n\nsecond [x](u)'))
+  await page.keyboard.press('Meta+V')
+  await page.waitForTimeout(400)
+  await page.evaluate(() => {
+    const view = window.__tokenSpikeView
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, 10)))
+    view.focus()
+  })
+  await page.keyboard.press('Delete')
+  await page.waitForTimeout(400)
+  results.push({ id: 'delete-across-paragraph-boundary', ...(await snapshot()) })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('**bold *it* end**'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(400)

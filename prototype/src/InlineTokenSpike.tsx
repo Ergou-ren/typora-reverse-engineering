@@ -10,7 +10,11 @@ export function InlineTokenSpike() {
   useEffect(() => {
     if (!hostRef.current) return
     const view = createSpikeEditor(hostRef.current, SPIKE_MARKDOWN, setSnapshot)
-    return () => view.destroy()
+    ;(window as unknown as { __tokenSpikeView?: unknown }).__tokenSpikeView = view
+    return () => {
+      delete (window as unknown as { __tokenSpikeView?: unknown }).__tokenSpikeView
+      view.destroy()
+    }
   }, [])
 
   return (

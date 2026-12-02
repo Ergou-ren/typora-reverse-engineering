@@ -90,6 +90,16 @@
     "code": 0
   },
   {
+    "id": "delete-across-paragraph-boundary",
+    "serialized": "aa **bb**second [x](u)",
+    "position": "10",
+    "syntaxNodes": 9,
+    "strong": 1,
+    "emphasis": 0,
+    "links": 1,
+    "code": 0
+  },
+  {
     "id": "paste-nested-emphasis-in-strong",
     "serialized": "**bold *it* end**",
     "position": "18",
