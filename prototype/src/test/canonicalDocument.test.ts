@@ -92,6 +92,20 @@ describe('canonical document identity tracker', () => {
     expect(result.stats.exact).toBe(false)
   })
 
+  it('falls back to semantic preservation when identity block counts cannot be validated', () => {
+    const one = paragraph('One')
+    const store = new CanonicalDocumentStore(initialMarkdown)
+    store.rebase(documentWith([one, paragraph('Two')]), initialMarkdown, initialSerializedMarkdown)
+
+    const result = store.serializeWithPreservation(
+      documentWith([one]),
+      'Zero\n\nOne\n\nTwo\n',
+    )
+    expect(result.mode).toBe('semantic-fallback')
+    expect(result.markdown).toBe('Zero\n\nOne\n\nTwo\n')
+    expect(result.stats.reusedBlocks).toBe(2)
+  })
+
   it('moves source blocks with their stable identity when reordered', () => {
     const one = paragraph('One')
     const two = paragraph('Two')

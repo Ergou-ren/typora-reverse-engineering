@@ -31,9 +31,9 @@ try {
   assert(heading?.includes('P0 structured Markdown prototype'), 'hybrid heading renders')
 
   await page.getByRole('button', { name: 'Source Mode' }).click()
-  await page.waitForSelector('.cm-editor', { timeout: 5_000 })
+  await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
   const initialSource = await page.evaluate(() =>
-    Array.from(document.querySelectorAll('.cm-line'))
+    Array.from(document.querySelectorAll('.source-editor .cm-line'))
       .map((line) => line.textContent)
       .join('\n'),
   )
@@ -42,7 +42,7 @@ try {
     'untouched setext heading survives hybrid serialization byte-for-byte',
   )
 
-  await page.locator('.cm-content').click()
+  await page.locator('.source-editor .cm-content').click()
   await page.keyboard.press('Control+End')
   await page.keyboard.type('\n\nsource-mode-probe')
   await page.getByRole('button', { name: 'Hybrid Mode' }).click()
@@ -71,25 +71,30 @@ try {
     undoRemovedSourceEdit,
     'hybrid undo removes the source-mode replace transaction',
   )
-  const fixtureUrl = new URL('../../fixtures/mode-sync-valid.md', import.meta.url)
-  const fixtureMarkdown = readFileSync(fixtureUrl, 'utf8')
-  await page.locator('input[type=file]').setInputFiles({
-    name: 'mode-sync-valid.md',
-    mimeType: 'text/markdown',
-    buffer: Buffer.from(fixtureMarkdown),
-  })
-  await page.waitForTimeout(900)
-  await page.getByRole('button', { name: 'Source Mode' }).click()
-  await page.waitForSelector('.cm-editor', { timeout: 5_000 })
-  const fixtureSource = await page.evaluate(() =>
-    Array.from(document.querySelectorAll('.cm-line'))
-      .map((line) => line.textContent)
-      .join('\n'),
-  )
-  assert(
-    fixtureSource === fixtureMarkdown,
-    'valid R03 fixture round-trips byte-for-byte without edits',
-  )
+  const roundTripCases = [
+    { name: 'mode-sync-valid.md', expectedReuse: '11/11' },
+    { name: 'mode-sync-malformed.md', expectedReuse: '6/6' },
+    { name: 'mode-sync-inline.md', expectedReuse: '5/5' },
+    { name: 'mode-sync-longline.md', expectedReuse: '1/1' },
+  ]
+
+  for (const roundTripCase of roundTripCases) {
+    const fixtureMarkdown = readFixture(roundTripCase.name)
+    await loadFixtureInFreshPage(page, url, roundTripCase.name, fixtureMarkdown)
+    await page.getByRole('button', { name: 'Source Mode' }).click()
+    await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
+    const fixtureSource = await readSourceText(page)
+    assert(
+      fixtureSource === fixtureMarkdown,
+      `${roundTripCase.name} round-trips byte-for-byte without edits`,
+    )
+    const untouchedInspector = await readInspectorText(page)
+    assert(
+      untouchedInspector.includes(`Reused source blocks${roundTripCase.expectedReuse}`) &&
+        untouchedInspector.includes('Preservation modeidentity'),
+      `${roundTripCase.name} initializes in identity preservation mode`,
+    )
+  }
 
   await page.goto(url, { waitUntil: 'networkidle' })
   await page.waitForSelector('.ProseMirror', { timeout: 10_000 })
@@ -108,6 +113,62 @@ try {
     'localized hybrid edit reuses six clean blocks through identity tracking',
   )
 
+  const editedFixtureCases = [
+    {
+      name: 'mode-sync-valid.md',
+      expectedReuse: '10/11',
+      unchangedSnippets: ['| - | - |', '![示例图片](assets/pixel.png)', '```python'],
+    },
+    {
+      name: 'mode-sync-malformed.md',
+      expectedReuse: '5/6',
+      unchangedSnippets: ['[unclosed link](docs/guide.md', '```python'],
+    },
+    {
+      name: 'mode-sync-inline.md',
+      expectedReuse: '4/5',
+      unchangedSnippets: [
+        'This is [a **bold** link](docs/guide.md) and `inline *code*`.',
+        '> quote with *italic*',
+      ],
+    },
+    {
+      name: 'mode-sync-longline.md',
+      expectedReuse: '0/1',
+      unchangedSnippets: [],
+    },
+  ]
+
+  for (const editCase of editedFixtureCases) {
+    const fixtureMarkdown = readFixture(editCase.name)
+    await loadFixtureInFreshPage(page, url, editCase.name, fixtureMarkdown)
+    await page.locator('.ProseMirror p').first().click()
+    await page.keyboard.type('X')
+    await page.waitForTimeout(800)
+    const editedInspector = await readInspectorText(page)
+    assert(
+      editedInspector.includes(`Reused source blocks${editCase.expectedReuse}`) &&
+        editedInspector.includes('Preservation modeidentity'),
+      `${editCase.name} keeps unchanged blocks clean after a localized edit`,
+    )
+
+    await page.getByRole('button', { name: 'Source Mode' }).click()
+    await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
+    const editedSource = await readSourceText(page)
+    for (const snippet of editCase.unchangedSnippets) {
+      assert(
+        editedSource.includes(snippet),
+        `${editCase.name} preserves an untouched source snippet after edit`,
+      )
+    }
+    if (!editCase.unchangedSnippets.length) {
+      assert(
+        editedSource.includes('X'),
+        `${editCase.name} exposes the single-block edit in source mode`,
+      )
+    }
+  }
+
   assert(
     browserErrors.length === 0,
     browserErrors.length ? `browser errors: ${browserErrors.join('; ')}` : 'no browser errors',
@@ -117,6 +178,38 @@ try {
 } finally {
   await browser?.close()
   await server.close()
+}
+
+function readFixture(name) {
+  return readFileSync(new URL(`../../fixtures/${name}`, import.meta.url), 'utf8')
+}
+
+async function loadFixtureInFreshPage(page, url, name, markdown) {
+  await page.goto(url, { waitUntil: 'networkidle' })
+  await page.waitForSelector('.ProseMirror', { timeout: 10_000 })
+  await page.waitForTimeout(500)
+  await page.locator('input[type=file]').setInputFiles({
+    name,
+    mimeType: 'text/markdown',
+    buffer: Buffer.from(markdown),
+  })
+  await page.waitForTimeout(1_000)
+}
+
+async function readSourceText(page) {
+  return page.evaluate(() =>
+    Array.from(document.querySelectorAll('.source-editor .cm-line'))
+      .map((line) => line.textContent)
+      .join('\n'),
+  )
+}
+
+async function readInspectorText(page) {
+  return page.evaluate(() =>
+    Array.from(document.querySelectorAll('.inspector dl div'))
+      .map((row) => row.textContent)
+      .join(' | '),
+  )
 }
 
 function assert(condition, message) {

@@ -6,7 +6,7 @@ This repository records externally observable behavior, interoperability require
 
 ## Current milestone
 
-Completed **R03: hybrid/source mode synchronization behavior**, **R04: input-time transformation rules**, **R05: caret/selection behavior rules**, **R06: undo/redo consistency rules**, **R09: table editing behavior**, **R10: image insertion/resource paths**, the first-pass clean-room document model design, a runnable **P0 structured-editor architecture prototype**, and **canonical block identity tracking** for transaction-aware source preservation.
+Completed **R03: hybrid/source mode synchronization behavior**, **R04: input-time transformation rules**, **R05: caret/selection behavior rules**, **R06: undo/redo consistency rules**, **R09: table editing behavior**, **R10: image insertion/resource paths**, the first-pass clean-room document model design, a runnable **P0 structured-editor architecture prototype**, canonical block identity tracking, and the first R03 round-trip regression matrix.
 
 Key artifacts:
 
@@ -26,6 +26,7 @@ Key artifacts:
 - [P0 editor prototype architecture assessment](docs/p0-editor-prototype.md)
 - [Source preservation adapter](docs/source-preservation-adapter.md)
 - [Canonical block identity and transaction-aware preservation](docs/canonical-block-identity.md)
+- [Round-trip regression matrix](docs/roundtrip-regression-matrix.md)
 - [Runnable P0 prototype](prototype/)
 - [Controlled Markdown fixtures](fixtures/)
 - [macOS controlled experiment harness](experiments/)
@@ -52,7 +53,7 @@ Key artifacts:
 - Tables are rectangular structured objects with per-column alignment metadata; structural row/column commands, row-major Tab navigation, end-of-table row creation, and pipe escaping are externally observable requirements.
 - Images are semantic expandable objects with distinct parse/resolution states; paste behavior differs for image data vs file references, and tested copy/move operations rewrite destinations to absolute paths.
 - The P0 prototype validates ProseMirror as a plausible structured canonical tree and demonstrates asymmetric source-local vs hybrid-global undo using a replace transaction.
-- Canonical block identity tracking now uses ProseMirror object identity as conservative stable block identity: a localized hybrid edit keeps unchanged top-level blocks clean and reuses their exact source slices, while semantic/LCS alignment remains a fallback.
+- Canonical block identity tracking now uses ProseMirror object identity as conservative stable block identity: untouched valid, malformed, inline, and long-line R03 fixtures round-trip byte-for-byte, and localized edits keep unrelated top-level blocks clean while semantic/LCS alignment remains a fallback.
 
 ## Repository layout
 

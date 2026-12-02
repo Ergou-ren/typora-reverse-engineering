@@ -69,10 +69,10 @@ The order check is necessary. Deleting or reordering blocks can leave every rema
 Current checks passed:
 
 ```text
-npm test       — 10/10 unit tests passed
+npm test       — 11/11 unit tests passed
 npm run lint   — passed
 npm run build  — passed
-npm run smoke  — passed
+npm run smoke  — passed, including the R03 fixture round-trip matrix
 ```
 
 Unit coverage includes:
@@ -81,7 +81,8 @@ Unit coverage includes:
 - localized edit: one replaced block dirty, one stable block clean;
 - insertion: inserted block dirty while surrounding stable blocks are reused;
 - deletion: the exact-source shortcut is not used merely because remaining blocks are clean;
-- reorder: source blocks move with their stable identity.
+- reorder: source blocks move with their stable identity;
+- fallback: an invalid identity/count mapping conservatively uses semantic/LCS preservation.
 
 Browser smoke coverage additionally validates the actual Milkdown/ProseMirror object-identity assumption. Typing into the first paragraph of the sample document yields:
 
@@ -108,4 +109,4 @@ This is the first prototype slice where preservation decisions are based on edit
 - runtime metadata carries stable block identity and exact source slices;
 - semantic/LCS alignment remains useful only when canonical identity cannot be validated.
 
-The next highest-value step is to test the full round-trip matrix against R03 fixtures and then extend identity below top-level blocks into list items, table rows/cells, and inline delimiter spans.
+The R03 fixture round-trip matrix is documented in [round-trip regression matrix](roundtrip-regression-matrix.md). The next highest-value step is to extend identity below top-level blocks into list items, table rows/cells, and inline delimiter spans.
