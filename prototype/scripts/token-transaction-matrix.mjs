@@ -44,7 +44,7 @@ async function setCaretInLeaf(leafIndex, contentOffset) {
     const view = window.__tokenSpikeView
     const leaves = []
     view.state.doc.descendants((node, pos) => {
-      if (node.type.name === 'paragraph') leaves.push({ node, pos })
+      if (node.type.name === 'paragraph' || node.type.name === 'tableCell') leaves.push({ node, pos })
       return true
     })
     const leaf = leaves[index]
@@ -411,6 +411,24 @@ try {
     selectedText: await page.evaluate(() => window.getSelection()?.toString() ?? ''),
     ...(await snapshot()),
   })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('| A | B | C |\n| - | - | - |\n| a1 | b1 | c1 |\n| a2 | b2 | c2 |'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  await setCaretInLeaf(4, 1)
+  await page.keyboard.press('Alt+Shift+ArrowRight')
+  await page.waitForTimeout(250)
+  results.push({ id: 'table-alt-shift-right-moves-column', ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('| A | B |\n| - | - |\n| r1x | r1y |\n| r2x | r2y |'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  await setCaretInLeaf(3, 1)
+  await page.keyboard.press('Alt+Shift+ArrowDown')
+  await page.waitForTimeout(250)
+  results.push({ id: 'table-alt-shift-down-moves-row', ...(await snapshot()) })
 
   await resetToEmpty()
   await page.keyboard.type('**incomplete', { delay: 60 })

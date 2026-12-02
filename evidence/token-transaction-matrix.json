@@ -502,6 +502,32 @@
     "code": 0
   },
   {
+    "id": "table-alt-shift-right-moves-column",
+    "serialized": "| B | A | C |\n| - | - | - |\n| b1 | a1 | c1 |\n| b2 | a2 | c2 |",
+    "position": "33",
+    "listGroups": 0,
+    "tables": 1,
+    "codeBlocks": 0,
+    "syntaxNodes": 4,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
+    "id": "table-alt-shift-down-moves-row",
+    "serialized": "| A | B |\n| - | - |\n| r2x | r2y |\n| r1x | r1y |",
+    "position": "34",
+    "listGroups": 0,
+    "tables": 1,
+    "codeBlocks": 0,
+    "syntaxNodes": 3,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "type-incomplete-strong-remains-literal",
     "serialized": "**incomplete",
     "position": "13",

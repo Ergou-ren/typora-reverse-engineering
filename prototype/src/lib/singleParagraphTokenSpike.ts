@@ -277,7 +277,7 @@ function parseSpikeBlockSource(source: string) {
 
   if (/^\s*\|.*\|\s*$/.test(source)) {
     const body = source.trim()
-    const isSeparator = body.split('|').slice(1, -1).every((cell) => /^\s*:?-{3,}:?\s*$/.test(cell))
+    const isSeparator = body.split('|').slice(1, -1).every((cell) => /^\s*:?-+:?\s*$/.test(cell))
     return { kind: isSeparator ? 'table-separator' : 'table-row', prefix: '', level: 0, marker: '', indent: 0, content: source }
   }
 
@@ -656,7 +656,7 @@ function isCanonicalTableLine(line: string) {
 function isCanonicalTableSeparator(line: string) {
   if (!isCanonicalTableLine(line)) return false
   const body = line.trim()
-  return body.split('|').slice(1, -1).every((cell) => /^\s*:?-{3,}:?\s*$/.test(cell))
+  return body.split('|').slice(1, -1).every((cell) => /^\s*:?-+:?\s*$/.test(cell))
 }
 
 interface TableCellRange {
@@ -701,6 +701,71 @@ function tableContextAt(source: string, sourceOffset: number) {
   let cellIndex = cells.findIndex((cell) => localOffset >= Math.max(0, cell.start - 1) && localOffset <= cell.end + 1)
   if (cellIndex < 0) cellIndex = Math.max(0, Math.min(cells.length - 1, cells.findIndex((cell) => localOffset < cell.start)))
   return { lines, lineIndex, rowIndexes, cells, cellIndex }
+}
+
+function splitPipeRowCells(line: string) {
+  const pipes: number[] = []
+  for (let index = 0; index < line.length; index += 1) {
+    if (line[index] === '|' && line[index - 1] !== '\\') pipes.push(index)
+  }
+  if (pipes.length < 2) return [line.trim()]
+  const cells: string[] = []
+  for (let index = 0; index < pipes.length - 1; index += 1) {
+    cells.push(line.slice(pipes[index] + 1, pipes[index + 1]).trim())
+  }
+  return cells
+}
+
+function formatPipeRow(cells: string[]) {
+  return `| ${cells.join(' | ')} |`
+}
+
+function transformTableAt(source: string, sourceOffset: number, command: 'row-up' | 'row-down' | 'column-left' | 'column-right') {
+  const context = tableContextAt(source, sourceOffset)
+  if (!context) return null
+  const { lines } = context
+  const rowOrder = context.rowIndexes.indexOf(context.lineIndex)
+  const targetColumn = command === 'column-left' ? context.cellIndex - 1 : command === 'column-right' ? context.cellIndex + 1 : context.cellIndex
+  if ((command === 'column-left' || command === 'column-right') && (targetColumn < 0 || targetColumn >= context.cells.length)) return null
+  if ((command === 'row-up' || command === 'row-down') && rowOrder <= 0) return null
+  if (command === 'row-down' && rowOrder >= context.rowIndexes.length - 1) return null
+
+  const groupStart = context.rowIndexes[0] === undefined ? context.lineIndex : (() => {
+    let index = context.lineIndex
+    while (index > 0 && isCanonicalTableLine(lines[index - 1].text)) index -= 1
+    return index
+  })()
+  let groupEnd = context.lineIndex
+  while (groupEnd + 1 < lines.length && isCanonicalTableLine(lines[groupEnd + 1].text)) groupEnd += 1
+
+  const tableLines = lines.slice(groupStart, groupEnd + 1).map((line) => line.text)
+  if (command === 'row-up' || command === 'row-down') {
+    const targetOrder = rowOrder + (command === 'row-up' ? -1 : 1)
+    const currentTableIndex = context.lineIndex - groupStart
+    const targetTableIndex = context.rowIndexes[targetOrder] - groupStart
+    ;[tableLines[currentTableIndex], tableLines[targetTableIndex]] = [tableLines[targetTableIndex], tableLines[currentTableIndex]]
+  } else {
+    for (let index = 0; index < tableLines.length; index += 1) {
+      const cells = splitPipeRowCells(tableLines[index])
+      while (cells.length < context.cells.length) cells.push('')
+      ;[cells[context.cellIndex], cells[targetColumn]] = [cells[targetColumn], cells[context.cellIndex]]
+      tableLines[index] = formatPipeRow(cells)
+    }
+  }
+
+  const replacement = tableLines.join('\n')
+  const start = lines[groupStart].start
+  const end = lines[groupEnd].end
+  const caretRowLineIndex = command === 'row-up'
+    ? context.rowIndexes[rowOrder - 1] - groupStart
+    : command === 'row-down'
+      ? context.rowIndexes[rowOrder + 1] - groupStart
+      : context.lineIndex - groupStart
+  let caretLineOffset = 0
+  for (let index = 0; index < caretRowLineIndex; index += 1) caretLineOffset += tableLines[index].length + 1
+  const caretRanges = tableCellRanges(tableLines[caretRowLineIndex])
+  const caretCell = caretRanges[Math.min(targetColumn, caretRanges.length - 1)]
+  return { start, end, text: replacement, caret: start + caretLineOffset + caretCell.start }
 }
 
 function createCanonicalTypingPlugin(getSource: () => string, setSource: (source: string) => void) {
@@ -764,6 +829,26 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         return true
       },
       handleKeyDown(view, event) {
+        const tableCommand = (event.altKey && event.shiftKey) || (event.metaKey && event.ctrlKey)
+          ? event.key === 'ArrowUp'
+            ? 'row-up' as const
+            : event.key === 'ArrowDown'
+              ? 'row-down' as const
+              : event.key === 'ArrowLeft'
+                ? 'column-left' as const
+                : event.key === 'ArrowRight'
+                  ? 'column-right' as const
+                  : null
+          : null
+        if (tableCommand) {
+          const source = getSource()
+          const sourceOffset = sourceOffsetFromPosition(view.state.doc, view.state.selection.from)
+          const transform = transformTableAt(source, sourceOffset, tableCommand)
+          if (!transform) return false
+          replaceCanonicalRange(view, transform.start, transform.end, transform.text, transform.caret)
+          return true
+        }
+
         if (event.metaKey || event.ctrlKey || event.altKey) return false
 
         if (event.key === 'Tab') {
