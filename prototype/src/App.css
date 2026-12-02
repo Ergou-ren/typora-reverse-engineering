@@ -340,11 +340,11 @@ button.primary:hover {
 .md-syntax-node {
   color: transparent;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.88em;
+  font-size: 0;
   font-style: normal;
   font-weight: 400;
   text-decoration: none;
-  opacity: 0.78;
+  opacity: 0;
   user-select: none;
 }
 
