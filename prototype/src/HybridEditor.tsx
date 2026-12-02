@@ -8,6 +8,7 @@ import '@milkdown/crepe/theme/frame.css'
 
 export interface HybridEditorHandle {
   getMarkdown: () => string
+  getDocument: () => ProseMirrorNode | null
   getDocumentJson: () => unknown
   replaceMarkdown: (markdown: string) => void
   focus: () => void
@@ -17,6 +18,7 @@ interface HybridEditorProps {
   initialMarkdown: string
   onMarkdownChange: (markdown: string) => void
   onDocumentChange?: (documentJson: unknown) => void
+  onReady?: () => void
   ref: React.Ref<HybridEditorHandle>
 }
 
@@ -24,21 +26,29 @@ export function HybridEditor({
   initialMarkdown,
   onMarkdownChange,
   onDocumentChange,
+  onReady,
   ref,
 }: HybridEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const crepeRef = useRef<Crepe | null>(null)
   const onMarkdownChangeRef = useRef(onMarkdownChange)
   const onDocumentChangeRef = useRef(onDocumentChange)
+  const onReadyRef = useRef(onReady)
   const initialMarkdownRef = useRef(initialMarkdown)
 
   useEffect(() => {
     onMarkdownChangeRef.current = onMarkdownChange
     onDocumentChangeRef.current = onDocumentChange
-  }, [onMarkdownChange, onDocumentChange])
+    onReadyRef.current = onReady
+  }, [onMarkdownChange, onDocumentChange, onReady])
 
   useImperativeHandle(ref, () => ({
     getMarkdown: () => crepeRef.current?.getMarkdown() ?? initialMarkdownRef.current,
+    getDocument: () => {
+      const crepe = crepeRef.current
+      if (!crepe) return null
+      return crepe.editor.action((ctx) => ctx.get(editorViewCtx).state.doc)
+    },
     getDocumentJson: () => {
       const crepe = crepeRef.current
       if (!crepe) return null
@@ -77,7 +87,10 @@ export function HybridEditor({
 
     let cancelled = false
     void crepe.create().then(() => {
-      if (!cancelled) crepeRef.current = crepe
+      if (!cancelled) {
+        crepeRef.current = crepe
+        onReadyRef.current?.()
+      }
     })
 
     return () => {

@@ -1,5 +1,7 @@
 # Source preservation adapter — first canonical-model implementation
 
+> Status note (2026-12-02): this document describes the original semantic/LCS bridge. It is now the fallback path inside the canonical identity tracker documented in [canonical block identity and transaction-aware preservation](canonical-block-identity.md).
+
 Date: 2026-12-01  
 Implementation: `prototype/src/lib/sourcePreservation.ts`  
 Tests: `prototype/src/test/sourcePreservation.test.ts`, `prototype/scripts/smoke-test.mjs`

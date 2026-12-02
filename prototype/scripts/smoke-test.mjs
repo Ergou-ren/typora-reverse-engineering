@@ -91,6 +91,23 @@ try {
     'valid R03 fixture round-trips byte-for-byte without edits',
   )
 
+  await page.goto(url, { waitUntil: 'networkidle' })
+  await page.waitForSelector('.ProseMirror', { timeout: 10_000 })
+  await page.waitForTimeout(700)
+  await page.locator('.ProseMirror p').first().click()
+  await page.keyboard.type('X')
+  await page.waitForTimeout(700)
+  const localizedInspector = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('.inspector dl div'))
+      .map((row) => row.textContent)
+      .join(' | '),
+  )
+  assert(
+    localizedInspector.includes('Reused source blocks6/7') &&
+      localizedInspector.includes('Preservation modeidentity'),
+    'localized hybrid edit reuses six clean blocks through identity tracking',
+  )
+
   assert(
     browserErrors.length === 0,
     browserErrors.length ? `browser errors: ${browserErrors.join('; ')}` : 'no browser errors',
