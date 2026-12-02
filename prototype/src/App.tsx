@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { workspaceModules, type WorkspaceModuleId } from './lib/workspaceModules'
 import { moduleRenderers } from './modules/moduleRenderers'
-import { WorkspaceServicesProvider, useWorkspaceServices } from './lib/workspaceServices'
+import { WorkspaceModuleServicesProvider, WorkspaceServicesProvider, useWorkspaceServices } from './lib/workspaceServices'
 import './App.css'
 
 function CommandPalette({ activeModule, onActivateModule, open, onClose }: {
@@ -92,14 +92,20 @@ export default function App() {
         const Component = renderer.component
         return (
           <div key={moduleId} className={activeModule === moduleId ? 'workspace-module-instance' : 'workspace-module-instance module-inactive'}>
-            <Component />
+            <WorkspaceModuleServicesProvider moduleId={moduleId as WorkspaceModuleId} contract={renderer.runtime}>
+              <Component />
+            </WorkspaceModuleServicesProvider>
           </div>
         )
       })}
 
       {activeRenderer?.runtime.lifecycle !== 'persistent' ? (
         <main className="workspace inspector-hidden">
-          {activeRenderer ? <activeRenderer.component /> : null}
+          {activeRenderer ? (
+            <WorkspaceModuleServicesProvider moduleId={activeModule} contract={activeRenderer.runtime}>
+              <activeRenderer.component />
+            </WorkspaceModuleServicesProvider>
+          ) : null}
           {!activeRenderer ? (
             <section className="module-placeholder">
               <h2>{activeModuleDefinition.title}</h2>

@@ -137,3 +137,15 @@ Contract semantics:
 - **requiredServices** is a minimal dependency declaration for future permission gating, dependency injection, dynamic plugins, and module isolation.
 
 This is still static built-in registration. It does not yet implement dynamic plugin loading, per-service permission prompts, lifecycle hooks such as suspend/resume, or runtime revocation of services.
+
+
+## Module-scoped service injection milestone
+
+Workspace services are now scoped before reaching module renderers:
+
+- `WorkspaceModuleServicesProvider` wraps each module instance using its runtime contract.
+- Services not declared in `requiredServices` are omitted from that module's context.
+- Command registration/execution is namespace-enforced at runtime: a module cannot register or execute commands outside its own `${moduleId}.` namespace through the scoped service.
+- Storage is transparently namespaced under `workspace.module.${moduleId}.` while preserving legacy unprefixed reads for existing prototype data.
+
+The workbench shell itself still uses unscoped services because it orchestrates cross-module navigation and the command palette. File services are exposed only when required but are not yet permission-partitioned per module beyond the desktop-shell grant model.

@@ -1,5 +1,5 @@
-import { createContext, useContext, type ReactNode } from 'react'
-import type { WorkspaceCommandId } from './workspaceModules'
+import { createContext, useContext, useMemo, type ReactNode } from 'react'
+import type { WorkspaceCommandId, WorkspaceModuleId, WorkspaceModuleRuntimeContract } from './workspaceModules'
 import { createWorkspaceFileService, type WorkspaceFileService } from './workspaceFileService'
 
 export interface WorkspaceStorage {
@@ -75,10 +75,63 @@ export const defaultWorkspaceServices: WorkspaceServices = {
   files: createWorkspaceFileService(),
 }
 
+
+function assertModuleCommand(moduleId: WorkspaceModuleId, id: WorkspaceCommandId) {
+  if (!id.startsWith(`${moduleId}.`)) throw new Error(`command ${id} is outside module namespace ${moduleId}`)
+}
+
+export function scopeWorkspaceServices(
+  services: WorkspaceServices,
+  moduleId: WorkspaceModuleId,
+  contract: WorkspaceModuleRuntimeContract,
+): WorkspaceServices {
+  const scoped: Partial<WorkspaceServices> = {}
+
+  if (contract.requiredServices.includes('storage')) {
+    const prefix = `workspace.module.${moduleId}.`
+    scoped.storage = {
+      getItem: async (key) => await services.storage.getItem(`${prefix}${key}`) ?? await services.storage.getItem(key),
+      setItem: (key, value) => services.storage.setItem(`${prefix}${key}`, value),
+      removeItem: async (key) => {
+        await services.storage.removeItem(`${prefix}${key}`)
+        await services.storage.removeItem(key)
+      },
+    }
+  }
+
+  if (contract.requiredServices.includes('commands')) {
+    scoped.commands = {
+      register: (id, handler) => {
+        assertModuleCommand(moduleId, id)
+        return services.commands.register(id, handler)
+      },
+      execute: async (id, payload) => {
+        assertModuleCommand(moduleId, id)
+        return services.commands.execute(id, payload)
+      },
+    }
+  }
+
+  if (contract.requiredServices.includes('files')) scoped.files = services.files
+
+  return Object.freeze(scoped as WorkspaceServices)
+}
+
 const WorkspaceServicesContext = createContext<WorkspaceServices>(defaultWorkspaceServices)
 
 export function WorkspaceServicesProvider({ children, services = defaultWorkspaceServices }: { children: ReactNode; services?: WorkspaceServices }) {
   return <WorkspaceServicesContext.Provider value={services}>{children}</WorkspaceServicesContext.Provider>
+}
+
+
+export function WorkspaceModuleServicesProvider({ moduleId, contract, children }: {
+  moduleId: WorkspaceModuleId
+  contract: WorkspaceModuleRuntimeContract
+  children: ReactNode
+}) {
+  const services = useWorkspaceServices()
+  const scopedServices = useMemo(() => scopeWorkspaceServices(services, moduleId, contract), [services, moduleId, contract])
+  return <WorkspaceServicesContext.Provider value={scopedServices}>{children}</WorkspaceServicesContext.Provider>
 }
 
 export function useWorkspaceServices() {
