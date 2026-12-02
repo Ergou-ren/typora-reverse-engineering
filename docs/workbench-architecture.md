@@ -65,3 +65,15 @@ Markdown has now also been moved into an independently owned module shape: `prot
 - architecture inspector/debug spike surface.
 
 The workbench shell keeps the Markdown module mounted while hidden so editor state survives switching to another module and back. This is an intentional workspace-state policy, though future large modules may need explicit activation/suspension lifecycle hooks.
+
+
+## Generic renderer registry milestone
+
+`prototype/src/modules/moduleRenderers.tsx` now owns the mapping from module ids to renderer components and lifecycle policy. The workbench shell no longer imports Markdown/Todo components directly or hard-codes module-specific render branches. Renderers can be marked persistent (stay mounted while hidden) or lazy (mount only when active).
+
+Current policies:
+
+- Markdown: persistent, because editor/document state should survive module switching.
+- Todo: lazy, because its durable state is already persisted in storage and remounting is cheap.
+
+This is still a static in-code registry, not a dynamic plugin loader. The next boundary should be module capability/command contracts and workspace service injection.

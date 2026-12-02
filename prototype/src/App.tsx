@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { workspaceModules, type WorkspaceModuleId } from './lib/workspaceModules'
-import { MarkdownModule } from './modules/MarkdownModule'
-import { TodoModule } from './modules/TodoModule'
+import { moduleRenderers } from './modules/moduleRenderers'
 import './App.css'
 
 export default function App() {
   const [activeModule, setActiveModule] = useState<WorkspaceModuleId>('markdown')
   const activeModuleDefinition = workspaceModules.find((module) => module.id === activeModule) ?? workspaceModules[0]
+  const activeRenderer = moduleRenderers[activeModule]
+  const persistentRenderers = Object.entries(moduleRenderers).filter(([, renderer]) => renderer?.persistent)
 
   return (
     <div className="app-shell">
@@ -24,19 +25,26 @@ export default function App() {
         ))}
       </nav>
 
-      <div className={activeModule === 'markdown' ? 'workspace-module-instance' : 'workspace-module-instance module-inactive'}>
-        <MarkdownModule />
-      </div>
+      {persistentRenderers.map(([moduleId, renderer]) => {
+        if (!renderer) return null
+        const Component = renderer.component
+        return (
+          <div key={moduleId} className={activeModule === moduleId ? 'workspace-module-instance' : 'workspace-module-instance module-inactive'}>
+            <Component />
+          </div>
+        )
+      })}
 
-      {activeModule !== 'markdown' ? (
+      {!activeRenderer?.persistent ? (
         <main className="workspace inspector-hidden">
-          {activeModule === 'todo' ? <TodoModule /> : (
+          {activeRenderer && !activeRenderer.persistent ? <activeRenderer.component /> : null}
+          {!activeRenderer ? (
             <section className="module-placeholder">
               <h2>{activeModuleDefinition.title}</h2>
               <p>{activeModuleDefinition.description}</p>
               <p className="muted">Planned capabilities: {activeModuleDefinition.capabilities.join(', ')}</p>
             </section>
-          )}
+          ) : null}
         </main>
       ) : null}
     </div>
