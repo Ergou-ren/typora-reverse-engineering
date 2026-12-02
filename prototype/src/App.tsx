@@ -4,6 +4,7 @@ import { InlineTokenSpike } from './InlineTokenSpike'
 import { SourceEditor } from './SourceEditor'
 import { TokenHybridEditor } from './TokenHybridEditor'
 import { registerImageResource, setImageAssetPersister } from './lib/singleParagraphTokenSpike'
+import { workspaceModules, type WorkspaceModuleId } from './lib/workspaceModules'
 import {
   CanonicalDocumentStore,
   type CanonicalSerializationResult,
@@ -152,6 +153,7 @@ export default function App() {
   const [fileModifiedAt, setFileModifiedAt] = useState<number | null>(null)
   const [externalFile, setExternalFile] = useState<{ name: string; lastModified: number; markdown: string } | null>(null)
   const [showInspector, setShowInspector] = useState(false)
+  const [activeModule, setActiveModule] = useState<WorkspaceModuleId>('markdown')
   const [assetsDirectoryName, setAssetsDirectoryName] = useState<string | null>(null)
 
   const hybridRef = useRef<HybridEditorHandle | null>(null)
@@ -584,6 +586,21 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      <nav className="module-strip" aria-label="Workspace modules">
+        {workspaceModules.map((module) => (
+          <button
+            key={module.id}
+            type="button"
+            disabled={module.status !== 'active'}
+            className={activeModule === module.id ? 'module-option active' : 'module-option'}
+            title={`${module.description} — ${module.capabilities.join(', ')}`}
+            onClick={() => setActiveModule(module.id)}
+          >
+            {module.title}
+          </button>
+        ))}
+      </nav>
 
       <main className={showInspector ? 'workspace' : 'workspace inspector-hidden'}>
         <section className="editor-column">

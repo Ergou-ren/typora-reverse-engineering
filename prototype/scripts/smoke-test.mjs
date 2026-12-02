@@ -27,6 +27,12 @@ try {
   await page.goto(url, { waitUntil: 'networkidle' })
   await page.waitForSelector('.editor-column .ProseMirror', { timeout: 10_000 })
 
+  assert(
+    await page.locator('.module-strip button', { hasText: 'Markdown' }).count() === 1 &&
+      await page.locator('.module-strip button', { hasText: 'Terminal' }).isDisabled(),
+    'workspace module strip exposes Markdown as active and future modules as planned',
+  )
+
   const heading = await page.locator('.editor-column .ProseMirror h1').first().textContent()
   assert(heading?.includes('P0 structured Markdown prototype'), 'hybrid heading renders')
 

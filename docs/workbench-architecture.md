@@ -38,3 +38,10 @@ This is not a permanent exclusion of Tauri or a native shell. Re-evaluate if bin
 2. Constrain filesystem IPC to user-selected document/assets roots.
 3. Introduce an explicit workspace/module registry instead of hard-coding future modules into the editor app.
 4. Keep Markdown editing as the first module while preserving browser-based automation for the editor core.
+
+
+## Implemented module-registry seed
+
+`prototype/src/lib/workspaceModules.ts` now defines the first explicit workbench module registry. Markdown is the only active module; Calendar, Todo, Terminal, and Remote are declared as planned modules with capabilities. The current horizontal module strip is intentionally a navigation placeholder, not the final workspace layout.
+
+The next architectural milestone should replace hard-coded editor ownership in `App.tsx` with module activation/rendering boundaries, so future modules can be added without modifying the Markdown editor internals.

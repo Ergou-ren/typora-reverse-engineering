@@ -758,3 +758,31 @@ button.primary:hover {
   top: 0;
   margin-left: 0;
 }
+
+.module-strip {
+  display: flex;
+  gap: 6px;
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 0 24px 8px;
+}
+
+.module-strip .module-option {
+  padding: 6px 10px;
+  border: 1px solid #d5cec1;
+  border-radius: 999px;
+  background: white;
+  color: #5f594f;
+  font-size: 12px;
+}
+
+.module-strip .module-option.active {
+  border-color: #393443;
+  background: #393443;
+  color: white;
+}
+
+.module-strip .module-option:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
