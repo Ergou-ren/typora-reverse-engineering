@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest'
+import { InlineTokenModel } from '../lib/inlineTokenModel'
+
+describe('InlineTokenModel', () => {
+  it('keeps strong delimiters as logical source positions while collapsing them visually', () => {
+    const model = new InlineTokenModel('aa **bb** cc')
+
+    expect(model.serializeSource()).toBe('aa **bb** cc')
+    expect(model.renderCollapsed()).toBe('aa bb cc')
+    expect(model.logicalPositionsForVisualOffset(3).map((position) => position.sourceOffset)).toEqual([3, 4, 5])
+    expect(model.visualOffsetAt(3)).toBe(3)
+    expect(model.visualOffsetAt(4)).toBe(3)
+    expect(model.visualOffsetAt(5)).toBe(3)
+    expect(model.visualOffsetAt(6)).toBe(4)
+  })
+
+  it('models right-arrow movement as one source stop per character, including delimiters', () => {
+    const model = new InlineTokenModel('aa **bb** cc')
+    let position = 0
+    const stops = [position]
+
+    for (let index = 0; index < 12; index += 1) {
+      position = model.moveRight(position)
+      stops.push(position)
+    }
+
+    expect(stops).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+    expect(model.positionAt(3).nextHidden).toBe(true)
+    expect(model.positionAt(4).previousHidden).toBe(true)
+    expect(model.positionAt(8).previousHidden).toBe(true)
+  })
+
+  it('expands only the active strong construct without changing source serialization', () => {
+    const model = new InlineTokenModel('aa **bb** cc')
+    const active = model.activeConstructsAt(5)
+
+    expect(active).toHaveLength(1)
+    expect(model.renderExpanded(active)).toBe('aa **bb** cc')
+    expect(model.renderCollapsed()).toBe('aa bb cc')
+    expect(model.serializeSource()).toBe('aa **bb** cc')
+  })
+
+  it('models link brackets and destination as hidden logical positions', () => {
+    const model = new InlineTokenModel('[x](u)')
+
+    expect(model.renderCollapsed()).toBe('x')
+    expect(model.logicalPositionsForVisualOffset(0).map((position) => position.sourceOffset)).toEqual([0, 1])
+    expect(model.logicalPositionsForVisualOffset(1).map((position) => position.sourceOffset)).toEqual([2, 3, 4, 5, 6])
+    const active = model.activeConstructsAt(4)
+    expect(model.renderExpanded(active)).toBe('[x](u)')
+  })
+
+  it('models inline code backticks as hidden logical positions', () => {
+    const model = new InlineTokenModel('a `bc` d')
+
+    expect(model.renderCollapsed()).toBe('a bc d')
+    expect(model.visualOffsetAt(2)).toBe(2)
+    expect(model.visualOffsetAt(3)).toBe(2)
+    expect(model.activeConstructsAt(3)).toHaveLength(1)
+    expect(model.renderExpanded(model.activeConstructsAt(3))).toBe('a `bc` d')
+  })
+
+  it('treats malformed inline syntax as ordinary visible text', () => {
+    const model = new InlineTokenModel('aa **bb cc [x](u v)')
+
+    expect(model.constructs).toEqual([])
+    expect(model.renderCollapsed()).toBe('aa **bb cc [x](u v)')
+    expect(model.serializeSource()).toBe('aa **bb cc [x](u v)')
+  })
+})

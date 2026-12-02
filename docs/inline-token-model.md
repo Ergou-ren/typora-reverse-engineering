@@ -1,0 +1,132 @@
+# Inline token document model proof of concept
+
+Date: 2026-12-02
+Status: standalone proof of concept implemented and tested; not yet integrated into the Milkdown editor document tree
+
+## Purpose
+
+R05 showed that Typora caret movement cannot be modeled with visible-character offsets. Inline Markdown delimiters and link metadata are real logical caret stops even though they are hidden when the construct is inactive.
+
+This document defines the first clean-room inline-token model that can represent those positions explicitly.
+
+## Core design
+
+Represent inline source as a sequence of per-character units:
+
+```ts
+interface InlineUnit {
+  char: string
+  visibleWhenCollapsed: boolean
+  constructIds: string[]
+  roles: InlineUnitRole[]
+}
+```
+
+Examples:
+
+- In `**bold**`, the two opening `*` characters and two closing `*` characters are units with `visibleWhenCollapsed=false`.
+- The letters `bold` are visible units belonging to the same strong construct.
+- In `[x](u)`, `[`, `]`, `(`, `u`, and `)` are hidden units belonging to the link construct; only `x` is visible when collapsed.
+
+The model has two coordinates:
+
+- `sourceOffset`: logical caret position in the tokenized inline source;
+- `visualOffset`: collapsed visual position derived by counting only visible units.
+
+Because every source character is represented as a unit, hidden delimiter characters are real logical stops. Moving right is therefore a simple logical step through source positions, while rendering decides which units are visible.
+
+## Important rendering insight
+
+The model does not require invisible positions to remain invisible while the caret is inside them.
+
+Typora-like behavior can be reproduced by keeping delimiter units in the document position model at all times, hiding them only while their construct is inactive. As soon as the caret enters the construct, the active construct expands and its delimiter units become visible. This means caret movement through delimiters can use real positions rather than key-event hacks.
+
+## Implemented proof of concept
+
+Implemented in `prototype/src/lib/inlineTokenModel.ts`.
+
+Current supported constructs:
+
+- strong: `**text**`
+- emphasis: `*text*`
+- inline code: `` `text` ``
+- simple links: `[label](destination)`
+
+Malformed or incomplete syntax remains ordinary visible text.
+
+Implemented operations:
+
+- tokenize inline Markdown into visible/hidden per-character units;
+- preserve exact inline source serialization;
+- derive collapsed visual text;
+- map `sourceOffset` to `visualOffset`;
+- enumerate all logical source positions that collapse to one visual offset;
+- move left/right through every logical source stop;
+- identify active construct IDs at a logical position;
+- render an expanded view containing hidden metadata only for active constructs.
+
+## Validation
+
+Unit tests in `prototype/src/test/inlineTokenModel.test.ts` verify the R05-critical examples:
+
+### Strong example: `aa **bb** cc`
+
+- collapsed rendering is `aa bb cc`;
+- source serialization remains exactly `aa **bb** cc`;
+- visual offset 3 corresponds to logical source offsets `[3, 4, 5]` because the two `*` delimiter positions collapse to the same visual coordinate;
+- right movement visits every source stop `0…12`, including delimiter positions;
+- expanding the active construct renders `aa **bb** cc` without mutating serialized source.
+
+### Link example: `[x](u)`
+
+- collapsed rendering is `x`;
+- brackets, parentheses, and destination are hidden logical positions;
+- expanding the active link renders `[x](u)`.
+
+### Inline code example: ``a `bc` d``
+
+- collapsed rendering is `a bc d`;
+- both backticks are hidden logical positions;
+- active expansion restores ``a `bc` d``.
+
+### Malformed example
+
+`aa **bb cc [x](u v)` remains literal visible text because it has no valid closing strong delimiter and the link destination contains whitespace.
+
+Current verification: 17/17 unit tests pass.
+
+## Why this is not integrated into Milkdown yet
+
+Milkdown currently represents bold/emphasis/code/link as ProseMirror marks. Marks describe formatting ranges but do not create document positions for delimiter characters. CSS-generated delimiter text also cannot create caret positions.
+
+To integrate this model faithfully, the editor needs real inline syntax positions in the document tree. A likely ProseMirror integration is:
+
+1. add an inline `mdSyntax` node type, probably atom-like and usually one source character per node;
+2. convert parsed inline constructs into visible text plus syntax nodes;
+3. hide syntax nodes when their construct is inactive and reveal them when active;
+4. ensure Markdown serialization treats syntax nodes as metadata rather than duplicating delimiters already implied by marks, or replace mark-driven serialization for these constructs;
+5. make deletion/editing rules treat delimiter pairs and their construct as a semantic unit where necessary;
+6. verify R05 arrow-key movement, active expansion, and source/hybrid position mapping.
+
+This is a schema-level migration, not a small decoration patch. Naively inserting syntax nodes into the existing Milkdown document would affect undo transactions, input rules, deletion behavior, copy/paste, and Markdown serialization. Therefore the current proof intentionally stays standalone until the integration contract is clearer.
+
+## Architectural consequence
+
+This milestone strengthens the earlier conclusion: Milkdown/Crepe is useful for validating the broad structured-editor architecture, but Typora-like caret fidelity probably requires either:
+
+- a custom ProseMirror inline schema/input/serialization layer replacing parts of Milkdown; or
+- a custom canonical inline model with a thinner ProseMirror rendering adapter.
+
+The second option is cleaner conceptually but requires more editor infrastructure. The first option is more incremental and should be prototyped next.
+
+## Recommended next milestone
+
+Build a **single-paragraph integration spike** rather than rewriting the whole editor:
+
+- support only plain paragraphs containing simple strong/emphasis/inline-code/link constructs;
+- introduce real syntax nodes for those constructs;
+- verify arrow-key stops and active expansion in the browser;
+- verify source serialization does not duplicate delimiters;
+- explicitly document transaction/undo/deletion problems discovered by the spike.
+
+If that spike succeeds, generalize it to nested inline constructs and multiple paragraphs. If it fails cleanly, use the failure evidence to decide whether to keep Milkdown only as a block editor and own the inline editing layer directly.
