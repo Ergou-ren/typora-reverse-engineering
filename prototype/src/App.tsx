@@ -51,11 +51,29 @@ function CommandPalette({ activeModule, onActivateModule, open, onClose }: {
   )
 }
 
-export default function App() {
+function WorkbenchShell() {
+  const { storage } = useWorkspaceServices()
   const [activeModule, setActiveModule] = useState<WorkspaceModuleId>('markdown')
+  const [layoutLoaded, setLayoutLoaded] = useState(false)
   const activeModuleDefinition = workspaceModules.find((module) => module.id === activeModule) ?? workspaceModules[0]
   const activeRenderer = moduleRenderers[activeModule]
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    void storage.getItem('workspace.shell.activeModule').then((storedModule) => {
+      if (!cancelled && workspaceModules.some((module) => module.id === storedModule)) {
+        setActiveModule(storedModule as WorkspaceModuleId)
+      }
+    }).finally(() => {
+      if (!cancelled) setLayoutLoaded(true)
+    })
+    return () => { cancelled = true }
+  }, [storage])
+
+  useEffect(() => {
+    if (layoutLoaded) void storage.setItem('workspace.shell.activeModule', activeModule)
+  }, [activeModule, layoutLoaded, storage])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -71,7 +89,6 @@ export default function App() {
   const persistentRenderers = Object.entries(moduleRenderers).filter(([, renderer]) => renderer?.runtime.lifecycle === 'persistent')
 
   return (
-    <WorkspaceServicesProvider>
       <div className="app-shell">
       <nav className="module-strip workbench-strip" aria-label="Workspace modules">
         {workspaceModules.map((module) => (
@@ -117,6 +134,13 @@ export default function App() {
       ) : null}
         <CommandPalette activeModule={activeModule} onActivateModule={setActiveModule} open={commandPaletteOpen} onClose={() => setCommandPaletteOpen(false)} />
       </div>
+  )
+}
+
+export default function App() {
+  return (
+    <WorkspaceServicesProvider>
+      <WorkbenchShell />
     </WorkspaceServicesProvider>
   )
 }

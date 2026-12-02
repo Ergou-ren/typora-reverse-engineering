@@ -45,7 +45,10 @@ try {
   await page.locator('.command-list button', { hasText: 'Switch to Markdown' }).click()
   await page.waitForTimeout(200)
 
-  await page.evaluate(() => window.localStorage.removeItem('workbench.todo-items.v1'))
+  await page.evaluate(() => {
+    window.localStorage.removeItem('workbench.todo-items.v1')
+    window.localStorage.removeItem('workspace.module.todo.workbench.todo-items.v1')
+  })
   await page.locator('.module-strip button', { hasText: 'Todo' }).click()
   await page.locator('.todo-add input').fill('ship workbench module')
   await page.locator('.todo-add button').click()
@@ -56,6 +59,10 @@ try {
   )
   await page.reload({ waitUntil: 'networkidle' })
   await page.waitForSelector('.module-strip', { timeout: 10_000 })
+  assert(
+    await page.locator('.todo-module').isVisible(),
+    'workspace shell restores the active module across reload',
+  )
   await page.locator('.module-strip button', { hasText: 'Todo' }).click()
   assert(
     (await page.locator('.todo-list li').first().textContent())?.includes('ship workbench module'),

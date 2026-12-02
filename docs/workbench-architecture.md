@@ -149,3 +149,10 @@ Workspace services are now scoped before reaching module renderers:
 - Storage is transparently namespaced under `workspace.module.${moduleId}.` while preserving legacy unprefixed reads for existing prototype data.
 
 The workbench shell itself still uses unscoped services because it orchestrates cross-module navigation and the command palette. File services are exposed only when required but are not yet permission-partitioned per module beyond the desktop-shell grant model.
+
+
+## Workspace shell layout persistence milestone
+
+The workbench shell now persists the active module through the workspace storage service under `workspace.shell.activeModule`. Browser development uses `localStorage`; Electron persists through the main-process workspace storage file. Reloading the app restores the previously active module, and smoke coverage verifies this while also confirming Markdown remains persistent when mounted.
+
+The shell implementation was split so `App` owns service provisioning and `WorkbenchShell` consumes workspace services. This keeps platform state restoration behind the same service boundary rather than direct browser storage access.
