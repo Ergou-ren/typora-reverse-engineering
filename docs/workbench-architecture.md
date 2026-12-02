@@ -51,4 +51,17 @@ The first activation boundary is now implemented: all registry modules are selec
 
 The Todo module is now a real independently owned React module under `prototype/src/modules/TodoModule.tsx`, rather than only a registry label. It supports adding, completing, deleting, and localStorage persistence across reloads. This is intentionally a minimal vertical slice: it proves that non-editor workbench modules can be activated without entangling them in the Markdown editor state.
 
-Future work should generalize persistence behind workspace storage/service adapters and move Markdown into the same independently owned module shape.
+Markdown has now also been moved into an independently owned module shape: `prototype/src/modules/MarkdownModule.tsx` owns the Markdown document state, file lifecycle, editor projections, assets integration, and debug inspector. `prototype/src/App.tsx` is now a much smaller workbench shell responsible for module activation. Future work should generalize renderer registration and persistence behind workspace storage/service adapters.
+
+
+## Markdown module extraction milestone
+
+`MarkdownModule` now owns its own document lifecycle instead of being embedded directly in the workbench shell:
+
+- Markdown document/open/save/save-as/external-change state;
+- hybrid/source/legacy projection state;
+- token-authoritative editor integration;
+- image assets directory selection and persistence;
+- architecture inspector/debug spike surface.
+
+The workbench shell keeps the Markdown module mounted while hidden so editor state survives switching to another module and back. This is an intentional workspace-state policy, though future large modules may need explicit activation/suspension lifecycle hooks.
