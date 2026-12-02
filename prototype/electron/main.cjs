@@ -2,6 +2,41 @@ const { app, BrowserWindow, dialog, ipcMain } = require('electron')
 const fs = require('node:fs/promises')
 const path = require('node:path')
 
+
+const grantedFiles = new Set()
+const grantedDirectories = new Set()
+
+function normalizePath(filePath) {
+  return path.resolve(String(filePath))
+}
+
+function grantFile(filePath) {
+  grantedFiles.add(normalizePath(filePath))
+}
+
+function grantDirectory(directoryPath) {
+  grantedDirectories.add(normalizePath(directoryPath))
+}
+
+function isPathInside(filePath, directoryPath) {
+  const relative = path.relative(directoryPath, filePath)
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
+}
+
+function assertFileAccess(filePath) {
+  const normalized = normalizePath(filePath)
+  if (!grantedFiles.has(normalized)) throw new Error(`file access not granted: ${normalized}`)
+  return normalized
+}
+
+function assertDirectoryFileAccess(filePath) {
+  const normalized = normalizePath(filePath)
+  for (const directory of grantedDirectories) {
+    if (isPathInside(normalized, directory)) return normalized
+  }
+  throw new Error(`directory file access not granted: ${normalized}`)
+}
+
 function createWindow() {
   const window = new BrowserWindow({
     width: 1180,
@@ -65,15 +100,17 @@ ipcMain.handle('desktop:open-markdown', async (event) => {
     filters: [{ name: 'Markdown', extensions: ['md', 'markdown', 'txt'] }],
   })
   if (result.canceled || !result.filePaths[0]) return null
+  grantFile(result.filePaths[0])
   return readTextResult(result.filePaths[0])
 })
 
-ipcMain.handle('desktop:read-markdown', async (_event, filePath) => readTextResult(filePath))
+ipcMain.handle('desktop:read-markdown', async (_event, filePath) => readTextResult(assertFileAccess(filePath)))
 
 ipcMain.handle('desktop:write-markdown', async (_event, filePath, content) => {
-  await fs.writeFile(filePath, content, 'utf8')
-  const stat = await fs.stat(filePath)
-  return { path: filePath, name: path.basename(filePath), modifiedAt: stat.mtimeMs }
+  const normalized = assertFileAccess(filePath)
+  await fs.writeFile(normalized, content, 'utf8')
+  const stat = await fs.stat(normalized)
+  return { path: normalized, name: path.basename(normalized), modifiedAt: stat.mtimeMs }
 })
 
 ipcMain.handle('desktop:save-markdown-as', async (event, suggestedName, content) => {
@@ -82,25 +119,30 @@ ipcMain.handle('desktop:save-markdown-as', async (event, suggestedName, content)
     filters: [{ name: 'Markdown', extensions: ['md'] }],
   })
   if (result.canceled || !result.filePath) return null
-  await fs.writeFile(result.filePath, content, 'utf8')
-  const stat = await fs.stat(result.filePath)
-  return { path: result.filePath, name: path.basename(result.filePath), modifiedAt: stat.mtimeMs }
+  const normalized = normalizePath(result.filePath)
+  grantFile(normalized)
+  await fs.writeFile(normalized, content, 'utf8')
+  const stat = await fs.stat(normalized)
+  return { path: normalized, name: path.basename(normalized), modifiedAt: stat.mtimeMs }
 })
 
 ipcMain.handle('desktop:choose-assets-directory', async (event) => {
   const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), { properties: ['openDirectory', 'createDirectory'] })
   if (result.canceled || !result.filePaths[0]) return null
-  return { path: result.filePaths[0], name: path.basename(result.filePaths[0]) }
+  const normalized = normalizePath(result.filePaths[0])
+  grantDirectory(normalized)
+  return { path: normalized, name: path.basename(normalized) }
 })
 
 ipcMain.handle('desktop:write-binary-file', async (_event, filePath, bytes) => {
-  await fs.mkdir(path.dirname(filePath), { recursive: true })
-  await fs.writeFile(filePath, Buffer.from(bytes))
-  return { path: filePath, name: path.basename(filePath) }
+  const normalized = assertDirectoryFileAccess(filePath)
+  await fs.mkdir(path.dirname(normalized), { recursive: true })
+  await fs.writeFile(normalized, Buffer.from(bytes))
+  return { path: normalized, name: path.basename(normalized) }
 })
 
 ipcMain.handle('desktop:read-binary-file', async (_event, filePath) => {
-  const bytes = await fs.readFile(filePath)
+  const bytes = await fs.readFile(assertDirectoryFileAccess(filePath))
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
 })
 

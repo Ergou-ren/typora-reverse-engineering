@@ -29,7 +29,7 @@ Implemented in `electron/main.cjs` and exposed through `electron/preload.cjs`:
 
 The renderer now detects `window.desktopShell`; in Electron it uses these IPC adapters instead of Chromium File System Access. Browser fallback behavior remains available for development and automated smoke tests.
 
-Security note: the first IPC adapter intentionally keeps `nodeIntegration` disabled and `contextIsolation` enabled, but the exposed filesystem surface is still broader than a production app should allow. A later milestone should constrain reads/writes to user-selected document paths and assets roots.
+Security note: the IPC adapter keeps `nodeIntegration` disabled and `contextIsolation` enabled. Filesystem access is now constrained in the main process: Markdown files must come from an explicit open/save dialog grant, and binary assets must stay inside explicitly selected assets directories. This is still a prototype permission model and does not yet handle symlink races, revocation, or per-module capabilities.
 
 ## Current limitations
 
@@ -39,4 +39,4 @@ Security note: the first IPC adapter intentionally keeps `nodeIntegration` disab
 
 ## Next step
 
-Implement desktop-native open-at-launch/drop-file workflows and path-constrained filesystem permissions, then add app icon/signing/notarization and `.dmg` distribution.
+Implement desktop-native open-at-launch/drop-file workflows, then add app icon/signing/notarization and `.dmg` distribution. Continue hardening filesystem permissions with symlink/race resistance and per-module grants.
