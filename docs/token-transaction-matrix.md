@@ -46,3 +46,9 @@ Implement explicit history-aware normalization in the isolated editor and test t
 5. caret stays within valid logical positions after every undo/redo.
 
 Paste and selection-across-delimiter behavior remain untested.
+
+## Follow-up experiment: input-rule transformation attempt
+
+A short implementation attempt tried to avoid append-only normalization by transforming complete typed constructs through ProseMirror input rules. This exposed another blocker: strong/emphasis delimiter ambiguity. In `**xy**`, the first closing `*` can prematurely complete an emphasis-shaped substring before the second closing `*` arrives. A naive input-rule implementation produced object-placeholder text and incorrect emphasis structure, so the experimental code was reverted rather than committed.
+
+Conclusion: typed transformations cannot be implemented as simple independent regex input rules. They need delimiter-run-aware parsing with lookahead/rewrite semantics, or a transaction pipeline that understands `**` as a delimiter run rather than two independent `*` tokens.
