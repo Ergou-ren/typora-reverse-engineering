@@ -10,6 +10,7 @@ import {
   markdownLinkInputRule,
 } from './lib/inputTransformations'
 import { activeInlineExpansionPlugin } from './lib/inlineExpansion'
+import { typoraTableKeymap } from './lib/tableBehavior'
 import '@milkdown/crepe/theme/common/style.css'
 import '@milkdown/crepe/theme/frame.css'
 
@@ -89,6 +90,7 @@ export function HybridEditor({
       insertImageInputRule,
       markdownLinkInputRule,
       activeInlineExpansionPlugin,
+      ...typoraTableKeymap,
     ])
     crepe.editor.config((ctx) => {
       ctx.update(remarkStringifyOptionsCtx, (options) => ({

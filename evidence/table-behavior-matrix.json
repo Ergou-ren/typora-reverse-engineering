@@ -1,0 +1,62 @@
+[
+  {
+    "id": "initial-table",
+    "rows": 4,
+    "cells": 8,
+    "selection": {
+      "text": "",
+      "collapsed": true,
+      "inTable": false
+    }
+  },
+  {
+    "id": "tab-moves-next-cell",
+    "rows": 4,
+    "cells": 8,
+    "selection": {
+      "text": "P0 status",
+      "collapsed": false,
+      "inTable": true
+    }
+  },
+  {
+    "id": "shift-tab-moves-previous-cell",
+    "rows": 4,
+    "cells": 8,
+    "selection": {
+      "text": "Capability",
+      "collapsed": false,
+      "inTable": true
+    }
+  },
+  {
+    "id": "tab-at-end-adds-row",
+    "rows": 5,
+    "cells": 10,
+    "selection": {
+      "text": "",
+      "collapsed": true,
+      "inTable": true
+    }
+  },
+  {
+    "id": "enter-moves-same-column-next-row",
+    "rows": 4,
+    "cells": 8,
+    "selection": {
+      "text": "Source projection",
+      "collapsed": false,
+      "inTable": true
+    }
+  },
+  {
+    "id": "enter-at-last-row-exits-table",
+    "rows": 4,
+    "cells": 8,
+    "selection": {
+      "text": "",
+      "collapsed": true,
+      "inTable": false
+    }
+  }
+]
