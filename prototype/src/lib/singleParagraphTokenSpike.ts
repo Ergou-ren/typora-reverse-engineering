@@ -25,9 +25,26 @@ export const spikeSchema = new Schema({
       toDOM: () => ['div', { class: 'token-spike-code-block' }, 0],
     },
     table: {
-      content: 'paragraph+',
+      content: '(tableRow|paragraph)+',
       group: 'block',
       toDOM: () => ['div', { class: 'token-spike-table' }, 0],
+    },
+    tableRow: {
+      content: 'tableCell+',
+      group: 'block',
+      attrs: { suffix: { default: '' } },
+      toDOM: () => ['div', { class: 'token-spike-table-row' }, 0],
+    },
+    tableCell: {
+      content: 'inline*',
+      group: 'block',
+      attrs: {
+        prefix: { default: '' },
+        trailing: { default: '' },
+        suffix: { default: '' },
+        cellIndex: { default: 0 },
+      },
+      toDOM: (node) => ['span', { class: 'token-spike-table-cell', 'data-cell-index': node.attrs.cellIndex }, 0],
     },
     paragraph: {
       content: 'inline*',
@@ -94,9 +111,9 @@ export const spikeSchema = new Schema({
       attrs: { constructId: { default: null } },
       toDOM: () => ['code', 0],
     },
-    tableCell: {
+    tableCellSegment: {
       attrs: { cellIndex: { default: 0 } },
-      toDOM: (mark) => ['span', { class: 'token-spike-table-cell', 'data-cell-index': mark.attrs.cellIndex }, 0],
+      toDOM: (mark) => ['span', { class: 'token-spike-table-cell-segment', 'data-cell-index': mark.attrs.cellIndex }, 0],
     },
     image: {
       attrs: { constructId: { default: null }, src: { default: '' } },
@@ -164,6 +181,49 @@ function inlineNodesFromMarkdown(markdown: string, idPrefix: string) {
   return inlineNodes
 }
 
+function tableCellNodesFromRow(source: string, lineSuffix: string, idPrefix: string) {
+  const pipeIndexes: number[] = []
+  for (let index = 0; index < source.length; index += 1) {
+    if (source[index] === '|' && source[index - 1] !== '\\') pipeIndexes.push(index)
+  }
+  if (pipeIndexes.length < 2) {
+    return [spikeSchema.nodes.tableCell.create(
+      { prefix: '', trailing: '', suffix: lineSuffix, cellIndex: 0 },
+      inlineNodesFromMarkdown(source, `${idPrefix}c0-`),
+    )]
+  }
+
+  const firstPipe = pipeIndexes[0]
+  const lastPipe = pipeIndexes[pipeIndexes.length - 1]
+  const beforeFirstPipe = source.slice(0, firstPipe)
+  const afterLastPipe = source.slice(lastPipe + 1)
+  const cells: ProseMirrorNode[] = []
+
+  for (let index = 0; index < pipeIndexes.length - 1; index += 1) {
+    const raw = source.slice(pipeIndexes[index] + 1, pipeIndexes[index + 1])
+    const whitespaceOnly = /^\s*$/.test(raw)
+    const leading = whitespaceOnly ? '' : raw.match(/^\s*/)?.[0] ?? ''
+    const trailingWhitespace = raw.match(/\s*$/)?.[0] ?? ''
+    const content = raw.slice(leading.length, raw.length - trailingWhitespace.length)
+    const isLast = index === pipeIndexes.length - 2
+    cells.push(spikeSchema.nodes.tableCell.create(
+      {
+        prefix: `${index === 0 ? beforeFirstPipe : ''}|${leading}`,
+        trailing: `${trailingWhitespace}${isLast ? `|${afterLastPipe}` : ''}`,
+        suffix: isLast ? lineSuffix : '',
+        cellIndex: index,
+      },
+      inlineNodesFromMarkdown(content, `${idPrefix}c${index}-`),
+    ))
+  }
+
+  return cells
+}
+
+function tableRowNodeFromSource(source: string, lineSuffix: string, idPrefix: string) {
+  return spikeSchema.nodes.tableRow.create({ suffix: lineSuffix }, tableCellNodesFromRow(source, lineSuffix, idPrefix))
+}
+
 function inlineNodesFromTableRow(source: string, idPrefix: string) {
   const nodes: ProseMirrorNode[] = []
   let segment = ''
@@ -180,7 +240,7 @@ function inlineNodesFromTableRow(source: string, idPrefix: string) {
 
   function flushSegment() {
     if (!segment) return
-    const mark = spikeSchema.marks.tableCell.create({ cellIndex })
+    const mark = spikeSchema.marks.tableCellSegment.create({ cellIndex })
     for (const node of inlineNodesFromMarkdown(segment, `${idPrefix}t${segmentIndex}-`)) {
       nodes.push(node.isText ? node.mark([...node.marks, mark]) : node)
     }
@@ -357,9 +417,13 @@ export function spikeDocumentFromMarkdown(markdown: string) {
       )
     }
 
+    if (block.kind === 'table-row') {
+      return tableRowNodeFromSource(block.content, lineBlock.suffix, `p${index}-`)
+    }
+
     return spikeSchema.nodes.paragraph.create(
       { kind: block.kind, prefix: block.prefix, level: block.level, suffix: lineBlock.suffix, marker: block.marker, indent: block.indent },
-      block.kind === 'table-row' || block.kind === 'table-separator'
+      block.kind === 'table-separator'
         ? inlineNodesFromTableRow(block.content, `p${index}-`)
         : inlineNodesFromMarkdown(block.content, `p${index}-`),
     )
@@ -392,7 +456,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
     const kind = node.attrs.kind
     const isListItem = kind === 'list-item' || kind === 'ordered-list-item' || kind === 'task-list-item'
     const isCodeLine = kind === 'code-fence' || kind === 'code-line'
-    const isTableRow = kind === 'table-row' || kind === 'table-separator'
+    const isTableRow = node.type.name === 'tableRow' || kind === 'table-separator'
 
     if (isListItem) {
       flushCode()
@@ -514,7 +578,7 @@ function documentStructureFingerprint(doc: ProseMirrorNode) {
 
 function forEachSpikeLeaf(doc: ProseMirrorNode, callback: (block: ProseMirrorNode, position: number) => void) {
   doc.descendants((node, pos) => {
-    if (node.type.name !== 'paragraph') return true
+    if (node.type.name !== 'paragraph' && node.type.name !== 'tableCell') return true
     callback(node, pos)
     return false
   })
@@ -784,7 +848,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         if (start === end && event.key === 'Backspace' && view.state.selection.empty) {
           const { $from } = view.state.selection
           const prefix = $from.parent.attrs.prefix ?? ''
-          if (prefix && view.state.selection.from === $from.start()) {
+          if ($from.parent.type.name === 'paragraph' && prefix && view.state.selection.from === $from.start()) {
             const leadingSpaces = prefix.match(/^ */)?.[0].length ?? 0
             if (leadingSpaces) {
               const indentWidth = Math.min(2, leadingSpaces)
@@ -860,7 +924,7 @@ function serializeSpikeBlock(block: ProseMirrorNode) {
     else if (node.isText) output += node.text
     return true
   })
-  return output
+  return output + (block.attrs.trailing ?? '')
 }
 
 export function serializeSpikeDocument(doc: ProseMirrorNode) {
