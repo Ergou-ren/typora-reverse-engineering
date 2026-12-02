@@ -1,0 +1,40 @@
+# All-in-one workbench architecture direction
+
+Date: 2026-12-02
+Status: product-direction milestone
+
+## Product direction
+
+The Typora-derived project is not intended to remain only a Markdown editor. The user-facing long-term target is an all-in-one workbench that may include modules such as:
+
+- Markdown/document editing;
+- calendar;
+- todo/task list;
+- integrated terminal;
+- remote connections/SSH-style workflows;
+- future user-defined modules.
+
+Typora compatibility remains the first editing baseline, not the final product boundary.
+
+## Architectural implication
+
+Because the target is a workbench, the architecture should avoid making the Markdown editor own the whole application. Recommended layers:
+
+1. **Document/editor core** — token-authoritative Markdown model, serialization, undo, structured editing behavior.
+2. **Desktop shell** — Electron for the current iteration; owns windows, native menus, dialogs, filesystem permissions, process lifecycle.
+3. **Workspace/module runtime** — independent modules such as editor, calendar, todo, terminal, remote connections; each module owns its state and UI surface.
+4. **Service adapters** — filesystem, network, shell/terminal, remote transport, credential storage, indexing/search.
+5. **Plugin boundary** — stable APIs for module registration, commands, workspace layout, shared documents, events, and permissions.
+
+## Why Electron remains the pragmatic first shell
+
+Typora itself uses a native/WebKit hybrid rather than Electron, but the target product is broader than Typora. Electron is currently the fastest path because it reuses the existing React/TypeScript/ProseMirror codebase and provides convenient access to Node ecosystems useful for terminal emulation, remote connections, filesystem operations, packaging, and future plugins.
+
+This is not a permanent exclusion of Tauri or a native shell. Re-evaluate if binary size, memory use, security constraints, or native-platform fidelity become more important than development speed and ecosystem access.
+
+## Near-term sequencing
+
+1. Package a runnable unsigned macOS `.app`.
+2. Constrain filesystem IPC to user-selected document/assets roots.
+3. Introduce an explicit workspace/module registry instead of hard-coding future modules into the editor app.
+4. Keep Markdown editing as the first module while preserving browser-based automation for the editor core.

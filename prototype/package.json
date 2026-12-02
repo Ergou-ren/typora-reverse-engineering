@@ -13,7 +13,9 @@
     "test:table": "node scripts/table-behavior-matrix.mjs",
     "test:token-integration": "node scripts/token-projection-integration.mjs",
     "app": "npm run build && electron .",
-    "app:dev": "VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron ."
+    "app:dev": "VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .",
+    "dist:mac": "npm run build && electron-builder --mac dir",
+    "dist:mac:dmg": "npm run build && electron-builder --mac dmg"
   },
   "dependencies": {
     "@codemirror/lang-markdown": "^6.5.3",
@@ -33,11 +35,30 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "electron": "^45.6.0",
+    "electron-builder": "^26.0.12",
     "oxlint": "^1.94.0",
     "playwright-core": "^1.65.1",
     "typescript": "~7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
   },
-  "main": "electron/main.cjs"
+  "main": "electron/main.cjs",
+  "build": {
+    "appId": "com.devin.typora-clone-prototype",
+    "productName": "Typora Clone Prototype",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        "dir"
+      ]
+    }
+  }
 }

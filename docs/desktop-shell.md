@@ -33,10 +33,10 @@ Security note: the first IPC adapter intentionally keeps `nodeIntegration` disab
 
 ## Current limitations
 
-- No signed/notarized `.app` or `.dmg` packaging yet.
+- `.app` packaging now works locally through `npm run dist:mac`; output is unsigned and not yet notarized/distributed as `.dmg`.
 - No native menu, document icons, recent files, drag-to-window open, or macOS window lifecycle polish yet.
 - Electron is a pragmatic shell, not a claim that Typora itself is Electron-based; the reverse-engineering evidence already indicates Typora uses a different native/WebKit hybrid architecture.
 
 ## Next step
 
-Package a distributable unsigned `.app`, then implement desktop-native open-at-launch/drop-file workflows and path-constrained filesystem permissions.
+Implement desktop-native open-at-launch/drop-file workflows and path-constrained filesystem permissions, then add app icon/signing/notarization and `.dmg` distribution.
