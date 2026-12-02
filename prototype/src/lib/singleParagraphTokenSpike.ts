@@ -38,6 +38,7 @@ export const spikeSchema = new Schema({
       toDOM: (node) => {
         if (node.attrs.kind === 'table-row') return ['div', { class: 'token-spike-table-row' }, 0]
         if (node.attrs.kind === 'table-separator') return ['div', { class: 'token-spike-table-separator' }, 0]
+        if (node.attrs.kind === 'setext-underline') return ['div', { class: 'token-spike-setext-underline' }, 0]
         if (node.attrs.kind === 'code-fence') return ['div', { class: 'token-spike-code-fence', 'data-marker': node.attrs.marker }, 0]
         if (node.attrs.kind === 'code-line') return ['div', { class: 'token-spike-code-line' }, 0]
         if (node.attrs.kind === 'heading') {
@@ -286,6 +287,30 @@ export function spikeDocumentFromMarkdown(markdown: string) {
     }
 
     const block = parseSpikeBlockSource(lineBlock.source)
+    const previousLine = index > 0 ? blocks[index - 1] : null
+    const nextLine = index + 1 < blocks.length ? blocks[index + 1] : null
+    const isUnderline = /^(=+|-+)[\t ]*$/.test(lineBlock.source)
+    const previousIsPlain = previousLine
+      && previousLine.suffix === '\n'
+      && parseSpikeBlockSource(previousLine.source).kind === 'paragraph'
+      && previousLine.source.trim().length > 0
+    if (isUnderline && previousIsPlain) {
+      return spikeSchema.nodes.paragraph.create(
+        { kind: 'setext-underline', prefix: lineBlock.source, level: lineBlock.source.trimStart().startsWith('=') ? 1 : 2, suffix: lineBlock.suffix, marker: '', indent: 0 },
+        [],
+      )
+    }
+
+    const nextIsUnderline = nextLine
+      && lineBlock.suffix === '\n'
+      && /^(=+|-+)[\t ]*$/.test(nextLine.source)
+    if (block.kind === 'paragraph' && lineBlock.source.trim().length > 0 && nextIsUnderline) {
+      return spikeSchema.nodes.paragraph.create(
+        { kind: 'heading', prefix: '', level: nextLine.source.trimStart().startsWith('=') ? 1 : 2, suffix: lineBlock.suffix, marker: '', indent: 0 },
+        inlineNodesFromMarkdown(lineBlock.source, `p${index}-`),
+      )
+    }
+
     return spikeSchema.nodes.paragraph.create(
       { kind: block.kind, prefix: block.prefix, level: block.level, suffix: lineBlock.suffix, marker: block.marker, indent: block.indent },
       block.kind === 'table-row' || block.kind === 'table-separator'

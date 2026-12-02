@@ -78,6 +78,20 @@ try {
   results.push({ id: 'type-complete-link', ...(await snapshot()) })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('Title\n=====\n\nSub\n---\n\nplain\n\n---\n'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-setext-headings',
+    ...(await snapshot({
+      h1Text: await editor().locator('h1').allTextContents(),
+      h2Text: await editor().locator('h2').allTextContents(),
+      setextUnderlines: await count('.token-spike-setext-underline'),
+      thematicBreaks: await count('hr'),
+    })),
+  })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('pre **bold** [x](u) post'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(400)

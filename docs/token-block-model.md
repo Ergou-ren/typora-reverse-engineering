@@ -41,7 +41,7 @@ This confirms that the token-authoritative editor can represent block structure 
 - Plain multi-line paragraphs are still represented as separate line blocks. The parser is line-oriented rather than a complete Markdown block parser.
 - The schema uses one ProseMirror paragraph node type with structural attributes and dynamic rendering. This is deliberate spike simplification, not the final document schema.
 - Lists are flattened line items, not nested list trees.
-- Setext headings, grouped table editing/commands, grouped/nested list-tree rendering, and grouped code-block rendering/editing are not implemented yet.
+- Grouped table editing/commands, grouped/nested list-tree rendering, and grouped code-block rendering/editing are not implemented yet.
 - Typing `# ` now remains literal until Enter, matching the reverse-engineered delayed-heading rule. This is implemented by direct canonical/plain-text insertion for non-trigger characters plus structural rebuild on Enter; see `typed-heading-remains-literal-before-enter` and `typed-heading-converts-on-enter`.
 
 
@@ -67,3 +67,6 @@ Block-tree update (first grouping milestone): consecutive list-item lines are no
 
 
 Table-wrapper update: contiguous pipe-table row and separator lines are grouped under a real ProseMirror `table` wrapper. This does not yet implement a rectangular cell grid in the schema—rows remain leaf line nodes—but wrapper-aware serialization and source mapping preserve exact canonical Markdown, and Tab/Enter row-major navigation still passes after wrapper positions were introduced.
+
+
+Setext-heading update: adjacent `Title`/`=====` and `Sub`/`---` line pairs are interpreted as level-one/two headings while preserving both source lines exactly. The underline is represented as a metadata-only leaf row with zero visual weight, and a `---` line following a blank line still parses as a thematic break. `paste-setext-headings` verifies exact round-trip, heading rendering, metadata rows, and HR disambiguation.

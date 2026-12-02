@@ -473,6 +473,14 @@ button.primary:hover {
   content: '☑';
 }
 
+.token-spike-editor .token-spike-setext-underline {
+  height: 0.28em;
+  overflow: hidden;
+  border-bottom: 1px solid transparent;
+  opacity: 0;
+  user-select: none;
+}
+
 .token-spike-editor .token-spike-thematic-break {
   border: 0;
   border-top: 1px solid #d8d4cc;
