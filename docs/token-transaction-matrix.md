@@ -1,0 +1,48 @@
+# Token editor multi-edit transaction matrix
+
+Date: 2026-12-02
+Status: first controlled transaction matrix completed on the isolated single-paragraph token editor
+
+Evidence: `evidence/token-transaction-matrix.json`  
+Runner: `prototype/scripts/token-transaction-matrix.mjs`
+
+## Results
+
+| Case | Observed result | Interpretation |
+|---|---|---|
+| select all + delete | empty paragraph, 0 syntax nodes | raw deletion works |
+| undo clear | exact initial fixture restored, 11 syntax nodes | structural restoration through undo works |
+| type `**xy**` | exact serialized source, 4 syntax nodes, one strong element | complete strong input retokenizes into syntax-node structure |
+| type `[z](w)` | exact serialized source, 5 syntax nodes, one link element | complete simple link input retokenizes |
+| type `**incomplete` | remains literal, 0 syntax nodes | incomplete constructs are not forced into structure |
+| undo once after typed `**xy**` | serialized `**xy*`, emphasis structure survives | undo granularity is wrong: it removes one typed character/step rather than the grouped typed sequence |
+
+## Key findings
+
+1. **The token-authoritative retokenization loop works for typed input.** Complete strong/link syntax becomes real syntax nodes; incomplete syntax remains literal.
+2. **The first serious production blocker is undo grouping.** Because normalization replaces the paragraph after each input transaction, browser/ProseMirror history does not merge adjacent typing into the behavior observed in Typora. One undo after `**xy**` produced `**xy*` rather than removing a coherent input unit.
+3. **Malformed intermediate states are structurally meaningful.** `**xy*` is not just text in the current model: it can retokenize into emphasis plus literal syntax, matching the deletion rules but making undo semantics more complex.
+4. **Caret restoration is approximate.** One observed undo restoration left the reported position at 0, outside the normal editable paragraph start; caret mapping needs explicit clamps/tests.
+
+## Architectural consequence
+
+The token-authoritative direction remains validated, but whole-paragraph replacement after every keystroke is insufficient. The next implementation milestone must introduce a transaction pipeline that distinguishes:
+
+- user input transactions;
+- normalization transactions;
+- undoable semantic units;
+- non-undoable or normalization-only metadata updates.
+
+ProseMirror history cannot be treated as an afterthought: normalization must either be folded into the same undo unit without breaking adjacent typing groups, or the editor must own a custom command history above raw text transactions.
+
+## Next implementation target
+
+Implement explicit history-aware normalization in the isolated editor and test these acceptance cases:
+
+1. typing `x` then `y` undo behavior matches observed Typora grouping;
+2. typing `**xy**` does not require one undo per character;
+3. deleting one delimiter plus retokenization remains one undo unit;
+4. undo never restores stale marks or malformed token/node mismatch;
+5. caret stays within valid logical positions after every undo/redo.
+
+Paste and selection-across-delimiter behavior remain untested.

@@ -6,7 +6,7 @@ This repository records externally observable behavior, interoperability require
 
 ## Current milestone
 
-Completed **R03: hybrid/source mode synchronization behavior**, **R04: input-time transformation rules**, **R05: caret/selection behavior rules**, **R06: undo/redo consistency rules**, **R09: table editing behavior**, **R10: image insertion/resource paths**, the first-pass clean-room document model design, a runnable **P0 structured-editor architecture prototype**, canonical block identity tracking, the first R03 round-trip regression matrix, the first custom input-transformation batch, the first active inline-delimiter expansion layer, a tested inline-token position-model proof of concept, a browser-verified single-paragraph `mdSyntax` integration spike, controlled inline-delimiter deletion rules, and a Milkdown schema-migration architecture decision.
+Completed **R03: hybrid/source mode synchronization behavior**, **R04: input-time transformation rules**, **R05: caret/selection behavior rules**, **R06: undo/redo consistency rules**, **R09: table editing behavior**, **R10: image insertion/resource paths**, the first-pass clean-room document model design, a runnable **P0 structured-editor architecture prototype**, canonical block identity tracking, the first R03 round-trip regression matrix, the first custom input-transformation batch, the first active inline-delimiter expansion layer, a tested inline-token position-model proof of concept, a browser-verified single-paragraph `mdSyntax` integration spike, controlled inline-delimiter deletion rules, a Milkdown schema-migration architecture decision, and the first token-editor transaction matrix.
 
 Key artifacts:
 
@@ -33,6 +33,7 @@ Key artifacts:
 - [Single-paragraph inline token integration spike](docs/single-paragraph-token-spike.md)
 - [Inline delimiter deletion behavior rules](docs/delimiter-deletion-rules.md)
 - [Milkdown schema migration investigation](docs/milkdown-schema-migration-investigation.md)
+- [Token editor transaction matrix](docs/token-transaction-matrix.md)
 - [Runnable P0 prototype](prototype/)
 - [Controlled Markdown fixtures](fixtures/)
 - [macOS controlled experiment harness](experiments/)
@@ -66,6 +67,7 @@ Key artifacts:
 - A raw-ProseMirror single-paragraph spike now proves real per-character `mdSyntax` nodes can be traversed by arrow keys, expanded only while active, serialized exactly, retokenized after delimiter deletion, and restored by undo.
 - Controlled Typora probes show Backspace/Delete removes individual hidden delimiter characters rather than unwrapping the whole inline construct; remaining source is then reinterpreted according to the surviving token structure.
 - Schema investigation rejects a simple additive Milkdown `mdSyntax` migration: correct implementation requires a token-authoritative inline editing layer that owns parsing, serialization, input, deletion, and undo semantics.
+- The first token-editor transaction matrix shows typed strong/link input can retokenize correctly, but exposes undo grouping and caret-clamping as the next production-critical blocker.
 
 ## Repository layout
 

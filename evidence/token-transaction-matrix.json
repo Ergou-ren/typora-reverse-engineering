@@ -1,0 +1,62 @@
+[
+  {
+    "id": "clear-initial-paragraph",
+    "serialized": "",
+    "position": "1",
+    "syntaxNodes": 0,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
+    "id": "undo-clear-restores-fixture",
+    "serialized": "aa **bb** cc [x](u) and `code`",
+    "position": "0",
+    "syntaxNodes": 11,
+    "strong": 1,
+    "emphasis": 0,
+    "links": 1,
+    "code": 1
+  },
+  {
+    "id": "type-complete-strong",
+    "serialized": "**xy**",
+    "position": "7",
+    "syntaxNodes": 4,
+    "strong": 1,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
+    "id": "undo-typed-strong-once",
+    "serialized": "**xy*",
+    "position": "6",
+    "syntaxNodes": 2,
+    "strong": 0,
+    "emphasis": 1,
+    "links": 0,
+    "code": 0
+  },
+  {
+    "id": "type-complete-link",
+    "serialized": "[z](w)",
+    "position": "7",
+    "syntaxNodes": 5,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 1,
+    "code": 0
+  },
+  {
+    "id": "type-incomplete-strong-remains-literal",
+    "serialized": "**incomplete",
+    "position": "13",
+    "syntaxNodes": 0,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  }
+]
