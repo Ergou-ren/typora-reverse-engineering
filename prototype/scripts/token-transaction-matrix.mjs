@@ -299,6 +299,29 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('| Name | Value |\n| --- | ---: |\n| **bold** | [x](u) |'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(500)
+  results.push({
+    id: 'paste-simple-pipe-table',
+    tableRows: await count('.token-spike-table-row'),
+    tableSeparators: await count('.token-spike-table-separator'),
+    tableCells: await count('.token-spike-table-cell'),
+    tableDelimiters: await count('[data-roles=table-delimiter]'),
+    ...(await snapshot()),
+  })
+
+  await page.evaluate(() => {
+    const view = window.__tokenSpikeView
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, 7)))
+    view.focus()
+  })
+  await page.keyboard.type('X')
+  await page.waitForTimeout(300)
+  results.push({ id: 'type-inside-table-cell', ...(await snapshot()) })
+
+  await resetToEmpty()
   await page.keyboard.type('**incomplete', { delay: 60 })
   await page.waitForTimeout(300)
   results.push({ id: 'type-incomplete-strong-remains-literal', ...(await snapshot()) })

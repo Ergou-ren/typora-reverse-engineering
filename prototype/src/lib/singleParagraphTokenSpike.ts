@@ -21,6 +21,8 @@ export const spikeSchema = new Schema({
         indent: { default: 0 },
       },
       toDOM: (node) => {
+        if (node.attrs.kind === 'table-row') return ['div', { class: 'token-spike-table-row' }, 0]
+        if (node.attrs.kind === 'table-separator') return ['div', { class: 'token-spike-table-separator' }, 0]
         if (node.attrs.kind === 'code-fence') return ['div', { class: 'token-spike-code-fence', 'data-marker': node.attrs.marker }, 0]
         if (node.attrs.kind === 'code-line') return ['div', { class: 'token-spike-code-line' }, 0]
         if (node.attrs.kind === 'heading') {
@@ -70,6 +72,10 @@ export const spikeSchema = new Schema({
     inlineCode: {
       attrs: { constructId: { default: null } },
       toDOM: () => ['code', 0],
+    },
+    tableCell: {
+      attrs: { cellIndex: { default: 0 } },
+      toDOM: (mark) => ['span', { class: 'token-spike-table-cell', 'data-cell-index': mark.attrs.cellIndex }, 0],
     },
     link: {
       attrs: { constructId: { default: null }, href: { default: '' } },
@@ -129,6 +135,44 @@ function inlineNodesFromMarkdown(markdown: string, idPrefix: string) {
   return inlineNodes
 }
 
+function inlineNodesFromTableRow(source: string, idPrefix: string) {
+  const nodes: ProseMirrorNode[] = []
+  let segment = ''
+  let cellIndex = 0
+  let segmentIndex = 0
+
+  function pipeNode(char: string) {
+    return spikeSchema.nodes.mdSyntax.create({
+      char,
+      constructIds: [],
+      roles: ['table-delimiter'],
+    })
+  }
+
+  function flushSegment() {
+    if (!segment) return
+    const mark = spikeSchema.marks.tableCell.create({ cellIndex })
+    for (const node of inlineNodesFromMarkdown(segment, `${idPrefix}t${segmentIndex}-`)) {
+      nodes.push(node.isText ? node.mark([...node.marks, mark]) : node)
+    }
+    cellIndex += 1
+    segmentIndex += 1
+    segment = ''
+  }
+
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index]
+    if (char === '|' && source[index - 1] !== '\\') {
+      flushSegment()
+      nodes.push(pipeNode(char))
+    } else {
+      segment += char
+    }
+  }
+  flushSegment()
+  return nodes
+}
+
 function parseSpikeBlockSource(source: string) {
   const heading = /^(#{1,6})[\t ]+([^\n]*)$/.exec(source)
   if (heading) {
@@ -140,6 +184,12 @@ function parseSpikeBlockSource(source: string) {
   if (quote) {
     const prefix = source.slice(0, source.length - quote[1].length)
     return { kind: 'quote', prefix, level: 0, indent: 0, content: quote[1] }
+  }
+
+  if (/^\s*\|.*\|\s*$/.test(source)) {
+    const body = source.trim()
+    const isSeparator = body.split('|').slice(1, -1).every((cell) => /^\s*:?-{3,}:?\s*$/.test(cell))
+    return { kind: isSeparator ? 'table-separator' : 'table-row', prefix: '', level: 0, marker: '', indent: 0, content: source }
   }
 
   if (/^(?:\*\*\*+|---+|___+)[\t ]*$/.test(source)) {
@@ -215,7 +265,9 @@ export function spikeDocumentFromMarkdown(markdown: string) {
     const block = parseSpikeBlockSource(lineBlock.source)
     return spikeSchema.nodes.paragraph.create(
       { kind: block.kind, prefix: block.prefix, level: block.level, suffix: lineBlock.suffix, marker: block.marker, indent: block.indent },
-      inlineNodesFromMarkdown(block.content, `p${index}-`),
+      block.kind === 'table-row' || block.kind === 'table-separator'
+        ? inlineNodesFromTableRow(block.content, `p${index}-`)
+        : inlineNodesFromMarkdown(block.content, `p${index}-`),
     )
   }))
 }

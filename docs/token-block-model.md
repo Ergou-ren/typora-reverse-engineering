@@ -41,7 +41,7 @@ This confirms that the token-authoritative editor can represent block structure 
 - Plain multi-line paragraphs are still represented as separate line blocks. The parser is line-oriented rather than a complete Markdown block parser.
 - The schema uses one ProseMirror paragraph node type with structural attributes and dynamic rendering. This is deliberate spike simplification, not the final document schema.
 - Lists are flattened line items, not nested list trees.
-- Tables, setext headings, grouped/nested list-tree rendering, and grouped code-block rendering/editing are not implemented yet.
+- Setext headings, grouped table editing/commands, grouped/nested list-tree rendering, and grouped code-block rendering/editing are not implemented yet.
 - Typing `# ` now remains literal until Enter, matching the reverse-engineered delayed-heading rule. This is implemented by direct canonical/plain-text insertion for non-trigger characters plus structural rebuild on Enter; see `typed-heading-remains-literal-before-enter` and `typed-heading-converts-on-enter`.
 
 
@@ -58,3 +58,6 @@ Indented-list update: line prefixes can now include indentation, so pasted neste
 
 
 Lazy transformation update: typed bullet/list prefixes still convert immediately (`typed-bullet-list-converts-immediately`), while ATX headings remain literal before Enter and structuralize on Enter. Plain-text typing no longer rebuilds the entire token document unless the typed text can affect inline tokens or immediate block structure.
+
+
+Pipe-table update: simple pipe-table lines now round-trip exactly in the token editor. Pipes are zero-width `mdSyntax` atoms with role `table-delimiter`; cell text receives a `tableCell` mark for rendering, while inline Markdown inside cells still uses normal tokenization. `paste-simple-pipe-table` verifies exact source, alignment separator, strong/link cells, and delimiter atoms; `type-inside-table-cell` verifies canonical editing inside a cell. Current rendering is row-oriented rather than a grouped rectangular table object, and table navigation/commands from the Milkdown shell are not yet implemented in token mode.

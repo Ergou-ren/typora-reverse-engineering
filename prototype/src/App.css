@@ -517,3 +517,25 @@ button.primary:hover {
   line-height: 1.7;
   color: #2e2a33;
 }
+
+.token-spike-editor .token-spike-table-row {
+  display: block;
+  line-height: 1.45;
+}
+
+.token-spike-editor .token-spike-table-cell {
+  display: inline-block;
+  min-width: 5.5em;
+  margin-left: -1px;
+  padding: 3px 8px;
+  border: 1px solid #d8d4cc;
+  vertical-align: top;
+}
+
+.token-spike-editor .token-spike-table-separator {
+  height: 3px;
+  overflow: hidden;
+  background: #d8d4cc;
+  font-size: 0;
+  line-height: 0;
+}
