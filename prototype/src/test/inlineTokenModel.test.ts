@@ -60,6 +60,16 @@ describe('InlineTokenModel', () => {
     expect(model.renderExpanded(model.activeConstructsAt(3))).toBe('a `bc` d')
   })
 
+  it('represents nested emphasis inside strong with inherited construct identity', () => {
+    const model = new InlineTokenModel('**bold *it* end**')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['strong', 'emphasis'])
+    expect(model.renderCollapsed()).toBe('bold it end')
+    expect(model.units.filter((unit) => !unit.visibleWhenCollapsed)).toHaveLength(6)
+    expect(model.units.some((unit) => unit.constructIds.length === 2)).toBe(true)
+    expect(model.serializeSource()).toBe('**bold *it* end**')
+  })
+
   it('does not treat the second star of a strong opener as an emphasis opener', () => {
     const model = new InlineTokenModel('**xy*')
 

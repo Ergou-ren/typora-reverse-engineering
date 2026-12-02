@@ -68,4 +68,7 @@ Controlled result after a history-time gap:
 - one undo removes the whole typed construct and returns to the empty paragraph rather than stepping through `**xy*` one character at a time;
 - incomplete `**incomplete` remains literal.
 
-The regression suite now includes a unit test ensuring `**xy*` is not treated as emphasis. Paste verification was added: pasting `pre **bold** [x](u) post` produces exact source, nine syntax nodes, one strong structure, and one link; after a history gap, one undo removes the entire paste. This validates the first delimiter-run-aware transaction design, though nested emphasis, selection deletion, and multi-paragraph scaling remain untested.
+The regression suite now includes a unit test ensuring `**xy*` is not treated as emphasis. Paste verification was added: pasting `pre **bold** [x](u) post` produces exact source, nine syntax nodes, one strong structure, and one link; after a history gap, one undo removes the entire paste. This validates the first delimiter-run-aware transaction design, though selection deletion, typed nested input, and multi-paragraph scaling remain untested.
+
+
+Nested paste update: pasting `**bold *it* end**` now preserves exact source, creates six syntax nodes, and renders nested emphasis inside strong. The visible strong range is split into multiple DOM strong elements because ProseMirror represents marks on text segments; this is expected in the spike and does not indicate three semantic strong constructs.
