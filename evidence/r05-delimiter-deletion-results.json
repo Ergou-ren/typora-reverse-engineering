@@ -1,0 +1,191 @@
+[
+  {
+    "id": "strong-control-insert-pos6",
+    "base": "aa **bb** cc",
+    "position": 6,
+    "key": "insert-x",
+    "result": "aa **bXb** cc",
+    "returncode": 0,
+    "stderr": ""
+  },
+  {
+    "id": "strong-bs-open1",
+    "base": "aa **bb** cc",
+    "position": 4,
+    "key": "backspace",
+    "result": "aa *bb** cc",
+    "returncode": 0,
+    "stderr": ""
+  },
+  {
+    "id": "strong-bs-open2",
+    "base": "aa **bb** cc",
+    "position": 5,
+    "key": "backspace",
+    "result": "aa *bb** cc",
+    "returncode": 0,
+    "stderr": ""
+  },
+  {
+    "id": "strong-fd-open1",
+    "base": "aa **bb** cc",
+    "position": 3,
+    "key": "forward-delete",
+    "result": "aa *bb** cc",
+    "returncode": 0,
+    "stderr": ""
+  },
+  {
+    "id": "strong-fd-open2",
+    "base": "aa **bb** cc",
+    "position": 4,
+    "key": "forward-delete",
+    "result": "aa *bb** cc",
+    "returncode": 0,
+    "stderr": ""
+  },
+  {
+    "id": "strong-bs-close1",
+    "base": "aa **bb** cc",
+    "position": 8,
+    "key": "backspace",
+    "result": "aa **bb* cc",
+    "returncode": 0,
+    "stderr": ""
+  },
+  {
+    "id": "strong-bs-close2",
+    "base": "aa **bb** cc",
+    "position": 9,
+    "key": "backspace",
+    "result": "aa **bb* cc",
+    "returncode": 0,
+    "stderr": ""
+  },
+  {
+    "id": "strong-fd-close1",
+    "base": "aa **bb** cc",
+    "position": 7,
+    "key": "forward-delete",
+    "result": "aa **bb* cc",
+    "returncode": 0,
+    "stderr": ""
+  },
+  {
+    "id": "strong-fd-close2",
+    "base": "aa **bb** cc",
+    "position": 8,
+    "key": "forward-delete",
+    "result": "aa **bb* cc",
+    "returncode": 0,
+    "stderr": ""
+  },
+  {
+    "id": "code-fd-open",
+    "base": "`bc`",
+    "position": 0,
+    "key": "forward-delete",
+    "result": "bc`",
+    "returncode": 0,
+    "stderr": ""
+  },
+  {
+    "id": "code-bs-open",
+    "base": "`bc`",
+    "position": 1,
+    "key": "backspace",
+    "result": "bc`",
+    "returncode": 0,
+    "stderr": ""
+  },
+  {
+    "id": "code-fd-close",
+    "base": "`bc`",
+    "position": 3,
+    "key": "forward-delete",
+    "result": "`bc",
+    "returncode": 0,
+    "stderr": ""
+  },
+  {
+    "id": "code-bs-close",
+    "base": "`bc`",
+    "position": 4,
+    "key": "backspace",
+    "result": "`bc",
+    "returncode": 0,
+    "stderr": ""
+  },
+  {
+    "id": "link-fd-open-bracket",
+    "base": "[x](u)",
+    "position": 0,
+    "key": "forward-delete",
+    "result": "x](u)",
+    "returncode": 0,
+    "stderr": ""
+  },
+  {
+    "id": "link-bs-open-bracket",
+    "base": "[x](u)",
+    "position": 1,
+    "key": "backspace",
+    "result": "x](u)",
+    "returncode": 0,
+    "stderr": ""
+  },
+  {
+    "id": "link-fd-close-bracket",
+    "base": "[x](u)",
+    "position": 2,
+    "key": "forward-delete",
+    "result": "[x(u)",
+    "returncode": 0,
+    "stderr": ""
+  },
+  {
+    "id": "link-bs-close-bracket",
+    "base": "[x](u)",
+    "position": 3,
+    "key": "backspace",
+    "result": "[x(u)",
+    "returncode": 0,
+    "stderr": ""
+  },
+  {
+    "id": "link-fd-open-paren",
+    "base": "[x](u)",
+    "position": 3,
+    "key": "forward-delete",
+    "result": "[x]u)",
+    "returncode": 0,
+    "stderr": ""
+  },
+  {
+    "id": "link-bs-open-paren",
+    "base": "[x](u)",
+    "position": 4,
+    "key": "backspace",
+    "result": "[x]u)",
+    "returncode": 0,
+    "stderr": ""
+  },
+  {
+    "id": "link-fd-close-paren",
+    "base": "[x](u)",
+    "position": 5,
+    "key": "forward-delete",
+    "result": "[x](u",
+    "returncode": 0,
+    "stderr": ""
+  },
+  {
+    "id": "link-bs-close-paren",
+    "base": "[x](u)",
+    "position": 6,
+    "key": "backspace",
+    "result": "[x](u",
+    "returncode": 0,
+    "stderr": ""
+  }
+]

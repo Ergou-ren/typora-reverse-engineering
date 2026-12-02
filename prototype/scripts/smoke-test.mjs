@@ -354,8 +354,10 @@ try {
   await page.waitForTimeout(100)
   assert(
     (await page.locator('[data-testid=token-spike-serialized]').textContent()) === 'aa *bb** cc [x](u) and `code`' &&
-      (await page.locator('[data-testid=token-spike-editor] .md-syntax-node').count()) === 10,
-    'token spike exposes partial delimiter deletion as an explicit integration risk',
+      (await page.locator('[data-testid=token-spike-editor] .md-syntax-node').count()) === 9 &&
+      (await page.locator('[data-testid=token-spike-editor] strong').count()) === 0 &&
+      (await page.locator('[data-testid=token-spike-editor] em').count()) === 1,
+    'token spike retokenizes partial delimiter deletion into the surviving emphasis structure',
   )
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Z' : 'Control+Z')
   await page.waitForTimeout(100)

@@ -56,7 +56,7 @@ aa **bb** cc [x](u) and `code`
 
 Although visual marks also exist, they do not duplicate delimiters because the spike serializer treats token nodes/text as authoritative rather than using mark-driven Markdown serialization.
 
-### 4. Basic edit undo works
+### 4. Basic edit undo and retokenization work
 
 Typing `X` at paragraph start produced:
 
@@ -64,7 +64,7 @@ Typing `X` at paragraph start produced:
 Xaa **bb** cc [x](u) and `code`
 ```
 
-Undo restored the exact initial source.
+Undo restored the exact initial source. After delimiter deletion, a paragraph-local retokenization transaction now updates the surviving inline structure instead of preserving stale marks. In the probed example, deleting one opening strong delimiter leaves source `*bb**`; the spike re-tokenizes it as valid emphasis `*bb*` plus a literal trailing `*`. The user deletion plus normalization are restored together by one undo.
 
 ## Critical technical finding: do not use `display: none`
 
@@ -96,7 +96,7 @@ Typora-compatible policy still needs targeted reverse-engineering probes.
 - exactly one paragraph;
 - fixed initial fixture only;
 - simple strong/emphasis/link/inline-code tokenizer, not a complete Markdown parser;
-- no dynamic re-tokenization after arbitrary typing;
+- retokenization is implemented only as crude whole-paragraph normalization in the isolated spike, not as production-grade minimal-range normalization;
 - typing inside formatted ranges does not yet implement Typora-like mark continuation rules;
 - deletion policy for delimiters is deliberately undefined;
 - copy/paste behavior is untested;
@@ -114,8 +114,8 @@ Typora-compatible policy still needs targeted reverse-engineering probes.
 - exact token serialization has no duplicated delimiters;
 - insertion at the token-aware start serializes correctly;
 - undo restores exact initial source;
-- partial delimiter deletion is observable as malformed source;
-- undo restores the partially deleted delimiter.
+- partial delimiter deletion is re-tokenized into the surviving emphasis structure;
+- undo restores the original source and delimiter nodes in one undo unit.
 
 Current status: `lint`, unit tests, production build, and browser smoke all pass.
 

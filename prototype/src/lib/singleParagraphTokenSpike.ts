@@ -1,5 +1,5 @@
 import { Schema, type Node as ProseMirrorNode, type MarkType } from '@milkdown/kit/prose/model'
-import { EditorState, Plugin } from '@milkdown/kit/prose/state'
+import { EditorState, Plugin, TextSelection } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet, EditorView } from '@milkdown/kit/prose/view'
 import { keymap } from '@milkdown/kit/prose/keymap'
 import { baseKeymap } from '@milkdown/kit/prose/commands'
@@ -149,6 +149,43 @@ export function activeConstructIdsForSpike(state: EditorState) {
     .map(([id]) => id)
 }
 
+
+function inlineFingerprint(doc: ProseMirrorNode) {
+  const parts: string[] = []
+  doc.descendants((node) => {
+    if (node.type.name === 'mdSyntax') {
+      parts.push(`S:${node.attrs.char}:${node.attrs.constructIds.join(',')}:${node.attrs.roles.join(',')}`)
+    } else if (node.isText) {
+      const marks = node.marks
+        .map((mark) => `${mark.type.name}:${mark.attrs.constructId ?? ''}`)
+        .sort()
+        .join(',')
+      parts.push(`T:${node.text}:${marks}`)
+    }
+    return true
+  })
+  return parts.join('|')
+}
+
+const retokenizeParagraphPlugin = new Plugin({
+  appendTransaction(transactions, _oldState, newState) {
+    if (!transactions.some((tr) => tr.docChanged)) return null
+    if (transactions.some((tr) => tr.getMeta('retokenize-paragraph'))) return null
+
+    const source = serializeSpikeDocument(newState.doc)
+    const retokenized = spikeDocumentFromMarkdown(source)
+    if (inlineFingerprint(retokenized) === inlineFingerprint(newState.doc)) return null
+
+    const sourcePosition = Math.max(0, newState.selection.from - 1)
+    const tr = newState.tr.replaceWith(0, newState.doc.content.size, retokenized.content)
+    tr.setMeta('retokenize-paragraph', true)
+    const maxCaret = Math.max(1, tr.doc.content.size - 1)
+    const caret = Math.max(1, Math.min(sourcePosition + 1, maxCaret))
+    tr.setSelection(TextSelection.create(tr.doc, caret))
+    return tr
+  },
+})
+
 const activeSyntaxPlugin = new Plugin({
   props: {
     decorations(state) {
@@ -194,6 +231,7 @@ export function createSpikeEditor(
       history(),
       keymap({ 'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo }),
       keymap(baseKeymap),
+      retokenizeParagraphPlugin,
       activeSyntaxPlugin,
     ],
   })
