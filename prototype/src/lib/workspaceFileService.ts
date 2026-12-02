@@ -1,0 +1,158 @@
+import {
+  createDesktopAssetsDirectory,
+  createDesktopFileHandle,
+  getDesktopShell,
+  type DirectoryHandleLike,
+  type FileHandleLike,
+} from './platformFileSystem'
+
+export type OpenMarkdownResult =
+  | { kind: 'opened'; name: string; content: string; modifiedAt: number | null; handle: FileHandleLike }
+  | { kind: 'cancelled' }
+  | { kind: 'fallback' }
+
+export type SaveMarkdownAsResult =
+  | { kind: 'saved'; name: string; modifiedAt: number | null; handle: FileHandleLike }
+  | { kind: 'cancelled' }
+  | { kind: 'download' }
+
+export type ChooseAssetsDirectoryResult =
+  | { kind: 'selected'; name: string; directory: DirectoryHandleLike }
+  | { kind: 'cancelled' }
+  | { kind: 'unsupported' }
+
+export interface WorkspaceFileService {
+  openMarkdown: () => Promise<OpenMarkdownResult>
+  writeMarkdown: (handle: FileHandleLike, content: string) => Promise<{ name: string; modifiedAt: number | null }>
+  saveMarkdownAs: (suggestedName: string, content: string) => Promise<SaveMarkdownAsResult>
+  chooseAssetsDirectory: () => Promise<ChooseAssetsDirectoryResult>
+}
+
+type BrowserFilePickerWindow = Window & {
+  showOpenFilePicker?: (options: unknown) => Promise<Array<FileHandleLike & { getFile: () => Promise<File> }>>
+  showSaveFilePicker?: (options: unknown) => Promise<FileHandleLike>
+  showDirectoryPicker?: (options?: unknown) => Promise<DirectoryHandleLike>
+}
+
+function markdownOpenPickerOptions() {
+  return {
+    types: [
+      {
+        description: 'Markdown',
+        accept: { 'text/markdown': ['.md', '.markdown', '.txt'] },
+      },
+    ],
+    multiple: false,
+  }
+}
+
+function markdownSavePickerOptions(suggestedName: string) {
+  return {
+    suggestedName,
+    types: [
+      {
+        description: 'Markdown',
+        accept: { 'text/markdown': ['.md'] },
+      },
+    ],
+  }
+}
+
+async function writeBrowserHandle(handle: FileHandleLike, content: string) {
+  const writable = await handle.createWritable()
+  await writable.write(content)
+  await writable.close()
+}
+
+export function createWorkspaceFileService(): WorkspaceFileService {
+  return {
+    openMarkdown: async () => {
+      const desktop = getDesktopShell()
+      if (desktop) {
+        const result = await desktop.openMarkdown()
+        if (!result) return { kind: 'cancelled' }
+        return {
+          kind: 'opened',
+          name: result.name,
+          content: result.content,
+          modifiedAt: result.modifiedAt,
+          handle: createDesktopFileHandle(result.path, result.name, desktop),
+        }
+      }
+
+      const pickerWindow = window as BrowserFilePickerWindow
+      if (!pickerWindow.showOpenFilePicker) return { kind: 'fallback' }
+      try {
+        const [handle] = await pickerWindow.showOpenFilePicker(markdownOpenPickerOptions())
+        const file = await handle.getFile()
+        return {
+          kind: 'opened',
+          name: file.name,
+          content: await file.text(),
+          modifiedAt: file.lastModified,
+          handle,
+        }
+      } catch (error) {
+        if ((error as DOMException).name === 'AbortError') return { kind: 'cancelled' }
+        throw error
+      }
+    },
+
+    writeMarkdown: async (handle, content) => {
+      await writeBrowserHandle(handle, content)
+      let modifiedAt: number | null = null
+      if (handle.getFile) modifiedAt = (await handle.getFile()).lastModified
+      return { name: handle.name ?? 'untitled.md', modifiedAt }
+    },
+
+    saveMarkdownAs: async (suggestedName, content) => {
+      const desktop = getDesktopShell()
+      if (desktop) {
+        const saved = await desktop.saveMarkdownAs(suggestedName, content)
+        if (!saved) return { kind: 'cancelled' }
+        return {
+          kind: 'saved',
+          name: saved.name,
+          modifiedAt: saved.modifiedAt,
+          handle: createDesktopFileHandle(saved.path, saved.name, desktop),
+        }
+      }
+
+      const pickerWindow = window as BrowserFilePickerWindow
+      if (!pickerWindow.showSaveFilePicker) return { kind: 'download' }
+      try {
+        const handle = await pickerWindow.showSaveFilePicker(markdownSavePickerOptions(suggestedName))
+        await writeBrowserHandle(handle, content)
+        let modifiedAt: number | null = null
+        if (handle.getFile) modifiedAt = (await handle.getFile()).lastModified
+        return { kind: 'saved', name: handle.name ?? suggestedName, modifiedAt, handle }
+      } catch (error) {
+        if ((error as DOMException).name === 'AbortError') return { kind: 'cancelled' }
+        throw error
+      }
+    },
+
+    chooseAssetsDirectory: async () => {
+      const desktop = getDesktopShell()
+      if (desktop) {
+        const selected = await desktop.chooseAssetsDirectory()
+        if (!selected) return { kind: 'cancelled' }
+        return {
+          kind: 'selected',
+          name: selected.name,
+          directory: createDesktopAssetsDirectory(selected.path, selected.name, desktop),
+        }
+      }
+
+      const pickerWindow = window as BrowserFilePickerWindow
+      if (!pickerWindow.showDirectoryPicker) return { kind: 'unsupported' }
+      try {
+        const directory = await pickerWindow.showDirectoryPicker({ mode: 'readwrite' })
+        return { kind: 'selected', name: directory.name ?? 'assets', directory }
+      } catch (error) {
+        if ((error as DOMException).name === 'AbortError') return { kind: 'cancelled' }
+        throw error
+      }
+    },
+  }
+}

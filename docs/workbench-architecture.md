@@ -108,3 +108,14 @@ The workspace storage contract is now asynchronous and platform-adapted:
 - Todo waits for asynchronous storage hydration before enabling edits, avoiding load/write races.
 
 This is still simple key-value storage, not a full workspace database. Future work should add schema migrations, per-module namespaces, file-backed workspaces, indexing, and conflict handling.
+
+
+## Platform filesystem adapter and workspace file service milestone
+
+Markdown file operations are no longer implemented as direct desktop/browser branches inside `MarkdownModule`:
+
+- `prototype/src/lib/platformFileSystem.ts` owns low-level platform handles, Electron desktop bridge access, desktop file/directory handle factories, and browser download fallback helpers.
+- `prototype/src/lib/workspaceFileService.ts` exposes high-level workspace file operations: open Markdown, write Markdown, save as, and choose an assets directory.
+- `MarkdownModule` consumes `WorkspaceFileService` through workspace services and treats file operations as platform-neutral workflows.
+
+The service currently preserves existing behavior rather than introducing a new permission model: Electron uses native dialog-selected file paths and granted asset directories; Chromium uses File System Access pickers where available; unsupported browser save paths fall back to downloads. Future module migrations should depend on the workspace service instead of importing desktop or browser primitives directly.

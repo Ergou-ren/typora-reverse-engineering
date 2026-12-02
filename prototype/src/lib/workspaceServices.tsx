@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import type { WorkspaceCommandId } from './workspaceModules'
+import { createWorkspaceFileService, type WorkspaceFileService } from './workspaceFileService'
 
 export interface WorkspaceStorage {
   getItem: (key: string) => Promise<string | null>
@@ -65,11 +66,13 @@ function createWorkspaceStorage(): WorkspaceStorage {
 export interface WorkspaceServices {
   storage: WorkspaceStorage
   commands: WorkspaceCommandService
+  files: WorkspaceFileService
 }
 
 export const defaultWorkspaceServices: WorkspaceServices = {
   storage: createWorkspaceStorage(),
   commands: createWorkspaceCommandService(),
+  files: createWorkspaceFileService(),
 }
 
 const WorkspaceServicesContext = createContext<WorkspaceServices>(defaultWorkspaceServices)

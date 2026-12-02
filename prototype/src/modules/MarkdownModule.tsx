@@ -6,10 +6,7 @@ import { TokenHybridEditor } from '../TokenHybridEditor'
 import { registerImageResource, setImageAssetPersister } from '../lib/singleParagraphTokenSpike'
 import { useWorkspaceServices } from '../lib/workspaceServices'
 import {
-  createDesktopAssetsDirectory,
-  createDesktopFileHandle,
   downloadText,
-  getDesktopShell,
   type DirectoryHandleLike,
   type FileHandleLike,
 } from '../lib/platformFileSystem'
@@ -92,7 +89,7 @@ export function MarkdownModule() {
   const fallbackOpenRef = useRef<HTMLInputElement | null>(null)
   const assetsDirectoryRef = useRef<DirectoryHandleLike | null>(null)
   const canonicalStoreRef = useRef(new CanonicalDocumentStore(SAMPLE_MARKDOWN))
-  const { commands } = useWorkspaceServices()
+  const { commands, files } = useWorkspaceServices()
 
   const dirty = canonicalMarkdown !== savedMarkdown
   const modelSummary = useMemo(() => summarizeModel(modelJson), [modelJson])
@@ -127,41 +124,18 @@ export function MarkdownModule() {
   }, [assetsDirectoryName, documentKey, resolveMarkdownImageResources])
 
   const chooseAssetsDirectory = useCallback(async () => {
-    const pickerWindow = window as Window & {
-      showDirectoryPicker?: (options?: unknown) => Promise<DirectoryHandleLike>
-    }
-    const desktop = getDesktopShell()
-    if (desktop) {
-      const selected = await desktop.chooseAssetsDirectory()
-      if (!selected) return
-      const directory = createDesktopAssetsDirectory(selected.path, selected.name, desktop)
-      assetsDirectoryRef.current = directory
-      setAssetsDirectoryName(selected.name)
-      setImageAssetPersister({
-        saveImage: async (file, path) => {
-          const imageHandle = await directory.getFileHandle(path.slice('assets/'.length), { create: true })
-          const writable = await imageHandle.createWritable()
-          await writable.write(file)
-          await writable.close()
-          setStatus(`saved image ${path}`)
-        },
-      })
-      await resolveMarkdownImageResources(canonicalMarkdown)
-      setStatus(`using assets folder ${selected.name}`)
-      return
-    }
-    if (!pickerWindow.showDirectoryPicker) {
-      setStatus('assets persistence requires Chromium File System Access')
-      return
-    }
     try {
-      const directory = await pickerWindow.showDirectoryPicker({ mode: 'readwrite' })
-      assetsDirectoryRef.current = directory
-      setAssetsDirectoryName(directory.name ?? 'assets')
+      const result = await files.chooseAssetsDirectory()
+      if (result.kind === 'unsupported') {
+        setStatus('assets persistence requires Chromium File System Access or the desktop shell')
+        return
+      }
+      if (result.kind !== 'selected') return
+      assetsDirectoryRef.current = result.directory
+      setAssetsDirectoryName(result.name)
       setImageAssetPersister({
         saveImage: async (file, path) => {
-          const name = path.slice('assets/'.length)
-          const imageHandle = await directory.getFileHandle(name, { create: true })
+          const imageHandle = await result.directory.getFileHandle(path.slice('assets/'.length), { create: true })
           const writable = await imageHandle.createWritable()
           await writable.write(file)
           await writable.close()
@@ -169,13 +143,11 @@ export function MarkdownModule() {
         },
       })
       await resolveMarkdownImageResources(canonicalMarkdown)
-      setStatus(`using assets folder ${directory.name ?? 'assets'}`)
+      setStatus(`using assets folder ${result.name}`)
     } catch (error) {
-      if ((error as DOMException).name !== 'AbortError') {
-        setStatus(`assets folder failed: ${(error as Error).message}`)
-      }
+      setStatus(`assets folder failed: ${(error as Error).message}`)
     }
-  }, [canonicalMarkdown, resolveMarkdownImageResources])
+  }, [canonicalMarkdown, files, resolveMarkdownImageResources])
 
   const rebaseCanonicalStore = useCallback(() => {
     const doc = hybridRef.current?.getDocument()
@@ -222,40 +194,17 @@ export function MarkdownModule() {
 
   const openDocument = useCallback(async () => {
     if (dirty && !window.confirm(`Discard unsaved changes in ${fileName}?`)) return
-    const pickerWindow = window as Window & {
-      showOpenFilePicker?: (options: unknown) => Promise<Array<FileHandleLike & { getFile: () => Promise<File> }>>
-    }
-
     try {
-      const desktop = getDesktopShell()
-      if (desktop) {
-        const result = await desktop.openMarkdown()
-        if (!result) return
-        loadDocument(result.name, result.content, createDesktopFileHandle(result.path, result.name, desktop), result.modifiedAt)
+      const result = await files.openMarkdown()
+      if (result.kind === 'opened') {
+        loadDocument(result.name, result.content, result.handle, result.modifiedAt)
         return
       }
-      if (pickerWindow.showOpenFilePicker) {
-        const [handle] = await pickerWindow.showOpenFilePicker({
-          types: [
-            {
-              description: 'Markdown',
-              accept: { 'text/markdown': ['.md', '.markdown', '.txt'] },
-            },
-          ],
-          multiple: false,
-        })
-        const file = await handle.getFile()
-        loadDocument(file.name, await file.text(), handle, file.lastModified)
-        return
-      }
-
-      fallbackOpenRef.current?.click()
+      if (result.kind === 'fallback') fallbackOpenRef.current?.click()
     } catch (error) {
-      if ((error as DOMException).name !== 'AbortError') {
-        setStatus(`open failed: ${(error as Error).message}`)
-      }
+      setStatus(`open failed: ${(error as Error).message}`)
     }
-  }, [dirty, fileName, loadDocument])
+  }, [dirty, fileName, files, loadDocument])
 
   const newDocument = useCallback(() => {
     if (dirty && !window.confirm(`Discard unsaved changes in ${fileName}?`)) return
@@ -269,86 +218,40 @@ export function MarkdownModule() {
 
     try {
       let handle = fileHandle
-      const pickerWindow = window as Window & {
-        showSaveFilePicker?: (options: unknown) => Promise<FileHandleLike>
-      }
-
-      const desktop = getDesktopShell()
-      if (!handle && desktop) {
-        const saved = await desktop.saveMarkdownAs(fileName, markdown)
-        if (!saved) return
-        handle = createDesktopFileHandle(saved.path, saved.name, desktop)
-      }
-      if (!handle && pickerWindow.showSaveFilePicker) {
-        try {
-          handle = await pickerWindow.showSaveFilePicker({
-            suggestedName: fileName,
-            types: [
-              {
-                description: 'Markdown',
-                accept: { 'text/markdown': ['.md'] },
-              },
-            ],
-          })
-        } catch (error) {
-          if ((error as DOMException).name === 'AbortError') return
-          throw error
-        }
-      }
-
       if (!handle) {
-        downloadText(fileName, markdown)
-        setCanonicalMarkdown(markdown)
-        setSavedMarkdown(markdown)
-        setStatus('downloaded copy; browser cannot write back without File System Access')
-        return
+        const saved = await files.saveMarkdownAs(fileName, markdown)
+        if (saved.kind === 'cancelled') return
+        if (saved.kind === 'download') {
+          downloadText(fileName, markdown)
+          setCanonicalMarkdown(markdown)
+          setSavedMarkdown(markdown)
+          setStatus('downloaded copy; browser cannot write back without File System Access')
+          return
+        }
+        handle = saved.handle
       }
 
-      const writable = await handle.createWritable()
-      await writable.write(markdown)
-      await writable.close()
-
-      const finalName = handle.name ?? fileName
+      const written = await files.writeMarkdown(handle, markdown)
       setFileHandle(handle)
-      setFileName(finalName)
+      setFileName(written.name)
       setCanonicalMarkdown(markdown)
       setSavedMarkdown(markdown)
-      setStatus(`saved ${finalName}`)
-      if (handle.getFile) {
-        const writtenFile = await handle.getFile()
-        setFileModifiedAt(writtenFile.lastModified)
-      }
+      setStatus(`saved ${written.name}`)
+      if (written.modifiedAt !== null) setFileModifiedAt(written.modifiedAt)
       setExternalFile(null)
     } catch (error) {
       setStatus(`save failed: ${(error as Error).message}`)
     }
-  }, [externalFile, fileHandle, fileName, flushHybrid])
+  }, [externalFile, fileHandle, fileName, files, flushHybrid])
 
   const saveDocumentAs = useCallback(async () => {
     const markdown = flushHybrid()
     if (externalFile && !window.confirm(`${externalFile.name} changed on disk. Overwrite or diverge from those changes?`)) return
 
     try {
-      const pickerWindow = window as Window & {
-        showSaveFilePicker?: (options: unknown) => Promise<FileHandleLike>
-      }
-
-      const desktop = getDesktopShell()
-      if (desktop) {
-        const saved = await desktop.saveMarkdownAs(fileName, markdown)
-        if (!saved) return
-        const handle = createDesktopFileHandle(saved.path, saved.name, desktop)
-        setFileHandle(handle)
-        setFileName(saved.name)
-        setCanonicalMarkdown(markdown)
-        setSavedMarkdown(markdown)
-        setExternalFile(null)
-        setFileModifiedAt(saved.modifiedAt)
-        setStatus(`saved as ${saved.name}`)
-        return
-      }
-
-      if (!pickerWindow.showSaveFilePicker) {
+      const saved = await files.saveMarkdownAs(fileName, markdown)
+      if (saved.kind === 'cancelled') return
+      if (saved.kind === 'download') {
         downloadText(fileName, markdown)
         setCanonicalMarkdown(markdown)
         setSavedMarkdown(markdown)
@@ -356,36 +259,17 @@ export function MarkdownModule() {
         return
       }
 
-      const handle = await pickerWindow.showSaveFilePicker({
-        suggestedName: fileName,
-        types: [
-          {
-            description: 'Markdown',
-            accept: { 'text/markdown': ['.md'] },
-          },
-        ],
-      })
-      const writable = await handle.createWritable()
-      await writable.write(markdown)
-      await writable.close()
-
-      const finalName = handle.name ?? fileName
-      setFileHandle(handle)
-      setFileName(finalName)
+      setFileHandle(saved.handle)
+      setFileName(saved.name)
       setCanonicalMarkdown(markdown)
       setSavedMarkdown(markdown)
       setExternalFile(null)
-      if (handle.getFile) {
-        const writtenFile = await handle.getFile()
-        setFileModifiedAt(writtenFile.lastModified)
-      }
-      setStatus(`saved as ${finalName}`)
+      if (saved.modifiedAt !== null) setFileModifiedAt(saved.modifiedAt)
+      setStatus(`saved as ${saved.name}`)
     } catch (error) {
-      if ((error as DOMException).name !== 'AbortError') {
-        setStatus(`save as failed: ${(error as Error).message}`)
-      }
+      setStatus(`save as failed: ${(error as Error).message}`)
     }
-  }, [externalFile, fileName, flushHybrid])
+  }, [externalFile, fileName, files, flushHybrid])
 
   const activateMode = useCallback((targetMode: Mode) => {
     if (targetMode === mode) return
