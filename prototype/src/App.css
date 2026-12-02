@@ -267,6 +267,30 @@ button.primary:hover {
   font-size: 12px;
 }
 
+.md-active-inline::before,
+.md-active-inline::after {
+  color: #98917f;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.88em;
+  font-style: normal;
+  font-weight: 400;
+  text-decoration: none;
+  opacity: 0.78;
+  user-select: none;
+}
+
+.md-active-inline::before {
+  content: attr(data-md-open);
+}
+
+.md-active-inline::after {
+  content: attr(data-md-close);
+}
+
+.md-active-link::after {
+  color: #7c8ca6;
+}
+
 @media (max-width: 980px) {
   .workspace {
     grid-template-columns: 1fr;

@@ -6,7 +6,7 @@ This repository records externally observable behavior, interoperability require
 
 ## Current milestone
 
-Completed **R03: hybrid/source mode synchronization behavior**, **R04: input-time transformation rules**, **R05: caret/selection behavior rules**, **R06: undo/redo consistency rules**, **R09: table editing behavior**, **R10: image insertion/resource paths**, the first-pass clean-room document model design, a runnable **P0 structured-editor architecture prototype**, canonical block identity tracking, the first R03 round-trip regression matrix, and the first custom input-transformation batch.
+Completed **R03: hybrid/source mode synchronization behavior**, **R04: input-time transformation rules**, **R05: caret/selection behavior rules**, **R06: undo/redo consistency rules**, **R09: table editing behavior**, **R10: image insertion/resource paths**, the first-pass clean-room document model design, a runnable **P0 structured-editor architecture prototype**, canonical block identity tracking, the first R03 round-trip regression matrix, the first custom input-transformation batch, and the first active inline-delimiter expansion layer.
 
 Key artifacts:
 
@@ -28,6 +28,7 @@ Key artifacts:
 - [Canonical block identity and transaction-aware preservation](docs/canonical-block-identity.md)
 - [Round-trip regression matrix](docs/roundtrip-regression-matrix.md)
 - [Input-time transformation implementation](docs/input-transformation-implementation.md)
+- [Inline delimiter expansion implementation](docs/inline-expansion-implementation.md)
 - [Runnable P0 prototype](prototype/)
 - [Controlled Markdown fixtures](fixtures/)
 - [macOS controlled experiment harness](experiments/)
@@ -56,6 +57,7 @@ Key artifacts:
 - The P0 prototype validates ProseMirror as a plausible structured canonical tree and demonstrates asymmetric source-local vs hybrid-global undo using a replace transaction.
 - Canonical block identity tracking now uses ProseMirror object identity as conservative stable block identity: untouched valid, malformed, inline, and long-line R03 fixtures round-trip byte-for-byte, and localized edits keep unrelated top-level blocks clean while semantic/LCS alignment remains a fallback.
 - The prototype now has a custom input-transformation layer: ATX headings and horizontal rules use Enter as a structural boundary, simple typed links/images become structured inline objects, and newly created bullets/horizontal rules serialize with hyphen-oriented Markdown spelling.
+- The prototype now visually expands active inline delimiters for bold, italic, inline code, strikethrough, and links without mutating document content; faithful hidden-delimiter caret positions still require a deeper inline-token document model.
 
 ## Repository layout
 

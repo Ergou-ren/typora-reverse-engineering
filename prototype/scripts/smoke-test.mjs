@@ -236,6 +236,63 @@ try {
     'typed bullet list serializes with hyphen marker',
   )
 
+  await loadFixtureInFreshPage(page, url, 'mode-sync-inline.md', readFixture('mode-sync-inline.md'))
+  await page.locator('.ProseMirror strong').first().click()
+  await page.waitForTimeout(250)
+  let activeInline = page.locator('.ProseMirror .md-active-inline').first()
+  assert(
+    (await activeInline.getAttribute('data-md-open')) === '**' &&
+      (await activeInline.getAttribute('data-md-close')) === '**',
+    'caret inside strong expands active bold delimiters',
+  )
+
+  await page.locator('.ProseMirror blockquote em').first().click()
+  await page.waitForTimeout(250)
+  activeInline = page.locator('.ProseMirror .md-active-inline').first()
+  assert(
+    (await activeInline.getAttribute('data-md-open')) === '*' &&
+      (await activeInline.getAttribute('data-md-close')) === '*',
+    'caret inside emphasis expands active italic delimiters',
+  )
+
+  await page.locator('.ProseMirror code').first().click()
+  await page.waitForTimeout(250)
+  activeInline = page.locator('.ProseMirror .md-active-inline').first()
+  assert(
+    (await activeInline.getAttribute('data-md-open')) === '`' &&
+      (await activeInline.getAttribute('data-md-close')) === '`',
+    'caret inside inline code expands active backticks',
+  )
+
+  await page.locator('.ProseMirror a[href="docs/guide.md"]').first().click()
+  await page.waitForTimeout(250)
+  activeInline = page.locator('.ProseMirror .md-active-inline').first()
+  assert(
+    (await activeInline.getAttribute('data-md-open')) === '[' &&
+      (await activeInline.getAttribute('data-md-close')) === '](docs/guide.md)',
+    'caret inside link expands brackets and destination',
+  )
+
+  await page.locator('.ProseMirror p').first().click({ position: { x: 2, y: 4 } })
+  await page.waitForTimeout(250)
+  assert(
+    (await page.locator('.ProseMirror .md-active-inline').count()) === 0,
+    'active inline expansion collapses after caret leaves',
+  )
+
+  await page.locator('.ProseMirror strong').first().dblclick()
+  await page.waitForTimeout(250)
+  assert(
+    (await page.locator('.ProseMirror .md-active-inline').first().getAttribute('data-md-open')) === '**',
+    'local word selection inside strong expands bold delimiters',
+  )
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A')
+  await page.waitForTimeout(250)
+  assert(
+    (await page.locator('.ProseMirror .md-active-inline').count()) === 0,
+    'document-wide selection suppresses inline expansion',
+  )
+
   assert(
     browserErrors.length === 0,
     browserErrors.length ? `browser errors: ${browserErrors.join('; ')}` : 'no browser errors',

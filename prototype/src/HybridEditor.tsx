@@ -9,6 +9,7 @@ import {
   disableNativeBlockInputRules,
   markdownLinkInputRule,
 } from './lib/inputTransformations'
+import { activeInlineExpansionPlugin } from './lib/inlineExpansion'
 import '@milkdown/crepe/theme/common/style.css'
 import '@milkdown/crepe/theme/frame.css'
 
@@ -87,6 +88,7 @@ export function HybridEditor({
       delayedBlockEnterPlugin,
       insertImageInputRule,
       markdownLinkInputRule,
+      activeInlineExpansionPlugin,
     ])
     crepe.editor.config((ctx) => {
       ctx.update(remarkStringifyOptionsCtx, (options) => ({
