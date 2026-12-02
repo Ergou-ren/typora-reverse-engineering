@@ -130,6 +130,43 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('# Title **bold**\n\n> quote [x](u)\n\n- item `code`'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(500)
+  results.push({
+    id: 'paste-structural-blocks',
+    headings: await count('h1'),
+    quotes: await count('blockquote'),
+    listItems: await count('.token-spike-list-item'),
+    ...(await snapshot()),
+  })
+
+  await page.evaluate(() => {
+    const view = window.__tokenSpikeView
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, 1)))
+    view.focus()
+  })
+  await page.keyboard.type('X')
+  await page.waitForTimeout(250)
+  results.push({ id: 'type-at-heading-content-start-after-hidden-prefix', ...(await snapshot()) })
+
+  await page.evaluate(() => {
+    const view = window.__tokenSpikeView
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, 1)))
+    view.focus()
+  })
+  await page.keyboard.press('Backspace')
+  await page.waitForTimeout(300)
+  results.push({
+    id: 'backspace-at-heading-start-removes-structure-prefix',
+    headings: await count('h1'),
+    paragraphs: await editor().locator('p').count(),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.keyboard.type('**incomplete', { delay: 60 })
   await page.waitForTimeout(300)
   results.push({ id: 'type-incomplete-strong-remains-literal', ...(await snapshot()) })

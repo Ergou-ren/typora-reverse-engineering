@@ -12,7 +12,19 @@ export const spikeSchema = new Schema({
     paragraph: {
       content: 'inline*',
       group: 'block',
-      toDOM: () => ['p', { class: 'token-spike-paragraph' }, 0],
+      attrs: {
+        kind: { default: 'paragraph' },
+        prefix: { default: '' },
+        level: { default: 0 },
+      },
+      toDOM: (node) => {
+        if (node.attrs.kind === 'heading') {
+          return [`h${Math.max(1, Math.min(6, node.attrs.level || 1))}`, { class: 'token-spike-heading' }, 0]
+        }
+        if (node.attrs.kind === 'quote') return ['blockquote', { class: 'token-spike-quote' }, 0]
+        if (node.attrs.kind === 'list-item') return ['div', { class: 'token-spike-list-item' }, 0]
+        return ['p', { class: 'token-spike-paragraph' }, 0]
+      },
     },
     text: { group: 'inline' },
     mdSyntax: {
@@ -107,11 +119,37 @@ function inlineNodesFromMarkdown(markdown: string, idPrefix: string) {
   return inlineNodes
 }
 
+function parseSpikeBlockSource(source: string) {
+  const heading = /^(#{1,6})[\t ]+([^\n]*)$/.exec(source)
+  if (heading) {
+    const prefix = source.slice(0, source.length - heading[2].length)
+    return { kind: 'heading', prefix, level: heading[1].length, content: heading[2] }
+  }
+
+  const quote = /^>[\t ]?([^\n]*)$/.exec(source)
+  if (quote) {
+    const prefix = source.slice(0, source.length - quote[1].length)
+    return { kind: 'quote', prefix, level: 0, content: quote[1] }
+  }
+
+  const listItem = /^[-+*][\t ]+([^\n]*)$/.exec(source)
+  if (listItem) {
+    const prefix = source.slice(0, source.length - listItem[1].length)
+    return { kind: 'list-item', prefix, level: 0, content: listItem[1] }
+  }
+
+  return { kind: 'paragraph', prefix: '', level: 0, content: source }
+}
+
 export function spikeDocumentFromMarkdown(markdown: string) {
-  const paragraphs = markdown.split(/\n\s*\n/)
-  return spikeSchema.nodes.doc.create(null, paragraphs.map((paragraph, index) =>
-    spikeSchema.nodes.paragraph.create(null, inlineNodesFromMarkdown(paragraph, `p${index}-`)),
-  ))
+  const blocks = markdown.split(/\n\s*\n/)
+  return spikeSchema.nodes.doc.create(null, blocks.map((source, index) => {
+    const block = parseSpikeBlockSource(source)
+    return spikeSchema.nodes.paragraph.create(
+      { kind: block.kind, prefix: block.prefix, level: block.level },
+      inlineNodesFromMarkdown(block.content, `p${index}-`),
+    )
+  }))
 }
 
 interface ConstructRange {
@@ -214,7 +252,7 @@ function sourceOffsetFromPosition(doc: ProseMirrorNode, position: number) {
     const blockLength = serializeSpikeBlock(block).length
 
     if (position >= contentStart && position <= contentEnd) {
-      result = sourceBase + Math.max(0, position - contentStart)
+      result = sourceBase + block.attrs.prefix.length + Math.max(0, position - contentStart)
       return
     }
     if (position > contentEnd) sourceBase += blockLength + 2
@@ -231,7 +269,8 @@ function positionFromSourceOffset(doc: ProseMirrorNode, sourceOffset: number) {
     if (result !== null) return
     const blockLength = serializeSpikeBlock(block).length
     if (remaining <= blockLength) {
-      result = blockPos + 1 + remaining
+      const contentOffset = Math.max(0, remaining - block.attrs.prefix.length)
+      result = blockPos + 1 + contentOffset
       return
     }
     remaining -= blockLength + 2
@@ -270,6 +309,15 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         const source = getSource()
         let start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
         let end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+
+        if (start === end && event.key === 'Backspace' && view.state.selection.empty) {
+          const { $from } = view.state.selection
+          const prefix = $from.parent.attrs.prefix ?? ''
+          if (prefix && view.state.selection.from === $from.start()) {
+            replaceCanonicalRange(view, Math.max(0, start - prefix.length), start, '')
+            return true
+          }
+        }
 
         if (start === end) {
           if (event.key === 'Backspace') {
@@ -325,7 +373,7 @@ const activeSyntaxPlugin = new Plugin({
 })
 
 function serializeSpikeBlock(block: ProseMirrorNode) {
-  let output = ''
+  let output = block.attrs.prefix ?? ''
   block.descendants((node) => {
     if (node.type.name === 'mdSyntax') output += node.attrs.char
     else if (node.isText) output += node.text

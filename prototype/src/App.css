@@ -400,3 +400,27 @@ button.primary:hover {
   padding: 4px 9px;
   font-size: 12px;
 }
+
+.token-spike-editor .token-spike-heading {
+  margin: 0.35em 0;
+  line-height: 1.3;
+}
+
+.token-spike-editor .token-spike-quote {
+  margin: 0;
+  padding-left: 0.8em;
+  border-left: 3px solid #d9d3c6;
+  color: #6f695f;
+}
+
+.token-spike-editor .token-spike-list-item {
+  position: relative;
+  padding-left: 1.25em;
+}
+
+.token-spike-editor .token-spike-list-item::before {
+  content: '•';
+  position: absolute;
+  left: 0.35em;
+  color: #6f695f;
+}

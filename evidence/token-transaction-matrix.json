@@ -141,6 +141,41 @@
     "code": 0
   },
   {
+    "id": "paste-structural-blocks",
+    "headings": 1,
+    "quotes": 1,
+    "listItems": 1,
+    "serialized": "# Title **bold**\n\n> quote [x](u)\n\n- item `code`",
+    "position": "42",
+    "syntaxNodes": 11,
+    "strong": 1,
+    "emphasis": 0,
+    "links": 1,
+    "code": 1
+  },
+  {
+    "id": "type-at-heading-content-start-after-hidden-prefix",
+    "serialized": "# XTitle **bold**\n\n> quote [x](u)\n\n- item `code`",
+    "position": "2",
+    "syntaxNodes": 11,
+    "strong": 1,
+    "emphasis": 0,
+    "links": 1,
+    "code": 1
+  },
+  {
+    "id": "backspace-at-heading-start-removes-structure-prefix",
+    "headings": 0,
+    "paragraphs": 1,
+    "serialized": "XTitle **bold**\n\n> quote [x](u)\n\n- item `code`",
+    "position": "1",
+    "syntaxNodes": 11,
+    "strong": 1,
+    "emphasis": 0,
+    "links": 1,
+    "code": 1
+  },
+  {
     "id": "type-incomplete-strong-remains-literal",
     "serialized": "**incomplete",
     "position": "13",
