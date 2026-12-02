@@ -46,3 +46,8 @@ This is not yet a replacement of Milkdown. It is a controlled parallel projectio
 - Typora's delayed heading transformation is still not modeled.
 - The old isolated token spike remains visible for regression testing and should later become a hidden developer fixture.
 - Canonical source-preservation tracking is still driven by the Milkdown hybrid editor; token mode currently treats its own serialization as canonical exact Markdown.
+
+
+## Editor-surface adapter milestone
+
+`TokenHybridEditor` now exposes the same imperative surface shape as the Milkdown hybrid editor: `getMarkdown`, `getDocument`, `getDocumentJson`, `replaceMarkdown`, and `focus`. The underlying spike view can replace its full document as one undoable canonical transaction; browser verification confirms that `replaceMarkdown` updates exact source and a single undo restores the previous document. This is the integration precondition for using the token-authoritative editor as the main hybrid surface without changing the application shell API.

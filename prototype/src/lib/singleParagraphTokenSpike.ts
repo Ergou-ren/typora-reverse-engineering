@@ -823,6 +823,11 @@ export interface SpikeEditorSnapshot {
   serialized: string
 }
 
+export interface SpikeEditorController extends EditorView {
+  getMarkdown: () => string
+  replaceMarkdown: (markdown: string) => void
+}
+
 export function createSpikeEditor(
   host: HTMLElement,
   markdown: string,
@@ -860,7 +865,18 @@ export function createSpikeEditor(
       if (tr.docChanged) canonicalSource = serializeSpikeDocument(view.state.doc)
       snapshot(view)
     },
-  })
+  }) as SpikeEditorController
+
+  view.getMarkdown = () => canonicalSource
+  view.replaceMarkdown = (nextMarkdown: string) => {
+    const nextDoc = spikeDocumentFromMarkdown(nextMarkdown)
+    const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, nextDoc.content)
+    tr.setMeta('canonical-input', true)
+    const caret = positionFromSourceOffset(tr.doc, nextMarkdown.length)
+    tr.setSelection(TextSelection.create(tr.doc, Math.max(1, Math.min(caret, tr.doc.content.size - 1))))
+    view.dispatch(tr)
+  }
+
   snapshot(view)
   return view
 }
