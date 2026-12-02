@@ -17,13 +17,26 @@ This does not freeze the final packaging technology. Tauri or a more native shel
 - `npm run app` builds the renderer and starts the desktop shell.
 - The Electron process and renderer were successfully launched on macOS.
 
+## Native filesystem IPC — second milestone
+
+Implemented in `electron/main.cjs` and exposed through `electron/preload.cjs`:
+
+- native Markdown open dialog and UTF-8 file read;
+- native save-as dialog and UTF-8 write;
+- direct write back to the currently opened Markdown path;
+- native assets-directory chooser;
+- binary image read/write for runtime preview resolution and paste/drop persistence.
+
+The renderer now detects `window.desktopShell`; in Electron it uses these IPC adapters instead of Chromium File System Access. Browser fallback behavior remains available for development and automated smoke tests.
+
+Security note: the first IPC adapter intentionally keeps `nodeIntegration` disabled and `contextIsolation` enabled, but the exposed filesystem surface is still broader than a production app should allow. A later milestone should constrain reads/writes to user-selected document paths and assets roots.
+
 ## Current limitations
 
-- Native file open/save and assets-directory persistence still use the browser-oriented code paths; dedicated Electron IPC filesystem adapters are the next milestone.
 - No signed/notarized `.app` or `.dmg` packaging yet.
 - No native menu, document icons, recent files, drag-to-window open, or macOS window lifecycle polish yet.
 - Electron is a pragmatic shell, not a claim that Typora itself is Electron-based; the reverse-engineering evidence already indicates Typora uses a different native/WebKit hybrid architecture.
 
 ## Next step
 
-Implement Electron main-process file APIs and expose them through the preload bridge: read/write Markdown files, choose document files, choose assets directories, copy image bytes, and resolve document-relative resources without browser picker restrictions.
+Package a distributable unsigned `.app`, then implement desktop-native open-at-launch/drop-file workflows and path-constrained filesystem permissions.

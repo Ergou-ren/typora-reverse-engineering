@@ -53,6 +53,58 @@ type DirectoryHandleLike = {
   getFileHandle: (name: string, options?: { create?: boolean }) => Promise<FileHandleLike>
 }
 
+type DesktopShell = {
+  shell: 'electron'
+  openMarkdown: () => Promise<{ path: string; name: string; content: string; modifiedAt: number } | null>
+  readMarkdown: (path: string) => Promise<{ path: string; name: string; content: string; modifiedAt: number }>
+  writeMarkdown: (path: string, content: string) => Promise<{ path: string; name: string; modifiedAt: number }>
+  saveMarkdownAs: (suggestedName: string, content: string) => Promise<{ path: string; name: string; modifiedAt: number } | null>
+  chooseAssetsDirectory: () => Promise<{ path: string; name: string } | null>
+  writeBinaryFile: (path: string, bytes: ArrayBuffer) => Promise<unknown>
+  readBinaryFile: (path: string) => Promise<ArrayBuffer>
+}
+
+function getDesktopShell(): DesktopShell | null {
+  return (window as Window & { desktopShell?: DesktopShell }).desktopShell ?? null
+}
+
+function createDesktopFileHandle(path: string, name: string, desktop: DesktopShell): FileHandleLike {
+  return {
+    name,
+    getFile: async () => {
+      const result = await desktop.readMarkdown(path)
+      return new File([result.content], result.name, { lastModified: result.modifiedAt })
+    },
+    createWritable: async () => ({
+      write: async (data) => {
+        if (typeof data !== 'string') throw new Error('desktop Markdown writer expects text')
+        await desktop.writeMarkdown(path, data)
+      },
+      close: async () => {},
+    }),
+  }
+}
+
+function createDesktopAssetsDirectory(path: string, name: string, desktop: DesktopShell): DirectoryHandleLike {
+  return {
+    name,
+    getFileHandle: async (fileName) => ({
+      name: fileName,
+      getFile: async () => {
+        const bytes = await desktop.readBinaryFile(`${path}/${fileName}`)
+        return new File([bytes], fileName)
+      },
+      createWritable: async () => ({
+        write: async (data) => {
+          const bytes = data instanceof Blob ? await data.arrayBuffer() : new TextEncoder().encode(data).buffer as ArrayBuffer
+          await desktop.writeBinaryFile(`${path}/${fileName}`, bytes)
+        },
+        close: async () => {},
+      }),
+    }),
+  }
+}
+
 function countWords(markdown: string) {
   const plain = markdown.replace(/[`*_#>|[\]()-]/g, ' ')
   return plain.split(/\s+/).filter(Boolean).length
@@ -144,6 +196,26 @@ export default function App() {
     const pickerWindow = window as Window & {
       showDirectoryPicker?: (options?: unknown) => Promise<DirectoryHandleLike>
     }
+    const desktop = getDesktopShell()
+    if (desktop) {
+      const selected = await desktop.chooseAssetsDirectory()
+      if (!selected) return
+      const directory = createDesktopAssetsDirectory(selected.path, selected.name, desktop)
+      assetsDirectoryRef.current = directory
+      setAssetsDirectoryName(selected.name)
+      setImageAssetPersister({
+        saveImage: async (file, path) => {
+          const imageHandle = await directory.getFileHandle(path.slice('assets/'.length), { create: true })
+          const writable = await imageHandle.createWritable()
+          await writable.write(file)
+          await writable.close()
+          setStatus(`saved image ${path}`)
+        },
+      })
+      await resolveMarkdownImageResources(canonicalMarkdown)
+      setStatus(`using assets folder ${selected.name}`)
+      return
+    }
     if (!pickerWindow.showDirectoryPicker) {
       setStatus('assets persistence requires Chromium File System Access')
       return
@@ -221,6 +293,13 @@ export default function App() {
     }
 
     try {
+      const desktop = getDesktopShell()
+      if (desktop) {
+        const result = await desktop.openMarkdown()
+        if (!result) return
+        loadDocument(result.name, result.content, createDesktopFileHandle(result.path, result.name, desktop), result.modifiedAt)
+        return
+      }
       if (pickerWindow.showOpenFilePicker) {
         const [handle] = await pickerWindow.showOpenFilePicker({
           types: [
@@ -260,6 +339,12 @@ export default function App() {
         showSaveFilePicker?: (options: unknown) => Promise<FileHandleLike>
       }
 
+      const desktop = getDesktopShell()
+      if (!handle && desktop) {
+        const saved = await desktop.saveMarkdownAs(fileName, markdown)
+        if (!saved) return
+        handle = createDesktopFileHandle(saved.path, saved.name, desktop)
+      }
       if (!handle && pickerWindow.showSaveFilePicker) {
         try {
           handle = await pickerWindow.showSaveFilePicker({
@@ -312,6 +397,21 @@ export default function App() {
     try {
       const pickerWindow = window as Window & {
         showSaveFilePicker?: (options: unknown) => Promise<FileHandleLike>
+      }
+
+      const desktop = getDesktopShell()
+      if (desktop) {
+        const saved = await desktop.saveMarkdownAs(fileName, markdown)
+        if (!saved) return
+        const handle = createDesktopFileHandle(saved.path, saved.name, desktop)
+        setFileHandle(handle)
+        setFileName(saved.name)
+        setCanonicalMarkdown(markdown)
+        setSavedMarkdown(markdown)
+        setExternalFile(null)
+        setFileModifiedAt(saved.modifiedAt)
+        setStatus(`saved as ${saved.name}`)
+        return
       }
 
       if (!pickerWindow.showSaveFilePicker) {
