@@ -117,7 +117,7 @@ export const spikeSchema = new Schema({
     },
     image: {
       attrs: { constructId: { default: null }, src: { default: '' } },
-      toDOM: (mark) => ['span', { class: 'token-spike-image', 'data-src': mark.attrs.src }, 0],
+      toDOM: (mark) => ['span', { class: 'token-spike-image', 'data-src': mark.attrs.src, style: `--token-image-url: url("${String(mark.attrs.src).replace(/["\\\r\n]/g, '')}")` }, 0],
     },
     link: {
       attrs: { constructId: { default: null }, href: { default: '' } },

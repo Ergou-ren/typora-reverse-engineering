@@ -338,10 +338,27 @@ button.primary:hover {
 }
 
 .token-spike-image {
-  padding: 0 0.2em;
-  border-bottom: 1px dashed #8d8678;
-  background: #f2f0ea;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  max-width: 100%;
+  padding: 2px 4px;
+  border: 1px solid #d7d0c2;
+  border-radius: 5px;
+  background: #f8f6f1;
   color: #57534a;
+  vertical-align: middle;
+}
+
+.token-spike-image::before {
+  content: '';
+  width: 2.2em;
+  height: 1.6em;
+  border-radius: 3px;
+  background: #e7e2d8;
+  background-image: var(--token-image-url);
+  background-position: center;
+  background-size: cover;
 }
 
 .md-syntax-node {
