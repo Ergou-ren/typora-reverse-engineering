@@ -181,6 +181,12 @@ export default function App() {
     }
   }, [dirty, fileName, loadDocument])
 
+  const newDocument = useCallback(() => {
+    if (dirty && !window.confirm(`Discard unsaved changes in ${fileName}?`)) return
+    loadDocument('untitled.md', '', null, null)
+    setStatus('new empty document')
+  }, [dirty, fileName, loadDocument])
+
   const saveDocument = useCallback(async () => {
     const markdown = flushHybrid()
     if (externalFile && !window.confirm(`${externalFile.name} changed on disk. Overwrite those changes?`)) return
@@ -235,6 +241,54 @@ export default function App() {
       setStatus(`save failed: ${(error as Error).message}`)
     }
   }, [externalFile, fileHandle, fileName, flushHybrid])
+
+  const saveDocumentAs = useCallback(async () => {
+    const markdown = flushHybrid()
+    if (externalFile && !window.confirm(`${externalFile.name} changed on disk. Overwrite or diverge from those changes?`)) return
+
+    try {
+      const pickerWindow = window as Window & {
+        showSaveFilePicker?: (options: unknown) => Promise<FileHandleLike>
+      }
+
+      if (!pickerWindow.showSaveFilePicker) {
+        downloadText(fileName, markdown)
+        setCanonicalMarkdown(markdown)
+        setSavedMarkdown(markdown)
+        setStatus('downloaded copy; browser cannot write back without File System Access')
+        return
+      }
+
+      const handle = await pickerWindow.showSaveFilePicker({
+        suggestedName: fileName,
+        types: [
+          {
+            description: 'Markdown',
+            accept: { 'text/markdown': ['.md'] },
+          },
+        ],
+      })
+      const writable = await handle.createWritable()
+      await writable.write(markdown)
+      await writable.close()
+
+      const finalName = handle.name ?? fileName
+      setFileHandle(handle)
+      setFileName(finalName)
+      setCanonicalMarkdown(markdown)
+      setSavedMarkdown(markdown)
+      setExternalFile(null)
+      if (handle.getFile) {
+        const writtenFile = await handle.getFile()
+        setFileModifiedAt(writtenFile.lastModified)
+      }
+      setStatus(`saved as ${finalName}`)
+    } catch (error) {
+      if ((error as DOMException).name !== 'AbortError') {
+        setStatus(`save as failed: ${(error as Error).message}`)
+      }
+    }
+  }, [externalFile, fileName, flushHybrid])
 
   const toggleMode = useCallback(() => {
     if (mode === 'hybrid') {
@@ -335,8 +389,10 @@ export default function App() {
           <span className="mode-label">{mode === 'hybrid' ? 'Hybrid' : 'Source'}</span>
         </div>
         <div className="actions">
+          <button type="button" onClick={newDocument}>New</button>
           <button type="button" onClick={() => void openDocument()}>Open</button>
           <button type="button" onClick={() => void saveDocument()}>Save</button>
+          <button type="button" onClick={() => void saveDocumentAs()}>Save As</button>
           <button type="button" className="primary" onClick={toggleMode}>
             {mode === 'hybrid' ? 'Source Mode' : 'Hybrid Mode'}
           </button>

@@ -5,6 +5,9 @@ Status: implemented in prototype shell; not yet reverse-engineered against Typor
 
 ## Implemented behavior
 
+- `New` creates an empty untitled Markdown document after the same dirty-document confirmation.
+- `Save As` always opens a save-location picker in File System Access browsers, or downloads a copy as fallback.
+
 - Opening another document while the current document is dirty asks whether to discard unsaved changes.
 - Browser/tab close uses `beforeunload` to warn while the document is dirty.
 - Files opened through the File System Access API are polled for external modification.
@@ -27,6 +30,7 @@ These are product/architecture decisions, not claims about Typora behavior:
 - `npm run lint`: pass
 - `npm test`: pass
 - `npm run smoke`: pass
+- Manual browser probe: `New` creates `untitled.md`, keeps one hybrid editor surface, and reports `new empty document`.
 - Existing structured editing, source projection, and token-spike regressions continue to pass.
 
 ## Limitations
