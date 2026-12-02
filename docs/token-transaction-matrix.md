@@ -78,3 +78,9 @@ Selection deletion update: selecting the complete `**bb**` range including delim
 
 
 Multi-paragraph update: the spike schema now accepts multiple paragraphs and paste of `aa **bb**\n\nsecond [x](u)` produces two paragraphs, exact blank-line-preserving serialization, paragraph-scoped construct IDs, and correct strong/link token structures. Caret position display remains a raw ProseMirror position rather than a normalized multi-paragraph source offset.
+
+## Typed nested-input blocker
+
+A direct typed-input probe for `**bold *it* end**` exposed a deeper input-rule limitation: once the inner emphasis has been transformed into syntax nodes, ProseMirror input-rule text matching sees those leaf atoms as object replacement characters rather than their Markdown characters. The outer strong input rule therefore tokenizes corrupted source such as `**bold ￼it￼ end**` instead of the intended nested Markdown.
+
+A quick range-serialization patch was tried and reverted because it regressed even simple strong completion; the committed implementation remains the stable multi-paragraph version. Correct typed nested input requires input transformation driven by the token-authoritative source model rather than ProseMirror regex input rules over rendered document text. In practice this means the next pipeline should intercept text input before insertion, update a canonical inline source buffer, tokenize delimiter runs from that source, and produce the editor transaction from the token diff—not use regex matching as the source of truth.
