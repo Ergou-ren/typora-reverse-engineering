@@ -45,3 +45,10 @@ This is not a permanent exclusion of Tauri or a native shell. Re-evaluate if bin
 `prototype/src/lib/workspaceModules.ts` now defines the first explicit workbench module registry. Markdown is the only active module; Calendar, Todo, Terminal, and Remote are declared as planned modules with capabilities. The current horizontal module strip is intentionally a navigation placeholder, not the final workspace layout.
 
 The first activation boundary is now implemented: all registry modules are selectable, non-Markdown modules render placeholder workspace surfaces, and the Markdown editor remains mounted but hidden so its state survives module switching. The next architectural milestone should still replace hard-coded editor ownership in `App.tsx` with independently owned module renderers.
+
+
+## First non-editor module: Todo
+
+The Todo module is now a real independently owned React module under `prototype/src/modules/TodoModule.tsx`, rather than only a registry label. It supports adding, completing, deleting, and localStorage persistence across reloads. This is intentionally a minimal vertical slice: it proves that non-editor workbench modules can be activated without entangling them in the Markdown editor state.
+
+Future work should generalize persistence behind workspace storage/service adapters and move Markdown into the same independently owned module shape.

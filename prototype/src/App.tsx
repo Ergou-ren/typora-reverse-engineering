@@ -5,6 +5,7 @@ import { SourceEditor } from './SourceEditor'
 import { TokenHybridEditor } from './TokenHybridEditor'
 import { registerImageResource, setImageAssetPersister } from './lib/singleParagraphTokenSpike'
 import { workspaceModules, type WorkspaceModuleId } from './lib/workspaceModules'
+import { TodoModule } from './modules/TodoModule'
 import {
   CanonicalDocumentStore,
   type CanonicalSerializationResult,
@@ -604,11 +605,13 @@ export default function App() {
 
       <main className={showInspector ? 'workspace' : 'workspace inspector-hidden'}>
         {activeModule !== 'markdown' ? (
-          <section className="module-placeholder">
-            <h2>{activeModuleDefinition.title}</h2>
-            <p>{activeModuleDefinition.description}</p>
-            <p className="muted">Planned capabilities: {activeModuleDefinition.capabilities.join(', ')}</p>
-          </section>
+          activeModule === 'todo' ? <TodoModule /> : (
+            <section className="module-placeholder">
+              <h2>{activeModuleDefinition.title}</h2>
+              <p>{activeModuleDefinition.description}</p>
+              <p className="muted">Planned capabilities: {activeModuleDefinition.capabilities.join(', ')}</p>
+            </section>
+          )
         ) : null}
         <section className={activeModule === 'markdown' ? 'editor-column' : 'editor-column module-inactive'}>
           {externalFile ? (

@@ -32,6 +32,24 @@ try {
       await page.locator('.module-strip button', { hasText: 'Terminal' }).count() === 1,
     'workspace module strip exposes Markdown and planned workbench modules',
   )
+  await page.evaluate(() => window.localStorage.removeItem('workbench.todo-items.v1'))
+  await page.locator('.module-strip button', { hasText: 'Todo' }).click()
+  await page.locator('.todo-add input').fill('ship workbench module')
+  await page.locator('.todo-add button').click()
+  await page.locator('.todo-list input[type=checkbox]').first().check()
+  assert(
+    await page.locator('.todo-list li').first().getAttribute('class') === 'done',
+    'todo module adds and completes a task',
+  )
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.waitForSelector('.module-strip', { timeout: 10_000 })
+  await page.locator('.module-strip button', { hasText: 'Todo' }).click()
+  assert(
+    (await page.locator('.todo-list li').first().textContent())?.includes('ship workbench module'),
+    'todo module persists tasks across reload',
+  )
+  await page.locator('.module-strip button', { hasText: 'Markdown' }).click()
+
   await page.locator('.module-strip button', { hasText: 'Terminal' }).click()
   await page.waitForTimeout(150)
   assert(

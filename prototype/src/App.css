@@ -807,3 +807,88 @@ button.primary:hover {
 .module-placeholder p {
   color: #5f594f;
 }
+
+.todo-module {
+  min-height: calc(100vh - 150px);
+  padding: 40px 48px;
+  border: 1px solid #e1ded7;
+  border-radius: 10px;
+  background: white;
+  box-shadow: 0 8px 24px rgba(55, 48, 41, 0.06);
+}
+
+.todo-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+
+.todo-header h2 {
+  margin: 0;
+}
+
+.todo-header p {
+  margin: 4px 0 0;
+  color: #7a7469;
+}
+
+.todo-header span {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #f0ede6;
+  font-size: 12px;
+}
+
+.todo-add {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.todo-add input {
+  flex: 1;
+  padding: 8px 10px;
+  border: 1px solid #d4cec2;
+  border-radius: 7px;
+  font: inherit;
+}
+
+.todo-list {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.todo-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border: 1px solid #e4e0d7;
+  border-radius: 7px;
+}
+
+.todo-list label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.todo-list li.done span {
+  color: #8b857a;
+  text-decoration: line-through;
+}
+
+.todo-list li > button {
+  border: 0;
+  background: transparent;
+  color: #8b857a;
+  font-size: 18px;
+}
+
+.todo-empty {
+  color: #8b857a;
+}

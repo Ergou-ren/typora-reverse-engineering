@@ -26,7 +26,7 @@ export const workspaceModules: WorkspaceModuleDefinition[] = [
   {
     id: 'todo',
     title: 'Todo',
-    status: 'planned',
+    status: 'active',
     description: 'Task and todo list workspace module',
     capabilities: ['tasks', 'projects', 'document-links'],
   },
