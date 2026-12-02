@@ -2,9 +2,9 @@ import { createContext, useContext, type ReactNode } from 'react'
 import type { WorkspaceCommandId } from './workspaceModules'
 
 export interface WorkspaceStorage {
-  getItem: (key: string) => string | null
-  setItem: (key: string, value: string) => void
-  removeItem: (key: string) => void
+  getItem: (key: string) => Promise<string | null>
+  setItem: (key: string, value: string) => Promise<void>
+  removeItem: (key: string) => Promise<void>
 }
 
 export type WorkspaceCommandHandler = (payload?: unknown) => void | Promise<void>
@@ -32,19 +32,35 @@ export function createWorkspaceCommandService(): WorkspaceCommandService {
   }
 }
 
+type DesktopStorageBridge = {
+  workspaceStorageGet: (key: string) => Promise<string | null>
+  workspaceStorageSet: (key: string, value: string) => Promise<void>
+  workspaceStorageRemove: (key: string) => Promise<void>
+}
+
+function createWorkspaceStorage(): WorkspaceStorage {
+  const desktop = (window as Window & { desktopShell?: DesktopStorageBridge }).desktopShell
+  if (desktop?.workspaceStorageGet && desktop.workspaceStorageSet && desktop.workspaceStorageRemove) {
+    return {
+      getItem: (key) => desktop.workspaceStorageGet(key),
+      setItem: (key, value) => desktop.workspaceStorageSet(key, value),
+      removeItem: (key) => desktop.workspaceStorageRemove(key),
+    }
+  }
+  return {
+    getItem: async (key) => window.localStorage.getItem(key),
+    setItem: async (key, value) => window.localStorage.setItem(key, value),
+    removeItem: async (key) => window.localStorage.removeItem(key),
+  }
+}
+
 export interface WorkspaceServices {
   storage: WorkspaceStorage
   commands: WorkspaceCommandService
 }
 
-const browserStorage: WorkspaceStorage = {
-  getItem: (key) => window.localStorage.getItem(key),
-  setItem: (key, value) => window.localStorage.setItem(key, value),
-  removeItem: (key) => window.localStorage.removeItem(key),
-}
-
 export const defaultWorkspaceServices: WorkspaceServices = {
-  storage: browserStorage,
+  storage: createWorkspaceStorage(),
   commands: createWorkspaceCommandService(),
 }
 

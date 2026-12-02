@@ -96,3 +96,15 @@ This is deliberately small but important: future modules should depend on worksp
 - Todo: add/toggle/delete.
 
 The first Cmd/Ctrl+K command palette is implemented in the workbench shell. It currently supports workspace module navigation plus commands exposed by the active module. This is not yet a full command palette: it lacks keyboard selection, fuzzy ranking, command arguments UI, and dynamic plugin-provided commands.
+
+
+## Workspace storage adapter milestone
+
+The workspace storage contract is now asynchronous and platform-adapted:
+
+- Browser development uses `localStorage` behind the same interface.
+- Electron uses main-process IPC and persists key-value data in `userData/workspace-storage.json`.
+- Modules consume only `WorkspaceStorage`; they do not know which backend is active.
+- Todo waits for asynchronous storage hydration before enabling edits, avoiding load/write races.
+
+This is still simple key-value storage, not a full workspace database. Future work should add schema migrations, per-module namespaces, file-backed workspaces, indexing, and conflict handling.

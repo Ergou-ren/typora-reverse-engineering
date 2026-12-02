@@ -10,4 +10,7 @@ contextBridge.exposeInMainWorld('desktopShell', {
   chooseAssetsDirectory: () => ipcRenderer.invoke('desktop:choose-assets-directory'),
   writeBinaryFile: (path, bytes) => ipcRenderer.invoke('desktop:write-binary-file', path, bytes),
   readBinaryFile: (path) => ipcRenderer.invoke('desktop:read-binary-file', path),
+  workspaceStorageGet: (key) => ipcRenderer.invoke('workspace-storage-get', key),
+  workspaceStorageSet: (key, value) => ipcRenderer.invoke('workspace-storage-set', key, value),
+  workspaceStorageRemove: (key) => ipcRenderer.invoke('workspace-storage-remove', key),
 })

@@ -10,9 +10,9 @@ interface TodoItem {
 
 const STORAGE_KEY = 'workbench.todo-items.v1'
 
-function loadTodos(storage: ReturnType<typeof useWorkspaceServices>['storage']): TodoItem[] {
+async function loadTodos(storage: ReturnType<typeof useWorkspaceServices>['storage']): Promise<TodoItem[]> {
   try {
-    const parsed = JSON.parse(storage.getItem(STORAGE_KEY) ?? '[]')
+    const parsed = JSON.parse(await storage.getItem(STORAGE_KEY) ?? '[]')
     return Array.isArray(parsed) ? parsed.filter((item) => item && typeof item.id === 'string' && typeof item.text === 'string') : []
   } catch {
     return []
@@ -21,13 +21,24 @@ function loadTodos(storage: ReturnType<typeof useWorkspaceServices>['storage']):
 
 export function TodoModule() {
   const { storage, commands } = useWorkspaceServices()
-  const [items, setItems] = useState<TodoItem[]>(() => loadTodos(storage))
+  const [items, setItems] = useState<TodoItem[]>([])
+  const [loaded, setLoaded] = useState(false)
   const [draft, setDraft] = useState('')
   const inputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
-    storage.setItem(STORAGE_KEY, JSON.stringify(items))
-  }, [items, storage])
+    let cancelled = false
+    void loadTodos(storage).then((storedItems) => {
+      if (cancelled) return
+      setItems(storedItems)
+      setLoaded(true)
+    })
+    return () => { cancelled = true }
+  }, [storage])
+
+  useEffect(() => {
+    if (loaded) void storage.setItem(STORAGE_KEY, JSON.stringify(items))
+  }, [items, loaded, storage])
 
   const addItem = useCallback((value?: string) => {
     const text = (value ?? draft).trim()
@@ -71,8 +82,8 @@ export function TodoModule() {
           addItem()
         }}
       >
-        <input ref={inputRef} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Add a task…" />
-        <button type="submit">Add</button>
+        <input ref={inputRef} disabled={!loaded} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Add a task…" />
+        <button type="submit" disabled={!loaded}>Add</button>
       </form>
 
       <ul className="todo-list">

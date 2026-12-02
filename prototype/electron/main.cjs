@@ -25,6 +25,40 @@ async function readTextResult(filePath) {
   return { path: filePath, name: path.basename(filePath), content, modifiedAt: stat.mtimeMs }
 }
 
+
+const workspaceStoragePath = () => path.join(app.getPath('userData'), 'workspace-storage.json')
+
+async function readWorkspaceStorage() {
+  try {
+    const parsed = JSON.parse(await fs.readFile(workspaceStoragePath(), 'utf8'))
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+async function writeWorkspaceStorage(value) {
+  await fs.mkdir(path.dirname(workspaceStoragePath()), { recursive: true })
+  await fs.writeFile(workspaceStoragePath(), JSON.stringify(value, null, 2), 'utf8')
+}
+
+ipcMain.handle('workspace-storage-get', async (_event, key) => {
+  const storage = await readWorkspaceStorage()
+  return typeof storage[key] === 'string' ? storage[key] : null
+})
+
+ipcMain.handle('workspace-storage-set', async (_event, key, value) => {
+  const storage = await readWorkspaceStorage()
+  storage[key] = String(value)
+  await writeWorkspaceStorage(storage)
+})
+
+ipcMain.handle('workspace-storage-remove', async (_event, key) => {
+  const storage = await readWorkspaceStorage()
+  delete storage[key]
+  await writeWorkspaceStorage(storage)
+})
+
 ipcMain.handle('desktop:open-markdown', async (event) => {
   const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
     properties: ['openFile'],
