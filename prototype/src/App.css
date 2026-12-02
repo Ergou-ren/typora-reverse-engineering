@@ -752,3 +752,9 @@ button.primary:hover {
 .token-hybrid-editor .ProseMirror {
   position: relative;
 }
+
+.table-context-toolbar {
+  position: sticky;
+  top: 0;
+  margin-left: 0;
+}
