@@ -36,7 +36,7 @@ interface DocumentProjection {
 \`\`\`
 `
 
-type Mode = 'hybrid' | 'source' | 'token'
+type Mode = 'hybrid' | 'source' | 'legacy'
 
 type FileHandleLike = {
   name?: string
@@ -95,6 +95,7 @@ export default function App() {
   const [externalFile, setExternalFile] = useState<{ name: string; lastModified: number; markdown: string } | null>(null)
 
   const hybridRef = useRef<HybridEditorHandle | null>(null)
+  const legacyRef = useRef<HybridEditorHandle | null>(null)
   const fallbackOpenRef = useRef<HTMLInputElement | null>(null)
   const canonicalStoreRef = useRef(new CanonicalDocumentStore(SAMPLE_MARKDOWN))
 
@@ -130,9 +131,10 @@ export default function App() {
   }, [])
 
   const flushHybrid = useCallback(() => {
-    if (mode !== 'hybrid') return canonicalMarkdown
-    const serializedMarkdown = hybridRef.current?.getMarkdown() ?? canonicalMarkdown
-    const markdown = adaptSerializedMarkdown(serializedMarkdown)
+    if (mode !== 'hybrid' && mode !== 'legacy') return canonicalMarkdown
+    const activeRef = mode === 'legacy' ? legacyRef : hybridRef
+    const serializedMarkdown = activeRef.current?.getMarkdown() ?? canonicalMarkdown
+    const markdown = mode === 'legacy' ? adaptSerializedMarkdown(serializedMarkdown) : serializedMarkdown
     if (markdown !== canonicalMarkdown) setCanonicalMarkdown(markdown)
     return markdown
   }, [adaptSerializedMarkdown, canonicalMarkdown, mode])
@@ -295,9 +297,10 @@ export default function App() {
     if (targetMode === mode) return
 
     let nextMarkdown = canonicalMarkdown
-    if (mode === 'hybrid') {
-      const serializedMarkdown = hybridRef.current?.getMarkdown() ?? canonicalMarkdown
-      nextMarkdown = adaptSerializedMarkdown(serializedMarkdown)
+    if (mode === 'hybrid' || mode === 'legacy') {
+      const activeRef = mode === 'legacy' ? legacyRef : hybridRef
+      const serializedMarkdown = activeRef.current?.getMarkdown() ?? canonicalMarkdown
+      nextMarkdown = mode === 'legacy' ? adaptSerializedMarkdown(serializedMarkdown) : serializedMarkdown
       setCanonicalMarkdown(nextMarkdown)
     }
 
@@ -305,9 +308,8 @@ export default function App() {
       canonicalStoreRef.current.setSourceBase(nextMarkdown)
       hybridRef.current?.replaceMarkdown(nextMarkdown)
       setMode('hybrid')
-      setStatus('hybrid projection; source edit committed as one replace transaction')
+      setStatus('token-authoritative hybrid projection; source edit committed as one replace transaction')
       window.setTimeout(() => {
-        rebaseCanonicalStore()
         hybridRef.current?.focus()
         refreshModel()
       }, 0)
@@ -317,11 +319,11 @@ export default function App() {
     setMode(targetMode)
     setStatus(targetMode === 'source'
       ? 'source projection; undo is local to CodeMirror'
-      : 'token-authoritative hybrid projection; experimental block model')
-  }, [adaptSerializedMarkdown, canonicalMarkdown, mode, rebaseCanonicalStore, refreshModel])
+      : 'legacy Milkdown projection kept as a compatibility reference')
+  }, [adaptSerializedMarkdown, canonicalMarkdown, mode, refreshModel])
 
   const toggleMode = useCallback(() => {
-    activateMode(mode === 'hybrid' ? 'source' : mode === 'source' ? 'token' : 'hybrid')
+    activateMode(mode === 'hybrid' ? 'source' : mode === 'source' ? 'legacy' : 'hybrid')
   }, [activateMode, mode])
 
   useEffect(() => {
@@ -399,7 +401,7 @@ export default function App() {
         <div className="window-title">
           <span className={dirty ? 'dirty-dot dirty' : 'dirty-dot'} aria-label={dirty ? 'unsaved changes' : 'saved'} />
           <strong>{fileName}</strong>
-          <span className="mode-label">{mode === 'hybrid' ? 'Hybrid' : mode === 'source' ? 'Source' : 'Token'}</span>
+          <span className="mode-label">{mode === 'hybrid' ? 'Hybrid' : mode === 'source' ? 'Source' : 'Legacy'}</span>
         </div>
         <div className="actions">
           <button type="button" onClick={newDocument}>New</button>
@@ -407,7 +409,7 @@ export default function App() {
           <button type="button" onClick={() => void saveDocument()}>Save</button>
           <button type="button" onClick={() => void saveDocumentAs()}>Save As</button>
           <div className="mode-switch" role="group" aria-label="Editor projection">
-            {(['hybrid', 'source', 'token'] as const).map((projection) => (
+            {(['hybrid', 'source', 'legacy'] as const).map((projection) => (
               <button
                 key={projection}
                 type="button"
@@ -431,17 +433,16 @@ export default function App() {
             </div>
           ) : null}
           <div className={mode === 'hybrid' ? 'projection visible' : 'projection hidden'}>
-            <HybridEditor
+            <TokenHybridEditor
               key={`hybrid-${documentKey}`}
               ref={hybridRef}
               initialMarkdown={canonicalMarkdown}
               onMarkdownChange={(markdown) => {
-                const preservedMarkdown = adaptSerializedMarkdown(markdown)
-                setCanonicalMarkdown(preservedMarkdown)
-                setStatus('hybrid document transaction')
+                canonicalStoreRef.current.setSourceBase(markdown)
+                setCanonicalMarkdown(markdown)
+                setStatus('token-authoritative hybrid document transaction')
               }}
               onDocumentChange={(json) => setModelJson(json)}
-              onReady={rebaseCanonicalStore}
             />
           </div>
 
@@ -459,15 +460,19 @@ export default function App() {
             </div>
           ) : null}
 
-          {mode === 'token' ? (
+          {mode === 'legacy' ? (
             <div className="projection visible">
-              <TokenHybridEditor
-                key={`token-${documentKey}`}
+              <HybridEditor
+                key={`legacy-${documentKey}`}
+                ref={legacyRef}
                 initialMarkdown={canonicalMarkdown}
                 onMarkdownChange={(markdown) => {
-                  setCanonicalMarkdown(markdown)
-                  setStatus('token-authoritative document transaction')
+                  const preservedMarkdown = adaptSerializedMarkdown(markdown)
+                  setCanonicalMarkdown(preservedMarkdown)
+                  setStatus('legacy Milkdown document transaction')
                 }}
+                onDocumentChange={(json) => setModelJson(json)}
+                onReady={rebaseCanonicalStore}
               />
             </div>
           ) : null}
@@ -481,9 +486,10 @@ export default function App() {
             <div><dt>Characters</dt><dd>{canonicalMarkdown.length}</dd></div>
             <div><dt>Words</dt><dd>{countWords(canonicalMarkdown)}</dd></div>
             <div><dt>Structured nodes</dt><dd>{modelSummary.nodes || '—'}</dd></div>
-            <div><dt>Reused source blocks</dt><dd>{preservationStats ? `${preservationStats.reusedBlocks}/${preservationStats.serializedBlocks}` : '—'}</dd></div>
-            <div><dt>Preservation mode</dt><dd>{preservationMode}</dd></div>
-            <div><dt>Byte-exact merge</dt><dd>{preservationStats ? (preservationStats.exact ? 'yes' : 'no') : '—'}</dd></div>
+            <div><dt>Canonical source</dt><dd>{mode === 'hybrid' ? 'exact' : 'adapter-backed'}</dd></div>
+            <div><dt>Legacy reused blocks</dt><dd>{preservationStats ? `${preservationStats.reusedBlocks}/${preservationStats.serializedBlocks}` : '—'}</dd></div>
+            <div><dt>Legacy preservation</dt><dd>{preservationMode}</dd></div>
+            <div><dt>Legacy byte-exact merge</dt><dd>{preservationStats ? (preservationStats.exact ? 'yes' : 'no') : '—'}</dd></div>
           </dl>
 
           <h3>Model node histogram</h3>
@@ -499,7 +505,7 @@ export default function App() {
 
           <h3>Verified design rules</h3>
           <ul className="rule-list">
-            <li>Hybrid edits use a structured ProseMirror tree.</li>
+            <li>Hybrid edits use the token-authoritative structured ProseMirror tree.</li>
             <li>Source mode edits raw Markdown in CodeMirror.</li>
             <li>Mode switching flushes pending hybrid edits before serializing.</li>
             <li>Returning from source commits one replace transaction into hybrid undo.</li>

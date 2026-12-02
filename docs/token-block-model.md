@@ -70,3 +70,6 @@ Table-wrapper update: contiguous pipe-table row and separator lines are grouped 
 
 
 Setext-heading update: adjacent `Title`/`=====` and `Sub`/`---` line pairs are interpreted as level-one/two headings while preserving both source lines exactly. The underline is represented as a metadata-only leaf row with zero visual weight, and a `---` line following a blank line still parses as a thematic break. `paste-setext-headings` verifies exact round-trip, heading rendering, metadata rows, and HR disambiguation.
+
+
+Grouping continuity fix: list, code, and table wrappers only continue across single-newline-adjacent leaf rows. A blank line preserved in a leaf `suffix` now correctly terminates the current wrapper, so unordered and ordered lists separated by a blank line become distinct wrapper groups instead of being merged merely because no explicit blank-line leaf exists.

@@ -1,21 +1,28 @@
 [
   {
-    "id": "switch-to-token-projection",
+    "id": "hybrid-defaults-to-token-authoritative-editor",
     "tokenEditors": 1,
-    "mode": "Token"
+    "mode": "Hybrid"
   },
   {
-    "id": "token-mode-typed-structural-inline-document",
+    "id": "hybrid-typed-structural-inline-document",
     "headings": 1,
     "strong": 1,
-    "status": "token-authoritative document transaction"
+    "status": "token-authoritative hybrid document transaction"
   },
   {
-    "id": "token-to-source-serialization",
-    "markdown": "# Test **bold**"
+    "id": "hybrid-to-source-serialization",
+    "markdown": "# Test **bold**\n\n"
   },
   {
-    "id": "token-document-reenters-milkdown-hybrid",
+    "id": "document-reenters-legacy-milkdown-projection",
+    "headings": 1,
+    "strong": 1,
+    "mode": "Legacy"
+  },
+  {
+    "id": "document-returns-to-token-hybrid-projection",
+    "tokenEditors": 1,
     "headings": 1,
     "strong": 1,
     "mode": "Hybrid"

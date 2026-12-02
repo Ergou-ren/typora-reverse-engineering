@@ -47,7 +47,7 @@ export function TokenHybridEditor({
   useEffect(() => {
     if (!hostRef.current) return
     const view = createSpikeEditor(hostRef.current, initialMarkdownRef.current, (snapshot) => {
-      onDocumentChangeRef.current?.(view.state.doc.toJSON())
+      if (viewRef.current) onDocumentChangeRef.current?.(viewRef.current.state.doc.toJSON())
       if (snapshot.serialized === lastMarkdownRef.current) return
       lastMarkdownRef.current = snapshot.serialized
       onMarkdownChangeRef.current(snapshot.serialized)

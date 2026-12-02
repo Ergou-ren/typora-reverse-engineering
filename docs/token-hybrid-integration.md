@@ -51,3 +51,19 @@ This is not yet a replacement of Milkdown. It is a controlled parallel projectio
 ## Editor-surface adapter milestone
 
 `TokenHybridEditor` now exposes the same imperative surface shape as the Milkdown hybrid editor: `getMarkdown`, `getDocument`, `getDocumentJson`, `replaceMarkdown`, and `focus`. The underlying spike view can replace its full document as one undoable canonical transaction; browser verification confirms that `replaceMarkdown` updates exact source and a single undo restores the previous document. This is the integration precondition for using the token-authoritative editor as the main hybrid surface without changing the application shell API.
+
+
+## Main hybrid-surface replacement milestone
+
+The application `hybrid` projection now uses the token-authoritative editor by default. Milkdown/Crepe remains available as the `legacy` projection for comparison, but it no longer owns the primary editing path.
+
+Verified integration behavior:
+
+- initial load renders exactly one token-authoritative hybrid editor;
+- typed `# Test **bold**` remains literal until Enter, then becomes a heading with nested strong structure;
+- switching to source preserves exact canonical Markdown;
+- the same document can enter the legacy Milkdown projection and return to the token hybrid projection;
+- returning from source uses `replaceMarkdown` as one undoable token-editor transaction;
+- smoke coverage now exercises the token editor as the main hybrid surface for round-trip fixtures, localized editing, typed heading/HR/list/link/image input, active delimiter expansion, source mode, and undo.
+
+Architecturally, byte-exact preservation no longer depends on the Milkdown canonical-block adapter in the primary path: the token editor already serializes from canonical source positions and does not normalize untouched Markdown. The older preservation adapter remains relevant only to the legacy Milkdown comparison surface.

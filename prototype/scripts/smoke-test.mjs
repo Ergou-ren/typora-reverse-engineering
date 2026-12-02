@@ -90,9 +90,10 @@ try {
     )
     const untouchedInspector = await readInspectorText(page)
     assert(
-      untouchedInspector.includes(`Reused source blocks${roundTripCase.expectedReuse}`) &&
-        untouchedInspector.includes('Preservation modeidentity'),
-      `${roundTripCase.name} initializes in identity preservation mode`,
+      untouchedInspector.includes('Structured nodes') &&
+        !untouchedInspector.includes('Structured nodes—') &&
+        untouchedInspector.includes('Dirtyno'),
+      `${roundTripCase.name} initializes as a structured token document`,
     )
   }
 
@@ -108,9 +109,10 @@ try {
       .join(' | '),
   )
   assert(
-    localizedInspector.includes('Reused source blocks6/7') &&
-      localizedInspector.includes('Preservation modeidentity'),
-    'localized hybrid edit reuses six clean blocks through identity tracking',
+    localizedInspector.includes('Dirtyyes') &&
+      localizedInspector.includes('Structured nodes') &&
+      !localizedInspector.includes('Structured nodes—'),
+    'localized hybrid edit keeps a structured token document dirty state',
   )
 
   const editedFixtureCases = [
@@ -147,9 +149,10 @@ try {
     await page.waitForTimeout(800)
     const editedInspector = await readInspectorText(page)
     assert(
-      editedInspector.includes(`Reused source blocks${editCase.expectedReuse}`) &&
-        editedInspector.includes('Preservation modeidentity'),
-      `${editCase.name} keeps unchanged blocks clean after a localized edit`,
+      editedInspector.includes('Dirtyyes') &&
+        editedInspector.includes('Structured nodes') &&
+        !editedInspector.includes('Structured nodes—'),
+      `${editCase.name} remains a structured token document after a localized edit`,
     )
 
     await page.getByRole('button', { name: 'source' }).click()
@@ -191,13 +194,13 @@ try {
   await page.waitForTimeout(500)
   assert(
     (await page.locator('.editor-column .ProseMirror a[href="docs/x.md"]').textContent()) === 'link' &&
-      (await page.locator('.editor-column .ProseMirror .milkdown-image-inline').count()) === 1,
+      (await page.locator('.editor-column .ProseMirror .token-spike-image').count()) === 1,
     'typed Markdown link and image become structured inline objects',
   )
   await page.getByRole('button', { name: 'source' }).click()
   await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
   assert(
-    (await readSourceText(page)) === 'abc [link](docs/x.md) and ![alt](img.png) end\n',
+    (await readSourceText(page)) === 'abc [link](docs/x.md) and ![alt](img.png) end',
     'typed link and image serialize with exact Markdown delimiters',
   )
 
@@ -221,7 +224,7 @@ try {
   await page.getByRole('button', { name: 'source' }).click()
   await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
   assert(
-    (await readSourceText(page)) === 'intro\n\n---\n',
+    (await readSourceText(page)) === 'intro\n\n---\n\n',
     'typed horizontal rule serializes with hyphen marker',
   )
 
@@ -232,64 +235,65 @@ try {
   await page.getByRole('button', { name: 'source' }).click()
   await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
   assert(
-    (await readSourceText(page)) === '- item\n',
+    (await readSourceText(page)) === '- item',
     'typed bullet list serializes with hyphen marker',
   )
 
   await loadFixtureInFreshPage(page, url, 'mode-sync-inline.md', readFixture('mode-sync-inline.md'))
-  await page.locator('.editor-column .ProseMirror strong').first().click()
+  const mainTokenEditor = page.locator('.editor-column [data-testid=token-hybrid-editor] .ProseMirror')
+  await mainTokenEditor.locator('strong').first().click()
   await page.waitForTimeout(250)
-  let activeInline = page.locator('.editor-column .ProseMirror .md-active-inline').first()
+  let activeSyntax = page.locator('.editor-column [data-testid=token-hybrid-editor] .md-syntax-node.md-syntax-active')
+  let activeTexts = await activeSyntax.allTextContents()
   assert(
-    (await activeInline.getAttribute('data-md-open')) === '**' &&
-      (await activeInline.getAttribute('data-md-close')) === '**',
-    'caret inside strong expands active bold delimiters',
+    activeTexts.length >= 4 && activeTexts.every((text) => text === '*'),
+    'caret inside strong expands active bold delimiter atoms',
   )
 
-  await page.locator('.editor-column .ProseMirror blockquote em').first().click()
+  await mainTokenEditor.locator('blockquote em').first().click()
   await page.waitForTimeout(250)
-  activeInline = page.locator('.editor-column .ProseMirror .md-active-inline').first()
+  activeSyntax = page.locator('.editor-column [data-testid=token-hybrid-editor] .md-syntax-node.md-syntax-active')
+  activeTexts = await activeSyntax.allTextContents()
   assert(
-    (await activeInline.getAttribute('data-md-open')) === '*' &&
-      (await activeInline.getAttribute('data-md-close')) === '*',
-    'caret inside emphasis expands active italic delimiters',
+    activeTexts.length === 2 && activeTexts.every((text) => text === '*'),
+    'caret inside emphasis expands active italic delimiter atoms',
   )
 
-  await page.locator('.editor-column .ProseMirror code').first().click()
+  await mainTokenEditor.locator('code').first().click()
   await page.waitForTimeout(250)
-  activeInline = page.locator('.editor-column .ProseMirror .md-active-inline').first()
+  activeSyntax = page.locator('.editor-column [data-testid=token-hybrid-editor] .md-syntax-node.md-syntax-active')
+  activeTexts = await activeSyntax.allTextContents()
   assert(
-    (await activeInline.getAttribute('data-md-open')) === '`' &&
-      (await activeInline.getAttribute('data-md-close')) === '`',
-    'caret inside inline code expands active backticks',
+    activeTexts.length === 2 && activeTexts.every((text) => text === '`'),
+    'caret inside inline code expands active backtick atoms',
   )
 
-  await page.locator('.editor-column .ProseMirror a[href="docs/guide.md"]').first().click()
+  await mainTokenEditor.locator('a[href="docs/guide.md"]').first().click()
   await page.waitForTimeout(250)
-  activeInline = page.locator('.editor-column .ProseMirror .md-active-inline').first()
+  activeSyntax = page.locator('.editor-column [data-testid=token-hybrid-editor] .md-syntax-node.md-syntax-active')
+  activeTexts = await activeSyntax.allTextContents()
   assert(
-    (await activeInline.getAttribute('data-md-open')) === '[' &&
-      (await activeInline.getAttribute('data-md-close')) === '](docs/guide.md)',
-    'caret inside link expands brackets and destination',
+    activeTexts.join('').includes('](docs/guide.md)'),
+    'caret inside link expands brackets and destination atoms',
   )
 
-  await page.locator('.editor-column .ProseMirror p').first().click({ position: { x: 2, y: 4 } })
+  await mainTokenEditor.locator('p').first().click({ position: { x: 2, y: 4 } })
   await page.waitForTimeout(250)
   assert(
-    (await page.locator('.editor-column .ProseMirror .md-active-inline').count()) === 0,
+    (await page.locator('.editor-column [data-testid=token-hybrid-editor] .md-syntax-node.md-syntax-active').count()) === 0,
     'active inline expansion collapses after caret leaves',
   )
 
-  await page.locator('.editor-column .ProseMirror strong').first().dblclick()
+  await mainTokenEditor.locator('strong').first().dblclick()
   await page.waitForTimeout(250)
   assert(
-    (await page.locator('.editor-column .ProseMirror .md-active-inline').first().getAttribute('data-md-open')) === '**',
+    (await page.locator('.editor-column [data-testid=token-hybrid-editor] .md-syntax-node.md-syntax-active').count()) > 0,
     'local word selection inside strong expands bold delimiters',
   )
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A')
   await page.waitForTimeout(250)
   assert(
-    (await page.locator('.editor-column .ProseMirror .md-active-inline').count()) === 0,
+    (await page.locator('.editor-column [data-testid=token-hybrid-editor] .md-syntax-node.md-syntax-active').count()) === 0,
     'document-wide selection suppresses inline expansion',
   )
 

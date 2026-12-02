@@ -15,24 +15,23 @@ async function sourceText() {
 
 try {
   await page.goto(server.resolvedUrls.local[0], { waitUntil: 'networkidle' })
-  await page.waitForSelector('.editor-column .ProseMirror')
-  await page.getByRole('button', { name: 'token' }).click()
   await page.waitForSelector('[data-testid=token-hybrid-editor] .ProseMirror')
   results.push({
-    id: 'switch-to-token-projection',
+    id: 'hybrid-defaults-to-token-authoritative-editor',
     tokenEditors: await page.locator('[data-testid=token-hybrid-editor] .ProseMirror').count(),
     mode: await page.locator('.mode-label').textContent(),
   })
 
-  const editor = page.locator('[data-testid=token-hybrid-editor] .ProseMirror')
+  const editor = page.locator('[data-testid=token-hybrid-editor] .ProseMirror').first()
   await editor.click()
   await page.keyboard.press(`${modKey}+A`)
   await page.keyboard.press('Backspace')
   await page.waitForTimeout(500)
   await page.keyboard.type('# Test **bold**', { delay: 20 })
-  await page.waitForTimeout(300)
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(400)
   results.push({
-    id: 'token-mode-typed-structural-inline-document',
+    id: 'hybrid-typed-structural-inline-document',
     headings: await editor.locator('h1').count(),
     strong: await editor.locator('strong').count(),
     status: await page.locator('.status-line').textContent(),
@@ -41,16 +40,26 @@ try {
   await page.getByRole('button', { name: 'source' }).click()
   await page.waitForSelector('.source-editor .cm-content')
   results.push({
-    id: 'token-to-source-serialization',
+    id: 'hybrid-to-source-serialization',
     markdown: await sourceText(),
+  })
+
+  await page.getByRole('button', { name: 'legacy' }).click()
+  await page.waitForTimeout(900)
+  results.push({
+    id: 'document-reenters-legacy-milkdown-projection',
+    headings: await page.locator('.editor-column .milkdown h1').count(),
+    strong: await page.locator('.editor-column .milkdown strong').count(),
+    mode: await page.locator('.mode-label').textContent(),
   })
 
   await page.getByRole('button', { name: 'hybrid' }).click()
   await page.waitForTimeout(500)
   results.push({
-    id: 'token-document-reenters-milkdown-hybrid',
-    headings: await page.locator('.editor-column .milkdown h1').count(),
-    strong: await page.locator('.editor-column .milkdown strong').count(),
+    id: 'document-returns-to-token-hybrid-projection',
+    tokenEditors: await page.locator('[data-testid=token-hybrid-editor] .ProseMirror').count(),
+    headings: await page.locator('[data-testid=token-hybrid-editor] h1').count(),
+    strong: await page.locator('[data-testid=token-hybrid-editor] strong').count(),
     mode: await page.locator('.mode-label').textContent(),
   })
 

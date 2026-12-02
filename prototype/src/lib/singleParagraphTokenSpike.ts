@@ -351,14 +351,17 @@ export function spikeDocumentFromMarkdown(markdown: string) {
     if (isListItem) {
       flushCode()
       flushTable()
+      if (pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix !== '\n') flushList()
       pendingListItems.push(node)
     } else if (isCodeLine) {
       flushList()
       flushTable()
+      if (pendingCodeLines.length && pendingCodeLines.at(-1)?.attrs.suffix !== '\n') flushCode()
       pendingCodeLines.push(node)
     } else if (isTableRow) {
       flushList()
       flushCode()
+      if (pendingTableRows.length && pendingTableRows.at(-1)?.attrs.suffix !== '\n') flushTable()
       pendingTableRows.push(node)
     } else {
       flushList()
@@ -506,7 +509,12 @@ function positionFromSourceOffset(doc: ProseMirrorNode, sourceOffset: number) {
     remaining -= blockLength + (block.attrs.suffix?.length ?? 0)
   })
 
-  return result ?? Math.max(1, doc.content.size - 1)
+  if (result !== null) return result
+  let lastInlineEnd = 1
+  forEachSpikeLeaf(doc, (block, blockPos) => {
+    lastInlineEnd = blockPos + block.nodeSize - 1
+  })
+  return Math.max(1, lastInlineEnd)
 }
 
 interface CanonicalLine {
