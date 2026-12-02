@@ -21,6 +21,7 @@ export type DesktopShell = {
   openMarkdownPath?: (path: string) => Promise<DesktopMarkdownFile>
   consumeMarkdownOpens?: () => Promise<DesktopMarkdownOpenEvent[]>
   onOpenMarkdownFile?: (listener: (payload: DesktopMarkdownOpenEvent) => void) => () => void
+  onMenuCommand?: (listener: (commandId: string) => void) => () => void
   getPathForFile?: (file: File) => string
   readMarkdown: (path: string) => Promise<{ path: string; name: string; content: string; modifiedAt: number }>
   writeMarkdown: (path: string, content: string) => Promise<{ path: string; name: string; modifiedAt: number }>

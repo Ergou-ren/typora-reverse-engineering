@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { workspaceModules, type WorkspaceModuleId } from './lib/workspaceModules'
 import { moduleRenderers } from './modules/moduleRenderers'
 import { WorkspaceModuleServicesProvider, WorkspaceServicesProvider, useWorkspaceServices } from './lib/workspaceServices'
+import { getDesktopShell } from './lib/platformFileSystem'
 import './App.css'
 
 function CommandPalette({ activeModule, onActivateModule, open, onClose }: {
@@ -52,12 +53,17 @@ function CommandPalette({ activeModule, onActivateModule, open, onClose }: {
 }
 
 function WorkbenchShell() {
-  const { storage } = useWorkspaceServices()
+  const { storage, commands } = useWorkspaceServices()
   const [activeModule, setActiveModule] = useState<WorkspaceModuleId>('markdown')
   const [layoutLoaded, setLayoutLoaded] = useState(false)
   const activeModuleDefinition = workspaceModules.find((module) => module.id === activeModule) ?? workspaceModules[0]
   const activeRenderer = moduleRenderers[activeModule]
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
+
+  useEffect(() => getDesktopShell()?.onMenuCommand?.((commandId) => {
+    if (commandId.startsWith('markdown.')) setActiveModule('markdown')
+    void commands.execute(commandId as Parameters<typeof commands.execute>[0])
+  }) ?? undefined, [commands])
 
   useEffect(() => {
     let cancelled = false

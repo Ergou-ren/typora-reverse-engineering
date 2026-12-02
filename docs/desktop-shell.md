@@ -66,3 +66,9 @@ Packaging baseline:
 Signing/distribution path: `mac.identity` is currently `null` for local unsigned development. Distribution requires replacing that with a Developer ID certificate, enabling notarization credentials, and only then producing `.dmg` artifacts. Hardened runtime is already enabled in configuration.
 
 Remaining limitations: renderer-initiated dropped-path opening still trusts the renderer process and is not yet a per-module capability grant; atomic rename reduces but does not formally eliminate all filesystem races; native menus, recent files, and full drag/drop QA remain future work.
+
+## Native menu milestone
+
+The desktop shell now installs a macOS application menu with standard App/Edit/View/Window roles plus File commands for New, Open, Save, and Save As. Menu commands are sent through the preload bridge to the workbench shell, which activates Markdown when needed and executes the already registered `markdown.*` workspace commands. This keeps menu behavior aligned with the command-service architecture instead of duplicating file logic in Electron.
+
+Validation: lint, unit tests, browser smoke, production build, and unsigned `npm run dist:mac` packaging all pass. Native menu behavior is implemented but not yet covered by automated end-to-end menu interaction tests.

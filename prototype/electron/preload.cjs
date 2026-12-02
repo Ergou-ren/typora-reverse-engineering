@@ -11,6 +11,11 @@ contextBridge.exposeInMainWorld('desktopShell', {
     ipcRenderer.on('desktop:markdown-opened', subscription)
     return () => ipcRenderer.removeListener('desktop:markdown-opened', subscription)
   },
+  onMenuCommand: (listener) => {
+    const subscription = (_event, commandId) => listener(commandId)
+    ipcRenderer.on('desktop:menu-command', subscription)
+    return () => ipcRenderer.removeListener('desktop:menu-command', subscription)
+  },
   getPathForFile: (file) => webUtils.getPathForFile(file),
   readMarkdown: (path) => ipcRenderer.invoke('desktop:read-markdown', path),
   writeMarkdown: (path, content) => ipcRenderer.invoke('desktop:write-markdown', path, content),

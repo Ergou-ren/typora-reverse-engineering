@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain } = require('electron')
+const { app, BrowserWindow, Menu, dialog, ipcMain } = require('electron')
 const fs = require('node:fs/promises')
 const path = require('node:path')
 
@@ -69,6 +69,46 @@ async function atomicWriteFile(filePath, data) {
 
 function isMarkdownPath(filePath) {
   return markdownExtensions.has(path.extname(String(filePath)).toLowerCase())
+}
+
+
+function sendMenuCommand(commandId) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:menu-command', commandId)
+}
+
+function installApplicationMenu() {
+  const template = [
+    ...(process.platform === 'darwin' ? [{
+      label: app.name,
+      submenu: [
+        { role: 'about' },
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit' },
+      ],
+    }] : []),
+    {
+      label: 'File',
+      submenu: [
+        { label: 'New Markdown Document', accelerator: 'CmdOrCtrl+N', click: () => sendMenuCommand('markdown.new') },
+        { label: 'Open Markdown…', accelerator: 'CmdOrCtrl+O', click: () => sendMenuCommand('markdown.open') },
+        { type: 'separator' },
+        { label: 'Save Markdown', accelerator: 'CmdOrCtrl+S', click: () => sendMenuCommand('markdown.save') },
+        { label: 'Save Markdown As…', accelerator: 'Shift+CmdOrCtrl+S', click: () => sendMenuCommand('markdown.saveAs') },
+        { type: 'separator' },
+        { role: 'close' },
+      ],
+    },
+    { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
+    { label: 'View', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
+    { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, ...(process.platform === 'darwin' ? [{ type: 'separator' }, { role: 'front' }] : [{ role: 'close' }])] },
+  ]
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
 
 function createWindow() {
@@ -233,6 +273,7 @@ app.on('open-file', (event, filePath) => {
 })
 
 app.whenReady().then(() => {
+  installApplicationMenu()
   createWindow()
   for (const filePath of markdownPathsFromArgv(process.argv)) void queueMarkdownOpen(filePath)
   app.on('activate', () => {
