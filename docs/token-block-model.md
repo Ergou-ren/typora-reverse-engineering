@@ -41,7 +41,7 @@ This confirms that the token-authoritative editor can represent block structure 
 - Plain multi-line paragraphs are still represented as separate line blocks. The parser is line-oriented rather than a complete Markdown block parser.
 - The schema uses one ProseMirror paragraph node type with structural attributes and dynamic rendering. This is deliberate spike simplification, not the final document schema.
 - Lists are flattened line items, not nested list trees.
-- Grouped table editing/commands, grouped/nested list-tree rendering, and grouped code-block rendering/editing are not implemented yet.
+- Grouped table editing/commands and grouped code-block rendering/editing are not implemented yet.
 - Typing `# ` now remains literal until Enter, matching the reverse-engineered delayed-heading rule. This is implemented by direct canonical/plain-text insertion for non-trigger characters plus structural rebuild on Enter; see `typed-heading-remains-literal-before-enter` and `typed-heading-converts-on-enter`.
 
 
@@ -73,3 +73,6 @@ Setext-heading update: adjacent `Title`/`=====` and `Sub`/`---` line pairs are i
 
 
 Grouping continuity fix: list, code, and table wrappers only continue across single-newline-adjacent leaf rows. A blank line preserved in a leaf `suffix` now correctly terminates the current wrapper, so unordered and ordered lists separated by a blank line become distinct wrapper groups instead of being merged merely because no explicit blank-line leaf exists.
+
+
+Nested-list-tree update: indented list items are now represented as a real `list → listItem → paragraph/list` hierarchy rather than flat leaves with visual margins. Canonical source still owns the indentation, so editing operations rebuild the tree from exact Markdown; wrapper nodes only provide structure. `paste-indented-list-items` now verifies container count, two nested list groups, and leaf depths `[1,2,3]` while preserving exact source; `backspace-at-indented-list-start-outdents` still passes. Enter insertion before an existing nested subtree remains line-oriented and needs Typora-specific behavioral refinement.

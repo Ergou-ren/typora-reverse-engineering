@@ -297,7 +297,17 @@ try {
   results.push({
     id: 'paste-indented-list-items',
     listItems: await count('.token-spike-list-item'),
-    listIndentStyles: await editor().locator('.token-spike-list-item').evaluateAll((elements) => elements.map((element) => element.getAttribute('style'))),
+    listItemContainers: await count('.token-spike-list-item-container'),
+    nestedListGroups: await count('.token-spike-list .token-spike-list'),
+    listDepths: await editor().locator('.token-spike-list-item').evaluateAll((elements) => elements.map((element) => {
+      let depth = 0
+      let parent = element.parentElement
+      while (parent) {
+        if (parent.classList.contains('token-spike-list')) depth += 1
+        parent = parent.parentElement
+      }
+      return depth
+    })),
     ...(await snapshot()),
   })
 

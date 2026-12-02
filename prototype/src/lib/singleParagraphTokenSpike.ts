@@ -10,9 +10,14 @@ export const spikeSchema = new Schema({
   nodes: {
     doc: { content: '(paragraph|list|codeBlock|table)+' },
     list: {
-      content: 'paragraph+',
+      content: 'listItem+',
       group: 'block',
       toDOM: () => ['div', { class: 'token-spike-list' }, 0],
+    },
+    listItem: {
+      content: 'paragraph list*',
+      group: 'block',
+      toDOM: () => ['div', { class: 'token-spike-list-item-container' }, 0],
     },
     codeBlock: {
       content: 'paragraph+',
@@ -45,10 +50,10 @@ export const spikeSchema = new Schema({
           return [`h${Math.max(1, Math.min(6, node.attrs.level || 1))}`, { class: 'token-spike-heading' }, 0]
         }
         if (node.attrs.kind === 'quote') return ['blockquote', { class: 'token-spike-quote' }, 0]
-        if (node.attrs.kind === 'list-item') return ['div', { class: 'token-spike-list-item', style: `margin-left: ${node.attrs.indent * 0.7}em` }, 0]
-        if (node.attrs.kind === 'ordered-list-item') return ['div', { class: 'token-spike-ordered-list-item', 'data-marker': node.attrs.marker || '1.', style: `margin-left: ${node.attrs.indent * 0.7}em` }, 0]
+        if (node.attrs.kind === 'list-item') return ['div', { class: 'token-spike-list-item' }, 0]
+        if (node.attrs.kind === 'ordered-list-item') return ['div', { class: 'token-spike-ordered-list-item', 'data-marker': node.attrs.marker || '1.' }, 0]
         if (node.attrs.kind === 'task-list-item') {
-          return ['div', { class: `token-spike-task-list-item ${node.attrs.prefix.match(/\[[xX]\]/) ? 'checked' : ''}`, style: `margin-left: ${node.attrs.indent * 0.7}em` }, 0]
+          return ['div', { class: `token-spike-task-list-item ${node.attrs.prefix.match(/\[[xX]\]/) ? 'checked' : ''}` }, 0]
         }
         if (node.attrs.kind === 'thematic-break') return ['hr', { class: 'token-spike-thematic-break' }]
         return ['p', { class: 'token-spike-paragraph' }, 0]
@@ -266,6 +271,47 @@ function splitSpikeLineBlocks(markdown: string) {
   return blocks.length ? blocks : [{ source: '', suffix: '' }]
 }
 
+function buildListItemsAtLevel(items: ProseMirrorNode[], start: number, indent: number): [ProseMirrorNode[], number] {
+  const itemNodes: ProseMirrorNode[] = []
+  let index = start
+
+  while (index < items.length) {
+    const item = items[index]
+    const itemIndent = item.attrs.indent ?? 0
+    if (itemIndent < indent) break
+    if (itemIndent > indent) break
+
+    const children: ProseMirrorNode[] = [item]
+    index += 1
+
+    if (index < items.length && (items[index].attrs.indent ?? 0) > itemIndent) {
+      const [nestedItems, nextIndex] = buildListItemsAtLevel(items, index, items[index].attrs.indent ?? 0)
+      if (nestedItems.length) children.push(spikeSchema.nodes.list.create(null, nestedItems))
+      index = nextIndex
+    }
+
+    itemNodes.push(spikeSchema.nodes.listItem.create(null, children))
+  }
+
+  return [itemNodes, index]
+}
+
+function buildListForest(items: ProseMirrorNode[]) {
+  const itemNodes: ProseMirrorNode[] = []
+  let index = 0
+  while (index < items.length) {
+    const [nodes, nextIndex] = buildListItemsAtLevel(items, index, items[index].attrs.indent ?? 0)
+    if (!nodes.length || nextIndex === index) {
+      itemNodes.push(spikeSchema.nodes.listItem.create(null, [items[index]]))
+      index += 1
+    } else {
+      itemNodes.push(...nodes)
+      index = nextIndex
+    }
+  }
+  return itemNodes
+}
+
 export function spikeDocumentFromMarkdown(markdown: string) {
   const blocks = splitSpikeLineBlocks(markdown)
   let inFence = false
@@ -326,7 +372,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
 
   function flushList() {
     if (!pendingListItems.length) return
-    topLevelNodes.push(spikeSchema.nodes.list.create(null, pendingListItems))
+    topLevelNodes.push(spikeSchema.nodes.list.create(null, buildListForest(pendingListItems)))
     pendingListItems = []
   }
 
