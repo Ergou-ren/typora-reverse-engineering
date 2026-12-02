@@ -34,8 +34,11 @@ This confirms that the token-authoritative editor can represent block structure 
 
 ## Current limitations
 
-- Blocks are still separated by blank lines in the spike parser. Consecutive list lines without blank separators are not yet grouped correctly.
+- Plain multi-line paragraphs are still represented as separate line blocks. The parser is line-oriented rather than a complete Markdown block parser.
 - The schema uses one ProseMirror paragraph node type with structural attributes and dynamic rendering. This is deliberate spike simplification, not the final document schema.
 - Lists are flattened line items, not nested list trees.
-- Fenced code blocks, tables, ordered lists, task lists, setext headings, multi-line paragraphs, and lazy block input transformations are not implemented yet.
+- Fenced code blocks, tables, ordered lists, task lists, setext headings, nested lists, and lazy block input transformations are not implemented yet.
 - Typing `# ` currently structuralizes immediately when the pattern becomes valid; Typora's delayed Enter transformation is not yet modeled in this layer.
+
+
+Line-oriented update: canonical paste now owns plain-text paste insertion, so consecutive single-line blocks preserve exact newline separators. List-item Enter inserts a newline plus the same structural prefix, verified by `enter-in-list-item-creates-next-item`. Paragraph Enter inserts a blank-line block boundary, verified by `enter-at-paragraph-end-creates-empty-block`. Consecutive list paste is verified by `paste-consecutive-list-items`.

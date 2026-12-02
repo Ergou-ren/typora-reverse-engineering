@@ -167,6 +167,48 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('- one **a**\n- two [x](u)\n- three `c`'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(500)
+  results.push({
+    id: 'paste-consecutive-list-items',
+    listItems: await count('.token-spike-list-item'),
+    ...(await snapshot()),
+  })
+
+  await page.evaluate(() => {
+    const view = window.__tokenSpikeView
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, 10)))
+    view.focus()
+  })
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  results.push({
+    id: 'enter-in-list-item-creates-next-item',
+    listItems: await count('.token-spike-list-item'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('plain text'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(300)
+  await page.evaluate(() => {
+    const view = window.__tokenSpikeView
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, 11)))
+    view.focus()
+  })
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  results.push({
+    id: 'enter-at-paragraph-end-creates-empty-block',
+    paragraphs: await editor().locator('p').count(),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.keyboard.type('**incomplete', { delay: 60 })
   await page.waitForTimeout(300)
   results.push({ id: 'type-incomplete-strong-remains-literal', ...(await snapshot()) })

@@ -176,6 +176,39 @@
     "code": 1
   },
   {
+    "id": "paste-consecutive-list-items",
+    "listItems": 3,
+    "serialized": "- one **a**\n- two [x](u)\n- three `c`",
+    "position": "33",
+    "syntaxNodes": 11,
+    "strong": 1,
+    "emphasis": 0,
+    "links": 1,
+    "code": 1
+  },
+  {
+    "id": "enter-in-list-item-creates-next-item",
+    "listItems": 4,
+    "serialized": "- one **a**\n- \n- two [x](u)\n- three `c`",
+    "position": "12",
+    "syntaxNodes": 11,
+    "strong": 1,
+    "emphasis": 0,
+    "links": 1,
+    "code": 1
+  },
+  {
+    "id": "enter-at-paragraph-end-creates-empty-block",
+    "paragraphs": 2,
+    "serialized": "plain text\n\n",
+    "position": "13",
+    "syntaxNodes": 0,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "type-incomplete-strong-remains-literal",
     "serialized": "**incomplete",
     "position": "13",

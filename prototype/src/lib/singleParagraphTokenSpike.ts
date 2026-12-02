@@ -16,6 +16,7 @@ export const spikeSchema = new Schema({
         kind: { default: 'paragraph' },
         prefix: { default: '' },
         level: { default: 0 },
+        suffix: { default: '' },
       },
       toDOM: (node) => {
         if (node.attrs.kind === 'heading') {
@@ -141,12 +142,37 @@ function parseSpikeBlockSource(source: string) {
   return { kind: 'paragraph', prefix: '', level: 0, content: source }
 }
 
+function splitSpikeLineBlocks(markdown: string) {
+  if (!markdown) return [{ source: '', suffix: '' }]
+
+  const blocks: Array<{ source: string; suffix: string }> = []
+  let position = 0
+  while (position < markdown.length) {
+    const lineEnd = markdown.indexOf('\n', position)
+    if (lineEnd === -1) {
+      blocks.push({ source: markdown.slice(position), suffix: '' })
+      break
+    }
+
+    let suffixEnd = lineEnd
+    while (markdown[suffixEnd] === '\n') suffixEnd += 1
+    blocks.push({
+      source: markdown.slice(position, lineEnd),
+      suffix: markdown.slice(lineEnd, suffixEnd),
+    })
+    position = suffixEnd
+  }
+
+  if (/\n\n$/.test(markdown)) blocks.push({ source: '', suffix: '' })
+  return blocks.length ? blocks : [{ source: '', suffix: '' }]
+}
+
 export function spikeDocumentFromMarkdown(markdown: string) {
-  const blocks = markdown.split(/\n\s*\n/)
-  return spikeSchema.nodes.doc.create(null, blocks.map((source, index) => {
-    const block = parseSpikeBlockSource(source)
+  const blocks = splitSpikeLineBlocks(markdown)
+  return spikeSchema.nodes.doc.create(null, blocks.map((lineBlock, index) => {
+    const block = parseSpikeBlockSource(lineBlock.source)
     return spikeSchema.nodes.paragraph.create(
-      { kind: block.kind, prefix: block.prefix, level: block.level },
+      { kind: block.kind, prefix: block.prefix, level: block.level, suffix: lineBlock.suffix },
       inlineNodesFromMarkdown(block.content, `p${index}-`),
     )
   }))
@@ -255,7 +281,7 @@ function sourceOffsetFromPosition(doc: ProseMirrorNode, position: number) {
       result = sourceBase + block.attrs.prefix.length + Math.max(0, position - contentStart)
       return
     }
-    if (position > contentEnd) sourceBase += blockLength + 2
+    if (position > contentEnd) sourceBase += blockLength + (block.attrs.suffix?.length ?? 0)
   })
 
   return result ?? Math.max(0, sourceBase)
@@ -273,7 +299,7 @@ function positionFromSourceOffset(doc: ProseMirrorNode, sourceOffset: number) {
       result = blockPos + 1 + contentOffset
       return
     }
-    remaining -= blockLength + 2
+    remaining -= blockLength + (block.attrs.suffix?.length ?? 0)
   })
 
   return result ?? Math.max(1, doc.content.size - 1)
@@ -302,8 +328,29 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         replaceCanonicalRange(view, start, end, text)
         return true
       },
+      handlePaste(view, event) {
+        const text = event.clipboardData?.getData('text/plain')
+        if (!text) return false
+        const source = getSource()
+        const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
+        const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+        replaceCanonicalRange(view, start, end, text)
+        return true
+      },
       handleKeyDown(view, event) {
         if (event.metaKey || event.ctrlKey || event.altKey) return false
+        if (event.key === 'Enter') {
+          const source = getSource()
+          const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
+          const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+          const parent = view.state.selection.$from.parent
+          const insertion = parent.attrs.kind === 'list-item' || parent.attrs.kind === 'quote'
+            ? `\n${parent.attrs.prefix}`
+            : '\n\n'
+          replaceCanonicalRange(view, start, end, insertion)
+          return true
+        }
+
         if (event.key !== 'Backspace' && event.key !== 'Delete') return false
 
         const source = getSource()
@@ -322,10 +369,14 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         if (start === end) {
           if (event.key === 'Backspace') {
             if (start === 0) return false
-            start -= start >= 2 && source.slice(start - 2, start) === '\n\n' ? 2 : 1
+            let newlineCount = 0
+            while (start - newlineCount > 0 && source[start - newlineCount - 1] === '\n') newlineCount += 1
+            start -= newlineCount || 1
           } else {
             if (end >= source.length) return false
-            end += source.slice(end, end + 2) === '\n\n' ? 2 : 1
+            let newlineCount = 0
+            while (end + newlineCount < source.length && source[end + newlineCount] === '\n') newlineCount += 1
+            end += newlineCount || 1
           }
         }
 
@@ -383,11 +434,11 @@ function serializeSpikeBlock(block: ProseMirrorNode) {
 }
 
 export function serializeSpikeDocument(doc: ProseMirrorNode) {
-  const parts: string[] = []
+  let output = ''
   doc.forEach((block) => {
-    parts.push(serializeSpikeBlock(block))
+    output += serializeSpikeBlock(block) + (block.attrs.suffix ?? '')
   })
-  return parts.join('\n\n')
+  return output
 }
 
 export interface SpikeEditorSnapshot {
@@ -406,13 +457,13 @@ export function createSpikeEditor(
     schema: spikeSchema,
     doc: spikeDocumentFromMarkdown(markdown),
     plugins: [
-      history(),
-      keymap({ 'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo }),
-      keymap(baseKeymap),
       createCanonicalTypingPlugin(
         () => canonicalSource,
         (source) => { canonicalSource = source },
       ),
+      history(),
+      keymap({ 'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo }),
+      keymap(baseKeymap),
       retokenizeParagraphPlugin,
       activeSyntaxPlugin,
     ],
