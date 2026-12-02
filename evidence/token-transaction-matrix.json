@@ -331,6 +331,39 @@
     "code": 0
   },
   {
+    "id": "table-tab-selects-next-cell",
+    "selectedText": "Value",
+    "serialized": "| Name | Value |\n| --- | ---: |\n| bold | link |",
+    "position": "10",
+    "syntaxNodes": 9,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
+    "id": "table-tab-at-end-adds-row",
+    "tableRows": 3,
+    "serialized": "| Name | Value |\n| --- | ---: |\n| bold | link |\n|  |  |",
+    "position": "54",
+    "syntaxNodes": 12,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
+    "id": "table-enter-moves-same-column-next-row",
+    "selectedText": "bold",
+    "serialized": "| Name | Value |\n| --- | ---: |\n| bold | link |",
+    "position": "37",
+    "syntaxNodes": 9,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "type-incomplete-strong-remains-literal",
     "serialized": "**incomplete",
     "position": "13",

@@ -399,8 +399,84 @@ function positionFromSourceOffset(doc: ProseMirrorNode, sourceOffset: number) {
   return result ?? Math.max(1, doc.content.size - 1)
 }
 
+interface CanonicalLine {
+  text: string
+  start: number
+  end: number
+}
+
+function canonicalLines(source: string): CanonicalLine[] {
+  const lines: CanonicalLine[] = []
+  let start = 0
+  while (start <= source.length) {
+    const end = source.indexOf('\n', start)
+    if (end === -1) {
+      lines.push({ text: source.slice(start), start, end: source.length })
+      break
+    }
+    lines.push({ text: source.slice(start, end), start, end })
+    start = end + 1
+    if (start === source.length) break
+  }
+  return lines.length ? lines : [{ text: '', start: 0, end: 0 }]
+}
+
+function isCanonicalTableLine(line: string) {
+  return /^\s*\|.*\|\s*$/.test(line)
+}
+
+function isCanonicalTableSeparator(line: string) {
+  if (!isCanonicalTableLine(line)) return false
+  const body = line.trim()
+  return body.split('|').slice(1, -1).every((cell) => /^\s*:?-{3,}:?\s*$/.test(cell))
+}
+
+interface TableCellRange {
+  start: number
+  end: number
+}
+
+function tableCellRanges(line: string): TableCellRange[] {
+  const pipes: number[] = []
+  for (let index = 0; index < line.length; index += 1) {
+    if (line[index] === '|' && line[index - 1] !== '\\') pipes.push(index)
+  }
+  const ranges: TableCellRange[] = []
+  for (let index = 0; index < pipes.length - 1; index += 1) {
+    let start = pipes[index] + 1
+    let end = pipes[index + 1]
+    while (line[start] === ' ') start += 1
+    while (end > start && line[end - 1] === ' ') end -= 1
+    ranges.push({ start, end })
+  }
+  return ranges
+}
+
+function tableContextAt(source: string, sourceOffset: number) {
+  const lines = canonicalLines(source)
+  const lineIndex = lines.findIndex((line) => sourceOffset >= line.start && sourceOffset <= line.end)
+  if (lineIndex < 0 || !isCanonicalTableLine(lines[lineIndex].text)) return null
+
+  let groupStart = lineIndex
+  while (groupStart > 0 && isCanonicalTableLine(lines[groupStart - 1].text)) groupStart -= 1
+  let groupEnd = lineIndex
+  while (groupEnd + 1 < lines.length && isCanonicalTableLine(lines[groupEnd + 1].text)) groupEnd += 1
+
+  const rowIndexes: number[] = []
+  for (let index = groupStart; index <= groupEnd; index += 1) {
+    if (!isCanonicalTableSeparator(lines[index].text)) rowIndexes.push(index)
+  }
+  if (!rowIndexes.includes(lineIndex)) return null
+
+  const cells = tableCellRanges(lines[lineIndex].text)
+  const localOffset = Math.max(0, sourceOffset - lines[lineIndex].start)
+  let cellIndex = cells.findIndex((cell) => localOffset >= Math.max(0, cell.start - 1) && localOffset <= cell.end + 1)
+  if (cellIndex < 0) cellIndex = Math.max(0, Math.min(cells.length - 1, cells.findIndex((cell) => localOffset < cell.start)))
+  return { lines, lineIndex, rowIndexes, cells, cellIndex }
+}
+
 function createCanonicalTypingPlugin(getSource: () => string, setSource: (source: string) => void) {
-  const replaceCanonicalRange = (view: EditorView, start: number, end: number, text: string) => {
+  const replaceCanonicalRange = (view: EditorView, start: number, end: number, text: string, caretOverride?: number) => {
     const source = getSource()
     const nextSource = `${source.slice(0, start)}${text}${source.slice(end)}`
     setSource(nextSource)
@@ -408,9 +484,15 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
     const nextDoc = spikeDocumentFromMarkdown(nextSource)
     const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, nextDoc.content)
     tr.setMeta('canonical-input', true)
-    const caret = positionFromSourceOffset(tr.doc, start + text.length)
+    const caret = positionFromSourceOffset(tr.doc, caretOverride ?? start + text.length)
     tr.setSelection(TextSelection.create(tr.doc, Math.max(1, Math.min(caret, tr.doc.content.size - 1))))
     view.dispatch(tr)
+  }
+
+  const selectCanonicalRange = (view: EditorView, start: number, end: number) => {
+    const from = positionFromSourceOffset(view.state.doc, start)
+    const to = positionFromSourceOffset(view.state.doc, end)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)).scrollIntoView())
   }
 
   return new Plugin({
@@ -455,6 +537,62 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
       },
       handleKeyDown(view, event) {
         if (event.metaKey || event.ctrlKey || event.altKey) return false
+
+        if (event.key === 'Tab') {
+          const source = getSource()
+          const sourceOffset = sourceOffsetFromPosition(view.state.doc, view.state.selection.from)
+          const context = tableContextAt(source, sourceOffset)
+          if (!context) return false
+
+          const currentRowOrder = context.rowIndexes.indexOf(context.lineIndex)
+          const columnCount = context.cells.length
+          let targetRowOrder = currentRowOrder
+          let targetCellIndex = context.cellIndex + 1
+          if (targetCellIndex >= columnCount) {
+            targetCellIndex = 0
+            targetRowOrder += 1
+          }
+
+          if (targetRowOrder < context.rowIndexes.length) {
+            const targetLineIndex = context.rowIndexes[targetRowOrder]
+            const targetLine = context.lines[targetLineIndex]
+            const targetCells = tableCellRanges(targetLine.text)
+            const targetCell = targetCells[Math.min(targetCellIndex, targetCells.length - 1)]
+            selectCanonicalRange(view, targetLine.start + targetCell.start, targetLine.start + targetCell.end)
+            return true
+          }
+
+          const lastLineIndex = context.rowIndexes[context.rowIndexes.length - 1]
+          const lastLine = context.lines[lastLineIndex]
+          const newRow = `| ${Array.from({ length: columnCount }, () => '').join(' | ')} |`
+          const insertionStart = lastLine.end
+          const firstCellOffset = insertionStart + 1 + 2
+          replaceCanonicalRange(view, insertionStart, insertionStart, `\n${newRow}`, firstCellOffset)
+          return true
+        }
+
+        if (event.key === 'Enter') {
+          const source = getSource()
+          const sourceOffset = sourceOffsetFromPosition(view.state.doc, view.state.selection.from)
+          const tableContext = tableContextAt(source, sourceOffset)
+          if (tableContext) {
+            const currentRowOrder = tableContext.rowIndexes.indexOf(tableContext.lineIndex)
+            if (currentRowOrder < tableContext.rowIndexes.length - 1) {
+              const targetLineIndex = tableContext.rowIndexes[currentRowOrder + 1]
+              const targetLine = tableContext.lines[targetLineIndex]
+              const targetCells = tableCellRanges(targetLine.text)
+              const targetCell = targetCells[Math.min(tableContext.cellIndex, targetCells.length - 1)]
+              selectCanonicalRange(view, targetLine.start + targetCell.start, targetLine.start + targetCell.end)
+              return true
+            }
+
+            const lastLineIndex = tableContext.rowIndexes[tableContext.rowIndexes.length - 1]
+            const lastLine = tableContext.lines[lastLineIndex]
+            replaceCanonicalRange(view, lastLine.end, lastLine.end, '\n\n', lastLine.end + 2)
+            return true
+          }
+        }
+
         if (event.key === 'Enter') {
           const source = getSource()
           const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))

@@ -322,6 +322,51 @@ try {
   results.push({ id: 'type-inside-table-cell', ...(await snapshot()) })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('| Name | Value |\n| --- | ---: |\n| bold | link |'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  await page.evaluate(() => {
+    const view = window.__tokenSpikeView
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, 3)))
+    view.focus()
+  })
+  await page.keyboard.press('Tab')
+  await page.waitForTimeout(200)
+  results.push({
+    id: 'table-tab-selects-next-cell',
+    selectedText: await page.evaluate(() => window.getSelection()?.toString() ?? ''),
+    ...(await snapshot()),
+  })
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await page.waitForTimeout(300)
+  results.push({
+    id: 'table-tab-at-end-adds-row',
+    tableRows: await count('.token-spike-table-row'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('| Name | Value |\n| --- | ---: |\n| bold | link |'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  await page.evaluate(() => {
+    const view = window.__tokenSpikeView
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, 3)))
+    view.focus()
+  })
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(200)
+  results.push({
+    id: 'table-enter-moves-same-column-next-row',
+    selectedText: await page.evaluate(() => window.getSelection()?.toString() ?? ''),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.keyboard.type('**incomplete', { delay: 60 })
   await page.waitForTimeout(300)
   results.push({ id: 'type-incomplete-strong-remains-literal', ...(await snapshot()) })
