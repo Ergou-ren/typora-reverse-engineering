@@ -76,4 +76,11 @@ Current policies:
 - Markdown: persistent, because editor/document state should survive module switching.
 - Todo: lazy, because its durable state is already persisted in storage and remounting is cheap.
 
-This is still a static in-code registry, not a dynamic plugin loader. The next boundary should be module capability/command contracts and workspace service injection.
+This is still a static in-code registry, not a dynamic plugin loader. Workspace service injection has now begun; the next boundary is module capability/command contracts and richer native/storage service adapters.
+
+
+## Workspace service injection seed
+
+`prototype/src/lib/workspaceServices.tsx` now defines the first workspace service boundary. Currently it exposes a synchronous key-value storage service backed by `localStorage`; `TodoModule` consumes storage through this context instead of directly touching browser storage.
+
+This is deliberately small but important: future modules should depend on workspace services rather than platform APIs. The same seam can later provide Electron-backed persistent storage, secure credential storage, filesystem access, terminal processes, remote connections, indexing, and search without rewriting module UI logic.

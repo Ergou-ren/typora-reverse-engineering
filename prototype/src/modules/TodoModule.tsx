@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useWorkspaceServices } from '../lib/workspaceServices'
 
 interface TodoItem {
   id: string
@@ -9,9 +10,9 @@ interface TodoItem {
 
 const STORAGE_KEY = 'workbench.todo-items.v1'
 
-function loadTodos(): TodoItem[] {
+function loadTodos(storage: ReturnType<typeof useWorkspaceServices>['storage']): TodoItem[] {
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '[]')
+    const parsed = JSON.parse(storage.getItem(STORAGE_KEY) ?? '[]')
     return Array.isArray(parsed) ? parsed.filter((item) => item && typeof item.id === 'string' && typeof item.text === 'string') : []
   } catch {
     return []
@@ -19,12 +20,13 @@ function loadTodos(): TodoItem[] {
 }
 
 export function TodoModule() {
-  const [items, setItems] = useState<TodoItem[]>(loadTodos)
+  const { storage } = useWorkspaceServices()
+  const [items, setItems] = useState<TodoItem[]>(() => loadTodos(storage))
   const [draft, setDraft] = useState('')
 
   useEffect(() => {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
-  }, [items])
+    storage.setItem(STORAGE_KEY, JSON.stringify(items))
+  }, [items, storage])
 
   const addItem = () => {
     const text = draft.trim()
