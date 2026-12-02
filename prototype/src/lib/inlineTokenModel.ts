@@ -34,13 +34,13 @@ function makeUnit(
   return { char, visibleWhenCollapsed, constructIds: [...constructIds], roles: [...roles] }
 }
 
-export function tokenizeInlineMarkdown(source: string): InlineTokenization {
+export function tokenizeInlineMarkdown(source: string, idPrefix = ''): InlineTokenization {
   const units: InlineUnit[] = []
   const constructs: InlineConstructInfo[] = []
   let nextConstructId = 1
 
   function createConstruct(type: InlineConstructInfo['type'], inheritedIds: string[]) {
-    const id = `c${nextConstructId++}`
+    const id = `${idPrefix}c${nextConstructId++}`
     constructs.push({ id, type })
     return [...inheritedIds, id]
   }
@@ -132,8 +132,8 @@ export class InlineTokenModel {
   readonly units: InlineUnit[]
   readonly constructs: InlineConstructInfo[]
 
-  constructor(source: string) {
-    const tokenized = tokenizeInlineMarkdown(source)
+  constructor(source: string, idPrefix = '') {
+    const tokenized = tokenizeInlineMarkdown(source, idPrefix)
     this.units = tokenized.units
     this.constructs = tokenized.constructs
     this.sourceText = this.units.map((unit) => unit.char).join('')

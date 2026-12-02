@@ -303,7 +303,7 @@ try {
   await pressTimes(page, 'ArrowRight', 3)
   assert(
     (await page.locator('[data-testid=token-spike-position]').textContent()) === '4' &&
-      (await page.locator('[data-testid=token-spike-active]').textContent()) === 'c1' &&
+      (await page.locator('[data-testid=token-spike-active]').textContent()) === 'p0-c1' &&
       (await page.locator('[data-testid=token-spike-editor] .md-syntax-node.md-syntax-active').count()) === 4,
     'token spike enters strong delimiter positions and expands four strong syntax nodes',
   )
@@ -311,14 +311,14 @@ try {
   await pressTimes(page, 'ArrowRight', 6)
   assert(
     (await page.locator('[data-testid=token-spike-position]').textContent()) === '10' &&
-      (await page.locator('[data-testid=token-spike-active]').textContent()) === 'c1',
+      (await page.locator('[data-testid=token-spike-active]').textContent()) === 'p0-c1',
     'token spike traverses through strong delimiter boundary positions',
   )
 
   await pressTimes(page, 'ArrowRight', 4)
   assert(
     (await page.locator('[data-testid=token-spike-position]').textContent()) === '14' &&
-      (await page.locator('[data-testid=token-spike-active]').textContent()) === 'c2' &&
+      (await page.locator('[data-testid=token-spike-active]').textContent()) === 'p0-c2' &&
       (await page.locator('[data-testid=token-spike-editor] .md-syntax-node.md-syntax-active').count()) === 5,
     'token spike enters link metadata positions and expands five link syntax nodes',
   )
@@ -326,7 +326,7 @@ try {
   await pressTimes(page, 'ArrowRight', 11)
   assert(
     (await page.locator('[data-testid=token-spike-position]').textContent()) === '25' &&
-      (await page.locator('[data-testid=token-spike-active]').textContent()) === 'c3' &&
+      (await page.locator('[data-testid=token-spike-active]').textContent()) === 'p0-c3' &&
       (await page.locator('[data-testid=token-spike-editor] .md-syntax-node.md-syntax-active').count()) === 2,
     'token spike enters inline-code backtick positions and expands two syntax nodes',
   )

@@ -93,6 +93,16 @@ try {
   results.push({ id: 'undo-selection-spanning-strong-delete', ...(await snapshot()) })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('aa **bb**\n\nsecond [x](u)'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(500)
+  results.push({
+    id: 'paste-multi-paragraph-inline-markdown',
+    paragraphs: await editor().locator('p').count(),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.keyboard.type('**incomplete', { delay: 60 })
   await page.waitForTimeout(300)
   results.push({ id: 'type-incomplete-strong-remains-literal', ...(await snapshot()) })

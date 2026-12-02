@@ -68,10 +68,13 @@ Controlled result after a history-time gap:
 - one undo removes the whole typed construct and returns to the empty paragraph rather than stepping through `**xy*` one character at a time;
 - incomplete `**incomplete` remains literal.
 
-The regression suite now includes a unit test ensuring `**xy*` is not treated as emphasis. Paste verification was added: pasting `pre **bold** [x](u) post` produces exact source, nine syntax nodes, one strong structure, and one link; after a history gap, one undo removes the entire paste. This validates the first delimiter-run-aware transaction design, though typed nested input and multi-paragraph scaling remain untested.
+The regression suite now includes a unit test ensuring `**xy*` is not treated as emphasis. Paste verification was added: pasting `pre **bold** [x](u) post` produces exact source, nine syntax nodes, one strong structure, and one link; after a history gap, one undo removes the entire paste. This validates the first delimiter-run-aware transaction design, though typed nested input and exact cross-paragraph caret offset mapping remain untested.
 
 
 Nested paste update: pasting `**bold *it* end**` now preserves exact source, creates six syntax nodes, and renders nested emphasis inside strong. The visible strong range is split into multiple DOM strong elements because ProseMirror represents marks on text segments; this is expected in the spike and does not indicate three semantic strong constructs.
 
 
 Selection deletion update: selecting the complete `**bb**` range including delimiters and deleting it removes the whole construct, leaving exact source `aa  cc [x](u) and `code``; one undo restores the original source, syntax nodes, and strong structure.
+
+
+Multi-paragraph update: the spike schema now accepts multiple paragraphs and paste of `aa **bb**\n\nsecond [x](u)` produces two paragraphs, exact blank-line-preserving serialization, paragraph-scoped construct IDs, and correct strong/link token structures. Caret position display remains a raw ProseMirror position rather than a normalized multi-paragraph source offset.

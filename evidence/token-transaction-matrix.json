@@ -100,6 +100,17 @@
     "code": 1
   },
   {
+    "id": "paste-multi-paragraph-inline-markdown",
+    "paragraphs": 2,
+    "serialized": "aa **bb**\n\nsecond [x](u)",
+    "position": "25",
+    "syntaxNodes": 9,
+    "strong": 1,
+    "emphasis": 0,
+    "links": 1,
+    "code": 0
+  },
+  {
     "id": "type-incomplete-strong-remains-literal",
     "serialized": "**incomplete",
     "position": "13",

@@ -9,7 +9,7 @@ import { InlineTokenModel } from './inlineTokenModel'
 
 export const spikeSchema = new Schema({
   nodes: {
-    doc: { content: 'paragraph' },
+    doc: { content: 'paragraph+' },
     paragraph: {
       content: 'inline*',
       group: 'block',
@@ -72,8 +72,8 @@ function marksForUnit(model: InlineTokenModel, unitConstructIds: string[]) {
   return marks
 }
 
-export function spikeDocumentFromMarkdown(markdown: string) {
-  const model = new InlineTokenModel(markdown)
+function inlineNodesFromMarkdown(markdown: string, idPrefix: string) {
+  const model = new InlineTokenModel(markdown, idPrefix)
   const inlineNodes: ProseMirrorNode[] = []
   let pendingText = ''
   let pendingMarksKey = ''
@@ -105,8 +105,14 @@ export function spikeDocumentFromMarkdown(markdown: string) {
     }
   }
   flushText()
+  return inlineNodes
+}
 
-  return spikeSchema.nodes.doc.create(null, spikeSchema.nodes.paragraph.create(null, inlineNodes))
+export function spikeDocumentFromMarkdown(markdown: string) {
+  const paragraphs = markdown.split(/\n\s*\n/)
+  return spikeSchema.nodes.doc.create(null, paragraphs.map((paragraph, index) =>
+    spikeSchema.nodes.paragraph.create(null, inlineNodesFromMarkdown(paragraph, `p${index}-`)),
+  ))
 }
 
 interface ConstructRange {
@@ -255,14 +261,22 @@ const activeSyntaxPlugin = new Plugin({
   },
 })
 
-export function serializeSpikeDocument(doc: ProseMirrorNode) {
+function serializeSpikeBlock(block: ProseMirrorNode) {
   let output = ''
-  doc.descendants((node) => {
+  block.descendants((node) => {
     if (node.type.name === 'mdSyntax') output += node.attrs.char
     else if (node.isText) output += node.text
     return true
   })
   return output
+}
+
+export function serializeSpikeDocument(doc: ProseMirrorNode) {
+  const parts: string[] = []
+  doc.forEach((block) => {
+    parts.push(serializeSpikeBlock(block))
+  })
+  return parts.join('\n\n')
 }
 
 export interface SpikeEditorSnapshot {
