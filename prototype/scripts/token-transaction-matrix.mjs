@@ -17,6 +17,8 @@ async function snapshot(extra = {}) {
   return {
     serialized: await serialized(),
     position: await page.locator('[data-testid=token-spike-position]').textContent(),
+    listGroups: await count('.token-spike-list'),
+    codeBlocks: await count('.token-spike-code-block'),
     syntaxNodes: await count('.md-syntax-node'),
     strong: await count('strong'),
     emphasis: await count('em'),
@@ -34,6 +36,22 @@ async function resetToEmpty() {
 async function undo() {
   await page.keyboard.press(`${modKey}+Z`)
   await page.waitForTimeout(180)
+}
+
+async function setCaretInLeaf(leafIndex, contentOffset) {
+  await page.evaluate(([index, offset]) => {
+    const view = window.__tokenSpikeView
+    const leaves = []
+    view.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'paragraph') leaves.push({ node, pos })
+      return true
+    })
+    const leaf = leaves[index]
+    const Selection = view.state.selection.constructor
+    const position = Math.max(leaf.pos + 1, Math.min(leaf.pos + leaf.node.nodeSize - 1, leaf.pos + 1 + offset))
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, position)))
+    view.focus()
+  }, [leafIndex, contentOffset])
 }
 
 try {
@@ -176,12 +194,7 @@ try {
     ...(await snapshot()),
   })
 
-  await page.evaluate(() => {
-    const view = window.__tokenSpikeView
-    const Selection = view.state.selection.constructor
-    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, 10)))
-    view.focus()
-  })
+  await setCaretInLeaf(0, 9)
   await page.keyboard.press('Enter')
   await page.waitForTimeout(300)
   results.push({
@@ -260,12 +273,7 @@ try {
     ...(await snapshot()),
   })
 
-  await page.evaluate(() => {
-    const view = window.__tokenSpikeView
-    const Selection = view.state.selection.constructor
-    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, 9)))
-    view.focus()
-  })
+  await setCaretInLeaf(1, 0)
   await page.keyboard.press('Backspace')
   await page.waitForTimeout(300)
   results.push({ id: 'backspace-at-indented-list-start-outdents', ...(await snapshot()) })

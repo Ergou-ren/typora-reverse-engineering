@@ -8,7 +8,17 @@ import { InlineTokenModel } from './inlineTokenModel'
 
 export const spikeSchema = new Schema({
   nodes: {
-    doc: { content: 'paragraph+' },
+    doc: { content: '(paragraph|list|codeBlock)+' },
+    list: {
+      content: 'paragraph+',
+      group: 'block',
+      toDOM: () => ['div', { class: 'token-spike-list' }, 0],
+    },
+    codeBlock: {
+      content: 'paragraph+',
+      group: 'block',
+      toDOM: () => ['div', { class: 'token-spike-code-block' }, 0],
+    },
     paragraph: {
       content: 'inline*',
       group: 'block',
@@ -245,7 +255,7 @@ function splitSpikeLineBlocks(markdown: string) {
 export function spikeDocumentFromMarkdown(markdown: string) {
   const blocks = splitSpikeLineBlocks(markdown)
   let inFence = false
-  return spikeSchema.nodes.doc.create(null, blocks.map((lineBlock, index) => {
+  const leafNodes = blocks.map((lineBlock, index) => {
     const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(lineBlock.source)
     if (fenceMatch) {
       inFence = !inFence
@@ -269,7 +279,45 @@ export function spikeDocumentFromMarkdown(markdown: string) {
         ? inlineNodesFromTableRow(block.content, `p${index}-`)
         : inlineNodesFromMarkdown(block.content, `p${index}-`),
     )
-  }))
+  })
+
+  const topLevelNodes: ProseMirrorNode[] = []
+  let pendingListItems: ProseMirrorNode[] = []
+  let pendingCodeLines: ProseMirrorNode[] = []
+
+  function flushList() {
+    if (!pendingListItems.length) return
+    topLevelNodes.push(spikeSchema.nodes.list.create(null, pendingListItems))
+    pendingListItems = []
+  }
+
+  function flushCode() {
+    if (!pendingCodeLines.length) return
+    topLevelNodes.push(spikeSchema.nodes.codeBlock.create(null, pendingCodeLines))
+    pendingCodeLines = []
+  }
+
+  for (const node of leafNodes) {
+    const kind = node.attrs.kind
+    const isListItem = kind === 'list-item' || kind === 'ordered-list-item' || kind === 'task-list-item'
+    const isCodeLine = kind === 'code-fence' || kind === 'code-line'
+
+    if (isListItem) {
+      flushCode()
+      pendingListItems.push(node)
+    } else if (isCodeLine) {
+      flushList()
+      pendingCodeLines.push(node)
+    } else {
+      flushList()
+      flushCode()
+      topLevelNodes.push(node)
+    }
+  }
+  flushList()
+  flushCode()
+
+  return spikeSchema.nodes.doc.create(null, topLevelNodes)
 }
 
 interface ConstructRange {
@@ -361,11 +409,19 @@ function documentStructureFingerprint(doc: ProseMirrorNode) {
   return collapseSignatures(signatures)
 }
 
+function forEachSpikeLeaf(doc: ProseMirrorNode, callback: (block: ProseMirrorNode, position: number) => void) {
+  doc.descendants((node, pos) => {
+    if (node.type.name !== 'paragraph') return true
+    callback(node, pos)
+    return false
+  })
+}
+
 function sourceOffsetFromPosition(doc: ProseMirrorNode, position: number) {
   let sourceBase = 0
   let result: number | null = null
 
-  doc.forEach((block, blockPos) => {
+  forEachSpikeLeaf(doc, (block, blockPos) => {
     if (result !== null) return
     const contentStart = blockPos + 1
     const contentEnd = blockPos + block.nodeSize - 1
@@ -385,7 +441,7 @@ function positionFromSourceOffset(doc: ProseMirrorNode, sourceOffset: number) {
   let remaining = Math.max(0, sourceOffset)
   let result: number | null = null
 
-  doc.forEach((block, blockPos) => {
+  forEachSpikeLeaf(doc, (block, blockPos) => {
     if (result !== null) return
     const blockLength = serializeSpikeBlock(block).length
     if (remaining <= blockLength) {
@@ -701,7 +757,7 @@ function serializeSpikeBlock(block: ProseMirrorNode) {
 
 export function serializeSpikeDocument(doc: ProseMirrorNode) {
   let output = ''
-  doc.forEach((block) => {
+  forEachSpikeLeaf(doc, (block) => {
     output += serializeSpikeBlock(block) + (block.attrs.suffix ?? '')
   })
   return output
