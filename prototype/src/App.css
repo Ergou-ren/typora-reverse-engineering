@@ -413,6 +413,13 @@ button.primary:hover {
   color: #6f695f;
 }
 
+.token-spike-editor .token-spike-table {
+  margin: 0.35em 0;
+  border: 1px solid #ddd7ca;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
 .token-spike-editor .token-spike-list {
   margin: 0.1em 0;
 }

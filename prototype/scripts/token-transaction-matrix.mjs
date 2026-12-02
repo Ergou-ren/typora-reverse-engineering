@@ -18,6 +18,7 @@ async function snapshot(extra = {}) {
     serialized: await serialized(),
     position: await page.locator('[data-testid=token-spike-position]').textContent(),
     listGroups: await count('.token-spike-list'),
+    tables: await count('.token-spike-table'),
     codeBlocks: await count('.token-spike-code-block'),
     syntaxNodes: await count('.md-syntax-node'),
     strong: await count('strong'),

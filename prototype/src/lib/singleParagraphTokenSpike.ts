@@ -8,7 +8,7 @@ import { InlineTokenModel } from './inlineTokenModel'
 
 export const spikeSchema = new Schema({
   nodes: {
-    doc: { content: '(paragraph|list|codeBlock)+' },
+    doc: { content: '(paragraph|list|codeBlock|table)+' },
     list: {
       content: 'paragraph+',
       group: 'block',
@@ -18,6 +18,11 @@ export const spikeSchema = new Schema({
       content: 'paragraph+',
       group: 'block',
       toDOM: () => ['div', { class: 'token-spike-code-block' }, 0],
+    },
+    table: {
+      content: 'paragraph+',
+      group: 'block',
+      toDOM: () => ['div', { class: 'token-spike-table' }, 0],
     },
     paragraph: {
       content: 'inline*',
@@ -284,6 +289,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
   const topLevelNodes: ProseMirrorNode[] = []
   let pendingListItems: ProseMirrorNode[] = []
   let pendingCodeLines: ProseMirrorNode[] = []
+  let pendingTableRows: ProseMirrorNode[] = []
 
   function flushList() {
     if (!pendingListItems.length) return
@@ -297,25 +303,40 @@ export function spikeDocumentFromMarkdown(markdown: string) {
     pendingCodeLines = []
   }
 
+  function flushTable() {
+    if (!pendingTableRows.length) return
+    topLevelNodes.push(spikeSchema.nodes.table.create(null, pendingTableRows))
+    pendingTableRows = []
+  }
+
   for (const node of leafNodes) {
     const kind = node.attrs.kind
     const isListItem = kind === 'list-item' || kind === 'ordered-list-item' || kind === 'task-list-item'
     const isCodeLine = kind === 'code-fence' || kind === 'code-line'
+    const isTableRow = kind === 'table-row' || kind === 'table-separator'
 
     if (isListItem) {
       flushCode()
+      flushTable()
       pendingListItems.push(node)
     } else if (isCodeLine) {
       flushList()
+      flushTable()
       pendingCodeLines.push(node)
+    } else if (isTableRow) {
+      flushList()
+      flushCode()
+      pendingTableRows.push(node)
     } else {
       flushList()
       flushCode()
+      flushTable()
       topLevelNodes.push(node)
     }
   }
   flushList()
   flushCode()
+  flushTable()
 
   return spikeSchema.nodes.doc.create(null, topLevelNodes)
 }
