@@ -4,7 +4,6 @@ import { Decoration, DecorationSet, EditorView } from '@milkdown/kit/prose/view'
 import { keymap } from '@milkdown/kit/prose/keymap'
 import { baseKeymap } from '@milkdown/kit/prose/commands'
 import { history, redo, undo } from '@milkdown/kit/prose/history'
-import { InputRule, inputRules } from '@milkdown/kit/prose/inputrules'
 import { InlineTokenModel } from './inlineTokenModel'
 
 export const spikeSchema = new Schema({
@@ -204,26 +203,29 @@ function documentStructureFingerprint(doc: ProseMirrorNode) {
   return collapseSignatures(signatures)
 }
 
-function fragmentForInlineMarkdown(markdown: string) {
-  return spikeDocumentFromMarkdown(markdown).firstChild?.content
-}
+function createCanonicalTypingPlugin(getSource: () => string, setSource: (source: string) => void) {
+  return new Plugin({
+    props: {
+      handleTextInput(view, from, to, text) {
+        if (view.state.doc.childCount !== 1) return false
 
-function tokenReplacementInputRule(pattern: RegExp) {
-  return new InputRule(pattern, (state, match, start, end) => {
-    const fragment = fragmentForInlineMarkdown(match[0])
-    if (!fragment) return null
-    return state.tr.replaceWith(start, end, fragment)
+        const source = getSource()
+        const start = Math.max(0, Math.min(source.length, from - 1))
+        const end = Math.max(start, Math.min(source.length, to - 1))
+        const nextSource = `${source.slice(0, start)}${text}${source.slice(end)}`
+        setSource(nextSource)
+
+        const nextDoc = spikeDocumentFromMarkdown(nextSource)
+        const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, nextDoc.content)
+        tr.setMeta('canonical-input', true)
+        const caret = Math.max(1, Math.min(start + text.length + 1, tr.doc.content.size - 1))
+        tr.setSelection(TextSelection.create(tr.doc, caret))
+        view.dispatch(tr)
+        return true
+      },
+    },
   })
 }
-
-const tokenInputRulesPlugin = inputRules({
-  rules: [
-    tokenReplacementInputRule(/\*\*([^*]+)\*\*$/),
-    tokenReplacementInputRule(/`([^`]+)`$/),
-    tokenReplacementInputRule(/\[([^[\]]+)\]\(([^)\s]+)\)$/),
-    tokenReplacementInputRule(/(?<!\*)\*([^*]+)\*$/),
-  ],
-})
 
 const retokenizeParagraphPlugin = new Plugin({
   appendTransaction(transactions, _oldState, newState) {
@@ -290,6 +292,7 @@ export function createSpikeEditor(
   markdown: string,
   onSnapshot: (snapshot: SpikeEditorSnapshot) => void,
 ) {
+  let canonicalSource = markdown
   const state = EditorState.create({
     schema: spikeSchema,
     doc: spikeDocumentFromMarkdown(markdown),
@@ -297,7 +300,10 @@ export function createSpikeEditor(
       history(),
       keymap({ 'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo }),
       keymap(baseKeymap),
-      tokenInputRulesPlugin,
+      createCanonicalTypingPlugin(
+        () => canonicalSource,
+        (source) => { canonicalSource = source },
+      ),
       retokenizeParagraphPlugin,
       activeSyntaxPlugin,
     ],
@@ -315,6 +321,7 @@ export function createSpikeEditor(
     state,
     dispatchTransaction(tr) {
       view.updateState(view.state.apply(tr))
+      if (tr.docChanged) canonicalSource = serializeSpikeDocument(view.state.doc)
       snapshot(view)
     },
   })

@@ -70,6 +70,16 @@
     "code": 0
   },
   {
+    "id": "type-nested-emphasis-in-strong",
+    "serialized": "**bold *it* end**",
+    "position": "18",
+    "syntaxNodes": 6,
+    "strong": 3,
+    "emphasis": 1,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "paste-nested-emphasis-in-strong",
     "serialized": "**bold *it* end**",
     "position": "18",

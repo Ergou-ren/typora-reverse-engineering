@@ -68,6 +68,11 @@ try {
   results.push({ id: 'undo-paste-once-after-history-gap', ...(await snapshot()) })
 
   await resetToEmpty()
+  await page.keyboard.type('**bold *it* end**', { delay: 30 })
+  await page.waitForTimeout(400)
+  results.push({ id: 'type-nested-emphasis-in-strong', ...(await snapshot()) })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('**bold *it* end**'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(400)
