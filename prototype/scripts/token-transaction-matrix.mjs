@@ -73,6 +73,25 @@ try {
   await page.waitForTimeout(400)
   results.push({ id: 'paste-nested-emphasis-in-strong', ...(await snapshot()) })
 
+  await page.goto(url, { waitUntil: 'networkidle' })
+  await page.waitForSelector('[data-testid=token-spike-editor] .ProseMirror')
+  await page.waitForTimeout(300)
+  await editor().click()
+  for (let index = 0; index < 35; index += 1) await page.keyboard.press('ArrowLeft')
+  for (let index = 0; index < 3; index += 1) {
+    await page.keyboard.press('ArrowRight')
+    await page.waitForTimeout(15)
+  }
+  for (let index = 0; index < 6; index += 1) {
+    await page.keyboard.press('Shift+ArrowRight')
+    await page.waitForTimeout(15)
+  }
+  await page.keyboard.press('Backspace')
+  await page.waitForTimeout(300)
+  results.push({ id: 'delete-selection-spanning-strong-delimiters', ...(await snapshot()) })
+  await undo()
+  results.push({ id: 'undo-selection-spanning-strong-delete', ...(await snapshot()) })
+
   await resetToEmpty()
   await page.keyboard.type('**incomplete', { delay: 60 })
   await page.waitForTimeout(300)
