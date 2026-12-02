@@ -209,6 +209,36 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('1. first **a**\n2. second\n\n- [ ] todo\n- [x] done\n\n---'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(500)
+  results.push({
+    id: 'paste-extended-structural-blocks',
+    orderedListItems: await count('.token-spike-ordered-list-item'),
+    taskListItems: await count('.token-spike-task-list-item'),
+    thematicBreaks: await count('hr'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('1. first'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(300)
+  await page.evaluate(() => {
+    const view = window.__tokenSpikeView
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, 6)))
+    view.focus()
+  })
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  results.push({
+    id: 'enter-in-ordered-list-increments-marker',
+    orderedListItems: await count('.token-spike-ordered-list-item'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.keyboard.type('**incomplete', { delay: 60 })
   await page.waitForTimeout(300)
   results.push({ id: 'type-incomplete-strong-remains-literal', ...(await snapshot()) })

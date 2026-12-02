@@ -17,6 +17,7 @@ export const spikeSchema = new Schema({
         prefix: { default: '' },
         level: { default: 0 },
         suffix: { default: '' },
+        marker: { default: '' },
       },
       toDOM: (node) => {
         if (node.attrs.kind === 'heading') {
@@ -24,6 +25,11 @@ export const spikeSchema = new Schema({
         }
         if (node.attrs.kind === 'quote') return ['blockquote', { class: 'token-spike-quote' }, 0]
         if (node.attrs.kind === 'list-item') return ['div', { class: 'token-spike-list-item' }, 0]
+        if (node.attrs.kind === 'ordered-list-item') return ['div', { class: 'token-spike-ordered-list-item', 'data-marker': node.attrs.marker || '1.' }, 0]
+        if (node.attrs.kind === 'task-list-item') {
+          return ['div', { class: `token-spike-task-list-item ${node.attrs.prefix.match(/\[[xX]\]/) ? 'checked' : ''}` }, 0]
+        }
+        if (node.attrs.kind === 'thematic-break') return ['hr', { class: 'token-spike-thematic-break' }]
         return ['p', { class: 'token-spike-paragraph' }, 0]
       },
     },
@@ -133,13 +139,29 @@ function parseSpikeBlockSource(source: string) {
     return { kind: 'quote', prefix, level: 0, content: quote[1] }
   }
 
+  if (/^(?:\*\*\*+|---+|___+)[\t ]*$/.test(source)) {
+    return { kind: 'thematic-break', prefix: source, level: 0, marker: '', content: '' }
+  }
+
+  const taskItem = /^[-+*][\t ]+\[[ xX]\][\t ]+([^\n]*)$/.exec(source)
+  if (taskItem) {
+    const prefix = source.slice(0, source.length - taskItem[1].length)
+    return { kind: 'task-list-item', prefix, level: 0, marker: '', content: taskItem[1] }
+  }
+
+  const orderedItem = /^\d{1,9}[.)][\t ]+([^\n]*)$/.exec(source)
+  if (orderedItem) {
+    const prefix = source.slice(0, source.length - orderedItem[1].length)
+    return { kind: 'ordered-list-item', prefix, level: 0, marker: prefix.trim(), content: orderedItem[1] }
+  }
+
   const listItem = /^[-+*][\t ]+([^\n]*)$/.exec(source)
   if (listItem) {
     const prefix = source.slice(0, source.length - listItem[1].length)
-    return { kind: 'list-item', prefix, level: 0, content: listItem[1] }
+    return { kind: 'list-item', prefix, level: 0, marker: '', content: listItem[1] }
   }
 
-  return { kind: 'paragraph', prefix: '', level: 0, content: source }
+  return { kind: 'paragraph', prefix: '', level: 0, marker: '', content: source }
 }
 
 function splitSpikeLineBlocks(markdown: string) {
@@ -172,7 +194,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
   return spikeSchema.nodes.doc.create(null, blocks.map((lineBlock, index) => {
     const block = parseSpikeBlockSource(lineBlock.source)
     return spikeSchema.nodes.paragraph.create(
-      { kind: block.kind, prefix: block.prefix, level: block.level, suffix: lineBlock.suffix },
+      { kind: block.kind, prefix: block.prefix, level: block.level, suffix: lineBlock.suffix, marker: block.marker },
       inlineNodesFromMarkdown(block.content, `p${index}-`),
     )
   }))
@@ -344,8 +366,14 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
           const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
           const parent = view.state.selection.$from.parent
-          const insertion = parent.attrs.kind === 'list-item' || parent.attrs.kind === 'quote'
-            ? `\n${parent.attrs.prefix}`
+          let continuationPrefix = parent.attrs.prefix
+          if (parent.attrs.kind === 'ordered-list-item') {
+            continuationPrefix = continuationPrefix.replace(/\d+/, (number: string) => String(Number(number) + 1))
+          } else if (parent.attrs.kind === 'task-list-item') {
+            continuationPrefix = continuationPrefix.replace(/\[[xX]\]/, '[ ]')
+          }
+          const insertion = parent.attrs.kind === 'list-item' || parent.attrs.kind === 'ordered-list-item' || parent.attrs.kind === 'task-list-item' || parent.attrs.kind === 'quote'
+            ? `\n${continuationPrefix}`
             : '\n\n'
           replaceCanonicalRange(view, start, end, insertion)
           return true

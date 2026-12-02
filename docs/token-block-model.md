@@ -10,6 +10,9 @@ The token editor spike now understands three single-line structural block forms 
 - ATX headings such as `# Title`
 - block quotes such as `> quote`
 - unordered list-item lines such as `- item`
+- ordered list-item lines such as `1. item`
+- task list-item lines such as `- [ ] item`
+- thematic-break lines such as `---`
 
 Structural prefixes are stored as block attributes, not as editable inline content. Inline Markdown inside the structural content still uses the token-authoritative `mdSyntax` model.
 
@@ -37,8 +40,11 @@ This confirms that the token-authoritative editor can represent block structure 
 - Plain multi-line paragraphs are still represented as separate line blocks. The parser is line-oriented rather than a complete Markdown block parser.
 - The schema uses one ProseMirror paragraph node type with structural attributes and dynamic rendering. This is deliberate spike simplification, not the final document schema.
 - Lists are flattened line items, not nested list trees.
-- Fenced code blocks, tables, ordered lists, task lists, setext headings, nested lists, and lazy block input transformations are not implemented yet.
+- Fenced code blocks, tables, setext headings, nested lists, and lazy block input transformations are not implemented yet.
 - Typing `# ` currently structuralizes immediately when the pattern becomes valid; Typora's delayed Enter transformation is not yet modeled in this layer.
 
 
 Line-oriented update: canonical paste now owns plain-text paste insertion, so consecutive single-line blocks preserve exact newline separators. List-item Enter inserts a newline plus the same structural prefix, verified by `enter-in-list-item-creates-next-item`. Paragraph Enter inserts a blank-line block boundary, verified by `enter-at-paragraph-end-creates-empty-block`. Consecutive list paste is verified by `paste-consecutive-list-items`.
+
+
+Extended structural update: ordered/task/thematic-break parsing is covered by `paste-extended-structural-blocks`. Ordered-list Enter increments the numeric marker for the newly created item (`1. first` → new `2. ` item), verified by `enter-in-ordered-list-increments-marker`; renumbering following items after mid-list insertion is not implemented yet. New task-list continuations are created unchecked even when the source item is checked.

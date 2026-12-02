@@ -209,6 +209,30 @@
     "code": 0
   },
   {
+    "id": "paste-extended-structural-blocks",
+    "orderedListItems": 2,
+    "taskListItems": 2,
+    "thematicBreaks": 1,
+    "serialized": "1. first **a**\n2. second\n\n- [ ] todo\n- [x] done\n\n---",
+    "position": "34",
+    "syntaxNodes": 4,
+    "strong": 1,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
+    "id": "enter-in-ordered-list-increments-marker",
+    "orderedListItems": 2,
+    "serialized": "1. first\n2. ",
+    "position": "8",
+    "syntaxNodes": 0,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "type-incomplete-strong-remains-literal",
     "serialized": "**incomplete",
     "position": "13",

@@ -424,3 +424,33 @@ button.primary:hover {
   left: 0.35em;
   color: #6f695f;
 }
+
+.token-spike-editor .token-spike-ordered-list-item,
+.token-spike-editor .token-spike-task-list-item {
+  position: relative;
+  padding-left: 1.55em;
+}
+
+.token-spike-editor .token-spike-ordered-list-item::before {
+  content: attr(data-marker);
+  position: absolute;
+  left: 0.25em;
+  color: #6f695f;
+}
+
+.token-spike-editor .token-spike-task-list-item::before {
+  content: '☐';
+  position: absolute;
+  left: 0.25em;
+  color: #6f695f;
+}
+
+.token-spike-editor .token-spike-task-list-item.checked::before {
+  content: '☑';
+}
+
+.token-spike-editor .token-spike-thematic-break {
+  border: 0;
+  border-top: 1px solid #d8d4cc;
+  margin: 1em 0;
+}
