@@ -28,18 +28,24 @@ Browser smoke coverage now verifies that dropping a generated PNG:
 
 - creates a structured `.token-spike-image` object;
 - serializes exactly as `![dropped-test](assets/dropped-test.png)`;
-- resolves the rendered frame through a runtime `blob:` URL.
+- resolves the rendered frame through a runtime `blob:` URL;
+- writes image bytes through a mocked File System Access assets-directory adapter.
 
 A manual browser probe also verified clipboard image-data paste as `![image](assets/image.png)`.
 
 ## Current limitations
 
-This is not yet persistent resource import:
+Persistence is now available through an explicit **Assets** folder chooser:
 
-- Browser file handles do not expose the containing directory of an opened Markdown file, so the prototype cannot silently write `assets/` beside the document.
-- Imported object URLs are session-local; after reload, the Markdown still references `assets/...` but the browser no longer has the imported bytes unless the file exists at that served path.
+- The user selects a local assets directory once per browser session through Chromium File System Access.
+- Later paste/drop imports write image bytes into that directory while keeping the Markdown reference project-relative.
+- Existing `assets/...` references are also scanned and resolved through that directory when a document is opened.
+
+Remaining limitations:
+
+- Browser file handles do not expose the containing directory of an opened Markdown file, so the prototype cannot infer the correct assets directory automatically.
+- The directory handle is session-local and is not yet restored after reload.
 - No image context menu, resize handles, copy/move/delete file operations, remote image cache, or missing-image diagnostics yet.
-- Relative resolution for images already present on disk is still limited by browser filesystem security.
 
 ## Architectural direction
 

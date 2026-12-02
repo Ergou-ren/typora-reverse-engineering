@@ -3,6 +3,7 @@ import { HybridEditor, type HybridEditorHandle } from './HybridEditor'
 import { InlineTokenSpike } from './InlineTokenSpike'
 import { SourceEditor } from './SourceEditor'
 import { TokenHybridEditor } from './TokenHybridEditor'
+import { registerImageResource, setImageAssetPersister } from './lib/singleParagraphTokenSpike'
 import {
   CanonicalDocumentStore,
   type CanonicalSerializationResult,
@@ -42,9 +43,14 @@ type FileHandleLike = {
   name?: string
   getFile?: () => Promise<File>
   createWritable: () => Promise<{
-    write: (data: string) => Promise<void>
+    write: (data: string | Blob) => Promise<void>
     close: () => Promise<void>
   }>
+}
+
+type DirectoryHandleLike = {
+  name?: string
+  getFileHandle: (name: string, options?: { create?: boolean }) => Promise<FileHandleLike>
 }
 
 function countWords(markdown: string) {
@@ -94,10 +100,12 @@ export default function App() {
   const [fileModifiedAt, setFileModifiedAt] = useState<number | null>(null)
   const [externalFile, setExternalFile] = useState<{ name: string; lastModified: number; markdown: string } | null>(null)
   const [showInspector, setShowInspector] = useState(false)
+  const [assetsDirectoryName, setAssetsDirectoryName] = useState<string | null>(null)
 
   const hybridRef = useRef<HybridEditorHandle | null>(null)
   const legacyRef = useRef<HybridEditorHandle | null>(null)
   const fallbackOpenRef = useRef<HTMLInputElement | null>(null)
+  const assetsDirectoryRef = useRef<DirectoryHandleLike | null>(null)
   const canonicalStoreRef = useRef(new CanonicalDocumentStore(SAMPLE_MARKDOWN))
 
   const dirty = canonicalMarkdown !== savedMarkdown
@@ -111,6 +119,57 @@ export default function App() {
     const timer = window.setTimeout(refreshModel, 500)
     return () => window.clearTimeout(timer)
   }, [documentKey, mode, refreshModel])
+
+  const resolveMarkdownImageResources = useCallback(async (markdown: string) => {
+    const directory = assetsDirectoryRef.current
+    if (!directory) return
+    const destinations = Array.from(markdown.matchAll(/!\[[^\]]*\]\((assets\/[^)]+)\)/g))
+      .map((match) => match[1].trim().replace(/^<|>$/g, '').replace(/\s+["'].*$/, ''))
+    for (const destination of new Set(destinations)) {
+      try {
+        const fileHandle = await directory.getFileHandle(destination.slice('assets/'.length))
+        const file = await fileHandle.getFile?.()
+        if (file) registerImageResource(destination, URL.createObjectURL(file))
+      } catch {
+        // Missing image files remain unresolved; broken-image diagnostics are a later milestone.
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    void resolveMarkdownImageResources(canonicalMarkdown)
+  }, [assetsDirectoryName, documentKey, resolveMarkdownImageResources])
+
+  const chooseAssetsDirectory = useCallback(async () => {
+    const pickerWindow = window as Window & {
+      showDirectoryPicker?: (options?: unknown) => Promise<DirectoryHandleLike>
+    }
+    if (!pickerWindow.showDirectoryPicker) {
+      setStatus('assets persistence requires Chromium File System Access')
+      return
+    }
+    try {
+      const directory = await pickerWindow.showDirectoryPicker({ mode: 'readwrite' })
+      assetsDirectoryRef.current = directory
+      setAssetsDirectoryName(directory.name ?? 'assets')
+      setImageAssetPersister({
+        saveImage: async (file, path) => {
+          const name = path.slice('assets/'.length)
+          const imageHandle = await directory.getFileHandle(name, { create: true })
+          const writable = await imageHandle.createWritable()
+          await writable.write(file)
+          await writable.close()
+          setStatus(`saved image ${path}`)
+        },
+      })
+      await resolveMarkdownImageResources(canonicalMarkdown)
+      setStatus(`using assets folder ${directory.name ?? 'assets'}`)
+    } catch (error) {
+      if ((error as DOMException).name !== 'AbortError') {
+        setStatus(`assets folder failed: ${(error as Error).message}`)
+      }
+    }
+  }, [canonicalMarkdown, resolveMarkdownImageResources])
 
   const rebaseCanonicalStore = useCallback(() => {
     const doc = hybridRef.current?.getDocument()
@@ -409,6 +468,7 @@ export default function App() {
           <button type="button" onClick={() => void openDocument()}>Open</button>
           <button type="button" onClick={() => void saveDocument()}>Save</button>
           <button type="button" onClick={() => void saveDocumentAs()}>Save As</button>
+          <button type="button" title={assetsDirectoryName ? `Assets folder: ${assetsDirectoryName}` : 'Choose assets folder'} onClick={() => void chooseAssetsDirectory()}>Assets</button>
           <button type="button" onClick={() => setShowInspector((visible) => !visible)}>{showInspector ? 'Hide Inspector' : 'Inspector'}</button>
           <div className="mode-switch" role="group" aria-label="Editor projection">
             {(['hybrid', 'source', 'legacy'] as const).map((projection) => (

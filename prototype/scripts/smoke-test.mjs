@@ -234,6 +234,37 @@ try {
   )
 
   await loadFixtureInFreshPage(page, url, 'empty.md', '')
+  await page.evaluate(() => {
+    const files = {}
+    window.__assetWrites = files
+    window.showDirectoryPicker = async () => ({
+      name: 'assets',
+      getFileHandle: async (name) => ({
+        getFile: async () => files[name]?.data,
+        createWritable: async () => ({
+          write: async (data) => { files[name] = { data, closed: false } },
+          close: async () => { files[name].closed = true },
+        }),
+      }),
+    })
+  })
+  await page.getByRole('button', { name: 'Assets' }).click()
+  await page.waitForTimeout(250)
+  const persistDropData = await page.evaluateHandle(async () => {
+    const blob = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' })
+    const file = new File([blob], 'persist.png', { type: 'image/png' })
+    const dataTransfer = new DataTransfer()
+    dataTransfer.items.add(file)
+    return dataTransfer
+  })
+  await page.locator('.editor-column [data-testid=token-hybrid-editor] .ProseMirror').dispatchEvent('drop', { clientX: 360, clientY: 180, dataTransfer: persistDropData })
+  await page.waitForTimeout(900)
+  assert(
+    await page.evaluate(() => window.__assetWrites?.['persist.png']?.closed === true),
+    'chosen assets folder receives dropped image bytes through File System Access adapter',
+  )
+
+  await loadFixtureInFreshPage(page, url, 'empty.md', '')
   await page.locator('.editor-column .ProseMirror').click()
   await page.keyboard.type('intro', { delay: 10 })
   await page.keyboard.press('Enter')

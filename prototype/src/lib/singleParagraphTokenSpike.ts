@@ -8,6 +8,20 @@ import { InlineTokenModel } from './inlineTokenModel'
 
 const imageResourceUrls = new Map<string, string>()
 
+export interface ImageAssetPersister {
+  saveImage: (file: File, path: string) => Promise<void>
+}
+
+let imageAssetPersister: ImageAssetPersister | null = null
+
+export function setImageAssetPersister(persister: ImageAssetPersister | null) {
+  imageAssetPersister = persister
+}
+
+export function registerImageResource(src: string, url: string) {
+  imageResourceUrls.set(src, url)
+}
+
 function resolveImageResource(src: string) {
   return imageResourceUrls.get(src) ?? src
 }
@@ -25,6 +39,7 @@ function registerImageFile(file: File) {
     suffix += 1
   }
   imageResourceUrls.set(src, URL.createObjectURL(file))
+  void imageAssetPersister?.saveImage(file, src).catch(() => {})
   const alt = basename.replace(/[\[\]()*_`]/g, '') || 'image'
   return { src, alt }
 }
