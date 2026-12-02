@@ -91,6 +91,22 @@
     "code": 0
   },
   {
+    "id": "paste-link-and-image-metadata",
+    "serialized": "[label](docs/x.md) and ![alt](assets/pixel.png) end",
+    "position": "52",
+    "listGroups": 0,
+    "tables": 0,
+    "codeBlocks": 0,
+    "syntaxNodes": 34,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 1,
+    "code": 0,
+    "linkHref": "docs/x.md",
+    "imageMarks": 1,
+    "imageSrc": "assets/pixel.png"
+  },
+  {
     "id": "type-nested-emphasis-in-strong",
     "serialized": "**bold *it* end**",
     "position": "18",

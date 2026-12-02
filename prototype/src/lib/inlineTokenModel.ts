@@ -9,7 +9,8 @@ export interface InlineUnit {
 
 export interface InlineConstructInfo {
   id: string
-  type: 'strong' | 'emphasis' | 'inlineCode' | 'link'
+  type: 'strong' | 'emphasis' | 'inlineCode' | 'link' | 'image'
+  destination?: string
 }
 
 export interface InlineTokenization {
@@ -39,9 +40,9 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = ''): InlineTok
   const constructs: InlineConstructInfo[] = []
   let nextConstructId = 1
 
-  function createConstruct(type: InlineConstructInfo['type'], inheritedIds: string[]) {
+  function createConstruct(type: InlineConstructInfo['type'], inheritedIds: string[], destination?: string) {
     const id = `${idPrefix}c${nextConstructId++}`
-    constructs.push({ id, type })
+    constructs.push(destination === undefined ? { id, type } : { id, type, destination })
     return [...inheritedIds, id]
   }
 
@@ -97,6 +98,26 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = ''): InlineTok
         }
       }
 
+      if (source.startsWith('![', index)) {
+        const labelEnd = findBefore(source, '](', index + 2, end)
+        if (labelEnd > index + 2) {
+          const destinationEnd = findBefore(source, ')', labelEnd + 2, end)
+          if (destinationEnd > labelEnd + 2) {
+            const destination = source.slice(labelEnd + 2, destinationEnd)
+            if (!/\s/.test(destination)) {
+              const ids = createConstruct('image', inheritedIds, destination)
+              pushSyntax('![', ids, 'open')
+              parseRange(index + 2, labelEnd, ids)
+              pushSyntax('](', ids, 'syntax')
+              pushSyntax(destination, ids, 'destination')
+              pushSyntax(')', ids, 'close')
+              index = destinationEnd + 1
+              continue
+            }
+          }
+        }
+      }
+
       if (source[index] === '[') {
         const labelEnd = findBefore(source, '](', index + 1, end)
         if (labelEnd > index + 1) {
@@ -104,7 +125,7 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = ''): InlineTok
           if (destinationEnd > labelEnd + 2) {
             const destination = source.slice(labelEnd + 2, destinationEnd)
             if (!/\s/.test(destination)) {
-              const ids = createConstruct('link', inheritedIds)
+              const ids = createConstruct('link', inheritedIds, destination)
               pushSyntax('[', ids, 'open')
               parseRange(index + 1, labelEnd, ids)
               pushSyntax('](', ids, 'syntax')

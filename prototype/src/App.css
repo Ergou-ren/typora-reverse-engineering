@@ -337,6 +337,13 @@ button.primary:hover {
   margin: 0;
 }
 
+.token-spike-image {
+  padding: 0 0.2em;
+  border-bottom: 1px dashed #8d8678;
+  background: #f2f0ea;
+  color: #57534a;
+}
+
 .md-syntax-node {
   color: transparent;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;

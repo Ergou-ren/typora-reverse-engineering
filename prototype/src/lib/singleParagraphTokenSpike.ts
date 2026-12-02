@@ -92,6 +92,10 @@ export const spikeSchema = new Schema({
       attrs: { cellIndex: { default: 0 } },
       toDOM: (mark) => ['span', { class: 'token-spike-table-cell', 'data-cell-index': mark.attrs.cellIndex }, 0],
     },
+    image: {
+      attrs: { constructId: { default: null }, src: { default: '' } },
+      toDOM: (mark) => ['span', { class: 'token-spike-image', 'data-src': mark.attrs.src }, 0],
+    },
     link: {
       attrs: { constructId: { default: null }, href: { default: '' } },
       toDOM: (mark) => ['a', { href: mark.attrs.href }, 0],
@@ -99,17 +103,21 @@ export const spikeSchema = new Schema({
   },
 })
 
-function constructTypeById(model: InlineTokenModel) {
-  return new Map(model.constructs.map((construct) => [construct.id, construct.type]))
+function constructById(model: InlineTokenModel) {
+  return new Map(model.constructs.map((construct) => [construct.id, construct]))
 }
 
 function marksForUnit(model: InlineTokenModel, unitConstructIds: string[]) {
-  const types = constructTypeById(model)
+  const constructs = constructById(model)
   const marks = []
   for (const id of unitConstructIds) {
-    const type = types.get(id)
-    const markType: MarkType | undefined = type ? spikeSchema.marks[type] : undefined
-    if (markType) marks.push(markType.create({ constructId: id }))
+    const construct = constructs.get(id)
+    const markType: MarkType | undefined = construct ? spikeSchema.marks[construct.type] : undefined
+    if (!markType) continue
+    const attrs: Record<string, unknown> = { constructId: id }
+    if (construct?.type === 'link') attrs.href = construct.destination ?? ''
+    if (construct?.type === 'image') attrs.src = construct.destination ?? ''
+    marks.push(markType.create(attrs))
   }
   return marks
 }
@@ -393,9 +401,9 @@ function collapseSignatures(signatures: string[]) {
 
 function tokenizedStructureFingerprint(markdown: string) {
   const model = new InlineTokenModel(markdown)
-  const types = constructTypeById(model)
+  const constructs = constructById(model)
   return collapseSignatures(model.units.map((unit) => {
-    const constructTypes = unit.constructIds.map((id) => types.get(id) ?? id).sort().join('+')
+    const constructTypes = unit.constructIds.map((id) => constructs.get(id)?.type ?? id).sort().join('+')
     return unit.visibleWhenCollapsed
       ? `V:${constructTypes}`
       : `S:${constructTypes}:${unit.roles.join('+')}`

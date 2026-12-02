@@ -130,3 +130,8 @@ Build a **single-paragraph integration spike** rather than rewriting the whole e
 - explicitly document transaction/undo/deletion problems discovered by the spike.
 
 If that spike succeeds, generalize it to nested inline constructs and multiple paragraphs. If it fails cleanly, use the failure evidence to decide whether to keep Milkdown only as a block editor and own the inline editing layer directly.
+
+
+## Link/image metadata update
+
+Inline constructs now carry destination metadata. Links render with real `href` attributes, and image Markdown such as `![alt](assets/pixel.png)` is tokenized as a structured image construct: alt text remains visible logical content, while `![`, `](`, destination, and `)` remain hidden logical source positions. The first image rendering is a structured inline placeholder mark rather than a final Typora-like image frame; it preserves canonical source and cursor positions before richer image UI is added. `paste-link-and-image-metadata` in the token transaction matrix verifies exact serialization, link href propagation, and image source metadata.

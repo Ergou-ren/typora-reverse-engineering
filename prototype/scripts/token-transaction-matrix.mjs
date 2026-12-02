@@ -87,6 +87,19 @@ try {
   results.push({ id: 'undo-paste-once-after-history-gap', ...(await snapshot()) })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('[label](docs/x.md) and ![alt](assets/pixel.png) end'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-link-and-image-metadata',
+    ...(await snapshot({
+      linkHref: await editor().locator('a').first().getAttribute('href'),
+      imageMarks: await count('.token-spike-image'),
+      imageSrc: await editor().locator('.token-spike-image').first().getAttribute('data-src'),
+    })),
+  })
+
+  await resetToEmpty()
   await page.keyboard.type('**bold *it* end**', { delay: 30 })
   await page.waitForTimeout(400)
   results.push({ id: 'type-nested-emphasis-in-strong', ...(await snapshot()) })

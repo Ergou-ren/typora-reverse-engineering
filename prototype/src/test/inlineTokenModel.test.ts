@@ -84,4 +84,20 @@ describe('InlineTokenModel', () => {
     expect(model.renderCollapsed()).toBe('aa **bb cc [x](u v)')
     expect(model.serializeSource()).toBe('aa **bb cc [x](u v)')
   })
+
+  it('stores link destinations as construct metadata', () => {
+    const model = new InlineTokenModel('[label](docs/guide.md)')
+
+    expect(model.constructs).toEqual([expect.objectContaining({ type: 'link', destination: 'docs/guide.md' })])
+  })
+
+  it('models image alt text as visible content and image target as hidden metadata', () => {
+    const model = new InlineTokenModel('![alt](assets/pixel.png)')
+
+    expect(model.constructs).toEqual([expect.objectContaining({ type: 'image', destination: 'assets/pixel.png' })])
+    expect(model.renderCollapsed()).toBe('alt')
+    expect(model.renderExpanded(model.constructs.map((construct) => construct.id))).toBe('![alt](assets/pixel.png)')
+    expect(model.serializeSource()).toBe('![alt](assets/pixel.png)')
+  })
+
 })
