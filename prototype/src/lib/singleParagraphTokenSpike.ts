@@ -720,7 +720,7 @@ function formatPipeRow(cells: string[]) {
   return `| ${cells.join(' | ')} |`
 }
 
-function transformTableAt(source: string, sourceOffset: number, command: 'row-up' | 'row-down' | 'column-left' | 'column-right') {
+function transformTableAt(source: string, sourceOffset: number, command: 'row-up' | 'row-down' | 'column-left' | 'column-right' | 'row-insert' | 'row-delete' | 'column-insert' | 'column-delete' | 'align-left' | 'align-center' | 'align-right') {
   const context = tableContextAt(source, sourceOffset)
   if (!context) return null
   const { lines } = context
@@ -739,11 +739,34 @@ function transformTableAt(source: string, sourceOffset: number, command: 'row-up
   while (groupEnd + 1 < lines.length && isCanonicalTableLine(lines[groupEnd + 1].text)) groupEnd += 1
 
   const tableLines = lines.slice(groupStart, groupEnd + 1).map((line) => line.text)
+  const separatorIndex = tableLines.findIndex((line) => isCanonicalTableSeparator(line))
   if (command === 'row-up' || command === 'row-down') {
     const targetOrder = rowOrder + (command === 'row-up' ? -1 : 1)
     const currentTableIndex = context.lineIndex - groupStart
     const targetTableIndex = context.rowIndexes[targetOrder] - groupStart
     ;[tableLines[currentTableIndex], tableLines[targetTableIndex]] = [tableLines[targetTableIndex], tableLines[currentTableIndex]]
+  } else if (command === 'row-insert') {
+    if (rowOrder <= 0) return null
+    const blank = formatPipeRow(Array.from({ length: context.cells.length }, () => ''))
+    tableLines.splice(context.lineIndex - groupStart + 1, 0, blank)
+  } else if (command === 'row-delete') {
+    if (rowOrder <= 0 || context.rowIndexes.length <= 2) return null
+    tableLines.splice(context.lineIndex - groupStart, 1)
+  } else if (command === 'column-insert' || command === 'column-delete') {
+    if (command === 'column-delete' && context.cells.length <= 1) return null
+    for (let index = 0; index < tableLines.length; index += 1) {
+      const cells = splitPipeRowCells(tableLines[index])
+      while (cells.length < context.cells.length) cells.push('')
+      if (command === 'column-insert') cells.splice(context.cellIndex + 1, 0, index === separatorIndex ? '---' : '')
+      else cells.splice(context.cellIndex, 1)
+      tableLines[index] = formatPipeRow(cells)
+    }
+  } else if (command.startsWith('align-')) {
+    if (separatorIndex < 0) return null
+    const cells = splitPipeRowCells(tableLines[separatorIndex])
+    while (cells.length < context.cells.length) cells.push('---')
+    cells[context.cellIndex] = command === 'align-left' ? ':---' : command === 'align-center' ? ':---:' : '---:'
+    tableLines[separatorIndex] = formatPipeRow(cells)
   } else {
     for (let index = 0; index < tableLines.length; index += 1) {
       const cells = splitPipeRowCells(tableLines[index])
@@ -838,7 +861,21 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
                 ? 'column-left' as const
                 : event.key === 'ArrowRight'
                   ? 'column-right' as const
-                  : null
+                  : event.key === 'Enter'
+                    ? 'row-insert' as const
+                    : event.key === 'Backspace'
+                      ? 'row-delete' as const
+                      : event.key === '='
+                        ? 'column-insert' as const
+                        : event.key === '-'
+                          ? 'column-delete' as const
+                          : event.key.toLowerCase() === 'l'
+                            ? 'align-left' as const
+                            : event.key.toLowerCase() === 'c'
+                              ? 'align-center' as const
+                              : event.key.toLowerCase() === 'r'
+                                ? 'align-right' as const
+                                : null
           : null
         if (tableCommand) {
           const source = getSource()

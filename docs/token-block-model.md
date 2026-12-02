@@ -82,3 +82,6 @@ Rectangular-table update: table data rows are now real `table → tableRow → t
 
 
 Table structural-command update: row and column movement are now canonical rectangular transformations rather than line edits. Alt+Shift+ArrowLeft/Right moves the current column by swapping that column across header, separator, and body rows; Alt+Shift+ArrowUp/Down moves the current body row while keeping the header and separator fixed. Ctrl+Cmd+arrow is also mapped as the Typora-like chord, but browser/OS interception makes Alt+Shift the regression-test shortcut. Matrix cases verify `A B C → B A C` for column movement and `r1/r2 → r2/r1` for row movement. Insert/delete row/column and alignment commands are still pending.
+
+
+Table operation update: canonical rectangular commands now also cover row insertion/deletion, column insertion/deletion, and left/center/right alignment metadata. Regression shortcuts are Alt+Shift+Enter/Backspace for rows, Alt+Shift+=/- for columns, and Alt+Shift+L/C/R for alignment. Matrix cases verify inserting a blank body row, inserting a rectangular column with separator expansion, and centering the current column as `:---:`. These shortcuts are prototype affordances rather than final Typora menu parity.
