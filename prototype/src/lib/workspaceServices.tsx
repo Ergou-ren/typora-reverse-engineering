@@ -39,6 +39,14 @@ type DesktopStorageBridge = {
 }
 
 function createWorkspaceStorage(): WorkspaceStorage {
+  if (typeof window === 'undefined') {
+    const memory = new Map<string, string>()
+    return {
+      getItem: async (key) => memory.get(key) ?? null,
+      setItem: async (key, value) => { memory.set(key, value) },
+      removeItem: async (key) => { memory.delete(key) },
+    }
+  }
   const desktop = (window as Window & { desktopShell?: DesktopStorageBridge }).desktopShell
   if (desktop?.workspaceStorageGet && desktop.workspaceStorageSet && desktop.workspaceStorageRemove) {
     return {
