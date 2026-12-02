@@ -73,6 +73,14 @@ try {
   results.push({ id: 'type-nested-emphasis-in-strong', ...(await snapshot()) })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('aa **bb**\n\nsecond [x](u)'))
+  await page.keyboard.press('Meta+V')
+  await page.waitForTimeout(400)
+  await page.keyboard.type(' **zz**', { delay: 30 })
+  await page.waitForTimeout(400)
+  results.push({ id: 'type-strong-in-second-paragraph', ...(await snapshot()) })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('**bold *it* end**'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(400)

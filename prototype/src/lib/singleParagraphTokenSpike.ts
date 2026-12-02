@@ -203,24 +203,85 @@ function documentStructureFingerprint(doc: ProseMirrorNode) {
   return collapseSignatures(signatures)
 }
 
+function sourceOffsetFromPosition(doc: ProseMirrorNode, position: number) {
+  let sourceBase = 0
+  let result: number | null = null
+
+  doc.forEach((block, blockPos) => {
+    if (result !== null) return
+    const contentStart = blockPos + 1
+    const contentEnd = blockPos + block.nodeSize - 1
+    const blockLength = serializeSpikeBlock(block).length
+
+    if (position >= contentStart && position <= contentEnd) {
+      result = sourceBase + Math.max(0, position - contentStart)
+      return
+    }
+    if (position > contentEnd) sourceBase += blockLength + 2
+  })
+
+  return result ?? Math.max(0, sourceBase)
+}
+
+function positionFromSourceOffset(doc: ProseMirrorNode, sourceOffset: number) {
+  let remaining = Math.max(0, sourceOffset)
+  let result: number | null = null
+
+  doc.forEach((block, blockPos) => {
+    if (result !== null) return
+    const blockLength = serializeSpikeBlock(block).length
+    if (remaining <= blockLength) {
+      result = blockPos + 1 + remaining
+      return
+    }
+    remaining -= blockLength + 2
+  })
+
+  return result ?? Math.max(1, doc.content.size - 1)
+}
+
 function createCanonicalTypingPlugin(getSource: () => string, setSource: (source: string) => void) {
+  const replaceCanonicalRange = (view: EditorView, start: number, end: number, text: string) => {
+    const source = getSource()
+    const nextSource = `${source.slice(0, start)}${text}${source.slice(end)}`
+    setSource(nextSource)
+
+    const nextDoc = spikeDocumentFromMarkdown(nextSource)
+    const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, nextDoc.content)
+    tr.setMeta('canonical-input', true)
+    const caret = positionFromSourceOffset(tr.doc, start + text.length)
+    tr.setSelection(TextSelection.create(tr.doc, Math.max(1, Math.min(caret, tr.doc.content.size - 1))))
+    view.dispatch(tr)
+  }
+
   return new Plugin({
     props: {
       handleTextInput(view, from, to, text) {
-        if (view.state.doc.childCount !== 1) return false
+        const source = getSource()
+        const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, from)))
+        const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, to)))
+        replaceCanonicalRange(view, start, end, text)
+        return true
+      },
+      handleKeyDown(view, event) {
+        if (event.metaKey || event.ctrlKey || event.altKey) return false
+        if (event.key !== 'Backspace' && event.key !== 'Delete') return false
 
         const source = getSource()
-        const start = Math.max(0, Math.min(source.length, from - 1))
-        const end = Math.max(start, Math.min(source.length, to - 1))
-        const nextSource = `${source.slice(0, start)}${text}${source.slice(end)}`
-        setSource(nextSource)
+        let start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
+        let end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
 
-        const nextDoc = spikeDocumentFromMarkdown(nextSource)
-        const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, nextDoc.content)
-        tr.setMeta('canonical-input', true)
-        const caret = Math.max(1, Math.min(start + text.length + 1, tr.doc.content.size - 1))
-        tr.setSelection(TextSelection.create(tr.doc, caret))
-        view.dispatch(tr)
+        if (start === end) {
+          if (event.key === 'Backspace') {
+            if (start === 0) return false
+            start -= start >= 2 && source.slice(start - 2, start) === '\n\n' ? 2 : 1
+          } else {
+            if (end >= source.length) return false
+            end += source.slice(end, end + 2) === '\n\n' ? 2 : 1
+          }
+        }
+
+        replaceCanonicalRange(view, start, end, '')
         return true
       },
     },

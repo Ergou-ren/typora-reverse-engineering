@@ -80,6 +80,16 @@
     "code": 0
   },
   {
+    "id": "type-strong-in-second-paragraph",
+    "serialized": "aa **bb**\n\nsecond [x](u) **zz**",
+    "position": "32",
+    "syntaxNodes": 13,
+    "strong": 2,
+    "emphasis": 0,
+    "links": 1,
+    "code": 0
+  },
+  {
     "id": "paste-nested-emphasis-in-strong",
     "serialized": "**bold *it* end**",
     "position": "18",
