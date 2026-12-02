@@ -119,3 +119,21 @@ Markdown file operations are no longer implemented as direct desktop/browser bra
 - `MarkdownModule` consumes `WorkspaceFileService` through workspace services and treats file operations as platform-neutral workflows.
 
 The service currently preserves existing behavior rather than introducing a new permission model: Electron uses native dialog-selected file paths and granted asset directories; Chromium uses File System Access pickers where available; unsupported browser save paths fall back to downloads. Future module migrations should depend on the workspace service instead of importing desktop or browser primitives directly.
+
+
+## Module lifecycle and service injection contract milestone
+
+Module runtime behavior is now explicit rather than encoded as renderer-local booleans:
+
+- `WorkspaceModuleRuntimeContract` declares `lifecycle` (`persistent` or `lazy`) and `requiredServices`.
+- `prototype/src/modules/moduleRuntimeContracts.ts` is the built-in runtime contract registry. Markdown is persistent and requires `commands` + `files`; Todo is lazy and requires `storage` + `commands`.
+- Renderer entries consume those contracts, and the workbench shell activates modules according to lifecycle rather than hard-coded persistence booleans.
+- Registry validation now checks that active modules have renderer contracts, command-implementing modules require the command service, and file-capable modules require the file service.
+
+Contract semantics:
+
+- **persistent** modules remain mounted while inactive because in-memory state is expensive or destructive to recreate.
+- **lazy** modules mount only while active and should persist durable state through workspace services.
+- **requiredServices** is a minimal dependency declaration for future permission gating, dependency injection, dynamic plugins, and module isolation.
+
+This is still static built-in registration. It does not yet implement dynamic plugin loading, per-service permission prompts, lifecycle hooks such as suspend/resume, or runtime revocation of services.

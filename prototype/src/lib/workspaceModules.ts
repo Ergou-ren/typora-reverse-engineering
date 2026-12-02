@@ -20,6 +20,14 @@ export type WorkspaceCapability =
 
 export type WorkspaceCommandId = `${WorkspaceModuleId}.${string}`
 
+export type WorkspaceModuleLifecycle = 'persistent' | 'lazy'
+export type WorkspaceServiceKey = 'storage' | 'commands' | 'files'
+
+export interface WorkspaceModuleRuntimeContract {
+  lifecycle: WorkspaceModuleLifecycle
+  requiredServices: WorkspaceServiceKey[]
+}
+
 export interface WorkspaceCommandDefinition {
   id: WorkspaceCommandId
   title: string
@@ -99,10 +107,14 @@ export const workspaceModules: WorkspaceModuleDefinition[] = [
   },
 ]
 
-export function validateWorkspaceModuleRegistry(modules: WorkspaceModuleDefinition[], rendererIds: string[] = []) {
+export function validateWorkspaceModuleRegistry(
+  modules: WorkspaceModuleDefinition[],
+  renderers: Partial<Record<WorkspaceModuleId, WorkspaceModuleRuntimeContract>> = {},
+) {
   const errors: string[] = []
   const moduleIds = new Set<string>()
   const commandIds = new Set<string>()
+  const validServices = new Set<WorkspaceServiceKey>(['storage', 'commands', 'files'])
 
   for (const module of modules) {
     if (moduleIds.has(module.id)) errors.push(`duplicate module id: ${module.id}`)
@@ -115,11 +127,27 @@ export function validateWorkspaceModuleRegistry(modules: WorkspaceModuleDefiniti
     }
   }
 
-  for (const rendererId of rendererIds) {
-    if (!moduleIds.has(rendererId as WorkspaceModuleId)) errors.push(`renderer has no module definition: ${rendererId}`)
+  for (const [rendererId, contract] of Object.entries(renderers) as Array<[WorkspaceModuleId, WorkspaceModuleRuntimeContract]>) {
+    const module = modules.find((candidate) => candidate.id === rendererId)
+    if (!module) {
+      errors.push(`renderer has no module definition: ${rendererId}`)
+      continue
+    }
+    if (contract.lifecycle !== 'persistent' && contract.lifecycle !== 'lazy') {
+      errors.push(`${rendererId} has invalid lifecycle: ${String(contract.lifecycle)}`)
+    }
+    for (const service of contract.requiredServices) {
+      if (!validServices.has(service)) errors.push(`${rendererId} requires unknown service: ${String(service)}`)
+    }
+    if (module.commands.some((command) => command.status === 'implemented') && !contract.requiredServices.includes('commands')) {
+      errors.push(`${rendererId} implements commands without requiring the commands service`)
+    }
+    if ((module.capabilities.includes('local-files') || module.capabilities.includes('assets')) && !contract.requiredServices.includes('files')) {
+      errors.push(`${rendererId} uses file capabilities without requiring the files service`)
+    }
   }
   for (const module of modules) {
-    if (module.status === 'active' && !rendererIds.includes(module.id)) errors.push(`active module has no renderer: ${module.id}`)
+    if (module.status === 'active' && !renderers[module.id]) errors.push(`active module has no renderer contract: ${module.id}`)
   }
 
   return errors

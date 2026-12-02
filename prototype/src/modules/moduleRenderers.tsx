@@ -1,20 +1,21 @@
 import type { ComponentType } from 'react'
-import type { WorkspaceModuleId } from '../lib/workspaceModules'
+import type { WorkspaceModuleId, WorkspaceModuleRuntimeContract } from '../lib/workspaceModules'
+import { moduleRuntimeContracts } from './moduleRuntimeContracts'
 import { MarkdownModule } from './MarkdownModule'
 import { TodoModule } from './TodoModule'
 
 export interface WorkspaceModuleRenderer {
   component: ComponentType
-  persistent: boolean
+  runtime: WorkspaceModuleRuntimeContract
 }
 
 export const moduleRenderers: Partial<Record<WorkspaceModuleId, WorkspaceModuleRenderer>> = {
   markdown: {
     component: MarkdownModule,
-    persistent: true,
+    runtime: moduleRuntimeContracts.markdown!,
   },
   todo: {
     component: TodoModule,
-    persistent: false,
+    runtime: moduleRuntimeContracts.todo!,
   },
 }

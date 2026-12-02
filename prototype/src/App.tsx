@@ -68,7 +68,7 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
-  const persistentRenderers = Object.entries(moduleRenderers).filter(([, renderer]) => renderer?.persistent)
+  const persistentRenderers = Object.entries(moduleRenderers).filter(([, renderer]) => renderer?.runtime.lifecycle === 'persistent')
 
   return (
     <WorkspaceServicesProvider>
@@ -97,9 +97,9 @@ export default function App() {
         )
       })}
 
-      {!activeRenderer?.persistent ? (
+      {activeRenderer?.runtime.lifecycle !== 'persistent' ? (
         <main className="workspace inspector-hidden">
-          {activeRenderer && !activeRenderer.persistent ? <activeRenderer.component /> : null}
+          {activeRenderer ? <activeRenderer.component /> : null}
           {!activeRenderer ? (
             <section className="module-placeholder">
               <h2>{activeModuleDefinition.title}</h2>
