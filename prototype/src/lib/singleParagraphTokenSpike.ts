@@ -6,6 +6,29 @@ import { baseKeymap } from '@milkdown/kit/prose/commands'
 import { history, redo, undo } from '@milkdown/kit/prose/history'
 import { InlineTokenModel } from './inlineTokenModel'
 
+const imageResourceUrls = new Map<string, string>()
+
+function resolveImageResource(src: string) {
+  return imageResourceUrls.get(src) ?? src
+}
+
+function registerImageFile(file: File) {
+  const originalName = file.name || 'image.png'
+  const safeName = originalName.replace(/[\\/]/g, '-').replace(/\s+/g, '-')
+  const extensionMatch = safeName.match(/\.[^.]+$/)
+  const extension = extensionMatch?.[0] ?? '.png'
+  const basename = safeName.slice(0, safeName.length - extension.length) || 'image'
+  let src = `assets/${basename}${extension}`
+  let suffix = 2
+  while (imageResourceUrls.has(src)) {
+    src = `assets/${basename}-${suffix}${extension}`
+    suffix += 1
+  }
+  imageResourceUrls.set(src, URL.createObjectURL(file))
+  const alt = basename.replace(/[\[\]()*_`]/g, '') || 'image'
+  return { src, alt }
+}
+
 export const spikeSchema = new Schema({
   nodes: {
     doc: { content: '(paragraph|list|codeBlock|table)+' },
@@ -117,7 +140,7 @@ export const spikeSchema = new Schema({
     },
     image: {
       attrs: { constructId: { default: null }, src: { default: '' } },
-      toDOM: (mark) => ['span', { class: 'token-spike-image', 'data-src': mark.attrs.src, style: `--token-image-url: url("${String(mark.attrs.src).replace(/["\\\r\n]/g, '')}")` }, 0],
+      toDOM: (mark) => ['span', { class: 'token-spike-image', 'data-src': mark.attrs.src, style: `--token-image-url: url("${resolveImageResource(String(mark.attrs.src)).replace(/["\\\r\n]/g, '')}")` }, 0],
     },
     link: {
       attrs: { constructId: { default: null }, href: { default: '' } },
@@ -843,12 +866,34 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         return true
       },
       handlePaste(view, event) {
+        const imageFile = Array.from(event.clipboardData?.files ?? []).find((file) => file.type.startsWith('image/'))
+        if (imageFile) {
+          const { src, alt } = registerImageFile(imageFile)
+          const source = getSource()
+          const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
+          const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+          replaceCanonicalRange(view, start, end, `![${alt}](${src})`)
+          return true
+        }
         const text = event.clipboardData?.getData('text/plain')
         if (!text) return false
         const source = getSource()
         const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
         const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
         replaceCanonicalRange(view, start, end, text)
+        return true
+      },
+      handleDrop(view, event) {
+        const imageFile = Array.from(event.dataTransfer?.files ?? []).find((file) => file.type.startsWith('image/'))
+        if (!imageFile) return false
+        event.preventDefault()
+        const { src, alt } = registerImageFile(imageFile)
+        const source = getSource()
+        const coordinates = view.posAtCoords({ left: event.clientX, top: event.clientY })
+        const start = coordinates
+          ? Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, coordinates.pos)))
+          : source.length
+        replaceCanonicalRange(view, start, start, `![${alt}](${src})`)
         return true
       },
       handleKeyDown(view, event) {

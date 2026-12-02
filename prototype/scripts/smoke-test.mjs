@@ -205,6 +205,35 @@ try {
   )
 
   await loadFixtureInFreshPage(page, url, 'empty.md', '')
+  const imageDropEditor = page.locator('.editor-column [data-testid=token-hybrid-editor] .ProseMirror')
+  const imageDropData = await page.evaluateHandle(async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 12
+    canvas.height = 12
+    const context = canvas.getContext('2d')
+    context.fillStyle = '#3366cc'
+    context.fillRect(0, 0, 12, 12)
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+    const file = new File([blob], 'dropped test.png', { type: 'image/png' })
+    const dataTransfer = new DataTransfer()
+    dataTransfer.items.add(file)
+    return dataTransfer
+  })
+  await imageDropEditor.dispatchEvent('drop', { clientX: 360, clientY: 180, dataTransfer: imageDropData })
+  await page.waitForTimeout(600)
+  assert(
+    (await page.locator('.editor-column .token-spike-image').getAttribute('data-src')) === 'assets/dropped-test.png' &&
+      (await page.locator('.editor-column .token-spike-image').getAttribute('style'))?.includes('blob:'),
+    'dropped image imports as a project-relative Markdown reference with a runtime preview URL',
+  )
+  await page.getByRole('button', { name: 'source' }).click()
+  await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
+  assert(
+    (await readSourceText(page)) === '![dropped-test](assets/dropped-test.png)',
+    'dropped image serializes as clean project-relative Markdown',
+  )
+
+  await loadFixtureInFreshPage(page, url, 'empty.md', '')
   await page.locator('.editor-column .ProseMirror').click()
   await page.keyboard.type('intro', { delay: 10 })
   await page.keyboard.press('Enter')
