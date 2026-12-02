@@ -250,6 +250,27 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('- parent\n  - child\n    - grand'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-indented-list-items',
+    listItems: await count('.token-spike-list-item'),
+    listIndentStyles: await editor().locator('.token-spike-list-item').evaluateAll((elements) => elements.map((element) => element.getAttribute('style'))),
+    ...(await snapshot()),
+  })
+
+  await page.evaluate(() => {
+    const view = window.__tokenSpikeView
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, 9)))
+    view.focus()
+  })
+  await page.keyboard.press('Backspace')
+  await page.waitForTimeout(300)
+  results.push({ id: 'backspace-at-indented-list-start-outdents', ...(await snapshot()) })
+
+  await resetToEmpty()
   await page.keyboard.type('**incomplete', { delay: 60 })
   await page.waitForTimeout(300)
   results.push({ id: 'type-incomplete-strong-remains-literal', ...(await snapshot()) })

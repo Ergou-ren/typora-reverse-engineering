@@ -41,7 +41,7 @@ This confirms that the token-authoritative editor can represent block structure 
 - Plain multi-line paragraphs are still represented as separate line blocks. The parser is line-oriented rather than a complete Markdown block parser.
 - The schema uses one ProseMirror paragraph node type with structural attributes and dynamic rendering. This is deliberate spike simplification, not the final document schema.
 - Lists are flattened line items, not nested list trees.
-- Tables, setext headings, nested lists, grouped code-block rendering/editing, and lazy block input transformations are not implemented yet.
+- Tables, setext headings, grouped/nested list-tree rendering, grouped code-block rendering/editing, and lazy block input transformations are not implemented yet.
 - Typing `# ` currently structuralizes immediately when the pattern becomes valid; Typora's delayed Enter transformation is not yet modeled in this layer.
 
 
@@ -52,3 +52,6 @@ Extended structural update: ordered/task/thematic-break parsing is covered by `p
 
 
 Fenced-code update: `paste-fenced-code-block-lines` verifies exact round-trip of a fenced TypeScript block. Code content lines are raw text rather than inline Markdown, so `**` and link syntax inside code do not create token structure. Current rendering/editing is line-oriented; fence markers are visible metadata rows in the spike, not yet Typora-style grouped code-block chrome.
+
+
+Indented-list update: line prefixes can now include indentation, so pasted nested list lines round-trip exactly and render with increasing indentation (`paste-indented-list-items`). Backspace at the content start of an indented item removes one indentation step before removing the list marker (`backspace-at-indented-list-start-outdents`). This is still a flattened line model, not a nested list tree.

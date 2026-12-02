@@ -18,6 +18,7 @@ export const spikeSchema = new Schema({
         level: { default: 0 },
         suffix: { default: '' },
         marker: { default: '' },
+        indent: { default: 0 },
       },
       toDOM: (node) => {
         if (node.attrs.kind === 'code-fence') return ['div', { class: 'token-spike-code-fence', 'data-marker': node.attrs.marker }, 0]
@@ -26,10 +27,10 @@ export const spikeSchema = new Schema({
           return [`h${Math.max(1, Math.min(6, node.attrs.level || 1))}`, { class: 'token-spike-heading' }, 0]
         }
         if (node.attrs.kind === 'quote') return ['blockquote', { class: 'token-spike-quote' }, 0]
-        if (node.attrs.kind === 'list-item') return ['div', { class: 'token-spike-list-item' }, 0]
-        if (node.attrs.kind === 'ordered-list-item') return ['div', { class: 'token-spike-ordered-list-item', 'data-marker': node.attrs.marker || '1.' }, 0]
+        if (node.attrs.kind === 'list-item') return ['div', { class: 'token-spike-list-item', style: `margin-left: ${node.attrs.indent * 0.7}em` }, 0]
+        if (node.attrs.kind === 'ordered-list-item') return ['div', { class: 'token-spike-ordered-list-item', 'data-marker': node.attrs.marker || '1.', style: `margin-left: ${node.attrs.indent * 0.7}em` }, 0]
         if (node.attrs.kind === 'task-list-item') {
-          return ['div', { class: `token-spike-task-list-item ${node.attrs.prefix.match(/\[[xX]\]/) ? 'checked' : ''}` }, 0]
+          return ['div', { class: `token-spike-task-list-item ${node.attrs.prefix.match(/\[[xX]\]/) ? 'checked' : ''}`, style: `margin-left: ${node.attrs.indent * 0.7}em` }, 0]
         }
         if (node.attrs.kind === 'thematic-break') return ['hr', { class: 'token-spike-thematic-break' }]
         return ['p', { class: 'token-spike-paragraph' }, 0]
@@ -132,38 +133,38 @@ function parseSpikeBlockSource(source: string) {
   const heading = /^(#{1,6})[\t ]+([^\n]*)$/.exec(source)
   if (heading) {
     const prefix = source.slice(0, source.length - heading[2].length)
-    return { kind: 'heading', prefix, level: heading[1].length, content: heading[2] }
+    return { kind: 'heading', prefix, level: heading[1].length, indent: 0, content: heading[2] }
   }
 
   const quote = /^>[\t ]?([^\n]*)$/.exec(source)
   if (quote) {
     const prefix = source.slice(0, source.length - quote[1].length)
-    return { kind: 'quote', prefix, level: 0, content: quote[1] }
+    return { kind: 'quote', prefix, level: 0, indent: 0, content: quote[1] }
   }
 
   if (/^(?:\*\*\*+|---+|___+)[\t ]*$/.test(source)) {
-    return { kind: 'thematic-break', prefix: source, level: 0, marker: '', content: '' }
+    return { kind: 'thematic-break', prefix: source, level: 0, marker: '', indent: 0, content: '' }
   }
 
-  const taskItem = /^[-+*][\t ]+\[[ xX]\][\t ]+([^\n]*)$/.exec(source)
+  const taskItem = /^ {0,}[-+*][\t ]+\[[ xX]\][\t ]+([^\n]*)$/.exec(source)
   if (taskItem) {
     const prefix = source.slice(0, source.length - taskItem[1].length)
-    return { kind: 'task-list-item', prefix, level: 0, marker: '', content: taskItem[1] }
+    return { kind: 'task-list-item', prefix, level: 0, marker: '', indent: prefix.match(/^ */)?.[0].length ?? 0, content: taskItem[1] }
   }
 
-  const orderedItem = /^\d{1,9}[.)][\t ]+([^\n]*)$/.exec(source)
+  const orderedItem = /^ {0,}\d{1,9}[.)][\t ]+([^\n]*)$/.exec(source)
   if (orderedItem) {
     const prefix = source.slice(0, source.length - orderedItem[1].length)
-    return { kind: 'ordered-list-item', prefix, level: 0, marker: prefix.trim(), content: orderedItem[1] }
+    return { kind: 'ordered-list-item', prefix, level: 0, marker: prefix.trim(), indent: prefix.match(/^ */)?.[0].length ?? 0, content: orderedItem[1] }
   }
 
-  const listItem = /^[-+*][\t ]+([^\n]*)$/.exec(source)
+  const listItem = /^ {0,}[-+*][\t ]+([^\n]*)$/.exec(source)
   if (listItem) {
     const prefix = source.slice(0, source.length - listItem[1].length)
-    return { kind: 'list-item', prefix, level: 0, marker: '', content: listItem[1] }
+    return { kind: 'list-item', prefix, level: 0, marker: '', indent: prefix.match(/^ */)?.[0].length ?? 0, content: listItem[1] }
   }
 
-  return { kind: 'paragraph', prefix: '', level: 0, marker: '', content: source }
+  return { kind: 'paragraph', prefix: '', level: 0, marker: '', indent: 0, content: source }
 }
 
 function splitSpikeLineBlocks(markdown: string) {
@@ -213,7 +214,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
 
     const block = parseSpikeBlockSource(lineBlock.source)
     return spikeSchema.nodes.paragraph.create(
-      { kind: block.kind, prefix: block.prefix, level: block.level, suffix: lineBlock.suffix, marker: block.marker },
+      { kind: block.kind, prefix: block.prefix, level: block.level, suffix: lineBlock.suffix, marker: block.marker, indent: block.indent },
       inlineNodesFromMarkdown(block.content, `p${index}-`),
     )
   }))
@@ -408,7 +409,13 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           const { $from } = view.state.selection
           const prefix = $from.parent.attrs.prefix ?? ''
           if (prefix && view.state.selection.from === $from.start()) {
-            replaceCanonicalRange(view, Math.max(0, start - prefix.length), start, '')
+            const leadingSpaces = prefix.match(/^ */)?.[0].length ?? 0
+            if (leadingSpaces) {
+              const indentWidth = Math.min(2, leadingSpaces)
+              replaceCanonicalRange(view, Math.max(0, start - prefix.length), Math.max(0, start - prefix.length + indentWidth), '')
+            } else {
+              replaceCanonicalRange(view, Math.max(0, start - prefix.length), start, '')
+            }
             return true
           }
         }

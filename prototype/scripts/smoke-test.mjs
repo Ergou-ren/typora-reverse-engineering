@@ -294,6 +294,7 @@ try {
   )
 
   await page.locator('[data-testid=token-spike-editor] .ProseMirror').click()
+  await page.waitForTimeout(120)
   await pressTimes(page, 'ArrowLeft', 35)
   assert(
     (await page.locator('[data-testid=token-spike-position]').textContent()) === '1',
@@ -379,7 +380,7 @@ try {
 }
 
 
-async function pressTimes(page, key, count, delay = 15) {
+async function pressTimes(page, key, count, delay = 30) {
   for (let index = 0; index < count; index += 1) {
     await page.keyboard.press(key)
     await page.waitForTimeout(delay)

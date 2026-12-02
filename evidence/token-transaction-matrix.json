@@ -245,6 +245,32 @@
     "code": 0
   },
   {
+    "id": "paste-indented-list-items",
+    "listItems": 3,
+    "listIndentStyles": [
+      "margin-left: 0em;",
+      "margin-left: 1.4em;",
+      "margin-left: 2.8em;"
+    ],
+    "serialized": "- parent\n  - child\n    - grand",
+    "position": "21",
+    "syntaxNodes": 0,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
+    "id": "backspace-at-indented-list-start-outdents",
+    "serialized": "- parent\n- child\n    - grand",
+    "position": "9",
+    "syntaxNodes": 0,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "type-incomplete-strong-remains-literal",
     "serialized": "**incomplete",
     "position": "13",
