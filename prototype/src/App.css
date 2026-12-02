@@ -732,3 +732,23 @@ button.primary:hover {
 .inspector-collapsed {
   display: none;
 }
+
+.token-hybrid-shell {
+  position: relative;
+}
+
+.table-context-toolbar {
+  position: absolute;
+  margin-left: 32px;
+}
+
+.token-hybrid-editor .ProseMirror p:first-child:only-child:has(br:only-child)::before {
+  content: 'Start writing Markdown…';
+  position: absolute;
+  color: #aaa49a;
+  pointer-events: none;
+}
+
+.token-hybrid-editor .ProseMirror {
+  position: relative;
+}
