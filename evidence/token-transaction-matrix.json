@@ -50,6 +50,26 @@
     "code": 0
   },
   {
+    "id": "paste-mixed-inline-markdown",
+    "serialized": "pre **bold** [x](u) post",
+    "position": "25",
+    "syntaxNodes": 9,
+    "strong": 1,
+    "emphasis": 0,
+    "links": 1,
+    "code": 0
+  },
+  {
+    "id": "undo-paste-once-after-history-gap",
+    "serialized": "",
+    "position": "1",
+    "syntaxNodes": 0,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "type-incomplete-strong-remains-literal",
     "serialized": "**incomplete",
     "position": "13",

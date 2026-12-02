@@ -7,7 +7,8 @@ const server = await createServer({ server: { host: '127.0.0.1', strictPort: fal
 await server.listen()
 const url = server.resolvedUrls.local[0]
 const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true })
-const page = await browser.newPage()
+const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] })
+const page = await context.newPage()
 const results = []
 const serialized = async () => page.locator('[data-testid=token-spike-serialized]').textContent()
 const editor = () => page.locator('[data-testid=token-spike-editor] .ProseMirror')
@@ -56,6 +57,15 @@ try {
   await page.keyboard.type('[z](w)', { delay: 80 })
   await page.waitForTimeout(300)
   results.push({ id: 'type-complete-link', ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('pre **bold** [x](u) post'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-mixed-inline-markdown', ...(await snapshot()) })
+  await page.waitForTimeout(700)
+  await undo()
+  results.push({ id: 'undo-paste-once-after-history-gap', ...(await snapshot()) })
 
   await resetToEmpty()
   await page.keyboard.type('**incomplete', { delay: 60 })

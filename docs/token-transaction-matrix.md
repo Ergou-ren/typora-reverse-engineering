@@ -45,7 +45,7 @@ Implement explicit history-aware normalization in the isolated editor and test t
 4. undo never restores stale marks or malformed token/node mismatch;
 5. caret stays within valid logical positions after every undo/redo.
 
-Paste and selection-across-delimiter behavior remain untested.
+Selection-across-delimiter behavior remains untested.
 
 ## Follow-up experiment: input-rule transformation attempt
 
@@ -68,4 +68,4 @@ Controlled result after a history-time gap:
 - one undo removes the whole typed construct and returns to the empty paragraph rather than stepping through `**xy*` one character at a time;
 - incomplete `**incomplete` remains literal.
 
-The regression suite now includes a unit test ensuring `**xy*` is not treated as emphasis. This validates the first delimiter-run-aware transaction design, though paste, nested emphasis, selection deletion, and multi-paragraph scaling remain untested.
+The regression suite now includes a unit test ensuring `**xy*` is not treated as emphasis. Paste verification was added: pasting `pre **bold** [x](u) post` produces exact source, nine syntax nodes, one strong structure, and one link; after a history gap, one undo removes the entire paste. This validates the first delimiter-run-aware transaction design, though nested emphasis, selection deletion, and multi-paragraph scaling remain untested.
