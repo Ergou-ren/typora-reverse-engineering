@@ -20,6 +20,8 @@ export const spikeSchema = new Schema({
         marker: { default: '' },
       },
       toDOM: (node) => {
+        if (node.attrs.kind === 'code-fence') return ['div', { class: 'token-spike-code-fence', 'data-marker': node.attrs.marker }, 0]
+        if (node.attrs.kind === 'code-line') return ['div', { class: 'token-spike-code-line' }, 0]
         if (node.attrs.kind === 'heading') {
           return [`h${Math.max(1, Math.min(6, node.attrs.level || 1))}`, { class: 'token-spike-heading' }, 0]
         }
@@ -191,7 +193,24 @@ function splitSpikeLineBlocks(markdown: string) {
 
 export function spikeDocumentFromMarkdown(markdown: string) {
   const blocks = splitSpikeLineBlocks(markdown)
+  let inFence = false
   return spikeSchema.nodes.doc.create(null, blocks.map((lineBlock, index) => {
+    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(lineBlock.source)
+    if (fenceMatch) {
+      inFence = !inFence
+      return spikeSchema.nodes.paragraph.create(
+        { kind: 'code-fence', prefix: lineBlock.source, level: 0, suffix: lineBlock.suffix, marker: fenceMatch[1] },
+        [],
+      )
+    }
+
+    if (inFence) {
+      return spikeSchema.nodes.paragraph.create(
+        { kind: 'code-line', prefix: '', level: 0, suffix: lineBlock.suffix, marker: '' },
+        lineBlock.source ? [spikeSchema.text(lineBlock.source)] : [],
+      )
+    }
+
     const block = parseSpikeBlockSource(lineBlock.source)
     return spikeSchema.nodes.paragraph.create(
       { kind: block.kind, prefix: block.prefix, level: block.level, suffix: lineBlock.suffix, marker: block.marker },

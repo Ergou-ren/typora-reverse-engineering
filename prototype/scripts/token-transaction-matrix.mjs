@@ -239,6 +239,17 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('```ts\nconst x = "**not strong**"\n// [not link](u)\n```\n\nafter'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(500)
+  results.push({
+    id: 'paste-fenced-code-block-lines',
+    codeFences: await count('.token-spike-code-fence'),
+    codeLines: await count('.token-spike-code-line'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.keyboard.type('**incomplete', { delay: 60 })
   await page.waitForTimeout(300)
   results.push({ id: 'type-incomplete-strong-remains-literal', ...(await snapshot()) })

@@ -454,3 +454,25 @@ button.primary:hover {
   border-top: 1px solid #d8d4cc;
   margin: 1em 0;
 }
+
+.token-spike-editor .token-spike-code-fence {
+  min-height: 0.55em;
+  color: #98917f;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72em;
+  line-height: 0.8;
+  user-select: none;
+}
+
+.token-spike-editor .token-spike-code-fence::before {
+  content: attr(data-marker);
+  opacity: 0.55;
+}
+
+.token-spike-editor .token-spike-code-line {
+  padding: 1px 8px;
+  background: #f4f2ed;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.88em;
+  white-space: pre-wrap;
+}
