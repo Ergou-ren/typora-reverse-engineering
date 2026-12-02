@@ -15,7 +15,7 @@ The token projection uses the canonical token editor in the main document shell 
 
 ## Verified integration behavior
 
-Manual browser verification covered:
+`prototype/scripts/token-projection-integration.mjs` writes `evidence/token-projection-integration.json` and covers:
 
 1. switch from `hybrid` to `token`;
 2. replace the document with `# Test **bold**` in token mode;

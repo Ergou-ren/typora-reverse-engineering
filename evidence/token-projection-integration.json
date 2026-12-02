@@ -1,0 +1,23 @@
+[
+  {
+    "id": "switch-to-token-projection",
+    "tokenEditors": 1,
+    "mode": "Token"
+  },
+  {
+    "id": "token-mode-typed-structural-inline-document",
+    "headings": 1,
+    "strong": 1,
+    "status": "token-authoritative document transaction"
+  },
+  {
+    "id": "token-to-source-serialization",
+    "markdown": "# Test **bold**"
+  },
+  {
+    "id": "token-document-reenters-milkdown-hybrid",
+    "headings": 1,
+    "strong": 1,
+    "mode": "Hybrid"
+  }
+]

@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "smoke": "node scripts/smoke-test.mjs",
     "test": "vitest run",
-    "test:table": "node scripts/table-behavior-matrix.mjs"
+    "test:table": "node scripts/table-behavior-matrix.mjs",
+    "test:token-integration": "node scripts/token-projection-integration.mjs"
   },
   "dependencies": {
     "@codemirror/lang-markdown": "^6.5.3",
