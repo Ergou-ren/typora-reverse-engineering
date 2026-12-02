@@ -12,9 +12,16 @@ export type DirectoryHandleLike = {
   getFileHandle: (name: string, options?: { create?: boolean }) => Promise<FileHandleLike>
 }
 
+export type DesktopMarkdownFile = { path: string; name: string; content: string; modifiedAt: number }
+export type DesktopMarkdownOpenEvent = DesktopMarkdownFile & { id: number }
+
 export type DesktopShell = {
   shell: 'electron'
-  openMarkdown: () => Promise<{ path: string; name: string; content: string; modifiedAt: number } | null>
+  openMarkdown: () => Promise<DesktopMarkdownFile | null>
+  openMarkdownPath?: (path: string) => Promise<DesktopMarkdownFile>
+  consumeMarkdownOpens?: () => Promise<DesktopMarkdownOpenEvent[]>
+  onOpenMarkdownFile?: (listener: (payload: DesktopMarkdownOpenEvent) => void) => () => void
+  getPathForFile?: (file: File) => string
   readMarkdown: (path: string) => Promise<{ path: string; name: string; content: string; modifiedAt: number }>
   writeMarkdown: (path: string, content: string) => Promise<{ path: string; name: string; modifiedAt: number }>
   saveMarkdownAs: (suggestedName: string, content: string) => Promise<{ path: string; name: string; modifiedAt: number } | null>

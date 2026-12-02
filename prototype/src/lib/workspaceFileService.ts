@@ -7,7 +7,7 @@ import {
 } from './platformFileSystem'
 
 export type OpenMarkdownResult =
-  | { kind: 'opened'; name: string; content: string; modifiedAt: number | null; handle: FileHandleLike }
+  | { kind: 'opened'; name: string; content: string; modifiedAt: number | null; handle: FileHandleLike | null }
   | { kind: 'cancelled' }
   | { kind: 'fallback' }
 
@@ -26,6 +26,8 @@ export interface WorkspaceFileService {
   writeMarkdown: (handle: FileHandleLike, content: string) => Promise<{ name: string; modifiedAt: number | null }>
   saveMarkdownAs: (suggestedName: string, content: string) => Promise<SaveMarkdownAsResult>
   chooseAssetsDirectory: () => Promise<ChooseAssetsDirectoryResult>
+  openDroppedMarkdown: (file: File) => Promise<OpenMarkdownResult>
+  subscribeOpenMarkdownFile: (listener: (result: Extract<OpenMarkdownResult, { kind: 'opened' }>) => void) => () => void
 }
 
 type BrowserFilePickerWindow = Window & {
@@ -153,6 +155,53 @@ export function createWorkspaceFileService(): WorkspaceFileService {
         if ((error as DOMException).name === 'AbortError') return { kind: 'cancelled' }
         throw error
       }
+    },
+
+    openDroppedMarkdown: async (file) => {
+      const desktop = getDesktopShell()
+      if (desktop?.getPathForFile && desktop.openMarkdownPath) {
+        const filePath = desktop.getPathForFile(file)
+        if (filePath) {
+          const result = await desktop.openMarkdownPath(filePath)
+          return {
+            kind: 'opened',
+            name: result.name,
+            content: result.content,
+            modifiedAt: result.modifiedAt,
+            handle: createDesktopFileHandle(result.path, result.name, desktop),
+          }
+        }
+      }
+
+      return {
+        kind: 'opened',
+        name: file.name,
+        content: await file.text(),
+        modifiedAt: file.lastModified,
+        handle: null,
+      }
+    },
+
+    subscribeOpenMarkdownFile: (listener) => {
+      const desktop = getDesktopShell()
+      if (!desktop?.onOpenMarkdownFile || !desktop.consumeMarkdownOpens) return () => {}
+
+      const delivered = new Set<number>()
+      const notify = (payload: { id: number; path: string; name: string; content: string; modifiedAt: number }) => {
+        if (delivered.has(payload.id)) return
+        delivered.add(payload.id)
+        listener({
+          kind: 'opened',
+          name: payload.name,
+          content: payload.content,
+          modifiedAt: payload.modifiedAt,
+          handle: createDesktopFileHandle(payload.path, payload.name, desktop),
+        })
+      }
+
+      const unsubscribe = desktop.onOpenMarkdownFile(notify)
+      void desktop.consumeMarkdownOpens().then((payloads) => payloads.forEach(notify)).catch(() => {})
+      return unsubscribe
     },
   }
 }

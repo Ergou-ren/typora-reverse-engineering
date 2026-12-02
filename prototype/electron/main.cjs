@@ -2,20 +2,38 @@ const { app, BrowserWindow, dialog, ipcMain } = require('electron')
 const fs = require('node:fs/promises')
 const path = require('node:path')
 
-
 const grantedFiles = new Set()
 const grantedDirectories = new Set()
+const pendingMarkdownOpens = new Map()
+let nextMarkdownOpenId = 1
+let mainWindow = null
 
-function normalizePath(filePath) {
+const markdownExtensions = new Set(['.md', '.markdown', '.txt'])
+
+function resolvePath(filePath) {
   return path.resolve(String(filePath))
 }
 
-function grantFile(filePath) {
-  grantedFiles.add(normalizePath(filePath))
+async function canonicalizePath(filePath) {
+  const resolved = resolvePath(filePath)
+  try {
+    return await fs.realpath(resolved)
+  } catch {
+    try {
+      const parent = await fs.realpath(path.dirname(resolved))
+      return path.join(parent, path.basename(resolved))
+    } catch {
+      return resolved
+    }
+  }
 }
 
-function grantDirectory(directoryPath) {
-  grantedDirectories.add(normalizePath(directoryPath))
+async function grantFile(filePath) {
+  grantedFiles.add(await canonicalizePath(filePath))
+}
+
+async function grantDirectory(directoryPath) {
+  grantedDirectories.add(await canonicalizePath(directoryPath))
 }
 
 function isPathInside(filePath, directoryPath) {
@@ -23,22 +41,38 @@ function isPathInside(filePath, directoryPath) {
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
 }
 
-function assertFileAccess(filePath) {
-  const normalized = normalizePath(filePath)
+async function assertFileAccess(filePath) {
+  const normalized = await canonicalizePath(filePath)
   if (!grantedFiles.has(normalized)) throw new Error(`file access not granted: ${normalized}`)
   return normalized
 }
 
-function assertDirectoryFileAccess(filePath) {
-  const normalized = normalizePath(filePath)
+async function assertDirectoryFileAccess(filePath) {
+  const normalized = await canonicalizePath(filePath)
   for (const directory of grantedDirectories) {
     if (isPathInside(normalized, directory)) return normalized
   }
   throw new Error(`directory file access not granted: ${normalized}`)
 }
 
+async function atomicWriteFile(filePath, data) {
+  const directory = path.dirname(filePath)
+  const temporaryPath = path.join(directory, `.${path.basename(filePath)}.${process.pid}.${Date.now()}.tmp`)
+  await fs.writeFile(temporaryPath, data)
+  try {
+    await fs.rename(temporaryPath, filePath)
+  } catch (error) {
+    await fs.unlink(temporaryPath).catch(() => {})
+    throw error
+  }
+}
+
+function isMarkdownPath(filePath) {
+  return markdownExtensions.has(path.extname(String(filePath)).toLowerCase())
+}
+
 function createWindow() {
-  const window = new BrowserWindow({
+  mainWindow = new BrowserWindow({
     width: 1180,
     height: 820,
     minWidth: 760,
@@ -51,15 +85,39 @@ function createWindow() {
     },
   })
 
-  if (process.env.VITE_DEV_SERVER_URL) window.loadURL(process.env.VITE_DEV_SERVER_URL)
-  else window.loadFile(path.join(__dirname, '../dist/index.html'))
+  mainWindow.on('closed', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) return
+    mainWindow = null
+  })
+
+  if (process.env.VITE_DEV_SERVER_URL) mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL)
+  else mainWindow.loadFile(path.join(__dirname, '../dist/index.html'))
 }
 
 async function readTextResult(filePath) {
-  const [content, stat] = await Promise.all([fs.readFile(filePath, 'utf8'), fs.stat(filePath)])
-  return { path: filePath, name: path.basename(filePath), content, modifiedAt: stat.mtimeMs }
+  const normalized = await canonicalizePath(filePath)
+  const [content, stat] = await Promise.all([fs.readFile(normalized, 'utf8'), fs.stat(normalized)])
+  return { path: normalized, name: path.basename(normalized), content, modifiedAt: Math.floor(stat.mtimeMs) }
 }
 
+async function queueMarkdownOpen(filePath) {
+  if (!isMarkdownPath(filePath)) return false
+  try {
+    await grantFile(filePath)
+    const result = await readTextResult(filePath)
+    const payload = { id: nextMarkdownOpenId++, ...result }
+    pendingMarkdownOpens.set(payload.id, payload)
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:markdown-opened', payload)
+    return true
+  } catch (error) {
+    console.error(`failed to open Markdown file ${filePath}:`, error)
+    return false
+  }
+}
+
+function markdownPathsFromArgv(argv) {
+  return argv.slice(1).filter((argument) => isMarkdownPath(argument)).map(resolvePath)
+}
 
 const workspaceStoragePath = () => path.join(app.getPath('userData'), 'workspace-storage.json')
 
@@ -100,17 +158,29 @@ ipcMain.handle('desktop:open-markdown', async (event) => {
     filters: [{ name: 'Markdown', extensions: ['md', 'markdown', 'txt'] }],
   })
   if (result.canceled || !result.filePaths[0]) return null
-  grantFile(result.filePaths[0])
+  await grantFile(result.filePaths[0])
   return readTextResult(result.filePaths[0])
 })
 
-ipcMain.handle('desktop:read-markdown', async (_event, filePath) => readTextResult(assertFileAccess(filePath)))
+ipcMain.handle('desktop:open-markdown-path', async (_event, filePath) => {
+  if (!isMarkdownPath(filePath)) throw new Error(`not a Markdown file: ${filePath}`)
+  await grantFile(filePath)
+  return readTextResult(filePath)
+})
+
+ipcMain.handle('desktop:consume-markdown-opens', async () => {
+  const pending = Array.from(pendingMarkdownOpens.values())
+  pendingMarkdownOpens.clear()
+  return pending
+})
+
+ipcMain.handle('desktop:read-markdown', async (_event, filePath) => readTextResult(await assertFileAccess(filePath)))
 
 ipcMain.handle('desktop:write-markdown', async (_event, filePath, content) => {
-  const normalized = assertFileAccess(filePath)
-  await fs.writeFile(normalized, content, 'utf8')
+  const normalized = await assertFileAccess(filePath)
+  await atomicWriteFile(normalized, String(content))
   const stat = await fs.stat(normalized)
-  return { path: normalized, name: path.basename(normalized), modifiedAt: stat.mtimeMs }
+  return { path: normalized, name: path.basename(normalized), modifiedAt: Math.floor(stat.mtimeMs) }
 })
 
 ipcMain.handle('desktop:save-markdown-as', async (event, suggestedName, content) => {
@@ -119,35 +189,52 @@ ipcMain.handle('desktop:save-markdown-as', async (event, suggestedName, content)
     filters: [{ name: 'Markdown', extensions: ['md'] }],
   })
   if (result.canceled || !result.filePath) return null
-  const normalized = normalizePath(result.filePath)
-  grantFile(normalized)
-  await fs.writeFile(normalized, content, 'utf8')
+  const normalized = await canonicalizePath(result.filePath)
+  await atomicWriteFile(normalized, String(content))
+  grantedFiles.add(normalized)
   const stat = await fs.stat(normalized)
-  return { path: normalized, name: path.basename(normalized), modifiedAt: stat.mtimeMs }
+  return { path: normalized, name: path.basename(normalized), modifiedAt: Math.floor(stat.mtimeMs) }
 })
 
 ipcMain.handle('desktop:choose-assets-directory', async (event) => {
   const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), { properties: ['openDirectory', 'createDirectory'] })
   if (result.canceled || !result.filePaths[0]) return null
-  const normalized = normalizePath(result.filePaths[0])
-  grantDirectory(normalized)
+  const normalized = await canonicalizePath(result.filePaths[0])
+  grantedDirectories.add(normalized)
   return { path: normalized, name: path.basename(normalized) }
 })
 
 ipcMain.handle('desktop:write-binary-file', async (_event, filePath, bytes) => {
-  const normalized = assertDirectoryFileAccess(filePath)
+  const normalized = await assertDirectoryFileAccess(filePath)
   await fs.mkdir(path.dirname(normalized), { recursive: true })
-  await fs.writeFile(normalized, Buffer.from(bytes))
+  await atomicWriteFile(normalized, Buffer.from(bytes))
   return { path: normalized, name: path.basename(normalized) }
 })
 
 ipcMain.handle('desktop:read-binary-file', async (_event, filePath) => {
-  const bytes = await fs.readFile(assertDirectoryFileAccess(filePath))
+  const bytes = await fs.readFile(await assertDirectoryFileAccess(filePath))
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+})
+
+const gotSingleInstanceLock = app.requestSingleInstanceLock()
+if (!gotSingleInstanceLock) app.quit()
+
+app.on('second-instance', (_event, argv) => {
+  for (const filePath of markdownPathsFromArgv(argv)) void queueMarkdownOpen(filePath)
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.focus()
+  }
+})
+
+app.on('open-file', (event, filePath) => {
+  event.preventDefault()
+  void queueMarkdownOpen(filePath)
 })
 
 app.whenReady().then(() => {
   createWindow()
+  for (const filePath of markdownPathsFromArgv(process.argv)) void queueMarkdownOpen(filePath)
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })

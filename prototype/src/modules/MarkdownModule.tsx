@@ -192,6 +192,34 @@ export function MarkdownModule() {
     setStatus(`opened ${name}`)
   }, [])
 
+  useEffect(() => files.subscribeOpenMarkdownFile((result) => {
+    if (dirty && !window.confirm(`Discard unsaved changes in ${fileName}?`)) return
+    loadDocument(result.name, result.content, result.handle, result.modifiedAt)
+  }), [dirty, fileName, files, loadDocument])
+
+  useEffect(() => {
+    const isMarkdownFile = (file: File) => /\.(md|markdown|txt)$/i.test(file.name)
+    const onDragOver = (event: DragEvent) => {
+      if (Array.from(event.dataTransfer?.types ?? []).includes('Files')) event.preventDefault()
+    }
+    const onDrop = (event: DragEvent) => {
+      const file = Array.from(event.dataTransfer?.files ?? []).find(isMarkdownFile)
+      if (!file) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (dirty && !window.confirm(`Discard unsaved changes in ${fileName}?`)) return
+      void files.openDroppedMarkdown(file).then((result) => {
+        if (result.kind === 'opened') loadDocument(result.name, result.content, result.handle, result.modifiedAt)
+      }).catch((error) => setStatus(`dropped file open failed: ${(error as Error).message}`))
+    }
+    window.addEventListener('dragover', onDragOver, true)
+    window.addEventListener('drop', onDrop, true)
+    return () => {
+      window.removeEventListener('dragover', onDragOver, true)
+      window.removeEventListener('drop', onDrop, true)
+    }
+  }, [dirty, fileName, files, loadDocument])
+
   const openDocument = useCallback(async () => {
     if (dirty && !window.confirm(`Discard unsaved changes in ${fileName}?`)) return
     try {

@@ -40,3 +40,29 @@ Security note: the IPC adapter keeps `nodeIntegration` disabled and `contextIsol
 ## Next step
 
 Implement desktop-native open-at-launch/drop-file workflows, then add app icon/signing/notarization and `.dmg` distribution. Continue hardening filesystem permissions with symlink/race resistance and per-module grants.
+
+## Desktop integration and packaging baseline — third milestone
+
+Implemented desktop-native integration:
+
+- macOS `open-file` events and command-line Markdown paths are granted, read in the main process, queued, and delivered into the Markdown workspace module.
+- A single-instance lock forwards subsequently opened Markdown paths to the existing window.
+- Dropping a `.md`, `.markdown`, or `.txt` file onto the window opens it through the workspace file service; in Electron the dropped file path is resolved with `webUtils.getPathForFile` so saving can write back to the original file.
+- Renderer workflows still consume only `WorkspaceFileService`; the module does not directly handle Electron IPC events.
+
+Filesystem hardening improvements:
+
+- granted files/directories are canonicalized through `realpath` where possible, reducing lexical `..` and symlink escape ambiguity;
+- Markdown and binary writes now use same-directory temporary files plus rename, avoiding partial writes and reducing overwrite-time symlink race exposure;
+- file modification timestamps are normalized to integer milliseconds to match renderer `File.lastModified` semantics.
+
+Packaging baseline:
+
+- the app now has an original generated icon at `prototype/build/icon.png` (reproducible through `scripts/generate-icon.py`, not copied from Typora);
+- Markdown document associations are declared in the macOS bundle;
+- `electron-builder` output was regenerated and the unsigned `.app` launches successfully;
+- CDP verification confirmed that launching the packaged app with `/tmp/typora-clone-launch-test.md` opens that document without a false external-change prompt.
+
+Signing/distribution path: `mac.identity` is currently `null` for local unsigned development. Distribution requires replacing that with a Developer ID certificate, enabling notarization credentials, and only then producing `.dmg` artifacts. Hardened runtime is already enabled in configuration.
+
+Remaining limitations: renderer-initiated dropped-path opening still trusts the renderer process and is not yet a per-module capability grant; atomic rename reduces but does not formally eliminate all filesystem races; native menus, recent files, and full drag/drop QA remain future work.

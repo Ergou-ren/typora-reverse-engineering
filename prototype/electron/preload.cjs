@@ -1,9 +1,17 @@
-const { contextBridge, ipcRenderer } = require('electron')
+const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 contextBridge.exposeInMainWorld('desktopShell', {
   platform: process.platform,
   shell: 'electron',
   openMarkdown: () => ipcRenderer.invoke('desktop:open-markdown'),
+  openMarkdownPath: (path) => ipcRenderer.invoke('desktop:open-markdown-path', path),
+  consumeMarkdownOpens: () => ipcRenderer.invoke('desktop:consume-markdown-opens'),
+  onOpenMarkdownFile: (listener) => {
+    const subscription = (_event, payload) => listener(payload)
+    ipcRenderer.on('desktop:markdown-opened', subscription)
+    return () => ipcRenderer.removeListener('desktop:markdown-opened', subscription)
+  },
+  getPathForFile: (file) => webUtils.getPathForFile(file),
   readMarkdown: (path) => ipcRenderer.invoke('desktop:read-markdown', path),
   writeMarkdown: (path, content) => ipcRenderer.invoke('desktop:write-markdown', path, content),
   saveMarkdownAs: (suggestedName, content) => ipcRenderer.invoke('desktop:save-markdown-as', suggestedName, content),

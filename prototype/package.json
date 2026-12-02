@@ -58,7 +58,51 @@
       "category": "public.app-category.productivity",
       "target": [
         "dir"
+      ],
+      "icon": "build/icon.png",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "identity": null,
+      "extendInfo": {
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "Markdown document",
+            "CFBundleTypeRole": "Editor",
+            "LSHandlerRank": "Owner",
+            "LSItemContentTypes": [
+              "public.markdown",
+              "net.daringfireball.markdown"
+            ]
+          }
+        ]
+      }
+    },
+    "copyright": "Copyright \u00a9 2026 Ergou-ren",
+    "fileAssociations": [
+      {
+        "ext": "md",
+        "name": "Markdown document",
+        "description": "Markdown document",
+        "role": "Editor"
+      }
+    ],
+    "dmg": {
+      "artifactName": "${productName}-${version}-${arch}.${ext}",
+      "contents": [
+        {
+          "x": 130,
+          "y": 180,
+          "type": "file"
+        },
+        {
+          "x": 410,
+          "y": 180,
+          "type": "link",
+          "path": "/Applications"
+        }
       ]
     }
-  }
+  },
+  "description": "Clean-room Typora-like structured Markdown workbench prototype",
+  "author": "Ergou-ren"
 }
