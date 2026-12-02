@@ -380,3 +380,23 @@ button.primary:hover {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
 }
+
+.external-warning {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  border-bottom: 1px solid #ead7ae;
+  background: #fff7e6;
+  color: #76520c;
+  font-size: 13px;
+}
+
+.external-warning span {
+  flex: 1;
+}
+
+.external-warning button {
+  padding: 4px 9px;
+  font-size: 12px;
+}

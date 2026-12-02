@@ -39,6 +39,7 @@ type Mode = 'hybrid' | 'source'
 
 type FileHandleLike = {
   name?: string
+  getFile?: () => Promise<File>
   createWritable: () => Promise<{
     write: (data: string) => Promise<void>
     close: () => Promise<void>
@@ -89,6 +90,8 @@ export default function App() {
   const [status, setStatus] = useState('ready')
   const [preservationStats, setPreservationStats] = useState<CanonicalSerializationResult['stats'] | null>(null)
   const [preservationMode, setPreservationMode] = useState<string>('not initialized')
+  const [fileModifiedAt, setFileModifiedAt] = useState<number | null>(null)
+  const [externalFile, setExternalFile] = useState<{ name: string; lastModified: number; markdown: string } | null>(null)
 
   const hybridRef = useRef<HybridEditorHandle | null>(null)
   const fallbackOpenRef = useRef<HTMLInputElement | null>(null)
@@ -133,10 +136,12 @@ export default function App() {
     return markdown
   }, [adaptSerializedMarkdown, canonicalMarkdown, mode])
 
-  const loadDocument = useCallback((name: string, markdown: string, handle: FileHandleLike | null) => {
+  const loadDocument = useCallback((name: string, markdown: string, handle: FileHandleLike | null, modifiedAt: number | null = null) => {
     canonicalStoreRef.current.reset(markdown)
     setPreservationStats(null)
     setPreservationMode('not initialized')
+    setFileModifiedAt(modifiedAt)
+    setExternalFile(null)
     setFileName(name)
     setFileHandle(handle)
     setCanonicalMarkdown(markdown)
@@ -147,6 +152,7 @@ export default function App() {
   }, [])
 
   const openDocument = useCallback(async () => {
+    if (dirty && !window.confirm(`Discard unsaved changes in ${fileName}?`)) return
     const pickerWindow = window as Window & {
       showOpenFilePicker?: (options: unknown) => Promise<Array<FileHandleLike & { getFile: () => Promise<File> }>>
     }
@@ -163,7 +169,7 @@ export default function App() {
           multiple: false,
         })
         const file = await handle.getFile()
-        loadDocument(file.name, await file.text(), handle)
+        loadDocument(file.name, await file.text(), handle, file.lastModified)
         return
       }
 
@@ -173,10 +179,11 @@ export default function App() {
         setStatus(`open failed: ${(error as Error).message}`)
       }
     }
-  }, [loadDocument])
+  }, [dirty, fileName, loadDocument])
 
   const saveDocument = useCallback(async () => {
     const markdown = flushHybrid()
+    if (externalFile && !window.confirm(`${externalFile.name} changed on disk. Overwrite those changes?`)) return
 
     try {
       let handle = fileHandle
@@ -219,10 +226,15 @@ export default function App() {
       setCanonicalMarkdown(markdown)
       setSavedMarkdown(markdown)
       setStatus(`saved ${finalName}`)
+      if (handle.getFile) {
+        const writtenFile = await handle.getFile()
+        setFileModifiedAt(writtenFile.lastModified)
+      }
+      setExternalFile(null)
     } catch (error) {
       setStatus(`save failed: ${(error as Error).message}`)
     }
-  }, [fileHandle, fileName, flushHybrid])
+  }, [externalFile, fileHandle, fileName, flushHybrid])
 
   const toggleMode = useCallback(() => {
     if (mode === 'hybrid') {
@@ -262,12 +274,56 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [saveDocument, toggleMode])
 
+  useEffect(() => {
+    if (!dirty) return
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [dirty])
+
+  useEffect(() => {
+    if (!fileHandle?.getFile) return
+    let cancelled = false
+    const checkExternalModification = async () => {
+      try {
+        const file = await fileHandle.getFile!()
+        if (cancelled || file.lastModified === fileModifiedAt || file.lastModified === externalFile?.lastModified) return
+        setExternalFile({ name: file.name, lastModified: file.lastModified, markdown: await file.text() })
+      } catch {
+        if (!cancelled) setStatus('could not check file for external modifications')
+      }
+    }
+    const timer = window.setInterval(() => void checkExternalModification(), 1500)
+    void checkExternalModification()
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [externalFile?.lastModified, fileHandle, fileModifiedAt])
+
+  const reloadExternalFile = useCallback(() => {
+    if (!externalFile) return
+    if (dirty && !window.confirm(`Discard unsaved changes and reload ${externalFile.name} from disk?`)) return
+    loadDocument(externalFile.name, externalFile.markdown, fileHandle, externalFile.lastModified)
+  }, [dirty, externalFile, fileHandle, loadDocument])
+
+  const keepEditingExternalFile = useCallback(() => {
+    if (!externalFile) return
+    setFileModifiedAt(externalFile.lastModified)
+    setExternalFile(null)
+    setStatus('kept in-memory edits; saving will overwrite the external file version')
+  }, [externalFile])
+
   const onFallbackOpen = useCallback(
     async (file: File | undefined) => {
       if (!file) return
+      if (dirty && !window.confirm(`Discard unsaved changes in ${fileName}?`)) return
       loadDocument(file.name, await file.text(), null)
     },
-    [loadDocument],
+    [dirty, fileName, loadDocument],
   )
 
   return (
@@ -289,6 +345,13 @@ export default function App() {
 
       <main className="workspace">
         <section className="editor-column">
+          {externalFile ? (
+            <div className="external-warning" role="status">
+              <span>{externalFile.name} changed on disk.</span>
+              <button type="button" onClick={reloadExternalFile}>Reload</button>
+              <button type="button" onClick={keepEditingExternalFile}>Keep editing</button>
+            </div>
+          ) : null}
           <div className={mode === 'hybrid' ? 'projection visible' : 'projection hidden'}>
             <HybridEditor
               key={`hybrid-${documentKey}`}
