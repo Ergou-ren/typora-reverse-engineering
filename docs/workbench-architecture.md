@@ -44,4 +44,4 @@ This is not a permanent exclusion of Tauri or a native shell. Re-evaluate if bin
 
 `prototype/src/lib/workspaceModules.ts` now defines the first explicit workbench module registry. Markdown is the only active module; Calendar, Todo, Terminal, and Remote are declared as planned modules with capabilities. The current horizontal module strip is intentionally a navigation placeholder, not the final workspace layout.
 
-The next architectural milestone should replace hard-coded editor ownership in `App.tsx` with module activation/rendering boundaries, so future modules can be added without modifying the Markdown editor internals.
+The first activation boundary is now implemented: all registry modules are selectable, non-Markdown modules render placeholder workspace surfaces, and the Markdown editor remains mounted but hidden so its state survives module switching. The next architectural milestone should still replace hard-coded editor ownership in `App.tsx` with independently owned module renderers.

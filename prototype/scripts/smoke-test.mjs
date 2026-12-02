@@ -29,8 +29,22 @@ try {
 
   assert(
     await page.locator('.module-strip button', { hasText: 'Markdown' }).count() === 1 &&
-      await page.locator('.module-strip button', { hasText: 'Terminal' }).isDisabled(),
-    'workspace module strip exposes Markdown as active and future modules as planned',
+      await page.locator('.module-strip button', { hasText: 'Terminal' }).count() === 1,
+    'workspace module strip exposes Markdown and planned workbench modules',
+  )
+  await page.locator('.module-strip button', { hasText: 'Terminal' }).click()
+  await page.waitForTimeout(150)
+  assert(
+    await page.locator('.module-placeholder h2').textContent() === 'Terminal' &&
+      await page.locator('.editor-column').isHidden(),
+    'activating a planned module switches the workspace surface',
+  )
+  await page.locator('.module-strip button', { hasText: 'Markdown' }).click()
+  await page.waitForTimeout(150)
+  assert(
+    await page.locator('.editor-column').isVisible() &&
+      (await page.locator('.editor-column .ProseMirror').textContent())?.includes('structured document tree'),
+    'returning to Markdown preserves the mounted editor module state',
   )
 
   const heading = await page.locator('.editor-column .ProseMirror h1').first().textContent()

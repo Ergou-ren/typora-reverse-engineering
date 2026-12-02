@@ -786,3 +786,24 @@ button.primary:hover {
   opacity: 0.45;
   cursor: default;
 }
+
+.module-inactive {
+  display: none;
+}
+
+.module-placeholder {
+  min-height: calc(100vh - 150px);
+  padding: 56px;
+  border: 1px solid #e1ded7;
+  border-radius: 10px;
+  background: white;
+  box-shadow: 0 8px 24px rgba(55, 48, 41, 0.06);
+}
+
+.module-placeholder h2 {
+  margin: 0 0 10px;
+}
+
+.module-placeholder p {
+  color: #5f594f;
+}

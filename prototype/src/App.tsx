@@ -162,6 +162,7 @@ export default function App() {
   const assetsDirectoryRef = useRef<DirectoryHandleLike | null>(null)
   const canonicalStoreRef = useRef(new CanonicalDocumentStore(SAMPLE_MARKDOWN))
 
+  const activeModuleDefinition = workspaceModules.find((module) => module.id === activeModule) ?? workspaceModules[0]
   const dirty = canonicalMarkdown !== savedMarkdown
   const modelSummary = useMemo(() => summarizeModel(modelJson), [modelJson])
 
@@ -592,7 +593,6 @@ export default function App() {
           <button
             key={module.id}
             type="button"
-            disabled={module.status !== 'active'}
             className={activeModule === module.id ? 'module-option active' : 'module-option'}
             title={`${module.description} — ${module.capabilities.join(', ')}`}
             onClick={() => setActiveModule(module.id)}
@@ -603,7 +603,14 @@ export default function App() {
       </nav>
 
       <main className={showInspector ? 'workspace' : 'workspace inspector-hidden'}>
-        <section className="editor-column">
+        {activeModule !== 'markdown' ? (
+          <section className="module-placeholder">
+            <h2>{activeModuleDefinition.title}</h2>
+            <p>{activeModuleDefinition.description}</p>
+            <p className="muted">Planned capabilities: {activeModuleDefinition.capabilities.join(', ')}</p>
+          </section>
+        ) : null}
+        <section className={activeModule === 'markdown' ? 'editor-column' : 'editor-column module-inactive'}>
           {externalFile ? (
             <div className="external-warning" role="status">
               <span>{externalFile.name} changed on disk.</span>
