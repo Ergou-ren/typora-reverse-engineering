@@ -614,3 +614,121 @@ button.primary:hover {
   background: white;
   font-size: 12px;
 }
+
+/* Main hybrid visual polish */
+.token-hybrid-editor.token-spike-editor {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.token-hybrid-editor .token-spike-heading {
+  margin: 0.55em 0 0.35em;
+}
+
+.token-hybrid-editor .token-spike-list {
+  margin: 0.15em 0;
+}
+
+.token-hybrid-editor .token-spike-list .token-spike-list {
+  margin-left: 1.6em;
+}
+
+.token-hybrid-editor .token-spike-list-item::before,
+.token-hybrid-editor .token-spike-ordered-list-item::before,
+.token-hybrid-editor .token-spike-task-list-item::before {
+  font-size: 0.9em;
+  line-height: 1.7;
+}
+
+.token-hybrid-editor .token-spike-table {
+  width: 100%;
+  margin: 0.6em 0;
+  border: 1px solid #d8d4cc;
+  border-radius: 0;
+}
+
+.token-hybrid-editor .token-spike-table-row {
+  display: flex;
+  width: 100%;
+}
+
+.token-hybrid-editor .token-spike-table-cell {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 4px 10px;
+  border: 0;
+  border-right: 1px solid #d8d4cc;
+  border-bottom: 1px solid #d8d4cc;
+}
+
+.token-hybrid-editor .token-spike-table-cell:last-child {
+  border-right: 0;
+}
+
+.token-hybrid-editor .token-spike-code-block {
+  margin: 0.65em 0;
+  border-radius: 6px;
+  background: #f5f4f0;
+}
+
+.token-hybrid-editor .token-spike-code-line {
+  padding: 2px 12px;
+  line-height: 1.55;
+}
+
+.token-hybrid-editor code {
+  padding: 0.1em 0.28em;
+  border-radius: 4px;
+  background: #f1eee7;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.88em;
+}
+
+.token-hybrid-editor .token-spike-table-row:first-child .token-spike-table-cell {
+  background: #f5f3ee;
+  font-weight: 600;
+}
+
+.token-hybrid-editor .token-spike-list-item::before {
+  left: 0.15em;
+  font-size: 1em;
+}
+
+.token-hybrid-editor .token-spike-ordered-list-item::before,
+.token-hybrid-editor .token-spike-task-list-item::before {
+  left: 0.1em;
+  font-size: 0.92em;
+}
+
+.token-hybrid-editor .token-spike-quote {
+  margin: 0.35em 0;
+  padding: 0.1em 0 0.1em 0.9em;
+  border-left: 3px solid #d3cabd;
+  color: #68625a;
+}
+
+.token-hybrid-editor .token-spike-image {
+  padding: 2px 5px 2px 2px;
+  border-color: #c9c1b3;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
+}
+
+.token-hybrid-editor .token-spike-image::before {
+  width: 2.8em;
+  height: 1.9em;
+  border: 1px solid rgb(0 0 0 / 8%);
+}
+
+.table-context-toolbar button:hover {
+  background: #f4efe6;
+}
+
+.workspace.inspector-hidden {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 920px;
+}
+
+.inspector-collapsed {
+  display: none;
+}

@@ -75,7 +75,7 @@ export function TokenHybridEditor({
           {tableButton('左', 'align-left')}{tableButton('中', 'align-center')}{tableButton('右', 'align-right')}
         </div>
       ) : null}
-      <div ref={hostRef} className="token-hybrid-editor" data-testid="token-hybrid-editor" />
+      <div ref={hostRef} className="token-hybrid-editor token-spike-editor" data-testid="token-hybrid-editor" />
     </div>
   )
 }

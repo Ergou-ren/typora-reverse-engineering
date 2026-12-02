@@ -93,6 +93,7 @@ export default function App() {
   const [preservationMode, setPreservationMode] = useState<string>('not initialized')
   const [fileModifiedAt, setFileModifiedAt] = useState<number | null>(null)
   const [externalFile, setExternalFile] = useState<{ name: string; lastModified: number; markdown: string } | null>(null)
+  const [showInspector, setShowInspector] = useState(false)
 
   const hybridRef = useRef<HybridEditorHandle | null>(null)
   const legacyRef = useRef<HybridEditorHandle | null>(null)
@@ -408,6 +409,7 @@ export default function App() {
           <button type="button" onClick={() => void openDocument()}>Open</button>
           <button type="button" onClick={() => void saveDocument()}>Save</button>
           <button type="button" onClick={() => void saveDocumentAs()}>Save As</button>
+          <button type="button" onClick={() => setShowInspector((visible) => !visible)}>{showInspector ? 'Hide Inspector' : 'Inspector'}</button>
           <div className="mode-switch" role="group" aria-label="Editor projection">
             {(['hybrid', 'source', 'legacy'] as const).map((projection) => (
               <button
@@ -423,7 +425,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="workspace">
+      <main className={showInspector ? 'workspace' : 'workspace inspector-hidden'}>
         <section className="editor-column">
           {externalFile ? (
             <div className="external-warning" role="status">
@@ -478,7 +480,7 @@ export default function App() {
           ) : null}
         </section>
 
-        <aside className="inspector">
+        <aside className={showInspector ? 'inspector' : 'inspector inspector-collapsed'}>
           <h2>P0 architecture probe</h2>
           <dl>
             <div><dt>Projection</dt><dd>{mode}</dd></div>
