@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { HybridEditor, type HybridEditorHandle } from './HybridEditor'
 import { InlineTokenSpike } from './InlineTokenSpike'
 import { SourceEditor } from './SourceEditor'
+import { TokenHybridEditor } from './TokenHybridEditor'
 import {
   CanonicalDocumentStore,
   type CanonicalSerializationResult,
@@ -35,7 +36,7 @@ interface DocumentProjection {
 \`\`\`
 `
 
-type Mode = 'hybrid' | 'source'
+type Mode = 'hybrid' | 'source' | 'token'
 
 type FileHandleLike = {
   name?: string
@@ -290,26 +291,38 @@ export default function App() {
     }
   }, [externalFile, fileName, flushHybrid])
 
-  const toggleMode = useCallback(() => {
+  const activateMode = useCallback((targetMode: Mode) => {
+    if (targetMode === mode) return
+
+    let nextMarkdown = canonicalMarkdown
     if (mode === 'hybrid') {
       const serializedMarkdown = hybridRef.current?.getMarkdown() ?? canonicalMarkdown
-      const markdown = adaptSerializedMarkdown(serializedMarkdown)
-      setCanonicalMarkdown(markdown)
-      setMode('source')
-      setStatus('source projection; undo is local to CodeMirror')
+      nextMarkdown = adaptSerializedMarkdown(serializedMarkdown)
+      setCanonicalMarkdown(nextMarkdown)
+    }
+
+    if (targetMode === 'hybrid') {
+      canonicalStoreRef.current.setSourceBase(nextMarkdown)
+      hybridRef.current?.replaceMarkdown(nextMarkdown)
+      setMode('hybrid')
+      setStatus('hybrid projection; source edit committed as one replace transaction')
+      window.setTimeout(() => {
+        rebaseCanonicalStore()
+        hybridRef.current?.focus()
+        refreshModel()
+      }, 0)
       return
     }
 
-    canonicalStoreRef.current.setSourceBase(canonicalMarkdown)
-    hybridRef.current?.replaceMarkdown(canonicalMarkdown)
-    setMode('hybrid')
-    setStatus('hybrid projection; source edit committed as one replace transaction')
-    window.setTimeout(() => {
-      rebaseCanonicalStore()
-      hybridRef.current?.focus()
-      refreshModel()
-    }, 0)
+    setMode(targetMode)
+    setStatus(targetMode === 'source'
+      ? 'source projection; undo is local to CodeMirror'
+      : 'token-authoritative hybrid projection; experimental block model')
   }, [adaptSerializedMarkdown, canonicalMarkdown, mode, rebaseCanonicalStore, refreshModel])
+
+  const toggleMode = useCallback(() => {
+    activateMode(mode === 'hybrid' ? 'source' : mode === 'source' ? 'token' : 'hybrid')
+  }, [activateMode, mode])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -386,16 +399,25 @@ export default function App() {
         <div className="window-title">
           <span className={dirty ? 'dirty-dot dirty' : 'dirty-dot'} aria-label={dirty ? 'unsaved changes' : 'saved'} />
           <strong>{fileName}</strong>
-          <span className="mode-label">{mode === 'hybrid' ? 'Hybrid' : 'Source'}</span>
+          <span className="mode-label">{mode === 'hybrid' ? 'Hybrid' : mode === 'source' ? 'Source' : 'Token'}</span>
         </div>
         <div className="actions">
           <button type="button" onClick={newDocument}>New</button>
           <button type="button" onClick={() => void openDocument()}>Open</button>
           <button type="button" onClick={() => void saveDocument()}>Save</button>
           <button type="button" onClick={() => void saveDocumentAs()}>Save As</button>
-          <button type="button" className="primary" onClick={toggleMode}>
-            {mode === 'hybrid' ? 'Source Mode' : 'Hybrid Mode'}
-          </button>
+          <div className="mode-switch" role="group" aria-label="Editor projection">
+            {(['hybrid', 'source', 'token'] as const).map((projection) => (
+              <button
+                key={projection}
+                type="button"
+                className={mode === projection ? 'mode-option active' : 'mode-option'}
+                onClick={() => activateMode(projection)}
+              >
+                {projection}
+              </button>
+            ))}
+          </div>
         </div>
       </header>
 
@@ -432,6 +454,19 @@ export default function App() {
                   canonicalStoreRef.current.setSourceBase(markdown)
                   setCanonicalMarkdown(markdown)
                   setStatus('source text edit')
+                }}
+              />
+            </div>
+          ) : null}
+
+          {mode === 'token' ? (
+            <div className="projection visible">
+              <TokenHybridEditor
+                key={`token-${documentKey}`}
+                initialMarkdown={canonicalMarkdown}
+                onMarkdownChange={(markdown) => {
+                  setCanonicalMarkdown(markdown)
+                  setStatus('token-authoritative document transaction')
                 }}
               />
             </div>

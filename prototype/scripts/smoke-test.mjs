@@ -30,7 +30,7 @@ try {
   const heading = await page.locator('.editor-column .ProseMirror h1').first().textContent()
   assert(heading?.includes('P0 structured Markdown prototype'), 'hybrid heading renders')
 
-  await page.getByRole('button', { name: 'Source Mode' }).click()
+  await page.getByRole('button', { name: 'source' }).click()
   await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
   const initialSource = await page.evaluate(() =>
     Array.from(document.querySelectorAll('.source-editor .cm-line'))
@@ -45,7 +45,7 @@ try {
   await page.locator('.source-editor .cm-content').click()
   await page.keyboard.press('Control+End')
   await page.keyboard.type('\n\nsource-mode-probe')
-  await page.getByRole('button', { name: 'Hybrid Mode' }).click()
+  await page.getByRole('button', { name: 'hybrid' }).click()
   await page.waitForTimeout(700)
 
   const hybridAfterSourceEdit = await page.locator('.editor-column .ProseMirror').textContent()
@@ -81,7 +81,7 @@ try {
   for (const roundTripCase of roundTripCases) {
     const fixtureMarkdown = readFixture(roundTripCase.name)
     await loadFixtureInFreshPage(page, url, roundTripCase.name, fixtureMarkdown)
-    await page.getByRole('button', { name: 'Source Mode' }).click()
+    await page.getByRole('button', { name: 'source' }).click()
     await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
     const fixtureSource = await readSourceText(page)
     assert(
@@ -152,7 +152,7 @@ try {
       `${editCase.name} keeps unchanged blocks clean after a localized edit`,
     )
 
-    await page.getByRole('button', { name: 'Source Mode' }).click()
+    await page.getByRole('button', { name: 'source' }).click()
     await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
     const editedSource = await readSourceText(page)
     for (const snippet of editCase.unchangedSnippets) {
@@ -194,7 +194,7 @@ try {
       (await page.locator('.editor-column .ProseMirror .milkdown-image-inline').count()) === 1,
     'typed Markdown link and image become structured inline objects',
   )
-  await page.getByRole('button', { name: 'Source Mode' }).click()
+  await page.getByRole('button', { name: 'source' }).click()
   await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
   assert(
     (await readSourceText(page)) === 'abc [link](docs/x.md) and ![alt](img.png) end\n',
@@ -218,7 +218,7 @@ try {
     (await page.locator('.editor-column .ProseMirror hr').count()) === 1,
     'typed horizontal rule converts on Enter after a paragraph',
   )
-  await page.getByRole('button', { name: 'Source Mode' }).click()
+  await page.getByRole('button', { name: 'source' }).click()
   await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
   assert(
     (await readSourceText(page)) === 'intro\n\n---\n',
@@ -229,7 +229,7 @@ try {
   await page.locator('.editor-column .ProseMirror').click()
   await page.keyboard.type('- item', { delay: 15 })
   await page.waitForTimeout(500)
-  await page.getByRole('button', { name: 'Source Mode' }).click()
+  await page.getByRole('button', { name: 'source' }).click()
   await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
   assert(
     (await readSourceText(page)) === '- item\n',
