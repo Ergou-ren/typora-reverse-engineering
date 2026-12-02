@@ -4,6 +4,7 @@ import { InlineTokenSpike } from '../InlineTokenSpike'
 import { SourceEditor } from '../SourceEditor'
 import { TokenHybridEditor } from '../TokenHybridEditor'
 import { registerImageResource, setImageAssetPersister } from '../lib/singleParagraphTokenSpike'
+import { useWorkspaceServices } from '../lib/workspaceServices'
 import {
   CanonicalDocumentStore,
   type CanonicalSerializationResult,
@@ -159,6 +160,7 @@ export function MarkdownModule() {
   const fallbackOpenRef = useRef<HTMLInputElement | null>(null)
   const assetsDirectoryRef = useRef<DirectoryHandleLike | null>(null)
   const canonicalStoreRef = useRef(new CanonicalDocumentStore(SAMPLE_MARKDOWN))
+  const { commands } = useWorkspaceServices()
 
   const dirty = canonicalMarkdown !== savedMarkdown
   const modelSummary = useMemo(() => summarizeModel(modelJson), [modelJson])
@@ -485,6 +487,18 @@ export function MarkdownModule() {
   const toggleMode = useCallback(() => {
     activateMode(mode === 'hybrid' ? 'source' : mode === 'source' ? 'legacy' : 'hybrid')
   }, [activateMode, mode])
+
+  useEffect(() => {
+    const registrations = [
+      commands.register('markdown.new', () => { newDocument() }),
+      commands.register('markdown.open', () => void openDocument()),
+      commands.register('markdown.save', () => void saveDocument()),
+      commands.register('markdown.saveAs', () => void saveDocumentAs()),
+      commands.register('markdown.chooseAssets', () => void chooseAssetsDirectory()),
+      commands.register('markdown.switchProjection', () => { toggleMode() }),
+    ]
+    return () => registrations.forEach((unregister) => unregister())
+  }, [chooseAssetsDirectory, commands, newDocument, openDocument, saveDocument, saveDocumentAs, toggleMode])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

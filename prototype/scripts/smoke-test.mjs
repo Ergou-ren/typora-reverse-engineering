@@ -32,6 +32,19 @@ try {
       await page.locator('.module-strip button', { hasText: 'Terminal' }).count() === 1,
     'workspace module strip exposes Markdown and planned workbench modules',
   )
+  await page.keyboard.press('Meta+K')
+  await page.waitForSelector('.command-palette', { timeout: 5_000 })
+  await page.locator('.command-list button', { hasText: 'Switch to Todo' }).click()
+  await page.waitForTimeout(200)
+  assert(
+    await page.locator('.todo-module').isVisible(),
+    'command palette switches workspace modules',
+  )
+  await page.keyboard.press('Meta+K')
+  await page.waitForSelector('.command-palette', { timeout: 5_000 })
+  await page.locator('.command-list button', { hasText: 'Switch to Markdown' }).click()
+  await page.waitForTimeout(200)
+
   await page.evaluate(() => window.localStorage.removeItem('workbench.todo-items.v1'))
   await page.locator('.module-strip button', { hasText: 'Todo' }).click()
   await page.locator('.todo-add input').fill('ship workbench module')

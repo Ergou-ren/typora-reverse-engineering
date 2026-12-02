@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useWorkspaceServices } from '../lib/workspaceServices'
 
 interface TodoItem {
@@ -20,20 +20,39 @@ function loadTodos(storage: ReturnType<typeof useWorkspaceServices>['storage']):
 }
 
 export function TodoModule() {
-  const { storage } = useWorkspaceServices()
+  const { storage, commands } = useWorkspaceServices()
   const [items, setItems] = useState<TodoItem[]>(() => loadTodos(storage))
   const [draft, setDraft] = useState('')
+  const inputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     storage.setItem(STORAGE_KEY, JSON.stringify(items))
   }, [items, storage])
 
-  const addItem = () => {
-    const text = draft.trim()
+  const addItem = useCallback((value?: string) => {
+    const text = (value ?? draft).trim()
     if (!text) return
     setItems((current) => [{ id: crypto.randomUUID(), text, done: false, createdAt: Date.now() }, ...current])
     setDraft('')
-  }
+  }, [draft])
+
+  useEffect(() => {
+    const registrations = [
+      commands.register('todo.add', (payload) => {
+        if (typeof payload === 'string') addItem(payload)
+        else inputRef.current?.focus()
+      }),
+      commands.register('todo.toggle', (payload) => {
+        if (typeof payload !== 'string') return
+        setItems((current) => current.map((item) => item.id === payload ? { ...item, done: !item.done } : item))
+      }),
+      commands.register('todo.delete', (payload) => {
+        if (typeof payload !== 'string') return
+        setItems((current) => current.filter((item) => item.id !== payload))
+      }),
+    ]
+    return () => registrations.forEach((unregister) => unregister())
+  }, [addItem, commands])
 
   return (
     <section className="todo-module" data-testid="todo-module">
@@ -52,7 +71,7 @@ export function TodoModule() {
           addItem()
         }}
       >
-        <input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Add a task…" />
+        <input ref={inputRef} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Add a task…" />
         <button type="submit">Add</button>
       </form>
 

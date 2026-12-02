@@ -84,3 +84,15 @@ This is still a static in-code registry, not a dynamic plugin loader. Workspace 
 `prototype/src/lib/workspaceServices.tsx` now defines the first workspace service boundary. Currently it exposes a synchronous key-value storage service backed by `localStorage`; `TodoModule` consumes storage through this context instead of directly touching browser storage.
 
 This is deliberately small but important: future modules should depend on workspace services rather than platform APIs. The same seam can later provide Electron-backed persistent storage, secure credential storage, filesystem access, terminal processes, remote connections, indexing, and search without rewriting module UI logic.
+
+
+## Capability/command contract and first command palette
+
+`workspaceModules.ts` now uses typed capabilities and typed module-scoped command IDs instead of unstructured string-only metadata. `validateWorkspaceModuleRegistry` checks duplicate IDs, command namespace ownership, missing capabilities, and renderer coverage for active modules.
+
+`workspaceServices.tsx` now includes a command service. Markdown and Todo register their implemented commands at runtime:
+
+- Markdown: new/open/save/save-as/choose-assets/switch-projection;
+- Todo: add/toggle/delete.
+
+The first Cmd/Ctrl+K command palette is implemented in the workbench shell. It currently supports workspace module navigation plus commands exposed by the active module. This is not yet a full command palette: it lacks keyboard selection, fuzzy ranking, command arguments UI, and dynamic plugin-provided commands.

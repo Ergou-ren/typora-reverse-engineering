@@ -892,3 +892,64 @@ button.primary:hover {
 .todo-empty {
   color: #8b857a;
 }
+
+.command-palette-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 12vh;
+  background: rgb(30 27 24 / 24%);
+}
+
+.command-palette {
+  width: min(560px, calc(100vw - 32px));
+  overflow: hidden;
+  border: 1px solid #d3ccc0;
+  border-radius: 10px;
+  background: white;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 18%);
+}
+
+.command-palette input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 13px 15px;
+  border: 0;
+  border-bottom: 1px solid #e4e0d7;
+  outline: none;
+  font: inherit;
+}
+
+.command-list {
+  display: grid;
+  max-height: 380px;
+  overflow: auto;
+}
+
+.command-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 0;
+  background: white;
+  text-align: left;
+}
+
+.command-list button:hover {
+  background: #f4f1eb;
+}
+
+.command-list small {
+  color: #8a8377;
+}
+
+.command-list p {
+  margin: 12px 14px;
+  color: #8a8377;
+}
