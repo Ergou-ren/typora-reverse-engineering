@@ -271,6 +271,42 @@
     "code": 0
   },
   {
+    "id": "typed-heading-remains-literal-before-enter",
+    "headings": 0,
+    "paragraphs": 1,
+    "serialized": "# Heading",
+    "position": "10",
+    "syntaxNodes": 0,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
+    "id": "typed-heading-converts-on-enter",
+    "headings": 1,
+    "paragraphs": 1,
+    "serialized": "# Heading\n\n",
+    "position": "10",
+    "syntaxNodes": 0,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
+    "id": "typed-bullet-list-converts-immediately",
+    "listItems": 1,
+    "paragraphs": 0,
+    "serialized": "- item",
+    "position": "5",
+    "syntaxNodes": 0,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "type-incomplete-strong-remains-literal",
     "serialized": "**incomplete",
     "position": "13",

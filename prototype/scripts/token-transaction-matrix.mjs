@@ -271,6 +271,34 @@ try {
   results.push({ id: 'backspace-at-indented-list-start-outdents', ...(await snapshot()) })
 
   await resetToEmpty()
+  await page.keyboard.type('# Heading', { delay: 25 })
+  await page.waitForTimeout(250)
+  results.push({
+    id: 'typed-heading-remains-literal-before-enter',
+    headings: await count('h1'),
+    paragraphs: await editor().locator('p').count(),
+    ...(await snapshot()),
+  })
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  results.push({
+    id: 'typed-heading-converts-on-enter',
+    headings: await count('h1'),
+    paragraphs: await editor().locator('p').count(),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
+  await page.keyboard.type('- item', { delay: 35 })
+  await page.waitForTimeout(250)
+  results.push({
+    id: 'typed-bullet-list-converts-immediately',
+    listItems: await count('.token-spike-list-item'),
+    paragraphs: await editor().locator('p').count(),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.keyboard.type('**incomplete', { delay: 60 })
   await page.waitForTimeout(300)
   results.push({ id: 'type-incomplete-strong-remains-literal', ...(await snapshot()) })

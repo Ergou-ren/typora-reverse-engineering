@@ -41,8 +41,8 @@ This confirms that the token-authoritative editor can represent block structure 
 - Plain multi-line paragraphs are still represented as separate line blocks. The parser is line-oriented rather than a complete Markdown block parser.
 - The schema uses one ProseMirror paragraph node type with structural attributes and dynamic rendering. This is deliberate spike simplification, not the final document schema.
 - Lists are flattened line items, not nested list trees.
-- Tables, setext headings, grouped/nested list-tree rendering, grouped code-block rendering/editing, and lazy block input transformations are not implemented yet.
-- Typing `# ` currently structuralizes immediately when the pattern becomes valid; Typora's delayed Enter transformation is not yet modeled in this layer.
+- Tables, setext headings, grouped/nested list-tree rendering, and grouped code-block rendering/editing are not implemented yet.
+- Typing `# ` now remains literal until Enter, matching the reverse-engineered delayed-heading rule. This is implemented by direct canonical/plain-text insertion for non-trigger characters plus structural rebuild on Enter; see `typed-heading-remains-literal-before-enter` and `typed-heading-converts-on-enter`.
 
 
 Line-oriented update: canonical paste now owns plain-text paste insertion, so consecutive single-line blocks preserve exact newline separators. List-item Enter inserts a newline plus the same structural prefix, verified by `enter-in-list-item-creates-next-item`. Paragraph Enter inserts a blank-line block boundary, verified by `enter-at-paragraph-end-creates-empty-block`. Consecutive list paste is verified by `paste-consecutive-list-items`.
@@ -55,3 +55,6 @@ Fenced-code update: `paste-fenced-code-block-lines` verifies exact round-trip of
 
 
 Indented-list update: line prefixes can now include indentation, so pasted nested list lines round-trip exactly and render with increasing indentation (`paste-indented-list-items`). Backspace at the content start of an indented item removes one indentation step before removing the list marker (`backspace-at-indented-list-start-outdents`). This is still a flattened line model, not a nested list tree.
+
+
+Lazy transformation update: typed bullet/list prefixes still convert immediately (`typed-bullet-list-converts-immediately`), while ATX headings remain literal before Enter and structuralize on Enter. Plain-text typing no longer rebuilds the entire token document unless the typed text can affect inline tokens or immediate block structure.

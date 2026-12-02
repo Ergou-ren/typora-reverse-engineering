@@ -367,6 +367,28 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         const source = getSource()
         const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, from)))
         const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, to)))
+        const nextSource = `${source.slice(0, start)}${text}${source.slice(end)}`
+
+        let hasInlineStructure = false
+        const parent = view.state.selection.$from.parent
+        parent.forEach((node) => {
+          if (node.type.name === 'mdSyntax' || node.marks.length) hasInlineStructure = true
+        })
+        const lineStart = nextSource.lastIndexOf('\n', Math.max(0, start + text.length - 1)) + 1
+        const lineEnd = nextSource.indexOf('\n', lineStart)
+        const editedLine = nextSource.slice(lineStart, lineEnd === -1 ? undefined : lineEnd)
+        const createsImmediateBlock = /^ {0,}(?:[-+*]|\d{1,9}[.)]|>)[\t ]/.test(editedLine)
+          || /^ {0,}[-+*][\t ]+\[[ xX]\][\t ]/.test(editedLine)
+        const needsTokenRebuild = /[`*_[\]()~]/.test(text) || text.includes('\n') || createsImmediateBlock
+
+        if (!hasInlineStructure && !needsTokenRebuild) {
+          setSource(nextSource)
+          const tr = view.state.tr.insertText(text, from, to)
+          tr.setMeta('canonical-input', true)
+          view.dispatch(tr)
+          return true
+        }
+
         replaceCanonicalRange(view, start, end, text)
         return true
       },
