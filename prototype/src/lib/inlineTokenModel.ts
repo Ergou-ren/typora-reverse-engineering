@@ -85,7 +85,7 @@ export function tokenizeInlineMarkdown(source: string): InlineTokenization {
         }
       }
 
-      if (source[index] === '*' && !source.startsWith('**', index)) {
+      if (source[index] === '*' && !source.startsWith('**', index) && (index === 0 || source[index - 1] !== '*')) {
         const close = findBefore(source, '*', index + 1, end)
         if (close > index + 1) {
           const ids = createConstruct('emphasis', inheritedIds)

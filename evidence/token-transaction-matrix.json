@@ -30,12 +30,12 @@
     "code": 0
   },
   {
-    "id": "undo-typed-strong-once",
-    "serialized": "**xy*",
-    "position": "6",
-    "syntaxNodes": 2,
+    "id": "undo-typed-strong-once-after-history-gap",
+    "serialized": "",
+    "position": "1",
+    "syntaxNodes": 0,
     "strong": 0,
-    "emphasis": 1,
+    "emphasis": 0,
     "links": 0,
     "code": 0
   },

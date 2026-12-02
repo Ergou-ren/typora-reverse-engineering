@@ -28,7 +28,7 @@ async function resetToEmpty() {
   await editor().click()
   await page.keyboard.press(`${modKey}+A`)
   await page.keyboard.press('Backspace')
-  await page.waitForTimeout(180)
+  await page.waitForTimeout(700)
 }
 async function undo() {
   await page.keyboard.press(`${modKey}+Z`)
@@ -46,11 +46,11 @@ try {
   results.push({ id: 'undo-clear-restores-fixture', ...(await snapshot()) })
 
   await resetToEmpty()
-  await page.keyboard.type('**xy**', { delay: 80 })
-  await page.waitForTimeout(300)
+  await page.keyboard.type('**xy**', { delay: 30 })
+  await page.waitForTimeout(1000)
   results.push({ id: 'type-complete-strong', ...(await snapshot()) })
   await undo()
-  results.push({ id: 'undo-typed-strong-once', ...(await snapshot()) })
+  results.push({ id: 'undo-typed-strong-once-after-history-gap', ...(await snapshot()) })
 
   await resetToEmpty()
   await page.keyboard.type('[z](w)', { delay: 80 })

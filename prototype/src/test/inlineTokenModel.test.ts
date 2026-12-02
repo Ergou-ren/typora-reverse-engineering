@@ -60,6 +60,13 @@ describe('InlineTokenModel', () => {
     expect(model.renderExpanded(model.activeConstructsAt(3))).toBe('a `bc` d')
   })
 
+  it('does not treat the second star of a strong opener as an emphasis opener', () => {
+    const model = new InlineTokenModel('**xy*')
+
+    expect(model.constructs).toEqual([])
+    expect(model.renderCollapsed()).toBe('**xy*')
+  })
+
   it('treats malformed inline syntax as ordinary visible text', () => {
     const model = new InlineTokenModel('aa **bb cc [x](u v)')
 

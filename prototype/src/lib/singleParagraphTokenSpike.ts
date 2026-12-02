@@ -4,6 +4,7 @@ import { Decoration, DecorationSet, EditorView } from '@milkdown/kit/prose/view'
 import { keymap } from '@milkdown/kit/prose/keymap'
 import { baseKeymap } from '@milkdown/kit/prose/commands'
 import { history, redo, undo } from '@milkdown/kit/prose/history'
+import { InputRule, inputRules } from '@milkdown/kit/prose/inputrules'
 import { InlineTokenModel } from './inlineTokenModel'
 
 export const spikeSchema = new Schema({
@@ -150,22 +151,73 @@ export function activeConstructIdsForSpike(state: EditorState) {
 }
 
 
-function inlineFingerprint(doc: ProseMirrorNode) {
-  const parts: string[] = []
+function collapseSignatures(signatures: string[]) {
+  const collapsed: string[] = []
+  for (const signature of signatures) {
+    if (collapsed.at(-1) !== signature) collapsed.push(signature)
+  }
+  return collapsed.join('|')
+}
+
+function tokenizedStructureFingerprint(markdown: string) {
+  const model = new InlineTokenModel(markdown)
+  const types = constructTypeById(model)
+  return collapseSignatures(model.units.map((unit) => {
+    const constructTypes = unit.constructIds.map((id) => types.get(id) ?? id).sort().join('+')
+    return unit.visibleWhenCollapsed
+      ? `V:${constructTypes}`
+      : `S:${constructTypes}:${unit.roles.join('+')}`
+  }))
+}
+
+function documentStructureFingerprint(doc: ProseMirrorNode) {
+  const constructTypes = new Map<string, string>()
   doc.descendants((node) => {
-    if (node.type.name === 'mdSyntax') {
-      parts.push(`S:${node.attrs.char}:${node.attrs.constructIds.join(',')}:${node.attrs.roles.join(',')}`)
-    } else if (node.isText) {
-      const marks = node.marks
-        .map((mark) => `${mark.type.name}:${mark.attrs.constructId ?? ''}`)
-        .sort()
-        .join(',')
-      parts.push(`T:${node.text}:${marks}`)
+    if (!node.isText) return true
+    for (const mark of node.marks) {
+      if (mark.attrs.constructId) constructTypes.set(mark.attrs.constructId, mark.type.name)
     }
     return true
   })
-  return parts.join('|')
+
+  const signatures: string[] = []
+  doc.descendants((node) => {
+    if (node.type.name === 'mdSyntax') {
+      const types = node.attrs.constructIds
+        .map((id: string) => constructTypes.get(id) ?? id)
+        .sort()
+        .join('+')
+      signatures.push(`S:${types}:${node.attrs.roles.join('+')}`)
+    } else if (node.isText) {
+      const types = node.marks.map((mark) => mark.type.name).sort().join('+')
+      const text = node.text ?? ''
+      for (let index = 0; index < text.length; index += 1) signatures.push(`V:${types}`)
+    }
+    return true
+  })
+  return collapseSignatures(signatures)
 }
+
+function fragmentForInlineMarkdown(markdown: string) {
+  return spikeDocumentFromMarkdown(markdown).firstChild?.content
+}
+
+function tokenReplacementInputRule(pattern: RegExp) {
+  return new InputRule(pattern, (state, match, start, end) => {
+    const fragment = fragmentForInlineMarkdown(match[0])
+    if (!fragment) return null
+    return state.tr.replaceWith(start, end, fragment)
+  })
+}
+
+const tokenInputRulesPlugin = inputRules({
+  rules: [
+    tokenReplacementInputRule(/\*\*([^*]+)\*\*$/),
+    tokenReplacementInputRule(/`([^`]+)`$/),
+    tokenReplacementInputRule(/\[([^[\]]+)\]\(([^)\s]+)\)$/),
+    tokenReplacementInputRule(/(?<!\*)\*([^*]+)\*$/),
+  ],
+})
 
 const retokenizeParagraphPlugin = new Plugin({
   appendTransaction(transactions, _oldState, newState) {
@@ -174,7 +226,7 @@ const retokenizeParagraphPlugin = new Plugin({
 
     const source = serializeSpikeDocument(newState.doc)
     const retokenized = spikeDocumentFromMarkdown(source)
-    if (inlineFingerprint(retokenized) === inlineFingerprint(newState.doc)) return null
+    if (tokenizedStructureFingerprint(source) === documentStructureFingerprint(newState.doc)) return null
 
     const sourcePosition = Math.max(0, newState.selection.from - 1)
     const tr = newState.tr.replaceWith(0, newState.doc.content.size, retokenized.content)
@@ -231,6 +283,7 @@ export function createSpikeEditor(
       history(),
       keymap({ 'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo }),
       keymap(baseKeymap),
+      tokenInputRulesPlugin,
       retokenizeParagraphPlugin,
       activeSyntaxPlugin,
     ],

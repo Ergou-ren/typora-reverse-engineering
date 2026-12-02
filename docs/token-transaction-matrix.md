@@ -52,3 +52,20 @@ Paste and selection-across-delimiter behavior remain untested.
 A short implementation attempt tried to avoid append-only normalization by transforming complete typed constructs through ProseMirror input rules. This exposed another blocker: strong/emphasis delimiter ambiguity. In `**xy**`, the first closing `*` can prematurely complete an emphasis-shaped substring before the second closing `*` arrives. A naive input-rule implementation produced object-placeholder text and incorrect emphasis structure, so the experimental code was reverted rather than committed.
 
 Conclusion: typed transformations cannot be implemented as simple independent regex input rules. They need delimiter-run-aware parsing with lookahead/rewrite semantics, or a transaction pipeline that understands `**` as a delimiter run rather than two independent `*` tokens.
+
+## Resolution update: delimiter-run-aware input rules
+
+The input-rule blocker has now been fixed in the isolated spike:
+
+1. emphasis input rules use a negative lookbehind so the second `*` of an opening `**` run cannot prematurely open emphasis;
+2. the inline tokenizer applies the same delimiter-run rule and no longer parses `**xy*` as emphasis;
+3. structural fingerprints avoid whole-paragraph normalization when typing only changes visible text;
+4. input-rule transformation creates token syntax nodes in the user input transaction itself.
+
+Controlled result after a history-time gap:
+
+- typing `**xy**` produces exact serialized `**xy**`, four syntax nodes, and one strong element;
+- one undo removes the whole typed construct and returns to the empty paragraph rather than stepping through `**xy*` one character at a time;
+- incomplete `**incomplete` remains literal.
+
+The regression suite now includes a unit test ensuring `**xy*` is not treated as emphasis. This validates the first delimiter-run-aware transaction design, though paste, nested emphasis, selection deletion, and multi-paragraph scaling remain untested.

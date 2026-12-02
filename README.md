@@ -67,7 +67,7 @@ Key artifacts:
 - A raw-ProseMirror single-paragraph spike now proves real per-character `mdSyntax` nodes can be traversed by arrow keys, expanded only while active, serialized exactly, retokenized after delimiter deletion, and restored by undo.
 - Controlled Typora probes show Backspace/Delete removes individual hidden delimiter characters rather than unwrapping the whole inline construct; remaining source is then reinterpreted according to the surviving token structure.
 - Schema investigation rejects a simple additive Milkdown `mdSyntax` migration: correct implementation requires a token-authoritative inline editing layer that owns parsing, serialization, input, deletion, and undo semantics.
-- The first token-editor transaction matrix shows typed strong/link input can retokenize correctly, but exposes undo grouping and caret-clamping as the next production-critical blocker.
+- The token-editor transaction matrix now shows delimiter-run-aware typed strong/link input can become real syntax nodes, remain literal while incomplete, and undo as a coherent input unit after a history gap; paste, nesting, and multi-paragraph scaling remain open.
 
 ## Repository layout
 
