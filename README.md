@@ -6,7 +6,7 @@ This repository records externally observable behavior, interoperability require
 
 ## Current milestone
 
-Completed **R03: hybrid/source mode synchronization behavior**, **R04: input-time transformation rules**, **R05: caret/selection behavior rules**, **R06: undo/redo consistency rules**, **R09: table editing behavior**, **R10: image insertion/resource paths**, the first-pass clean-room document model design, a runnable **P0 structured-editor architecture prototype**, canonical block identity tracking, the first R03 round-trip regression matrix, the first custom input-transformation batch, the first active inline-delimiter expansion layer, and a tested inline-token position-model proof of concept.
+Completed **R03: hybrid/source mode synchronization behavior**, **R04: input-time transformation rules**, **R05: caret/selection behavior rules**, **R06: undo/redo consistency rules**, **R09: table editing behavior**, **R10: image insertion/resource paths**, the first-pass clean-room document model design, a runnable **P0 structured-editor architecture prototype**, canonical block identity tracking, the first R03 round-trip regression matrix, the first custom input-transformation batch, the first active inline-delimiter expansion layer, a tested inline-token position-model proof of concept, and a browser-verified single-paragraph `mdSyntax` integration spike.
 
 Key artifacts:
 
@@ -30,6 +30,7 @@ Key artifacts:
 - [Input-time transformation implementation](docs/input-transformation-implementation.md)
 - [Inline delimiter expansion implementation](docs/inline-expansion-implementation.md)
 - [Inline token document model proof of concept](docs/inline-token-model.md)
+- [Single-paragraph inline token integration spike](docs/single-paragraph-token-spike.md)
 - [Runnable P0 prototype](prototype/)
 - [Controlled Markdown fixtures](fixtures/)
 - [macOS controlled experiment harness](experiments/)
@@ -59,7 +60,8 @@ Key artifacts:
 - Canonical block identity tracking now uses ProseMirror object identity as conservative stable block identity: untouched valid, malformed, inline, and long-line R03 fixtures round-trip byte-for-byte, and localized edits keep unrelated top-level blocks clean while semantic/LCS alignment remains a fallback.
 - The prototype now has a custom input-transformation layer: ATX headings and horizontal rules use Enter as a structural boundary, simple typed links/images become structured inline objects, and newly created bullets/horizontal rules serialize with hyphen-oriented Markdown spelling.
 - The prototype now visually expands active inline delimiters for bold, italic, inline code, strikethrough, and links without mutating document content.
-- A standalone inline-token proof of concept now models hidden Markdown delimiters as real logical caret stops and validates the R05 strong/link/code mapping examples; integrating it requires a schema-level `mdSyntax` node spike rather than another decoration patch.
+- A standalone inline-token proof of concept now models hidden Markdown delimiters as real logical caret stops and validates the R05 strong/link/code mapping examples.
+- A raw-ProseMirror single-paragraph spike now proves real per-character `mdSyntax` nodes can be traversed by arrow keys, expanded only while active, serialized exactly, and restored by undo; the next risk is transaction semantics rather than caret movement.
 
 ## Repository layout
 

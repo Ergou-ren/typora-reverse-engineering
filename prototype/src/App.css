@@ -271,11 +271,11 @@ button.primary:hover {
 .md-active-inline::after {
   color: #98917f;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.88em;
+  font-size: 0;
   font-style: normal;
   font-weight: 400;
   text-decoration: none;
-  opacity: 0.78;
+  opacity: 0;
   user-select: none;
 }
 
@@ -300,4 +300,83 @@ button.primary:hover {
     position: static;
     max-height: none;
   }
+}
+
+.token-spike {
+  margin: 18px 24px 24px;
+  padding: 16px;
+  border: 1px solid #ddd7ca;
+  border-radius: 10px;
+  background: #fbfaf7;
+}
+
+.token-spike-header h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.token-spike-header p {
+  margin: 0 0 12px;
+  color: #706a5e;
+  font-size: 12px;
+}
+
+.token-spike-editor {
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid #d5cec1;
+  border-radius: 7px;
+  background: white;
+}
+
+.token-spike-editor .ProseMirror {
+  outline: none;
+}
+
+.token-spike-editor p {
+  margin: 0;
+}
+
+.md-syntax-node {
+  color: transparent;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.88em;
+  font-style: normal;
+  font-weight: 400;
+  text-decoration: none;
+  opacity: 0.78;
+  user-select: none;
+}
+
+.md-syntax-node.md-syntax-active {
+  color: #98917f;
+  font-size: 0.88em;
+  opacity: 0.78;
+}
+
+.token-spike-state {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0 0;
+}
+
+.token-spike-state div {
+  min-width: 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: #efede7;
+}
+
+.token-spike-state dt {
+  color: #7a7469;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.token-spike-state dd {
+  overflow-wrap: anywhere;
+  margin: 2px 0 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
 }

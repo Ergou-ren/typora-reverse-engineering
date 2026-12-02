@@ -1,0 +1,218 @@
+import { Schema, type Node as ProseMirrorNode, type MarkType } from '@milkdown/kit/prose/model'
+import { EditorState, Plugin } from '@milkdown/kit/prose/state'
+import { Decoration, DecorationSet, EditorView } from '@milkdown/kit/prose/view'
+import { keymap } from '@milkdown/kit/prose/keymap'
+import { baseKeymap } from '@milkdown/kit/prose/commands'
+import { history, redo, undo } from '@milkdown/kit/prose/history'
+import { InlineTokenModel } from './inlineTokenModel'
+
+export const spikeSchema = new Schema({
+  nodes: {
+    doc: { content: 'paragraph' },
+    paragraph: {
+      content: 'inline*',
+      group: 'block',
+      toDOM: () => ['p', { class: 'token-spike-paragraph' }, 0],
+    },
+    text: { group: 'inline' },
+    mdSyntax: {
+      inline: true,
+      group: 'inline',
+      atom: true,
+      selectable: false,
+      attrs: {
+        char: { default: '' },
+        constructIds: { default: [] },
+        roles: { default: [] },
+      },
+      toDOM: (node) => [
+        'span',
+        {
+          class: 'md-syntax-node',
+          'data-construct-ids': node.attrs.constructIds.join(' '),
+          'data-roles': node.attrs.roles.join(' '),
+        },
+        node.attrs.char,
+      ],
+    },
+  },
+  marks: {
+    strong: {
+      attrs: { constructId: { default: null } },
+      toDOM: () => ['strong', 0],
+    },
+    emphasis: {
+      attrs: { constructId: { default: null } },
+      toDOM: () => ['em', 0],
+    },
+    inlineCode: {
+      attrs: { constructId: { default: null } },
+      toDOM: () => ['code', 0],
+    },
+    link: {
+      attrs: { constructId: { default: null }, href: { default: '' } },
+      toDOM: (mark) => ['a', { href: mark.attrs.href }, 0],
+    },
+  },
+})
+
+function constructTypeById(model: InlineTokenModel) {
+  return new Map(model.constructs.map((construct) => [construct.id, construct.type]))
+}
+
+function marksForUnit(model: InlineTokenModel, unitConstructIds: string[]) {
+  const types = constructTypeById(model)
+  const marks = []
+  for (const id of unitConstructIds) {
+    const type = types.get(id)
+    const markType: MarkType | undefined = type ? spikeSchema.marks[type] : undefined
+    if (markType) marks.push(markType.create({ constructId: id }))
+  }
+  return marks
+}
+
+export function spikeDocumentFromMarkdown(markdown: string) {
+  const model = new InlineTokenModel(markdown)
+  const inlineNodes: ProseMirrorNode[] = []
+  let pendingText = ''
+  let pendingMarksKey = ''
+  let pendingMarks: ReturnType<typeof marksForUnit> = []
+
+  function flushText() {
+    if (!pendingText) return
+    inlineNodes.push(spikeSchema.text(pendingText, pendingMarks))
+    pendingText = ''
+    pendingMarksKey = ''
+    pendingMarks = []
+  }
+
+  for (const unit of model.units) {
+    if (unit.visibleWhenCollapsed) {
+      const marks = marksForUnit(model, unit.constructIds)
+      const key = marks.map((mark) => `${mark.type.name}:${mark.attrs.constructId}`).join('|')
+      if (pendingText && key !== pendingMarksKey) flushText()
+      pendingText += unit.char
+      pendingMarksKey = key
+      pendingMarks = marks
+    } else {
+      flushText()
+      inlineNodes.push(spikeSchema.nodes.mdSyntax.create({
+        char: unit.char,
+        constructIds: unit.constructIds,
+        roles: unit.roles,
+      }))
+    }
+  }
+  flushText()
+
+  return spikeSchema.nodes.doc.create(null, spikeSchema.nodes.paragraph.create(null, inlineNodes))
+}
+
+interface ConstructRange {
+  start: number
+  end: number
+}
+
+function collectConstructRanges(doc: ProseMirrorNode) {
+  const ranges = new Map<string, ConstructRange>()
+
+  function add(id: string, start: number, end: number) {
+    const existing = ranges.get(id)
+    if (existing) {
+      existing.start = Math.min(existing.start, start)
+      existing.end = Math.max(existing.end, end)
+    } else {
+      ranges.set(id, { start, end })
+    }
+  }
+
+  doc.descendants((node, pos) => {
+    if (node.type.name === 'mdSyntax') {
+      for (const id of node.attrs.constructIds) add(id, pos, pos + node.nodeSize)
+    }
+    if (node.isText) {
+      for (const mark of node.marks) {
+        if (mark.attrs.constructId) add(mark.attrs.constructId, pos, pos + node.nodeSize)
+      }
+    }
+    return true
+  })
+
+  return ranges
+}
+
+export function activeConstructIdsForSpike(state: EditorState) {
+  const ranges = collectConstructRanges(state.doc)
+  const pos = state.selection.from
+  return [...ranges.entries()]
+    .filter(([, range]) => pos >= range.start && pos <= range.end)
+    .map(([id]) => id)
+}
+
+const activeSyntaxPlugin = new Plugin({
+  props: {
+    decorations(state) {
+      const active = new Set(activeConstructIdsForSpike(state))
+      if (!active.size) return null
+      const decorations: Decoration[] = []
+      state.doc.descendants((node, pos) => {
+        if (node.type.name === 'mdSyntax' && node.attrs.constructIds.some((id: string) => active.has(id))) {
+          decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: 'md-syntax-active' }))
+        }
+        return true
+      })
+      return decorations.length ? DecorationSet.create(state.doc, decorations) : null
+    },
+  },
+})
+
+export function serializeSpikeDocument(doc: ProseMirrorNode) {
+  let output = ''
+  doc.descendants((node) => {
+    if (node.type.name === 'mdSyntax') output += node.attrs.char
+    else if (node.isText) output += node.text
+    return true
+  })
+  return output
+}
+
+export interface SpikeEditorSnapshot {
+  position: number
+  activeConstructIds: string[]
+  serialized: string
+}
+
+export function createSpikeEditor(
+  host: HTMLElement,
+  markdown: string,
+  onSnapshot: (snapshot: SpikeEditorSnapshot) => void,
+) {
+  const state = EditorState.create({
+    schema: spikeSchema,
+    doc: spikeDocumentFromMarkdown(markdown),
+    plugins: [
+      history(),
+      keymap({ 'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo }),
+      keymap(baseKeymap),
+      activeSyntaxPlugin,
+    ],
+  })
+
+  function snapshot(view: EditorView) {
+    onSnapshot({
+      position: view.state.selection.from,
+      activeConstructIds: activeConstructIdsForSpike(view.state),
+      serialized: serializeSpikeDocument(view.state.doc),
+    })
+  }
+
+  const view = new EditorView(host, {
+    state,
+    dispatchTransaction(tr) {
+      view.updateState(view.state.apply(tr))
+      snapshot(view)
+    },
+  })
+  snapshot(view)
+  return view
+}

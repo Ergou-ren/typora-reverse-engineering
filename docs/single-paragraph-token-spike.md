@@ -1,0 +1,134 @@
+# Single-paragraph inline token integration spike
+
+Date: 2026-12-02
+Status: isolated ProseMirror integration spike implemented and browser-verified
+
+## Purpose
+
+Test whether the standalone inline-token position model can work inside a real ProseMirror editor before attempting a full Milkdown/schema migration.
+
+The spike answers four questions:
+
+1. Can Markdown delimiter metadata exist as real document positions?
+2. Can arrow-key movement traverse those positions?
+3. Can active inline expansion reveal them without changing serialization?
+4. What editing/undo problems appear immediately?
+
+## Implementation
+
+Files:
+
+- `prototype/src/lib/singleParagraphTokenSpike.ts`
+- `prototype/src/InlineTokenSpike.tsx`
+- styles in `prototype/src/App.css`
+- browser coverage in `prototype/scripts/smoke-test.mjs`
+
+The spike is intentionally isolated from the main Milkdown/Crepe editor. It creates a raw ProseMirror editor containing exactly one paragraph:
+
+```text
+aa **bb** cc [x](u) and `code`
+```
+
+The standalone tokenizer converts hidden syntax characters into real inline `mdSyntax` atom nodes, normally one node per source character. Visible content remains normal text. Formatting marks are retained only for visual rendering; token-aware serialization is authoritative and concatenates text plus `mdSyntax` characters directly.
+
+Active construct detection uses construct ranges in the ProseMirror document. Node decorations add an active class to syntax nodes belonging to the construct under the caret.
+
+## Positive results
+
+### 1. Real delimiter positions work
+
+Browser automation verified continuous arrow-key traversal through the paragraph positions. Strong, link, and inline-code metadata positions are real caret stops rather than simulated key offsets.
+
+### 2. Active expansion works
+
+- entering strong syntax/content positions activates construct `c1` and expands four strong syntax nodes: two opening `*` and two closing `*`;
+- entering link syntax/content positions activates construct `c2` and expands five link syntax nodes: `[`, `]`, `(`, `u`, `)`;
+- entering inline-code positions activates construct `c3` and expands two backtick nodes;
+- leaving each construct collapses its syntax nodes.
+
+### 3. Exact serialization works without duplication
+
+The serializer returns exactly:
+
+```text
+aa **bb** cc [x](u) and `code`
+```
+
+Although visual marks also exist, they do not duplicate delimiters because the spike serializer treats token nodes/text as authoritative rather than using mark-driven Markdown serialization.
+
+### 4. Basic edit undo works
+
+Typing `X` at paragraph start produced:
+
+```text
+Xaa **bb** cc [x](u) and `code`
+```
+
+Undo restored the exact initial source.
+
+## Critical technical finding: do not use `display: none`
+
+Initially inactive `mdSyntax` nodes were hidden with `display: none`. Browser arrow-key traversal then skipped boundary positions around hidden atom nodes.
+
+Changing inactive syntax nodes to zero-width layout instead — transparent color, zero font size, and zero opacity while remaining in layout — restored full position traversal. Active expansion restores normal font size/color/opacity.
+
+This is an important integration constraint: delimiter positions must remain represented in browser layout even when visually collapsed. Completely removing them from layout loses caret stops.
+
+## Exposed integration risk: partial delimiter deletion
+
+The spike allows Backspace to delete a single `*` atom. As expected, this produces malformed source:
+
+```text
+aa *bb** cc [x](u) and `code`
+```
+
+Undo restores the deleted delimiter exactly. This is useful evidence, not a failure of the spike: it proves delimiter atoms are real editable document structure. But a production editor needs semantic deletion rules. Possible policies include:
+
+- deleting a construct delimiter removes or unwraps the whole construct;
+- deleting part of a multi-character delimiter consumes the delimiter unit as literal text intentionally;
+- preventing partial delimiter deletion and moving selection instead;
+- converting malformed token sequences back to literal text through controlled transactions.
+
+Typora-compatible policy still needs targeted reverse-engineering probes.
+
+## Current limitations
+
+- exactly one paragraph;
+- fixed initial fixture only;
+- simple strong/emphasis/link/inline-code tokenizer, not a complete Markdown parser;
+- no dynamic re-tokenization after arbitrary typing;
+- typing inside formatted ranges does not yet implement Typora-like mark continuation rules;
+- deletion policy for delimiters is deliberately undefined;
+- copy/paste behavior is untested;
+- no multi-block positions, block markers, tables, images, or source-mode mapper;
+- the spike does not yet integrate with Milkdown/Crepe input rules, commands, or serializer.
+
+## Automated verification
+
+`npm run smoke` now verifies:
+
+- paragraph start is reachable;
+- strong delimiter positions are traversable and expand four strong syntax nodes;
+- link metadata positions are traversable and expand five link syntax nodes;
+- inline-code backtick positions are traversable and expand two syntax nodes;
+- exact token serialization has no duplicated delimiters;
+- insertion at the token-aware start serializes correctly;
+- undo restores exact initial source;
+- partial delimiter deletion is observable as malformed source;
+- undo restores the partially deleted delimiter.
+
+Current status: `lint`, unit tests, production build, and browser smoke all pass.
+
+## Integration implication
+
+The spike validates the central technical premise: **real per-character syntax nodes can provide Typora-like hidden delimiter caret positions inside ProseMirror**.
+
+The next integration step should not be a full rewrite. It should be a controlled migration spike in the main editor for one restricted path:
+
+1. parse or construct one simple paragraph with inline constructs;
+2. replace the decoration-only active expansion path with real `mdSyntax` nodes for that paragraph;
+3. implement custom inline serialization so marks do not duplicate syntax nodes;
+4. add transaction filtering/normalization for token consistency;
+5. define deletion behavior before generalizing to all paragraphs.
+
+The largest remaining design risk is not caret movement; it is transaction semantics: typing, deletion, paste, undo grouping, and re-tokenization after arbitrary edits.

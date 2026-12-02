@@ -25,9 +25,9 @@ try {
   })
 
   await page.goto(url, { waitUntil: 'networkidle' })
-  await page.waitForSelector('.ProseMirror', { timeout: 10_000 })
+  await page.waitForSelector('.editor-column .ProseMirror', { timeout: 10_000 })
 
-  const heading = await page.locator('.ProseMirror h1').first().textContent()
+  const heading = await page.locator('.editor-column .ProseMirror h1').first().textContent()
   assert(heading?.includes('P0 structured Markdown prototype'), 'hybrid heading renders')
 
   await page.getByRole('button', { name: 'Source Mode' }).click()
@@ -48,22 +48,22 @@ try {
   await page.getByRole('button', { name: 'Hybrid Mode' }).click()
   await page.waitForTimeout(700)
 
-  const hybridAfterSourceEdit = await page.locator('.ProseMirror').textContent()
+  const hybridAfterSourceEdit = await page.locator('.editor-column .ProseMirror').textContent()
   assert(
     hybridAfterSourceEdit?.includes('source-mode-probe'),
     'source edit is committed back into hybrid tree',
   )
 
-  await page.locator('.ProseMirror').click()
+  await page.locator('.editor-column .ProseMirror').click()
   await page.keyboard.press('Meta+Z')
   await page.waitForTimeout(500)
-  let hybridAfterUndo = await page.locator('.ProseMirror').textContent()
+  let hybridAfterUndo = await page.locator('.editor-column .ProseMirror').textContent()
   let undoRemovedSourceEdit = !hybridAfterUndo?.includes('source-mode-probe')
 
   if (!undoRemovedSourceEdit) {
     await page.keyboard.press('Control+Z')
     await page.waitForTimeout(500)
-    hybridAfterUndo = await page.locator('.ProseMirror').textContent()
+    hybridAfterUndo = await page.locator('.editor-column .ProseMirror').textContent()
     undoRemovedSourceEdit = !hybridAfterUndo?.includes('source-mode-probe')
   }
 
@@ -97,9 +97,9 @@ try {
   }
 
   await page.goto(url, { waitUntil: 'networkidle' })
-  await page.waitForSelector('.ProseMirror', { timeout: 10_000 })
+  await page.waitForSelector('.editor-column .ProseMirror', { timeout: 10_000 })
   await page.waitForTimeout(700)
-  await page.locator('.ProseMirror p').first().click()
+  await page.locator('.editor-column .ProseMirror p').first().click()
   await page.keyboard.type('X')
   await page.waitForTimeout(700)
   const localizedInspector = await page.evaluate(() =>
@@ -142,7 +142,7 @@ try {
   for (const editCase of editedFixtureCases) {
     const fixtureMarkdown = readFixture(editCase.name)
     await loadFixtureInFreshPage(page, url, editCase.name, fixtureMarkdown)
-    await page.locator('.ProseMirror p').first().click()
+    await page.locator('.editor-column .ProseMirror p').first().click()
     await page.keyboard.type('X')
     await page.waitForTimeout(800)
     const editedInspector = await readInspectorText(page)
@@ -170,28 +170,28 @@ try {
   }
 
   await loadFixtureInFreshPage(page, url, 'empty.md', '')
-  await page.locator('.ProseMirror').click()
+  await page.locator('.editor-column .ProseMirror').click()
   await page.keyboard.type('# test', { delay: 15 })
   await page.waitForTimeout(400)
   assert(
-    (await page.locator('.ProseMirror h1').count()) === 0 &&
-      (await page.locator('.ProseMirror').textContent())?.includes('# test'),
+    (await page.locator('.editor-column .ProseMirror h1').count()) === 0 &&
+      (await page.locator('.editor-column .ProseMirror').textContent())?.includes('# test'),
     'typed ATX heading remains literal before Enter',
   )
   await page.keyboard.press('Enter')
   await page.waitForTimeout(500)
   assert(
-    (await page.locator('.ProseMirror h1').first().textContent()) === 'test',
+    (await page.locator('.editor-column .ProseMirror h1').first().textContent()) === 'test',
     'typed ATX heading converts on Enter',
   )
 
   await loadFixtureInFreshPage(page, url, 'empty.md', '')
-  await page.locator('.ProseMirror').click()
+  await page.locator('.editor-column .ProseMirror').click()
   await page.keyboard.type('abc [link](docs/x.md) and ![alt](img.png) end', { delay: 10 })
   await page.waitForTimeout(500)
   assert(
-    (await page.locator('.ProseMirror a[href="docs/x.md"]').textContent()) === 'link' &&
-      (await page.locator('.ProseMirror .milkdown-image-inline').count()) === 1,
+    (await page.locator('.editor-column .ProseMirror a[href="docs/x.md"]').textContent()) === 'link' &&
+      (await page.locator('.editor-column .ProseMirror .milkdown-image-inline').count()) === 1,
     'typed Markdown link and image become structured inline objects',
   )
   await page.getByRole('button', { name: 'Source Mode' }).click()
@@ -202,20 +202,20 @@ try {
   )
 
   await loadFixtureInFreshPage(page, url, 'empty.md', '')
-  await page.locator('.ProseMirror').click()
+  await page.locator('.editor-column .ProseMirror').click()
   await page.keyboard.type('intro', { delay: 10 })
   await page.keyboard.press('Enter')
   await page.keyboard.type('---', { delay: 15 })
   await page.waitForTimeout(400)
   assert(
-    (await page.locator('.ProseMirror hr').count()) === 0 &&
-      (await page.locator('.ProseMirror').textContent())?.includes('---'),
+    (await page.locator('.editor-column .ProseMirror hr').count()) === 0 &&
+      (await page.locator('.editor-column .ProseMirror').textContent())?.includes('---'),
     'typed horizontal rule remains literal before Enter',
   )
   await page.keyboard.press('Enter')
   await page.waitForTimeout(500)
   assert(
-    (await page.locator('.ProseMirror hr').count()) === 1,
+    (await page.locator('.editor-column .ProseMirror hr').count()) === 1,
     'typed horizontal rule converts on Enter after a paragraph',
   )
   await page.getByRole('button', { name: 'Source Mode' }).click()
@@ -226,7 +226,7 @@ try {
   )
 
   await loadFixtureInFreshPage(page, url, 'empty.md', '')
-  await page.locator('.ProseMirror').click()
+  await page.locator('.editor-column .ProseMirror').click()
   await page.keyboard.type('- item', { delay: 15 })
   await page.waitForTimeout(500)
   await page.getByRole('button', { name: 'Source Mode' }).click()
@@ -237,60 +237,132 @@ try {
   )
 
   await loadFixtureInFreshPage(page, url, 'mode-sync-inline.md', readFixture('mode-sync-inline.md'))
-  await page.locator('.ProseMirror strong').first().click()
+  await page.locator('.editor-column .ProseMirror strong').first().click()
   await page.waitForTimeout(250)
-  let activeInline = page.locator('.ProseMirror .md-active-inline').first()
+  let activeInline = page.locator('.editor-column .ProseMirror .md-active-inline').first()
   assert(
     (await activeInline.getAttribute('data-md-open')) === '**' &&
       (await activeInline.getAttribute('data-md-close')) === '**',
     'caret inside strong expands active bold delimiters',
   )
 
-  await page.locator('.ProseMirror blockquote em').first().click()
+  await page.locator('.editor-column .ProseMirror blockquote em').first().click()
   await page.waitForTimeout(250)
-  activeInline = page.locator('.ProseMirror .md-active-inline').first()
+  activeInline = page.locator('.editor-column .ProseMirror .md-active-inline').first()
   assert(
     (await activeInline.getAttribute('data-md-open')) === '*' &&
       (await activeInline.getAttribute('data-md-close')) === '*',
     'caret inside emphasis expands active italic delimiters',
   )
 
-  await page.locator('.ProseMirror code').first().click()
+  await page.locator('.editor-column .ProseMirror code').first().click()
   await page.waitForTimeout(250)
-  activeInline = page.locator('.ProseMirror .md-active-inline').first()
+  activeInline = page.locator('.editor-column .ProseMirror .md-active-inline').first()
   assert(
     (await activeInline.getAttribute('data-md-open')) === '`' &&
       (await activeInline.getAttribute('data-md-close')) === '`',
     'caret inside inline code expands active backticks',
   )
 
-  await page.locator('.ProseMirror a[href="docs/guide.md"]').first().click()
+  await page.locator('.editor-column .ProseMirror a[href="docs/guide.md"]').first().click()
   await page.waitForTimeout(250)
-  activeInline = page.locator('.ProseMirror .md-active-inline').first()
+  activeInline = page.locator('.editor-column .ProseMirror .md-active-inline').first()
   assert(
     (await activeInline.getAttribute('data-md-open')) === '[' &&
       (await activeInline.getAttribute('data-md-close')) === '](docs/guide.md)',
     'caret inside link expands brackets and destination',
   )
 
-  await page.locator('.ProseMirror p').first().click({ position: { x: 2, y: 4 } })
+  await page.locator('.editor-column .ProseMirror p').first().click({ position: { x: 2, y: 4 } })
   await page.waitForTimeout(250)
   assert(
-    (await page.locator('.ProseMirror .md-active-inline').count()) === 0,
+    (await page.locator('.editor-column .ProseMirror .md-active-inline').count()) === 0,
     'active inline expansion collapses after caret leaves',
   )
 
-  await page.locator('.ProseMirror strong').first().dblclick()
+  await page.locator('.editor-column .ProseMirror strong').first().dblclick()
   await page.waitForTimeout(250)
   assert(
-    (await page.locator('.ProseMirror .md-active-inline').first().getAttribute('data-md-open')) === '**',
+    (await page.locator('.editor-column .ProseMirror .md-active-inline').first().getAttribute('data-md-open')) === '**',
     'local word selection inside strong expands bold delimiters',
   )
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A')
   await page.waitForTimeout(250)
   assert(
-    (await page.locator('.ProseMirror .md-active-inline').count()) === 0,
+    (await page.locator('.editor-column .ProseMirror .md-active-inline').count()) === 0,
     'document-wide selection suppresses inline expansion',
+  )
+
+  await page.locator('[data-testid=token-spike-editor] .ProseMirror').click()
+  await pressTimes(page, 'ArrowLeft', 35)
+  assert(
+    (await page.locator('[data-testid=token-spike-position]').textContent()) === '1',
+    'token spike can reach single-paragraph start',
+  )
+
+  await pressTimes(page, 'ArrowRight', 3)
+  assert(
+    (await page.locator('[data-testid=token-spike-position]').textContent()) === '4' &&
+      (await page.locator('[data-testid=token-spike-active]').textContent()) === 'c1' &&
+      (await page.locator('[data-testid=token-spike-editor] .md-syntax-node.md-syntax-active').count()) === 4,
+    'token spike enters strong delimiter positions and expands four strong syntax nodes',
+  )
+
+  await pressTimes(page, 'ArrowRight', 6)
+  assert(
+    (await page.locator('[data-testid=token-spike-position]').textContent()) === '10' &&
+      (await page.locator('[data-testid=token-spike-active]').textContent()) === 'c1',
+    'token spike traverses through strong delimiter boundary positions',
+  )
+
+  await pressTimes(page, 'ArrowRight', 4)
+  assert(
+    (await page.locator('[data-testid=token-spike-position]').textContent()) === '14' &&
+      (await page.locator('[data-testid=token-spike-active]').textContent()) === 'c2' &&
+      (await page.locator('[data-testid=token-spike-editor] .md-syntax-node.md-syntax-active').count()) === 5,
+    'token spike enters link metadata positions and expands five link syntax nodes',
+  )
+
+  await pressTimes(page, 'ArrowRight', 11)
+  assert(
+    (await page.locator('[data-testid=token-spike-position]').textContent()) === '25' &&
+      (await page.locator('[data-testid=token-spike-active]').textContent()) === 'c3' &&
+      (await page.locator('[data-testid=token-spike-editor] .md-syntax-node.md-syntax-active').count()) === 2,
+    'token spike enters inline-code backtick positions and expands two syntax nodes',
+  )
+  assert(
+    (await page.locator('[data-testid=token-spike-serialized]').textContent()) === 'aa **bb** cc [x](u) and `code`',
+    'token spike serializes exact source from syntax nodes without duplication',
+  )
+
+  await pressTimes(page, 'ArrowLeft', 40)
+  await page.keyboard.type('X')
+  await page.waitForTimeout(100)
+  assert(
+    (await page.locator('[data-testid=token-spike-serialized]').textContent()) === 'Xaa **bb** cc [x](u) and `code`',
+    'token spike inserts plain text at token-aware caret start',
+  )
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Z' : 'Control+Z')
+  await page.waitForTimeout(100)
+  assert(
+    (await page.locator('[data-testid=token-spike-serialized]').textContent()) === 'aa **bb** cc [x](u) and `code`',
+    'token spike undo restores exact initial source',
+  )
+
+  await pressTimes(page, 'ArrowRight', 4)
+  await page.keyboard.press('Backspace')
+  await page.waitForTimeout(100)
+  assert(
+    (await page.locator('[data-testid=token-spike-serialized]').textContent()) === 'aa *bb** cc [x](u) and `code`' &&
+      (await page.locator('[data-testid=token-spike-editor] .md-syntax-node').count()) === 10,
+    'token spike exposes partial delimiter deletion as an explicit integration risk',
+  )
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Z' : 'Control+Z')
+  await page.waitForTimeout(100)
+  assert(
+    (await page.locator('[data-testid=token-spike-serialized]').textContent()) === 'aa **bb** cc [x](u) and `code`' &&
+      (await page.locator('[data-testid=token-spike-editor] .md-syntax-node').count()) === 11,
+    'token spike undo restores a partially deleted delimiter',
   )
 
   assert(
@@ -304,13 +376,21 @@ try {
   await server.close()
 }
 
+
+async function pressTimes(page, key, count, delay = 15) {
+  for (let index = 0; index < count; index += 1) {
+    await page.keyboard.press(key)
+    await page.waitForTimeout(delay)
+  }
+}
+
 function readFixture(name) {
   return readFileSync(new URL(`../../fixtures/${name}`, import.meta.url), 'utf8')
 }
 
 async function loadFixtureInFreshPage(page, url, name, markdown) {
   await page.goto(url, { waitUntil: 'networkidle' })
-  await page.waitForSelector('.ProseMirror', { timeout: 10_000 })
+  await page.waitForSelector('.editor-column .ProseMirror', { timeout: 10_000 })
   await page.waitForTimeout(500)
   await page.locator('input[type=file]').setInputFiles({
     name,

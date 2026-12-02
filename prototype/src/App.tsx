@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { HybridEditor, type HybridEditorHandle } from './HybridEditor'
+import { InlineTokenSpike } from './InlineTokenSpike'
 import { SourceEditor } from './SourceEditor'
 import {
   CanonicalDocumentStore,
@@ -355,6 +356,8 @@ export default function App() {
           <p className="status-line">{status}</p>
         </aside>
       </main>
+
+      <InlineTokenSpike />
 
       <input
         ref={fallbackOpenRef}
