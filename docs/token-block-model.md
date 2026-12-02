@@ -85,3 +85,6 @@ Table structural-command update: row and column movement are now canonical recta
 
 
 Table operation update: canonical rectangular commands now also cover row insertion/deletion, column insertion/deletion, and left/center/right alignment metadata. Regression shortcuts are Alt+Shift+Enter/Backspace for rows, Alt+Shift+=/- for columns, and Alt+Shift+L/C/R for alignment. Matrix cases verify inserting a blank body row, inserting a rectangular column with separator expansion, and centering the current column as `:---:`. These shortcuts are prototype affordances rather than final Typora menu parity.
+
+
+Table toolbar update: the token hybrid surface now shows a compact contextual toolbar while the caret is inside a table. Buttons invoke the same canonical rectangular commands as the keyboard shortcuts for row/column movement, insertion/deletion, and alignment. Browser verification confirms the toolbar appears in the sample table and invoking center alignment produces a token document transaction without leaving the hybrid surface.

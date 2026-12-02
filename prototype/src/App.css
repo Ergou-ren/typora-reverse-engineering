@@ -575,3 +575,25 @@ button.primary:hover {
   font-size: 0;
   line-height: 0;
 }
+
+.table-context-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  gap: 4px;
+  width: max-content;
+  padding: 4px;
+  border: 1px solid #d2cabd;
+  border-radius: 7px;
+  background: #fffdf8;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 8%);
+}
+
+.table-context-toolbar button {
+  padding: 2px 7px;
+  border: 1px solid #d8d0c3;
+  border-radius: 5px;
+  background: white;
+  font-size: 12px;
+}

@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useRef } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { createSpikeEditor, type SpikeEditorController } from './lib/singleParagraphTokenSpike'
 import type { HybridEditorHandle } from './HybridEditor'
 
@@ -24,6 +24,7 @@ export function TokenHybridEditor({
   const onReadyRef = useRef(onReady)
   const lastMarkdownRef = useRef(initialMarkdown)
   const initialMarkdownRef = useRef(initialMarkdown)
+  const [tableActive, setTableActive] = useState(false)
 
   useEffect(() => {
     onMarkdownChangeRef.current = onMarkdownChange
@@ -47,6 +48,7 @@ export function TokenHybridEditor({
   useEffect(() => {
     if (!hostRef.current) return
     const view = createSpikeEditor(hostRef.current, initialMarkdownRef.current, (snapshot) => {
+      setTableActive(snapshot.inTable)
       if (viewRef.current) onDocumentChangeRef.current?.(viewRef.current.state.doc.toJSON())
       if (snapshot.serialized === lastMarkdownRef.current) return
       lastMarkdownRef.current = snapshot.serialized
@@ -60,5 +62,20 @@ export function TokenHybridEditor({
     }
   }, [])
 
-  return <div ref={hostRef} className="token-hybrid-editor" data-testid="token-hybrid-editor" />
+  const tableButton = (label: string, command: Parameters<SpikeEditorController['runTableCommand']>[0]) => (
+    <button key={label} type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => viewRef.current?.runTableCommand(command)}>{label}</button>
+  )
+
+  return (
+    <div className="token-hybrid-shell">
+      {tableActive ? (
+        <div className="table-context-toolbar" data-testid="table-context-toolbar">
+          {tableButton('←列', 'column-left')}{tableButton('列→', 'column-right')}{tableButton('↑行', 'row-up')}{tableButton('行↓', 'row-down')}
+          {tableButton('+行', 'row-insert')}{tableButton('-行', 'row-delete')}{tableButton('+列', 'column-insert')}{tableButton('-列', 'column-delete')}
+          {tableButton('左', 'align-left')}{tableButton('中', 'align-center')}{tableButton('右', 'align-right')}
+        </div>
+      ) : null}
+      <div ref={hostRef} className="token-hybrid-editor" data-testid="token-hybrid-editor" />
+    </div>
+  )
 }

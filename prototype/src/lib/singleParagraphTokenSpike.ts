@@ -1059,6 +1059,8 @@ export function serializeSpikeDocument(doc: ProseMirrorNode) {
 
 export interface SpikeEditorSnapshot {
   position: number
+  sourceOffset: number
+  inTable: boolean
   activeConstructIds: string[]
   serialized: string
 }
@@ -1066,6 +1068,7 @@ export interface SpikeEditorSnapshot {
 export interface SpikeEditorController extends EditorView {
   getMarkdown: () => string
   replaceMarkdown: (markdown: string) => void
+  runTableCommand: (command: 'row-up' | 'row-down' | 'column-left' | 'column-right' | 'row-insert' | 'row-delete' | 'column-insert' | 'column-delete' | 'align-left' | 'align-center' | 'align-right') => boolean
 }
 
 export function createSpikeEditor(
@@ -1093,6 +1096,8 @@ export function createSpikeEditor(
   function snapshot(view: EditorView) {
     onSnapshot({
       position: view.state.selection.from,
+      sourceOffset: sourceOffsetFromPosition(view.state.doc, view.state.selection.from),
+      inTable: tableContextAt(canonicalSource, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)) !== null,
       activeConstructIds: activeConstructIdsForSpike(view.state),
       serialized: serializeSpikeDocument(view.state.doc),
     })
@@ -1115,6 +1120,22 @@ export function createSpikeEditor(
     const caret = positionFromSourceOffset(tr.doc, nextMarkdown.length)
     tr.setSelection(TextSelection.create(tr.doc, Math.max(1, Math.min(caret, tr.doc.content.size - 1))))
     view.dispatch(tr)
+  }
+
+  view.runTableCommand = (command) => {
+    const sourceOffset = sourceOffsetFromPosition(view.state.doc, view.state.selection.from)
+    const transform = transformTableAt(canonicalSource, sourceOffset, command)
+    if (!transform) return false
+    const nextSource = `${canonicalSource.slice(0, transform.start)}${transform.text}${canonicalSource.slice(transform.end)}`
+    canonicalSource = nextSource
+    const nextDoc = spikeDocumentFromMarkdown(nextSource)
+    const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, nextDoc.content)
+    tr.setMeta('canonical-input', true)
+    const caret = positionFromSourceOffset(tr.doc, transform.caret)
+    tr.setSelection(TextSelection.create(tr.doc, Math.max(1, Math.min(caret, tr.doc.content.size - 1))))
+    view.dispatch(tr)
+    view.focus()
+    return true
   }
 
   snapshot(view)
