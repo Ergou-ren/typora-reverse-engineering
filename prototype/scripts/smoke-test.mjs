@@ -169,6 +169,73 @@ try {
     }
   }
 
+  await loadFixtureInFreshPage(page, url, 'empty.md', '')
+  await page.locator('.ProseMirror').click()
+  await page.keyboard.type('# test', { delay: 15 })
+  await page.waitForTimeout(400)
+  assert(
+    (await page.locator('.ProseMirror h1').count()) === 0 &&
+      (await page.locator('.ProseMirror').textContent())?.includes('# test'),
+    'typed ATX heading remains literal before Enter',
+  )
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(500)
+  assert(
+    (await page.locator('.ProseMirror h1').first().textContent()) === 'test',
+    'typed ATX heading converts on Enter',
+  )
+
+  await loadFixtureInFreshPage(page, url, 'empty.md', '')
+  await page.locator('.ProseMirror').click()
+  await page.keyboard.type('abc [link](docs/x.md) and ![alt](img.png) end', { delay: 10 })
+  await page.waitForTimeout(500)
+  assert(
+    (await page.locator('.ProseMirror a[href="docs/x.md"]').textContent()) === 'link' &&
+      (await page.locator('.ProseMirror .milkdown-image-inline').count()) === 1,
+    'typed Markdown link and image become structured inline objects',
+  )
+  await page.getByRole('button', { name: 'Source Mode' }).click()
+  await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
+  assert(
+    (await readSourceText(page)) === 'abc [link](docs/x.md) and ![alt](img.png) end\n',
+    'typed link and image serialize with exact Markdown delimiters',
+  )
+
+  await loadFixtureInFreshPage(page, url, 'empty.md', '')
+  await page.locator('.ProseMirror').click()
+  await page.keyboard.type('intro', { delay: 10 })
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('---', { delay: 15 })
+  await page.waitForTimeout(400)
+  assert(
+    (await page.locator('.ProseMirror hr').count()) === 0 &&
+      (await page.locator('.ProseMirror').textContent())?.includes('---'),
+    'typed horizontal rule remains literal before Enter',
+  )
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(500)
+  assert(
+    (await page.locator('.ProseMirror hr').count()) === 1,
+    'typed horizontal rule converts on Enter after a paragraph',
+  )
+  await page.getByRole('button', { name: 'Source Mode' }).click()
+  await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
+  assert(
+    (await readSourceText(page)) === 'intro\n\n---\n',
+    'typed horizontal rule serializes with hyphen marker',
+  )
+
+  await loadFixtureInFreshPage(page, url, 'empty.md', '')
+  await page.locator('.ProseMirror').click()
+  await page.keyboard.type('- item', { delay: 15 })
+  await page.waitForTimeout(500)
+  await page.getByRole('button', { name: 'Source Mode' }).click()
+  await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
+  assert(
+    (await readSourceText(page)) === '- item\n',
+    'typed bullet list serializes with hyphen marker',
+  )
+
   assert(
     browserErrors.length === 0,
     browserErrors.length ? `browser errors: ${browserErrors.join('; ')}` : 'no browser errors',

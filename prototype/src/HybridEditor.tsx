@@ -1,8 +1,14 @@
 import { useEffect, useImperativeHandle, useRef } from 'react'
 import { Crepe } from '@milkdown/crepe'
-import { editorViewCtx } from '@milkdown/kit/core'
+import { editorViewCtx, remarkStringifyOptionsCtx } from '@milkdown/kit/core'
 import { replaceAll } from '@milkdown/kit/utils'
+import { insertImageInputRule } from '@milkdown/kit/preset/commonmark'
 import type { Node as ProseMirrorNode } from '@milkdown/prose/model'
+import {
+  delayedBlockEnterPlugin,
+  disableNativeBlockInputRules,
+  markdownLinkInputRule,
+} from './lib/inputTransformations'
 import '@milkdown/crepe/theme/common/style.css'
 import '@milkdown/crepe/theme/frame.css'
 
@@ -74,6 +80,20 @@ export function HybridEditor({
         [Crepe.Feature.AI]: false,
         [Crepe.Feature.TopBar]: false,
       },
+    })
+
+    crepe.editor.use([
+      disableNativeBlockInputRules,
+      delayedBlockEnterPlugin,
+      insertImageInputRule,
+      markdownLinkInputRule,
+    ])
+    crepe.editor.config((ctx) => {
+      ctx.update(remarkStringifyOptionsCtx, (options) => ({
+        ...options,
+        bullet: '-' as const,
+        rule: '-' as const,
+      }))
     })
 
     crepe.on((listener) => {
