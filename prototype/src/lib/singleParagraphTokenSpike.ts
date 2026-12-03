@@ -473,20 +473,50 @@ function splitSpikeLineBlocks(markdown: string) {
 
   const blocks: Array<{ source: string; suffix: string }> = []
   let position = 0
+  let lineIndex = 0
+  let inFence = false
+  let inMath = false
+  let inYaml = false
+
   while (position < markdown.length) {
     const lineEnd = markdown.indexOf('\n', position)
-    if (lineEnd === -1) {
-      blocks.push({ source: markdown.slice(position), suffix: '' })
-      break
+    const source = lineEnd === -1 ? markdown.slice(position) : markdown.slice(position, lineEnd)
+    const newlineEnd = lineEnd === -1 ? markdown.length : lineEnd
+    let suffixEnd = newlineEnd
+    while (markdown[suffixEnd] === '\n') suffixEnd += 1
+    const newlineCount = suffixEnd - newlineEnd
+
+    let nextInFence: boolean = inFence
+    let nextInMath: boolean = inMath
+    let nextInYaml: boolean = inYaml
+    if (lineIndex === 0 && source === '---') {
+      nextInYaml = true
+    } else if (inYaml) {
+      if (source === '---') nextInYaml = false
+    } else if (!inFence && /^\s*\$\$\s*$/.test(source)) {
+      nextInMath = !inMath
+    } else if (!inMath && /^\s*(`{3,}|~{3,})/.test(source)) {
+      nextInFence = !inFence
     }
 
-    let suffixEnd = lineEnd
-    while (markdown[suffixEnd] === '\n') suffixEnd += 1
-    blocks.push({
-      source: markdown.slice(position, lineEnd),
-      suffix: markdown.slice(lineEnd, suffixEnd),
-    })
+    const preserveBlankLines = (nextInFence || nextInMath || nextInYaml) && lineEnd !== -1 && suffixEnd < markdown.length
+    if (preserveBlankLines) {
+      blocks.push({ source, suffix: newlineCount ? '\n' : '' })
+      for (let index = 1; index < newlineCount; index += 1) {
+        blocks.push({ source: '', suffix: '\n' })
+      }
+    } else {
+      blocks.push({
+        source,
+        suffix: lineEnd === -1 ? '' : markdown.slice(lineEnd, suffixEnd),
+      })
+    }
+
     position = suffixEnd
+    inFence = nextInFence
+    inMath = nextInMath
+    inYaml = nextInYaml
+    lineIndex += 1
   }
 
   if (/\n\n$/.test(markdown)) blocks.push({ source: '', suffix: '' })
@@ -1625,6 +1655,25 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           if (start === end && source === '---' && start === 3) {
             replaceCanonicalRange(view, start, end, '\n\n---\n\n', 4)
             return true
+          }
+          if (start === end) {
+            const lineStart = source.lastIndexOf('\n', Math.max(0, start - 1)) + 1
+            const nextNewline = source.indexOf('\n', start)
+            const lineEnd = nextNewline === -1 ? source.length : nextNewline
+            const line = source.slice(lineStart, lineEnd)
+            const restLines = nextNewline === -1 ? [] : source.slice(nextNewline + 1).split('\n')
+            const fenceMatch = /^\s*(`{3,}|~{3,})[^\n]*$/.exec(line)
+            if (start === lineEnd && fenceMatch) {
+              const marker = fenceMatch[1]
+              if (!restLines.some((restLine) => restLine.trim() === marker)) {
+                replaceCanonicalRange(view, start, end, `\n\n${marker}\n\n`, start + 1)
+                return true
+              }
+            }
+            if (start === lineEnd && /^\s*\$\$\s*$/.test(line) && !restLines.some((restLine) => restLine.trim() === '$$')) {
+              replaceCanonicalRange(view, start, end, '\n\n$$\n\n', start + 1)
+              return true
+            }
           }
           const { $from } = view.state.selection
           let insideListItem = false

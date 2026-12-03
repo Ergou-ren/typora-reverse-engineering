@@ -77,7 +77,7 @@ describe('spike document block structure', () => {
     const doc = spikeDocumentFromMarkdown(markdown)
 
     expect(blockSummary(markdown)).toEqual([
-      { type: 'yamlBlock', kinds: ['yaml-fence', 'yaml-fence'] },
+      { type: 'yamlBlock', kinds: ['yaml-fence', 'yaml-line', 'yaml-fence'] },
       { type: 'paragraph', kinds: ['paragraph'] },
     ])
     expect(serializeSpikeDocument(doc)).toBe(markdown)

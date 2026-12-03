@@ -54,6 +54,8 @@ async function hybridState(extra = {}) {
     emojis: await hybridEditor().locator('.token-spike-emoji').count(),
     subscripts: await hybridEditor().locator('sub').count(),
     superscripts: await hybridEditor().locator('sup').count(),
+    codeBlocks: await hybridEditor().locator('.token-spike-code-block').count(),
+    mathBlocks: await hybridEditor().locator('.token-spike-math-block').count(),
   }
   return {
     source: await readSourceText(),
@@ -222,6 +224,22 @@ try {
   await typeAndInspect('subscript-transforms-continuously', '', 'H~2~O', (state) => state.source === 'H~2~O' && state.subscripts === 1)
   await typeAndInspect('superscript-transforms-continuously', '', 'X^2^', (state) => state.source === 'X^2^' && state.superscripts === 1)
   await typeAndInspect('unknown-emoji-shortcode-remains-literal', '', ':unknown:', (state) => state.source === ':unknown:' && state.emojis === 0)
+  await loadFixture('code-fence-enter.md', '')
+  await clickHybridEnd()
+  await page.keyboard.type('```', { delay: 35 })
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('abc', { delay: 35 })
+  await page.waitForTimeout(350)
+  await record('code-fence-enter-opens-structural-block', (state) => state.source === '```\nabc\n```\n\n' && state.codeBlocks === 1, await hybridState())
+
+  await loadFixture('math-fence-enter.md', '')
+  await clickHybridEnd()
+  await page.keyboard.type('$$', { delay: 35 })
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x^2', { delay: 35 })
+  await page.waitForTimeout(350)
+  await record('math-fence-enter-opens-structural-block', (state) => state.source === '$$\nx^2\n$$\n\n' && state.mathBlocks === 1, await hybridState())
+
   await typeAndInspect('dollar-does-not-autopair-in-default-profile', '', '$', (state) => state.source === '$')
   await typeAndInspect('autolink-transforms-continuously', '', '<https://example.com>', (state) => state.source === '<https://example.com>' && state.links === 1)
   await loadFixture('footnote-reference.md', '')

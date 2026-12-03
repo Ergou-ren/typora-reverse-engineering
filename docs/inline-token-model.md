@@ -172,6 +172,12 @@ Reference-style images now support full (`![alt][Pixel]`), collapsed (`![Logo][]
 
 Remaining limitation: image titles, nested alt-text edge cases, and full CommonMark reference/image parsing rules are not yet implemented.
 
+## Emoji/subscript/superscript token update
+
+The canonical inline tokenizer now recognizes a small extensible emoji-shortcode dictionary such as `:smile:` plus Typora-style subscript and superscript forms `H~2~O` and `X^2^`. Emoji colons and sub/superscript delimiters are hidden logical source positions while the content remains canonical and serializes exactly. Emoji rendering uses Unicode glyph presentation in the editor without copying Typora assets.
+
+Single-tilde handling is intentionally contextual: word-internal no-whitespace pairs such as `H~2~O` become subscript, while whitespace-delimited single-tilde pairs such as `~one~` retain the existing GFM strikethrough behavior. This is a pragmatic compatibility rule, not yet a complete probe-derived Typora grammar.
+
 ## Delimiter-run parser milestone
 
 The inline tokenizer now uses a CommonMark-style delimiter-run pipeline for `*` and `_` emphasis instead of the earlier nearest-closing-delimiter heuristic. The scanner records delimiter-run length, left/right flanking, Unicode whitespace/punctuation context, and open/close eligibility; a delimiter-stack pass then consumes one or two delimiter characters at a time to create emphasis or strong constructs. Triple runs can therefore produce nested emphasis+strong structure, shorter closers can consume only part of a longer opener, underscore intraword restrictions are respected, and emphasis can span opaque inline constructs such as links without treating delimiters inside those constructs as outer delimiters.
@@ -206,4 +212,4 @@ Emphasis matching now follows the central CommonMark delimiter-stack rules much 
 
 A comparison against the CommonMark 0.31.2 emphasis/strong-emphasis examples that parse as a single paragraph matched expected emphasis/strong spans in **128 of 131 cases**. The three remaining mismatches all require raw-HTML inline parsing (`*<img ... title="*"/>`, `**<a href="**">`, and `__<a href="__">`), because delimiters inside raw HTML must be opaque rather than emphasis delimiters. Unit coverage now includes the overlapping/dual-use regression cases, and the token matrix verifies exact canonical serialization for overlapping examples.
 
-Remaining limitations: this is still not the complete CommonMark/GFM inline parser. Highlight remains a simpler recursive construct; raw HTML inline tokens, nested link precedence, entity references, line-ending normalization inside code spans, and the full `openers_bottom` optimization need further conformance work. Adjacent rendered mark elements may still be fragmented by the flat ProseMirror mark representation even when the logical construct spans are correct.
+Remaining limitations: this is still not the complete CommonMark/GFM inline parser. Highlight, subscript, and superscript remain simplified contextual constructs; the emoji dictionary is intentionally small and extensible rather than complete; raw HTML inline tokens, nested link precedence, entity references, line-ending normalization inside code spans, and the full `openers_bottom` optimization need further conformance work. Adjacent rendered mark elements may still be fragmented by the flat ProseMirror mark representation even when the logical construct spans are correct.

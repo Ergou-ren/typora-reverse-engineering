@@ -172,3 +172,10 @@ Remaining limitations: blank continuation lines themselves do not yet have dedic
 ## Indented quote-in-list milestone
 
 Quote parsing is now indentation-aware, so a quote line such as `  > quote` keeps its complete canonical prefix (`indent + marker`) while exposing indentation metadata for list-tree ownership. Indented quote leaves directly following a list item are grouped into the owning `listItem`; in particular, a parent-level quote after a nested child remains attached to the parent item. Matrix coverage verifies exact serialization for this ownership case and `Enter` continuation inside a list quote.
+
+## Raw-block blank-line and interactive fence update
+
+Line splitting now preserves physically blank lines inside fenced code, display-math, and YAML raw blocks as editable empty leaf lines instead of absorbing all consecutive newlines into the previous block suffix. Outside those raw containers, blank lines still act as canonical block separators. This removes the immediate blocker for interactive fence editing: pressing Enter after an opening ``` or `$$` line creates a blank editable content line plus the closing fence, and typing content lands inside the raw block rather than inside the closing fence marker.
+
+The editing-feel matrix now covers typing ``` / Enter / `abc` and `$$` / Enter / `x^2`, with exact canonical serialization and real `codeBlock`/`mathBlock` structure. Blank lines outside raw containers remain suffix-backed separators, so precise cursor placement in ordinary empty paragraphs is still a separate architectural limitation.
+
