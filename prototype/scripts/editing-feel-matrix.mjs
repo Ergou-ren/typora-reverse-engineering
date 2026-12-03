@@ -52,6 +52,8 @@ async function hybridState(extra = {}) {
     activeSyntax: await hybridEditor().locator('.md-syntax-active').count(),
     footnoteReferences: await hybridEditor().locator('.token-spike-footnote-reference').count(),
     emojis: await hybridEditor().locator('.token-spike-emoji').count(),
+    subscripts: await hybridEditor().locator('sub').count(),
+    superscripts: await hybridEditor().locator('sup').count(),
   }
   return {
     source: await readSourceText(),
@@ -217,6 +219,8 @@ try {
   await record('blank-separated-hyphen-run-becomes-horizontal-rule', (state) => state.source === 'intro\n\n---\n\n' && state.text.includes('intro'), await hybridState())
 
   await typeAndInspect('emoji-shortcode-transforms-continuously', '', ':smile:', (state) => state.source === ':smile:' && state.emojis === 1)
+  await typeAndInspect('subscript-transforms-continuously', '', 'H~2~O', (state) => state.source === 'H~2~O' && state.subscripts === 1)
+  await typeAndInspect('superscript-transforms-continuously', '', 'X^2^', (state) => state.source === 'X^2^' && state.superscripts === 1)
   await typeAndInspect('unknown-emoji-shortcode-remains-literal', '', ':unknown:', (state) => state.source === ':unknown:' && state.emojis === 0)
   await typeAndInspect('dollar-does-not-autopair-in-default-profile', '', '$', (state) => state.source === '$')
   await typeAndInspect('autolink-transforms-continuously', '', '<https://example.com>', (state) => state.source === '<https://example.com>' && state.links === 1)

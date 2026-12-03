@@ -289,6 +289,22 @@ describe('InlineTokenModel', () => {
     expect(model.renderCollapsed()).toBe('\\a plain')
   })
 
+  it('models subscript and superscript markers with hidden single delimiters', () => {
+    const model = new InlineTokenModel('H~2~O and X^2^')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['subscript', 'superscript'])
+    expect(model.renderCollapsed()).toBe('H2O and X2')
+    expect(model.units.filter((unit) => !unit.visibleWhenCollapsed)).toHaveLength(4)
+    expect(model.serializeSource()).toBe('H~2~O and X^2^')
+  })
+
+  it('keeps double tildes as strikethrough rather than nested subscripts', () => {
+    const model = new InlineTokenModel('~~gone~~')
+
+    expect(model.constructs).toEqual([expect.objectContaining({ type: 'strikethrough' })])
+    expect(model.constructs.some((construct) => construct.type === 'subscript')).toBe(false)
+  })
+
   it('models known emoji shortcodes with hidden colons and canonical shortcode source', () => {
     const model = new InlineTokenModel('hey :smile: and :unknown:')
 

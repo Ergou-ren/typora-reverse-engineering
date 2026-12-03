@@ -239,6 +239,14 @@ export const spikeSchema = new Schema({
       attrs: { constructId: { default: null } },
       toDOM: () => ['mark', 0],
     },
+    subscript: {
+      attrs: { constructId: { default: null } },
+      toDOM: () => ['sub', 0],
+    },
+    superscript: {
+      attrs: { constructId: { default: null } },
+      toDOM: () => ['sup', 0],
+    },
     footnoteReference: {
       attrs: { constructId: { default: null } },
       toDOM: () => ['sup', { class: 'token-spike-footnote-reference' }, 0],

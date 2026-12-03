@@ -13,7 +13,9 @@
       "links": 0,
       "activeSyntax": 0,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -30,7 +32,9 @@
       "links": 0,
       "activeSyntax": 0,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -47,7 +51,9 @@
       "links": 0,
       "activeSyntax": 0,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -64,7 +70,9 @@
       "links": 0,
       "activeSyntax": 0,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -81,7 +89,9 @@
       "links": 0,
       "activeSyntax": 4,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -98,7 +108,9 @@
       "links": 1,
       "activeSyntax": 5,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -115,7 +127,9 @@
       "links": 0,
       "activeSyntax": 0,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -132,7 +146,9 @@
       "links": 0,
       "activeSyntax": 0,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -149,7 +165,9 @@
       "links": 0,
       "activeSyntax": 4,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -166,7 +184,9 @@
       "links": 0,
       "activeSyntax": 0,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -183,7 +203,9 @@
       "links": 0,
       "activeSyntax": 0,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -200,7 +222,9 @@
       "links": 0,
       "activeSyntax": 0,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -217,7 +241,9 @@
       "links": 0,
       "activeSyntax": 0,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -234,7 +260,9 @@
       "links": 0,
       "activeSyntax": 0,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -251,7 +279,9 @@
       "links": 0,
       "activeSyntax": 0,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -268,7 +298,9 @@
       "links": 0,
       "activeSyntax": 0,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -285,7 +317,9 @@
       "links": 0,
       "activeSyntax": 0,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -302,7 +336,9 @@
       "links": 0,
       "activeSyntax": 0,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -319,7 +355,9 @@
       "links": 0,
       "activeSyntax": 0,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -336,7 +374,9 @@
       "links": 0,
       "activeSyntax": 0,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -353,7 +393,9 @@
       "links": 0,
       "activeSyntax": 0,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -370,7 +412,47 @@
       "links": 0,
       "activeSyntax": 2,
       "footnoteReferences": 0,
-      "emojis": 1
+      "emojis": 1,
+      "subscripts": 0,
+      "superscripts": 0
+    }
+  },
+  {
+    "id": "subscript-transforms-continuously",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "H~2~O",
+      "text": "H~2~O",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 1,
+      "superscripts": 0
+    }
+  },
+  {
+    "id": "superscript-transforms-continuously",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "X^2^",
+      "text": "X^2^",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 2,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 1
     }
   },
   {
@@ -387,7 +469,9 @@
       "links": 0,
       "activeSyntax": 0,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -404,7 +488,9 @@
       "links": 0,
       "activeSyntax": 0,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -421,7 +507,9 @@
       "links": 1,
       "activeSyntax": 2,
       "footnoteReferences": 0,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0
     }
   },
   {
@@ -436,9 +524,11 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 3,
+      "activeSyntax": 0,
       "footnoteReferences": 1,
-      "emojis": 0
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 1
     }
   }
 ]

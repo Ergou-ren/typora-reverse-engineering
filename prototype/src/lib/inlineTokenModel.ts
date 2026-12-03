@@ -9,7 +9,7 @@ export interface InlineUnit {
 
 export interface InlineConstructInfo {
   id: string
-  type: 'strong' | 'emphasis' | 'inlineCode' | 'mathInline' | 'link' | 'image' | 'strikethrough' | 'highlight' | 'footnoteReference' | 'emoji' | 'escape'
+  type: 'strong' | 'emphasis' | 'inlineCode' | 'mathInline' | 'link' | 'image' | 'strikethrough' | 'highlight' | 'footnoteReference' | 'emoji' | 'subscript' | 'superscript' | 'escape'
   destination?: string
 }
 
@@ -62,6 +62,7 @@ interface DelimiterRun {
 
 interface StrikethroughRun {
   start: number
+  sourceStart: number
   length: number
   matched: boolean
 }
@@ -72,6 +73,10 @@ function isUnicodeWhitespace(char: string | null) {
 
 function isUnicodePunctuation(char: string | null) {
   return char !== null && /\p{P}/u.test(char)
+}
+
+function isAlphaNumeric(char: string | null | undefined) {
+  return char != null && /[\p{L}\p{N}]/u.test(char)
 }
 
 function delimiterRunPairValid(opener: DelimiterRun, closer: DelimiterRun) {
@@ -140,14 +145,14 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
     return destination || null
   }
 
-  function processStrikethrough(output: InlineUnit[], runs: StrikethroughRun[], inheritedIds: string[]) {
+  function processPairedRuns(output: InlineUnit[], runs: StrikethroughRun[], inheritedIds: string[], type: 'strikethrough' | 'subscript', length: number) {
     const unmatched: StrikethroughRun[] = []
     for (const closer of runs) {
-      if (closer.length > 2) continue
+      if (closer.matched || closer.length !== length) continue
       let opener: StrikethroughRun | null = null
       for (let index = unmatched.length - 1; index >= 0; index -= 1) {
         const candidate = unmatched[index]
-        if (candidate.matched || candidate.length !== closer.length) continue
+        if (candidate.matched || candidate.length !== length) continue
         opener = candidate
         break
       }
@@ -155,10 +160,14 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
         unmatched.push(closer)
         continue
       }
+      if (closer.start <= opener.start + opener.length) {
+        unmatched.push(closer)
+        continue
+      }
 
-      const ids = createConstruct('strikethrough', inheritedIds)
+      const ids = createConstruct(type, inheritedIds)
       const constructId = ids[ids.length - 1]
-      for (let offset = 0; offset < closer.length; offset += 1) {
+      for (let offset = 0; offset < length; offset += 1) {
         const openingPosition = opener.start + offset
         const closingPosition = closer.start + offset
         output[openingPosition].visibleWhenCollapsed = false
@@ -173,6 +182,70 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
       }
       opener.matched = true
       closer.matched = true
+    }
+  }
+
+  function processSubscriptRuns(output: InlineUnit[], runs: StrikethroughRun[], inheritedIds: string[]) {
+    for (let closerIndex = 0; closerIndex < runs.length; closerIndex += 1) {
+      const closer = runs[closerIndex]
+      if (closer.matched || closer.length !== 1) continue
+      let opener: StrikethroughRun | null = null
+      for (let openerIndex = closerIndex - 1; openerIndex >= 0; openerIndex -= 1) {
+        const candidate = runs[openerIndex]
+        if (!candidate.matched && candidate.length === 1) {
+          opener = candidate
+          break
+        }
+      }
+      if (!opener || closer.start <= opener.start + 1) continue
+
+      let whitespaceInContent = false
+      for (let position = opener.start + 1; position < closer.start; position += 1) {
+        if (/\s/.test(output[position].char)) whitespaceInContent = true
+      }
+      const beforeOpener = opener.sourceStart > 0 ? source[opener.sourceStart - 1] : null
+      const afterCloser = closer.sourceStart + 1 < source.length ? source[closer.sourceStart + 1] : null
+      if (whitespaceInContent || (!isAlphaNumeric(beforeOpener) && !isAlphaNumeric(afterCloser))) continue
+
+      const ids = createConstruct('subscript', inheritedIds)
+      const constructId = ids[ids.length - 1]
+      output[opener.start].visibleWhenCollapsed = false
+      output[opener.start].constructIds = [...ids]
+      output[opener.start].roles = ['open', 'syntax']
+      output[closer.start].visibleWhenCollapsed = false
+      output[closer.start].constructIds = [...ids]
+      output[closer.start].roles = ['close', 'syntax']
+      for (let position = opener.start + 1; position < closer.start; position += 1) {
+        if (!output[position].constructIds.includes(constructId)) output[position].constructIds.push(constructId)
+      }
+      opener.matched = true
+      closer.matched = true
+    }
+  }
+
+  function processSuperscript(output: InlineUnit[], markers: number[], inheritedIds: string[]) {
+    let opener: number | null = null
+    for (const closer of markers) {
+      if (opener === null) {
+        opener = closer
+        continue
+      }
+      if (closer <= opener + 1) {
+        opener = closer
+        continue
+      }
+      const ids = createConstruct('superscript', inheritedIds)
+      const constructId = ids[ids.length - 1]
+      output[opener].visibleWhenCollapsed = false
+      output[opener].constructIds = [...ids]
+      output[opener].roles = ['open', 'syntax']
+      output[closer].visibleWhenCollapsed = false
+      output[closer].constructIds = [...ids]
+      output[closer].roles = ['close', 'syntax']
+      for (let position = opener + 1; position < closer; position += 1) {
+        if (!output[position].constructIds.includes(constructId)) output[position].constructIds.push(constructId)
+      }
+      opener = null
     }
   }
 
@@ -240,6 +313,7 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
     const output: InlineUnit[] = []
     const delimiterRuns: DelimiterRun[] = []
     const strikethroughRuns: StrikethroughRun[] = []
+    const superscriptMarkers: number[] = []
     let index = start
 
     while (index < end) {
@@ -509,11 +583,18 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
         }
       }
 
+      if (source[index] === '^') {
+        superscriptMarkers.push(output.length)
+        output.push(makeUnit('^', true, inheritedIds, ['content']))
+        index += 1
+        continue
+      }
+
       if (source[index] === '~') {
         let runEnd = index + 1
         while (runEnd < end && source[runEnd] === '~') runEnd += 1
         const length = runEnd - index
-        strikethroughRuns.push({ start: output.length, length, matched: false })
+        strikethroughRuns.push({ start: output.length, sourceStart: index, length, matched: false })
         for (let offset = 0; offset < length; offset += 1) {
           output.push(makeUnit('~', true, inheritedIds, ['content']))
         }
@@ -563,7 +644,10 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
     }
 
     processEmphasis(output, delimiterRuns, inheritedIds)
-    processStrikethrough(output, strikethroughRuns, inheritedIds)
+    processSubscriptRuns(output, strikethroughRuns, inheritedIds)
+    processPairedRuns(output, strikethroughRuns, inheritedIds, 'strikethrough', 2)
+    processPairedRuns(output, strikethroughRuns, inheritedIds, 'strikethrough', 1)
+    processSuperscript(output, superscriptMarkers, inheritedIds)
     return output
   }
 
