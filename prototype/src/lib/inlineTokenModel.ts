@@ -9,7 +9,7 @@ export interface InlineUnit {
 
 export interface InlineConstructInfo {
   id: string
-  type: 'strong' | 'emphasis' | 'inlineCode' | 'link' | 'image' | 'strikethrough' | 'highlight'
+  type: 'strong' | 'emphasis' | 'inlineCode' | 'link' | 'image' | 'strikethrough' | 'highlight' | 'escape'
   destination?: string
 }
 
@@ -54,14 +54,36 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = ''): InlineTok
     for (const char of text) units.push(makeUnit(char, true, constructIds, [role]))
   }
 
+  function isEscaped(position: number) {
+    let backslashes = 0
+    let index = position - 1
+    while (index >= 0 && source[index] === '\\') {
+      backslashes += 1
+      index -= 1
+    }
+    return backslashes % 2 === 1
+  }
+
   function findBefore(text: string, needle: string, start: number, end: number) {
-    const found = text.indexOf(needle, start)
-    return found >= 0 && found < end ? found : -1
+    let found = text.indexOf(needle, start)
+    while (found >= 0 && found < end) {
+      if (!isEscaped(found)) return found
+      found = text.indexOf(needle, found + 1)
+    }
+    return -1
   }
 
   function parseRange(start: number, end: number, inheritedIds: string[]) {
     let index = start
     while (index < end) {
+      if (source[index] === '\\' && index + 1 < end && /^[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]$/.test(source[index + 1])) {
+        const ids = createConstruct('escape', inheritedIds)
+        pushSyntax('\\', ids, 'syntax')
+        pushVisibleText(source[index + 1], ids)
+        index += 2
+        continue
+      }
+
       if (source.startsWith('~~', index)) {
         const close = findBefore(source, '~~', index + 2, end)
         if (close > index + 2) {

@@ -318,6 +318,18 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('\\*literal\\* and \\[x\\](u)'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-backslash-escaped-inline-syntax',
+    strong: await count('strong'),
+    links: await count('a'),
+    hiddenSyntaxNodes: await count('.md-syntax-node'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('see <https://example.com/a?x=1> and <user@example.com>'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(400)

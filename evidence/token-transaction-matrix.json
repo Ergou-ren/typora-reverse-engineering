@@ -380,6 +380,20 @@
     "code": 0
   },
   {
+    "id": "paste-backslash-escaped-inline-syntax",
+    "strong": 0,
+    "links": 0,
+    "hiddenSyntaxNodes": 4,
+    "serialized": "\\*literal\\* and \\[x\\](u)",
+    "position": "25",
+    "listGroups": 0,
+    "tables": 0,
+    "codeBlocks": 0,
+    "syntaxNodes": 4,
+    "emphasis": 0,
+    "code": 0
+  },
+  {
     "id": "paste-uri-email-autolinks",
     "links": 2,
     "hiddenSyntaxNodes": 4,

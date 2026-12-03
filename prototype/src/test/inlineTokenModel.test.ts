@@ -127,6 +127,29 @@ describe('InlineTokenModel', () => {
     expect(model.renderCollapsed()).toBe('1 < 2 and <not a link>')
   })
 
+  it('models escaped punctuation with hidden backslashes and no inline construct activation', () => {
+    const model = new InlineTokenModel('\\*literal\\* and \\[x\\](u)')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['escape', 'escape', 'escape', 'escape'])
+    expect(model.renderCollapsed()).toBe('*literal* and [x](u)')
+    expect(model.serializeSource()).toBe('\\*literal\\* and \\[x\\](u)')
+  })
+
+  it('does not treat escaped delimiters as construct closers', () => {
+    const model = new InlineTokenModel('**bold \\*still bold**')
+
+    expect(model.constructs.map((construct) => construct.type)).toContain('strong')
+    expect(model.renderCollapsed()).toBe('bold *still bold')
+    expect(model.serializeSource()).toBe('**bold \\*still bold**')
+  })
+
+  it('keeps backslashes before non-punctuation characters visible', () => {
+    const model = new InlineTokenModel('\\a plain')
+
+    expect(model.constructs).toEqual([])
+    expect(model.renderCollapsed()).toBe('\\a plain')
+  })
+
   it('models image alt text as visible content and image target as hidden metadata', () => {
     const model = new InlineTokenModel('![alt](assets/pixel.png)')
 

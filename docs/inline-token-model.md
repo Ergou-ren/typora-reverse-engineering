@@ -150,3 +150,9 @@ Remaining limitation: delimiter recognition is still intentionally simpler than 
 Angle-bracket autolinks are now canonical inline link constructs. URI autolinks such as `<https://example.com/a?x=1>` keep the angle brackets as hidden logical source positions while the URI remains visible link text with a real `href`; email autolinks such as `<user@example.com>` serialize exactly but expose a `mailto:user@example.com` destination. Ordinary angle-bracket text that does not match the URI/email subset remains literal visible text. Unit tests cover URI/email destinations and malformed angle-bracket text; the token matrix verifies exact serialization, two rendered anchors, four hidden angle syntax nodes, and correct href metadata.
 
 Remaining limitation: this is the common Markdown autolink subset, not the complete CommonMark URI/email grammar; bare URLs without angle brackets are not yet autolinked.
+
+## Backslash escape token update
+
+Backslash-escaped ASCII punctuation is now modeled as an `escape` inline construct: the backslash remains a hidden logical source position while the escaped punctuation is visible literal content. Escaped characters no longer open or close strong/emphasis/strikethrough/highlight/code/link/autolink constructs, and closing-delimiter search ignores escaped delimiter positions. Backslashes before non-punctuation characters remain ordinary visible text. Unit tests cover hidden backslash positions, escaped Markdown punctuation, escaped closers, and non-punctuation backslashes; the token matrix verifies exact serialization with no accidental strong/link activation.
+
+Remaining limitation: this implements the common ASCII-punctuation escape rule, but full delimiter-run semantics, entity references, and interaction with code spans still need a more complete CommonMark inline parser.
