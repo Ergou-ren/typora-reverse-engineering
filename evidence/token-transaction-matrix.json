@@ -567,6 +567,67 @@
     "code": 0
   },
   {
+    "id": "list-tab-indents-item",
+    "listDepths": [
+      1
+    ],
+    "serialized": "  - parent",
+    "position": "3",
+    "listGroups": 1,
+    "tables": 0,
+    "codeBlocks": 0,
+    "syntaxNodes": 0,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
+    "id": "list-shift-tab-outdents-item",
+    "serialized": "- parent",
+    "position": "3",
+    "listGroups": 1,
+    "tables": 0,
+    "codeBlocks": 0,
+    "syntaxNodes": 0,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
+    "id": "list-shift-tab-promotes-nested-item",
+    "listDepths": [
+      1,
+      1
+    ],
+    "serialized": "- parent\n- child",
+    "position": "13",
+    "listGroups": 1,
+    "tables": 0,
+    "codeBlocks": 0,
+    "syntaxNodes": 0,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
+    "id": "enter-on-empty-list-item-exits-list",
+    "listItems": 1,
+    "paragraphs": 0,
+    "serialized": "- one\n",
+    "position": "6",
+    "listGroups": 1,
+    "tables": 0,
+    "codeBlocks": 0,
+    "syntaxNodes": 0,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "type-incomplete-strong-remains-literal",
     "serialized": "**incomplete",
     "position": "13",
