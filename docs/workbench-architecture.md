@@ -186,3 +186,15 @@ File-service access is now module-scoped rather than only globally granted by th
 - unit coverage verifies that scoped file operations receive the owning module context.
 
 This is an architectural capability boundary, not yet a hard security sandbox. A compromised renderer could still forge a module id because all built-in modules currently share one renderer process. Strong isolation will require per-plugin processes, sandboxed iframes, or a trusted module-host bridge in the dynamic plugin architecture.
+
+
+## Service adapter framework milestone
+
+`prototype/src/lib/workspaceAdapters.ts` now defines the extension contract for non-editor platform services:
+
+- adapter kinds: terminal, remote, indexing, search;
+- metadata: owner module, provided workspace capabilities, required platform services, and lifecycle status;
+- registration validation for duplicate kinds, invalid owner modules, owner capability mismatches, and available adapters without factories;
+- a registry/factory boundary through which future modules receive adapter instances with module-scoped context.
+
+The initial adapter definitions are intentionally planned rather than implemented. Terminal owns local shell capabilities, Remote owns SSH/remote-file capabilities, and indexing/search are shared workspace services. This creates a stable seam for future feature work without letting modules directly create processes, network connections, or indexes.
