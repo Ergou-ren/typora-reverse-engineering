@@ -70,3 +70,11 @@ The token-authoritative inline parser now accepts three Typora-observed image de
 Raw-space local paths are accepted as image destinations. Angle brackets remain hidden canonical syntax while the construct destination is the inner path (`assets/my image.png`). A quoted title suffix remains hidden canonical metadata while the construct destination stops before the title (`assets/red.png`). Browser matrix coverage verifies all three forms produce structured image marks, correct `data-src` metadata, and exact source serialization.
 
 Remaining limitation: single-quoted and parenthesized titles are treated as title suffixes by the same whitespace heuristic, but full CommonMark destination edge cases and link-title parity are not yet implemented.
+
+## Implementation milestone — resource resolution states and missing-image diagnostics
+
+The image runtime now distinguishes four resource states: `resolved`, `missing`, `unresolved`, and `external`. Imported or successfully scanned `assets/...` files resolve to object URLs; missing scanned files remove any stale preview URL and expose a visible dashed broken-image state; unresolved local paths remain distinguishable from confirmed missing files; `http`, `data`, and `blob` destinations are treated as external/direct resources.
+
+The Markdown module scans direct image destinations and full/collapsed/shortcut reference-style image definitions through the selected assets directory. Percent-encoded paths are decoded for filesystem lookup while canonical Markdown destinations remain unchanged. Browser smoke coverage verifies an existing image, a missing image, and a reference-style image resolve to `resolved / missing / resolved` respectively after selecting the mocked assets folder.
+
+Remaining limitation: browser resolution still requires the user to select the assets directory explicitly; automatic document-relative filesystem resolution belongs in the desktop file-service adapter. Absolute local paths and `file://` URLs are not yet resolved through a native adapter.

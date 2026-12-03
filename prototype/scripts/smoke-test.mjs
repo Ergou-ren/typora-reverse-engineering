@@ -340,6 +340,30 @@ try {
     'dropped image serializes as clean project-relative Markdown',
   )
 
+  await loadFixtureInFreshPage(page, url, 'images.md', '![ok](assets/pixel.png)\n\n![missing](assets/nope.png)\n\n![ref][pixel]\n\n[pixel]: assets/pixel.png')
+  await page.evaluate(() => {
+    const files = {
+      'pixel.png': { data: new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' }) },
+    }
+    window.__assetWrites = files
+    window.showDirectoryPicker = async () => ({
+      name: 'assets',
+      getFileHandle: async (name) => ({
+        getFile: async () => files[name]?.data,
+        createWritable: async () => ({
+          write: async (data) => { files[name] = { data, closed: false } },
+          close: async () => { files[name].closed = true },
+        }),
+      }),
+    })
+  })
+  await page.getByRole('button', { name: 'Assets' }).click()
+  await page.waitForTimeout(700)
+  assert(
+    await page.locator('.editor-column .token-spike-image').evaluateAll((elements) => elements.map((element) => element.dataset.imageState)).then((states) => states[0] === 'resolved' && states[1] === 'missing' && states[2] === 'resolved'),
+    'assets scan marks existing images resolved and missing images broken',
+  )
+
   await loadFixtureInFreshPage(page, url, 'empty.md', '')
   await page.evaluate(() => {
     const files = {}

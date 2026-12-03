@@ -3,7 +3,7 @@ import { HybridEditor, type HybridEditorHandle } from '../HybridEditor'
 import { InlineTokenSpike } from '../InlineTokenSpike'
 import { SourceEditor } from '../SourceEditor'
 import { TokenHybridEditor } from '../TokenHybridEditor'
-import { registerImageResource, setImageAssetPersister } from '../lib/singleParagraphTokenSpike'
+import { markImageResourceMissing, registerImageResource, setImageAssetPersister } from '../lib/singleParagraphTokenSpike'
 import { useWorkspaceServices } from '../lib/workspaceServices'
 import {
   downloadText,
@@ -106,22 +106,53 @@ export function MarkdownModule() {
   const resolveMarkdownImageResources = useCallback(async (markdown: string) => {
     const directory = assetsDirectoryRef.current
     if (!directory) return
-    const destinations = Array.from(markdown.matchAll(/!\[[^\]]*\]\((assets\/[^)]+)\)/g))
-      .map((match) => match[1].trim().replace(/^<|>$/g, '').replace(/\s+["'].*$/, ''))
+    const parseDestination = (value: string) => {
+      const raw = value.trim()
+      if (raw.startsWith('<')) {
+        const close = raw.indexOf('>')
+        return close > 1 ? raw.slice(1, close) : null
+      }
+      let titleStart = -1
+      for (let index = 0; index < raw.length; index += 1) {
+        if (!/\s/.test(raw[index])) continue
+        let next = index
+        while (next < raw.length && /\s/.test(raw[next])) next += 1
+        if (raw[next] === '"' || raw[next] === "'" || raw[next] === '(') {
+          titleStart = index
+          break
+        }
+      }
+      return (titleStart >= 0 ? raw.slice(0, titleStart) : raw).trim() || null
+    }
+    const directDestinations = Array.from(markdown.matchAll(/!\[[^\]]*\]\(([^)\n]+)\)/g))
+      .map((match) => parseDestination(match[1]))
+    const definitions = new Map<string, string>()
+    for (const match of markdown.matchAll(/^ {0,3}\[([^\]]+)\]:[\t ]*([^\n]+)$/gm)) {
+      const destination = parseDestination(match[2])
+      if (destination) definitions.set(match[1].trim().replace(/\s+/g, ' ').toLowerCase(), destination)
+    }
+    const referenceDestinations = Array.from(markdown.matchAll(/!\[([^\]]*)\](?:\[([^\]]*)\])?(?!\()/g))
+      .map((match) => {
+        const reference = (match[2] || match[1]).trim().replace(/\s+/g, ' ').toLowerCase()
+        return definitions.get(reference) ?? null
+      })
+    const destinations = [...directDestinations, ...referenceDestinations]
+      .filter((destination): destination is string => Boolean(destination?.startsWith('assets/')))
     for (const destination of new Set(destinations)) {
       try {
-        const fileHandle = await directory.getFileHandle(destination.slice('assets/'.length))
+        const fileHandle = await directory.getFileHandle(decodeURIComponent(destination.slice('assets/'.length)))
         const file = await fileHandle.getFile?.()
         if (file) registerImageResource(destination, URL.createObjectURL(file))
+        else markImageResourceMissing(destination)
       } catch {
-        // Missing image files remain unresolved; broken-image diagnostics are a later milestone.
+        markImageResourceMissing(destination)
       }
     }
   }, [])
 
   useEffect(() => {
     void resolveMarkdownImageResources(canonicalMarkdown)
-  }, [assetsDirectoryName, documentKey, resolveMarkdownImageResources])
+  }, [assetsDirectoryName, canonicalMarkdown, documentKey, resolveMarkdownImageResources])
 
   const chooseAssetsDirectory = useCallback(async () => {
     try {

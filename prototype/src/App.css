@@ -361,6 +361,29 @@ button.primary:hover {
   background-size: cover;
 }
 
+.token-spike-image.token-image-unresolved,
+.token-spike-image.token-image-missing {
+  border-style: dashed;
+}
+
+.token-spike-image.token-image-missing {
+  border-color: #c96d5d;
+  background: #fbf1ee;
+  color: #8f3f32;
+}
+
+.token-spike-image.token-image-unresolved::after {
+  content: 'unresolved';
+  font-size: 0.72em;
+  color: #80786b;
+}
+
+.token-spike-image.token-image-missing::after {
+  content: 'missing image';
+  font-size: 0.72em;
+  color: #a34537;
+}
+
 .md-syntax-node {
   color: transparent;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;

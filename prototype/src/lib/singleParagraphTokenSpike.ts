@@ -6,7 +6,11 @@ import { baseKeymap } from '@milkdown/kit/prose/commands'
 import { history, redo, undo } from '@milkdown/kit/prose/history'
 import { InlineTokenModel } from './inlineTokenModel'
 
+type ImageResolutionState = 'resolved' | 'missing' | 'unresolved' | 'external'
+
 const imageResourceUrls = new Map<string, string>()
+const imageResourceStates = new Map<string, ImageResolutionState>()
+const imageResourceListeners = new Set<() => void>()
 
 export interface ImageAssetPersister {
   saveImage: (file: File, path: string) => Promise<void>
@@ -18,12 +22,57 @@ export function setImageAssetPersister(persister: ImageAssetPersister | null) {
   imageAssetPersister = persister
 }
 
+function notifyImageResourceChange() {
+  for (const listener of imageResourceListeners) listener()
+}
+
+export function subscribeImageResourceChanges(listener: () => void) {
+  imageResourceListeners.add(listener)
+  return () => imageResourceListeners.delete(listener)
+}
+
 export function registerImageResource(src: string, url: string) {
   imageResourceUrls.set(src, url)
+  imageResourceStates.set(src, 'resolved')
+  notifyImageResourceChange()
+}
+
+export function markImageResourceMissing(src: string) {
+  imageResourceUrls.delete(src)
+  imageResourceStates.set(src, 'missing')
+  notifyImageResourceChange()
+}
+
+function imageResolutionState(src: string): ImageResolutionState {
+  if (imageResourceUrls.has(src)) return 'resolved'
+  if (imageResourceStates.get(src) === 'missing') return 'missing'
+  if (/^(https?|data|blob):/i.test(src)) return 'external'
+  return 'unresolved'
 }
 
 function resolveImageResource(src: string) {
   return imageResourceUrls.get(src) ?? src
+}
+
+function imageUrlStyle(src: string) {
+  const state = imageResolutionState(src)
+  if (state !== 'resolved' && state !== 'external') return ''
+  return `--token-image-url: url("${resolveImageResource(src).replace(/["\\\r\n]/g, '')}")`
+}
+
+export function refreshImageResourceDom(root: ParentNode) {
+  root.querySelectorAll<HTMLElement>('.token-spike-image[data-src]').forEach((element) => {
+    const src = element.getAttribute('data-src') ?? ''
+    const state = imageResolutionState(src)
+    element.dataset.imageState = state
+    element.classList.toggle('token-image-resolved', state === 'resolved')
+    element.classList.toggle('token-image-external', state === 'external')
+    element.classList.toggle('token-image-unresolved', state === 'unresolved')
+    element.classList.toggle('token-image-missing', state === 'missing')
+    const style = imageUrlStyle(src)
+    if (style) element.setAttribute('style', style)
+    else element.removeAttribute('style')
+  })
 }
 
 function registerImageFile(file: File) {
@@ -38,7 +87,7 @@ function registerImageFile(file: File) {
     src = `assets/${basename}-${suffix}${extension}`
     suffix += 1
   }
-  imageResourceUrls.set(src, URL.createObjectURL(file))
+  registerImageResource(src, URL.createObjectURL(file))
   void imageAssetPersister?.saveImage(file, src).catch(() => {})
   const alt = basename.replace(/[\[\]()*_`]/g, '') || 'image'
   return { src, alt }
@@ -180,7 +229,11 @@ export const spikeSchema = new Schema({
     },
     image: {
       attrs: { constructId: { default: null }, src: { default: '' } },
-      toDOM: (mark) => ['span', { class: 'token-spike-image', 'data-src': mark.attrs.src, style: `--token-image-url: url("${resolveImageResource(String(mark.attrs.src)).replace(/["\\\r\n]/g, '')}")` }, 0],
+      toDOM: (mark) => {
+        const src = String(mark.attrs.src)
+        const state = imageResolutionState(src)
+        return ['span', { class: `token-spike-image token-image-${state}`, 'data-src': src, 'data-image-state': state, style: imageUrlStyle(src) }, 0]
+      },
     },
     link: {
       attrs: { constructId: { default: null }, href: { default: '' } },

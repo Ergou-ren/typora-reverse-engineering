@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState } from 'react'
-import { createSpikeEditor, type SpikeEditorController } from './lib/singleParagraphTokenSpike'
+import { createSpikeEditor, refreshImageResourceDom, subscribeImageResourceChanges, type SpikeEditorController } from './lib/singleParagraphTokenSpike'
 import type { HybridEditorHandle } from './HybridEditor'
 
 interface TokenHybridEditorProps {
@@ -55,8 +55,14 @@ export function TokenHybridEditor({
       onMarkdownChangeRef.current(snapshot.serialized)
     })
     viewRef.current = view
+    const refreshImages = () => {
+      if (hostRef.current) refreshImageResourceDom(hostRef.current)
+    }
+    const unsubscribeImages = subscribeImageResourceChanges(refreshImages)
+    refreshImages()
     onReadyRef.current?.()
     return () => {
+      unsubscribeImages()
       viewRef.current = null
       view.destroy()
     }
