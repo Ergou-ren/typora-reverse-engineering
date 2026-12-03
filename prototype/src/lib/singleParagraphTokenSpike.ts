@@ -2529,7 +2529,7 @@ function createCanonicalTypingPlugin(
             return true
           }
         }
-        if (!inRawTextBlock && start === end && (text === ']' || text === ')') && source[start] === text) {
+        if (!inRawTextBlock && !inInlineOpaqueContent && start === end && (text === ']' || text === ')') && source[start] === text) {
           replaceCanonicalRange(view, start, start + 1, text, start + 1)
           return true
         }

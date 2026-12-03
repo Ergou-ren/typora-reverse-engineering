@@ -223,3 +223,7 @@ Typora probes in `evidence/autopair-punctuation-probes.json` confirm that `[`/`(
 ## Implementation milestone — YAML scanner parity, UTF-16-safe strike escaping, and inline-math autopair
 
 YAML `...` closing is now recognized consistently across HTML-block scanning, raw-container scanning, indented-code/fence scanning, list-prefix scanning, and leaf projection, so front matter cannot swallow the rest of the document in editing operations. Strikethrough trailing-tilde escaping now operates by UTF-16 string indexes rather than code-point arrays, preserving emoji before boundary tildes. Typora probes in `evidence/autopair-inline-math-probes.json` show inline math has the same autopair suppression/boundary behavior as inline code; the clone covers both. Current matrix baseline: **243/243 pass**.
+
+## Implementation milestone — opaque-inline closing character input
+
+Typing `]` or `)` inside inline-code/math content no longer invokes the normal autopair overtype rule, so an existing literal closing bracket is not swallowed. Current matrix baseline: **245/245 pass**.

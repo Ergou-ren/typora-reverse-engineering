@@ -2003,6 +2003,17 @@ try {
   await page.waitForTimeout(250)
   await record('open-bracket-at-inline-math-end-boundary-autopairs', (state) => state.source === '$abc[]$', await hybridState())
 
+  for (const [name, source, closer, expected] of [
+    ['inline-code', '`a]b`', ']', '`a]]b`'],
+    ['inline-math', '$a)b$', ')', '$a))b$'],
+  ]) {
+    await loadFixture(`opaque-closer-${name}.md`, source)
+    await collapseCaretBeforeText(closer)
+    await page.keyboard.type(closer, { delay: 35 })
+    await page.waitForTimeout(250)
+    await record(`typed-closer-inside-${name}-is-not-swallowed`, (state) => state.source === expected, await hybridState())
+  }
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)

@@ -1237,6 +1237,22 @@ try {
   await page.waitForTimeout(250)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '$ab[c$', 'open bracket inside inline math does not autopair')
 
+  await load('`a]b`')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    let target = null
+    view.state.doc.descendants((node, pos) => {
+      if (target === null && node.isText && node.text.includes(']')) target = pos + node.text.indexOf(']')
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, target)))
+    view.focus()
+  })
+  await page.keyboard.type(']', { delay: 35 })
+  await page.waitForTimeout(250)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '`a]]b`', 'typed closer inside inline code is not swallowed')
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})
