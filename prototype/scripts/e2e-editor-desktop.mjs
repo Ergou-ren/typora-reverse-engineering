@@ -1261,6 +1261,22 @@ try {
   await page.waitForTimeout(300)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '[x]', 'typed bracket keeps wrapped selection active')
 
+  await load('a\\]b')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    let target = null
+    view.state.doc.descendants((node, pos) => {
+      if (target === null && node.isText && node.text.includes(']')) target = pos + node.text.indexOf(']')
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, target)))
+    view.focus()
+  })
+  await page.keyboard.type(']', { delay: 35 })
+  await page.waitForTimeout(250)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'a\\]b', 'escaped bracket closer overtypes without duplicating')
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})

@@ -1,0 +1,26 @@
+{
+  "bracket-left-0": {
+    "source": "a\\]b]"
+  },
+  "bracket-left-1": {
+    "source": "a\\]b]"
+  },
+  "bracket-left-2": {
+    "source": "a\\]b]"
+  },
+  "bracket-left-3": {
+    "source": "a\\]b]"
+  },
+  "paren-left-0": {
+    "source": "a\\)b)"
+  },
+  "paren-left-1": {
+    "source": "a\\)b)"
+  },
+  "paren-left-2": {
+    "source": "a\\)b)"
+  },
+  "paren-left-3": {
+    "source": "a\\)b)"
+  }
+}

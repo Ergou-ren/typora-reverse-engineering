@@ -231,3 +231,7 @@ Typing `]` or `)` inside inline-code/math content no longer invokes the normal a
 ## Implementation milestone — autopair selection preservation
 
 Typora probes in `evidence/autopair-selection-probes.json` show that wrapping a selection with `[` or `(` keeps the wrapped content selected: typing `x` immediately afterward replaces it, producing `[x]` or `(x)`. The clone now restores that selection instead of collapsing the caret after the wrapped content. Current matrix baseline: **247/247 pass**.
+
+## Implementation milestone — escaped closer overtype evidence
+
+Precise Typora caret probes in `evidence/autopair-escaped-closer-precise-probes.json` show that typing `]` or `)` immediately before an escaped literal closer still overtypes that closer rather than duplicating it. The clone already matched this behavior; executable matrix and desktop coverage now pin it down. Current matrix baseline: **249/249 pass**.

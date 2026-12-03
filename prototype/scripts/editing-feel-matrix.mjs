@@ -2024,6 +2024,14 @@ try {
     await record(`typing-${name}-keeps-wrapped-selection-active`, (state) => state.source === expected, await hybridState())
   }
 
+  for (const [name, source, closer] of [['bracket', 'a\\]b', ']'], ['paren', 'a\\)b', ')']]) {
+    await loadFixture(`escaped-closer-${name}.md`, source)
+    await collapseCaretBeforeText(closer)
+    await page.keyboard.type(closer, { delay: 35 })
+    await page.waitForTimeout(250)
+    await record(`escaped-${name}-closer-overtypes-without-duplicating`, (state) => state.source === source, await hybridState())
+  }
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)
