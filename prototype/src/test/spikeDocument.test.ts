@@ -163,6 +163,13 @@ describe('spike document block structure', () => {
     expect(strongText).toEqual(['abc', 'def'])
   })
 
+  it('preserves a link split across a list continuation boundary', () => {
+    const markdown = '- [abc\n  ](u) tail'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+  })
+
   it('spans inline strong from a list item into an indented continuation', () => {
     const markdown = '- **abc\n  def**'
     const doc = spikeDocumentFromMarkdown(markdown)

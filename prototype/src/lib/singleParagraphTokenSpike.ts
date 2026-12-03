@@ -341,7 +341,7 @@ function inlineNodesFromMarkdown(markdown: string, idPrefix: string, referenceDe
   return inlineNodesFromModelUnits(model, model.units)
 }
 
-function inlineNodeGroupsFromSoftMarkdownLines(lines: string[], idPrefix: string, referenceDestinations?: ReadonlyMap<string, string>) {
+export function inlineNodeGroupsFromSoftMarkdownLines(lines: string[], idPrefix: string, referenceDestinations?: ReadonlyMap<string, string>) {
   const model = new InlineTokenModel(lines.join('\n'), idPrefix, referenceDestinations)
   const unitGroups: InlineUnit[][] = lines.map(() => [])
   let lineIndex = 0
@@ -584,7 +584,7 @@ function listContinuationNode(node: ProseMirrorNode, index: number, referenceDes
 function continuationNodeFromParagraph(node: ProseMirrorNode, index: number, referenceDestinations?: ReadonlyMap<string, string>) {
   const raw = node.textContent
   const spaces = raw.match(/^ +/)?.[0] ?? ''
-  if (!spaces && (node.attrs.indent ?? 0) > 0) {
+  if ((node.attrs.indent ?? 0) > 0) {
     return spikeSchema.nodes.paragraph.create(
       { ...node.attrs, prefix: ' '.repeat(node.attrs.indent) },
       node.content,
@@ -754,6 +754,42 @@ export function spikeDocumentFromMarkdown(markdown: string) {
   const referenceDestinations = referenceDestinationsFromMarkdown(markdown)
   const blocks = splitSpikeLineBlocks(markdown)
   const tableLineIndexes = tableLineIndexesFromSources(blocks.map((lineBlock) => lineBlock.source))
+  const rawContainerLines = new Set<number>()
+  let scanFence: { char: string, length: number } | null = null
+  let scanMath = false
+  let scanYaml = false
+  blocks.forEach((lineBlock, lineIndex) => {
+    const fence = fenceMarkerInfo(lineBlock.source)
+    if (scanFence) {
+      rawContainerLines.add(lineIndex)
+      if (fence && fence.char === scanFence.char && fence.length >= scanFence.length) scanFence = null
+      return
+    }
+    if (scanMath) {
+      rawContainerLines.add(lineIndex)
+      if (/^\s*\$\$\s*$/.test(lineBlock.source)) scanMath = false
+      return
+    }
+    if (scanYaml) {
+      rawContainerLines.add(lineIndex)
+      if (lineIndex > 0 && lineBlock.source === '---') scanYaml = false
+      return
+    }
+    if (lineIndex === 0 && lineBlock.source === '---') {
+      scanYaml = true
+      rawContainerLines.add(lineIndex)
+      return
+    }
+    if (fence) {
+      scanFence = fence
+      rawContainerLines.add(lineIndex)
+      return
+    }
+    if (/^\s*\$\$\s*$/.test(lineBlock.source)) {
+      scanMath = true
+      rawContainerLines.add(lineIndex)
+    }
+  })
   const softInlineNodes = new Map<number, ProseMirrorNode[]>()
   const softLineIndents = new Map<number, number>()
   const eligibleSoftLine = (index: number) => {
@@ -780,6 +816,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
 
   for (let index = 0; index < blocks.length; index += 1) {
     if (softInlineNodes.has(index)) continue
+    if (rawContainerLines.has(index)) continue
     const firstBlock = parseSpikeBlockSource(blocks[index].source)
     const contents: string[] = []
     const indents: number[] = []
@@ -789,7 +826,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
       let end = index
       while (blocks[end].suffix === '\n') {
         const next = blocks[end + 1]
-        if (!next) break
+        if (!next || rawContainerLines.has(end + 1)) break
         const nextBlock = parseSpikeBlockSource(next.source)
         if (nextBlock.kind !== 'quote' || nextBlock.prefix !== firstBlock.prefix || !nextBlock.content.trim()) break
         end += 1
@@ -814,7 +851,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
       let end = index
       while (blocks[end].suffix === '\n') {
         const continuation = blocks[end + 1]
-        if (!continuation || parseSpikeBlockSource(continuation.source).kind !== 'paragraph') break
+        if (!continuation || rawContainerLines.has(end + 1) || parseSpikeBlockSource(continuation.source).kind !== 'paragraph') break
         const spaces = continuation.source.match(/^ */)?.[0].length ?? 0
         if (spaces < continuationIndentWidth || !continuation.source.trim()) break
         end += 1
@@ -1214,22 +1251,27 @@ function isSpikeListKind(kind: string) {
   return kind === 'list-item' || kind === 'ordered-list-item' || kind === 'task-list-item'
 }
 
+function fenceMarkerInfo(line: string) {
+  const match = /^\s*(`{3,}|~{3,})/.exec(line)
+  return match ? { char: match[1][0], length: match[1].length } : null
+}
+
 function renumberOrderedRest(rest: string, indent: number, startingNumber: number) {
   const lines = canonicalLines(rest)
   let expected = startingNumber
   let transformedRest = ''
   let cursor = 0
-  let inFence = false
+  let openFence: { char: string, length: number } | null = null
 
   for (const line of lines) {
     const lineIndent = line.text.match(/^ */)?.[0].length ?? 0
-    const fence = /^\s*(`{3,}|~{3,})/.test(line.text)
-    if (inFence) {
-      if (fence) inFence = false
+    const fence = fenceMarkerInfo(line.text)
+    if (openFence) {
+      if (fence && fence.char === openFence.char && fence.length >= openFence.length) openFence = null
       continue
     }
-    if (fence && lineIndent >= indent) {
-      inFence = true
+    if (fence && lineIndent >= indent && !(indent === 0 && lineIndent === 0)) {
+      openFence = fence
       continue
     }
 
@@ -1304,7 +1346,7 @@ function orderedListPrefixRemovalReplacement(source: string, prefixStart: number
 
 function nearestListPrefixBefore(source: string, lineStart: number) {
   const before = source.slice(0, lineStart).split('\n')
-  let inFence = false
+  let openFence: { char: string, length: number } | null = null
   const hasYamlFrontMatter = before[0] === '---' && before.slice(1).includes('---')
   let inYaml = false
   let isFirstLine = true
@@ -1320,11 +1362,15 @@ function nearestListPrefixBefore(source: string, lineStart: number) {
       if (line === '---') inYaml = false
       continue
     }
-    if (/^\s*(`{3,}|~{3,})/.test(line)) {
-      inFence = !inFence
+    const fence = fenceMarkerInfo(line)
+    if (openFence) {
+      if (fence && fence.char === openFence.char && fence.length >= openFence.length) openFence = null
       continue
     }
-    if (inFence) continue
+    if (fence) {
+      openFence = fence
+      continue
+    }
     const block = parseSpikeBlockSource(line)
     if (isSpikeListKind(block.kind)) listBlocks.push(block)
   }
@@ -1923,8 +1969,9 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           const source = getSource()
           const sourceOffset = sourceOffsetFromPosition(view.state.doc, view.state.selection.from)
           const tableContext = tableContextAt(source, sourceOffset)
-          if (tableContext && event.shiftKey) {
-            replaceCanonicalRange(view, sourceOffset, sourceOffset, '<br />', sourceOffset + '<br />'.length, true)
+          if (tableContext && event.shiftKey && view.state.selection.$from.parent.type.name === 'tableCell') {
+            const endOffset = Math.max(sourceOffset, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+            replaceCanonicalRange(view, sourceOffset, endOffset, '<br />', sourceOffset + '<br />'.length, true)
             return true
           }
           if (tableContext) {
@@ -2054,7 +2101,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
                 ownerPrefix = ownerPrefix.replace(/\[[xX]\]/, '[ ]')
               }
               const insertion = `\n${ownerPrefix}`
-              if (ownerMarkerBlock.attrs.kind === 'ordered-list-item') {
+              if (/^\s*\d/.test(ownerPrefix)) {
                 const orderedTransform = orderedListEnterReplacement(source, start, end, insertion, ownerPrefix)
                 if (orderedTransform) {
                   replaceCanonicalRange(view, orderedTransform.start, orderedTransform.end, orderedTransform.text, orderedTransform.caret)
@@ -2149,7 +2196,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
                 break
               }
             }
-            if (insideListItem && previousBlock?.kind === 'quote' && previousBlock.prefix === prefix && Boolean(previousBlock.content.trim())) {
+            if (insideListItem && previousBlock?.kind === 'quote' && previousBlock.prefix.trimEnd() === prefix.trimEnd() && Boolean(previousBlock.content.trim())) {
               replaceCanonicalRange(view, previousEnd, lineEnd, '', previousEnd, true)
               return true
             }

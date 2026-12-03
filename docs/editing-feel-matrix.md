@@ -17,7 +17,7 @@ Machine-readable output: `evidence/editing-feel-matrix.json`.
 
 ## First baseline
 
-Current baseline: **79/79 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
+Current baseline: **86/86 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
 
 Passing coverage:
 
@@ -51,7 +51,7 @@ Remaining limitation: pairing is intentionally conservative and context-dependen
 
 ## Implementation milestone — expanded R04/R05/R06 coverage
 
-The matrix now covers 79 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, interactive code/math fence creation, hidden-delimiter deletion, typed table creation, irregular-table projection/materialization, backward table navigation, soft line breaks in paragraphs/lists/quotes, structural undo boundaries, deletion caret restoration, emoji/subscript/superscript transformation, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
+The matrix now covers 86 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, interactive code/math fence creation, hidden-delimiter deletion, typed table creation, irregular-table projection/materialization, backward table navigation, soft line breaks in paragraphs/lists/quotes, structural undo boundaries, deletion caret restoration, emoji/subscript/superscript transformation, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
 
 Implemented fixes driven by the matrix:
 
@@ -100,6 +100,11 @@ Testing note: because `hybridState()` intentionally measures through source mode
 Typora probes in `evidence/list-continuation-probes.json` show three list-continuation behaviors now implemented in the clone: Enter on an empty indented continuation replaces it with a sibling list item; Backspace on that empty continuation removes the continuation line; Enter in a nested continuation creates the new item at the nearest preceding list-marker indentation rather than always using the owning root item. Current matrix baseline: **61/61 pass**.
 
 
+
+
+## Implementation milestone — container softbreak link and boundary hardening
+
+Cross-softbreak link parsing is now explicitly covered in list continuations and nested quotes, including the split-destination form `- [abc / indented ](u) tail`. Review-driven hardening also covers raw-container boundaries: inline tokenization no longer crosses fenced-code boundaries, ordered renumbering tracks fence character/length and stops at top-level fences, mixed two-space continuations renumber following ordered items, table Shift+Enter only applies inside real table cells and replaces active selections, and empty list-quote Backspace behaves consistently with or without a trailing space. Current matrix baseline: **86/86 pass**.
 
 ## Implementation milestone — container softbreak inline parsing
 

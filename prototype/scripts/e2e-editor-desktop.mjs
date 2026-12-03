@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import net from 'node:net'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -6,12 +8,22 @@ import { createServer } from 'vite'
 import electronPath from 'electron'
 import { chromium } from 'playwright-core'
 
-const debugPort = 9333 + Math.floor(Math.random() * 500)
+async function freePort() {
+  const probe = net.createServer()
+  probe.listen(0, '127.0.0.1')
+  await once(probe, 'listening')
+  const port = probe.address().port
+  probe.close()
+  await once(probe, 'close')
+  return port
+}
+
+const debugPort = await freePort()
 const workspace = mkdtempSync(path.join(os.tmpdir(), 'workbench-editor-e2e-'))
 const userDataDir = mkdtempSync(path.join(os.tmpdir(), 'workbench-editor-profile-'))
 const markdownPath = path.join(workspace, 'editor.md')
 writeFileSync(markdownPath, 'initial\n', 'utf8')
-const server = await createServer({ server: { host: '127.0.0.1', port: 5180, strictPort: true } })
+const server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false } })
 await server.listen()
 const url = server.resolvedUrls?.local?.[0]
 if (!url) throw new Error('Vite did not expose a local URL')
@@ -148,6 +160,14 @@ try {
   if (await hybrid.locator('strong').count() < 1) throw new Error('list softbreak inline strong did not render')
   console.log('desktop editor: list softbreak spans inline strong')
 
+  await load('- [abc\n  ](u) tail')
+  if (await hybrid.locator('a').count() < 1) throw new Error('list softbreak inline link did not render')
+  console.log('desktop editor: list softbreak spans inline link')
+
+  await load('>> [ab\n>> cd](https://example.com)')
+  if (await hybrid.locator('a').count() < 1) throw new Error('quote softbreak inline link did not render')
+  console.log('desktop editor: quote softbreak spans inline link')
+
   await load('| A |\n| --- |\n| x |')
   await focusEnd()
   await page.keyboard.type('**ab')
@@ -159,6 +179,7 @@ try {
 } finally {
   if (browser) await browser.close().catch(() => {})
   electron.kill('SIGKILL')
+  await Promise.race([once(electron, 'exit'), new Promise((resolve) => setTimeout(resolve, 2000))])
   await server.close()
   rmSync(workspace, { recursive: true, force: true })
   rmSync(userDataDir, { recursive: true, force: true })

@@ -30,5 +30,14 @@ for name, initial in cases.items():
     except Exception as error:
         results[name] = {'error': repr(error)}
 print(json.dumps(results, indent=2, ensure_ascii=False))
-with open('evidence/container-softbreak-probes.json', 'w') as output:
+output_path = 'evidence/container-softbreak-probes.json'
+try:
+    with open(output_path) as existing_file:
+        existing = json.load(existing_file)
+except FileNotFoundError:
+    existing = {}
+for key in ('table-cell-shiftenter-typed', 'table-cell-strong-across-br-copy'):
+    if key in existing and key not in results:
+        results[key] = existing[key]
+with open(output_path, 'w') as output:
     json.dump(results, output, indent=2, ensure_ascii=False)
