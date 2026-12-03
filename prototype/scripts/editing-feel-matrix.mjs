@@ -409,6 +409,30 @@ try {
   await page.waitForTimeout(350)
   await record('strong-inline-construct-spans-softbreak-lines', (state) => state.source === '**abc\ndef**' && state.strong >= 1, await hybridState())
 
+
+  await loadFixture('list-tab-shift-tab.md', '- parent')
+  await clickHybridEnd()
+  await page.keyboard.press('Tab')
+  await page.waitForTimeout(220)
+  await record('list-tab-indents-item-in-hybrid-editor', (state) => state.source === '  - parent' && state.listItems === 1, await hybridState())
+  await clickHybridEnd()
+  await page.keyboard.press('Shift+Tab')
+  await page.waitForTimeout(220)
+  await record('list-shift-tab-outdents-item-in-hybrid-editor', (state) => state.source === '- parent' && state.listItems === 1, await hybridState())
+
+  await loadFixture('ordered-enter-renumber.md', '1. first\n2. second\n3. third')
+  await hybridEditor().locator('.token-spike-ordered-list-item').first().click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  await record('ordered-list-enter-renumbers-following-items-in-hybrid-editor', (state) => state.source === '1. first\n2. \n3. second\n4. third', await hybridState())
+
+  await loadFixture('empty-list-enter-exit.md', '- one\n- ')
+  await clickHybridEnd()
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  await record('empty-list-item-enter-exits-list-in-hybrid-editor', (state) => state.source === '- one\n' && state.listItems === 1, await hybridState())
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)

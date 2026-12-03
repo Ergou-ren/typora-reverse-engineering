@@ -1198,5 +1198,101 @@
       "virtualTableCells": 0,
       "overflowTableCells": 0
     }
+  },
+  {
+    "id": "list-tab-indents-item-in-hybrid-editor",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "  - parent",
+      "text": "parent",
+      "headings": 0,
+      "listItems": 1,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "list-shift-tab-outdents-item-in-hybrid-editor",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "- parent",
+      "text": "parent",
+      "headings": 0,
+      "listItems": 1,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "ordered-list-enter-renumbers-following-items-in-hybrid-editor",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "1. first\n2. \n3. second\n4. third",
+      "text": "firstsecondthird",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "empty-list-item-enter-exits-list-in-hybrid-editor",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "- one\n",
+      "text": "one",
+      "headings": 0,
+      "listItems": 1,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
   }
 ]
