@@ -1257,6 +1257,71 @@ try {
   })
   await record('mod-b-format-redo-restores-formatted-selection', (state) => state?.empty === false && state.text === 'abc', redoSelection)
 
+  await loadFixture('mod-i-literal-underscore-inside-emphasis.md', '*foo_bar_baz*')
+  await selectTextSpan('b', 'r')
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(350)
+  await record('mod-i-does-not-delete-literal-underscores-inside-emphasis', (state) => state.source.includes('_bar_'), {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+  })
+
+  await loadFixture('mod-i-strong-with-inner-emphasis.md', '**a *b* c**')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(350)
+  const nestedStrongEmphasisState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    strong: await hybridEditor().locator('strong').count(),
+  }
+  await record('mod-i-nests-around-strong-without-unwrapping-outer-strong', (state) => state.source === '***a *b* c***', nestedStrongEmphasisState)
+
+  await loadFixture('format-shortcut-multiline-inline-code.md', '`abc\ndef`')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+i`)
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(350)
+  await record('format-shortcuts-ignore-softbreak-inline-code', (state) => state.source === '`abc\ndef`', {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+  })
+
+  await page.evaluate(() => navigator.clipboard.writeText('https://example.com/a(b)'))
+  await loadFixture('mod-k-parentheses-url.md', 'abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+k`)
+  await page.waitForTimeout(600)
+  const parenLinkState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    links: await hybridEditor().locator('a').count(),
+  }
+  await record('mod-k-preserves-balanced-parentheses-in-link-url', (state) => state.source === '[abc](https://example.com/a(b))' && state.links === 1, parenLinkState)
+
+  await loadFixture('mod-k-stale-clipboard-race.md', 'abc')
+  await page.evaluate(() => {
+    window.__originalClipboardRead = navigator.clipboard.readText.bind(navigator.clipboard)
+    navigator.clipboard.readText = () => new Promise((resolve) => { window.__resolveClipboardTest = resolve })
+  })
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+k`)
+  await page.getByRole('button', { name: 'source' }).click()
+  await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
+  await page.locator('.source-editor .cm-content').click()
+  await page.keyboard.press('End')
+  await page.keyboard.type('x', { delay: 35 })
+  await page.evaluate(() => window.__resolveClipboardTest?.('https://example.com/race'))
+  await page.waitForTimeout(500)
+  await page.evaluate(() => {
+    navigator.clipboard.readText = window.__originalClipboardRead
+    delete window.__originalClipboardRead
+    delete window.__resolveClipboardTest
+  })
+  const staleClipboardState = {
+    sourceText: await page.evaluate(() => Array.from(document.querySelectorAll('.source-editor .cm-line')).map((line) => line.textContent).join('\n')),
+    hybridSource: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+  }
+  await record('mod-k-stale-clipboard-does-not-overwrite-source-edit', (state) => state.sourceText === 'abcx' && state.hybridSource === 'abc', staleClipboardState)
+  await page.getByRole('button', { name: 'hybrid' }).click()
+  await page.waitForSelector('.editor-column [data-testid=token-hybrid-editor] .ProseMirror', { timeout: 5_000 })
+
   await loadFixture('inline-code-shortcut-wrap.md', 'abc')
   await selectTextSpan('a', 'c')
   await page.keyboard.press('Control+Backquote')
@@ -1276,6 +1341,26 @@ try {
     code: await hybridEditor().locator('code').count(),
   }
   await record('ctrl-backquote-unwraps-inline-code-selection', (state) => state.source === 'abc' && state.code === 0, inlineCodeUnwrapState)
+
+  await loadFixture('strike-shortcut-wrap.md', 'abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(350)
+  const strikeWrapState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    strike: await hybridEditor().locator('del').count(),
+  }
+  await record('ctrl-shift-backquote-wraps-selection-in-strikethrough', (state) => state.source === '~~abc~~' && state.strike === 1, strikeWrapState)
+
+  await loadFixture('strike-shortcut-unwrap.md', '~~abc~~')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(350)
+  const strikeUnwrapState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    strike: await hybridEditor().locator('del').count(),
+  }
+  await record('ctrl-shift-backquote-unwraps-strikethrough-selection', (state) => state.source === 'abc' && state.strike === 0, strikeUnwrapState)
 
   await loadFixture('mod-b-history-grouping.md', 'abc')
   await selectTextSpan('a', 'c')

@@ -50,6 +50,24 @@ describe('InlineTokenModel', () => {
     expect(model.renderExpanded(active)).toBe('[x](u)')
   })
 
+  it('parses balanced parentheses inside inline link destinations', () => {
+    const source = '[x](https://example.com/a(b))'
+    const model = new InlineTokenModel(source)
+
+    expect(model.constructs).toHaveLength(1)
+    expect(model.constructs[0].type).toBe('link')
+    expect(model.constructs[0].destination).toBe('https://example.com/a(b)')
+    expect(model.renderCollapsed()).toBe('x')
+    expect(model.serializeSource()).toBe(source)
+  })
+
+  it('spans inline code across a soft line ending', () => {
+    const model = new InlineTokenModel('`abc\ndef`')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['inlineCode'])
+    expect(model.serializeSource()).toBe('`abc\ndef`')
+  })
+
   it('models inline code backticks as hidden logical positions', () => {
     const model = new InlineTokenModel('a `bc` d')
 

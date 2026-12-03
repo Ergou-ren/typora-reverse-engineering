@@ -143,3 +143,11 @@ Review-driven hardening now treats quoted fence marker lines as raw even on thei
 Typora probes in `evidence/inline-code-shortcut-probes.json` show that selecting plain text and pressing Ctrl+` serializes `` `abc` ``, while repeating the shortcut inside the inline-code core unwraps it. The clone implements the same selected-text toggle and chooses a backtick delimiter longer than any backtick run inside the selection. Current matrix baseline is recorded by `evidence/editing-feel-matrix.json`; see the stage summary for exact command results.
 
 Remaining scope: HTML raw handling is limited to simple `pre/script/style/textarea` containers rather than a full HTML block parser, inline-code shortcut behavior for empty selections is not yet implemented, and complex partial selections across nested inline-code delimiter boundaries are not split intelligently.
+
+## Implementation milestone — clipboard race hardening and strikethrough shortcut
+
+Review-driven hardening now prevents an unresolved Mod+K clipboard read from overwriting source-mode edits, treats only actual emphasis delimiter atoms as Mod+I unwrap candidates, leaves fully emphasized literal-text selections unchanged instead of deleting literal underscore characters, detects inline-code spans across soft line endings, and parses balanced parentheses inside inline link destinations such as `[abc](https://example.com/a(b))`.
+
+Typora accessibility/menu probes in `evidence/strike-shortcut-probes.json` show Format > Strike uses Ctrl+Shift+`; selecting plain text produces `~~abc~~`, and selecting the core of existing strikethrough returns `abc`. The clone implements that toggle for nonempty selections. Browser matrix baseline: **165/165 pass**.
+
+Remaining scope: strikethrough empty-selection templates are not implemented, partial unwrapping inside an already emphasized range is still a no-op rather than a split-range toggle, and link destinations with titles are not yet fully modeled for inline links.

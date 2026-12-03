@@ -1067,7 +1067,7 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 0,
+      "activeSyntax": 3,
       "footnoteReferences": 1,
       "emojis": 0,
       "subscripts": 0,
@@ -3525,8 +3525,8 @@
       "listItems": 0,
       "quotes": 0,
       "strong": 0,
-      "links": 0,
-      "activeSyntax": 0,
+      "links": 1,
+      "activeSyntax": 4,
       "footnoteReferences": 0,
       "emojis": 0,
       "subscripts": 0,
@@ -3584,6 +3584,49 @@
     }
   },
   {
+    "id": "mod-i-does-not-delete-literal-underscores-inside-emphasis",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "*foo_bar_baz*"
+    }
+  },
+  {
+    "id": "mod-i-nests-around-strong-without-unwrapping-outer-strong",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "***a *b* c***",
+      "strong": 3
+    }
+  },
+  {
+    "id": "format-shortcuts-ignore-softbreak-inline-code",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "`abc\ndef`"
+    }
+  },
+  {
+    "id": "mod-k-preserves-balanced-parentheses-in-link-url",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "[abc](https://example.com/a(b))",
+      "links": 1
+    }
+  },
+  {
+    "id": "mod-k-stale-clipboard-does-not-overwrite-source-edit",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "sourceText": "abcx",
+      "hybridSource": "abc"
+    }
+  },
+  {
     "id": "ctrl-backquote-wraps-selection-in-inline-code",
     "pass": true,
     "expected": "predicate",
@@ -3599,6 +3642,24 @@
     "actual": {
       "source": "abc",
       "code": 0
+    }
+  },
+  {
+    "id": "ctrl-shift-backquote-wraps-selection-in-strikethrough",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "~~abc~~",
+      "strike": 1
+    }
+  },
+  {
+    "id": "ctrl-shift-backquote-unwraps-strikethrough-selection",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abc",
+      "strike": 0
     }
   },
   {

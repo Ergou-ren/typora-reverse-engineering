@@ -726,6 +726,42 @@ try {
   await page.waitForTimeout(300)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'abc', 'Ctrl+Backquote unwraps inline code')
 
+  await load('*foo_bar_baz*')
+  await selectTextSpan('b', 'r')
+  await page.keyboard.press('Meta+i')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '*foo_bar_baz*', 'Mod+I preserves literal underscores inside emphasis')
+
+  await load('**a *b* c**')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+i')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '***a *b* c***', 'Mod+I nests around strong without unwrapping it')
+
+  await load('`abc\ndef`')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+i')
+  await page.keyboard.press('Meta+b')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '`abc\ndef`', 'format shortcuts ignore multiline inline code')
+
+  await page.evaluate(() => navigator.clipboard.writeText('https://example.com/a(b)'))
+  await load('abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+k')
+  await page.waitForTimeout(600)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '[abc](https://example.com/a(b))', 'Mod+K preserves balanced URL parentheses')
+
+  await load('abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '~~abc~~', 'Ctrl+Shift+Backquote wraps strikethrough')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'abc', 'Ctrl+Shift+Backquote unwraps strikethrough')
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})

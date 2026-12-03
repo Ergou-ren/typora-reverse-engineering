@@ -1,0 +1,13 @@
+{
+  "selected-plain-text": {
+    "initial": "abc",
+    "keys": "Cmd+A, Ctrl+Shift+`",
+    "source": "~~abc~~",
+    "menuEvidence": "Typora AXMenuItemCmdChar is ` and AXMenuItemCmdModifiers is 13 for Format > Strike"
+  },
+  "selected-strike-core": {
+    "initial": "~~abc~~",
+    "keys": "select abc core, Ctrl+Shift+`",
+    "source": "abc"
+  }
+}

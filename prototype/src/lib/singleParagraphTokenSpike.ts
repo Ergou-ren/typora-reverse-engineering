@@ -1413,6 +1413,20 @@ function selectionRangeHasMark(doc: ProseMirrorNode, from: number, to: number, m
   return found
 }
 
+function selectionRangeFullyHasMark(doc: ProseMirrorNode, from: number, to: number, markType: string) {
+  if (from === to) return doc.resolve(Math.min(from, doc.content.size)).marks().some((mark) => mark.type.name === markType)
+  let sawText = false
+  let fullyMarked = true
+  doc.nodesBetween(from, to, (node) => {
+    if (node.isText && node.text?.length) {
+      sawText = true
+      if (!node.marks.some((mark) => mark.type.name === markType)) fullyMarked = false
+    }
+    return fullyMarked
+  })
+  return sawText && fullyMarked
+}
+
 function emptyFormattingWouldCreateThematicBreak(source: string, sourceOffset: number, insertion: string, allowFourStarTemplate = false) {
   const lineStart = source.lastIndexOf('\n', Math.max(0, sourceOffset - 1)) + 1
   const nextNewline = source.indexOf('\n', sourceOffset)
@@ -1424,11 +1438,27 @@ function emptyFormattingWouldCreateThematicBreak(source: string, sourceOffset: n
 
 function inlineOpaqueTypeAt(source: string, sourceOffset: number) {
   const lines = canonicalLines(source)
-  const line = lines[canonicalLineIndexAt(lines, sourceOffset)]
-  if (!line || sourceOffset < line.start || sourceOffset > line.end) return null
-  const localOffset = sourceOffset - line.start
-  if (localOffset <= 0 || localOffset >= line.text.length) return null
-  const model = new InlineTokenModel(line.text)
+  const targetLineIndex = canonicalLineIndexAt(lines, sourceOffset)
+  const targetLine = lines[targetLineIndex]
+  if (!targetLine || sourceOffset < targetLine.start || sourceOffset > targetLine.end) return null
+  if (parseSpikeBlockSource(targetLine.text).kind !== 'paragraph' || /^(?: {4}|\t)/.test(targetLine.text)) return null
+
+  let firstLineIndex = targetLineIndex
+  let lastLineIndex = targetLineIndex
+  const continuesParagraph = (index: number) => {
+    const line = lines[index]
+    return Boolean(line?.text.trim())
+      && !/^(?: {4}|\t)/.test(line.text)
+      && parseSpikeBlockSource(line.text).kind === 'paragraph'
+  }
+  while (firstLineIndex > 0 && continuesParagraph(firstLineIndex - 1)) firstLineIndex -= 1
+  while (lastLineIndex + 1 < lines.length && continuesParagraph(lastLineIndex + 1)) lastLineIndex += 1
+
+  const chunkStart = lines[firstLineIndex].start
+  const chunk = lines.slice(firstLineIndex, lastLineIndex + 1).map((line) => line.text).join('\n')
+  const localOffset = sourceOffset - chunkStart
+  if (localOffset <= 0 || localOffset >= chunk.length) return null
+  const model = new InlineTokenModel(chunk)
   const unit = model.units[localOffset]
   if (!unit || unit.roles.includes('open')) return null
   const constructTypes = new Map(model.constructs.map((construct) => [construct.id, construct.type]))
@@ -1437,6 +1467,20 @@ function inlineOpaqueTypeAt(source: string, sourceOffset: number) {
     if (type === 'inlineCode' || type === 'mathInline') return type
   }
   return null
+}
+
+function isEmphasisDelimiterPair(source: string, start: number, end: number, delimiter: '*' | '_') {
+  if (start <= 0 || end >= source.length || source[start - 1] !== delimiter || source[end] !== delimiter) return false
+  const lines = canonicalLines(source)
+  const openLine = lines[canonicalLineIndexAt(lines, start - 1)]
+  const closeLine = lines[canonicalLineIndexAt(lines, end)]
+  if (!openLine || openLine !== closeLine) return false
+  const model = new InlineTokenModel(openLine.text)
+  const openUnit = model.units[start - 1 - openLine.start]
+  const closeUnit = model.units[end - openLine.start]
+  if (!openUnit?.roles.includes('open') || !closeUnit?.roles.includes('close')) return false
+  const constructTypes = new Map(model.constructs.map((construct) => [construct.id, construct.type]))
+  return openUnit.constructIds.some((id) => closeUnit.constructIds.includes(id) && constructTypes.get(id) === 'emphasis')
 }
 
 function isOffsetInsideInlineOpaque(source: string, sourceOffset: number) {
@@ -2188,7 +2232,8 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           })
         }
         const inlineCodeShortcut = event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key === '`'
-        const formattingKey = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && ['b', 'i', 'k', '`'].includes(event.key.toLowerCase())
+        const strikeShortcut = event.ctrlKey && !event.metaKey && !event.altKey && event.shiftKey && (event.key === '`' || event.key === '~')
+        const formattingKey = ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && ['b', 'i', 'k', '`'].includes(event.key.toLowerCase())) || strikeShortcut
         if (formattingKey) {
           const source = getSource()
           const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
@@ -2239,11 +2284,33 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           closeFormattingHistory(view)
           return true
         }
+        if (strikeShortcut) {
+          event.preventDefault()
+          const source = getSource()
+          const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
+          const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+          const selected = source.slice(start, end)
+          if (!selected) return true
+          const hasStrikethroughMark = selectionRangeHasMark(view.state.doc, view.state.selection.from, view.state.selection.to, 'strikethrough')
+          if (hasStrikethroughMark && source.slice(Math.max(0, start - 2), start) === '~~' && source.slice(end, end + 2) === '~~') {
+            replaceCanonicalRange(view, start - 2, end + 2, selected, start, true)
+            selectCanonicalRange(view, start, start + selected.length)
+            rememberFormattingRedo(view, start, start + selected.length)
+          } else {
+            replaceCanonicalRange(view, start, end, `~~${selected}~~`, start + 2, true)
+            selectCanonicalRange(view, start + 2, start + 2 + selected.length)
+            rememberFormattingRedo(view, start + 2, start + 2 + selected.length)
+          }
+          closeFormattingHistory(view)
+          return true
+        }
         if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
           event.preventDefault()
           event.stopPropagation()
+          const sourceAtInvoke = getSource()
           void navigator.clipboard.readText().catch(() => '').then((clipboardText) => {
             const currentSource = getSource()
+            if (currentSource !== sourceAtInvoke || view.dom.closest('.projection.hidden')) return
             const start = Math.max(0, Math.min(currentSource.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
             const end = Math.max(start, Math.min(currentSource.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
             const selected = currentSource.slice(start, end)
@@ -2306,13 +2373,14 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           const selected = source.slice(start, end)
           if (!selected) return false
           const hasEmphasisMark = selectionRangeHasMark(view.state.doc, view.state.selection.from, view.state.selection.to, 'emphasis')
-          const starWrapped = hasEmphasisMark && source[start - 1] === '*' && source[end] === '*'
-          const underscoreWrapped = hasEmphasisMark && source[start - 1] === '_' && source[end] === '_'
+          const starWrapped = hasEmphasisMark && isEmphasisDelimiterPair(source, start, end, '*')
+          const underscoreWrapped = hasEmphasisMark && isEmphasisDelimiterPair(source, start, end, '_')
           if (starWrapped || underscoreWrapped) {
             replaceCanonicalRange(view, start - 1, end + 1, selected, start, true)
             selectCanonicalRange(view, start, start + selected.length)
             rememberFormattingRedo(view, start, start + selected.length)
           } else {
+            if (selectionRangeFullyHasMark(view.state.doc, view.state.selection.from, view.state.selection.to, 'emphasis')) return true
             const leading = selected.match(/^\s*/)?.[0] ?? ''
             const trailing = selected.match(/\s*$/)?.[0] ?? ''
             const coreEnd = Math.max(leading.length, selected.length - trailing.length)

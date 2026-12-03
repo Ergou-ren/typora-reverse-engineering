@@ -165,6 +165,40 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
     return -1
   }
 
+  function parseInlineDestination(position: number, end: number) {
+    if (position >= end) return null
+    if (source[position] === '<') {
+      const angleClose = findBefore(source, '>', position + 1, end)
+      if (angleClose > position + 1 && source[angleClose + 1] === ')') {
+        const destination = source.slice(position + 1, angleClose)
+        if (!/\n/.test(destination)) return { close: angleClose + 1, destination, raw: source.slice(position, angleClose + 1) }
+      }
+      return null
+    }
+
+    let depth = 0
+    for (let index = position; index < end; index += 1) {
+      const char = source[index]
+      if (char === '\\') {
+        index += 1
+        continue
+      }
+      if (char === '(') {
+        depth += 1
+        continue
+      }
+      if (char !== ')') continue
+      if (depth > 0) {
+        depth -= 1
+        continue
+      }
+      const raw = source.slice(position, index)
+      if (/\s/.test(raw)) return null
+      return { close: index, destination: raw, raw }
+    }
+    return null
+  }
+
   function parseImageDestination(raw: string) {
     if (!raw.trim()) return null
     if (raw.startsWith('<')) {
@@ -622,19 +656,16 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
       if (source[index] === '[') {
         const labelEnd = findBefore(source, '](', index + 1, end)
         if (labelEnd > index + 1) {
-          const destinationEnd = findBefore(source, ')', labelEnd + 2, end)
-          if (destinationEnd > labelEnd + 2) {
-            const destination = source.slice(labelEnd + 2, destinationEnd)
-            if (!/\s/.test(destination)) {
-              const ids = createConstruct('link', inheritedIds, destination)
-              pushSyntax(output, '[', ids, 'open')
-              output.push(...parseRange(index + 1, labelEnd, ids))
-              pushSyntax(output, '](', ids, 'syntax')
-              pushSyntax(output, destination, ids, 'destination')
-              pushSyntax(output, ')', ids, 'close')
-              index = destinationEnd + 1
-              continue
-            }
+          const parsedDestination = parseInlineDestination(labelEnd + 2, end)
+          if (parsedDestination) {
+            const ids = createConstruct('link', inheritedIds, parsedDestination.destination)
+            pushSyntax(output, '[', ids, 'open')
+            output.push(...parseRange(index + 1, labelEnd, ids))
+            pushSyntax(output, '](', ids, 'syntax')
+            pushSyntax(output, parsedDestination.raw, ids, 'destination')
+            pushSyntax(output, ')', ids, 'close')
+            index = parsedDestination.close + 1
+            continue
           }
         }
       }
