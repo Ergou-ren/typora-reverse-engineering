@@ -1,0 +1,8 @@
+{
+  "underscore-strong-toggle": {
+    "source": "abc"
+  },
+  "underscore-strong-toggle-twice": {
+    "source": "**abc**"
+  }
+}

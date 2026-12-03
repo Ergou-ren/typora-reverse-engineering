@@ -3761,6 +3761,27 @@
     }
   },
   {
+    "id": "mod-b-toggles-underscore-strong-and-restores-selection",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "unwrapped": "abc",
+      "rewrapped": "**abc**"
+    }
+  },
+  {
+    "id": "mod-i-retoggles-after-unwrapping-with-restored-selection",
+    "pass": true,
+    "expected": "predicate",
+    "actual": "*abc*"
+  },
+  {
+    "id": "strike-retoggles-after-unwrapping-with-restored-selection",
+    "pass": true,
+    "expected": "predicate",
+    "actual": "~~abc~~"
+  },
+  {
     "id": "mod-backslash-clears-strong-and-emphasis",
     "pass": true,
     "expected": "predicate",
@@ -3894,6 +3915,15 @@
     "actual": {
       "source": "~~~~\ncode\n~~~~\n\n~~~~",
       "codeBlocks": 1
+    }
+  },
+  {
+    "id": "editing-before-transient-strike-template-remaps-it",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "\n\n~~~~",
+      "codeBlocks": 0
     }
   },
   {

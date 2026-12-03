@@ -1490,6 +1490,32 @@ try {
   }
   await record('mod-u-empty-selection-creates-underline-template', (state) => state.source === '<u>x</u>' && state.underline === 1, underlineEmptyState)
 
+  await loadFixture('underscore-strong-toggle.md', '__abc__')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(300)
+  const underscoreStrongUnwrapped = await page.evaluate(() => window.__markdownHybridView?.getMarkdown())
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(300)
+  const underscoreStrongRewrapped = await page.evaluate(() => window.__markdownHybridView?.getMarkdown())
+  await record('mod-b-toggles-underscore-strong-and-restores-selection', (state) => state.unwrapped === 'abc' && state.rewrapped === '**abc**', { unwrapped: underscoreStrongUnwrapped, rewrapped: underscoreStrongRewrapped })
+
+  await loadFixture('emphasis-toggle-selection-restoration.md', '*abc*')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(300)
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(300)
+  await record('mod-i-retoggles-after-unwrapping-with-restored-selection', (state) => state === '*abc*', await page.evaluate(() => window.__markdownHybridView?.getMarkdown()))
+
+  await loadFixture('strike-toggle-selection-restoration.md', '~~abc~~')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(300)
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(300)
+  await record('strike-retoggles-after-unwrapping-with-restored-selection', (state) => state === '~~abc~~', await page.evaluate(() => window.__markdownHybridView?.getMarkdown()))
+
   await loadFixture('clear-format-mixed.md', '**bold** and *em*')
   await selectTextSpan('b', 'em')
   await page.keyboard.press(`${modKey}+\\`)
@@ -1629,6 +1655,19 @@ try {
     codeBlocks: await hybridEditor().locator('.token-spike-code-block').count(),
   }
   await record('transient-strike-template-after-existing-four-tilde-fence-stays-paragraph', (state) => state.source === '~~~~\ncode\n~~~~\n\n~~~~' && state.codeBlocks === 1, existingFenceTemplateState)
+
+  await loadFixture('transient-strike-template-invalidation.md', '')
+  await clickHybridEnd()
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(250)
+  await collapseCaretAtPosition(1)
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(350)
+  const invalidatedTemplateState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    codeBlocks: await hybridEditor().locator('.token-spike-code-block').count(),
+  }
+  await record('editing-before-transient-strike-template-remaps-it', (state) => state.source === '\n\n~~~~' && state.codeBlocks === 0, invalidatedTemplateState)
 
   await loadFixture('mod-k-selection-race.md', 'abc xyz')
   await page.evaluate(() => {

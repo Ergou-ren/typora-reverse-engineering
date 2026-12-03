@@ -518,6 +518,15 @@ function pruneTransientStrikeTemplates(markdown: string) {
   }
 }
 
+function mapTransientStrikeTemplateOffsets(start: number, end: number, insertedLength: number) {
+  const delta = insertedLength - (end - start)
+  for (let index = transientStrikeTemplateOffsets.length - 1; index >= 0; index -= 1) {
+    const offset = transientStrikeTemplateOffsets[index]
+    if (end <= offset) transientStrikeTemplateOffsets[index] = offset + delta
+    else if (start < offset) transientStrikeTemplateOffsets.splice(index, 1)
+  }
+}
+
 function isRegisteredTransientStrikeTemplateLine(line: string, lineStart: number) {
   return transientStrikeTemplateOffsets.includes(lineStart) && isTransientStrikeTemplateFence(line)
 }
@@ -1616,6 +1625,20 @@ function isNestedStrongEmphasisBoundaryPair(source: string, start: number, end: 
   return intersection(openStrong, closeStrong).size > 0 && intersection(openEmphasis, closeEmphasis).size > 0
 }
 
+function isStrongDelimiterPair(source: string, start: number, end: number, delimiter: '**' | '__') {
+  if (start < 2 || end + 1 >= source.length) return false
+  if (source.slice(start - 2, start) !== delimiter || source.slice(end, end + 2) !== delimiter) return false
+  const chunkInfo = softParagraphChunkAt(source, start - 1) ?? singleLineInlineChunkAt(source, start - 1)
+  if (!chunkInfo || end + 1 > chunkInfo.start + chunkInfo.text.length) return false
+  const model = new InlineTokenModel(chunkInfo.text)
+  const types = new Map(model.constructs.map((construct) => [construct.id, construct.type]))
+  const openUnits = [model.units[start - 2 - chunkInfo.start], model.units[start - 1 - chunkInfo.start]]
+  const closeUnits = [model.units[end - chunkInfo.start], model.units[end + 1 - chunkInfo.start]]
+  if (!openUnits.every((unit) => unit?.roles.includes('open')) || !closeUnits.every((unit) => unit?.roles.includes('close'))) return false
+  const openIds = openUnits[0]!.constructIds.filter((id) => types.get(id) === 'strong' && openUnits[1]!.constructIds.includes(id))
+  return openIds.some((id) => closeUnits.every((unit) => unit?.constructIds.includes(id)))
+}
+
 function isEmphasisDelimiterPair(source: string, start: number, end: number, delimiter: '*' | '_') {
   return directDelimiterConstructTypeAt(source, start, end, delimiter, delimiter) === 'emphasis'
 }
@@ -2325,15 +2348,24 @@ function createCanonicalTypingPlugin(
   markTransientStrikeTemplate: (source: string, offset: number) => void = () => {},
 ) {
   let lastCanonicalReplaceBeforeSource = ''
+  let preserveTransientTemplateForNextEdit = false
+  const registerTransientTemplateEdit = (source: string, offset: number) => {
+    preserveTransientTemplateForNextEdit = true
+    markTransientStrikeTemplate(source, offset)
+  }
   const replaceCanonicalRange = (view: EditorView, start: number, end: number, text: string, caretOverride?: number, closeHistoryBefore = false) => {
     const source = getSource()
     lastCanonicalReplaceBeforeSource = source
+    const preserveTransientTemplate = preserveTransientTemplateForNextEdit
+    preserveTransientTemplateForNextEdit = false
+    if (!preserveTransientTemplate) mapTransientStrikeTemplateOffsets(start, end, text.length)
     const nextSource = `${source.slice(0, start)}${text}${source.slice(end)}`
     setSource(nextSource)
 
     const nextDoc = parseDocument(nextSource)
     const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, nextDoc.content)
     tr.setMeta('canonical-input', true)
+    if (preserveTransientTemplate) tr.setMeta('transient-strike-template', true)
     if (closeHistoryBefore) closeHistory(tr)
     const caret = positionFromSourceOffset(tr.doc, caretOverride ?? start + text.length)
     tr.setSelection(TextSelection.create(tr.doc, Math.max(1, Math.min(caret, tr.doc.content.size - 1))))
@@ -2362,6 +2394,7 @@ function createCanonicalTypingPlugin(
   }
 
   const undoTrackingFormattingHistory = (view: EditorView) => {
+    clearTransientStrikeTemplates()
     const beforeSource = getSource()
     return undo(view.state, (tr) => {
       const serialized = serializeSpikeDocument(tr.doc)
@@ -2375,6 +2408,7 @@ function createCanonicalTypingPlugin(
   }
 
   const redoPreservingFormattingSelection = (view: EditorView) => {
+    clearTransientStrikeTemplates()
     const beforeSource = getSource()
     return redo(view.state, (tr) => {
       const serialized = serializeSpikeDocument(tr.doc)
@@ -2641,7 +2675,7 @@ function createCanonicalTypingPlugin(
           const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
           const selected = source.slice(start, end)
           if (!selected) {
-            markTransientStrikeTemplate(`${source.slice(0, start)}~~~~${source.slice(end)}`, start)
+            registerTransientTemplateEdit(`${source.slice(0, start)}~~~~${source.slice(end)}`, start)
             replaceCanonicalRange(view, start, end, '~~~~', start + 2, true)
             selectCanonicalRange(view, start + 2, start + 2)
             rememberFormattingRedo(view, start + 2, start + 2)
@@ -2650,9 +2684,10 @@ function createCanonicalTypingPlugin(
           }
           const hasStrikethroughMark = selectionRangeHasMark(view.state.doc, view.state.selection.from, view.state.selection.to, 'strikethrough')
           if (hasStrikethroughMark && isStrikethroughDelimiterPair(source, start, end)) {
-            replaceCanonicalRange(view, start - 2, end + 2, selected, start, true)
-            selectCanonicalRange(view, start, start + selected.length)
-            rememberFormattingRedo(view, start, start + selected.length)
+            const contentStart = start - 2
+            replaceCanonicalRange(view, start - 2, end + 2, selected, contentStart, true)
+            selectCanonicalRange(view, contentStart, contentStart + selected.length)
+            rememberFormattingRedo(view, contentStart, contentStart + selected.length)
           } else if (hasStrikethroughMark) {
             const merged = mergeableStrikethroughRange(source, start, end)
             if (!merged) return true
@@ -2705,10 +2740,13 @@ function createCanonicalTypingPlugin(
           {
             const selected = source.slice(start, end)
             if (!selected) return false
-            if (source.slice(Math.max(0, start - 2), start) === '**' && source.slice(end, end + 2) === '**') {
-              replaceCanonicalRange(view, start - 2, end + 2, selected, start, true)
-              selectCanonicalRange(view, start, start + selected.length)
-              rememberFormattingRedo(view, start, start + selected.length)
+            const starStrongWrapped = isStrongDelimiterPair(source, start, end, '**')
+            const underscoreStrongWrapped = isStrongDelimiterPair(source, start, end, '__')
+            if (starStrongWrapped || underscoreStrongWrapped) {
+              const contentStart = start - 2
+              replaceCanonicalRange(view, start - 2, end + 2, selected, contentStart, true)
+              selectCanonicalRange(view, contentStart, contentStart + selected.length)
+              rememberFormattingRedo(view, contentStart, contentStart + selected.length)
             } else {
               const leading = selected.match(/^\s*/)?.[0] ?? ''
               const trailing = selected.match(/\s*$/)?.[0] ?? ''
@@ -2755,9 +2793,10 @@ function createCanonicalTypingPlugin(
           const starWrapped = hasEmphasisMark && isEmphasisDelimiterPair(source, start, end, '*')
           const underscoreWrapped = hasEmphasisMark && isEmphasisDelimiterPair(source, start, end, '_')
           if (starWrapped || underscoreWrapped) {
-            replaceCanonicalRange(view, start - 1, end + 1, selected, start, true)
-            selectCanonicalRange(view, start, start + selected.length)
-            rememberFormattingRedo(view, start, start + selected.length)
+            const contentStart = start - 1
+            replaceCanonicalRange(view, start - 1, end + 1, selected, contentStart, true)
+            selectCanonicalRange(view, contentStart, contentStart + selected.length)
+            rememberFormattingRedo(view, contentStart, contentStart + selected.length)
           } else {
             const merged = hasEmphasisMark ? mergeableEmphasisRange(source, start, end) : null
             if (merged) {
