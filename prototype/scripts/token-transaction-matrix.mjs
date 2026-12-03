@@ -458,6 +458,65 @@ try {
   results.push({ id: 'table-alt-shift-c-centers-column', ...(await snapshot()) })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('- parent'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(300)
+  await setCaretInLeaf(0, 0)
+  await page.keyboard.press('Tab')
+  await page.waitForTimeout(220)
+  results.push({
+    id: 'list-tab-indents-item',
+    listDepths: await editor().locator('.token-spike-list-item').evaluateAll((elements) => elements.map((element) => {
+      let depth = 0
+      let parent = element.parentElement
+      while (parent) {
+        if (parent.classList.contains('token-spike-list')) depth += 1
+        parent = parent.parentElement
+      }
+      return depth
+    })),
+    ...(await snapshot()),
+  })
+  await page.keyboard.press('Shift+Tab')
+  await page.waitForTimeout(220)
+  results.push({ id: 'list-shift-tab-outdents-item', ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('- parent\n  - child'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(300)
+  await setCaretInLeaf(1, 0)
+  await page.keyboard.press('Shift+Tab')
+  await page.waitForTimeout(220)
+  results.push({
+    id: 'list-shift-tab-promotes-nested-item',
+    listDepths: await editor().locator('.token-spike-list-item').evaluateAll((elements) => elements.map((element) => {
+      let depth = 0
+      let parent = element.parentElement
+      while (parent) {
+        if (parent.classList.contains('token-spike-list')) depth += 1
+        parent = parent.parentElement
+      }
+      return depth
+    })),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('- one\n- '))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(300)
+  await setCaretInLeaf(1, 0)
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(250)
+  results.push({
+    id: 'enter-on-empty-list-item-exits-list',
+    listItems: await count('.token-spike-list-item'),
+    paragraphs: await editor().locator('p').count(),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.keyboard.type('**incomplete', { delay: 60 })
   await page.waitForTimeout(300)
   results.push({ id: 'type-incomplete-strong-remains-literal', ...(await snapshot()) })

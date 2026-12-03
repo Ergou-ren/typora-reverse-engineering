@@ -132,3 +132,9 @@ The next integration step should not be a full rewrite. It should be a controlle
 5. define deletion behavior before generalizing to all paragraphs.
 
 The largest remaining design risk is not caret movement; it is transaction semantics: typing, deletion, paste, undo grouping, and re-tokenization after arbitrary edits.
+
+## Nested-list structural editing milestone
+
+List indentation editing now operates on canonical Markdown lines rather than visual-only nesting. `Tab` inserts two leading spaces into the current list item and rebuilds the nested `list → listItem` tree; `Shift+Tab` removes up to two leading spaces and therefore promotes nested items. Pressing `Enter` on an empty list item first outdents it when indented, then removes the list marker at the root instead of creating endless empty items. Matrix coverage verifies indent, promote, nested-depth reconstruction, and root-list exit behavior.
+
+Remaining limitations: ordered-list renumbering after insertion/deletion is still local rather than list-wide; multi-line list item content and complex nested continuation are not full CommonMark behavior yet.

@@ -687,6 +687,52 @@ function canonicalLines(source: string): CanonicalLine[] {
   return lines.length ? lines : [{ text: '', start: 0, end: 0 }]
 }
 
+
+function canonicalLineIndexAt(lines: CanonicalLine[], sourceOffset: number) {
+  const index = lines.findIndex((line) => sourceOffset <= line.end)
+  return index === -1 ? lines.length - 1 : index
+}
+
+function isSpikeListKind(kind: string) {
+  return kind === 'list-item' || kind === 'ordered-list-item' || kind === 'task-list-item'
+}
+
+function transformListIndentAt(source: string, sourceOffset: number, direction: 'indent' | 'outdent') {
+  const lines = canonicalLines(source)
+  const lineIndex = canonicalLineIndexAt(lines, sourceOffset)
+  const line = lines[lineIndex]
+  const block = parseSpikeBlockSource(line.text)
+  if (!isSpikeListKind(block.kind)) return null
+
+  if (direction === 'indent') {
+    return { start: line.start, end: line.start, text: '  ', caret: sourceOffset + 2 }
+  }
+
+  const width = Math.min(2, block.indent)
+  if (!width) return null
+  return { start: line.start, end: line.start + width, text: '', caret: Math.max(line.start, sourceOffset - width) }
+}
+
+function transformEmptyListItemExit(source: string, sourceOffset: number) {
+  const lines = canonicalLines(source)
+  const lineIndex = canonicalLineIndexAt(lines, sourceOffset)
+  const line = lines[lineIndex]
+  const block = parseSpikeBlockSource(line.text)
+  if (!isSpikeListKind(block.kind) || block.content.trim()) return null
+
+  if (block.indent > 0) {
+    const width = Math.min(2, block.indent)
+    return {
+      start: line.start,
+      end: line.start + width,
+      text: '',
+      caret: line.start + block.prefix.length - width,
+    }
+  }
+
+  return { start: line.start, end: line.end, text: '', caret: line.start }
+}
+
 function isCanonicalTableLine(line: string) {
   return /^\s*\|.*\|\s*$/.test(line)
 }
@@ -952,7 +998,12 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           const source = getSource()
           const sourceOffset = sourceOffsetFromPosition(view.state.doc, view.state.selection.from)
           const context = tableContextAt(source, sourceOffset)
-          if (!context) return false
+          if (!context) {
+            const transform = transformListIndentAt(source, sourceOffset, event.shiftKey ? 'outdent' : 'indent')
+            if (!transform) return false
+            replaceCanonicalRange(view, transform.start, transform.end, transform.text, transform.caret)
+            return true
+          }
 
           const currentRowOrder = context.rowIndexes.indexOf(context.lineIndex)
           const columnCount = context.cells.length
@@ -1007,6 +1058,12 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           const source = getSource()
           const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
           const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+          const emptyListExit = transformEmptyListItemExit(source, start)
+          if (emptyListExit) {
+            replaceCanonicalRange(view, emptyListExit.start, emptyListExit.end, emptyListExit.text, emptyListExit.caret)
+            return true
+          }
+
           const parent = view.state.selection.$from.parent
           let continuationPrefix = parent.attrs.prefix
           if (parent.attrs.kind === 'ordered-list-item') {
