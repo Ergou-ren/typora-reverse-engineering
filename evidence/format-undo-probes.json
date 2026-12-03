@@ -1,0 +1,8 @@
+{
+  "bold-undo": {
+    "source": "abc"
+  },
+  "bold-undo-redo": {
+    "source": "**abc**"
+  }
+}

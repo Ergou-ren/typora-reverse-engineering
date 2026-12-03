@@ -96,6 +96,22 @@ describe('spike document block structure', () => {
     expect(strongText).toEqual(['abc', 'def'])
   })
 
+  it('parses spaced star runs as thematic breaks', () => {
+    const markdown = '* * *'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(blockSummary(markdown)).toEqual([{ type: 'paragraph', kinds: ['thematic-break'] }])
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+  })
+
+  it('keeps a four-star strong template with trailing space editable', () => {
+    const markdown = '**** '
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(blockSummary(markdown)).toEqual([{ type: 'paragraph', kinds: ['paragraph'] }])
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+  })
+
   it('preserves an unclosed display math block as math lines', () => {
     const markdown = '$$\n\\alpha+\\beta\nstill math'
     const doc = spikeDocumentFromMarkdown(markdown)

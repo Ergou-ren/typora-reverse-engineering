@@ -519,6 +519,34 @@ try {
   await page.waitForTimeout(300)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'abc\n\ndef', 'format shortcuts ignore cross-block selection')
 
+  await load('> ~~~\n> abc\n> ~~~')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+b')
+  await page.keyboard.press('Meta+i')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '> ~~~\n> abc\n> ~~~', 'format shortcuts ignore quoted fenced code')
+
+  await load('<pre>\nabc\n</pre>')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+b')
+  await page.keyboard.press('Meta+i')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '<pre>\nabc\n</pre>', 'format shortcuts ignore HTML block')
+
+  await load('abc\ndef')
+  await selectTextSpan('a', 'f')
+  await page.keyboard.press('Meta+b')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '**abc\ndef**', 'Mod+B wraps soft-wrapped paragraph lines')
+
+  await load('* * *')
+  await page.waitForTimeout(300)
+  assertEqual(await hybrid.locator('.token-spike-thematic-break').count(), 1, 'spaced star run renders thematic break')
+
+  await load('**** ')
+  await page.waitForTimeout(300)
+  assertEqual(await hybrid.locator('.token-spike-thematic-break').count(), 0, 'strong template with trailing space stays editable')
+
   await load('')
   await focusEnd()
   await page.keyboard.press('Meta+b')
@@ -565,6 +593,17 @@ try {
   await page.keyboard.press('Meta+b')
   await page.waitForTimeout(300)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '**abc** def', 'Mod+B keeps trailing space outside delimiter')
+
+  await load('abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+b')
+  await page.waitForTimeout(250)
+  await page.keyboard.press('Meta+z')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'abc', 'Mod+B formatting undo restores plain text')
+  await page.keyboard.press('Meta+Shift+z')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '**abc**', 'Mod+B formatting redo restores strong')
 
   console.log('desktop editor e2e: PASS')
 } finally {

@@ -977,6 +977,38 @@ try {
   await page.waitForTimeout(350)
   await record('format-shortcuts-ignore-cross-block-selection', (state) => state.source === 'abc\n\ndef' && state.strong === 0, await hybridState())
 
+  await loadFixture('format-shortcuts-ignore-quoted-fence.md', '> ~~~\n> abc\n> ~~~')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+b`)
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(350)
+  await record('format-shortcuts-ignore-quoted-fenced-code', (state) => state.source === '> ~~~\n> abc\n> ~~~' && state.strong === 0, await hybridState())
+
+  await loadFixture('format-shortcuts-ignore-html-block.md', '<pre>\nabc\n</pre>')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+b`)
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(350)
+  await record('format-shortcuts-ignore-html-block', (state) => state.source === '<pre>\nabc\n</pre>' && state.strong === 0, await hybridState())
+
+  await loadFixture('format-shortcuts-soft-wrap.md', 'abc\ndef')
+  await selectTextSpan('a', 'f')
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(350)
+  await record('mod-b-wraps-soft-wrapped-paragraph-lines', (state) => state.source === '**abc\ndef**' && state.strong > 0, await hybridState())
+
+  await loadFixture('spaced-star-thematic-break.md', '* * *')
+  const spacedBreakState = await hybridState({
+    thematicBreaks: await hybridEditor().locator('.token-spike-thematic-break').count(),
+  })
+  await record('spaced-star-run-renders-thematic-break', (state) => state.source === '* * *' && state.thematicBreaks === 1, spacedBreakState)
+
+  await loadFixture('strong-template-trailing-space.md', '**** ')
+  const strongTemplateSpaceState = await hybridState({
+    thematicBreaks: await hybridEditor().locator('.token-spike-thematic-break').count(),
+  })
+  await record('strong-template-with-trailing-space-stays-editable', (state) => state.source === '**** ' && state.thematicBreaks === 0, strongTemplateSpaceState)
+
   await loadFixture('mod-b-empty-selection.md', '')
   await clickHybridEnd()
   await page.keyboard.press(`${modKey}+b`)
@@ -1049,6 +1081,26 @@ try {
   await page.waitForTimeout(350)
   await record('mod-b-keeps-trailing-space-outside-delimiter', (state) =>
     state.source === '**abc** def' && state.strong === 1, await hybridState())
+
+  await loadFixture('mod-b-undo-redo.md', 'abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(250)
+  await page.keyboard.press(`${modKey}+z`)
+  await page.waitForTimeout(350)
+  const formatUndoState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    strong: await hybridEditor().locator('strong').count(),
+  }
+  await record('mod-b-format-undo-restores-plain-selection-text', (state) => state.source === 'abc' && state.strong === 0, formatUndoState)
+  await hybridEditor().click()
+  await page.keyboard.press(`${modKey}+Shift+z`)
+  await page.waitForTimeout(350)
+  const formatRedoState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    strong: await hybridEditor().locator('strong').count(),
+  }
+  await record('mod-b-format-redo-restores-strong', (state) => state.source === '**abc**' && state.strong === 1, formatRedoState)
 
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))

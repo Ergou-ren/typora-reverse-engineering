@@ -468,7 +468,7 @@ function parseSpikeBlockSource(source: string) {
     return { kind: isSeparator ? 'table-separator' : 'table-row', prefix: '', level: 0, marker: '', indent: 0, content: source }
   }
 
-  if (/^(?:\*\*\*+|---+|___+)[\t ]*$/.test(source)) {
+  if (/^ {0,3}(?:(?:\*[\t ]*){3,}|(?:-[\t ]*){3,}|(?:_[\t ]*){3,})$/.test(source)) {
     return { kind: 'thematic-break', prefix: source, level: 0, marker: '', indent: 0, content: '' }
   }
 
@@ -948,7 +948,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
     }
 
     const block = parseSpikeBlockSource(lineBlock.source)
-    if (lineBlock.source === '****') {
+    if (/^\*{4}[\t ]*$/.test(lineBlock.source)) {
       return spikeSchema.nodes.paragraph.create(
         { kind: 'paragraph', prefix: '', level: 0, suffix: lineBlock.suffix, marker: '', indent: 0 },
         inlineNodesFromMarkdown(lineBlock.source, `p${index}-`, referenceDestinations),
@@ -1311,6 +1311,24 @@ function canonicalLineIndexAt(lines: CanonicalLine[], sourceOffset: number) {
   return index === -1 ? lines.length - 1 : index
 }
 
+function formattingSelectionCrossesBlocks(doc: ProseMirrorNode, source: string, from: number, to: number, start: number, end: number) {
+  const $from = doc.resolve(Math.min(from, doc.content.size))
+  const $to = doc.resolve(Math.min(to, doc.content.size))
+  if ($from.parent === $to.parent) return false
+  const selected = source.slice(start, end)
+  if (!selected.includes('\n')) return true
+  if (/\n\s*\n/.test(selected)) return true
+  const lines = canonicalLines(source)
+  const startLineIndex = canonicalLineIndexAt(lines, start)
+  const endLineIndex = canonicalLineIndexAt(lines, end)
+  if (startLineIndex === endLineIndex) return true
+  for (let index = startLineIndex; index <= endLineIndex; index += 1) {
+    const line = lines[index]
+    if (!line?.text.trim() || line.text.startsWith(' ') || parseSpikeBlockSource(line.text).kind !== 'paragraph') return true
+  }
+  return false
+}
+
 function isSpikeListKind(kind: string) {
   return kind === 'list-item' || kind === 'ordered-list-item' || kind === 'task-list-item'
 }
@@ -1623,6 +1641,28 @@ function isOffsetInsideCodeFence(source: string, sourceOffset: number) {
     if (/^\s*\$\$\s*$/.test(line.text)) inMath = true
   }
   return false
+}
+
+function isOffsetInsideHtmlBlock(source: string, sourceOffset: number) {
+  let closingTag: string | null = null
+  for (const line of canonicalLines(source)) {
+    const inTargetLine = sourceOffset >= line.start && sourceOffset <= line.end
+    if (closingTag) {
+      if (inTargetLine) return true
+      if (new RegExp(`</${closingTag}\\s*>`, 'i').test(line.text)) closingTag = null
+      continue
+    }
+    const start = /^ {0,3}<(pre|script|style|textarea)(?:\s|>|$)/i.exec(line.text)
+    if (!start) continue
+    if (inTargetLine) return true
+    const tag = start[1].toLowerCase()
+    if (!new RegExp(`</${tag}\\s*>`, 'i').test(line.text)) closingTag = tag
+  }
+  return false
+}
+
+function isOffsetInsideRawTextBlock(source: string, sourceOffset: number) {
+  return isOffsetInsideCodeFence(source, sourceOffset) || isOffsetInsideHtmlBlock(source, sourceOffset)
 }
 
 function editableTableContextAt(source: string, sourceOffset: number) {
@@ -2019,14 +2059,20 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
       handleKeyDown(view, event) {
         const formattingKey = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && ['b', 'i'].includes(event.key.toLowerCase())
         if (formattingKey) {
+          const source = getSource()
+          const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
+          const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
           const rawKinds = new Set(['code-line', 'math-line', 'yaml-line'])
-          const crossesBlocks = !view.state.selection.empty && view.state.selection.$from.parent !== view.state.selection.$to.parent
+          const crossesBlocks = !view.state.selection.empty
+            && formattingSelectionCrossesBlocks(view.state.doc, source, view.state.selection.from, view.state.selection.to, start, end)
           const inlineOpaque = (marks: readonly unknown[]) => marks.some((mark) => {
             const type = (mark as { type?: { name?: string } }).type?.name
             return type === 'inlineCode' || type === 'mathInline'
           })
           if (rawKinds.has(view.state.selection.$from.parent.attrs.kind)
             || rawKinds.has(view.state.selection.$to.parent.attrs.kind)
+            || isOffsetInsideRawTextBlock(source, start)
+            || isOffsetInsideRawTextBlock(source, end)
             || inlineOpaque(view.state.selection.$from.marks())
             || inlineOpaque(view.state.selection.$to.marks())
             || crossesBlocks) return true
