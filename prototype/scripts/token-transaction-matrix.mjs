@@ -716,6 +716,25 @@ try {
   await page.evaluate(() => {
     const view = window.__tokenSpikeView
     const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, 7)))
+    view.focus()
+  })
+  await page.keyboard.type('|tail', { delay: 35 })
+  await page.waitForTimeout(350)
+  results.push({
+    id: 'type-pipe-inside-table-cell-escapes',
+    tableRows: await count('.token-spike-table-row'),
+    tableCells: await count('.token-spike-table-cell'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('| Name | Value |\n| --- | ---: |\n| bold | link |'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  await page.evaluate(() => {
+    const view = window.__tokenSpikeView
+    const Selection = view.state.selection.constructor
     view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, 3)))
     view.focus()
   })

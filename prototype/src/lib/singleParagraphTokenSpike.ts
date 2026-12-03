@@ -1025,6 +1025,24 @@ function tableContextAt(source: string, sourceOffset: number) {
   return { lines, lineIndex, rowIndexes, cells, cellIndex }
 }
 
+function escapeUnescapedPipes(text: string) {
+  let output = ''
+  for (let index = 0; index < text.length; index += 1) {
+    if (text[index] !== '|') {
+      output += text[index]
+      continue
+    }
+    let backslashes = 0
+    let scan = index - 1
+    while (scan >= 0 && text[scan] === '\\') {
+      backslashes += 1
+      scan -= 1
+    }
+    output += backslashes % 2 === 0 ? '\\|' : '|'
+  }
+  return output
+}
+
 function splitPipeRowCells(line: string) {
   const pipes: number[] = []
   for (let index = 0; index < line.length; index += 1) {
@@ -1139,7 +1157,11 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         const source = getSource()
         const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, from)))
         const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, to)))
-        const nextSource = `${source.slice(0, start)}${text}${source.slice(end)}`
+        const tableContext = tableContextAt(source, start)
+        const inputText = tableContext && !text.includes('\n') && text.includes('|')
+          ? escapeUnescapedPipes(text)
+          : text
+        const nextSource = `${source.slice(0, start)}${inputText}${source.slice(end)}`
 
         let hasInlineStructure = false
         const parent = view.state.selection.$from.parent
@@ -1151,17 +1173,17 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         const editedLine = nextSource.slice(lineStart, lineEnd === -1 ? undefined : lineEnd)
         const createsImmediateBlock = /^ {0,}(?:[-+*]|\d{1,9}[.)]|>)[\t ]/.test(editedLine)
           || /^ {0,}[-+*][\t ]+\[[ xX]\][\t ]/.test(editedLine)
-        const needsTokenRebuild = /[`*_[\]()~]/.test(text) || text.includes('\n') || createsImmediateBlock
+        const needsTokenRebuild = /[`*_[\]()~]/.test(inputText) || inputText.includes('\n') || inputText.includes('|') || inputText.includes('\\') || createsImmediateBlock
 
         if (!hasInlineStructure && !needsTokenRebuild) {
           setSource(nextSource)
-          const tr = view.state.tr.insertText(text, from, to)
+          const tr = view.state.tr.insertText(inputText, from, to)
           tr.setMeta('canonical-input', true)
           view.dispatch(tr)
           return true
         }
 
-        replaceCanonicalRange(view, start, end, text)
+        replaceCanonicalRange(view, start, end, inputText)
         return true
       },
       handlePaste(view, event) {
@@ -1179,7 +1201,11 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         const source = getSource()
         const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
         const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
-        replaceCanonicalRange(view, start, end, text)
+        const tableContext = tableContextAt(source, start)
+        const pasteText = tableContext && !text.includes('\n') && text.includes('|')
+          ? escapeUnescapedPipes(text)
+          : text
+        replaceCanonicalRange(view, start, end, pasteText)
         return true
       },
       handleDrop(view, event) {

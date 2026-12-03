@@ -891,6 +891,21 @@
     "code": 0
   },
   {
+    "id": "type-pipe-inside-table-cell-escapes",
+    "tableRows": 2,
+    "tableCells": 4,
+    "serialized": "| Name\\|tail | Value |\n| --- | ---: |\n| bold | link |",
+    "position": "13",
+    "listGroups": 0,
+    "tables": 1,
+    "codeBlocks": 0,
+    "syntaxNodes": 4,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "table-tab-selects-next-cell",
     "selectedText": "Value",
     "serialized": "| Name | Value |\n| --- | ---: |\n| bold | link |",

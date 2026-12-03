@@ -186,3 +186,8 @@ Required behavior for compatibility:
 - Merged cells: no evidence of support; GFM-style pipe tables do not naturally represent them.
 - Behavior at boundaries when moving the first row up, last row down, first column left, or last column right.
 - Undo grouping for structural table operations.
+## 11. Implementation milestone — pipe escaping in cells
+
+The token-authoritative prototype now escapes unescaped pipe characters typed or pasted as single-line text inside a structured table cell. The inserted canonical Markdown is `\|`, so the pipe remains literal cell content instead of splitting the row into extra cells; already escaped pipes are not double-escaped. Multi-line paste remains structural Markdown paste rather than cell-text escaping. Browser matrix coverage verifies typing `|tail` inside the first cell serializes as `Name\|tail` while preserving the original two-row/four-cell table structure.
+
+Remaining limitation: pasted multi-cell TSV/table content is not yet distributed across cells, irregular row rectangularization is still incomplete, and rich table copy/paste behavior is not implemented.
