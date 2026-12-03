@@ -2520,7 +2520,8 @@ function createCanonicalTypingPlugin(
           const closer = text === '[' ? ']' : ')'
           if (start !== end) {
             const selected = source.slice(start, end)
-            replaceCanonicalRange(view, start, end, `${text}${selected}${closer}`, start + 1 + selected.length)
+            replaceCanonicalRange(view, start, end, `${text}${selected}${closer}`)
+            selectCanonicalRange(view, start + 1, start + 1 + selected.length)
             return true
           }
           const next = source[start] ?? ''

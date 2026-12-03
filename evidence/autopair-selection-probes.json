@@ -1,0 +1,14 @@
+{
+  "bracket-wrap": {
+    "source": "[abc]"
+  },
+  "bracket-wrap-type-x": {
+    "source": "[x]"
+  },
+  "paren-wrap": {
+    "source": "(abc)"
+  },
+  "paren-wrap-type-x": {
+    "source": "(x)"
+  }
+}

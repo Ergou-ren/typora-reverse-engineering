@@ -2014,6 +2014,16 @@ try {
     await record(`typed-closer-inside-${name}-is-not-swallowed`, (state) => state.source === expected, await hybridState())
   }
 
+  for (const [name, opener, expected] of [['bracket', '[', '[x]'], ['paren', '(', '(x)']]) {
+    await loadFixture(`autopair-wrap-selection-${name}.md`, 'abc')
+    await selectWholeDocumentContent()
+    await page.keyboard.type(opener, { delay: 35 })
+    await page.waitForTimeout(180)
+    await page.keyboard.type('x', { delay: 35 })
+    await page.waitForTimeout(250)
+    await record(`typing-${name}-keeps-wrapped-selection-active`, (state) => state.source === expected, await hybridState())
+  }
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)

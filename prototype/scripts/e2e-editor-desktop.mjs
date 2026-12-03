@@ -1253,6 +1253,14 @@ try {
   await page.waitForTimeout(250)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '`a]]b`', 'typed closer inside inline code is not swallowed')
 
+  await load('abc')
+  await hybrid.click()
+  await page.keyboard.press('Meta+a')
+  await page.keyboard.type('[', { delay: 35 })
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '[x]', 'typed bracket keeps wrapped selection active')
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})

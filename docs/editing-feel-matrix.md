@@ -227,3 +227,7 @@ YAML `...` closing is now recognized consistently across HTML-block scanning, ra
 ## Implementation milestone — opaque-inline closing character input
 
 Typing `]` or `)` inside inline-code/math content no longer invokes the normal autopair overtype rule, so an existing literal closing bracket is not swallowed. Current matrix baseline: **245/245 pass**.
+
+## Implementation milestone — autopair selection preservation
+
+Typora probes in `evidence/autopair-selection-probes.json` show that wrapping a selection with `[` or `(` keeps the wrapped content selected: typing `x` immediately afterward replaces it, producing `[x]` or `(x)`. The clone now restores that selection instead of collapsing the caret after the wrapped content. Current matrix baseline: **247/247 pass**.
