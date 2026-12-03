@@ -1078,5 +1078,101 @@
       "virtualTableCells": 0,
       "overflowTableCells": 0
     }
+  },
+  {
+    "id": "blank-separator-arrowdown-lands-in-following-paragraph",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abc\n\nxdef",
+      "text": "abcxdef",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "blank-separator-backspace-joins-surrounding-paragraphs",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abcdef",
+      "text": "abcdef",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "blank-separated-paragraph-enter-inserts-new-paragraph-boundary",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abc\n\n\n\ndef",
+      "text": "abcdef",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "multiple-blank-separators-preserve-source-and-arrow-into-following-paragraph",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abc\n\n\nxdef",
+      "text": "abcxdef",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
   }
 ]

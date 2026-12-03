@@ -1,0 +1,38 @@
+{
+  "arrowdown1-type": {
+    "source": "abc\n\nxdef"
+  },
+  "arrowdown2-type": {
+    "source": "abc\n\ndef\n\nx"
+  },
+  "arrowdown1-backspace": {
+    "source": "abcdef\n"
+  },
+  "arrowdown1-enter": {
+    "source": "abc\n\n\n\ndef"
+  },
+  "multi-arrowdown1-type": {
+    "source": "abc\n\n\nxdef"
+  },
+  "multi-arrowdown2-type": {
+    "source": "abc\n\n\ndef\n\nx"
+  },
+  "multi-backspace": {
+    "source": "abcdef\n"
+  },
+  "multi-enter": {
+    "source": "abc\n\n\n\ndef"
+  },
+  "enter-after-newlines-2": {
+    "source": "abc\n\n\n\ndef"
+  },
+  "enter-after-newlines-3": {
+    "source": "abc\n\n\n\ndef"
+  },
+  "enter-after-newlines-4": {
+    "source": "abc\n\n\n\n\n\ndef"
+  },
+  "enter-after-newlines-5": {
+    "source": "abc\n\n\n\n\n\n\ndef"
+  }
+}

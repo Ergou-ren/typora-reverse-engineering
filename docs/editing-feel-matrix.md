@@ -17,7 +17,7 @@ Machine-readable output: `evidence/editing-feel-matrix.json`.
 
 ## First baseline
 
-Current baseline: **45/45 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
+Current baseline: **49/49 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
 
 Passing coverage:
 
@@ -45,13 +45,13 @@ The first draft of the matrix accidentally read source mode before measuring hyb
 
 ## Implementation milestone — bracket/paren auto-pairing
 
-The token-authoritative editor now implements the default-profile R04 pairing behavior for square brackets and parentheses in non-raw-text contexts. Typing an opener inserts the pair and places the caret inside; typing the matching closer over an existing closer moves past it without duplicating source characters. Raw code/math lines are excluded. The compatibility matrix now passes **45/45** current cases.
+The token-authoritative editor now implements the default-profile R04 pairing behavior for square brackets and parentheses in non-raw-text contexts. Typing an opener inserts the pair and places the caret inside; typing the matching closer over an existing closer moves past it without duplicating source characters. Raw code/math lines are excluded. The compatibility matrix now passes **49/49** current cases.
 
 Remaining limitation: pairing is intentionally conservative and context-dependent only at block granularity. Selection wrapping and empty-pair deletion now have executable baseline coverage; exact Typora caret/selection restoration after wrapping, pairing before punctuation/word characters, escaped closers, and inline-code-span behavior still need additional probes and matrix rows.
 
 ## Implementation milestone — expanded R04/R05/R06 coverage
 
-The matrix now covers 45 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, interactive code/math fence creation, hidden-delimiter deletion, typed table creation, irregular-table projection/materialization, backward table navigation, soft line breaks in paragraphs/lists/quotes, structural undo boundaries, deletion caret restoration, emoji/subscript/superscript transformation, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
+The matrix now covers 49 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, interactive code/math fence creation, hidden-delimiter deletion, typed table creation, irregular-table projection/materialization, backward table navigation, soft line breaks in paragraphs/lists/quotes, structural undo boundaries, deletion caret restoration, emoji/subscript/superscript transformation, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
 
 Implemented fixes driven by the matrix:
 
@@ -74,3 +74,11 @@ Typora probes in `experiments/run_editing_gap_probes.py` / `evidence/editing-gap
 
 The clone now implements these behaviors. Trailing single newlines have a terminal editable empty leaf position so `Shift+Enter` at document end can receive following text. Structural Enter transactions close the prior typing history group, first input at a line start starts a new group, and deletion transactions seed the pre-deletion selection bookmark at the deletion boundary so undo caret restoration matches the probe.
 
+
+## Implementation milestone — blank separator probes
+
+Controlled Typora probes in `experiments/run_blank_line_probes.py` / `evidence/blank-line-probes.json` corrected an important modeling assumption: ordinary blank lines outside raw blocks are **not editable empty lines** in the hybrid visual model. From document start, one ArrowDown skips the blank separator and lands in the following paragraph; typing `x` produces `abc\n\nxdef`, and multiple preserved blank separators similarly produce `abc\n\n\nxdef`. Backspace at that following-paragraph position removes the blank separation and joins the paragraphs. Enter at that position inserts an additional paragraph boundary while preserving the surrounding blank-separated structure.
+
+The clone already follows this separator model because ordinary blank lines remain canonical suffix data rather than visible editable blocks. The matrix now locks the behavior with four cases: single/multi blank ArrowDown typing, Backspace paragraph joining, Enter boundary insertion, and exact preservation of multiple blank separators. Current matrix baseline: **49/49 pass**.
+
+Remaining unknown: Enter behavior around documents with three or more existing newline separators is nonlinear in Typora probes and should not yet be generalized into a simple “insert two newlines” rule. This edge needs a dedicated paragraph-model probe before further implementation.

@@ -366,6 +366,40 @@ try {
   await page.keyboard.press('ArrowRight')
   await record('footnote-reference-transforms-continuously', (state) => state.source === 'note[^1]x' && state.footnoteReferences === 1, await hybridState())
 
+
+  await loadFixture('blank-arrowdown-type.md', 'abc\n\ndef')
+  await hybridEditor().click()
+  await page.keyboard.press(`${modKey}+ArrowUp`)
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(250)
+  await record('blank-separator-arrowdown-lands-in-following-paragraph', (state) => state.source === 'abc\n\nxdef', await hybridState())
+
+  await loadFixture('blank-arrowdown-backspace.md', 'abc\n\ndef')
+  await hybridEditor().click()
+  await page.keyboard.press(`${modKey}+ArrowUp`)
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Backspace')
+  await page.waitForTimeout(250)
+  await record('blank-separator-backspace-joins-surrounding-paragraphs', (state) => state.source === 'abcdef', await hybridState())
+
+  await loadFixture('blank-arrowdown-enter.md', 'abc\n\ndef')
+  await hybridEditor().click()
+  await page.keyboard.press(`${modKey}+ArrowUp`)
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(250)
+  await record('blank-separated-paragraph-enter-inserts-new-paragraph-boundary', (state) => state.source === 'abc\n\n\n\ndef', await hybridState())
+
+
+  await loadFixture('multi-blank-arrowdown-type.md', 'abc\n\n\ndef')
+  await hybridEditor().click()
+  await page.keyboard.press(`${modKey}+ArrowUp`)
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(250)
+  await record('multiple-blank-separators-preserve-source-and-arrow-into-following-paragraph', (state) => state.source === 'abc\n\n\nxdef', await hybridState())
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)
