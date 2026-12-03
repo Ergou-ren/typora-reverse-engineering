@@ -1,0 +1,10 @@
+{
+  "dash": {
+    "source": "---\ntitle: x\n---\n\n**body**",
+    "html": "\n<p><strong>body</strong></p>\n"
+  },
+  "dots": {
+    "source": "---\ntitle: x\n...\n\n**body**",
+    "html": "\n<p><strong>body</strong></p>\n"
+  }
+}

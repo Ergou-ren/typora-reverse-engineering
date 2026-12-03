@@ -565,7 +565,7 @@ function splitSpikeLineBlocks(markdown: string, transientTemplateLineStart = -1)
     if (lineIndex === 0 && source === '---') {
       nextInYaml = true
     } else if (inYaml) {
-      if (source === '---') nextInYaml = false
+      if (source === '---' || source === '...') nextInYaml = false
     } else if (!inFence && /^\s*\$\$\s*$/.test(source)) {
       nextInMath = !inMath
     } else if (!inMath) {
@@ -1014,10 +1014,10 @@ export function spikeDocumentFromMarkdown(markdown: string, options: { transient
     }
 
     if (inYaml) {
-      const closing = lineBlock.source === '---'
+      const closing = lineBlock.source === '---' || lineBlock.source === '...'
       if (closing) inYaml = false
       return spikeSchema.nodes.paragraph.create(
-        { kind: closing ? 'yaml-fence' : 'yaml-line', prefix: closing ? lineBlock.source : '', level: 0, suffix: lineBlock.suffix, marker: closing ? '---' : '' },
+        { kind: closing ? 'yaml-fence' : 'yaml-line', prefix: closing ? lineBlock.source : '', level: 0, suffix: lineBlock.suffix, marker: closing ? lineBlock.source : '' },
         !closing && lineBlock.source ? [spikeSchema.text(lineBlock.source)] : [],
       )
     }
@@ -1728,13 +1728,15 @@ function mergeableStrikethroughRange(source: string, start: number, end: number)
   if (leadingTildes && leadingTildes === stripped.length) {
     content = '\\~'.repeat(leadingTildes)
   } else {
-    let trailingBackslashes = 0
-    for (let index = stripped.length - trailingTildes - 1; index >= 0 && stripped[index] === '\\'; index -= 1) trailingBackslashes += 1
-    const trailingEscapeCount = trailingTildes && trailingBackslashes % 2 === 0 ? trailingTildes : 0
     const head = leadingTildes ? '\\~'.repeat(leadingTildes) : ''
-    const body = stripped.slice(leadingTildes, stripped.length - trailingEscapeCount)
-    const tail = trailingEscapeCount ? '\\~'.repeat(trailingEscapeCount) : ''
-    content = `${head}${body}${tail}`
+    const body = stripped.slice(leadingTildes)
+    const bodyChars = [...body]
+    for (let position = body.length - trailingTildes; position < body.length; position += 1) {
+      let backslashes = 0
+      for (let index = position - 1; index >= 0 && body[index] === '\\'; index -= 1) backslashes += 1
+      if (backslashes % 2 === 0) bodyChars[position] = '\\~'
+    }
+    content = `${head}${bodyChars.join('')}`
   }
   return {
     start: replaceStart,

@@ -1923,6 +1923,29 @@ try {
     }
   }
 
+  await loadFixture('strike-merge-escaped-trailing-tildes.md', '~~one~~ and a\~~')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    let start = null
+    let end = null
+    view.state.doc.descendants((node, pos) => {
+      if (!node.isText) return true
+      if (start === null && node.text.includes('one')) start = pos + node.text.indexOf('one')
+      end = pos + node.text.length
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, end)))
+    view.focus()
+  })
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(350)
+  await record('strike-merge-escapes-unescaped-tilde-after-escaped-tilde', (state) => state === '~~one and a\\~\\~~~', await page.evaluate(() => window.__markdownHybridView?.getMarkdown()))
+
+  await loadFixture('yaml-dot-closing.md', '---\ntitle: x\n...\n\n**body**')
+  const yamlDotsState = await hybridState({ yamlBlocks: await hybridEditor().locator('.token-spike-yaml-block').count() })
+  await record('yaml-frontmatter-dot-closing-keeps-following-body-inline', (state) => state.source === '---\ntitle: x\n...\n\n**body**' && state.yamlBlocks === 1 && state.strong === 1, yamlDotsState)
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)

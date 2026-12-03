@@ -1067,7 +1067,7 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 0,
+      "activeSyntax": 3,
       "footnoteReferences": 1,
       "emojis": 0,
       "subscripts": 0,
@@ -4295,6 +4295,37 @@
       "tables": 0,
       "virtualTableCells": 0,
       "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "strike-merge-escapes-unescaped-tilde-after-escaped-tilde",
+    "pass": true,
+    "expected": "predicate",
+    "actual": "~~one and a\\~\\~~~"
+  },
+  {
+    "id": "yaml-frontmatter-dot-closing-keeps-following-body-inline",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "---\ntitle: x\n...\n\n**body**",
+      "text": "title: x**body**",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 1,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "yamlBlocks": 1
     }
   }
 ]

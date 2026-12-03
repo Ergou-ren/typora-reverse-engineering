@@ -1181,6 +1181,30 @@ try {
     assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), expected, `autopair ${name}`)
   }
 
+  await load('---\ntitle: x\n...\n\n**body**')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '---\ntitle: x\n...\n\n**body**', 'YAML dot closing round-trips')
+  assertEqual(await hybrid.locator('.token-spike-yaml-block').count(), 1, 'YAML dot closing renders YAML block')
+  assertEqual(await hybrid.locator('strong').count(), 1, 'YAML dot closing leaves following body editable inline')
+
+  await load('~~one~~ and a\~~')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    let start = null
+    let end = null
+    view.state.doc.descendants((node, pos) => {
+      if (!node.isText) return true
+      if (start === null && node.text.includes('one')) start = pos + node.text.indexOf('one')
+      end = pos + node.text.length
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, end)))
+    view.focus()
+  })
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '~~one and a\\~\\~~~', 'strike merge escapes unescaped tilde after escaped tilde')
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})

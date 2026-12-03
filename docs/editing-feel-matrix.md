@@ -209,3 +209,9 @@ Inline link and image titles are now exposed as structured mark metadata in addi
 Review-driven hardening now scopes table-cell inline tokenization only when the caret is inside a structurally valid table. A single pipe-shaped line without a header separator, such as `| **a | b** |`, remains a plain inline paragraph, so strong delimiters spanning the pipe can be toggled instead of being duplicated as separate cell-local fragments. Image destination scanning now treats parentheses inside an angle-bracketed destination as destination text, so `![logo](<a(b.png> "title")` renders as an image with structured title metadata rather than a malformed link.
 
 Typora probes in `evidence/autopair-context-probes.json` show that typed `[`/`(` auto-pair before closing `]` or `)` and at document end, but not before a word or comma. The clone now follows that context rule instead of treating ordinary punctuation such as a comma as an autopair trigger. Current matrix baseline: **225/225 pass**.
+
+## Implementation milestone — precise strike escaping and YAML dot closing
+
+Review-driven hardening now escapes each unescaped trailing tilde independently when merging strikethrough, so content ending in `\~~` cannot combine with the inserted closing delimiter and close the construct early. Already escaped tildes are preserved instead of blindly re-escaping the complete run.
+
+Typora HTML-copy probes in `evidence/yaml-closing-probes.json` show that both `---` and `...` close YAML front matter: following `**body**` is copied as `<strong>body</strong>` rather than remaining inside front matter. The clone now recognizes `...` as a closing YAML fence while preserving its exact marker in canonical source. Current matrix baseline: **227/227 pass**.
