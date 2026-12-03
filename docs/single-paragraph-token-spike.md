@@ -155,7 +155,13 @@ Indented plain paragraphs directly following a list marker are now parsed as lis
 
 Continuation ownership is now resolved by indentation inside the recursive list-tree builder, so a parent-level continuation after a nested child remains attached to the parent item instead of closing the list. Inside a non-empty continuation line, `Enter` now creates a sibling list item using the owning item marker while `Shift+Enter` inserts an indented soft continuation line. Matrix coverage verifies exact serialization for parent continuation after a nested child, sibling-item creation, and soft line continuation.
 
-Remaining limitations: blank continuation lines do not yet have dedicated Enter/Backspace behavior; nested children after a split continuation are not re-owned with Typora-specific structural semantics; blank-line continuation, code blocks inside list items, and full CommonMark indentation rules remain future work.
+Remaining limitations: blank continuation lines do not yet have dedicated Enter/Backspace behavior; nested children after a split continuation are not re-owned with Typora-specific structural semantics; blank-line continuation and full CommonMark indentation rules remain future work.
+
+## Indented fenced-code-in-list milestone
+
+Indented fenced code blocks can now belong to the real `list → listItem` tree. The list builder tracks opening/closing fence state inside the pending list segment, so unindented or variably indented code content remains part of the fenced block while the opening fence indentation determines list ownership. Contiguous fenced leaves are wrapped in a real `codeBlock` child under `listItem`; matrix coverage verifies exact serialization for a parent-level fenced block after a nested child. Pressing `Enter` inside a code line inserts a single newline and preserves the current line indentation rather than terminating the block.
+
+Remaining limitations: blank lines inside fenced blocks are still constrained by the line/suffix model; malformed unclosed fences and full CommonMark container indentation are not yet accurately modeled.
 
 ## Indented quote-in-list milestone
 

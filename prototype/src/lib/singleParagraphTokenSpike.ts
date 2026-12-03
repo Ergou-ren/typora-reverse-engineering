@@ -53,7 +53,7 @@ export const spikeSchema = new Schema({
       toDOM: () => ['div', { class: 'token-spike-list' }, 0],
     },
     listItem: {
-      content: 'paragraph (paragraph|list)*',
+      content: 'paragraph (paragraph|list|codeBlock)*',
       group: 'block',
       toDOM: () => ['div', { class: 'token-spike-list-item-container' }, 0],
     },
@@ -371,8 +371,17 @@ function splitSpikeLineBlocks(markdown: string) {
 
 function continuationIndent(node: ProseMirrorNode) {
   if (node.attrs.kind === 'quote') return node.attrs.indent ?? 0
-  if (node.attrs.kind !== 'paragraph') return 0
+  if (node.attrs.kind === 'code-fence') return node.attrs.prefix.match(/^ +/)?.[0].length ?? 0
+  if (node.attrs.kind !== 'paragraph' && node.attrs.kind !== 'code-line') return 0
   return node.textContent.match(/^ +/)?.[0].length ?? 0
+}
+
+function hasUnclosedCodeFence(nodes: ProseMirrorNode[]) {
+  let open = false
+  for (const node of nodes) {
+    if (node.attrs.kind === 'code-fence') open = !open
+  }
+  return open
 }
 
 function listContinuationNode(node: ProseMirrorNode, index: number) {
@@ -409,6 +418,20 @@ function buildListItemsAtLevel(entries: ListStructureEntry[], start: number, ind
     while (index < entries.length) {
       const child = entries[index]
       if (!child.marker && child.indent > parentIndent) {
+        if (child.node.attrs.kind === 'code-fence') {
+          const codeNodes: ProseMirrorNode[] = []
+          while (index < entries.length) {
+            const codeEntry = entries[index]
+            const codeKind = codeEntry.node.attrs.kind
+            if (codeEntry.marker || (codeKind !== 'code-fence' && codeKind !== 'code-line') || codeEntry.indent <= parentIndent) break
+            codeNodes.push(codeEntry.node)
+            index += 1
+          }
+          if (codeNodes.length) {
+            children.push(spikeSchema.nodes.codeBlock.create(null, codeNodes))
+            continue
+          }
+        }
         children.push(listContinuationNode(child.node, index))
         index += 1
         continue
@@ -430,11 +453,27 @@ function buildListItemsAtLevel(entries: ListStructureEntry[], start: number, ind
 }
 
 function buildListForest(nodes: ProseMirrorNode[]) {
-  const entries = nodes.map((node) => ({
-    node,
-    marker: isSpikeListKind(node.attrs.kind),
-    indent: isSpikeListKind(node.attrs.kind) ? node.attrs.indent ?? 0 : continuationIndent(node),
-  })) as ListStructureEntry[]
+  let openFenceIndent: number | null = null
+  const entries = nodes.map((node) => {
+    let indent = continuationIndent(node)
+    if (isSpikeListKind(node.attrs.kind)) {
+      indent = node.attrs.indent ?? 0
+    } else if (node.attrs.kind === 'code-fence') {
+      if (openFenceIndent === null) {
+        openFenceIndent = indent
+      } else {
+        indent = openFenceIndent
+        openFenceIndent = null
+      }
+    } else if (node.attrs.kind === 'code-line' && openFenceIndent !== null) {
+      indent = openFenceIndent
+    }
+    return {
+      node,
+      marker: isSpikeListKind(node.attrs.kind),
+      indent,
+    }
+  }) as ListStructureEntry[]
   const itemNodes: ProseMirrorNode[] = []
   let index = 0
   while (index < entries.length) {
@@ -542,6 +581,10 @@ export function spikeDocumentFromMarkdown(markdown: string) {
       if (pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix !== '\n') flushList()
       pendingListItems.push(node)
     } else if ((kind === 'paragraph' || kind === 'quote') && pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix === '\n' && continuationIndent(node) >= 2) {
+      flushCode()
+      flushTable()
+      pendingListItems.push(node)
+    } else if (isCodeLine && pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix === '\n' && (hasUnclosedCodeFence(pendingListItems) || continuationIndent(node) >= 2)) {
       flushCode()
       flushTable()
       pendingListItems.push(node)
@@ -1204,6 +1247,12 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
               replaceCanonicalRange(view, start, end, insertion)
               return true
             }
+          }
+
+          if ($from.parent.attrs.kind === 'code-line') {
+            const lineIndent = $from.parent.textContent.match(/^ */)?.[0] ?? ''
+            replaceCanonicalRange(view, start, end, `\n${lineIndent}`)
+            return true
           }
 
           const emptyListExit = transformEmptyListItemExit(source, start)

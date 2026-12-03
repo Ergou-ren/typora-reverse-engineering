@@ -421,6 +421,32 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('- parent\n  - child\n  ```js\n  const value = 1\n  ```'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-indented-fenced-code-after-nested-child',
+    listItems: await count('.token-spike-list-item'),
+    nestedListGroups: await count('.token-spike-list .token-spike-list'),
+    codeBlocksInsideLists: await count('.token-spike-list .token-spike-code-block'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('- parent\n  ```js\n  const value = 1\n  ```\n  - child'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  await setCaretInLeaf(2, 12)
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  results.push({
+    id: 'enter-in-list-code-line-splits-code-line',
+    listItems: await count('.token-spike-list-item'),
+    codeBlocksInsideLists: await count('.token-spike-list .token-spike-code-block'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.keyboard.type('# Heading', { delay: 25 })
   await page.waitForTimeout(250)
   results.push({
