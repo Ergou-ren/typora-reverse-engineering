@@ -158,7 +158,14 @@ try {
   await page.keyboard.press('Shift+Enter')
   await page.keyboard.type('def', { delay: 35 })
   await page.waitForTimeout(250)
-  await record('shift-enter-inserts-single-newline-softbreak', (state) => state.source === 'abc\ndef', await hybridState())
+  const softMargins = await page.evaluate(() => {
+    const paragraphs = Array.from(document.querySelectorAll('.editor-column .token-spike-paragraph'))
+    if (paragraphs.length < 2) return null
+    const first = getComputedStyle(paragraphs[0])
+    const second = getComputedStyle(paragraphs[1])
+    return { firstBottom: first.marginBottom, secondTop: second.marginTop }
+  })
+  await record('shift-enter-inserts-single-newline-softbreak', (state) => state.source === 'abc\ndef' && softMargins?.firstBottom === '0px' && softMargins?.secondTop === '0px', await hybridState())
 
   await loadFixture('undo-heading-enter.md', '')
   await clickHybridEnd()

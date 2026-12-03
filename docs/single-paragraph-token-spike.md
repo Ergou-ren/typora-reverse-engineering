@@ -179,3 +179,5 @@ Line splitting now preserves physically blank lines inside fenced code, display-
 
 The editing-feel matrix now covers typing ``` / Enter / `abc` and `$$` / Enter / `x^2`, with exact canonical serialization and real `codeBlock`/`mathBlock` structure. A trailing single newline now also receives a terminal empty leaf position, which is required for Shift+Enter softbreak editing at document end. Blank lines outside raw containers otherwise remain suffix-backed separators, so the full ordinary empty-line model is still not a complete Markdown paragraph/softbreak AST.
 
+Softbreak lines now carry `softBefore`/`softAfter` block metadata when adjacent non-empty plain paragraph lines are separated by exactly one newline. The hybrid editor removes inter-paragraph margins across that boundary, so `Shift+Enter` reads as a visual line break rather than a blank-line paragraph gap. The first character typed at a line start forces a canonical rebuild so this metadata appears immediately; inline tokenization still does not span softbreak lines, which remains a parser limitation.
+

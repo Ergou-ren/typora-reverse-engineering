@@ -645,6 +645,18 @@ button.primary:hover {
   background: transparent;
 }
 
+.token-hybrid-editor .token-spike-paragraph {
+  margin: 0.65em 0;
+}
+
+.token-hybrid-editor .token-spike-soft-after {
+  margin-bottom: 0;
+}
+
+.token-hybrid-editor .token-spike-soft-before {
+  margin-top: 0;
+}
+
 .token-hybrid-editor .token-spike-heading {
   margin: 0.55em 0 0.35em;
 }

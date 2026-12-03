@@ -166,6 +166,8 @@ export const spikeSchema = new Schema({
         suffix: { default: '' },
         marker: { default: '' },
         indent: { default: 0 },
+        softBefore: { default: false },
+        softAfter: { default: false },
       },
       toDOM: (node) => {
         if (node.attrs.kind === 'table-row') return ['div', { class: 'token-spike-table-row' }, 0]
@@ -189,7 +191,7 @@ export const spikeSchema = new Schema({
           return ['div', { class: `token-spike-task-list-item ${node.attrs.prefix.match(/\[[xX]\]/) ? 'checked' : ''}` }, 0]
         }
         if (node.attrs.kind === 'thematic-break') return ['hr', { class: 'token-spike-thematic-break' }]
-        return ['p', { class: 'token-spike-paragraph' }, 0]
+        return ['p', { class: `token-spike-paragraph${node.attrs.softBefore ? ' token-spike-soft-before' : ''}${node.attrs.softAfter ? ' token-spike-soft-after' : ''}` }, 0]
       },
     },
     text: { group: 'inline' },
@@ -669,6 +671,11 @@ function referenceDestinationsFromMarkdown(markdown: string) {
   return destinations
 }
 
+function isSoftParagraphLine(lineBlock: { source: string } | null) {
+  if (!lineBlock || !lineBlock.source.trim()) return false
+  return parseSpikeBlockSource(lineBlock.source).kind === 'paragraph'
+}
+
 export function spikeDocumentFromMarkdown(markdown: string) {
   const referenceDestinations = referenceDestinationsFromMarkdown(markdown)
   const blocks = splitSpikeLineBlocks(markdown)
@@ -754,7 +761,16 @@ export function spikeDocumentFromMarkdown(markdown: string) {
     }
 
     return spikeSchema.nodes.paragraph.create(
-      { kind: block.kind, prefix: block.prefix, level: block.level, suffix: lineBlock.suffix, marker: block.marker, indent: block.indent },
+      {
+        kind: block.kind,
+        prefix: block.prefix,
+        level: block.level,
+        suffix: lineBlock.suffix,
+        marker: block.marker,
+        indent: block.indent,
+        softBefore: block.kind === 'paragraph' && isSoftParagraphLine(previousLine) && previousLine?.suffix === '\n',
+        softAfter: block.kind === 'paragraph' && lineBlock.suffix === '\n' && isSoftParagraphLine(nextLine),
+      },
       block.kind === 'table-separator'
         ? inlineNodesFromTableRow(block.content, `p${index}-`, referenceDestinations)
         : inlineNodesFromMarkdown(block.content, `p${index}-`, referenceDestinations),
@@ -1493,7 +1509,8 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         const editedLine = nextSource.slice(lineStart, lineEnd === -1 ? undefined : lineEnd)
         const createsImmediateBlock = /^ {0,}(?:[-+*]|\d{1,9}[.)]|>)[\t ]/.test(editedLine)
           || /^ {0,}[-+*][\t ]+\[[ xX]\][\t ]/.test(editedLine)
-        const needsTokenRebuild = /[`*_[\]()~]/.test(inputText) || inputText.includes('\n') || inputText.includes('|') || inputText.includes('\\') || createsImmediateBlock
+        const startsLineAfterNewline = start > 0 && source[start - 1] === '\n'
+        const needsTokenRebuild = /[`*_[\]()~]/.test(inputText) || inputText.includes('\n') || inputText.includes('|') || inputText.includes('\\') || createsImmediateBlock || startsLineAfterNewline
 
         if (!hasInlineStructure && !needsTokenRebuild) {
           setSource(nextSource)
