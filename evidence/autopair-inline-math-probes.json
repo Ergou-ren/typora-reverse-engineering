@@ -1,0 +1,17 @@
+{
+  "left-0": {
+    "source": "$abc$[]"
+  },
+  "left-1": {
+    "source": "$abc[]$"
+  },
+  "left-2": {
+    "source": "$ab[c$"
+  },
+  "left-3": {
+    "source": "$a[bc$"
+  },
+  "left-4": {
+    "source": "$[abc$"
+  }
+}

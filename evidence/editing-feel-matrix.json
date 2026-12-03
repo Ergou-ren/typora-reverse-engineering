@@ -4615,5 +4615,83 @@
       "virtualTableCells": 0,
       "overflowTableCells": 0
     }
+  },
+  {
+    "id": "yaml-dot-closing-does-not-make-following-body-raw",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "---\ntitle: x\n...\n\n**body**",
+      "text": "title: x**body**",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 1,
+      "links": 0,
+      "activeSyntax": 4,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "strike-merge-preserves-emoji-before-trailing-tildes",
+    "pass": true,
+    "expected": "predicate",
+    "actual": "~~one and 😀\\~\\~~~"
+  },
+  {
+    "id": "open-bracket-inside-inline-math-does-not-autopair",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "$ab[c$",
+      "text": "$ab[c$",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 2,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "open-bracket-at-inline-math-end-boundary-autopairs",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "$abc[]$",
+      "text": "$abc[]$",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 2,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
   }
 ]

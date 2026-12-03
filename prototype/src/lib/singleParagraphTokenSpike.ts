@@ -815,7 +815,7 @@ function htmlBlockLineIndexesFromSources(sources: string[]) {
     if (openFence?.quoteDepth && quoteDepthOfLine(line) < openFence.quoteDepth) openFence = null
     const fence = containerFenceMarkerInfo(line)
     if (inYaml) {
-      if (lineIndex > 0 && line === '---') inYaml = false
+      if (lineIndex > 0 && (line === '---' || line === '...')) inYaml = false
       return
     }
     if (inMath) {
@@ -898,7 +898,7 @@ export function spikeDocumentFromMarkdown(markdown: string, options: { transient
     }
     if (scanYaml) {
       rawContainerLines.add(lineIndex)
-      if (lineIndex > 0 && lineBlock.source === '---') scanYaml = false
+      if (lineIndex > 0 && (lineBlock.source === '---' || lineBlock.source === '...')) scanYaml = false
       return
     }
     if (lineIndex === 0 && lineBlock.source === '---') {
@@ -1757,13 +1757,14 @@ function mergeableStrikethroughRange(source: string, start: number, end: number)
   } else {
     const head = leadingTildes ? '\\~'.repeat(leadingTildes) : ''
     const body = stripped.slice(leadingTildes)
-    const bodyChars = [...body]
-    for (let position = body.length - trailingTildes; position < body.length; position += 1) {
+    let escapedBody = ''
+    for (let position = body.length - 1; position >= 0; position -= 1) {
       let backslashes = 0
       for (let index = position - 1; index >= 0 && body[index] === '\\'; index -= 1) backslashes += 1
-      if (backslashes % 2 === 0) bodyChars[position] = '\\~'
+      const escapeTilde = position >= body.length - trailingTildes && body[position] === '~' && backslashes % 2 === 0
+      escapedBody = `${escapeTilde ? '\\~' : body[position]}${escapedBody}`
     }
-    content = `${head}${bodyChars.join('')}`
+    content = `${head}${escapedBody}`
   }
   return {
     start: replaceStart,
@@ -1972,7 +1973,7 @@ function orderedListPrefixRemovalReplacement(source: string, prefixStart: number
 function nearestListPrefixBefore(source: string, lineStart: number) {
   const before = source.slice(0, lineStart).split('\n')
   let openFence: ReturnType<typeof fenceMarkerInfo> = null
-  const hasYamlFrontMatter = before[0] === '---' && before.slice(1).includes('---')
+  const hasYamlFrontMatter = before[0] === '---' && before.slice(1).some((line) => line === '---' || line === '...')
   let inYaml = false
   let isFirstLine = true
   const listBlocks: Array<ReturnType<typeof parseSpikeBlockSource>> = []
@@ -1984,7 +1985,7 @@ function nearestListPrefixBefore(source: string, lineStart: number) {
     }
     isFirstLine = false
     if (inYaml) {
-      if (line === '---') inYaml = false
+      if (line === '---' || line === '...') inYaml = false
       continue
     }
     const fence = fenceMarkerInfo(line)
@@ -2127,7 +2128,7 @@ function isOffsetInsideCodeFence(source: string, sourceOffset: number) {
     if (sourceOffset >= line.start && sourceOffset <= line.end) return openFence !== null || startsIndentedCode || Boolean(lineFence)
     inIndentedCode = startsIndentedCode
     if (inYaml) {
-      if (lineIndex > 0 && line.text === '---') inYaml = false
+      if (lineIndex > 0 && (line.text === '---' || line.text === '...')) inYaml = false
       continue
     }
     if (inMath) {

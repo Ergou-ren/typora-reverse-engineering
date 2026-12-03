@@ -1967,6 +1967,42 @@ try {
   await page.waitForTimeout(250)
   await record('open-bracket-at-inline-code-end-boundary-autopairs', (state) => state.source === '`abc[]`', await hybridState())
 
+  await loadFixture('yaml-dot-closing-body-format.md', '---\ntitle: x\n...\n\nbody')
+  await selectTextSpan('b', 'y')
+  await page.keyboard.press(`${modKey}+B`)
+  await page.waitForTimeout(250)
+  await record('yaml-dot-closing-does-not-make-following-body-raw', (state) => state.source === '---\ntitle: x\n...\n\n**body**', await hybridState())
+
+  await loadFixture('strike-merge-emoji-escaped-trailing-tildes.md', '~~one~~ and 😀\~~')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    let start = null
+    let end = null
+    view.state.doc.descendants((node, pos) => {
+      if (!node.isText) return true
+      if (start === null && node.text.includes('one')) start = pos + node.text.indexOf('one')
+      end = pos + node.text.length
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, end)))
+    view.focus()
+  })
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(300)
+  await record('strike-merge-preserves-emoji-before-trailing-tildes', (state) => state === '~~one and 😀\\~\\~~~', await page.evaluate(() => window.__markdownHybridView?.getMarkdown()))
+
+  await loadFixture('autopair-inside-inline-math.md', '$abc$')
+  await setCaretAfterText('ab')
+  await page.keyboard.type('[', { delay: 35 })
+  await page.waitForTimeout(250)
+  await record('open-bracket-inside-inline-math-does-not-autopair', (state) => state.source === '$ab[c$', await hybridState())
+  await loadFixture('autopair-inline-math-boundary.md', '$abc$')
+  await setCaretAfterText('abc')
+  await page.keyboard.type('[', { delay: 35 })
+  await page.waitForTimeout(250)
+  await record('open-bracket-at-inline-math-end-boundary-autopairs', (state) => state.source === '$abc[]$', await hybridState())
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)

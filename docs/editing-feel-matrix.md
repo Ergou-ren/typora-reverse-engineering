@@ -219,3 +219,7 @@ Typora HTML-copy probes in `evidence/yaml-closing-probes.json` show that both `-
 ## Implementation milestone — autopair punctuation and inline-code contexts
 
 Typora probes in `evidence/autopair-punctuation-probes.json` confirm that `[`/`(` do not auto-pair before `.`, `;`, `:`, `!`, or `?`, matching the clone's context rule. Typora probes in `evidence/autopair-inline-code-probes.json` also show that typing `[` inside inline-code content does not auto-pair, while typing at the end boundary before the closing backtick still produces `[]`; the clone now distinguishes inline-code content from its delimiter boundary. Current matrix baseline: **239/239 pass**.
+
+## Implementation milestone — YAML scanner parity, UTF-16-safe strike escaping, and inline-math autopair
+
+YAML `...` closing is now recognized consistently across HTML-block scanning, raw-container scanning, indented-code/fence scanning, list-prefix scanning, and leaf projection, so front matter cannot swallow the rest of the document in editing operations. Strikethrough trailing-tilde escaping now operates by UTF-16 string indexes rather than code-point arrays, preserving emoji before boundary tildes. Typora probes in `evidence/autopair-inline-math-probes.json` show inline math has the same autopair suppression/boundary behavior as inline code; the clone covers both. Current matrix baseline: **243/243 pass**.
