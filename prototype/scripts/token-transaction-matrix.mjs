@@ -819,6 +819,15 @@ try {
   results.push({ id: 'table-alt-shift-c-centers-column', ...(await snapshot()) })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('| A | LongHeader |\n| - | - |\n| r1x | r1y-long |\n| r2x | r2y |'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(350)
+  await setCaretInLeaf(3, 1)
+  await page.evaluate(() => window.__tokenSpikeView.runTableCommand('prettify'))
+  await page.waitForTimeout(250)
+  results.push({ id: 'table-prettify-command-pads-columns', ...(await snapshot()) })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('- parent'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(300)

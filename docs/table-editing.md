@@ -191,3 +191,15 @@ Required behavior for compatibility:
 The token-authoritative prototype now escapes unescaped pipe characters typed or pasted as single-line text inside a structured table cell. The inserted canonical Markdown is `\|`, so the pipe remains literal cell content instead of splitting the row into extra cells; already escaped pipes are not double-escaped. Multi-line paste remains structural Markdown paste rather than cell-text escaping. Browser matrix coverage verifies typing `|tail` inside the first cell serializes as `Name\|tail` while preserving the original two-row/four-cell table structure.
 
 Remaining limitation: pasted multi-cell TSV/table content is not yet distributed across cells, irregular row rectangularization is still incomplete, and rich table copy/paste behavior is not implemented.
+## 12. Implementation milestone — prettify table source
+
+The token-authoritative prototype now has a `prettify` structural table command exposed in the table toolbar. It computes each column width as `max(4, widest cell source length)`, preserves left/center/right colon metadata in separator cells, rectangularizes missing cells, pads cells with trailing spaces, and rewrites the table as one canonical editing transaction. Browser matrix coverage reproduces the Typora probe output exactly for the controlled fixture:
+
+```markdown
+| A    | LongHeader |
+| ---- | ---------- |
+| r1x  | r1y-long   |
+| r2x  | r2y        |
+```
+
+Remaining limitation: this intentionally rewrites irregular rows into rectangular rows; separate byte-preserving irregular-row projection policy is still unresolved. `Copy Table` clipboard export is not yet implemented.

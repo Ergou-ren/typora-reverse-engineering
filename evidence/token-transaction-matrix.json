@@ -1013,6 +1013,19 @@
     "code": 0
   },
   {
+    "id": "table-prettify-command-pads-columns",
+    "serialized": "| A    | LongHeader |\n| ---- | ---------- |\n| r1x  | r1y-long   |\n| r2x  | r2y        |",
+    "position": "43",
+    "listGroups": 0,
+    "tables": 1,
+    "codeBlocks": 0,
+    "syntaxNodes": 3,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "list-tab-indents-item",
     "listDepths": [
       1

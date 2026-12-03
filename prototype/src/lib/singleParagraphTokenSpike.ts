@@ -1060,7 +1060,39 @@ function formatPipeRow(cells: string[]) {
   return `| ${cells.join(' | ')} |`
 }
 
-function transformTableAt(source: string, sourceOffset: number, command: 'row-up' | 'row-down' | 'column-left' | 'column-right' | 'row-insert' | 'row-delete' | 'column-insert' | 'column-delete' | 'align-left' | 'align-center' | 'align-right') {
+function separatorMarkerWithWidth(cell: string, width: number) {
+  const trimmed = cell.trim()
+  const left = trimmed.startsWith(':')
+  const right = trimmed.endsWith(':')
+  if (left && right) return `:${'-'.repeat(Math.max(1, width - 2))}:`
+  if (left) return `:${'-'.repeat(Math.max(1, width - 1))}`
+  if (right) return `${'-'.repeat(Math.max(1, width - 1))}:`
+  return '-'.repeat(width)
+}
+
+function prettifyPipeTableLines(tableLines: string[]) {
+  const rows = tableLines.map((line) => splitPipeRowCells(line))
+  const columnCount = Math.max(...rows.map((cells) => cells.length))
+  const widths = Array.from({ length: columnCount }, () => 4)
+  rows.forEach((cells, rowIndex) => {
+    if (isCanonicalTableSeparator(tableLines[rowIndex])) return
+    for (let column = 0; column < columnCount; column += 1) {
+      widths[column] = Math.max(widths[column], cells[column]?.length ?? 0)
+    }
+  })
+
+  return tableLines.map((line, rowIndex) => {
+    const cells = Array.from({ length: columnCount }, (_, column) => rows[rowIndex][column] ?? '')
+    if (isCanonicalTableSeparator(line)) {
+      return `| ${cells.map((cell, column) => separatorMarkerWithWidth(cell, widths[column])).join(' | ')} |`
+    }
+    return `| ${cells.map((cell, column) => cell.padEnd(widths[column], ' ')).join(' | ')} |`
+  })
+}
+
+type TableCommand = 'row-up' | 'row-down' | 'column-left' | 'column-right' | 'row-insert' | 'row-delete' | 'column-insert' | 'column-delete' | 'align-left' | 'align-center' | 'align-right' | 'prettify'
+
+function transformTableAt(source: string, sourceOffset: number, command: TableCommand) {
   const context = tableContextAt(source, sourceOffset)
   if (!context) return null
   const { lines } = context
@@ -1080,7 +1112,10 @@ function transformTableAt(source: string, sourceOffset: number, command: 'row-up
 
   const tableLines = lines.slice(groupStart, groupEnd + 1).map((line) => line.text)
   const separatorIndex = tableLines.findIndex((line) => isCanonicalTableSeparator(line))
-  if (command === 'row-up' || command === 'row-down') {
+  if (command === 'prettify') {
+    const prettified = prettifyPipeTableLines(tableLines)
+    tableLines.splice(0, tableLines.length, ...prettified)
+  } else if (command === 'row-up' || command === 'row-down') {
     const targetOrder = rowOrder + (command === 'row-up' ? -1 : 1)
     const currentTableIndex = context.lineIndex - groupStart
     const targetTableIndex = context.rowIndexes[targetOrder] - groupStart
@@ -1514,7 +1549,7 @@ export interface SpikeEditorSnapshot {
 export interface SpikeEditorController extends EditorView {
   getMarkdown: () => string
   replaceMarkdown: (markdown: string) => void
-  runTableCommand: (command: 'row-up' | 'row-down' | 'column-left' | 'column-right' | 'row-insert' | 'row-delete' | 'column-insert' | 'column-delete' | 'align-left' | 'align-center' | 'align-right') => boolean
+  runTableCommand: (command: TableCommand) => boolean
 }
 
 export function createSpikeEditor(
