@@ -45,6 +45,17 @@ try {
   await page.locator('.command-list button', { hasText: 'Switch to Markdown' }).click()
   await page.waitForSelector('.editor-column .ProseMirror', { timeout: 5_000 })
 
+  await page.locator('.module-strip button', { hasText: 'Calendar' }).click()
+  await page.waitForSelector('.calendar-module', { timeout: 5_000 })
+  await page.locator('.calendar-add input').first().fill('architecture review')
+  await page.locator('.calendar-add button').click()
+  assert(
+    await page.locator('.calendar-events li').first().textContent().then((text) => text?.includes('architecture review')),
+    'calendar module adds an event for the selected day',
+  )
+  await page.locator('.module-strip button', { hasText: 'Markdown' }).click()
+  await page.waitForTimeout(150)
+
   await page.evaluate(() => {
     window.localStorage.removeItem('workbench.todo-items.v1')
     window.localStorage.removeItem('workspace.module.todo.workbench.todo-items.v1')

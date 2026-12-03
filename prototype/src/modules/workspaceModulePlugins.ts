@@ -69,4 +69,10 @@ export const workspaceModulePluginRegistry = createWorkspaceModulePluginRegistry
     runtime: runtimeContract('todo'),
     loadRenderer: async () => ({ default: (await import('./TodoModule')).TodoModule }),
   },
+  {
+    id: 'calendar',
+    definition: moduleDefinition('calendar'),
+    runtime: runtimeContract('calendar'),
+    loadRenderer: async () => ({ default: (await import('./CalendarModule')).CalendarModule }),
+  },
 ])

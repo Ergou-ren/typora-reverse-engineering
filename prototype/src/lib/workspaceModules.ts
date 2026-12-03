@@ -63,12 +63,12 @@ export const workspaceModules: WorkspaceModuleDefinition[] = [
   {
     id: 'calendar',
     title: 'Calendar',
-    status: 'planned',
+    status: 'active',
     description: 'Calendar and scheduling workspace module',
     capabilities: ['events', 'reminders', 'document-links'],
     commands: [
-      { id: 'calendar.newEvent', title: 'New calendar event', status: 'planned', kind: 'action' },
-      { id: 'calendar.openToday', title: 'Open today', status: 'planned', kind: 'navigation' },
+      { id: 'calendar.newEvent', title: 'New calendar event', status: 'implemented', kind: 'action' },
+      { id: 'calendar.openToday', title: 'Open today', status: 'implemented', kind: 'navigation' },
     ],
   },
   {

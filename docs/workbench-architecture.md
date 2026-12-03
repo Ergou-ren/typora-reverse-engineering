@@ -231,3 +231,16 @@ Remaining layout limitations: pane sizes are equal and not yet user-resizable; d
 ## Plugin sandbox/host bridge baseline
 
 The security/trust design for external plugins is now documented in `docs/plugin-sandbox-host-bridge.md`. Key decision: external plugin UI should run in a sandboxed iframe or separate web contents and communicate only through a versioned host bridge mediated by a capability gateway. Manifests request capabilities; installation grants them; runtime enforcement checks grants. Built-in modules may remain in the trusted renderer initially, but third-party terminal/network/file plugins must not inherit that trust.
+
+
+## Integrated modular-workbench product decision
+
+Date: 2026-12-03
+
+The product direction is now explicitly an **integrated modular workbench**, not a plugin-based extensibility platform. Calendar, Todo, Terminal, Remote, and future modules should be first-party built-in modules living in the same repository and release cycle. Module boundaries, lifecycle contracts, scoped services, command namespaces, and adapter contracts remain important because they control coupling and support lazy loading; they are not primarily a defense against untrusted third-party code.
+
+Third-party plugin discovery, external manifests, sandboxed iframes, and plugin signing are deferred. The plugin security primitives currently in `src/lib/plugin*.ts` are reference groundwork only and should not drive the mainline architecture unless a real third-party extension requirement appears.
+
+## Calendar module milestone
+
+Calendar is now a real lazy built-in module rather than a planned placeholder. It supports month navigation, day selection, adding/deleting timed or untimed events, workspace-storage persistence, and `calendar.newEvent` / `calendar.openToday` command registration. It follows the same module contract as Todo and validates the modular-workbench direction without introducing plugin infrastructure.
