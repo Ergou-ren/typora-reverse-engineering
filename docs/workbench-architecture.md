@@ -172,3 +172,17 @@ The workbench shell now has an explicit two-pane layout state instead of only a 
 Smoke coverage verifies that split mode shows Markdown and Todo simultaneously, persists across reload, and returns to single mode. Unit coverage validates parsing, duplicate handling, invalid module rejection, and persistent-module pinning.
 
 Current limitation: this is a fixed two-pane model, not a general tiling tree. Persistent modules cannot yet move freely between panes without a more advanced workspace instance/provisioning model.
+
+
+## Per-module file permission boundary milestone
+
+File-service access is now module-scoped rather than only globally granted by the desktop shell:
+
+- scoped workspace file services inject a `moduleId` context into every file operation;
+- Electron main-process file and directory grants are stored per module instead of in one global grant set;
+- native open/save/assets dialogs grant only the invoking module;
+- desktop file handles carry their owning module context, so later reads/writes cannot silently escape that boundary;
+- open-at-launch and open-file documents are granted to the Markdown module because that is the module that consumes them;
+- unit coverage verifies that scoped file operations receive the owning module context.
+
+This is an architectural capability boundary, not yet a hard security sandbox. A compromised renderer could still forge a module id because all built-in modules currently share one renderer process. Strong isolation will require per-plugin processes, sandboxed iframes, or a trusted module-host bridge in the dynamic plugin architecture.

@@ -112,7 +112,17 @@ export function scopeWorkspaceServices(
     }
   }
 
-  if (contract.requiredServices.includes('files')) scoped.files = services.files
+  if (contract.requiredServices.includes('files')) {
+    const context = { moduleId }
+    scoped.files = {
+      openMarkdown: () => services.files.openMarkdown(context),
+      writeMarkdown: (handle, content) => services.files.writeMarkdown(handle, content, context),
+      saveMarkdownAs: (suggestedName, content) => services.files.saveMarkdownAs(suggestedName, content, context),
+      chooseAssetsDirectory: () => services.files.chooseAssetsDirectory(context),
+      openDroppedMarkdown: (file) => services.files.openDroppedMarkdown(file, context),
+      subscribeOpenMarkdownFile: (listener) => services.files.subscribeOpenMarkdownFile(listener, context),
+    }
+  }
 
   return Object.freeze(scoped as WorkspaceServices)
 }

@@ -2,8 +2,8 @@ const { app, BrowserWindow, Menu, dialog, ipcMain } = require('electron')
 const fs = require('node:fs/promises')
 const path = require('node:path')
 
-const grantedFiles = new Set()
-const grantedDirectories = new Set()
+const grantedFiles = new Map()
+const grantedDirectories = new Map()
 const pendingMarkdownOpens = new Map()
 let nextMarkdownOpenId = 1
 let mainWindow = null
@@ -28,12 +28,30 @@ async function canonicalizePath(filePath) {
   }
 }
 
-async function grantFile(filePath) {
-  grantedFiles.add(await canonicalizePath(filePath))
+function normalizeModuleId(context) {
+  const moduleId = typeof context === 'string' ? context : context?.moduleId
+  const normalized = moduleId ? String(moduleId) : 'workspace'
+  if (!/^[a-z][a-z0-9-]*$/.test(normalized)) throw new Error(`invalid module id for file grant: ${normalized}`)
+  return normalized
 }
 
-async function grantDirectory(directoryPath) {
-  grantedDirectories.add(await canonicalizePath(directoryPath))
+function grantsFor(grantMap, moduleId) {
+  let grants = grantMap.get(moduleId)
+  if (!grants) {
+    grants = new Set()
+    grantMap.set(moduleId, grants)
+  }
+  return grants
+}
+
+async function grantFile(filePath, context) {
+  const moduleId = normalizeModuleId(context)
+  grantsFor(grantedFiles, moduleId).add(await canonicalizePath(filePath))
+}
+
+async function grantDirectory(directoryPath, context) {
+  const moduleId = normalizeModuleId(context)
+  grantsFor(grantedDirectories, moduleId).add(await canonicalizePath(directoryPath))
 }
 
 function isPathInside(filePath, directoryPath) {
@@ -41,18 +59,20 @@ function isPathInside(filePath, directoryPath) {
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
 }
 
-async function assertFileAccess(filePath) {
+async function assertFileAccess(filePath, context) {
+  const moduleId = normalizeModuleId(context)
   const normalized = await canonicalizePath(filePath)
-  if (!grantedFiles.has(normalized)) throw new Error(`file access not granted: ${normalized}`)
+  if (!grantedFiles.get(moduleId)?.has(normalized)) throw new Error(`file access not granted to ${moduleId}: ${normalized}`)
   return normalized
 }
 
-async function assertDirectoryFileAccess(filePath) {
+async function assertDirectoryFileAccess(filePath, context) {
+  const moduleId = normalizeModuleId(context)
   const normalized = await canonicalizePath(filePath)
-  for (const directory of grantedDirectories) {
+  for (const directory of grantedDirectories.get(moduleId) ?? []) {
     if (isPathInside(normalized, directory)) return normalized
   }
-  throw new Error(`directory file access not granted: ${normalized}`)
+  throw new Error(`directory file access not granted to ${moduleId}: ${normalized}`)
 }
 
 async function atomicWriteFile(filePath, data) {
@@ -143,7 +163,7 @@ async function readTextResult(filePath) {
 async function queueMarkdownOpen(filePath) {
   if (!isMarkdownPath(filePath)) return false
   try {
-    await grantFile(filePath)
+    await grantFile(filePath, { moduleId: 'markdown' })
     const result = await readTextResult(filePath)
     const payload = { id: nextMarkdownOpenId++, ...result }
     pendingMarkdownOpens.set(payload.id, payload)
@@ -192,19 +212,19 @@ ipcMain.handle('workspace-storage-remove', async (_event, key) => {
   await writeWorkspaceStorage(storage)
 })
 
-ipcMain.handle('desktop:open-markdown', async (event) => {
+ipcMain.handle('desktop:open-markdown', async (event, context) => {
   const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
     properties: ['openFile'],
     filters: [{ name: 'Markdown', extensions: ['md', 'markdown', 'txt'] }],
   })
   if (result.canceled || !result.filePaths[0]) return null
-  await grantFile(result.filePaths[0])
+  await grantFile(result.filePaths[0], context)
   return readTextResult(result.filePaths[0])
 })
 
-ipcMain.handle('desktop:open-markdown-path', async (_event, filePath) => {
+ipcMain.handle('desktop:open-markdown-path', async (_event, filePath, context) => {
   if (!isMarkdownPath(filePath)) throw new Error(`not a Markdown file: ${filePath}`)
-  await grantFile(filePath)
+  await grantFile(filePath, context)
   return readTextResult(filePath)
 })
 
@@ -214,16 +234,16 @@ ipcMain.handle('desktop:consume-markdown-opens', async () => {
   return pending
 })
 
-ipcMain.handle('desktop:read-markdown', async (_event, filePath) => readTextResult(await assertFileAccess(filePath)))
+ipcMain.handle('desktop:read-markdown', async (_event, filePath, context) => readTextResult(await assertFileAccess(filePath, context)))
 
-ipcMain.handle('desktop:write-markdown', async (_event, filePath, content) => {
-  const normalized = await assertFileAccess(filePath)
+ipcMain.handle('desktop:write-markdown', async (_event, filePath, content, context) => {
+  const normalized = await assertFileAccess(filePath, context)
   await atomicWriteFile(normalized, String(content))
   const stat = await fs.stat(normalized)
   return { path: normalized, name: path.basename(normalized), modifiedAt: Math.floor(stat.mtimeMs) }
 })
 
-ipcMain.handle('desktop:save-markdown-as', async (event, suggestedName, content) => {
+ipcMain.handle('desktop:save-markdown-as', async (event, suggestedName, content, context) => {
   const result = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
     defaultPath: suggestedName,
     filters: [{ name: 'Markdown', extensions: ['md'] }],
@@ -231,28 +251,28 @@ ipcMain.handle('desktop:save-markdown-as', async (event, suggestedName, content)
   if (result.canceled || !result.filePath) return null
   const normalized = await canonicalizePath(result.filePath)
   await atomicWriteFile(normalized, String(content))
-  grantedFiles.add(normalized)
+  grantsFor(grantedFiles, normalizeModuleId(context)).add(normalized)
   const stat = await fs.stat(normalized)
   return { path: normalized, name: path.basename(normalized), modifiedAt: Math.floor(stat.mtimeMs) }
 })
 
-ipcMain.handle('desktop:choose-assets-directory', async (event) => {
+ipcMain.handle('desktop:choose-assets-directory', async (event, context) => {
   const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), { properties: ['openDirectory', 'createDirectory'] })
   if (result.canceled || !result.filePaths[0]) return null
   const normalized = await canonicalizePath(result.filePaths[0])
-  grantedDirectories.add(normalized)
+  grantsFor(grantedDirectories, normalizeModuleId(context)).add(normalized)
   return { path: normalized, name: path.basename(normalized) }
 })
 
-ipcMain.handle('desktop:write-binary-file', async (_event, filePath, bytes) => {
-  const normalized = await assertDirectoryFileAccess(filePath)
+ipcMain.handle('desktop:write-binary-file', async (_event, filePath, bytes, context) => {
+  const normalized = await assertDirectoryFileAccess(filePath, context)
   await fs.mkdir(path.dirname(normalized), { recursive: true })
   await atomicWriteFile(normalized, Buffer.from(bytes))
   return { path: normalized, name: path.basename(normalized) }
 })
 
-ipcMain.handle('desktop:read-binary-file', async (_event, filePath) => {
-  const bytes = await fs.readFile(await assertDirectoryFileAccess(filePath))
+ipcMain.handle('desktop:read-binary-file', async (_event, filePath, context) => {
+  const bytes = await fs.readFile(await assertDirectoryFileAccess(filePath, context))
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
 })
 

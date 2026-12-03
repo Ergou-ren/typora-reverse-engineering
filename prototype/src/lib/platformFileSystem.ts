@@ -15,20 +15,22 @@ export type DirectoryHandleLike = {
 export type DesktopMarkdownFile = { path: string; name: string; content: string; modifiedAt: number }
 export type DesktopMarkdownOpenEvent = DesktopMarkdownFile & { id: number }
 
+export type DesktopFileContext = { moduleId?: string }
+
 export type DesktopShell = {
   shell: 'electron'
-  openMarkdown: () => Promise<DesktopMarkdownFile | null>
-  openMarkdownPath?: (path: string) => Promise<DesktopMarkdownFile>
+  openMarkdown: (context?: DesktopFileContext) => Promise<DesktopMarkdownFile | null>
+  openMarkdownPath?: (path: string, context?: DesktopFileContext) => Promise<DesktopMarkdownFile>
   consumeMarkdownOpens?: () => Promise<DesktopMarkdownOpenEvent[]>
   onOpenMarkdownFile?: (listener: (payload: DesktopMarkdownOpenEvent) => void) => () => void
   onMenuCommand?: (listener: (commandId: string) => void) => () => void
   getPathForFile?: (file: File) => string
-  readMarkdown: (path: string) => Promise<{ path: string; name: string; content: string; modifiedAt: number }>
-  writeMarkdown: (path: string, content: string) => Promise<{ path: string; name: string; modifiedAt: number }>
-  saveMarkdownAs: (suggestedName: string, content: string) => Promise<{ path: string; name: string; modifiedAt: number } | null>
-  chooseAssetsDirectory: () => Promise<{ path: string; name: string } | null>
-  writeBinaryFile: (path: string, bytes: ArrayBuffer) => Promise<unknown>
-  readBinaryFile: (path: string) => Promise<ArrayBuffer>
+  readMarkdown: (path: string, context?: DesktopFileContext) => Promise<{ path: string; name: string; content: string; modifiedAt: number }>
+  writeMarkdown: (path: string, content: string, context?: DesktopFileContext) => Promise<{ path: string; name: string; modifiedAt: number }>
+  saveMarkdownAs: (suggestedName: string, content: string, context?: DesktopFileContext) => Promise<{ path: string; name: string; modifiedAt: number } | null>
+  chooseAssetsDirectory: (context?: DesktopFileContext) => Promise<{ path: string; name: string } | null>
+  writeBinaryFile: (path: string, bytes: ArrayBuffer, context?: DesktopFileContext) => Promise<unknown>
+  readBinaryFile: (path: string, context?: DesktopFileContext) => Promise<ArrayBuffer>
 }
 
 export function getDesktopShell(): DesktopShell | null {
@@ -36,36 +38,36 @@ export function getDesktopShell(): DesktopShell | null {
   return (window as Window & { desktopShell?: DesktopShell }).desktopShell ?? null
 }
 
-export function createDesktopFileHandle(path: string, name: string, desktop: DesktopShell): FileHandleLike {
+export function createDesktopFileHandle(path: string, name: string, desktop: DesktopShell, moduleId = 'workspace'): FileHandleLike {
   return {
     name,
     getFile: async () => {
-      const result = await desktop.readMarkdown(path)
+      const result = await desktop.readMarkdown(path, { moduleId })
       return new File([result.content], result.name, { lastModified: result.modifiedAt })
     },
     createWritable: async () => ({
       write: async (data) => {
         if (typeof data !== 'string') throw new Error('desktop Markdown writer expects text')
-        await desktop.writeMarkdown(path, data)
+        await desktop.writeMarkdown(path, data, { moduleId })
       },
       close: async () => {},
     }),
   }
 }
 
-export function createDesktopAssetsDirectory(path: string, name: string, desktop: DesktopShell): DirectoryHandleLike {
+export function createDesktopAssetsDirectory(path: string, name: string, desktop: DesktopShell, moduleId = 'workspace'): DirectoryHandleLike {
   return {
     name,
     getFileHandle: async (fileName) => ({
       name: fileName,
       getFile: async () => {
-        const bytes = await desktop.readBinaryFile(`${path}/${fileName}`)
+        const bytes = await desktop.readBinaryFile(`${path}/${fileName}`, { moduleId })
         return new File([bytes], fileName)
       },
       createWritable: async () => ({
         write: async (data) => {
           const bytes = data instanceof Blob ? await data.arrayBuffer() : new TextEncoder().encode(data).buffer as ArrayBuffer
-          await desktop.writeBinaryFile(`${path}/${fileName}`, bytes)
+          await desktop.writeBinaryFile(`${path}/${fileName}`, bytes, { moduleId })
         },
         close: async () => {},
       }),

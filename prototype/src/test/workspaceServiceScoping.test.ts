@@ -53,6 +53,28 @@ describe('module-scoped workspace services', () => {
     await expect(backing.getItem('new-key')).resolves.toBeNull()
   })
 
+
+  it('injects the module id into scoped file service operations', async () => {
+    const contexts: unknown[] = []
+    const base = services(memoryStorage())
+    base.files = {
+      openMarkdown: async (context) => { contexts.push(context); return { kind: 'cancelled' } },
+      writeMarkdown: async (_handle, _content, context) => { contexts.push(context); return { name: 'x.md', modifiedAt: null } },
+      saveMarkdownAs: async (_name, _content, context) => { contexts.push(context); return { kind: 'cancelled' } },
+      chooseAssetsDirectory: async (context) => { contexts.push(context); return { kind: 'cancelled' } },
+      openDroppedMarkdown: async (_file, context) => { contexts.push(context); return { kind: 'cancelled' } },
+      subscribeOpenMarkdownFile: (_listener, context) => { contexts.push(context); return () => {} },
+    }
+    const scoped = scopeWorkspaceServices(base, 'markdown', {
+      lifecycle: 'persistent',
+      requiredServices: ['files'],
+    })
+
+    await scoped.files.openMarkdown()
+    await scoped.files.chooseAssetsDirectory()
+    expect(contexts).toEqual([{ moduleId: 'markdown' }, { moduleId: 'markdown' }])
+  })
+
   it('omits services that are not required by the module contract', () => {
     const scoped = scopeWorkspaceServices(services(memoryStorage()), 'todo', {
       lifecycle: 'lazy',

@@ -21,13 +21,15 @@ export type ChooseAssetsDirectoryResult =
   | { kind: 'cancelled' }
   | { kind: 'unsupported' }
 
+export type WorkspaceFileContext = { moduleId?: string }
+
 export interface WorkspaceFileService {
-  openMarkdown: () => Promise<OpenMarkdownResult>
-  writeMarkdown: (handle: FileHandleLike, content: string) => Promise<{ name: string; modifiedAt: number | null }>
-  saveMarkdownAs: (suggestedName: string, content: string) => Promise<SaveMarkdownAsResult>
-  chooseAssetsDirectory: () => Promise<ChooseAssetsDirectoryResult>
-  openDroppedMarkdown: (file: File) => Promise<OpenMarkdownResult>
-  subscribeOpenMarkdownFile: (listener: (result: Extract<OpenMarkdownResult, { kind: 'opened' }>) => void) => () => void
+  openMarkdown: (context?: WorkspaceFileContext) => Promise<OpenMarkdownResult>
+  writeMarkdown: (handle: FileHandleLike, content: string, context?: WorkspaceFileContext) => Promise<{ name: string; modifiedAt: number | null }>
+  saveMarkdownAs: (suggestedName: string, content: string, context?: WorkspaceFileContext) => Promise<SaveMarkdownAsResult>
+  chooseAssetsDirectory: (context?: WorkspaceFileContext) => Promise<ChooseAssetsDirectoryResult>
+  openDroppedMarkdown: (file: File, context?: WorkspaceFileContext) => Promise<OpenMarkdownResult>
+  subscribeOpenMarkdownFile: (listener: (result: Extract<OpenMarkdownResult, { kind: 'opened' }>) => void, context?: WorkspaceFileContext) => () => void
 }
 
 type BrowserFilePickerWindow = Window & {
@@ -68,17 +70,17 @@ async function writeBrowserHandle(handle: FileHandleLike, content: string) {
 
 export function createWorkspaceFileService(): WorkspaceFileService {
   return {
-    openMarkdown: async () => {
+    openMarkdown: async (context) => {
       const desktop = getDesktopShell()
       if (desktop) {
-        const result = await desktop.openMarkdown()
+        const result = await desktop.openMarkdown(context)
         if (!result) return { kind: 'cancelled' }
         return {
           kind: 'opened',
           name: result.name,
           content: result.content,
           modifiedAt: result.modifiedAt,
-          handle: createDesktopFileHandle(result.path, result.name, desktop),
+          handle: createDesktopFileHandle(result.path, result.name, desktop, context?.moduleId),
         }
       }
 
@@ -107,16 +109,16 @@ export function createWorkspaceFileService(): WorkspaceFileService {
       return { name: handle.name ?? 'untitled.md', modifiedAt }
     },
 
-    saveMarkdownAs: async (suggestedName, content) => {
+    saveMarkdownAs: async (suggestedName, content, context) => {
       const desktop = getDesktopShell()
       if (desktop) {
-        const saved = await desktop.saveMarkdownAs(suggestedName, content)
+        const saved = await desktop.saveMarkdownAs(suggestedName, content, context)
         if (!saved) return { kind: 'cancelled' }
         return {
           kind: 'saved',
           name: saved.name,
           modifiedAt: saved.modifiedAt,
-          handle: createDesktopFileHandle(saved.path, saved.name, desktop),
+          handle: createDesktopFileHandle(saved.path, saved.name, desktop, context?.moduleId),
         }
       }
 
@@ -134,15 +136,15 @@ export function createWorkspaceFileService(): WorkspaceFileService {
       }
     },
 
-    chooseAssetsDirectory: async () => {
+    chooseAssetsDirectory: async (context) => {
       const desktop = getDesktopShell()
       if (desktop) {
-        const selected = await desktop.chooseAssetsDirectory()
+        const selected = await desktop.chooseAssetsDirectory(context)
         if (!selected) return { kind: 'cancelled' }
         return {
           kind: 'selected',
           name: selected.name,
-          directory: createDesktopAssetsDirectory(selected.path, selected.name, desktop),
+          directory: createDesktopAssetsDirectory(selected.path, selected.name, desktop, context?.moduleId),
         }
       }
 
@@ -157,18 +159,18 @@ export function createWorkspaceFileService(): WorkspaceFileService {
       }
     },
 
-    openDroppedMarkdown: async (file) => {
+    openDroppedMarkdown: async (file, context) => {
       const desktop = getDesktopShell()
       if (desktop?.getPathForFile && desktop.openMarkdownPath) {
         const filePath = desktop.getPathForFile(file)
         if (filePath) {
-          const result = await desktop.openMarkdownPath(filePath)
+          const result = await desktop.openMarkdownPath(filePath, context)
           return {
             kind: 'opened',
             name: result.name,
             content: result.content,
             modifiedAt: result.modifiedAt,
-            handle: createDesktopFileHandle(result.path, result.name, desktop),
+            handle: createDesktopFileHandle(result.path, result.name, desktop, context?.moduleId),
           }
         }
       }
@@ -182,7 +184,7 @@ export function createWorkspaceFileService(): WorkspaceFileService {
       }
     },
 
-    subscribeOpenMarkdownFile: (listener) => {
+    subscribeOpenMarkdownFile: (listener, context) => {
       const desktop = getDesktopShell()
       if (!desktop?.onOpenMarkdownFile || !desktop.consumeMarkdownOpens) return () => {}
 
@@ -195,7 +197,7 @@ export function createWorkspaceFileService(): WorkspaceFileService {
           name: payload.name,
           content: payload.content,
           modifiedAt: payload.modifiedAt,
-          handle: createDesktopFileHandle(payload.path, payload.name, desktop),
+          handle: createDesktopFileHandle(payload.path, payload.name, desktop, context?.moduleId),
         })
       }
 
