@@ -83,6 +83,19 @@ describe('spike document block structure', () => {
     expect(serializeSpikeDocument(doc)).toBe(markdown)
   })
 
+  it('spans inline emphasis across softbreak paragraph lines', () => {
+    const markdown = '**abc\ndef**'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+    const strongText: string[] = []
+    doc.descendants((node) => {
+      if (node.isText && node.marks.some((mark) => mark.type.name === 'strong')) strongText.push(node.text ?? '')
+      return true
+    })
+    expect(strongText).toEqual(['abc', 'def'])
+  })
+
   it('preserves an unclosed display math block as math lines', () => {
     const markdown = '$$\n\\alpha+\\beta\nstill math'
     const doc = spikeDocumentFromMarkdown(markdown)

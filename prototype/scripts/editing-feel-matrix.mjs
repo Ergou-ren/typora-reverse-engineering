@@ -400,6 +400,15 @@ try {
   await page.waitForTimeout(250)
   await record('multiple-blank-separators-preserve-source-and-arrow-into-following-paragraph', (state) => state.source === 'abc\n\n\nxdef', await hybridState())
 
+
+  await loadFixture('softbreak-inline-strong.md', '')
+  await clickHybridEnd()
+  await page.keyboard.type('**abc', { delay: 35 })
+  await page.keyboard.press('Shift+Enter')
+  await page.keyboard.type('def**', { delay: 35 })
+  await page.waitForTimeout(350)
+  await record('strong-inline-construct-spans-softbreak-lines', (state) => state.source === '**abc\ndef**' && state.strong >= 1, await hybridState())
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)

@@ -17,7 +17,7 @@ Machine-readable output: `evidence/editing-feel-matrix.json`.
 
 ## First baseline
 
-Current baseline: **49/49 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
+Current baseline: **50/50 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
 
 Passing coverage:
 
@@ -45,13 +45,13 @@ The first draft of the matrix accidentally read source mode before measuring hyb
 
 ## Implementation milestone — bracket/paren auto-pairing
 
-The token-authoritative editor now implements the default-profile R04 pairing behavior for square brackets and parentheses in non-raw-text contexts. Typing an opener inserts the pair and places the caret inside; typing the matching closer over an existing closer moves past it without duplicating source characters. Raw code/math lines are excluded. The compatibility matrix now passes **49/49** current cases.
+The token-authoritative editor now implements the default-profile R04 pairing behavior for square brackets and parentheses in non-raw-text contexts. Typing an opener inserts the pair and places the caret inside; typing the matching closer over an existing closer moves past it without duplicating source characters. Raw code/math lines are excluded. The compatibility matrix now passes **50/50** current cases.
 
 Remaining limitation: pairing is intentionally conservative and context-dependent only at block granularity. Selection wrapping and empty-pair deletion now have executable baseline coverage; exact Typora caret/selection restoration after wrapping, pairing before punctuation/word characters, escaped closers, and inline-code-span behavior still need additional probes and matrix rows.
 
 ## Implementation milestone — expanded R04/R05/R06 coverage
 
-The matrix now covers 49 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, interactive code/math fence creation, hidden-delimiter deletion, typed table creation, irregular-table projection/materialization, backward table navigation, soft line breaks in paragraphs/lists/quotes, structural undo boundaries, deletion caret restoration, emoji/subscript/superscript transformation, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
+The matrix now covers 50 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, interactive code/math fence creation, hidden-delimiter deletion, typed table creation, irregular-table projection/materialization, backward table navigation, soft line breaks in paragraphs/lists/quotes, structural undo boundaries, deletion caret restoration, emoji/subscript/superscript transformation, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
 
 Implemented fixes driven by the matrix:
 
@@ -82,3 +82,9 @@ Controlled Typora probes in `experiments/run_blank_line_probes.py` / `evidence/b
 The clone already follows this separator model because ordinary blank lines remain canonical suffix data rather than visible editable blocks. The matrix now locks the behavior with four cases: single/multi blank ArrowDown typing, Backspace paragraph joining, Enter boundary insertion, and exact preservation of multiple blank separators. Current matrix baseline: **49/49 pass**.
 
 Remaining unknown: Enter behavior around documents with three or more existing newline separators is nonlinear in Typora probes and should not yet be generalized into a simple “insert two newlines” rule. This edge needs a dedicated paragraph-model probe before further implementation.
+
+## Implementation milestone — softbreak-spanning inline constructs
+
+Inline tokenization now spans adjacent plain softbreak paragraph lines. A construct such as `**abc\ndef**` is tokenized once across the newline, while the newline itself remains represented by the canonical block suffix rather than an inline text character. The opening/closing delimiter atoms stay on their original physical lines, strong marks apply to both visual lines, and exact canonical serialization is preserved. Matrix coverage types the construct interactively through Shift+Enter and verifies source plus rendered strong content. Current matrix baseline: **50/50 pass**.
+
+Current scope: grouping is limited to adjacent plain paragraph lines without leading spaces and excludes setext-heading boundaries. List continuation lines, block quotes, table cells, and raw blocks still use line-local inline tokenization.

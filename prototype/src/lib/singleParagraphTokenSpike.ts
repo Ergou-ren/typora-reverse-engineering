@@ -4,7 +4,7 @@ import { Decoration, DecorationSet, EditorView } from '@milkdown/kit/prose/view'
 import { keymap } from '@milkdown/kit/prose/keymap'
 import { baseKeymap } from '@milkdown/kit/prose/commands'
 import { closeHistory, history, redo, undo } from '@milkdown/kit/prose/history'
-import { InlineTokenModel } from './inlineTokenModel'
+import { InlineTokenModel, type InlineUnit } from './inlineTokenModel'
 
 type ImageResolutionState = 'resolved' | 'missing' | 'unresolved' | 'external'
 
@@ -301,8 +301,7 @@ function marksForUnit(model: InlineTokenModel, unitConstructIds: string[]) {
   return marks
 }
 
-function inlineNodesFromMarkdown(markdown: string, idPrefix: string, referenceDestinations?: ReadonlyMap<string, string>) {
-  const model = new InlineTokenModel(markdown, idPrefix, referenceDestinations)
+function inlineNodesFromModelUnits(model: InlineTokenModel, units: InlineUnit[]) {
   const inlineNodes: ProseMirrorNode[] = []
   let pendingText = ''
   let pendingMarksKey = ''
@@ -316,7 +315,7 @@ function inlineNodesFromMarkdown(markdown: string, idPrefix: string, referenceDe
     pendingMarks = []
   }
 
-  for (const unit of model.units) {
+  for (const unit of units) {
     if (unit.visibleWhenCollapsed) {
       const marks = marksForUnit(model, unit.constructIds)
       const key = marks.map((mark) => `${mark.type.name}:${mark.attrs.constructId}`).join('|')
@@ -335,6 +334,25 @@ function inlineNodesFromMarkdown(markdown: string, idPrefix: string, referenceDe
   }
   flushText()
   return inlineNodes
+}
+
+function inlineNodesFromMarkdown(markdown: string, idPrefix: string, referenceDestinations?: ReadonlyMap<string, string>) {
+  const model = new InlineTokenModel(markdown, idPrefix, referenceDestinations)
+  return inlineNodesFromModelUnits(model, model.units)
+}
+
+function inlineNodeGroupsFromSoftMarkdownLines(lines: string[], idPrefix: string, referenceDestinations?: ReadonlyMap<string, string>) {
+  const model = new InlineTokenModel(lines.join('\n'), idPrefix, referenceDestinations)
+  const unitGroups: InlineUnit[][] = lines.map(() => [])
+  let lineIndex = 0
+  for (const unit of model.units) {
+    if (unit.char === '\n' && lineIndex < unitGroups.length - 1) {
+      lineIndex += 1
+      continue
+    }
+    unitGroups[lineIndex]?.push(unit)
+  }
+  return unitGroups.map((units) => inlineNodesFromModelUnits(model, units))
 }
 
 function tableCellNodesFromRow(source: string, lineSuffix: string, idPrefix: string, referenceDestinations?: ReadonlyMap<string, string>) {
@@ -730,6 +748,28 @@ export function spikeDocumentFromMarkdown(markdown: string) {
   const referenceDestinations = referenceDestinationsFromMarkdown(markdown)
   const blocks = splitSpikeLineBlocks(markdown)
   const tableLineIndexes = tableLineIndexesFromSources(blocks.map((lineBlock) => lineBlock.source))
+  const softInlineNodes = new Map<number, ProseMirrorNode[]>()
+  const eligibleSoftLine = (index: number) => {
+    const lineBlock = blocks[index]
+    if (!lineBlock || !lineBlock.source.trim() || /^ /.test(lineBlock.source)) return false
+    if (parseSpikeBlockSource(lineBlock.source).kind !== 'paragraph') return false
+    const nextLine = blocks[index + 1]
+    if (nextLine && lineBlock.suffix === '\n' && /^(=+|-+)[\t ]*$/.test(nextLine.source)) return false
+    return true
+  }
+  for (let index = 0; index < blocks.length; index += 1) {
+    if (!eligibleSoftLine(index)) continue
+    let end = index
+    while (blocks[end].suffix === '\n' && eligibleSoftLine(end + 1)) end += 1
+    if (end === index) continue
+    const groups = inlineNodeGroupsFromSoftMarkdownLines(
+      blocks.slice(index, end + 1).map((lineBlock) => lineBlock.source),
+      `p${index}-`,
+      referenceDestinations,
+    )
+    groups.forEach((nodes, groupIndex) => softInlineNodes.set(index + groupIndex, nodes))
+    index = end
+  }
   let inFence = false
   let inMath = false
   let inYaml = false
@@ -824,7 +864,9 @@ export function spikeDocumentFromMarkdown(markdown: string) {
       },
       block.kind === 'table-separator'
         ? inlineNodesFromTableRow(block.content, `p${index}-`, referenceDestinations)
-        : inlineNodesFromMarkdown(block.content, `p${index}-`, referenceDestinations),
+        : block.kind === 'paragraph' && softInlineNodes.has(index)
+          ? softInlineNodes.get(index)
+          : inlineNodesFromMarkdown(block.content, `p${index}-`, referenceDestinations),
     )
   })
 
