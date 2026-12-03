@@ -17,4 +17,8 @@ export const moduleRuntimeContracts: Partial<Record<WorkspaceModuleId, Workspace
     lifecycle: 'lazy',
     requiredServices: ['commands', 'terminal'],
   },
+  remote: {
+    lifecycle: 'lazy',
+    requiredServices: ['storage', 'commands', 'terminal'],
+  },
 }

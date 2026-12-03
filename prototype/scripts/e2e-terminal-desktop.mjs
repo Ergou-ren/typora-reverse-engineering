@@ -61,6 +61,17 @@ try {
   await page.keyboard.press('Enter')
   await waitForTerminalText(page, 'terminal exited')
   assert(true, 'desktop terminal exits cleanly')
+
+  await page.locator('.module-strip button', { hasText: 'Remote' }).click()
+  await page.waitForSelector('.remote-module', { timeout: 5_000 })
+  await page.locator('input[placeholder="Profile name"]').fill('loopback refused')
+  await page.locator('input[placeholder="Host"]').fill('127.0.0.1')
+  await page.locator('input[placeholder="Port"]').fill('1')
+  await page.locator('.remote-form button').click()
+  await page.locator('.remote-profiles button', { hasText: 'Connect' }).click()
+  await page.waitForSelector('.remote-session .xterm', { timeout: 10_000 })
+  await waitForTerminalText(page, 'Connection refused')
+  assert(true, 'remote module launches ssh through a desktop PTY')
   console.log('desktop terminal e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})

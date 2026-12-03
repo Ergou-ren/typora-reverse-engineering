@@ -250,3 +250,9 @@ Calendar is now a real lazy built-in module rather than a planned placeholder. I
 Terminal is now a first-party lazy built-in module. The renderer uses xterm.js only for terminal presentation; shell ownership stays in the Electron main process through a narrow IPC service. The main process uses `node-pty` so interactive shells receive a real pseudo-terminal rather than a pipe. `terminal:start`, `terminal:write`, and `terminal:kill` are the only exposed operations, and sessions are cleaned up when their owning renderer is destroyed or the app quits.
 
 Current limitations: terminal sessions are tied to the lazy module lifecycle, so switching away unmounts and terminates the shell; terminal dimensions are fixed at startup rather than synchronized with the visible xterm size; there are no workspace-aware working directories or multiple named sessions yet.
+
+## Remote module milestone
+
+Remote is now a first-party lazy built-in module. It manages SSH connection profiles in module-scoped workspace storage and can open an embedded SSH terminal through the same PTY service boundary used by the local Terminal module. SSH launches are structured (`host`, optional `username`, `port`, and `identityFile`) rather than interpolated shell command strings. Passwords are never stored; authentication remains interactive or delegated to the user's SSH agent/keychain.
+
+Current limitations: remote shells still terminate when the lazy module unmounts; remote file browsing/SFTP is not implemented; profiles are stored unencrypted and therefore should contain only non-secret connection metadata.

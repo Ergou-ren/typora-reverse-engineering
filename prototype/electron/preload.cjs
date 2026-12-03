@@ -23,7 +23,7 @@ contextBridge.exposeInMainWorld('desktopShell', {
   chooseAssetsDirectory: (context) => ipcRenderer.invoke('desktop:choose-assets-directory', context),
   writeBinaryFile: (path, bytes, context) => ipcRenderer.invoke('desktop:write-binary-file', path, bytes, context),
   readBinaryFile: (path, context) => ipcRenderer.invoke('desktop:read-binary-file', path, context),
-  terminalStart: () => ipcRenderer.invoke('terminal:start'),
+  terminalStart: (options) => ipcRenderer.invoke('terminal:start', options),
   terminalWrite: (id, data) => ipcRenderer.invoke('terminal:write', id, data),
   terminalKill: (id) => ipcRenderer.invoke('terminal:kill', id),
   onTerminalData: (id, listener) => {

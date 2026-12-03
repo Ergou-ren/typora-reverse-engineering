@@ -17,7 +17,10 @@ export type DesktopMarkdownOpenEvent = DesktopMarkdownFile & { id: number }
 
 export type DesktopFileContext = { moduleId?: string }
 
-export type DesktopTerminalSession = { id: string; cwd: string }
+export type DesktopTerminalSession = { id: string; cwd: string; label: string }
+export type DesktopTerminalStartOptions =
+  | { type?: 'local-shell' }
+  | { type: 'ssh'; host: string; username?: string; port?: number; identityFile?: string }
 
 export type DesktopShell = {
   shell: 'electron'
@@ -33,7 +36,7 @@ export type DesktopShell = {
   chooseAssetsDirectory: (context?: DesktopFileContext) => Promise<{ path: string; name: string } | null>
   writeBinaryFile: (path: string, bytes: ArrayBuffer, context?: DesktopFileContext) => Promise<unknown>
   readBinaryFile: (path: string, context?: DesktopFileContext) => Promise<ArrayBuffer>
-  terminalStart?: () => Promise<DesktopTerminalSession>
+  terminalStart?: (options?: DesktopTerminalStartOptions) => Promise<DesktopTerminalSession>
   terminalWrite?: (id: string, data: string) => Promise<boolean>
   terminalKill?: (id: string) => Promise<boolean>
   onTerminalData?: (id: string, listener: (data: string) => void) => () => void

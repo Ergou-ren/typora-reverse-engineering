@@ -97,11 +97,12 @@ export const workspaceModules: WorkspaceModuleDefinition[] = [
   {
     id: 'remote',
     title: 'Remote',
-    status: 'planned',
+    status: 'active',
     description: 'Remote connection and server access module',
     capabilities: ['ssh', 'remote-files', 'terminal-bridge'],
     commands: [
-      { id: 'remote.connect', title: 'Connect to remote host', status: 'planned', kind: 'service' },
+      { id: 'remote.connect', title: 'Connect to remote host', status: 'implemented', kind: 'service' },
+      { id: 'remote.disconnect', title: 'Disconnect remote host', status: 'implemented', kind: 'action' },
       { id: 'remote.openFiles', title: 'Open remote files', status: 'planned', kind: 'navigation' },
     ],
   },
@@ -145,7 +146,7 @@ export function validateWorkspaceModuleRegistry(
     if ((module.capabilities.includes('local-files') || module.capabilities.includes('assets')) && !contract.requiredServices.includes('files')) {
       errors.push(`${rendererId} uses file capabilities without requiring the files service`)
     }
-    if (module.capabilities.includes('shell') && !contract.requiredServices.includes('terminal')) {
+    if ((module.capabilities.includes('shell') || module.capabilities.includes('terminal-bridge')) && !contract.requiredServices.includes('terminal')) {
       errors.push(`${rendererId} uses shell capabilities without requiring the terminal service`)
     }
   }

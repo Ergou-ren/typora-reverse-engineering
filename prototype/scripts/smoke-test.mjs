@@ -88,6 +88,20 @@ try {
       await page.locator('.editor-column').isHidden(),
     'terminal module activates with a browser unsupported-shell fallback',
   )
+  await page.locator('.module-strip button', { hasText: 'Remote' }).click()
+  await page.waitForSelector('.remote-module', { timeout: 5_000 })
+  await page.locator('input[placeholder="Profile name"]').fill('example box')
+  await page.locator('input[placeholder="User"]').fill('devin')
+  await page.locator('input[placeholder="Host"]').fill('example.com')
+  await page.locator('.remote-form button').click()
+  assert(
+    await page.locator('.remote-profiles article').first().textContent().then((text) => text?.includes('devin@example.com')),
+    'remote module saves an SSH profile through scoped storage',
+  )
+  await page.locator('.remote-profiles button', { hasText: 'Connect' }).click()
+  await page.waitForSelector('.terminal-unsupported', { timeout: 5_000 })
+  assert(true, 'remote connect reaches the terminal-service browser fallback')
+
   await page.locator('.module-strip button', { hasText: 'Markdown' }).click()
   await page.waitForTimeout(150)
   assert(

@@ -1,8 +1,8 @@
-import { getDesktopShell, type DesktopTerminalSession } from './platformFileSystem'
+import { getDesktopShell, type DesktopTerminalSession, type DesktopTerminalStartOptions } from './platformFileSystem'
 
 export interface WorkspaceTerminalService {
   isAvailable: () => boolean
-  start: () => Promise<DesktopTerminalSession>
+  start: (options?: DesktopTerminalStartOptions) => Promise<DesktopTerminalSession>
   write: (id: string, data: string) => Promise<boolean>
   kill: (id: string) => Promise<boolean>
   onData: (id: string, listener: (data: string) => void) => () => void
@@ -16,10 +16,10 @@ function unavailable(): never {
 export function createWorkspaceTerminalService(): WorkspaceTerminalService {
   return {
     isAvailable: () => Boolean(getDesktopShell()?.terminalStart),
-    start: async () => {
+    start: async (options) => {
       const desktop = getDesktopShell()
       if (!desktop?.terminalStart) unavailable()
-      return desktop.terminalStart()
+      return desktop.terminalStart(options)
     },
     write: async (id, data) => {
       const desktop = getDesktopShell()

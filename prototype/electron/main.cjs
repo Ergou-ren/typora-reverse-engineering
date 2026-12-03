@@ -120,14 +120,44 @@ function killTerminalsForOwner(ownerId) {
   }
 }
 
-function startTerminalSession(event) {
+
+function validNetworkToken(value, allowColon = false) {
+  const pattern = allowColon ? /^[A-Za-z0-9._:-]+$/ : /^[A-Za-z0-9._-]+$/
+  return typeof value === 'string' && value.length > 0 && value.length <= 255 && pattern.test(value)
+}
+
+function terminalLaunch(options) {
+  if (!options || options.type === 'local-shell' || !options.type) {
+    const shell = terminalShell()
+    return { file: shell, args: ['-l'], label: shell }
+  }
+  if (options.type !== 'ssh') throw new Error(`unsupported terminal launch type: ${String(options.type)}`)
+  const host = String(options.host ?? '')
+  const username = options.username ? String(options.username) : ''
+  if (!validNetworkToken(host, true)) throw new Error('invalid ssh host')
+  if (username && !validNetworkToken(username)) throw new Error('invalid ssh username')
+  const args = ['-o', 'ServerAliveInterval=30']
+  if (options.port !== undefined && options.port !== null && String(options.port) !== '') {
+    const port = Number(options.port)
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('invalid ssh port')
+    args.push('-p', String(port))
+  }
+  if (options.identityFile) {
+    const identityFile = resolvePath(String(options.identityFile))
+    args.push('-i', identityFile)
+  }
+  args.push(username ? `${username}@${host}` : host)
+  return { file: 'ssh', args, label: args[args.length - 1] }
+}
+
+function startTerminalSession(event, options) {
   const cols = 132
   const rows = 30
-  const shell = terminalShell()
+  const launch = terminalLaunch(options)
   const cwd = os.homedir()
   const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' }
   ensurePtySpawnHelperExecutable()
-  const child = pty.spawn(shell, ['-l'], { name: 'xterm-256color', cols, rows, cwd, env })
+  const child = pty.spawn(launch.file, launch.args, { name: 'xterm-256color', cols, rows, cwd, env })
   const id = crypto.randomUUID()
   const ownerId = event.sender.id
   const send = (channel, payload) => {
@@ -148,7 +178,7 @@ function startTerminalSession(event) {
     send(`terminal:exit:${id}`, { id, code: exitCode })
     terminalSessions.delete(id)
   })
-  return { id, cwd }
+  return { id, cwd, label: launch.label }
 }
 
 function ensurePtySpawnHelperExecutable() {
@@ -281,7 +311,7 @@ ipcMain.handle('workspace-storage-remove', async (_event, key) => {
 })
 
 
-ipcMain.handle('terminal:start', async (event) => startTerminalSession(event))
+ipcMain.handle('terminal:start', async (event, options) => startTerminalSession(event, options))
 
 ipcMain.handle('terminal:write', async (_event, id, data) => {
   const session = terminalSessions.get(String(id))

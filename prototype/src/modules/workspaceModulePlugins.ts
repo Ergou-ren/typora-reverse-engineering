@@ -81,4 +81,10 @@ export const workspaceModulePluginRegistry = createWorkspaceModulePluginRegistry
     runtime: runtimeContract('terminal'),
     loadRenderer: async () => ({ default: (await import('./TerminalModule')).TerminalModule }),
   },
+  {
+    id: 'remote',
+    definition: moduleDefinition('remote'),
+    runtime: runtimeContract('remote'),
+    loadRenderer: async () => ({ default: (await import('./RemoteModule')).RemoteModule }),
+  },
 ])
