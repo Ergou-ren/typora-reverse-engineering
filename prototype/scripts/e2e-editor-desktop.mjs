@@ -23,6 +23,10 @@ const workspace = mkdtempSync(path.join(os.tmpdir(), 'workbench-editor-e2e-'))
 const userDataDir = mkdtempSync(path.join(os.tmpdir(), 'workbench-editor-profile-'))
 const markdownPath = path.join(workspace, 'editor.md')
 writeFileSync(markdownPath, 'initial\n', 'utf8')
+process.on('exit', () => {
+  rmSync(workspace, { recursive: true, force: true })
+  rmSync(userDataDir, { recursive: true, force: true })
+})
 const server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false } })
 await server.listen()
 const url = server.resolvedUrls?.local?.[0]
