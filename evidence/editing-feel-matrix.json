@@ -168,6 +168,48 @@
     }
   },
   {
+    "id": "backspace-inside-empty-autopair-deletes-both-delimiters",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "",
+      "text": "",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0
+    }
+  },
+  {
+    "id": "typing-open-bracket-wraps-selection",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "[abc]",
+      "text": "[abc]",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0
+    }
+  },
+  {
     "id": "local-caret-expands-active-inline-delimiters",
     "pass": true,
     "expected": "predicate",

@@ -98,6 +98,20 @@ try {
   await typeAndInspect('open-bracket-autopairs', '', '[', (state) => state.source === '[]')
   await typeAndInspect('open-paren-autopairs', '', '(', (state) => state.source === '()')
 
+  await loadFixture('empty-pair-delete.md', '')
+  await clickHybridEnd()
+  await page.keyboard.type('[', { delay: 35 })
+  await page.keyboard.press('Backspace')
+  await page.waitForTimeout(250)
+  await record('backspace-inside-empty-autopair-deletes-both-delimiters', (state) => state.source === '', await hybridState())
+
+  await loadFixture('selection-wrap.md', 'abc')
+  await hybridEditor().click()
+  await page.keyboard.press(`${modKey}+A`)
+  await page.keyboard.type('[', { delay: 35 })
+  await page.waitForTimeout(250)
+  await record('typing-open-bracket-wraps-selection', (state) => state.source === '[abc]', await hybridState())
+
   await loadFixture('active-expansion.md', 'aa **bb** cc')
   await hybridEditor().click()
   await page.evaluate(() => {

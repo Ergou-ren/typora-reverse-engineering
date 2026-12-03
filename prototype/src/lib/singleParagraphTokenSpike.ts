@@ -1459,10 +1459,16 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, to)))
         const parentBlock = view.state.selection.$from.parent
         const inRawTextBlock = parentBlock.attrs.kind === 'code-line' || parentBlock.attrs.kind === 'math-line' || parentBlock.attrs.kind === 'yaml-line'
-        if (!inRawTextBlock && start === end && (text === '[' || text === '(')) {
+        if (!inRawTextBlock && (text === '[' || text === '(')) {
+          const closer = text === '[' ? ']' : ')'
+          if (start !== end) {
+            const selected = source.slice(start, end)
+            replaceCanonicalRange(view, start, end, `${text}${selected}${closer}`, start + 1 + selected.length)
+            return true
+          }
           const next = source[start] ?? ''
           if (!next || /[\s.,;:!?)]/.test(next)) {
-            replaceCanonicalRange(view, start, end, text === '[' ? '[]' : '()', start + 1)
+            replaceCanonicalRange(view, start, end, `${text}${closer}`, start + 1)
             return true
           }
         }
@@ -1757,6 +1763,18 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         const source = getSource()
         let start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
         let end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+
+        if (start === end && event.key === 'Backspace' && view.state.selection.empty) {
+          const parentKind = view.state.selection.$from.parent.attrs.kind
+          const inRawTextBlock = parentKind === 'code-line' || parentKind === 'math-line' || parentKind === 'yaml-line'
+          if (!inRawTextBlock && start > 0 && start < source.length) {
+            const pair = `${source[start - 1]}${source[start]}`
+            if (pair === '[]' || pair === '()') {
+              replaceCanonicalRange(view, start - 1, start + 1, '')
+              return true
+            }
+          }
+        }
 
         if (start === end && event.key === 'Backspace' && view.state.selection.empty) {
           const { $from } = view.state.selection
