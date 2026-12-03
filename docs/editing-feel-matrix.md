@@ -235,3 +235,7 @@ Typora probes in `evidence/autopair-selection-probes.json` show that wrapping a 
 ## Implementation milestone — escaped closer overtype evidence
 
 Precise Typora caret probes in `evidence/autopair-escaped-closer-precise-probes.json` show that typing `]` or `)` immediately before an escaped literal closer still overtypes that closer rather than duplicating it. The clone already matched this behavior; executable matrix and desktop coverage now pin it down. Current matrix baseline: **249/249 pass**.
+
+## Implementation milestone — heading level shortcuts
+
+Typora probes in `evidence/heading-shortcut-probes.json` show that Cmd+1/2 converts the current plain paragraph to the corresponding ATX heading, changes an existing heading level, and repeating the same level is idempotent rather than toggling it off. The clone now implements Mod/Ctrl+1–6 for ordinary top-level paragraph/heading lines while excluding raw blocks and other structural blocks. Current matrix baseline: **253/253 pass**.

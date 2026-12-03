@@ -1775,6 +1775,27 @@ function mergeableStrikethroughRange(source: string, start: number, end: number)
   }
 }
 
+function headingShortcutReplacement(source: string, start: number, end: number, level: number) {
+  if (start !== end) return null
+  const lines = canonicalLines(source)
+  const lineIndex = canonicalLineIndexAt(lines, start)
+  const line = lines[lineIndex]
+  if (!line || start < line.start || start > line.end || isOffsetInsideRawTextBlock(source, Math.min(line.end, line.start + 1))) return null
+  const block = parseSpikeBlockSource(line.text)
+  if (block.kind !== 'paragraph' && block.kind !== 'heading') return null
+  const content = block.kind === 'heading' ? block.content : line.text
+  if (!content.trim()) return null
+  const prefix = `${'#'.repeat(level)} `
+  const nextText = `${prefix}${content}`
+  const delta = nextText.length - line.text.length
+  return {
+    start: line.start,
+    end: line.end,
+    text: nextText,
+    caret: Math.max(line.start + prefix.length, Math.min(line.end + delta, start + delta)),
+  }
+}
+
 function mergeableEmphasisRange(source: string, start: number, end: number) {
   const chunkInfo = inlineTokenChunkAt(source, start)
   if (!chunkInfo || end > chunkInfo.start + chunkInfo.text.length) return null
@@ -2781,6 +2802,16 @@ function createCanonicalTypingPlugin(
             selectCanonicalRange(view, start + 2, start + 2 + selected.length)
             rememberFormattingRedo(view, start + 2, start + 2 + selected.length)
           }
+          closeFormattingHistory(view)
+          return true
+        }
+        if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && /^[1-6]$/.test(event.key)) {
+          const source = getSource()
+          const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
+          const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+          const replacement = headingShortcutReplacement(source, start, end, Number(event.key))
+          if (!replacement) return true
+          replaceCanonicalRange(view, replacement.start, replacement.end, replacement.text, replacement.caret, true)
           closeFormattingHistory(view)
           return true
         }

@@ -1277,6 +1277,13 @@ try {
   await page.waitForTimeout(250)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'a\\]b', 'escaped bracket closer overtypes without duplicating')
 
+  await load('abc')
+  await hybrid.click()
+  await page.keyboard.press('Meta+2')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '## abc', 'Mod+2 converts paragraph to heading')
+  assertEqual(await hybrid.locator('h2').count(), 1, 'Mod+2 heading renders as h2')
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})

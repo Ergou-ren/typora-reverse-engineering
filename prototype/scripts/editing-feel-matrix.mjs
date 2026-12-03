@@ -2032,6 +2032,19 @@ try {
     await record(`escaped-${name}-closer-overtypes-without-duplicating`, (state) => state.source === source, await hybridState())
   }
 
+  for (const [name, initial, key, expected] of [
+    ['plain-to-h1', 'abc', '1', '# abc'],
+    ['plain-to-h2', 'abc', '2', '## abc'],
+    ['existing-h1-to-h2', '# abc', '2', '## abc'],
+    ['same-level-is-idempotent', '# abc', '1', '# abc'],
+  ]) {
+    await loadFixture(`heading-shortcut-${name}.md`, initial)
+    await clickHybridEnd()
+    await page.keyboard.press(`${modKey}+${key}`)
+    await page.waitForTimeout(280)
+    await record(`heading-shortcut-${name}`, (state) => state.source === expected, await hybridState())
+  }
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)
