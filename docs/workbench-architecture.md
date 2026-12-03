@@ -210,3 +210,19 @@ Built-in modules are now expressed as validated module plugins rather than only 
 - renderer activation wraps modules in `Suspense`, providing a concrete loading boundary for future external or heavier plugins.
 
 This is a baseline, not yet third-party plugin support. It does not yet discover plugin files from disk, verify signatures, sandbox untrusted code, support version negotiation, hot reload plugins, or isolate plugin execution in separate processes. Those features should build on this registry contract rather than bypass it.
+
+
+## Recursive tiling layout milestone
+
+The fixed two-pane workspace layout has been replaced by a validated binary tiling tree:
+
+- leaves own the active module for a pane;
+- split nodes recursively arrange children left/right or top/bottom;
+- every pane can be split again, non-root panes can be closed, and layout state persists under `workspace.shell.layout.v2`;
+- module activation deduplicates lazy modules by swapping rather than mounting duplicates;
+- the first leaf remains the persistent-module host and cannot be closed, preserving Markdown editor state while still allowing arbitrary tiling around it;
+- `Single` collapses the tree back to the persistent-host leaf.
+
+Unit coverage verifies recursive split/close behavior, invalid-tree rejection, duplicate activation, persistent pinning, and round-trip serialization. Browser smoke verifies split visibility, persistence across reload, and return to single-pane mode.
+
+Remaining layout limitations: pane sizes are equal and not yet user-resizable; drag/drop rearrangement and tabs within panes are not implemented; persistent modules still cannot move freely because that requires a stronger module-instance model.

@@ -1,22 +1,26 @@
-import { Suspense, useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { workspaceModules, type WorkspaceModuleId } from './lib/workspaceModules'
 import { moduleRenderers, type WorkspaceModuleRenderer } from './modules/moduleRenderers'
 import { WorkspaceModuleServicesProvider, WorkspaceServicesProvider, useWorkspaceServices } from './lib/workspaceServices'
 import { getDesktopShell } from './lib/platformFileSystem'
 import {
   activateModuleInLayout,
+  closeLeafInLayout,
   defaultWorkspaceLayout,
+  findLeaf,
+  firstLeaf,
   focusWorkspacePane,
   parseWorkspaceLayout,
   setWorkspaceLayoutMode,
-  type WorkspacePaneIndex,
+  splitLeafInLayout,
+  type WorkspaceLayoutNode,
 } from './lib/workspaceLayout'
 import './App.css'
 
 const workspaceModuleIds = workspaceModules.map((module) => module.id)
 const persistentRendererEntries = Object.entries(moduleRenderers).filter(([, renderer]) => renderer?.runtime.lifecycle === 'persistent') as Array<[WorkspaceModuleId, WorkspaceModuleRenderer]>
 const persistentModuleIds = persistentRendererEntries.map(([moduleId]) => moduleId)
-const LAYOUT_STORAGE_KEY = 'workspace.shell.layout.v1'
+const LAYOUT_STORAGE_KEY = 'workspace.shell.layout.v2'
 const LEGACY_ACTIVE_MODULE_KEY = 'workspace.shell.activeModule'
 
 function CommandPalette({ activeModule, onActivateModule, open, onClose }: {
@@ -71,14 +75,24 @@ function WorkbenchShell() {
   const [layout, setLayout] = useState(defaultWorkspaceLayout)
   const [layoutLoaded, setLayoutLoaded] = useState(false)
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
-  const activeModule = layout.panes[layout.focusedPane].activeModule
+  const focusedLeaf = findLeaf(layout.root, layout.focusedLeafId) ?? firstLeaf(layout.root)
+  const activeModule = focusedLeaf.activeModule
+  const rootFirstLeafId = firstLeaf(layout.root).id
 
   const activateModule = useCallback((moduleId: WorkspaceModuleId) => {
     setLayout((current) => activateModuleInLayout(current, moduleId, persistentModuleIds))
   }, [])
 
-  const focusPane = useCallback((paneIndex: WorkspacePaneIndex) => {
-    setLayout((current) => focusWorkspacePane(current, paneIndex))
+  const focusPane = useCallback((leafId: string) => {
+    setLayout((current) => focusWorkspacePane(current, leafId))
+  }, [])
+
+  const splitPane = useCallback((leafId: string, direction: 'columns' | 'rows') => {
+    setLayout((current) => splitLeafInLayout(current, leafId, direction, workspaceModuleIds))
+  }, [])
+
+  const closePane = useCallback((leafId: string) => {
+    setLayout((current) => closeLeafInLayout(current, leafId))
   }, [])
 
   useEffect(() => getDesktopShell()?.onMenuCommand?.((commandId) => {
@@ -88,23 +102,12 @@ function WorkbenchShell() {
 
   useEffect(() => {
     let cancelled = false
-    void Promise.all([
-      storage.getItem(LAYOUT_STORAGE_KEY),
-      storage.getItem(LEGACY_ACTIVE_MODULE_KEY),
-    ]).then(([serializedLayout, legacyActiveModule]) => {
+    void Promise.all([storage.getItem(LAYOUT_STORAGE_KEY), storage.getItem(LEGACY_ACTIVE_MODULE_KEY)]).then(([serializedLayout, legacyActiveModule]) => {
       if (cancelled) return
       const storedLayout = parseWorkspaceLayout(serializedLayout, workspaceModuleIds)
-      if (storedLayout) {
-        setLayout(storedLayout)
-      } else if (workspaceModuleIds.includes(legacyActiveModule as WorkspaceModuleId)) {
-        const active = legacyActiveModule as WorkspaceModuleId
-        setLayout({
-          ...defaultWorkspaceLayout,
-          panes: [
-            { activeModule: active },
-            { activeModule: active === 'markdown' ? 'todo' : 'markdown' },
-          ],
-        })
+      if (storedLayout) setLayout(storedLayout)
+      else if (workspaceModuleIds.includes(legacyActiveModule as WorkspaceModuleId)) {
+        setLayout({ root: { type: 'leaf', id: 'leaf-1', activeModule: legacyActiveModule as WorkspaceModuleId }, focusedLeafId: 'leaf-1' })
       }
     }).finally(() => {
       if (!cancelled) setLayoutLoaded(true)
@@ -128,15 +131,63 @@ function WorkbenchShell() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  const visiblePaneIndexes: WorkspacePaneIndex[] = layout.mode === 'split' ? [0, 1] : [0]
-  const gridStyle = {
-    gridTemplateAreas: layout.mode === 'single'
-      ? '"pane0"'
-      : layout.orientation === 'columns'
-        ? '"pane0 pane1"'
-        : '"pane0" "pane1"',
-    gridTemplateColumns: layout.mode === 'split' && layout.orientation === 'columns' ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)',
-    gridTemplateRows: layout.mode === 'split' && layout.orientation === 'rows' ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)',
+  const renderLeaf = (leaf: { id: string; activeModule: WorkspaceModuleId }) => {
+    const moduleDefinition = workspaceModules.find((module) => module.id === leaf.activeModule) ?? workspaceModules[0]
+    const renderer = moduleRenderers[leaf.activeModule]
+    const focused = layout.focusedLeafId === leaf.id
+    const isRootFirstLeaf = leaf.id === rootFirstLeafId
+    return (
+      <section key={leaf.id} className={focused ? 'workspace-pane focused' : 'workspace-pane'} onMouseDown={() => focusPane(leaf.id)}>
+        <header className="workspace-pane-header">
+          <strong>{moduleDefinition.title}</strong>
+          <span>{focused ? 'Focused' : 'Pane'}</span>
+          <button type="button" title="Split left/right" onClick={(event) => { event.stopPropagation(); splitPane(leaf.id, 'columns') }}>↔</button>
+          <button type="button" title="Split top/bottom" onClick={(event) => { event.stopPropagation(); splitPane(leaf.id, 'rows') }}>↕</button>
+          {isRootFirstLeaf ? null : <button type="button" title="Close pane" onClick={(event) => { event.stopPropagation(); closePane(leaf.id) }}>×</button>}
+        </header>
+        <div className="workspace-pane-content">
+          {isRootFirstLeaf ? persistentRendererEntries.map(([moduleId, persistentRenderer]) => {
+            const Component = persistentRenderer.component
+            const visible = leaf.activeModule === moduleId
+            return (
+              <div key={moduleId} className={visible ? 'persistent-module-surface' : 'persistent-module-surface module-inactive'}>
+                <WorkspaceModuleServicesProvider moduleId={moduleId} contract={persistentRenderer.runtime}>
+                  <Suspense fallback={<div className="module-loading">Loading module…</div>}>
+                    <Component />
+                  </Suspense>
+                </WorkspaceModuleServicesProvider>
+              </div>
+            )
+          }) : null}
+
+          {renderer && renderer.runtime.lifecycle !== 'persistent' ? (
+            <WorkspaceModuleServicesProvider moduleId={leaf.activeModule} contract={renderer.runtime}>
+              <Suspense fallback={<div className="module-loading">Loading module…</div>}>
+                <renderer.component />
+              </Suspense>
+            </WorkspaceModuleServicesProvider>
+          ) : null}
+
+          {!renderer || (renderer.runtime.lifecycle === 'persistent' && !isRootFirstLeaf) ? (
+            <div className="module-placeholder pane-placeholder">
+              <h2>{moduleDefinition.title}</h2>
+              <p>{moduleDefinition.description}</p>
+              <p className="muted">Planned capabilities: {moduleDefinition.capabilities.join(', ')}</p>
+            </div>
+          ) : null}
+        </div>
+      </section>
+    )
+  }
+
+  const renderNode = (node: WorkspaceLayoutNode): ReactNode => {
+    if (node.type === 'leaf') return renderLeaf(node)
+    return (
+      <div key={node.id} className={`tiling-node ${node.direction}`}>
+        {renderNode(node.children[0])}
+        {renderNode(node.children[1])}
+      </div>
+    )
   }
 
   return (
@@ -153,67 +204,16 @@ function WorkbenchShell() {
             {module.title}
           </button>
         ))}
-        <span className="layout-focus-label">Pane {layout.focusedPane + 1}</span>
+        <span className="layout-focus-label">Focused pane</span>
         <div className="layout-controls" aria-label="Workspace layout controls">
-          <button type="button" className={layout.mode === 'single' ? 'layout-control active' : 'layout-control'} onClick={() => setLayout((current) => setWorkspaceLayoutMode(current, 'single'))}>Single</button>
-          <button type="button" className={layout.mode === 'split' && layout.orientation === 'columns' ? 'layout-control active' : 'layout-control'} onClick={() => setLayout((current) => setWorkspaceLayoutMode(current, 'split', 'columns'))}>Split ↔</button>
-          <button type="button" className={layout.mode === 'split' && layout.orientation === 'rows' ? 'layout-control active' : 'layout-control'} onClick={() => setLayout((current) => setWorkspaceLayoutMode(current, 'split', 'rows'))}>Split ↕</button>
+          <button type="button" className="layout-control" onClick={() => setLayout((current) => setWorkspaceLayoutMode(current, 'single', 'columns', workspaceModuleIds))}>Single</button>
+          <button type="button" className="layout-control" onClick={() => splitPane(layout.focusedLeafId, 'columns')}>Split ↔</button>
+          <button type="button" className="layout-control" onClick={() => splitPane(layout.focusedLeafId, 'rows')}>Split ↕</button>
         </div>
       </nav>
 
-      <div className={`workspace-pane-grid ${layout.mode} ${layout.orientation}`} style={gridStyle}>
-        {visiblePaneIndexes.map((paneIndex) => {
-          const pane = layout.panes[paneIndex]
-          const moduleDefinition = workspaceModules.find((module) => module.id === pane.activeModule) ?? workspaceModules[0]
-          const renderer = moduleRenderers[pane.activeModule]
-          return (
-            <section
-              key={paneIndex}
-              className={layout.focusedPane === paneIndex ? 'workspace-pane focused' : 'workspace-pane'}
-              style={{ gridArea: `pane${paneIndex}` }}
-              onMouseDown={() => focusPane(paneIndex)}
-            >
-              <header className="workspace-pane-header">
-                <strong>{moduleDefinition.title}</strong>
-                <span>Pane {paneIndex + 1}</span>
-                {layout.mode === 'split' && paneIndex === 1 ? (
-                  <button type="button" title="Close secondary pane" onClick={(event) => { event.stopPropagation(); setLayout((current) => setWorkspaceLayoutMode(current, 'single')) }}>×</button>
-                ) : null}
-              </header>
-              <div className="workspace-pane-content">
-                {paneIndex === 0 ? persistentRendererEntries.map(([moduleId, persistentRenderer]) => {
-                  const Component = persistentRenderer.component
-                  const visible = pane.activeModule === moduleId
-                  return (
-                    <div key={moduleId} className={visible ? 'persistent-module-surface' : 'persistent-module-surface module-inactive'}>
-                      <WorkspaceModuleServicesProvider moduleId={moduleId} contract={persistentRenderer.runtime}>
-                        <Suspense fallback={<div className="module-loading">Loading module…</div>}>
-                          <Component />
-                        </Suspense>
-                      </WorkspaceModuleServicesProvider>
-                    </div>
-                  )
-                }) : null}
-
-                {renderer && renderer.runtime.lifecycle !== 'persistent' ? (
-                  <WorkspaceModuleServicesProvider moduleId={pane.activeModule} contract={renderer.runtime}>
-                    <Suspense fallback={<div className="module-loading">Loading module…</div>}>
-                      <renderer.component />
-                    </Suspense>
-                  </WorkspaceModuleServicesProvider>
-                ) : null}
-
-                {!renderer || (renderer.runtime.lifecycle === 'persistent' && paneIndex !== 0) ? (
-                  <div className="module-placeholder pane-placeholder">
-                    <h2>{moduleDefinition.title}</h2>
-                    <p>{moduleDefinition.description}</p>
-                    <p className="muted">Planned capabilities: {moduleDefinition.capabilities.join(', ')}</p>
-                  </div>
-                ) : null}
-              </div>
-            </section>
-          )
-        })}
+      <div className="workspace-pane-grid">
+        {renderNode(layout.root)}
       </div>
 
       <CommandPalette activeModule={activeModule} onActivateModule={activateModule} open={commandPaletteOpen} onClose={() => setCommandPaletteOpen(false)} />
