@@ -407,6 +407,21 @@
     "code": 0
   },
   {
+    "id": "paste-strikethrough-delimiter-run-lengths",
+    "strikethrough": 2,
+    "hiddenSyntaxNodes": 6,
+    "serialized": "~one~ and ~~two~~ ~~~literal~~~",
+    "position": "32",
+    "listGroups": 0,
+    "tables": 0,
+    "codeBlocks": 0,
+    "syntaxNodes": 6,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "paste-reference-link-and-definition",
     "links": 1,
     "hrefs": [

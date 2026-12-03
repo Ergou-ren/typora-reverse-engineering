@@ -157,6 +157,46 @@ describe('InlineTokenModel', () => {
     expect(model.serializeSource()).toBe('~~gone **bold** end~~')
   })
 
+  it('matches one-tilde and two-tilde strikethrough delimiter pairs', () => {
+    const model = new InlineTokenModel('~one~ and ~~two~~')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['strikethrough', 'strikethrough'])
+    expect(model.renderCollapsed()).toBe('one and two')
+    expect(model.serializeSource()).toBe('~one~ and ~~two~~')
+  })
+
+  it('rejects mismatched and three-or-more tilde strikethrough runs', () => {
+    expect(new InlineTokenModel('~~one~').constructs).toEqual([])
+    expect(new InlineTokenModel('~~~not~~~').constructs).toEqual([])
+    expect(new InlineTokenModel('~~one~').renderCollapsed()).toBe('~~one~')
+    expect(new InlineTokenModel('~~~not~~~').renderCollapsed()).toBe('~~~not~~~')
+  })
+
+  it('nests equal-length strikethrough delimiter pairs independently', () => {
+    const model = new InlineTokenModel('~outer ~~inner~~ outer~')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['strikethrough', 'strikethrough'])
+    expect(model.renderCollapsed()).toBe('outer inner outer')
+    expect(model.units.some((unit) => unit.constructIds.length === 2)).toBe(true)
+    expect(model.serializeSource()).toBe('~outer ~~inner~~ outer~')
+  })
+
+  it('does not use escaped tildes as strikethrough delimiters', () => {
+    const model = new InlineTokenModel('\\~not a strike~')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['escape'])
+    expect(model.renderCollapsed()).toBe('~not a strike~')
+    expect(model.serializeSource()).toBe('\\~not a strike~')
+  })
+
+  it('matches strikethrough delimiters across opaque link content', () => {
+    const model = new InlineTokenModel('~~[x](u)~~')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(expect.arrayContaining(['strikethrough', 'link']))
+    expect(model.renderCollapsed()).toBe('x')
+    expect(model.serializeSource()).toBe('~~[x](u)~~')
+  })
+
   it('models URI and email autolinks as link constructs with hidden angle brackets', () => {
     const uri = new InlineTokenModel('see <https://example.com/a?x=1>')
     const email = new InlineTokenModel('mail <user@example.com>')

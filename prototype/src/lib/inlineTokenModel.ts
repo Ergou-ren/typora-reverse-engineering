@@ -46,6 +46,12 @@ interface DelimiterRun {
   closeConsumed: number
 }
 
+interface StrikethroughRun {
+  start: number
+  length: number
+  matched: boolean
+}
+
 function isUnicodeWhitespace(char: string | null) {
   return char !== null && /\s/.test(char)
 }
@@ -95,6 +101,42 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
       found = text.indexOf(needle, found + 1)
     }
     return -1
+  }
+
+  function processStrikethrough(output: InlineUnit[], runs: StrikethroughRun[], inheritedIds: string[]) {
+    const unmatched: StrikethroughRun[] = []
+    for (const closer of runs) {
+      if (closer.length > 2) continue
+      let opener: StrikethroughRun | null = null
+      for (let index = unmatched.length - 1; index >= 0; index -= 1) {
+        const candidate = unmatched[index]
+        if (candidate.matched || candidate.length !== closer.length) continue
+        opener = candidate
+        break
+      }
+      if (!opener) {
+        unmatched.push(closer)
+        continue
+      }
+
+      const ids = createConstruct('strikethrough', inheritedIds)
+      const constructId = ids[ids.length - 1]
+      for (let offset = 0; offset < closer.length; offset += 1) {
+        const openingPosition = opener.start + offset
+        const closingPosition = closer.start + offset
+        output[openingPosition].visibleWhenCollapsed = false
+        output[openingPosition].constructIds = [...ids]
+        output[openingPosition].roles = ['open', 'syntax']
+        output[closingPosition].visibleWhenCollapsed = false
+        output[closingPosition].constructIds = [...ids]
+        output[closingPosition].roles = ['close', 'syntax']
+      }
+      for (let position = opener.start + opener.length; position < closer.start; position += 1) {
+        if (!output[position].constructIds.includes(constructId)) output[position].constructIds.push(constructId)
+      }
+      opener.matched = true
+      closer.matched = true
+    }
   }
 
   function processEmphasis(output: InlineUnit[], runs: DelimiterRun[], inheritedIds: string[]) {
@@ -153,6 +195,7 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
   function parseRange(start: number, end: number, inheritedIds: string[]): InlineUnit[] {
     const output: InlineUnit[] = []
     const delimiterRuns: DelimiterRun[] = []
+    const strikethroughRuns: StrikethroughRun[] = []
     let index = start
 
     while (index < end) {
@@ -162,18 +205,6 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
         pushVisibleText(output, source[index + 1], ids)
         index += 2
         continue
-      }
-
-      if (source.startsWith('~~', index)) {
-        const close = findBefore(source, '~~', index + 2, end)
-        if (close > index + 2) {
-          const ids = createConstruct('strikethrough', inheritedIds)
-          pushSyntax(output, '~~', ids, 'open')
-          output.push(...parseRange(index + 2, close, ids))
-          pushSyntax(output, '~~', ids, 'close')
-          index = close + 2
-          continue
-        }
       }
 
       if (source.startsWith('==', index)) {
@@ -361,6 +392,18 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
         }
       }
 
+      if (source[index] === '~') {
+        let runEnd = index + 1
+        while (runEnd < end && source[runEnd] === '~') runEnd += 1
+        const length = runEnd - index
+        strikethroughRuns.push({ start: output.length, length, matched: false })
+        for (let offset = 0; offset < length; offset += 1) {
+          output.push(makeUnit('~', true, inheritedIds, ['content']))
+        }
+        index = runEnd
+        continue
+      }
+
       if (source[index] === '*' || source[index] === '_') {
         const char = source[index] as '*' | '_'
         let runEnd = index + 1
@@ -401,7 +444,9 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
       index += 1
     }
 
-    return processEmphasis(output, delimiterRuns, inheritedIds)
+    processEmphasis(output, delimiterRuns, inheritedIds)
+    processStrikethrough(output, strikethroughRuns, inheritedIds)
+    return output
   }
 
   const parsedUnits = parseRange(0, source.length, [])

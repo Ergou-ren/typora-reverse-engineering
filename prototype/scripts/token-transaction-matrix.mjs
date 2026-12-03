@@ -340,6 +340,17 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('~one~ and ~~two~~ ~~~literal~~~'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-strikethrough-delimiter-run-lengths',
+    strikethrough: await count('del'),
+    hiddenSyntaxNodes: await count('.md-syntax-node'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('see [label][Docs Guide] now\n\n[docs guide]: https://example.com/docs'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(400)
