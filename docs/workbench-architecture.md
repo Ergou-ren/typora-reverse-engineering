@@ -226,3 +226,8 @@ The fixed two-pane workspace layout has been replaced by a validated binary tili
 Unit coverage verifies recursive split/close behavior, invalid-tree rejection, duplicate activation, persistent pinning, and round-trip serialization. Browser smoke verifies split visibility, persistence across reload, and return to single-pane mode.
 
 Remaining layout limitations: pane sizes are equal and not yet user-resizable; drag/drop rearrangement and tabs within panes are not implemented; persistent modules still cannot move freely because that requires a stronger module-instance model.
+
+
+## Plugin sandbox/host bridge baseline
+
+The security/trust design for external plugins is now documented in `docs/plugin-sandbox-host-bridge.md`. Key decision: external plugin UI should run in a sandboxed iframe or separate web contents and communicate only through a versioned host bridge mediated by a capability gateway. Manifests request capabilities; installation grants them; runtime enforcement checks grants. Built-in modules may remain in the trusted renderer initially, but third-party terminal/network/file plugins must not inherit that trust.
