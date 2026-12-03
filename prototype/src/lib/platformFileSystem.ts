@@ -1,5 +1,6 @@
 export type FileHandleLike = {
   name?: string
+  path?: string
   getFile?: () => Promise<File>
   createWritable: () => Promise<{
     write: (data: string | Blob) => Promise<void>
@@ -9,6 +10,7 @@ export type FileHandleLike = {
 
 export type DirectoryHandleLike = {
   name?: string
+  path?: string
   getFileHandle: (name: string, options?: { create?: boolean }) => Promise<FileHandleLike>
 }
 
@@ -52,6 +54,7 @@ export function getDesktopShell(): DesktopShell | null {
 export function createDesktopFileHandle(path: string, name: string, desktop: DesktopShell, moduleId = 'workspace'): FileHandleLike {
   return {
     name,
+    path,
     getFile: async () => {
       const result = await desktop.readMarkdown(path, { moduleId })
       return new File([result.content], result.name, { lastModified: result.modifiedAt })
@@ -69,6 +72,7 @@ export function createDesktopFileHandle(path: string, name: string, desktop: Des
 export function createDesktopAssetsDirectory(path: string, name: string, desktop: DesktopShell, moduleId = 'workspace'): DirectoryHandleLike {
   return {
     name,
+    path,
     getFileHandle: async (fileName) => ({
       name: fileName,
       getFile: async () => {

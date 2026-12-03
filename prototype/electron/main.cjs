@@ -61,6 +61,11 @@ async function grantDirectory(directoryPath, context) {
   grantsFor(grantedDirectories, moduleId).add(await canonicalizePath(directoryPath))
 }
 
+async function grantMarkdownAssetsDirectory(filePath, context) {
+  const normalized = await canonicalizePath(filePath)
+  await grantDirectory(path.join(path.dirname(normalized), 'assets'), context)
+}
+
 function isPathInside(filePath, directoryPath) {
   const relative = path.relative(directoryPath, filePath)
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
@@ -264,6 +269,7 @@ async function queueMarkdownOpen(filePath) {
   if (!isMarkdownPath(filePath)) return false
   try {
     await grantFile(filePath, { moduleId: 'markdown' })
+    await grantMarkdownAssetsDirectory(filePath, { moduleId: 'markdown' })
     const result = await readTextResult(filePath)
     const payload = { id: nextMarkdownOpenId++, ...result }
     pendingMarkdownOpens.set(payload.id, payload)
@@ -340,12 +346,14 @@ ipcMain.handle('desktop:open-markdown', async (event, context) => {
   })
   if (result.canceled || !result.filePaths[0]) return null
   await grantFile(result.filePaths[0], context)
+  await grantMarkdownAssetsDirectory(result.filePaths[0], context)
   return readTextResult(result.filePaths[0])
 })
 
 ipcMain.handle('desktop:open-markdown-path', async (_event, filePath, context) => {
   if (!isMarkdownPath(filePath)) throw new Error(`not a Markdown file: ${filePath}`)
   await grantFile(filePath, context)
+  await grantMarkdownAssetsDirectory(filePath, context)
   return readTextResult(filePath)
 })
 
@@ -374,6 +382,7 @@ ipcMain.handle('desktop:save-markdown-as', async (event, suggestedName, content,
   if (isMarkdownPath(normalized)) lastMarkdownDirectory = path.dirname(normalized)
   await atomicWriteFile(normalized, String(content))
   grantsFor(grantedFiles, normalizeModuleId(context)).add(normalized)
+  await grantMarkdownAssetsDirectory(normalized, context)
   const stat = await fs.stat(normalized)
   return { path: normalized, name: path.basename(normalized), modifiedAt: Math.floor(stat.mtimeMs) }
 })

@@ -6,7 +6,9 @@ import { TokenHybridEditor } from '../TokenHybridEditor'
 import { markImageResourceMissing, registerImageResource, setImageAssetPersister } from '../lib/singleParagraphTokenSpike'
 import { useWorkspaceServices } from '../lib/workspaceServices'
 import {
+  createDesktopAssetsDirectory,
   downloadText,
+  getDesktopShell,
   type DirectoryHandleLike,
   type FileHandleLike,
 } from '../lib/platformFileSystem'
@@ -154,6 +156,20 @@ export function MarkdownModule() {
     void resolveMarkdownImageResources(canonicalMarkdown)
   }, [assetsDirectoryName, canonicalMarkdown, documentKey, resolveMarkdownImageResources])
 
+  const configureAssetsDirectory = useCallback((directory: DirectoryHandleLike, name: string) => {
+    assetsDirectoryRef.current = directory
+    setAssetsDirectoryName(name)
+    setImageAssetPersister({
+      saveImage: async (file, path) => {
+        const imageHandle = await directory.getFileHandle(path.slice('assets/'.length), { create: true })
+        const writable = await imageHandle.createWritable()
+        await writable.write(file)
+        await writable.close()
+        setStatus(`saved image ${path}`)
+      },
+    })
+  }, [])
+
   const chooseAssetsDirectory = useCallback(async () => {
     try {
       const result = await files.chooseAssetsDirectory()
@@ -162,23 +178,13 @@ export function MarkdownModule() {
         return
       }
       if (result.kind !== 'selected') return
-      assetsDirectoryRef.current = result.directory
-      setAssetsDirectoryName(result.name)
-      setImageAssetPersister({
-        saveImage: async (file, path) => {
-          const imageHandle = await result.directory.getFileHandle(path.slice('assets/'.length), { create: true })
-          const writable = await imageHandle.createWritable()
-          await writable.write(file)
-          await writable.close()
-          setStatus(`saved image ${path}`)
-        },
-      })
+      configureAssetsDirectory(result.directory, result.name)
       await resolveMarkdownImageResources(canonicalMarkdown)
       setStatus(`using assets folder ${result.name}`)
     } catch (error) {
       setStatus(`assets folder failed: ${(error as Error).message}`)
     }
-  }, [canonicalMarkdown, files, resolveMarkdownImageResources])
+  }, [canonicalMarkdown, configureAssetsDirectory, files, resolveMarkdownImageResources])
 
   const rebaseCanonicalStore = useCallback(() => {
     const doc = hybridRef.current?.getDocument()
@@ -216,12 +222,21 @@ export function MarkdownModule() {
     setExternalFile(null)
     setFileName(name)
     setFileHandle(handle)
+    const desktop = getDesktopShell()
+    if (desktop && handle?.path) {
+      const documentDirectory = handle.path.replace(/\/[^/]*$/, '')
+      configureAssetsDirectory(createDesktopAssetsDirectory(`${documentDirectory}/assets`, 'assets', desktop, 'markdown'), 'document assets')
+    } else if (!handle) {
+      assetsDirectoryRef.current = null
+      setAssetsDirectoryName(null)
+      setImageAssetPersister(null)
+    }
     setCanonicalMarkdown(markdown)
     setSavedMarkdown(markdown)
     setModelJson(null)
     setDocumentKey((key) => key + 1)
     setStatus(`opened ${name}`)
-  }, [])
+  }, [configureAssetsDirectory])
 
   useEffect(() => files.subscribeOpenMarkdownFile((result) => {
     if (dirty && !window.confirm(`Discard unsaved changes in ${fileName}?`)) return

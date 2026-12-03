@@ -78,3 +78,11 @@ The image runtime now distinguishes four resource states: `resolved`, `missing`,
 The Markdown module scans direct image destinations and full/collapsed/shortcut reference-style image definitions through the selected assets directory. Percent-encoded paths are decoded for filesystem lookup while canonical Markdown destinations remain unchanged. Browser smoke coverage verifies an existing image, a missing image, and a reference-style image resolve to `resolved / missing / resolved` respectively after selecting the mocked assets folder.
 
 Remaining limitation: browser resolution still requires the user to select the assets directory explicitly; automatic document-relative filesystem resolution belongs in the desktop file-service adapter. Absolute local paths and `file://` URLs are not yet resolved through a native adapter.
+
+## Implementation milestone — desktop document-relative assets resolution
+
+In the Electron shell, opening or saving a Markdown document now implicitly grants access only to the sibling `assets/` directory beside that document, rather than the whole document directory. The Markdown module automatically uses that directory as the image assets adapter when a desktop file-backed document is loaded. Existing `assets/...` image references are therefore resolved without requiring the user to manually choose an assets folder, while paste/drop imports write into the same document-relative location.
+
+The browser prototype still requires an explicit assets-folder selection because browser file handles do not expose the containing directory of an opened Markdown file. Desktop end-to-end coverage (`npm run test:image-desktop`) opens a temporary document with one existing and one missing image and verifies automatic `resolved / missing` states.
+
+Security limitation: the automatic grant is limited to the conventional sibling `assets/` directory. Absolute image paths outside that directory remain unresolved unless a future explicit user action grants access.

@@ -16,7 +16,8 @@
     "app:dev": "VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .",
     "dist:mac": "npm run build && electron-builder --mac dir",
     "dist:mac:dmg": "npm run build && electron-builder --mac dmg",
-    "test:terminal-desktop": "node scripts/e2e-terminal-desktop.mjs"
+    "test:terminal-desktop": "node scripts/e2e-terminal-desktop.mjs",
+    "test:image-desktop": "node scripts/e2e-image-desktop.mjs"
   },
   "dependencies": {
     "@codemirror/lang-markdown": "^6.5.3",
@@ -81,7 +82,7 @@
         ]
       }
     },
-    "copyright": "Copyright © 2026 Ergou-ren",
+    "copyright": "Copyright \u00a9 2026 Ergou-ren",
     "fileAssociations": [
       {
         "ext": "md",
