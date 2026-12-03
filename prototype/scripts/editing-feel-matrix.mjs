@@ -624,6 +624,59 @@ try {
   await loadFixture('fenced-content-does-not-close-list-inline.md', '- **abc\n  ```\n  def**\n  ```')
   await record('fenced-content-does-not-close-inline-construct-across-block-boundary', (state) => state.source === '- **abc\n  ```\n  def**\n  ```' && state.strong === 0, await hybridState())
 
+  await loadFixture('table-br-visual-rendering.md', '| A |\n| --- |\n| x**ab<br />cd** |')
+  const brVisual = await page.evaluate(() => {
+    const editor = document.querySelector('.editor-column [data-testid=token-hybrid-editor] .ProseMirror')
+    const end = editor?.querySelector('[data-roles~="html-break-end"]')
+    const cell = Array.from(editor?.querySelectorAll('.token-spike-table-cell') ?? []).find((element) => element.textContent?.includes('ab') && element.textContent?.includes('cd'))
+    if (!editor || !end || !cell) return null
+    const texts = []
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT)
+    while (walker.nextNode()) {
+      if (walker.currentNode.textContent?.trim()) texts.push(walker.currentNode)
+    }
+    const rectFor = (node) => {
+      if (!node) return undefined
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      return range.getClientRects()[0]
+    }
+    const before = rectFor(texts.find((node) => node.textContent.includes('ab')))
+    const after = rectFor(texts.find((node) => node.textContent.includes('cd')))
+    return {
+      atoms: editor.querySelectorAll('[data-roles~="html-break"]').length,
+      pseudoDisplay: getComputedStyle(end, '::after').display,
+      beforeY: before?.y ?? 0,
+      afterY: after?.y ?? 0,
+    }
+  })
+  await record('table-br-renders-as-visual-line-break', (state) =>
+    state.source === '| A |\n| --- |\n| x**ab<br />cd** |'
+    && brVisual?.atoms === 6
+    && brVisual?.pseudoDisplay === 'block'
+    && brVisual.afterY > brVisual.beforeY, { ...(await hybridState()), brVisual })
+
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    let target = null
+    view.state.doc.descendants((node, pos) => {
+      if (target === null && node.type.name === 'mdSyntax' && node.attrs.roles.includes('html-break')) target = pos + 1
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, target)))
+    view.focus()
+  })
+  await page.waitForTimeout(250)
+  const brActive = await page.evaluate(() => {
+    const end = document.querySelector('[data-roles~="html-break-end"]')
+    return {
+      activeAtoms: document.querySelectorAll('[data-roles~="html-break"].md-syntax-active').length,
+      pseudoDisplay: end ? getComputedStyle(end, '::after').display : '',
+    }
+  })
+  await record('active-table-br-expands-source-without-visual-break', (actual) => actual.activeAtoms === 6 && actual.pseudoDisplay === 'none', brActive)
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)

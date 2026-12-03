@@ -1,0 +1,14 @@
+{
+  "table-br": {
+    "source": "| A |\n| --- |\n| x**ab<br />cd** |",
+    "html": "x<strong>ab<br />cd</strong>"
+  },
+  "table-br-no-space": {
+    "source": "| A |\n| --- |\n| x<br>y |",
+    "html": "x<br>y"
+  },
+  "plain-br": {
+    "source": "x<br />y",
+    "html": "x<br />y"
+  }
+}

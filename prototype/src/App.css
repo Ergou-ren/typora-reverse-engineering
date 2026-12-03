@@ -401,6 +401,15 @@ button.primary:hover {
   opacity: 0.78;
 }
 
+.md-syntax-node[data-roles~="html-break-end"]::after {
+  content: '';
+  display: block;
+}
+
+.md-syntax-node.md-syntax-active[data-roles~="html-break-end"]::after {
+  display: none;
+}
+
 .token-spike-state {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -179,6 +179,61 @@ try {
   await page.keyboard.type('cd**')
   assertEqual(await readSource(), '| A |\n| --- |\n| x**ab<br />cd** |', 'table Shift+Enter inserts br preserving inline strong')
 
+  await load('| A |\n| --- |\n| x**ab<br />cd** |')
+  const brVisual = await page.evaluate(() => {
+    const editor = document.querySelector('.editor-column [data-testid=token-hybrid-editor] .ProseMirror')
+    const end = editor?.querySelector('[data-roles~="html-break-end"]')
+    const cell = Array.from(editor?.querySelectorAll('.token-spike-table-cell') ?? []).find((element) => element.textContent?.includes('ab') && element.textContent?.includes('cd'))
+    if (!editor || !end || !cell) return null
+    const texts = []
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT)
+    while (walker.nextNode()) {
+      if (walker.currentNode.textContent?.trim()) texts.push(walker.currentNode)
+    }
+    const rectFor = (node) => {
+      if (!node) return null
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      return range.getClientRects()[0]
+    }
+    const before = rectFor(texts.find((node) => node.textContent.includes('ab')))
+    const after = rectFor(texts.find((node) => node.textContent.includes('cd')))
+    return {
+      atoms: editor.querySelectorAll('[data-roles~="html-break"]').length,
+      pseudoDisplay: getComputedStyle(end, '::after').display,
+      beforeY: before?.y ?? 0,
+      afterY: after?.y ?? 0,
+    }
+  })
+  if (!brVisual || brVisual.atoms !== 6 || brVisual.pseudoDisplay !== 'block' || brVisual.afterY <= brVisual.beforeY) {
+    throw new Error(`table br did not render as a visual line break: ${JSON.stringify(brVisual)}`)
+  }
+  console.log(`desktop editor: table br renders as visual line break: ${JSON.stringify(brVisual)}`)
+
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    let target = null
+    view.state.doc.descendants((node, pos) => {
+      if (target === null && node.type.name === 'mdSyntax' && node.attrs.roles.includes('html-break')) target = pos + 1
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, target)))
+    view.focus()
+  })
+  await page.waitForTimeout(250)
+  const brActive = await page.evaluate(() => {
+    const end = document.querySelector('[data-roles~="html-break-end"]')
+    return {
+      activeAtoms: document.querySelectorAll('[data-roles~="html-break"].md-syntax-active').length,
+      pseudoDisplay: end ? getComputedStyle(end, '::after').display : '',
+    }
+  })
+  if (brActive.activeAtoms !== 6 || brActive.pseudoDisplay !== 'none') {
+    throw new Error(`active table br did not expand source cleanly: ${JSON.stringify(brActive)}`)
+  }
+  console.log(`desktop editor: active table br expands source without visual break: ${JSON.stringify(brActive)}`)
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})

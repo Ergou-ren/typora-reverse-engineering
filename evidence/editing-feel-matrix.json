@@ -1857,9 +1857,9 @@
       "headings": 0,
       "listItems": 0,
       "quotes": 0,
-      "strong": 1,
+      "strong": 2,
       "links": 0,
-      "activeSyntax": 4,
+      "activeSyntax": 10,
       "footnoteReferences": 0,
       "emojis": 0,
       "subscripts": 0,
@@ -2027,7 +2027,7 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 0,
+      "activeSyntax": 6,
       "footnoteReferences": 0,
       "emojis": 0,
       "subscripts": 0,
@@ -2061,6 +2061,45 @@
       "tables": 0,
       "virtualTableCells": 0,
       "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "table-br-renders-as-visual-line-break",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "| A |\n| --- |\n| x**ab<br />cd** |",
+      "text": "A| --- |x**ab<br />cd**",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 2,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 1,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "brVisual": {
+        "atoms": 6,
+        "pseudoDisplay": "block",
+        "beforeY": 221.78125,
+        "afterY": 244.96875
+      }
+    }
+  },
+  {
+    "id": "active-table-br-expands-source-without-visual-break",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "activeAtoms": 6,
+      "pseudoDisplay": "none"
     }
   }
 ]

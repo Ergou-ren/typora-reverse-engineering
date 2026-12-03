@@ -17,7 +17,7 @@ Machine-readable output: `evidence/editing-feel-matrix.json`.
 
 ## First baseline
 
-Current baseline: **86/86 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
+Current baseline: **88/88 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
 
 Passing coverage:
 
@@ -51,7 +51,7 @@ Remaining limitation: pairing is intentionally conservative and context-dependen
 
 ## Implementation milestone — expanded R04/R05/R06 coverage
 
-The matrix now covers 86 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, interactive code/math fence creation, hidden-delimiter deletion, typed table creation, irregular-table projection/materialization, backward table navigation, soft line breaks in paragraphs/lists/quotes, structural undo boundaries, deletion caret restoration, emoji/subscript/superscript transformation, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
+The matrix now covers 88 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, interactive code/math fence creation, hidden-delimiter deletion, typed table creation, irregular-table projection/materialization, backward table navigation, soft line breaks in paragraphs/lists/quotes, structural undo boundaries, deletion caret restoration, emoji/subscript/superscript transformation, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
 
 Implemented fixes driven by the matrix:
 
@@ -101,6 +101,11 @@ Typora probes in `evidence/list-continuation-probes.json` show three list-contin
 
 
 
+
+
+## Implementation milestone — HTML break visual rendering
+
+Typora probes in `evidence/html-break-probes.json` confirm that `<br />` in both table cells and plain paragraphs is semantic inline HTML: Copy as HTML Code preserves it as a real `<br />`/`<br>` element inside rendered inline content. The clone now tokenizes `<br>`, `<br/>`, and `<br />` as hidden per-character `htmlBreak` syntax atoms rather than visible literal text. Inactive atoms render a visual line break through the final atom's decoration while preserving one logical cursor position per canonical character; when the caret activates the construct, the source characters expand and the visual break is suppressed. Inline code, math spans, image alt text, and footnote labels are excluded, escaped `\\<br />` is not tokenized, and strong/link constructs can span the break. Matrix and Electron desktop validation measure actual layout Y positions, not just DOM presence. Current matrix baseline: **88/88 pass**.
 
 ## Implementation milestone — container softbreak link and boundary hardening
 

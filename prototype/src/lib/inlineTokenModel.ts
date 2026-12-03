@@ -1,4 +1,4 @@
-export type InlineUnitRole = 'content' | 'open' | 'close' | 'label' | 'destination' | 'syntax'
+export type InlineUnitRole = 'content' | 'open' | 'close' | 'label' | 'destination' | 'syntax' | 'html-break' | 'html-break-end'
 
 export interface InlineUnit {
   char: string
@@ -9,7 +9,7 @@ export interface InlineUnit {
 
 export interface InlineConstructInfo {
   id: string
-  type: 'strong' | 'emphasis' | 'inlineCode' | 'mathInline' | 'link' | 'image' | 'strikethrough' | 'highlight' | 'footnoteReference' | 'emoji' | 'subscript' | 'superscript' | 'escape'
+  type: 'strong' | 'emphasis' | 'inlineCode' | 'mathInline' | 'link' | 'image' | 'strikethrough' | 'highlight' | 'footnoteReference' | 'emoji' | 'subscript' | 'superscript' | 'escape' | 'htmlBreak'
   destination?: string
 }
 
@@ -665,6 +665,25 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
   }
 
   const parsedUnits = parseRange(0, source.length, [])
+  const constructTypes = new Map(constructs.map((construct) => [construct.id, construct.type]))
+  const htmlBreakPattern = /<br[ \t]*\/?>/gi
+  const opaqueHtmlBreakConstructs = new Set(['inlineCode', 'mathInline', 'image', 'footnoteReference'])
+  for (const match of source.matchAll(htmlBreakPattern)) {
+    const start = match.index ?? 0
+    const text = match[0]
+    if (isEscaped(start)) continue
+    const rangeUnits = parsedUnits.slice(start, start + text.length)
+    if (rangeUnits.length !== text.length || rangeUnits.some((unit) => !unit.visibleWhenCollapsed)) continue
+    if (rangeUnits.some((unit) => unit.constructIds.some((id) => opaqueHtmlBreakConstructs.has(constructTypes.get(id) ?? '')))) continue
+    const ids = createConstruct('htmlBreak', [])
+    rangeUnits.forEach((unit, index) => {
+      unit.visibleWhenCollapsed = false
+      unit.constructIds.push(...ids)
+      unit.roles = index === rangeUnits.length - 1
+        ? ['syntax', 'html-break', 'html-break-end']
+        : ['syntax', 'html-break']
+    })
+  }
   const orderedIds: string[] = []
   for (const unit of parsedUnits) {
     for (const id of unit.constructIds) {

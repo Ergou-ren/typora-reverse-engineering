@@ -60,6 +60,54 @@ describe('InlineTokenModel', () => {
     expect(model.renderExpanded(model.activeConstructsAt(3))).toBe('a `bc` d')
   })
 
+  it('models HTML br markers as hidden logical syntax positions', () => {
+    const model = new InlineTokenModel('x<br />y')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['htmlBreak'])
+    expect(model.renderCollapsed()).toBe('xy')
+    expect(model.serializeSource()).toBe('x<br />y')
+    expect(model.units.filter((unit) => !unit.visibleWhenCollapsed)).toHaveLength(6)
+    expect(model.renderExpanded(model.activeConstructsAt(3))).toBe('x<br />y')
+    const compact = new InlineTokenModel('x<br>y')
+    expect(compact.constructs.map((construct) => construct.type)).toEqual(['htmlBreak'])
+    expect(compact.units.filter((unit) => !unit.visibleWhenCollapsed)).toHaveLength(4)
+    expect(new InlineTokenModel('x<br\n>y').constructs.map((construct) => construct.type)).not.toContain('htmlBreak')
+    expect(new InlineTokenModel('x\\<br />y').constructs.map((construct) => construct.type)).not.toContain('htmlBreak')
+    expect(new InlineTokenModel('x\\\\<br />y').constructs.map((construct) => construct.type)).toContain('htmlBreak')
+  })
+
+  it('does not tokenize HTML br markers inside inline code', () => {
+    const model = new InlineTokenModel('`<br />`')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['inlineCode'])
+    expect(model.renderCollapsed()).toBe('<br />')
+    expect(model.serializeSource()).toBe('`<br />`')
+  })
+
+  it('does not tokenize HTML br markers inside image alt text', () => {
+    const model = new InlineTokenModel('![x<br />y](u)')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['image'])
+    expect(model.renderCollapsed()).toBe('x<br />y')
+    expect(model.serializeSource()).toBe('![x<br />y](u)')
+  })
+
+  it('does not tokenize HTML br markers inside footnote labels', () => {
+    const model = new InlineTokenModel('[^x<br />y]')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['footnoteReference'])
+    expect(model.renderCollapsed()).toBe('x<br />y')
+    expect(model.serializeSource()).toBe('[^x<br />y]')
+  })
+
+  it('keeps strong active across an HTML br marker', () => {
+    const model = new InlineTokenModel('**ab<br />cd**')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(expect.arrayContaining(['strong', 'htmlBreak']))
+    expect(model.renderCollapsed()).toBe('abcd')
+    expect(model.serializeSource()).toBe('**ab<br />cd**')
+  })
+
   it('matches code spans by equal backtick-run length', () => {
     const model = new InlineTokenModel('``co`de`` and `x``')
 

@@ -116,7 +116,7 @@ describe('spike document block structure', () => {
       if (node.isText && node.marks.some((mark) => mark.type.name === 'strong')) strongText.push(node.text ?? '')
       return true
     })
-    expect(strongText.join('')).toBe('ab<br />cd')
+    expect(strongText.join('')).toBe('abcd')
   })
 
   it('parses consecutive quote markers as one nested quote prefix', () => {
