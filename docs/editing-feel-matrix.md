@@ -17,7 +17,7 @@ Machine-readable output: `evidence/editing-feel-matrix.json`.
 
 ## First baseline
 
-Current baseline: **42/42 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
+Current baseline: **45/45 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
 
 Passing coverage:
 
@@ -45,13 +45,13 @@ The first draft of the matrix accidentally read source mode before measuring hyb
 
 ## Implementation milestone — bracket/paren auto-pairing
 
-The token-authoritative editor now implements the default-profile R04 pairing behavior for square brackets and parentheses in non-raw-text contexts. Typing an opener inserts the pair and places the caret inside; typing the matching closer over an existing closer moves past it without duplicating source characters. Raw code/math lines are excluded. The compatibility matrix now passes **42/42** current cases.
+The token-authoritative editor now implements the default-profile R04 pairing behavior for square brackets and parentheses in non-raw-text contexts. Typing an opener inserts the pair and places the caret inside; typing the matching closer over an existing closer moves past it without duplicating source characters. Raw code/math lines are excluded. The compatibility matrix now passes **45/45** current cases.
 
 Remaining limitation: pairing is intentionally conservative and context-dependent only at block granularity. Selection wrapping and empty-pair deletion now have executable baseline coverage; exact Typora caret/selection restoration after wrapping, pairing before punctuation/word characters, escaped closers, and inline-code-span behavior still need additional probes and matrix rows.
 
 ## Implementation milestone — expanded R04/R05/R06 coverage
 
-The matrix now covers 42 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, interactive code/math fence creation, hidden-delimiter deletion, typed table creation, soft line breaks in paragraphs/lists/quotes, structural undo boundaries, deletion caret restoration, emoji/subscript/superscript transformation, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
+The matrix now covers 45 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, interactive code/math fence creation, hidden-delimiter deletion, typed table creation, irregular-table projection/materialization, backward table navigation, soft line breaks in paragraphs/lists/quotes, structural undo boundaries, deletion caret restoration, emoji/subscript/superscript transformation, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
 
 Implemented fixes driven by the matrix:
 

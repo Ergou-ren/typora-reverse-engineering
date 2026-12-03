@@ -57,6 +57,8 @@ async function hybridState(extra = {}) {
     codeBlocks: await hybridEditor().locator('.token-spike-code-block').count(),
     mathBlocks: await hybridEditor().locator('.token-spike-math-block').count(),
     tables: await hybridEditor().locator('.token-spike-table').count(),
+    virtualTableCells: await hybridEditor().locator('.token-spike-table-cell-virtual').count(),
+    overflowTableCells: await hybridEditor().locator('.token-spike-table-cell-overflow').count(),
   }
   return {
     source: await readSourceText(),
@@ -214,6 +216,22 @@ try {
   await page.keyboard.type('x', { delay: 35 })
   await page.waitForTimeout(350)
   await record('pipe-row-enter-creates-table-skeleton', (state) => state.source === '| A | B |\n| - | - |\n| x |  |' && state.tables === 1, await hybridState())
+
+  await loadFixture('table-irregular-projection.md', '| A | B |\n| - | - |\n| x |\n| y | z | extra |')
+  await page.waitForTimeout(300)
+  await record('irregular-table-projects-missing-and-extra-cells', (state) => state.source === '| A | B |\n| - | - |\n| x |\n| y | z | extra |' && state.tables === 1 && state.virtualTableCells === 1 && state.overflowTableCells === 1, await hybridState())
+
+  await hybridEditor().locator('.token-spike-table-row').nth(1).locator('.token-spike-table-cell').nth(0).click()
+  await page.keyboard.press('Tab')
+  await page.keyboard.type('y', { delay: 35 })
+  await page.waitForTimeout(300)
+  await record('typing-in-virtual-table-cell-materializes-missing-cell', (state) => state.source === '| A | B |\n| - | - |\n| x | y |\n| y | z | extra |', await hybridState())
+
+  await loadFixture('table-shift-tab-backward.md', '| A | B |\n| - | - |\n| x | y |')
+  await hybridEditor().locator('.token-spike-table-row').nth(1).locator('.token-spike-table-cell').nth(1).click()
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.type('q', { delay: 35 })
+  await record('shift-tab-moves-to-previous-table-cell-and-selects-content', (state) => state.source === '| A | B |\n| - | - |\n| q | y |', await hybridState())
 
   await loadFixture('undo-typing.md', 'abc')
   await clickHybridEnd()

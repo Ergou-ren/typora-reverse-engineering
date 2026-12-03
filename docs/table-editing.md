@@ -258,3 +258,27 @@ The caret is placed in the first body cell. Blank table cells now divide their p
 
 This intentionally implements the useful part of Typora's immediate first-row table transformation without copying the malformed multiline separator workflow observed in R04RT-17.
 
+
+## 17. Implementation milestone — irregular-row rectangular projection
+
+The token-authoritative prototype now projects irregular pipe-table rows into a rectangular visual table without rewriting the canonical source merely because the document was loaded. The header row defines the projected column count. Rows with fewer cells receive non-canonical `virtual` cells so the visual grid remains rectangular; rows with extra cells retain those cells as `overflow` nodes hidden from the visual projection while their source text remains intact.
+
+Missing cells are materialized only when the user edits or navigates into them. For example, loading:
+
+```markdown
+| A | B |
+| - | - |
+| x |
+| y | z | extra |
+```
+
+preserves that exact source while visually showing one empty second-column cell in the `x` row. Moving forward from `x` with Tab materializes the missing canonical cell; typing `y` produces:
+
+```markdown
+| A | B |
+| - | - |
+| x | y |
+| y | z | extra |
+```
+
+The matrix also now covers Shift+Tab moving backward to the previous cell and selecting its content for replacement. Remaining limitation: overflow cells are preserved in canonical source but not directly editable in the visual grid, and richer policies for exposing/deleting overflow content still need Typora probes.

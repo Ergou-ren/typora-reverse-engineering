@@ -153,8 +153,10 @@ export const spikeSchema = new Schema({
         trailing: { default: '' },
         suffix: { default: '' },
         cellIndex: { default: 0 },
+        virtual: { default: false },
+        overflow: { default: false },
       },
-      toDOM: (node) => ['span', { class: 'token-spike-table-cell', 'data-cell-index': node.attrs.cellIndex }, 0],
+      toDOM: (node) => ['span', { class: `token-spike-table-cell${node.attrs.virtual ? ' token-spike-table-cell-virtual' : ''}${node.attrs.overflow ? ' token-spike-table-cell-overflow' : ''}`, 'data-cell-index': node.attrs.cellIndex }, 0],
     },
     paragraph: {
       content: 'inline*',
@@ -696,6 +698,29 @@ function tableLineIndexesFromSources(sources: string[]) {
   return tableLines
 }
 
+function rectangularizedTableRow(row: ProseMirrorNode, columnCount: number) {
+  if (row.type.name !== 'tableRow' || !columnCount) return row
+  const children: ProseMirrorNode[] = []
+  row.forEach((cell) => children.push(cell))
+  const nextChildren = children.slice(0, columnCount).map((cell) => cell)
+  for (let index = 0; index < children.length; index += 1) {
+    const cell = children[index]
+    if (index < columnCount) {
+      nextChildren[index] = cell.attrs.overflow
+        ? spikeSchema.nodes.tableCell.create({ ...cell.attrs, overflow: false }, cell.content)
+        : cell
+    } else if (!cell.attrs.overflow) {
+      nextChildren.push(spikeSchema.nodes.tableCell.create({ ...cell.attrs, overflow: true }, cell.content))
+    } else {
+      nextChildren.push(cell)
+    }
+  }
+  for (let index = children.length; index < columnCount; index += 1) {
+    nextChildren.push(spikeSchema.nodes.tableCell.create({ prefix: '', trailing: '', suffix: '', cellIndex: index, virtual: true }, []))
+  }
+  return spikeSchema.nodes.tableRow.create(row.attrs, nextChildren)
+}
+
 function isSoftParagraphLine(lineBlock: { source: string } | null) {
   if (!lineBlock || !lineBlock.source.trim()) return false
   return parseSpikeBlockSource(lineBlock.source).kind === 'paragraph'
@@ -836,7 +861,10 @@ export function spikeDocumentFromMarkdown(markdown: string) {
 
   function flushTable() {
     if (!pendingTableRows.length) return
-    topLevelNodes.push(spikeSchema.nodes.table.create(null, pendingTableRows))
+    const firstRow = pendingTableRows.find((node) => node.type.name === 'tableRow')
+    const columnCount = firstRow?.childCount ?? 0
+    const rectangularRows = pendingTableRows.map((node) => rectangularizedTableRow(node, columnCount))
+    topLevelNodes.push(spikeSchema.nodes.table.create(null, rectangularRows))
     pendingTableRows = []
   }
 
@@ -1235,7 +1263,21 @@ function tableContextAt(source: string, sourceOffset: number) {
   const localOffset = Math.max(0, sourceOffset - lines[lineIndex].start)
   let cellIndex = cells.findIndex((cell) => localOffset >= Math.max(0, cell.start - 1) && localOffset <= cell.end + 1)
   if (cellIndex < 0) cellIndex = Math.max(0, Math.min(cells.length - 1, cells.findIndex((cell) => localOffset < cell.start)))
-  return { lines, lineIndex, rowIndexes, cells, cellIndex }
+  const headerLineIndex = rowIndexes[0]
+  const columnCount = tableCellRanges(lines[headerLineIndex].text).length
+  return { lines, lineIndex, rowIndexes, cells, cellIndex, columnCount }
+}
+
+function missingTableCellInsertion(line: CanonicalLine, targetCellIndex: number) {
+  const actualCellCount = tableCellRanges(line.text).length
+  if (targetCellIndex < actualCellCount) return null
+  const missingBefore = targetCellIndex - actualCellCount
+  const inserted = '  |'.repeat(missingBefore + 1)
+  return {
+    start: line.end,
+    text: inserted,
+    caret: line.end + missingBefore * 3 + 1,
+  }
 }
 
 function escapeUnescapedPipes(text: string) {
@@ -1526,6 +1568,25 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         const inputText = tableContext && !text.includes('\n') && text.includes('|')
           ? escapeUnescapedPipes(text)
           : text
+
+        if (start === end && view.state.selection.$from.parent.type.name === 'tableCell' && view.state.selection.$from.parent.attrs.virtual) {
+          const targetCellIndex = view.state.selection.$from.parent.attrs.cellIndex
+          const lines = canonicalLines(source)
+          const lineIndex = canonicalLineIndexAt(lines, start)
+          const line = lines[lineIndex]
+          if (line && isCanonicalTableLine(line.text)) {
+            const actualCellCount = tableCellRanges(line.text).length
+            if (targetCellIndex >= actualCellCount) {
+              const missingBefore = targetCellIndex - actualCellCount
+              const prefixCells = '  |'.repeat(missingBefore)
+              const inserted = `${prefixCells} ${inputText} |`
+              const caret = line.end + prefixCells.length + 1 + inputText.length
+              replaceCanonicalRange(view, line.end, line.end, inserted, caret, true)
+              return true
+            }
+          }
+        }
+
         const nextSource = `${source.slice(0, start)}${inputText}${source.slice(end)}`
 
         let hasInlineStructure = false
@@ -1654,19 +1715,28 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           }
 
           const currentRowOrder = context.rowIndexes.indexOf(context.lineIndex)
-          const columnCount = context.cells.length
+          const columnCount = context.columnCount
           let targetRowOrder = currentRowOrder
-          let targetCellIndex = context.cellIndex + 1
-          if (targetCellIndex >= columnCount) {
+          let targetCellIndex = context.cellIndex + (event.shiftKey ? -1 : 1)
+          if (!event.shiftKey && targetCellIndex >= columnCount) {
             targetCellIndex = 0
             targetRowOrder += 1
+          } else if (event.shiftKey && targetCellIndex < 0) {
+            targetCellIndex = columnCount - 1
+            targetRowOrder -= 1
           }
 
-          if (targetRowOrder < context.rowIndexes.length) {
+          if (targetRowOrder >= 0 && targetRowOrder < context.rowIndexes.length) {
             const targetLineIndex = context.rowIndexes[targetRowOrder]
             const targetLine = context.lines[targetLineIndex]
             const targetCells = tableCellRanges(targetLine.text)
-            const targetCell = targetCells[Math.min(targetCellIndex, targetCells.length - 1)]
+            if (targetCellIndex >= targetCells.length) {
+              const insertion = missingTableCellInsertion(targetLine, targetCellIndex)
+              if (!insertion) return true
+              replaceCanonicalRange(view, insertion.start, insertion.start, insertion.text, insertion.caret, true)
+              return true
+            }
+            const targetCell = targetCells[targetCellIndex]
             selectCanonicalRange(view, targetLine.start + targetCell.start, targetLine.start + targetCell.end)
             return true
           }
@@ -1690,7 +1760,13 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
               const targetLineIndex = tableContext.rowIndexes[currentRowOrder + 1]
               const targetLine = tableContext.lines[targetLineIndex]
               const targetCells = tableCellRanges(targetLine.text)
-              const targetCell = targetCells[Math.min(tableContext.cellIndex, targetCells.length - 1)]
+              if (tableContext.cellIndex >= targetCells.length) {
+                const insertion = missingTableCellInsertion(targetLine, tableContext.cellIndex)
+                if (!insertion) return true
+                replaceCanonicalRange(view, insertion.start, insertion.start, insertion.text, insertion.caret, true)
+                return true
+              }
+              const targetCell = targetCells[tableContext.cellIndex]
               selectCanonicalRange(view, targetLine.start + targetCell.start, targetLine.start + targetCell.end)
               return true
             }

@@ -697,6 +697,14 @@ button.primary:hover {
   border-bottom: 1px solid #d8d4cc;
 }
 
+.token-hybrid-editor .token-spike-table-cell-virtual {
+  background: color-mix(in srgb, transparent 96%, #7a7162);
+}
+
+.token-hybrid-editor .token-spike-table-cell-overflow {
+  display: none;
+}
+
 .token-hybrid-editor .token-spike-table-cell:last-child {
   border-right: 0;
 }
