@@ -18,6 +18,11 @@ export function PtyTerminal({ startOptions, onSession, onStatus }: {
   const sessionIdRef = useRef<string | null>(null)
   const [status, setStatus] = useState<PtyTerminalStatus>('starting')
   const [error, setError] = useState<string | null>(null)
+  const onSessionRef = useRef(onSession)
+
+  useEffect(() => {
+    onSessionRef.current = onSession
+  }, [onSession])
 
   useEffect(() => {
     onStatus?.(status)
@@ -77,14 +82,14 @@ export function PtyTerminal({ startOptions, onSession, onStatus }: {
           return
         }
         sessionIdRef.current = session.id
-        onSession?.(session.id)
+        onSessionRef.current?.(session.id)
         fitToHost()
         xterm.reset()
         xterm.writeln(`\x1b[90m${startOptions?.type === 'ssh' ? 'ssh' : 'integrated terminal'} session started: ${session.label}\x1b[0m`)
         cleanups.push(terminal.onData(session.id, (data) => xterm.write(data)))
         cleanups.push(terminal.onExit(session.id, ({ code }) => {
           sessionIdRef.current = null
-          onSession?.(null)
+          onSessionRef.current?.(null)
           setStatus('exited')
           xterm.writeln('')
           xterm.writeln(`\x1b[90mterminal exited${code === null ? '' : ` with code ${code}`}\x1b[0m`)
@@ -108,12 +113,12 @@ export function PtyTerminal({ startOptions, onSession, onStatus }: {
       for (const cleanup of cleanups.splice(0)) cleanup()
       const sessionId = sessionIdRef.current
       sessionIdRef.current = null
-      onSession?.(null)
+      onSessionRef.current?.(null)
       if (sessionId) void terminal.kill(sessionId).catch(() => false)
       xterm.dispose()
       xtermRef.current = null
     }
-  }, [onSession, startOptions, terminal])
+  }, [startOptions, terminal])
 
   return (
     <>

@@ -1423,3 +1423,65 @@ button.primary:hover {
 .sticky-module-surface {
   height: 100%;
 }
+
+
+.terminal-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.terminal-tabs {
+  background: #eeeeeb;
+  border-bottom: 1px solid #ddddda;
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  padding: 4px 8px 0;
+}
+
+.terminal-tabs button {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 5px 5px 0 0;
+  color: #555;
+  cursor: pointer;
+  display: flex;
+  font-size: 12px;
+  gap: 7px;
+  padding: 6px 9px;
+  white-space: nowrap;
+}
+
+.terminal-tabs button.active {
+  background: #111318;
+  border-color: #ddddda;
+  color: #f1f1f1;
+}
+
+.terminal-tabs button span {
+  border-radius: 3px;
+  color: inherit;
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0.65;
+  padding: 1px 3px;
+}
+
+.terminal-tabs button span:hover {
+  background: rgba(127, 127, 127, 0.25);
+  opacity: 1;
+}
+
+.terminal-session-stack,
+.terminal-tab-surface {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.terminal-tab-surface.module-inactive {
+  display: none;
+}

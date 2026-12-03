@@ -250,7 +250,7 @@ Calendar is now a real lazy built-in module rather than a planned placeholder. I
 
 Terminal is now a first-party sticky built-in module. The renderer uses xterm.js only for terminal presentation; shell ownership stays in the Electron main process through a narrow IPC service. The main process uses `node-pty` so interactive shells receive a real pseudo-terminal rather than a pipe. `terminal:start`, `terminal:write`, and `terminal:kill` are the only exposed operations, and sessions are cleaned up when their owning renderer is destroyed or the app quits.
 
-Current limitations: there are no multiple named terminal sessions yet. New local terminals use the most recently opened or saved Markdown document directory as their working directory, falling back to the user home directory; this is a main-process workspace-context heuristic rather than a full workspace/project model. Sticky terminal state survives normal module switching, but closing the owning pane or collapsing it away in the layout still destroys the renderer-owned session.
+Current limitations: terminal session tabs are renderer-owned and do not yet persist across app restarts. New local terminals use the most recently opened or saved Markdown document directory as their working directory, falling back to the user home directory; this is a main-process workspace-context heuristic rather than a full workspace/project model. Sticky terminal state survives normal module switching, but closing the owning pane or collapsing it away in the layout still destroys the renderer-owned session.
 
 ## Remote module milestone
 
@@ -274,3 +274,10 @@ Terminal and Remote PTYs now synchronize their dimensions with the rendered xter
 ## Markdown-aware terminal working-directory milestone
 
 The Electron main process now tracks the directory of the most recently opened or saved Markdown document and uses it as the default working directory for newly started local terminal sessions. This is intentionally small cross-module integration: Markdown does not call into Terminal, and Terminal does not read Markdown state. The desktop shell owns the workspace-context heuristic at the process boundary. Existing terminal sessions keep their original working directory; restarting or creating a session after opening another document picks up the newer context.
+
+
+## Multiple terminal session milestone
+
+The Terminal module now supports multiple concurrent local shell sessions behind terminal tabs. Each tab owns an independent PTY through the same main-process terminal service; inactive tabs remain mounted-but-hidden inside the sticky Terminal module, so shell scrollback, working directory, and running programs survive both tab switching and workspace module switching. `terminal.start` now means “create a new shell session”, while `terminal.runCommand` targets the active tab. Closing a tab explicitly terminates only that session; closing the final tab restarts a fresh shell.
+
+Current limitations: tabs have generated names rather than user-editable names, session ordering is fixed, and terminal sessions do not persist across application restarts.
