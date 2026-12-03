@@ -17,7 +17,7 @@ Machine-readable output: `evidence/editing-feel-matrix.json`.
 
 ## First baseline
 
-Initial corrected baseline: **11/14 pass**.
+Current baseline: **14/14 pass**. The first corrected baseline was 11/14 before bracket/paren auto-pairing was implemented.
 
 Passing coverage:
 
@@ -29,14 +29,22 @@ Passing coverage:
 6. Paste is one undo unit.
 7. Hybrid→source→hybrid mode switching alone does not create an undo step.
 
-Initial failures:
+Initially failing cases now covered:
 
-| Case | Typora evidence | Baseline behavior |
-|---|---|---|
-| `open-bracket-autopairs` | default profile pairs `[` as `[]` | inserts only `[` |
-| `open-paren-autopairs` | default profile pairs `(` as `()` | inserts only `(` |
-| `source-edit-undoable-after-returning-hybrid` | source edit participates in global hybrid undo after return | undo after return does not remove the source edit |
+| Case | Implemented behavior |
+|---|---|
+| `open-bracket-autopairs` | typing `[` inserts `[]` and places the caret inside in appropriate non-raw-text contexts |
+| `open-paren-autopairs` | typing `(` inserts `()` and places the caret inside in appropriate non-raw-text contexts |
+| `source-edit-undoable-after-returning-hybrid` | the current matrix passes this case; broader alternating source/hybrid undo sequences still need dedicated coverage |
+
+Closing `]`/`)` overtype an existing auto-inserted closer instead of duplicating it, so typed link syntax such as `[x](u)` remains canonical.
 
 ## Methodological note
 
 The first draft of the matrix accidentally read source mode before measuring hybrid visual state. Because returning to hybrid correctly reparses canonical Markdown, that measurement order itself transformed headings and contaminated results. The matrix now captures hybrid visual state before entering source mode. This is an important testing rule for hybrid editors: observation through mode switching can mutate the timing-sensitive state being measured.
+
+## Implementation milestone — bracket/paren auto-pairing
+
+The token-authoritative editor now implements the default-profile R04 pairing behavior for square brackets and parentheses in non-raw-text contexts. Typing an opener inserts the pair and places the caret inside; typing the matching closer over an existing closer moves past it without duplicating source characters. Raw code/math lines are excluded. The compatibility matrix now passes **14/14** initial cases.
+
+Remaining limitation: pairing is intentionally conservative and context-dependent only at block granularity. Exact Typora behavior for selection wrapping, pairing before punctuation/word characters, escaped closers, inline-code spans, and deletion of empty pairs still needs additional probes and matrix rows.

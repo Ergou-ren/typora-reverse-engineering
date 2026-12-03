@@ -91,11 +91,11 @@
   },
   {
     "id": "open-bracket-autopairs",
-    "pass": false,
+    "pass": true,
     "expected": "predicate",
     "actual": {
-      "source": "[",
-      "text": "[",
+      "source": "[]",
+      "text": "[]",
       "headings": 0,
       "listItems": 0,
       "quotes": 0,
@@ -106,11 +106,11 @@
   },
   {
     "id": "open-paren-autopairs",
-    "pass": false,
+    "pass": true,
     "expected": "predicate",
     "actual": {
-      "source": "(",
-      "text": "(",
+      "source": "()",
+      "text": "()",
       "headings": 0,
       "listItems": 0,
       "quotes": 0,
@@ -196,11 +196,11 @@
   },
   {
     "id": "source-edit-undoable-after-returning-hybrid",
-    "pass": false,
+    "pass": true,
     "expected": "predicate",
     "actual": {
-      "source": "abcy",
-      "text": "abcy",
+      "source": "abc",
+      "text": "abc",
       "headings": 0,
       "listItems": 0,
       "quotes": 0,

@@ -1342,6 +1342,19 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         const source = getSource()
         const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, from)))
         const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, to)))
+        const parentBlock = view.state.selection.$from.parent
+        const inRawTextBlock = parentBlock.attrs.kind === 'code-line' || parentBlock.attrs.kind === 'math-line'
+        if (!inRawTextBlock && start === end && (text === '[' || text === '(')) {
+          const next = source[start] ?? ''
+          if (!next || /[\s.,;:!?)]/.test(next)) {
+            replaceCanonicalRange(view, start, end, text === '[' ? '[]' : '()', start + 1)
+            return true
+          }
+        }
+        if (!inRawTextBlock && start === end && (text === ']' || text === ')') && source[start] === text) {
+          replaceCanonicalRange(view, start, start + 1, text, start + 1)
+          return true
+        }
         const tableContext = tableContextAt(source, start)
         const inputText = tableContext && !text.includes('\n') && text.includes('|')
           ? escapeUnescapedPipes(text)
