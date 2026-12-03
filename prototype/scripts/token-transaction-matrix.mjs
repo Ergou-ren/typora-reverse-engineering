@@ -306,6 +306,18 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('_under_ __strong__ ***both*** *[x](u)* a_b_c'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-delimiter-run-flanking-nesting',
+    strong: await count('strong'),
+    emphasis: await count('em'),
+    links: await count('a'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('a ~~gone~~ b ==marked== c'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(400)

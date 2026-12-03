@@ -364,6 +364,19 @@
     "code": 0
   },
   {
+    "id": "paste-delimiter-run-flanking-nesting",
+    "strong": 2,
+    "emphasis": 3,
+    "links": 1,
+    "serialized": "_under_ __strong__ ***both*** *[x](u)* a_b_c",
+    "position": "45",
+    "listGroups": 0,
+    "tables": 0,
+    "codeBlocks": 0,
+    "syntaxNodes": 19,
+    "code": 0
+  },
+  {
     "id": "paste-strikethrough-highlight-inline-tokens",
     "strikethrough": 1,
     "highlight": 1,

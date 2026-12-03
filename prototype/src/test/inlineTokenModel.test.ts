@@ -63,18 +63,50 @@ describe('InlineTokenModel', () => {
   it('represents nested emphasis inside strong with inherited construct identity', () => {
     const model = new InlineTokenModel('**bold *it* end**')
 
-    expect(model.constructs.map((construct) => construct.type)).toEqual(['strong', 'emphasis'])
+    expect(model.constructs.map((construct) => construct.type)).toEqual(expect.arrayContaining(['strong', 'emphasis']))
     expect(model.renderCollapsed()).toBe('bold it end')
     expect(model.units.filter((unit) => !unit.visibleWhenCollapsed)).toHaveLength(6)
     expect(model.units.some((unit) => unit.constructIds.length === 2)).toBe(true)
     expect(model.serializeSource()).toBe('**bold *it* end**')
   })
 
-  it('does not treat the second star of a strong opener as an emphasis opener', () => {
+  it('uses one delimiter from a longer run when the closer is shorter', () => {
     const model = new InlineTokenModel('**xy*')
 
-    expect(model.constructs).toEqual([])
-    expect(model.renderCollapsed()).toBe('**xy*')
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['emphasis'])
+    expect(model.renderCollapsed()).toBe('*xy')
+    expect(model.serializeSource()).toBe('**xy*')
+  })
+
+  it('applies underscore intraword flanking restrictions', () => {
+    expect(new InlineTokenModel('a_b_c').constructs).toEqual([])
+    expect(new InlineTokenModel('foo_bar_').constructs).toEqual([])
+    expect(new InlineTokenModel('_bar_').constructs.map((construct) => construct.type)).toEqual(['emphasis'])
+  })
+
+  it('allows star emphasis at an intraword word boundary', () => {
+    const model = new InlineTokenModel('foo*bar*')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['emphasis'])
+    expect(model.renderCollapsed()).toBe('foobar')
+    expect(model.serializeSource()).toBe('foo*bar*')
+  })
+
+  it('nests strong and emphasis for triple delimiter runs', () => {
+    const model = new InlineTokenModel('***both***')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(expect.arrayContaining(['strong', 'emphasis']))
+    expect(model.renderCollapsed()).toBe('both')
+    expect(model.units.filter((unit) => !unit.visibleWhenCollapsed)).toHaveLength(6)
+    expect(model.units.some((unit) => unit.constructIds.length === 2)).toBe(true)
+  })
+
+  it('matches emphasis delimiters across opaque link content', () => {
+    const model = new InlineTokenModel('*[x](u)*')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(expect.arrayContaining(['emphasis', 'link']))
+    expect(model.renderCollapsed()).toBe('x')
+    expect(model.serializeSource()).toBe('*[x](u)*')
   })
 
   it('treats malformed inline syntax as ordinary visible text', () => {

@@ -35,8 +35,32 @@ function makeUnit(
   return { char, visibleWhenCollapsed, constructIds: [...constructIds], roles: [...roles] }
 }
 
+interface DelimiterRun {
+  start: number
+  length: number
+  char: '*' | '_'
+  canOpen: boolean
+  canClose: boolean
+  openRemaining: number
+  closeRemaining: number
+  closeConsumed: number
+}
+
+function isUnicodeWhitespace(char: string | null) {
+  return char !== null && /\s/.test(char)
+}
+
+function isUnicodePunctuation(char: string | null) {
+  return char !== null && /\p{P}/u.test(char)
+}
+
+function delimiterRunLengthsCompatible(openLength: number, closeLength: number) {
+  const openMultiple = openLength % 3 === 0
+  const closeMultiple = closeLength % 3 === 0
+  return openMultiple === closeMultiple || (openLength + closeLength) % 3 !== 0
+}
+
 export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceDestinations: ReadonlyMap<string, string> = new Map()): InlineTokenization {
-  const units: InlineUnit[] = []
   const constructs: InlineConstructInfo[] = []
   let nextConstructId = 1
 
@@ -46,12 +70,12 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
     return [...inheritedIds, id]
   }
 
-  function pushSyntax(text: string, constructIds: string[], role: InlineUnitRole) {
-    for (const char of text) units.push(makeUnit(char, false, constructIds, [role, 'syntax']))
+  function pushSyntax(output: InlineUnit[], text: string, constructIds: string[], role: InlineUnitRole) {
+    for (const char of text) output.push(makeUnit(char, false, constructIds, [role, 'syntax']))
   }
 
-  function pushVisibleText(text: string, constructIds: string[], role: InlineUnitRole = 'content') {
-    for (const char of text) units.push(makeUnit(char, true, constructIds, [role]))
+  function pushVisibleText(output: InlineUnit[], text: string, constructIds: string[], role: InlineUnitRole = 'content') {
+    for (const char of text) output.push(makeUnit(char, true, constructIds, [role]))
   }
 
   function isEscaped(position: number) {
@@ -73,13 +97,69 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
     return -1
   }
 
-  function parseRange(start: number, end: number, inheritedIds: string[]) {
+  function processEmphasis(output: InlineUnit[], runs: DelimiterRun[], inheritedIds: string[]) {
+    for (let closerIndex = 0; closerIndex < runs.length; closerIndex += 1) {
+      const closer = runs[closerIndex]
+      if (!closer.canClose) continue
+
+      while (closer.closeRemaining > 0) {
+        let opener: DelimiterRun | null = null
+        for (let openerIndex = closerIndex - 1; openerIndex >= 0; openerIndex -= 1) {
+          const candidate = runs[openerIndex]
+          if (candidate.char !== closer.char || !candidate.canOpen || !candidate.openRemaining) continue
+          if (!delimiterRunLengthsCompatible(candidate.openRemaining, closer.closeRemaining)) continue
+          opener = candidate
+          break
+        }
+        if (!opener) break
+
+        const use = opener.openRemaining >= 2 && closer.closeRemaining >= 2 ? 2 : 1
+        const ids = createConstruct(use === 2 ? 'strong' : 'emphasis', inheritedIds)
+        const constructId = ids[ids.length - 1]
+        const openingPositions = Array.from(
+          { length: use },
+          (_, offset) => opener.start + opener.openRemaining - use + offset,
+        )
+        const closingPositions = Array.from(
+          { length: use },
+          (_, offset) => closer.start + closer.closeConsumed + offset,
+        )
+
+        for (const position of openingPositions) {
+          output[position].visibleWhenCollapsed = false
+          output[position].constructIds = [...ids]
+          output[position].roles = ['open', 'syntax']
+        }
+        for (const position of closingPositions) {
+          output[position].visibleWhenCollapsed = false
+          output[position].constructIds = [...ids]
+          output[position].roles = ['close', 'syntax']
+        }
+
+        const contentStart = openingPositions[openingPositions.length - 1] + 1
+        const contentEnd = closingPositions[0] - 1
+        for (let position = contentStart; position <= contentEnd; position += 1) {
+          if (!output[position].constructIds.includes(constructId)) output[position].constructIds.push(constructId)
+        }
+
+        opener.openRemaining -= use
+        closer.closeRemaining -= use
+        closer.closeConsumed += use
+      }
+    }
+    return output
+  }
+
+  function parseRange(start: number, end: number, inheritedIds: string[]): InlineUnit[] {
+    const output: InlineUnit[] = []
+    const delimiterRuns: DelimiterRun[] = []
     let index = start
+
     while (index < end) {
       if (source[index] === '\\' && index + 1 < end && /^[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]$/.test(source[index + 1])) {
         const ids = createConstruct('escape', inheritedIds)
-        pushSyntax('\\', ids, 'syntax')
-        pushVisibleText(source[index + 1], ids)
+        pushSyntax(output, '\\', ids, 'syntax')
+        pushVisibleText(output, source[index + 1], ids)
         index += 2
         continue
       }
@@ -88,9 +168,9 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
         const close = findBefore(source, '~~', index + 2, end)
         if (close > index + 2) {
           const ids = createConstruct('strikethrough', inheritedIds)
-          pushSyntax('~~', ids, 'open')
-          parseRange(index + 2, close, ids)
-          pushSyntax('~~', ids, 'close')
+          pushSyntax(output, '~~', ids, 'open')
+          output.push(...parseRange(index + 2, close, ids))
+          pushSyntax(output, '~~', ids, 'close')
           index = close + 2
           continue
         }
@@ -100,21 +180,9 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
         const close = findBefore(source, '==', index + 2, end)
         if (close > index + 2) {
           const ids = createConstruct('highlight', inheritedIds)
-          pushSyntax('==', ids, 'open')
-          parseRange(index + 2, close, ids)
-          pushSyntax('==', ids, 'close')
-          index = close + 2
-          continue
-        }
-      }
-
-      if (source.startsWith('**', index)) {
-        const close = findBefore(source, '**', index + 2, end)
-        if (close > index + 2) {
-          const ids = createConstruct('strong', inheritedIds)
-          pushSyntax('**', ids, 'open')
-          parseRange(index + 2, close, ids)
-          pushSyntax('**', ids, 'close')
+          pushSyntax(output, '==', ids, 'open')
+          output.push(...parseRange(index + 2, close, ids))
+          pushSyntax(output, '==', ids, 'close')
           index = close + 2
           continue
         }
@@ -124,21 +192,9 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
         const close = findBefore(source, '`', index + 1, end)
         if (close > index + 1) {
           const ids = createConstruct('inlineCode', inheritedIds)
-          pushSyntax('`', ids, 'open')
-          pushVisibleText(source.slice(index + 1, close), ids)
-          pushSyntax('`', ids, 'close')
-          index = close + 1
-          continue
-        }
-      }
-
-      if (source[index] === '*' && !source.startsWith('**', index) && (index === 0 || source[index - 1] !== '*')) {
-        const close = findBefore(source, '*', index + 1, end)
-        if (close > index + 1) {
-          const ids = createConstruct('emphasis', inheritedIds)
-          pushSyntax('*', ids, 'open')
-          parseRange(index + 1, close, ids)
-          pushSyntax('*', ids, 'close')
+          pushSyntax(output, '`', ids, 'open')
+          pushVisibleText(output, source.slice(index + 1, close), ids)
+          pushSyntax(output, '`', ids, 'close')
           index = close + 1
           continue
         }
@@ -153,9 +209,9 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
           if (isUri || isEmail) {
             const destination = isEmail ? `mailto:${label}` : label
             const ids = createConstruct('link', inheritedIds, destination)
-            pushSyntax('<', ids, 'open')
-            pushVisibleText(label, ids)
-            pushSyntax('>', ids, 'close')
+            pushSyntax(output, '<', ids, 'open')
+            pushVisibleText(output, label, ids)
+            pushSyntax(output, '>', ids, 'close')
             index = close + 1
             continue
           }
@@ -173,11 +229,11 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
             const destination = referenceDestinations.get(normalized)
             if (destination) {
               const ids = createConstruct('link', inheritedIds, destination)
-              pushSyntax('[', ids, 'open')
-              parseRange(index + 1, labelEnd, ids)
-              pushSyntax('][', ids, 'syntax')
-              if (explicitReference) pushSyntax(explicitReference, ids, 'destination')
-              pushSyntax(']', ids, 'close')
+              pushSyntax(output, '[', ids, 'open')
+              output.push(...parseRange(index + 1, labelEnd, ids))
+              pushSyntax(output, '][', ids, 'syntax')
+              if (explicitReference) pushSyntax(output, explicitReference, ids, 'destination')
+              pushSyntax(output, ']', ids, 'close')
               index = referenceEnd + 1
               continue
             }
@@ -191,9 +247,9 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
           const destination = referenceDestinations.get(normalized)
           if (destination) {
             const ids = createConstruct('link', inheritedIds, destination)
-            pushSyntax('[', ids, 'open')
-            parseRange(index + 1, shortcutEnd, ids)
-            pushSyntax(']', ids, 'close')
+            pushSyntax(output, '[', ids, 'open')
+            output.push(...parseRange(index + 1, shortcutEnd, ids))
+            pushSyntax(output, ']', ids, 'close')
             index = shortcutEnd + 1
             continue
           }
@@ -211,11 +267,11 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
             const destination = referenceDestinations.get(normalized)
             if (destination) {
               const ids = createConstruct('image', inheritedIds, destination)
-              pushSyntax('![', ids, 'open')
-              parseRange(index + 2, referenceLabelEnd, ids)
-              pushSyntax('][', ids, 'syntax')
-              if (explicitReference) pushSyntax(explicitReference, ids, 'destination')
-              pushSyntax(']', ids, 'close')
+              pushSyntax(output, '![', ids, 'open')
+              output.push(...parseRange(index + 2, referenceLabelEnd, ids))
+              pushSyntax(output, '][', ids, 'syntax')
+              if (explicitReference) pushSyntax(output, explicitReference, ids, 'destination')
+              pushSyntax(output, ']', ids, 'close')
               index = referenceEnd + 1
               continue
             }
@@ -229,9 +285,9 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
           const destination = referenceDestinations.get(normalized)
           if (destination) {
             const ids = createConstruct('image', inheritedIds, destination)
-            pushSyntax('![', ids, 'open')
-            parseRange(index + 2, shortcutEnd, ids)
-            pushSyntax(']', ids, 'close')
+            pushSyntax(output, '![', ids, 'open')
+            output.push(...parseRange(index + 2, shortcutEnd, ids))
+            pushSyntax(output, ']', ids, 'close')
             index = shortcutEnd + 1
             continue
           }
@@ -246,11 +302,11 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
             const destination = source.slice(labelEnd + 2, destinationEnd)
             if (!/\s/.test(destination)) {
               const ids = createConstruct('image', inheritedIds, destination)
-              pushSyntax('![', ids, 'open')
-              parseRange(index + 2, labelEnd, ids)
-              pushSyntax('](', ids, 'syntax')
-              pushSyntax(destination, ids, 'destination')
-              pushSyntax(')', ids, 'close')
+              pushSyntax(output, '![', ids, 'open')
+              output.push(...parseRange(index + 2, labelEnd, ids))
+              pushSyntax(output, '](', ids, 'syntax')
+              pushSyntax(output, destination, ids, 'destination')
+              pushSyntax(output, ')', ids, 'close')
               index = destinationEnd + 1
               continue
             }
@@ -266,11 +322,11 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
             const destination = source.slice(labelEnd + 2, destinationEnd)
             if (!/\s/.test(destination)) {
               const ids = createConstruct('link', inheritedIds, destination)
-              pushSyntax('[', ids, 'open')
-              parseRange(index + 1, labelEnd, ids)
-              pushSyntax('](', ids, 'syntax')
-              pushSyntax(destination, ids, 'destination')
-              pushSyntax(')', ids, 'close')
+              pushSyntax(output, '[', ids, 'open')
+              output.push(...parseRange(index + 1, labelEnd, ids))
+              pushSyntax(output, '](', ids, 'syntax')
+              pushSyntax(output, destination, ids, 'destination')
+              pushSyntax(output, ')', ids, 'close')
               index = destinationEnd + 1
               continue
             }
@@ -278,13 +334,66 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
         }
       }
 
-      units.push(makeUnit(source[index], true, inheritedIds, ['content']))
+      if (source[index] === '*' || source[index] === '_') {
+        const char = source[index] as '*' | '_'
+        let runEnd = index + 1
+        while (runEnd < end && source[runEnd] === char) runEnd += 1
+        const before = index > start ? source[index - 1] : null
+        const after = runEnd < end ? source[runEnd] : null
+        const beforeWhitespace = before === null || isUnicodeWhitespace(before)
+        const afterWhitespace = after === null || isUnicodeWhitespace(after)
+        const beforePunctuation = isUnicodePunctuation(before)
+        const afterPunctuation = isUnicodePunctuation(after)
+        const leftFlanking = !afterWhitespace && (!afterPunctuation || beforeWhitespace || beforePunctuation)
+        const rightFlanking = !beforeWhitespace && (!beforePunctuation || afterWhitespace || afterPunctuation)
+        const canOpen = char === '*'
+          ? leftFlanking
+          : leftFlanking && (!rightFlanking || beforePunctuation)
+        const canClose = char === '*'
+          ? rightFlanking
+          : rightFlanking && (!leftFlanking || afterPunctuation)
+        const length = runEnd - index
+        delimiterRuns.push({
+          start: output.length,
+          length,
+          char,
+          canOpen,
+          canClose,
+          openRemaining: length,
+          closeRemaining: length,
+          closeConsumed: 0,
+        })
+        for (let offset = 0; offset < length; offset += 1) {
+          output.push(makeUnit(char, true, inheritedIds, ['content']))
+        }
+        index = runEnd
+        continue
+      }
+
+      output.push(makeUnit(source[index], true, inheritedIds, ['content']))
       index += 1
     }
+
+    return processEmphasis(output, delimiterRuns, inheritedIds)
   }
 
-  parseRange(0, source.length, [])
-  return { units, constructs }
+  const parsedUnits = parseRange(0, source.length, [])
+  const orderedIds: string[] = []
+  for (const unit of parsedUnits) {
+    for (const id of unit.constructIds) {
+      if (!orderedIds.includes(id)) orderedIds.push(id)
+    }
+  }
+  const idMap = new Map(orderedIds.map((id, index) => [id, `${idPrefix}c${index + 1}`]))
+  const units = parsedUnits.map((unit) => ({
+    ...unit,
+    constructIds: unit.constructIds.map((id) => idMap.get(id) ?? id),
+  }))
+  const remappedConstructs = orderedIds.flatMap((orderedId) => {
+    const construct = constructs.find((candidate) => candidate.id === orderedId)
+    return construct ? [{ ...construct, id: idMap.get(orderedId) ?? orderedId }] : []
+  })
+  return { units, constructs: remappedConstructs }
 }
 
 export class InlineTokenModel {
