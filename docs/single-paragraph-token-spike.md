@@ -161,7 +161,13 @@ Remaining limitations: blank continuation lines do not yet have dedicated Enter/
 
 Indented fenced code blocks can now belong to the real `list → listItem` tree. The list builder tracks opening/closing fence state inside the pending list segment, so unindented or variably indented code content remains part of the fenced block while the opening fence indentation determines list ownership. Contiguous fenced leaves are wrapped in a real `codeBlock` child under `listItem`; matrix coverage verifies exact serialization for a parent-level fenced block after a nested child. Pressing `Enter` inside a code line inserts a single newline and preserves the current line indentation rather than terminating the block.
 
-Remaining limitations: blank lines inside fenced blocks are still constrained by the line/suffix model; malformed unclosed fences and full CommonMark container indentation are not yet accurately modeled.
+Remaining limitations: malformed unclosed fences and full CommonMark container indentation are not yet accurately modeled.
+
+## Blank-line continuation milestone
+
+List grouping no longer treats a blank line as an automatic list terminator. Loose list items separated by an empty line remain in the same canonical list structure, and an indented continuation paragraph after that blank line can still belong to the owning item. Fenced-code grouping also uses open-fence state rather than single-newline adjacency, so blank lines inside fenced code blocks remain inside the same `codeBlock` both at top level and inside list items. Matrix coverage verifies exact serialization for loose-list continuation, blank lines in list-owned fenced code, and blank lines in top-level fenced code.
+
+Remaining limitations: blank continuation lines themselves do not yet have dedicated editing behavior; the suffix-based blank-line representation still prevents precise cursor placement inside empty lines; full CommonMark loose/tight rendering semantics and container indentation remain future work.
 
 ## Indented quote-in-list milestone
 

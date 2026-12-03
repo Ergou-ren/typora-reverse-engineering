@@ -578,20 +578,19 @@ export function spikeDocumentFromMarkdown(markdown: string) {
     if (isListItem) {
       flushCode()
       flushTable()
-      if (pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix !== '\n') flushList()
       pendingListItems.push(node)
-    } else if ((kind === 'paragraph' || kind === 'quote') && pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix === '\n' && continuationIndent(node) >= 2) {
+    } else if ((kind === 'paragraph' || kind === 'quote') && pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix && continuationIndent(node) >= 2) {
       flushCode()
       flushTable()
       pendingListItems.push(node)
-    } else if (isCodeLine && pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix === '\n' && (hasUnclosedCodeFence(pendingListItems) || continuationIndent(node) >= 2)) {
+    } else if (isCodeLine && pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix && (hasUnclosedCodeFence(pendingListItems) || continuationIndent(node) >= 2)) {
       flushCode()
       flushTable()
       pendingListItems.push(node)
     } else if (isCodeLine) {
       flushList()
       flushTable()
-      if (pendingCodeLines.length && pendingCodeLines.at(-1)?.attrs.suffix !== '\n') flushCode()
+      if (pendingCodeLines.length && pendingCodeLines.at(-1)?.attrs.suffix !== '\n' && !hasUnclosedCodeFence(pendingCodeLines)) flushCode()
       pendingCodeLines.push(node)
     } else if (isTableRow) {
       flushList()

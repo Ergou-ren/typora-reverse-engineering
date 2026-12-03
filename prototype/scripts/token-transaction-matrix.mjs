@@ -447,6 +447,40 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('- parent\n\n  continuation after blank\n  - child'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-loose-list-blank-continuation',
+    listItems: await count('.token-spike-list-item'),
+    nestedListGroups: await count('.token-spike-list .token-spike-list'),
+    continuationParagraphsInsideLists: await count('.token-spike-list-item-container p'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('- parent\n  ```js\n  const a = 1\n\n  const b = 2\n  ```'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-fenced-code-blank-line-in-list',
+    listItems: await count('.token-spike-list-item'),
+    codeBlocksInsideLists: await count('.token-spike-list .token-spike-code-block'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('```ts\nconst a = 1\n\nconst b = 2\n```'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-top-level-fenced-code-blank-line',
+    codeFences: await count('.token-spike-code-fence'),
+    codeLines: await count('.token-spike-code-line'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.keyboard.type('# Heading', { delay: 25 })
   await page.waitForTimeout(250)
   results.push({
