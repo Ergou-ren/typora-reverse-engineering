@@ -112,6 +112,27 @@ try {
   await page.waitForTimeout(250)
   await record('typing-open-bracket-wraps-selection', (state) => state.source === '[abc]', await hybridState())
 
+  await loadFixture('strong-delimiter-delete.md', 'aa **bb** cc')
+  await hybridEditor().click()
+  await page.keyboard.press(`${modKey}+ArrowUp`)
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Backspace')
+  await page.waitForTimeout(250)
+  await record('backspace-deletes-one-hidden-strong-delimiter', (state) => state.source === 'aa *bb** cc' && state.strong === 0, await hybridState())
+
+  await loadFixture('strong-delimiter-forward-delete.md', 'aa **bb** cc')
+  await hybridEditor().click()
+  await page.keyboard.press(`${modKey}+ArrowUp`)
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Delete')
+  await page.waitForTimeout(250)
+  await record('forward-delete-removes-one-hidden-strong-delimiter', (state) => state.source === 'aa *bb** cc' && state.strong === 0, await hybridState())
+
   await loadFixture('active-expansion.md', 'aa **bb** cc')
   await hybridEditor().click()
   await page.evaluate(() => {
