@@ -53,7 +53,7 @@ export const spikeSchema = new Schema({
       toDOM: () => ['div', { class: 'token-spike-list' }, 0],
     },
     listItem: {
-      content: 'paragraph list*',
+      content: 'paragraph (paragraph|list)*',
       group: 'block',
       toDOM: () => ['div', { class: 'token-spike-list-item-container' }, 0],
     },
@@ -369,23 +369,59 @@ function splitSpikeLineBlocks(markdown: string) {
   return blocks.length ? blocks : [{ source: '', suffix: '' }]
 }
 
-function buildListItemsAtLevel(items: ProseMirrorNode[], start: number, indent: number): [ProseMirrorNode[], number] {
+function continuationIndent(node: ProseMirrorNode) {
+  if (node.attrs.kind !== 'paragraph') return 0
+  return node.textContent.match(/^ +/)?.[0].length ?? 0
+}
+
+function lastListMarkerIndent(nodes: ProseMirrorNode[]) {
+  for (let index = nodes.length - 1; index >= 0; index -= 1) {
+    if (isSpikeListKind(nodes[index].attrs.kind)) return nodes[index].attrs.indent ?? 0
+  }
+  return -1
+}
+
+function continuationNodeFromParagraph(node: ProseMirrorNode, index: number) {
+  const raw = node.textContent
+  const spaces = raw.match(/^ +/)?.[0] ?? ''
+  return spikeSchema.nodes.paragraph.create(
+    { ...node.attrs, prefix: spaces },
+    inlineNodesFromMarkdown(raw.slice(spaces.length), `continuation-${index}-`),
+  )
+}
+
+interface ListStructureEntry {
+  node: ProseMirrorNode
+  marker: boolean
+  indent: number
+}
+
+function buildListItemsAtLevel(entries: ListStructureEntry[], start: number, indent: number): [ProseMirrorNode[], number] {
   const itemNodes: ProseMirrorNode[] = []
   let index = start
 
-  while (index < items.length) {
-    const item = items[index]
-    const itemIndent = item.attrs.indent ?? 0
-    if (itemIndent < indent) break
-    if (itemIndent > indent) break
-
-    const children: ProseMirrorNode[] = [item]
+  while (index < entries.length) {
+    const entry = entries[index]
+    if (!entry.marker || entry.indent !== indent) break
+    const children: ProseMirrorNode[] = [entry.node]
+    const parentIndent = entry.indent
     index += 1
 
-    if (index < items.length && (items[index].attrs.indent ?? 0) > itemIndent) {
-      const [nestedItems, nextIndex] = buildListItemsAtLevel(items, index, items[index].attrs.indent ?? 0)
-      if (nestedItems.length) children.push(spikeSchema.nodes.list.create(null, nestedItems))
-      index = nextIndex
+    while (index < entries.length) {
+      const child = entries[index]
+      if (!child.marker && child.indent > parentIndent) {
+        children.push(continuationNodeFromParagraph(child.node, index))
+        index += 1
+        continue
+      }
+      if (child.marker && child.indent > parentIndent) {
+        const [nestedItems, nextIndex] = buildListItemsAtLevel(entries, index, child.indent)
+        if (!nestedItems.length) break
+        children.push(spikeSchema.nodes.list.create(null, nestedItems))
+        index = nextIndex
+        continue
+      }
+      break
     }
 
     itemNodes.push(spikeSchema.nodes.listItem.create(null, children))
@@ -394,16 +430,21 @@ function buildListItemsAtLevel(items: ProseMirrorNode[], start: number, indent: 
   return [itemNodes, index]
 }
 
-function buildListForest(items: ProseMirrorNode[]) {
+function buildListForest(nodes: ProseMirrorNode[]) {
+  const entries = nodes.map((node) => ({
+    node,
+    marker: isSpikeListKind(node.attrs.kind),
+    indent: isSpikeListKind(node.attrs.kind) ? node.attrs.indent ?? 0 : continuationIndent(node),
+  })) as ListStructureEntry[]
   const itemNodes: ProseMirrorNode[] = []
   let index = 0
-  while (index < items.length) {
-    const [nodes, nextIndex] = buildListItemsAtLevel(items, index, items[index].attrs.indent ?? 0)
-    if (!nodes.length || nextIndex === index) {
-      itemNodes.push(spikeSchema.nodes.listItem.create(null, [items[index]]))
+  while (index < entries.length) {
+    const [nodesAtLevel, nextIndex] = buildListItemsAtLevel(entries, index, entries[index].indent)
+    if (!nodesAtLevel.length || nextIndex === index) {
+      itemNodes.push(spikeSchema.nodes.listItem.create(null, [entries[index].node]))
       index += 1
     } else {
-      itemNodes.push(...nodes)
+      itemNodes.push(...nodesAtLevel)
       index = nextIndex
     }
   }
@@ -500,6 +541,10 @@ export function spikeDocumentFromMarkdown(markdown: string) {
       flushCode()
       flushTable()
       if (pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix !== '\n') flushList()
+      pendingListItems.push(node)
+    } else if (kind === 'paragraph' && pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix === '\n' && continuationIndent(node) > lastListMarkerIndent(pendingListItems)) {
+      flushCode()
+      flushTable()
       pendingListItems.push(node)
     } else if (isCodeLine) {
       flushList()

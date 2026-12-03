@@ -343,6 +343,18 @@ try {
   results.push({ id: 'backspace-at-indented-list-start-outdents', ...(await snapshot()) })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('- parent\n  continuation text\n  - child'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-multiline-list-item-continuation',
+    listItems: await count('.token-spike-list-item'),
+    nestedListGroups: await count('.token-spike-list .token-spike-list'),
+    continuationText: await editor().textContent(),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.keyboard.type('# Heading', { delay: 25 })
   await page.waitForTimeout(250)
   results.push({

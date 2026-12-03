@@ -146,3 +146,9 @@ Pressing `Enter` inside an ordered list now renumbers following consecutive orde
 ## Ordered-list marker-removal renumbering milestone
 
 Removing an ordered-list marker with `Backspace` at content start now also renumbers following consecutive ordered items at the same indentation. Turning `1. first` into a plain paragraph renumbers `2/3` to `1/2` in canonical source. This remains scoped to consecutive same-level lines and does not yet implement full CommonMark multi-line item deletion semantics.
+
+## Multi-line list continuation parsing milestone
+
+Indented plain paragraphs directly following a list marker are now parsed as list-item continuation leaves inside the real `list → listItem` tree instead of forcing the list to close. `listItem` schema now permits additional paragraph/list children, while continuation indentation is stored as hidden canonical prefix metadata. Matrix coverage verifies that `- parent` + indented continuation + nested child serializes exactly back to source.
+
+Remaining limitations: continuation after a nested child at the same indentation is still ambiguous and may close the list; Enter behavior inside continuation paragraphs is not yet Typora-like; blank-line continuation, blockquotes/code inside list items, and full CommonMark indentation rules remain future work.
