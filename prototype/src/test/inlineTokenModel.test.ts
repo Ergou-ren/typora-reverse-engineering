@@ -91,6 +91,24 @@ describe('InlineTokenModel', () => {
     expect(model.constructs).toEqual([expect.objectContaining({ type: 'link', destination: 'docs/guide.md' })])
   })
 
+  it('models strikethrough and highlight delimiters as hidden logical positions', () => {
+    const model = new InlineTokenModel('a ~~gone~~ b ==marked== c')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['strikethrough', 'highlight'])
+    expect(model.renderCollapsed()).toBe('a gone b marked c')
+    expect(model.units.filter((unit) => !unit.visibleWhenCollapsed)).toHaveLength(8)
+    expect(model.serializeSource()).toBe('a ~~gone~~ b ==marked== c')
+  })
+
+  it('allows strong emphasis nested inside strikethrough', () => {
+    const model = new InlineTokenModel('~~gone **bold** end~~')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['strikethrough', 'strong'])
+    expect(model.renderCollapsed()).toBe('gone bold end')
+    expect(model.units.some((unit) => unit.constructIds.length === 2)).toBe(true)
+    expect(model.serializeSource()).toBe('~~gone **bold** end~~')
+  })
+
   it('models image alt text as visible content and image target as hidden metadata', () => {
     const model = new InlineTokenModel('![alt](assets/pixel.png)')
 

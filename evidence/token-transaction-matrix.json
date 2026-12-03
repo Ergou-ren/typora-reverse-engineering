@@ -364,6 +364,22 @@
     "code": 0
   },
   {
+    "id": "paste-strikethrough-highlight-inline-tokens",
+    "strikethrough": 1,
+    "highlight": 1,
+    "hiddenSyntaxNodes": 8,
+    "serialized": "a ~~gone~~ b ==marked== c",
+    "position": "26",
+    "listGroups": 0,
+    "tables": 0,
+    "codeBlocks": 0,
+    "syntaxNodes": 8,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "enter-in-ordered-list-renumbers-across-continuation",
     "orderedListItems": 4,
     "serialized": "1. first\n2. \n3. second\n   continuation\n4. third",

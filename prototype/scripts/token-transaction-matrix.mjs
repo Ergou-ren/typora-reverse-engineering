@@ -306,6 +306,18 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('a ~~gone~~ b ==marked== c'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-strikethrough-highlight-inline-tokens',
+    strikethrough: await count('del'),
+    highlight: await count('mark'),
+    hiddenSyntaxNodes: await count('.md-syntax-node'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('1. first\n2. second\n   continuation\n3. third'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(300)

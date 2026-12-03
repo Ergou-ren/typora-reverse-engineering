@@ -9,7 +9,7 @@ export interface InlineUnit {
 
 export interface InlineConstructInfo {
   id: string
-  type: 'strong' | 'emphasis' | 'inlineCode' | 'link' | 'image'
+  type: 'strong' | 'emphasis' | 'inlineCode' | 'link' | 'image' | 'strikethrough' | 'highlight'
   destination?: string
 }
 
@@ -62,6 +62,30 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = ''): InlineTok
   function parseRange(start: number, end: number, inheritedIds: string[]) {
     let index = start
     while (index < end) {
+      if (source.startsWith('~~', index)) {
+        const close = findBefore(source, '~~', index + 2, end)
+        if (close > index + 2) {
+          const ids = createConstruct('strikethrough', inheritedIds)
+          pushSyntax('~~', ids, 'open')
+          parseRange(index + 2, close, ids)
+          pushSyntax('~~', ids, 'close')
+          index = close + 2
+          continue
+        }
+      }
+
+      if (source.startsWith('==', index)) {
+        const close = findBefore(source, '==', index + 2, end)
+        if (close > index + 2) {
+          const ids = createConstruct('highlight', inheritedIds)
+          pushSyntax('==', ids, 'open')
+          parseRange(index + 2, close, ids)
+          pushSyntax('==', ids, 'close')
+          index = close + 2
+          continue
+        }
+      }
+
       if (source.startsWith('**', index)) {
         const close = findBefore(source, '**', index + 2, end)
         if (close > index + 2) {

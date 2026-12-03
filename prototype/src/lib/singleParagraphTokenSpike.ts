@@ -149,6 +149,14 @@ export const spikeSchema = new Schema({
       attrs: { constructId: { default: null } },
       toDOM: () => ['code', 0],
     },
+    strikethrough: {
+      attrs: { constructId: { default: null } },
+      toDOM: () => ['del', 0],
+    },
+    highlight: {
+      attrs: { constructId: { default: null } },
+      toDOM: () => ['mark', 0],
+    },
     tableCellSegment: {
       attrs: { cellIndex: { default: 0 } },
       toDOM: (mark) => ['span', { class: 'token-spike-table-cell-segment', 'data-cell-index': mark.attrs.cellIndex }, 0],

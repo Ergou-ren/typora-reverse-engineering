@@ -138,3 +138,9 @@ Inline constructs now carry destination metadata. Links render with real `href` 
 
 
 Image-frame update: structured image marks now render as a compact framed inline image affordance. The image target is injected as a CSS-backed thumbnail surface while alt text remains editable logical content; hidden `![`, `](`, destination, and `)` syntax positions are unchanged. A generated local `assets/pixel.png` fixture supports browser verification. This is still not the final Typora image frame: no resize handles, source-path resolution relative to the opened file, paste/drop image import, or image command menu yet.
+
+## Strikethrough/highlight token update
+
+The canonical inline tokenizer now recognizes Typora-style `~~strikethrough~~` and `==highlight==` constructs. Their delimiter characters are real hidden logical source positions like strong/emphasis delimiters, while the visible content carries `strikethrough` or `highlight` marks rendered as `<del>` and `<mark>`. Nested inline constructs remain supported through the same recursive parse path. Unit tests cover delimiter visibility, nesting inside strikethrough, and exact source serialization; the token matrix verifies `a ~~gone~~ b ==marked== c` round-trips exactly with one rendered `<del>`, one `<mark>`, and eight hidden syntax nodes.
+
+Remaining limitation: delimiter recognition is still intentionally simpler than full delimiter-run Markdown semantics, so edge cases such as overlapping runs, escaped delimiters, and intraword emphasis rules are not yet fully CommonMark/GFM compatible.
