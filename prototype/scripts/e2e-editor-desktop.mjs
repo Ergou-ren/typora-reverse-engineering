@@ -355,15 +355,45 @@ try {
   if (indentedCodeState.codeBlocks !== 1 || indentedCodeState.codeLines !== 2 || indentedCodeState.htmlBreakAtoms !== 0 || indentedCodeState.strong !== 0) {
     throw new Error(`indented code did not render as literal code block: ${JSON.stringify(indentedCodeState)}`)
   }
-  await setCaretAfterText('next **literal**')
+  await setCaretAfterText('next **lit')
   await page.keyboard.press('Enter')
-  await page.keyboard.type('new', { delay: 35 })
   await page.waitForTimeout(350)
   const indentedEnterSource = await page.evaluate(() => window.__markdownHybridView?.getMarkdown())
-  if (indentedEnterSource !== 'before\n\n    code<br>line\n    next **literal**\n    new\n\nafter') {
+  if (indentedEnterSource !== 'before\n\n    code<br>line\n    next **lit\n    eral**\n\nafter') {
     throw new Error(`indented code Enter did not preserve indentation: ${JSON.stringify(indentedEnterSource)}`)
   }
   console.log(`desktop editor: indented code renders literally and Enter preserves indentation: ${JSON.stringify(indentedEnterSource)}`)
+
+  const yamlTableSource = '---\ntitle: name\n~~~\n---\n\n| A | B |\n| - | - |\n| x | y |'
+  await load(yamlTableSource)
+  await selectTextSpan('x', 'y')
+  await page.keyboard.press('Shift+Enter')
+  await page.waitForTimeout(350)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), yamlTableSource, 'YAML fence cross-cell Shift+Enter preserves table')
+
+  await load('~~~\n| x |\n~~~')
+  await setCaretAfterText('| x |')
+  await page.keyboard.press('Shift+Enter')
+  await page.waitForTimeout(350)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '~~~\n| x |\n\n~~~', 'fenced pipe line Shift+Enter does not create table')
+
+  await load('> ~~~\n>> ~~~\n> **inside**\n> ~~~')
+  await page.waitForTimeout(300)
+  const nestedQuoteFenceStrong = await page.evaluate(() => document.querySelectorAll('.token-hybrid-editor strong').length)
+  if (nestedQuoteFenceStrong !== 0) throw new Error(`nested quote fence allowed inner strong: ${nestedQuoteFenceStrong}`)
+  console.log('desktop editor: nested quote fence keeps inner emphasis literal')
+
+  await load('~~~\n| A |\n| - |\n| x |\n~~~')
+  await setCaretAfterText('x')
+  await page.waitForTimeout(300)
+  const fencedTableUi = await page.evaluate(async () => ({
+    toolbars: document.querySelectorAll('[data-testid=table-context-toolbar]').length,
+    copyTable: await window.__markdownHybridView.copyTable(),
+  }))
+  if (fencedTableUi.toolbars !== 0 || fencedTableUi.copyTable !== false) {
+    throw new Error(`fenced table text exposed table UI: ${JSON.stringify(fencedTableUi)}`)
+  }
+  console.log(`desktop editor: fenced pipe text has no table toolbar or copy: ${JSON.stringify(fencedTableUi)}`)
 
   console.log('desktop editor e2e: PASS')
 } finally {

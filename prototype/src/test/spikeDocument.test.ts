@@ -134,6 +134,19 @@ describe('spike document block structure', () => {
     expect(serializeSpikeDocument(doc)).toBe(markdown)
   })
 
+  it('keeps nested quote fence content inline markup literal', () => {
+    const markdown = '> ~~~\n>> ~~~\n> **inside**\n> ~~~'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+    let strongNodes = 0
+    doc.descendants((node) => {
+      strongNodes += node.marks.filter((mark) => mark.type.name === 'strong').length
+      return true
+    })
+    expect(strongNodes).toBe(0)
+  })
+
   it('parses top-level indented code lines as literal code content', () => {
     const markdown = 'before\n\n    code<br>line\n    next **literal**\n\nafter'
     const doc = spikeDocumentFromMarkdown(markdown)

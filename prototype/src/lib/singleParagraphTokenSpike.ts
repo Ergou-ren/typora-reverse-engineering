@@ -946,6 +946,12 @@ export function spikeDocumentFromMarkdown(markdown: string) {
     }
 
     const block = parseSpikeBlockSource(lineBlock.source)
+    if (rawContainerLines.has(index) && block.kind === 'quote') {
+      return spikeSchema.nodes.paragraph.create(
+        { kind: 'quote', prefix: block.prefix, level: block.level, suffix: lineBlock.suffix, marker: block.marker, indent: block.indent },
+        block.content ? [spikeSchema.text(block.content)] : [],
+      )
+    }
     const previousLine = index > 0 ? blocks[index - 1] : null
     const nextLine = index + 1 < blocks.length ? blocks[index + 1] : null
     const isUnderline = /^(=+|-+)[\t ]*$/.test(lineBlock.source)
@@ -1299,6 +1305,7 @@ function fenceMarkerInfo(line: string) {
     indent: match[1].length,
     rawMarker: match[2],
     closing: match[3].trim() === '',
+    quoteDepth: 0,
   }
 }
 
@@ -1306,15 +1313,17 @@ function containerFenceMarkerInfo(line: string) {
   const direct = fenceMarkerInfo(line)
   if (direct) return direct
   const quote = /^( *)((?:>[\t ]?)+)(.*)$/.exec(line)
-  return quote ? fenceMarkerInfo(quote[3]) : null
+  const inner = quote ? fenceMarkerInfo(quote[3]) : null
+  return inner ? { ...inner, quoteDepth: (quote?.[2].match(/>/g) ?? []).length } : null
 }
 
-function closesFenceMarker(fence: ReturnType<typeof fenceMarkerInfo>, openFence: NonNullable<ReturnType<typeof fenceMarkerInfo>>) {
+function closesFenceMarker(fence: ReturnType<typeof containerFenceMarkerInfo>, openFence: NonNullable<ReturnType<typeof containerFenceMarkerInfo>>) {
   return Boolean(
     fence
     && fence.closing
     && fence.char === openFence.char
     && fence.length >= openFence.length
+    && (fence.quoteDepth ?? 0) === (openFence.quoteDepth ?? 0)
     && fence.indent <= openFence.indent + 3,
   )
 }
@@ -1550,15 +1559,35 @@ function tableContextAt(source: string, sourceOffset: number) {
 }
 
 function isOffsetInsideCodeFence(source: string, sourceOffset: number) {
-  let openFence: ReturnType<typeof fenceMarkerInfo> = null
-  for (const line of canonicalLines(source)) {
+  let openFence: ReturnType<typeof containerFenceMarkerInfo> = null
+  let inYaml = false
+  let inMath = false
+  const lines = canonicalLines(source)
+  for (const [lineIndex, line] of lines.entries()) {
     if (sourceOffset >= line.start && sourceOffset <= line.end) return openFence !== null
-    const fence = fenceMarkerInfo(line.text)
+    if (inYaml) {
+      if (lineIndex > 0 && line.text === '---') inYaml = false
+      continue
+    }
+    if (inMath) {
+      if (/^\s*\$\$\s*$/.test(line.text)) inMath = false
+      continue
+    }
     if (openFence) {
+      const fence = containerFenceMarkerInfo(line.text)
       if (closesFenceMarker(fence, openFence)) openFence = null
       continue
     }
-    if (fence) openFence = fence
+    if (lineIndex === 0 && line.text === '---') {
+      inYaml = true
+      continue
+    }
+    const fence = containerFenceMarkerInfo(line.text)
+    if (fence) {
+      openFence = fence
+      continue
+    }
+    if (/^\s*\$\$\s*$/.test(line.text)) inMath = true
   }
   return false
 }
@@ -1646,7 +1675,7 @@ function prettifyPipeTableLines(tableLines: string[]) {
 }
 
 function tableMarkdownAt(source: string, sourceOffset: number, prettify = false) {
-  const context = tableContextAt(source, sourceOffset)
+  const context = editableTableContextAt(source, sourceOffset)
   if (!context) return null
   const { lines } = context
   let groupStart = context.lineIndex
@@ -2102,7 +2131,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
             const nextTableNewline = source.indexOf('\n', start)
             const tableLineEnd = nextTableNewline === -1 ? source.length : nextTableNewline
             const tableLine = source.slice(lineStart, tableLineEnd)
-            if (start === tableLineEnd && isPipeTableLineSource(tableLine) && !isTableSeparatorLineSource(tableLine) && !editableTableContextAt(source, start)) {
+            if (start === tableLineEnd && isPipeTableLineSource(tableLine) && !isTableSeparatorLineSource(tableLine) && !isOffsetInsideCodeFence(source, start) && !editableTableContextAt(source, start)) {
               const columnCount = Math.max(1, tableCellRanges(tableLine).length)
               const separator = `| ${Array.from({ length: columnCount }, () => '-').join(' | ')} |`
               const emptyRow = `| ${Array.from({ length: columnCount }, () => '').join(' | ')} |`
@@ -2441,7 +2470,7 @@ export function createSpikeEditor(
     onSnapshot({
       position: view.state.selection.from,
       sourceOffset: sourceOffsetFromPosition(view.state.doc, view.state.selection.from),
-      inTable: tableContextAt(canonicalSource, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)) !== null,
+      inTable: editableTableContextAt(canonicalSource, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)) !== null,
       activeConstructIds: activeConstructIdsForSpike(view.state),
       serialized: serializeSpikeDocument(view.state.doc),
     })

@@ -828,13 +828,37 @@ try {
     && state.htmlBreakAtoms === 0
     && state.strong === 0, indentedCodeState)
 
-  await setCaretAfterText('next **literal**')
+  await setCaretAfterText('next **lit')
   await page.keyboard.press('Enter')
-  await page.keyboard.type('new', { delay: 35 })
   await page.waitForTimeout(350)
   await record('indented-code-enter-preserves-indentation', (state) =>
-    state.source === 'before\n\n    code<br>line\n    next **literal**\n    new\n\nafter'
+    state.source === 'before\n\n    code<br>line\n    next **lit\n    eral**\n\nafter'
     && state.codeBlocks === 1, await hybridState())
+
+  const yamlTableSource = '---\ntitle: name\n~~~\n---\n\n| A | B |\n| - | - |\n| x | y |'
+  await loadFixture('yaml-fence-table-cross-cell.md', yamlTableSource)
+  await selectTextSpan('x', 'y')
+  await page.keyboard.press('Shift+Enter')
+  await page.waitForTimeout(350)
+  await record('yaml-fence-cross-cell-shift-enter-preserves-table', (state) => state.source === yamlTableSource, await hybridState())
+
+  await loadFixture('fenced-single-pipe-shift-enter.md', '~~~\n| x |\n~~~')
+  await setCaretAfterText('| x |')
+  await page.keyboard.press('Shift+Enter')
+  await page.waitForTimeout(350)
+  await record('fenced-single-pipe-shift-enter-does-not-create-table', (state) => state.source === '~~~\n| x |\n\n~~~', await hybridState())
+
+  await loadFixture('nested-quote-fence-inline.md', '> ~~~\n>> ~~~\n> **inside**\n> ~~~')
+  await record('nested-quote-fence-does-not-close-outer-fence', (state) => state.source === '> ~~~\n>> ~~~\n> **inside**\n> ~~~' && state.strong === 0, await hybridState())
+
+  await loadFixture('fenced-pipe-toolbar.md', '~~~\n| A |\n| - |\n| x |\n~~~')
+  await setCaretAfterText('x')
+  await page.waitForTimeout(300)
+  const fencedTableUi = await page.evaluate(async () => ({
+    toolbars: document.querySelectorAll('[data-testid=table-context-toolbar]').length,
+    copyTable: await window.__markdownHybridView.copyTable(),
+  }))
+  await record('fenced-pipe-text-has-no-table-toolbar-or-copy', (actual) => actual.toolbars === 0 && actual.copyTable === false, fencedTableUi)
 
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))

@@ -2474,8 +2474,8 @@
     "pass": true,
     "expected": "predicate",
     "actual": {
-      "source": "before\n\n    code<br>line\n    next **literal**\n    new\n\nafter",
-      "text": "beforecode<br>linenext **literal**    newafter",
+      "source": "before\n\n    code<br>line\n    next **lit\n    eral**\n\nafter",
+      "text": "beforecode<br>linenext **literal**after",
       "headings": 0,
       "listItems": 0,
       "quotes": 0,
@@ -2491,6 +2491,87 @@
       "tables": 0,
       "virtualTableCells": 0,
       "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "yaml-fence-cross-cell-shift-enter-preserves-table",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "---\ntitle: name\n~~~\n---\n\n| A | B |\n| - | - |\n| x | y |",
+      "text": "title: name~~~AB| - | - |xy",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 1,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "fenced-single-pipe-shift-enter-does-not-create-table",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "~~~\n| x |\n\n~~~",
+      "text": "| x |",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 1,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "nested-quote-fence-does-not-close-outer-fence",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "> ~~~\n>> ~~~\n> **inside**\n> ~~~",
+      "text": "~~~~~~**inside**~~~",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 4,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "fenced-pipe-text-has-no-table-toolbar-or-copy",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "toolbars": 0,
+      "copyTable": false
     }
   }
 ]
