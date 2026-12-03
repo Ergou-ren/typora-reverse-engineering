@@ -711,13 +711,12 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
   const constructTypes = new Map(constructs.map((construct) => [construct.id, construct.type]))
   const htmlBreakPattern = /<br[ \t]*\/?>/gi
   const opaqueHtmlBreakConstructs = new Set(['inlineCode', 'mathInline', 'image', 'footnoteReference'])
-  const opaqueHtmlRanges = htmlOpaqueRanges(source)
+  const hasOpaqueConstruct = (position: number) => Boolean(parsedUnits[position]?.constructIds.some((id) => opaqueHtmlBreakConstructs.has(constructTypes.get(id) ?? '') || constructs.find((construct) => construct.id === id)?.htmlOpaque))
+  const opaqueHtmlRanges = htmlOpaqueRanges(source).filter((range) => !hasOpaqueConstruct(range.start))
   for (const match of source.matchAll(htmlBreakPattern)) {
     const start = match.index ?? 0
     const text = match[0]
     if (isEscaped(start)) continue
-    const lineStart = source.lastIndexOf('\n', Math.max(0, start - 1)) + 1
-    if (/^ {4}/.test(source.slice(lineStart))) continue
     if (opaqueHtmlRanges.some((range) => start > range.start && start < range.end)) continue
     const rangeUnits = parsedUnits.slice(start, start + text.length)
     if (rangeUnits.length !== text.length || rangeUnits.some((unit) => !unit.visibleWhenCollapsed)) continue

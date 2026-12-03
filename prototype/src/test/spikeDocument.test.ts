@@ -165,6 +165,24 @@ describe('spike document block structure', () => {
     expect(htmlBreaks).toBe(0)
   })
 
+  it('keeps extra-indented lines inside the same indented code block', () => {
+    const markdown = '    first\n      indented\n    next **literal**'
+    expect(blockSummary(markdown)).toEqual([
+      { type: 'codeBlock', kinds: ['code-line', 'code-line', 'code-line'] },
+    ])
+    expect(serializeSpikeDocument(spikeDocumentFromMarkdown(markdown))).toBe(markdown)
+  })
+
+  it('parses top-level tab-indented lines as literal code content', () => {
+    const markdown = 'before\n\n\tcode<br>line\n\tafter **literal**\n\nafter'
+    expect(blockSummary(markdown)).toEqual([
+      { type: 'paragraph', kinds: ['paragraph'] },
+      { type: 'codeBlock', kinds: ['code-line', 'code-line'] },
+      { type: 'paragraph', kinds: ['paragraph'] },
+    ])
+    expect(serializeSpikeDocument(spikeDocumentFromMarkdown(markdown))).toBe(markdown)
+  })
+
   it('does not treat a single-newline paragraph continuation as indented code', () => {
     const markdown = 'paragraph\n    continuation'
     expect(blockSummary(markdown)).toEqual([{ type: 'paragraph', kinds: ['paragraph'] }, { type: 'paragraph', kinds: ['paragraph'] }])

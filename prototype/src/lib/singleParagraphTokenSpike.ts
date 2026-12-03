@@ -875,7 +875,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
   }
   const indentedCodeIndexes = new Set<number>()
   blocks.forEach((lineBlock, index) => {
-    if (rawContainerLines.has(index) || !/^ {4}\S/.test(lineBlock.source)) return
+    if (rawContainerLines.has(index) || !/^(?: {4}|\t)/.test(lineBlock.source) || !lineBlock.source.trim()) return
     const previous = index > 0 ? blocks[index - 1] : null
     const startsCodeBlock = index === 0 || previous?.suffix.includes('\n\n') || indentedCodeIndexes.has(index - 1)
     if (startsCodeBlock) indentedCodeIndexes.add(index)
@@ -939,9 +939,10 @@ export function spikeDocumentFromMarkdown(markdown: string) {
     }
 
     if (indentedCodeIndexes.has(index)) {
+      const structuralPrefix = lineBlock.source.startsWith('\t') ? '\t' : '    '
       return spikeSchema.nodes.paragraph.create(
-        { kind: 'code-line', prefix: '    ', level: 0, suffix: lineBlock.suffix, marker: '', indent: 4 },
-        lineBlock.source.slice(4) ? [spikeSchema.text(lineBlock.source.slice(4))] : [],
+        { kind: 'code-line', prefix: structuralPrefix, level: 0, suffix: lineBlock.suffix, marker: '', indent: structuralPrefix.length },
+        lineBlock.source.slice(structuralPrefix.length) ? [spikeSchema.text(lineBlock.source.slice(structuralPrefix.length))] : [],
       )
     }
 
@@ -1166,7 +1167,7 @@ function maskIndentedCodeForInlineFingerprint(markdown: string) {
   const masked = [...lines]
   let inIndentedCode = false
   lines.forEach((line, index) => {
-    const startsCode = /^ {4}\S/.test(line) && (index === 0 || lines[index - 1] === '' || inIndentedCode)
+    const startsCode = /^(?: {4}|\t)/.test(line) && Boolean(line.trim()) && (index === 0 || lines[index - 1] === '' || inIndentedCode)
     inIndentedCode = startsCode
     if (startsCode) masked[index] = ' '.repeat(line.length)
   })
@@ -1182,6 +1183,17 @@ export function tokenizedStructureFingerprint(markdown: string) {
       ? `V:${constructTypes}`
       : `S:${constructTypes}:${unit.roles.join('+')}`
   }))
+}
+
+export function documentIndentedCodeFingerprint(doc: ProseMirrorNode) {
+  const signatures: string[] = []
+  doc.descendants((node) => {
+    if (node.type.name === 'paragraph' && node.attrs.kind === 'code-line' && (node.attrs.prefix === '    ' || node.attrs.prefix === '\t')) {
+      signatures.push(`${node.attrs.prefix}:${node.attrs.suffix ?? ''}`)
+    }
+    return true
+  })
+  return signatures.join('|')
 }
 
 export function documentStructureFingerprint(doc: ProseMirrorNode) {
@@ -1562,9 +1574,17 @@ function isOffsetInsideCodeFence(source: string, sourceOffset: number) {
   let openFence: ReturnType<typeof containerFenceMarkerInfo> = null
   let inYaml = false
   let inMath = false
+  let inIndentedCode = false
   const lines = canonicalLines(source)
   for (const [lineIndex, line] of lines.entries()) {
-    if (sourceOffset >= line.start && sourceOffset <= line.end) return openFence !== null
+    const startsIndentedCode: boolean = /^(?: {4}|\t)/.test(line.text)
+      && Boolean(line.text.trim())
+      && !openFence
+      && !inYaml
+      && !inMath
+      && (lineIndex === 0 || lines[lineIndex - 1].text === '' || inIndentedCode)
+    if (sourceOffset >= line.start && sourceOffset <= line.end) return openFence !== null || startsIndentedCode
+    inIndentedCode = startsIndentedCode
     if (inYaml) {
       if (lineIndex > 0 && line.text === '---') inYaml = false
       continue
@@ -2382,7 +2402,8 @@ const retokenizeParagraphPlugin = new Plugin({
 
     const source = serializeSpikeDocument(newState.doc)
     const retokenized = spikeDocumentFromMarkdown(source)
-    if (tokenizedStructureFingerprint(source) === documentStructureFingerprint(newState.doc)) return null
+    if (tokenizedStructureFingerprint(source) === documentStructureFingerprint(newState.doc)
+      && documentIndentedCodeFingerprint(retokenized) === documentIndentedCodeFingerprint(newState.doc)) return null
 
     const sourcePosition = Math.max(0, newState.selection.from - 1)
     const tr = newState.tr.replaceWith(0, newState.doc.content.size, retokenized.content)

@@ -108,7 +108,6 @@ describe('InlineTokenModel', () => {
       'https://example.com/<br>',
       '<div title="<br>">x',
       '<!-- <br> -->x',
-      '    x<br>y',
     ]
 
     for (const source of cases) {
@@ -117,6 +116,20 @@ describe('InlineTokenModel', () => {
       expect(model.renderCollapsed()).toBe(source)
       expect(model.serializeSource()).toBe(source)
     }
+  })
+
+  it('tokenizes HTML br after an inline-code comment opener', () => {
+    const model = new InlineTokenModel('`<!--` <br>after')
+    expect(model.constructs.map((construct) => construct.type)).toContain('htmlBreak')
+    expect(model.renderCollapsed()).toBe('<!-- after')
+    expect(model.serializeSource()).toBe('`<!--` <br>after')
+  })
+
+  it('tokenizes HTML br in a four-space paragraph continuation', () => {
+    const source = 'paragraph\n    x<br>y'
+    const model = new InlineTokenModel(source)
+    expect(model.constructs.map((construct) => construct.type)).toContain('htmlBreak')
+    expect(model.serializeSource()).toBe(source)
   })
 
   it('does not tokenize HTML br markers inside inline code', () => {

@@ -395,6 +395,80 @@ try {
   }
   console.log(`desktop editor: fenced pipe text has no table toolbar or copy: ${JSON.stringify(fencedTableUi)}`)
 
+  await load('    | h |\n    | - |\n    | x |')
+  await setCaretAfterText('x')
+  await page.waitForTimeout(250)
+  const indentedTableUi = await page.evaluate(async () => ({
+    copyTable: await window.__markdownHybridView.copyTable(),
+    deleteTable: window.__markdownHybridView.runTableCommand('table-delete'),
+    source: window.__markdownHybridView.getMarkdown(),
+  }))
+  if (indentedTableUi.copyTable !== false || indentedTableUi.deleteTable !== false || indentedTableUi.source !== '    | h |\n    | - |\n    | x |') {
+    throw new Error(`indented table code exposed table commands: ${JSON.stringify(indentedTableUi)}`)
+  }
+  console.log('desktop editor: indented table-shaped code has no table commands')
+
+  await load('   abc')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    let target = null
+    view.state.doc.descendants((node, pos) => {
+      if (target === null && node.isText && node.text?.includes('abc')) target = pos
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, target)))
+    view.focus()
+  })
+  await page.keyboard.type(' ', { delay: 35 })
+  await page.waitForTimeout(450)
+  const fourthSpaceState = await page.evaluate(() => ({
+    source: window.__markdownHybridView.getMarkdown(),
+    codeBlocks: document.querySelectorAll('.token-hybrid-editor .token-spike-code-block').length,
+  }))
+  if (fourthSpaceState.source !== '    abc' || fourthSpaceState.codeBlocks !== 1) {
+    throw new Error(`fourth space did not retokenize indented code: ${JSON.stringify(fourthSpaceState)}`)
+  }
+  console.log(`desktop editor: fourth space retokenizes indented code: ${JSON.stringify(fourthSpaceState)}`)
+
+  await load('    first\n      indented\n    next **literal**')
+  await page.waitForTimeout(250)
+  const extraIndentState = await page.evaluate(() => ({
+    codeBlocks: document.querySelectorAll('.token-hybrid-editor .token-spike-code-block').length,
+    strong: document.querySelectorAll('.token-hybrid-editor strong').length,
+  }))
+  if (extraIndentState.codeBlocks !== 1 || extraIndentState.strong !== 0) throw new Error(`extra-indented lines broke code block: ${JSON.stringify(extraIndentState)}`)
+  console.log('desktop editor: extra-indented lines stay in one code block')
+
+  for (const [markdown, label] of [
+    ['`<!--` <br>after', 'br after inline-code comment tokenizes'],
+    ['paragraph\n    x<br>y', 'br in paragraph continuation tokenizes'],
+  ]) {
+    await load(markdown)
+    await page.waitForTimeout(250)
+    const brState = await page.evaluate(() => ({
+      atoms: document.querySelectorAll('.token-hybrid-editor [data-roles~="html-break"]').length,
+      codeBlocks: document.querySelectorAll('.token-hybrid-editor .token-spike-code-block').length,
+    }))
+    if (brState.atoms !== 4 || (label.includes('continuation') && brState.codeBlocks !== 0)) {
+      throw new Error(`${label} failed: ${JSON.stringify(brState)}`)
+    }
+    console.log(`desktop editor: ${label}`)
+  }
+
+  await load('before\n\n\tcode<br>line\n\tafter **literal**\n\nafter')
+  await page.waitForTimeout(250)
+  const tabCodeState = await page.evaluate(() => ({
+    source: window.__markdownHybridView.getMarkdown(),
+    codeBlocks: document.querySelectorAll('.token-hybrid-editor .token-spike-code-block').length,
+    strong: document.querySelectorAll('.token-hybrid-editor strong').length,
+    atoms: document.querySelectorAll('.token-hybrid-editor [data-roles~="html-break"]').length,
+  }))
+  if (tabCodeState.codeBlocks !== 1 || tabCodeState.strong !== 0 || tabCodeState.atoms !== 0) {
+    throw new Error(`tab-indented code did not render literally: ${JSON.stringify(tabCodeState)}`)
+  }
+  console.log('desktop editor: tab-indented code renders literally')
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})

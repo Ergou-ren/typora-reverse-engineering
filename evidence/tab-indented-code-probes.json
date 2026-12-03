@@ -1,0 +1,6 @@
+{
+  "simple": {
+    "source": "before\n\n\tcode<br>line\n\tafter **literal**\n\nafter",
+    "html": "<p>before</p>\n<pre><code>code&lt;br&gt;line\nafter **literal**\n</code></pre>\n<p>after</p>\n"
+  }
+}

@@ -2573,5 +2573,139 @@
       "toolbars": 0,
       "copyTable": false
     }
+  },
+  {
+    "id": "indented-table-code-has-no-table-commands",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "toolbars": 0,
+      "copyTable": false,
+      "deleteTable": false,
+      "source": "    | h |\n    | - |\n    | x |"
+    }
+  },
+  {
+    "id": "fourth-space-retokenizes-indented-code",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "    abc",
+      "text": "abc",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 1,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "extra-indented-lines-stay-in-one-code-block",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "    first\n      indented\n    next **literal**",
+      "text": "first  indentednext **literal**",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 1,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "br-after-inline-code-comment-tokenizes",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "`<!--` <br>after",
+      "text": "`<!--` <br>after",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 2,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "htmlBreakAtoms": 4
+    }
+  },
+  {
+    "id": "br-in-four-space-paragraph-continuation-tokenizes",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "paragraph\n    x<br>y",
+      "text": "paragraph    x<br>y",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "htmlBreakAtoms": 4
+    }
+  },
+  {
+    "id": "tab-indented-code-renders-literal-code-block",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "before\n\n\tcode<br>line\n\tafter **literal**\n\nafter",
+      "text": "beforecode<br>lineafter **literal**after",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 1,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "htmlBreakAtoms": 0
+    }
   }
 ]

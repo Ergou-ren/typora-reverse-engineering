@@ -860,6 +860,58 @@ try {
   }))
   await record('fenced-pipe-text-has-no-table-toolbar-or-copy', (actual) => actual.toolbars === 0 && actual.copyTable === false, fencedTableUi)
 
+  await loadFixture('indented-table-code.md', '    | h |\n    | - |\n    | x |')
+  await setCaretAfterText('x')
+  await page.waitForTimeout(300)
+  const indentedTableUi = await page.evaluate(async () => ({
+    toolbars: document.querySelectorAll('[data-testid=table-context-toolbar]').length,
+    copyTable: await window.__markdownHybridView.copyTable(),
+    deleteTable: window.__markdownHybridView.runTableCommand('table-delete'),
+    source: window.__markdownHybridView.getMarkdown(),
+  }))
+  await record('indented-table-code-has-no-table-commands', (actual) =>
+    actual.toolbars === 0 && actual.copyTable === false && actual.deleteTable === false && actual.source === '    | h |\n    | - |\n    | x |', indentedTableUi)
+
+  await loadFixture('fourth-space-retokenizes.md', '   abc')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    let target = null
+    view.state.doc.descendants((node, pos) => {
+      if (target === null && node.isText && node.text?.includes('abc')) target = pos
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, target)))
+    view.focus()
+  })
+  await page.keyboard.type(' ', { delay: 35 })
+  await page.waitForTimeout(450)
+  await record('fourth-space-retokenizes-indented-code', (state) => state.source === '    abc' && state.codeBlocks === 1, await hybridState())
+
+  await loadFixture('extra-indented-code-lines.md', '    first\n      indented\n    next **literal**')
+  await record('extra-indented-lines-stay-in-one-code-block', (state) =>
+    state.source === '    first\n      indented\n    next **literal**' && state.codeBlocks === 1 && state.strong === 0, await hybridState())
+
+  await loadFixture('br-after-inline-code-comment.md', '`<!--` <br>after')
+  const inlineCommentBr = await hybridState({
+    htmlBreakAtoms: await hybridEditor().locator('[data-roles~="html-break"]').count(),
+  })
+  await record('br-after-inline-code-comment-tokenizes', (state) => state.source === '`<!--` <br>after' && state.htmlBreakAtoms === 4, inlineCommentBr)
+
+  await loadFixture('br-in-paragraph-continuation.md', 'paragraph\n    x<br>y')
+  const continuationBr = await hybridState({
+    htmlBreakAtoms: await hybridEditor().locator('[data-roles~="html-break"]').count(),
+  })
+  await record('br-in-four-space-paragraph-continuation-tokenizes', (state) =>
+    state.source === 'paragraph\n    x<br>y' && state.htmlBreakAtoms === 4 && state.codeBlocks === 0, continuationBr)
+
+  await loadFixture('tab-indented-code.md', 'before\n\n\tcode<br>line\n\tafter **literal**\n\nafter')
+  await record('tab-indented-code-renders-literal-code-block', (state) =>
+    state.source === 'before\n\n\tcode<br>line\n\tafter **literal**\n\nafter'
+    && state.codeBlocks === 1
+    && state.htmlBreakAtoms === 0
+    && state.strong === 0, await hybridState({ htmlBreakAtoms: await hybridEditor().locator('[data-roles~="html-break"]').count() }))
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)
