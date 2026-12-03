@@ -44,6 +44,7 @@ interface DelimiterRun {
   openRemaining: number
   closeRemaining: number
   closeConsumed: number
+  removed: boolean
 }
 
 interface StrikethroughRun {
@@ -60,10 +61,10 @@ function isUnicodePunctuation(char: string | null) {
   return char !== null && /\p{P}/u.test(char)
 }
 
-function delimiterRunLengthsCompatible(openLength: number, closeLength: number) {
-  const openMultiple = openLength % 3 === 0
-  const closeMultiple = closeLength % 3 === 0
-  return openMultiple === closeMultiple || (openLength + closeLength) % 3 !== 0
+function delimiterRunPairValid(opener: DelimiterRun, closer: DelimiterRun) {
+  return (!closer.canOpen && !opener.canClose)
+    || closer.length % 3 === 0
+    || (opener.length + closer.length) % 3 !== 0
 }
 
 export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceDestinations: ReadonlyMap<string, string> = new Map()): InlineTokenization {
@@ -142,14 +143,14 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
   function processEmphasis(output: InlineUnit[], runs: DelimiterRun[], inheritedIds: string[]) {
     for (let closerIndex = 0; closerIndex < runs.length; closerIndex += 1) {
       const closer = runs[closerIndex]
-      if (!closer.canClose) continue
+      if (!closer.canClose || closer.removed) continue
 
       while (closer.closeRemaining > 0) {
         let opener: DelimiterRun | null = null
         for (let openerIndex = closerIndex - 1; openerIndex >= 0; openerIndex -= 1) {
           const candidate = runs[openerIndex]
-          if (candidate.char !== closer.char || !candidate.canOpen || !candidate.openRemaining) continue
-          if (!delimiterRunLengthsCompatible(candidate.openRemaining, closer.closeRemaining)) continue
+          if (candidate.char !== closer.char || !candidate.canOpen || !candidate.openRemaining || candidate.removed) continue
+          if (!delimiterRunPairValid(candidate, closer)) continue
           opener = candidate
           break
         }
@@ -184,6 +185,13 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
           if (!output[position].constructIds.includes(constructId)) output[position].constructIds.push(constructId)
         }
 
+        for (const inner of runs) {
+          if (inner.start > opener.start && inner.start < closer.start) {
+            inner.removed = true
+            inner.openRemaining = 0
+            inner.closeRemaining = 0
+          }
+        }
         opener.openRemaining -= use
         closer.closeRemaining -= use
         closer.closeConsumed += use
@@ -432,6 +440,7 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
           openRemaining: length,
           closeRemaining: length,
           closeConsumed: 0,
+          removed: false,
         })
         for (let offset = 0; offset < length; offset += 1) {
           output.push(makeUnit(char, true, inheritedIds, ['content']))
@@ -456,8 +465,34 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
       if (!orderedIds.includes(id)) orderedIds.push(id)
     }
   }
+
+  const spans = new Map<string, { start: number, end: number }>()
+  parsedUnits.forEach((unit, index) => {
+    for (const id of unit.constructIds) {
+      const span = spans.get(id)
+      if (span) {
+        span.start = Math.min(span.start, index)
+        span.end = Math.max(span.end, index)
+      } else {
+        spans.set(id, { start: index, end: index })
+      }
+    }
+  })
+  const compareNestedIds = (left: string, right: string) => {
+    const leftSpan = spans.get(left)
+    const rightSpan = spans.get(right)
+    if (!leftSpan || !rightSpan) return 0
+    if (leftSpan.start !== rightSpan.start) return leftSpan.start - rightSpan.start
+    if (leftSpan.end !== rightSpan.end) return rightSpan.end - leftSpan.end
+    return 0
+  }
+  const nestedUnits = parsedUnits.map((unit) => ({
+    ...unit,
+    constructIds: [...unit.constructIds].sort(compareNestedIds),
+  }))
+
   const idMap = new Map(orderedIds.map((id, index) => [id, `${idPrefix}c${index + 1}`]))
-  const units = parsedUnits.map((unit) => ({
+  const units = nestedUnits.map((unit) => ({
     ...unit,
     constructIds: unit.constructIds.map((id) => idMap.get(id) ?? id),
   }))

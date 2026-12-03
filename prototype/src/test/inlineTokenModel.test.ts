@@ -125,6 +125,34 @@ describe('InlineTokenModel', () => {
     expect(model.serializeSource()).toBe('*[x](u)*')
   })
 
+  it('matches CommonMark overlapping delimiter-run examples', () => {
+    const outerNested = new InlineTokenModel('*foo**bar**baz*')
+    expect(outerNested.constructs.map((construct) => construct.type)).toEqual(expect.arrayContaining(['emphasis', 'strong']))
+    expect(outerNested.renderCollapsed()).toBe('foobarbaz')
+
+    const singleOuter = new InlineTokenModel('*foo**bar*')
+    expect(singleOuter.constructs.map((construct) => construct.type)).toEqual(['emphasis'])
+    expect(singleOuter.renderCollapsed()).toBe('foo**bar')
+
+    const closedTriple = new InlineTokenModel('*foo**bar***')
+    expect(closedTriple.constructs.map((construct) => construct.type)).toEqual(expect.arrayContaining(['emphasis', 'strong']))
+    expect(closedTriple.renderCollapsed()).toBe('foobar')
+  })
+
+  it('handles dual-use delimiter runs without crossing nested structure incorrectly', () => {
+    const strongOuter = new InlineTokenModel('**foo*bar*baz**')
+    expect(strongOuter.constructs.map((construct) => construct.type)).toEqual(expect.arrayContaining(['strong', 'emphasis']))
+    expect(strongOuter.renderCollapsed()).toBe('foobarbaz')
+
+    const mixed = new InlineTokenModel('*foo _bar* baz_')
+    expect(mixed.constructs.map((construct) => construct.type)).toEqual(['emphasis'])
+    expect(mixed.renderCollapsed()).toBe('foo _bar baz_')
+
+    const nestedOpaque = new InlineTokenModel('*foo __bar *baz bim__ bam*')
+    expect(nestedOpaque.constructs.map((construct) => construct.type)).toEqual(expect.arrayContaining(['emphasis', 'strong']))
+    expect(nestedOpaque.renderCollapsed()).toBe('foo bar *baz bim bam')
+  })
+
   it('treats malformed inline syntax as ordinary visible text', () => {
     const model = new InlineTokenModel('aa **bb cc [x](u v)')
 

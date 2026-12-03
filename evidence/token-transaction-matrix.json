@@ -391,6 +391,20 @@
     "code": 0
   },
   {
+    "id": "paste-overlapping-emphasis-delimiter-runs",
+    "strong": 4,
+    "emphasis": 4,
+    "hiddenSyntaxNodes": 12,
+    "serialized": "*foo**bar**baz* **foo*bar*baz**",
+    "position": "32",
+    "listGroups": 0,
+    "tables": 0,
+    "codeBlocks": 0,
+    "syntaxNodes": 12,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "paste-strikethrough-highlight-inline-tokens",
     "strikethrough": 1,
     "highlight": 1,

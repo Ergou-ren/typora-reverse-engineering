@@ -328,6 +328,18 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('*foo**bar**baz* **foo*bar*baz**'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-overlapping-emphasis-delimiter-runs',
+    strong: await count('strong'),
+    emphasis: await count('em'),
+    hiddenSyntaxNodes: await count('.md-syntax-node'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('a ~~gone~~ b ==marked== c'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(400)
