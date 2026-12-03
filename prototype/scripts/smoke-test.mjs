@@ -35,7 +35,7 @@ try {
   await page.keyboard.press('Meta+K')
   await page.waitForSelector('.command-palette', { timeout: 5_000 })
   await page.locator('.command-list button', { hasText: 'Switch to Todo' }).click()
-  await page.waitForTimeout(200)
+  await page.waitForSelector('.todo-module', { timeout: 5_000 })
   assert(
     await page.locator('.todo-module').isVisible(),
     'command palette switches workspace modules',
@@ -43,7 +43,7 @@ try {
   await page.keyboard.press('Meta+K')
   await page.waitForSelector('.command-palette', { timeout: 5_000 })
   await page.locator('.command-list button', { hasText: 'Switch to Markdown' }).click()
-  await page.waitForTimeout(200)
+  await page.waitForSelector('.editor-column .ProseMirror', { timeout: 5_000 })
 
   await page.evaluate(() => {
     window.localStorage.removeItem('workbench.todo-items.v1')

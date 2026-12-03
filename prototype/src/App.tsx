@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useState } from 'react'
 import { workspaceModules, type WorkspaceModuleId } from './lib/workspaceModules'
 import { moduleRenderers, type WorkspaceModuleRenderer } from './modules/moduleRenderers'
 import { WorkspaceModuleServicesProvider, WorkspaceServicesProvider, useWorkspaceServices } from './lib/workspaceServices'
@@ -187,7 +187,9 @@ function WorkbenchShell() {
                   return (
                     <div key={moduleId} className={visible ? 'persistent-module-surface' : 'persistent-module-surface module-inactive'}>
                       <WorkspaceModuleServicesProvider moduleId={moduleId} contract={persistentRenderer.runtime}>
-                        <Component />
+                        <Suspense fallback={<div className="module-loading">Loading module…</div>}>
+                          <Component />
+                        </Suspense>
                       </WorkspaceModuleServicesProvider>
                     </div>
                   )
@@ -195,7 +197,9 @@ function WorkbenchShell() {
 
                 {renderer && renderer.runtime.lifecycle !== 'persistent' ? (
                   <WorkspaceModuleServicesProvider moduleId={pane.activeModule} contract={renderer.runtime}>
-                    <renderer.component />
+                    <Suspense fallback={<div className="module-loading">Loading module…</div>}>
+                      <renderer.component />
+                    </Suspense>
                   </WorkspaceModuleServicesProvider>
                 ) : null}
 

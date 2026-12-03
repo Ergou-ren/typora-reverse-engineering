@@ -1086,3 +1086,8 @@ button.primary:hover {
   padding: 5px 8px;
   font-size: 12px;
 }
+
+.module-loading {
+  padding: 40px;
+  color: #777064;
+}

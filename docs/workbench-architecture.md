@@ -198,3 +198,15 @@ This is an architectural capability boundary, not yet a hard security sandbox. A
 - a registry/factory boundary through which future modules receive adapter instances with module-scoped context.
 
 The initial adapter definitions are intentionally planned rather than implemented. Terminal owns local shell capabilities, Remote owns SSH/remote-file capabilities, and indexing/search are shared workspace services. This creates a stable seam for future feature work without letting modules directly create processes, network connections, or indexes.
+
+
+## Dynamic module/plugin loading baseline
+
+Built-in modules are now expressed as validated module plugins rather than only hard-coded renderer imports:
+
+- `WorkspaceModulePlugin` bundles module definition, runtime contract, and an asynchronous renderer loader;
+- `workspaceModulePluginRegistry` validates plugin id uniqueness, definition/runtime consistency, command namespaces, lifecycle contracts, and service requirements;
+- `moduleRenderers` is derived from the plugin registry and uses React lazy loading, so Markdown and Todo are split into asynchronously loaded module chunks;
+- renderer activation wraps modules in `Suspense`, providing a concrete loading boundary for future external or heavier plugins.
+
+This is a baseline, not yet third-party plugin support. It does not yet discover plugin files from disk, verify signatures, sandbox untrusted code, support version negotiation, hot reload plugins, or isolate plugin execution in separate processes. Those features should build on this registry contract rather than bypass it.

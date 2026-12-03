@@ -1,21 +1,18 @@
-import type { ComponentType } from 'react'
+import { lazy, type ComponentType } from 'react'
 import type { WorkspaceModuleId, WorkspaceModuleRuntimeContract } from '../lib/workspaceModules'
-import { moduleRuntimeContracts } from './moduleRuntimeContracts'
-import { MarkdownModule } from './MarkdownModule'
-import { TodoModule } from './TodoModule'
+import { workspaceModulePluginRegistry } from './workspaceModulePlugins'
 
 export interface WorkspaceModuleRenderer {
   component: ComponentType
   runtime: WorkspaceModuleRuntimeContract
 }
 
-export const moduleRenderers: Partial<Record<WorkspaceModuleId, WorkspaceModuleRenderer>> = {
-  markdown: {
-    component: MarkdownModule,
-    runtime: moduleRuntimeContracts.markdown!,
-  },
-  todo: {
-    component: TodoModule,
-    runtime: moduleRuntimeContracts.todo!,
-  },
-}
+export const moduleRenderers: Partial<Record<WorkspaceModuleId, WorkspaceModuleRenderer>> = Object.fromEntries(
+  workspaceModulePluginRegistry.plugins.map((plugin) => [
+    plugin.id,
+    {
+      component: lazy(plugin.loadRenderer),
+      runtime: plugin.runtime,
+    },
+  ]),
+) as Partial<Record<WorkspaceModuleId, WorkspaceModuleRenderer>>
