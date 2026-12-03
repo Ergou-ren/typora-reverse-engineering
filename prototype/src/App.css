@@ -1485,3 +1485,12 @@ button.primary:hover {
 .terminal-tab-surface.module-inactive {
   display: none;
 }
+
+.token-spike-editor .token-spike-link-definition {
+  min-height: 0.65em;
+  color: #98917f;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72em;
+  opacity: 0.58;
+  user-select: none;
+}

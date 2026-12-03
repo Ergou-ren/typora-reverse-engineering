@@ -105,6 +105,7 @@ export const spikeSchema = new Schema({
           return [`h${Math.max(1, Math.min(6, node.attrs.level || 1))}`, { class: 'token-spike-heading' }, 0]
         }
         if (node.attrs.kind === 'quote') return ['blockquote', { class: 'token-spike-quote' }, 0]
+        if (node.attrs.kind === 'link-definition') return ['div', { class: 'token-spike-link-definition' }, 0]
         if (node.attrs.kind === 'list-item') return ['div', { class: 'token-spike-list-item' }, 0]
         if (node.attrs.kind === 'ordered-list-item') return ['div', { class: 'token-spike-ordered-list-item', 'data-marker': node.attrs.marker || '1.' }, 0]
         if (node.attrs.kind === 'task-list-item') {
@@ -191,8 +192,8 @@ function marksForUnit(model: InlineTokenModel, unitConstructIds: string[]) {
   return marks
 }
 
-function inlineNodesFromMarkdown(markdown: string, idPrefix: string) {
-  const model = new InlineTokenModel(markdown, idPrefix)
+function inlineNodesFromMarkdown(markdown: string, idPrefix: string, referenceDestinations?: ReadonlyMap<string, string>) {
+  const model = new InlineTokenModel(markdown, idPrefix, referenceDestinations)
   const inlineNodes: ProseMirrorNode[] = []
   let pendingText = ''
   let pendingMarksKey = ''
@@ -227,7 +228,7 @@ function inlineNodesFromMarkdown(markdown: string, idPrefix: string) {
   return inlineNodes
 }
 
-function tableCellNodesFromRow(source: string, lineSuffix: string, idPrefix: string) {
+function tableCellNodesFromRow(source: string, lineSuffix: string, idPrefix: string, referenceDestinations?: ReadonlyMap<string, string>) {
   const pipeIndexes: number[] = []
   for (let index = 0; index < source.length; index += 1) {
     if (source[index] === '|' && source[index - 1] !== '\\') pipeIndexes.push(index)
@@ -235,7 +236,7 @@ function tableCellNodesFromRow(source: string, lineSuffix: string, idPrefix: str
   if (pipeIndexes.length < 2) {
     return [spikeSchema.nodes.tableCell.create(
       { prefix: '', trailing: '', suffix: lineSuffix, cellIndex: 0 },
-      inlineNodesFromMarkdown(source, `${idPrefix}c0-`),
+      inlineNodesFromMarkdown(source, `${idPrefix}c0-`, referenceDestinations),
     )]
   }
 
@@ -259,18 +260,18 @@ function tableCellNodesFromRow(source: string, lineSuffix: string, idPrefix: str
         suffix: isLast ? lineSuffix : '',
         cellIndex: index,
       },
-      inlineNodesFromMarkdown(content, `${idPrefix}c${index}-`),
+      inlineNodesFromMarkdown(content, `${idPrefix}c${index}-`, referenceDestinations),
     ))
   }
 
   return cells
 }
 
-function tableRowNodeFromSource(source: string, lineSuffix: string, idPrefix: string) {
-  return spikeSchema.nodes.tableRow.create({ suffix: lineSuffix }, tableCellNodesFromRow(source, lineSuffix, idPrefix))
+function tableRowNodeFromSource(source: string, lineSuffix: string, idPrefix: string, referenceDestinations?: ReadonlyMap<string, string>) {
+  return spikeSchema.nodes.tableRow.create({ suffix: lineSuffix }, tableCellNodesFromRow(source, lineSuffix, idPrefix, referenceDestinations))
 }
 
-function inlineNodesFromTableRow(source: string, idPrefix: string) {
+function inlineNodesFromTableRow(source: string, idPrefix: string, referenceDestinations?: ReadonlyMap<string, string>) {
   const nodes: ProseMirrorNode[] = []
   let segment = ''
   let cellIndex = 0
@@ -287,7 +288,7 @@ function inlineNodesFromTableRow(source: string, idPrefix: string) {
   function flushSegment() {
     if (!segment) return
     const mark = spikeSchema.marks.tableCellSegment.create({ cellIndex })
-    for (const node of inlineNodesFromMarkdown(segment, `${idPrefix}t${segmentIndex}-`)) {
+    for (const node of inlineNodesFromMarkdown(segment, `${idPrefix}t${segmentIndex}-`, referenceDestinations)) {
       nodes.push(node.isText ? node.mark([...node.marks, mark]) : node)
     }
     cellIndex += 1
@@ -313,6 +314,11 @@ function parseSpikeBlockSource(source: string) {
   if (heading) {
     const prefix = source.slice(0, source.length - heading[2].length)
     return { kind: 'heading', prefix, level: heading[1].length, indent: 0, content: heading[2] }
+  }
+
+  const linkDefinition = /^ {0,3}\[[^\]]+\]:[\t ]*\S/.exec(source)
+  if (linkDefinition) {
+    return { kind: 'link-definition', prefix: source, level: 0, indent: 0, content: '' }
   }
 
   const quote = /^( *)>[\t ]?([^\n]*)$/.exec(source)
@@ -392,17 +398,17 @@ function hasUnclosedCodeFence(nodes: ProseMirrorNode[]) {
   return open
 }
 
-function listContinuationNode(node: ProseMirrorNode, index: number) {
+function listContinuationNode(node: ProseMirrorNode, index: number, referenceDestinations?: ReadonlyMap<string, string>) {
   if (node.attrs.kind !== 'paragraph') return node
-  return continuationNodeFromParagraph(node, index)
+  return continuationNodeFromParagraph(node, index, referenceDestinations)
 }
 
-function continuationNodeFromParagraph(node: ProseMirrorNode, index: number) {
+function continuationNodeFromParagraph(node: ProseMirrorNode, index: number, referenceDestinations?: ReadonlyMap<string, string>) {
   const raw = node.textContent
   const spaces = raw.match(/^ +/)?.[0] ?? ''
   return spikeSchema.nodes.paragraph.create(
     { ...node.attrs, prefix: spaces },
-    inlineNodesFromMarkdown(raw.slice(spaces.length), `continuation-${index}-`),
+    inlineNodesFromMarkdown(raw.slice(spaces.length), `continuation-${index}-`, referenceDestinations),
   )
 }
 
@@ -412,7 +418,7 @@ interface ListStructureEntry {
   indent: number
 }
 
-function buildListItemsAtLevel(entries: ListStructureEntry[], start: number, indent: number): [ProseMirrorNode[], number] {
+function buildListItemsAtLevel(entries: ListStructureEntry[], start: number, indent: number, referenceDestinations?: ReadonlyMap<string, string>): [ProseMirrorNode[], number] {
   const itemNodes: ProseMirrorNode[] = []
   let index = start
 
@@ -440,12 +446,12 @@ function buildListItemsAtLevel(entries: ListStructureEntry[], start: number, ind
             continue
           }
         }
-        children.push(listContinuationNode(child.node, index))
+        children.push(listContinuationNode(child.node, index, referenceDestinations))
         index += 1
         continue
       }
       if (child.marker && child.indent > parentIndent) {
-        const [nestedItems, nextIndex] = buildListItemsAtLevel(entries, index, child.indent)
+        const [nestedItems, nextIndex] = buildListItemsAtLevel(entries, index, child.indent, referenceDestinations)
         if (!nestedItems.length) break
         children.push(spikeSchema.nodes.list.create(null, nestedItems))
         index = nextIndex
@@ -460,7 +466,7 @@ function buildListItemsAtLevel(entries: ListStructureEntry[], start: number, ind
   return [itemNodes, index]
 }
 
-function buildListForest(nodes: ProseMirrorNode[]) {
+function buildListForest(nodes: ProseMirrorNode[], referenceDestinations?: ReadonlyMap<string, string>) {
   let openFenceIndent: number | null = null
   const entries = nodes.map((node) => {
     let indent = continuationIndent(node)
@@ -485,7 +491,7 @@ function buildListForest(nodes: ProseMirrorNode[]) {
   const itemNodes: ProseMirrorNode[] = []
   let index = 0
   while (index < entries.length) {
-    const [nodesAtLevel, nextIndex] = buildListItemsAtLevel(entries, index, entries[index].indent)
+    const [nodesAtLevel, nextIndex] = buildListItemsAtLevel(entries, index, entries[index].indent, referenceDestinations)
     if (!nodesAtLevel.length || nextIndex === index) {
       itemNodes.push(spikeSchema.nodes.listItem.create(null, [entries[index].node]))
       index += 1
@@ -497,7 +503,18 @@ function buildListForest(nodes: ProseMirrorNode[]) {
   return itemNodes
 }
 
+function referenceDestinationsFromMarkdown(markdown: string) {
+  const destinations = new Map<string, string>()
+  for (const line of markdown.split('\n')) {
+    const match = /^ {0,3}\[([^\]]+)\]:[\t ]*(?:<([^<>]+)>|(\S+))/.exec(line)
+    if (!match) continue
+    destinations.set(match[1].trim().replace(/\s+/g, ' ').toLowerCase(), match[2] ?? match[3])
+  }
+  return destinations
+}
+
 export function spikeDocumentFromMarkdown(markdown: string) {
+  const referenceDestinations = referenceDestinationsFromMarkdown(markdown)
   const blocks = splitSpikeLineBlocks(markdown)
   let inFence = false
   const leafNodes = blocks.map((lineBlock, index) => {
@@ -538,19 +555,19 @@ export function spikeDocumentFromMarkdown(markdown: string) {
     if (block.kind === 'paragraph' && lineBlock.source.trim().length > 0 && nextIsUnderline) {
       return spikeSchema.nodes.paragraph.create(
         { kind: 'heading', prefix: '', level: nextLine.source.trimStart().startsWith('=') ? 1 : 2, suffix: lineBlock.suffix, marker: '', indent: 0 },
-        inlineNodesFromMarkdown(lineBlock.source, `p${index}-`),
+        inlineNodesFromMarkdown(lineBlock.source, `p${index}-`, referenceDestinations),
       )
     }
 
     if (block.kind === 'table-row') {
-      return tableRowNodeFromSource(block.content, lineBlock.suffix, `p${index}-`)
+      return tableRowNodeFromSource(block.content, lineBlock.suffix, `p${index}-`, referenceDestinations)
     }
 
     return spikeSchema.nodes.paragraph.create(
       { kind: block.kind, prefix: block.prefix, level: block.level, suffix: lineBlock.suffix, marker: block.marker, indent: block.indent },
       block.kind === 'table-separator'
-        ? inlineNodesFromTableRow(block.content, `p${index}-`)
-        : inlineNodesFromMarkdown(block.content, `p${index}-`),
+        ? inlineNodesFromTableRow(block.content, `p${index}-`, referenceDestinations)
+        : inlineNodesFromMarkdown(block.content, `p${index}-`, referenceDestinations),
     )
   })
 
@@ -561,7 +578,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
 
   function flushList() {
     if (!pendingListItems.length) return
-    topLevelNodes.push(spikeSchema.nodes.list.create(null, buildListForest(pendingListItems)))
+    topLevelNodes.push(spikeSchema.nodes.list.create(null, buildListForest(pendingListItems, referenceDestinations)))
     pendingListItems = []
   }
 

@@ -380,6 +380,23 @@
     "code": 0
   },
   {
+    "id": "paste-reference-link-and-definition",
+    "links": 1,
+    "hrefs": [
+      "https://example.com/docs"
+    ],
+    "definitions": 1,
+    "serialized": "see [label][Docs Guide] now\n\n[docs guide]: https://example.com/docs",
+    "position": "30",
+    "listGroups": 0,
+    "tables": 0,
+    "codeBlocks": 0,
+    "syntaxNodes": 14,
+    "strong": 0,
+    "emphasis": 0,
+    "code": 0
+  },
+  {
     "id": "paste-backslash-escaped-inline-syntax",
     "strong": 0,
     "links": 0,

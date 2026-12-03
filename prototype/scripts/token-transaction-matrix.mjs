@@ -318,6 +318,18 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('see [label][Docs Guide] now\n\n[docs guide]: https://example.com/docs'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-reference-link-and-definition',
+    links: await count('a'),
+    hrefs: await editor().locator('a').evaluateAll((elements) => elements.map((element) => element.getAttribute('href'))),
+    definitions: await count('.token-spike-link-definition'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('\\*literal\\* and \\[x\\](u)'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(400)

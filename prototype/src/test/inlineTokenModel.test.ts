@@ -150,6 +150,22 @@ describe('InlineTokenModel', () => {
     expect(model.renderCollapsed()).toBe('\\a plain')
   })
 
+  it('resolves full reference links through normalized document definitions', () => {
+    const references = new Map([['docs guide', 'docs/guide.md']])
+    const model = new InlineTokenModel('see [label][Docs   Guide] now', '', references)
+
+    expect(model.constructs).toEqual([expect.objectContaining({ type: 'link', destination: 'docs/guide.md' })])
+    expect(model.renderCollapsed()).toBe('see label now')
+    expect(model.serializeSource()).toBe('see [label][Docs   Guide] now')
+  })
+
+  it('leaves unresolved reference links as literal text', () => {
+    const model = new InlineTokenModel('see [label][missing]', '', new Map())
+
+    expect(model.constructs).toEqual([])
+    expect(model.renderCollapsed()).toBe('see [label][missing]')
+  })
+
   it('models image alt text as visible content and image target as hidden metadata', () => {
     const model = new InlineTokenModel('![alt](assets/pixel.png)')
 

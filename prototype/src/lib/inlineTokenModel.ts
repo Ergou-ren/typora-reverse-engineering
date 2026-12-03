@@ -35,7 +35,7 @@ function makeUnit(
   return { char, visibleWhenCollapsed, constructIds: [...constructIds], roles: [...roles] }
 }
 
-export function tokenizeInlineMarkdown(source: string, idPrefix = ''): InlineTokenization {
+export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceDestinations: ReadonlyMap<string, string> = new Map()): InlineTokenization {
   const units: InlineUnit[] = []
   const constructs: InlineConstructInfo[] = []
   let nextConstructId = 1
@@ -162,6 +162,28 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = ''): InlineTok
         }
       }
 
+      if (source[index] === '[') {
+        const labelEnd = findBefore(source, '][', index + 1, end)
+        if (labelEnd > index + 1) {
+          const referenceEnd = findBefore(source, ']', labelEnd + 2, end)
+          if (referenceEnd > labelEnd + 2) {
+            const reference = source.slice(labelEnd + 2, referenceEnd)
+            const normalized = reference.trim().replace(/\s+/g, ' ').toLowerCase()
+            const destination = referenceDestinations.get(normalized)
+            if (destination) {
+              const ids = createConstruct('link', inheritedIds, destination)
+              pushSyntax('[', ids, 'open')
+              parseRange(index + 1, labelEnd, ids)
+              pushSyntax('][', ids, 'syntax')
+              pushSyntax(reference, ids, 'destination')
+              pushSyntax(']', ids, 'close')
+              index = referenceEnd + 1
+              continue
+            }
+          }
+        }
+      }
+
       if (source.startsWith('![', index)) {
         const labelEnd = findBefore(source, '](', index + 2, end)
         if (labelEnd > index + 2) {
@@ -217,8 +239,8 @@ export class InlineTokenModel {
   readonly units: InlineUnit[]
   readonly constructs: InlineConstructInfo[]
 
-  constructor(source: string, idPrefix = '') {
-    const tokenized = tokenizeInlineMarkdown(source, idPrefix)
+  constructor(source: string, idPrefix = '', referenceDestinations?: ReadonlyMap<string, string>) {
+    const tokenized = tokenizeInlineMarkdown(source, idPrefix, referenceDestinations)
     this.units = tokenized.units
     this.constructs = tokenized.constructs
     this.sourceText = this.units.map((unit) => unit.char).join('')

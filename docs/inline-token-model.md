@@ -156,3 +156,9 @@ Remaining limitation: this is the common Markdown autolink subset, not the compl
 Backslash-escaped ASCII punctuation is now modeled as an `escape` inline construct: the backslash remains a hidden logical source position while the escaped punctuation is visible literal content. Escaped characters no longer open or close strong/emphasis/strikethrough/highlight/code/link/autolink constructs, and closing-delimiter search ignores escaped delimiter positions. Backslashes before non-punctuation characters remain ordinary visible text. Unit tests cover hidden backslash positions, escaped Markdown punctuation, escaped closers, and non-punctuation backslashes; the token matrix verifies exact serialization with no accidental strong/link activation.
 
 Remaining limitation: this implements the common ASCII-punctuation escape rule, but full delimiter-run semantics, entity references, and interaction with code spans still need a more complete CommonMark inline parser.
+
+## Reference-link token update
+
+Full reference links such as `[label][Docs Guide]` now resolve through document-level definitions such as `[docs guide]: https://example.com/docs`. Labels are normalized case-insensitively with whitespace collapsing. The reference brackets and identifier remain hidden logical source positions, visible label text receives a real link mark/href, and canonical Markdown serializes exactly. Definition lines are parsed as `link-definition` leaf blocks and rendered as muted metadata rather than ordinary paragraph text. Unit tests cover normalized resolution and unresolved references; the token matrix verifies exact round-trip, rendered href, and definition block structure.
+
+Remaining limitation: shortcut/collapsed reference links, reference-style images, titles, multi-line definitions, and full CommonMark label parsing are not yet implemented.
