@@ -783,6 +783,32 @@ function isSpikeListKind(kind: string) {
   return kind === 'list-item' || kind === 'ordered-list-item' || kind === 'task-list-item'
 }
 
+function renumberOrderedRest(rest: string, indent: number, startingNumber: number) {
+  const lines = canonicalLines(rest)
+  let expected = startingNumber
+  let transformedRest = ''
+  let cursor = 0
+
+  for (const line of lines) {
+    const match = /^( *)(\d{1,9})([.)][\t ]+)(.*)$/.exec(line.text)
+    if (match && match[1].length === indent) {
+      transformedRest += rest.slice(cursor, line.start)
+      transformedRest += `${match[1]}${expected}${match[3]}${match[4]}`
+      cursor = line.end
+      expected += 1
+      continue
+    }
+
+    if (!line.text.trim()) continue
+    const lineIndent = line.text.match(/^ */)?.[0].length ?? 0
+    if (lineIndent > indent) continue
+    break
+  }
+
+  transformedRest += rest.slice(cursor)
+  return transformedRest
+}
+
 function transformListIndentAt(source: string, sourceOffset: number, direction: 'indent' | 'outdent') {
   const lines = canonicalLines(source)
   const lineIndex = canonicalLineIndexAt(lines, sourceOffset)
@@ -810,20 +836,7 @@ function orderedListEnterReplacement(source: string, start: number, end: number,
   if (firstNewline === -1) return null
   const head = tail.slice(0, firstNewline + 1)
   const rest = tail.slice(firstNewline + 1)
-  const lines = canonicalLines(rest)
-  let expected = insertedNumber + 1
-  let transformedRest = ''
-  let cursor = 0
-
-  for (const line of lines) {
-    const match = /^( *)(\d{1,9})([.)][\t ]+)(.*)$/.exec(line.text)
-    if (!match || match[1].length !== indent) break
-    transformedRest += rest.slice(cursor, line.start)
-    transformedRest += `${match[1]}${expected}${match[3]}${match[4]}`
-    cursor = line.end
-    expected += 1
-  }
-  transformedRest += rest.slice(cursor)
+  const transformedRest = renumberOrderedRest(rest, indent, insertedNumber + 1)
 
   return {
     start,
@@ -843,19 +856,7 @@ function orderedListPrefixRemovalReplacement(source: string, prefixStart: number
   if (firstNewline === -1) return null
   const head = tail.slice(0, firstNewline + 1)
   const rest = tail.slice(firstNewline + 1)
-  const lines = canonicalLines(rest)
-  let expected = removedNumber
-  let transformedRest = ''
-  let cursor = 0
-  for (const line of lines) {
-    const match = /^( *)(\d{1,9})([.)][\t ]+)(.*)$/.exec(line.text)
-    if (!match || match[1].length !== indent) break
-    transformedRest += rest.slice(cursor, line.start)
-    transformedRest += `${match[1]}${expected}${match[3]}${match[4]}`
-    cursor = line.end
-    expected += 1
-  }
-  transformedRest += rest.slice(cursor)
+  const transformedRest = renumberOrderedRest(rest, indent, removedNumber)
   return { start: prefixStart, end: source.length, text: `${head}${transformedRest}`, caret: prefixStart }
 }
 

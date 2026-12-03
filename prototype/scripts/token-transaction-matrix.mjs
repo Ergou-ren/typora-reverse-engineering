@@ -306,6 +306,32 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('1. first\n2. second\n   continuation\n3. third'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(300)
+  await setCaretInLeaf(0, 5)
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  results.push({
+    id: 'enter-in-ordered-list-renumbers-across-continuation',
+    orderedListItems: await count('.token-spike-ordered-list-item'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('1. first\n   continuation\n2. second\n3. third'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(300)
+  await setCaretInLeaf(0, 0)
+  await page.keyboard.press('Backspace')
+  await page.waitForTimeout(300)
+  results.push({
+    id: 'backspace-removing-ordered-marker-renumbers-across-continuation',
+    orderedListItems: await count('.token-spike-ordered-list-item'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('```ts\nconst x = "**not strong**"\n// [not link](u)\n```\n\nafter'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(500)

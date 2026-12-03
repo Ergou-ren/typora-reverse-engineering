@@ -141,11 +141,11 @@ Remaining limitations: ordered-list renumbering after insertion/deletion is stil
 
 ## Ordered-list renumbering milestone
 
-Pressing `Enter` inside an ordered list now renumbers following consecutive ordered items at the same indentation as part of the same canonical line transformation. Inserting a new item into `1/2/3` therefore produces consecutive `1/2/3/4` source rather than duplicate numbers. The current implementation is still line-oriented: it does not yet handle multi-line ordered items, nested renumbering beyond the edited level, or renumbering after deletion.
+Pressing `Enter` inside an ordered list now renumbers following ordered items at the same indentation as part of the same canonical line transformation. Inserting a new item into `1/2/3` therefore produces consecutive `1/2/3/4` source rather than duplicate numbers. Renumbering skips deeper-indented continuation and nested content belonging to following items rather than stopping at the first non-marker line. The current implementation is still not a full container parser: renumbering is heuristic around malformed indentation and does not yet renumber independent nested levels.
 
 ## Ordered-list marker-removal renumbering milestone
 
-Removing an ordered-list marker with `Backspace` at content start now also renumbers following consecutive ordered items at the same indentation. Turning `1. first` into a plain paragraph renumbers `2/3` to `1/2` in canonical source. This remains scoped to consecutive same-level lines and does not yet implement full CommonMark multi-line item deletion semantics.
+Removing an ordered-list marker with `Backspace` at content start now also renumbers following ordered items at the same indentation while skipping deeper-indented continuation and nested content. Turning `1. first` into a plain paragraph renumbers `2/3` to `1/2` in canonical source even when continuation lines appear between items. This remains heuristic rather than full CommonMark container-aware deletion semantics.
 
 ## Multi-line list continuation parsing milestone
 
