@@ -190,7 +190,9 @@ Strikethrough now uses GFM-style delimiter-run matching instead of recursive nea
 
 Inline math now recognizes Typora-style `$...$` and `$$...$$` spans as opaque `mathInline` constructs. Dollar delimiters are hidden logical source positions, TeX content remains visible literal content without nested Markdown parsing, and exact canonical serialization is preserved. Matching requires equal one/two-dollar run lengths, rejects empty or boundary-whitespace content, treats escaped dollars literally, applies the single-dollar currency guard that prevents `$2 and $3` from becoming math, and keeps dollar text inside code spans opaque as code. Unit coverage includes inline and display-style dollar pairs, boundary whitespace, currency ambiguity, escapes, code-span interaction, and exact round-trips; the token matrix verifies two rendered math spans and exact serialization for `a $x^2$ b $$\int_0^1 x$$ c`.
 
-Remaining limitation: display math blocks using standalone `$$` lines are not yet structural blocks, TeX rendering is styled as source text rather than typeset math, and the complete Pandoc/Typora math edge-case grammar is not implemented.
+Display math blocks using standalone `$$` fence lines are now structural `mathBlock` containers with hidden-source fence lines and opaque TeX content lines. They preserve exact canonical Markdown serialization, support unclosed blocks during editing, keep `$$x$$` inline math inside ordinary paragraphs distinct from block math, and use code-line-style Enter behavior inside TeX content. Unit coverage verifies block structure, inline/block disambiguation, unclosed blocks, and exact round-trips; the token matrix verifies one rendered math block with exact serialization.
+
+Remaining limitation: TeX rendering is styled as source text rather than typeset math, display math inside list continuations is not yet structurally owned by list items, multi-line inline math and the complete Pandoc/Typora math edge-case grammar are not implemented.
 
 ## Overlapping emphasis delimiter milestone
 

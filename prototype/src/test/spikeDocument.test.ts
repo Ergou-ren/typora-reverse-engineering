@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest'
+import { serializeSpikeDocument, spikeDocumentFromMarkdown } from '../lib/singleParagraphTokenSpike'
+
+function blockSummary(markdown: string) {
+  const doc = spikeDocumentFromMarkdown(markdown)
+  const summary: Array<{ type: string, kinds: string[] }> = []
+  doc.forEach((node) => {
+    if (node.type.name === 'paragraph') {
+      summary.push({ type: node.type.name, kinds: [node.attrs.kind] })
+      return
+    }
+    const kinds: string[] = []
+    node.forEach((child) => kinds.push(child.attrs.kind ?? child.type.name))
+    summary.push({ type: node.type.name, kinds })
+  })
+  return summary
+}
+
+describe('spike document block structure', () => {
+  it('parses standalone display math fences into a real math block', () => {
+    const markdown = 'before\n\n$$\n\\int_0^1 x\\,dx\n$$\n\nafter'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(blockSummary(markdown)).toEqual([
+      { type: 'paragraph', kinds: ['paragraph'] },
+      { type: 'mathBlock', kinds: ['math-fence', 'math-line', 'math-fence'] },
+      { type: 'paragraph', kinds: ['paragraph'] },
+    ])
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+  })
+
+  it('keeps inline double-dollar math inside an ordinary paragraph', () => {
+    const markdown = 'inline $$x^2$$ math'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(blockSummary(markdown)).toEqual([{ type: 'paragraph', kinds: ['paragraph'] }])
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+  })
+
+  it('preserves an unclosed display math block as math lines', () => {
+    const markdown = '$$\n\\alpha+\\beta\nstill math'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(blockSummary(markdown)).toEqual([
+      { type: 'mathBlock', kinds: ['math-fence', 'math-line', 'math-line'] },
+    ])
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+  })
+})

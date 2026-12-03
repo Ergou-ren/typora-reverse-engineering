@@ -374,6 +374,17 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('before\n\n$$\n\\int_0^1 x\\,dx\n$$\n\nafter'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(500)
+  results.push({
+    id: 'paste-display-math-block',
+    mathBlocks: await count('.token-spike-math-block'),
+    mathLines: await count('.token-spike-math-line'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('see [label][Docs Guide] now\n\n[docs guide]: https://example.com/docs'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(400)

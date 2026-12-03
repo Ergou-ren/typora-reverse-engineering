@@ -677,6 +677,34 @@ button.primary:hover {
   line-height: 1.55;
 }
 
+.token-hybrid-editor .token-spike-math-block {
+  margin: 0.65em 0;
+  border: 1px solid #d6e2ec;
+  border-radius: 6px;
+  background: #f4f8fb;
+}
+
+.token-hybrid-editor .token-spike-math-line {
+  padding: 2px 12px;
+  color: #315672;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  line-height: 1.55;
+  text-align: center;
+}
+
+.token-hybrid-editor .token-spike-math-fence {
+  min-height: 0.45em;
+  color: #8aa4b5;
+  font-size: 0.72em;
+  line-height: 0.8;
+  user-select: none;
+}
+
+.token-hybrid-editor .token-spike-math-fence::before {
+  content: attr(data-marker);
+  margin-left: 8px;
+}
+
 .token-hybrid-editor code {
   padding: 0.1em 0.28em;
   border-radius: 4px;

@@ -46,14 +46,14 @@ function registerImageFile(file: File) {
 
 export const spikeSchema = new Schema({
   nodes: {
-    doc: { content: '(paragraph|list|codeBlock|table)+' },
+    doc: { content: '(paragraph|list|codeBlock|mathBlock|table)+' },
     list: {
       content: 'listItem+',
       group: 'block',
       toDOM: () => ['div', { class: 'token-spike-list' }, 0],
     },
     listItem: {
-      content: 'paragraph (paragraph|list|codeBlock)*',
+      content: 'paragraph (paragraph|list|codeBlock|mathBlock)*',
       group: 'block',
       toDOM: () => ['div', { class: 'token-spike-list-item-container' }, 0],
     },
@@ -61,6 +61,11 @@ export const spikeSchema = new Schema({
       content: 'paragraph+',
       group: 'block',
       toDOM: () => ['div', { class: 'token-spike-code-block' }, 0],
+    },
+    mathBlock: {
+      content: 'paragraph+',
+      group: 'block',
+      toDOM: () => ['div', { class: 'token-spike-math-block' }, 0],
     },
     table: {
       content: '(tableRow|paragraph)+',
@@ -101,6 +106,8 @@ export const spikeSchema = new Schema({
         if (node.attrs.kind === 'setext-underline') return ['div', { class: 'token-spike-setext-underline' }, 0]
         if (node.attrs.kind === 'code-fence') return ['div', { class: 'token-spike-code-fence', 'data-marker': node.attrs.marker }, 0]
         if (node.attrs.kind === 'code-line') return ['div', { class: 'token-spike-code-line' }, 0]
+        if (node.attrs.kind === 'math-fence') return ['div', { class: 'token-spike-math-fence', 'data-marker': node.attrs.marker }, 0]
+        if (node.attrs.kind === 'math-line') return ['div', { class: 'token-spike-math-line' }, 0]
         if (node.attrs.kind === 'heading') {
           return [`h${Math.max(1, Math.min(6, node.attrs.level || 1))}`, { class: 'token-spike-heading' }, 0]
         }
@@ -402,6 +409,14 @@ function hasUnclosedCodeFence(nodes: ProseMirrorNode[]) {
   return open
 }
 
+function hasUnclosedMathFence(nodes: ProseMirrorNode[]) {
+  let open = false
+  for (const node of nodes) {
+    if (node.attrs.kind === 'math-fence') open = !open
+  }
+  return open
+}
+
 function listContinuationNode(node: ProseMirrorNode, index: number, referenceDestinations?: ReadonlyMap<string, string>) {
   if (node.attrs.kind !== 'paragraph') return node
   return continuationNodeFromParagraph(node, index, referenceDestinations)
@@ -521,7 +536,23 @@ export function spikeDocumentFromMarkdown(markdown: string) {
   const referenceDestinations = referenceDestinationsFromMarkdown(markdown)
   const blocks = splitSpikeLineBlocks(markdown)
   let inFence = false
+  let inMath = false
   const leafNodes = blocks.map((lineBlock, index) => {
+    if (!inFence && /^\s*\$\$\s*$/.test(lineBlock.source)) {
+      inMath = !inMath
+      return spikeSchema.nodes.paragraph.create(
+        { kind: 'math-fence', prefix: lineBlock.source, level: 0, suffix: lineBlock.suffix, marker: '$$' },
+        [],
+      )
+    }
+
+    if (inMath) {
+      return spikeSchema.nodes.paragraph.create(
+        { kind: 'math-line', prefix: '', level: 0, suffix: lineBlock.suffix, marker: '' },
+        lineBlock.source ? [spikeSchema.text(lineBlock.source)] : [],
+      )
+    }
+
     const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(lineBlock.source)
     if (fenceMatch) {
       inFence = !inFence
@@ -578,6 +609,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
   const topLevelNodes: ProseMirrorNode[] = []
   let pendingListItems: ProseMirrorNode[] = []
   let pendingCodeLines: ProseMirrorNode[] = []
+  let pendingMathLines: ProseMirrorNode[] = []
   let pendingTableRows: ProseMirrorNode[] = []
 
   function flushList() {
@@ -592,6 +624,12 @@ export function spikeDocumentFromMarkdown(markdown: string) {
     pendingCodeLines = []
   }
 
+  function flushMath() {
+    if (!pendingMathLines.length) return
+    topLevelNodes.push(spikeSchema.nodes.mathBlock.create(null, pendingMathLines))
+    pendingMathLines = []
+  }
+
   function flushTable() {
     if (!pendingTableRows.length) return
     topLevelNodes.push(spikeSchema.nodes.table.create(null, pendingTableRows))
@@ -602,39 +640,53 @@ export function spikeDocumentFromMarkdown(markdown: string) {
     const kind = node.attrs.kind
     const isListItem = kind === 'list-item' || kind === 'ordered-list-item' || kind === 'task-list-item'
     const isCodeLine = kind === 'code-fence' || kind === 'code-line'
+    const isMathLine = kind === 'math-fence' || kind === 'math-line'
     const isTableRow = node.type.name === 'tableRow' || kind === 'table-separator'
 
     if (isListItem) {
       flushCode()
+      flushMath()
       flushTable()
       pendingListItems.push(node)
     } else if ((kind === 'paragraph' || kind === 'quote') && pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix && continuationIndent(node) >= 2) {
       flushCode()
+      flushMath()
       flushTable()
       pendingListItems.push(node)
     } else if (isCodeLine && pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix && (hasUnclosedCodeFence(pendingListItems) || continuationIndent(node) >= 2)) {
       flushCode()
+      flushMath()
       flushTable()
       pendingListItems.push(node)
     } else if (isCodeLine) {
       flushList()
+      flushMath()
       flushTable()
       if (pendingCodeLines.length && pendingCodeLines.at(-1)?.attrs.suffix !== '\n' && !hasUnclosedCodeFence(pendingCodeLines)) flushCode()
       pendingCodeLines.push(node)
+    } else if (isMathLine) {
+      flushList()
+      flushCode()
+      flushTable()
+      if (pendingMathLines.length && pendingMathLines.at(-1)?.attrs.suffix !== '\n' && !hasUnclosedMathFence(pendingMathLines)) flushMath()
+      pendingMathLines.push(node)
     } else if (isTableRow) {
       flushList()
       flushCode()
+      flushMath()
       if (pendingTableRows.length && pendingTableRows.at(-1)?.attrs.suffix !== '\n') flushTable()
       pendingTableRows.push(node)
     } else {
       flushList()
       flushCode()
+      flushMath()
       flushTable()
       topLevelNodes.push(node)
     }
   }
   flushList()
   flushCode()
+  flushMath()
   flushTable()
 
   return spikeSchema.nodes.doc.create(null, topLevelNodes)
@@ -1278,7 +1330,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
             }
           }
 
-          if ($from.parent.attrs.kind === 'code-line') {
+          if ($from.parent.attrs.kind === 'code-line' || $from.parent.attrs.kind === 'math-line') {
             const lineIndent = $from.parent.textContent.match(/^ */)?.[0] ?? ''
             replaceCanonicalRange(view, start, end, `\n${lineIndent}`)
             return true
