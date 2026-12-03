@@ -1,0 +1,14 @@
+{
+  "double-title": {
+    "source": "![logo](a.png \"title\")"
+  },
+  "single-title": {
+    "source": "![logo](a.png 'title')"
+  },
+  "paren-title": {
+    "source": "![logo](a.png (title))"
+  },
+  "no-title": {
+    "source": "![logo](a.png)"
+  }
+}

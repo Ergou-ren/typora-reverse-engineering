@@ -1772,6 +1772,71 @@ try {
     await record(`inline-link-${name}-title-renders-as-link-and-round-trips`, (state) => state.source === source && state.links === 1, linkTitleState)
   }
 
+  await loadFixture('ordinary-input-before-strike-template.md', 'abc')
+  await setCaretAfterText('abc')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(250)
+  await setCaretAfterText('abc')
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(250)
+  await collapseCaretBeforeText('~~~~')
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(350)
+  const ordinaryInputTemplateState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    codeBlocks: await hybridEditor().locator('.token-spike-code-block').count(),
+  }
+  await record('ordinary-input-before-transient-strike-template-remaps-it', (state) => state.source.endsWith('~~~~') && state.codeBlocks === 0, ordinaryInputTemplateState)
+
+  await loadFixture('paste-fence-over-strike-template.md', '')
+  await clickHybridEnd()
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(250)
+  await selectTextSpan('~~~~', '~~~~')
+  await page.evaluate(() => navigator.clipboard.writeText('~~~~\ncode\n~~~~'))
+  await page.keyboard.press(`${modKey}+v`)
+  await page.waitForTimeout(400)
+  const pasteFenceTemplateState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    codeBlocks: await hybridEditor().locator('.token-spike-code-block').count(),
+  }
+  await record('pasting-real-fence-over-transient-template-invalidates-registration', (state) => state.source === '~~~~\ncode\n~~~~' && state.codeBlocks === 1, pasteFenceTemplateState)
+
+  await loadFixture('noop-redo-strike-template.md', '')
+  await clickHybridEnd()
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(250)
+  await page.keyboard.press(`${modKey}+Shift+z`)
+  await page.waitForTimeout(200)
+  await collapseCaretBeforeText('~~~~')
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(350)
+  const noopRedoTemplateState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    codeBlocks: await hybridEditor().locator('.token-spike-code-block').count(),
+  }
+  await record('noop-redo-preserves-transient-strike-template-registration', (state) => state.source.endsWith('~~~~') && state.codeBlocks === 0, noopRedoTemplateState)
+
+  await loadFixture('table-backtick-cells-strong.md', '| ` | **abc** | ` |\n| - | - | - |')
+  await selectTextSpan('abc', 'abc')
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(350)
+  await record('table-cell-inline-code-delimiters-do-not-pair-across-cells', (state) => state === '| ` | abc | ` |\n| - | - | - |', await page.evaluate(() => window.__markdownHybridView?.getMarkdown()))
+
+  for (const [name, source] of [
+    ['double', '![logo](a.png "title")'],
+    ['single', "![logo](a.png 'title')"],
+    ['paren', '![logo](a.png (title))'],
+  ]) {
+    await loadFixture(`image-title-${name}.md`, source)
+    const imageTitleState = {
+      source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+      images: await hybridEditor().locator('.token-spike-image').count(),
+    }
+    await record(`inline-image-${name}-title-renders-as-image-and-round-trips`, (state) => state.source === source && state.images === 1, imageTitleState)
+  }
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)

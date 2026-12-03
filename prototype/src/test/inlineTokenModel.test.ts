@@ -562,6 +562,16 @@ describe('InlineTokenModel', () => {
     expect(titled.constructs).toEqual([expect.objectContaining({ type: 'image', destination: 'assets/red.png' })])
     expect(titled.serializeSource()).toBe('![alt](assets/red.png "title here")')
     expect(titled.renderCollapsed()).toBe('alt')
+
+    for (const source of [
+      "![alt](assets/red.png 'title here')",
+      '![alt](assets/red.png (title here))',
+    ]) {
+      const model = new InlineTokenModel(source)
+      expect(model.constructs).toEqual([expect.objectContaining({ type: 'image', destination: 'assets/red.png' })])
+      expect(model.renderCollapsed()).toBe('alt')
+      expect(model.serializeSource()).toBe(source)
+    }
   })
 
 })

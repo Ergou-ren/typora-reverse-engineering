@@ -523,7 +523,7 @@ function mapTransientStrikeTemplateOffsets(start: number, end: number, insertedL
   for (let index = transientStrikeTemplateOffsets.length - 1; index >= 0; index -= 1) {
     const offset = transientStrikeTemplateOffsets[index]
     if (end <= offset) transientStrikeTemplateOffsets[index] = offset + delta
-    else if (start < offset) transientStrikeTemplateOffsets.splice(index, 1)
+    else if (start <= offset) transientStrikeTemplateOffsets.splice(index, 1)
   }
 }
 
@@ -1469,7 +1469,7 @@ function selectionRangeHasMark(doc: ProseMirrorNode, from: number, to: number, m
 }
 
 function clearableInlineFormattingRange(source: string, start: number, end: number) {
-  const chunkInfo = softParagraphChunkAt(source, start) ?? singleLineInlineChunkAt(source, start)
+  const chunkInfo = inlineTokenChunkAt(source, start)
   if (!chunkInfo || end > chunkInfo.start + chunkInfo.text.length) return null
   const model = new InlineTokenModel(chunkInfo.text)
   const constructTypes = new Map(model.constructs.map((construct) => [construct.id, construct.type]))
@@ -1581,8 +1581,23 @@ function softParagraphChunkAt(source: string, sourceOffset: number) {
   }
 }
 
+function inlineTokenChunkAt(source: string, sourceOffset: number) {
+  const softChunk = softParagraphChunkAt(source, sourceOffset)
+  if (softChunk) return softChunk
+  const lineChunk = singleLineInlineChunkAt(source, sourceOffset)
+  if (!lineChunk || !isCanonicalTableLine(lineChunk.text)) return lineChunk
+  const localOffset = sourceOffset - lineChunk.start
+  const cell = tableCellRanges(lineChunk.text).find((candidate) => localOffset >= candidate.start && localOffset <= candidate.end)
+  if (!cell || cell.end <= cell.start) return null
+  return {
+    start: lineChunk.start + cell.start,
+    end: lineChunk.start + cell.end,
+    text: lineChunk.text.slice(cell.start, cell.end),
+  }
+}
+
 function inlineOpaqueTypeAt(source: string, sourceOffset: number) {
-  const chunkInfo = softParagraphChunkAt(source, sourceOffset)
+  const chunkInfo = inlineTokenChunkAt(source, sourceOffset)
   if (!chunkInfo) return null
   const localOffset = sourceOffset - chunkInfo.start
   if (localOffset <= 0 || localOffset >= chunkInfo.text.length) return null
@@ -1599,7 +1614,7 @@ function inlineOpaqueTypeAt(source: string, sourceOffset: number) {
 
 function directDelimiterConstructTypeAt(source: string, start: number, end: number, openChar: string, closeChar: string) {
   if (start <= 0 || end >= source.length || source[start - 1] !== openChar || source[end] !== closeChar) return null
-  const chunkInfo = softParagraphChunkAt(source, start - 1) ?? singleLineInlineChunkAt(source, start - 1)
+  const chunkInfo = inlineTokenChunkAt(source, start - 1)
   if (!chunkInfo || end < chunkInfo.start || end > chunkInfo.start + chunkInfo.text.length) return null
   const model = new InlineTokenModel(chunkInfo.text)
   const openUnit = model.units[start - 1 - chunkInfo.start]
@@ -1612,7 +1627,7 @@ function directDelimiterConstructTypeAt(source: string, start: number, end: numb
 }
 
 function isNestedStrongEmphasisBoundaryPair(source: string, start: number, end: number) {
-  const chunkInfo = softParagraphChunkAt(source, start - 1) ?? singleLineInlineChunkAt(source, start - 1)
+  const chunkInfo = inlineTokenChunkAt(source, start - 1)
   if (!chunkInfo || end + 2 > chunkInfo.start + chunkInfo.text.length) return false
   const model = new InlineTokenModel(chunkInfo.text)
   const types = new Map(model.constructs.map((construct) => [construct.id, construct.type]))
@@ -1629,7 +1644,7 @@ function isNestedStrongEmphasisBoundaryPair(source: string, start: number, end: 
 function isStrongDelimiterPair(source: string, start: number, end: number, delimiter: '**' | '__') {
   if (start < 2 || end + 1 >= source.length) return false
   if (source.slice(start - 2, start) !== delimiter || source.slice(end, end + 2) !== delimiter) return false
-  const chunkInfo = softParagraphChunkAt(source, start - 1) ?? singleLineInlineChunkAt(source, start - 1)
+  const chunkInfo = inlineTokenChunkAt(source, start - 1)
   if (!chunkInfo || end + 1 > chunkInfo.start + chunkInfo.text.length) return false
   const model = new InlineTokenModel(chunkInfo.text)
   const types = new Map(model.constructs.map((construct) => [construct.id, construct.type]))
@@ -1705,7 +1720,7 @@ function mergeableStrikethroughRange(source: string, start: number, end: number)
 }
 
 function mergeableEmphasisRange(source: string, start: number, end: number) {
-  const chunkInfo = softParagraphChunkAt(source, start) ?? singleLineInlineChunkAt(source, start)
+  const chunkInfo = inlineTokenChunkAt(source, start)
   if (!chunkInfo || end > chunkInfo.start + chunkInfo.text.length) return null
   const model = new InlineTokenModel(chunkInfo.text)
   const constructTypes = new Map(model.constructs.map((construct) => [construct.id, construct.type]))
@@ -2402,9 +2417,9 @@ function createCanonicalTypingPlugin(
   }
 
   const undoTrackingFormattingHistory = (view: EditorView) => {
-    clearTransientStrikeTemplates()
     const beforeSource = getSource()
     return undo(view.state, (tr) => {
+      clearTransientStrikeTemplates()
       const serialized = serializeSpikeDocument(tr.doc)
       const index = formattingHistoryCursor - 1
       const record = formattingHistoryEvents[index]
@@ -2416,9 +2431,9 @@ function createCanonicalTypingPlugin(
   }
 
   const redoPreservingFormattingSelection = (view: EditorView) => {
-    clearTransientStrikeTemplates()
     const beforeSource = getSource()
     return redo(view.state, (tr) => {
+      clearTransientStrikeTemplates()
       const serialized = serializeSpikeDocument(tr.doc)
       const record = formattingHistoryEvents[formattingHistoryCursor]
       if (record?.beforeSource === beforeSource && record.afterSource === serialized) {
@@ -2500,6 +2515,7 @@ function createCanonicalTypingPlugin(
         const needsTokenRebuild = /[`*_[\]()~]/.test(inputText) || inputText.includes('\n') || inputText.includes('|') || inputText.includes('\\') || createsImmediateBlock || startsLineAfterNewline
 
         if (!hasInlineStructure && !needsTokenRebuild) {
+          mapTransientStrikeTemplateOffsets(start, end, inputText.length)
           setSource(nextSource)
           const tr = view.state.tr.insertText(inputText, from, to)
           tr.setMeta('canonical-input', true)

@@ -1044,6 +1044,57 @@ try {
     assertEqual(await hybrid.locator('a').count(), 1, 'inline link title renders as link')
   }
 
+  await load('abc')
+  await setCaretAfterText('abc')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(250)
+  await setCaretAfterText('abc')
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(250)
+  await collapseCaretBeforeText('~~~~')
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  assertEqual(await hybrid.locator('.token-spike-code-block').count(), 0, 'ordinary input before strike template keeps remapped template')
+
+  await load('')
+  await focusEnd()
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(250)
+  await selectTextSpan('~~~~', '~~~~')
+  await page.evaluate(() => navigator.clipboard.writeText('~~~~\ncode\n~~~~'))
+  await page.keyboard.press('Meta+v')
+  await page.waitForTimeout(350)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '~~~~\ncode\n~~~~', 'pasting real fence over template replaces it')
+  assertEqual(await hybrid.locator('.token-spike-code-block').count(), 1, 'pasted four-tilde fence becomes code block')
+
+  await load('')
+  await focusEnd()
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(250)
+  await page.keyboard.press('Meta+Shift+z')
+  await page.waitForTimeout(200)
+  await collapseCaretBeforeText('~~~~')
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  assertEqual(await hybrid.locator('.token-spike-code-block').count(), 0, 'noop redo preserves strike template')
+
+  await load('| ` | **abc** | ` |\n| - | - | - |')
+  await selectTextSpan('abc', 'abc')
+  await page.keyboard.press('Meta+b')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '| ` | abc | ` |\n| - | - | - |', 'table cell backticks do not pair across cells')
+
+  for (const source of [
+    '![logo](a.png "title")',
+    "![logo](a.png 'title')",
+    '![logo](a.png (title))',
+  ]) {
+    await load(source)
+    assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), source, 'inline image title round-trips')
+    assertEqual(await hybrid.locator('.token-spike-image').count(), 1, 'inline image title renders as image')
+  }
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})

@@ -1067,7 +1067,7 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 0,
+      "activeSyntax": 3,
       "footnoteReferences": 1,
       "emojis": 0,
       "subscripts": 0,
@@ -3990,6 +3990,66 @@
     "actual": {
       "source": "[abc](https://example.com (title))",
       "links": 1
+    }
+  },
+  {
+    "id": "ordinary-input-before-transient-strike-template-remaps-it",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abcx\n\n\n\n~~~~",
+      "codeBlocks": 0
+    }
+  },
+  {
+    "id": "pasting-real-fence-over-transient-template-invalidates-registration",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "~~~~\ncode\n~~~~",
+      "codeBlocks": 1
+    }
+  },
+  {
+    "id": "noop-redo-preserves-transient-strike-template-registration",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "\n\n~~~~",
+      "codeBlocks": 0
+    }
+  },
+  {
+    "id": "table-cell-inline-code-delimiters-do-not-pair-across-cells",
+    "pass": true,
+    "expected": "predicate",
+    "actual": "| ` | abc | ` |\n| - | - | - |"
+  },
+  {
+    "id": "inline-image-double-title-renders-as-image-and-round-trips",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "![logo](a.png \"title\")",
+      "images": 1
+    }
+  },
+  {
+    "id": "inline-image-single-title-renders-as-image-and-round-trips",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "![logo](a.png 'title')",
+      "images": 1
+    }
+  },
+  {
+    "id": "inline-image-paren-title-renders-as-image-and-round-trips",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "![logo](a.png (title))",
+      "images": 1
     }
   }
 ]

@@ -262,6 +262,37 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
     return destination || null
   }
 
+  function parseImageInlineDestination(position: number, end: number) {
+    let depth = 0
+    let quote: string | null = null
+    for (let index = position; index < end; index += 1) {
+      const char = source[index]
+      if (char === '\\') {
+        index += 1
+        continue
+      }
+      if (quote) {
+        if (char === quote) quote = null
+        continue
+      }
+      if ((char === '"' || char === "'") && (index === position || /\s/.test(source[index - 1]))) {
+        quote = char
+        continue
+      }
+      if (char === '(') depth += 1
+      if (char !== ')') continue
+      if (depth > 0) {
+        depth -= 1
+        continue
+      }
+      const raw = source.slice(position, index)
+      const destination = parseImageDestination(raw)
+      if (!destination) return null
+      return { close: index, destination, raw }
+    }
+    return null
+  }
+
   function processPairedRuns(output: InlineUnit[], runs: StrikethroughRun[], inheritedIds: string[], type: 'strikethrough' | 'subscript', length: number) {
     const unmatched: StrikethroughRun[] = []
     for (const closer of runs) {
@@ -687,20 +718,16 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
       if (source.startsWith('![', index)) {
         const labelEnd = findBefore(source, '](', index + 2, end)
         if (labelEnd > index + 2) {
-          const destinationEnd = findBefore(source, ')', labelEnd + 2, end)
-          if (destinationEnd > labelEnd + 2) {
-            const rawDestination = source.slice(labelEnd + 2, destinationEnd)
-            const destination = parseImageDestination(rawDestination)
-            if (destination) {
-              const ids = createConstruct('image', inheritedIds, destination)
-              pushSyntax(output, '![', ids, 'open')
-              output.push(...parseRange(index + 2, labelEnd, ids))
-              pushSyntax(output, '](', ids, 'syntax')
-              pushSyntax(output, rawDestination, ids, 'destination')
-              pushSyntax(output, ')', ids, 'close')
-              index = destinationEnd + 1
-              continue
-            }
+          const parsedDestination = parseImageInlineDestination(labelEnd + 2, end)
+          if (parsedDestination) {
+            const ids = createConstruct('image', inheritedIds, parsedDestination.destination)
+            pushSyntax(output, '![', ids, 'open')
+            output.push(...parseRange(index + 2, labelEnd, ids))
+            pushSyntax(output, '](', ids, 'syntax')
+            pushSyntax(output, parsedDestination.raw, ids, 'destination')
+            pushSyntax(output, ')', ids, 'close')
+            index = parsedDestination.close + 1
+            continue
           }
         }
       }
