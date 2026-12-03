@@ -1067,7 +1067,7 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 0,
+      "activeSyntax": 3,
       "footnoteReferences": 1,
       "emojis": 0,
       "subscripts": 0,
@@ -2862,6 +2862,78 @@
       "virtualTableCells": 0,
       "overflowTableCells": 0,
       "emphasis": 1
+    }
+  },
+  {
+    "id": "format-shortcuts-ignore-fenced-code",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "~~~\nabc\n~~~",
+      "text": "abc",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 1,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "format-shortcuts-ignore-cross-block-selection",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abc\n\ndef",
+      "text": "abcdef",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "mod-b-empty-selection-creates-strong-template",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "**x**",
+      "text": "**x**",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 1,
+      "links": 0,
+      "activeSyntax": 4,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
     }
   }
 ]

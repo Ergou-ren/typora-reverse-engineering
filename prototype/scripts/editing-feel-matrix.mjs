@@ -963,6 +963,27 @@ try {
   await record('mod-i-empty-selection-creates-emphasis-template', (state) =>
     state.source === '*x*' && state.emphasis === 1, emptyEmphasisState)
 
+  await loadFixture('format-shortcuts-ignore-raw-blocks.md', '~~~\nabc\n~~~')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+b`)
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(350)
+  await record('format-shortcuts-ignore-fenced-code', (state) => state.source === '~~~\nabc\n~~~' && state.strong === 0, await hybridState())
+
+  await loadFixture('format-shortcuts-ignore-cross-block.md', 'abc\n\ndef')
+  await selectTextSpan('a', 'f')
+  await page.keyboard.press(`${modKey}+b`)
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(350)
+  await record('format-shortcuts-ignore-cross-block-selection', (state) => state.source === 'abc\n\ndef' && state.strong === 0, await hybridState())
+
+  await loadFixture('mod-b-empty-selection.md', '')
+  await clickHybridEnd()
+  await page.keyboard.press(`${modKey}+b`)
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(350)
+  await record('mod-b-empty-selection-creates-strong-template', (state) => state.source === '**x**' && state.strong === 1, await hybridState())
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)

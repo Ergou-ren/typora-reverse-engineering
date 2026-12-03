@@ -505,6 +505,27 @@ try {
   await page.waitForTimeout(300)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '*x*', 'Mod+I empty selection creates emphasis template')
 
+  await load('~~~\nabc\n~~~')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+b')
+  await page.keyboard.press('Meta+i')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '~~~\nabc\n~~~', 'format shortcuts ignore fenced code')
+
+  await load('abc\n\ndef')
+  await selectTextSpan('a', 'f')
+  await page.keyboard.press('Meta+b')
+  await page.keyboard.press('Meta+i')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'abc\n\ndef', 'format shortcuts ignore cross-block selection')
+
+  await load('')
+  await focusEnd()
+  await page.keyboard.press('Meta+b')
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '**x**', 'Mod+B empty selection creates strong template')
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})

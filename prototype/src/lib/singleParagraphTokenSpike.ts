@@ -948,6 +948,12 @@ export function spikeDocumentFromMarkdown(markdown: string) {
     }
 
     const block = parseSpikeBlockSource(lineBlock.source)
+    if (lineBlock.source === '****') {
+      return spikeSchema.nodes.paragraph.create(
+        { kind: 'paragraph', prefix: '', level: 0, suffix: lineBlock.suffix, marker: '', indent: 0 },
+        inlineNodesFromMarkdown(lineBlock.source, `p${index}-`, referenceDestinations),
+      )
+    }
     if (rawContainerLines.has(index) && block.kind === 'quote') {
       return spikeSchema.nodes.paragraph.create(
         { kind: 'quote', prefix: block.prefix, level: block.level, suffix: lineBlock.suffix, marker: block.marker, indent: block.indent },
@@ -2011,11 +2017,22 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         return true
       },
       handleKeyDown(view, event) {
+        const formattingKey = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && ['b', 'i'].includes(event.key.toLowerCase())
+        if (formattingKey) {
+          const rawKinds = new Set(['code-line', 'math-line', 'yaml-line'])
+          const crossesBlocks = !view.state.selection.empty && view.state.selection.$from.parent !== view.state.selection.$to.parent
+          if (rawKinds.has(view.state.selection.$from.parent.attrs.kind) || rawKinds.has(view.state.selection.$to.parent.attrs.kind) || crossesBlocks) return true
+        }
         if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'b') {
-          if (!view.state.selection.empty) {
-            const source = getSource()
-            const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
-            const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+          const source = getSource()
+          const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
+          const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+          if (view.state.selection.empty) {
+            replaceCanonicalRange(view, start, end, '****', start + 2, true)
+            selectCanonicalRange(view, start + 2, start + 2)
+            return true
+          }
+          {
             const selected = source.slice(start, end)
             if (!selected) return false
             if (source.slice(Math.max(0, start - 2), start) === '**' && source.slice(end, end + 2) === '**') {
@@ -2034,6 +2051,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
           if (view.state.selection.empty) {
             replaceCanonicalRange(view, start, end, '**', start + 1, true)
+            selectCanonicalRange(view, start + 1, start + 1)
             return true
           }
           const selected = source.slice(start, end)
