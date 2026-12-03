@@ -320,6 +320,15 @@ ipcMain.handle('terminal:write', async (_event, id, data) => {
   return true
 })
 
+ipcMain.handle('terminal:resize', async (_event, id, cols, rows) => {
+  const session = terminalSessions.get(String(id))
+  const normalizedCols = Number(cols)
+  const normalizedRows = Number(rows)
+  if (!session || !Number.isInteger(normalizedCols) || !Number.isInteger(normalizedRows) || normalizedCols < 2 || normalizedRows < 1) return false
+  session.child.resize(normalizedCols, normalizedRows)
+  return true
+})
+
 ipcMain.handle('terminal:kill', async (_event, id) => killTerminalSession(String(id)))
 
 ipcMain.handle('desktop:open-markdown', async (event, context) => {

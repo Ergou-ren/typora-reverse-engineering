@@ -38,6 +38,7 @@ export type DesktopShell = {
   readBinaryFile: (path: string, context?: DesktopFileContext) => Promise<ArrayBuffer>
   terminalStart?: (options?: DesktopTerminalStartOptions) => Promise<DesktopTerminalSession>
   terminalWrite?: (id: string, data: string) => Promise<boolean>
+  terminalResize?: (id: string, cols: number, rows: number) => Promise<boolean>
   terminalKill?: (id: string) => Promise<boolean>
   onTerminalData?: (id: string, listener: (data: string) => void) => () => void
   onTerminalExit?: (id: string, listener: (payload: { id: string; code: number | null }) => void) => () => void

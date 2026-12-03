@@ -250,7 +250,7 @@ Calendar is now a real lazy built-in module rather than a planned placeholder. I
 
 Terminal is now a first-party sticky built-in module. The renderer uses xterm.js only for terminal presentation; shell ownership stays in the Electron main process through a narrow IPC service. The main process uses `node-pty` so interactive shells receive a real pseudo-terminal rather than a pipe. `terminal:start`, `terminal:write`, and `terminal:kill` are the only exposed operations, and sessions are cleaned up when their owning renderer is destroyed or the app quits.
 
-Current limitations: terminal dimensions are fixed at startup rather than synchronized with the visible xterm size; there are no workspace-aware working directories or multiple named sessions yet. Sticky terminal state survives normal module switching, but closing the owning pane or collapsing it away in the layout still destroys the renderer-owned session.
+Current limitations: there are no workspace-aware working directories or multiple named sessions yet. Sticky terminal state survives normal module switching, but closing the owning pane or collapsing it away in the layout still destroys the renderer-owned session.
 
 ## Remote module milestone
 
@@ -264,3 +264,8 @@ Current limitations: remote file browsing/SFTP is not implemented; profiles are 
 Terminal and Remote now use a third built-in lifecycle policy: `sticky`. A sticky module still lazy-loads and mounts only after first activation, but the workbench remembers its owning pane and keeps the component mounted-but-hidden when the user switches to another module. Activating the same sticky module again targets its owning pane rather than constructing a second instance. This preserves interactive process-backed state such as shell scrollback, working directory, SSH authentication state, and running terminal programs.
 
 This is deliberately a renderer-level lifecycle policy, not a plugin sandbox or multi-instance session manager. It covers normal module switching; explicitly closing the owning pane or collapsing the layout can still remove the component and terminate its session. A future session service should move terminal/remote process ownership further into the workspace shell so sessions can survive pane restructuring and expose multiple named sessions.
+
+
+## Terminal resize milestone
+
+Terminal and Remote PTYs now synchronize their dimensions with the rendered xterm surface. The renderer uses xterm's fit addon plus a resize observer, then sends normalized row/column dimensions through the scoped terminal service and Electron IPC to `node-pty.resize`. Resize notifications are animation-frame scheduled to avoid resize-observer feedback loops. This covers local shells and structured SSH launches.

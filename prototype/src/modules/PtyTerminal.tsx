@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
+import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import type { DesktopTerminalStartOptions } from '../lib/platformFileSystem'
 import { useWorkspaceServices } from '../lib/workspaceServices'
@@ -42,11 +43,29 @@ export function PtyTerminal({ startOptions, onSession, onStatus }: {
         cursor: '#8ab4f8',
       },
     })
+    const fitAddon = new FitAddon()
+    xterm.loadAddon(fitAddon)
     xtermRef.current = xterm
     xterm.open(hostRef.current)
 
     const cleanups: Array<() => void> = []
     let cancelled = false
+    const fitToHost = () => {
+      try {
+        fitAddon.fit()
+      } catch {}
+      if (sessionIdRef.current && xterm.cols > 1 && xterm.rows > 0) {
+        void terminal.resize(sessionIdRef.current, xterm.cols, xterm.rows).catch(() => false)
+      }
+    }
+    let resizeFrame = 0
+    const scheduleFit = () => {
+      cancelAnimationFrame(resizeFrame)
+      resizeFrame = requestAnimationFrame(fitToHost)
+    }
+    const resizeObserver = new ResizeObserver(scheduleFit)
+    resizeObserver.observe(hostRef.current)
+    scheduleFit()
 
     async function start() {
       setStatus('starting')
@@ -59,6 +78,7 @@ export function PtyTerminal({ startOptions, onSession, onStatus }: {
         }
         sessionIdRef.current = session.id
         onSession?.(session.id)
+        fitToHost()
         xterm.reset()
         xterm.writeln(`\x1b[90m${startOptions?.type === 'ssh' ? 'ssh' : 'integrated terminal'} session started: ${session.label}\x1b[0m`)
         cleanups.push(terminal.onData(session.id, (data) => xterm.write(data)))
@@ -83,6 +103,8 @@ export function PtyTerminal({ startOptions, onSession, onStatus }: {
     void start()
     return () => {
       cancelled = true
+      resizeObserver.disconnect()
+      cancelAnimationFrame(resizeFrame)
       for (const cleanup of cleanups.splice(0)) cleanup()
       const sessionId = sessionIdRef.current
       sessionIdRef.current = null

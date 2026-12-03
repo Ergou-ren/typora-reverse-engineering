@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('desktopShell', {
   readBinaryFile: (path, context) => ipcRenderer.invoke('desktop:read-binary-file', path, context),
   terminalStart: (options) => ipcRenderer.invoke('terminal:start', options),
   terminalWrite: (id, data) => ipcRenderer.invoke('terminal:write', id, data),
+  terminalResize: (id, cols, rows) => ipcRenderer.invoke('terminal:resize', id, cols, rows),
   terminalKill: (id) => ipcRenderer.invoke('terminal:kill', id),
   onTerminalData: (id, listener) => {
     const channel = `terminal:data:${id}`
