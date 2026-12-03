@@ -244,6 +244,10 @@ export const spikeSchema = new Schema({
       attrs: { constructId: { default: null } },
       toDOM: () => ['mark', 0],
     },
+    underline: {
+      attrs: { constructId: { default: null } },
+      toDOM: () => ['u', 0],
+    },
     subscript: {
       attrs: { constructId: { default: null } },
       toDOM: () => ['sub', 0],
@@ -493,7 +497,28 @@ function parseSpikeBlockSource(source: string) {
   return { kind: 'paragraph', prefix: '', level: 0, marker: '', indent: 0, content: source }
 }
 
-function splitSpikeLineBlocks(markdown: string) {
+const transientStrikeTemplateOffsets: number[] = []
+
+function registerTransientStrikeTemplate(_source: string, offset: number) {
+  const existing = transientStrikeTemplateOffsets.indexOf(offset)
+  if (existing >= 0) transientStrikeTemplateOffsets.splice(existing, 1)
+  transientStrikeTemplateOffsets.unshift(offset)
+  if (transientStrikeTemplateOffsets.length > 20) transientStrikeTemplateOffsets.length = 20
+}
+
+function clearTransientStrikeTemplates() {
+  transientStrikeTemplateOffsets.length = 0
+}
+
+function isRegisteredTransientStrikeTemplateLine(line: string, lineStart: number) {
+  return transientStrikeTemplateOffsets.includes(lineStart) && isTransientStrikeTemplateFence(line)
+}
+
+function isTransientStrikeTemplateFence(line: string) {
+  return /^~{4}[\t ]*$/.test(line)
+}
+
+function splitSpikeLineBlocks(markdown: string, transientTemplateLineIndex = -1) {
   if (!markdown) return [{ source: '', suffix: '' }]
 
   const blocks: Array<{ source: string; suffix: string }> = []
@@ -521,7 +546,7 @@ function splitSpikeLineBlocks(markdown: string) {
     } else if (!inFence && /^\s*\$\$\s*$/.test(source)) {
       nextInMath = !inMath
     } else if (!inMath) {
-      const fence = containerFenceMarkerInfo(source)
+      const fence = lineIndex === transientTemplateLineIndex && isTransientStrikeTemplateFence(source) ? null : containerFenceMarkerInfo(source)
       if (inFence && closesFenceMarker(fence, inFence)) nextInFence = null
       else if (!inFence && fence) nextInFence = fence
     }
@@ -820,9 +845,12 @@ function isSoftParagraphLine(lineBlock: { source: string } | null) {
   return parseSpikeBlockSource(lineBlock.source).kind === 'paragraph'
 }
 
-export function spikeDocumentFromMarkdown(markdown: string, options: { transientStrikeTemplate?: boolean } = {}) {
+export function spikeDocumentFromMarkdown(markdown: string, options: { transientStrikeTemplateLineIndex?: number } = {}) {
   const referenceDestinations = referenceDestinationsFromMarkdown(markdown)
-  const blocks = splitSpikeLineBlocks(markdown)
+  const sourceLines = canonicalLines(markdown)
+  const registeredTemplateLineIndex = sourceLines.findIndex((line) => isRegisteredTransientStrikeTemplateLine(line.text, line.start))
+  const transientTemplateLineIndex = options.transientStrikeTemplateLineIndex ?? registeredTemplateLineIndex
+  const blocks = splitSpikeLineBlocks(markdown, transientTemplateLineIndex)
   const tableLineIndexes = tableLineIndexesFromSources(blocks.map((lineBlock) => lineBlock.source))
   const htmlBlockLines = htmlBlockLineIndexesFromSources(blocks.map((lineBlock) => lineBlock.source))
   const rawContainerLines = new Set<number>()
@@ -831,7 +859,7 @@ export function spikeDocumentFromMarkdown(markdown: string, options: { transient
   let scanYaml = false
   blocks.forEach((lineBlock, lineIndex) => {
     if (scanFence?.quoteDepth && quoteDepthOfLine(lineBlock.source) < scanFence.quoteDepth) scanFence = null
-    const fence = containerFenceMarkerInfo(lineBlock.source)
+    const fence = lineIndex === transientTemplateLineIndex && isTransientStrikeTemplateFence(lineBlock.source) ? null : containerFenceMarkerInfo(lineBlock.source)
     if (scanFence) {
       rawContainerLines.add(lineIndex)
       if (closesFenceMarker(fence, scanFence)) scanFence = null
@@ -983,7 +1011,7 @@ export function spikeDocumentFromMarkdown(markdown: string, options: { transient
       )
     }
 
-    if (options.transientStrikeTemplate && /^~{4}[\t ]*$/.test(lineBlock.source)) {
+    if (index === transientTemplateLineIndex && isTransientStrikeTemplateFence(lineBlock.source)) {
       return spikeSchema.nodes.paragraph.create(
         { kind: 'paragraph', prefix: '', level: 0, suffix: lineBlock.suffix, marker: '', indent: 0 },
         inlineNodesFromMarkdown(lineBlock.source, `p${index}-`, referenceDestinations),
@@ -1844,7 +1872,7 @@ function isOffsetInsideCodeFence(source: string, sourceOffset: number) {
       && !inYaml
       && !inMath
       && (lineIndex === 0 || lines[lineIndex - 1].text === '' || inIndentedCode)
-    const lineFence = containerFenceMarkerInfo(line.text)
+    const lineFence = isRegisteredTransientStrikeTemplateLine(line.text, line.start) ? null : containerFenceMarkerInfo(line.text)
     if (sourceOffset >= line.start && sourceOffset <= line.end) return openFence !== null || startsIndentedCode || Boolean(lineFence)
     inIndentedCode = startsIndentedCode
     if (inYaml) {
@@ -2144,7 +2172,7 @@ function createCanonicalTypingPlugin(
   getSource: () => string,
   setSource: (source: string) => void,
   parseDocument: (source: string) => ProseMirrorNode = spikeDocumentFromMarkdown,
-  markTransientStrikeTemplate: (source: string) => void = () => {},
+  markTransientStrikeTemplate: (source: string, offset: number) => void = () => {},
 ) {
   let lastCanonicalReplaceBeforeSource = ''
   const replaceCanonicalRange = (view: EditorView, start: number, end: number, text: string, caretOverride?: number, closeHistoryBefore = false) => {
@@ -2343,7 +2371,8 @@ function createCanonicalTypingPlugin(
         }
         const inlineCodeShortcut = event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key === '`'
         const strikeShortcut = event.ctrlKey && !event.metaKey && !event.altKey && event.shiftKey && (event.key === '`' || event.key === '~')
-        const formattingKey = ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && ['b', 'i', 'k', '`'].includes(event.key.toLowerCase())) || strikeShortcut
+        const underlineShortcut = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'u'
+        const formattingKey = ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && ['b', 'i', 'k', 'u', '`'].includes(event.key.toLowerCase())) || strikeShortcut
         if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
           event.preventDefault()
           event.stopPropagation()
@@ -2369,6 +2398,33 @@ function createCanonicalTypingPlugin(
             || (!inlineCodeShortcut && isOffsetInsideInlineOpaque(source, end))
             || crossesBlocks) return true
         }
+        if (underlineShortcut) {
+          event.preventDefault()
+          const source = getSource()
+          const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
+          const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+          const selected = source.slice(start, end)
+          if (!selected) {
+            replaceCanonicalRange(view, start, end, '<u></u>', start + 3, true)
+            selectCanonicalRange(view, start + 3, start + 3)
+            rememberFormattingRedo(view, start + 3, start + 3)
+            closeFormattingHistory(view)
+            return true
+          }
+          const hasUnderlineMark = selectionRangeHasMark(view.state.doc, view.state.selection.from, view.state.selection.to, 'underline')
+          if (hasUnderlineMark && source.slice(Math.max(0, start - 3), start) === '<u>' && source.slice(end, end + 4) === '</u>') {
+            const contentStart = start - 3
+            replaceCanonicalRange(view, start - 3, end + 4, selected, contentStart, true)
+            selectCanonicalRange(view, contentStart, contentStart + selected.length)
+            rememberFormattingRedo(view, contentStart, contentStart + selected.length)
+          } else {
+            replaceCanonicalRange(view, start, end, `<u>${selected}</u>`, start + 3, true)
+            selectCanonicalRange(view, start + 3, start + 3 + selected.length)
+            rememberFormattingRedo(view, start + 3, start + 3 + selected.length)
+          }
+          closeFormattingHistory(view)
+          return true
+        }
         if (inlineCodeShortcut) {
           event.preventDefault()
           const source = getSource()
@@ -2388,11 +2444,15 @@ function createCanonicalTypingPlugin(
             || inlineOpaqueTypeAt(source, start) === 'mathInline'
             || inlineOpaqueTypeAt(source, end) === 'mathInline') return true
           const hasInlineCodeMark = selectionRangeHasMark(view.state.doc, view.state.selection.from, view.state.selection.to, 'inlineCode')
-          const beforeTicks = source.slice(0, start).match(/`+$/)?.[0].length ?? 0
-          const afterTicks = source.slice(end).match(/^`+/)?.[0].length ?? 0
-          if (hasInlineCodeMark && beforeTicks > 0 && beforeTicks === afterTicks) {
-            const unwrappedStart = start - beforeTicks
-            replaceCanonicalRange(view, start - beforeTicks, end + afterTicks, selected, unwrappedStart, true)
+          const beforeBoundary = /(`+)( ?)$/.exec(source.slice(0, start))
+          const afterBoundary = /^( ?)(`+)/.exec(source.slice(end))
+          const beforeTicks = beforeBoundary?.[1].length ?? 0
+          const afterTicks = afterBoundary?.[2].length ?? 0
+          const beforeSpace = beforeBoundary?.[2] ? 1 : 0
+          const afterSpace = afterBoundary?.[1] ? 1 : 0
+          if (hasInlineCodeMark && beforeTicks > 0 && beforeTicks === afterTicks && beforeSpace === afterSpace) {
+            const unwrappedStart = start - beforeTicks - beforeSpace
+            replaceCanonicalRange(view, unwrappedStart, end + afterTicks + afterSpace, selected, unwrappedStart, true)
             selectCanonicalRange(view, unwrappedStart, unwrappedStart + selected.length)
             rememberFormattingRedo(view, unwrappedStart, unwrappedStart + selected.length)
           } else {
@@ -2415,7 +2475,7 @@ function createCanonicalTypingPlugin(
           const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
           const selected = source.slice(start, end)
           if (!selected) {
-            markTransientStrikeTemplate(`${source.slice(0, start)}~~~~${source.slice(end)}`)
+            markTransientStrikeTemplate(`${source.slice(0, start)}~~~~${source.slice(end)}`, start)
             replaceCanonicalRange(view, start, end, '~~~~', start + 2, true)
             selectCanonicalRange(view, start + 2, start + 2)
             rememberFormattingRedo(view, start + 2, start + 2)
@@ -3017,11 +3077,9 @@ export function createSpikeEditor(
   markdown: string,
   onSnapshot: (snapshot: SpikeEditorSnapshot) => void,
 ) {
+  clearTransientStrikeTemplates()
   let canonicalSource = markdown
-  let transientStrikeTemplateSource: string | null = null
-  const parseDocument = (source: string) => spikeDocumentFromMarkdown(source, {
-    transientStrikeTemplate: source === transientStrikeTemplateSource,
-  })
+  const parseDocument = (source: string) => spikeDocumentFromMarkdown(source)
   const state = EditorState.create({
     schema: spikeSchema,
     doc: parseDocument(markdown),
@@ -3030,7 +3088,7 @@ export function createSpikeEditor(
         () => canonicalSource,
         (source) => { canonicalSource = source },
         parseDocument,
-        (source) => { transientStrikeTemplateSource = source },
+        (source, offset) => { registerTransientStrikeTemplate(source, offset) },
       ),
       history(),
       keymap({ 'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo }),
@@ -3062,6 +3120,7 @@ export function createSpikeEditor(
   view.getMarkdown = () => canonicalSource
   view.replaceMarkdown = (nextMarkdown: string) => {
     if (nextMarkdown === canonicalSource) return
+    clearTransientStrikeTemplates()
     const nextDoc = parseDocument(nextMarkdown)
     const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, nextDoc.content)
     tr.setMeta('canonical-input', true)

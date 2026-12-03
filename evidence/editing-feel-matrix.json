@@ -1067,7 +1067,7 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 3,
+      "activeSyntax": 0,
       "footnoteReferences": 1,
       "emojis": 0,
       "subscripts": 0,
@@ -3680,6 +3680,15 @@
     }
   },
   {
+    "id": "ctrl-backquote-unwraps-spaced-single-backtick-code",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "`",
+      "code": 0
+    }
+  },
+  {
     "id": "mod-y-redoes-formatting-and-restores-content",
     "pass": true,
     "expected": "predicate",
@@ -3725,6 +3734,39 @@
     }
   },
   {
+    "id": "mod-u-wraps-selection-in-underline",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "<u>abc</u>",
+      "underline": 1
+    }
+  },
+  {
+    "id": "mod-u-unwraps-underline-selection",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abc",
+      "underline": 0
+    }
+  },
+  {
+    "id": "mod-u-empty-selection-creates-underline-template",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "<u>x</u>",
+      "underline": 1
+    }
+  },
+  {
+    "id": "mod-u-does-not-format-inside-fenced-code",
+    "pass": true,
+    "expected": "predicate",
+    "actual": "~~~\nabc\n~~~"
+  },
+  {
     "id": "mod-i-does-not-delete-strong-delimiters-inside-emphasis",
     "pass": true,
     "expected": "predicate",
@@ -3767,6 +3809,33 @@
     "actual": {
       "source": "~~~~\ncode\n~~~~",
       "codeBlocks": 1
+    }
+  },
+  {
+    "id": "four-tilde-line-inside-backtick-fence-stays-code-content",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "```\n~~~~\n```",
+      "codeBlocks": 1
+    }
+  },
+  {
+    "id": "three-tilde-fence-closes-with-four-tildes",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "~~~\ncode\n~~~~",
+      "codeBlocks": 1
+    }
+  },
+  {
+    "id": "transient-strike-template-does-not-raw-fence-following-content",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "~~~~\n**after**",
+      "codeBlocks": 0
     }
   },
   {

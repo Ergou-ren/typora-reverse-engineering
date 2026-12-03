@@ -1,0 +1,14 @@
+{
+  "selected-plain": {
+    "source": "<u>abc</u>"
+  },
+  "selected-plain-twice": {
+    "source": "abc"
+  },
+  "empty": {
+    "source": "<u></u>"
+  },
+  "empty-type-x": {
+    "source": "<u>x</u>"
+  }
+}

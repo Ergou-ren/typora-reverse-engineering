@@ -125,7 +125,7 @@ describe('spike document block structure', () => {
   it('parses four tildes as a fence unless marked as a transient strike template', () => {
     const markdown = '~~~~'
     const doc = spikeDocumentFromMarkdown(markdown)
-    const transient = spikeDocumentFromMarkdown(markdown, { transientStrikeTemplate: true })
+    const transient = spikeDocumentFromMarkdown(markdown, { transientStrikeTemplateLineIndex: 0 })
 
     expect(blockSummary(markdown)).toEqual([{ type: 'codeBlock', kinds: ['code-fence'] }])
     expect(serializeSpikeDocument(doc)).toBe(markdown)

@@ -165,3 +165,9 @@ Review-driven hardening now captures the Mod+K selection at key-press time befor
 Typora probing in `evidence/inline-code-empty-shortcut-probes.json` also shows that Ctrl+` on an empty selection creates a two-backtick template and typing `x` produces `` `x` ``. The clone implements that template. Legal four-tilde fences remain fenced code unless the exact `~~~~` document state was just generated as the transient strikethrough template. Current matrix baseline: **178/178 pass**.
 
 Remaining scope: partial formatting operations that would require splitting an outer emphasis range are still safe no-ops, and complex partial selections overlapping only part of a strikethrough construct do not yet split or merge that construct.
+
+## Implementation milestone — transient fence parsing and underline shortcut
+
+Review-driven hardening now keeps `~~~~` lines inside backtick fences literal, accepts four tildes as the closer of a fence opened with three tildes, and treats only editor-registered transient empty `~~~~` templates as strike templates in block splitting, raw-container scanning, leaf projection, and inline-opaque scanning. This prevents content following a fresh strike template from becoming raw while preserving legal four-tilde fenced code. Inline-code unwrapping now accounts for the boundary spaces inserted around content that is itself a backtick, so `` `` ` `` `` toggles back to `` ` `` instead of wrapping another layer.
+
+Typora probing in `evidence/underline-shortcut-probes.json` shows that Cmd/Ctrl+U wraps selected text as `<u>abc</u>`, toggles existing underline back to `abc`, and typing into the empty-selection template produces `<u>x</u>`. The clone now tokenizes `<u>...</u>` as hidden syntax atoms with nested inline parsing, renders underline through a dedicated mark, and implements the same shortcut behavior while excluding raw text contexts. Current matrix baseline: **186/186 pass**.

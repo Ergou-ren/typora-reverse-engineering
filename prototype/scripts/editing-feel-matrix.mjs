@@ -60,6 +60,15 @@ async function collapseCaretBeforeText(text) {
   }, text)
 }
 
+async function collapseCaretAtPosition(position) {
+  await page.evaluate((target) => {
+    const view = window.__markdownHybridView
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, target)))
+    view.focus()
+  }, position)
+}
+
 async function selectTextSpan(startText, endText) {
   await page.evaluate(([startTarget, endTarget]) => {
     const view = window.__markdownHybridView
@@ -1385,6 +1394,16 @@ try {
   }
   await record('ctrl-backquote-empty-selection-creates-inline-code-template', (state) => state.source === '`x`' && state.code === 1, inlineCodeEmptyState)
 
+  await loadFixture('inline-code-spaced-single-backtick-unwrap.md', '`` ` ``')
+  await selectTextSpan('`', '`')
+  await page.keyboard.press('Control+Backquote')
+  await page.waitForTimeout(350)
+  const spacedTickUnwrapState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    code: await hybridEditor().locator('code').count(),
+  }
+  await record('ctrl-backquote-unwraps-spaced-single-backtick-code', (state) => state.source === '`' && state.code === 0, spacedTickUnwrapState)
+
   await loadFixture('mod-y-format-redo.md', 'abc')
   await selectTextSpan('a', 'c')
   await page.keyboard.press(`${modKey}+b`)
@@ -1440,6 +1459,43 @@ try {
   }
   await record('ctrl-shift-backquote-unwraps-strikethrough-selection', (state) => state.source === 'abc' && state.strike === 0, strikeUnwrapState)
 
+  await loadFixture('underline-shortcut-wrap.md', 'abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+u`)
+  await page.waitForTimeout(350)
+  const underlineWrapState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    underline: await hybridEditor().locator('u').count(),
+  }
+  await record('mod-u-wraps-selection-in-underline', (state) => state.source === '<u>abc</u>' && state.underline === 1, underlineWrapState)
+
+  await loadFixture('underline-shortcut-unwrap.md', '<u>abc</u>')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+u`)
+  await page.waitForTimeout(350)
+  const underlineUnwrapState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    underline: await hybridEditor().locator('u').count(),
+  }
+  await record('mod-u-unwraps-underline-selection', (state) => state.source === 'abc' && state.underline === 0, underlineUnwrapState)
+
+  await loadFixture('underline-shortcut-empty.md', '')
+  await clickHybridEnd()
+  await page.keyboard.press(`${modKey}+u`)
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(350)
+  const underlineEmptyState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    underline: await hybridEditor().locator('u').count(),
+  }
+  await record('mod-u-empty-selection-creates-underline-template', (state) => state.source === '<u>x</u>' && state.underline === 1, underlineEmptyState)
+
+  await loadFixture('underline-shortcut-in-fenced-code.md', '~~~\nabc\n~~~')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+u`)
+  await page.waitForTimeout(350)
+  await record('mod-u-does-not-format-inside-fenced-code', (state) => state === '~~~\nabc\n~~~', await page.evaluate(() => window.__markdownHybridView?.getMarkdown()))
+
   await loadFixture('mod-i-nested-strong-core.md', '*a **b** c*')
   await selectTextSpan('b', 'b')
   await page.keyboard.press(`${modKey}+i`)
@@ -1486,6 +1542,33 @@ try {
     codeBlocks: await hybridEditor().locator('.token-spike-code-block').count(),
   }
   await record('legal-four-tilde-fence-remains-code-block', (state) => state.source === '~~~~\ncode\n~~~~' && state.codeBlocks === 1, fourTildeFenceState)
+
+  await loadFixture('four-tilde-inside-backtick-fence.md', '```\n~~~~\n```')
+  const tildeInsideBacktickFenceState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    codeBlocks: await hybridEditor().locator('.token-spike-code-block').count(),
+  }
+  await record('four-tilde-line-inside-backtick-fence-stays-code-content', (state) => state.source === '```\n~~~~\n```' && state.codeBlocks === 1, tildeInsideBacktickFenceState)
+
+  await loadFixture('three-tilde-open-four-tilde-close.md', '~~~\ncode\n~~~~')
+  const threeOpenFourCloseState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    codeBlocks: await hybridEditor().locator('.token-spike-code-block').count(),
+  }
+  await record('three-tilde-fence-closes-with-four-tildes', (state) => state.source === '~~~\ncode\n~~~~' && state.codeBlocks === 1, threeOpenFourCloseState)
+
+  await loadFixture('transient-strike-template-before-content.md', '\nafter')
+  await collapseCaretAtPosition(1)
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(300)
+  await selectTextSpan('a', 'r')
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(350)
+  const transientTemplateBeforeContentState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    codeBlocks: await hybridEditor().locator('.token-spike-code-block').count(),
+  }
+  await record('transient-strike-template-does-not-raw-fence-following-content', (state) => state.source === '~~~~\n**after**' && state.codeBlocks === 0, transientTemplateBeforeContentState)
 
   await loadFixture('mod-k-selection-race.md', 'abc xyz')
   await page.evaluate(() => {

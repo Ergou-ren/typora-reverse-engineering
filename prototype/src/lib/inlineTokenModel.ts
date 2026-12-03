@@ -9,7 +9,7 @@ export interface InlineUnit {
 
 export interface InlineConstructInfo {
   id: string
-  type: 'strong' | 'emphasis' | 'inlineCode' | 'mathInline' | 'link' | 'image' | 'strikethrough' | 'highlight' | 'footnoteReference' | 'emoji' | 'subscript' | 'superscript' | 'escape' | 'htmlBreak'
+  type: 'strong' | 'emphasis' | 'inlineCode' | 'mathInline' | 'link' | 'image' | 'strikethrough' | 'highlight' | 'underline' | 'footnoteReference' | 'emoji' | 'subscript' | 'superscript' | 'escape' | 'htmlBreak'
   destination?: string
   htmlOpaque?: boolean
 }
@@ -414,6 +414,18 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
             index = close + 1
             continue
           }
+        }
+      }
+
+      if (source.startsWith('<u>', index)) {
+        const close = findBefore(source, '</u>', index + 3, end)
+        if (close > index + 3) {
+          const ids = createConstruct('underline', inheritedIds)
+          pushSyntax(output, '<u>', ids, 'open')
+          output.push(...parseRange(index + 3, close, ids))
+          pushSyntax(output, '</u>', ids, 'close')
+          index = close + 4
+          continue
         }
       }
 

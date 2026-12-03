@@ -298,6 +298,14 @@ describe('InlineTokenModel', () => {
     expect(model.serializeSource()).toBe('a ~~gone~~ b ==marked== c')
   })
 
+  it('models underline HTML tags as hidden logical positions', () => {
+    const model = new InlineTokenModel('a <u>under **bold**</u> z')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['underline', 'strong'])
+    expect(model.renderCollapsed()).toBe('a under bold z')
+    expect(model.serializeSource()).toBe('a <u>under **bold**</u> z')
+  })
+
   it('allows strong emphasis nested inside strikethrough', () => {
     const model = new InlineTokenModel('~~gone **bold** end~~')
 

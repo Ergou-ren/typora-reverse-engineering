@@ -17,7 +17,7 @@ process.on('exit', () => {
 })
 userDataDir = mkdtempSync(path.join(os.tmpdir(), 'workbench-editor-profile-'))
 const markdownPath = path.join(workspace, 'editor.md')
-writeFileSync(markdownPath, 'initial\n', 'utf8')
+writeFileSync(markdownPath, '\nafter', 'utf8')
 const server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false } })
 await server.listen()
 const url = server.resolvedUrls?.local?.[0]
@@ -105,6 +105,15 @@ try {
     }, text)
   }
 
+  async function collapseCaretAtPosition(position) {
+    await page.evaluate((target) => {
+      const view = window.__markdownHybridView
+      const Selection = view.state.selection.constructor
+      view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, target)))
+      view.focus()
+    }, position)
+  }
+
   async function selectTextSpan(startText, endText) {
     await page.evaluate(([startTarget, endTarget]) => {
       const view = window.__markdownHybridView
@@ -136,6 +145,14 @@ try {
     await hybrid.waitFor({ timeout: 5_000 })
     return text
   }
+
+  await collapseCaretAtPosition(1)
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(250)
+  await selectTextSpan('a', 'r')
+  await page.keyboard.press('Meta+b')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '~~~~\n**after**', 'transient strike template does not raw-fence following content')
 
   await load('- parent')
   await focusEnd()
@@ -844,6 +861,34 @@ try {
   await page.evaluate(() => window.__resolveClipboardRead('https://example.com'))
   await page.waitForTimeout(500)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '[abc](https://example.com) xyz', 'Mod+K uses selection from key press time')
+
+  await load('`` ` ``')
+  await selectTextSpan('`', '`')
+  await page.keyboard.press('Control+Backquote')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '`', 'Ctrl+Backquote unwraps spaced single-backtick code')
+
+  await load('```\n~~~~\n```')
+  assertEqual(await hybrid.locator('.token-spike-code-block').count(), 1, 'four-tilde line inside backtick fence stays code content')
+  await load('~~~\ncode\n~~~~')
+  assertEqual(await hybrid.locator('.token-spike-code-block').count(), 1, 'three-tilde fence closes with four tildes')
+
+  await load('abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+u')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '<u>abc</u>', 'Mod+U wraps underline')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+u')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'abc', 'Mod+U unwraps underline')
+
+  await load('')
+  await focusEnd()
+  await page.keyboard.press('Meta+u')
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '<u>x</u>', 'Mod+U empty selection creates underline template')
 
   await load('')
   await focusEnd()
