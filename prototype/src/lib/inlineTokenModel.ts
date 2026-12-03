@@ -433,6 +433,19 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
         }
       }
 
+      if ((source.startsWith('https://', index) || source.startsWith('http://', index)) && (index === start || /[\s([{<"'']/.test(source[index - 1]))) {
+        let urlEnd = index
+        while (urlEnd < end && !/\s/.test(source[urlEnd])) urlEnd += 1
+        while (urlEnd > index && /[.,;:!?]/.test(source[urlEnd - 1])) urlEnd -= 1
+        if (urlEnd > index + 'https://'.length) {
+          const url = source.slice(index, urlEnd)
+          const ids = createConstruct('link', inheritedIds, url)
+          pushVisibleText(output, url, ids)
+          index = urlEnd
+          continue
+        }
+      }
+
       if (source[index] === '<') {
         const close = findBefore(source, '>', index + 1, end)
         if (close > index + 1) {

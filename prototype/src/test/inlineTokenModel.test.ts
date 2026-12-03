@@ -289,6 +289,15 @@ describe('InlineTokenModel', () => {
     expect(model.renderCollapsed()).toBe('\\a plain')
   })
 
+  it('models bare HTTP autolinks without hidden delimiters and strips trailing punctuation', () => {
+    const model = new InlineTokenModel('see https://example.com/a?x=1, next')
+
+    expect(model.constructs).toEqual([expect.objectContaining({ type: 'link', destination: 'https://example.com/a?x=1' })])
+    expect(model.renderCollapsed()).toBe('see https://example.com/a?x=1, next')
+    expect(model.units.filter((unit) => !unit.visibleWhenCollapsed)).toHaveLength(0)
+    expect(model.serializeSource()).toBe('see https://example.com/a?x=1, next')
+  })
+
   it('models subscript and superscript markers with hidden single delimiters', () => {
     const model = new InlineTokenModel('H~2~O and X^2^')
 

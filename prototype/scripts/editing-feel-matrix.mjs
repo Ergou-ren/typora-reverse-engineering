@@ -309,6 +309,7 @@ try {
 
   await typeAndInspect('dollar-does-not-autopair-in-default-profile', '', '$', (state) => state.source === '$')
   await typeAndInspect('autolink-transforms-continuously', '', '<https://example.com>', (state) => state.source === '<https://example.com>' && state.links === 1)
+  await typeAndInspect('bare-url-autolinks-continuously', '', 'https://example.com', (state) => state.source === 'https://example.com' && state.links === 1)
   await loadFixture('footnote-reference.md', '')
   await clickHybridEnd()
   await page.keyboard.type('note[^1]x', { delay: 35 })

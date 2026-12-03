@@ -149,7 +149,7 @@ Remaining limitation: delimiter recognition is still intentionally simpler than 
 
 Angle-bracket autolinks are now canonical inline link constructs. URI autolinks such as `<https://example.com/a?x=1>` keep the angle brackets as hidden logical source positions while the URI remains visible link text with a real `href`; email autolinks such as `<user@example.com>` serialize exactly but expose a `mailto:user@example.com` destination. Ordinary angle-bracket text that does not match the URI/email subset remains literal visible text. Unit tests cover URI/email destinations and malformed angle-bracket text; the token matrix verifies exact serialization, two rendered anchors, four hidden angle syntax nodes, and correct href metadata.
 
-Remaining limitation: this is the common Markdown autolink subset, not the complete CommonMark URI/email grammar; bare URLs without angle brackets are not yet autolinked.
+Bare `http://` and `https://` URLs are also autolinked without hidden delimiters, with simple trailing punctuation stripping. Remaining limitation: this is still not the complete CommonMark/Typora autolink grammar; bare domains, email addresses, complex balanced punctuation, and exact boundary rules need further probes.
 
 ## Backslash escape token update
 
