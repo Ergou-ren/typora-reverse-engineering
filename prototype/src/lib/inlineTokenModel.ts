@@ -9,8 +9,21 @@ export interface InlineUnit {
 
 export interface InlineConstructInfo {
   id: string
-  type: 'strong' | 'emphasis' | 'inlineCode' | 'mathInline' | 'link' | 'image' | 'strikethrough' | 'highlight' | 'footnoteReference' | 'escape'
+  type: 'strong' | 'emphasis' | 'inlineCode' | 'mathInline' | 'link' | 'image' | 'strikethrough' | 'highlight' | 'footnoteReference' | 'emoji' | 'escape'
   destination?: string
+}
+
+const emojiGlyphs: Record<string, string> = {
+  smile: '😄',
+  joy: '😂',
+  wink: '😉',
+  heart: '❤️',
+  thumbsup: '👍',
+  '+1': '👍',
+  tada: '🎉',
+  fire: '🔥',
+  check: '✅',
+  warning: '⚠️',
 }
 
 export interface InlineTokenization {
@@ -236,6 +249,21 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
         pushVisibleText(output, source[index + 1], ids)
         index += 2
         continue
+      }
+
+      if (source[index] === ':') {
+        const close = findBefore(source, ':', index + 1, end)
+        if (close > index + 1) {
+          const label = source.slice(index + 1, close)
+          if (/^[a-z0-9_+-]+$/.test(label) && emojiGlyphs[label]) {
+            const ids = createConstruct('emoji', inheritedIds, label)
+            pushSyntax(output, ':', ids, 'open')
+            pushVisibleText(output, label, ids)
+            pushSyntax(output, ':', ids, 'close')
+            index = close + 1
+            continue
+          }
+        }
       }
 
       if (source.startsWith('==', index)) {

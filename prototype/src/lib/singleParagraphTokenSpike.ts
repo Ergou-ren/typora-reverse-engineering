@@ -8,6 +8,19 @@ import { InlineTokenModel } from './inlineTokenModel'
 
 type ImageResolutionState = 'resolved' | 'missing' | 'unresolved' | 'external'
 
+const emojiGlyphs: Record<string, string> = {
+  smile: '😄',
+  joy: '😂',
+  wink: '😉',
+  heart: '❤️',
+  thumbsup: '👍',
+  '+1': '👍',
+  tada: '🎉',
+  fire: '🔥',
+  check: '✅',
+  warning: '⚠️',
+}
+
 const imageResourceUrls = new Map<string, string>()
 const imageResourceStates = new Map<string, ImageResolutionState>()
 const imageResourceListeners = new Set<() => void>()
@@ -230,6 +243,10 @@ export const spikeSchema = new Schema({
       attrs: { constructId: { default: null } },
       toDOM: () => ['sup', { class: 'token-spike-footnote-reference' }, 0],
     },
+    emoji: {
+      attrs: { constructId: { default: null }, label: { default: '' }, emoji: { default: '' } },
+      toDOM: (mark) => ['span', { class: 'token-spike-emoji', 'data-label': mark.attrs.label, 'data-emoji': mark.attrs.emoji }, 0],
+    },
     tableCellSegment: {
       attrs: { cellIndex: { default: 0 } },
       toDOM: (mark) => ['span', { class: 'token-spike-table-cell-segment', 'data-cell-index': mark.attrs.cellIndex }, 0],
@@ -263,6 +280,10 @@ function marksForUnit(model: InlineTokenModel, unitConstructIds: string[]) {
     const attrs: Record<string, unknown> = { constructId: id }
     if (construct?.type === 'link') attrs.href = construct.destination ?? ''
     if (construct?.type === 'image') attrs.src = construct.destination ?? ''
+    if (construct?.type === 'emoji') {
+      attrs.label = construct.destination ?? ''
+      attrs.emoji = emojiGlyphs[construct.destination ?? ''] ?? ''
+    }
     marks.push(markType.create(attrs))
   }
   return marks

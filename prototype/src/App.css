@@ -765,7 +765,17 @@ button.primary:hover {
   font-size: 0.9em;
 }
 
-.token-hybrid-editor .token-spike-footnote-reference {
+.token-hybrid-editor .token-spike-emoji {
+  font-size: 0;
+  white-space: nowrap;
+}
+
+.token-spike-emoji::before {
+  content: attr(data-emoji);
+  font-size: 1rem;
+}
+
+.token-spike-footnote-reference {
   padding: 0 0.12em;
   color: #6265a8;
   font-size: 0.72em;

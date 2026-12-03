@@ -12,7 +12,8 @@
       "strong": 0,
       "links": 0,
       "activeSyntax": 0,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -28,7 +29,8 @@
       "strong": 0,
       "links": 0,
       "activeSyntax": 0,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -44,7 +46,8 @@
       "strong": 0,
       "links": 0,
       "activeSyntax": 0,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -60,7 +63,8 @@
       "strong": 0,
       "links": 0,
       "activeSyntax": 0,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -76,7 +80,8 @@
       "strong": 1,
       "links": 0,
       "activeSyntax": 4,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -92,7 +97,8 @@
       "strong": 0,
       "links": 1,
       "activeSyntax": 5,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -108,7 +114,8 @@
       "strong": 0,
       "links": 0,
       "activeSyntax": 0,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -124,7 +131,8 @@
       "strong": 0,
       "links": 0,
       "activeSyntax": 0,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -140,7 +148,8 @@
       "strong": 1,
       "links": 0,
       "activeSyntax": 4,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -156,7 +165,8 @@
       "strong": 1,
       "links": 0,
       "activeSyntax": 0,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -172,7 +182,8 @@
       "strong": 0,
       "links": 0,
       "activeSyntax": 0,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -188,7 +199,8 @@
       "strong": 0,
       "links": 0,
       "activeSyntax": 0,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -204,7 +216,8 @@
       "strong": 0,
       "links": 0,
       "activeSyntax": 0,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -220,7 +233,8 @@
       "strong": 0,
       "links": 0,
       "activeSyntax": 0,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -236,7 +250,8 @@
       "strong": 0,
       "links": 0,
       "activeSyntax": 0,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -252,7 +267,8 @@
       "strong": 0,
       "links": 0,
       "activeSyntax": 0,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -268,7 +284,8 @@
       "strong": 0,
       "links": 0,
       "activeSyntax": 0,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -284,7 +301,8 @@
       "strong": 0,
       "links": 0,
       "activeSyntax": 0,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -300,7 +318,8 @@
       "strong": 0,
       "links": 0,
       "activeSyntax": 0,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -316,7 +335,8 @@
       "strong": 0,
       "links": 0,
       "activeSyntax": 0,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -332,7 +352,42 @@
       "strong": 0,
       "links": 0,
       "activeSyntax": 0,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
+    }
+  },
+  {
+    "id": "emoji-shortcode-transforms-continuously",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": ":smile:",
+      "text": ":smile:",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 2,
+      "footnoteReferences": 0,
+      "emojis": 1
+    }
+  },
+  {
+    "id": "unknown-emoji-shortcode-remains-literal",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": ":unknown:",
+      "text": ":unknown:",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -348,7 +403,8 @@
       "strong": 0,
       "links": 0,
       "activeSyntax": 0,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -364,7 +420,8 @@
       "strong": 0,
       "links": 1,
       "activeSyntax": 2,
-      "footnoteReferences": 0
+      "footnoteReferences": 0,
+      "emojis": 0
     }
   },
   {
@@ -380,7 +437,8 @@
       "strong": 0,
       "links": 0,
       "activeSyntax": 3,
-      "footnoteReferences": 1
+      "footnoteReferences": 1,
+      "emojis": 0
     }
   }
 ]

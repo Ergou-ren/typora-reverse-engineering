@@ -51,6 +51,7 @@ async function hybridState(extra = {}) {
     links: await hybridEditor().locator('a').count(),
     activeSyntax: await hybridEditor().locator('.md-syntax-active').count(),
     footnoteReferences: await hybridEditor().locator('.token-spike-footnote-reference').count(),
+    emojis: await hybridEditor().locator('.token-spike-emoji').count(),
   }
   return {
     source: await readSourceText(),
@@ -215,6 +216,8 @@ try {
   await page.waitForTimeout(350)
   await record('blank-separated-hyphen-run-becomes-horizontal-rule', (state) => state.source === 'intro\n\n---\n\n' && state.text.includes('intro'), await hybridState())
 
+  await typeAndInspect('emoji-shortcode-transforms-continuously', '', ':smile:', (state) => state.source === ':smile:' && state.emojis === 1)
+  await typeAndInspect('unknown-emoji-shortcode-remains-literal', '', ':unknown:', (state) => state.source === ':unknown:' && state.emojis === 0)
   await typeAndInspect('dollar-does-not-autopair-in-default-profile', '', '$', (state) => state.source === '$')
   await typeAndInspect('autolink-transforms-continuously', '', '<https://example.com>', (state) => state.source === '<https://example.com>' && state.links === 1)
   await loadFixture('footnote-reference.md', '')

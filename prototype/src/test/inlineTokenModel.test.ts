@@ -289,6 +289,15 @@ describe('InlineTokenModel', () => {
     expect(model.renderCollapsed()).toBe('\\a plain')
   })
 
+  it('models known emoji shortcodes with hidden colons and canonical shortcode source', () => {
+    const model = new InlineTokenModel('hey :smile: and :unknown:')
+
+    expect(model.constructs).toEqual([expect.objectContaining({ type: 'emoji', destination: 'smile' })])
+    expect(model.renderCollapsed()).toBe('hey smile and :unknown:')
+    expect(model.units.filter((unit) => !unit.visibleWhenCollapsed)).toHaveLength(2)
+    expect(model.serializeSource()).toBe('hey :smile: and :unknown:')
+  })
+
   it('models footnote references with hidden brackets and normalized labels', () => {
     const model = new InlineTokenModel('alpha[^note  one] beta')
 
