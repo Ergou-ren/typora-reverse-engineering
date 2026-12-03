@@ -397,6 +397,26 @@
     "code": 0
   },
   {
+    "id": "paste-reference-style-images",
+    "images": 3,
+    "imageSources": [
+      "assets/pixel.png",
+      "assets/logo.png",
+      "assets/icon.png"
+    ],
+    "definitions": 3,
+    "serialized": "![alt][Pixel] ![Logo][] ![Icon]\n\n[pixel]: assets/pixel.png\n[logo]: assets/logo.png\n[icon]: assets/icon.png",
+    "position": "38",
+    "listGroups": 0,
+    "tables": 0,
+    "codeBlocks": 0,
+    "syntaxNodes": 18,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "paste-collapsed-shortcut-reference-links",
     "links": 2,
     "hrefs": [

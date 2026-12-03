@@ -201,6 +201,44 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
       }
 
       if (source.startsWith('![', index)) {
+        const referenceLabelEnd = findBefore(source, '][', index + 2, end)
+        if (referenceLabelEnd > index + 2) {
+          const referenceEnd = findBefore(source, ']', referenceLabelEnd + 2, end)
+          if (referenceEnd >= referenceLabelEnd + 2) {
+            const explicitReference = source.slice(referenceLabelEnd + 2, referenceEnd)
+            const reference = explicitReference || source.slice(index + 2, referenceLabelEnd)
+            const normalized = reference.trim().replace(/\s+/g, ' ').toLowerCase()
+            const destination = referenceDestinations.get(normalized)
+            if (destination) {
+              const ids = createConstruct('image', inheritedIds, destination)
+              pushSyntax('![', ids, 'open')
+              parseRange(index + 2, referenceLabelEnd, ids)
+              pushSyntax('][', ids, 'syntax')
+              if (explicitReference) pushSyntax(explicitReference, ids, 'destination')
+              pushSyntax(']', ids, 'close')
+              index = referenceEnd + 1
+              continue
+            }
+          }
+        }
+
+        const shortcutEnd = findBefore(source, ']', index + 2, end)
+        if (shortcutEnd > index + 2 && source[shortcutEnd + 1] !== '(' && source[shortcutEnd + 1] !== '[') {
+          const reference = source.slice(index + 2, shortcutEnd)
+          const normalized = reference.trim().replace(/\s+/g, ' ').toLowerCase()
+          const destination = referenceDestinations.get(normalized)
+          if (destination) {
+            const ids = createConstruct('image', inheritedIds, destination)
+            pushSyntax('![', ids, 'open')
+            parseRange(index + 2, shortcutEnd, ids)
+            pushSyntax(']', ids, 'close')
+            index = shortcutEnd + 1
+            continue
+          }
+        }
+      }
+
+      if (source.startsWith('![', index)) {
         const labelEnd = findBefore(source, '](', index + 2, end)
         if (labelEnd > index + 2) {
           const destinationEnd = findBefore(source, ')', labelEnd + 2, end)

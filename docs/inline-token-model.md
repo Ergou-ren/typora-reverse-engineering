@@ -161,6 +161,13 @@ Remaining limitation: this implements the common ASCII-punctuation escape rule, 
 
 Full reference links such as `[label][Docs Guide]` now resolve through document-level definitions such as `[docs guide]: https://example.com/docs`. Labels are normalized case-insensitively with whitespace collapsing. The reference brackets and identifier remain hidden logical source positions, visible label text receives a real link mark/href, and canonical Markdown serializes exactly. Definition lines are parsed as `link-definition` leaf blocks and rendered as muted metadata rather than ordinary paragraph text. Unit tests cover normalized resolution and unresolved references; the token matrix verifies exact round-trip, rendered href, and definition block structure.
 
-Remaining limitation: reference-style images, titles, multi-line definitions, and full CommonMark label parsing are not yet implemented.
+Remaining limitation: reference titles, multi-line definitions, and full CommonMark label parsing are not yet implemented.
 
 Collapsed reference links such as `[Docs Guide][]` and shortcut reference links such as `[Home]` now resolve through the same normalized document-definition map. Empty collapsed references reuse their visible label as the lookup key. Their brackets remain hidden logical source positions, visible labels render as links, and exact source serialization is preserved. Unit and matrix coverage verify normalized destinations, exact round-trips, and multiple definition blocks.
+
+
+## Reference-style image update
+
+Reference-style images now support full (`![alt][Pixel]`), collapsed (`![Logo][]`), and shortcut (`![Icon]`) forms. They resolve through the same normalized document-definition map as reference links, produce structured image constructs with resolved `src` metadata, keep brackets/reference identifiers as hidden logical source positions, and serialize exactly back to canonical Markdown. Unit tests cover all three forms; the token matrix verifies three rendered image marks, resolved asset paths, three definition blocks, and exact round-trip source.
+
+Remaining limitation: image titles, nested alt-text edge cases, and full CommonMark reference/image parsing rules are not yet implemented.

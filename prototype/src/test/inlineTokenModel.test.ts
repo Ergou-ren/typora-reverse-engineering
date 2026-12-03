@@ -178,6 +178,21 @@ describe('InlineTokenModel', () => {
     expect(model.renderCollapsed()).toBe('see [label][missing]')
   })
 
+  it('resolves full collapsed and shortcut reference-style images', () => {
+    const references = new Map([['pixel', 'assets/pixel.png'], ['logo', 'assets/logo.png'], ['icon', 'assets/icon.png']])
+    const full = new InlineTokenModel('![alt][Pixel]', '', references)
+    const collapsed = new InlineTokenModel('![Logo][]', '', references)
+    const shortcut = new InlineTokenModel('![Icon]', '', references)
+
+    expect(full.constructs).toEqual([expect.objectContaining({ type: 'image', destination: 'assets/pixel.png' })])
+    expect(full.renderCollapsed()).toBe('alt')
+    expect(full.serializeSource()).toBe('![alt][Pixel]')
+    expect(collapsed.constructs).toEqual([expect.objectContaining({ type: 'image', destination: 'assets/logo.png' })])
+    expect(collapsed.serializeSource()).toBe('![Logo][]')
+    expect(shortcut.constructs).toEqual([expect.objectContaining({ type: 'image', destination: 'assets/icon.png' })])
+    expect(shortcut.serializeSource()).toBe('![Icon]')
+  })
+
   it('models image alt text as visible content and image target as hidden metadata', () => {
     const model = new InlineTokenModel('![alt](assets/pixel.png)')
 

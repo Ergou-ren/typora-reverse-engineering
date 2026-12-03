@@ -330,6 +330,18 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('![alt][Pixel] ![Logo][] ![Icon]\n\n[pixel]: assets/pixel.png\n[logo]: assets/logo.png\n[icon]: assets/icon.png'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-reference-style-images',
+    images: await count('.token-spike-image'),
+    imageSources: await editor().locator('.token-spike-image').evaluateAll((elements) => elements.map((element) => element.getAttribute('data-src'))),
+    definitions: await count('.token-spike-link-definition'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('see [Docs Guide][] and [Home]\n\n[docs guide]: https://example.com/docs\n[home]: /home'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(400)
