@@ -114,6 +114,17 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('![raw](assets/my image.png)\n\n![angle](<assets/my image.png>)\n\n![title](assets/red.png "title here")'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-image-path-variants',
+    imageMarks: await count('.token-spike-image'),
+    imageSrcs: await editor().locator('.token-spike-image').evaluateAll((elements) => elements.map((element) => element.getAttribute('data-src'))),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.keyboard.type('**bold *it* end**', { delay: 30 })
   await page.waitForTimeout(400)
   results.push({ id: 'type-nested-emphasis-in-strong', ...(await snapshot()) })

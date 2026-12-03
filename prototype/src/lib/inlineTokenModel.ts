@@ -104,6 +104,29 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
     return -1
   }
 
+  function parseImageDestination(raw: string) {
+    if (!raw.trim()) return null
+    if (raw.startsWith('<')) {
+      const close = raw.indexOf('>')
+      if (close <= 1) return null
+      const destination = raw.slice(1, close)
+      return /\n/.test(destination) ? null : destination
+    }
+
+    let titleStart = -1
+    for (let index = 0; index < raw.length; index += 1) {
+      if (!/\s/.test(raw[index])) continue
+      let next = index
+      while (next < raw.length && /\s/.test(raw[next])) next += 1
+      if (raw[next] === '"' || raw[next] === "'" || raw[next] === '(') {
+        titleStart = index
+        break
+      }
+    }
+    const destination = (titleStart >= 0 ? raw.slice(0, titleStart) : raw).trim()
+    return destination || null
+  }
+
   function processStrikethrough(output: InlineUnit[], runs: StrikethroughRun[], inheritedIds: string[]) {
     const unmatched: StrikethroughRun[] = []
     for (const closer of runs) {
@@ -422,13 +445,14 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
         if (labelEnd > index + 2) {
           const destinationEnd = findBefore(source, ')', labelEnd + 2, end)
           if (destinationEnd > labelEnd + 2) {
-            const destination = source.slice(labelEnd + 2, destinationEnd)
-            if (!/\s/.test(destination)) {
+            const rawDestination = source.slice(labelEnd + 2, destinationEnd)
+            const destination = parseImageDestination(rawDestination)
+            if (destination) {
               const ids = createConstruct('image', inheritedIds, destination)
               pushSyntax(output, '![', ids, 'open')
               output.push(...parseRange(index + 2, labelEnd, ids))
               pushSyntax(output, '](', ids, 'syntax')
-              pushSyntax(output, destination, ids, 'destination')
+              pushSyntax(output, rawDestination, ids, 'destination')
               pushSyntax(output, ')', ids, 'close')
               index = destinationEnd + 1
               continue

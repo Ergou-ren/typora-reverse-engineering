@@ -56,3 +56,17 @@ The import pipeline should remain split into:
 3. persistence adapter (browser session memory now; desktop filesystem adapter later).
 
 That separation preserves clean-room token editing while allowing a future Electron/Tauri/native shell to implement real project-relative copying without changing the editor's canonical document model.
+
+## Implementation milestone — compatible image destination forms
+
+The token-authoritative inline parser now accepts three Typora-observed image destination forms without normalizing their source:
+
+```markdown
+![raw](assets/my image.png)
+![angle](<assets/my image.png>)
+![title](assets/red.png "title here")
+```
+
+Raw-space local paths are accepted as image destinations. Angle brackets remain hidden canonical syntax while the construct destination is the inner path (`assets/my image.png`). A quoted title suffix remains hidden canonical metadata while the construct destination stops before the title (`assets/red.png`). Browser matrix coverage verifies all three forms produce structured image marks, correct `data-src` metadata, and exact source serialization.
+
+Remaining limitation: single-quoted and parenthesized titles are treated as title suffixes by the same whitespace heuristic, but full CommonMark destination edge cases and link-title parity are not yet implemented.

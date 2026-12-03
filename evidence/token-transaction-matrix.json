@@ -128,6 +128,25 @@
     "imageSrc": "assets/pixel.png"
   },
   {
+    "id": "paste-image-path-variants",
+    "imageMarks": 3,
+    "imageSrcs": [
+      "assets/my image.png",
+      "assets/my image.png",
+      "assets/red.png"
+    ],
+    "serialized": "![raw](assets/my image.png)\n\n![angle](<assets/my image.png>)\n\n![title](assets/red.png \"title here\")",
+    "position": "100",
+    "listGroups": 0,
+    "tables": 0,
+    "codeBlocks": 0,
+    "syntaxNodes": 82,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "type-nested-emphasis-in-strong",
     "serialized": "**bold *it* end**",
     "position": "18",

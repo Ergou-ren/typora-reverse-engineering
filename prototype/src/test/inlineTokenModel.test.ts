@@ -359,4 +359,18 @@ describe('InlineTokenModel', () => {
     expect(model.serializeSource()).toBe('![alt](assets/pixel.png)')
   })
 
+  it('accepts Typora-compatible raw-space, angle-bracketed, and titled image destinations', () => {
+    const rawSpace = new InlineTokenModel('![alt](assets/my image.png)')
+    const angled = new InlineTokenModel('![alt](<assets/my image.png>)')
+    const titled = new InlineTokenModel('![alt](assets/red.png "title here")')
+
+    expect(rawSpace.constructs).toEqual([expect.objectContaining({ type: 'image', destination: 'assets/my image.png' })])
+    expect(rawSpace.serializeSource()).toBe('![alt](assets/my image.png)')
+    expect(angled.constructs).toEqual([expect.objectContaining({ type: 'image', destination: 'assets/my image.png' })])
+    expect(angled.serializeSource()).toBe('![alt](<assets/my image.png>)')
+    expect(titled.constructs).toEqual([expect.objectContaining({ type: 'image', destination: 'assets/red.png' })])
+    expect(titled.serializeSource()).toBe('![alt](assets/red.png "title here")')
+    expect(titled.renderCollapsed()).toBe('alt')
+  })
+
 })
