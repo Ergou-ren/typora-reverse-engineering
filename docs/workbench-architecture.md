@@ -125,7 +125,7 @@ The service currently preserves existing behavior rather than introducing a new 
 
 Module runtime behavior is now explicit rather than encoded as renderer-local booleans:
 
-- `WorkspaceModuleRuntimeContract` declares `lifecycle` (`persistent` or `lazy`) and `requiredServices`.
+- `WorkspaceModuleRuntimeContract` declares `lifecycle` (`persistent`, `lazy`, or `sticky`) and `requiredServices`.
 - `prototype/src/modules/moduleRuntimeContracts.ts` is the built-in runtime contract registry. Markdown is persistent and requires `commands` + `files`; Todo is lazy and requires `storage` + `commands`.
 - Renderer entries consume those contracts, and the workbench shell activates modules according to lifecycle rather than hard-coded persistence booleans.
 - Registry validation now checks that active modules have renderer contracts, command-implementing modules require the command service, and file-capable modules require the file service.
@@ -134,6 +134,7 @@ Contract semantics:
 
 - **persistent** modules remain mounted while inactive because in-memory state is expensive or destructive to recreate.
 - **lazy** modules mount only while active and should persist durable state through workspace services.
+- **sticky** modules lazily mount on first activation, then remain mounted while hidden in their owning pane so process-backed or expensive interactive state survives normal module switching.
 - **requiredServices** is a minimal dependency declaration for future permission gating, dependency injection, dynamic plugins, and module isolation.
 
 This is still static built-in registration. It does not yet implement dynamic plugin loading, per-service permission prompts, lifecycle hooks such as suspend/resume, or runtime revocation of services.
@@ -247,12 +248,19 @@ Calendar is now a real lazy built-in module rather than a planned placeholder. I
 
 ## Terminal module milestone
 
-Terminal is now a first-party lazy built-in module. The renderer uses xterm.js only for terminal presentation; shell ownership stays in the Electron main process through a narrow IPC service. The main process uses `node-pty` so interactive shells receive a real pseudo-terminal rather than a pipe. `terminal:start`, `terminal:write`, and `terminal:kill` are the only exposed operations, and sessions are cleaned up when their owning renderer is destroyed or the app quits.
+Terminal is now a first-party sticky built-in module. The renderer uses xterm.js only for terminal presentation; shell ownership stays in the Electron main process through a narrow IPC service. The main process uses `node-pty` so interactive shells receive a real pseudo-terminal rather than a pipe. `terminal:start`, `terminal:write`, and `terminal:kill` are the only exposed operations, and sessions are cleaned up when their owning renderer is destroyed or the app quits.
 
-Current limitations: terminal sessions are tied to the lazy module lifecycle, so switching away unmounts and terminates the shell; terminal dimensions are fixed at startup rather than synchronized with the visible xterm size; there are no workspace-aware working directories or multiple named sessions yet.
+Current limitations: terminal dimensions are fixed at startup rather than synchronized with the visible xterm size; there are no workspace-aware working directories or multiple named sessions yet. Sticky terminal state survives normal module switching, but closing the owning pane or collapsing it away in the layout still destroys the renderer-owned session.
 
 ## Remote module milestone
 
-Remote is now a first-party lazy built-in module. It manages SSH connection profiles in module-scoped workspace storage and can open an embedded SSH terminal through the same PTY service boundary used by the local Terminal module. SSH launches are structured (`host`, optional `username`, `port`, and `identityFile`) rather than interpolated shell command strings. Passwords are never stored; authentication remains interactive or delegated to the user's SSH agent/keychain.
+Remote is now a first-party sticky built-in module. It manages SSH connection profiles in module-scoped workspace storage and can open an embedded SSH terminal through the same PTY service boundary used by the local Terminal module. SSH launches are structured (`host`, optional `username`, `port`, and `identityFile`) rather than interpolated shell command strings. Passwords are never stored; authentication remains interactive or delegated to the user's SSH agent/keychain.
 
-Current limitations: remote shells still terminate when the lazy module unmounts; remote file browsing/SFTP is not implemented; profiles are stored unencrypted and therefore should contain only non-secret connection metadata.
+Current limitations: remote file browsing/SFTP is not implemented; profiles are stored unencrypted and therefore should contain only non-secret connection metadata. Sticky remote shells survive normal module switching, but closing the owning pane or collapsing it away in the layout still destroys the renderer-owned session.
+
+
+## Sticky module lifecycle milestone
+
+Terminal and Remote now use a third built-in lifecycle policy: `sticky`. A sticky module still lazy-loads and mounts only after first activation, but the workbench remembers its owning pane and keeps the component mounted-but-hidden when the user switches to another module. Activating the same sticky module again targets its owning pane rather than constructing a second instance. This preserves interactive process-backed state such as shell scrollback, working directory, SSH authentication state, and running terminal programs.
+
+This is deliberately a renderer-level lifecycle policy, not a plugin sandbox or multi-instance session manager. It covers normal module switching; explicitly closing the owning pane or collapsing the layout can still remove the component and terminate its session. A future session service should move terminal/remote process ownership further into the workspace shell so sessions can survive pane restructuring and expose multiple named sessions.

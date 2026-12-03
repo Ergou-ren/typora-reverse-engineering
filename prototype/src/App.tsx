@@ -6,6 +6,7 @@ import { getDesktopShell } from './lib/platformFileSystem'
 import {
   activateModuleInLayout,
   closeLeafInLayout,
+  collectLeaves,
   defaultWorkspaceLayout,
   findLeaf,
   firstLeaf,
@@ -20,6 +21,8 @@ import './App.css'
 const workspaceModuleIds = workspaceModules.map((module) => module.id)
 const persistentRendererEntries = Object.entries(moduleRenderers).filter(([, renderer]) => renderer?.runtime.lifecycle === 'persistent') as Array<[WorkspaceModuleId, WorkspaceModuleRenderer]>
 const persistentModuleIds = persistentRendererEntries.map(([moduleId]) => moduleId)
+const stickyRendererEntries = Object.entries(moduleRenderers).filter(([, renderer]) => renderer?.runtime.lifecycle === 'sticky') as Array<[WorkspaceModuleId, WorkspaceModuleRenderer]>
+const stickyModuleIds = stickyRendererEntries.map(([moduleId]) => moduleId)
 const LAYOUT_STORAGE_KEY = 'workspace.shell.layout.v2'
 const LEGACY_ACTIVE_MODULE_KEY = 'workspace.shell.activeModule'
 
@@ -75,13 +78,18 @@ function WorkbenchShell() {
   const [layout, setLayout] = useState(defaultWorkspaceLayout)
   const [layoutLoaded, setLayoutLoaded] = useState(false)
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
+  const [stickyOwners, setStickyOwners] = useState<Partial<Record<WorkspaceModuleId, string>>>({})
   const focusedLeaf = findLeaf(layout.root, layout.focusedLeafId) ?? firstLeaf(layout.root)
   const activeModule = focusedLeaf.activeModule
   const rootFirstLeafId = firstLeaf(layout.root).id
 
   const activateModule = useCallback((moduleId: WorkspaceModuleId) => {
-    setLayout((current) => activateModuleInLayout(current, moduleId, persistentModuleIds))
-  }, [])
+    setLayout((current) => {
+      const stickyOwner = stickyOwners[moduleId]
+      const targetLeafId = stickyModuleIds.includes(moduleId) && stickyOwner && findLeaf(current.root, stickyOwner) ? stickyOwner : undefined
+      return activateModuleInLayout(current, moduleId, persistentModuleIds, targetLeafId)
+    })
+  }, [stickyOwners])
 
   const focusPane = useCallback((leafId: string) => {
     setLayout((current) => focusWorkspacePane(current, leafId))
@@ -94,6 +102,26 @@ function WorkbenchShell() {
   const closePane = useCallback((leafId: string) => {
     setLayout((current) => closeLeafInLayout(current, leafId))
   }, [])
+
+  useEffect(() => {
+    const leaves = collectLeaves(layout.root)
+    setStickyOwners((current) => {
+      let changed = false
+      const next = { ...current }
+      for (const moduleId of stickyModuleIds) {
+        const activeLeaf = leaves.find((leaf) => leaf.activeModule === moduleId)
+        if (activeLeaf && next[moduleId] !== activeLeaf.id) {
+          next[moduleId] = activeLeaf.id
+          changed = true
+        }
+        if (next[moduleId] && !leaves.some((leaf) => leaf.id === next[moduleId])) {
+          delete next[moduleId]
+          changed = true
+        }
+      }
+      return changed ? next : current
+    })
+  }, [layout])
 
   useEffect(() => getDesktopShell()?.onMenuCommand?.((commandId) => {
     if (commandId.startsWith('markdown.')) activateModule('markdown')
@@ -160,7 +188,23 @@ function WorkbenchShell() {
             )
           }) : null}
 
-          {renderer && renderer.runtime.lifecycle !== 'persistent' ? (
+          {stickyRendererEntries.map(([moduleId, stickyRenderer]) => {
+            const ownerLeafId = stickyOwners[moduleId] ?? (leaf.activeModule === moduleId ? leaf.id : null)
+            if (ownerLeafId !== leaf.id) return null
+            const Component = stickyRenderer.component
+            const visible = leaf.activeModule === moduleId
+            return (
+              <div key={moduleId} className={visible ? 'persistent-module-surface sticky-module-surface' : 'persistent-module-surface sticky-module-surface module-inactive'}>
+                <WorkspaceModuleServicesProvider moduleId={moduleId} contract={stickyRenderer.runtime}>
+                  <Suspense fallback={<div className="module-loading">Loading module…</div>}>
+                    <Component />
+                  </Suspense>
+                </WorkspaceModuleServicesProvider>
+              </div>
+            )
+          })}
+
+          {renderer && renderer.runtime.lifecycle === 'lazy' ? (
             <WorkspaceModuleServicesProvider moduleId={leaf.activeModule} contract={renderer.runtime}>
               <Suspense fallback={<div className="module-loading">Loading module…</div>}>
                 <renderer.component />

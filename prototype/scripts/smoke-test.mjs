@@ -99,7 +99,7 @@ try {
     'remote module saves an SSH profile through scoped storage',
   )
   await page.locator('.remote-profiles button', { hasText: 'Connect' }).click()
-  await page.waitForSelector('.terminal-unsupported', { timeout: 5_000 })
+  await page.waitForSelector('.remote-session .terminal-unsupported', { timeout: 5_000 })
   assert(true, 'remote connect reaches the terminal-service browser fallback')
 
   await page.locator('.module-strip button', { hasText: 'Markdown' }).click()

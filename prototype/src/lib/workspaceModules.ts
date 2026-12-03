@@ -20,7 +20,7 @@ export type WorkspaceCapability =
 
 export type WorkspaceCommandId = `${WorkspaceModuleId}.${string}`
 
-export type WorkspaceModuleLifecycle = 'persistent' | 'lazy'
+export type WorkspaceModuleLifecycle = 'persistent' | 'lazy' | 'sticky'
 export type WorkspaceServiceKey = 'storage' | 'commands' | 'files' | 'terminal'
 
 export interface WorkspaceModuleRuntimeContract {
@@ -134,7 +134,7 @@ export function validateWorkspaceModuleRegistry(
       errors.push(`renderer has no module definition: ${rendererId}`)
       continue
     }
-    if (contract.lifecycle !== 'persistent' && contract.lifecycle !== 'lazy') {
+    if (contract.lifecycle !== 'persistent' && contract.lifecycle !== 'lazy' && contract.lifecycle !== 'sticky') {
       errors.push(`${rendererId} has invalid lifecycle: ${String(contract.lifecycle)}`)
     }
     for (const service of contract.requiredServices) {

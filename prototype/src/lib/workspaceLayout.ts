@@ -173,8 +173,9 @@ export function activateModuleInLayout(
   layout: WorkspaceLayoutState,
   moduleId: WorkspaceModuleId,
   pinnedModuleIds: readonly WorkspaceModuleId[],
+  targetLeafId?: string,
 ): WorkspaceLayoutState {
-  const focused = findLeaf(layout.root, layout.focusedLeafId) ?? firstLeaf(layout.root)
+  const focused = (targetLeafId ? findLeaf(layout.root, targetLeafId) : null) ?? findLeaf(layout.root, layout.focusedLeafId) ?? firstLeaf(layout.root)
   let root = layout.root
 
   if (pinnedModuleIds.includes(moduleId)) {

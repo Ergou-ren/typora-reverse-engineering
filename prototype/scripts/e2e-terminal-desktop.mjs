@@ -34,7 +34,7 @@ async function waitForDebuggingEndpoint() {
 async function waitForTerminalText(page, needle, timeout = 8_000) {
   const deadline = Date.now() + timeout
   while (Date.now() < deadline) {
-    const text = await page.locator('.xterm-rows').textContent().catch(() => '')
+    const text = await page.evaluate(() => Array.from(document.querySelectorAll('.xterm-rows')).map((rows) => rows.textContent).join('\n')).catch(() => '')
     if (text?.includes(needle)) return text
     await page.waitForTimeout(150)
   }
@@ -57,6 +57,15 @@ try {
   await page.keyboard.press('Enter')
   const output = await waitForTerminalText(page, 'desktop-terminal-ok')
   assert(output.includes('desktop-terminal-ok'), 'desktop terminal executes a shell command and renders output')
+  await page.locator('.module-strip button', { hasText: 'Markdown' }).click()
+  await page.waitForSelector('.editor-column .ProseMirror', { timeout: 5_000 })
+  await page.locator('.module-strip button', { hasText: 'Terminal' }).click()
+  await page.waitForSelector('.terminal-module', { timeout: 5_000 })
+  await page.locator('.xterm-helper-textarea').focus()
+  await page.keyboard.type('echo terminal-survives-switch')
+  await page.keyboard.press('Enter')
+  await waitForTerminalText(page, 'terminal-survives-switch')
+  assert(true, 'sticky terminal session survives module switching')
   await page.keyboard.type('exit')
   await page.keyboard.press('Enter')
   await waitForTerminalText(page, 'terminal exited')
@@ -68,7 +77,7 @@ try {
   await page.locator('input[placeholder="Host"]').fill('127.0.0.1')
   await page.locator('input[placeholder="Port"]').fill('1')
   await page.locator('.remote-form button').click()
-  await page.locator('.remote-profiles button', { hasText: 'Connect' }).click()
+  await page.locator('.remote-profiles button', { hasText: 'Connect' }).first().click()
   await page.waitForSelector('.remote-session .xterm', { timeout: 10_000 })
   await waitForTerminalText(page, 'Connection refused')
   assert(true, 'remote module launches ssh through a desktop PTY')

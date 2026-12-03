@@ -1419,3 +1419,7 @@ button.primary:hover {
 .remote-session-toolbar h2 {
   font-size: 14px;
 }
+
+.sticky-module-surface {
+  height: 100%;
+}
