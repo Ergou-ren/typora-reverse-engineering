@@ -2028,6 +2028,25 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
             return true
           }
         }
+        if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'i') {
+          const source = getSource()
+          const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
+          const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+          if (view.state.selection.empty) {
+            replaceCanonicalRange(view, start, end, '**', start + 1, true)
+            return true
+          }
+          const selected = source.slice(start, end)
+          if (!selected) return false
+          if (source.slice(Math.max(0, start - 1), start) === '*' && source.slice(end, end + 1) === '*') {
+            replaceCanonicalRange(view, start - 1, end + 1, selected, start, true)
+            selectCanonicalRange(view, start, start + selected.length)
+          } else {
+            replaceCanonicalRange(view, start, end, `*${selected}*`, start + 1, true)
+            selectCanonicalRange(view, start + 1, start + 1 + selected.length)
+          }
+          return true
+        }
         const tableCommand = (event.altKey && event.shiftKey) || (event.metaKey && event.ctrlKey)
           ? event.key === 'ArrowUp'
             ? 'row-up' as const

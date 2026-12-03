@@ -1,0 +1,14 @@
+{
+  "wrap": {
+    "source": "*abc*"
+  },
+  "unwrap": {
+    "source": "*abc*"
+  },
+  "wrap-twice": {
+    "source": "abc"
+  },
+  "empty": {
+    "source": "**"
+  }
+}

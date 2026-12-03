@@ -935,6 +935,34 @@ try {
   await page.waitForTimeout(350)
   await record('mod-b-unwraps-strong-selection', (state) => state.source === 'abc' && state.strong === 0, await hybridState())
 
+  await loadFixture('mod-i-wraps-selection.md', 'abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(350)
+  const emphasisWrap = await hybridState({
+    emphasis: await hybridEditor().locator('em').count(),
+  })
+  await record('mod-i-wraps-selection-in-emphasis', (state) => state.source === '*abc*' && state.emphasis === 1, emphasisWrap)
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(350)
+  const emphasisUnwrap = await hybridState({
+    emphasis: await hybridEditor().locator('em').count(),
+  })
+  await record('mod-i-unwraps-emphasis-selection', (state) => state.source === 'abc' && state.emphasis === 0, emphasisUnwrap)
+
+  await loadFixture('mod-i-empty-selection.md', '')
+  await clickHybridEnd()
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(250)
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(350)
+  const emptyEmphasisState = await hybridState({
+    emphasis: await hybridEditor().locator('em').count(),
+  })
+  await record('mod-i-empty-selection-creates-emphasis-template', (state) =>
+    state.source === '*x*' && state.emphasis === 1, emptyEmphasisState)
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)

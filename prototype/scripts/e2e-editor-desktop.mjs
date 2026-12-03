@@ -488,6 +488,23 @@ try {
   await page.waitForTimeout(300)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'abc', 'Mod+B unwraps strong selection')
 
+  await load('abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+i')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '*abc*', 'Mod+I wraps selection in emphasis')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+i')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'abc', 'Mod+I unwraps emphasis selection')
+
+  await load('')
+  await focusEnd()
+  await page.keyboard.press('Meta+i')
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '*x*', 'Mod+I empty selection creates emphasis template')
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})
