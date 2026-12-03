@@ -747,6 +747,32 @@ function orderedListEnterReplacement(source: string, start: number, end: number,
   }
 }
 
+
+function orderedListPrefixRemovalReplacement(source: string, prefixStart: number, contentStart: number, prefix: string) {
+  const removedNumber = Number(/\d+/.exec(prefix)?.[0])
+  const indent = prefix.match(/^ */)?.[0].length ?? 0
+  if (!Number.isInteger(removedNumber)) return null
+  const tail = source.slice(contentStart)
+  const firstNewline = tail.indexOf('\n')
+  if (firstNewline === -1) return null
+  const head = tail.slice(0, firstNewline + 1)
+  const rest = tail.slice(firstNewline + 1)
+  const lines = canonicalLines(rest)
+  let expected = removedNumber
+  let transformedRest = ''
+  let cursor = 0
+  for (const line of lines) {
+    const match = /^( *)(\d{1,9})([.)][\t ]+)(.*)$/.exec(line.text)
+    if (!match || match[1].length !== indent) break
+    transformedRest += rest.slice(cursor, line.start)
+    transformedRest += `${match[1]}${expected}${match[3]}${match[4]}`
+    cursor = line.end
+    expected += 1
+  }
+  transformedRest += rest.slice(cursor)
+  return { start: prefixStart, end: source.length, text: `${head}${transformedRest}`, caret: prefixStart }
+}
+
 function transformEmptyListItemExit(source: string, sourceOffset: number) {
   const lines = canonicalLines(source)
   const lineIndex = canonicalLineIndexAt(lines, sourceOffset)
@@ -1134,7 +1160,15 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
               const indentWidth = Math.min(2, leadingSpaces)
               replaceCanonicalRange(view, Math.max(0, start - prefix.length), Math.max(0, start - prefix.length + indentWidth), '')
             } else {
-              replaceCanonicalRange(view, Math.max(0, start - prefix.length), start, '')
+              const prefixStart = Math.max(0, start - prefix.length)
+              if ($from.parent.attrs.kind === 'ordered-list-item') {
+                const orderedRemoval = orderedListPrefixRemovalReplacement(source, prefixStart, start, prefix)
+                if (orderedRemoval) {
+                  replaceCanonicalRange(view, orderedRemoval.start, orderedRemoval.end, orderedRemoval.text, orderedRemoval.caret)
+                  return true
+                }
+              }
+              replaceCanonicalRange(view, prefixStart, start, '')
             }
             return true
           }

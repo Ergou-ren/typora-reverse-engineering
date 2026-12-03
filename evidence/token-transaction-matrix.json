@@ -350,6 +350,20 @@
     "code": 0
   },
   {
+    "id": "backspace-removing-ordered-marker-renumbers-following-items",
+    "orderedListItems": 2,
+    "serialized": "first\n1. second\n2. third",
+    "position": "1",
+    "listGroups": 1,
+    "tables": 0,
+    "codeBlocks": 0,
+    "syntaxNodes": 0,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "paste-fenced-code-block-lines",
     "codeFences": 2,
     "codeLines": 2,
