@@ -133,3 +133,13 @@ The existing `WorkspaceModulePlugin` contract should remain the public module sh
 - no direct Node.js API inside plugin UI;
 - no cross-plugin shared storage;
 - no trusted native modules in the first sandbox.
+
+## Implemented security baseline pieces
+
+The first three implementation pieces now exist under `prototype/src/lib/`:
+
+- `pluginManifest.ts` — v1 manifest schema and validation for reverse-domain plugin ids, semantic versions, safe plugin-relative entries, module metadata, and known capability requests.
+- `pluginBridge.ts` — protocol-v1 bridge envelope types, validation, host-assigned identity checks, request creation, and response correlation.
+- `pluginCapabilities.ts` — grant-based capability gateway primitives for checking/asserting/filtering plugin capabilities.
+
+Unit coverage verifies valid/invalid manifests, unsafe entry rejection, forged plugin identity rejection, unknown message type rejection, request/response correlation, and missing-capability enforcement. These are still library primitives; no external plugin is loaded yet.
