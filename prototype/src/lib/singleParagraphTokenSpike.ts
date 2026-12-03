@@ -307,10 +307,10 @@ function parseSpikeBlockSource(source: string) {
     return { kind: 'heading', prefix, level: heading[1].length, indent: 0, content: heading[2] }
   }
 
-  const quote = /^>[\t ]?([^\n]*)$/.exec(source)
+  const quote = /^( *)>[\t ]?([^\n]*)$/.exec(source)
   if (quote) {
-    const prefix = source.slice(0, source.length - quote[1].length)
-    return { kind: 'quote', prefix, level: 0, indent: 0, content: quote[1] }
+    const prefix = source.slice(0, source.length - quote[2].length)
+    return { kind: 'quote', prefix, level: 0, indent: quote[1].length, content: quote[2] }
   }
 
   if (/^\s*\|.*\|\s*$/.test(source)) {
@@ -370,8 +370,14 @@ function splitSpikeLineBlocks(markdown: string) {
 }
 
 function continuationIndent(node: ProseMirrorNode) {
+  if (node.attrs.kind === 'quote') return node.attrs.indent ?? 0
   if (node.attrs.kind !== 'paragraph') return 0
   return node.textContent.match(/^ +/)?.[0].length ?? 0
+}
+
+function listContinuationNode(node: ProseMirrorNode, index: number) {
+  if (node.attrs.kind !== 'paragraph') return node
+  return continuationNodeFromParagraph(node, index)
 }
 
 function continuationNodeFromParagraph(node: ProseMirrorNode, index: number) {
@@ -403,7 +409,7 @@ function buildListItemsAtLevel(entries: ListStructureEntry[], start: number, ind
     while (index < entries.length) {
       const child = entries[index]
       if (!child.marker && child.indent > parentIndent) {
-        children.push(continuationNodeFromParagraph(child.node, index))
+        children.push(listContinuationNode(child.node, index))
         index += 1
         continue
       }
@@ -535,7 +541,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
       flushTable()
       if (pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix !== '\n') flushList()
       pendingListItems.push(node)
-    } else if (kind === 'paragraph' && pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix === '\n' && continuationIndent(node) >= 2) {
+    } else if ((kind === 'paragraph' || kind === 'quote') && pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix === '\n' && continuationIndent(node) >= 2) {
       flushCode()
       flushTable()
       pendingListItems.push(node)

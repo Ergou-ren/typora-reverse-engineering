@@ -475,6 +475,37 @@
     "code": 0
   },
   {
+    "id": "paste-indented-quote-after-nested-child",
+    "listItems": 2,
+    "nestedListGroups": 1,
+    "quotesInsideLists": 1,
+    "serialized": "- parent\n  - child\n  > parent quote",
+    "position": "34",
+    "listGroups": 2,
+    "tables": 0,
+    "codeBlocks": 0,
+    "syntaxNodes": 0,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
+    "id": "enter-in-list-quote-continues-quote",
+    "listItems": 2,
+    "quotesInsideLists": 2,
+    "serialized": "- parent\n  > quote\n  >  text\n  - child",
+    "position": "18",
+    "listGroups": 2,
+    "tables": 0,
+    "codeBlocks": 0,
+    "syntaxNodes": 0,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "typed-heading-remains-literal-before-enter",
     "headings": 0,
     "paragraphs": 1,

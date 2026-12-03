@@ -155,4 +155,8 @@ Indented plain paragraphs directly following a list marker are now parsed as lis
 
 Continuation ownership is now resolved by indentation inside the recursive list-tree builder, so a parent-level continuation after a nested child remains attached to the parent item instead of closing the list. Inside a non-empty continuation line, `Enter` now creates a sibling list item using the owning item marker while `Shift+Enter` inserts an indented soft continuation line. Matrix coverage verifies exact serialization for parent continuation after a nested child, sibling-item creation, and soft line continuation.
 
-Remaining limitations: blank continuation lines do not yet have dedicated Enter/Backspace behavior; nested children after a split continuation are not re-owned with Typora-specific structural semantics; blank-line continuation, blockquotes/code inside list items, and full CommonMark indentation rules remain future work.
+Remaining limitations: blank continuation lines do not yet have dedicated Enter/Backspace behavior; nested children after a split continuation are not re-owned with Typora-specific structural semantics; blank-line continuation, code blocks inside list items, and full CommonMark indentation rules remain future work.
+
+## Indented quote-in-list milestone
+
+Quote parsing is now indentation-aware, so a quote line such as `  > quote` keeps its complete canonical prefix (`indent + marker`) while exposing indentation metadata for list-tree ownership. Indented quote leaves directly following a list item are grouped into the owning `listItem`; in particular, a parent-level quote after a nested child remains attached to the parent item. Matrix coverage verifies exact serialization for this ownership case and `Enter` continuation inside a list quote.

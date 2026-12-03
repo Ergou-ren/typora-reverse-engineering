@@ -395,6 +395,32 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('- parent\n  - child\n  > parent quote'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-indented-quote-after-nested-child',
+    listItems: await count('.token-spike-list-item'),
+    nestedListGroups: await count('.token-spike-list .token-spike-list'),
+    quotesInsideLists: await count('.token-spike-list blockquote'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('- parent\n  > quote text\n  - child'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  await setCaretInLeaf(1, 5)
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  results.push({
+    id: 'enter-in-list-quote-continues-quote',
+    listItems: await count('.token-spike-list-item'),
+    quotesInsideLists: await count('.token-spike-list blockquote'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.keyboard.type('# Heading', { delay: 25 })
   await page.waitForTimeout(250)
   results.push({
