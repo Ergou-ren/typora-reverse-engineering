@@ -2021,13 +2021,22 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         if (formattingKey) {
           const rawKinds = new Set(['code-line', 'math-line', 'yaml-line'])
           const crossesBlocks = !view.state.selection.empty && view.state.selection.$from.parent !== view.state.selection.$to.parent
-          if (rawKinds.has(view.state.selection.$from.parent.attrs.kind) || rawKinds.has(view.state.selection.$to.parent.attrs.kind) || crossesBlocks) return true
+          const inlineOpaque = (marks: readonly unknown[]) => marks.some((mark) => {
+            const type = (mark as { type?: { name?: string } }).type?.name
+            return type === 'inlineCode' || type === 'mathInline'
+          })
+          if (rawKinds.has(view.state.selection.$from.parent.attrs.kind)
+            || rawKinds.has(view.state.selection.$to.parent.attrs.kind)
+            || inlineOpaque(view.state.selection.$from.marks())
+            || inlineOpaque(view.state.selection.$to.marks())
+            || crossesBlocks) return true
         }
         if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'b') {
           const source = getSource()
           const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
           const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
           if (view.state.selection.empty) {
+            if (source[start - 1] === '*' || source[start] === '*') return true
             replaceCanonicalRange(view, start, end, '****', start + 2, true)
             selectCanonicalRange(view, start + 2, start + 2)
             return true
@@ -2039,8 +2048,14 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
               replaceCanonicalRange(view, start - 2, end + 2, selected, start, true)
               selectCanonicalRange(view, start, start + selected.length)
             } else {
-              replaceCanonicalRange(view, start, end, `**${selected}**`, start + 2, true)
-              selectCanonicalRange(view, start + 2, start + 2 + selected.length)
+              const leading = selected.match(/^\s*/)?.[0] ?? ''
+              const trailing = selected.match(/\s*$/)?.[0] ?? ''
+              const coreEnd = Math.max(leading.length, selected.length - trailing.length)
+              const core = selected.slice(leading.length, coreEnd)
+              if (!core) return true
+              const replacement = `${leading}**${core}**${trailing}`
+              replaceCanonicalRange(view, start, end, replacement, start + leading.length + 2, true)
+              selectCanonicalRange(view, start + leading.length + 2, start + leading.length + 2 + core.length)
             }
             return true
           }
@@ -2050,18 +2065,30 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
           const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
           if (view.state.selection.empty) {
+            if (source[start - 1] === '*' || source[start] === '*') return true
             replaceCanonicalRange(view, start, end, '**', start + 1, true)
             selectCanonicalRange(view, start + 1, start + 1)
             return true
           }
           const selected = source.slice(start, end)
           if (!selected) return false
-          if (source.slice(Math.max(0, start - 1), start) === '*' && source.slice(end, end + 1) === '*') {
+          const singleStarWrapped = source[start - 1] === '*'
+            && source[start - 2] !== '*'
+            && source[end] === '*'
+            && source[end + 1] !== '*'
+          const underscoreWrapped = source[start - 1] === '_' && source[end] === '_'
+          if (singleStarWrapped || underscoreWrapped) {
             replaceCanonicalRange(view, start - 1, end + 1, selected, start, true)
             selectCanonicalRange(view, start, start + selected.length)
           } else {
-            replaceCanonicalRange(view, start, end, `*${selected}*`, start + 1, true)
-            selectCanonicalRange(view, start + 1, start + 1 + selected.length)
+            const leading = selected.match(/^\s*/)?.[0] ?? ''
+            const trailing = selected.match(/\s*$/)?.[0] ?? ''
+            const coreEnd = Math.max(leading.length, selected.length - trailing.length)
+            const core = selected.slice(leading.length, coreEnd)
+            if (!core) return true
+            const replacement = `${leading}*${core}*${trailing}`
+            replaceCanonicalRange(view, start, end, replacement, start + leading.length + 1, true)
+            selectCanonicalRange(view, start + leading.length + 1, start + leading.length + 1 + core.length)
           }
           return true
         }

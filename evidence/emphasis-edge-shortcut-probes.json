@@ -1,0 +1,11 @@
+{
+  "star-end": {
+    "source": "***"
+  },
+  "star-end-type": {
+    "source": "**x*"
+  },
+  "text-star-end": {
+    "source": "abc**x*"
+  }
+}

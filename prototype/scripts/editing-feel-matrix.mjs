@@ -984,6 +984,72 @@ try {
   await page.waitForTimeout(350)
   await record('mod-b-empty-selection-creates-strong-template', (state) => state.source === '**x**' && state.strong === 1, await hybridState())
 
+  await loadFixture('mod-i-inside-strong-nests.md', '**abc**')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(350)
+  const nestedFormatState = await hybridState({ emphasis: await hybridEditor().locator('em').count() })
+  await record('mod-i-inside-strong-preserves-strong-and-nests-emphasis', (state) =>
+    state.source === '***abc***' && state.strong === 1 && state.emphasis === 1, nestedFormatState)
+
+  await loadFixture('mod-i-inline-code-ignored.md', '`*abc*`')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(350)
+  await record('mod-i-inside-inline-code-is-ignored', (state) => state.source === '`*abc*`', await hybridState())
+
+  await loadFixture('mod-i-underscore-unwrap.md', '_abc_')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(350)
+  const underscoreState = await hybridState({ emphasis: await hybridEditor().locator('em').count() })
+  await record('mod-i-unwraps-underscore-emphasis', (state) => state.source === 'abc' && state.emphasis === 0, underscoreState)
+
+  await loadFixture('mod-i-trailing-space.md', 'abc def')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    let start = null
+    view.state.doc.descendants((node, pos) => {
+      if (start === null && node.isText && node.text?.includes('abc def')) start = pos + node.text.indexOf('abc def')
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, start + 4)))
+    view.focus()
+  })
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(350)
+  const trailingSpaceState = await hybridState({ emphasis: await hybridEditor().locator('em').count() })
+  await record('mod-i-keeps-trailing-space-outside-delimiter', (state) =>
+    state.source === '*abc* def' && state.emphasis === 1, trailingSpaceState)
+
+  await loadFixture('mod-i-star-end.md', '*')
+  await clickHybridEnd()
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(350)
+  const starEndState = await hybridState({
+    thematicBreaks: await hybridEditor().locator('.token-spike-thematic-break').count(),
+  })
+  await record('mod-i-at-star-end-does-not-create-thematic-break', (state) =>
+    state.source === '*' && state.thematicBreaks === 0, starEndState)
+
+  await loadFixture('mod-b-trailing-space.md', 'abc def')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    let start = null
+    view.state.doc.descendants((node, pos) => {
+      if (start === null && node.isText && node.text?.includes('abc def')) start = pos + node.text.indexOf('abc def')
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, start + 4)))
+    view.focus()
+  })
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(350)
+  await record('mod-b-keeps-trailing-space-outside-delimiter', (state) =>
+    state.source === '**abc** def' && state.strong === 1, await hybridState())
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)

@@ -1,0 +1,11 @@
+{
+  "trailing-space": {
+    "source": "**abc** def"
+  },
+  "underscore": {
+    "source": "**abc**"
+  },
+  "wrap-twice": {
+    "source": "abc"
+  }
+}

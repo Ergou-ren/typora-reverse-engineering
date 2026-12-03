@@ -526,6 +526,46 @@ try {
   await page.waitForTimeout(300)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '**x**', 'Mod+B empty selection creates strong template')
 
+  await load('**abc**')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+i')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '***abc***', 'Mod+I inside strong nests emphasis')
+
+  await load('`*abc*`')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+i')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '`*abc*`', 'Mod+I ignores inline code')
+
+  await load('_abc_')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+i')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'abc', 'Mod+I unwraps underscore emphasis')
+
+  await load('*')
+  await focusEnd()
+  await page.keyboard.press('Meta+i')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '*', 'Mod+I at star end does not create thematic break')
+
+  await load('abc def')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    let start = null
+    view.state.doc.descendants((node, pos) => {
+      if (start === null && node.isText && node.text?.includes('abc def')) start = pos + node.text.indexOf('abc def')
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, start + 4)))
+    view.focus()
+  })
+  await page.keyboard.press('Meta+b')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '**abc** def', 'Mod+B keeps trailing space outside delimiter')
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})
