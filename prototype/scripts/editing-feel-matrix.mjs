@@ -56,6 +56,7 @@ async function hybridState(extra = {}) {
     superscripts: await hybridEditor().locator('sup').count(),
     codeBlocks: await hybridEditor().locator('.token-spike-code-block').count(),
     mathBlocks: await hybridEditor().locator('.token-spike-math-block').count(),
+    tables: await hybridEditor().locator('.token-spike-table').count(),
   }
   return {
     source: await readSourceText(),
@@ -205,6 +206,14 @@ try {
   await page.keyboard.type('def', { delay: 35 })
   await page.waitForTimeout(250)
   await record('shift-enter-quote-continues-quote-prefix', (state) => state.source === '> abc\n> def' && state.quotes >= 1, await hybridState())
+
+  await loadFixture('table-typed-create.md', '')
+  await clickHybridEnd()
+  await page.keyboard.type('| A | B |', { delay: 35 })
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(350)
+  await record('pipe-row-enter-creates-table-skeleton', (state) => state.source === '| A | B |\n| - | - |\n| x |  |' && state.tables === 1, await hybridState())
 
   await loadFixture('undo-typing.md', 'abc')
   await clickHybridEnd()

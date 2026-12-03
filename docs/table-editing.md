@@ -241,3 +241,20 @@ Browser matrix coverage verifies both in-place distribution:
 ```
 
 and row/column expansion from a 2×2 paste target to a 3-column, 5-data-row table. This is currently a plain-text TSV compatibility behavior; rich HTML table pasteboard flavors and direct Typora paste evidence remain future probes.
+
+## 16. Implementation milestone — typed table creation and header/separator validation
+
+The token-authoritative prototype no longer treats every isolated pipe-delimited line as a table. A table is recognized structurally only when a pipe row is followed by a valid separator row; later contiguous pipe rows become body rows. This aligns load/paste parsing with the Markdown table grammar and prevents typed partial pipe text from restructuring before the Enter boundary.
+
+Typing a leading/trailing-pipe row such as `| A | B |` and pressing Enter now creates the table skeleton as one structural transaction:
+
+```markdown
+| A | B |
+| - | - |
+|  |  |
+```
+
+The caret is placed in the first body cell. Blank table cells now divide their padding whitespace into hidden leading/trailing cell metadata instead of treating all padding as trailing suffix, so typing `x` in the first empty body cell produces the natural compact form `| x |  |` rather than inserting text after the cell padding. Editing-feel matrix coverage verifies the complete typed flow and exact canonical serialization.
+
+This intentionally implements the useful part of Typora's immediate first-row table transformation without copying the malformed multiline separator workflow observed in R04RT-17.
+

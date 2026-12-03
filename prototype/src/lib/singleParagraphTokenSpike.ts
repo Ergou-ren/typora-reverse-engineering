@@ -356,8 +356,8 @@ function tableCellNodesFromRow(source: string, lineSuffix: string, idPrefix: str
   for (let index = 0; index < pipeIndexes.length - 1; index += 1) {
     const raw = source.slice(pipeIndexes[index] + 1, pipeIndexes[index + 1])
     const whitespaceOnly = /^\s*$/.test(raw)
-    const leading = whitespaceOnly ? '' : raw.match(/^\s*/)?.[0] ?? ''
-    const trailingWhitespace = raw.match(/\s*$/)?.[0] ?? ''
+    const leading = whitespaceOnly ? raw.slice(0, 1) : raw.match(/^\s*/)?.[0] ?? ''
+    const trailingWhitespace = whitespaceOnly ? raw.slice(1) : raw.match(/\s*$/)?.[0] ?? ''
     const content = raw.slice(leading.length, raw.length - trailingWhitespace.length)
     const isLast = index === pipeIndexes.length - 2
     cells.push(spikeSchema.nodes.tableCell.create(
@@ -671,6 +671,31 @@ function referenceDestinationsFromMarkdown(markdown: string) {
   return destinations
 }
 
+function isPipeTableLineSource(source: string) {
+  return /^\s*\|.*\|\s*$/.test(source)
+}
+
+function isTableSeparatorLineSource(source: string) {
+  if (!isPipeTableLineSource(source)) return false
+  const body = source.trim()
+  return body.split('|').slice(1, -1).every((cell) => /^\s*:?-+:?\s*$/.test(cell))
+}
+
+function tableLineIndexesFromSources(sources: string[]) {
+  const tableLines = new Set<number>()
+  for (let index = 0; index + 1 < sources.length; index += 1) {
+    if (!isPipeTableLineSource(sources[index]) || isTableSeparatorLineSource(sources[index]) || !isTableSeparatorLineSource(sources[index + 1])) continue
+    tableLines.add(index)
+    tableLines.add(index + 1)
+    let bodyIndex = index + 2
+    while (bodyIndex < sources.length && isPipeTableLineSource(sources[bodyIndex]) && !isTableSeparatorLineSource(sources[bodyIndex])) {
+      tableLines.add(bodyIndex)
+      bodyIndex += 1
+    }
+  }
+  return tableLines
+}
+
 function isSoftParagraphLine(lineBlock: { source: string } | null) {
   if (!lineBlock || !lineBlock.source.trim()) return false
   return parseSpikeBlockSource(lineBlock.source).kind === 'paragraph'
@@ -679,6 +704,7 @@ function isSoftParagraphLine(lineBlock: { source: string } | null) {
 export function spikeDocumentFromMarkdown(markdown: string) {
   const referenceDestinations = referenceDestinationsFromMarkdown(markdown)
   const blocks = splitSpikeLineBlocks(markdown)
+  const tableLineIndexes = tableLineIndexesFromSources(blocks.map((lineBlock) => lineBlock.source))
   let inFence = false
   let inMath = false
   let inYaml = false
@@ -756,13 +782,13 @@ export function spikeDocumentFromMarkdown(markdown: string) {
       )
     }
 
-    if (block.kind === 'table-row') {
+    if (block.kind === 'table-row' && tableLineIndexes.has(index)) {
       return tableRowNodeFromSource(block.content, lineBlock.suffix, `p${index}-`, referenceDestinations)
     }
 
     return spikeSchema.nodes.paragraph.create(
       {
-        kind: block.kind,
+        kind: (block.kind === 'table-row' || block.kind === 'table-separator') && !tableLineIndexes.has(index) ? 'paragraph' : block.kind,
         prefix: block.prefix,
         level: block.level,
         suffix: lineBlock.suffix,
@@ -1196,9 +1222,12 @@ function tableContextAt(source: string, sourceOffset: number) {
   let groupEnd = lineIndex
   while (groupEnd + 1 < lines.length && isCanonicalTableLine(lines[groupEnd + 1].text)) groupEnd += 1
 
+  const validTableLines = tableLineIndexesFromSources(lines.map((line) => line.text))
+  if (!validTableLines.has(lineIndex)) return null
+
   const rowIndexes: number[] = []
   for (let index = groupStart; index <= groupEnd; index += 1) {
-    if (!isCanonicalTableSeparator(lines[index].text)) rowIndexes.push(index)
+    if (validTableLines.has(index) && !isCanonicalTableSeparator(lines[index].text)) rowIndexes.push(index)
   }
   if (!rowIndexes.includes(lineIndex)) return null
 
@@ -1680,6 +1709,21 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           if (start === end && source === '---' && start === 3) {
             replaceCanonicalRange(view, start, end, '\n\n---\n\n', 4)
             return true
+          }
+          if (start === end) {
+            const lineStart = source.lastIndexOf('\n', Math.max(0, start - 1)) + 1
+            const nextTableNewline = source.indexOf('\n', start)
+            const tableLineEnd = nextTableNewline === -1 ? source.length : nextTableNewline
+            const tableLine = source.slice(lineStart, tableLineEnd)
+            if (start === tableLineEnd && isPipeTableLineSource(tableLine) && !isTableSeparatorLineSource(tableLine) && !tableContextAt(source, start)) {
+              const columnCount = Math.max(1, tableCellRanges(tableLine).length)
+              const separator = `| ${Array.from({ length: columnCount }, () => '-').join(' | ')} |`
+              const emptyRow = `| ${Array.from({ length: columnCount }, () => '').join(' | ')} |`
+              const insertion = `\n${separator}\n${emptyRow}`
+              const rowStart = start + 1 + separator.length + 1
+              replaceCanonicalRange(view, start, end, insertion, rowStart + 2, true)
+              return true
+            }
           }
           if (start === end) {
             const lineStart = source.lastIndexOf('\n', Math.max(0, start - 1)) + 1

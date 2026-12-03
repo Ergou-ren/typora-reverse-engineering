@@ -17,7 +17,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -38,7 +39,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -59,7 +61,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -80,7 +83,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -101,7 +105,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -122,7 +127,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -143,7 +149,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -164,7 +171,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -185,7 +193,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -206,7 +215,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -227,7 +237,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -248,7 +259,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -269,7 +281,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -290,7 +303,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -311,7 +325,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -332,7 +347,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -353,7 +369,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -374,7 +391,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -395,7 +413,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -416,7 +435,30 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
+    }
+  },
+  {
+    "id": "pipe-row-enter-creates-table-skeleton",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "| A | B |\n| - | - |\n| x |  |",
+      "text": "AB| - | - |x",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 1
     }
   },
   {
@@ -437,7 +479,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -458,7 +501,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -479,7 +523,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -500,7 +545,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -521,7 +567,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -542,7 +589,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -563,7 +611,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -584,7 +633,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -605,7 +655,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -626,7 +677,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -647,7 +699,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -668,7 +721,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -689,7 +743,8 @@
       "subscripts": 1,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -710,7 +765,8 @@
       "subscripts": 0,
       "superscripts": 1,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -731,7 +787,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -752,7 +809,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 1,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -773,7 +831,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 1
+      "mathBlocks": 1,
+      "tables": 0
     }
   },
   {
@@ -794,7 +853,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -815,7 +875,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -836,7 +897,8 @@
       "subscripts": 0,
       "superscripts": 0,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   },
   {
@@ -857,7 +919,8 @@
       "subscripts": 0,
       "superscripts": 1,
       "codeBlocks": 0,
-      "mathBlocks": 0
+      "mathBlocks": 0,
+      "tables": 0
     }
   }
 ]

@@ -972,7 +972,7 @@
     "id": "table-tab-at-end-adds-row",
     "tableRows": 3,
     "serialized": "| Name | Value |\n| --- | ---: |\n| bold | link |\n|  |  |",
-    "position": "49",
+    "position": "48",
     "listGroups": 0,
     "tables": 1,
     "codeBlocks": 0,
