@@ -1,0 +1,12 @@
+{
+  "selected-plain-text": {
+    "initial": "abc",
+    "keys": "Cmd+A, Ctrl+`",
+    "source": "`abc`"
+  },
+  "selected-inline-code": {
+    "initial": "`abc`",
+    "keys": "Cmd+A, Ctrl+`",
+    "source": "abc"
+  }
+}

@@ -750,6 +750,71 @@ function rectangularizedTableRow(row: ProseMirrorNode, columnCount: number) {
   return spikeSchema.nodes.tableRow.create(row.attrs, nextChildren)
 }
 
+function htmlBlockContent(line: string) {
+  const quote = /^ *((?:>[\t ]?)+)(.*)$/.exec(line)
+  return quote ? quote[2] : line
+}
+
+function htmlBlockLineIndexesFromSources(sources: string[]) {
+  const indexes = new Set<number>()
+  let openFence: ReturnType<typeof containerFenceMarkerInfo> = null
+  let inYaml = false
+  let inMath = false
+  let closingTag: string | null = null
+  let closingTagQuoteDepth = 0
+  sources.forEach((line, lineIndex) => {
+    if (openFence?.quoteDepth && quoteDepthOfLine(line) < openFence.quoteDepth) openFence = null
+    const fence = containerFenceMarkerInfo(line)
+    if (inYaml) {
+      if (lineIndex > 0 && line === '---') inYaml = false
+      return
+    }
+    if (inMath) {
+      if (/^\s*\$\$\s*$/.test(line)) inMath = false
+      return
+    }
+    if (openFence) {
+      if (closesFenceMarker(fence, openFence)) openFence = null
+      return
+    }
+    if (lineIndex === 0 && line === '---') {
+      inYaml = true
+      return
+    }
+    if (fence) {
+      openFence = fence
+      return
+    }
+    if (/^\s*\$\$\s*$/.test(line)) {
+      inMath = true
+      return
+    }
+
+    const content = htmlBlockContent(line)
+    if (closingTag) {
+      if (quoteDepthOfLine(line) < closingTagQuoteDepth) {
+        closingTag = null
+      } else {
+        indexes.add(lineIndex)
+        if (new RegExp(`</${closingTag}\\s*>`, 'i').test(content)) {
+          closingTag = null
+          closingTagQuoteDepth = 0
+        }
+        return
+      }
+    }
+    const start = /^ {0,3}<(pre|script|style|textarea)(?:\s|>|$)/i.exec(content)
+    if (!start) return
+    indexes.add(lineIndex)
+    const tag = start[1].toLowerCase()
+    if (!new RegExp(`</${tag}\\s*>`, 'i').test(content)) {
+      closingTag = tag
+      closingTagQuoteDepth = quoteDepthOfLine(line)
+    }
+  })
+  return indexes
+}
+
 function isSoftParagraphLine(lineBlock: { source: string } | null) {
   if (!lineBlock || !lineBlock.source.trim()) return false
   return parseSpikeBlockSource(lineBlock.source).kind === 'paragraph'
@@ -759,6 +824,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
   const referenceDestinations = referenceDestinationsFromMarkdown(markdown)
   const blocks = splitSpikeLineBlocks(markdown)
   const tableLineIndexes = tableLineIndexesFromSources(blocks.map((lineBlock) => lineBlock.source))
+  const htmlBlockLines = htmlBlockLineIndexesFromSources(blocks.map((lineBlock) => lineBlock.source))
   const rawContainerLines = new Set<number>()
   let scanFence: ReturnType<typeof fenceMarkerInfo> = null
   let scanMath = false
@@ -800,8 +866,8 @@ export function spikeDocumentFromMarkdown(markdown: string) {
   const softLineIndents = new Map<number, number>()
   const eligibleSoftLine = (index: number) => {
     const lineBlock = blocks[index]
-    if (!lineBlock || !lineBlock.source.trim() || /^ /.test(lineBlock.source)) return false
-    if (rawContainerLines.has(index)) return false
+    if (!lineBlock || !lineBlock.source.trim() || /^(?: {4}|\t)/.test(lineBlock.source)) return false
+    if (rawContainerLines.has(index) || htmlBlockLines.has(index)) return false
     if (parseSpikeBlockSource(lineBlock.source).kind !== 'paragraph') return false
     const nextLine = blocks[index + 1]
     if (nextLine && lineBlock.suffix === '\n' && /^(=+|-+)[\t ]*$/.test(nextLine.source)) return false
@@ -948,7 +1014,14 @@ export function spikeDocumentFromMarkdown(markdown: string) {
     }
 
     const block = parseSpikeBlockSource(lineBlock.source)
-    if (/^\*{4}[\t ]*$/.test(lineBlock.source)) {
+    if (htmlBlockLines.has(index)) {
+      const quoted = block.kind === 'quote'
+      return spikeSchema.nodes.paragraph.create(
+        { kind: 'html-line', prefix: quoted ? block.prefix : '', level: 0, suffix: lineBlock.suffix, marker: '', indent: 0 },
+        (quoted ? block.content : lineBlock.source) ? [spikeSchema.text(quoted ? block.content : lineBlock.source)] : [],
+      )
+    }
+    if (/^ {0,3}\*{4}[\t ]*$/.test(lineBlock.source)) {
       return spikeSchema.nodes.paragraph.create(
         { kind: 'paragraph', prefix: '', level: 0, suffix: lineBlock.suffix, marker: '', indent: 0 },
         inlineNodesFromMarkdown(lineBlock.source, `p${index}-`, referenceDestinations),
@@ -1324,7 +1397,8 @@ function formattingSelectionCrossesBlocks(doc: ProseMirrorNode, source: string, 
   if (startLineIndex === endLineIndex) return true
   for (let index = startLineIndex; index <= endLineIndex; index += 1) {
     const line = lines[index]
-    if (!line?.text.trim() || line.text.startsWith(' ') || parseSpikeBlockSource(line.text).kind !== 'paragraph') return true
+    if (!line?.text.trim() || /^(?: {4}|\t)/.test(line.text) || parseSpikeBlockSource(line.text).kind !== 'paragraph') return true
+    if (isOffsetInsideRawTextBlock(source, Math.min(line.end, line.start + 1))) return true
   }
   return false
 }
@@ -1344,21 +1418,29 @@ function emptyFormattingWouldCreateThematicBreak(source: string, sourceOffset: n
   const nextNewline = source.indexOf('\n', sourceOffset)
   const lineEnd = nextNewline === -1 ? source.length : nextNewline
   const nextLine = `${source.slice(lineStart, sourceOffset)}${insertion}${source.slice(sourceOffset, lineEnd)}`
-  if (allowFourStarTemplate && /^\*{4}[\t ]*$/.test(nextLine)) return false
+  if (allowFourStarTemplate && /^ {0,3}\*{4}[\t ]*$/.test(nextLine)) return false
   return parseSpikeBlockSource(nextLine).kind === 'thematic-break'
 }
 
-function isOffsetInsideInlineOpaque(source: string, sourceOffset: number) {
+function inlineOpaqueTypeAt(source: string, sourceOffset: number) {
   const lines = canonicalLines(source)
   const line = lines[canonicalLineIndexAt(lines, sourceOffset)]
-  if (!line || sourceOffset < line.start || sourceOffset > line.end) return false
+  if (!line || sourceOffset < line.start || sourceOffset > line.end) return null
   const localOffset = sourceOffset - line.start
-  if (localOffset <= 0 || localOffset >= line.text.length) return false
+  if (localOffset <= 0 || localOffset >= line.text.length) return null
   const model = new InlineTokenModel(line.text)
   const unit = model.units[localOffset]
-  if (!unit || unit.roles.includes('open')) return false
+  if (!unit || unit.roles.includes('open')) return null
   const constructTypes = new Map(model.constructs.map((construct) => [construct.id, construct.type]))
-  return unit.constructIds.some((id) => constructTypes.get(id) === 'inlineCode' || constructTypes.get(id) === 'mathInline')
+  for (const id of unit.constructIds) {
+    const type = constructTypes.get(id)
+    if (type === 'inlineCode' || type === 'mathInline') return type
+  }
+  return null
+}
+
+function isOffsetInsideInlineOpaque(source: string, sourceOffset: number) {
+  return inlineOpaqueTypeAt(source, sourceOffset) !== null
 }
 
 function isSpikeListKind(kind: string) {
@@ -1646,7 +1728,8 @@ function isOffsetInsideCodeFence(source: string, sourceOffset: number) {
       && !inYaml
       && !inMath
       && (lineIndex === 0 || lines[lineIndex - 1].text === '' || inIndentedCode)
-    if (sourceOffset >= line.start && sourceOffset <= line.end) return openFence !== null || startsIndentedCode
+    const lineFence = containerFenceMarkerInfo(line.text)
+    if (sourceOffset >= line.start && sourceOffset <= line.end) return openFence !== null || startsIndentedCode || Boolean(lineFence)
     inIndentedCode = startsIndentedCode
     if (inYaml) {
       if (lineIndex > 0 && line.text === '---') inYaml = false
@@ -1665,7 +1748,7 @@ function isOffsetInsideCodeFence(source: string, sourceOffset: number) {
       inYaml = true
       continue
     }
-    const fence = containerFenceMarkerInfo(line.text)
+    const fence = lineFence
     if (fence) {
       openFence = fence
       continue
@@ -1676,21 +1759,10 @@ function isOffsetInsideCodeFence(source: string, sourceOffset: number) {
 }
 
 function isOffsetInsideHtmlBlock(source: string, sourceOffset: number) {
-  let closingTag: string | null = null
-  for (const line of canonicalLines(source)) {
-    const inTargetLine = sourceOffset >= line.start && sourceOffset <= line.end
-    if (closingTag) {
-      if (inTargetLine) return true
-      if (new RegExp(`</${closingTag}\\s*>`, 'i').test(line.text)) closingTag = null
-      continue
-    }
-    const start = /^ {0,3}<(pre|script|style|textarea)(?:\s|>|$)/i.exec(line.text)
-    if (!start) continue
-    if (inTargetLine) return true
-    const tag = start[1].toLowerCase()
-    if (!new RegExp(`</${tag}\\s*>`, 'i').test(line.text)) closingTag = tag
-  }
-  return false
+  const lines = canonicalLines(source)
+  const htmlLines = htmlBlockLineIndexesFromSources(lines.map((line) => line.text))
+  const lineIndex = canonicalLineIndexAt(lines, sourceOffset)
+  return htmlLines.has(lineIndex)
 }
 
 function isOffsetInsideRawTextBlock(source: string, sourceOffset: number) {
@@ -1973,6 +2045,15 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)).scrollIntoView())
   }
 
+  const formattingRedoSelections: Array<{ afterSource: string, from: number, to: number }> = []
+  const rememberFormattingRedo = (_view: EditorView, from: number, to: number) => {
+    formattingRedoSelections.push({ afterSource: getSource(), from, to })
+    if (formattingRedoSelections.length > 100) formattingRedoSelections.shift()
+  }
+  const closeFormattingHistory = (view: EditorView) => {
+    view.dispatch(closeHistory(view.state.tr))
+  }
+
   return new Plugin({
     props: {
       handleTextInput(view, from, to, text) {
@@ -2089,7 +2170,25 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         return true
       },
       handleKeyDown(view, event) {
-        const formattingKey = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && ['b', 'i', 'k'].includes(event.key.toLowerCase())
+        if ((event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z') {
+          return redo(view.state, (tr) => {
+            const serialized = serializeSpikeDocument(tr.doc)
+            const record = [...formattingRedoSelections].reverse().find((candidate) => candidate.afterSource === serialized)
+            if (record) {
+              const from = positionFromSourceOffset(tr.doc, record.from)
+              const to = positionFromSourceOffset(tr.doc, record.to)
+              const maxPosition = Math.max(1, tr.doc.content.size - 1)
+              tr.setSelection(TextSelection.create(
+                tr.doc,
+                Math.max(1, Math.min(from, maxPosition)),
+                Math.max(1, Math.min(to, maxPosition)),
+              ))
+            }
+            view.dispatch(tr)
+          })
+        }
+        const inlineCodeShortcut = event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key === '`'
+        const formattingKey = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && ['b', 'i', 'k', '`'].includes(event.key.toLowerCase())
         if (formattingKey) {
           const source = getSource()
           const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
@@ -2105,14 +2204,44 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
             || rawKinds.has(view.state.selection.$to.parent.attrs.kind)
             || isOffsetInsideRawTextBlock(source, start)
             || isOffsetInsideRawTextBlock(source, end)
-            || inlineOpaque(view.state.selection.$from.marks())
-            || inlineOpaque(view.state.selection.$to.marks())
-            || isOffsetInsideInlineOpaque(source, start)
-            || isOffsetInsideInlineOpaque(source, end)
+            || (!inlineCodeShortcut && inlineOpaque(view.state.selection.$from.marks()))
+            || (!inlineCodeShortcut && inlineOpaque(view.state.selection.$to.marks()))
+            || (!inlineCodeShortcut && isOffsetInsideInlineOpaque(source, start))
+            || (!inlineCodeShortcut && isOffsetInsideInlineOpaque(source, end))
             || crossesBlocks) return true
+        }
+        if (inlineCodeShortcut) {
+          event.preventDefault()
+          const source = getSource()
+          const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
+          const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+          const selected = source.slice(start, end)
+          if (!selected) return true
+          const hasMathInline = (marks: readonly unknown[]) => marks.some((mark) => (mark as { type?: { name?: string } }).type?.name === 'mathInline')
+          if (hasMathInline(view.state.selection.$from.marks())
+            || hasMathInline(view.state.selection.$to.marks())
+            || inlineOpaqueTypeAt(source, start) === 'mathInline'
+            || inlineOpaqueTypeAt(source, end) === 'mathInline') return true
+          const hasInlineCodeMark = selectionRangeHasMark(view.state.doc, view.state.selection.from, view.state.selection.to, 'inlineCode')
+          const beforeTicks = source.slice(0, start).match(/`+$/)?.[0].length ?? 0
+          const afterTicks = source.slice(end).match(/^`+/)?.[0].length ?? 0
+          if (hasInlineCodeMark && beforeTicks > 0 && beforeTicks === afterTicks) {
+            replaceCanonicalRange(view, start - beforeTicks, end + afterTicks, selected, start, true)
+            selectCanonicalRange(view, start, start + selected.length)
+            rememberFormattingRedo(view, start, start + selected.length)
+          } else {
+            const longestTickRun = selected.match(/`+/g)?.reduce((longest, run) => Math.max(longest, run.length), 0) ?? 0
+            const delimiter = '`'.repeat(longestTickRun + 1)
+            replaceCanonicalRange(view, start, end, `${delimiter}${selected}${delimiter}`, start + delimiter.length, true)
+            selectCanonicalRange(view, start + delimiter.length, start + delimiter.length + selected.length)
+            rememberFormattingRedo(view, start + delimiter.length, start + delimiter.length + selected.length)
+          }
+          closeFormattingHistory(view)
+          return true
         }
         if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
           event.preventDefault()
+          event.stopPropagation()
           void navigator.clipboard.readText().catch(() => '').then((clipboardText) => {
             const currentSource = getSource()
             const start = Math.max(0, Math.min(currentSource.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
@@ -2122,6 +2251,8 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
             const destination = /^[a-z][a-z0-9+.-]*:\S+$/i.test(clipboard) ? clipboard : ''
             replaceCanonicalRange(view, start, end, `[${selected}](${destination})`, start + 1, true)
             selectCanonicalRange(view, start + 1, start + 1 + selected.length)
+            rememberFormattingRedo(view, start + 1, start + 1 + selected.length)
+            closeFormattingHistory(view)
             view.focus()
           })
           return true
@@ -2134,6 +2265,8 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
             if (emptyFormattingWouldCreateThematicBreak(source, start, '****', true)) return true
             replaceCanonicalRange(view, start, end, '****', start + 2, true)
             selectCanonicalRange(view, start + 2, start + 2)
+            rememberFormattingRedo(view, start + 2, start + 2)
+            closeFormattingHistory(view)
             return true
           }
           {
@@ -2142,6 +2275,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
             if (source.slice(Math.max(0, start - 2), start) === '**' && source.slice(end, end + 2) === '**') {
               replaceCanonicalRange(view, start - 2, end + 2, selected, start, true)
               selectCanonicalRange(view, start, start + selected.length)
+              rememberFormattingRedo(view, start, start + selected.length)
             } else {
               const leading = selected.match(/^\s*/)?.[0] ?? ''
               const trailing = selected.match(/\s*$/)?.[0] ?? ''
@@ -2151,7 +2285,9 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
               const replacement = `${leading}**${core}**${trailing}`
               replaceCanonicalRange(view, start, end, replacement, start + leading.length + 2, true)
               selectCanonicalRange(view, start + leading.length + 2, start + leading.length + 2 + core.length)
+              rememberFormattingRedo(view, start + leading.length + 2, start + leading.length + 2 + core.length)
             }
+            closeFormattingHistory(view)
             return true
           }
         }
@@ -2163,6 +2299,8 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
             if (emptyFormattingWouldCreateThematicBreak(source, start, '**')) return true
             replaceCanonicalRange(view, start, end, '**', start + 1, true)
             selectCanonicalRange(view, start + 1, start + 1)
+            rememberFormattingRedo(view, start + 1, start + 1)
+            closeFormattingHistory(view)
             return true
           }
           const selected = source.slice(start, end)
@@ -2173,6 +2311,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           if (starWrapped || underscoreWrapped) {
             replaceCanonicalRange(view, start - 1, end + 1, selected, start, true)
             selectCanonicalRange(view, start, start + selected.length)
+            rememberFormattingRedo(view, start, start + selected.length)
           } else {
             const leading = selected.match(/^\s*/)?.[0] ?? ''
             const trailing = selected.match(/\s*$/)?.[0] ?? ''
@@ -2182,7 +2321,9 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
             const replacement = `${leading}*${core}*${trailing}`
             replaceCanonicalRange(view, start, end, replacement, start + leading.length + 1, true)
             selectCanonicalRange(view, start + leading.length + 1, start + leading.length + 1 + core.length)
+            rememberFormattingRedo(view, start + leading.length + 1, start + leading.length + 1 + core.length)
           }
+          closeFormattingHistory(view)
           return true
         }
         const tableCommand = (event.altKey && event.shiftKey) || (event.metaKey && event.ctrlKey)

@@ -96,6 +96,32 @@ describe('spike document block structure', () => {
     expect(strongText).toEqual(['abc', 'def'])
   })
 
+  it('keeps inline markup literal inside simple HTML raw blocks', () => {
+    const markdown = '<pre>\n**abc**\n</pre>'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+    let strongMarks = 0
+    doc.descendants((node) => {
+      strongMarks += node.marks.filter((mark) => mark.type.name === 'strong').length
+      return true
+    })
+    expect(strongMarks).toBe(0)
+  })
+
+  it('spans inline strong across a one-space indented soft continuation', () => {
+    const markdown = '**abc\n def**'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+    const strongText: string[] = []
+    doc.descendants((node) => {
+      if (node.isText && node.marks.some((mark) => mark.type.name === 'strong')) strongText.push(node.text ?? '')
+      return true
+    })
+    expect(strongText).toEqual(['abc', ' def'])
+  })
+
   it('parses spaced star runs as thematic breaks', () => {
     const markdown = '* * *'
     const doc = spikeDocumentFromMarkdown(markdown)

@@ -135,3 +135,11 @@ Desktop validation: `npm run test:editor-desktop` launches the real Electron app
 ## Implementation milestone — quote and nested-quote compatibility
 
 Typora probes in `evidence/quote-behavior-probes.json` show quote Enter creates an empty quote separator line plus a new quote content line (`> abc` → `> abc\n>\n> `), empty quote Enter exits the quote, quote-start Backspace removes the marker, and nested quote prefixes repeat through Enter. The clone now implements these behaviors and recognizes consecutive `>` markers as structural quote prefix. Current matrix baseline: **61/61 pass**.
+
+## Implementation milestone — raw-format boundaries, history grouping, and inline-code shortcut
+
+Review-driven hardening now treats quoted fence marker lines as raw even on their opening line, recognizes simple `pre/script/style/textarea` raw HTML lines inside quote containers, prevents fenced HTML-shaped text from poisoning later paragraph formatting, accepts one-space soft continuations for cross-line formatting, rejects selections crossing fenced code, and keeps indented `****` templates editable instead of projecting them as thematic breaks. Formatting transactions now close the following typing history group and redo restores the formatted selection rather than jumping to the document end.
+
+Typora probes in `evidence/inline-code-shortcut-probes.json` show that selecting plain text and pressing Ctrl+` serializes `` `abc` ``, while repeating the shortcut inside the inline-code core unwraps it. The clone implements the same selected-text toggle and chooses a backtick delimiter longer than any backtick run inside the selection. Current matrix baseline is recorded by `evidence/editing-feel-matrix.json`; see the stage summary for exact command results.
+
+Remaining scope: HTML raw handling is limited to simple `pre/script/style/textarea` containers rather than a full HTML block parser, inline-code shortcut behavior for empty selections is not yet implemented, and complex partial selections across nested inline-code delimiter boundaries are not split intelligently.

@@ -1013,6 +1013,48 @@ try {
   await page.waitForTimeout(350)
   await record('mod-b-wraps-soft-wrapped-paragraph-lines', (state) => state.source === '**abc\ndef**' && state.strong > 0, await hybridState())
 
+  await loadFixture('format-shortcuts-ignore-fence-info.md', '> ~~~js\n> abc\n> ~~~')
+  await selectTextSpan('j', 's')
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(350)
+  await record('format-shortcuts-ignore-quoted-fence-info-line', (state) => state.source === '> ~~~js\n> abc\n> ~~~' && state.strong === 0, await hybridState())
+
+  await loadFixture('format-shortcuts-ignore-quoted-html.md', '> <pre>\n> abc\n> </pre>')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(350)
+  await record('format-shortcuts-ignore-quoted-html-block', (state) => state.source === '> <pre>\n> abc\n> </pre>' && state.strong === 0, await hybridState())
+
+  await loadFixture('fence-html-no-poison.md', '~~~\n<pre>\n~~~\n\nabc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(350)
+  await record('fenced-html-text-does-not-poison-following-format', (state) => state.source === '~~~\n<pre>\n~~~\n\n**abc**', await hybridState())
+
+  await loadFixture('html-inline-literal.md', '<pre>\n**abc**\n</pre>')
+  await record('html-block-inline-markup-stays-literal', (state) => state.source === '<pre>\n**abc**\n</pre>' && state.strong === 0, await hybridState())
+
+  await loadFixture('format-shortcuts-indented-soft-wrap.md', 'abc\n def')
+  await selectTextSpan('a', 'f')
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(350)
+  await record('mod-b-wraps-indented-soft-wrap-continuation', (state) => state.source === '**abc\n def**' && state.strong > 0, await hybridState())
+
+  await loadFixture('format-shortcuts-cross-fence.md', 'abc\n\n~~~\ndef\n~~~')
+  await selectTextSpan('a', 'f')
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(350)
+  await record('format-shortcuts-ignore-cross-fence-selection', (state) => state.source === 'abc\n\n~~~\ndef\n~~~' && state.strong === 0, await hybridState())
+
+  await loadFixture('space-only-strong-template.md', ' ')
+  await clickHybridEnd()
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(350)
+  const spacedStrongTemplateState = await hybridState({
+    thematicBreaks: await hybridEditor().locator('.token-spike-thematic-break').count(),
+  })
+  await record('space-only-strong-template-stays-editable', (state) => state.source === ' ****' && state.thematicBreaks === 0, spacedStrongTemplateState)
+
   await loadFixture('spaced-star-thematic-break.md', '* * *')
   const spacedBreakState = await hybridState({
     thematicBreaks: await hybridEditor().locator('.token-spike-thematic-break').count(),
@@ -1206,6 +1248,49 @@ try {
     strong: await hybridEditor().locator('strong').count(),
   }
   await record('mod-b-format-redo-restores-strong', (state) => state.source === '**abc**' && state.strong === 1, formatRedoState)
+  const redoSelection = await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    return view ? {
+      empty: view.state.selection.empty,
+      text: view.state.doc.textBetween(view.state.selection.from, view.state.selection.to, '\n'),
+    } : null
+  })
+  await record('mod-b-format-redo-restores-formatted-selection', (state) => state?.empty === false && state.text === 'abc', redoSelection)
+
+  await loadFixture('inline-code-shortcut-wrap.md', 'abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Control+Backquote')
+  await page.waitForTimeout(350)
+  const inlineCodeWrapState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    code: await hybridEditor().locator('code').count(),
+  }
+  await record('ctrl-backquote-wraps-selection-in-inline-code', (state) => state.source === '`abc`' && state.code === 1, inlineCodeWrapState)
+
+  await loadFixture('inline-code-shortcut-unwrap.md', '`abc`')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Control+Backquote')
+  await page.waitForTimeout(350)
+  const inlineCodeUnwrapState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    code: await hybridEditor().locator('code').count(),
+  }
+  await record('ctrl-backquote-unwraps-inline-code-selection', (state) => state.source === 'abc' && state.code === 0, inlineCodeUnwrapState)
+
+  await loadFixture('mod-b-history-grouping.md', 'abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(250)
+  await page.keyboard.press('End')
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(250)
+  await page.keyboard.press(`${modKey}+z`)
+  await page.waitForTimeout(350)
+  const groupedUndoState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    strong: await hybridEditor().locator('strong').count(),
+  }
+  await record('typed-text-after-format-undoes-separately', (state) => state.source === '**abc**' && state.strong === 1, groupedUndoState)
 
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
