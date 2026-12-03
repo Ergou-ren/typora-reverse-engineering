@@ -69,6 +69,15 @@ async function collapseCaretAtPosition(position) {
   }, position)
 }
 
+async function selectWholeDocumentContent() {
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, 1, view.state.doc.content.size - 1)))
+    view.focus()
+  })
+}
+
 async function selectTextSpan(startText, endText) {
   await page.evaluate(([startTarget, endTarget]) => {
     const view = window.__markdownHybridView
@@ -1701,6 +1710,67 @@ try {
     strong: await hybridEditor().locator('strong').count(),
   }
   await record('typed-text-after-format-undoes-separately', (state) => state.source === '**abc**' && state.strong === 1, groupedUndoState)
+
+  await loadFixture('clear-format-preserves-nested-nonclearable.md', '**见 ![logo](a.png) \\* ==mark== [^1] :smile:**')
+  await selectWholeDocumentContent()
+  await page.keyboard.press(`${modKey}+\\`)
+  await page.waitForTimeout(350)
+  await record('clear-format-preserves-nested-image-escape-highlight-footnote-and-emoji-syntax', (state) => state === '见 ![logo](a.png) \\* ==mark== [^1] :smile:', await page.evaluate(() => window.__markdownHybridView?.getMarkdown()))
+
+  await loadFixture('strike-merge-trailing-literal-tilde.md', '~~one~~ and ~~two~~ ~')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    let start = null
+    let end = null
+    view.state.doc.descendants((node, pos) => {
+      if (!node.isText) return true
+      if (start === null && node.text.includes('one')) start = pos + node.text.indexOf('one')
+      if (node.text.endsWith('~')) end = pos + node.text.length
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, end)))
+    view.focus()
+  })
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(350)
+  const trailingTildeStrikeState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    strike: await hybridEditor().locator('del').count(),
+  }
+  await record('strike-merge-escapes-trailing-literal-tilde', (state) => state.source === '~~one and two \\~~~' && state.strike > 0, trailingTildeStrikeState)
+
+  await loadFixture('emphasis-merge-trailing-space.md', '*abc* def')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    let start = null
+    let end = null
+    view.state.doc.descendants((node, pos) => {
+      if (!node.isText) return true
+      if (start === null && node.text.includes('abc')) start = pos + node.text.indexOf('abc')
+      if (node.text.includes(' def')) end = pos + 1
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, end)))
+    view.focus()
+  })
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(350)
+  await record('mod-i-merge-keeps-trailing-space-outside-delimiter', (state) => state === '*abc* def', await page.evaluate(() => window.__markdownHybridView?.getMarkdown()))
+
+  for (const [name, source] of [
+    ['double', '[abc](https://example.com "title")'],
+    ['single', "[abc](https://example.com 'title')"],
+    ['paren', '[abc](https://example.com (title))'],
+  ]) {
+    await loadFixture(`link-title-${name}.md`, source)
+    const linkTitleState = {
+      source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+      links: await hybridEditor().locator('a').count(),
+    }
+    await record(`inline-link-${name}-title-renders-as-link-and-round-trips`, (state) => state.source === source && state.links === 1, linkTitleState)
+  }
 
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))

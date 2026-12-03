@@ -167,36 +167,76 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
 
   function parseInlineDestination(position: number, end: number) {
     if (position >= end) return null
-    if (source[position] === '<') {
-      const angleClose = findBefore(source, '>', position + 1, end)
-      if (angleClose > position + 1 && source[angleClose + 1] === ')') {
-        const destination = source.slice(position + 1, angleClose)
-        if (!/\n/.test(destination)) return { close: angleClose + 1, destination, raw: source.slice(position, angleClose + 1) }
+
+    let cursor = position
+    let destination = ''
+    if (source[cursor] === '<') {
+      const angleClose = findBefore(source, '>', cursor + 1, end)
+      if (angleClose <= cursor + 1) return null
+      destination = source.slice(cursor + 1, angleClose)
+      if (/\n/.test(destination)) return null
+      cursor = angleClose + 1
+    } else {
+      const destinationStart = cursor
+      let depth = 0
+      while (cursor < end) {
+        const char = source[cursor]
+        if (char === '\\') {
+          cursor += 2
+          continue
+        }
+        if (/\s/.test(char)) break
+        if (char === '(') depth += 1
+        if (char === ')') {
+          if (depth === 0) break
+          depth -= 1
+        }
+        cursor += 1
       }
-      return null
+      destination = source.slice(destinationStart, cursor)
     }
 
-    let depth = 0
-    for (let index = position; index < end; index += 1) {
-      const char = source[index]
-      if (char === '\\') {
-        index += 1
-        continue
-      }
-      if (char === '(') {
-        depth += 1
-        continue
-      }
-      if (char !== ')') continue
-      if (depth > 0) {
-        depth -= 1
-        continue
-      }
-      const raw = source.slice(position, index)
-      if (/\s/.test(raw)) return null
-      return { close: index, destination: raw, raw }
+    let sawWhitespace = false
+    while (cursor < end && /\s/.test(source[cursor])) {
+      sawWhitespace = true
+      cursor += 1
     }
-    return null
+    if (source[cursor] === ')') {
+      return { close: cursor, destination, raw: source.slice(position, cursor) }
+    }
+    if (!sawWhitespace) return null
+
+    const opener = source[cursor]
+    let titleClose = -1
+    if (opener === '"' || opener === "'") {
+      for (let index = cursor + 1; index < end; index += 1) {
+        if (source[index] === '\\') {
+          index += 1
+          continue
+        }
+        if (source[index] === opener) {
+          titleClose = index
+          break
+        }
+      }
+    } else if (opener === '(') {
+      for (let index = cursor + 1; index < end; index += 1) {
+        if (source[index] === '\\') {
+          index += 1
+          continue
+        }
+        if (source[index] === '(') return null
+        if (source[index] === ')') {
+          titleClose = index
+          break
+        }
+      }
+    }
+    if (titleClose < 0) return null
+    cursor = titleClose + 1
+    while (cursor < end && /\s/.test(source[cursor])) cursor += 1
+    if (source[cursor] !== ')') return null
+    return { close: cursor, destination, raw: source.slice(position, cursor) }
   }
 
   function parseImageDestination(raw: string) {

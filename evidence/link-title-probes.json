@@ -1,0 +1,14 @@
+{
+  "double-title": {
+    "source": "[abc](https://example.com \"title\")"
+  },
+  "single-title": {
+    "source": "[abc](https://example.com 'title')"
+  },
+  "paren-title": {
+    "source": "[abc](https://example.com (title))"
+  },
+  "no-title": {
+    "source": "[abc](https://example.com)"
+  }
+}

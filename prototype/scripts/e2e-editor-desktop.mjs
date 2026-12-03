@@ -985,6 +985,65 @@ try {
   await page.waitForTimeout(300)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '~~x~~', 'Ctrl+Shift+Backquote empty selection creates strike template')
 
+  await load('**见 ![logo](a.png) \\* ==mark== [^1] :smile:**')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, 1, view.state.doc.content.size - 1)))
+    view.focus()
+  })
+  await page.keyboard.press('Meta+\\')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '见 ![logo](a.png) \\* ==mark== [^1] :smile:', 'clear formatting preserves nested non-clearable syntax')
+
+  await load('~~one~~ and ~~two~~ ~')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    let start = null
+    let end = null
+    view.state.doc.descendants((node, pos) => {
+      if (!node.isText) return true
+      if (start === null && node.text.includes('one')) start = pos + node.text.indexOf('one')
+      if (node.text.endsWith('~')) end = pos + node.text.length
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, end)))
+    view.focus()
+  })
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '~~one and two \\~~~', 'strike merge escapes trailing literal tilde')
+
+  await load('*abc* def')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    let start = null
+    let end = null
+    view.state.doc.descendants((node, pos) => {
+      if (!node.isText) return true
+      if (start === null && node.text.includes('abc')) start = pos + node.text.indexOf('abc')
+      if (node.text.includes(' def')) end = pos + 1
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, end)))
+    view.focus()
+  })
+  await page.keyboard.press('Meta+i')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '*abc* def', 'Mod+I merge keeps trailing space outside delimiter')
+
+  for (const source of [
+    '[abc](https://example.com "title")',
+    "[abc](https://example.com 'title')",
+    '[abc](https://example.com (title))',
+  ]) {
+    await load(source)
+    assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), source, 'inline link title round-trips')
+    assertEqual(await hybrid.locator('a').count(), 1, 'inline link title renders as link')
+  }
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})

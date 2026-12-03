@@ -1067,7 +1067,7 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 3,
+      "activeSyntax": 0,
       "footnoteReferences": 1,
       "emojis": 0,
       "subscripts": 0,
@@ -3942,6 +3942,54 @@
     "actual": {
       "source": "**abc**",
       "strong": 1
+    }
+  },
+  {
+    "id": "clear-format-preserves-nested-image-escape-highlight-footnote-and-emoji-syntax",
+    "pass": true,
+    "expected": "predicate",
+    "actual": "见 ![logo](a.png) \\* ==mark== [^1] :smile:"
+  },
+  {
+    "id": "strike-merge-escapes-trailing-literal-tilde",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "~~one and two \\~~~",
+      "strike": 2
+    }
+  },
+  {
+    "id": "mod-i-merge-keeps-trailing-space-outside-delimiter",
+    "pass": true,
+    "expected": "predicate",
+    "actual": "*abc* def"
+  },
+  {
+    "id": "inline-link-double-title-renders-as-link-and-round-trips",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "[abc](https://example.com \"title\")",
+      "links": 1
+    }
+  },
+  {
+    "id": "inline-link-single-title-renders-as-link-and-round-trips",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "[abc](https://example.com 'title')",
+      "links": 1
+    }
+  },
+  {
+    "id": "inline-link-paren-title-renders-as-link-and-round-trips",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "[abc](https://example.com (title))",
+      "links": 1
     }
   }
 ]

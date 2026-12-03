@@ -61,6 +61,33 @@ describe('InlineTokenModel', () => {
     expect(model.serializeSource()).toBe(source)
   })
 
+  it('parses inline link titles while preserving their canonical source', () => {
+    for (const source of [
+      '[x](https://example.com "title")',
+      "[x](https://example.com 'title')",
+      '[x](https://example.com (title))',
+    ]) {
+      const model = new InlineTokenModel(source)
+      expect(model.constructs).toHaveLength(1)
+      expect(model.constructs[0].type).toBe('link')
+      expect(model.constructs[0].destination).toBe('https://example.com')
+      expect(model.renderCollapsed()).toBe('x')
+      expect(model.serializeSource()).toBe(source)
+    }
+  })
+
+  it('parses escaped boundary tildes inside merged strikethrough as one construct', () => {
+    for (const [source, visible] of [
+      ['~~\\~ one and two~~', '~ one and two'],
+      ['~~one and two\\~~~', 'one and two~'],
+    ]) {
+      const model = new InlineTokenModel(source)
+      expect(model.constructs.filter((construct) => construct.type === 'strikethrough')).toHaveLength(1)
+      expect(model.renderCollapsed()).toBe(visible)
+      expect(model.serializeSource()).toBe(source)
+    }
+  })
+
   it('spans inline code across a soft line ending', () => {
     const model = new InlineTokenModel('`abc\ndef`')
 

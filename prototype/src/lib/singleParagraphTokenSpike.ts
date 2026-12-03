@@ -1495,7 +1495,8 @@ function clearableInlineFormattingRange(source: string, start: number, end: numb
     const contentEnd = chunkInfo.start + Math.max(...contentPositions) + 1
     if (contentStart < start || contentEnd > end) return null
     model.units.forEach((unit, index) => {
-      if (unit.constructIds.includes(id) && !unit.roles.includes('content')) syntaxPositions.add(chunkInfo.start + index)
+      const directId = unit.constructIds[unit.constructIds.length - 1]
+      if (directId === id && !unit.roles.includes('content')) syntaxPositions.add(chunkInfo.start + index)
     })
   }
   if (!syntaxPositions.size) return null
@@ -1688,8 +1689,11 @@ function mergeableStrikethroughRange(source: string, start: number, end: number)
   }
   if (!stripped) return null
   let content = stripped
-  if (stripped.startsWith('~') && replacementWouldCreateFence(source, replaceStart, replaceEnd, `~~${stripped}~~`)) {
-    content = `\\${stripped}`
+  if (content.startsWith('~')) content = `\\${content}`
+  if (content.endsWith('~')) {
+    let backslashes = 0
+    for (let index = content.length - 2; index >= 0 && content[index] === '\\'; index -= 1) backslashes += 1
+    if (backslashes % 2 === 0) content = `${content.slice(0, -1)}\\~`
   }
   return {
     start: replaceStart,
@@ -1746,12 +1750,16 @@ function mergeableEmphasisRange(source: string, start: number, end: number) {
     if (!syntaxPositions.has(position)) stripped += source[position]
   }
   if (!stripped) return null
+  const leading = stripped.match(/^\s*/)?.[0] ?? ''
+  const trailing = stripped.match(/\s*$/)?.[0] ?? ''
+  const core = stripped.slice(leading.length, stripped.length - trailing.length)
+  if (!core) return null
   return {
     start: replaceStart,
     end: replaceEnd,
-    text: `*${stripped}*`,
-    contentStart: replaceStart + 1,
-    contentEnd: replaceStart + 1 + stripped.length,
+    text: `${leading}*${core}*${trailing}`,
+    contentStart: replaceStart + leading.length + 1,
+    contentEnd: replaceStart + leading.length + 1 + core.length,
   }
 }
 
