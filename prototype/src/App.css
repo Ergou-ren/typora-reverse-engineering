@@ -1204,3 +1204,77 @@ button.primary:hover {
 .calendar-empty {
   color: #777064;
 }
+
+
+.terminal-module {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  background: #f7f7f5;
+}
+
+.terminal-toolbar {
+  align-items: center;
+  background: #fff;
+  border-bottom: 1px solid #e2e2df;
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 14px;
+}
+
+.terminal-toolbar h2 {
+  font-size: 15px;
+  margin: 0;
+}
+
+.terminal-toolbar span {
+  color: #777;
+  display: block;
+  font-size: 11px;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.terminal-toolbar button {
+  background: #20242a;
+  border: 0;
+  border-radius: 4px;
+  color: white;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 6px 10px;
+}
+
+.terminal-toolbar button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.terminal-host {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px;
+}
+
+.terminal-host .xterm {
+  height: 100%;
+}
+
+.terminal-unsupported,
+.terminal-error {
+  border-bottom: 1px solid #e5d6a0;
+  background: #fff8dd;
+  color: #665200;
+  font-size: 13px;
+  padding: 10px 14px;
+}
+
+.terminal-error {
+  background: #fff0f0;
+  border-color: #e6b8b8;
+  color: #8a2424;
+}

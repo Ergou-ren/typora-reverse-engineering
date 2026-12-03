@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import type { WorkspaceCommandId, WorkspaceModuleId, WorkspaceModuleRuntimeContract } from './workspaceModules'
 import { createWorkspaceFileService, type WorkspaceFileService } from './workspaceFileService'
+import { createWorkspaceTerminalService, type WorkspaceTerminalService } from './workspaceTerminalService'
 
 export interface WorkspaceStorage {
   getItem: (key: string) => Promise<string | null>
@@ -67,12 +68,14 @@ export interface WorkspaceServices {
   storage: WorkspaceStorage
   commands: WorkspaceCommandService
   files: WorkspaceFileService
+  terminal: WorkspaceTerminalService
 }
 
 export const defaultWorkspaceServices: WorkspaceServices = {
   storage: createWorkspaceStorage(),
   commands: createWorkspaceCommandService(),
   files: createWorkspaceFileService(),
+  terminal: createWorkspaceTerminalService(),
 }
 
 
@@ -110,6 +113,10 @@ export function scopeWorkspaceServices(
         return services.commands.execute(id, payload)
       },
     }
+  }
+
+  if (contract.requiredServices.includes('terminal')) {
+    scoped.terminal = services.terminal
   }
 
   if (contract.requiredServices.includes('files')) {

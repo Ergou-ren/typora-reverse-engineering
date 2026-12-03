@@ -21,7 +21,7 @@ export type WorkspaceCapability =
 export type WorkspaceCommandId = `${WorkspaceModuleId}.${string}`
 
 export type WorkspaceModuleLifecycle = 'persistent' | 'lazy'
-export type WorkspaceServiceKey = 'storage' | 'commands' | 'files'
+export type WorkspaceServiceKey = 'storage' | 'commands' | 'files' | 'terminal'
 
 export interface WorkspaceModuleRuntimeContract {
   lifecycle: WorkspaceModuleLifecycle
@@ -86,12 +86,12 @@ export const workspaceModules: WorkspaceModuleDefinition[] = [
   {
     id: 'terminal',
     title: 'Terminal',
-    status: 'planned',
+    status: 'active',
     description: 'Integrated local shell terminal module',
     capabilities: ['shell', 'workspace-context', 'commands'],
     commands: [
-      { id: 'terminal.start', title: 'Start terminal session', status: 'planned', kind: 'service' },
-      { id: 'terminal.runCommand', title: 'Run terminal command', status: 'planned', kind: 'action' },
+      { id: 'terminal.start', title: 'Start terminal session', status: 'implemented', kind: 'service' },
+      { id: 'terminal.runCommand', title: 'Run terminal command', status: 'implemented', kind: 'action' },
     ],
   },
   {
@@ -114,7 +114,7 @@ export function validateWorkspaceModuleRegistry(
   const errors: string[] = []
   const moduleIds = new Set<string>()
   const commandIds = new Set<string>()
-  const validServices = new Set<WorkspaceServiceKey>(['storage', 'commands', 'files'])
+  const validServices = new Set<WorkspaceServiceKey>(['storage', 'commands', 'files', 'terminal'])
 
   for (const module of modules) {
     if (moduleIds.has(module.id)) errors.push(`duplicate module id: ${module.id}`)
@@ -144,6 +144,9 @@ export function validateWorkspaceModuleRegistry(
     }
     if ((module.capabilities.includes('local-files') || module.capabilities.includes('assets')) && !contract.requiredServices.includes('files')) {
       errors.push(`${rendererId} uses file capabilities without requiring the files service`)
+    }
+    if (module.capabilities.includes('shell') && !contract.requiredServices.includes('terminal')) {
+      errors.push(`${rendererId} uses shell capabilities without requiring the terminal service`)
     }
   }
   for (const module of modules) {

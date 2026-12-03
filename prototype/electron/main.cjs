@@ -1,10 +1,16 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain } = require('electron')
 const fs = require('node:fs/promises')
 const path = require('node:path')
+const os = require('node:os')
+const crypto = require('node:crypto')
+const fsSync = require('node:fs')
+const pty = require('node-pty')
 
 const grantedFiles = new Map()
 const grantedDirectories = new Map()
 const pendingMarkdownOpens = new Map()
+const terminalSessions = new Map()
+const terminalOwnerCleanup = new Set()
 let nextMarkdownOpenId = 1
 let mainWindow = null
 
@@ -91,6 +97,68 @@ function isMarkdownPath(filePath) {
   return markdownExtensions.has(path.extname(String(filePath)).toLowerCase())
 }
 
+
+
+function terminalShell() {
+  const candidate = process.platform === 'darwin' ? '/bin/zsh' : process.env.SHELL || '/bin/sh'
+  return /^\/[A-Za-z0-9_./-]+$/.test(candidate) ? candidate : '/bin/sh'
+}
+
+function killTerminalSession(id) {
+  const session = terminalSessions.get(id)
+  if (!session) return false
+  terminalSessions.delete(id)
+  try {
+    session.child.kill()
+  } catch {}
+  return true
+}
+
+function killTerminalsForOwner(ownerId) {
+  for (const [id, session] of terminalSessions) {
+    if (session.ownerId === ownerId) killTerminalSession(id)
+  }
+}
+
+function startTerminalSession(event) {
+  const cols = 132
+  const rows = 30
+  const shell = terminalShell()
+  const cwd = os.homedir()
+  const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' }
+  ensurePtySpawnHelperExecutable()
+  const child = pty.spawn(shell, ['-l'], { name: 'xterm-256color', cols, rows, cwd, env })
+  const id = crypto.randomUUID()
+  const ownerId = event.sender.id
+  const send = (channel, payload) => {
+    if (!event.sender.isDestroyed()) event.sender.send(channel, payload)
+  }
+
+  terminalSessions.set(id, { child, ownerId })
+  if (!terminalOwnerCleanup.has(ownerId)) {
+    terminalOwnerCleanup.add(ownerId)
+    event.sender.once('destroyed', () => {
+      killTerminalsForOwner(ownerId)
+      terminalOwnerCleanup.delete(ownerId)
+    })
+  }
+
+  child.onData((data) => send(`terminal:data:${id}`, data))
+  child.onExit(({ exitCode }) => {
+    send(`terminal:exit:${id}`, { id, code: exitCode })
+    terminalSessions.delete(id)
+  })
+  return { id, cwd }
+}
+
+function ensurePtySpawnHelperExecutable() {
+  if (process.platform === 'win32') return
+  try {
+    const packageRoot = path.dirname(require.resolve('node-pty/package.json'))
+    const helper = path.join(packageRoot, 'prebuilds', `${process.platform}-${process.arch}`, 'spawn-helper')
+    if (fsSync.existsSync(helper)) fsSync.chmodSync(helper, 0o755)
+  } catch {}
+}
 
 function sendMenuCommand(commandId) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:menu-command', commandId)
@@ -212,6 +280,18 @@ ipcMain.handle('workspace-storage-remove', async (_event, key) => {
   await writeWorkspaceStorage(storage)
 })
 
+
+ipcMain.handle('terminal:start', async (event) => startTerminalSession(event))
+
+ipcMain.handle('terminal:write', async (_event, id, data) => {
+  const session = terminalSessions.get(String(id))
+  if (!session) return false
+  session.child.write(String(data))
+  return true
+})
+
+ipcMain.handle('terminal:kill', async (_event, id) => killTerminalSession(String(id)))
+
 ipcMain.handle('desktop:open-markdown', async (event, context) => {
   const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
     properties: ['openFile'],
@@ -299,6 +379,10 @@ app.whenReady().then(() => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
+})
+
+app.on('before-quit', () => {
+  for (const id of Array.from(terminalSessions.keys())) killTerminalSession(id)
 })
 
 app.on('window-all-closed', () => {

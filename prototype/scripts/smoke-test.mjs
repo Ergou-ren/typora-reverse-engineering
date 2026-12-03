@@ -82,11 +82,11 @@ try {
   await page.locator('.module-strip button', { hasText: 'Markdown' }).click()
 
   await page.locator('.module-strip button', { hasText: 'Terminal' }).click()
-  await page.waitForTimeout(150)
+  await page.waitForSelector('.terminal-module', { timeout: 5_000 })
   assert(
-    await page.locator('.module-placeholder h2').textContent() === 'Terminal' &&
+    await page.locator('.terminal-unsupported').isVisible() &&
       await page.locator('.editor-column').isHidden(),
-    'activating a planned module switches the workspace surface',
+    'terminal module activates with a browser unsupported-shell fallback',
   )
   await page.locator('.module-strip button', { hasText: 'Markdown' }).click()
   await page.waitForTimeout(150)

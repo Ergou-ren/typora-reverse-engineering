@@ -30,6 +30,13 @@ describe('workspace module lifecycle contract', () => {
     }).some((error) => error.includes('without requiring the commands service'))).toBe(true)
   })
 
+  it('rejects shell-capable modules without the terminal service', () => {
+    expect(validateWorkspaceModuleRegistry(workspaceModules, {
+      ...moduleRuntimeContracts,
+      terminal: { lifecycle: 'lazy', requiredServices: ['commands'] },
+    }).some((error) => error.includes('without requiring the terminal service'))).toBe(true)
+  })
+
   it('rejects file-capable modules without the files service', () => {
     expect(validateWorkspaceModuleRegistry(workspaceModules, {
       markdown: { lifecycle: 'persistent', requiredServices: ['commands'] },

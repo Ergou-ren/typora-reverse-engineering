@@ -23,6 +23,21 @@ contextBridge.exposeInMainWorld('desktopShell', {
   chooseAssetsDirectory: (context) => ipcRenderer.invoke('desktop:choose-assets-directory', context),
   writeBinaryFile: (path, bytes, context) => ipcRenderer.invoke('desktop:write-binary-file', path, bytes, context),
   readBinaryFile: (path, context) => ipcRenderer.invoke('desktop:read-binary-file', path, context),
+  terminalStart: () => ipcRenderer.invoke('terminal:start'),
+  terminalWrite: (id, data) => ipcRenderer.invoke('terminal:write', id, data),
+  terminalKill: (id) => ipcRenderer.invoke('terminal:kill', id),
+  onTerminalData: (id, listener) => {
+    const channel = `terminal:data:${id}`
+    const subscription = (_event, data) => listener(data)
+    ipcRenderer.on(channel, subscription)
+    return () => ipcRenderer.removeListener(channel, subscription)
+  },
+  onTerminalExit: (id, listener) => {
+    const channel = `terminal:exit:${id}`
+    const subscription = (_event, payload) => listener(payload)
+    ipcRenderer.on(channel, subscription)
+    return () => ipcRenderer.removeListener(channel, subscription)
+  },
   workspaceStorageGet: (key) => ipcRenderer.invoke('workspace-storage-get', key),
   workspaceStorageSet: (key, value) => ipcRenderer.invoke('workspace-storage-set', key, value),
   workspaceStorageRemove: (key) => ipcRenderer.invoke('workspace-storage-remove', key),

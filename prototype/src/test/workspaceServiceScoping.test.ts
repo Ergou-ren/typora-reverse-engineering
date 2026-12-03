@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createWorkspaceCommandService, scopeWorkspaceServices, type WorkspaceServices, type WorkspaceStorage } from '../lib/workspaceServices'
 import { createWorkspaceFileService } from '../lib/workspaceFileService'
+import { createWorkspaceTerminalService } from '../lib/workspaceTerminalService'
 
 function memoryStorage(): WorkspaceStorage {
   const values = new Map<string, string>()
@@ -16,6 +17,7 @@ function services(storage: WorkspaceStorage): WorkspaceServices {
     storage,
     commands: createWorkspaceCommandService(),
     files: createWorkspaceFileService(),
+    terminal: createWorkspaceTerminalService(),
   }
 }
 
@@ -83,5 +85,16 @@ describe('module-scoped workspace services', () => {
     expect(scoped.storage).toBeDefined()
     expect(scoped.commands).toBeUndefined()
     expect(scoped.files).toBeUndefined()
+    expect(scoped.terminal).toBeUndefined()
+  })
+
+  it('injects the terminal service only when required by the module contract', () => {
+    const scoped = scopeWorkspaceServices(services(memoryStorage()), 'terminal', {
+      lifecycle: 'lazy',
+      requiredServices: ['terminal'],
+    }) as Partial<WorkspaceServices>
+    expect(scoped.terminal).toBeDefined()
+    expect(scoped.storage).toBeUndefined()
+    expect(scoped.commands).toBeUndefined()
   })
 })

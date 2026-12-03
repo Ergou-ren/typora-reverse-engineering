@@ -244,3 +244,9 @@ Third-party plugin discovery, external manifests, sandboxed iframes, and plugin 
 ## Calendar module milestone
 
 Calendar is now a real lazy built-in module rather than a planned placeholder. It supports month navigation, day selection, adding/deleting timed or untimed events, workspace-storage persistence, and `calendar.newEvent` / `calendar.openToday` command registration. It follows the same module contract as Todo and validates the modular-workbench direction without introducing plugin infrastructure.
+
+## Terminal module milestone
+
+Terminal is now a first-party lazy built-in module. The renderer uses xterm.js only for terminal presentation; shell ownership stays in the Electron main process through a narrow IPC service. The main process uses `node-pty` so interactive shells receive a real pseudo-terminal rather than a pipe. `terminal:start`, `terminal:write`, and `terminal:kill` are the only exposed operations, and sessions are cleaned up when their owning renderer is destroyed or the app quits.
+
+Current limitations: terminal sessions are tied to the lazy module lifecycle, so switching away unmounts and terminates the shell; terminal dimensions are fixed at startup rather than synchronized with the visible xterm size; there are no workspace-aware working directories or multiple named sessions yet.
