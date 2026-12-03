@@ -189,13 +189,40 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
       }
 
       if (source[index] === '`') {
-        const close = findBefore(source, '`', index + 1, end)
-        if (close > index + 1) {
+        let openingEnd = index + 1
+        while (openingEnd < end && source[openingEnd] === '`') openingEnd += 1
+        const fenceLength = openingEnd - index
+        let closingStart = -1
+        let scan = openingEnd
+        while (scan < end) {
+          if (source[scan] !== '`') {
+            scan += 1
+            continue
+          }
+          let runEnd = scan + 1
+          while (runEnd < end && source[runEnd] === '`') runEnd += 1
+          if (runEnd - scan === fenceLength && !isEscaped(scan)) {
+            closingStart = scan
+            break
+          }
+          scan = runEnd
+        }
+
+        if (closingStart > openingEnd) {
+          const rawContent = source.slice(openingEnd, closingStart)
+          const stripBoundarySpace = rawContent.length > 1
+            && rawContent.startsWith(' ')
+            && rawContent.endsWith(' ')
+            && /[^ ]/.test(rawContent)
+          const visibleContent = stripBoundarySpace ? rawContent.slice(1, -1) : rawContent
           const ids = createConstruct('inlineCode', inheritedIds)
-          pushSyntax(output, '`', ids, 'open')
-          pushVisibleText(output, source.slice(index + 1, close), ids)
-          pushSyntax(output, '`', ids, 'close')
-          index = close + 1
+          const fence = source.slice(index, openingEnd)
+          pushSyntax(output, fence, ids, 'open')
+          if (stripBoundarySpace) pushSyntax(output, ' ', ids, 'content')
+          pushVisibleText(output, visibleContent, ids)
+          if (stripBoundarySpace) pushSyntax(output, ' ', ids, 'content')
+          pushSyntax(output, fence, ids, 'close')
+          index = closingStart + fenceLength
           continue
         }
       }

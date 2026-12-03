@@ -364,6 +364,20 @@
     "code": 0
   },
   {
+    "id": "paste-code-span-equal-backtick-runs",
+    "inlineCode": 1,
+    "serialized": "``co`de`` and `x``",
+    "position": "19",
+    "listGroups": 0,
+    "tables": 0,
+    "codeBlocks": 0,
+    "syntaxNodes": 4,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 1
+  },
+  {
     "id": "paste-delimiter-run-flanking-nesting",
     "strong": 2,
     "emphasis": 3,

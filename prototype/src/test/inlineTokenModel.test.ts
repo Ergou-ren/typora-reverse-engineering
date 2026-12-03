@@ -60,6 +60,22 @@ describe('InlineTokenModel', () => {
     expect(model.renderExpanded(model.activeConstructsAt(3))).toBe('a `bc` d')
   })
 
+  it('matches code spans by equal backtick-run length', () => {
+    const model = new InlineTokenModel('``co`de`` and `x``')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['inlineCode'])
+    expect(model.renderCollapsed()).toBe('co`de and `x``')
+    expect(model.serializeSource()).toBe('``co`de`` and `x``')
+  })
+
+  it('hides one stripped boundary space inside multi-backtick code spans', () => {
+    const model = new InlineTokenModel('`` ` ``')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['inlineCode'])
+    expect(model.renderCollapsed()).toBe('`')
+    expect(model.serializeSource()).toBe('`` ` ``')
+  })
+
   it('represents nested emphasis inside strong with inherited construct identity', () => {
     const model = new InlineTokenModel('**bold *it* end**')
 

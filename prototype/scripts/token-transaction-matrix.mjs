@@ -306,6 +306,16 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('``co`de`` and `x``'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-code-span-equal-backtick-runs',
+    inlineCode: await count('code'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('_under_ __strong__ ***both*** *[x](u)* a_b_c'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(400)
