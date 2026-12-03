@@ -250,7 +250,7 @@ Calendar is now a real lazy built-in module rather than a planned placeholder. I
 
 Terminal is now a first-party sticky built-in module. The renderer uses xterm.js only for terminal presentation; shell ownership stays in the Electron main process through a narrow IPC service. The main process uses `node-pty` so interactive shells receive a real pseudo-terminal rather than a pipe. `terminal:start`, `terminal:write`, and `terminal:kill` are the only exposed operations, and sessions are cleaned up when their owning renderer is destroyed or the app quits.
 
-Current limitations: there are no workspace-aware working directories or multiple named sessions yet. Sticky terminal state survives normal module switching, but closing the owning pane or collapsing it away in the layout still destroys the renderer-owned session.
+Current limitations: there are no multiple named terminal sessions yet. New local terminals use the most recently opened or saved Markdown document directory as their working directory, falling back to the user home directory; this is a main-process workspace-context heuristic rather than a full workspace/project model. Sticky terminal state survives normal module switching, but closing the owning pane or collapsing it away in the layout still destroys the renderer-owned session.
 
 ## Remote module milestone
 
@@ -269,3 +269,8 @@ This is deliberately a renderer-level lifecycle policy, not a plugin sandbox or 
 ## Terminal resize milestone
 
 Terminal and Remote PTYs now synchronize their dimensions with the rendered xterm surface. The renderer uses xterm's fit addon plus a resize observer, then sends normalized row/column dimensions through the scoped terminal service and Electron IPC to `node-pty.resize`. Resize notifications are animation-frame scheduled to avoid resize-observer feedback loops. This covers local shells and structured SSH launches.
+
+
+## Markdown-aware terminal working-directory milestone
+
+The Electron main process now tracks the directory of the most recently opened or saved Markdown document and uses it as the default working directory for newly started local terminal sessions. This is intentionally small cross-module integration: Markdown does not call into Terminal, and Terminal does not read Markdown state. The desktop shell owns the workspace-context heuristic at the process boundary. Existing terminal sessions keep their original working directory; restarting or creating a session after opening another document picks up the newer context.

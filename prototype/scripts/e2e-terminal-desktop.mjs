@@ -1,9 +1,15 @@
 import { spawn } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { createServer } from 'vite'
 import electronPath from 'electron'
 import { chromium } from 'playwright-core'
 
 const debugPort = 9223
+const markdownWorkspace = mkdtempSync(path.join(os.tmpdir(), 'workbench-terminal-' ))
+const markdownPath = path.join(markdownWorkspace, 'context.md')
+writeFileSync(markdownPath, '# terminal workspace context\n', 'utf8')
 const server = await createServer({
   server: { host: '127.0.0.1', port: 5175, strictPort: true },
 })
@@ -11,7 +17,7 @@ await server.listen()
 const url = server.resolvedUrls?.local?.[0]
 if (!url) throw new Error('Vite did not expose a local URL')
 
-const electron = spawn(electronPath, ['.', `--remote-debugging-port=${debugPort}`], {
+const electron = spawn(electronPath, ['.', `--remote-debugging-port=${debugPort}`, markdownPath], {
   env: { ...process.env, VITE_DEV_SERVER_URL: url },
   stdio: ['ignore', 'pipe', 'pipe'],
 })
@@ -53,6 +59,10 @@ try {
   await page.waitForSelector('.terminal-host .xterm', { timeout: 10_000 })
   await waitForTerminalText(page, 'integrated terminal session started')
   await page.locator('.xterm-helper-textarea').focus()
+  await page.keyboard.type('pwd')
+  await page.keyboard.press('Enter')
+  await waitForTerminalText(page, markdownWorkspace)
+  assert(true, 'terminal starts in the active Markdown document directory')
   await page.keyboard.type('echo desktop-terminal-ok')
   await page.keyboard.press('Enter')
   const output = await waitForTerminalText(page, 'desktop-terminal-ok')

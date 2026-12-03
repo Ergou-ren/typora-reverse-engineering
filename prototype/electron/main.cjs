@@ -13,6 +13,7 @@ const terminalSessions = new Map()
 const terminalOwnerCleanup = new Set()
 let nextMarkdownOpenId = 1
 let mainWindow = null
+let lastMarkdownDirectory = null
 
 const markdownExtensions = new Set(['.md', '.markdown', '.txt'])
 
@@ -154,7 +155,7 @@ function startTerminalSession(event, options) {
   const cols = 132
   const rows = 30
   const launch = terminalLaunch(options)
-  const cwd = os.homedir()
+  const cwd = lastMarkdownDirectory ?? os.homedir()
   const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' }
   ensurePtySpawnHelperExecutable()
   const child = pty.spawn(launch.file, launch.args, { name: 'xterm-256color', cols, rows, cwd, env })
@@ -255,6 +256,7 @@ function createWindow() {
 async function readTextResult(filePath) {
   const normalized = await canonicalizePath(filePath)
   const [content, stat] = await Promise.all([fs.readFile(normalized, 'utf8'), fs.stat(normalized)])
+  if (isMarkdownPath(normalized)) lastMarkdownDirectory = path.dirname(normalized)
   return { path: normalized, name: path.basename(normalized), content, modifiedAt: Math.floor(stat.mtimeMs) }
 }
 
@@ -369,6 +371,7 @@ ipcMain.handle('desktop:save-markdown-as', async (event, suggestedName, content,
   })
   if (result.canceled || !result.filePath) return null
   const normalized = await canonicalizePath(result.filePath)
+  if (isMarkdownPath(normalized)) lastMarkdownDirectory = path.dirname(normalized)
   await atomicWriteFile(normalized, String(content))
   grantsFor(grantedFiles, normalizeModuleId(context)).add(normalized)
   const stat = await fs.stat(normalized)
