@@ -1102,6 +1102,83 @@ function tableMarkdownAt(source: string, sourceOffset: number, prettify = false)
   return (prettify ? prettifyPipeTableLines(tableLines) : tableLines).join('\n')
 }
 
+function distributeTablePasteAt(source: string, start: number, end: number, text: string) {
+  if (!text.includes('\t')) return null
+  const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n+$/, '')
+  const pasteRows = normalized.split('\n').map((row) => row.split('\t'))
+  if (!pasteRows.length || !pasteRows.some((row) => row.length > 1)) return null
+
+  const baseSource = `${source.slice(0, start)}${source.slice(end)}`
+  const context = tableContextAt(baseSource, start)
+  if (!context) return null
+  const { lines } = context
+  let groupStart = context.lineIndex
+  while (groupStart > 0 && isCanonicalTableLine(lines[groupStart - 1].text)) groupStart -= 1
+  let groupEnd = context.lineIndex
+  while (groupEnd + 1 < lines.length && isCanonicalTableLine(lines[groupEnd + 1].text)) groupEnd += 1
+
+  const tableLines = lines.slice(groupStart, groupEnd + 1).map((line) => line.text)
+  const separatorIndex = tableLines.findIndex((line) => isCanonicalTableSeparator(line))
+  if (separatorIndex < 0) return null
+  const dataRowIndexes = tableLines
+    .map((line, index) => ({ line, index }))
+    .filter(({ line }) => !isCanonicalTableSeparator(line))
+    .map(({ index }) => index)
+  const startTableIndex = context.lineIndex - groupStart
+  const startRowOrder = dataRowIndexes.indexOf(startTableIndex)
+  if (startRowOrder < 0) return null
+
+  const rows = tableLines.map((line) => splitPipeRowCells(line))
+  let columnCount = Math.max(...rows.map((cells) => cells.length), context.cells.length)
+  for (const cells of rows) {
+    while (cells.length < columnCount) cells.push('')
+  }
+
+  const pasteWidth = Math.max(...pasteRows.map((row) => row.length))
+  const requiredColumns = context.cellIndex + pasteWidth
+  while (columnCount < requiredColumns) {
+    for (let index = 0; index < rows.length; index += 1) {
+      rows[index].push(index === separatorIndex ? '---' : '')
+    }
+    columnCount += 1
+  }
+
+  const requiredRows = startRowOrder + pasteRows.length
+  while (dataRowIndexes.length < requiredRows) {
+    const insertionIndex = dataRowIndexes[dataRowIndexes.length - 1] + 1
+    const blankRow = formatPipeRow(Array.from({ length: columnCount }, () => ''))
+    tableLines.splice(insertionIndex, 0, blankRow)
+    rows.splice(insertionIndex, 0, Array.from({ length: columnCount }, () => ''))
+    dataRowIndexes.push(insertionIndex)
+  }
+
+  pasteRows.forEach((pasteRow, rowOffset) => {
+    const targetLineIndex = dataRowIndexes[startRowOrder + rowOffset]
+    pasteRow.forEach((cell, columnOffset) => {
+      rows[targetLineIndex][context.cellIndex + columnOffset] = cell
+    })
+  })
+
+  for (let index = 0; index < tableLines.length; index += 1) {
+    tableLines[index] = formatPipeRow(rows[index])
+  }
+
+  const targetRowOrder = startRowOrder + pasteRows.length - 1
+  const targetColumn = context.cellIndex + pasteRows[pasteRows.length - 1].length - 1
+  const targetLineIndex = dataRowIndexes[targetRowOrder]
+  let caretLineOffset = 0
+  for (let index = 0; index < targetLineIndex; index += 1) caretLineOffset += tableLines[index].length + 1
+  const caretRanges = tableCellRanges(tableLines[targetLineIndex])
+  const caretCell = caretRanges[Math.min(targetColumn, caretRanges.length - 1)]
+  const tableStart = lines[groupStart].start
+  const tableEnd = lines[groupEnd].end
+  const replacement = tableLines.join('\n')
+  return {
+    source: `${baseSource.slice(0, tableStart)}${replacement}${baseSource.slice(tableEnd)}`,
+    caret: tableStart + caretLineOffset + (caretCell?.end ?? 0),
+  }
+}
+
 type TableCommand = 'row-up' | 'row-down' | 'column-left' | 'column-right' | 'row-insert' | 'row-delete' | 'column-insert' | 'column-delete' | 'align-left' | 'align-center' | 'align-right' | 'prettify' | 'table-delete'
 
 function transformTableAt(source: string, sourceOffset: number, command: TableCommand) {
@@ -1257,6 +1334,11 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
         const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
         const tableContext = tableContextAt(source, start)
+        const tablePaste = tableContext ? distributeTablePasteAt(source, start, end, text) : null
+        if (tablePaste) {
+          replaceCanonicalRange(view, 0, source.length, tablePaste.source, tablePaste.caret)
+          return true
+        }
         const pasteText = tableContext && !text.includes('\n') && text.includes('|')
           ? escapeUnescapedPipes(text)
           : text

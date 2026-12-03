@@ -190,7 +190,7 @@ Required behavior for compatibility:
 
 The token-authoritative prototype now escapes unescaped pipe characters typed or pasted as single-line text inside a structured table cell. The inserted canonical Markdown is `\|`, so the pipe remains literal cell content instead of splitting the row into extra cells; already escaped pipes are not double-escaped. Multi-line paste remains structural Markdown paste rather than cell-text escaping. Browser matrix coverage verifies typing `|tail` inside the first cell serializes as `Name\|tail` while preserving the original two-row/four-cell table structure.
 
-Remaining limitation: pasted multi-cell TSV/table content is not yet distributed across cells, irregular row rectangularization is still incomplete, and rich table copy/paste behavior is not implemented.
+Remaining limitation: irregular row rectangularization is still incomplete, and rich table copy/paste behavior is not implemented.
 ## 12. Implementation milestone — prettify table source
 
 The token-authoritative prototype now has a `prettify` structural table command exposed in the table toolbar. It computes each column width as `max(4, widest cell source length)`, preserves left/center/right colon metadata in separator cells, rectangularizes missing cells, pads cells with trailing spaces, and rewrites the table as one canonical editing transaction. Browser matrix coverage reproduces the Typora probe output exactly for the controlled fixture:
@@ -226,3 +226,18 @@ after
 ```
 
 Remaining limitation: this is a destructive structural command and currently has no confirmation or table-specific undo grouping beyond the editor's ordinary transaction history.
+
+## 15. Implementation milestone — TSV paste distribution
+
+The token-authoritative prototype now treats tab-separated clipboard text pasted inside a table cell as structured cell data rather than plain text. Paste starts at the current row/column, overwrites the covered rectangular range, and expands the table with additional rows or columns when the pasted data extends beyond the existing table. Expansion preserves existing cells and separator alignment metadata, while the affected table is serialized in the canonical compact pipe-row form.
+
+Browser matrix coverage verifies both in-place distribution:
+
+```markdown
+| A | B |
+| - | - |
+| a1 | b1 |
+| a2 | b2 |
+```
+
+and row/column expansion from a 2×2 paste target to a 3-column, 5-data-row table. This is currently a plain-text TSV compatibility behavior; rich HTML table pasteboard flavors and direct Typora paste evidence remain future probes.

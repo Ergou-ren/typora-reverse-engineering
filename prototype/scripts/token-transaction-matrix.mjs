@@ -729,6 +729,36 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('| A | B |\n| - | - |\n| r1x | r1y |\n| r2x | r2y |'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(350)
+  await setCaretInLeaf(3, 1)
+  await page.evaluate(() => navigator.clipboard.writeText('a1\tb1\na2\tb2'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(350)
+  results.push({
+    id: 'table-tsv-paste-distributes-cells',
+    tableRows: await count('.token-spike-table-row'),
+    tableCells: await count('.token-spike-table-cell'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('| A | B |\n| - | - |\n| r1x | r1y |\n| r2x | r2y |'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(350)
+  await setCaretInLeaf(5, 1)
+  await page.evaluate(() => navigator.clipboard.writeText('x1\ty1\tz1\nx2\ty2\tz2\nx3\ty3\tz3'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(350)
+  results.push({
+    id: 'table-tsv-paste-expands-rows-and-columns',
+    tableRows: await count('.token-spike-table-row'),
+    tableCells: await count('.token-spike-table-cell'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('| Name | Value |\n| --- | ---: |\n| bold | link |'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(400)
