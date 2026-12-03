@@ -289,6 +289,24 @@ describe('InlineTokenModel', () => {
     expect(model.renderCollapsed()).toBe('\\a plain')
   })
 
+  it('models footnote references with hidden brackets and normalized labels', () => {
+    const model = new InlineTokenModel('alpha[^note  one] beta')
+
+    expect(model.constructs).toEqual([expect.objectContaining({ type: 'footnoteReference', destination: 'note one' })])
+    expect(model.renderCollapsed()).toBe('alphanote  one beta')
+    expect(model.units.filter((unit) => !unit.visibleWhenCollapsed)).toHaveLength(3)
+    expect(model.serializeSource()).toBe('alpha[^note  one] beta')
+  })
+
+  it('does not activate escaped or code-span footnote references', () => {
+    const escaped = new InlineTokenModel('\\[^note]')
+    const code = new InlineTokenModel('`[^note]` and [^real]')
+
+    expect(escaped.constructs.map((construct) => construct.type)).toEqual(['escape'])
+    expect(code.constructs.map((construct) => construct.type)).toEqual(['inlineCode', 'footnoteReference'])
+    expect(code.renderCollapsed()).toBe('[^note] and real')
+  })
+
   it('resolves full reference links through normalized document definitions', () => {
     const references = new Map([['docs guide', 'docs/guide.md']])
     const model = new InlineTokenModel('see [label][Docs   Guide] now', '', references)

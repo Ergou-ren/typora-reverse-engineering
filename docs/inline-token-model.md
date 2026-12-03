@@ -194,6 +194,12 @@ Display math blocks using standalone `$$` fence lines are now structural `mathBl
 
 Remaining limitation: TeX rendering is styled as source text rather than typeset math, display math inside list continuations is not yet structurally owned by list items, multi-line inline math and the complete Pandoc/Typora math edge-case grammar are not implemented.
 
+## Footnote milestone
+
+Footnote references such as `[^note]` are now canonical inline constructs: the `[^` and `]` delimiter characters are hidden logical source positions, the label remains visible superscript-style content, and the normalized label is stored as construct metadata. Escaped references and references inside code spans remain literal/code content. Footnote definition lines such as `[^note]: Footnote *content*` are now distinct content-bearing blocks rather than link definitions; their prefix is canonical hidden structure while the footnote body remains editable inline Markdown. Document link-reference extraction explicitly excludes footnote definitions, so `[^1]: ...` no longer creates a link destination. Unit coverage verifies reference tokenization, escapes/code-span opacity, editable definition blocks, exact serialization, and link-definition separation; the token matrix verifies one superscript reference, one definition block, nested emphasis in the footnote body, and exact round-trip source.
+
+Remaining limitation: multi-line footnote definitions, automatic numeric relabeling/reordering, definition validation/backlinks, jump navigation, and Typora-style rendered footnote sections are not yet implemented. Footnote references currently activate even when no matching definition exists.
+
 ## Overlapping emphasis delimiter milestone
 
 Emphasis matching now follows the central CommonMark delimiter-stack rules much more closely: delimiter-pair validity uses the original run lengths and dual-use opener/closer status, matched inner delimiter entries are removed from consideration for outer pairs, and delimiter consumption still supports partial runs. This fixes high-impact overlapping cases such as `*foo**bar**baz*` (outer emphasis plus inner strong), `*foo**bar*` (one outer emphasis with literal inner `**`), `**foo*bar*baz**` (outer strong plus inner emphasis), and mixed star/underscore cases where delimiters must not cross incorrectly. Construct IDs on each token are normalized outer-before-inner from their containment spans, reducing ambiguity for rendering and editing behavior even though the underlying inline representation remains flat marks.

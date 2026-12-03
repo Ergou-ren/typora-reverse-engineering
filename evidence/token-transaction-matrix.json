@@ -466,6 +466,22 @@
     "code": 0
   },
   {
+    "id": "paste-footnote-reference-and-definition",
+    "footnoteReferences": 1,
+    "footnoteDefinitions": 1,
+    "strong": 0,
+    "hiddenSyntaxNodes": 5,
+    "serialized": "Text[^1].\n\n[^1]: Footnote *content*",
+    "position": "30",
+    "listGroups": 0,
+    "tables": 0,
+    "codeBlocks": 0,
+    "syntaxNodes": 5,
+    "emphasis": 1,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "paste-reference-link-and-definition",
     "links": 1,
     "hrefs": [

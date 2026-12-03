@@ -722,6 +722,29 @@ button.primary:hover {
   font-size: 0.9em;
 }
 
+.token-hybrid-editor .token-spike-footnote-reference {
+  padding: 0 0.12em;
+  color: #6265a8;
+  font-size: 0.72em;
+  line-height: 0;
+}
+
+.token-hybrid-editor .token-spike-footnote-definition {
+  color: #777164;
+  font-size: 0.9em;
+}
+
+.token-hybrid-editor .token-spike-footnote-definition::before {
+  content: 'fn';
+  margin-right: 0.45em;
+  padding: 0.05em 0.25em;
+  border-radius: 3px;
+  background: #eee9df;
+  color: #98917f;
+  font-size: 0.68em;
+  text-transform: uppercase;
+}
+
 .token-hybrid-editor .token-spike-table-row:first-child .token-spike-table-cell {
   background: #f5f3ee;
   font-weight: 600;

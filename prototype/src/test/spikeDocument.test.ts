@@ -37,6 +37,30 @@ describe('spike document block structure', () => {
     expect(serializeSpikeDocument(doc)).toBe(markdown)
   })
 
+  it('parses footnote definitions as editable content-bearing blocks', () => {
+    const markdown = 'Text[^1].\n\n[^1]: Footnote *content*'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(blockSummary(markdown)).toEqual([
+      { type: 'paragraph', kinds: ['paragraph'] },
+      { type: 'paragraph', kinds: ['footnote-definition'] },
+    ])
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+  })
+
+  it('does not treat footnote definitions as link reference definitions', () => {
+    const markdown = '[^1]: Footnote\n\n[1]'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+    let linkMarks = 0
+    doc.descendants((node) => {
+      linkMarks += node.marks.filter((mark) => mark.type.name === 'link').length
+      return true
+    })
+    expect(linkMarks).toBe(0)
+  })
+
   it('preserves an unclosed display math block as math lines', () => {
     const markdown = '$$\n\\alpha+\\beta\nstill math'
     const doc = spikeDocumentFromMarkdown(markdown)

@@ -385,6 +385,19 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('Text[^1].\n\n[^1]: Footnote *content*'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(500)
+  results.push({
+    id: 'paste-footnote-reference-and-definition',
+    footnoteReferences: await count('.token-spike-footnote-reference'),
+    footnoteDefinitions: await count('.token-spike-footnote-definition'),
+    strong: await count('strong'),
+    hiddenSyntaxNodes: await count('.md-syntax-node'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('see [label][Docs Guide] now\n\n[docs guide]: https://example.com/docs'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(400)

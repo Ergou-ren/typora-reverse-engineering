@@ -9,7 +9,7 @@ export interface InlineUnit {
 
 export interface InlineConstructInfo {
   id: string
-  type: 'strong' | 'emphasis' | 'inlineCode' | 'mathInline' | 'link' | 'image' | 'strikethrough' | 'highlight' | 'escape'
+  type: 'strong' | 'emphasis' | 'inlineCode' | 'mathInline' | 'link' | 'image' | 'strikethrough' | 'highlight' | 'footnoteReference' | 'escape'
   destination?: string
 }
 
@@ -320,6 +320,21 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
             pushSyntax(output, '<', ids, 'open')
             pushVisibleText(output, label, ids)
             pushSyntax(output, '>', ids, 'close')
+            index = close + 1
+            continue
+          }
+        }
+      }
+
+      if (source.startsWith('[^', index)) {
+        const close = findBefore(source, ']', index + 2, end)
+        if (close > index + 2) {
+          const label = source.slice(index + 2, close)
+          if (!/[\[\]\n]/.test(label)) {
+            const ids = createConstruct('footnoteReference', inheritedIds, label.trim().replace(/\s+/g, ' '))
+            pushSyntax(output, '[^', ids, 'open')
+            pushVisibleText(output, label, ids)
+            pushSyntax(output, ']', ids, 'close')
             index = close + 1
             continue
           }

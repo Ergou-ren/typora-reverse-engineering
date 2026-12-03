@@ -113,6 +113,7 @@ export const spikeSchema = new Schema({
         }
         if (node.attrs.kind === 'quote') return ['blockquote', { class: 'token-spike-quote' }, 0]
         if (node.attrs.kind === 'link-definition') return ['div', { class: 'token-spike-link-definition' }, 0]
+        if (node.attrs.kind === 'footnote-definition') return ['div', { class: 'token-spike-footnote-definition' }, 0]
         if (node.attrs.kind === 'list-item') return ['div', { class: 'token-spike-list-item' }, 0]
         if (node.attrs.kind === 'ordered-list-item') return ['div', { class: 'token-spike-ordered-list-item', 'data-marker': node.attrs.marker || '1.' }, 0]
         if (node.attrs.kind === 'task-list-item') {
@@ -168,6 +169,10 @@ export const spikeSchema = new Schema({
     highlight: {
       attrs: { constructId: { default: null } },
       toDOM: () => ['mark', 0],
+    },
+    footnoteReference: {
+      attrs: { constructId: { default: null } },
+      toDOM: () => ['sup', { class: 'token-spike-footnote-reference' }, 0],
     },
     tableCellSegment: {
       attrs: { cellIndex: { default: 0 } },
@@ -327,7 +332,12 @@ function parseSpikeBlockSource(source: string) {
     return { kind: 'heading', prefix, level: heading[1].length, indent: 0, content: heading[2] }
   }
 
-  const linkDefinition = /^ {0,3}\[[^\]]+\]:[\t ]*\S/.exec(source)
+  const footnoteDefinition = /^( {0,3}\[\^[^\]]+\]:[\t ]*)(.*)$/.exec(source)
+  if (footnoteDefinition) {
+    return { kind: 'footnote-definition', prefix: footnoteDefinition[1], level: 0, indent: 0, content: footnoteDefinition[2] }
+  }
+
+  const linkDefinition = /^ {0,3}\[(?!\^)[^\]]+\]:[\t ]*\S/.exec(source)
   if (linkDefinition) {
     return { kind: 'link-definition', prefix: source, level: 0, indent: 0, content: '' }
   }
@@ -525,7 +535,7 @@ function buildListForest(nodes: ProseMirrorNode[], referenceDestinations?: Reado
 function referenceDestinationsFromMarkdown(markdown: string) {
   const destinations = new Map<string, string>()
   for (const line of markdown.split('\n')) {
-    const match = /^ {0,3}\[([^\]]+)\]:[\t ]*(?:<([^<>]+)>|(\S+))/.exec(line)
+    const match = /^ {0,3}\[(?!\^)([^\]]+)\]:[\t ]*(?:<([^<>]+)>|(\S+))/.exec(line)
     if (!match) continue
     destinations.set(match[1].trim().replace(/\s+/g, ' ').toLowerCase(), match[2] ?? match[3])
   }
