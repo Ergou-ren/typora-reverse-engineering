@@ -138,3 +138,7 @@ The largest remaining design risk is not caret movement; it is transaction seman
 List indentation editing now operates on canonical Markdown lines rather than visual-only nesting. `Tab` inserts two leading spaces into the current list item and rebuilds the nested `list → listItem` tree; `Shift+Tab` removes up to two leading spaces and therefore promotes nested items. Pressing `Enter` on an empty list item first outdents it when indented, then removes the list marker at the root instead of creating endless empty items. Matrix coverage verifies indent, promote, nested-depth reconstruction, and root-list exit behavior.
 
 Remaining limitations: ordered-list renumbering after insertion/deletion is still local rather than list-wide; multi-line list item content and complex nested continuation are not full CommonMark behavior yet.
+
+## Ordered-list renumbering milestone
+
+Pressing `Enter` inside an ordered list now renumbers following consecutive ordered items at the same indentation as part of the same canonical line transformation. Inserting a new item into `1/2/3` therefore produces consecutive `1/2/3/4` source rather than duplicate numbers. The current implementation is still line-oriented: it does not yet handle multi-line ordered items, nested renumbering beyond the edited level, or renumbering after deletion.

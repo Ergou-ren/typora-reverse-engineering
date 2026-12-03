@@ -713,6 +713,40 @@ function transformListIndentAt(source: string, sourceOffset: number, direction: 
   return { start: line.start, end: line.start + width, text: '', caret: Math.max(line.start, sourceOffset - width) }
 }
 
+
+function orderedListEnterReplacement(source: string, start: number, end: number, insertion: string, continuationPrefix: string) {
+  const insertedNumber = Number(/\d+/.exec(continuationPrefix)?.[0])
+  const indent = continuationPrefix.match(/^ */)?.[0].length ?? 0
+  if (!Number.isInteger(insertedNumber)) return null
+
+  const tail = source.slice(end)
+  const firstNewline = tail.indexOf('\n')
+  if (firstNewline === -1) return null
+  const head = tail.slice(0, firstNewline + 1)
+  const rest = tail.slice(firstNewline + 1)
+  const lines = canonicalLines(rest)
+  let expected = insertedNumber + 1
+  let transformedRest = ''
+  let cursor = 0
+
+  for (const line of lines) {
+    const match = /^( *)(\d{1,9})([.)][\t ]+)(.*)$/.exec(line.text)
+    if (!match || match[1].length !== indent) break
+    transformedRest += rest.slice(cursor, line.start)
+    transformedRest += `${match[1]}${expected}${match[3]}${match[4]}`
+    cursor = line.end
+    expected += 1
+  }
+  transformedRest += rest.slice(cursor)
+
+  return {
+    start,
+    end: source.length,
+    text: `${insertion}${head}${transformedRest}`,
+    caret: start + insertion.length,
+  }
+}
+
 function transformEmptyListItemExit(source: string, sourceOffset: number) {
   const lines = canonicalLines(source)
   const lineIndex = canonicalLineIndexAt(lines, sourceOffset)
@@ -1074,6 +1108,13 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           const insertion = parent.attrs.kind === 'list-item' || parent.attrs.kind === 'ordered-list-item' || parent.attrs.kind === 'task-list-item' || parent.attrs.kind === 'quote'
             ? `\n${continuationPrefix}`
             : '\n\n'
+          if (parent.attrs.kind === 'ordered-list-item') {
+            const orderedTransform = orderedListEnterReplacement(source, start, end, insertion, continuationPrefix)
+            if (orderedTransform) {
+              replaceCanonicalRange(view, orderedTransform.start, orderedTransform.end, orderedTransform.text, orderedTransform.caret)
+              return true
+            }
+          }
           replaceCanonicalRange(view, start, end, insertion)
           return true
         }
