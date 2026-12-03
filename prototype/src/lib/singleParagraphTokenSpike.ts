@@ -1102,7 +1102,7 @@ function tableMarkdownAt(source: string, sourceOffset: number, prettify = false)
   return (prettify ? prettifyPipeTableLines(tableLines) : tableLines).join('\n')
 }
 
-type TableCommand = 'row-up' | 'row-down' | 'column-left' | 'column-right' | 'row-insert' | 'row-delete' | 'column-insert' | 'column-delete' | 'align-left' | 'align-center' | 'align-right' | 'prettify'
+type TableCommand = 'row-up' | 'row-down' | 'column-left' | 'column-right' | 'row-insert' | 'row-delete' | 'column-insert' | 'column-delete' | 'align-left' | 'align-center' | 'align-right' | 'prettify' | 'table-delete'
 
 function transformTableAt(source: string, sourceOffset: number, command: TableCommand) {
   const context = tableContextAt(source, sourceOffset)
@@ -1124,6 +1124,14 @@ function transformTableAt(source: string, sourceOffset: number, command: TableCo
 
   const tableLines = lines.slice(groupStart, groupEnd + 1).map((line) => line.text)
   const separatorIndex = tableLines.findIndex((line) => isCanonicalTableSeparator(line))
+  if (command === 'table-delete') {
+    const start = lines[groupStart].start
+    const end = lines[groupEnd].end
+    let deleteEnd = end
+    while (deleteEnd < source.length && source[deleteEnd] === '\n' && deleteEnd - end < 2) deleteEnd += 1
+    return { start, end: deleteEnd, text: '', caret: start }
+  }
+
   if (command === 'prettify') {
     const prettified = prettifyPipeTableLines(tableLines)
     tableLines.splice(0, tableLines.length, ...prettified)

@@ -215,3 +215,14 @@ The token-authoritative prototype now exposes a table `复制` toolbar action. I
 ```
 
 The same matrix also verifies that the document source remains compact after copy. Rich Clipboard flavors, HTML table export, and paste-back specialization are not yet implemented.
+## 14. Implementation milestone — delete table structural command
+
+The token-authoritative prototype now exposes a table `删表` toolbar action. It removes the complete contiguous table block as one canonical editing transaction, including up to two line endings after the final table row so surrounding paragraphs do not accumulate an extra blank line. Browser matrix coverage verifies a table between two paragraphs is removed while the document serializes cleanly as:
+
+```markdown
+before
+
+after
+```
+
+Remaining limitation: this is a destructive structural command and currently has no confirmation or table-specific undo grouping beyond the editor's ordinary transaction history.

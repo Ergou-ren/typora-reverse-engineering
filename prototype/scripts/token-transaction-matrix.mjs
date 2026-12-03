@@ -851,6 +851,19 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('before\n\n| A | B |\n| - | - |\n| r1x | r1y |\n\nafter'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(350)
+  await setCaretInLeaf(4, 1)
+  await page.evaluate(() => window.__tokenSpikeView.runTableCommand('table-delete'))
+  await page.waitForTimeout(250)
+  results.push({
+    id: 'table-delete-command-removes-table',
+    tables: await count('.token-spike-table'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('- parent'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(300)
