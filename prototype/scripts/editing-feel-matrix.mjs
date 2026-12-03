@@ -185,6 +185,20 @@ try {
   await page.waitForTimeout(250)
   await record('undo-deletion-restores-caret-before-restored-character', (state) => state.source === 'abcyx', await hybridState())
 
+  await loadFixture('shift-enter-list.md', '- abc')
+  await clickHybridEnd()
+  await page.keyboard.press('Shift+Enter')
+  await page.keyboard.type('def', { delay: 35 })
+  await page.waitForTimeout(250)
+  await record('shift-enter-list-creates-indented-continuation', (state) => state.source === '- abc\n  def' && state.listItems === 1, await hybridState())
+
+  await loadFixture('shift-enter-quote.md', '> abc')
+  await clickHybridEnd()
+  await page.keyboard.press('Shift+Enter')
+  await page.keyboard.type('def', { delay: 35 })
+  await page.waitForTimeout(250)
+  await record('shift-enter-quote-continues-quote-prefix', (state) => state.source === '> abc\n> def' && state.quotes >= 1, await hybridState())
+
   await loadFixture('undo-typing.md', 'abc')
   await clickHybridEnd()
   await page.keyboard.type('xy', { delay: 45 })

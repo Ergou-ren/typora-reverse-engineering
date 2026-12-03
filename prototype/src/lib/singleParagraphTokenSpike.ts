@@ -1733,6 +1733,14 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
             return true
           }
 
+          if (event.shiftKey && (isSpikeListKind($from.parent.attrs.kind) || $from.parent.attrs.kind === 'quote')) {
+            const continuationPrefix = $from.parent.attrs.kind === 'quote'
+              ? $from.parent.attrs.prefix
+              : ' '.repeat(($from.parent.attrs.prefix ?? '').length)
+            replaceCanonicalRange(view, start, end, `\n${continuationPrefix}`, undefined, true)
+            return true
+          }
+
           if (event.shiftKey) {
             replaceCanonicalRange(view, start, end, '\n', undefined, true)
             return true
