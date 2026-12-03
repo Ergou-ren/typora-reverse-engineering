@@ -762,6 +762,55 @@ try {
   await page.waitForTimeout(300)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'abc', 'Ctrl+Shift+Backquote unwraps strikethrough')
 
+  await load('> <pre>\n> abc\n> </pre>')
+  await setCaretAfterText('a')
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '> <pre>\n> a\n> bc\n> </pre>', 'Enter inside quoted HTML continues quote prefix')
+
+  await load('`abc` xyz')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Control+Backquote')
+  await page.waitForTimeout(300)
+  const unwrapSelection = await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    return view ? {
+      source: view.getMarkdown(),
+      text: view.state.doc.textBetween(view.state.selection.from, view.state.selection.to, '\n'),
+    } : null
+  })
+  if (!unwrapSelection || unwrapSelection.source !== 'abc xyz' || unwrapSelection.text !== 'abc') throw new Error(`inline code unwrap selection wrong: ${JSON.stringify(unwrapSelection)}`)
+
+  await load('`')
+  await collapseCaretBeforeText('`')
+  await page.keyboard.press('Shift+ArrowRight')
+  await page.keyboard.press('Control+Backquote')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '`` ` ``', 'Ctrl+Backquote wraps single backtick with boundary spaces')
+
+  await load('abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+b')
+  await page.waitForTimeout(250)
+  await page.keyboard.press('Meta+z')
+  await page.waitForTimeout(250)
+  await page.keyboard.press('Meta+y')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '**abc**', 'Mod+Y redoes formatting')
+
+  await load('> ~~~js\n> abc\n> ~~~')
+  await selectTextSpan('j', 's')
+  await page.keyboard.press('Meta+k')
+  await page.waitForTimeout(300)
+  assertEqual(await page.locator('.command-palette').count(), 0, 'Mod+K in raw context does not open command palette')
+
+  await load('')
+  await focusEnd()
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '~~x~~', 'Ctrl+Shift+Backquote empty selection creates strike template')
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})

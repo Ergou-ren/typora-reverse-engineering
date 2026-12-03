@@ -151,3 +151,9 @@ Review-driven hardening now prevents an unresolved Mod+K clipboard read from ove
 Typora accessibility/menu probes in `evidence/strike-shortcut-probes.json` show Format > Strike uses Ctrl+Shift+`; selecting plain text produces `~~abc~~`, and selecting the core of existing strikethrough returns `abc`. The clone implements that toggle for nonempty selections. Browser matrix baseline: **165/165 pass**.
 
 Remaining scope: strikethrough empty-selection templates are not implemented, partial unwrapping inside an already emphasized range is still a no-op rather than a split-range toggle, and link destinations with titles are not yet fully modeled for inline links.
+
+## Implementation milestone — raw editing boundaries, formatting history, and strike template
+
+Review-driven hardening now keeps Enter inside quoted HTML lines within the same quote container, restores the original content range after inline-code unwrapping, inserts boundary spaces when the selected inline-code content is itself a backtick, routes Mod+Y through the same formatting-aware redo path as Mod+Shift+Z, and prevents raw-context Mod+K from bubbling into the workspace command palette. Formatting redo selection records are now tracked as an ordered undo/redo event sequence rather than searched by final document text alone.
+
+Typora probing also confirms that an empty strikethrough shortcut selection becomes a fillable template: typing `x` after Ctrl+Shift+` serializes `~~x~~`. The clone implements that template. Because canonical Markdown cannot distinguish the transient four-tilde template from a valid four-tilde fence marker, a standalone top-level `~~~~` line is intentionally kept editable as text in this prototype rather than projected as a fence; indented tilde fences still use the normal fence path. Current matrix baseline: **171/171 pass**.

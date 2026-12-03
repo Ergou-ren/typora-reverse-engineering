@@ -9,5 +9,10 @@
     "initial": "~~abc~~",
     "keys": "select abc core, Ctrl+Shift+`",
     "source": "abc"
+  },
+  "empty-selection-type": {
+    "initial": "",
+    "keys": "Ctrl+Shift+`, type x",
+    "source": "~~x~~"
   }
 }

@@ -1342,6 +1342,73 @@ try {
   }
   await record('ctrl-backquote-unwraps-inline-code-selection', (state) => state.source === 'abc' && state.code === 0, inlineCodeUnwrapState)
 
+  await loadFixture('quoted-html-enter.md', '> <pre>\n> abc\n> </pre>')
+  await setCaretAfterText('a')
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(350)
+  await record('enter-inside-quoted-html-continues-quote-prefix', (state) => state.source === '> <pre>\n> a\n> bc\n> </pre>', {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+  })
+
+  await loadFixture('inline-code-unwrap-selection.md', '`abc` xyz')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Control+Backquote')
+  await page.waitForTimeout(350)
+  const inlineUnwrapSelection = await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    return view ? {
+      source: view.getMarkdown(),
+      text: view.state.doc.textBetween(view.state.selection.from, view.state.selection.to, '\n'),
+    } : null
+  })
+  await record('inline-code-unwrap-restores-content-selection', (state) => state?.source === 'abc xyz' && state.text === 'abc', inlineUnwrapSelection)
+
+  await loadFixture('inline-code-single-backtick.md', '`')
+  await collapseCaretBeforeText('`')
+  await page.keyboard.press('Shift+ArrowRight')
+  await page.keyboard.press('Control+Backquote')
+  await page.waitForTimeout(350)
+  const singleTickState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    code: await hybridEditor().locator('code').count(),
+  }
+  await record('inline-code-wraps-single-backtick-with-boundary-spaces', (state) => state.source === '`` ` ``' && state.code === 1, singleTickState)
+
+  await loadFixture('mod-y-format-redo.md', 'abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(250)
+  await page.keyboard.press(`${modKey}+z`)
+  await page.waitForTimeout(250)
+  await page.keyboard.press(`${modKey}+y`)
+  await page.waitForTimeout(350)
+  const modYRedoState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    strong: await hybridEditor().locator('strong').count(),
+  }
+  await record('mod-y-redoes-formatting-and-restores-content', (state) => state.source === '**abc**' && state.strong > 0, modYRedoState)
+
+  await loadFixture('mod-k-raw-no-command-palette.md', '> ~~~js\n> abc\n> ~~~')
+  await selectTextSpan('j', 's')
+  await page.keyboard.press(`${modKey}+k`)
+  await page.waitForTimeout(350)
+  const rawModKState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    palettes: await page.locator('.command-palette').count(),
+  }
+  await record('mod-k-in-raw-context-does-not-open-command-palette', (state) => state.source === '> ~~~js\n> abc\n> ~~~' && state.palettes === 0, rawModKState)
+
+  await loadFixture('strike-shortcut-empty.md', '')
+  await clickHybridEnd()
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(350)
+  const strikeEmptyState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    strike: await hybridEditor().locator('del').count(),
+  }
+  await record('ctrl-shift-backquote-empty-selection-creates-strike-template', (state) => state.source === '~~x~~' && state.strike === 1, strikeEmptyState)
+
   await loadFixture('strike-shortcut-wrap.md', 'abc')
   await selectTextSpan('a', 'c')
   await page.keyboard.press('Control+Shift+Backquote')

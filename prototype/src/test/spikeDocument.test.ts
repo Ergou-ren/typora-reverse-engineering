@@ -122,6 +122,14 @@ describe('spike document block structure', () => {
     expect(strongText).toEqual(['abc', ' def'])
   })
 
+  it('keeps a four-tilde strike template editable at top level', () => {
+    const markdown = '~~~~'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(blockSummary(markdown)).toEqual([{ type: 'paragraph', kinds: ['paragraph'] }])
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+  })
+
   it('parses spaced star runs as thematic breaks', () => {
     const markdown = '* * *'
     const doc = spikeDocumentFromMarkdown(markdown)

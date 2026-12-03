@@ -3645,6 +3645,59 @@
     }
   },
   {
+    "id": "enter-inside-quoted-html-continues-quote-prefix",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "> <pre>\n> a\n> bc\n> </pre>"
+    }
+  },
+  {
+    "id": "inline-code-unwrap-restores-content-selection",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abc xyz",
+      "text": "abc"
+    }
+  },
+  {
+    "id": "inline-code-wraps-single-backtick-with-boundary-spaces",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "`` ` ``",
+      "code": 1
+    }
+  },
+  {
+    "id": "mod-y-redoes-formatting-and-restores-content",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "**abc**",
+      "strong": 1
+    }
+  },
+  {
+    "id": "mod-k-in-raw-context-does-not-open-command-palette",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "> ~~~js\n> abc\n> ~~~",
+      "palettes": 0
+    }
+  },
+  {
+    "id": "ctrl-shift-backquote-empty-selection-creates-strike-template",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "~~x~~",
+      "strike": 1
+    }
+  },
+  {
     "id": "ctrl-shift-backquote-wraps-selection-in-strikethrough",
     "pass": true,
     "expected": "predicate",

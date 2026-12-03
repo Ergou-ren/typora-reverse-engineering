@@ -983,6 +983,13 @@ export function spikeDocumentFromMarkdown(markdown: string) {
       )
     }
 
+    if (/^~{4}[\t ]*$/.test(lineBlock.source)) {
+      return spikeSchema.nodes.paragraph.create(
+        { kind: 'paragraph', prefix: '', level: 0, suffix: lineBlock.suffix, marker: '', indent: 0 },
+        inlineNodesFromMarkdown(lineBlock.source, `p${index}-`, referenceDestinations),
+      )
+    }
+
     const fence = fenceMarkerInfo(lineBlock.source)
     if (inFence) {
       if (closesFenceMarker(fence, inFence)) {
@@ -2069,8 +2076,10 @@ function transformTableAt(source: string, sourceOffset: number, command: TableCo
 }
 
 function createCanonicalTypingPlugin(getSource: () => string, setSource: (source: string) => void) {
+  let lastCanonicalReplaceBeforeSource = ''
   const replaceCanonicalRange = (view: EditorView, start: number, end: number, text: string, caretOverride?: number, closeHistoryBefore = false) => {
     const source = getSource()
+    lastCanonicalReplaceBeforeSource = source
     const nextSource = `${source.slice(0, start)}${text}${source.slice(end)}`
     setSource(nextSource)
 
@@ -2089,13 +2098,52 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)).scrollIntoView())
   }
 
-  const formattingRedoSelections: Array<{ afterSource: string, from: number, to: number }> = []
+  const formattingHistoryEvents: Array<{ beforeSource: string, afterSource: string, from: number, to: number }> = []
+  let formattingHistoryCursor = 0
   const rememberFormattingRedo = (_view: EditorView, from: number, to: number) => {
-    formattingRedoSelections.push({ afterSource: getSource(), from, to })
-    if (formattingRedoSelections.length > 100) formattingRedoSelections.shift()
+    formattingHistoryEvents.length = formattingHistoryCursor
+    formattingHistoryEvents.push({ beforeSource: lastCanonicalReplaceBeforeSource, afterSource: getSource(), from, to })
+    formattingHistoryCursor = formattingHistoryEvents.length
+    if (formattingHistoryEvents.length > 100) {
+      formattingHistoryEvents.shift()
+      formattingHistoryCursor = Math.max(0, formattingHistoryCursor - 1)
+    }
   }
   const closeFormattingHistory = (view: EditorView) => {
     view.dispatch(closeHistory(view.state.tr))
+  }
+
+  const undoTrackingFormattingHistory = (view: EditorView) => {
+    const beforeSource = getSource()
+    return undo(view.state, (tr) => {
+      const serialized = serializeSpikeDocument(tr.doc)
+      const index = formattingHistoryCursor - 1
+      const record = formattingHistoryEvents[index]
+      if (record?.afterSource === beforeSource && record.beforeSource === serialized) {
+        formattingHistoryCursor = index
+      }
+      view.dispatch(tr)
+    })
+  }
+
+  const redoPreservingFormattingSelection = (view: EditorView) => {
+    const beforeSource = getSource()
+    return redo(view.state, (tr) => {
+      const serialized = serializeSpikeDocument(tr.doc)
+      const record = formattingHistoryEvents[formattingHistoryCursor]
+      if (record?.beforeSource === beforeSource && record.afterSource === serialized) {
+        const from = positionFromSourceOffset(tr.doc, record.from)
+        const to = positionFromSourceOffset(tr.doc, record.to)
+        const maxPosition = Math.max(1, tr.doc.content.size - 1)
+        tr.setSelection(TextSelection.create(
+          tr.doc,
+          Math.max(1, Math.min(from, maxPosition)),
+          Math.max(1, Math.min(to, maxPosition)),
+        ))
+        formattingHistoryCursor += 1
+      }
+      view.dispatch(tr)
+    })
   }
 
   return new Plugin({
@@ -2215,25 +2263,21 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
       },
       handleKeyDown(view, event) {
         if ((event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z') {
-          return redo(view.state, (tr) => {
-            const serialized = serializeSpikeDocument(tr.doc)
-            const record = [...formattingRedoSelections].reverse().find((candidate) => candidate.afterSource === serialized)
-            if (record) {
-              const from = positionFromSourceOffset(tr.doc, record.from)
-              const to = positionFromSourceOffset(tr.doc, record.to)
-              const maxPosition = Math.max(1, tr.doc.content.size - 1)
-              tr.setSelection(TextSelection.create(
-                tr.doc,
-                Math.max(1, Math.min(from, maxPosition)),
-                Math.max(1, Math.min(to, maxPosition)),
-              ))
-            }
-            view.dispatch(tr)
-          })
+          return redoPreservingFormattingSelection(view)
+        }
+        if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z') {
+          return undoTrackingFormattingHistory(view)
+        }
+        if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'y') {
+          return redoPreservingFormattingSelection(view)
         }
         const inlineCodeShortcut = event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key === '`'
         const strikeShortcut = event.ctrlKey && !event.metaKey && !event.altKey && event.shiftKey && (event.key === '`' || event.key === '~')
         const formattingKey = ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && ['b', 'i', 'k', '`'].includes(event.key.toLowerCase())) || strikeShortcut
+        if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+          event.preventDefault()
+          event.stopPropagation()
+        }
         if (formattingKey) {
           const source = getSource()
           const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
@@ -2271,15 +2315,19 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           const beforeTicks = source.slice(0, start).match(/`+$/)?.[0].length ?? 0
           const afterTicks = source.slice(end).match(/^`+/)?.[0].length ?? 0
           if (hasInlineCodeMark && beforeTicks > 0 && beforeTicks === afterTicks) {
-            replaceCanonicalRange(view, start - beforeTicks, end + afterTicks, selected, start, true)
-            selectCanonicalRange(view, start, start + selected.length)
-            rememberFormattingRedo(view, start, start + selected.length)
+            const unwrappedStart = start - beforeTicks
+            replaceCanonicalRange(view, start - beforeTicks, end + afterTicks, selected, unwrappedStart, true)
+            selectCanonicalRange(view, unwrappedStart, unwrappedStart + selected.length)
+            rememberFormattingRedo(view, unwrappedStart, unwrappedStart + selected.length)
           } else {
             const longestTickRun = selected.match(/`+/g)?.reduce((longest, run) => Math.max(longest, run.length), 0) ?? 0
             const delimiter = '`'.repeat(longestTickRun + 1)
-            replaceCanonicalRange(view, start, end, `${delimiter}${selected}${delimiter}`, start + delimiter.length, true)
-            selectCanonicalRange(view, start + delimiter.length, start + delimiter.length + selected.length)
-            rememberFormattingRedo(view, start + delimiter.length, start + delimiter.length + selected.length)
+            const needsBoundarySpaces = selected.startsWith('`') || selected.endsWith('`')
+            const wrapped = needsBoundarySpaces ? `${delimiter} ${selected} ${delimiter}` : `${delimiter}${selected}${delimiter}`
+            const contentStart = start + delimiter.length + (needsBoundarySpaces ? 1 : 0)
+            replaceCanonicalRange(view, start, end, wrapped, contentStart, true)
+            selectCanonicalRange(view, contentStart, contentStart + selected.length)
+            rememberFormattingRedo(view, contentStart, contentStart + selected.length)
           }
           closeFormattingHistory(view)
           return true
@@ -2290,7 +2338,13 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
           const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
           const selected = source.slice(start, end)
-          if (!selected) return true
+          if (!selected) {
+            replaceCanonicalRange(view, start, end, '~~~~', start + 2, true)
+            selectCanonicalRange(view, start + 2, start + 2)
+            rememberFormattingRedo(view, start + 2, start + 2)
+            closeFormattingHistory(view)
+            return true
+          }
           const hasStrikethroughMark = selectionRangeHasMark(view.state.doc, view.state.selection.from, view.state.selection.to, 'strikethrough')
           if (hasStrikethroughMark && source.slice(Math.max(0, start - 2), start) === '~~' && source.slice(end, end + 2) === '~~') {
             replaceCanonicalRange(view, start - 2, end + 2, selected, start, true)
@@ -2641,6 +2695,11 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
               replaceCanonicalRange(view, start, end, insertion, undefined, true)
               return true
             }
+          }
+
+          if ($from.parent.attrs.kind === 'html-line') {
+            replaceCanonicalRange(view, start, end, `\n${$from.parent.attrs.prefix ?? ''}`, undefined, true)
+            return true
           }
 
           if ($from.parent.attrs.kind === 'code-line' || $from.parent.attrs.kind === 'math-line' || $from.parent.attrs.kind === 'yaml-line') {
