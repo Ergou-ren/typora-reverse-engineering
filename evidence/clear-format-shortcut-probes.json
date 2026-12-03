@@ -1,0 +1,20 @@
+{
+  "mixed-formats": {
+    "source": "bold and em"
+  },
+  "underline-code": {
+    "source": "under and code"
+  },
+  "plain": {
+    "source": "abc"
+  },
+  "link": {
+    "source": "abc"
+  },
+  "math": {
+    "source": "$x$"
+  },
+  "highlight": {
+    "source": "==mark=="
+  }
+}

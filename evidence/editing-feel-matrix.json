@@ -1067,7 +1067,7 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 0,
+      "activeSyntax": 3,
       "footnoteReferences": 1,
       "emojis": 0,
       "subscripts": 0,
@@ -3761,6 +3761,24 @@
     }
   },
   {
+    "id": "mod-backslash-clears-strong-and-emphasis",
+    "pass": true,
+    "expected": "predicate",
+    "actual": "bold and em"
+  },
+  {
+    "id": "mod-backslash-clears-underline-and-inline-code",
+    "pass": true,
+    "expected": "predicate",
+    "actual": "under and code"
+  },
+  {
+    "id": "mod-backslash-clears-link-formatting",
+    "pass": true,
+    "expected": "predicate",
+    "actual": "abc"
+  },
+  {
     "id": "mod-u-does-not-format-inside-fenced-code",
     "pass": true,
     "expected": "predicate",
@@ -3803,6 +3821,37 @@
     }
   },
   {
+    "id": "mod-i-across-separate-constructs-merges-emphasis",
+    "pass": true,
+    "expected": "predicate",
+    "actual": "***a** b **c***"
+  },
+  {
+    "id": "mod-i-unwraps-emphasis-in-heading",
+    "pass": true,
+    "expected": "predicate",
+    "actual": "# abc"
+  },
+  {
+    "id": "strike-merge-escapes-leading-literal-tilde-instead-of-creating-fence",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "~~\\~ one and two~~",
+      "codeBlocks": 0,
+      "strike": 1
+    }
+  },
+  {
+    "id": "ctrl-backquote-empty-selection-does-not-create-fence-next-to-backtick",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "`",
+      "codeBlocks": 0
+    }
+  },
+  {
     "id": "legal-four-tilde-fence-remains-code-block",
     "pass": true,
     "expected": "predicate",
@@ -3836,6 +3885,15 @@
     "actual": {
       "source": "~~~~\n**after**",
       "codeBlocks": 0
+    }
+  },
+  {
+    "id": "transient-strike-template-after-existing-four-tilde-fence-stays-paragraph",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "~~~~\ncode\n~~~~\n\n~~~~",
+      "codeBlocks": 1
     }
   },
   {

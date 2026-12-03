@@ -1,0 +1,8 @@
+{
+  "nested-strong-em-across": {
+    "source": "***a** b **c***"
+  },
+  "strike-leading-tilde": {
+    "source": "~~~ one and two~~"
+  }
+}

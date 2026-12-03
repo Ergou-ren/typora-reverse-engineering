@@ -510,6 +510,14 @@ function clearTransientStrikeTemplates() {
   transientStrikeTemplateOffsets.length = 0
 }
 
+function pruneTransientStrikeTemplates(markdown: string) {
+  const lines = canonicalLines(markdown)
+  for (let index = transientStrikeTemplateOffsets.length - 1; index >= 0; index -= 1) {
+    const line = lines.find((candidate) => candidate.start === transientStrikeTemplateOffsets[index])
+    if (!line || !isTransientStrikeTemplateFence(line.text)) transientStrikeTemplateOffsets.splice(index, 1)
+  }
+}
+
 function isRegisteredTransientStrikeTemplateLine(line: string, lineStart: number) {
   return transientStrikeTemplateOffsets.includes(lineStart) && isTransientStrikeTemplateFence(line)
 }
@@ -518,10 +526,10 @@ function isTransientStrikeTemplateFence(line: string) {
   return /^~{4}[\t ]*$/.test(line)
 }
 
-function splitSpikeLineBlocks(markdown: string, transientTemplateLineIndex = -1) {
-  if (!markdown) return [{ source: '', suffix: '' }]
+function splitSpikeLineBlocks(markdown: string, transientTemplateLineStart = -1) {
+  if (!markdown) return [{ source: '', suffix: '', start: 0 }]
 
-  const blocks: Array<{ source: string; suffix: string }> = []
+  const blocks: Array<{ source: string; suffix: string; start: number }> = []
   let position = 0
   let lineIndex = 0
   let inFence: ReturnType<typeof fenceMarkerInfo> = null
@@ -546,21 +554,22 @@ function splitSpikeLineBlocks(markdown: string, transientTemplateLineIndex = -1)
     } else if (!inFence && /^\s*\$\$\s*$/.test(source)) {
       nextInMath = !inMath
     } else if (!inMath) {
-      const fence = lineIndex === transientTemplateLineIndex && isTransientStrikeTemplateFence(source) ? null : containerFenceMarkerInfo(source)
+      const fence = position === transientTemplateLineStart && isTransientStrikeTemplateFence(source) ? null : containerFenceMarkerInfo(source)
       if (inFence && closesFenceMarker(fence, inFence)) nextInFence = null
       else if (!inFence && fence) nextInFence = fence
     }
 
     const preserveBlankLines = (nextInFence || nextInMath || nextInYaml) && lineEnd !== -1 && suffixEnd < markdown.length
     if (preserveBlankLines) {
-      blocks.push({ source, suffix: newlineCount ? '\n' : '' })
+      blocks.push({ source, suffix: newlineCount ? '\n' : '', start: position })
       for (let index = 1; index < newlineCount; index += 1) {
-        blocks.push({ source: '', suffix: '\n' })
+        blocks.push({ source: '', suffix: '\n', start: newlineEnd + index })
       }
     } else {
       blocks.push({
         source,
         suffix: lineEnd === -1 ? '' : markdown.slice(lineEnd, suffixEnd),
+        start: position,
       })
     }
 
@@ -571,8 +580,8 @@ function splitSpikeLineBlocks(markdown: string, transientTemplateLineIndex = -1)
     lineIndex += 1
   }
 
-  if (markdown.endsWith('\n')) blocks.push({ source: '', suffix: '' })
-  return blocks.length ? blocks : [{ source: '', suffix: '' }]
+  if (markdown.endsWith('\n')) blocks.push({ source: '', suffix: '', start: markdown.length })
+  return blocks.length ? blocks : [{ source: '', suffix: '', start: 0 }]
 }
 
 function continuationIndent(node: ProseMirrorNode) {
@@ -847,10 +856,12 @@ function isSoftParagraphLine(lineBlock: { source: string } | null) {
 
 export function spikeDocumentFromMarkdown(markdown: string, options: { transientStrikeTemplateLineIndex?: number } = {}) {
   const referenceDestinations = referenceDestinationsFromMarkdown(markdown)
+  pruneTransientStrikeTemplates(markdown)
   const sourceLines = canonicalLines(markdown)
   const registeredTemplateLineIndex = sourceLines.findIndex((line) => isRegisteredTransientStrikeTemplateLine(line.text, line.start))
   const transientTemplateLineIndex = options.transientStrikeTemplateLineIndex ?? registeredTemplateLineIndex
-  const blocks = splitSpikeLineBlocks(markdown, transientTemplateLineIndex)
+  const transientTemplateLineStart = transientTemplateLineIndex >= 0 ? sourceLines[transientTemplateLineIndex]?.start ?? -1 : -1
+  const blocks = splitSpikeLineBlocks(markdown, transientTemplateLineStart)
   const tableLineIndexes = tableLineIndexesFromSources(blocks.map((lineBlock) => lineBlock.source))
   const htmlBlockLines = htmlBlockLineIndexesFromSources(blocks.map((lineBlock) => lineBlock.source))
   const rawContainerLines = new Set<number>()
@@ -859,7 +870,7 @@ export function spikeDocumentFromMarkdown(markdown: string, options: { transient
   let scanYaml = false
   blocks.forEach((lineBlock, lineIndex) => {
     if (scanFence?.quoteDepth && quoteDepthOfLine(lineBlock.source) < scanFence.quoteDepth) scanFence = null
-    const fence = lineIndex === transientTemplateLineIndex && isTransientStrikeTemplateFence(lineBlock.source) ? null : containerFenceMarkerInfo(lineBlock.source)
+    const fence = lineBlock.start === transientTemplateLineStart && isTransientStrikeTemplateFence(lineBlock.source) ? null : containerFenceMarkerInfo(lineBlock.source)
     if (scanFence) {
       rawContainerLines.add(lineIndex)
       if (closesFenceMarker(fence, scanFence)) scanFence = null
@@ -1011,7 +1022,7 @@ export function spikeDocumentFromMarkdown(markdown: string, options: { transient
       )
     }
 
-    if (index === transientTemplateLineIndex && isTransientStrikeTemplateFence(lineBlock.source)) {
+    if (lineBlock.start === transientTemplateLineStart && isTransientStrikeTemplateFence(lineBlock.source)) {
       return spikeSchema.nodes.paragraph.create(
         { kind: 'paragraph', prefix: '', level: 0, suffix: lineBlock.suffix, marker: '', indent: 0 },
         inlineNodesFromMarkdown(lineBlock.source, `p${index}-`, referenceDestinations),
@@ -1448,6 +1459,54 @@ function selectionRangeHasMark(doc: ProseMirrorNode, from: number, to: number, m
   return found
 }
 
+function clearableInlineFormattingRange(source: string, start: number, end: number) {
+  const chunkInfo = softParagraphChunkAt(source, start) ?? singleLineInlineChunkAt(source, start)
+  if (!chunkInfo || end > chunkInfo.start + chunkInfo.text.length) return null
+  const model = new InlineTokenModel(chunkInfo.text)
+  const constructTypes = new Map(model.constructs.map((construct) => [construct.id, construct.type]))
+  const clearableTypes = new Set(['strong', 'emphasis', 'strikethrough', 'underline', 'inlineCode', 'link'])
+  const constructIds = new Set<string>()
+  for (let position = start; position < end; position += 1) {
+    const unit = model.units[position - chunkInfo.start]
+    if (!unit || !unit.roles.includes('content')) continue
+    for (const id of unit.constructIds) {
+      if (clearableTypes.has(constructTypes.get(id) ?? '')) constructIds.add(id)
+    }
+  }
+  if (!constructIds.size) return null
+
+  const syntaxPositions = new Set<number>()
+  for (const id of constructIds) {
+    const contentPositions: number[] = []
+    model.units.forEach((unit, index) => {
+      if (unit.constructIds.includes(id) && unit.roles.includes('content')) contentPositions.push(index)
+    })
+    if (!contentPositions.length) return null
+    const contentStart = chunkInfo.start + Math.min(...contentPositions)
+    const contentEnd = chunkInfo.start + Math.max(...contentPositions) + 1
+    if (contentStart < start || contentEnd > end) return null
+    model.units.forEach((unit, index) => {
+      if (unit.constructIds.includes(id) && !unit.roles.includes('content')) syntaxPositions.add(chunkInfo.start + index)
+    })
+  }
+  if (!syntaxPositions.size) return null
+
+  const replaceStart = Math.min(start, ...syntaxPositions)
+  const replaceEnd = Math.max(end, ...[...syntaxPositions].map((position) => position + 1))
+  let stripped = ''
+  for (let position = replaceStart; position < replaceEnd; position += 1) {
+    if (!syntaxPositions.has(position)) stripped += source[position]
+  }
+  if (!stripped) return null
+  return {
+    start: replaceStart,
+    end: replaceEnd,
+    text: stripped,
+    contentStart: replaceStart,
+    contentEnd: replaceStart + stripped.length,
+  }
+}
+
 function selectionRangeFullyHasMark(doc: ProseMirrorNode, from: number, to: number, markType: string) {
   if (from === to) return doc.resolve(Math.min(from, doc.content.size)).marks().some((mark) => mark.type.name === markType)
   let sawText = false
@@ -1471,11 +1530,27 @@ function emptyFormattingWouldCreateThematicBreak(source: string, sourceOffset: n
   return parseSpikeBlockSource(nextLine).kind === 'thematic-break'
 }
 
+function replacementWouldCreateFence(source: string, start: number, end: number, text: string) {
+  const lineStart = source.lastIndexOf('\n', Math.max(0, start - 1)) + 1
+  const nextNewline = source.indexOf('\n', start)
+  const lineEnd = nextNewline === -1 ? source.length : nextNewline
+  const suffix = end <= lineEnd ? source.slice(end, lineEnd) : ''
+  const nextLine = `${source.slice(lineStart, start)}${text.split('\n')[0]}${suffix}`
+  return Boolean(containerFenceMarkerInfo(nextLine))
+}
+
 function isPlainSoftParagraphLineText(text: string) {
   if (!text.trim() || /^(?: {4}|\t)/.test(text)) return false
   if (parseSpikeBlockSource(text).kind !== 'paragraph') return false
   if (fenceMarkerInfo(text) || /^\s*\$\$\s*$/.test(text) || text === '---') return false
   return true
+}
+
+function singleLineInlineChunkAt(source: string, sourceOffset: number) {
+  const lines = canonicalLines(source)
+  const line = lines[canonicalLineIndexAt(lines, sourceOffset)]
+  if (!line || sourceOffset < line.start || sourceOffset > line.end) return null
+  return { start: line.start, end: line.end, text: line.text }
 }
 
 function softParagraphChunkAt(source: string, sourceOffset: number) {
@@ -1514,8 +1589,8 @@ function inlineOpaqueTypeAt(source: string, sourceOffset: number) {
 
 function directDelimiterConstructTypeAt(source: string, start: number, end: number, openChar: string, closeChar: string) {
   if (start <= 0 || end >= source.length || source[start - 1] !== openChar || source[end] !== closeChar) return null
-  const chunkInfo = softParagraphChunkAt(source, start - 1)
-  if (!chunkInfo) return null
+  const chunkInfo = softParagraphChunkAt(source, start - 1) ?? singleLineInlineChunkAt(source, start - 1)
+  if (!chunkInfo || end < chunkInfo.start || end > chunkInfo.start + chunkInfo.text.length) return null
   const model = new InlineTokenModel(chunkInfo.text)
   const openUnit = model.units[start - 1 - chunkInfo.start]
   const closeUnit = model.units[end - chunkInfo.start]
@@ -1524,6 +1599,21 @@ function directDelimiterConstructTypeAt(source: string, start: number, end: numb
   const closeId = closeUnit.constructIds[closeUnit.constructIds.length - 1]
   if (!openId || openId !== closeId) return null
   return model.constructs.find((construct) => construct.id === openId)?.type ?? null
+}
+
+function isNestedStrongEmphasisBoundaryPair(source: string, start: number, end: number) {
+  const chunkInfo = softParagraphChunkAt(source, start - 1) ?? singleLineInlineChunkAt(source, start - 1)
+  if (!chunkInfo || end + 2 > chunkInfo.start + chunkInfo.text.length) return false
+  const model = new InlineTokenModel(chunkInfo.text)
+  const types = new Map(model.constructs.map((construct) => [construct.id, construct.type]))
+  const unitAt = (sourceOffset: number) => model.units[sourceOffset - chunkInfo.start]
+  const idsOfType = (sourceOffset: number, type: string) => new Set((unitAt(sourceOffset)?.constructIds ?? []).filter((id) => types.get(id) === type))
+  const intersection = (left: Set<string>, right: Set<string>) => new Set([...left].filter((id) => right.has(id)))
+  const openStrong = intersection(idsOfType(start - 2, 'strong'), idsOfType(start - 1, 'strong'))
+  const closeStrong = intersection(idsOfType(end, 'strong'), idsOfType(end + 1, 'strong'))
+  const openEmphasis = idsOfType(start - 3, 'emphasis')
+  const closeEmphasis = idsOfType(end + 2, 'emphasis')
+  return intersection(openStrong, closeStrong).size > 0 && intersection(openEmphasis, closeEmphasis).size > 0
 }
 
 function isEmphasisDelimiterPair(source: string, start: number, end: number, delimiter: '*' | '_') {
@@ -1574,12 +1664,71 @@ function mergeableStrikethroughRange(source: string, start: number, end: number)
     if (!syntaxPositions.has(position)) stripped += source[position]
   }
   if (!stripped) return null
+  let content = stripped
+  if (stripped.startsWith('~') && replacementWouldCreateFence(source, replaceStart, replaceEnd, `~~${stripped}~~`)) {
+    content = `\\${stripped}`
+  }
   return {
     start: replaceStart,
     end: replaceEnd,
-    text: `~~${stripped}~~`,
+    text: `~~${content}~~`,
     contentStart: replaceStart + 2,
-    contentEnd: replaceStart + 2 + stripped.length,
+    contentEnd: replaceStart + 2 + content.length,
+  }
+}
+
+function mergeableEmphasisRange(source: string, start: number, end: number) {
+  const chunkInfo = softParagraphChunkAt(source, start) ?? singleLineInlineChunkAt(source, start)
+  if (!chunkInfo || end > chunkInfo.start + chunkInfo.text.length) return null
+  const model = new InlineTokenModel(chunkInfo.text)
+  const constructTypes = new Map(model.constructs.map((construct) => [construct.id, construct.type]))
+  const emphasisIds = new Set<string>()
+  for (let position = start; position < end; position += 1) {
+    const unit = model.units[position - chunkInfo.start]
+    if (!unit) continue
+    for (const id of unit.constructIds) {
+      if (constructTypes.get(id) === 'emphasis') emphasisIds.add(id)
+    }
+  }
+  if (!emphasisIds.size) return null
+
+  const syntaxPositions = new Set<number>()
+  for (const id of emphasisIds) {
+    const openPositions: number[] = []
+    const closePositions: number[] = []
+    model.units.forEach((unit, index) => {
+      const directId = unit.constructIds[unit.constructIds.length - 1]
+      if (directId !== id) return
+      if (unit.roles.includes('open')) openPositions.push(index)
+      if (unit.roles.includes('close')) closePositions.push(index)
+    })
+    if (!openPositions.length || !closePositions.length) return null
+    const contentPositions: number[] = []
+    model.units.forEach((unit, index) => {
+      if (unit.constructIds.includes(id) && unit.roles.includes('content')) contentPositions.push(index)
+    })
+    if (!contentPositions.length) return null
+    const contentStart = chunkInfo.start + Math.min(...contentPositions)
+    const contentEnd = chunkInfo.start + Math.max(...contentPositions) + 1
+    if (contentStart < start || contentEnd > end) return null
+    if (contentStart !== start && contentEnd !== end) continue
+    for (const position of [...openPositions, ...closePositions]) syntaxPositions.add(chunkInfo.start + position)
+  }
+
+  if (!syntaxPositions.size) return null
+  const replaceStart = Math.min(start, ...syntaxPositions)
+  const replaceEnd = Math.max(end, ...[...syntaxPositions].map((position) => position + 1))
+  let stripped = ''
+  for (let position = replaceStart; position < replaceEnd; position += 1) {
+    if (!syntaxPositions.has(position)) stripped += source[position]
+  }
+  if (!stripped) return null
+  return {
+    start: replaceStart,
+    end: replaceEnd,
+    text: `*${stripped}*`,
+    contentStart: replaceStart + 1,
+    contentEnd: replaceStart + 1 + stripped.length,
   }
 }
 
@@ -1859,6 +2008,7 @@ function tableContextAt(source: string, sourceOffset: number) {
 }
 
 function isOffsetInsideCodeFence(source: string, sourceOffset: number) {
+  pruneTransientStrikeTemplates(source)
   let openFence: ReturnType<typeof containerFenceMarkerInfo> = null
   let inYaml = false
   let inMath = false
@@ -2372,7 +2522,8 @@ function createCanonicalTypingPlugin(
         const inlineCodeShortcut = event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key === '`'
         const strikeShortcut = event.ctrlKey && !event.metaKey && !event.altKey && event.shiftKey && (event.key === '`' || event.key === '~')
         const underlineShortcut = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'u'
-        const formattingKey = ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && ['b', 'i', 'k', 'u', '`'].includes(event.key.toLowerCase())) || strikeShortcut
+        const clearFormattingShortcut = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key === '\\'
+        const formattingKey = ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && ['b', 'i', 'k', 'u', '`'].includes(event.key.toLowerCase())) || strikeShortcut || clearFormattingShortcut
         if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
           event.preventDefault()
           event.stopPropagation()
@@ -2392,11 +2543,25 @@ function createCanonicalTypingPlugin(
             || rawKinds.has(view.state.selection.$to.parent.attrs.kind)
             || isOffsetInsideRawTextBlock(source, start)
             || isOffsetInsideRawTextBlock(source, end)
-            || (!inlineCodeShortcut && inlineOpaque(view.state.selection.$from.marks()))
-            || (!inlineCodeShortcut && inlineOpaque(view.state.selection.$to.marks()))
-            || (!inlineCodeShortcut && isOffsetInsideInlineOpaque(source, start))
-            || (!inlineCodeShortcut && isOffsetInsideInlineOpaque(source, end))
+            || (!inlineCodeShortcut && !clearFormattingShortcut && inlineOpaque(view.state.selection.$from.marks()))
+            || (!inlineCodeShortcut && !clearFormattingShortcut && inlineOpaque(view.state.selection.$to.marks()))
+            || (!inlineCodeShortcut && !clearFormattingShortcut && isOffsetInsideInlineOpaque(source, start))
+            || (!inlineCodeShortcut && !clearFormattingShortcut && isOffsetInsideInlineOpaque(source, end))
             || crossesBlocks) return true
+        }
+        if (clearFormattingShortcut) {
+          event.preventDefault()
+          const source = getSource()
+          const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
+          const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+          if (start === end) return true
+          const cleared = clearableInlineFormattingRange(source, start, end)
+          if (!cleared) return true
+          replaceCanonicalRange(view, cleared.start, cleared.end, cleared.text, cleared.contentStart, true)
+          selectCanonicalRange(view, cleared.contentStart, cleared.contentEnd)
+          rememberFormattingRedo(view, cleared.contentStart, cleared.contentEnd)
+          closeFormattingHistory(view)
+          return true
         }
         if (underlineShortcut) {
           event.preventDefault()
@@ -2432,6 +2597,7 @@ function createCanonicalTypingPlugin(
           const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
           const selected = source.slice(start, end)
           if (!selected) {
+            if (replacementWouldCreateFence(source, start, end, '``')) return true
             replaceCanonicalRange(view, start, end, '``', start + 1, true)
             selectCanonicalRange(view, start + 1, start + 1)
             rememberFormattingRedo(view, start + 1, start + 1)
@@ -2577,6 +2743,7 @@ function createCanonicalTypingPlugin(
             && selectionRangeHasMark(view.state.doc, view.state.selection.from, view.state.selection.to, 'strong')
             && source.slice(Math.max(0, start - 3), start) === '***'
             && source.slice(end, end + 3) === '***'
+            && isNestedStrongEmphasisBoundaryPair(source, start, end)
           if (nestedStrongEmphasisCore) {
             const contentStart = start - 1
             replaceCanonicalRange(view, start - 3, end + 3, `**${selected}**`, contentStart, true)
@@ -2592,6 +2759,14 @@ function createCanonicalTypingPlugin(
             selectCanonicalRange(view, start, start + selected.length)
             rememberFormattingRedo(view, start, start + selected.length)
           } else {
+            const merged = hasEmphasisMark ? mergeableEmphasisRange(source, start, end) : null
+            if (merged) {
+              replaceCanonicalRange(view, merged.start, merged.end, merged.text, merged.contentStart, true)
+              selectCanonicalRange(view, merged.contentStart, merged.contentEnd)
+              rememberFormattingRedo(view, merged.contentStart, merged.contentEnd)
+              closeFormattingHistory(view)
+              return true
+            }
             if (selectionRangeFullyHasMark(view.state.doc, view.state.selection.from, view.state.selection.to, 'emphasis')) return true
             const leading = selected.match(/^\s*/)?.[0] ?? ''
             const trailing = selected.match(/\s*$/)?.[0] ?? ''
