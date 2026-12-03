@@ -1231,6 +1231,36 @@ function orderedListPrefixRemovalReplacement(source: string, prefixStart: number
   return { start: prefixStart, end: source.length, text: `${head}${transformedRest}`, caret: prefixStart }
 }
 
+function nearestListPrefixBefore(source: string, lineStart: number) {
+  const before = source.slice(0, lineStart).split('\n')
+  for (let index = before.length - 1; index >= 0; index -= 1) {
+    const match = /^( *)((?:[-+*])|(?:\d{1,9}[.)]))([\t ]+)/.exec(before[index])
+    if (!match) continue
+    let marker = match[2]
+    if (/^\d/.test(marker)) marker = marker.replace(/\d+/, (number) => String(Number(number) + 1))
+    return `${match[1]}${marker}${match[3]}`
+  }
+  return '- '
+}
+
+function transformEmptyListContinuationEnter(source: string, sourceOffset: number) {
+  const lineStart = source.lastIndexOf('\n', Math.max(0, sourceOffset - 1)) + 1
+  const nextNewline = source.indexOf('\n', sourceOffset)
+  const lineEnd = nextNewline === -1 ? source.length : nextNewline
+  const line = source.slice(lineStart, lineEnd)
+  if (!/^ +$/.test(line)) return null
+  const prefix = nearestListPrefixBefore(source, lineStart)
+  return { start: lineStart, end: lineEnd, text: prefix, caret: lineStart + prefix.length }
+}
+
+function transformEmptyListContinuationBackspace(source: string, sourceOffset: number) {
+  const lineStart = source.lastIndexOf('\n', Math.max(0, sourceOffset - 1)) + 1
+  const nextNewline = source.indexOf('\n', sourceOffset)
+  const lineEnd = nextNewline === -1 ? source.length : nextNewline
+  if (!/^ +$/.test(source.slice(lineStart, lineEnd))) return null
+  return { start: lineStart - 1, end: lineEnd, text: '', caret: lineStart - 1 }
+}
+
 function transformEmptyListItemExit(source: string, sourceOffset: number) {
   const lines = canonicalLines(source)
   const lineIndex = canonicalLineIndexAt(lines, sourceOffset)
@@ -1871,6 +1901,13 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
             }
           }
           const parentForContinuation = $from.parent
+          if (!event.shiftKey && insideListItem && parentForContinuation.attrs.kind === 'paragraph' && parentForContinuation.attrs.prefix && !parentForContinuation.textContent.trim()) {
+            const emptyContinuation = transformEmptyListContinuationEnter(source, start)
+            if (emptyContinuation) {
+              replaceCanonicalRange(view, emptyContinuation.start, emptyContinuation.end, emptyContinuation.text, emptyContinuation.caret, true)
+              return true
+            }
+          }
           if (insideListItem && parentForContinuation.attrs.kind === 'paragraph' && parentForContinuation.attrs.prefix && parentForContinuation.textContent.trim()) {
             if (event.shiftKey) {
               replaceCanonicalRange(view, start, end, `\n${parentForContinuation.attrs.prefix}`)
@@ -1887,7 +1924,8 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
             }
             const ownerMarkerBlock = ownerListItem?.firstChild
             if (ownerMarkerBlock && isSpikeListKind(ownerMarkerBlock.attrs.kind)) {
-              let ownerPrefix = ownerMarkerBlock.attrs.prefix
+              const lineStart = source.lastIndexOf('\n', Math.max(0, start - 1)) + 1
+              let ownerPrefix = nearestListPrefixBefore(source, lineStart)
               if (ownerMarkerBlock.attrs.kind === 'ordered-list-item') {
                 ownerPrefix = ownerPrefix.replace(/\d+/, (number: string) => String(Number(number) + 1))
               } else if (ownerMarkerBlock.attrs.kind === 'task-list-item') {
@@ -1972,6 +2010,13 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
 
         if (start === end && event.key === 'Backspace' && view.state.selection.empty) {
           const { $from } = view.state.selection
+          if ($from.parent.type.name === 'paragraph' && $from.parent.attrs.prefix && !$from.parent.textContent.trim()) {
+            const emptyContinuation = transformEmptyListContinuationBackspace(source, start)
+            if (emptyContinuation) {
+              replaceCanonicalRange(view, emptyContinuation.start, emptyContinuation.end, emptyContinuation.text, emptyContinuation.caret, true)
+              return true
+            }
+          }
           const prefix = $from.parent.attrs.prefix ?? ''
           if ($from.parent.type.name === 'paragraph' && prefix && view.state.selection.from === $from.start()) {
             const leadingSpaces = prefix.match(/^ */)?.[0].length ?? 0

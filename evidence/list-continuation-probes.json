@@ -1,0 +1,20 @@
+{
+  "shiftenter-empty": {
+    "source": "- abc\n  "
+  },
+  "shiftenter-enter": {
+    "source": "- abc\n- "
+  },
+  "shiftenter-type": {
+    "source": "- abc\n  x"
+  },
+  "emptycont-backspace": {
+    "source": "- ab"
+  },
+  "emptycont-enter": {
+    "source": "- abc\n- "
+  },
+  "nested-cont-enter": {
+    "source": "- parent\n  - child\n  cont\n  - x"
+  }
+}

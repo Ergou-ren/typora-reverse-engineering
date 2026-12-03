@@ -433,6 +433,26 @@ try {
   await page.waitForTimeout(300)
   await record('empty-list-item-enter-exits-list-in-hybrid-editor', (state) => state.source === '- one\n' && state.listItems === 1, await hybridState())
 
+
+  await loadFixture('empty-list-continuation-enter.md', '- abc\n  ')
+  await clickHybridEnd()
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(260)
+  await record('empty-list-continuation-enter-creates-sibling-item', (state) => state.source === '- abc\n- ', await hybridState())
+
+  await loadFixture('empty-list-continuation-backspace.md', '- abc\n  ')
+  await clickHybridEnd()
+  await page.keyboard.press('Backspace')
+  await page.waitForTimeout(260)
+  await record('empty-list-continuation-backspace-removes-continuation-line', (state) => state.source === '- abc', await hybridState())
+
+  await loadFixture('nested-list-continuation-enter.md', '- parent\n  - child\n  cont')
+  await clickHybridEnd()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(260)
+  await record('nested-list-continuation-enter-uses-nearest-list-level', (state) => state.source === '- parent\n  - child\n  cont\n  - x', await hybridState())
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)

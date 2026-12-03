@@ -17,7 +17,7 @@ Machine-readable output: `evidence/editing-feel-matrix.json`.
 
 ## First baseline
 
-Current baseline: **54/54 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
+Current baseline: **57/57 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
 
 Passing coverage:
 
@@ -51,7 +51,7 @@ Remaining limitation: pairing is intentionally conservative and context-dependen
 
 ## Implementation milestone — expanded R04/R05/R06 coverage
 
-The matrix now covers 54 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, interactive code/math fence creation, hidden-delimiter deletion, typed table creation, irregular-table projection/materialization, backward table navigation, soft line breaks in paragraphs/lists/quotes, structural undo boundaries, deletion caret restoration, emoji/subscript/superscript transformation, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
+The matrix now covers 57 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, interactive code/math fence creation, hidden-delimiter deletion, typed table creation, irregular-table projection/materialization, backward table navigation, soft line breaks in paragraphs/lists/quotes, structural undo boundaries, deletion caret restoration, emoji/subscript/superscript transformation, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
 
 Implemented fixes driven by the matrix:
 
@@ -91,6 +91,10 @@ Current scope: grouping is limited to adjacent plain paragraph lines without lea
 
 ## Implementation milestone — hybrid list-structure compatibility cases
 
-The compatibility matrix now also exercises list structural editing in the real Markdown-module hybrid editor rather than only in the standalone token spike: Tab indents a list item, Shift+Tab outdents it, Enter in an ordered list renumbers following items, and Enter on an empty list item exits the list. Current matrix baseline: **54/54 pass**.
+The compatibility matrix now also exercises list structural editing in the real Markdown-module hybrid editor rather than only in the standalone token spike: Tab indents a list item, Shift+Tab outdents it, Enter in an ordered list renumbers following items, and Enter on an empty list item exits the list. Current matrix baseline: **57/57 pass**.
 
 Testing note: because `hybridState()` intentionally measures through source mode and then returns to hybrid, it can move browser focus out of the hybrid editor. Multi-step keyboard cases must explicitly refocus the hybrid editor after each matrix measurement; this is a test harness rule, not an application behavior change.
+
+## Implementation milestone — list continuation editing
+
+Typora probes in `evidence/list-continuation-probes.json` show three list-continuation behaviors now implemented in the clone: Enter on an empty indented continuation replaces it with a sibling list item; Backspace on that empty continuation removes the continuation line; Enter in a nested continuation creates the new item at the nearest preceding list-marker indentation rather than always using the owning root item. Current matrix baseline: **57/57 pass**.

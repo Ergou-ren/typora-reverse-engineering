@@ -1294,5 +1294,77 @@
       "virtualTableCells": 0,
       "overflowTableCells": 0
     }
+  },
+  {
+    "id": "empty-list-continuation-enter-creates-sibling-item",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "- abc\n- ",
+      "text": "abc",
+      "headings": 0,
+      "listItems": 2,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "empty-list-continuation-backspace-removes-continuation-line",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "- abc",
+      "text": "abc",
+      "headings": 0,
+      "listItems": 1,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "nested-list-continuation-enter-uses-nearest-list-level",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "- parent\n  - child\n  cont\n  - x",
+      "text": "parentchildcontx",
+      "headings": 0,
+      "listItems": 3,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
   }
 ]

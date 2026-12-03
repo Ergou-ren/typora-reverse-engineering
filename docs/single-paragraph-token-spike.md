@@ -167,7 +167,7 @@ Remaining limitations: malformed unclosed fences and full CommonMark container i
 
 List grouping no longer treats a blank line as an automatic list terminator. Loose list items separated by an empty line remain in the same canonical list structure, and an indented continuation paragraph after that blank line can still belong to the owning item. Fenced-code grouping also uses open-fence state rather than single-newline adjacency, so blank lines inside fenced code blocks remain inside the same `codeBlock` both at top level and inside list items. Matrix coverage verifies exact serialization for loose-list continuation, blank lines in list-owned fenced code, and blank lines in top-level fenced code.
 
-Remaining limitations: blank continuation lines themselves do not yet have dedicated editing behavior; full CommonMark loose/tight rendering semantics and container indentation remain future work. Typora probes show ordinary blank separators outside raw blocks are not editable cursor lines, so the suffix-based separator representation is intentional rather than a compatibility defect.
+Empty continuation lines now have dedicated Enter/Backspace behavior, and nested continuation Enter uses the nearest preceding list-marker indentation. Remaining limitations: full CommonMark loose/tight rendering semantics and container indentation remain future work. Typora probes show ordinary blank separators outside raw blocks are not editable cursor lines, so the suffix-based separator representation is intentional rather than a compatibility defect.
 
 ## Indented quote-in-list milestone
 
