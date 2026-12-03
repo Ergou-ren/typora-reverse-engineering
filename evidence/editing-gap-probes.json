@@ -1,0 +1,23 @@
+{
+  "shift-enter-plain": {
+    "source": "abc\ndef"
+  },
+  "enter-plain-control": {
+    "source": "abc\n\ndef"
+  },
+  "shift-enter-twice": {
+    "source": "abc\nd\ne"
+  },
+  "heading-enter-control": {
+    "source": "# text\n\n"
+  },
+  "undo-heading-enter": {
+    "source": "# text"
+  },
+  "undo-enter-created-paragraph": {
+    "source": "abc\n\n"
+  },
+  "undo-deletion-caret-restore": {
+    "source": "abcyx"
+  }
+}

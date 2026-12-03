@@ -3,7 +3,7 @@ import { EditorState, Plugin, TextSelection } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet, EditorView } from '@milkdown/kit/prose/view'
 import { keymap } from '@milkdown/kit/prose/keymap'
 import { baseKeymap } from '@milkdown/kit/prose/commands'
-import { history, redo, undo } from '@milkdown/kit/prose/history'
+import { closeHistory, history, redo, undo } from '@milkdown/kit/prose/history'
 import { InlineTokenModel } from './inlineTokenModel'
 
 type ImageResolutionState = 'resolved' | 'missing' | 'unresolved' | 'external'
@@ -519,7 +519,7 @@ function splitSpikeLineBlocks(markdown: string) {
     lineIndex += 1
   }
 
-  if (/\n\n$/.test(markdown)) blocks.push({ source: '', suffix: '' })
+  if (markdown.endsWith('\n')) blocks.push({ source: '', suffix: '' })
   return blocks.length ? blocks : [{ source: '', suffix: '' }]
 }
 
@@ -1432,7 +1432,7 @@ function transformTableAt(source: string, sourceOffset: number, command: TableCo
 }
 
 function createCanonicalTypingPlugin(getSource: () => string, setSource: (source: string) => void) {
-  const replaceCanonicalRange = (view: EditorView, start: number, end: number, text: string, caretOverride?: number) => {
+  const replaceCanonicalRange = (view: EditorView, start: number, end: number, text: string, caretOverride?: number, closeHistoryBefore = false) => {
     const source = getSource()
     const nextSource = `${source.slice(0, start)}${text}${source.slice(end)}`
     setSource(nextSource)
@@ -1440,6 +1440,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
     const nextDoc = spikeDocumentFromMarkdown(nextSource)
     const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, nextDoc.content)
     tr.setMeta('canonical-input', true)
+    if (closeHistoryBefore) closeHistory(tr)
     const caret = positionFromSourceOffset(tr.doc, caretOverride ?? start + text.length)
     tr.setSelection(TextSelection.create(tr.doc, Math.max(1, Math.min(caret, tr.doc.content.size - 1))))
     view.dispatch(tr)
@@ -1498,11 +1499,12 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           setSource(nextSource)
           const tr = view.state.tr.insertText(inputText, from, to)
           tr.setMeta('canonical-input', true)
+          if (start > 0 && source[start - 1] === '\n') closeHistory(tr)
           view.dispatch(tr)
           return true
         }
 
-        replaceCanonicalRange(view, start, end, inputText)
+        replaceCanonicalRange(view, start, end, inputText, undefined, start > 0 && source[start - 1] === '\n')
         return true
       },
       handlePaste(view, event) {
@@ -1720,14 +1722,19 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
                   return true
                 }
               }
-              replaceCanonicalRange(view, start, end, insertion)
+              replaceCanonicalRange(view, start, end, insertion, undefined, true)
               return true
             }
           }
 
           if ($from.parent.attrs.kind === 'code-line' || $from.parent.attrs.kind === 'math-line' || $from.parent.attrs.kind === 'yaml-line') {
             const lineIndent = $from.parent.textContent.match(/^ */)?.[0] ?? ''
-            replaceCanonicalRange(view, start, end, `\n${lineIndent}`)
+            replaceCanonicalRange(view, start, end, `\n${lineIndent}`, undefined, true)
+            return true
+          }
+
+          if (event.shiftKey) {
+            replaceCanonicalRange(view, start, end, '\n', undefined, true)
             return true
           }
 
@@ -1754,7 +1761,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
               return true
             }
           }
-          replaceCanonicalRange(view, start, end, insertion)
+          replaceCanonicalRange(view, start, end, insertion, undefined, true)
           return true
         }
 
@@ -1813,6 +1820,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           }
         }
 
+        if (view.state.selection.empty) selectCanonicalRange(view, start, start)
         replaceCanonicalRange(view, start, end, '')
         return true
       },

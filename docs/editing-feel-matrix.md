@@ -17,7 +17,7 @@ Machine-readable output: `evidence/editing-feel-matrix.json`.
 
 ## First baseline
 
-Current baseline: **34/34 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
+Current baseline: **38/38 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
 
 Passing coverage:
 
@@ -45,13 +45,13 @@ The first draft of the matrix accidentally read source mode before measuring hyb
 
 ## Implementation milestone — bracket/paren auto-pairing
 
-The token-authoritative editor now implements the default-profile R04 pairing behavior for square brackets and parentheses in non-raw-text contexts. Typing an opener inserts the pair and places the caret inside; typing the matching closer over an existing closer moves past it without duplicating source characters. Raw code/math lines are excluded. The compatibility matrix now passes **34/34** current cases.
+The token-authoritative editor now implements the default-profile R04 pairing behavior for square brackets and parentheses in non-raw-text contexts. Typing an opener inserts the pair and places the caret inside; typing the matching closer over an existing closer moves past it without duplicating source characters. Raw code/math lines are excluded. The compatibility matrix now passes **38/38** current cases.
 
 Remaining limitation: pairing is intentionally conservative and context-dependent only at block granularity. Selection wrapping and empty-pair deletion now have executable baseline coverage; exact Typora caret/selection restoration after wrapping, pairing before punctuation/word characters, escaped closers, and inline-code-span behavior still need additional probes and matrix rows.
 
 ## Implementation milestone — expanded R04/R05/R06 coverage
 
-The matrix now covers 34 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, interactive code/math fence creation, hidden-delimiter deletion, emoji/subscript/superscript transformation, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
+The matrix now covers 38 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, interactive code/math fence creation, hidden-delimiter deletion, soft line breaks, structural undo boundaries, deletion caret restoration, emoji/subscript/superscript transformation, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
 
 Implemented fixes driven by the matrix:
 
@@ -62,3 +62,15 @@ Implemented fixes driven by the matrix:
 5. Blank lines inside fenced code, display-math, and YAML raw blocks are editable empty leaf lines, so interactive fence creation can place the caret in the content area instead of inside the closing fence marker.
 
 Remaining known gaps: YAML closing `...` is not yet supported, front matter is only recognized at document start, YAML editing does not yet have schema-specific validation/highlighting, and broader structural undo/caret restoration matrices remain open.
+
+## Implementation milestone — softbreak and structural undo probes
+
+Typora probes in `experiments/run_editing_gap_probes.py` / `evidence/editing-gap-probes.json` established four additional behaviors:
+
+1. `Shift+Enter` in a plain paragraph serializes a single newline (`abc\ndef`), unlike Enter's blank-line paragraph boundary (`abc\n\ndef`).
+2. Undoing the Enter that converts `# text` to a heading restores the pre-Enter literal line `# text`, so structural Enter is a separate undo boundary from prior typing.
+3. After Enter creates a following paragraph and text is typed there, one undo removes the text first while leaving the created paragraph boundary.
+4. After undoing deletion of a trailing character, the caret is restored before the restored character; typing `y` in the probe produced `abcyx`, not `abcxy`.
+
+The clone now implements these behaviors. Trailing single newlines have a terminal editable empty leaf position so `Shift+Enter` at document end can receive following text. Structural Enter transactions close the prior typing history group, first input at a line start starts a new group, and deletion transactions seed the pre-deletion selection bookmark at the deletion boundary so undo caret restoration matches the probe.
+

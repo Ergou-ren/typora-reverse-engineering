@@ -67,7 +67,7 @@
   {
     "id": "paste-setext-headings",
     "serialized": "Title\n=====\n\nSub\n---\n\nplain\n\n---\n",
-    "position": "24",
+    "position": "26",
     "listGroups": 0,
     "tables": 0,
     "codeBlocks": 0,
@@ -1151,9 +1151,9 @@
   {
     "id": "enter-on-empty-list-item-exits-list",
     "listItems": 1,
-    "paragraphs": 0,
+    "paragraphs": 1,
     "serialized": "- one\n",
-    "position": "6",
+    "position": "10",
     "listGroups": 1,
     "tables": 0,
     "codeBlocks": 0,
