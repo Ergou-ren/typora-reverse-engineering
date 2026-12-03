@@ -1,0 +1,27 @@
+{
+  "plain-control": {
+    "source": "**abc\ndef**",
+    "copied": "abc\ndef"
+  },
+  "quote-strong-softbreak": {
+    "source": "> **abc\n> def**",
+    "copied": "abc\ndef"
+  },
+  "list-strong-softbreak": {
+    "source": "- **abc\n  def**",
+    "copied": "abc\ndef"
+  },
+  "nested-quote-link-softbreak": {
+    "source": ">> [ab\n>> cd](https://example.com)",
+    "copied": "ab\ncd"
+  },
+  "table-cell-shiftenter-typed": {
+    "source": "| A |\n| --- |\n| x**ab<br />cd** |",
+    "note": "Typed **ab, Shift+Enter, cd** at the end of the body cell in Typora."
+  },
+  "table-cell-strong-across-br-copy": {
+    "source": "| A |\n| --- |\n| x**ab<br />cd** |",
+    "copied": "xab<br />cd",
+    "note": "Copy as Plain Text omitted the strong delimiters, showing the inline construct parses across the br marker; Typora copies the br marker literally."
+  }
+}

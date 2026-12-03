@@ -106,6 +106,19 @@ describe('spike document block structure', () => {
     expect(serializeSpikeDocument(doc)).toBe(markdown)
   })
 
+  it('parses strong across a table-cell br softbreak marker', () => {
+    const markdown = '| A |\n| --- |\n| x**ab<br />cd** |'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+    const strongText: string[] = []
+    doc.descendants((node) => {
+      if (node.isText && node.marks.some((mark) => mark.type.name === 'strong')) strongText.push(node.text ?? '')
+      return true
+    })
+    expect(strongText.join('')).toBe('ab<br />cd')
+  })
+
   it('parses consecutive quote markers as one nested quote prefix', () => {
     const markdown = '>> nested quote'
     const doc = spikeDocumentFromMarkdown(markdown)
@@ -135,6 +148,32 @@ describe('spike document block structure', () => {
       return true
     })
     expect(sawQuote).toBe(true)
+  })
+
+  it('spans inline strong across quote softbreak lines', () => {
+    const markdown = '> **abc\n> def**'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+    const strongText: string[] = []
+    doc.descendants((node) => {
+      if (node.isText && node.marks.some((mark) => mark.type.name === 'strong')) strongText.push(node.text ?? '')
+      return true
+    })
+    expect(strongText).toEqual(['abc', 'def'])
+  })
+
+  it('spans inline strong from a list item into an indented continuation', () => {
+    const markdown = '- **abc\n  def**'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+    const strongText: string[] = []
+    doc.descendants((node) => {
+      if (node.isText && node.marks.some((mark) => mark.type.name === 'strong')) strongText.push(node.text ?? '')
+      return true
+    })
+    expect(strongText).toEqual(['abc', 'def'])
   })
 
   it('preserves an empty indented quote marker inside a list item', () => {

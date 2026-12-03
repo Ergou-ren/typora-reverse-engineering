@@ -1,0 +1,8 @@
+{
+  "empty-after-nonempty-enter-type": {
+    "source": "- parent\n  > quote\n  >\n  > x"
+  },
+  "empty-after-nonempty-backspace-type": {
+    "source": "- parent\n  > quotx"
+  }
+}

@@ -17,7 +17,7 @@ Machine-readable output: `evidence/editing-feel-matrix.json`.
 
 ## First baseline
 
-Current baseline: **72/72 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
+Current baseline: **79/79 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
 
 Passing coverage:
 
@@ -51,7 +51,7 @@ Remaining limitation: pairing is intentionally conservative and context-dependen
 
 ## Implementation milestone — expanded R04/R05/R06 coverage
 
-The matrix now covers 72 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, interactive code/math fence creation, hidden-delimiter deletion, typed table creation, irregular-table projection/materialization, backward table navigation, soft line breaks in paragraphs/lists/quotes, structural undo boundaries, deletion caret restoration, emoji/subscript/superscript transformation, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
+The matrix now covers 79 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, interactive code/math fence creation, hidden-delimiter deletion, typed table creation, irregular-table projection/materialization, backward table navigation, soft line breaks in paragraphs/lists/quotes, structural undo boundaries, deletion caret restoration, emoji/subscript/superscript transformation, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
 
 Implemented fixes driven by the matrix:
 
@@ -99,6 +99,15 @@ Testing note: because `hybridState()` intentionally measures through source mode
 
 Typora probes in `evidence/list-continuation-probes.json` show three list-continuation behaviors now implemented in the clone: Enter on an empty indented continuation replaces it with a sibling list item; Backspace on that empty continuation removes the continuation line; Enter in a nested continuation creates the new item at the nearest preceding list-marker indentation rather than always using the owning root item. Current matrix baseline: **61/61 pass**.
 
+
+
+## Implementation milestone — container softbreak inline parsing
+
+Typora probes in `evidence/container-softbreak-probes.json` show that inline strong/link constructs can span softbreak lines inside quotes and list continuations. The clone now groups same-prefix quote lines and list-item continuation lines for inline tokenization while keeping physical newlines in canonical block suffixes. Matrix and unit tests verify exact serialization plus strong marks across `> **abc / > def**` and `- **abc / indented continuation`.
+
+Typora table probing shows Shift+Enter inside a table cell serializes `<br />` rather than a physical newline. The clone now implements that transformation; because the cell remains one canonical table line, inline strong can span the `<br />` marker. Current matrix baseline: **79/79 pass**.
+
+Review hardening in the same stage: ordered-list renumbering now skips fenced-code regions instead of terminating or renumbering literal numeric code lines, nearest-list scanning ignores YAML front matter scalar content, matrix failure exits nonzero, and the desktop runner uses randomized CDP ports plus temporary-profile cleanup. Empty list-quote Backspace after a nonempty quote now follows the Typora-observable continuation model: it deletes the empty quote line and returns the caret to the previous quote text end.
 
 ## Implementation milestone — quote boundary and regression hardening
 

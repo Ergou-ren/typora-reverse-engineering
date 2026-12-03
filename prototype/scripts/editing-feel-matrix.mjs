@@ -518,6 +518,28 @@ try {
   await record('second-enter-on-empty-quote-exits-after-quote-block', (state) => state.source === '> abc\n>\nx', await hybridState())
 
 
+  await loadFixture('ordered-renumber-skips-fenced-literal.md', '- parent\n  1. abc\n    \n  ```\n  2. literal\n  ```\n  2. next')
+  await clickHybridEnd()
+  for (let index = 0; index < 4; index += 1) await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x', { delay: 35 })
+  await record('ordered-empty-continuation-renumber-skips-fenced-literal', (state) => state.source === '- parent\n  1. abc\n  2. x\n  ```\n  2. literal\n  ```\n  3. next', await hybridState())
+
+  await loadFixture('yaml-scalar-does-not-disable-list-scan.md', '---\nvalue: |\n  ```\n---\n1. abc\n  cont')
+  await clickHybridEnd()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x', { delay: 35 })
+  await record('yaml-scalar-backticks-do-not-own-continuation-enter', (state) => state.source === '---\nvalue: |\n  ```\n---\n1. abc\n  cont\n2. x', await hybridState())
+
+  await loadFixture('mixed-nested-ordered-renumber.md', '- parent\n  1. abc\n    cont\n  2. next')
+  await clickHybridEnd()
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x', { delay: 35 })
+  await record('mixed-nested-ordered-continuation-renumbers-following-items', (state) => state.source === '- parent\n  1. abc\n    cont\n  2. x\n  3. next', await hybridState())
+
   await loadFixture('multiline-quote-enter.md', '> first\n> second')
   await clickHybridEnd()
   await page.keyboard.press('Enter')
@@ -545,11 +567,34 @@ try {
   await page.keyboard.press('Backspace')
   await record('empty-list-quote-backspace-removes-marker-preserving-indent', (state) => state.source === '- parent\n  ', await hybridState())
 
+
+  await loadFixture('quote-softbreak-inline.md', '> **abc\n> def**')
+  await record('quote-softbreak-spans-inline-strong', (state) => state.source === '> **abc\n> def**' && state.strong >= 1, await hybridState())
+
+  await loadFixture('list-softbreak-inline.md', '- **abc\n  def**')
+  await record('list-continuation-softbreak-spans-inline-strong', (state) => state.source === '- **abc\n  def**' && state.strong >= 1, await hybridState())
+
+  await loadFixture('table-shift-enter-inline.md', '| A |\n| --- |\n| x |')
+  await clickHybridEnd()
+  await page.keyboard.type('**ab', { delay: 35 })
+  await page.keyboard.press('Shift+Enter')
+  await page.keyboard.type('cd**', { delay: 35 })
+  await record('table-shiftenter-inserts-br-and-preserves-inline-strong', (state) => state.source === '| A |\n| --- |\n| x**ab<br />cd** |' && state.strong >= 1, await hybridState())
+
+  await loadFixture('empty-list-quote-after-content-backspace.md', '- parent\n  > quote\n  > ')
+  await clickHybridEnd()
+  await page.keyboard.press('Backspace')
+  await page.keyboard.type('x', { delay: 35 })
+  await record('empty-list-quote-after-content-backspace-returns-to-previous-quote-end', (state) => state.source === '- parent\n  > quotex', await hybridState())
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)
   console.log(`editing-feel matrix: ${results.length - failed.length}/${results.length} pass`)
-  if (failed.length) console.log(`failing: ${failed.map((result) => result.id).join(', ')}`)
+  if (failed.length) {
+    console.log(`failing: ${failed.map((result) => result.id).join(', ')}`)
+    process.exitCode = 1
+  }
 } finally {
   await browser.close()
   await server.close()

@@ -549,7 +549,7 @@ function continuationIndent(node: ProseMirrorNode) {
   if (node.attrs.kind === 'quote') return node.attrs.indent ?? 0
   if (node.attrs.kind === 'code-fence') return node.attrs.prefix.match(/^ +/)?.[0].length ?? 0
   if (node.attrs.kind !== 'paragraph' && node.attrs.kind !== 'code-line') return 0
-  return node.textContent.match(/^ +/)?.[0].length ?? 0
+  return (node.attrs.indent ?? 0) || node.textContent.match(/^ +/)?.[0].length || 0
 }
 
 function hasUnclosedCodeFence(nodes: ProseMirrorNode[]) {
@@ -584,6 +584,12 @@ function listContinuationNode(node: ProseMirrorNode, index: number, referenceDes
 function continuationNodeFromParagraph(node: ProseMirrorNode, index: number, referenceDestinations?: ReadonlyMap<string, string>) {
   const raw = node.textContent
   const spaces = raw.match(/^ +/)?.[0] ?? ''
+  if (!spaces && (node.attrs.indent ?? 0) > 0) {
+    return spikeSchema.nodes.paragraph.create(
+      { ...node.attrs, prefix: ' '.repeat(node.attrs.indent) },
+      node.content,
+    )
+  }
   return spikeSchema.nodes.paragraph.create(
     { ...node.attrs, prefix: spaces },
     inlineNodesFromMarkdown(raw.slice(spaces.length), `continuation-${index}-`, referenceDestinations),
@@ -749,6 +755,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
   const blocks = splitSpikeLineBlocks(markdown)
   const tableLineIndexes = tableLineIndexesFromSources(blocks.map((lineBlock) => lineBlock.source))
   const softInlineNodes = new Map<number, ProseMirrorNode[]>()
+  const softLineIndents = new Map<number, number>()
   const eligibleSoftLine = (index: number) => {
     const lineBlock = blocks[index]
     if (!lineBlock || !lineBlock.source.trim() || /^ /.test(lineBlock.source)) return false
@@ -769,6 +776,59 @@ export function spikeDocumentFromMarkdown(markdown: string) {
     )
     groups.forEach((nodes, groupIndex) => softInlineNodes.set(index + groupIndex, nodes))
     index = end
+  }
+
+  for (let index = 0; index < blocks.length; index += 1) {
+    if (softInlineNodes.has(index)) continue
+    const firstBlock = parseSpikeBlockSource(blocks[index].source)
+    const contents: string[] = []
+    const indents: number[] = []
+    if (firstBlock.kind === 'quote' && firstBlock.content.trim()) {
+      contents.push(firstBlock.content)
+      indents.push(0)
+      let end = index
+      while (blocks[end].suffix === '\n') {
+        const next = blocks[end + 1]
+        if (!next) break
+        const nextBlock = parseSpikeBlockSource(next.source)
+        if (nextBlock.kind !== 'quote' || nextBlock.prefix !== firstBlock.prefix || !nextBlock.content.trim()) break
+        end += 1
+        contents.push(nextBlock.content)
+        indents.push(0)
+      }
+      if (end === index) continue
+      const groups = inlineNodeGroupsFromSoftMarkdownLines(contents, `p${index}-`, referenceDestinations)
+      groups.forEach((nodes, groupIndex) => softInlineNodes.set(index + groupIndex, nodes))
+      index = end
+      continue
+    }
+
+    if (isSpikeListKind(firstBlock.kind) && firstBlock.content.trim() && blocks[index].suffix === '\n') {
+      const continuationIndentWidth = firstBlock.indent + 2
+      const next = blocks[index + 1]
+      if (!next || parseSpikeBlockSource(next.source).kind !== 'paragraph') continue
+      const nextSpaces = next.source.match(/^ */)?.[0].length ?? 0
+      if (nextSpaces < continuationIndentWidth || !next.source.trim()) continue
+      contents.push(firstBlock.content)
+      indents.push(0)
+      let end = index
+      while (blocks[end].suffix === '\n') {
+        const continuation = blocks[end + 1]
+        if (!continuation || parseSpikeBlockSource(continuation.source).kind !== 'paragraph') break
+        const spaces = continuation.source.match(/^ */)?.[0].length ?? 0
+        if (spaces < continuationIndentWidth || !continuation.source.trim()) break
+        end += 1
+        contents.push(continuation.source.slice(spaces))
+        indents.push(spaces)
+      }
+      if (end === index) continue
+      const groups = inlineNodeGroupsFromSoftMarkdownLines(contents, `p${index}-`, referenceDestinations)
+      groups.forEach((nodes, groupIndex) => {
+        softInlineNodes.set(index + groupIndex, nodes)
+        softLineIndents.set(index + groupIndex, indents[groupIndex])
+      })
+      index = end
+    }
   }
   let inFence = false
   let inMath = false
@@ -858,13 +918,13 @@ export function spikeDocumentFromMarkdown(markdown: string) {
         level: block.level,
         suffix: lineBlock.suffix,
         marker: block.marker,
-        indent: block.indent,
+        indent: softLineIndents.get(index) ?? block.indent,
         softBefore: block.kind === 'paragraph' && isSoftParagraphLine(previousLine) && previousLine?.suffix === '\n',
         softAfter: block.kind === 'paragraph' && lineBlock.suffix === '\n' && isSoftParagraphLine(nextLine),
       },
       block.kind === 'table-separator'
         ? inlineNodesFromTableRow(block.content, `p${index}-`, referenceDestinations)
-        : block.kind === 'paragraph' && softInlineNodes.has(index)
+        : softInlineNodes.has(index)
           ? softInlineNodes.get(index)
           : inlineNodesFromMarkdown(block.content, `p${index}-`, referenceDestinations),
     )
@@ -1159,8 +1219,20 @@ function renumberOrderedRest(rest: string, indent: number, startingNumber: numbe
   let expected = startingNumber
   let transformedRest = ''
   let cursor = 0
+  let inFence = false
 
   for (const line of lines) {
+    const lineIndent = line.text.match(/^ */)?.[0].length ?? 0
+    const fence = /^\s*(`{3,}|~{3,})/.test(line.text)
+    if (inFence) {
+      if (fence) inFence = false
+      continue
+    }
+    if (fence && lineIndent >= indent) {
+      inFence = true
+      continue
+    }
+
     const match = /^( *)(\d{1,9})([.)][\t ]+)(.*)$/.exec(line.text)
     if (match && match[1].length === indent) {
       transformedRest += rest.slice(cursor, line.start)
@@ -1171,7 +1243,6 @@ function renumberOrderedRest(rest: string, indent: number, startingNumber: numbe
     }
 
     if (!line.text.trim()) continue
-    const lineIndent = line.text.match(/^ */)?.[0].length ?? 0
     if (lineIndent > indent) continue
     break
   }
@@ -1234,8 +1305,21 @@ function orderedListPrefixRemovalReplacement(source: string, prefixStart: number
 function nearestListPrefixBefore(source: string, lineStart: number) {
   const before = source.slice(0, lineStart).split('\n')
   let inFence = false
+  const hasYamlFrontMatter = before[0] === '---' && before.slice(1).includes('---')
+  let inYaml = false
+  let isFirstLine = true
   const listBlocks: Array<ReturnType<typeof parseSpikeBlockSource>> = []
   for (const line of before) {
+    if (hasYamlFrontMatter && isFirstLine && line === '---') {
+      inYaml = true
+      isFirstLine = false
+      continue
+    }
+    isFirstLine = false
+    if (inYaml) {
+      if (line === '---') inYaml = false
+      continue
+    }
     if (/^\s*(`{3,}|~{3,})/.test(line)) {
       inFence = !inFence
       continue
@@ -1839,6 +1923,10 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           const source = getSource()
           const sourceOffset = sourceOffsetFromPosition(view.state.doc, view.state.selection.from)
           const tableContext = tableContextAt(source, sourceOffset)
+          if (tableContext && event.shiftKey) {
+            replaceCanonicalRange(view, sourceOffset, sourceOffset, '<br />', sourceOffset + '<br />'.length, true)
+            return true
+          }
           if (tableContext) {
             const currentRowOrder = tableContext.rowIndexes.indexOf(tableContext.lineIndex)
             if (currentRowOrder < tableContext.rowIndexes.length - 1) {
@@ -2050,7 +2138,22 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
             const lineStart = source.lastIndexOf('\n', Math.max(0, start - 1)) + 1
             const nextNewline = source.indexOf('\n', start)
             const lineEnd = nextNewline === -1 ? source.length : nextNewline
-            const leadingSpaces = ($from.parent.attrs.prefix ?? '').match(/^ */)?.[0] ?? ''
+            const prefix = $from.parent.attrs.prefix ?? ''
+            const previousEnd = lineStart - 1
+            const previousStart = lineStart > 0 ? source.lastIndexOf('\n', Math.max(0, previousEnd - 1)) + 1 : 0
+            const previousBlock = lineStart > 0 ? parseSpikeBlockSource(source.slice(previousStart, previousEnd)) : null
+            let insideListItem = false
+            for (let depth = $from.depth; depth > 0; depth -= 1) {
+              if ($from.node(depth).type.name === 'listItem') {
+                insideListItem = true
+                break
+              }
+            }
+            if (insideListItem && previousBlock?.kind === 'quote' && previousBlock.prefix === prefix && Boolean(previousBlock.content.trim())) {
+              replaceCanonicalRange(view, previousEnd, lineEnd, '', previousEnd, true)
+              return true
+            }
+            const leadingSpaces = prefix.match(/^ */)?.[0] ?? ''
             replaceCanonicalRange(view, lineStart, lineEnd, leadingSpaces, lineStart + leadingSpaces.length, true)
             return true
           }

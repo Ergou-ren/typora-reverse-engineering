@@ -55,6 +55,9 @@ export function TokenHybridEditor({
       onMarkdownChangeRef.current(snapshot.serialized)
     })
     viewRef.current = view
+    if (import.meta.env.DEV) {
+      ;(window as unknown as { __markdownHybridView?: SpikeEditorController }).__markdownHybridView = view
+    }
     const refreshImages = () => {
       if (hostRef.current) refreshImageResourceDom(hostRef.current)
     }
@@ -64,6 +67,7 @@ export function TokenHybridEditor({
     return () => {
       unsubscribeImages()
       viewRef.current = null
+      delete (window as unknown as { __markdownHybridView?: SpikeEditorController }).__markdownHybridView
       view.destroy()
     }
   }, [])

@@ -1,12 +1,12 @@
 import { spawn } from 'node:child_process'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createServer } from 'vite'
 import electronPath from 'electron'
 import { chromium } from 'playwright-core'
 
-const debugPort = 9333
+const debugPort = 9333 + Math.floor(Math.random() * 500)
 const workspace = mkdtempSync(path.join(os.tmpdir(), 'workbench-editor-e2e-'))
 const userDataDir = mkdtempSync(path.join(os.tmpdir(), 'workbench-editor-profile-'))
 const markdownPath = path.join(workspace, 'editor.md')
@@ -128,9 +128,38 @@ try {
   await page.keyboard.type('x')
   assertEqual(await readSource(), '- parent\n  > quote\n  >\n  > x', 'list quote Enter preserves indented quote shape')
 
+
+  await load('- parent\n  > quote\n  > ')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.atEnd(view.state.doc)))
+    view.focus()
+  })
+  await page.keyboard.press('Backspace')
+  await page.keyboard.type('x')
+  assertEqual(await readSource(), '- parent\n  > quotex', 'empty list quote Backspace returns to previous quote end')
+
+  await load('> **abc\n> def**')
+  if (await hybrid.locator('strong').count() < 1) throw new Error('quote softbreak inline strong did not render')
+  console.log('desktop editor: quote softbreak spans inline strong')
+
+  await load('- **abc\n  def**')
+  if (await hybrid.locator('strong').count() < 1) throw new Error('list softbreak inline strong did not render')
+  console.log('desktop editor: list softbreak spans inline strong')
+
+  await load('| A |\n| --- |\n| x |')
+  await focusEnd()
+  await page.keyboard.type('**ab')
+  await page.keyboard.press('Shift+Enter')
+  await page.keyboard.type('cd**')
+  assertEqual(await readSource(), '| A |\n| --- |\n| x**ab<br />cd** |', 'table Shift+Enter inserts br preserving inline strong')
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})
-  electron.kill()
+  electron.kill('SIGKILL')
   await server.close()
+  rmSync(workspace, { recursive: true, force: true })
+  rmSync(userDataDir, { recursive: true, force: true })
 }
