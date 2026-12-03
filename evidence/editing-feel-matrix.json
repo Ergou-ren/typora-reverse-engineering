@@ -1366,5 +1366,101 @@
       "virtualTableCells": 0,
       "overflowTableCells": 0
     }
+  },
+  {
+    "id": "quote-enter-creates-empty-quote-line-and-new-quote-item",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "> abc\n>\n> x",
+      "text": "abcx",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 3,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "empty-quote-enter-exits-quote",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "",
+      "text": "",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "nested-quote-enter-preserves-nested-prefix",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": ">> child\n>>\n>> x",
+      "text": "childx",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 3,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "quote-start-backspace-removes-quote-marker",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abc",
+      "text": "abc",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
   }
 ]

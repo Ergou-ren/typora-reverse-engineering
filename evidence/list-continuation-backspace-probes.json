@@ -1,0 +1,14 @@
+{
+  "control-noop": {
+    "source": "- abc"
+  },
+  "type-after-end": {
+    "source": "- abcx"
+  },
+  "backspace-type": {
+    "source": "- abx"
+  },
+  "backspace2-type": {
+    "source": "- ax"
+  }
+}

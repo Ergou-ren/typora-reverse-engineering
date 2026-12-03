@@ -1,0 +1,17 @@
+{
+  "enter-type": {
+    "source": "> abc\n>\n> x"
+  },
+  "empty-enter": {
+    "source": ""
+  },
+  "shiftenter-type": {
+    "source": "> abc\n> x"
+  },
+  "start-backspace": {
+    "source": "abc"
+  },
+  "nested-load-end": {
+    "source": ">> child\n>>\n>> x"
+  }
+}

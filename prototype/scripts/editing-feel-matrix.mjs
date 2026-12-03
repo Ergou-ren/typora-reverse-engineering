@@ -453,6 +453,30 @@ try {
   await page.waitForTimeout(260)
   await record('nested-list-continuation-enter-uses-nearest-list-level', (state) => state.source === '- parent\n  - child\n  cont\n  - x', await hybridState())
 
+
+  await loadFixture('quote-enter.md', '> abc')
+  await clickHybridEnd()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x', { delay: 35 })
+  await record('quote-enter-creates-empty-quote-line-and-new-quote-item', (state) => state.source === '> abc\n>\n> x', await hybridState())
+
+  await loadFixture('empty-quote-enter.md', '> ')
+  await clickHybridEnd()
+  await page.keyboard.press('Enter')
+  await record('empty-quote-enter-exits-quote', (state) => state.source === '', await hybridState())
+
+  await loadFixture('nested-quote-enter.md', '>> child')
+  await clickHybridEnd()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x', { delay: 35 })
+  await record('nested-quote-enter-preserves-nested-prefix', (state) => state.source === '>> child\n>>\n>> x', await hybridState())
+
+  await loadFixture('quote-start-backspace.md', '> abc')
+  await hybridEditor().click()
+  await page.keyboard.press(`${modKey}+ArrowUp`)
+  await page.keyboard.press('Backspace')
+  await record('quote-start-backspace-removes-quote-marker', (state) => state.source === 'abc', await hybridState())
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)

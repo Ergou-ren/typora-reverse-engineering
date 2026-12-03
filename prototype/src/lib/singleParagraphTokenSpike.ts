@@ -453,10 +453,10 @@ function parseSpikeBlockSource(source: string) {
     return { kind: 'link-definition', prefix: source, level: 0, indent: 0, content: '' }
   }
 
-  const quote = /^( *)>[\t ]?([^\n]*)$/.exec(source)
+  const quote = /^( *)((?:>[\t ]?)+)([^\n]*)$/.exec(source)
   if (quote) {
-    const prefix = source.slice(0, source.length - quote[2].length)
-    return { kind: 'quote', prefix, level: 0, indent: quote[1].length, content: quote[2] }
+    const prefix = quote[1] + quote[2]
+    return { kind: 'quote', prefix, level: 0, indent: quote[1].length, content: quote[3] }
   }
 
   if (/^\s*\|.*\|\s*$/.test(source)) {
@@ -1900,6 +1900,14 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
               break
             }
           }
+          if (!event.shiftKey && $from.parent.attrs.kind === 'quote' && !$from.parent.textContent.trim()) {
+            const lineStart = source.lastIndexOf('\n', Math.max(0, start - 1)) + 1
+            const nextNewline = source.indexOf('\n', start)
+            const lineEnd = nextNewline === -1 ? source.length : nextNewline
+            const removeEnd = nextNewline === -1 ? lineEnd : lineEnd + 1
+            replaceCanonicalRange(view, lineStart, removeEnd, '', Math.max(0, lineStart - 1), true)
+            return true
+          }
           const parentForContinuation = $from.parent
           if (!event.shiftKey && insideListItem && parentForContinuation.attrs.kind === 'paragraph' && parentForContinuation.attrs.prefix && !parentForContinuation.textContent.trim()) {
             const emptyContinuation = transformEmptyListContinuationEnter(source, start)
@@ -1976,9 +1984,11 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           } else if (parent.attrs.kind === 'task-list-item') {
             continuationPrefix = continuationPrefix.replace(/\[[xX]\]/, '[ ]')
           }
-          const insertion = parent.attrs.kind === 'list-item' || parent.attrs.kind === 'ordered-list-item' || parent.attrs.kind === 'task-list-item' || parent.attrs.kind === 'quote'
-            ? `\n${continuationPrefix}`
-            : '\n\n'
+          const insertion = parent.attrs.kind === 'quote'
+            ? `\n${continuationPrefix.trimEnd()}\n${continuationPrefix}`
+            : parent.attrs.kind === 'list-item' || parent.attrs.kind === 'ordered-list-item' || parent.attrs.kind === 'task-list-item'
+              ? `\n${continuationPrefix}`
+              : '\n\n'
           if (parent.attrs.kind === 'ordered-list-item') {
             const orderedTransform = orderedListEnterReplacement(source, start, end, insertion, continuationPrefix)
             if (orderedTransform) {
