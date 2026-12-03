@@ -1,50 +1,47 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import net from 'node:net'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createServer } from 'vite'
 import electronPath from 'electron'
 import { chromium } from 'playwright-core'
 
-async function freePort() {
-  const probe = net.createServer()
-  probe.listen(0, '127.0.0.1')
-  await once(probe, 'listening')
-  const port = probe.address().port
-  probe.close()
-  await once(probe, 'close')
-  return port
-}
-
-const debugPort = await freePort()
 const workspace = mkdtempSync(path.join(os.tmpdir(), 'workbench-editor-e2e-'))
-const userDataDir = mkdtempSync(path.join(os.tmpdir(), 'workbench-editor-profile-'))
+let userDataDir = null
+let electronStarted = false
+process.on('exit', () => {
+  if (electronStarted) return
+  rmSync(workspace, { recursive: true, force: true })
+  if (userDataDir) rmSync(userDataDir, { recursive: true, force: true })
+})
+userDataDir = mkdtempSync(path.join(os.tmpdir(), 'workbench-editor-profile-'))
 const markdownPath = path.join(workspace, 'editor.md')
 writeFileSync(markdownPath, 'initial\n', 'utf8')
-process.on('exit', () => {
-  rmSync(workspace, { recursive: true, force: true })
-  rmSync(userDataDir, { recursive: true, force: true })
-})
 const server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false } })
 await server.listen()
 const url = server.resolvedUrls?.local?.[0]
 if (!url) throw new Error('Vite did not expose a local URL')
-const electron = spawn(electronPath, ['.', `--remote-debugging-port=${debugPort}`, `--user-data-dir=${userDataDir}`, markdownPath], {
+const electron = spawn(electronPath, ['.', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`, markdownPath], {
   env: { ...process.env, VITE_DEV_SERVER_URL: url },
   stdio: ['ignore', 'pipe', 'pipe'],
 })
+electronStarted = true
+const electronExit = once(electron, 'exit').then(() => true, () => true)
 let electronLog = ''
 electron.stdout.on('data', (data) => { electronLog += data.toString() })
 electron.stderr.on('data', (data) => { electronLog += data.toString() })
 
 async function waitForDebuggingEndpoint() {
   const deadline = Date.now() + 15_000
+  const portFile = path.join(userDataDir, 'DevToolsActivePort')
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(`http://127.0.0.1:${debugPort}/json/version`)
-      if (response.ok) return
+      if (existsSync(portFile)) {
+        const [port] = readFileSync(portFile, 'utf8').split('\n')
+        const response = await fetch(`http://127.0.0.1:${port}/json/version`)
+        if (response.ok) return Number(port)
+      }
     } catch {}
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
@@ -58,7 +55,7 @@ function assertEqual(actual, expected, label) {
 
 let browser
 try {
-  await waitForDebuggingEndpoint()
+  const debugPort = await waitForDebuggingEndpoint()
   browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`)
   const page = browser.contexts()[0]?.pages()[0]
   if (!page) throw new Error('Electron page was not exposed over CDP')
@@ -76,6 +73,40 @@ try {
     await page.getByRole('button', { name: 'hybrid' }).click()
     await hybrid.waitFor({ timeout: 5_000 })
   }
+  async function setCaretAfterText(text) {
+    await page.evaluate((targetText) => {
+      const view = window.__markdownHybridView
+      let target = null
+      view.state.doc.descendants((node, pos) => {
+        if (target !== null || !node.isText || !node.text?.includes(targetText)) return true
+        target = pos + node.text.indexOf(targetText) + targetText.length
+        return false
+      })
+      if (target === null) throw new Error(`text not found: ${targetText}`)
+      const Selection = view.state.selection.constructor
+      view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, target)))
+      view.focus()
+    }, text)
+  }
+
+  async function selectTextSpan(startText, endText) {
+    await page.evaluate(([startTarget, endTarget]) => {
+      const view = window.__markdownHybridView
+      let start = null
+      let end = null
+      view.state.doc.descendants((node, pos) => {
+        if (!node.isText) return true
+        if (start === null && node.text?.includes(startTarget)) start = pos + node.text.indexOf(startTarget)
+        if (end === null && node.text?.includes(endTarget)) end = pos + node.text.indexOf(endTarget) + endTarget.length
+        return true
+      })
+      if (start === null || end === null) throw new Error(`selection text not found: ${startTarget}/${endTarget}`)
+      const Selection = view.state.selection.constructor
+      view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, end)))
+      view.focus()
+    }, [startText, endText])
+  }
+
   async function focusEnd() {
     await hybrid.click()
     await page.keyboard.press('Meta+ArrowDown')
@@ -169,8 +200,44 @@ try {
   console.log('desktop editor: list softbreak spans inline link')
 
   await load('>> [ab\n>> cd](https://example.com)')
-  if (await hybrid.locator('a').count() < 1) throw new Error('quote softbreak inline link did not render')
-  console.log('desktop editor: quote softbreak spans inline link')
+  const quoteLinkDetails = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('.editor-column [data-testid=token-hybrid-editor] .ProseMirror a'))
+      .map((anchor) => ({ text: anchor.textContent, href: anchor.getAttribute('href') })),
+  )
+  if (JSON.stringify(quoteLinkDetails) !== JSON.stringify([
+    { text: 'ab', href: 'https://example.com' },
+    { text: 'cd', href: 'https://example.com' },
+  ])) throw new Error(`quote softbreak inline link details mismatch: ${JSON.stringify(quoteLinkDetails)}`)
+  console.log(`desktop editor: quote softbreak spans inline link: ${JSON.stringify(quoteLinkDetails)}`)
+
+  await load('````\n~~~\n9. literal\n`````')
+  if (await hybrid.locator('.token-spike-code-block').count() !== 1 || await hybrid.locator('.token-spike-list-item').count() !== 0) {
+    throw new Error('mismatched fence marker did not keep list-like content inside code')
+  }
+  console.log('desktop editor: mismatched fence marker keeps list-like content inside code')
+
+  await load('**abc\n~~~\ndef**\n~~~')
+  if (await hybrid.locator('strong').count() !== 0) throw new Error('paragraph fenced content closed inline strong')
+  console.log('desktop editor: paragraph fenced content does not close inline strong')
+
+  await load('> **abc\n> ~~~\n> def**\n> ~~~')
+  if (await hybrid.locator('strong').count() !== 0) throw new Error('quote fenced content closed inline strong')
+  console.log('desktop editor: quote fenced content does not close inline strong')
+
+  await load('| A | B |\n| --- | --- |\n| x | y |')
+  await selectTextSpan('x', 'y')
+  await page.keyboard.press('Shift+Enter')
+  assertEqual(await readSource(), '| A | B |\n| --- | --- |\n| x | y |', 'cross-cell Shift+Enter preserves table structure')
+
+  await load('~~~\n| A |\n| --- |\n| x |\n~~~')
+  await setCaretAfterText('x')
+  await page.keyboard.press('Shift+Enter')
+  assertEqual(await readSource(), '~~~\n| A |\n| --- |\n| x\n |\n~~~', 'Shift+Enter inside fenced pipe text inserts newline')
+
+  await load('| A | B |\n| - | - |\n| x |')
+  await hybrid.locator('.token-spike-table-cell-virtual').first().click()
+  await page.keyboard.press('Shift+Enter')
+  assertEqual(await readSource(), '| A | B |\n| - | - |\n| x |', 'virtual-cell Shift+Enter does not write outside pipe')
 
   await load('| A |\n| --- |\n| x |')
   await focusEnd()
@@ -234,12 +301,44 @@ try {
   }
   console.log(`desktop editor: active table br expands source without visual break: ${JSON.stringify(brActive)}`)
 
+  await load('x<br /><br />y')
+  const adjacentBrVisual = await page.evaluate(() => {
+    const editor = document.querySelector('.editor-column [data-testid=token-hybrid-editor] .ProseMirror')
+    const rectForText = (target) => {
+      const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT)
+      while (walker.nextNode()) {
+        const index = walker.currentNode.textContent?.indexOf(target) ?? -1
+        if (index < 0) continue
+        const range = document.createRange()
+        range.setStart(walker.currentNode, index)
+        range.setEnd(walker.currentNode, index + target.length)
+        return range.getClientRects()[0]
+      }
+      return null
+    }
+    const before = rectForText('x')
+    const after = rectForText('y')
+    return {
+      breakEnds: editor?.querySelectorAll('[data-roles~="html-break-end"]').length ?? 0,
+      deltaY: (after?.y ?? 0) - (before?.y ?? 0),
+    }
+  })
+  if (adjacentBrVisual.breakEnds !== 2 || adjacentBrVisual.deltaY <= 34) {
+    throw new Error(`adjacent br markers did not render a blank visual line: ${JSON.stringify(adjacentBrVisual)}`)
+  }
+  console.log(`desktop editor: adjacent br markers render blank visual line: ${JSON.stringify(adjacentBrVisual)}`)
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})
-  electron.kill('SIGKILL')
-  await Promise.race([once(electron, 'exit'), new Promise((resolve) => setTimeout(resolve, 2000))])
+  if (electron.exitCode === null) electron.kill('SIGKILL')
+  const exited = await Promise.race([electronExit, new Promise((resolve) => setTimeout(() => resolve(false), 2000))])
   await server.close()
-  rmSync(workspace, { recursive: true, force: true })
-  rmSync(userDataDir, { recursive: true, force: true })
+  if (exited || electron.exitCode !== null) {
+    rmSync(workspace, { recursive: true, force: true })
+    rmSync(userDataDir, { recursive: true, force: true })
+  } else {
+    process.exitCode = 1
+    console.error(`Electron did not exit before cleanup; leaving temporary directories in place: ${workspace}, ${userDataDir}`)
+  }
 }

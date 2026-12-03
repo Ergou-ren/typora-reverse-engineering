@@ -496,7 +496,7 @@ function splitSpikeLineBlocks(markdown: string) {
   const blocks: Array<{ source: string; suffix: string }> = []
   let position = 0
   let lineIndex = 0
-  let inFence = false
+  let inFence: ReturnType<typeof fenceMarkerInfo> = null
   let inMath = false
   let inYaml = false
 
@@ -508,7 +508,7 @@ function splitSpikeLineBlocks(markdown: string) {
     while (markdown[suffixEnd] === '\n') suffixEnd += 1
     const newlineCount = suffixEnd - newlineEnd
 
-    let nextInFence: boolean = inFence
+    let nextInFence: ReturnType<typeof fenceMarkerInfo> = inFence
     let nextInMath: boolean = inMath
     let nextInYaml: boolean = inYaml
     if (lineIndex === 0 && source === '---') {
@@ -517,8 +517,10 @@ function splitSpikeLineBlocks(markdown: string) {
       if (source === '---') nextInYaml = false
     } else if (!inFence && /^\s*\$\$\s*$/.test(source)) {
       nextInMath = !inMath
-    } else if (!inMath && /^\s*(`{3,}|~{3,})/.test(source)) {
-      nextInFence = !inFence
+    } else if (!inMath) {
+      const fence = containerFenceMarkerInfo(source)
+      if (inFence && closesFenceMarker(fence, inFence)) nextInFence = null
+      else if (!inFence && fence) nextInFence = fence
     }
 
     const preserveBlankLines = (nextInFence || nextInMath || nextInYaml) && lineEnd !== -1 && suffixEnd < markdown.length
@@ -755,14 +757,14 @@ export function spikeDocumentFromMarkdown(markdown: string) {
   const blocks = splitSpikeLineBlocks(markdown)
   const tableLineIndexes = tableLineIndexesFromSources(blocks.map((lineBlock) => lineBlock.source))
   const rawContainerLines = new Set<number>()
-  let scanFence: { char: string, length: number } | null = null
+  let scanFence: ReturnType<typeof fenceMarkerInfo> = null
   let scanMath = false
   let scanYaml = false
   blocks.forEach((lineBlock, lineIndex) => {
-    const fence = fenceMarkerInfo(lineBlock.source)
+    const fence = containerFenceMarkerInfo(lineBlock.source)
     if (scanFence) {
       rawContainerLines.add(lineIndex)
-      if (fence && fence.char === scanFence.char && fence.length >= scanFence.length) scanFence = null
+      if (closesFenceMarker(fence, scanFence)) scanFence = null
       return
     }
     if (scanMath) {
@@ -795,6 +797,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
   const eligibleSoftLine = (index: number) => {
     const lineBlock = blocks[index]
     if (!lineBlock || !lineBlock.source.trim() || /^ /.test(lineBlock.source)) return false
+    if (rawContainerLines.has(index)) return false
     if (parseSpikeBlockSource(lineBlock.source).kind !== 'paragraph') return false
     const nextLine = blocks[index + 1]
     if (nextLine && lineBlock.suffix === '\n' && /^(=+|-+)[\t ]*$/.test(nextLine.source)) return false
@@ -867,7 +870,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
       index = end
     }
   }
-  let inFence = false
+  let inFence: ReturnType<typeof fenceMarkerInfo> = null
   let inMath = false
   let inYaml = false
   const leafNodes = blocks.map((lineBlock, index) => {
@@ -903,19 +906,25 @@ export function spikeDocumentFromMarkdown(markdown: string) {
       )
     }
 
-    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(lineBlock.source)
-    if (fenceMatch) {
-      inFence = !inFence
-      return spikeSchema.nodes.paragraph.create(
-        { kind: 'code-fence', prefix: lineBlock.source, level: 0, suffix: lineBlock.suffix, marker: fenceMatch[1] },
-        [],
-      )
-    }
-
+    const fence = fenceMarkerInfo(lineBlock.source)
     if (inFence) {
+      if (closesFenceMarker(fence, inFence)) {
+        inFence = null
+        return spikeSchema.nodes.paragraph.create(
+          { kind: 'code-fence', prefix: lineBlock.source, level: 0, suffix: lineBlock.suffix, marker: fence?.rawMarker ?? '' },
+          [],
+        )
+      }
       return spikeSchema.nodes.paragraph.create(
         { kind: 'code-line', prefix: '', level: 0, suffix: lineBlock.suffix, marker: '' },
         lineBlock.source ? [spikeSchema.text(lineBlock.source)] : [],
+      )
+    }
+    if (fence) {
+      inFence = fence
+      return spikeSchema.nodes.paragraph.create(
+        { kind: 'code-fence', prefix: lineBlock.source, level: 0, suffix: lineBlock.suffix, marker: fence.rawMarker },
+        [],
       )
     }
 
@@ -1252,8 +1261,32 @@ function isSpikeListKind(kind: string) {
 }
 
 function fenceMarkerInfo(line: string) {
-  const match = /^\s*(`{3,}|~{3,})/.exec(line)
-  return match ? { char: match[1][0], length: match[1].length } : null
+  const match = /^( *)(`{3,}|~{3,})([^\n]*)$/.exec(line)
+  if (!match) return null
+  return {
+    char: match[2][0],
+    length: match[2].length,
+    indent: match[1].length,
+    rawMarker: match[2],
+    closing: match[3].trim() === '',
+  }
+}
+
+function containerFenceMarkerInfo(line: string) {
+  const direct = fenceMarkerInfo(line)
+  if (direct) return direct
+  const quote = /^( *)((?:>[\t ]?)+)(.*)$/.exec(line)
+  return quote ? fenceMarkerInfo(quote[3]) : null
+}
+
+function closesFenceMarker(fence: ReturnType<typeof fenceMarkerInfo>, openFence: NonNullable<ReturnType<typeof fenceMarkerInfo>>) {
+  return Boolean(
+    fence
+    && fence.closing
+    && fence.char === openFence.char
+    && fence.length >= openFence.length
+    && fence.indent <= openFence.indent + 3,
+  )
 }
 
 function renumberOrderedRest(rest: string, indent: number, startingNumber: number) {
@@ -1261,18 +1294,21 @@ function renumberOrderedRest(rest: string, indent: number, startingNumber: numbe
   let expected = startingNumber
   let transformedRest = ''
   let cursor = 0
-  let openFence: { char: string, length: number } | null = null
+  let openFence: ReturnType<typeof fenceMarkerInfo> = null
 
   for (const line of lines) {
     const lineIndent = line.text.match(/^ */)?.[0].length ?? 0
     const fence = fenceMarkerInfo(line.text)
     if (openFence) {
-      if (fence && fence.char === openFence.char && fence.length >= openFence.length) openFence = null
+      if (closesFenceMarker(fence, openFence)) openFence = null
       continue
     }
-    if (fence && lineIndent >= indent && !(indent === 0 && lineIndent === 0)) {
-      openFence = fence
-      continue
+    if (fence) {
+      if (lineIndent >= Math.max(2, indent)) {
+        openFence = fence
+        continue
+      }
+      break
     }
 
     const match = /^( *)(\d{1,9})([.)][\t ]+)(.*)$/.exec(line.text)
@@ -1346,7 +1382,7 @@ function orderedListPrefixRemovalReplacement(source: string, prefixStart: number
 
 function nearestListPrefixBefore(source: string, lineStart: number) {
   const before = source.slice(0, lineStart).split('\n')
-  let openFence: { char: string, length: number } | null = null
+  let openFence: ReturnType<typeof fenceMarkerInfo> = null
   const hasYamlFrontMatter = before[0] === '---' && before.slice(1).includes('---')
   let inYaml = false
   let isFirstLine = true
@@ -1364,7 +1400,7 @@ function nearestListPrefixBefore(source: string, lineStart: number) {
     }
     const fence = fenceMarkerInfo(line)
     if (openFence) {
-      if (fence && fence.char === openFence.char && fence.length >= openFence.length) openFence = null
+      if (closesFenceMarker(fence, openFence)) openFence = null
       continue
     }
     if (fence) {
@@ -1483,6 +1519,25 @@ function tableContextAt(source: string, sourceOffset: number) {
   return { lines, lineIndex, rowIndexes, cells, cellIndex, columnCount }
 }
 
+function isOffsetInsideCodeFence(source: string, sourceOffset: number) {
+  let openFence: ReturnType<typeof fenceMarkerInfo> = null
+  for (const line of canonicalLines(source)) {
+    if (sourceOffset >= line.start && sourceOffset <= line.end) return openFence !== null
+    const fence = fenceMarkerInfo(line.text)
+    if (openFence) {
+      if (closesFenceMarker(fence, openFence)) openFence = null
+      continue
+    }
+    if (fence) openFence = fence
+  }
+  return false
+}
+
+function editableTableContextAt(source: string, sourceOffset: number) {
+  if (isOffsetInsideCodeFence(source, sourceOffset)) return null
+  return tableContextAt(source, sourceOffset)
+}
+
 function missingTableCellInsertion(line: CanonicalLine, targetCellIndex: number) {
   const actualCellCount = tableCellRanges(line.text).length
   if (targetCellIndex < actualCellCount) return null
@@ -1579,7 +1634,7 @@ function distributeTablePasteAt(source: string, start: number, end: number, text
   if (!pasteRows.length || !pasteRows.some((row) => row.length > 1)) return null
 
   const baseSource = `${source.slice(0, start)}${source.slice(end)}`
-  const context = tableContextAt(baseSource, start)
+  const context = editableTableContextAt(baseSource, start)
   if (!context) return null
   const { lines } = context
   let groupStart = context.lineIndex
@@ -1652,7 +1707,7 @@ function distributeTablePasteAt(source: string, start: number, end: number, text
 type TableCommand = 'row-up' | 'row-down' | 'column-left' | 'column-right' | 'row-insert' | 'row-delete' | 'column-insert' | 'column-delete' | 'align-left' | 'align-center' | 'align-right' | 'prettify' | 'table-delete'
 
 function transformTableAt(source: string, sourceOffset: number, command: TableCommand) {
-  const context = tableContextAt(source, sourceOffset)
+  const context = editableTableContextAt(source, sourceOffset)
   if (!context) return null
   const { lines } = context
   const rowOrder = context.rowIndexes.indexOf(context.lineIndex)
@@ -1779,7 +1834,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           replaceCanonicalRange(view, start, start + 1, text, start + 1)
           return true
         }
-        const tableContext = tableContextAt(source, start)
+        const tableContext = editableTableContextAt(source, start)
         const inputText = tableContext && !text.includes('\n') && text.includes('|')
           ? escapeUnescapedPipes(text)
           : text
@@ -1844,7 +1899,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         const source = getSource()
         const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
         const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
-        const tableContext = tableContextAt(source, start)
+        const tableContext = editableTableContextAt(source, start)
         const tablePaste = tableContext ? distributeTablePasteAt(source, start, end, text) : null
         if (tablePaste) {
           replaceCanonicalRange(view, 0, source.length, tablePaste.source, tablePaste.caret)
@@ -1921,7 +1976,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         if (event.key === 'Tab') {
           const source = getSource()
           const sourceOffset = sourceOffsetFromPosition(view.state.doc, view.state.selection.from)
-          const context = tableContextAt(source, sourceOffset)
+          const context = editableTableContextAt(source, sourceOffset)
           if (!context) {
             const transform = transformListIndentAt(source, sourceOffset, event.shiftKey ? 'outdent' : 'indent')
             if (!transform) return false
@@ -1968,11 +2023,17 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         if (event.key === 'Enter') {
           const source = getSource()
           const sourceOffset = sourceOffsetFromPosition(view.state.doc, view.state.selection.from)
-          const tableContext = tableContextAt(source, sourceOffset)
-          if (tableContext && event.shiftKey && view.state.selection.$from.parent.type.name === 'tableCell') {
-            const endOffset = Math.max(sourceOffset, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
-            replaceCanonicalRange(view, sourceOffset, endOffset, '<br />', sourceOffset + '<br />'.length, true)
-            return true
+          const tableContext = editableTableContextAt(source, sourceOffset)
+          if (tableContext && event.shiftKey) {
+            const fromCell = view.state.selection.$from.parent
+            const toCell = view.state.selection.$to.parent
+            const sameRealCell = fromCell.type.name === 'tableCell' && fromCell === toCell && !fromCell.attrs.virtual
+            if (sameRealCell) {
+              const endOffset = Math.max(sourceOffset, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+              replaceCanonicalRange(view, sourceOffset, endOffset, '<br />', sourceOffset + '<br />'.length, true)
+              return true
+            }
+            if (fromCell.type.name === 'tableCell') return true
           }
           if (tableContext) {
             const currentRowOrder = tableContext.rowIndexes.indexOf(tableContext.lineIndex)
@@ -2011,7 +2072,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
             const nextTableNewline = source.indexOf('\n', start)
             const tableLineEnd = nextTableNewline === -1 ? source.length : nextTableNewline
             const tableLine = source.slice(lineStart, tableLineEnd)
-            if (start === tableLineEnd && isPipeTableLineSource(tableLine) && !isTableSeparatorLineSource(tableLine) && !tableContextAt(source, start)) {
+            if (start === tableLineEnd && isPipeTableLineSource(tableLine) && !isTableSeparatorLineSource(tableLine) && !editableTableContextAt(source, start)) {
               const columnCount = Math.max(1, tableCellRanges(tableLine).length)
               const separator = `| ${Array.from({ length: columnCount }, () => '-').join(' | ')} |`
               const emptyRow = `| ${Array.from({ length: columnCount }, () => '').join(' | ')} |`

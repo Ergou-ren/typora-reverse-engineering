@@ -28,6 +28,40 @@ async function clickHybridEnd() {
   await page.keyboard.press('End')
 }
 
+async function setCaretAfterText(text) {
+  await page.evaluate((targetText) => {
+    const view = window.__markdownHybridView
+    let target = null
+    view.state.doc.descendants((node, pos) => {
+      if (target !== null || !node.isText || !node.text?.includes(targetText)) return true
+      target = pos + node.text.indexOf(targetText) + targetText.length
+      return false
+    })
+    if (target === null) throw new Error(`text not found: ${targetText}`)
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, target)))
+    view.focus()
+  }, text)
+}
+
+async function selectTextSpan(startText, endText) {
+  await page.evaluate(([startTarget, endTarget]) => {
+    const view = window.__markdownHybridView
+    let start = null
+    let end = null
+    view.state.doc.descendants((node, pos) => {
+      if (!node.isText) return true
+      if (start === null && node.text?.includes(startTarget)) start = pos + node.text.indexOf(startTarget)
+      if (end === null && node.text?.includes(endTarget)) end = pos + node.text.indexOf(endTarget) + endTarget.length
+      return true
+    })
+    if (start === null || end === null) throw new Error(`selection text not found: ${startTarget}/${endTarget}`)
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, end)))
+    view.focus()
+  }, [startText, endText])
+}
+
 async function readSourceText() {
   await page.getByRole('button', { name: 'source' }).click()
   await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
@@ -607,7 +641,16 @@ try {
   await record('mixed-indent-two-ordered-continuation-renumbers-following-items', (state) => state.source === '- parent\n  1. abc\n  cont\n  2. x\n  3. next', await hybridState())
 
   await loadFixture('quote-softbreak-link.md', '>> [ab\n>> cd](https://example.com)')
-  await record('quote-softbreak-spans-inline-link', (state) => state.source === '>> [ab\n>> cd](https://example.com)' && state.links >= 1, await hybridState())
+  const quoteLinkDetails = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('.editor-column [data-testid=token-hybrid-editor] .ProseMirror a'))
+      .map((anchor) => ({ text: anchor.textContent, href: anchor.getAttribute('href') })),
+  )
+  await record('quote-softbreak-spans-inline-link', (state) =>
+    state.source === '>> [ab\n>> cd](https://example.com)'
+    && JSON.stringify(state.linkDetails) === JSON.stringify([
+      { text: 'ab', href: 'https://example.com' },
+      { text: 'cd', href: 'https://example.com' },
+    ]), { ...(await hybridState()), linkDetails: quoteLinkDetails })
 
   await loadFixture('empty-list-quote-no-trailing-space-backspace.md', '- parent\n  > quote\n  >')
   await clickHybridEnd()
@@ -621,8 +664,44 @@ try {
   await page.keyboard.press('Shift+Enter')
   await record('table-shiftenter-replaces-selected-cell-text', (state) => state.source === '| A |\n| --- |\n| <br /> |', await hybridState())
 
+  await loadFixture('table-shiftenter-cross-cell-selection.md', '| A | B |\n| --- | --- |\n| x | y |')
+  await selectTextSpan('x', 'y')
+  await page.keyboard.press('Shift+Enter')
+  await record('table-shiftenter-cross-cell-selection-preserves-table-structure', (state) => state.source === '| A | B |\n| --- | --- |\n| x | y |' && state.tables === 1, await hybridState())
+
+  await loadFixture('fenced-pipe-lines-are-not-table-editing.md', '~~~\n| A |\n| --- |\n| x |\n~~~')
+  await setCaretAfterText('x')
+  await page.keyboard.press('Shift+Enter')
+  await record('shiftenter-inside-fenced-pipe-text-inserts-code-newline-not-table-command', (state) => state.source === '~~~\n| A |\n| --- |\n| x\n |\n~~~' && state.tables === 0 && state.codeBlocks === 1, await hybridState())
+
+  await loadFixture('table-shiftenter-virtual-cell.md', '| A | B |\n| - | - |\n| x |')
+  await hybridEditor().locator('.token-spike-table-cell-virtual').first().click()
+  await page.keyboard.press('Shift+Enter')
+  await record('table-shiftenter-in-virtual-cell-does-not-write-outside-final-pipe', (state) => state.source === '| A | B |\n| - | - |\n| x |', await hybridState())
+
   await loadFixture('fenced-content-does-not-close-list-inline.md', '- **abc\n  ```\n  def**\n  ```')
   await record('fenced-content-does-not-close-inline-construct-across-block-boundary', (state) => state.source === '- **abc\n  ```\n  def**\n  ```' && state.strong === 0, await hybridState())
+
+  await loadFixture('mismatched-fence-marker-keeps-list-content-raw.md', '````\n~~~\n9. literal\n`````')
+  await record('mismatched-fence-marker-keeps-list-like-content-in-code-block', (state) => state.source === '````\n~~~\n9. literal\n`````' && state.codeBlocks === 1 && state.listItems === 0, await hybridState())
+
+  await loadFixture('paragraph-fenced-content-does-not-close-inline.md', '**abc\n~~~\ndef**\n~~~')
+  await record('paragraph-fenced-content-does-not-close-inline-strong', (state) => state.source === '**abc\n~~~\ndef**\n~~~' && state.strong === 0, await hybridState())
+
+  await loadFixture('quote-fenced-content-does-not-close-inline.md', '> **abc\n> ~~~\n> def**\n> ~~~')
+  await record('quote-fenced-content-does-not-close-inline-strong', (state) => state.source === '> **abc\n> ~~~\n> def**\n> ~~~' && state.strong === 0, await hybridState())
+
+  await loadFixture('one-space-top-level-fence-renumber.md', '1. abc\n ~~~\nraw\n ~~~\n9. other')
+  await setCaretAfterText('abc')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x', { delay: 35 })
+  await record('ordered-renumber-treats-one-space-fence-as-top-level-boundary', (state) => state.source === '1. abc\n2. x\n ~~~\nraw\n ~~~\n9. other', await hybridState())
+
+  await loadFixture('fence-info-text-does-not-close-renumber.md', '1. abc\n   ~~~\n   ~~~info\n   raw\n   ~~~~\n9. next')
+  await setCaretAfterText('abc')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x', { delay: 35 })
+  await record('ordered-renumber-fence-info-text-does-not-close-code-block', (state) => state.source === '1. abc\n2. x\n   ~~~\n   ~~~info\n   raw\n   ~~~~\n3. next', await hybridState())
 
   await loadFixture('table-br-visual-rendering.md', '| A |\n| --- |\n| x**ab<br />cd** |')
   const brVisual = await page.evaluate(() => {
@@ -676,6 +755,35 @@ try {
     }
   })
   await record('active-table-br-expands-source-without-visual-break', (actual) => actual.activeAtoms === 6 && actual.pseudoDisplay === 'none', brActive)
+
+  await loadFixture('adjacent-br-visual-rendering.md', 'x<br /><br />y')
+  const adjacentBrVisual = await page.evaluate(() => {
+    const editor = document.querySelector('.editor-column [data-testid=token-hybrid-editor] .ProseMirror')
+    const rectForText = (target) => {
+      const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT)
+      while (walker.nextNode()) {
+        const index = walker.currentNode.textContent?.indexOf(target) ?? -1
+        if (index < 0) continue
+        const range = document.createRange()
+        range.setStart(walker.currentNode, index)
+        range.setEnd(walker.currentNode, index + target.length)
+        return range.getClientRects()[0]
+      }
+      return null
+    }
+    const before = rectForText('x')
+    const after = rectForText('y')
+    return {
+      breakEnds: editor?.querySelectorAll('[data-roles~="html-break-end"]').length ?? 0,
+      beforeY: before?.y ?? 0,
+      afterY: after?.y ?? 0,
+      deltaY: (after?.y ?? 0) - (before?.y ?? 0),
+    }
+  })
+  await record('adjacent-br-markers-render-blank-visual-line', (state) =>
+    state.source === 'x<br /><br />y'
+    && adjacentBrVisual.breakEnds === 2
+    && adjacentBrVisual.deltaY > 34, { ...(await hybridState()), adjacentBrVisual })
 
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))

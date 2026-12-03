@@ -76,6 +76,15 @@ describe('InlineTokenModel', () => {
     expect(new InlineTokenModel('x\\\\<br />y').constructs.map((construct) => construct.type)).toContain('htmlBreak')
   })
 
+  it('models adjacent HTML br markers as independent hidden constructs', () => {
+    const model = new InlineTokenModel('x<br /><br />y')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['htmlBreak', 'htmlBreak'])
+    expect(model.units.filter((unit) => !unit.visibleWhenCollapsed)).toHaveLength(12)
+    expect(model.renderCollapsed()).toBe('xy')
+    expect(model.serializeSource()).toBe('x<br /><br />y')
+  })
+
   it('does not tokenize HTML br markers inside inline code', () => {
     const model = new InlineTokenModel('`<br />`')
 

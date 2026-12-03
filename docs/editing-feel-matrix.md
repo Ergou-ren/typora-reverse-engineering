@@ -17,7 +17,7 @@ Machine-readable output: `evidence/editing-feel-matrix.json`.
 
 ## First baseline
 
-Current baseline: **88/88 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
+Current baseline: **97/97 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
 
 Passing coverage:
 
@@ -51,7 +51,7 @@ Remaining limitation: pairing is intentionally conservative and context-dependen
 
 ## Implementation milestone — expanded R04/R05/R06 coverage
 
-The matrix now covers 88 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, interactive code/math fence creation, hidden-delimiter deletion, typed table creation, irregular-table projection/materialization, backward table navigation, soft line breaks in paragraphs/lists/quotes, structural undo boundaries, deletion caret restoration, emoji/subscript/superscript transformation, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
+The matrix now covers 97 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, interactive code/math fence creation, hidden-delimiter deletion, typed table creation, irregular-table projection/materialization, backward table navigation, soft line breaks in paragraphs/lists/quotes, structural undo boundaries, deletion caret restoration, emoji/subscript/superscript transformation, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
 
 Implemented fixes driven by the matrix:
 
@@ -102,6 +102,11 @@ Typora probes in `evidence/list-continuation-probes.json` show three list-contin
 
 
 
+
+
+## Implementation milestone — fence/table boundary hardening and adjacent HTML breaks
+
+Review-driven hardening now keeps mismatched or information-bearing fence marker lines inside fenced code, prevents paragraph/quote inline constructs from closing across fenced-code boundaries, treats shallow top-level fences as ordered-renumbering boundaries, and refuses table Shift+Enter for cross-cell selections, virtual cells, and pipe-shaped text inside fenced code. Desktop validation uses an ephemeral CDP port written by the launched Electron profile rather than a probe-then-rebind fixed port. Adjacent `<br />` markers are covered as independent hidden constructs and are layout-verified to produce a blank visual line (`deltaY` about two line heights) in both browser matrix and Electron desktop. Current matrix baseline: **97/97 pass**.
 
 ## Implementation milestone — HTML break visual rendering
 

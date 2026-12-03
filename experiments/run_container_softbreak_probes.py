@@ -29,7 +29,6 @@ for name, initial in cases.items():
         results[name] = copied_text(name, initial)
     except Exception as error:
         results[name] = {'error': repr(error)}
-print(json.dumps(results, indent=2, ensure_ascii=False))
 output_path = 'evidence/container-softbreak-probes.json'
 try:
     with open(output_path) as existing_file:
@@ -41,3 +40,4 @@ for key in ('table-cell-shiftenter-typed', 'table-cell-strong-across-br-copy'):
         results[key] = existing[key]
 with open(output_path, 'w') as output:
     json.dump(results, output, indent=2, ensure_ascii=False)
+print(json.dumps(results, indent=2, ensure_ascii=False))

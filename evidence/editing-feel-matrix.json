@@ -1067,7 +1067,7 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 3,
+      "activeSyntax": 0,
       "footnoteReferences": 1,
       "emojis": 0,
       "subscripts": 0,
@@ -1988,7 +1988,17 @@
       "mathBlocks": 0,
       "tables": 0,
       "virtualTableCells": 0,
-      "overflowTableCells": 0
+      "overflowTableCells": 0,
+      "linkDetails": [
+        {
+          "text": "ab",
+          "href": "https://example.com"
+        },
+        {
+          "text": "cd",
+          "href": "https://example.com"
+        }
+      ]
     }
   },
   {
@@ -2040,6 +2050,78 @@
     }
   },
   {
+    "id": "table-shiftenter-cross-cell-selection-preserves-table-structure",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "| A | B |\n| --- | --- |\n| x | y |",
+      "text": "AB| --- | --- |xy",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 1,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "shiftenter-inside-fenced-pipe-text-inserts-code-newline-not-table-command",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "~~~\n| A |\n| --- |\n| x\n |\n~~~",
+      "text": "| A || --- || x |",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 1,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "table-shiftenter-in-virtual-cell-does-not-write-outside-final-pipe",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "| A | B |\n| - | - |\n| x |",
+      "text": "AB| - | - |x",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 1,
+      "virtualTableCells": 1,
+      "overflowTableCells": 0
+    }
+  },
+  {
     "id": "fenced-content-does-not-close-inline-construct-across-block-boundary",
     "pass": true,
     "expected": "predicate",
@@ -2048,6 +2130,126 @@
       "text": "**abc  def**",
       "headings": 0,
       "listItems": 1,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 1,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "mismatched-fence-marker-keeps-list-like-content-in-code-block",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "````\n~~~\n9. literal\n`````",
+      "text": "~~~9. literal",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 1,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "paragraph-fenced-content-does-not-close-inline-strong",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "**abc\n~~~\ndef**\n~~~",
+      "text": "**abcdef**",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 1,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "quote-fenced-content-does-not-close-inline-strong",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "> **abc\n> ~~~\n> def**\n> ~~~",
+      "text": "**abc~~~def**~~~",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 4,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "ordered-renumber-treats-one-space-fence-as-top-level-boundary",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "1. abc\n2. x\n ~~~\nraw\n ~~~\n9. other",
+      "text": "abcxrawother",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 1,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "ordered-renumber-fence-info-text-does-not-close-code-block",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "1. abc\n2. x\n   ~~~\n   ~~~info\n   raw\n   ~~~~\n3. next",
+      "text": "abcx   ~~~info   rawnext",
+      "headings": 0,
+      "listItems": 0,
       "quotes": 0,
       "strong": 0,
       "links": 0,
@@ -2100,6 +2302,36 @@
     "actual": {
       "activeAtoms": 6,
       "pseudoDisplay": "none"
+    }
+  },
+  {
+    "id": "adjacent-br-markers-render-blank-visual-line",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "x<br /><br />y",
+      "text": "x<br /><br />y",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "adjacentBrVisual": {
+        "breakEnds": 2,
+        "beforeY": 151.390625,
+        "afterY": 205.765625,
+        "deltaY": 54.375
+      }
     }
   }
 ]

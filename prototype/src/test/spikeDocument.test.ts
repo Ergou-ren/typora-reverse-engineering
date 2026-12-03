@@ -137,6 +137,69 @@ describe('spike document block structure', () => {
     expect(serializeSpikeDocument(doc)).toBe(markdown)
   })
 
+
+  it('keeps mismatched fence markers and list-like content inside fenced code', () => {
+    const markdown = '````\n~~~\n9. literal\n`````'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(blockSummary(markdown)).toEqual([
+      { type: 'codeBlock', kinds: ['code-fence', 'code-line', 'code-line', 'code-fence'] },
+    ])
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+  })
+
+  it('does not close paragraph inline strong with fenced code content', () => {
+    const markdown = '**abc\n~~~\ndef**\n~~~'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+    let strongMarks = 0
+    doc.descendants((node) => {
+      strongMarks += node.marks.filter((mark) => mark.type.name === 'strong').length
+      return true
+    })
+    expect(strongMarks).toBe(0)
+  })
+
+  it('does not close quote inline strong with fenced code content', () => {
+    const markdown = '> **abc\n> ~~~\n> def**\n> ~~~'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+    let strongMarks = 0
+    doc.descendants((node) => {
+      strongMarks += node.marks.filter((mark) => mark.type.name === 'strong').length
+      return true
+    })
+    expect(strongMarks).toBe(0)
+  })
+
+  it('treats fence markers with trailing info text as code content while open', () => {
+    const markdown = '1. abc\n   ~~~\n   ~~~info\n   raw\n   ~~~~\n9. next'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+    let sawInfoCodeLine = false
+    doc.descendants((node) => {
+      if (node.attrs.kind === 'code-line' && node.textContent.includes('~~~info')) sawInfoCodeLine = true
+      return true
+    })
+    expect(sawInfoCodeLine).toBe(true)
+  })
+
+  it('does not close a fence with a much deeper indented marker', () => {
+    const markdown = '1. abc\n   ~~~\n         ~~~\n   raw\n   ~~~\n9. next'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+    let sawDeepCodeLine = false
+    doc.descendants((node) => {
+      if (node.attrs.kind === 'code-line' && node.textContent.includes('         ~~~')) sawDeepCodeLine = true
+      return true
+    })
+    expect(sawDeepCodeLine).toBe(true)
+  })
+
   it('preserves an indented quote line inside a list item', () => {
     const markdown = '- parent\n  > quote'
     const doc = spikeDocumentFromMarkdown(markdown)

@@ -1,0 +1,12 @@
+{
+  "plain-single-br": {
+    "source": "x<br />y",
+    "html": "x<br />y",
+    "plain": "x<br />y"
+  },
+  "plain-adjacent-br": {
+    "source": "x<br /><br />y",
+    "html": "x<br /><br />y",
+    "plain": "x<br /><br />y"
+  }
+}
