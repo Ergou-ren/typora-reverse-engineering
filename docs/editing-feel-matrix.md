@@ -17,7 +17,7 @@ Machine-readable output: `evidence/editing-feel-matrix.json`.
 
 ## First baseline
 
-Current baseline: **14/14 pass**. The first corrected baseline was 11/14 before bracket/paren auto-pairing was implemented.
+Current baseline: **24/24 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
 
 Passing coverage:
 
@@ -48,3 +48,16 @@ The first draft of the matrix accidentally read source mode before measuring hyb
 The token-authoritative editor now implements the default-profile R04 pairing behavior for square brackets and parentheses in non-raw-text contexts. Typing an opener inserts the pair and places the caret inside; typing the matching closer over an existing closer moves past it without duplicating source characters. Raw code/math lines are excluded. The compatibility matrix now passes **14/14** initial cases.
 
 Remaining limitation: pairing is intentionally conservative and context-dependent only at block granularity. Exact Typora behavior for selection wrapping, pairing before punctuation/word characters, escaped closers, inline-code spans, and deletion of empty pairs still needs additional probes and matrix rows.
+
+## Implementation milestone — expanded R04/R05/R06 coverage
+
+The matrix now covers 24 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
+
+Implemented fixes driven by the matrix:
+
+1. macOS-style `Cmd+ArrowUp` / `Cmd+ArrowDown` document-boundary navigation is canonical-source aware. At document start in a structured heading/list/quote block, the caret clamps to the first editable content position after the hidden block marker, matching the R05 block-boundary rule.
+2. Typing `---` at document start and pressing Enter creates an empty YAML front matter block serialized as `---\n\n---\n\n`.
+3. YAML front matter is now a real `yamlBlock` wrapper with editable raw YAML lines and hidden canonical fence metadata, instead of a thematic-break/plain-paragraph approximation.
+4. Footnote transformation is measured structurally rather than by active expanded text, avoiding confusion between semantic transformation and R05 active-source expansion.
+
+Remaining known gaps: YAML closing `...` is not yet supported, front matter is only recognized at document start, YAML editing does not yet have schema-specific validation/highlighting, and broader structural undo/caret restoration matrices remain open.

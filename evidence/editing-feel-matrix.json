@@ -11,7 +11,8 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 0
+      "activeSyntax": 0,
+      "footnoteReferences": 0
     }
   },
   {
@@ -26,7 +27,8 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 0
+      "activeSyntax": 0,
+      "footnoteReferences": 0
     }
   },
   {
@@ -41,7 +43,8 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 0
+      "activeSyntax": 0,
+      "footnoteReferences": 0
     }
   },
   {
@@ -56,7 +59,8 @@
       "quotes": 1,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 0
+      "activeSyntax": 0,
+      "footnoteReferences": 0
     }
   },
   {
@@ -71,7 +75,8 @@
       "quotes": 0,
       "strong": 1,
       "links": 0,
-      "activeSyntax": 4
+      "activeSyntax": 4,
+      "footnoteReferences": 0
     }
   },
   {
@@ -86,7 +91,8 @@
       "quotes": 0,
       "strong": 0,
       "links": 1,
-      "activeSyntax": 5
+      "activeSyntax": 5,
+      "footnoteReferences": 0
     }
   },
   {
@@ -101,7 +107,8 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 0
+      "activeSyntax": 0,
+      "footnoteReferences": 0
     }
   },
   {
@@ -116,7 +123,8 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 0
+      "activeSyntax": 0,
+      "footnoteReferences": 0
     }
   },
   {
@@ -131,7 +139,8 @@
       "quotes": 0,
       "strong": 1,
       "links": 0,
-      "activeSyntax": 4
+      "activeSyntax": 4,
+      "footnoteReferences": 0
     }
   },
   {
@@ -146,7 +155,8 @@
       "quotes": 0,
       "strong": 1,
       "links": 0,
-      "activeSyntax": 0
+      "activeSyntax": 0,
+      "footnoteReferences": 0
     }
   },
   {
@@ -161,7 +171,8 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 0
+      "activeSyntax": 0,
+      "footnoteReferences": 0
     }
   },
   {
@@ -176,7 +187,8 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 0
+      "activeSyntax": 0,
+      "footnoteReferences": 0
     }
   },
   {
@@ -191,7 +203,8 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 0
+      "activeSyntax": 0,
+      "footnoteReferences": 0
     }
   },
   {
@@ -206,7 +219,168 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 0
+      "activeSyntax": 0,
+      "footnoteReferences": 0
+    }
+  },
+  {
+    "id": "source-undo-does-not-remove-preentry-hybrid-edit",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abcx",
+      "text": "abcx",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0
+    }
+  },
+  {
+    "id": "source-undo-removes-source-edit-locally",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abc",
+      "text": "abc",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0
+    }
+  },
+  {
+    "id": "hybrid-redo-restores-undo-in-same-surface",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abcx",
+      "text": "abcx",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0
+    }
+  },
+  {
+    "id": "redo-does-not-cross-hybrid-to-source",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abc",
+      "text": "abc",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0
+    }
+  },
+  {
+    "id": "hybrid-document-start-inserts-after-heading-marker",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "# Xabc",
+      "text": "Xabc",
+      "headings": 1,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0
+    }
+  },
+  {
+    "id": "document-start-hyphen-run-opens-yaml-frontmatter",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "---\n\n---\n\n",
+      "text": "",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0
+    }
+  },
+  {
+    "id": "blank-separated-hyphen-run-becomes-horizontal-rule",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "intro\n\n---\n\n",
+      "text": "intro",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0
+    }
+  },
+  {
+    "id": "dollar-does-not-autopair-in-default-profile",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "$",
+      "text": "$",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0
+    }
+  },
+  {
+    "id": "autolink-transforms-continuously",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "<https://example.com>",
+      "text": "<https://example.com>",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 2,
+      "footnoteReferences": 0
+    }
+  },
+  {
+    "id": "footnote-reference-transforms-continuously",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "note[^1]x",
+      "text": "note[^1]x",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 3,
+      "footnoteReferences": 1
     }
   }
 ]

@@ -700,7 +700,27 @@ button.primary:hover {
   line-height: 1.55;
 }
 
-.token-hybrid-editor .token-spike-math-block {
+.token-hybrid-editor .token-spike-yaml-block {
+  margin: 0.35em 0;
+  padding: 0.3em 0.55em;
+  border: 1px solid #ddd5c5;
+  border-radius: 5px;
+  background: #f7f4ec;
+  color: #5f594e;
+}
+
+.token-spike-yaml-fence {
+  min-height: 0.45em;
+  color: #98917f;
+  font-size: 0.75em;
+}
+
+.token-spike-yaml-line {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  white-space: pre-wrap;
+}
+
+.token-spike-math-block {
   margin: 0.65em 0;
   border: 1px solid #d6e2ec;
   border-radius: 6px;

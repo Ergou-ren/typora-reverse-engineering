@@ -95,7 +95,7 @@ function registerImageFile(file: File) {
 
 export const spikeSchema = new Schema({
   nodes: {
-    doc: { content: '(paragraph|list|codeBlock|mathBlock|table)+' },
+    doc: { content: '(paragraph|list|codeBlock|mathBlock|yamlBlock|table)+' },
     list: {
       content: 'listItem+',
       group: 'block',
@@ -115,6 +115,11 @@ export const spikeSchema = new Schema({
       content: 'paragraph+',
       group: 'block',
       toDOM: () => ['div', { class: 'token-spike-math-block' }, 0],
+    },
+    yamlBlock: {
+      content: 'paragraph+',
+      group: 'block',
+      toDOM: () => ['div', { class: 'token-spike-yaml-block' }, 0],
     },
     table: {
       content: '(tableRow|paragraph)+',
@@ -157,6 +162,8 @@ export const spikeSchema = new Schema({
         if (node.attrs.kind === 'code-line') return ['div', { class: 'token-spike-code-line' }, 0]
         if (node.attrs.kind === 'math-fence') return ['div', { class: 'token-spike-math-fence', 'data-marker': node.attrs.marker }, 0]
         if (node.attrs.kind === 'math-line') return ['div', { class: 'token-spike-math-line' }, 0]
+        if (node.attrs.kind === 'yaml-fence') return ['div', { class: 'token-spike-yaml-fence', 'data-marker': node.attrs.marker }, 0]
+        if (node.attrs.kind === 'yaml-line') return ['div', { class: 'token-spike-yaml-line' }, 0]
         if (node.attrs.kind === 'heading') {
           return [`h${Math.max(1, Math.min(6, node.attrs.level || 1))}`, { class: 'token-spike-heading' }, 0]
         }
@@ -480,6 +487,14 @@ function hasUnclosedMathFence(nodes: ProseMirrorNode[]) {
   return open
 }
 
+function hasUnclosedYamlFence(nodes: ProseMirrorNode[]) {
+  let open = false
+  for (const node of nodes) {
+    if (node.attrs.kind === 'yaml-fence') open = !open
+  }
+  return open
+}
+
 function listContinuationNode(node: ProseMirrorNode, index: number, referenceDestinations?: ReadonlyMap<string, string>) {
   if (node.attrs.kind !== 'paragraph') return node
   return continuationNodeFromParagraph(node, index, referenceDestinations)
@@ -600,7 +615,25 @@ export function spikeDocumentFromMarkdown(markdown: string) {
   const blocks = splitSpikeLineBlocks(markdown)
   let inFence = false
   let inMath = false
+  let inYaml = false
   const leafNodes = blocks.map((lineBlock, index) => {
+    if (index === 0 && lineBlock.source === '---') {
+      inYaml = true
+      return spikeSchema.nodes.paragraph.create(
+        { kind: 'yaml-fence', prefix: lineBlock.source, level: 0, suffix: lineBlock.suffix, marker: '---' },
+        [],
+      )
+    }
+
+    if (inYaml) {
+      const closing = lineBlock.source === '---'
+      if (closing) inYaml = false
+      return spikeSchema.nodes.paragraph.create(
+        { kind: closing ? 'yaml-fence' : 'yaml-line', prefix: closing ? lineBlock.source : '', level: 0, suffix: lineBlock.suffix, marker: closing ? '---' : '' },
+        !closing && lineBlock.source ? [spikeSchema.text(lineBlock.source)] : [],
+      )
+    }
+
     if (!inFence && /^\s*\$\$\s*$/.test(lineBlock.source)) {
       inMath = !inMath
       return spikeSchema.nodes.paragraph.create(
@@ -673,6 +706,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
   let pendingListItems: ProseMirrorNode[] = []
   let pendingCodeLines: ProseMirrorNode[] = []
   let pendingMathLines: ProseMirrorNode[] = []
+  let pendingYamlLines: ProseMirrorNode[] = []
   let pendingTableRows: ProseMirrorNode[] = []
 
   function flushList() {
@@ -693,6 +727,12 @@ export function spikeDocumentFromMarkdown(markdown: string) {
     pendingMathLines = []
   }
 
+  function flushYaml() {
+    if (!pendingYamlLines.length) return
+    topLevelNodes.push(spikeSchema.nodes.yamlBlock.create(null, pendingYamlLines))
+    pendingYamlLines = []
+  }
+
   function flushTable() {
     if (!pendingTableRows.length) return
     topLevelNodes.push(spikeSchema.nodes.table.create(null, pendingTableRows))
@@ -704,45 +744,60 @@ export function spikeDocumentFromMarkdown(markdown: string) {
     const isListItem = kind === 'list-item' || kind === 'ordered-list-item' || kind === 'task-list-item'
     const isCodeLine = kind === 'code-fence' || kind === 'code-line'
     const isMathLine = kind === 'math-fence' || kind === 'math-line'
+    const isYamlLine = kind === 'yaml-fence' || kind === 'yaml-line'
     const isTableRow = node.type.name === 'tableRow' || kind === 'table-separator'
 
     if (isListItem) {
       flushCode()
       flushMath()
+      flushYaml()
       flushTable()
       pendingListItems.push(node)
     } else if ((kind === 'paragraph' || kind === 'quote') && pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix && continuationIndent(node) >= 2) {
       flushCode()
       flushMath()
+      flushYaml()
       flushTable()
       pendingListItems.push(node)
     } else if (isCodeLine && pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix && (hasUnclosedCodeFence(pendingListItems) || continuationIndent(node) >= 2)) {
       flushCode()
       flushMath()
+      flushYaml()
       flushTable()
       pendingListItems.push(node)
     } else if (isCodeLine) {
       flushList()
       flushMath()
+      flushYaml()
       flushTable()
       if (pendingCodeLines.length && pendingCodeLines.at(-1)?.attrs.suffix !== '\n' && !hasUnclosedCodeFence(pendingCodeLines)) flushCode()
       pendingCodeLines.push(node)
     } else if (isMathLine) {
       flushList()
       flushCode()
+      flushYaml()
       flushTable()
       if (pendingMathLines.length && pendingMathLines.at(-1)?.attrs.suffix !== '\n' && !hasUnclosedMathFence(pendingMathLines)) flushMath()
       pendingMathLines.push(node)
+    } else if (isYamlLine) {
+      flushList()
+      flushCode()
+      flushMath()
+      flushTable()
+      if (pendingYamlLines.length && pendingYamlLines.at(-1)?.attrs.suffix !== '\n' && !hasUnclosedYamlFence(pendingYamlLines)) flushYaml()
+      pendingYamlLines.push(node)
     } else if (isTableRow) {
       flushList()
       flushCode()
       flushMath()
+      flushYaml()
       if (pendingTableRows.length && pendingTableRows.at(-1)?.attrs.suffix !== '\n') flushTable()
       pendingTableRows.push(node)
     } else {
       flushList()
       flushCode()
       flushMath()
+      flushYaml()
       flushTable()
       topLevelNodes.push(node)
     }
@@ -750,6 +805,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
   flushList()
   flushCode()
   flushMath()
+  flushYaml()
   flushTable()
 
   return spikeSchema.nodes.doc.create(null, topLevelNodes)
@@ -1343,7 +1399,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, from)))
         const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, to)))
         const parentBlock = view.state.selection.$from.parent
-        const inRawTextBlock = parentBlock.attrs.kind === 'code-line' || parentBlock.attrs.kind === 'math-line'
+        const inRawTextBlock = parentBlock.attrs.kind === 'code-line' || parentBlock.attrs.kind === 'math-line' || parentBlock.attrs.kind === 'yaml-line'
         if (!inRawTextBlock && start === end && (text === '[' || text === '(')) {
           const next = source[start] ?? ''
           if (!next || /[\s.,;:!?)]/.test(next)) {
@@ -1459,6 +1515,18 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           return true
         }
 
+        if ((event.metaKey || event.ctrlKey) && !(event.metaKey && event.ctrlKey) && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+          const source = getSource()
+          let target = source.length
+          if (event.key === 'ArrowUp') {
+            const firstLine = source.split('\n', 1)[0] ?? ''
+            const block = parseSpikeBlockSource(firstLine)
+            target = Math.min(firstLine.length, block.prefix.length)
+          }
+          selectCanonicalRange(view, target, target)
+          return true
+        }
+
         if (event.metaKey || event.ctrlKey || event.altKey) return false
 
         if (event.key === 'Tab') {
@@ -1525,6 +1593,10 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           const source = getSource()
           const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
           const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+          if (start === end && source === '---' && start === 3) {
+            replaceCanonicalRange(view, start, end, '\n\n---\n\n', 4)
+            return true
+          }
           const { $from } = view.state.selection
           let insideListItem = false
           for (let depth = $from.depth; depth > 0; depth -= 1) {
@@ -1569,7 +1641,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
             }
           }
 
-          if ($from.parent.attrs.kind === 'code-line' || $from.parent.attrs.kind === 'math-line') {
+          if ($from.parent.attrs.kind === 'code-line' || $from.parent.attrs.kind === 'math-line' || $from.parent.attrs.kind === 'yaml-line') {
             const lineIndent = $from.parent.textContent.match(/^ */)?.[0] ?? ''
             replaceCanonicalRange(view, start, end, `\n${lineIndent}`)
             return true

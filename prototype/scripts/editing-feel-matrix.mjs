@@ -50,6 +50,7 @@ async function hybridState(extra = {}) {
     strong: await hybridEditor().locator('strong').count(),
     links: await hybridEditor().locator('a').count(),
     activeSyntax: await hybridEditor().locator('.md-syntax-active').count(),
+    footnoteReferences: await hybridEditor().locator('.token-spike-footnote-reference').count(),
   }
   return {
     source: await readSourceText(),
@@ -148,9 +149,81 @@ try {
   await page.keyboard.type('y', { delay: 45 })
   await page.getByRole('button', { name: 'hybrid' }).click()
   await page.waitForSelector('.editor-column [data-testid=token-hybrid-editor] .ProseMirror')
+  await clickHybridEnd()
   await page.keyboard.press(`${modKey}+Z`)
   await page.waitForTimeout(250)
   await record('source-edit-undoable-after-returning-hybrid', (state) => state.source === 'abc', await hybridState())
+
+  await loadFixture('undo-source-local.md', 'abc')
+  await clickHybridEnd()
+  await page.keyboard.type('x', { delay: 45 })
+  await page.getByRole('button', { name: 'source' }).click()
+  await page.waitForSelector('.source-editor .cm-editor')
+  await page.keyboard.press(`${modKey}+Z`)
+  await page.keyboard.press(`${modKey}+Z`)
+  await page.waitForTimeout(250)
+  await record('source-undo-does-not-remove-preentry-hybrid-edit', (state) => state.source === 'abcx', await hybridState())
+
+  await loadFixture('undo-source-edit-local.md', 'abc')
+  await page.getByRole('button', { name: 'source' }).click()
+  await page.waitForSelector('.source-editor .cm-editor')
+  await page.locator('.source-editor .cm-content').click()
+  await page.keyboard.press(`${modKey}+ArrowDown`)
+  await page.keyboard.type('y', { delay: 45 })
+  await page.keyboard.press(`${modKey}+Z`)
+  await page.waitForTimeout(250)
+  await record('source-undo-removes-source-edit-locally', (state) => state.source === 'abc', await hybridState())
+
+  await loadFixture('hybrid-redo.md', 'abc')
+  await clickHybridEnd()
+  await page.keyboard.type('x', { delay: 45 })
+  await page.keyboard.press(`${modKey}+Z`)
+  await page.waitForTimeout(180)
+  await page.keyboard.press('Shift+Meta+Z')
+  await page.waitForTimeout(250)
+  await record('hybrid-redo-restores-undo-in-same-surface', (state) => state.source === 'abcx', await hybridState())
+
+  await loadFixture('redo-mode-boundary.md', 'abc')
+  await clickHybridEnd()
+  await page.keyboard.type('x', { delay: 45 })
+  await page.keyboard.press(`${modKey}+Z`)
+  await page.getByRole('button', { name: 'source' }).click()
+  await page.waitForSelector('.source-editor .cm-editor')
+  await page.keyboard.press('Shift+Meta+Z')
+  await page.waitForTimeout(250)
+  await record('redo-does-not-cross-hybrid-to-source', (state) => state.source === 'abc', await hybridState())
+
+  await loadFixture('block-start-heading.md', '# abc')
+  await hybridEditor().click()
+  await page.keyboard.press(`${modKey}+ArrowUp`)
+  await page.keyboard.type('X', { delay: 35 })
+  await page.waitForTimeout(250)
+  await record('hybrid-document-start-inserts-after-heading-marker', (state) => state.source === '# Xabc', await hybridState())
+
+  await loadFixture('yaml-start.md', '')
+  await clickHybridEnd()
+  await page.keyboard.type('---', { delay: 35 })
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(350)
+  await record('document-start-hyphen-run-opens-yaml-frontmatter', (state) => state.source === '---\n\n---\n\n', await hybridState())
+
+  await loadFixture('hr-after-paragraph.md', 'intro')
+  await clickHybridEnd()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('---', { delay: 35 })
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(350)
+  await record('blank-separated-hyphen-run-becomes-horizontal-rule', (state) => state.source === 'intro\n\n---\n\n' && state.text.includes('intro'), await hybridState())
+
+  await typeAndInspect('dollar-does-not-autopair-in-default-profile', '', '$', (state) => state.source === '$')
+  await typeAndInspect('autolink-transforms-continuously', '', '<https://example.com>', (state) => state.source === '<https://example.com>' && state.links === 1)
+  await loadFixture('footnote-reference.md', '')
+  await clickHybridEnd()
+  await page.keyboard.type('note[^1]x', { delay: 35 })
+  await page.waitForTimeout(350)
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowRight')
+  await record('footnote-reference-transforms-continuously', (state) => state.source === 'note[^1]x' && state.footnoteReferences === 1, await hybridState())
 
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))

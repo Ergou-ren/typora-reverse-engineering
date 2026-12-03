@@ -61,6 +61,28 @@ describe('spike document block structure', () => {
     expect(linkMarks).toBe(0)
   })
 
+  it('parses document-start YAML front matter as a real editable block', () => {
+    const markdown = '---\ntitle: Test\ntags: alpha\n---\n\n# after'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(blockSummary(markdown)).toEqual([
+      { type: 'yamlBlock', kinds: ['yaml-fence', 'yaml-line', 'yaml-line', 'yaml-fence'] },
+      { type: 'paragraph', kinds: ['heading'] },
+    ])
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+  })
+
+  it('preserves an empty YAML front matter block after typed creation', () => {
+    const markdown = '---\n\n---\n\n'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(blockSummary(markdown)).toEqual([
+      { type: 'yamlBlock', kinds: ['yaml-fence', 'yaml-fence'] },
+      { type: 'paragraph', kinds: ['paragraph'] },
+    ])
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+  })
+
   it('preserves an unclosed display math block as math lines', () => {
     const markdown = '$$\n\\alpha+\\beta\nstill math'
     const doc = spikeDocumentFromMarkdown(markdown)
