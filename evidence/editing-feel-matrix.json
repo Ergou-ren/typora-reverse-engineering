@@ -3971,7 +3971,8 @@
     "expected": "predicate",
     "actual": {
       "source": "[abc](https://example.com \"title\")",
-      "links": 1
+      "links": 1,
+      "title": "title"
     }
   },
   {
@@ -3980,7 +3981,8 @@
     "expected": "predicate",
     "actual": {
       "source": "[abc](https://example.com 'title')",
-      "links": 1
+      "links": 1,
+      "title": "title"
     }
   },
   {
@@ -3989,7 +3991,8 @@
     "expected": "predicate",
     "actual": {
       "source": "[abc](https://example.com (title))",
-      "links": 1
+      "links": 1,
+      "title": "title"
     }
   },
   {
@@ -4031,7 +4034,8 @@
     "expected": "predicate",
     "actual": {
       "source": "![logo](a.png \"title\")",
-      "images": 1
+      "images": 1,
+      "title": "title"
     }
   },
   {
@@ -4040,7 +4044,8 @@
     "expected": "predicate",
     "actual": {
       "source": "![logo](a.png 'title')",
-      "images": 1
+      "images": 1,
+      "title": "title"
     }
   },
   {
@@ -4049,7 +4054,35 @@
     "expected": "predicate",
     "actual": {
       "source": "![logo](a.png (title))",
-      "images": 1
+      "images": 1,
+      "title": "title"
+    }
+  },
+  {
+    "id": "clear-format-removes-strong-close-inside-nested-superscript",
+    "pass": true,
+    "expected": "predicate",
+    "actual": "a ^b c^"
+  },
+  {
+    "id": "strike-merge-escapes-complete-trailing-tilde-run",
+    "pass": true,
+    "expected": "predicate",
+    "actual": "~~one and \\~\\~\\~~~"
+  },
+  {
+    "id": "mod-i-unwraps-emphasis-when-selection-includes-boundary-spaces",
+    "pass": true,
+    "expected": "predicate",
+    "actual": "pre abc post"
+  },
+  {
+    "id": "inline-link-unbalanced-destination-before-title-stays-literal",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "[x](a(b \"tip\")",
+      "links": 0
     }
   }
 ]

@@ -5,12 +5,14 @@ export interface InlineUnit {
   visibleWhenCollapsed: boolean
   constructIds: string[]
   roles: InlineUnitRole[]
+  ownerConstructId?: string
 }
 
 export interface InlineConstructInfo {
   id: string
   type: 'strong' | 'emphasis' | 'inlineCode' | 'mathInline' | 'link' | 'image' | 'strikethrough' | 'highlight' | 'underline' | 'footnoteReference' | 'emoji' | 'subscript' | 'superscript' | 'escape' | 'htmlBreak'
   destination?: string
+  title?: string
   htmlOpaque?: boolean
 }
 
@@ -130,16 +132,24 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
   const constructs: InlineConstructInfo[] = []
   let nextConstructId = 1
 
-  function createConstruct(type: InlineConstructInfo['type'], inheritedIds: string[], destination?: string, htmlOpaque = false) {
+  function createConstruct(type: InlineConstructInfo['type'], inheritedIds: string[], destination?: string, htmlOpaque = false, title?: string) {
     const id = `${idPrefix}c${nextConstructId++}`
     const construct: InlineConstructInfo = destination === undefined ? { id, type } : { id, type, destination }
     if (htmlOpaque) construct.htmlOpaque = true
+    if (title !== undefined) construct.title = title
     constructs.push(construct)
     return [...inheritedIds, id]
   }
 
+  function unescapeInlineTitle(text: string) {
+    return text.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g, '$1')
+  }
+
   function pushSyntax(output: InlineUnit[], text: string, constructIds: string[], role: InlineUnitRole) {
-    for (let index = 0; index < text.length; index += 1) output.push(makeUnit(text[index], false, constructIds, [role, 'syntax']))
+    const ownerConstructId = constructIds[constructIds.length - 1]
+    for (let index = 0; index < text.length; index += 1) {
+      output.push({ ...makeUnit(text[index], false, constructIds, [role, 'syntax']), ownerConstructId })
+    }
   }
 
   function pushVisibleText(output: InlineUnit[], text: string, constructIds: string[], role: InlineUnitRole = 'content') {
@@ -185,7 +195,10 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
           cursor += 2
           continue
         }
-        if (/\s/.test(char)) break
+        if (/\s/.test(char)) {
+          if (depth > 0) return null
+          break
+        }
         if (char === '(') depth += 1
         if (char === ')') {
           if (depth === 0) break
@@ -207,6 +220,7 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
     if (!sawWhitespace) return null
 
     const opener = source[cursor]
+    let title: string | undefined
     let titleClose = -1
     if (opener === '"' || opener === "'") {
       for (let index = cursor + 1; index < end; index += 1) {
@@ -233,19 +247,20 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
       }
     }
     if (titleClose < 0) return null
+    title = unescapeInlineTitle(source.slice(cursor + 1, titleClose))
     cursor = titleClose + 1
     while (cursor < end && /\s/.test(source[cursor])) cursor += 1
     if (source[cursor] !== ')') return null
-    return { close: cursor, destination, raw: source.slice(position, cursor) }
+    return { close: cursor, destination, raw: source.slice(position, cursor), title }
   }
 
-  function parseImageDestination(raw: string) {
+  function parseImageDestinationParts(raw: string) {
     if (!raw.trim()) return null
     if (raw.startsWith('<')) {
       const close = raw.indexOf('>')
       if (close <= 1) return null
       const destination = raw.slice(1, close)
-      return /\n/.test(destination) ? null : destination
+      return /\n/.test(destination) ? null : { destination, title: undefined as string | undefined }
     }
 
     let titleStart = -1
@@ -259,7 +274,14 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
       }
     }
     const destination = (titleStart >= 0 ? raw.slice(0, titleStart) : raw).trim()
-    return destination || null
+    if (!destination) return null
+    let title: string | undefined
+    if (titleStart >= 0) {
+      const rawTitle = raw.slice(titleStart).trim()
+      const inner = rawTitle.length >= 2 ? rawTitle.slice(1, -1) : ''
+      title = unescapeInlineTitle(inner)
+    }
+    return { destination, title }
   }
 
   function parseImageInlineDestination(position: number, end: number) {
@@ -286,9 +308,9 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
         continue
       }
       const raw = source.slice(position, index)
-      const destination = parseImageDestination(raw)
-      if (!destination) return null
-      return { close: index, destination, raw }
+      const parts = parseImageDestinationParts(raw)
+      if (!parts) return null
+      return { close: index, destination: parts.destination, raw, title: parts.title }
     }
     return null
   }
@@ -321,9 +343,11 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
         output[openingPosition].visibleWhenCollapsed = false
         output[openingPosition].constructIds = [...ids]
         output[openingPosition].roles = ['open', 'syntax']
+        output[openingPosition].ownerConstructId = constructId
         output[closingPosition].visibleWhenCollapsed = false
         output[closingPosition].constructIds = [...ids]
         output[closingPosition].roles = ['close', 'syntax']
+        output[closingPosition].ownerConstructId = constructId
       }
       for (let position = opener.start + opener.length; position < closer.start; position += 1) {
         if (!output[position].constructIds.includes(constructId)) output[position].constructIds.push(constructId)
@@ -360,9 +384,11 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
       output[opener.start].visibleWhenCollapsed = false
       output[opener.start].constructIds = [...ids]
       output[opener.start].roles = ['open', 'syntax']
+      output[opener.start].ownerConstructId = constructId
       output[closer.start].visibleWhenCollapsed = false
       output[closer.start].constructIds = [...ids]
       output[closer.start].roles = ['close', 'syntax']
+      output[closer.start].ownerConstructId = constructId
       for (let position = opener.start + 1; position < closer.start; position += 1) {
         if (!output[position].constructIds.includes(constructId)) output[position].constructIds.push(constructId)
       }
@@ -387,9 +413,11 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
       output[opener].visibleWhenCollapsed = false
       output[opener].constructIds = [...ids]
       output[opener].roles = ['open', 'syntax']
+      output[opener].ownerConstructId = constructId
       output[closer].visibleWhenCollapsed = false
       output[closer].constructIds = [...ids]
       output[closer].roles = ['close', 'syntax']
+      output[closer].ownerConstructId = constructId
       for (let position = opener + 1; position < closer; position += 1) {
         if (!output[position].constructIds.includes(constructId)) output[position].constructIds.push(constructId)
       }
@@ -429,11 +457,13 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
           output[position].visibleWhenCollapsed = false
           output[position].constructIds = [...ids]
           output[position].roles = ['open', 'syntax']
+          output[position].ownerConstructId = constructId
         }
         for (const position of closingPositions) {
           output[position].visibleWhenCollapsed = false
           output[position].constructIds = [...ids]
           output[position].roles = ['close', 'syntax']
+          output[position].ownerConstructId = constructId
         }
 
         const contentStart = openingPositions[openingPositions.length - 1] + 1
@@ -720,7 +750,7 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
         if (labelEnd > index + 2) {
           const parsedDestination = parseImageInlineDestination(labelEnd + 2, end)
           if (parsedDestination) {
-            const ids = createConstruct('image', inheritedIds, parsedDestination.destination)
+            const ids = createConstruct('image', inheritedIds, parsedDestination.destination, false, parsedDestination.title)
             pushSyntax(output, '![', ids, 'open')
             output.push(...parseRange(index + 2, labelEnd, ids))
             pushSyntax(output, '](', ids, 'syntax')
@@ -737,7 +767,7 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
         if (labelEnd > index + 1) {
           const parsedDestination = parseInlineDestination(labelEnd + 2, end)
           if (parsedDestination) {
-            const ids = createConstruct('link', inheritedIds, parsedDestination.destination)
+            const ids = createConstruct('link', inheritedIds, parsedDestination.destination, false, parsedDestination.title)
             pushSyntax(output, '[', ids, 'open')
             output.push(...parseRange(index + 1, labelEnd, ids))
             pushSyntax(output, '](', ids, 'syntax')
@@ -876,6 +906,7 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
   const units = nestedUnits.map((unit) => ({
     ...unit,
     constructIds: unit.constructIds.map((id) => idMap.get(id) ?? id),
+    ownerConstructId: unit.ownerConstructId ? idMap.get(unit.ownerConstructId) ?? unit.ownerConstructId : undefined,
   }))
   const remappedConstructs = orderedIds.flatMap((orderedId) => {
     const construct = constructs.find((candidate) => candidate.id === orderedId)

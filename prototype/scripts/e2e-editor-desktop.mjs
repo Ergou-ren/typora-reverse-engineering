@@ -1042,6 +1042,7 @@ try {
     await load(source)
     assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), source, 'inline link title round-trips')
     assertEqual(await hybrid.locator('a').count(), 1, 'inline link title renders as link')
+    assertEqual(await hybrid.locator('a').first().getAttribute('title'), 'title', 'inline link title exposes tooltip')
   }
 
   await load('abc')
@@ -1093,7 +1094,61 @@ try {
     await load(source)
     assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), source, 'inline image title round-trips')
     assertEqual(await hybrid.locator('.token-spike-image').count(), 1, 'inline image title renders as image')
+    assertEqual(await hybrid.locator('.token-spike-image').first().getAttribute('title'), 'title', 'inline image title exposes tooltip')
   }
+
+  await load('**a ^b** c^')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, 1, view.state.doc.content.size - 1)))
+    view.focus()
+  })
+  await page.keyboard.press('Meta+\\')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'a ^b c^', 'clear formatting removes strong close inside nested superscript')
+
+  await load('~~one~~ and ~~~')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    let start = null
+    let end = null
+    view.state.doc.descendants((node, pos) => {
+      if (!node.isText) return true
+      if (start === null && node.text.includes('one')) start = pos + node.text.indexOf('one')
+      if (node.text.endsWith('~')) end = pos + node.text.length
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, end)))
+    view.focus()
+  })
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '~~one and \\~\\~\\~~~', 'strike merge escapes complete trailing tilde run')
+
+  await load('pre *abc* post')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    let start = null
+    let end = null
+    view.state.doc.descendants((node, pos) => {
+      if (!node.isText) return true
+      if (node.text === 'pre ') start = pos + 3
+      if (node.text === ' post') end = pos + 1
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, end)))
+    view.focus()
+  })
+  await page.keyboard.press('Meta+i')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'pre abc post', 'Mod+I unwraps emphasis including boundary spaces')
+
+  await load('[x](a(b "tip")')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '[x](a(b "tip")', 'unbalanced link destination stays literal')
+  assertEqual(await hybrid.locator('a').count(), 0, 'unbalanced link destination does not render as link')
 
   console.log('desktop editor e2e: PASS')
 } finally {

@@ -269,16 +269,16 @@ export const spikeSchema = new Schema({
       toDOM: (mark) => ['span', { class: 'token-spike-table-cell-segment', 'data-cell-index': mark.attrs.cellIndex }, 0],
     },
     image: {
-      attrs: { constructId: { default: null }, src: { default: '' } },
+      attrs: { constructId: { default: null }, src: { default: '' }, title: { default: '' } },
       toDOM: (mark) => {
         const src = String(mark.attrs.src)
         const state = imageResolutionState(src)
-        return ['span', { class: `token-spike-image token-image-${state}`, 'data-src': src, 'data-image-state': state, style: imageUrlStyle(src) }, 0]
+        return ['span', { class: `token-spike-image token-image-${state}`, 'data-src': src, 'data-image-state': state, title: mark.attrs.title, style: imageUrlStyle(src) }, 0]
       },
     },
     link: {
-      attrs: { constructId: { default: null }, href: { default: '' } },
-      toDOM: (mark) => ['a', { href: mark.attrs.href }, 0],
+      attrs: { constructId: { default: null }, href: { default: '' }, title: { default: '' } },
+      toDOM: (mark) => ['a', { href: mark.attrs.href, title: mark.attrs.title }, 0],
     },
   },
 })
@@ -295,8 +295,14 @@ function marksForUnit(model: InlineTokenModel, unitConstructIds: string[]) {
     const markType: MarkType | undefined = construct ? spikeSchema.marks[construct.type] : undefined
     if (!markType) continue
     const attrs: Record<string, unknown> = { constructId: id }
-    if (construct?.type === 'link') attrs.href = construct.destination ?? ''
-    if (construct?.type === 'image') attrs.src = construct.destination ?? ''
+    if (construct?.type === 'link') {
+      attrs.href = construct.destination ?? ''
+      attrs.title = construct.title ?? ''
+    }
+    if (construct?.type === 'image') {
+      attrs.src = construct.destination ?? ''
+      attrs.title = construct.title ?? ''
+    }
     if (construct?.type === 'emoji') {
       attrs.label = construct.destination ?? ''
       attrs.emoji = emojiGlyphs[construct.destination ?? ''] ?? ''
@@ -1495,8 +1501,7 @@ function clearableInlineFormattingRange(source: string, start: number, end: numb
     const contentEnd = chunkInfo.start + Math.max(...contentPositions) + 1
     if (contentStart < start || contentEnd > end) return null
     model.units.forEach((unit, index) => {
-      const directId = unit.constructIds[unit.constructIds.length - 1]
-      if (directId === id && !unit.roles.includes('content')) syntaxPositions.add(chunkInfo.start + index)
+      if (unit.ownerConstructId === id && !unit.roles.includes('content')) syntaxPositions.add(chunkInfo.start + index)
     })
   }
   if (!syntaxPositions.size) return null
@@ -1655,8 +1660,22 @@ function isStrongDelimiterPair(source: string, start: number, end: number, delim
   return openIds.some((id) => closeUnits.every((unit) => unit?.constructIds.includes(id)))
 }
 
-function isEmphasisDelimiterPair(source: string, start: number, end: number, delimiter: '*' | '_') {
-  return directDelimiterConstructTypeAt(source, start, end, delimiter, delimiter) === 'emphasis'
+function emphasisDelimiterPairInfo(source: string, start: number, end: number, delimiter: '*' | '_') {
+  const chunkInfo = inlineTokenChunkAt(source, start)
+  if (!chunkInfo || end > chunkInfo.start + chunkInfo.text.length) return null
+  const model = new InlineTokenModel(chunkInfo.text)
+  const types = new Map(model.constructs.map((construct) => [construct.id, construct.type]))
+  const validate = (open: number, close: number) => {
+    if (open < 0 || close >= source.length || source[open] !== delimiter || source[close] !== delimiter) return false
+    const openUnit = model.units[open - chunkInfo.start]
+    const closeUnit = model.units[close - chunkInfo.start]
+    if (!openUnit?.roles.includes('open') || !closeUnit?.roles.includes('close')) return false
+    const owner = openUnit.ownerConstructId
+    return Boolean(owner && owner === closeUnit.ownerConstructId && types.get(owner) === 'emphasis')
+  }
+  if (validate(start - 1, end)) return { open: start - 1, close: end }
+  if (validate(start, end - 1)) return { open: start, close: end - 1 }
+  return null
 }
 
 function isStrikethroughDelimiterPair(source: string, start: number, end: number) {
@@ -1704,11 +1723,18 @@ function mergeableStrikethroughRange(source: string, start: number, end: number)
   }
   if (!stripped) return null
   let content = stripped
-  if (content.startsWith('~')) content = `\\${content}`
-  if (content.endsWith('~')) {
-    let backslashes = 0
-    for (let index = content.length - 2; index >= 0 && content[index] === '\\'; index -= 1) backslashes += 1
-    if (backslashes % 2 === 0) content = `${content.slice(0, -1)}\\~`
+  const leadingTildes = stripped.match(/^~+/)?.[0].length ?? 0
+  const trailingTildes = stripped.match(/~+$/)?.[0].length ?? 0
+  if (leadingTildes && leadingTildes === stripped.length) {
+    content = '\\~'.repeat(leadingTildes)
+  } else {
+    let trailingBackslashes = 0
+    for (let index = stripped.length - trailingTildes - 1; index >= 0 && stripped[index] === '\\'; index -= 1) trailingBackslashes += 1
+    const trailingEscapeCount = trailingTildes && trailingBackslashes % 2 === 0 ? trailingTildes : 0
+    const head = leadingTildes ? '\\~'.repeat(leadingTildes) : ''
+    const body = stripped.slice(leadingTildes, stripped.length - trailingEscapeCount)
+    const tail = trailingEscapeCount ? '\\~'.repeat(trailingEscapeCount) : ''
+    content = `${head}${body}${tail}`
   }
   return {
     start: replaceStart,
@@ -2800,6 +2826,10 @@ function createCanonicalTypingPlugin(
           }
           const selected = source.slice(start, end)
           if (!selected) return false
+          const selectionLeading = selected.match(/^\s*/)?.[0] ?? ''
+          const selectionTrailing = selected.match(/\s*$/)?.[0] ?? ''
+          const formattingStart = Math.min(end, start + selectionLeading.length)
+          const formattingEnd = Math.max(formattingStart, end - selectionTrailing.length)
           const hasEmphasisMark = selectionRangeHasMark(view.state.doc, view.state.selection.from, view.state.selection.to, 'emphasis')
           const nestedStrongEmphasisCore = hasEmphasisMark
             && selectionRangeHasMark(view.state.doc, view.state.selection.from, view.state.selection.to, 'strong')
@@ -2814,15 +2844,16 @@ function createCanonicalTypingPlugin(
             closeFormattingHistory(view)
             return true
           }
-          const starWrapped = hasEmphasisMark && isEmphasisDelimiterPair(source, start, end, '*')
-          const underscoreWrapped = hasEmphasisMark && isEmphasisDelimiterPair(source, start, end, '_')
-          if (starWrapped || underscoreWrapped) {
-            const contentStart = start - 1
-            replaceCanonicalRange(view, start - 1, end + 1, selected, contentStart, true)
-            selectCanonicalRange(view, contentStart, contentStart + selected.length)
-            rememberFormattingRedo(view, contentStart, contentStart + selected.length)
+          const emphasisWrapped = hasEmphasisMark
+            ? emphasisDelimiterPairInfo(source, formattingStart, formattingEnd, '*') ?? emphasisDelimiterPairInfo(source, formattingStart, formattingEnd, '_')
+            : null
+          if (emphasisWrapped) {
+            const content = source.slice(emphasisWrapped.open + 1, emphasisWrapped.close)
+            replaceCanonicalRange(view, emphasisWrapped.open, emphasisWrapped.close + 1, content, emphasisWrapped.open, true)
+            selectCanonicalRange(view, emphasisWrapped.open, emphasisWrapped.open + content.length)
+            rememberFormattingRedo(view, emphasisWrapped.open, emphasisWrapped.open + content.length)
           } else {
-            const merged = hasEmphasisMark ? mergeableEmphasisRange(source, start, end) : null
+            const merged = hasEmphasisMark ? mergeableEmphasisRange(source, formattingStart, formattingEnd) : null
             if (merged) {
               replaceCanonicalRange(view, merged.start, merged.end, merged.text, merged.contentStart, true)
               selectCanonicalRange(view, merged.contentStart, merged.contentEnd)

@@ -1768,8 +1768,9 @@ try {
     const linkTitleState = {
       source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
       links: await hybridEditor().locator('a').count(),
+      title: await hybridEditor().locator('a').first().getAttribute('title'),
     }
-    await record(`inline-link-${name}-title-renders-as-link-and-round-trips`, (state) => state.source === source && state.links === 1, linkTitleState)
+    await record(`inline-link-${name}-title-renders-as-link-and-round-trips`, (state) => state.source === source && state.links === 1 && state.title === 'title', linkTitleState)
   }
 
   await loadFixture('ordinary-input-before-strike-template.md', 'abc')
@@ -1833,9 +1834,61 @@ try {
     const imageTitleState = {
       source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
       images: await hybridEditor().locator('.token-spike-image').count(),
+      title: await hybridEditor().locator('.token-spike-image').first().getAttribute('title'),
     }
-    await record(`inline-image-${name}-title-renders-as-image-and-round-trips`, (state) => state.source === source && state.images === 1, imageTitleState)
+    await record(`inline-image-${name}-title-renders-as-image-and-round-trips`, (state) => state.source === source && state.images === 1 && state.title === 'title', imageTitleState)
   }
+
+  await loadFixture('clear-format-nested-superscript.md', '**a ^b** c^')
+  await selectWholeDocumentContent()
+  await page.keyboard.press(`${modKey}+\\`)
+  await page.waitForTimeout(350)
+  await record('clear-format-removes-strong-close-inside-nested-superscript', (state) => state === 'a ^b c^', await page.evaluate(() => window.__markdownHybridView?.getMarkdown()))
+
+  await loadFixture('strike-merge-multiple-trailing-tildes.md', '~~one~~ and ~~~')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    let start = null
+    let end = null
+    view.state.doc.descendants((node, pos) => {
+      if (!node.isText) return true
+      if (start === null && node.text.includes('one')) start = pos + node.text.indexOf('one')
+      if (node.text.endsWith('~')) end = pos + node.text.length
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, end)))
+    view.focus()
+  })
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(350)
+  await record('strike-merge-escapes-complete-trailing-tilde-run', (state) => state === '~~one and \\~\\~\\~~~', await page.evaluate(() => window.__markdownHybridView?.getMarkdown()))
+
+  await loadFixture('emphasis-toggle-including-boundary-spaces.md', 'pre *abc* post')
+  await page.evaluate(() => {
+    const view = window.__markdownHybridView
+    let start = null
+    let end = null
+    view.state.doc.descendants((node, pos) => {
+      if (!node.isText) return true
+      if (node.text === 'pre ') start = pos + 3
+      if (node.text === ' post') end = pos + 1
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, end)))
+    view.focus()
+  })
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(350)
+  await record('mod-i-unwraps-emphasis-when-selection-includes-boundary-spaces', (state) => state === 'pre abc post', await page.evaluate(() => window.__markdownHybridView?.getMarkdown()))
+
+  await loadFixture('invalid-link-unbalanced-title-paren.md', '[x](a(b "tip")')
+  const invalidLinkState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    links: await hybridEditor().locator('a').count(),
+  }
+  await record('inline-link-unbalanced-destination-before-title-stays-literal', (state) => state.source === '[x](a(b "tip")' && state.links === 0, invalidLinkState)
 
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))

@@ -61,6 +61,27 @@ describe('InlineTokenModel', () => {
     expect(model.serializeSource()).toBe(source)
   })
 
+  it('rejects inline link destinations with unbalanced parentheses before a title', () => {
+    const model = new InlineTokenModel('[x](a(b "tip")')
+
+    expect(model.constructs.filter((construct) => construct.type === 'link')).toHaveLength(0)
+    expect(model.serializeSource()).toBe('[x](a(b "tip")')
+  })
+
+
+  it('keeps delimiter ownership aligned after nested construct id ordering', () => {
+    const model = new InlineTokenModel('**a *b* c**')
+    const strong = model.constructs.find((construct) => construct.type === 'strong')
+    const emphasis = model.constructs.find((construct) => construct.type === 'emphasis')
+
+    expect(strong).toBeDefined()
+    expect(emphasis).toBeDefined()
+    expect(model.units[0].ownerConstructId).toBe(strong?.id)
+    expect(model.units[10].ownerConstructId).toBe(strong?.id)
+    expect(model.units[4].ownerConstructId).toBe(emphasis?.id)
+    expect(model.units[6].ownerConstructId).toBe(emphasis?.id)
+  })
+
   it('parses inline link titles while preserving their canonical source', () => {
     for (const source of [
       '[x](https://example.com "title")',
@@ -71,6 +92,7 @@ describe('InlineTokenModel', () => {
       expect(model.constructs).toHaveLength(1)
       expect(model.constructs[0].type).toBe('link')
       expect(model.constructs[0].destination).toBe('https://example.com')
+      expect(model.constructs[0].title).toBe('title')
       expect(model.renderCollapsed()).toBe('x')
       expect(model.serializeSource()).toBe(source)
     }
@@ -80,6 +102,7 @@ describe('InlineTokenModel', () => {
     for (const [source, visible] of [
       ['~~\\~ one and two~~', '~ one and two'],
       ['~~one and two\\~~~', 'one and two~'],
+      ['~~one and \\~\\~\\~~~', 'one and ~~~'],
     ]) {
       const model = new InlineTokenModel(source)
       expect(model.constructs.filter((construct) => construct.type === 'strikethrough')).toHaveLength(1)
@@ -568,7 +591,7 @@ describe('InlineTokenModel', () => {
       '![alt](assets/red.png (title here))',
     ]) {
       const model = new InlineTokenModel(source)
-      expect(model.constructs).toEqual([expect.objectContaining({ type: 'image', destination: 'assets/red.png' })])
+      expect(model.constructs).toEqual([expect.objectContaining({ type: 'image', destination: 'assets/red.png', title: 'title here' })])
       expect(model.renderCollapsed()).toBe('alt')
       expect(model.serializeSource()).toBe(source)
     }
