@@ -2707,5 +2707,86 @@
       "overflowTableCells": 0,
       "htmlBreakAtoms": 0
     }
+  },
+  {
+    "id": "unclosed-quote-fence-ends-when-quote-ends",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "> ~~~\n> code\n\nafter **bold**\n\n| A |\n| - |\n| x |",
+      "text": "~~~codeafter **bold**A| - |x",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 2,
+      "strong": 1,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 1,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "table-after-unclosed-quote-fence-remains-editable",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "toolbar": 1,
+      "copyTable": true
+    }
+  },
+  {
+    "id": "mod-b-wraps-selection-in-strong",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "**abc**",
+      "text": "**abc**",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 1,
+      "links": 0,
+      "activeSyntax": 4,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "mod-b-unwraps-strong-selection",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abc",
+      "text": "abc",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
   }
 ]

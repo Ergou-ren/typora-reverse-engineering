@@ -764,6 +764,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
   let scanMath = false
   let scanYaml = false
   blocks.forEach((lineBlock, lineIndex) => {
+    if (scanFence?.quoteDepth && quoteDepthOfLine(lineBlock.source) < scanFence.quoteDepth) scanFence = null
     const fence = containerFenceMarkerInfo(lineBlock.source)
     if (scanFence) {
       rawContainerLines.add(lineIndex)
@@ -1329,6 +1330,11 @@ function containerFenceMarkerInfo(line: string) {
   return inner ? { ...inner, quoteDepth: (quote?.[2].match(/>/g) ?? []).length } : null
 }
 
+function quoteDepthOfLine(line: string) {
+  const match = /^ *((?:>[\t ]?)+)/.exec(line)
+  return (match?.[1].match(/>/g) ?? []).length
+}
+
 function closesFenceMarker(fence: ReturnType<typeof containerFenceMarkerInfo>, openFence: NonNullable<ReturnType<typeof containerFenceMarkerInfo>>) {
   return Boolean(
     fence
@@ -1577,6 +1583,7 @@ function isOffsetInsideCodeFence(source: string, sourceOffset: number) {
   let inIndentedCode = false
   const lines = canonicalLines(source)
   for (const [lineIndex, line] of lines.entries()) {
+    if (openFence?.quoteDepth && quoteDepthOfLine(line.text) < openFence.quoteDepth) openFence = null
     const startsIndentedCode: boolean = /^(?: {4}|\t)/.test(line.text)
       && Boolean(line.text.trim())
       && !openFence
@@ -2004,6 +2011,23 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         return true
       },
       handleKeyDown(view, event) {
+        if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'b') {
+          if (!view.state.selection.empty) {
+            const source = getSource()
+            const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
+            const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+            const selected = source.slice(start, end)
+            if (!selected) return false
+            if (source.slice(Math.max(0, start - 2), start) === '**' && source.slice(end, end + 2) === '**') {
+              replaceCanonicalRange(view, start - 2, end + 2, selected, start, true)
+              selectCanonicalRange(view, start, start + selected.length)
+            } else {
+              replaceCanonicalRange(view, start, end, `**${selected}**`, start + 2, true)
+              selectCanonicalRange(view, start + 2, start + 2 + selected.length)
+            }
+            return true
+          }
+        }
         const tableCommand = (event.altKey && event.shiftKey) || (event.metaKey && event.ctrlKey)
           ? event.key === 'ArrowUp'
             ? 'row-up' as const

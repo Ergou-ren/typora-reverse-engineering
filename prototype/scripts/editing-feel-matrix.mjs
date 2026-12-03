@@ -912,6 +912,29 @@ try {
     && state.htmlBreakAtoms === 0
     && state.strong === 0, await hybridState({ htmlBreakAtoms: await hybridEditor().locator('[data-roles~="html-break"]').count() }))
 
+  await loadFixture('quote-fence-ends-with-quote.md', '> ~~~\n> code\n\nafter **bold**\n\n| A |\n| - |\n| x |')
+  await record('unclosed-quote-fence-ends-when-quote-ends', (state) =>
+    state.source === '> ~~~\n> code\n\nafter **bold**\n\n| A |\n| - |\n| x |'
+    && state.strong === 1
+    && state.tables === 1, await hybridState())
+  await setCaretAfterText('x')
+  await page.waitForTimeout(250)
+  const afterQuoteFenceTable = await page.evaluate(async () => ({
+    toolbar: document.querySelectorAll('[data-testid=table-context-toolbar]').length,
+    copyTable: await window.__markdownHybridView.copyTable(),
+  }))
+  await record('table-after-unclosed-quote-fence-remains-editable', (actual) => actual.toolbar === 1 && actual.copyTable === true, afterQuoteFenceTable)
+
+  await loadFixture('mod-b-wraps-selection.md', 'abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(350)
+  await record('mod-b-wraps-selection-in-strong', (state) => state.source === '**abc**' && state.strong === 1, await hybridState())
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(350)
+  await record('mod-b-unwraps-strong-selection', (state) => state.source === 'abc' && state.strong === 0, await hybridState())
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)

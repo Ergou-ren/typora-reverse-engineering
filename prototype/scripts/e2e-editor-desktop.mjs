@@ -469,6 +469,25 @@ try {
   }
   console.log('desktop editor: tab-indented code renders literally')
 
+  await load('> ~~~\n> code\n\nafter **bold**\n\n| A |\n| - |\n| x |')
+  await page.waitForTimeout(250)
+  const quoteFenceBoundary = await page.evaluate(() => ({
+    strong: document.querySelectorAll('.token-hybrid-editor strong').length,
+    tables: document.querySelectorAll('.token-hybrid-editor .token-spike-table').length,
+  }))
+  if (quoteFenceBoundary.strong !== 1 || quoteFenceBoundary.tables !== 1) throw new Error(`quote fence did not end with quote: ${JSON.stringify(quoteFenceBoundary)}`)
+  console.log('desktop editor: unclosed quote fence ends when quote ends')
+
+  await load('abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+b')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '**abc**', 'Mod+B wraps selection in strong')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+b')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'abc', 'Mod+B unwraps strong selection')
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})
