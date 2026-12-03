@@ -1374,6 +1374,17 @@ try {
   }
   await record('inline-code-wraps-single-backtick-with-boundary-spaces', (state) => state.source === '`` ` ``' && state.code === 1, singleTickState)
 
+  await loadFixture('inline-code-shortcut-empty.md', '')
+  await clickHybridEnd()
+  await page.keyboard.press('Control+Backquote')
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(350)
+  const inlineCodeEmptyState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    code: await hybridEditor().locator('code').count(),
+  }
+  await record('ctrl-backquote-empty-selection-creates-inline-code-template', (state) => state.source === '`x`' && state.code === 1, inlineCodeEmptyState)
+
   await loadFixture('mod-y-format-redo.md', 'abc')
   await selectTextSpan('a', 'c')
   await page.keyboard.press(`${modKey}+b`)
@@ -1428,6 +1439,71 @@ try {
     strike: await hybridEditor().locator('del').count(),
   }
   await record('ctrl-shift-backquote-unwraps-strikethrough-selection', (state) => state.source === 'abc' && state.strike === 0, strikeUnwrapState)
+
+  await loadFixture('mod-i-nested-strong-core.md', '*a **b** c*')
+  await selectTextSpan('b', 'b')
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(350)
+  const nestedStrongCoreState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    strong: await hybridEditor().locator('strong').count(),
+  }
+  await record('mod-i-does-not-delete-strong-delimiters-inside-emphasis', (state) => state.source === '*a **b** c*' && state.strong > 0, nestedStrongCoreState)
+
+  await loadFixture('mod-i-softbreak-unwrap.md', '*abc\ndef*')
+  await selectTextSpan('abc', 'def')
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(350)
+  const softbreakUnwrapState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    emphasis: await hybridEditor().locator('em').count(),
+  }
+  await record('mod-i-unwraps-emphasis-across-softbreak', (state) => state.source === 'abc\ndef' && state.emphasis === 0, softbreakUnwrapState)
+
+  await loadFixture('fence-backtick-format-boundary.md', '~~~\n`\n~~~\nplain`')
+  await selectTextSpan('p', 'n')
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(350)
+  const fenceBacktickState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    codeBlocks: await hybridEditor().locator('.token-spike-code-block').count(),
+  }
+  await record('fence-backtick-does-not-block-outside-formatting', (state) => state.source === '~~~\n`\n~~~\n**plain**`' && state.codeBlocks === 1, fenceBacktickState)
+
+  await loadFixture('strike-multiple-constructs.md', '~~one~~ and ~~two~~')
+  await selectTextSpan('one', 'two')
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(350)
+  const multipleStrikeState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    strike: await hybridEditor().locator('del').count(),
+  }
+  await record('strike-shortcut-across-separate-constructs-merges-strike', (state) => state.source === '~~one and two~~' && state.strike === 1, multipleStrikeState)
+
+  await loadFixture('legal-four-tilde-fence.md', '~~~~\ncode\n~~~~')
+  const fourTildeFenceState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    codeBlocks: await hybridEditor().locator('.token-spike-code-block').count(),
+  }
+  await record('legal-four-tilde-fence-remains-code-block', (state) => state.source === '~~~~\ncode\n~~~~' && state.codeBlocks === 1, fourTildeFenceState)
+
+  await loadFixture('mod-k-selection-race.md', 'abc xyz')
+  await page.evaluate(() => {
+    let release
+    window.__releaseClipboardRead = new Promise((resolve) => { release = resolve })
+    navigator.clipboard.readText = () => window.__releaseClipboardRead
+    window.__resolveClipboardRead = release
+  })
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+k`)
+  await selectTextSpan('x', 'z')
+  await page.evaluate(() => window.__resolveClipboardRead('https://example.com'))
+  await page.waitForTimeout(350)
+  const modKRaceSelectionState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    links: await hybridEditor().locator('a').count(),
+  }
+  await record('mod-k-uses-selection-from-key-press-time', (state) => state.source === '[abc](https://example.com) xyz' && state.links === 1, modKRaceSelectionState)
 
   await loadFixture('mod-b-history-grouping.md', 'abc')
   await selectTextSpan('a', 'c')

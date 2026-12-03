@@ -804,6 +804,54 @@ try {
   await page.waitForTimeout(300)
   assertEqual(await page.locator('.command-palette').count(), 0, 'Mod+K in raw context does not open command palette')
 
+  await load('*a **b** c*')
+  await selectTextSpan('b', 'b')
+  await page.keyboard.press('Meta+i')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '*a **b** c*', 'Mod+I does not delete nested strong delimiters')
+
+  await load('*abc\ndef*')
+  await selectTextSpan('abc', 'def')
+  await page.keyboard.press('Meta+i')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'abc\ndef', 'Mod+I unwraps emphasis across softbreak')
+
+  await load('~~~\n`\n~~~\nplain`')
+  await selectTextSpan('p', 'n')
+  await page.keyboard.press('Meta+b')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '~~~\n`\n~~~\n**plain**`', 'fence backtick does not block outside formatting')
+
+  await load('~~one~~ and ~~two~~')
+  await selectTextSpan('one', 'two')
+  await page.keyboard.press('Control+Shift+Backquote')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '~~one and two~~', 'strike shortcut across separate constructs merges strike')
+
+  await load('~~~~\ncode\n~~~~')
+  assertEqual(await hybrid.locator('.token-spike-code-block').count(), 1, 'legal four-tilde fence remains code block')
+
+  await load('abc xyz')
+  await page.evaluate(() => {
+    let release
+    const pending = new Promise((resolve) => { release = resolve })
+    Object.defineProperty(navigator.clipboard, 'readText', { configurable: true, value: () => pending })
+    window.__resolveClipboardRead = release
+  })
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+k')
+  await selectTextSpan('x', 'z')
+  await page.evaluate(() => window.__resolveClipboardRead('https://example.com'))
+  await page.waitForTimeout(500)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '[abc](https://example.com) xyz', 'Mod+K uses selection from key press time')
+
+  await load('')
+  await focusEnd()
+  await page.keyboard.press('Control+Backquote')
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '`x`', 'Ctrl+Backquote empty selection creates inline-code template')
+
   await load('')
   await focusEnd()
   await page.keyboard.press('Control+Shift+Backquote')

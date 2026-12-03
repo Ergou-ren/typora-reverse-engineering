@@ -122,12 +122,15 @@ describe('spike document block structure', () => {
     expect(strongText).toEqual(['abc', ' def'])
   })
 
-  it('keeps a four-tilde strike template editable at top level', () => {
+  it('parses four tildes as a fence unless marked as a transient strike template', () => {
     const markdown = '~~~~'
     const doc = spikeDocumentFromMarkdown(markdown)
+    const transient = spikeDocumentFromMarkdown(markdown, { transientStrikeTemplate: true })
 
-    expect(blockSummary(markdown)).toEqual([{ type: 'paragraph', kinds: ['paragraph'] }])
+    expect(blockSummary(markdown)).toEqual([{ type: 'codeBlock', kinds: ['code-fence'] }])
     expect(serializeSpikeDocument(doc)).toBe(markdown)
+    expect(transient.firstChild?.attrs.kind).toBe('paragraph')
+    expect(serializeSpikeDocument(transient)).toBe(markdown)
   })
 
   it('parses spaced star runs as thematic breaks', () => {

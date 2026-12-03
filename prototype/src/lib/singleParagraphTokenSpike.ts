@@ -820,7 +820,7 @@ function isSoftParagraphLine(lineBlock: { source: string } | null) {
   return parseSpikeBlockSource(lineBlock.source).kind === 'paragraph'
 }
 
-export function spikeDocumentFromMarkdown(markdown: string) {
+export function spikeDocumentFromMarkdown(markdown: string, options: { transientStrikeTemplate?: boolean } = {}) {
   const referenceDestinations = referenceDestinationsFromMarkdown(markdown)
   const blocks = splitSpikeLineBlocks(markdown)
   const tableLineIndexes = tableLineIndexesFromSources(blocks.map((lineBlock) => lineBlock.source))
@@ -983,7 +983,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
       )
     }
 
-    if (/^~{4}[\t ]*$/.test(lineBlock.source)) {
+    if (options.transientStrikeTemplate && /^~{4}[\t ]*$/.test(lineBlock.source)) {
       return spikeSchema.nodes.paragraph.create(
         { kind: 'paragraph', prefix: '', level: 0, suffix: lineBlock.suffix, marker: '', indent: 0 },
         inlineNodesFromMarkdown(lineBlock.source, `p${index}-`, referenceDestinations),
@@ -1443,29 +1443,37 @@ function emptyFormattingWouldCreateThematicBreak(source: string, sourceOffset: n
   return parseSpikeBlockSource(nextLine).kind === 'thematic-break'
 }
 
-function inlineOpaqueTypeAt(source: string, sourceOffset: number) {
+function isPlainSoftParagraphLineText(text: string) {
+  if (!text.trim() || /^(?: {4}|\t)/.test(text)) return false
+  if (parseSpikeBlockSource(text).kind !== 'paragraph') return false
+  if (fenceMarkerInfo(text) || /^\s*\$\$\s*$/.test(text) || text === '---') return false
+  return true
+}
+
+function softParagraphChunkAt(source: string, sourceOffset: number) {
   const lines = canonicalLines(source)
   const targetLineIndex = canonicalLineIndexAt(lines, sourceOffset)
   const targetLine = lines[targetLineIndex]
   if (!targetLine || sourceOffset < targetLine.start || sourceOffset > targetLine.end) return null
-  if (parseSpikeBlockSource(targetLine.text).kind !== 'paragraph' || /^(?: {4}|\t)/.test(targetLine.text)) return null
+  if (!isPlainSoftParagraphLineText(targetLine.text)) return null
 
   let firstLineIndex = targetLineIndex
   let lastLineIndex = targetLineIndex
-  const continuesParagraph = (index: number) => {
-    const line = lines[index]
-    return Boolean(line?.text.trim())
-      && !/^(?: {4}|\t)/.test(line.text)
-      && parseSpikeBlockSource(line.text).kind === 'paragraph'
-  }
-  while (firstLineIndex > 0 && continuesParagraph(firstLineIndex - 1)) firstLineIndex -= 1
-  while (lastLineIndex + 1 < lines.length && continuesParagraph(lastLineIndex + 1)) lastLineIndex += 1
+  while (firstLineIndex > 0 && isPlainSoftParagraphLineText(lines[firstLineIndex - 1].text)) firstLineIndex -= 1
+  while (lastLineIndex + 1 < lines.length && isPlainSoftParagraphLineText(lines[lastLineIndex + 1].text)) lastLineIndex += 1
 
-  const chunkStart = lines[firstLineIndex].start
-  const chunk = lines.slice(firstLineIndex, lastLineIndex + 1).map((line) => line.text).join('\n')
-  const localOffset = sourceOffset - chunkStart
-  if (localOffset <= 0 || localOffset >= chunk.length) return null
-  const model = new InlineTokenModel(chunk)
+  return {
+    start: lines[firstLineIndex].start,
+    text: lines.slice(firstLineIndex, lastLineIndex + 1).map((line) => line.text).join('\n'),
+  }
+}
+
+function inlineOpaqueTypeAt(source: string, sourceOffset: number) {
+  const chunkInfo = softParagraphChunkAt(source, sourceOffset)
+  if (!chunkInfo) return null
+  const localOffset = sourceOffset - chunkInfo.start
+  if (localOffset <= 0 || localOffset >= chunkInfo.text.length) return null
+  const model = new InlineTokenModel(chunkInfo.text)
   const unit = model.units[localOffset]
   if (!unit || unit.roles.includes('open')) return null
   const constructTypes = new Map(model.constructs.map((construct) => [construct.id, construct.type]))
@@ -1476,18 +1484,75 @@ function inlineOpaqueTypeAt(source: string, sourceOffset: number) {
   return null
 }
 
+function directDelimiterConstructTypeAt(source: string, start: number, end: number, openChar: string, closeChar: string) {
+  if (start <= 0 || end >= source.length || source[start - 1] !== openChar || source[end] !== closeChar) return null
+  const chunkInfo = softParagraphChunkAt(source, start - 1)
+  if (!chunkInfo) return null
+  const model = new InlineTokenModel(chunkInfo.text)
+  const openUnit = model.units[start - 1 - chunkInfo.start]
+  const closeUnit = model.units[end - chunkInfo.start]
+  if (!openUnit?.roles.includes('open') || !closeUnit?.roles.includes('close')) return null
+  const openId = openUnit.constructIds[openUnit.constructIds.length - 1]
+  const closeId = closeUnit.constructIds[closeUnit.constructIds.length - 1]
+  if (!openId || openId !== closeId) return null
+  return model.constructs.find((construct) => construct.id === openId)?.type ?? null
+}
+
 function isEmphasisDelimiterPair(source: string, start: number, end: number, delimiter: '*' | '_') {
-  if (start <= 0 || end >= source.length || source[start - 1] !== delimiter || source[end] !== delimiter) return false
-  const lines = canonicalLines(source)
-  const openLine = lines[canonicalLineIndexAt(lines, start - 1)]
-  const closeLine = lines[canonicalLineIndexAt(lines, end)]
-  if (!openLine || openLine !== closeLine) return false
-  const model = new InlineTokenModel(openLine.text)
-  const openUnit = model.units[start - 1 - openLine.start]
-  const closeUnit = model.units[end - openLine.start]
-  if (!openUnit?.roles.includes('open') || !closeUnit?.roles.includes('close')) return false
+  return directDelimiterConstructTypeAt(source, start, end, delimiter, delimiter) === 'emphasis'
+}
+
+function isStrikethroughDelimiterPair(source: string, start: number, end: number) {
+  if (start < 2 || end + 1 >= source.length) return false
+  return directDelimiterConstructTypeAt(source, start - 1, end + 1, '~', '~') === 'strikethrough'
+}
+
+function mergeableStrikethroughRange(source: string, start: number, end: number) {
+  const chunkInfo = softParagraphChunkAt(source, start)
+  if (!chunkInfo || end > chunkInfo.start + chunkInfo.text.length) return null
+  const model = new InlineTokenModel(chunkInfo.text)
   const constructTypes = new Map(model.constructs.map((construct) => [construct.id, construct.type]))
-  return openUnit.constructIds.some((id) => closeUnit.constructIds.includes(id) && constructTypes.get(id) === 'emphasis')
+  const strikeIds = new Set<string>()
+  for (let position = start; position < end; position += 1) {
+    const unit = model.units[position - chunkInfo.start]
+    if (!unit) continue
+    for (const id of unit.constructIds) {
+      if (constructTypes.get(id) === 'strikethrough') strikeIds.add(id)
+    }
+  }
+  if (!strikeIds.size) return null
+
+  const syntaxPositions = new Set<number>()
+  for (const id of strikeIds) {
+    const openPositions: number[] = []
+    const closePositions: number[] = []
+    model.units.forEach((unit, index) => {
+      const directId = unit.constructIds[unit.constructIds.length - 1]
+      if (directId !== id) return
+      if (unit.roles.includes('open')) openPositions.push(index)
+      if (unit.roles.includes('close')) closePositions.push(index)
+    })
+    if (!openPositions.length || !closePositions.length) return null
+    const contentStart = chunkInfo.start + Math.max(...openPositions) + 1
+    const contentEnd = chunkInfo.start + Math.min(...closePositions)
+    if (contentStart < start || contentEnd > end) return null
+    for (const position of [...openPositions, ...closePositions]) syntaxPositions.add(chunkInfo.start + position)
+  }
+
+  const replaceStart = Math.min(start, ...syntaxPositions)
+  const replaceEnd = Math.max(end, ...[...syntaxPositions].map((position) => position + 1))
+  let stripped = ''
+  for (let position = replaceStart; position < replaceEnd; position += 1) {
+    if (!syntaxPositions.has(position)) stripped += source[position]
+  }
+  if (!stripped) return null
+  return {
+    start: replaceStart,
+    end: replaceEnd,
+    text: `~~${stripped}~~`,
+    contentStart: replaceStart + 2,
+    contentEnd: replaceStart + 2 + stripped.length,
+  }
 }
 
 function isOffsetInsideInlineOpaque(source: string, sourceOffset: number) {
@@ -2075,7 +2140,12 @@ function transformTableAt(source: string, sourceOffset: number, command: TableCo
   return { start, end, text: replacement, caret: start + caretLineOffset + caretCell.start }
 }
 
-function createCanonicalTypingPlugin(getSource: () => string, setSource: (source: string) => void) {
+function createCanonicalTypingPlugin(
+  getSource: () => string,
+  setSource: (source: string) => void,
+  parseDocument: (source: string) => ProseMirrorNode = spikeDocumentFromMarkdown,
+  markTransientStrikeTemplate: (source: string) => void = () => {},
+) {
   let lastCanonicalReplaceBeforeSource = ''
   const replaceCanonicalRange = (view: EditorView, start: number, end: number, text: string, caretOverride?: number, closeHistoryBefore = false) => {
     const source = getSource()
@@ -2083,7 +2153,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
     const nextSource = `${source.slice(0, start)}${text}${source.slice(end)}`
     setSource(nextSource)
 
-    const nextDoc = spikeDocumentFromMarkdown(nextSource)
+    const nextDoc = parseDocument(nextSource)
     const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, nextDoc.content)
     tr.setMeta('canonical-input', true)
     if (closeHistoryBefore) closeHistory(tr)
@@ -2305,7 +2375,13 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
           const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
           const selected = source.slice(start, end)
-          if (!selected) return true
+          if (!selected) {
+            replaceCanonicalRange(view, start, end, '``', start + 1, true)
+            selectCanonicalRange(view, start + 1, start + 1)
+            rememberFormattingRedo(view, start + 1, start + 1)
+            closeFormattingHistory(view)
+            return true
+          }
           const hasMathInline = (marks: readonly unknown[]) => marks.some((mark) => (mark as { type?: { name?: string } }).type?.name === 'mathInline')
           if (hasMathInline(view.state.selection.$from.marks())
             || hasMathInline(view.state.selection.$to.marks())
@@ -2339,6 +2415,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
           const selected = source.slice(start, end)
           if (!selected) {
+            markTransientStrikeTemplate(`${source.slice(0, start)}~~~~${source.slice(end)}`)
             replaceCanonicalRange(view, start, end, '~~~~', start + 2, true)
             selectCanonicalRange(view, start + 2, start + 2)
             rememberFormattingRedo(view, start + 2, start + 2)
@@ -2346,10 +2423,16 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
             return true
           }
           const hasStrikethroughMark = selectionRangeHasMark(view.state.doc, view.state.selection.from, view.state.selection.to, 'strikethrough')
-          if (hasStrikethroughMark && source.slice(Math.max(0, start - 2), start) === '~~' && source.slice(end, end + 2) === '~~') {
+          if (hasStrikethroughMark && isStrikethroughDelimiterPair(source, start, end)) {
             replaceCanonicalRange(view, start - 2, end + 2, selected, start, true)
             selectCanonicalRange(view, start, start + selected.length)
             rememberFormattingRedo(view, start, start + selected.length)
+          } else if (hasStrikethroughMark) {
+            const merged = mergeableStrikethroughRange(source, start, end)
+            if (!merged) return true
+            replaceCanonicalRange(view, merged.start, merged.end, merged.text, merged.contentStart, true)
+            selectCanonicalRange(view, merged.contentStart, merged.contentEnd)
+            rememberFormattingRedo(view, merged.contentStart, merged.contentEnd)
           } else {
             replaceCanonicalRange(view, start, end, `~~${selected}~~`, start + 2, true)
             selectCanonicalRange(view, start + 2, start + 2 + selected.length)
@@ -2362,12 +2445,15 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           event.preventDefault()
           event.stopPropagation()
           const sourceAtInvoke = getSource()
+          const startAtInvoke = Math.max(0, Math.min(sourceAtInvoke.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
+          const endAtInvoke = Math.max(startAtInvoke, Math.min(sourceAtInvoke.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+          const selectedAtInvoke = sourceAtInvoke.slice(startAtInvoke, endAtInvoke)
           void navigator.clipboard.readText().catch(() => '').then((clipboardText) => {
             const currentSource = getSource()
             if (currentSource !== sourceAtInvoke || view.dom.closest('.projection.hidden')) return
-            const start = Math.max(0, Math.min(currentSource.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
-            const end = Math.max(start, Math.min(currentSource.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
-            const selected = currentSource.slice(start, end)
+            const start = startAtInvoke
+            const end = endAtInvoke
+            const selected = selectedAtInvoke
             const clipboard = clipboardText.trim()
             const destination = /^[a-z][a-z0-9+.-]*:\S+$/i.test(clipboard) ? clipboard : ''
             replaceCanonicalRange(view, start, end, `[${selected}](${destination})`, start + 1, true)
@@ -2427,6 +2513,18 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           const selected = source.slice(start, end)
           if (!selected) return false
           const hasEmphasisMark = selectionRangeHasMark(view.state.doc, view.state.selection.from, view.state.selection.to, 'emphasis')
+          const nestedStrongEmphasisCore = hasEmphasisMark
+            && selectionRangeHasMark(view.state.doc, view.state.selection.from, view.state.selection.to, 'strong')
+            && source.slice(Math.max(0, start - 3), start) === '***'
+            && source.slice(end, end + 3) === '***'
+          if (nestedStrongEmphasisCore) {
+            const contentStart = start - 1
+            replaceCanonicalRange(view, start - 3, end + 3, `**${selected}**`, contentStart, true)
+            selectCanonicalRange(view, contentStart, contentStart + selected.length)
+            rememberFormattingRedo(view, contentStart, contentStart + selected.length)
+            closeFormattingHistory(view)
+            return true
+          }
           const starWrapped = hasEmphasisMark && isEmphasisDelimiterPair(source, start, end, '*')
           const underscoreWrapped = hasEmphasisMark && isEmphasisDelimiterPair(source, start, end, '_')
           if (starWrapped || underscoreWrapped) {
@@ -2844,13 +2942,13 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
   })
 }
 
-const retokenizeParagraphPlugin = new Plugin({
+const createRetokenizeParagraphPlugin = (parseDocument: (source: string) => ProseMirrorNode) => new Plugin({
   appendTransaction(transactions, _oldState, newState) {
     if (!transactions.some((tr) => tr.docChanged)) return null
     if (transactions.some((tr) => tr.getMeta('retokenize-paragraph'))) return null
 
     const source = serializeSpikeDocument(newState.doc)
-    const retokenized = spikeDocumentFromMarkdown(source)
+    const retokenized = parseDocument(source)
     if (tokenizedStructureFingerprint(source) === documentStructureFingerprint(newState.doc)
       && documentIndentedCodeFingerprint(retokenized) === documentIndentedCodeFingerprint(newState.doc)) return null
 
@@ -2920,18 +3018,24 @@ export function createSpikeEditor(
   onSnapshot: (snapshot: SpikeEditorSnapshot) => void,
 ) {
   let canonicalSource = markdown
+  let transientStrikeTemplateSource: string | null = null
+  const parseDocument = (source: string) => spikeDocumentFromMarkdown(source, {
+    transientStrikeTemplate: source === transientStrikeTemplateSource,
+  })
   const state = EditorState.create({
     schema: spikeSchema,
-    doc: spikeDocumentFromMarkdown(markdown),
+    doc: parseDocument(markdown),
     plugins: [
       createCanonicalTypingPlugin(
         () => canonicalSource,
         (source) => { canonicalSource = source },
+        parseDocument,
+        (source) => { transientStrikeTemplateSource = source },
       ),
       history(),
       keymap({ 'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo }),
       keymap(baseKeymap),
-      retokenizeParagraphPlugin,
+      createRetokenizeParagraphPlugin(parseDocument),
       activeSyntaxPlugin,
     ],
   })
@@ -2958,7 +3062,7 @@ export function createSpikeEditor(
   view.getMarkdown = () => canonicalSource
   view.replaceMarkdown = (nextMarkdown: string) => {
     if (nextMarkdown === canonicalSource) return
-    const nextDoc = spikeDocumentFromMarkdown(nextMarkdown)
+    const nextDoc = parseDocument(nextMarkdown)
     const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, nextDoc.content)
     tr.setMeta('canonical-input', true)
     const caret = positionFromSourceOffset(tr.doc, nextMarkdown.length)
@@ -2972,7 +3076,7 @@ export function createSpikeEditor(
     if (!transform) return false
     const nextSource = `${canonicalSource.slice(0, transform.start)}${transform.text}${canonicalSource.slice(transform.end)}`
     canonicalSource = nextSource
-    const nextDoc = spikeDocumentFromMarkdown(nextSource)
+    const nextDoc = parseDocument(nextSource)
     const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, nextDoc.content)
     tr.setMeta('canonical-input', true)
     const caret = positionFromSourceOffset(tr.doc, transform.caret)

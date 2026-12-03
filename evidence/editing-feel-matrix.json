@@ -3671,6 +3671,15 @@
     }
   },
   {
+    "id": "ctrl-backquote-empty-selection-creates-inline-code-template",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "`x`",
+      "code": 1
+    }
+  },
+  {
     "id": "mod-y-redoes-formatting-and-restores-content",
     "pass": true,
     "expected": "predicate",
@@ -3713,6 +3722,60 @@
     "actual": {
       "source": "abc",
       "strike": 0
+    }
+  },
+  {
+    "id": "mod-i-does-not-delete-strong-delimiters-inside-emphasis",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "*a **b** c*",
+      "strong": 1
+    }
+  },
+  {
+    "id": "mod-i-unwraps-emphasis-across-softbreak",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abc\ndef",
+      "emphasis": 0
+    }
+  },
+  {
+    "id": "fence-backtick-does-not-block-outside-formatting",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "~~~\n`\n~~~\n**plain**`",
+      "codeBlocks": 1
+    }
+  },
+  {
+    "id": "strike-shortcut-across-separate-constructs-merges-strike",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "~~one and two~~",
+      "strike": 1
+    }
+  },
+  {
+    "id": "legal-four-tilde-fence-remains-code-block",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "~~~~\ncode\n~~~~",
+      "codeBlocks": 1
+    }
+  },
+  {
+    "id": "mod-k-uses-selection-from-key-press-time",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "[abc](https://example.com) xyz",
+      "links": 1
     }
   },
   {
