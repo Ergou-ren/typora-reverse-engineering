@@ -203,3 +203,15 @@ The token-authoritative prototype now has a `prettify` structural table command 
 ```
 
 Remaining limitation: this intentionally rewrites irregular rows into rectangular rows; separate byte-preserving irregular-row projection policy is still unresolved. `Copy Table` clipboard export is not yet implemented.
+## 13. Implementation milestone — copy table as prettified Markdown
+
+The token-authoritative prototype now exposes a table `复制` toolbar action. It copies the current table to the system clipboard as prettified Markdown using the same width/alignment rules as the prettify command, while leaving the document's compact canonical source unchanged. Browser matrix coverage verifies Typora's controlled clipboard form exactly:
+
+```markdown
+| A    | B    |
+| ---- | ---- |
+| r1x  | r1y  |
+| r2x  | r2y  |
+```
+
+The same matrix also verifies that the document source remains compact after copy. Rich Clipboard flavors, HTML table export, and paste-back specialization are not yet implemented.

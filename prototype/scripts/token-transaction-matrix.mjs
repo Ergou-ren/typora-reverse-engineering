@@ -828,6 +828,29 @@ try {
   results.push({ id: 'table-prettify-command-pads-columns', ...(await snapshot()) })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('| A | B |\n| - | - |\n| r1x | r1y |\n| r2x | r2y |'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(350)
+  await setCaretInLeaf(3, 1)
+  const copyResult = await page.evaluate(async () => {
+    const ok = await window.__tokenSpikeView.copyTable()
+    let clipboard = ''
+    try {
+      clipboard = await navigator.clipboard.readText()
+    } catch (error) {
+      clipboard = `ERROR:${error instanceof Error ? error.message : String(error)}`
+    }
+    return { ok, clipboard }
+  })
+  await page.waitForTimeout(150)
+  results.push({
+    id: 'table-copy-command-copies-prettified-markdown',
+    copySucceeded: copyResult.ok,
+    clipboardTable: copyResult.clipboard,
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('- parent'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(300)

@@ -73,6 +73,7 @@ export function TokenHybridEditor({
           {tableButton('←列', 'column-left')}{tableButton('列→', 'column-right')}{tableButton('↑行', 'row-up')}{tableButton('行↓', 'row-down')}
           {tableButton('+行', 'row-insert')}{tableButton('-行', 'row-delete')}{tableButton('+列', 'column-insert')}{tableButton('-列', 'column-delete')}
           {tableButton('左', 'align-left')}{tableButton('中', 'align-center')}{tableButton('右', 'align-right')}{tableButton('美化', 'prettify')}
+          <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => { void viewRef.current?.copyTable() }}>复制</button>
         </div>
       ) : null}
       <div ref={hostRef} className="token-hybrid-editor token-spike-editor" data-testid="token-hybrid-editor" />

@@ -1090,6 +1090,18 @@ function prettifyPipeTableLines(tableLines: string[]) {
   })
 }
 
+function tableMarkdownAt(source: string, sourceOffset: number, prettify = false) {
+  const context = tableContextAt(source, sourceOffset)
+  if (!context) return null
+  const { lines } = context
+  let groupStart = context.lineIndex
+  while (groupStart > 0 && isCanonicalTableLine(lines[groupStart - 1].text)) groupStart -= 1
+  let groupEnd = context.lineIndex
+  while (groupEnd + 1 < lines.length && isCanonicalTableLine(lines[groupEnd + 1].text)) groupEnd += 1
+  const tableLines = lines.slice(groupStart, groupEnd + 1).map((line) => line.text)
+  return (prettify ? prettifyPipeTableLines(tableLines) : tableLines).join('\n')
+}
+
 type TableCommand = 'row-up' | 'row-down' | 'column-left' | 'column-right' | 'row-insert' | 'row-delete' | 'column-insert' | 'column-delete' | 'align-left' | 'align-center' | 'align-right' | 'prettify'
 
 function transformTableAt(source: string, sourceOffset: number, command: TableCommand) {
@@ -1550,6 +1562,7 @@ export interface SpikeEditorController extends EditorView {
   getMarkdown: () => string
   replaceMarkdown: (markdown: string) => void
   runTableCommand: (command: TableCommand) => boolean
+  copyTable: () => Promise<boolean>
 }
 
 export function createSpikeEditor(
@@ -1616,6 +1629,14 @@ export function createSpikeEditor(
     tr.setSelection(TextSelection.create(tr.doc, Math.max(1, Math.min(caret, tr.doc.content.size - 1))))
     view.dispatch(tr)
     view.focus()
+    return true
+  }
+
+  view.copyTable = async () => {
+    const sourceOffset = sourceOffsetFromPosition(view.state.doc, view.state.selection.from)
+    const markdown = tableMarkdownAt(canonicalSource, sourceOffset, true)
+    if (!markdown) return false
+    await navigator.clipboard.writeText(markdown)
     return true
   }
 

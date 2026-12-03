@@ -1026,6 +1026,21 @@
     "code": 0
   },
   {
+    "id": "table-copy-command-copies-prettified-markdown",
+    "copySucceeded": true,
+    "clipboardTable": "| A    | B    |\n| ---- | ---- |\n| r1x  | r1y  |\n| r2x  | r2y  |",
+    "serialized": "| A | B |\n| - | - |\n| r1x | r1y |\n| r2x | r2y |",
+    "position": "23",
+    "listGroups": 0,
+    "tables": 1,
+    "codeBlocks": 0,
+    "syntaxNodes": 3,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "list-tab-indents-item",
     "listDepths": [
       1
