@@ -151,4 +151,8 @@ Removing an ordered-list marker with `Backspace` at content start now also renum
 
 Indented plain paragraphs directly following a list marker are now parsed as list-item continuation leaves inside the real `list → listItem` tree instead of forcing the list to close. `listItem` schema now permits additional paragraph/list children, while continuation indentation is stored as hidden canonical prefix metadata. Matrix coverage verifies that `- parent` + indented continuation + nested child serializes exactly back to source.
 
-Remaining limitations: continuation after a nested child at the same indentation is still ambiguous and may close the list; Enter behavior inside continuation paragraphs is not yet Typora-like; blank-line continuation, blockquotes/code inside list items, and full CommonMark indentation rules remain future work.
+## Continuation ownership and editing milestone
+
+Continuation ownership is now resolved by indentation inside the recursive list-tree builder, so a parent-level continuation after a nested child remains attached to the parent item instead of closing the list. Inside a non-empty continuation line, `Enter` now creates a sibling list item using the owning item marker while `Shift+Enter` inserts an indented soft continuation line. Matrix coverage verifies exact serialization for parent continuation after a nested child, sibling-item creation, and soft line continuation.
+
+Remaining limitations: blank continuation lines do not yet have dedicated Enter/Backspace behavior; nested children after a split continuation are not re-owned with Typora-specific structural semantics; blank-line continuation, blockquotes/code inside list items, and full CommonMark indentation rules remain future work.

@@ -355,6 +355,46 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('- parent\n  - child\n  continuation after child'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-parent-continuation-after-nested-child',
+    listItems: await count('.token-spike-list-item'),
+    nestedListGroups: await count('.token-spike-list .token-spike-list'),
+    continuationParagraphsInsideLists: await count('.token-spike-list-item-container p'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('- parent\n  continuation text\n  - child'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  await setCaretInLeaf(1, 5)
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  results.push({
+    id: 'enter-in-list-continuation-creates-sibling-item',
+    listItems: await count('.token-spike-list-item'),
+    nestedListGroups: await count('.token-spike-list .token-spike-list'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('- parent\n  continuation text\n  - child'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  await setCaretInLeaf(1, 5)
+  await page.keyboard.press('Shift+Enter')
+  await page.waitForTimeout(300)
+  results.push({
+    id: 'shift-enter-in-list-continuation-soft-breaks-line',
+    listItems: await count('.token-spike-list-item'),
+    continuationParagraphsInsideLists: await count('.token-spike-list-item-container p'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.keyboard.type('# Heading', { delay: 25 })
   await page.waitForTimeout(250)
   results.push({

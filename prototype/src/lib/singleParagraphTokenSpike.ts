@@ -374,13 +374,6 @@ function continuationIndent(node: ProseMirrorNode) {
   return node.textContent.match(/^ +/)?.[0].length ?? 0
 }
 
-function lastListMarkerIndent(nodes: ProseMirrorNode[]) {
-  for (let index = nodes.length - 1; index >= 0; index -= 1) {
-    if (isSpikeListKind(nodes[index].attrs.kind)) return nodes[index].attrs.indent ?? 0
-  }
-  return -1
-}
-
 function continuationNodeFromParagraph(node: ProseMirrorNode, index: number) {
   const raw = node.textContent
   const spaces = raw.match(/^ +/)?.[0] ?? ''
@@ -542,7 +535,7 @@ export function spikeDocumentFromMarkdown(markdown: string) {
       flushTable()
       if (pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix !== '\n') flushList()
       pendingListItems.push(node)
-    } else if (kind === 'paragraph' && pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix === '\n' && continuationIndent(node) > lastListMarkerIndent(pendingListItems)) {
+    } else if (kind === 'paragraph' && pendingListItems.length && pendingListItems.at(-1)?.attrs.suffix === '\n' && continuationIndent(node) >= 2) {
       flushCode()
       flushTable()
       pendingListItems.push(node)
@@ -1163,6 +1156,50 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           const source = getSource()
           const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
           const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+          const { $from } = view.state.selection
+          let insideListItem = false
+          for (let depth = $from.depth; depth > 0; depth -= 1) {
+            if ($from.node(depth).type.name === 'listItem') {
+              insideListItem = true
+              break
+            }
+          }
+          const parentForContinuation = $from.parent
+          if (insideListItem && parentForContinuation.attrs.kind === 'paragraph' && parentForContinuation.attrs.prefix && parentForContinuation.textContent.trim()) {
+            if (event.shiftKey) {
+              replaceCanonicalRange(view, start, end, `\n${parentForContinuation.attrs.prefix}`)
+              return true
+            }
+
+            let ownerListItem: ProseMirrorNode | null = null
+            for (let depth = $from.depth; depth > 0; depth -= 1) {
+              const node = $from.node(depth)
+              if (node.type.name === 'listItem') {
+                ownerListItem = node
+                break
+              }
+            }
+            const ownerMarkerBlock = ownerListItem?.firstChild
+            if (ownerMarkerBlock && isSpikeListKind(ownerMarkerBlock.attrs.kind)) {
+              let ownerPrefix = ownerMarkerBlock.attrs.prefix
+              if (ownerMarkerBlock.attrs.kind === 'ordered-list-item') {
+                ownerPrefix = ownerPrefix.replace(/\d+/, (number: string) => String(Number(number) + 1))
+              } else if (ownerMarkerBlock.attrs.kind === 'task-list-item') {
+                ownerPrefix = ownerPrefix.replace(/\[[xX]\]/, '[ ]')
+              }
+              const insertion = `\n${ownerPrefix}`
+              if (ownerMarkerBlock.attrs.kind === 'ordered-list-item') {
+                const orderedTransform = orderedListEnterReplacement(source, start, end, insertion, ownerPrefix)
+                if (orderedTransform) {
+                  replaceCanonicalRange(view, orderedTransform.start, orderedTransform.end, orderedTransform.text, orderedTransform.caret)
+                  return true
+                }
+              }
+              replaceCanonicalRange(view, start, end, insertion)
+              return true
+            }
+          }
+
           const emptyListExit = transformEmptyListItemExit(source, start)
           if (emptyListExit) {
             replaceCanonicalRange(view, emptyListExit.start, emptyListExit.end, emptyListExit.text, emptyListExit.caret)
