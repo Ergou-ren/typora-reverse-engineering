@@ -1,0 +1,10 @@
+{
+  "simple": {
+    "source": "before\n\n    code<br>line\n    next **literal**\n\nafter",
+    "html": "<p>before</p>\n<pre><code>code&lt;br&gt;line\nnext **literal**\n</code></pre>\n<p>after</p>\n"
+  },
+  "extra-indent": {
+    "source": "    x\n      indented\n    y",
+    "html": ""
+  }
+}

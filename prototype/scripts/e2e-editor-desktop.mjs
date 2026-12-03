@@ -328,6 +328,43 @@ try {
   }
   console.log(`desktop editor: adjacent br markers render blank visual line: ${JSON.stringify(adjacentBrVisual)}`)
 
+  await load('x**ab<br />cd**')
+  await setCaretAfterText('a')
+  await page.waitForTimeout(200)
+  const outerStrongBrState = await page.evaluate(() => {
+    const end = document.querySelector('[data-roles~="html-break-end"]')
+    return {
+      activeHtmlAtoms: document.querySelectorAll('[data-roles~="html-break"].md-syntax-active').length,
+      pseudoDisplay: end ? getComputedStyle(end, '::after').display : '',
+    }
+  })
+  if (outerStrongBrState.activeHtmlAtoms !== 0 || outerStrongBrState.pseudoDisplay !== 'block') {
+    throw new Error(`outer strong activation disturbed inner br rendering: ${JSON.stringify(outerStrongBrState)}`)
+  }
+  console.log(`desktop editor: outer strong activation preserves inner br visual break: ${JSON.stringify(outerStrongBrState)}`)
+
+  await load('before\n\n    code<br>line\n    next **literal**\n\nafter')
+  await page.waitForTimeout(300)
+  const indentedCodeState = await page.evaluate(() => ({
+    source: window.__markdownHybridView?.getMarkdown(),
+    codeBlocks: document.querySelectorAll('.token-spike-code-block').length,
+    codeLines: document.querySelectorAll('.token-spike-code-line').length,
+    htmlBreakAtoms: document.querySelectorAll('.token-hybrid-editor [data-roles~="html-break"]').length,
+    strong: document.querySelectorAll('.token-hybrid-editor strong').length,
+  }))
+  if (indentedCodeState.codeBlocks !== 1 || indentedCodeState.codeLines !== 2 || indentedCodeState.htmlBreakAtoms !== 0 || indentedCodeState.strong !== 0) {
+    throw new Error(`indented code did not render as literal code block: ${JSON.stringify(indentedCodeState)}`)
+  }
+  await setCaretAfterText('next **literal**')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('new', { delay: 35 })
+  await page.waitForTimeout(350)
+  const indentedEnterSource = await page.evaluate(() => window.__markdownHybridView?.getMarkdown())
+  if (indentedEnterSource !== 'before\n\n    code<br>line\n    next **literal**\n    new\n\nafter') {
+    throw new Error(`indented code Enter did not preserve indentation: ${JSON.stringify(indentedEnterSource)}`)
+  }
+  console.log(`desktop editor: indented code renders literally and Enter preserves indentation: ${JSON.stringify(indentedEnterSource)}`)
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})

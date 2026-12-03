@@ -1067,7 +1067,7 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 0,
+      "activeSyntax": 3,
       "footnoteReferences": 1,
       "emojis": 0,
       "subscripts": 0,
@@ -1859,7 +1859,7 @@
       "quotes": 0,
       "strong": 2,
       "links": 0,
-      "activeSyntax": 10,
+      "activeSyntax": 4,
       "footnoteReferences": 0,
       "emojis": 0,
       "subscripts": 0,
@@ -2332,6 +2332,165 @@
         "afterY": 205.765625,
         "deltaY": 54.375
       }
+    }
+  },
+  {
+    "id": "outer-strong-activation-preserves-inner-br-visual-break",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "activeHtmlAtoms": 0,
+      "pseudoDisplay": "block"
+    }
+  },
+  {
+    "id": "br-after-nonbmp-keeps-source-and-atoms",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "😀x<br>y",
+      "text": "😀x<br>y",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "htmlBreakAtoms": 4
+    }
+  },
+  {
+    "id": "br-in-bare-url-remains-literal",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "https://example.com/<br>",
+      "text": "https://example.com/<br>",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "htmlBreakAtoms": 0
+    }
+  },
+  {
+    "id": "br-in-html-attribute-remains-literal",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "<div title=\"<br>\">x",
+      "text": "<div title=\"<br>\">x",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "htmlBreakAtoms": 0
+    }
+  },
+  {
+    "id": "br-in-html-comment-remains-literal",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "<!-- <br> -->x",
+      "text": "<!-- <br> -->x",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "htmlBreakAtoms": 0
+    }
+  },
+  {
+    "id": "indented-code-renders-literal-code-block",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "before\n\n    code<br>line\n    next **literal**\n\nafter",
+      "text": "beforecode<br>linenext **literal**after",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 1,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "codeLines": 2,
+      "htmlBreakAtoms": 0
+    }
+  },
+  {
+    "id": "indented-code-enter-preserves-indentation",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "before\n\n    code<br>line\n    next **literal**\n    new\n\nafter",
+      "text": "beforecode<br>linenext **literal**    newafter",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 1,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
     }
   }
 ]

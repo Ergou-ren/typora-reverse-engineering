@@ -205,6 +205,7 @@ export const spikeSchema = new Schema({
       attrs: {
         char: { default: '' },
         constructIds: { default: [] },
+        constructTypes: { default: [] },
         roles: { default: [] },
       },
       toDOM: (node) => [
@@ -302,6 +303,7 @@ function marksForUnit(model: InlineTokenModel, unitConstructIds: string[]) {
 }
 
 function inlineNodesFromModelUnits(model: InlineTokenModel, units: InlineUnit[]) {
+  const constructs = constructById(model)
   const inlineNodes: ProseMirrorNode[] = []
   let pendingText = ''
   let pendingMarksKey = ''
@@ -328,6 +330,7 @@ function inlineNodesFromModelUnits(model: InlineTokenModel, units: InlineUnit[])
       inlineNodes.push(spikeSchema.nodes.mdSyntax.create({
         char: unit.char,
         constructIds: unit.constructIds,
+        constructTypes: unit.constructIds.map((id) => constructs.get(id)?.type ?? id),
         roles: unit.roles,
       }))
     }
@@ -870,6 +873,13 @@ export function spikeDocumentFromMarkdown(markdown: string) {
       index = end
     }
   }
+  const indentedCodeIndexes = new Set<number>()
+  blocks.forEach((lineBlock, index) => {
+    if (rawContainerLines.has(index) || !/^ {4}\S/.test(lineBlock.source)) return
+    const previous = index > 0 ? blocks[index - 1] : null
+    const startsCodeBlock = index === 0 || previous?.suffix.includes('\n\n') || indentedCodeIndexes.has(index - 1)
+    if (startsCodeBlock) indentedCodeIndexes.add(index)
+  })
   let inFence: ReturnType<typeof fenceMarkerInfo> = null
   let inMath = false
   let inYaml = false
@@ -925,6 +935,13 @@ export function spikeDocumentFromMarkdown(markdown: string) {
       return spikeSchema.nodes.paragraph.create(
         { kind: 'code-fence', prefix: lineBlock.source, level: 0, suffix: lineBlock.suffix, marker: fence.rawMarker },
         [],
+      )
+    }
+
+    if (indentedCodeIndexes.has(index)) {
+      return spikeSchema.nodes.paragraph.create(
+        { kind: 'code-line', prefix: '    ', level: 0, suffix: lineBlock.suffix, marker: '', indent: 4 },
+        lineBlock.source.slice(4) ? [spikeSchema.text(lineBlock.source.slice(4))] : [],
       )
     }
 
@@ -1138,8 +1155,20 @@ function collapseSignatures(signatures: string[]) {
   return collapsed.join('|')
 }
 
-function tokenizedStructureFingerprint(markdown: string) {
-  const model = new InlineTokenModel(markdown)
+function maskIndentedCodeForInlineFingerprint(markdown: string) {
+  const lines = markdown.split('\n')
+  const masked = [...lines]
+  let inIndentedCode = false
+  lines.forEach((line, index) => {
+    const startsCode = /^ {4}\S/.test(line) && (index === 0 || lines[index - 1] === '' || inIndentedCode)
+    inIndentedCode = startsCode
+    if (startsCode) masked[index] = ' '.repeat(line.length)
+  })
+  return masked.join('\n')
+}
+
+export function tokenizedStructureFingerprint(markdown: string) {
+  const model = new InlineTokenModel(maskIndentedCodeForInlineFingerprint(markdown))
   const constructs = constructById(model)
   return collapseSignatures(model.units.map((unit) => {
     const constructTypes = unit.constructIds.map((id) => constructs.get(id)?.type ?? id).sort().join('+')
@@ -1149,7 +1178,7 @@ function tokenizedStructureFingerprint(markdown: string) {
   }))
 }
 
-function documentStructureFingerprint(doc: ProseMirrorNode) {
+export function documentStructureFingerprint(doc: ProseMirrorNode) {
   const constructTypes = new Map<string, string>()
   doc.descendants((node) => {
     if (!node.isText) return true
@@ -1162,8 +1191,9 @@ function documentStructureFingerprint(doc: ProseMirrorNode) {
   const signatures: string[] = []
   doc.descendants((node) => {
     if (node.type.name === 'mdSyntax') {
-      const types = node.attrs.constructIds
-        .map((id: string) => constructTypes.get(id) ?? id)
+      const types = (node.attrs.constructTypes.length
+        ? node.attrs.constructTypes
+        : node.attrs.constructIds.map((id: string) => constructTypes.get(id) ?? id))
         .sort()
         .join('+')
       signatures.push(`S:${types}:${node.attrs.roles.join('+')}`)
@@ -2175,7 +2205,8 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           }
 
           if ($from.parent.attrs.kind === 'code-line' || $from.parent.attrs.kind === 'math-line' || $from.parent.attrs.kind === 'yaml-line') {
-            const lineIndent = $from.parent.textContent.match(/^ */)?.[0] ?? ''
+            const structuralIndent = $from.parent.attrs.kind === 'code-line' ? $from.parent.attrs.prefix ?? '' : ''
+            const lineIndent = structuralIndent + ($from.parent.textContent.match(/^ */)?.[0] ?? '')
             replaceCanonicalRange(view, start, end, `\n${lineIndent}`, undefined, true)
             return true
           }
@@ -2341,7 +2372,7 @@ const activeSyntaxPlugin = new Plugin({
       if (!active.size) return null
       const decorations: Decoration[] = []
       state.doc.descendants((node, pos) => {
-        if (node.type.name === 'mdSyntax' && node.attrs.constructIds.some((id: string) => active.has(id))) {
+        if (node.type.name === 'mdSyntax' && node.attrs.constructIds.length > 0 && node.attrs.constructIds.every((id: string) => active.has(id))) {
           decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: 'md-syntax-active' }))
         }
         return true

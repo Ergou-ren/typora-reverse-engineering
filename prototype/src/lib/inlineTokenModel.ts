@@ -11,6 +11,7 @@ export interface InlineConstructInfo {
   id: string
   type: 'strong' | 'emphasis' | 'inlineCode' | 'mathInline' | 'link' | 'image' | 'strikethrough' | 'highlight' | 'footnoteReference' | 'emoji' | 'subscript' | 'superscript' | 'escape' | 'htmlBreak'
   destination?: string
+  htmlOpaque?: boolean
 }
 
 const emojiGlyphs: Record<string, string> = {
@@ -85,22 +86,64 @@ function delimiterRunPairValid(opener: DelimiterRun, closer: DelimiterRun) {
     || (opener.length + closer.length) % 3 !== 0
 }
 
+function htmlOpaqueRanges(source: string) {
+  const ranges: Array<{ start: number, end: number }> = []
+  let index = 0
+  while (index < source.length) {
+    const commentStart = source.indexOf('<!--', index)
+    if (commentStart === -1) break
+    const commentEnd = source.indexOf('-->', commentStart + 4)
+    const end = commentEnd === -1 ? source.length : commentEnd + 3
+    ranges.push({ start: commentStart, end })
+    index = Math.max(end, commentStart + 4)
+  }
+
+  index = 0
+  while (index < source.length) {
+    const tagStart = source.indexOf('<', index)
+    if (tagStart === -1) break
+    const next = source[tagStart + 1]
+    if (!next || !/[A-Za-z!?/]/.test(next)) {
+      index = tagStart + 1
+      continue
+    }
+    let quote: string | null = null
+    let cursor = tagStart + 1
+    while (cursor < source.length) {
+      const char = source[cursor]
+      if (quote) {
+        if (char === quote) quote = null
+      } else if (char === '"' || char === "'") {
+        quote = char
+      } else if (char === '>') {
+        break
+      }
+      cursor += 1
+    }
+    if (cursor < source.length) ranges.push({ start: tagStart, end: cursor + 1 })
+    index = cursor < source.length ? cursor + 1 : source.length
+  }
+  return ranges
+}
+
 export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceDestinations: ReadonlyMap<string, string> = new Map()): InlineTokenization {
   const constructs: InlineConstructInfo[] = []
   let nextConstructId = 1
 
-  function createConstruct(type: InlineConstructInfo['type'], inheritedIds: string[], destination?: string) {
+  function createConstruct(type: InlineConstructInfo['type'], inheritedIds: string[], destination?: string, htmlOpaque = false) {
     const id = `${idPrefix}c${nextConstructId++}`
-    constructs.push(destination === undefined ? { id, type } : { id, type, destination })
+    const construct: InlineConstructInfo = destination === undefined ? { id, type } : { id, type, destination }
+    if (htmlOpaque) construct.htmlOpaque = true
+    constructs.push(construct)
     return [...inheritedIds, id]
   }
 
   function pushSyntax(output: InlineUnit[], text: string, constructIds: string[], role: InlineUnitRole) {
-    for (const char of text) output.push(makeUnit(char, false, constructIds, [role, 'syntax']))
+    for (let index = 0; index < text.length; index += 1) output.push(makeUnit(text[index], false, constructIds, [role, 'syntax']))
   }
 
   function pushVisibleText(output: InlineUnit[], text: string, constructIds: string[], role: InlineUnitRole = 'content') {
-    for (const char of text) output.push(makeUnit(char, true, constructIds, [role]))
+    for (let index = 0; index < text.length; index += 1) output.push(makeUnit(text[index], true, constructIds, [role]))
   }
 
   function isEscaped(position: number) {
@@ -439,7 +482,7 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
         while (urlEnd > index && /[.,;:!?]/.test(source[urlEnd - 1])) urlEnd -= 1
         if (urlEnd > index + 'https://'.length) {
           const url = source.slice(index, urlEnd)
-          const ids = createConstruct('link', inheritedIds, url)
+          const ids = createConstruct('link', inheritedIds, url, true)
           pushVisibleText(output, url, ids)
           index = urlEnd
           continue
@@ -668,13 +711,17 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
   const constructTypes = new Map(constructs.map((construct) => [construct.id, construct.type]))
   const htmlBreakPattern = /<br[ \t]*\/?>/gi
   const opaqueHtmlBreakConstructs = new Set(['inlineCode', 'mathInline', 'image', 'footnoteReference'])
+  const opaqueHtmlRanges = htmlOpaqueRanges(source)
   for (const match of source.matchAll(htmlBreakPattern)) {
     const start = match.index ?? 0
     const text = match[0]
     if (isEscaped(start)) continue
+    const lineStart = source.lastIndexOf('\n', Math.max(0, start - 1)) + 1
+    if (/^ {4}/.test(source.slice(lineStart))) continue
+    if (opaqueHtmlRanges.some((range) => start > range.start && start < range.end)) continue
     const rangeUnits = parsedUnits.slice(start, start + text.length)
     if (rangeUnits.length !== text.length || rangeUnits.some((unit) => !unit.visibleWhenCollapsed)) continue
-    if (rangeUnits.some((unit) => unit.constructIds.some((id) => opaqueHtmlBreakConstructs.has(constructTypes.get(id) ?? '')))) continue
+    if (rangeUnits.some((unit) => unit.constructIds.some((id) => opaqueHtmlBreakConstructs.has(constructTypes.get(id) ?? '') || constructs.find((construct) => construct.id === id)?.htmlOpaque))) continue
     const ids = createConstruct('htmlBreak', [])
     rangeUnits.forEach((unit, index) => {
       unit.visibleWhenCollapsed = false

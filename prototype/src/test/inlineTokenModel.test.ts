@@ -85,6 +85,40 @@ describe('InlineTokenModel', () => {
     expect(model.serializeSource()).toBe('x<br /><br />y')
   })
 
+  it('keeps HTML br offsets aligned after non-BMP characters', () => {
+    const model = new InlineTokenModel('😀x<br>y')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['htmlBreak'])
+    expect(model.renderCollapsed()).toBe('😀xy')
+    expect(model.serializeSource()).toBe('😀x<br>y')
+    expect(model.units.filter((unit) => !unit.visibleWhenCollapsed)).toHaveLength(4)
+    expect(model.units).toHaveLength('😀x<br>y'.length)
+  })
+
+  it('keeps emphasis delimiter positions aligned after non-BMP characters', () => {
+    const model = new InlineTokenModel('😀**x**')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['strong'])
+    expect(model.renderCollapsed()).toBe('😀x')
+    expect(model.serializeSource()).toBe('😀**x**')
+  })
+
+  it('does not tokenize HTML br markers in bare URLs, HTML syntax, or indented code', () => {
+    const cases = [
+      'https://example.com/<br>',
+      '<div title="<br>">x',
+      '<!-- <br> -->x',
+      '    x<br>y',
+    ]
+
+    for (const source of cases) {
+      const model = new InlineTokenModel(source)
+      expect(model.constructs.map((construct) => construct.type)).not.toContain('htmlBreak')
+      expect(model.renderCollapsed()).toBe(source)
+      expect(model.serializeSource()).toBe(source)
+    }
+  })
+
   it('does not tokenize HTML br markers inside inline code', () => {
     const model = new InlineTokenModel('`<br />`')
 

@@ -785,6 +785,57 @@ try {
     && adjacentBrVisual.breakEnds === 2
     && adjacentBrVisual.deltaY > 34, { ...(await hybridState()), adjacentBrVisual })
 
+  await loadFixture('outer-construct-does-not-activate-br.md', 'x**ab<br />cd**')
+  await setCaretAfterText('a')
+  await page.waitForTimeout(200)
+  const outerStrongBrState = await page.evaluate(() => {
+    const end = document.querySelector('[data-roles~="html-break-end"]')
+    return {
+      activeHtmlAtoms: document.querySelectorAll('[data-roles~="html-break"].md-syntax-active').length,
+      pseudoDisplay: end ? getComputedStyle(end, '::after').display : '',
+    }
+  })
+  await record('outer-strong-activation-preserves-inner-br-visual-break', (actual) => actual.activeHtmlAtoms === 0 && actual.pseudoDisplay === 'block', outerStrongBrState)
+
+  await loadFixture('br-after-nonbmp.md', '😀x<br>y')
+  const nonBmpBrState = await hybridState({
+    htmlBreakAtoms: await hybridEditor().locator('[data-roles~="html-break"]').count(),
+  })
+  await record('br-after-nonbmp-keeps-source-and-atoms', (state) =>
+    state.source === '😀x<br>y' && state.htmlBreakAtoms === 4, nonBmpBrState)
+
+  for (const [id, markdown] of [
+    ['br-in-bare-url-remains-literal', 'https://example.com/<br>'],
+    ['br-in-html-attribute-remains-literal', '<div title="<br>">x'],
+    ['br-in-html-comment-remains-literal', '<!-- <br> -->x'],
+  ]) {
+    await loadFixture(`${id}.md`, markdown)
+    const literalBrState = await hybridState({
+      htmlBreakAtoms: await hybridEditor().locator('[data-roles~="html-break"]').count(),
+    })
+    await record(id, (state) => state.source === markdown && state.htmlBreakAtoms === 0, literalBrState)
+  }
+
+  await loadFixture('indented-code.md', 'before\n\n    code<br>line\n    next **literal**\n\nafter')
+  const indentedCodeState = await hybridState({
+    codeLines: await hybridEditor().locator('.token-spike-code-line').count(),
+    htmlBreakAtoms: await hybridEditor().locator('[data-roles~="html-break"]').count(),
+  })
+  await record('indented-code-renders-literal-code-block', (state) =>
+    state.source === 'before\n\n    code<br>line\n    next **literal**\n\nafter'
+    && state.codeBlocks === 1
+    && state.codeLines === 2
+    && state.htmlBreakAtoms === 0
+    && state.strong === 0, indentedCodeState)
+
+  await setCaretAfterText('next **literal**')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('new', { delay: 35 })
+  await page.waitForTimeout(350)
+  await record('indented-code-enter-preserves-indentation', (state) =>
+    state.source === 'before\n\n    code<br>line\n    next **literal**\n    new\n\nafter'
+    && state.codeBlocks === 1, await hybridState())
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)

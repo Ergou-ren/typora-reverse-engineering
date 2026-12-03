@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { serializeSpikeDocument, spikeDocumentFromMarkdown } from '../lib/singleParagraphTokenSpike'
+import { documentStructureFingerprint, serializeSpikeDocument, spikeDocumentFromMarkdown, tokenizedStructureFingerprint } from '../lib/singleParagraphTokenSpike'
 
 function blockSummary(markdown: string) {
   const doc = spikeDocumentFromMarkdown(markdown)
@@ -119,12 +119,43 @@ describe('spike document block structure', () => {
     expect(strongText.join('')).toBe('abcd')
   })
 
+  it('keeps the document structure fingerprint stable for HTML breaks', () => {
+    const markdown = 'x<br />y'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(documentStructureFingerprint(doc)).toBe(tokenizedStructureFingerprint(markdown))
+  })
+
   it('parses consecutive quote markers as one nested quote prefix', () => {
     const markdown = '>> nested quote'
     const doc = spikeDocumentFromMarkdown(markdown)
 
     expect(blockSummary(markdown)).toEqual([{ type: 'paragraph', kinds: ['quote'] }])
     expect(serializeSpikeDocument(doc)).toBe(markdown)
+  })
+
+  it('parses top-level indented code lines as literal code content', () => {
+    const markdown = 'before\n\n    code<br>line\n    next **literal**\n\nafter'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(blockSummary(markdown)).toEqual([
+      { type: 'paragraph', kinds: ['paragraph'] },
+      { type: 'codeBlock', kinds: ['code-line', 'code-line'] },
+      { type: 'paragraph', kinds: ['paragraph'] },
+    ])
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+    let htmlBreaks = 0
+    doc.descendants((node) => {
+      htmlBreaks += node.attrs.constructTypes?.filter((type: string) => type === 'htmlBreak').length ?? 0
+      return true
+    })
+    expect(htmlBreaks).toBe(0)
+  })
+
+  it('does not treat a single-newline paragraph continuation as indented code', () => {
+    const markdown = 'paragraph\n    continuation'
+    expect(blockSummary(markdown)).toEqual([{ type: 'paragraph', kinds: ['paragraph'] }, { type: 'paragraph', kinds: ['paragraph'] }])
+    expect(serializeSpikeDocument(spikeDocumentFromMarkdown(markdown))).toBe(markdown)
   })
 
   it('keeps list-like fenced code text inside the code block', () => {
