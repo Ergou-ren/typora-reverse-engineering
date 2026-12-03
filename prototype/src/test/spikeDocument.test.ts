@@ -105,4 +105,48 @@ describe('spike document block structure', () => {
     ])
     expect(serializeSpikeDocument(doc)).toBe(markdown)
   })
+
+  it('parses consecutive quote markers as one nested quote prefix', () => {
+    const markdown = '>> nested quote'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(blockSummary(markdown)).toEqual([{ type: 'paragraph', kinds: ['quote'] }])
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+  })
+
+  it('keeps list-like fenced code text inside the code block', () => {
+    const markdown = '```\n- not a list\n1. not ordered\n```'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(blockSummary(markdown)).toEqual([
+      { type: 'codeBlock', kinds: ['code-fence', 'code-line', 'code-line', 'code-fence'] },
+    ])
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+  })
+
+  it('preserves an indented quote line inside a list item', () => {
+    const markdown = '- parent\n  > quote'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+    let sawQuote = false
+    doc.descendants((node) => {
+      if (node.type.name === 'paragraph' && node.attrs.kind === 'quote') sawQuote = true
+      return true
+    })
+    expect(sawQuote).toBe(true)
+  })
+
+  it('preserves an empty indented quote marker inside a list item', () => {
+    const markdown = '- parent\n  > '
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+    let quote: { prefix?: string, text?: string } | null = null
+    doc.descendants((node) => {
+      if (node.type.name === 'paragraph' && node.attrs.kind === 'quote') quote = { prefix: node.attrs.prefix, text: node.textContent }
+      return true
+    })
+    expect(quote).toEqual({ prefix: '  > ', text: '' })
+  })
 })

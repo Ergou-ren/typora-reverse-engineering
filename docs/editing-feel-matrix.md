@@ -17,7 +17,7 @@ Machine-readable output: `evidence/editing-feel-matrix.json`.
 
 ## First baseline
 
-Current baseline: **61/61 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
+Current baseline: **72/72 pass**. The first corrected 14-case baseline was 11/14 before bracket/paren auto-pairing was implemented.
 
 Passing coverage:
 
@@ -51,7 +51,7 @@ Remaining limitation: pairing is intentionally conservative and context-dependen
 
 ## Implementation milestone — expanded R04/R05/R06 coverage
 
-The matrix now covers 61 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, interactive code/math fence creation, hidden-delimiter deletion, typed table creation, irregular-table projection/materialization, backward table navigation, soft line breaks in paragraphs/lists/quotes, structural undo boundaries, deletion caret restoration, emoji/subscript/superscript transformation, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
+The matrix now covers 72 executable cases across input transformation timing, auto-pairing, active inline expansion, block-start navigation, YAML/front matter creation, horizontal-rule context, interactive code/math fence creation, hidden-delimiter deletion, typed table creation, irregular-table projection/materialization, backward table navigation, soft line breaks in paragraphs/lists/quotes, structural undo boundaries, deletion caret restoration, emoji/subscript/superscript transformation, undo grouping, paste undo, local source undo, cross-mode undo, and redo surface boundaries.
 
 Implemented fixes driven by the matrix:
 
@@ -98,6 +98,15 @@ Testing note: because `hybridState()` intentionally measures through source mode
 ## Implementation milestone — list continuation editing
 
 Typora probes in `evidence/list-continuation-probes.json` show three list-continuation behaviors now implemented in the clone: Enter on an empty indented continuation replaces it with a sibling list item; Backspace on that empty continuation removes the continuation line; Enter in a nested continuation creates the new item at the nearest preceding list-marker indentation rather than always using the owning root item. Current matrix baseline: **61/61 pass**.
+
+
+## Implementation milestone — quote boundary and regression hardening
+
+Typora probes in `evidence/quote-boundary-probes.json` cover multiline quote Enter, trailing empty quote lines, quote-in-list continuation, and empty list-quote Enter/Backspace boundaries. The clone now implements those boundary transformations: a nonempty preceding quote line causes empty-quote Enter to continue the quote; an empty quote following an empty separator exits; indented/list quotes preserve list indentation when their marker is removed. Matrix coverage includes multiline quote shape, trailing empty quote continuation, list-quote Enter shape, empty list-quote Enter, and empty list-quote Backspace. Current matrix baseline: **72/72 pass**.
+
+Independent review also exposed five confirmed regressions in the list/quote continuation implementation: ordered continuation double-increment, task continuation checkbox loss, fenced-code list-like text influencing nearest-list lookup, ordered empty-continuation renumber bypass, and empty-quote Enter caret placement. Each now has a matrix regression case. The alleged empty-continuation Backspace content bug was not confirmed as a content mutation once typing was asserted; the missing cursor-position assertion was added instead. Unit coverage also increased from 94 to 98 tests, though high-level Enter/Backspace behavior is still primarily matrix-covered rather than unit-tested.
+
+Desktop validation: `npm run test:editor-desktop` launches the real Electron app through a unique temporary profile and verifies list Tab/Shift+Tab, empty/nested list continuation Enter, quote Enter/exit/start-Backspace, nested quote Enter, multiline quote Enter, and list-quote Enter. Known limitation: caret placement inside a trailing-whitespace empty list-quote line remains uncertain in real desktop interaction; browser matrix covers the canonical transformation, but desktop clicking did not reliably place the caret in that invisible empty line.
 
 ## Implementation milestone — quote and nested-quote compatibility
 

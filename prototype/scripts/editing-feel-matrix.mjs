@@ -477,6 +477,74 @@ try {
   await page.keyboard.press('Backspace')
   await record('quote-start-backspace-removes-quote-marker', (state) => state.source === 'abc', await hybridState())
 
+
+  await loadFixture('ordered-continuation-enter-regression.md', '1. abc\n  cont')
+  await clickHybridEnd()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x', { delay: 35 })
+  await record('ordered-continuation-enter-increments-only-once', (state) => state.source === '1. abc\n  cont\n2. x', await hybridState())
+
+  await loadFixture('task-continuation-enter-regression.md', '- [ ] abc\n  cont')
+  await clickHybridEnd()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x', { delay: 35 })
+  await record('task-continuation-enter-preserves-checkbox', (state) => state.source === '- [ ] abc\n  cont\n- [ ] x', await hybridState())
+
+  await loadFixture('fence-marker-continuation-regression.md', '- parent\n  ```\n  - not-a-list\n  ```\n  cont')
+  await clickHybridEnd()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x', { delay: 35 })
+  await record('fenced-code-marker-text-does-not-own-continuation-enter', (state) => state.source === '- parent\n  ```\n  - not-a-list\n  ```\n  cont\n- x', await hybridState())
+
+  await loadFixture('ordered-empty-continuation-renumber-regression.md', '1. abc\n  \n2. next')
+  await clickHybridEnd()
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x', { delay: 35 })
+  await record('ordered-empty-continuation-enter-renumbers-following-items', (state) => state.source === '1. abc\n2. x\n3. next', await hybridState())
+
+  await loadFixture('empty-continuation-backspace-caret.md', '- abc\n  ')
+  await clickHybridEnd()
+  await page.keyboard.press('Backspace')
+  await page.keyboard.type('x', { delay: 35 })
+  await record('empty-list-continuation-backspace-restores-caret-to-previous-line-end', (state) => state.source === '- abcx', await hybridState())
+
+  await loadFixture('quote-double-enter-exit-regression.md', '> abc')
+  await clickHybridEnd()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x', { delay: 35 })
+  await record('second-enter-on-empty-quote-exits-after-quote-block', (state) => state.source === '> abc\n>\nx', await hybridState())
+
+
+  await loadFixture('multiline-quote-enter.md', '> first\n> second')
+  await clickHybridEnd()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x', { delay: 35 })
+  await record('multiline-quote-enter-preserves-quote-separator-shape', (state) => state.source === '> first\n> second\n>\n> x', await hybridState())
+
+  await loadFixture('trailing-empty-quote-enter.md', '> abc\n>')
+  await clickHybridEnd()
+  await page.keyboard.press('Enter')
+  await record('empty-quote-after-quote-enter-creates-new-quote-line', (state) => state.source === '> abc\n>\n> ', await hybridState())
+
+  await loadFixture('list-quote-enter.md', '- parent\n  > quote')
+  await clickHybridEnd()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x', { delay: 35 })
+  await record('list-quote-enter-preserves-indented-quote-shape', (state) => state.source === '- parent\n  > quote\n  >\n  > x', await hybridState())
+
+  await loadFixture('empty-list-quote-enter.md', '- parent\n  > ')
+  await clickHybridEnd()
+  await page.keyboard.press('Enter')
+  await record('empty-list-quote-enter-removes-marker-preserving-indent', (state) => state.source === '- parent\n  ', await hybridState())
+
+  await loadFixture('empty-list-quote-backspace.md', '- parent\n  > ')
+  await clickHybridEnd()
+  await page.keyboard.press('Backspace')
+  await record('empty-list-quote-backspace-removes-marker-preserving-indent', (state) => state.source === '- parent\n  ', await hybridState())
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)

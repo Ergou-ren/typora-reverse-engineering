@@ -1233,14 +1233,23 @@ function orderedListPrefixRemovalReplacement(source: string, prefixStart: number
 
 function nearestListPrefixBefore(source: string, lineStart: number) {
   const before = source.slice(0, lineStart).split('\n')
-  for (let index = before.length - 1; index >= 0; index -= 1) {
-    const match = /^( *)((?:[-+*])|(?:\d{1,9}[.)]))([\t ]+)/.exec(before[index])
-    if (!match) continue
-    let marker = match[2]
-    if (/^\d/.test(marker)) marker = marker.replace(/\d+/, (number) => String(Number(number) + 1))
-    return `${match[1]}${marker}${match[3]}`
+  let inFence = false
+  const listBlocks: Array<ReturnType<typeof parseSpikeBlockSource>> = []
+  for (const line of before) {
+    if (/^\s*(`{3,}|~{3,})/.test(line)) {
+      inFence = !inFence
+      continue
+    }
+    if (inFence) continue
+    const block = parseSpikeBlockSource(line)
+    if (isSpikeListKind(block.kind)) listBlocks.push(block)
   }
-  return '- '
+  const block = listBlocks.at(-1)
+  if (!block) return '- '
+  let prefix = block.prefix
+  if (block.kind === 'ordered-list-item') prefix = prefix.replace(/\d+/, (number) => String(Number(number) + 1))
+  if (block.kind === 'task-list-item') prefix = prefix.replace(/\[[xX]\]/, '[ ]')
+  return prefix
 }
 
 function transformEmptyListContinuationEnter(source: string, sourceOffset: number) {
@@ -1250,6 +1259,10 @@ function transformEmptyListContinuationEnter(source: string, sourceOffset: numbe
   const line = source.slice(lineStart, lineEnd)
   if (!/^ +$/.test(line)) return null
   const prefix = nearestListPrefixBefore(source, lineStart)
+  if (/^\s*\d/.test(prefix)) {
+    const orderedTransform = orderedListEnterReplacement(source, lineStart, lineEnd, prefix, prefix)
+    if (orderedTransform) return orderedTransform
+  }
   return { start: lineStart, end: lineEnd, text: prefix, caret: lineStart + prefix.length }
 }
 
@@ -1904,8 +1917,23 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
             const lineStart = source.lastIndexOf('\n', Math.max(0, start - 1)) + 1
             const nextNewline = source.indexOf('\n', start)
             const lineEnd = nextNewline === -1 ? source.length : nextNewline
+            const prefix = $from.parent.attrs.prefix ?? ''
+            const caretPrefix = /\s$/.test(prefix) ? prefix : `${prefix} `
+            const previousEnd = lineStart - 1
+            const previousStart = lineStart > 0 ? source.lastIndexOf('\n', Math.max(0, previousEnd - 1)) + 1 : 0
+            const previousBlock = lineStart > 0 ? parseSpikeBlockSource(source.slice(previousStart, previousEnd)) : null
+            const previousIsNonEmptyQuote = previousBlock?.kind === 'quote' && Boolean(previousBlock.content.trim())
+            if (previousIsNonEmptyQuote) {
+              replaceCanonicalRange(view, start, end, `\n${caretPrefix}`, undefined, true)
+              return true
+            }
+            const leadingSpaces = prefix.match(/^ */)?.[0] ?? ''
+            if (insideListItem || leadingSpaces) {
+              replaceCanonicalRange(view, lineStart, lineEnd, leadingSpaces, lineStart + leadingSpaces.length, true)
+              return true
+            }
             const removeEnd = nextNewline === -1 ? lineEnd : lineEnd + 1
-            replaceCanonicalRange(view, lineStart, removeEnd, '', Math.max(0, lineStart - 1), true)
+            replaceCanonicalRange(view, lineStart, removeEnd, '', lineStart, true)
             return true
           }
           const parentForContinuation = $from.parent
@@ -1934,9 +1962,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
             if (ownerMarkerBlock && isSpikeListKind(ownerMarkerBlock.attrs.kind)) {
               const lineStart = source.lastIndexOf('\n', Math.max(0, start - 1)) + 1
               let ownerPrefix = nearestListPrefixBefore(source, lineStart)
-              if (ownerMarkerBlock.attrs.kind === 'ordered-list-item') {
-                ownerPrefix = ownerPrefix.replace(/\d+/, (number: string) => String(Number(number) + 1))
-              } else if (ownerMarkerBlock.attrs.kind === 'task-list-item') {
+              if (ownerMarkerBlock.attrs.kind === 'task-list-item') {
                 ownerPrefix = ownerPrefix.replace(/\[[xX]\]/, '[ ]')
               }
               const insertion = `\n${ownerPrefix}`
@@ -2020,6 +2046,14 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
 
         if (start === end && event.key === 'Backspace' && view.state.selection.empty) {
           const { $from } = view.state.selection
+          if ($from.parent.type.name === 'paragraph' && $from.parent.attrs.kind === 'quote' && !$from.parent.textContent.trim()) {
+            const lineStart = source.lastIndexOf('\n', Math.max(0, start - 1)) + 1
+            const nextNewline = source.indexOf('\n', start)
+            const lineEnd = nextNewline === -1 ? source.length : nextNewline
+            const leadingSpaces = ($from.parent.attrs.prefix ?? '').match(/^ */)?.[0] ?? ''
+            replaceCanonicalRange(view, lineStart, lineEnd, leadingSpaces, lineStart + leadingSpaces.length, true)
+            return true
+          }
           if ($from.parent.type.name === 'paragraph' && $from.parent.attrs.prefix && !$from.parent.textContent.trim()) {
             const emptyContinuation = transformEmptyListContinuationBackspace(source, start)
             if (emptyContinuation) {

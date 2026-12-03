@@ -1,0 +1,136 @@
+import { spawn } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createServer } from 'vite'
+import electronPath from 'electron'
+import { chromium } from 'playwright-core'
+
+const debugPort = 9333
+const workspace = mkdtempSync(path.join(os.tmpdir(), 'workbench-editor-e2e-'))
+const userDataDir = mkdtempSync(path.join(os.tmpdir(), 'workbench-editor-profile-'))
+const markdownPath = path.join(workspace, 'editor.md')
+writeFileSync(markdownPath, 'initial\n', 'utf8')
+const server = await createServer({ server: { host: '127.0.0.1', port: 5180, strictPort: true } })
+await server.listen()
+const url = server.resolvedUrls?.local?.[0]
+if (!url) throw new Error('Vite did not expose a local URL')
+const electron = spawn(electronPath, ['.', `--remote-debugging-port=${debugPort}`, `--user-data-dir=${userDataDir}`, markdownPath], {
+  env: { ...process.env, VITE_DEV_SERVER_URL: url },
+  stdio: ['ignore', 'pipe', 'pipe'],
+})
+let electronLog = ''
+electron.stdout.on('data', (data) => { electronLog += data.toString() })
+electron.stderr.on('data', (data) => { electronLog += data.toString() })
+
+async function waitForDebuggingEndpoint() {
+  const deadline = Date.now() + 15_000
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${debugPort}/json/version`)
+      if (response.ok) return
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  }
+  throw new Error(`Electron debugging endpoint did not start\n${electronLog}`)
+}
+
+function assertEqual(actual, expected, label) {
+  if (actual !== expected) throw new Error(`${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`)
+  console.log(`desktop editor: ${label}: ${JSON.stringify(actual)}`)
+}
+
+let browser
+try {
+  await waitForDebuggingEndpoint()
+  browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`)
+  const page = browser.contexts()[0]?.pages()[0]
+  if (!page) throw new Error('Electron page was not exposed over CDP')
+  const hybrid = page.locator('.editor-column [data-testid=token-hybrid-editor] .ProseMirror')
+  await hybrid.waitFor({ timeout: 15_000 })
+
+  async function load(markdown) {
+    await page.getByRole('button', { name: 'source' }).click()
+    await page.waitForSelector('.source-editor .cm-content', { timeout: 5_000 })
+    await page.locator('.source-editor .cm-content').click()
+    await page.keyboard.press('Meta+A')
+    await page.keyboard.press('Backspace')
+    await page.keyboard.insertText(markdown)
+    await page.waitForTimeout(200)
+    await page.getByRole('button', { name: 'hybrid' }).click()
+    await hybrid.waitFor({ timeout: 5_000 })
+  }
+  async function focusEnd() {
+    await hybrid.click()
+    await page.keyboard.press('Meta+ArrowDown')
+    await page.keyboard.press('End')
+  }
+  async function readSource() {
+    await page.getByRole('button', { name: 'source' }).click()
+    await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
+    const text = await page.evaluate(() => Array.from(document.querySelectorAll('.source-editor .cm-line')).map((line) => line.textContent).join('\n'))
+    await page.getByRole('button', { name: 'hybrid' }).click()
+    await hybrid.waitFor({ timeout: 5_000 })
+    return text
+  }
+
+  await load('- parent')
+  await focusEnd()
+  await page.keyboard.press('Tab')
+  assertEqual(await readSource(), '  - parent', 'list Tab indents item')
+  await focusEnd()
+  await page.keyboard.press('Shift+Tab')
+  assertEqual(await readSource(), '- parent', 'list Shift+Tab outdents item')
+
+  await load('- abc\n  ')
+  await focusEnd()
+  await page.keyboard.press('Enter')
+  assertEqual(await readSource(), '- abc\n- ', 'empty list continuation Enter creates sibling')
+
+  await load('- parent\n  - child\n  cont')
+  await focusEnd()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x')
+  assertEqual(await readSource(), '- parent\n  - child\n  cont\n  - x', 'nested continuation Enter uses nearest level')
+
+  await load('> abc')
+  await focusEnd()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x')
+  assertEqual(await readSource(), '> abc\n>\n> x', 'quote Enter continues through empty quote line')
+
+  await load('> ')
+  await focusEnd()
+  await page.keyboard.press('Enter')
+  assertEqual(await readSource(), '', 'empty quote Enter exits quote')
+
+  await load('> abc')
+  await hybrid.click()
+  await page.keyboard.press('Meta+ArrowUp')
+  await page.keyboard.press('Backspace')
+  assertEqual(await readSource(), 'abc', 'quote start Backspace removes marker')
+
+  await load('>> child')
+  await focusEnd()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x')
+  assertEqual(await readSource(), '>> child\n>>\n>> x', 'nested quote Enter preserves level')
+
+  await load('> first\n> second')
+  await focusEnd()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x')
+  assertEqual(await readSource(), '> first\n> second\n>\n> x', 'multiline quote Enter preserves quote separator shape')
+
+  await load('- parent\n  > quote')
+  await focusEnd()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x')
+  assertEqual(await readSource(), '- parent\n  > quote\n  >\n  > x', 'list quote Enter preserves indented quote shape')
+
+  console.log('desktop editor e2e: PASS')
+} finally {
+  if (browser) await browser.close().catch(() => {})
+  electron.kill()
+  await server.close()
+}

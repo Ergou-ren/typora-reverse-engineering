@@ -1,0 +1,23 @@
+{
+  "multiline-enter-type": {
+    "source": "> first\n> second\n>\n> x"
+  },
+  "trailing-empty-enter": {
+    "source": "> abc\n>\n> "
+  },
+  "trailing-empty-backspace": {
+    "source": "> ab"
+  },
+  "listquote-enter-type": {
+    "source": "- parent\n  > quote\n  >\n  > x"
+  },
+  "listquote-empty-enter": {
+    "source": "- parent\n  "
+  },
+  "listquote-empty-backspace": {
+    "source": "- parent\n  "
+  },
+  "quote-shiftenter-more": {
+    "source": "> first\n> second\n> x"
+  }
+}
