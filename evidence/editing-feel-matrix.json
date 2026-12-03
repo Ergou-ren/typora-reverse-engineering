@@ -4084,5 +4084,217 @@
       "source": "[x](a(b \"tip\")",
       "links": 0
     }
+  },
+  {
+    "id": "single-pipe-line-without-separator-stays-plain-inline-paragraph",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "| a | b |",
+      "tables": 0
+    }
+  },
+  {
+    "id": "angled-image-title-with-paren-renders-as-image-and-round-trips",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "![logo](<a(b.png> \"title\")",
+      "images": 1,
+      "links": 0,
+      "title": "title"
+    }
+  },
+  {
+    "id": "autopair-bracket-before-word",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "[abc",
+      "text": "[abc",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "autopair-bracket-before-close-bracket",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "[]]abc",
+      "text": "[]]abc",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "autopair-bracket-before-close-paren",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "[])abc",
+      "text": "[])abc",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "autopair-bracket-before-comma",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "[,abc",
+      "text": "[,abc",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "autopair-paren-before-word",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "(abc",
+      "text": "(abc",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "autopair-paren-before-close-bracket",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "()]abc",
+      "text": "()]abc",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "autopair-paren-before-close-paren",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "())abc",
+      "text": "())abc",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "autopair-paren-before-comma",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "(,abc",
+      "text": "(,abc",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
   }
 ]

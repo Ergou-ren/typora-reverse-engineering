@@ -1590,7 +1590,7 @@ function inlineTokenChunkAt(source: string, sourceOffset: number) {
   const softChunk = softParagraphChunkAt(source, sourceOffset)
   if (softChunk) return softChunk
   const lineChunk = singleLineInlineChunkAt(source, sourceOffset)
-  if (!lineChunk || !isCanonicalTableLine(lineChunk.text)) return lineChunk
+  if (!lineChunk || !isCanonicalTableLine(lineChunk.text) || !tableContextAt(source, sourceOffset)) return lineChunk
   const localOffset = sourceOffset - lineChunk.start
   const cell = tableCellRanges(lineChunk.text).find((candidate) => localOffset >= candidate.start && localOffset <= candidate.end)
   if (!cell || cell.end <= cell.start) return null
@@ -2493,7 +2493,7 @@ function createCanonicalTypingPlugin(
             return true
           }
           const next = source[start] ?? ''
-          if (!next || /[\s.,;:!?)]/.test(next)) {
+          if (!next || /[\s)\]]/.test(next)) {
             replaceCanonicalRange(view, start, end, `${text}${closer}`, start + 1)
             return true
           }

@@ -1150,6 +1150,37 @@ try {
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '[x](a(b "tip")', 'unbalanced link destination stays literal')
   assertEqual(await hybrid.locator('a').count(), 0, 'unbalanced link destination does not render as link')
 
+  await load('| **a | b** |')
+  await selectTextSpan('a', 'b')
+  await page.keyboard.press('Meta+b')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '| a | b |', 'single pipe line without separator stays plain inline paragraph')
+  assertEqual(await hybrid.locator('.token-spike-table').count(), 0, 'single pipe line without separator does not render as table')
+
+  await load('![logo](<a(b.png> "title")')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '![logo](<a(b.png> "title")', 'angled image title with parenthesis round-trips')
+  assertEqual(await hybrid.locator('.token-spike-image').count(), 1, 'angled image title with parenthesis renders as image')
+  assertEqual(await hybrid.locator('a').count(), 0, 'angled image title with parenthesis does not render as link')
+  assertEqual(await hybrid.locator('.token-spike-image').first().getAttribute('title'), 'title', 'angled image title with parenthesis exposes tooltip')
+
+  for (const [name, opener, initial, expected] of [
+    ['bracket-before-comma', '[', ',abc', '[,abc'],
+    ['bracket-before-close-bracket', '[', ']abc', '[]]abc'],
+    ['paren-before-word', '(', 'abc', '(abc'],
+    ['paren-before-close-paren', '(', ')abc', '())abc'],
+  ]) {
+    await load(initial)
+    await page.evaluate(() => {
+      const view = window.__markdownHybridView
+      const Selection = view.state.selection.constructor
+      view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, 1)))
+      view.focus()
+    })
+    await page.keyboard.type(opener, { delay: 35 })
+    await page.waitForTimeout(250)
+    assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), expected, `autopair ${name}`)
+  }
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})

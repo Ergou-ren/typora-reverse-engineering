@@ -1,0 +1,32 @@
+{
+  "bracket-before-word": {
+    "source": "[abc"
+  },
+  "bracket-before-close-bracket": {
+    "source": "[]]abc"
+  },
+  "bracket-before-close-paren": {
+    "source": "[])abc"
+  },
+  "bracket-before-comma": {
+    "source": "[,abc"
+  },
+  "bracket-at-end-control": {
+    "source": "abc[]"
+  },
+  "paren-before-word": {
+    "source": "(abc"
+  },
+  "paren-before-close-bracket": {
+    "source": "()]abc"
+  },
+  "paren-before-close-paren": {
+    "source": "())abc"
+  },
+  "paren-before-comma": {
+    "source": "(,abc"
+  },
+  "paren-at-end-control": {
+    "source": "abc()"
+  }
+}

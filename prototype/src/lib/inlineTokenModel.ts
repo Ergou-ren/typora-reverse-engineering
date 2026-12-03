@@ -260,7 +260,12 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
       const close = raw.indexOf('>')
       if (close <= 1) return null
       const destination = raw.slice(1, close)
-      return /\n/.test(destination) ? null : { destination, title: undefined as string | undefined }
+      if (/\n/.test(destination)) return null
+      const rest = raw.slice(close + 1).trim()
+      if (!rest) return { destination, title: undefined as string | undefined }
+      const titleMatch = /^(?:"((?:\\.|[^"])*)"|'((?:\\.|[^'])*)'|\(((?:\\.|[^)])*)\))$/.exec(rest)
+      if (!titleMatch) return null
+      return { destination, title: unescapeInlineTitle(titleMatch[1] ?? titleMatch[2] ?? titleMatch[3] ?? '') }
     }
 
     let titleStart = -1
@@ -287,14 +292,23 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
   function parseImageInlineDestination(position: number, end: number) {
     let depth = 0
     let quote: string | null = null
+    let inAngleDestination = false
     for (let index = position; index < end; index += 1) {
       const char = source[index]
       if (char === '\\') {
         index += 1
         continue
       }
+      if (inAngleDestination) {
+        if (char === '>') inAngleDestination = false
+        continue
+      }
       if (quote) {
         if (char === quote) quote = null
+        continue
+      }
+      if (index === position && char === '<') {
+        inAngleDestination = true
         continue
       }
       if ((char === '"' || char === "'") && (index === position || /\s/.test(source[index - 1]))) {

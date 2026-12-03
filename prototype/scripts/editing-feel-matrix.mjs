@@ -1890,6 +1890,39 @@ try {
   }
   await record('inline-link-unbalanced-destination-before-title-stays-literal', (state) => state.source === '[x](a(b "tip")' && state.links === 0, invalidLinkState)
 
+  await loadFixture('single-pipe-line-is-not-table.md', '| **a | b** |')
+  await selectTextSpan('a', 'b')
+  await page.keyboard.press(`${modKey}+B`)
+  await page.waitForTimeout(350)
+  await record('single-pipe-line-without-separator-stays-plain-inline-paragraph', (state) => state.source === '| a | b |' && state.tables === 0, {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    tables: await hybridEditor().locator('.token-spike-table').count(),
+  })
+
+  await loadFixture('angled-image-title-with-paren.md', '![logo](<a(b.png> "title")')
+  const angledParenImageState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    images: await hybridEditor().locator('.token-spike-image').count(),
+    links: await hybridEditor().locator('a').count(),
+    title: await hybridEditor().locator('.token-spike-image').first().getAttribute('title'),
+  }
+  await record('angled-image-title-with-paren-renders-as-image-and-round-trips', (state) => state.source === '![logo](<a(b.png> "title")' && state.images === 1 && state.links === 0 && state.title === 'title', angledParenImageState)
+
+  for (const [opener, closer] of [['[', ']'], ['(', ')']]) {
+    for (const [name, initial, expected] of [
+      ['before-word', 'abc', `${opener}abc`],
+      ['before-close-bracket', ']abc', `${opener}${closer}]abc`],
+      ['before-close-paren', ')abc', `${opener}${closer})abc`],
+      ['before-comma', ',abc', `${opener},abc`],
+    ]) {
+      await loadFixture(`autopair-${opener === '[' ? 'bracket' : 'paren'}-${name}.md`, initial)
+      await collapseCaretAtPosition(1)
+      await page.keyboard.type(opener, { delay: 35 })
+      await page.waitForTimeout(250)
+      await record(`autopair-${opener === '[' ? 'bracket' : 'paren'}-${name}`, (state) => state.source === expected, await hybridState())
+    }
+  }
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)
