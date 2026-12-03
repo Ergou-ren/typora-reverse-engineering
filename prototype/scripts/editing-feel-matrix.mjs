@@ -44,6 +44,22 @@ async function setCaretAfterText(text) {
   }, text)
 }
 
+async function collapseCaretBeforeText(text) {
+  await page.evaluate((targetText) => {
+    const view = window.__markdownHybridView
+    let target = null
+    view.state.doc.descendants((node, pos) => {
+      if (target !== null || !node.isText || !node.text?.includes(targetText)) return true
+      target = pos + node.text.indexOf(targetText)
+      return false
+    })
+    if (target === null) throw new Error(`text not found: ${targetText}`)
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, target)))
+    view.focus()
+  }, text)
+}
+
 async function selectTextSpan(startText, endText) {
   await page.evaluate(([startTarget, endTarget]) => {
     const view = window.__markdownHybridView
@@ -1081,6 +1097,95 @@ try {
   await page.waitForTimeout(350)
   await record('mod-b-keeps-trailing-space-outside-delimiter', (state) =>
     state.source === '**abc** def' && state.strong === 1, await hybridState())
+
+  await loadFixture('mod-i-literal-underscores.md', 'foo_bar_baz')
+  await selectTextSpan('bar', 'bar')
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(350)
+  await record('mod-i-does-not-delete-literal-intraword-underscores', (state) => state.source === 'foo_*bar*_baz', await hybridState())
+
+  await loadFixture('mod-i-underscore-strong-core.md', '__abc__')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(350)
+  await record('mod-i-inside-underscore-strong-nests-emphasis', (state) => state.source === '__*abc*__', await hybridState())
+
+  await loadFixture('mod-i-nested-toggle.md', '**abc**')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(250)
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(350)
+  const nestedToggleState = await hybridState({ emphasis: await hybridEditor().locator('em').count() })
+  await record('mod-i-twice-inside-strong-roundtrips-to-strong', (state) =>
+    state.source === '**abc**' && state.strong === 1 && state.emphasis === 0, nestedToggleState)
+
+  await loadFixture('format-shortcut-inline-code-start-boundary.md', '`abc`')
+  await collapseCaretBeforeText('a')
+  await page.keyboard.press(`${modKey}+i`)
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(350)
+  await record('format-shortcuts-ignore-inline-code-start-boundary', (state) => state.source === '`abc`', await hybridState())
+
+  await loadFixture('mod-i-after-text-star.md', 'abc*')
+  await clickHybridEnd()
+  await page.keyboard.press(`${modKey}+i`)
+  await page.waitForTimeout(250)
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(350)
+  await record('mod-i-after-text-star-creates-emphasis-template', (state) => state.source === 'abc**x*', await hybridState())
+
+  await page.evaluate(() => navigator.clipboard.writeText('https://example.com/x?y=1'))
+  await loadFixture('mod-k-url-clipboard.md', 'abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+k`)
+  await page.waitForTimeout(600)
+  const linkCreationState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    links: await hybridEditor().locator('a').count(),
+  }
+  await record('mod-k-uses-url-clipboard-as-link-destination', (state) =>
+    state.source === '[abc](https://example.com/x?y=1)' && state.links === 1, linkCreationState)
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(350)
+  const linkLabelState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    links: await hybridEditor().locator('a').count(),
+  }
+  await record('mod-k-keeps-link-label-selected-for-replacement', (state) =>
+    state.source === '[x](https://example.com/x?y=1)' && state.links === 1, linkLabelState)
+
+  await page.evaluate(() => navigator.clipboard.writeText('plain text'))
+  await loadFixture('mod-k-plain-clipboard.md', 'abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+k`)
+  await page.waitForTimeout(600)
+  await record('mod-k-with-plain-clipboard-creates-empty-destination', (state) => state.source === '[abc]()', await hybridState())
+
+  await loadFixture('mod-b-undo-after-projection-switch.md', 'abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press(`${modKey}+b`)
+  await page.waitForTimeout(250)
+  await page.getByRole('button', { name: 'source' }).click()
+  await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
+  await page.getByRole('button', { name: 'hybrid' }).click()
+  await page.waitForSelector('.editor-column [data-testid=token-hybrid-editor] .ProseMirror', { timeout: 5_000 })
+  await hybridEditor().click()
+  await page.keyboard.press(`${modKey}+z`)
+  await page.waitForTimeout(350)
+  const projectionUndoState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    strong: await hybridEditor().locator('strong').count(),
+  }
+  await record('projection-switch-preserves-format-undo-history', (state) => state.source === 'abc' && state.strong === 0, projectionUndoState)
+  await hybridEditor().click()
+  await page.keyboard.press(`${modKey}+Shift+z`)
+  await page.waitForTimeout(350)
+  const projectionRedoState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    strong: await hybridEditor().locator('strong').count(),
+  }
+  await record('projection-switch-preserves-format-redo-history', (state) => state.source === '**abc**' && state.strong === 1, projectionRedoState)
 
   await loadFixture('mod-b-undo-redo.md', 'abc')
   await selectTextSpan('a', 'c')

@@ -1,0 +1,20 @@
+{
+  "selected-url-clipboard": {
+    "source": "[abc](https://example.com/x?y=1)"
+  },
+  "empty-url-clipboard": {
+    "source": "[](https://example.com/x?y=1)"
+  },
+  "selected-plain-clipboard": {
+    "source": "[abc]()"
+  },
+  "empty-plain-clipboard": {
+    "source": "[]()"
+  },
+  "selected-url-clipboard-type": {
+    "source": "[x](https://example.com/x?y=1)"
+  },
+  "empty-plain-clipboard-type": {
+    "source": "[x]()"
+  }
+}

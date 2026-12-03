@@ -1329,6 +1329,38 @@ function formattingSelectionCrossesBlocks(doc: ProseMirrorNode, source: string, 
   return false
 }
 
+function selectionRangeHasMark(doc: ProseMirrorNode, from: number, to: number, markType: string) {
+  if (from === to) return doc.resolve(Math.min(from, doc.content.size)).marks().some((mark) => mark.type.name === markType)
+  let found = false
+  doc.nodesBetween(from, to, (node) => {
+    if (node.isText && node.marks.some((mark) => mark.type.name === markType)) found = true
+    return !found
+  })
+  return found
+}
+
+function emptyFormattingWouldCreateThematicBreak(source: string, sourceOffset: number, insertion: string, allowFourStarTemplate = false) {
+  const lineStart = source.lastIndexOf('\n', Math.max(0, sourceOffset - 1)) + 1
+  const nextNewline = source.indexOf('\n', sourceOffset)
+  const lineEnd = nextNewline === -1 ? source.length : nextNewline
+  const nextLine = `${source.slice(lineStart, sourceOffset)}${insertion}${source.slice(sourceOffset, lineEnd)}`
+  if (allowFourStarTemplate && /^\*{4}[\t ]*$/.test(nextLine)) return false
+  return parseSpikeBlockSource(nextLine).kind === 'thematic-break'
+}
+
+function isOffsetInsideInlineOpaque(source: string, sourceOffset: number) {
+  const lines = canonicalLines(source)
+  const line = lines[canonicalLineIndexAt(lines, sourceOffset)]
+  if (!line || sourceOffset < line.start || sourceOffset > line.end) return false
+  const localOffset = sourceOffset - line.start
+  if (localOffset <= 0 || localOffset >= line.text.length) return false
+  const model = new InlineTokenModel(line.text)
+  const unit = model.units[localOffset]
+  if (!unit || unit.roles.includes('open')) return false
+  const constructTypes = new Map(model.constructs.map((construct) => [construct.id, construct.type]))
+  return unit.constructIds.some((id) => constructTypes.get(id) === 'inlineCode' || constructTypes.get(id) === 'mathInline')
+}
+
 function isSpikeListKind(kind: string) {
   return kind === 'list-item' || kind === 'ordered-list-item' || kind === 'task-list-item'
 }
@@ -2057,7 +2089,7 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
         return true
       },
       handleKeyDown(view, event) {
-        const formattingKey = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && ['b', 'i'].includes(event.key.toLowerCase())
+        const formattingKey = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && ['b', 'i', 'k'].includes(event.key.toLowerCase())
         if (formattingKey) {
           const source = getSource()
           const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
@@ -2075,14 +2107,31 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
             || isOffsetInsideRawTextBlock(source, end)
             || inlineOpaque(view.state.selection.$from.marks())
             || inlineOpaque(view.state.selection.$to.marks())
+            || isOffsetInsideInlineOpaque(source, start)
+            || isOffsetInsideInlineOpaque(source, end)
             || crossesBlocks) return true
+        }
+        if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+          event.preventDefault()
+          void navigator.clipboard.readText().catch(() => '').then((clipboardText) => {
+            const currentSource = getSource()
+            const start = Math.max(0, Math.min(currentSource.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
+            const end = Math.max(start, Math.min(currentSource.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+            const selected = currentSource.slice(start, end)
+            const clipboard = clipboardText.trim()
+            const destination = /^[a-z][a-z0-9+.-]*:\S+$/i.test(clipboard) ? clipboard : ''
+            replaceCanonicalRange(view, start, end, `[${selected}](${destination})`, start + 1, true)
+            selectCanonicalRange(view, start + 1, start + 1 + selected.length)
+            view.focus()
+          })
+          return true
         }
         if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'b') {
           const source = getSource()
           const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
           const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
           if (view.state.selection.empty) {
-            if (source[start - 1] === '*' || source[start] === '*') return true
+            if (emptyFormattingWouldCreateThematicBreak(source, start, '****', true)) return true
             replaceCanonicalRange(view, start, end, '****', start + 2, true)
             selectCanonicalRange(view, start + 2, start + 2)
             return true
@@ -2111,19 +2160,17 @@ function createCanonicalTypingPlugin(getSource: () => string, setSource: (source
           const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
           const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
           if (view.state.selection.empty) {
-            if (source[start - 1] === '*' || source[start] === '*') return true
+            if (emptyFormattingWouldCreateThematicBreak(source, start, '**')) return true
             replaceCanonicalRange(view, start, end, '**', start + 1, true)
             selectCanonicalRange(view, start + 1, start + 1)
             return true
           }
           const selected = source.slice(start, end)
           if (!selected) return false
-          const singleStarWrapped = source[start - 1] === '*'
-            && source[start - 2] !== '*'
-            && source[end] === '*'
-            && source[end + 1] !== '*'
-          const underscoreWrapped = source[start - 1] === '_' && source[end] === '_'
-          if (singleStarWrapped || underscoreWrapped) {
+          const hasEmphasisMark = selectionRangeHasMark(view.state.doc, view.state.selection.from, view.state.selection.to, 'emphasis')
+          const starWrapped = hasEmphasisMark && source[start - 1] === '*' && source[end] === '*'
+          const underscoreWrapped = hasEmphasisMark && source[start - 1] === '_' && source[end] === '_'
+          if (starWrapped || underscoreWrapped) {
             replaceCanonicalRange(view, start - 1, end + 1, selected, start, true)
             selectCanonicalRange(view, start, start + selected.length)
           } else {
@@ -2642,6 +2689,7 @@ export function createSpikeEditor(
 
   view.getMarkdown = () => canonicalSource
   view.replaceMarkdown = (nextMarkdown: string) => {
+    if (nextMarkdown === canonicalSource) return
     const nextDoc = spikeDocumentFromMarkdown(nextMarkdown)
     const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, nextDoc.content)
     tr.setMeta('canonical-input', true)

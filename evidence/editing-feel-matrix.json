@@ -1067,7 +1067,7 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 0,
+      "activeSyntax": 3,
       "footnoteReferences": 1,
       "emojis": 0,
       "subscripts": 0,
@@ -3204,6 +3204,187 @@
       "tables": 0,
       "virtualTableCells": 0,
       "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "mod-i-does-not-delete-literal-intraword-underscores",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "foo_*bar*_baz",
+      "text": "foo_*bar*_baz",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 2,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "mod-i-inside-underscore-strong-nests-emphasis",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "__*abc*__",
+      "text": "__*abc*__",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 1,
+      "links": 0,
+      "activeSyntax": 6,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "mod-i-twice-inside-strong-roundtrips-to-strong",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "**abc**",
+      "text": "**abc**",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 1,
+      "links": 0,
+      "activeSyntax": 4,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "emphasis": 0
+    }
+  },
+  {
+    "id": "format-shortcuts-ignore-inline-code-start-boundary",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "`abc`",
+      "text": "`abc`",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 2,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "mod-i-after-text-star-creates-emphasis-template",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abc**x*",
+      "text": "abc**x*",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "mod-k-uses-url-clipboard-as-link-destination",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "[abc](https://example.com/x?y=1)",
+      "links": 1
+    }
+  },
+  {
+    "id": "mod-k-keeps-link-label-selected-for-replacement",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "[x](https://example.com/x?y=1)",
+      "links": 1
+    }
+  },
+  {
+    "id": "mod-k-with-plain-clipboard-creates-empty-destination",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "[abc]()",
+      "text": "[abc]()",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "projection-switch-preserves-format-undo-history",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abc",
+      "strong": 0
+    }
+  },
+  {
+    "id": "projection-switch-preserves-format-redo-history",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "**abc**",
+      "strong": 1
     }
   },
   {

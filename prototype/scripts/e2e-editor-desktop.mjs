@@ -89,6 +89,22 @@ try {
     }, text)
   }
 
+  async function collapseCaretBeforeText(text) {
+    await page.evaluate((targetText) => {
+      const view = window.__markdownHybridView
+      let target = null
+      view.state.doc.descendants((node, pos) => {
+        if (target !== null || !node.isText || !node.text?.includes(targetText)) return true
+        target = pos + node.text.indexOf(targetText)
+        return false
+      })
+      if (target === null) throw new Error(`text not found: ${targetText}`)
+      const Selection = view.state.selection.constructor
+      view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, target)))
+      view.focus()
+    }, text)
+  }
+
   async function selectTextSpan(startText, endText) {
     await page.evaluate(([startTarget, endTarget]) => {
       const view = window.__markdownHybridView
@@ -594,6 +610,40 @@ try {
   await page.waitForTimeout(300)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '**abc** def', 'Mod+B keeps trailing space outside delimiter')
 
+  await load('foo_bar_baz')
+  await selectTextSpan('bar', 'bar')
+  await page.keyboard.press('Meta+i')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'foo_*bar*_baz', 'Mod+I preserves literal intraword underscores')
+
+  await load('__abc__')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+i')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '__*abc*__', 'Mod+I inside underscore strong nests emphasis')
+
+  await load('**abc**')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+i')
+  await page.waitForTimeout(250)
+  await page.keyboard.press('Meta+i')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '**abc**', 'Mod+I twice inside strong roundtrips')
+
+  await load('`abc`')
+  await collapseCaretBeforeText('a')
+  await page.keyboard.press('Meta+i')
+  await page.keyboard.press('Meta+b')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '`abc`', 'format shortcuts ignore inline code start boundary')
+
+  await load('abc*')
+  await focusEnd()
+  await page.keyboard.press('Meta+i')
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'abc**x*', 'Mod+I after text star creates emphasis template')
+
   await load('abc')
   await selectTextSpan('a', 'c')
   await page.keyboard.press('Meta+b')
@@ -604,6 +654,29 @@ try {
   await page.keyboard.press('Meta+Shift+z')
   await page.waitForTimeout(300)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '**abc**', 'Mod+B formatting redo restores strong')
+
+  await load('abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+b')
+  await page.waitForTimeout(250)
+  await page.getByRole('button', { name: 'source' }).click()
+  await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
+  await page.getByRole('button', { name: 'hybrid' }).click()
+  await hybrid.waitFor({ timeout: 5_000 })
+  await hybrid.click()
+  await page.keyboard.press('Meta+z')
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'abc', 'projection switch preserves formatting undo')
+
+  await page.evaluate(() => navigator.clipboard.writeText('https://example.com/x?y=1'))
+  await load('abc')
+  await selectTextSpan('a', 'c')
+  await page.keyboard.press('Meta+k')
+  await page.waitForTimeout(600)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '[abc](https://example.com/x?y=1)', 'Mod+K uses URL clipboard as link destination')
+  await page.keyboard.type('x', { delay: 35 })
+  await page.waitForTimeout(300)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '[x](https://example.com/x?y=1)', 'Mod+K keeps link label selected')
 
   console.log('desktop editor e2e: PASS')
 } finally {

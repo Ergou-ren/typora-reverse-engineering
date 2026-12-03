@@ -1,0 +1,11 @@
+{
+  "strong-core-twice": {
+    "source": "**abc**"
+  },
+  "underscore-strong-core": {
+    "source": "*__abc__*"
+  },
+  "literal-intraword": {
+    "source": "*foo_bar_baz*"
+  }
+}
