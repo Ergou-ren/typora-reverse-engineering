@@ -397,6 +397,24 @@
     "code": 0
   },
   {
+    "id": "paste-collapsed-shortcut-reference-links",
+    "links": 2,
+    "hrefs": [
+      "https://example.com/docs",
+      "/home"
+    ],
+    "definitions": 2,
+    "serialized": "see [Docs Guide][] and [Home]\n\n[docs guide]: https://example.com/docs\n[home]: /home",
+    "position": "34",
+    "listGroups": 0,
+    "tables": 0,
+    "codeBlocks": 0,
+    "syntaxNodes": 6,
+    "strong": 0,
+    "emphasis": 0,
+    "code": 0
+  },
+  {
     "id": "paste-backslash-escaped-inline-syntax",
     "strong": 0,
     "links": 0,

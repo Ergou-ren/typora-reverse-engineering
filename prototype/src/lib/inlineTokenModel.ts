@@ -166,8 +166,9 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
         const labelEnd = findBefore(source, '][', index + 1, end)
         if (labelEnd > index + 1) {
           const referenceEnd = findBefore(source, ']', labelEnd + 2, end)
-          if (referenceEnd > labelEnd + 2) {
-            const reference = source.slice(labelEnd + 2, referenceEnd)
+          if (referenceEnd >= labelEnd + 2) {
+            const explicitReference = source.slice(labelEnd + 2, referenceEnd)
+            const reference = explicitReference || source.slice(index + 1, labelEnd)
             const normalized = reference.trim().replace(/\s+/g, ' ').toLowerCase()
             const destination = referenceDestinations.get(normalized)
             if (destination) {
@@ -175,11 +176,26 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
               pushSyntax('[', ids, 'open')
               parseRange(index + 1, labelEnd, ids)
               pushSyntax('][', ids, 'syntax')
-              pushSyntax(reference, ids, 'destination')
+              if (explicitReference) pushSyntax(explicitReference, ids, 'destination')
               pushSyntax(']', ids, 'close')
               index = referenceEnd + 1
               continue
             }
+          }
+        }
+
+        const shortcutEnd = findBefore(source, ']', index + 1, end)
+        if (shortcutEnd > index + 1 && source[shortcutEnd + 1] !== '(' && source[shortcutEnd + 1] !== '[') {
+          const reference = source.slice(index + 1, shortcutEnd)
+          const normalized = reference.trim().replace(/\s+/g, ' ').toLowerCase()
+          const destination = referenceDestinations.get(normalized)
+          if (destination) {
+            const ids = createConstruct('link', inheritedIds, destination)
+            pushSyntax('[', ids, 'open')
+            parseRange(index + 1, shortcutEnd, ids)
+            pushSyntax(']', ids, 'close')
+            index = shortcutEnd + 1
+            continue
           }
         }
       }

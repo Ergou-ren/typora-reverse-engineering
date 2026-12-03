@@ -159,6 +159,18 @@ describe('InlineTokenModel', () => {
     expect(model.serializeSource()).toBe('see [label][Docs   Guide] now')
   })
 
+  it('resolves collapsed and shortcut reference links', () => {
+    const references = new Map([['docs guide', 'docs/guide.md'], ['home', '/']])
+    const collapsed = new InlineTokenModel('see [Docs Guide][]', '', references)
+    const shortcut = new InlineTokenModel('go [Home] now', '', references)
+
+    expect(collapsed.constructs).toEqual([expect.objectContaining({ type: 'link', destination: 'docs/guide.md' })])
+    expect(collapsed.renderCollapsed()).toBe('see Docs Guide')
+    expect(collapsed.serializeSource()).toBe('see [Docs Guide][]')
+    expect(shortcut.constructs).toEqual([expect.objectContaining({ type: 'link', destination: '/' })])
+    expect(shortcut.renderCollapsed()).toBe('go Home now')
+  })
+
   it('leaves unresolved reference links as literal text', () => {
     const model = new InlineTokenModel('see [label][missing]', '', new Map())
 
