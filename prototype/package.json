@@ -17,7 +17,8 @@
     "dist:mac": "npm run build && electron-builder --mac dir",
     "dist:mac:dmg": "npm run build && electron-builder --mac dmg",
     "test:terminal-desktop": "node scripts/e2e-terminal-desktop.mjs",
-    "test:image-desktop": "node scripts/e2e-image-desktop.mjs"
+    "test:image-desktop": "node scripts/e2e-image-desktop.mjs",
+    "test:editing-feel": "node scripts/editing-feel-matrix.mjs"
   },
   "dependencies": {
     "@codemirror/lang-markdown": "^6.5.3",

@@ -1,0 +1,163 @@
+import { writeFileSync } from 'node:fs'
+import { createServer } from 'vite'
+import { chromium } from 'playwright-core'
+
+const modKey = process.platform === 'darwin' ? 'Meta' : 'Control'
+const server = await createServer({ server: { host: '127.0.0.1', strictPort: false } })
+await server.listen()
+const url = server.resolvedUrls.local[0]
+const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true })
+const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] })
+const page = await context.newPage()
+page.on('dialog', (dialog) => void dialog.accept())
+const results = []
+const hybridEditor = () => page.locator('.editor-column [data-testid=token-hybrid-editor] .ProseMirror')
+
+async function loadFixture(name, markdown) {
+  await page.locator('input[type=file]').setInputFiles({
+    name,
+    mimeType: 'text/markdown',
+    buffer: Buffer.from(markdown),
+  })
+  await page.waitForTimeout(650)
+}
+
+async function clickHybridEnd() {
+  await hybridEditor().click()
+  await page.keyboard.press(`${modKey}+ArrowDown`)
+  await page.keyboard.press('End')
+}
+
+async function readSourceText() {
+  await page.getByRole('button', { name: 'source' }).click()
+  await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
+  const text = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('.source-editor .cm-line'))
+      .map((line) => line.textContent)
+      .join('\n'),
+  )
+  await page.getByRole('button', { name: 'hybrid' }).click()
+  await page.waitForSelector('.editor-column [data-testid=token-hybrid-editor] .ProseMirror', { timeout: 5_000 })
+  return text
+}
+
+async function hybridState(extra = {}) {
+  const visual = {
+    text: await hybridEditor().textContent(),
+    headings: await hybridEditor().locator('h1,h2,h3,h4,h5,h6').count(),
+    listItems: await hybridEditor().locator('.token-spike-list-item').count(),
+    quotes: await hybridEditor().locator('blockquote').count(),
+    strong: await hybridEditor().locator('strong').count(),
+    links: await hybridEditor().locator('a').count(),
+    activeSyntax: await hybridEditor().locator('.md-syntax-active').count(),
+  }
+  return {
+    source: await readSourceText(),
+    ...visual,
+    ...extra,
+  }
+}
+
+async function record(id, expected, actual) {
+  const pass = typeof expected === 'function' ? Boolean(expected(actual)) : JSON.stringify(expected) === JSON.stringify(actual)
+  results.push({ id, pass, expected: typeof expected === 'function' ? 'predicate' : expected, actual })
+}
+
+async function typeAndInspect(id, initial, typed, expected) {
+  await loadFixture(`${id}.md`, initial)
+  await clickHybridEnd()
+  await page.keyboard.type(typed, { delay: 35 })
+  await page.waitForTimeout(350)
+  await record(id, expected, await hybridState())
+}
+
+try {
+  await page.goto(url, { waitUntil: 'networkidle' })
+  await page.waitForSelector('.editor-column [data-testid=token-hybrid-editor] .ProseMirror', { timeout: 10_000 })
+  await page.waitForTimeout(500)
+
+  await typeAndInspect('heading-remains-literal-before-enter', '', '# text', (state) => state.source === '# text' && state.headings === 0)
+
+  await loadFixture('heading-enter.md', '')
+  await clickHybridEnd()
+  await page.keyboard.type('# text', { delay: 35 })
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(350)
+  await record('heading-enter-converts-block', (state) => state.source.startsWith('# text') && state.headings === 1, await hybridState())
+
+  await typeAndInspect('bullet-prefix-transforms-immediately', '', '- text', (state) => state.source === '- text' && state.listItems === 1)
+  await typeAndInspect('quote-prefix-transforms-immediately', '', '> text', (state) => state.source === '> text' && state.quotes === 1)
+  await typeAndInspect('strong-transforms-continuously', '', '**bold**', (state) => state.source === '**bold**' && state.strong >= 1)
+  await typeAndInspect('link-transforms-continuously', '', '[x](u)', (state) => state.source === '[x](u)' && state.links === 1)
+  await typeAndInspect('open-bracket-autopairs', '', '[', (state) => state.source === '[]')
+  await typeAndInspect('open-paren-autopairs', '', '(', (state) => state.source === '()')
+
+  await loadFixture('active-expansion.md', 'aa **bb** cc')
+  await hybridEditor().click()
+  await page.evaluate(() => {
+    const selection = window.getSelection()
+    const strong = document.querySelector('.editor-column strong')
+    if (!strong?.firstChild) return
+    const range = document.createRange()
+    range.setStart(strong.firstChild, 1)
+    range.collapse(true)
+    selection.removeAllRanges()
+    selection.addRange(range)
+  })
+  await page.waitForTimeout(250)
+  await record('local-caret-expands-active-inline-delimiters', (state) => state.activeSyntax === 4, await hybridState())
+
+  await hybridEditor().click()
+  await page.keyboard.press(`${modKey}+A`)
+  await page.waitForTimeout(250)
+  await record('broad-selection-suppresses-inline-expansion', (state) => state.activeSyntax === 0, await hybridState())
+
+  await loadFixture('undo-typing.md', 'abc')
+  await clickHybridEnd()
+  await page.keyboard.type('xy', { delay: 45 })
+  await page.waitForTimeout(650)
+  await page.keyboard.press(`${modKey}+Z`)
+  await page.waitForTimeout(250)
+  await record('adjacent-typing-undo-grouping', (state) => state.source === 'abc', await hybridState())
+
+  await loadFixture('undo-paste.md', 'abc')
+  await clickHybridEnd()
+  await page.evaluate(() => navigator.clipboard.writeText('XY'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(350)
+  await page.keyboard.press(`${modKey}+Z`)
+  await page.waitForTimeout(250)
+  await record('paste-is-one-undo-unit', (state) => state.source === 'abc', await hybridState())
+
+  await loadFixture('undo-mode-roundtrip.md', 'abc')
+  await clickHybridEnd()
+  await page.keyboard.type('x', { delay: 45 })
+  await page.getByRole('button', { name: 'source' }).click()
+  await page.waitForSelector('.source-editor .cm-editor')
+  await page.getByRole('button', { name: 'hybrid' }).click()
+  await page.waitForSelector('.editor-column [data-testid=token-hybrid-editor] .ProseMirror')
+  await page.keyboard.press(`${modKey}+Z`)
+  await page.waitForTimeout(250)
+  await record('mode-switch-does-not-create-undo-step', (state) => state.source === 'abc', await hybridState())
+
+  await loadFixture('undo-source-return.md', 'abc')
+  await page.getByRole('button', { name: 'source' }).click()
+  await page.waitForSelector('.source-editor .cm-editor')
+  await page.locator('.source-editor .cm-content').click()
+  await page.keyboard.press(`${modKey}+ArrowDown`)
+  await page.keyboard.type('y', { delay: 45 })
+  await page.getByRole('button', { name: 'hybrid' }).click()
+  await page.waitForSelector('.editor-column [data-testid=token-hybrid-editor] .ProseMirror')
+  await page.keyboard.press(`${modKey}+Z`)
+  await page.waitForTimeout(250)
+  await record('source-edit-undoable-after-returning-hybrid', (state) => state.source === 'abc', await hybridState())
+
+  writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
+  console.log(JSON.stringify(results, null, 2))
+  const failed = results.filter((result) => !result.pass)
+  console.log(`editing-feel matrix: ${results.length - failed.length}/${results.length} pass`)
+  if (failed.length) console.log(`failing: ${failed.map((result) => result.id).join(', ')}`)
+} finally {
+  await browser.close()
+  await server.close()
+}

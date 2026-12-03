@@ -1,0 +1,212 @@
+[
+  {
+    "id": "heading-remains-literal-before-enter",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "# text",
+      "text": "# text",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0
+    }
+  },
+  {
+    "id": "heading-enter-converts-block",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "# text\n\n",
+      "text": "text",
+      "headings": 1,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0
+    }
+  },
+  {
+    "id": "bullet-prefix-transforms-immediately",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "- text",
+      "text": "text",
+      "headings": 0,
+      "listItems": 1,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0
+    }
+  },
+  {
+    "id": "quote-prefix-transforms-immediately",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "> text",
+      "text": "text",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 1,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0
+    }
+  },
+  {
+    "id": "strong-transforms-continuously",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "**bold**",
+      "text": "**bold**",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 1,
+      "links": 0,
+      "activeSyntax": 4
+    }
+  },
+  {
+    "id": "link-transforms-continuously",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "[x](u)",
+      "text": "[x](u)",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 5
+    }
+  },
+  {
+    "id": "open-bracket-autopairs",
+    "pass": false,
+    "expected": "predicate",
+    "actual": {
+      "source": "[",
+      "text": "[",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0
+    }
+  },
+  {
+    "id": "open-paren-autopairs",
+    "pass": false,
+    "expected": "predicate",
+    "actual": {
+      "source": "(",
+      "text": "(",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0
+    }
+  },
+  {
+    "id": "local-caret-expands-active-inline-delimiters",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "aa **bb** cc",
+      "text": "aa **bb** cc",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 1,
+      "links": 0,
+      "activeSyntax": 4
+    }
+  },
+  {
+    "id": "broad-selection-suppresses-inline-expansion",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "aa **bb** cc",
+      "text": "aa **bb** cc",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 1,
+      "links": 0,
+      "activeSyntax": 0
+    }
+  },
+  {
+    "id": "adjacent-typing-undo-grouping",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abc",
+      "text": "abc",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0
+    }
+  },
+  {
+    "id": "paste-is-one-undo-unit",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abc",
+      "text": "abc",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0
+    }
+  },
+  {
+    "id": "mode-switch-does-not-create-undo-step",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "abc",
+      "text": "abc",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0
+    }
+  },
+  {
+    "id": "source-edit-undoable-after-returning-hybrid",
+    "pass": false,
+    "expected": "predicate",
+    "actual": {
+      "source": "abcy",
+      "text": "abcy",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0
+    }
+  }
+]
