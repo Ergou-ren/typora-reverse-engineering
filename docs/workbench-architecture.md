@@ -156,3 +156,19 @@ The workbench shell itself still uses unscoped services because it orchestrates 
 The workbench shell now persists the active module through the workspace storage service under `workspace.shell.activeModule`. Browser development uses `localStorage`; Electron persists through the main-process workspace storage file. Reloading the app restores the previously active module, and smoke coverage verifies this while also confirming Markdown remains persistent when mounted.
 
 The shell implementation was split so `App` owns service provisioning and `WorkbenchShell` consumes workspace services. This keeps platform state restoration behind the same service boundary rather than direct browser storage access.
+
+
+## Multi-pane workspace layout milestone
+
+The workbench shell now has an explicit two-pane layout state instead of only a single active module:
+
+- layout modes: single, left/right split, and top/bottom split;
+- a focused pane receives module-strip and command-palette activation;
+- layout state is validated, normalized, and persisted under `workspace.shell.layout.v1`;
+- duplicate lazy modules are swapped rather than mounted twice;
+- persistent modules are currently pinned to pane 1 so Markdown editor document/editor state is not destroyed by pane activation or movement;
+- closing the secondary pane returns to single-pane mode.
+
+Smoke coverage verifies that split mode shows Markdown and Todo simultaneously, persists across reload, and returns to single mode. Unit coverage validates parsing, duplicate handling, invalid module rejection, and persistent-module pinning.
+
+Current limitation: this is a fixed two-pane model, not a general tiling tree. Persistent modules cannot yet move freely between panes without a more advanced workspace instance/provisioning model.

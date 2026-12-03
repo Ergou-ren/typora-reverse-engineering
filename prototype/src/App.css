@@ -953,3 +953,136 @@ button.primary:hover {
   margin: 12px 14px;
   color: #8a8377;
 }
+
+.layout-focus-label {
+  align-self: center;
+  margin-left: auto;
+  color: #777064;
+  font-size: 12px;
+}
+
+.layout-controls {
+  display: flex;
+  gap: 5px;
+  margin-left: 8px;
+}
+
+.layout-controls .layout-control {
+  padding: 5px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+}
+
+.layout-controls .layout-control.active {
+  border-color: #393443;
+  background: #393443;
+  color: white;
+}
+
+.workspace-pane-grid {
+  display: grid;
+  gap: 12px;
+  min-height: calc(100vh - 48px);
+  padding: 0 12px 12px;
+  box-sizing: border-box;
+}
+
+.workspace-pane {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  border: 1px solid #dfdcd5;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.72);
+  overflow: hidden;
+}
+
+.workspace-pane.focused {
+  border-color: #6f687f;
+  box-shadow: 0 0 0 1px rgba(77, 68, 96, 0.18);
+}
+
+.workspace-pane-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border-bottom: 1px solid #e5e1d9;
+  background: rgba(250, 249, 247, 0.95);
+  color: #625b52;
+  font-size: 12px;
+}
+
+.workspace-pane-header strong {
+  color: #393443;
+}
+
+.workspace-pane-header span {
+  margin-left: auto;
+  color: #8a8175;
+}
+
+.workspace-pane-header button {
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+
+.workspace-pane-content {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.workspace-pane-content > .workspace,
+.workspace-pane-content .workspace.inspector-hidden {
+  max-width: none;
+  padding: 12px 12px 32px;
+}
+
+.persistent-module-surface {
+  min-height: 100%;
+}
+
+.pane-placeholder {
+  min-height: calc(100% - 2px);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.workspace-pane .todo-module {
+  min-height: 100%;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 24px 28px;
+}
+
+.workbench-strip {
+  max-width: none;
+  align-items: center;
+  padding-top: 8px;
+}
+
+.workspace-pane .topbar {
+  position: static;
+  height: auto;
+  min-height: 48px;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
+}
+
+.workspace-pane .topbar .actions {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.workspace-pane .topbar button {
+  padding: 5px 8px;
+  font-size: 12px;
+}

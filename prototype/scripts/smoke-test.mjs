@@ -85,6 +85,30 @@ try {
     'returning to Markdown preserves the mounted editor module state',
   )
 
+  await page.locator('button', { hasText: 'Split ↔' }).click()
+  await page.waitForTimeout(200)
+  assert(
+    await page.locator('.workspace-pane').count() === 2 &&
+      await page.locator('.editor-column').isVisible() &&
+      await page.locator('.todo-module').isVisible(),
+    'workspace splits into two visible module panes',
+  )
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.waitForSelector('.workspace-pane', { timeout: 10_000 })
+  assert(
+    await page.locator('.workspace-pane').count() === 2 &&
+      await page.locator('.editor-column').isVisible() &&
+      await page.locator('.todo-module').isVisible(),
+    'workspace split layout persists across reload',
+  )
+  await page.locator('button', { hasText: 'Single' }).click()
+  await page.waitForTimeout(150)
+  assert(
+    await page.locator('.workspace-pane').count() === 1 &&
+      await page.locator('.editor-column').isVisible(),
+    'workspace returns to single-pane layout',
+  )
+
   const heading = await page.locator('.editor-column .ProseMirror h1').first().textContent()
   assert(heading?.includes('P0 structured Markdown prototype'), 'hybrid heading renders')
 
