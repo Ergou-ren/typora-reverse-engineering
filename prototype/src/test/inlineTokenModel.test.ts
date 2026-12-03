@@ -225,6 +225,29 @@ describe('InlineTokenModel', () => {
     expect(model.serializeSource()).toBe('~~[x](u)~~')
   })
 
+  it('models inline math dollar delimiters as hidden logical positions', () => {
+    const model = new InlineTokenModel('a $x^2$ b $$\\int_0^1 x$$ c')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['mathInline', 'mathInline'])
+    expect(model.renderCollapsed()).toBe('a x^2 b \\int_0^1 x c')
+    expect(model.units.filter((unit) => !unit.visibleWhenCollapsed)).toHaveLength(6)
+    expect(model.serializeSource()).toBe('a $x^2$ b $$\\int_0^1 x$$ c')
+  })
+
+  it('rejects inline math with boundary whitespace, currency ambiguity, or escaped delimiters', () => {
+    expect(new InlineTokenModel('$ x$').constructs).toEqual([])
+    expect(new InlineTokenModel('$x $').constructs).toEqual([])
+    expect(new InlineTokenModel('$2 and $3').constructs).toEqual([])
+    expect(new InlineTokenModel('\\$x$').constructs.map((construct) => construct.type)).toEqual(['escape'])
+  })
+
+  it('does not activate math inside inline code spans', () => {
+    const model = new InlineTokenModel('`$x$` and $y$')
+
+    expect(model.constructs.map((construct) => construct.type)).toEqual(['inlineCode', 'mathInline'])
+    expect(model.renderCollapsed()).toBe('$x$ and y')
+  })
+
   it('models URI and email autolinks as link constructs with hidden angle brackets', () => {
     const uri = new InlineTokenModel('see <https://example.com/a?x=1>')
     const email = new InlineTokenModel('mail <user@example.com>')

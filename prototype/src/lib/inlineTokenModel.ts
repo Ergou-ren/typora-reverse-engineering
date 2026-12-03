@@ -9,7 +9,7 @@ export interface InlineUnit {
 
 export interface InlineConstructInfo {
   id: string
-  type: 'strong' | 'emphasis' | 'inlineCode' | 'link' | 'image' | 'strikethrough' | 'highlight' | 'escape'
+  type: 'strong' | 'emphasis' | 'inlineCode' | 'mathInline' | 'link' | 'image' | 'strikethrough' | 'highlight' | 'escape'
   destination?: string
 }
 
@@ -263,6 +263,48 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
           pushSyntax(output, fence, ids, 'close')
           index = closingStart + fenceLength
           continue
+        }
+      }
+
+      if (source[index] === '$') {
+        let openingEnd = index + 1
+        while (openingEnd < end && source[openingEnd] === '$') openingEnd += 1
+        const fenceLength = openingEnd - index
+        const afterOpening = openingEnd < end ? source[openingEnd] : null
+        const canOpen = fenceLength <= 2 && afterOpening !== null && !isUnicodeWhitespace(afterOpening)
+        if (canOpen) {
+          let closingStart = -1
+          let scan = openingEnd
+          while (scan < end) {
+            if (source[scan] !== '$') {
+              scan += 1
+              continue
+            }
+            let runEnd = scan + 1
+            while (runEnd < end && source[runEnd] === '$') runEnd += 1
+            const beforeClosing = scan > openingEnd ? source[scan - 1] : null
+            const afterClosing = runEnd < end ? source[runEnd] : null
+            const validClosing = runEnd - scan === fenceLength
+              && !isEscaped(scan)
+              && beforeClosing !== null
+              && !isUnicodeWhitespace(beforeClosing)
+              && !(fenceLength === 1 && afterClosing !== null && /[0-9]/.test(afterClosing))
+            if (validClosing) {
+              closingStart = scan
+              break
+            }
+            scan = runEnd
+          }
+
+          if (closingStart > openingEnd) {
+            const ids = createConstruct('mathInline', inheritedIds)
+            const fence = source.slice(index, openingEnd)
+            pushSyntax(output, fence, ids, 'open')
+            pushVisibleText(output, source.slice(openingEnd, closingStart), ids)
+            pushSyntax(output, fence, ids, 'close')
+            index = closingStart + fenceLength
+            continue
+          }
         }
       }
 

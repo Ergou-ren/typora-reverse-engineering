@@ -436,6 +436,21 @@
     "code": 0
   },
   {
+    "id": "paste-inline-math-dollar-tokens",
+    "mathInline": 2,
+    "hiddenSyntaxNodes": 6,
+    "serialized": "a $x^2$ b $$\\int_0^1 x$$ c",
+    "position": "27",
+    "listGroups": 0,
+    "tables": 0,
+    "codeBlocks": 0,
+    "syntaxNodes": 6,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "paste-reference-link-and-definition",
     "links": 1,
     "hrefs": [

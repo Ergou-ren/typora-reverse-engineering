@@ -363,6 +363,17 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('a $x^2$ b $$\\int_0^1 x$$ c'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-inline-math-dollar-tokens',
+    mathInline: await count('.token-spike-math-inline'),
+    hiddenSyntaxNodes: await count('.md-syntax-node'),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('see [label][Docs Guide] now\n\n[docs guide]: https://example.com/docs'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(400)

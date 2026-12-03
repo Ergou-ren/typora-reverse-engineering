@@ -150,6 +150,10 @@ export const spikeSchema = new Schema({
       attrs: { constructId: { default: null } },
       toDOM: () => ['code', 0],
     },
+    mathInline: {
+      attrs: { constructId: { default: null } },
+      toDOM: () => ['span', { class: 'token-spike-math-inline' }, 0],
+    },
     strikethrough: {
       attrs: { constructId: { default: null } },
       toDOM: () => ['del', 0],
