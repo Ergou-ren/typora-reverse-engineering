@@ -144,3 +144,9 @@ Image-frame update: structured image marks now render as a compact framed inline
 The canonical inline tokenizer now recognizes Typora-style `~~strikethrough~~` and `==highlight==` constructs. Their delimiter characters are real hidden logical source positions like strong/emphasis delimiters, while the visible content carries `strikethrough` or `highlight` marks rendered as `<del>` and `<mark>`. Nested inline constructs remain supported through the same recursive parse path. Unit tests cover delimiter visibility, nesting inside strikethrough, and exact source serialization; the token matrix verifies `a ~~gone~~ b ==marked== c` round-trips exactly with one rendered `<del>`, one `<mark>`, and eight hidden syntax nodes.
 
 Remaining limitation: delimiter recognition is still intentionally simpler than full delimiter-run Markdown semantics, so edge cases such as overlapping runs, escaped delimiters, and intraword emphasis rules are not yet fully CommonMark/GFM compatible.
+
+## Autolink token update
+
+Angle-bracket autolinks are now canonical inline link constructs. URI autolinks such as `<https://example.com/a?x=1>` keep the angle brackets as hidden logical source positions while the URI remains visible link text with a real `href`; email autolinks such as `<user@example.com>` serialize exactly but expose a `mailto:user@example.com` destination. Ordinary angle-bracket text that does not match the URI/email subset remains literal visible text. Unit tests cover URI/email destinations and malformed angle-bracket text; the token matrix verifies exact serialization, two rendered anchors, four hidden angle syntax nodes, and correct href metadata.
+
+Remaining limitation: this is the common Markdown autolink subset, not the complete CommonMark URI/email grammar; bare URLs without angle brackets are not yet autolinked.

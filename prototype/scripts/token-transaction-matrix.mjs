@@ -318,6 +318,18 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('see <https://example.com/a?x=1> and <user@example.com>'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({
+    id: 'paste-uri-email-autolinks',
+    links: await count('a'),
+    hiddenSyntaxNodes: await count('.md-syntax-node'),
+    hrefs: await editor().locator('a').evaluateAll((elements) => elements.map((element) => element.getAttribute('href'))),
+    ...(await snapshot()),
+  })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('1. first\n2. second\n   continuation\n3. third'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(300)

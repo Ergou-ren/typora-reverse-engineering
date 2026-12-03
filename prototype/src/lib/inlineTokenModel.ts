@@ -122,6 +122,24 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = ''): InlineTok
         }
       }
 
+      if (source[index] === '<') {
+        const close = findBefore(source, '>', index + 1, end)
+        if (close > index + 1) {
+          const label = source.slice(index + 1, close)
+          const isUri = /^[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*$/.test(label)
+          const isEmail = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(label)
+          if (isUri || isEmail) {
+            const destination = isEmail ? `mailto:${label}` : label
+            const ids = createConstruct('link', inheritedIds, destination)
+            pushSyntax('<', ids, 'open')
+            pushVisibleText(label, ids)
+            pushSyntax('>', ids, 'close')
+            index = close + 1
+            continue
+          }
+        }
+      }
+
       if (source.startsWith('![', index)) {
         const labelEnd = findBefore(source, '](', index + 2, end)
         if (labelEnd > index + 2) {

@@ -109,6 +109,24 @@ describe('InlineTokenModel', () => {
     expect(model.serializeSource()).toBe('~~gone **bold** end~~')
   })
 
+  it('models URI and email autolinks as link constructs with hidden angle brackets', () => {
+    const uri = new InlineTokenModel('see <https://example.com/a?x=1>')
+    const email = new InlineTokenModel('mail <user@example.com>')
+
+    expect(uri.constructs).toEqual([expect.objectContaining({ type: 'link', destination: 'https://example.com/a?x=1' })])
+    expect(uri.renderCollapsed()).toBe('see https://example.com/a?x=1')
+    expect(uri.serializeSource()).toBe('see <https://example.com/a?x=1>')
+    expect(email.constructs).toEqual([expect.objectContaining({ type: 'link', destination: 'mailto:user@example.com' })])
+    expect(email.renderCollapsed()).toBe('mail user@example.com')
+  })
+
+  it('does not treat ordinary angle-bracket text as an autolink', () => {
+    const model = new InlineTokenModel('1 < 2 and <not a link>')
+
+    expect(model.constructs).toEqual([])
+    expect(model.renderCollapsed()).toBe('1 < 2 and <not a link>')
+  })
+
   it('models image alt text as visible content and image target as hidden metadata', () => {
     const model = new InlineTokenModel('![alt](assets/pixel.png)')
 
