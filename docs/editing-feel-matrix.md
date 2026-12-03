@@ -215,3 +215,7 @@ Typora probes in `evidence/autopair-context-probes.json` show that typed `[`/`(`
 Review-driven hardening now escapes each unescaped trailing tilde independently when merging strikethrough, so content ending in `\~~` cannot combine with the inserted closing delimiter and close the construct early. Already escaped tildes are preserved instead of blindly re-escaping the complete run.
 
 Typora HTML-copy probes in `evidence/yaml-closing-probes.json` show that both `---` and `...` close YAML front matter: following `**body**` is copied as `<strong>body</strong>` rather than remaining inside front matter. The clone now recognizes `...` as a closing YAML fence while preserving its exact marker in canonical source. Current matrix baseline: **227/227 pass**.
+
+## Implementation milestone — autopair punctuation and inline-code contexts
+
+Typora probes in `evidence/autopair-punctuation-probes.json` confirm that `[`/`(` do not auto-pair before `.`, `;`, `:`, `!`, or `?`, matching the clone's context rule. Typora probes in `evidence/autopair-inline-code-probes.json` also show that typing `[` inside inline-code content does not auto-pair, while typing at the end boundary before the closing backtick still produces `[]`; the clone now distinguishes inline-code content from its delimiter boundary. Current matrix baseline: **239/239 pass**.

@@ -1,0 +1,32 @@
+{
+  "bracket-before-period": {
+    "source": "[.abc"
+  },
+  "paren-before-period": {
+    "source": "(.abc"
+  },
+  "bracket-before-semicolon": {
+    "source": "[;abc"
+  },
+  "paren-before-semicolon": {
+    "source": "(;abc"
+  },
+  "bracket-before-colon": {
+    "source": "[:abc"
+  },
+  "paren-before-colon": {
+    "source": "(:abc"
+  },
+  "bracket-before-exclamation": {
+    "source": "[!abc"
+  },
+  "paren-before-exclamation": {
+    "source": "(!abc"
+  },
+  "bracket-before-question": {
+    "source": "[?abc"
+  },
+  "paren-before-question": {
+    "source": "(?abc"
+  }
+}

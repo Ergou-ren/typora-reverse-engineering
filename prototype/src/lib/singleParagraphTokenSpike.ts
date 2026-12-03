@@ -1617,6 +1617,33 @@ function inlineOpaqueTypeAt(source: string, sourceOffset: number) {
   return null
 }
 
+function inlineOpaqueContentTypeAt(source: string, sourceOffset: number) {
+  const chunkInfo = inlineTokenChunkAt(source, sourceOffset)
+  if (!chunkInfo) return null
+  const localOffset = sourceOffset - chunkInfo.start
+  if (localOffset <= 0 || localOffset >= chunkInfo.text.length) return null
+  const model = new InlineTokenModel(chunkInfo.text)
+  const unit = model.units[localOffset]
+  if (!unit || unit.roles.includes('open') || unit.roles.includes('close')) return null
+  const constructTypes = new Map(model.constructs.map((construct) => [construct.id, construct.type]))
+  for (const id of unit.constructIds) {
+    const type = constructTypes.get(id)
+    if (type === 'inlineCode' || type === 'mathInline') return type
+  }
+  return null
+}
+
+function isInlineOpaqueClosingAt(source: string, sourceOffset: number) {
+  const chunkInfo = inlineTokenChunkAt(source, sourceOffset)
+  if (!chunkInfo) return false
+  const localOffset = sourceOffset - chunkInfo.start
+  const model = new InlineTokenModel(chunkInfo.text)
+  const unit = model.units[localOffset]
+  if (!unit?.roles.includes('close')) return false
+  const constructTypes = new Map(model.constructs.map((construct) => [construct.id, construct.type]))
+  return unit.constructIds.some((id) => constructTypes.get(id) === 'inlineCode' || constructTypes.get(id) === 'mathInline')
+}
+
 function directDelimiterConstructTypeAt(source: string, start: number, end: number, openChar: string, closeChar: string) {
   if (start <= 0 || end >= source.length || source[start - 1] !== openChar || source[end] !== closeChar) return null
   const chunkInfo = inlineTokenChunkAt(source, start - 1)
@@ -2487,7 +2514,8 @@ function createCanonicalTypingPlugin(
         const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, to)))
         const parentBlock = view.state.selection.$from.parent
         const inRawTextBlock = parentBlock.attrs.kind === 'code-line' || parentBlock.attrs.kind === 'math-line' || parentBlock.attrs.kind === 'yaml-line'
-        if (!inRawTextBlock && (text === '[' || text === '(')) {
+        const inInlineOpaqueContent = inlineOpaqueContentTypeAt(source, start) !== null
+        if (!inRawTextBlock && !inInlineOpaqueContent && (text === '[' || text === '(')) {
           const closer = text === '[' ? ']' : ')'
           if (start !== end) {
             const selected = source.slice(start, end)
@@ -2495,7 +2523,7 @@ function createCanonicalTypingPlugin(
             return true
           }
           const next = source[start] ?? ''
-          if (!next || /[\s)\]]/.test(next)) {
+          if (!next || /[\s)\]]/.test(next) || isInlineOpaqueClosingAt(source, start)) {
             replaceCanonicalRange(view, start, end, `${text}${closer}`, start + 1)
             return true
           }

@@ -1946,6 +1946,27 @@ try {
   const yamlDotsState = await hybridState({ yamlBlocks: await hybridEditor().locator('.token-spike-yaml-block').count() })
   await record('yaml-frontmatter-dot-closing-keeps-following-body-inline', (state) => state.source === '---\ntitle: x\n...\n\n**body**' && state.yamlBlocks === 1 && state.strong === 1, yamlDotsState)
 
+  for (const [opener, openerName] of [['[', 'bracket'], ['(', 'paren']]) {
+    for (const punctuation of ['.', ';', ':', '!', '?']) {
+      await loadFixture(`autopair-${openerName}-punctuation-${punctuation.codePointAt(0)}.md`, `${punctuation}abc`)
+      await collapseCaretAtPosition(1)
+      await page.keyboard.type(opener, { delay: 35 })
+      await page.waitForTimeout(220)
+      await record(`autopair-${openerName}-before-punctuation-${punctuation.codePointAt(0)}-stays-single`, (state) => state.source === `${opener}${punctuation}abc`, await hybridState())
+    }
+  }
+
+  await loadFixture('autopair-inside-inline-code.md', '`abc`')
+  await setCaretAfterText('ab')
+  await page.keyboard.type('[', { delay: 35 })
+  await page.waitForTimeout(250)
+  await record('open-bracket-inside-inline-code-does-not-autopair', (state) => state.source === '`ab[c`', await hybridState())
+  await loadFixture('autopair-inline-code-boundary.md', '`abc`')
+  await setCaretAfterText('abc')
+  await page.keyboard.type('[', { delay: 35 })
+  await page.waitForTimeout(250)
+  await record('open-bracket-at-inline-code-end-boundary-autopairs', (state) => state.source === '`abc[]`', await hybridState())
+
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
   const failed = results.filter((result) => !result.pass)
