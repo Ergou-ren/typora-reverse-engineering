@@ -577,7 +577,9 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             window.makeFirstResponder(surface)
             if let path=customUIProbePath {
                 try? FileManager.default.removeItem(atPath:path)
-                runCustomAutomatedProbe(surface:surface,path:path)
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.3) { [weak self] in
+                    self?.runCustomAutomatedProbe(surface:surface,path:path)
+                }
             }
             if let path=customRealIMEProbePath {
                 try? FileManager.default.removeItem(atPath:path)
@@ -630,6 +632,17 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             guard let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:surface.window?.windowNumber ?? 0,context:nil,characters:redo ? "Z" : "z",charactersIgnoringModifiers:"z",isARepeat:false,keyCode:6) else { return }
             writeCustomLine("native-undo-key source=\(redo ? "Cmd-Shift-Z" : "Cmd-Z")",path:path)
             surface.keyDown(with:event)
+        }
+        func invokeMenuUndoRedo(redo:Bool,label:String)->Bool {
+            let item = NSMenuItem(title:redo ? "Redo" : "Undo",action:Selector(redo ? "redo:" : "undo:"),keyEquivalent:redo ? "Z" : "z")
+            let enabled = surface.validateUserInterfaceItem(item)
+            writeCustomLine("menu-validation \(label) action=\(redo ? "redo" : "undo") enabled=\(enabled) canUndo=\(surface.undoManager?.canUndo == true) canRedo=\(surface.undoManager?.canRedo == true)",path:path)
+            var delivered = false
+            if enabled,let action = item.action {
+                delivered = NSApp.sendAction(action,to:nil,from:item)
+            }
+            writeCustomLine("menu-action \(label) action=\(redo ? "redo" : "undo") delivered=\(delivered) firstResponderIsSurface=\(surface.window?.firstResponder === surface)",path:path)
+            return enabled && delivered
         }
         func invokeArrowKey(left:Bool,shift:Bool=false) {
             let flags: NSEvent.ModifierFlags = shift ? [.shift] : []
@@ -1069,6 +1082,56 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         surface.insertText("b",replacementRange:surface.selectedRange())
         surface.undo()
         assertProbe(surface.probeState().canonical.hasSuffix("a"),"typing-movement-breaks-coalescing")
+        resetScenario("isolated-menu-empty-history")
+        let emptyMenuBaseline = surface.probeState().canonical
+        assertProbe(!invokeMenuUndoRedo(redo:false,label:"empty-undo"),"menu-empty-undo-disabled-noop")
+        assertProbe(!invokeMenuUndoRedo(redo:true,label:"empty-redo"),"menu-empty-redo-disabled-noop")
+        assertProbe(surface.probeState().canonical == emptyMenuBaseline,"menu-empty-noop-byte-exact")
+
+        resetScenario("isolated-menu-typing-undo-redo")
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        surface.insertText("m",replacementRange:surface.selectedRange())
+        surface.insertText("n",replacementRange:surface.selectedRange())
+        let menuTyped = surface.probeState().canonical
+        assertProbe(invokeMenuUndoRedo(redo:false,label:"typing-undo"),"menu-typing-undo-delivered")
+        assertProbe(surface.probeState().canonical == spikeInitialDocument,"menu-typing-undo-byte-exact")
+        assertProbe(invokeMenuUndoRedo(redo:true,label:"typing-redo"),"menu-typing-redo-delivered")
+        assertProbe(surface.probeState().canonical == menuTyped,"menu-typing-redo-byte-exact")
+
+        resetScenario("isolated-menu-redo-invalidation")
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        surface.insertText("a",replacementRange:surface.selectedRange())
+        surface.undo()
+        surface.insertText("b",replacementRange:surface.selectedRange())
+        let invalidationState = surface.probeState().canonical
+        assertProbe(!(surface.undoManager?.canRedo ?? false),"typing-after-undo-clears-redo-enablement")
+        assertProbe(!invokeMenuUndoRedo(redo:true,label:"invalidated-redo"),"menu-invalidated-redo-disabled-noop")
+        assertProbe(surface.probeState().canonical == invalidationState,"menu-invalidated-redo-document-unchanged")
+
+        resetScenario("isolated-menu-paste-undo-redo")
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        surface.probeSetPlainPasteboard("XY")
+        surface.paste(nil)
+        let menuPasted = surface.probeState().canonical
+        assertProbe(invokeMenuUndoRedo(redo:false,label:"paste-undo"),"menu-paste-undo-delivered")
+        assertProbe(surface.probeState().canonical == spikeInitialDocument,"menu-paste-undo-byte-exact")
+        assertProbe(invokeMenuUndoRedo(redo:true,label:"paste-redo"),"menu-paste-redo-delivered")
+        assertProbe(surface.probeState().canonical == menuPasted,"menu-paste-redo-byte-exact")
+
+        resetScenario("isolated-menu-delete-undo-redo")
+        surface.probeSetCaret(0)
+        if let boldRange = surface.probeState().visual.range(of:"bold") {
+            let visual = surface.probeState().visual
+            let boldStart = visual.utf16.distance(from:visual.utf16.startIndex,to:boldRange.lowerBound)
+            surface.probeSetSelection(anchor:boldStart,active:boldStart+4,backward:false)
+            surface.probeDeleteSelection()
+            let menuDeleted = surface.probeState().canonical
+            assertProbe(invokeMenuUndoRedo(redo:false,label:"delete-undo"),"menu-delete-undo-delivered")
+            assertProbe(surface.probeState().canonical == spikeInitialDocument,"menu-delete-undo-byte-exact")
+            assertProbe(invokeMenuUndoRedo(redo:true,label:"delete-redo"),"menu-delete-redo-delivered")
+            assertProbe(surface.probeState().canonical == menuDeleted,"menu-delete-redo-byte-exact")
+        }
+
         resetScenario("isolated-direct-manager-undo")
         surface.probeSetCaret(surface.probeVisualUTF16Length())
         surface.insertText("a",replacementRange:surface.selectedRange())

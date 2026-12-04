@@ -329,3 +329,12 @@ Machine evidence covers forward full-strong deletion, backward selection deletio
 The same external client then attempts `AXSelectedTextRange` 999/2. The setter fails closed without changing the previous valid 30/3 selection, mutating canonical bytes, crashing, or clamping into hidden syntax. External and direct observations are separated in the evidence log. Remaining AX gaps are VoiceOver certification, rotor/spelling/services, complex attribute parity, and richer platform error propagation if a future non-void AppKit contract exists.
 
 The phase 38 success roundtrip evidence now includes post-write `AXValue` and character-count summaries so the empty collapsed-caret `AXSelectedText` is not misread as data loss.
+
+
+## Phase 43 undo menu/responder contract
+
+The custom surface now implements `undo:`/`redo:` responder actions and `NSUserInterfaceValidations`. With the surface as first responder, menu-style `NSMenuItem` actions route through the responder chain to the same `TypingUndoManager` path used by keyDown and direct manager invocation. Validation reports Undo or Redo enabled strictly from `surfaceUndoManager.canUndo/canRedo`; empty history disables both and action delivery is a no-op.
+
+Typing coalescing registration was strengthened for menu correctness: the first ordinary typing character immediately registers a mutable typing undo box with native `UndoManager`, and adjacent characters update that box until a boundary finalizes it. This keeps Undo enabled while typing is in progress, clears stale Redo as soon as new typing occurs, and avoids the earlier invisible lazy-registration state. Boundary finalization only freezes coalescing; it does not register a second inverse. Byte authority remains the Rust inverse transaction, and selection snapshots remain attached to the same undo operation closure.
+
+The automated probe now starts after the window becomes key/main so `NSApp.sendAction(action,to:nil,from:menuItem)` exercises real responder-chain routing rather than direct method invocation. Machine evidence covers empty-history disabled no-op, typing/paste/delete Undo and Redo byte-exactly, enablement transitions, and redo invalidation when new typing follows Undo. Remaining undo gaps are persistent undo history, time-based coalescing, and complete platform navigation/command parity.

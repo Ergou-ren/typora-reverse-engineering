@@ -18,7 +18,7 @@ final class TypingUndoManager: UndoManager {
     override func redo() { beforeUndoRedo?(); super.redo() }
 }
 
-final class CustomTextKitInputSurface: NSView, NSTextInputClient {
+final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfaceValidations {
     private struct CompositionState {
         let canonicalStart: Int
         let canonicalEnd: Int
@@ -45,9 +45,17 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         var caretCanonical: Int
         var direction: String
     }
-    private struct PendingTypingInsertion { var start: Int; var end: Int; var undoSelection: SelectionSnapshot; var redoSelection: SelectionSnapshot }
+    private final class TypingUndoBox {
+        var start: Int
+        var end: Int
+        var undoSelection: SelectionSnapshot
+        var redoSelection: SelectionSnapshot
+        init(start: Int, end: Int, undoSelection: SelectionSnapshot, redoSelection: SelectionSnapshot) {
+            self.start = start; self.end = end; self.undoSelection = undoSelection; self.redoSelection = redoSelection
+        }
+    }
     private let surfaceUndoManager = TypingUndoManager()
-    private var pendingTypingInsertion: PendingTypingInsertion?
+    private var pendingTypingInsertion: TypingUndoBox?
     private var coreTransactionCount = 0
     private(set) var probeEvents: [String] = []
     var probeLog: ((String) -> Void)?
@@ -56,7 +64,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         self.core = core
         super.init(frame: frameRect)
         surfaceUndoManager.groupsByEvent = false
-        surfaceUndoManager.beforeUndoRedo = { [weak self] in self?.flushPendingTypingInsertion() }
+        surfaceUndoManager.beforeUndoRedo = { [weak self] in self?.finalizePendingTypingInsertion() }
         textContainer.lineFragmentPadding = 0
         layoutManager.addTextContainer(textContainer)
         storage.addLayoutManager(layoutManager)
@@ -283,6 +291,17 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         if explicitGroup { surfaceUndoManager.endUndoGrouping() }
     }
 
+    private func registerTypingUndoBox(_ box: TypingUndoBox) {
+        probeEvents.append("custom-undo-register action=typing-insertion inverse=\(box.start)-\(box.end):\"\" undoCaret=\(box.undoSelection.caretCanonical) redoCaret=\(box.redoSelection.caretCanonical) mutable-pending=true")
+        let explicitGroup = !surfaceUndoManager.isUndoing && !surfaceUndoManager.isRedoing
+        if explicitGroup { surfaceUndoManager.beginUndoGrouping() }
+        surfaceUndoManager.registerUndo(withTarget:self) { target in
+            let inverse = CoreEditInverse(start:box.start,end:box.end,replacement:"")
+            target.applyCoreInverseTransaction(inverse,action:"typing-insertion",undoSelection:box.undoSelection,redoSelection:box.redoSelection)
+        }
+        if explicitGroup { surfaceUndoManager.endUndoGrouping() }
+    }
+
     private func applyCoreInverseTransaction(_ inverse: CoreEditInverse, action: String, undoSelection: SelectionSnapshot, redoSelection: SelectionSnapshot) {
         do {
             let redoInverse = try core.applyEdit(start:inverse.start,end:inverse.end,replacement:inverse.replacement)
@@ -296,15 +315,13 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         }
     }
 
-    private func flushPendingTypingInsertion() {
-        guard let pending = pendingTypingInsertion else { return }
+    private func finalizePendingTypingInsertion() {
         pendingTypingInsertion = nil
-        registerCoreUndoInverse(CoreEditInverse(start:pending.start,end:pending.end,replacement:""),action:"typing-insertion",undoSelection:pending.undoSelection,redoSelection:pending.redoSelection)
     }
 
     private func recordCoreTransaction(_ inverse: CoreEditInverse, action: String, undoSelection: SelectionSnapshot, redoSelection: SelectionSnapshot) {
         coreTransactionCount += 1
-        flushPendingTypingInsertion()
+        finalizePendingTypingInsertion()
         registerCoreUndoInverse(inverse,action:action,undoSelection:undoSelection,redoSelection:redoSelection)
     }
 
@@ -313,17 +330,18 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         let singleCharacter = replacement.count == 1
         let whitespaceBoundary = replacement.unicodeScalars.contains { $0 == "\n" || $0 == "\r" || $0 == "\t" || $0 == " " }
         guard selectionLength == 0,singleCharacter,!whitespaceBoundary else {
-            flushPendingTypingInsertion()
+            finalizePendingTypingInsertion()
             registerCoreUndoInverse(inverse,action:"edit",undoSelection:undoSelection,redoSelection:redoSelection)
             return
         }
-        if var pending = pendingTypingInsertion,pending.end == inverse.start {
+        if let pending = pendingTypingInsertion,pending.end == inverse.start {
             pending.end = inverse.end
             pending.redoSelection = redoSelection
-            pendingTypingInsertion = pending
         } else {
-            flushPendingTypingInsertion()
-            pendingTypingInsertion = PendingTypingInsertion(start:inverse.start,end:inverse.end,undoSelection:undoSelection,redoSelection:redoSelection)
+            finalizePendingTypingInsertion()
+            let box = TypingUndoBox(start:inverse.start,end:inverse.end,undoSelection:undoSelection,redoSelection:redoSelection)
+            pendingTypingInsertion = box
+            registerTypingUndoBox(box)
         }
     }
 
@@ -376,7 +394,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         case 123: moveActive(-1, extend: shift, dir: "backward")
         case 124: moveActive(1, extend: shift, dir: "forward")
         case 125 where event.modifierFlags.contains(.command):
-            flushPendingTypingInsertion()
+            finalizePendingTypingInsertion()
             let end = core.serialize().utf8.count
             render(caretUTF8: end)
             syncSelectionToCaret(end)
@@ -387,7 +405,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         }
     }
     private func moveActive(_ delta:Int,extend:Bool,dir:String) {
-        flushPendingTypingInsertion()
+        finalizePendingTypingInsertion()
         activeUTF16 = movedUTF16Index(activeUTF16,delta:delta)
         if extend { direction = dir } else { anchorUTF16 = activeUTF16; direction = "none" }
         rememberSelectionCanonical()
@@ -416,7 +434,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         mouseDownAtDocumentPoint(convert(event.locationInWindow,from:nil))
     }
     private func mouseDownAtDocumentPoint(_ point:NSPoint) {
-        flushPendingTypingInsertion()
+        finalizePendingTypingInsertion()
         let idx = characterIndex(for: point)
         probeEvents.append("custom-mouse-down point=\(point.x),\(point.y) index=\(idx)")
         anchorUTF16=idx; activeUTF16=idx; direction="none"
@@ -430,7 +448,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         mouseDraggedAtDocumentPoint(convert(event.locationInWindow,from:nil))
     }
     private func mouseDraggedAtDocumentPoint(_ point:NSPoint) {
-        flushPendingTypingInsertion()
+        finalizePendingTypingInsertion()
         activeUTF16=characterIndex(for:point)
         direction=activeUTF16<anchorUTF16 ? "backward-mouse" : "forward-mouse"
         rememberSelectionCanonical()
@@ -503,7 +521,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
             }
             do {
                 let c = try canonicalRange(forVisualRange:r)
-                flushPendingTypingInsertion()
+                finalizePendingTypingInsertion()
                 composition=CompositionState(canonicalStart:c.start,canonicalEnd:c.end,visualStartUTF16:r.location,initialVisualLengthUTF16:r.length)
                 probeEvents.append("custom-begin-marked \(c.start)-\(c.end) visual=\(r.location),\(r.length) range-class=\(replacementRange.location == NSNotFound ? "selection-not-found" : "document-storage")")
                 markedText=text; needsDisplay=true
@@ -640,7 +658,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         return storage.attributedSubstring(from:range)
     }
     override func setAccessibilitySelectedTextRange(_ range: NSRange) {
-        flushPendingTypingInsertion()
+        finalizePendingTypingInsertion()
         guard range.location != NSNotFound,range.location >= 0,range.length >= 0,NSMaxRange(range) <= storage.length else { return }
         anchorUTF16 = range.location
         activeUTF16 = NSMaxRange(range)
@@ -711,14 +729,21 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         guard let text = markdown ?? plain, !text.isEmpty else { return }
         let flavor = markdown != nil ? "canonical-markdown" : "plain-text"
         probeEvents.append("custom-paste flavor=\(flavor) value=\(text.debugDescription)")
-        flushPendingTypingInsertion()
+        finalizePendingTypingInsertion()
         editVisualRange(selectedVisualRange(),replacement:text)
     }
-    func undo(){flushPendingTypingInsertion(); surfaceUndoManager.undo()}
-    func redo(){flushPendingTypingInsertion(); surfaceUndoManager.redo()}
+    func undo(){finalizePendingTypingInsertion(); surfaceUndoManager.undo()}
+    func redo(){finalizePendingTypingInsertion(); surfaceUndoManager.redo()}
+    @objc func undo(_ sender:Any?) { undo() }
+    @objc func redo(_ sender:Any?) { redo() }
+    func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(undo(_:)) { return surfaceUndoManager.canUndo }
+        if item.action == #selector(redo(_:)) { return surfaceUndoManager.canRedo }
+        return true
+    }
     func probeUndoEvidence()->String{"undoManager=custom-surface canUndo=\(surfaceUndoManager.canUndo) canRedo=\(surfaceUndoManager.canRedo) groupsByEvent=\(surfaceUndoManager.groupsByEvent)"}
     func probeSetCaret(_ location: Int) {
-        flushPendingTypingInsertion()
+        finalizePendingTypingInsertion()
         anchorUTF16 = max(0,min(visualText.utf16.count,location)); activeUTF16 = anchorUTF16; direction = "none"
         rememberSelectionCanonical()
         let caret = canonicalCaret()
@@ -727,11 +752,11 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         needsDisplay = true
     }
     func probeExtendSelection(_ location: Int, backward: Bool) {
-        flushPendingTypingInsertion()
+        finalizePendingTypingInsertion()
         activeUTF16 = max(0,min(visualText.utf16.count,location)); direction = backward ? "backward" : "forward"; rememberSelectionCanonical(); needsDisplay = true
     }
     func probeSetSelection(anchor: Int, active: Int, backward: Bool) {
-        flushPendingTypingInsertion()
+        finalizePendingTypingInsertion()
         anchorUTF16 = max(0,min(visualText.utf16.count,anchor))
         activeUTF16 = max(0,min(visualText.utf16.count,active))
         direction = backward ? "backward" : "forward"
@@ -742,7 +767,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         editVisualRange(selectedVisualRange(), replacement: "")
     }
     func probeReprojectAtActive() {
-        flushPendingTypingInsertion()
+        finalizePendingTypingInsertion()
         let caret = canonicalCaret()
         render(caretUTF8:caret)
         needsDisplay = true
