@@ -7,7 +7,12 @@ use typora_core::{
     typora_core_document_new, typora_core_document_parse, typora_core_document_projected_text,
     typora_core_document_projection_span_count, typora_core_document_projection_write,
     typora_core_document_serialize, typora_core_document_visual_offset_for_canonical,
-    CoreByteBuffer, CoreInlineConstruct, CoreSyntaxSpan,
+    CoreByteBuffer, CoreInlineConstruct, CoreSegmentedRange, CoreSyntaxSpan,
+    CORE_SEGMENTED_RANGE_CONTAINER_MARKER_HOLE, CORE_SEGMENTED_RANGE_OWNERSHIP,
+};
+use typora_core::{
+    typora_core_document_segmented_shadow_range_count,
+    typora_core_document_segmented_shadow_range_write,
 };
 
 unsafe fn serialized(document: *const typora_core::Document) -> String {
@@ -155,7 +160,7 @@ fn ffi_projection_reports_idle_hidden_and_caret_expanded_strong_spans() {
 #[test]
 fn ffi_inline_construct_sidecar_is_additive_and_legacy_empty() {
     unsafe {
-        assert_eq!(typora_core_abi_version(), 2);
+        assert_eq!(typora_core_abi_version(), 3);
         let source = "***both***";
         let document = typora_core_document_new(source.as_ptr(), source.len());
         assert!(!document.is_null());
@@ -190,6 +195,75 @@ fn ffi_inline_construct_sidecar_is_additive_and_legacy_empty() {
             "empty sidecar write must not mutate output"
         );
         typora_core_document_free(document);
+    }
+}
+
+#[test]
+fn ffi_segmented_shadow_ranges_roundtrip_matrix() {
+    unsafe {
+        for (source, expected_ownership) in [
+            ("> **a\n> b**", vec![(2, 6), (8, 11)]),
+            ("> > **a\n> > b**", vec![(4, 8), (12, 15)]),
+            ("- **a\n  b**", vec![(2, 6), (8, 11)]),
+            ("> **a\nb**", vec![(2, 9)]),
+            ("> **a\r\n> b**", vec![(2, 7), (9, 12)]),
+        ] {
+            let document = typora_core_document_new(source.as_ptr(), source.len());
+            assert!(!document.is_null());
+            assert_eq!(typora_core_document_inline_construct_count(document, -1), 0);
+            let count = typora_core_document_segmented_shadow_range_count(document, -1);
+            assert!(count > 0, "missing segmented records for {source:?}");
+            let mut ranges = vec![
+                CoreSegmentedRange {
+                    construct_index: usize::MAX,
+                    kind: 0,
+                    canonical_start: 0,
+                    canonical_end: 0,
+                };
+                count
+            ];
+            assert_eq!(
+                typora_core_document_segmented_shadow_range_write(
+                    document,
+                    -1,
+                    ranges.as_mut_ptr(),
+                    count - 1,
+                ),
+                -4
+            );
+            assert_eq!(
+                typora_core_document_segmented_shadow_range_write(
+                    document,
+                    -1,
+                    ranges.as_mut_ptr(),
+                    count,
+                ),
+                count as i32
+            );
+            let ownership: Vec<_> = ranges
+                .iter()
+                .filter(|range| range.kind == CORE_SEGMENTED_RANGE_OWNERSHIP)
+                .map(|range| (range.canonical_start, range.canonical_end))
+                .collect();
+            assert_eq!(
+                ownership, expected_ownership,
+                "ownership mismatch for {source:?}"
+            );
+            let holes: Vec<_> = ranges
+                .iter()
+                .filter(|range| range.kind == CORE_SEGMENTED_RANGE_CONTAINER_MARKER_HOLE)
+                .collect();
+            for ownership_range in ranges
+                .iter()
+                .filter(|range| range.kind == CORE_SEGMENTED_RANGE_OWNERSHIP)
+            {
+                assert!(holes.iter().all(|hole| {
+                    ownership_range.canonical_end <= hole.canonical_start
+                        || ownership_range.canonical_start >= hole.canonical_end
+                }));
+            }
+            typora_core_document_free(document);
+        }
     }
 }
 

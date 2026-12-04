@@ -103,9 +103,18 @@ func runIntegrationSelfTest() throws {
     _ = try mappingCore.applyEdit(start: visualReplaceInverse.start, end: visualReplaceInverse.end, replacement: visualReplaceInverse.replacement)
     try expect(mappingCore.serialize() == "hello **bold** 中😄", "visual-mapped replace inverse mismatch")
 
-    try expect(core.abiVersion() >= 2, "additive inline-construct ABI v2 missing")
+    try expect(core.abiVersion() >= 3, "additive segmented-ownership ABI v3 missing")
     try expect(core.inlineConstructCount(caretUTF8Offset: nil) == 0, "legacy projection unexpectedly emits inline sidecar before migration")
     try expect(core.inlineConstructs(caretUTF8Offset: nil).isEmpty, "legacy inline sidecar write unexpectedly non-empty")
+
+    let segmentedContainer = try CoreDocument(source: "> **a\n> b**")
+    let segmentedRanges = segmentedContainer.segmentedShadowRanges(caretUTF8Offset: nil)
+    let segmentedOwnershipKind: Int32 = 1
+    let segmentedMarkerHoleKind: Int32 = 3
+    let ownershipRanges = segmentedRanges.filter { $0.kind == segmentedOwnershipKind }.map { ($0.canonical_start, $0.canonical_end) }
+    let holeRanges = segmentedRanges.filter { $0.kind == segmentedMarkerHoleKind }.map { ($0.canonical_start, $0.canonical_end) }
+    try expect(ownershipRanges.map { "\($0.0)..\($0.1)" } == ["2..6", "8..11"], "Swift segmented ownership decode mismatch")
+    try expect(holeRanges.map { "\($0.0)..\($0.1)" } == ["6..8"], "Swift segmented marker-hole decode mismatch")
 
     let idleSpans = core.projectionSpans(caretUTF8Offset: nil)
     let openIdle = idleSpans.first { $0.role == 1 }

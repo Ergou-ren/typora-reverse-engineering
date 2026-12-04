@@ -147,6 +147,16 @@ final class CoreDocument {
         return Array(constructs.prefix(Int(written)))
     }
 
+    func segmentedShadowRanges(caretUTF8Offset: Int?) -> [CoreSegmentedRange] {
+        let caret = caretUTF8Offset ?? -1
+        let count = typora_core_document_segmented_shadow_range_count(pointer, caret)
+        guard count > 0 else { return [] }
+        var ranges = Array(repeating: CoreSegmentedRange(construct_index: 0, kind: 0, canonical_start: 0, canonical_end: 0), count: count)
+        let written = typora_core_document_segmented_shadow_range_write(pointer, caret, &ranges, count)
+        precondition(written >= 0, "segmented shadow range write failed")
+        return Array(ranges.prefix(Int(written)))
+    }
+
     func projectionSpans(caretUTF8Offset: Int?) -> [CoreSyntaxSpan] {
         let caret = caretUTF8Offset ?? -1
         let count = typora_core_document_projection_span_count(pointer, caret)

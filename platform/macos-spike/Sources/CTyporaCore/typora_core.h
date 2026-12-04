@@ -73,6 +73,18 @@ typedef struct {
     int32_t expanded;
 } CoreInlineConstruct;
 
+#define CORE_SEGMENTED_RANGE_OWNERSHIP 1
+#define CORE_SEGMENTED_RANGE_CONTENT 2
+#define CORE_SEGMENTED_RANGE_CONTAINER_MARKER_HOLE 3
+#define CORE_SEGMENTED_RANGE_LINE_ENDING 4
+
+typedef struct {
+    size_t construct_index;
+    int32_t kind;
+    size_t canonical_start;
+    size_t canonical_end;
+} CoreSegmentedRange;
+
 void typora_core_byte_buffer_free(CoreByteBuffer buffer);
 void *typora_core_document_new(const uint8_t *source, size_t source_len);
 void *typora_core_document_parse(const uint8_t *source, size_t source_len);
@@ -139,6 +151,14 @@ int32_t typora_core_document_inline_construct_write(
     const void *document,
     intptr_t caret_offset,
     CoreInlineConstruct *out,
+    size_t capacity
+);
+
+size_t typora_core_document_segmented_shadow_range_count(const void *document, intptr_t caret_offset);
+int32_t typora_core_document_segmented_shadow_range_write(
+    const void *document,
+    intptr_t caret_offset,
+    CoreSegmentedRange *out,
     size_t capacity
 );
 

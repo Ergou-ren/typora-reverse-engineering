@@ -3758,6 +3758,13 @@ fn segmented_inline_ownership(
 }
 
 type SegmentedOwnership = (Vec<(usize, usize)>, Vec<usize>);
+pub fn document_shadow_segmented_construct_ownership(
+    projection: &Projection,
+) -> Vec<SegmentedInlineOwnership> {
+    (0..projection.inline_constructs.len())
+        .map(|index| segmented_inline_ownership(projection, index))
+        .collect()
+}
 
 /// Segmented shadow ownership evidence for container-crossing constructs. The
 /// production-shaped sidecar can only store canonical envelopes; this harness
@@ -4062,6 +4069,9 @@ pub fn apply_command(document: &mut Document, edit: &Edit) -> Result<EditTransac
 //   is sufficient; count-query/write pairs avoid allocation-size guessing.
 // - Document handles are not thread-safe or reentrant; the caller must serialize access to each handle.
 // - ABI version 2 is additive: inline construct sidecar APIs may be ignored by older clients.
+// - ABI version 3 is additive: segmented shadow range count/write APIs use flattened fixed-size
+//   CoreSegmentedRange records. They are host-endian, native word-width, naturally aligned in-process
+//   ABI records, not a cross-platform binary serialization format.
 // - Projection role codes are stable ABI values: 0 text, 1 strong-open, 2 strong-content, 3 strong-close,
 //   4 block-marker, 5 blank, 6 line-ending, 7 emphasis-open, 8 emphasis-content, 9 emphasis-close,
 //   10 link-open, 11 link-label, 12 link-close-bracket, 13 link-open-paren,
@@ -4115,6 +4125,23 @@ pub struct CoreSyntaxSpan {
     pub block_index: usize,
 }
 
+pub const CORE_SEGMENTED_RANGE_OWNERSHIP: i32 = 1;
+pub const CORE_SEGMENTED_RANGE_CONTENT: i32 = 2;
+pub const CORE_SEGMENTED_RANGE_CONTAINER_MARKER_HOLE: i32 = 3;
+pub const CORE_SEGMENTED_RANGE_LINE_ENDING: i32 = 4;
+
+/// Flattened ABI v3 segmented-ownership range record. `construct_index`
+/// identifies membership in the same order as the inline-construct sidecar;
+/// `kind` classifies ownership/content/hole/line-ending semantics.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CoreSegmentedRange {
+    pub construct_index: usize,
+    pub kind: i32,
+    pub canonical_start: usize,
+    pub canonical_end: usize,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CoreInlineConstruct {
@@ -4132,6 +4159,33 @@ pub struct CoreInlineConstruct {
     pub close_visual_start: usize,
     pub close_visual_end: usize,
     pub expanded: i32,
+}
+
+fn core_segmented_ranges(document: &Document, caret: Option<usize>) -> Vec<CoreSegmentedRange> {
+    let projection = project_document_explicit_shadow(document, caret);
+    let mut records = Vec::new();
+    for construct in document_shadow_segmented_construct_ownership(&projection) {
+        for (kind, ranges) in [
+            (CORE_SEGMENTED_RANGE_OWNERSHIP, &construct.canonical_ranges),
+            (CORE_SEGMENTED_RANGE_CONTENT, &construct.content_ranges),
+            (
+                CORE_SEGMENTED_RANGE_CONTAINER_MARKER_HOLE,
+                &construct.container_marker_holes,
+            ),
+            (
+                CORE_SEGMENTED_RANGE_LINE_ENDING,
+                &construct.line_ending_ranges,
+            ),
+        ] {
+            records.extend(ranges.iter().map(|(start, end)| CoreSegmentedRange {
+                construct_index: construct.construct_index,
+                kind,
+                canonical_start: *start,
+                canonical_end: *end,
+            }));
+        }
+    }
+    records
 }
 
 fn core_bytes_from_slice(bytes: &[u8]) -> CoreByteBuffer {
@@ -4541,10 +4595,11 @@ pub unsafe extern "C" fn typora_core_document_projection_write(
 }
 
 /// Returns the additive FFI ABI version. Version 2 adds inline construct
-/// sidecar count/write APIs without changing CoreSyntaxSpan layout or role codes.
+/// sidecar count/write APIs. Version 3 adds segmented shadow range count/write
+/// APIs without changing CoreSyntaxSpan or CoreInlineConstruct layout.
 #[no_mangle]
 pub extern "C" fn typora_core_abi_version() -> i32 {
-    2
+    3
 }
 
 /// Returns the number of caret-specific inline construct ownership records.
@@ -4586,4 +4641,48 @@ pub unsafe extern "C" fn typora_core_document_inline_construct_write(
         std::ptr::copy_nonoverlapping(constructs.as_ptr(), out, constructs.len());
     }
     constructs.len() as i32
+}
+
+/// Returns flattened ABI v3 segmented range records for the explicit-shadow
+/// representation. This is a migration harness surface: production projection
+/// remains unchanged, while this function exposes nonzero shadow records so
+/// platform adapters can validate decoding before activation.
+///
+/// # Safety
+/// `document` must be a valid document pointer.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_segmented_shadow_range_count(
+    document: *const Document,
+    caret_offset: isize,
+) -> usize {
+    if document.is_null() {
+        return 0;
+    }
+    core_segmented_ranges(&*document, caret_from_ffi(caret_offset)).len()
+}
+
+/// Writes flattened ABI v3 segmented range records in construct order. Returns
+/// -4 when capacity is insufficient. No variable-length arrays are embedded in
+/// the fixed CoreInlineConstruct layout.
+///
+/// # Safety
+/// `out` must be writable for `capacity` CoreSegmentedRange values when capacity is nonzero.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_segmented_shadow_range_write(
+    document: *const Document,
+    caret_offset: isize,
+    out: *mut CoreSegmentedRange,
+    capacity: usize,
+) -> i32 {
+    if document.is_null() || (out.is_null() && capacity != 0) {
+        return 0;
+    }
+    let ranges = core_segmented_ranges(&*document, caret_from_ffi(caret_offset));
+    if ranges.len() > capacity {
+        return -4;
+    }
+    if !ranges.is_empty() {
+        std::ptr::copy_nonoverlapping(ranges.as_ptr(), out, ranges.len());
+    }
+    ranges.len() as i32
 }
