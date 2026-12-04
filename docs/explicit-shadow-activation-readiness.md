@@ -480,3 +480,7 @@ Audit of legacy direct access shows exhaustive facade hardening would require re
 ## Phase152 update — facade-first native adapter architecture frozen
 
 The current harness retrofit is stopped. Long-term direction is a facade-first native adapter where storage, attribution, selection, layout/hit, accessibility, callback processing, notifications, input boundary, and lifecycle have explicit owners and external reads are complete-before/complete-after/fail-closed. Existing exact compare/mapping/lease/rollback probes remain reusable tests, but direct-access harness implementation must be rewritten rather than migrated. First slice: fixture-only `NativeTransitionFacade` ownership skeleton; no production integration or conditional GO. Details: `docs/facade-first-native-adapter-architecture.md`.
+
+## Phase153 update — fixture-only NativeTransitionFacade skeleton
+
+A DEBUG fixture-only `NativeTransitionFacadeFixture` now implements explicit states, versioned snapshots, violation cases, notification queueing, fail-closed hit reads, commit flush, and abort discard semantics. Matrix: `evidence/native-transition-facade-skeleton-matrix.md`. This is not TextKit/platform integration and does not change the suspended conditional GO.

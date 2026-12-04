@@ -2457,6 +2457,12 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("epochOK=true") && row.contains("successMachineVerified=true") && row.contains("partial=false") && row.contains("atomicReject=true") && (!mode.hasPrefix("fail-") && mode != "reject" || row.contains("selectionInvariant=true")) && row.contains("productionCallSites=0"),"controlled-transition-\(rowName)-\(mode)")
         } }
 
+        writeCustomLine("SCENARIO native-transition-facade-skeleton",path:path)
+        for row in probeNativeTransitionFacadeSkeleton() {
+            writeCustomLine("native-transition-facade \(row)",path:path)
+            assertProbe(row.contains("pass=true"),"native-transition-facade-skeleton")
+        }
+
         writeCustomLine("SCENARIO controlled-transition-facade",path:path)
         for rowName in ["lf","crlf","unicode"] { for mode in ["storage","attribution","selection","success"] {
             let row = surface.probeControlledTransitionFacade(row:rowName,mode:mode)
