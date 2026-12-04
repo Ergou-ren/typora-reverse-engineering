@@ -568,3 +568,7 @@ A future disposable runtime accessibility probe plan is frozen in `evidence/disp
 ## Phase174 update — inquiry logging fixture
 
 The phase173 inquiry logging schema now has a fixture encoder/parser, deterministic non-reversible value hashing for change comparison, and a provenance classifier covering runtime-caller/fixture-api/unknown/direct/unowned/platform-owned. Matrix: `evidence/inquiry-logging-schema-matrix.md`. Bad logs are rejected and unknown provenance is hard-fail. No runtime connection exists; conditional GO remains suspended.
+
+## Phase175 update — runtime host/adapter implementation prerequisites
+
+Prerequisites for a narrowly scoped disposable runtime-facing host/adapter fixture implementation have been audited in `evidence/runtime-host-adapter-prerequisites-matrix.md`. Verdict: conditional yes for fixture implementation with strict shim-only references, host-only-proxy exposure, unsupported-entry fail closure, teardown invalidation, and machine inventory; runtime routing, AT receipt, observer closure, and platform-controlled timing remain unproven. Conditional GO remains suspended.
