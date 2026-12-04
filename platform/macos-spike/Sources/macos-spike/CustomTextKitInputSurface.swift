@@ -1173,6 +1173,37 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     func probeClearPasteboard(){NSPasteboard.general.clearContents()}
     func probeSetPlainPasteboard(_ text:String){NSPasteboard.general.clearContents();NSPasteboard.general.setString(text,forType:.string)}
     func probeCutSelection(){cut(nil)}
+    func probeShadowRenderingParity(caretUTF8Offset: Int?) -> String {
+        let shadow = core.shadowProjectedText(caretUTF8Offset: caretUTF8Offset)
+        let storageText = storage.string
+        let accessibilityText = accessibilityValue() as? String ?? ""
+        return "shadow=\(shadow.debugDescription) surface=\(visualText.debugDescription) storage=\(storageText.debugDescription) accessibility=\(accessibilityText.debugDescription) shadowEqualsSurface=\(shadow == visualText) surfaceEqualsStorage=\(visualText == storageText) storageEqualsAccessibility=\(storageText == accessibilityText) shadowUTF8=\(shadow.utf8.count) surfaceUTF8=\(visualText.utf8.count) surfaceUTF16=\(visualText.utf16.count) surfaceScalars=\(visualText.unicodeScalars.count)"
+    }
+
+    func probeGeometryBoundaryEvidence() -> String {
+        var boundaries: [Int] = [0]
+        var cursor = 0
+        for scalar in visualText.unicodeScalars {
+            cursor += scalar.utf16.count
+            boundaries.append(cursor)
+        }
+        var entries: [String] = []
+        var finite = true
+        for boundary in boundaries {
+            let rect = caretRect(forCharacterIndex:boundary)
+            let hit = characterIndex(for:NSPoint(x:rect.minX + 1,y:rect.midY))
+            finite = finite && rect.minX.isFinite && rect.minY.isFinite && rect.width.isFinite && rect.height.isFinite
+            entries.append("\(boundary)@\(Int(rect.minX)),\(Int(rect.minY))hit\(hit)")
+        }
+        return "boundaries=\(boundaries.count) finite=\(finite) entries=\(entries.joined(separator:";"))"
+    }
+
+    func probeSelectionGeometryEvidence(start: Int, length: Int) -> String {
+        let range = NSRange(location:start,length:length)
+        let rects = selectionRects(forCharacterRange:range).map { "[\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width)),\(Int($0.height))]" }.joined(separator:";")
+        return "range=\(start)-\(start + length) rects=\(rects.isEmpty ? "none" : rects) storageLength=\(storage.length)"
+    }
+
     func probeGeometryEvidence()->String{
         let caret = caretRect(forCharacterIndex:activeUTF16)
         let sel = selectedVisualRange()

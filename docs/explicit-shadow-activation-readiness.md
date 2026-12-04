@@ -182,3 +182,7 @@ Shadow-only v2 APIs now distinguish invalid visual range, capacity, hidden owner
 ## Phase82 update — snapshot lease prototype
 
 Shadow-only snapshot leases now prototype atomic revision/caret-state consistency and stale `-110` invalidation across delete, replace, paste-flavored replacement, undo, and redo mutations. This is evidence toward atomic snapshot design only. Activation remains blocked because the lease is a raw borrowing FFI contract rather than a production-safe resource abstraction, real surface rendering/provenance/paste integration is unresolved, mixed containers lack tree planning, and resolver/rendering oracle gaps remain.
+
+## Phase83 update — rendering parity audit
+
+Rendering parity audit confirms activation remains no-go. Plain Unicode baseline agrees, but container-crossing hidden syntax has a real production/shadow mismatch: shadow hides delimiters while the custom surface/accessibility still render and expose them. Expanded textual equality can be a false positive harness artifact. Activation requires semantic span-attribution parity plus geometry/hit-testing/accessibility gates, not merely equal projected bytes.

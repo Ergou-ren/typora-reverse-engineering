@@ -1912,6 +1912,34 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("replacement-mixed result=\(mixedResult)",path:path)
         assertProbe(mixedResult == "replacement=no-construct","replacement-mixed-failclosed")
 
+        writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
+        for (label,source,expectIdleEqual) in [
+            ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),
+            ("quote-strong","> **a\n> b**",false),
+            ("unicode-quote","> **中文\n> 粗体**",false),
+            ("crlf-quote","> **a\r\n> b**",false),
+        ] {
+            assertProbe(surface.probeReset(source:source),"parity-reset-\(label)")
+            let idle = surface.probeShadowRenderingParity(caretUTF8Offset:nil)
+            let geometry = surface.probeGeometryBoundaryEvidence()
+            writeCustomLine("parity-idle \(label) \(idle)",path:path)
+            writeCustomLine("parity-geometry \(label) \(geometry)",path:path)
+            assertProbe(idle.contains("surfaceEqualsStorage=true") && idle.contains("storageEqualsAccessibility=true"),"parity-storage-accessibility-\(label)")
+            assertProbe(idle.contains("shadowEqualsSurface=\(expectIdleEqual)"),"parity-idle-shadow-\(label)")
+            assertProbe(geometry.contains("finite=true"),"parity-geometry-finite-\(label)")
+        }
+        assertProbe(surface.probeReset(source:"> **a\n> b**"),"parity-reset-expanded")
+        surface.probeRenderAtCanonicalCaret(4)
+        let expanded = surface.probeShadowRenderingParity(caretUTF8Offset:4)
+        writeCustomLine("parity-expanded quote-strong \(expanded)",path:path)
+        assertProbe(expanded.contains("surfaceEqualsStorage=true") && expanded.contains("storageEqualsAccessibility=true"),"parity-expanded-storage-accessibility")
+        assertProbe(expanded.contains("shadowEqualsSurface=true"),"parity-expanded-textual-equality-false-positive")
+        surface.probeSetSelection(anchor:4,active:5,backward:false)
+        writeCustomLine("parity-expanded-selection \(surface.probeSelectionGeometryEvidence(start:4,length:1)) \(surface.probeAccessibilityEvidence())",path:path)
+        assertProbe(surface.probeSelectionGeometryEvidence(start:4,length:1).contains("rects=["),"parity-expanded-selection-geometry")
+        assertProbe(surface.probeAccessibilityEvidence().contains("selectedRange=4-5"),"parity-expanded-accessibility-range")
+        writeCustomLine("parity-classification idle-mismatch=real-blocker expanded-text-equality=harness-artifact/false-positive storage-accessibility=consistent line-ending-hit=boundary-artifact combining-zero-width=expected",path:path)
+
         writeCustomLine("SCENARIO shadow-snapshot-lease-stale-matrix",path:path)
         func runSnapshotMutationRow(label:String,prepare:(()->Void)? = nil,mutate:@escaping ()->Void) {
             assertProbe(surface.probeReset(source:"> **a\n> b**"),"snapshot-reset-\(label)")
