@@ -152,3 +152,9 @@ Phase75 should choose and prototype the **container structural deletion decision
 The P1 container deletion semantics now have a provisional shadow prototype decision: **block-aware structural edit**. The executable route matrix is `evidence/inline-structural-deletion-report.md`. It shows that the old byte-level deviation preserves bytes inverse-exactly but can change quote depth (`> **a\n> b**` residual `> > ` parses as deeper quote structure), while block-aware deletion collapses the narrow full-content fixtures to one empty structural container item with the original depth.
 
 This reduces but does not remove the activation blocker. The prototype is narrow and fail-closed: it requires the construct to span the deepest container leaf payload and does not yet cover partial selections, trailing sibling content, mixed nested containers, replacement/paste, or production rendering/undo integration. Activation remains no-go until those semantics are implemented and probed in the real shadow surface path.
+
+## Phase76 update — structural deletion integration evidence
+
+The block-aware route is now integrated into the selection-union/UndoManager shadow probe through additive flattened FFI kind 7 records. Exact full logical-content deletion in narrow quote/list matrix rows produces structurally coherent residuals and byte-exact undo/redo. Partial selections and trailing sibling content fail closed with `-6`; mixed nested quote/list continuation fixtures currently fail even earlier with no construct (`0`).
+
+This is integration evidence, not activation. The structural planner remains narrow, mixed nested containers are unsupported, and replacement/paste plus real user-visible rendering remain unresolved.

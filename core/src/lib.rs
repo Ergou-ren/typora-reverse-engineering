@@ -3711,6 +3711,7 @@ pub enum ContainerStructuralDeleteError {
     EmptyOwnership,
     NoOwningContainer,
     NonSpanningConstruct,
+    MixedNestedContainers,
 }
 
 /// Calculate deletion ranges for the narrow container structural deletion prototype.
@@ -3746,10 +3747,22 @@ pub fn container_structural_delete_ranges(
             Ok(merge_canonical_ranges([base_ranges, marker_holes].concat()))
         }
         ContainerStructuralDeleteRoute::BlockAwareStructuralEdit => {
-            let container = document
+            let spanning: Vec<_> = document
                 .containers()
                 .iter()
                 .filter(|container| container.start <= first && last <= container.end)
+                .collect();
+            let first_container = spanning
+                .first()
+                .ok_or(ContainerStructuralDeleteError::NoOwningContainer)?;
+            if spanning
+                .iter()
+                .any(|container| container.kind != first_container.kind)
+            {
+                return Err(ContainerStructuralDeleteError::MixedNestedContainers);
+            }
+            let container = spanning
+                .iter()
                 .max_by_key(|container| container.depth)
                 .ok_or(ContainerStructuralDeleteError::NoOwningContainer)?;
             if last != container.end {
@@ -4233,6 +4246,7 @@ pub const CORE_SEGMENTED_RANGE_CONTAINER_MARKER_HOLE: i32 = 3;
 pub const CORE_SEGMENTED_RANGE_LINE_ENDING: i32 = 4;
 pub const CORE_SEGMENTED_RANGE_SELECTION_UNION: i32 = 5;
 pub const CORE_SEGMENTED_RANGE_SELECTION_MEMBERSHIP: i32 = 6;
+pub const CORE_SEGMENTED_RANGE_STRUCTURAL_DELETE: i32 = 7;
 
 /// Flattened ABI v3 segmented-ownership range record. `construct_index`
 /// identifies membership in the same order as the inline-construct sidecar;
@@ -4321,6 +4335,39 @@ fn core_segmented_selection_ranges(
         }
     }));
     Ok(records)
+}
+
+fn core_segmented_structural_delete_ranges(
+    document: &Document,
+    caret: Option<usize>,
+    visual_start: usize,
+    visual_end: usize,
+) -> Result<Vec<CoreSegmentedRange>, i32> {
+    let projection = project_document_explicit_shadow(document, caret);
+    let model =
+        document_shadow_segmented_selection_ownership_model(&projection, visual_start, visual_end)
+            .map_err(segmented_selection_ffi_error)?;
+    if model.constructs.len() != 1 {
+        return Err(-6);
+    }
+    let construct = &model.constructs[0];
+    let ranges = container_structural_delete_ranges(
+        document,
+        &model.canonical_ranges,
+        &construct.container_marker_holes,
+        &construct.line_ending_ranges,
+        ContainerStructuralDeleteRoute::BlockAwareStructuralEdit,
+    )
+    .map_err(|_| -6)?;
+    Ok(ranges
+        .iter()
+        .map(|(start, end)| CoreSegmentedRange {
+            construct_index: usize::MAX,
+            kind: CORE_SEGMENTED_RANGE_STRUCTURAL_DELETE,
+            canonical_start: *start,
+            canonical_end: *end,
+        })
+        .collect())
 }
 
 fn core_bytes_from_slice(bytes: &[u8]) -> CoreByteBuffer {
@@ -4984,6 +5031,68 @@ pub unsafe extern "C" fn typora_core_document_segmented_shadow_selection_write(
     ) {
         Ok(records) => records,
         Err(error) => return segmented_selection_ffi_error(error),
+    };
+    if records.len() > capacity {
+        return -4;
+    }
+    if !records.is_empty() {
+        std::ptr::copy_nonoverlapping(records.as_ptr(), out, records.len());
+    }
+    records.len() as i32
+}
+
+/// Returns the flattened record count for a block-aware structural deletion
+/// candidate, or a negative error. `-6` means the narrow structural planner is
+/// fail-closed for this selection/container shape.
+///
+/// # Safety
+/// `document` must be a valid document pointer.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_segmented_shadow_structural_delete_count(
+    document: *const Document,
+    caret_offset: isize,
+    visual_start: usize,
+    visual_end: usize,
+) -> i32 {
+    if document.is_null() {
+        return 0;
+    }
+    match core_segmented_structural_delete_ranges(
+        &*document,
+        caret_from_ffi(caret_offset),
+        visual_start,
+        visual_end,
+    ) {
+        Ok(records) => records.len() as i32,
+        Err(error) => error,
+    }
+}
+
+/// Writes flattened block-aware structural deletion ranges. Capacity failure
+/// returns -4 before writing any output record.
+///
+/// # Safety
+/// `out` must be writable for `capacity` CoreSegmentedRange values when capacity is nonzero.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_segmented_shadow_structural_delete_write(
+    document: *const Document,
+    caret_offset: isize,
+    visual_start: usize,
+    visual_end: usize,
+    out: *mut CoreSegmentedRange,
+    capacity: usize,
+) -> i32 {
+    if document.is_null() || (out.is_null() && capacity != 0) {
+        return 0;
+    }
+    let records = match core_segmented_structural_delete_ranges(
+        &*document,
+        caret_from_ffi(caret_offset),
+        visual_start,
+        visual_end,
+    ) {
+        Ok(records) => records,
+        Err(error) => return error,
     };
     if records.len() > capacity {
         return -4;

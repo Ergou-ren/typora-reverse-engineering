@@ -1790,12 +1790,12 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
 
         writeCustomLine("SCENARIO segmented-shadow-undomanager-packaging",path:path)
         let segmentedCases:[(String,String,String)] = [
-            ("quote","> **a\n> b**","> > "),
-            ("nested-quote","> > **a\n> > b**","> > > > "),
-            ("list","- **a\n  b**","-   "),
+            ("quote","> **a\n> b**","> "),
+            ("nested-quote","> > **a\n> > b**","> > "),
+            ("list","- **a\n  b**","- "),
             ("lazy-quote","> **a\nb**","> "),
-            ("crlf-quote","> **a\r\n> b**","> > "),
-            ("unicode-quote","> **中文\n> 粗体**","> > "),
+            ("crlf-quote","> **a\r\n> b**","> "),
+            ("unicode-quote","> **中文\n> 粗体**","> "),
         ]
         for (label,source,residual) in segmentedCases {
             assertProbe(surface.probeReset(source:source),"segmented-reset-\(label)")
@@ -1809,12 +1809,28 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             writeCustomLine("segmented-undo \(label) canonical=\(undoState.canonical.debugDescription) selection=\(undoState.anchor),\(undoState.active),\(undoState.direction)",path:path)
             assertProbe(undoState.canonical == source,"segmented-undo-byteexact-\(label)")
             if label == "quote" {
+                assertProbe(deletedState.anchor == 2 && deletedState.active == 2 && deletedState.direction == "none","segmented-delete-fallback-collapsed-caret-quote")
                 assertProbe(undoState.anchor == 4 && undoState.active == 5 && undoState.direction == "forward","segmented-undo-selection-restored-quote")
             }
             surface.redo()
             let redoState = surface.probeState()
             writeCustomLine("segmented-redo \(label) canonical=\(redoState.canonical.debugDescription)",path:path)
             assertProbe(redoState.canonical == residual,"segmented-redo-byteexact-\(label)")
+        }
+        writeCustomLine("SCENARIO segmented-structural-fail-closed",path:path)
+        assertProbe(surface.probeReset(source:"> **a\n> b**"),"segmented-reset-partial-planner")
+        let partialPlannerStatus = surface.probeSegmentedStructuralDeleteStatus(partial:true)
+        writeCustomLine("segmented-structural-status partial=\(partialPlannerStatus)",path:path)
+        assertProbe(partialPlannerStatus == -6,"segmented-structural-partial-fail-closed")
+        for (label,source) in [
+            ("trailing-sibling","> **a** tail"),
+            ("mixed-quote-list","> - **a\n>   b**"),
+            ("mixed-list-quote","- > **a\n  > b**"),
+        ] {
+            assertProbe(surface.probeReset(source:source),"segmented-reset-failclosed-\(label)")
+            let status = surface.probeSegmentedStructuralDeleteStatus(partial:false)
+            writeCustomLine("segmented-structural-status \(label)=\(status)",path:path)
+            assertProbe(status <= 0,"segmented-structural-failclosed-\(label)")
         }
         assertProbe(surface.probeReset(source:"> **a\n> b**"),"segmented-reset-partial")
         surface.probeSetSelection(anchor:4,active:5,backward:false)

@@ -10,6 +10,7 @@ use typora_core::{
     CoreByteBuffer, CoreInlineConstruct, CoreSegmentedRange, CoreSyntaxSpan,
     CORE_SEGMENTED_RANGE_CONTAINER_MARKER_HOLE, CORE_SEGMENTED_RANGE_OWNERSHIP,
     CORE_SEGMENTED_RANGE_SELECTION_MEMBERSHIP, CORE_SEGMENTED_RANGE_SELECTION_UNION,
+    CORE_SEGMENTED_RANGE_STRUCTURAL_DELETE,
 };
 use typora_core::{
     typora_core_document_inline_construct_shadow_count,
@@ -18,6 +19,8 @@ use typora_core::{
     typora_core_document_segmented_shadow_range_write,
     typora_core_document_segmented_shadow_selection_count,
     typora_core_document_segmented_shadow_selection_write,
+    typora_core_document_segmented_shadow_structural_delete_count,
+    typora_core_document_segmented_shadow_structural_delete_write,
     typora_core_document_shadow_projected_text, typora_core_document_shadow_projection_span_count,
     typora_core_document_shadow_projection_write,
 };
@@ -869,5 +872,119 @@ fn ffi_projection_role_codes_include_stable_inline_code_values() {
             .collect();
         assert_eq!(roles, vec![16, 17, 18]);
         typora_core_document_free(document);
+    }
+}
+
+#[test]
+fn ffi_segmented_shadow_structural_delete_roundtrip_and_fail_closed() {
+    unsafe {
+        let source = "> **a\n> b**";
+        let document = typora_core_document_new(source.as_ptr(), source.len());
+        assert!(!document.is_null());
+        let construct_count = typora_core_document_inline_construct_shadow_count(document, -1);
+        assert_eq!(construct_count, 1);
+        let mut constructs = [CoreInlineConstruct {
+            family: 0,
+            open_start: 0,
+            open_end: 0,
+            content_start: 0,
+            content_end: 0,
+            close_start: 0,
+            close_end: 0,
+            open_visual_start: 0,
+            open_visual_end: 0,
+            content_visual_start: 0,
+            content_visual_end: 0,
+            close_visual_start: 0,
+            close_visual_end: 0,
+            expanded: 0,
+        }; 1];
+        assert_eq!(
+            typora_core_document_inline_construct_shadow_write(
+                document,
+                -1,
+                constructs.as_mut_ptr(),
+                constructs.len()
+            ),
+            1
+        );
+        let visual_start = constructs[0].content_visual_start;
+        let visual_end = constructs[0].content_visual_end;
+        assert_eq!(
+            typora_core_document_segmented_shadow_structural_delete_count(
+                document,
+                -1,
+                visual_start,
+                visual_end
+            ),
+            1
+        );
+        let mut ranges = [CoreSegmentedRange {
+            construct_index: 0,
+            kind: 0,
+            canonical_start: 0,
+            canonical_end: 0,
+        }; 1];
+        assert_eq!(
+            typora_core_document_segmented_shadow_structural_delete_write(
+                document,
+                -1,
+                visual_start,
+                visual_end,
+                ranges.as_mut_ptr(),
+                ranges.len()
+            ),
+            1
+        );
+        assert_eq!(ranges[0].kind, CORE_SEGMENTED_RANGE_STRUCTURAL_DELETE);
+        assert_eq!(ranges[0].construct_index, usize::MAX);
+        assert_eq!(
+            (ranges[0].canonical_start, ranges[0].canonical_end),
+            (2, 11)
+        );
+        assert_eq!(
+            typora_core_document_segmented_shadow_structural_delete_write(
+                document,
+                -1,
+                visual_start,
+                visual_end,
+                ranges.as_mut_ptr(),
+                0
+            ),
+            -4
+        );
+        assert_eq!(
+            typora_core_document_segmented_shadow_structural_delete_count(
+                document,
+                -1,
+                visual_start,
+                visual_start + 1
+            ),
+            -6
+        );
+        typora_core_document_free(document);
+
+        let trailing = typora_core_document_new("> **a** tail".as_ptr(), "> **a** tail".len());
+        let trailing_count = typora_core_document_inline_construct_shadow_count(trailing, -1);
+        assert_eq!(trailing_count, 1);
+        assert_eq!(
+            typora_core_document_inline_construct_shadow_write(
+                trailing,
+                -1,
+                constructs.as_mut_ptr(),
+                constructs.len()
+            ),
+            1
+        );
+        assert_eq!(
+            typora_core_document_segmented_shadow_structural_delete_count(
+                trailing,
+                -1,
+                constructs[0].content_visual_start,
+                constructs[0].content_visual_end
+            ),
+            -6
+        );
+        typora_core_document_free(trailing);
     }
 }

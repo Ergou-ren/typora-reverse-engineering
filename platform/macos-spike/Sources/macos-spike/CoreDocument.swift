@@ -236,6 +236,20 @@ final class CoreDocument {
         return Array(ranges.prefix(Int(written)))
     }
 
+    func segmentedShadowStructuralDeleteStatus(visualStart: Int, visualEnd: Int, caretUTF8Offset: Int?) -> Int32 {
+        typora_core_document_segmented_shadow_structural_delete_count(pointer, caretUTF8Offset ?? -1, visualStart, visualEnd)
+    }
+
+    func segmentedShadowStructuralDelete(visualStart: Int, visualEnd: Int, caretUTF8Offset: Int?) -> [CoreSegmentedRange] {
+        let caret = caretUTF8Offset ?? -1
+        let count = segmentedShadowStructuralDeleteStatus(visualStart: visualStart, visualEnd: visualEnd, caretUTF8Offset: caretUTF8Offset)
+        guard count > 0 else { return [] }
+        var ranges = Array(repeating: CoreSegmentedRange(construct_index: 0, kind: 0, canonical_start: 0, canonical_end: 0), count: Int(count))
+        let written = typora_core_document_segmented_shadow_structural_delete_write(pointer, caret, visualStart, visualEnd, &ranges, Int(count))
+        precondition(written >= 0, "segmented structural delete write failed")
+        return Array(ranges.prefix(Int(written)))
+    }
+
     func projectionSpans(caretUTF8Offset: Int?) -> [CoreSyntaxSpan] {
         let caret = caretUTF8Offset ?? -1
         let count = typora_core_document_projection_span_count(pointer, caret)

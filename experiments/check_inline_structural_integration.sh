@@ -1,0 +1,24 @@
+#!/bin/bash
+set -euo pipefail
+ROOT="/Users/devin/repos/typora-reverse-engineering"
+TMP="$(mktemp)"
+trap 'rm -f "$TMP"' EXIT
+cd "$ROOT"
+platform/macos-spike/Scripts/build-and-test.sh >/dev/null
+platform/macos-spike/.build/debug/macos-spike --custom-ui-probe "$TMP" >/dev/null 2>&1 &
+pid=$!
+for _ in $(seq 1 60); do
+  if grep -q '^ui-probe=DONE' "$TMP" 2>/dev/null; then
+    break
+  fi
+  sleep 1
+done
+kill "$pid" 2>/dev/null || true
+wait "$pid" 2>/dev/null || true
+grep -q '^ui-probe=DONE' "$TMP"
+! grep -q 'ASSERT-FAIL' "$TMP"
+grep -q 'segmented-structural-status partial=-6' "$TMP"
+grep -q 'segmented-structural-status trailing-sibling=-6' "$TMP"
+grep -q 'segmented-structural-status mixed-quote-list=0' "$TMP"
+grep -q 'ASSERT-PASS segmented-delete-fallback-collapsed-caret-quote' "$TMP"
+grep -q 'ASSERT-PASS segmented-undo-selection-restored-quote' "$TMP"

@@ -79,6 +79,7 @@ typedef struct {
 #define CORE_SEGMENTED_RANGE_LINE_ENDING 4
 #define CORE_SEGMENTED_RANGE_SELECTION_UNION 5
 #define CORE_SEGMENTED_RANGE_SELECTION_MEMBERSHIP 6
+#define CORE_SEGMENTED_RANGE_STRUCTURAL_DELETE 7
 
 typedef struct {
     size_t construct_index;
@@ -186,6 +187,20 @@ int32_t typora_core_document_segmented_shadow_selection_count(
     size_t visual_end
 );
 int32_t typora_core_document_segmented_shadow_selection_write(
+    const void *document,
+    intptr_t caret_offset,
+    size_t visual_start,
+    size_t visual_end,
+    CoreSegmentedRange *out,
+    size_t capacity
+);
+int32_t typora_core_document_segmented_shadow_structural_delete_count(
+    const void *document,
+    intptr_t caret_offset,
+    size_t visual_start,
+    size_t visual_end
+);
+int32_t typora_core_document_segmented_shadow_structural_delete_write(
     const void *document,
     intptr_t caret_offset,
     size_t visual_start,
