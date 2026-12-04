@@ -283,3 +283,8 @@ Isolated assertions cover `abc` and `中😄` each undoing/redoing as one byte-e
 ## Phase 36 accessibility settability and external evidence
 
 `selectedText` and `selectedTextRange` are advertised writable through AppKit-style settability methods; insertion/line attributes remain read-only. Accessibility replacement posts `valueChanged` only after the canonical edit succeeds. System Events external attempt is recorded in `evidence/custom-surface-external-accessibility-attempt.log`: the process was visible, but `text area 1` was not exposed in the process AX hierarchy, so external attribute validation remains blocked/unproven; no VoiceOver certification is claimed.
+
+
+## Phase 37 AX hierarchy evidence
+
+Root cause was an incorrect phase-36 query path, not missing hierarchy exposure: `AXTextArea` is a child of `AXScrollArea`, not the window. System Events now reads role/value/`AXNumberOfCharacters` externally; value matches direct visual projection and contains no idle hidden syntax. Evidence: `evidence/custom-surface-external-accessibility-attempt.log`.
