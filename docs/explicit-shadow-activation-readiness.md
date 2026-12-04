@@ -532,3 +532,7 @@ A fixture read shim now delegates accessibility/layout/hit reads exclusively thr
 ## Phase165 update — shim caller prerequisite audit
 
 Runtime reference inventory confirms the fixture shim and read facade hold no direct TextKit storage/layout/container references, while the adapter owns those platform objects privately. Verdict: a narrowly scoped disposable accessibility shim caller slice may proceed if the caller holds only the shim/protocol and all direct/unowned reads remain violations. Matrix: `evidence/shim-caller-prerequisite-matrix.md`. Real caller interception, layout callbacks, and conditional GO remain unproven/suspended.
+
+## Phase166 update — disposable accessibility shim caller object
+
+A narrow fixture caller now holds only the read shim and obtains active/post-commit/post-abort accessibility, hit, and layout reads through shim→facade. Runtime Mirror inventory confirms no direct platform object references. Matrix: `evidence/disposable-accessibility-shim-caller-matrix.md`. Real runtime interception and layout callback ownership remain open; conditional GO remains suspended.

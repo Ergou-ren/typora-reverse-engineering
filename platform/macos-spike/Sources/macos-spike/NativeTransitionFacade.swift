@@ -399,3 +399,54 @@ func probeShimCallerPrerequisites() -> [String] {
     ]
 }
 #endif
+
+#if DEBUG
+private final class DisposableAccessibilityShimCaller {
+    private let shim: FixtureReadShim
+    init(shim: FixtureReadShim) { self.shim = shim }
+    func accessibilityValueRead() -> String { shim.accessibilityRead() }
+    func hitRead() -> Int { shim.hitRead() }
+    func layoutHeightRead() -> Int { shim.layoutHeightRead() }
+}
+
+private func callerReadTuple(_ caller: DisposableAccessibilityShimCaller) -> String {
+    [caller.accessibilityValueRead(),String(caller.hitRead()),String(caller.layoutHeightRead())].joined(separator:"|")
+}
+
+func probeDisposableAccessibilityShimCaller() -> [String] {
+    let successFacade = FixtureReadFacade()
+    let successShim = FixtureReadShim(facade:successFacade)
+    let successCaller = DisposableAccessibilityShimCaller(shim:successShim)
+    successFacade.begin(before:"before")
+    let successActive = callerReadTuple(successCaller)
+    successFacade.commit(after:"after")
+    let successAfter = callerReadTuple(successCaller)
+
+    let abortFacade = FixtureReadFacade()
+    let abortShim = FixtureReadShim(facade:abortFacade)
+    let abortCaller = DisposableAccessibilityShimCaller(shim:abortShim)
+    abortFacade.begin(before:"before")
+    let abortActive = callerReadTuple(abortCaller)
+    abortFacade.abort()
+    let abortAfter = callerReadTuple(abortCaller)
+
+    let inventory = mirrorInventory(successCaller)
+    let noDirectRefs = !inventory.contains("TextStorage") && !inventory.contains("NSLayoutManager") && !inventory.contains("NSTextContainer") && !inventory.contains("FixtureReadFacade")
+    let successOK = successActive == "complete-before:before|-1|-1" && successAfter == "complete-after:after|0|1"
+    let abortOK = abortActive == "complete-before:before|-1|-1" && abortAfter == "complete-after:before|0|1"
+
+    let violatingFacade = ViolatingReadFacade()
+    let violatingShim = FixtureReadShim(facade:violatingFacade)
+    let violatingCaller = DisposableAccessibilityShimCaller(shim:violatingShim)
+    violatingFacade.begin(before:"before")
+    let violatingActive = callerReadTuple(violatingCaller)
+    let violationDetected = violatingActive == "direct-mixed-after|0|1"
+
+    return [
+        "row=caller-reference-inventory inventory=\(inventory) noDirectRefs=\(noDirectRefs) callerHolds=shim-only pass=\(noDirectRefs)",
+        "row=caller-success active=\(successActive) postCommit=\(successAfter) pass=\(successOK)",
+        "row=caller-abort active=\(abortActive) postAbort=\(abortAfter) pass=\(abortOK)",
+        "row=caller-violating-injection active=\(violatingActive) violationDetected=\(violationDetected) hardFailOnMixedOrNonClosed=true pass=\(violationDetected) productionCallSites=0"
+    ]
+}
+#endif

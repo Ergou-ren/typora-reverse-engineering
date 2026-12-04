@@ -2457,6 +2457,12 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("epochOK=true") && row.contains("successMachineVerified=true") && row.contains("partial=false") && row.contains("atomicReject=true") && (!mode.hasPrefix("fail-") && mode != "reject" || row.contains("selectionInvariant=true")) && row.contains("productionCallSites=0"),"controlled-transition-\(rowName)-\(mode)")
         } }
 
+        writeCustomLine("SCENARIO disposable-accessibility-shim-caller",path:path)
+        for row in probeDisposableAccessibilityShimCaller() {
+            writeCustomLine("accessibility-shim-caller \(row)",path:path)
+            assertProbe(row.contains("pass=true"),"accessibility-shim-caller")
+        }
+
         writeCustomLine("SCENARIO shim-caller-prerequisites",path:path)
         for row in probeShimCallerPrerequisites() {
             writeCustomLine("shim-caller-prerequisite \(row)",path:path)
