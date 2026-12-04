@@ -89,12 +89,15 @@ Ordinary insertion, deletion, undo, caret-dependent expansion/collapse, programm
 
 This spike validates the risk matrix, not a complete text editor.
 
-- Marked-text drawing is still crude overlay positioning; the candidate window is close enough to appear near the caret after `firstRect` conversion, but inline composition rendering is not product quality.
-- Selection drawing uses a single bounding rectangle and is not correct for multi-line or complex selections.
-- Hit-testing is basic TextKit hit-testing in a fixed-size container; scrolling, fragmentation, heterogeneous line heights, and large documents are unvalidated.
+Phase 18 resolves several of the original phase 17 limitations: marked text is drawn at a TextKit-derived caret rectangle rather than the old fixed `x=8+activeUTF16*4,y=26` approximation; a visible caret is drawn; selection uses per-line rectangles and is painted before glyphs; keyboard movement uses grapheme/Character boundaries instead of UTF-16 code-unit increments; caret conversion errors are logged and no longer silently fall back to canonical offset `0`; selection endpoints are remembered canonically and remapped across expansion/collapse where the projection can represent them.
+
+Remaining limitations:
+
+- Inline marked text is still an overlay rather than a typeset temporary insertion, so complex input-method-owned replacement ranges are not fully represented. Real Pinyin still used `NSNotFound` replacement ranges in the observed evidence. If a commit supplies an unexpected explicit replacement range, the surface now rejects it explicitly instead of silently misapplying it.
+- Scrolling is not implemented. A fixed-viewport long-content probe verifies that bottom-of-viewport hit-testing is not systematically offset, but content beyond the viewport clips and scrolling/virtualization remain blockers.
 - Accessibility currently exposes a textual value but not the full attributed-string/range/action contract expected from a product editor.
-- Copy is implemented for simple string pasteboard copy; paste, rich text, drag-and-drop, spelling, services, and system undo integration are absent.
-- Keyboard selection extension across reprojection boundaries is only clamped, not a complete canonical-selection preservation model.
+- Copy and paste are plain-string pasteboard paths only. There is no canonical Markdown pasteboard flavor contract yet, no rich text, drag-and-drop, spelling, services, or system undo integration.
+- Word/line deletion granularity, command-modified movement, selection menus, and complete keyboard parity are absent.
 - Custom layout/rendering is visually minimal; bold and expanded delimiters are distinguishable, but typography is not a Typora-like rendering implementation.
 
 ## Decision matrix
@@ -113,7 +116,7 @@ This spike validates the risk matrix, not a complete text editor.
 
 ## Decision
 
-**Custom TextKit/NSView should become the product-direction prototype.** Projected `NSTextView` remains useful as a reference implementation and regression comparison, but the phase 17 evidence shows that the custom surface solves two structural blockers that `NSTextView` cannot solve cleanly:
+**Custom TextKit/NSView should become the product-direction prototype.** Projected `NSTextView` remains useful as a reference implementation and regression comparison, but phase 17 showed that the custom surface solves two structural blockers that `NSTextView` cannot solve cleanly, and phase 18 hardening keeps that decision intact:
 
 1. explicit mouse/keyboard selection direction is owned by the adapter rather than inferred;
 2. IME marked text can be represented without mutating projected visual storage, allowing narrow commit damage.
@@ -122,9 +125,37 @@ This is not approval to broaden Markdown parsing or build product UI. The next p
 
 ## Next-phase blockers
 
-1. Correct inline marked-text rendering at the actual caret, including replacement ranges and multi-stage updates.
-2. Multi-line selection geometry, visible caret drawing, and accurate hit-testing under reprojection.
-3. Canonical-selection preservation across expansion/collapse rather than simple clamping.
-4. Paste, keyboard deletion granularity, undo integration, and accessibility ranged attributes/actions.
-5. Scrolling/container resizing and larger-document layout invalidation measurements.
-6. Real IME coverage near hidden delimiters and Unicode boundaries beyond the current strong/end/emoji cases.
+1. Scrolling/viewport geometry, container resizing, and larger-document layout invalidation measurements.
+2. Paste flavor policy, system undo integration, and accessibility ranged attributes/actions.
+3. Complex input-method replacement-range semantics; unexpected ranges currently reject explicitly rather than silently corrupting.
+4. Word/line deletion granularity, command-modified movement, selection menus, and complete keyboard parity.
+5. More realistic caret/selection/inline-marked rendering.
+6. Broader real IME coverage for input methods that generate non-`NSNotFound` replacement ranges.
+
+
+## Phase 18 hardening update
+
+Additional evidence files:
+
+- Automated matrix: `evidence/macos-native-spike/custom-surface-ui-probe-phase18.log`
+- Real macOS Pinyin matrix: `evidence/macos-native-spike/custom-surface-real-ime-probe-phase18.log`
+- Visible caret screenshot: `evidence/macos-native-spike/custom-visible-caret-phase18.png`
+- Inline/candidate marked-text screenshot: `evidence/macos-native-spike/custom-inline-marked-phase18.png`
+
+Validated additions:
+
+1. **Inline geometry and caret.** Probe states now include `caretRect` and `selectionRects`. Strong-content composition records caret geometry on the strong line (`y=52`), emoji-line composition records `y=84`, and document-end input records the final-line caret. The real IME screenshot shows the candidate window adjacent to the composition line rather than at the old fixed overlay location.
+2. **Multi-line selection.** Automated selection across a paragraph/hello line boundary records multiple per-line rectangles rather than one full-width bounding box. Real mouse drag evidence records four line rectangles and `forward-mouse` direction while crossing lines.
+3. **Canonical selection preservation.** A partial strong selection of `ol` remains semantically intact across delimiter expansion: visual indices shift from `32..34` to `34..36`, while copy still returns exactly `ol`. This exercises canonical endpoint remapping rather than simple clamping.
+4. **Unicode-safe editing.** Keyboard movement and collapsed backward/forward deletion use grapheme boundaries. Automated evidence shows backward and forward deletion each remove the whole surrogate-pair emoji. Programmatic composition adjacent to a combining sequence (`e\u{301}`) commits `中` without splitting the cluster.
+5. **Paste/delete contract.** Plain pasteboard paste routes through `visual paste text -> canonical core transaction -> reprojection`; multi-line selection backspace deletes one continuous canonical range and inverse undo restores it. Copy remains visual text with no idle hidden `**`.
+6. **Boundary IME matrix.** Programmatic strong-start composition inserts inside strong (`**中bold**`); strong-end composition inserts outside strong (`**bold**中`). Real Pinyin validates composition inside strong and document-end cancellation/post-cancel ordinary input.
+7. **Fixed-viewport sizing evidence.** A long-content probe exceeding the viewport records bottom hit-testing (`x=24,y=420`) at the expected line boundary. Scrolling itself remains absent and is explicitly not claimed.
+
+### Minimal viable editor surface gap
+
+The custom surface is now credible for the narrow correctness matrix, but it is still not a minimal viable editor surface. Before product editor features, it still needs scrolling/viewport geometry, full accessibility ranges/actions, paste flavor policy, system undo integration, complete deletion/movement granularity, robust complex IME replacement-range semantics, and more realistic caret/selection rendering.
+
+### Scanner/core expansion recommendation
+
+Do **not** start broad table/nested/full-CommonMark expansion yet. The surface has passed the narrow architecture gate, but one more focused surface-hardening slice is recommended for scrolling/viewport + paste/undo/accessibility contracts. Limited scanner/spec work can be prepared in parallel as backlog design, but implementation should wait until those input-surface contracts stop being product blockers.

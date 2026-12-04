@@ -1,0 +1,173 @@
+initial-state visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=0 active=0 direction=none transactions=0 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" geometry=caretRect=4,4,2,16 selectionRects=none markedAt=0
+initial-event=custom-visual-damage utf8:0 before-end:0 after-end:59
+initial-event=custom-applied-damage mode:narrow utf16:0-0
+full-strong-selection-state visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=31 active=35 direction=forward transactions=0 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" geometry=caretRect=84,52,2,16 selectionRects=[52,52,32,16] markedAt=35
+full-strong-copy="bold" probe-copy="bold" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text"
+full-strong-delete-state visual="# Title\n\nParagraph text.\nhello \n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello \n- item\n中文 😄 text" anchor=31 active=31 direction=none transactions=1 marked="" accessibility="# Title\n\nParagraph text.\nhello \n- item\n中文 😄 text" geometry=caretRect=52,52,2,16 selectionRects=none markedAt=31
+full-strong-delete-event=custom-edit 31-39 replacement="" inverse=31-31:"**bold**"
+full-strong-delete-event=custom-visual-damage utf8:31 before-end:35 after-end:31
+full-strong-delete-event=custom-applied-damage mode:narrow utf16:31-35
+full-strong-delete-undo-state visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=0 active=0 direction=none transactions=0 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" geometry=caretRect=4,4,2,16 selectionRects=none markedAt=0
+full-strong-delete-undo-event=custom-visual-damage utf8:31 before-end:31 after-end:39
+full-strong-delete-undo-event=custom-applied-damage mode:narrow utf16:31-31
+full-strong-delete-undo-event=custom-visual-damage utf8:31 before-end:39 after-end:35
+full-strong-delete-undo-event=custom-applied-damage mode:narrow utf16:31-39
+partial-end-strong-selection-state visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=32 active=35 direction=forward transactions=0 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" geometry=caretRect=84,52,2,16 selectionRects=[60,52,24,16] markedAt=35
+partial-end-strong-copy="old" probe-copy="old" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text"
+partial-end-strong-delete-state visual="# Title\n\nParagraph text.\nhello **b**\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **b**\n- item\n中文 😄 text" anchor=34 active=34 direction=none transactions=1 marked="" accessibility="# Title\n\nParagraph text.\nhello **b**\n- item\n中文 😄 text" geometry=caretRect=76,52,2,16 selectionRects=none markedAt=34
+partial-end-strong-delete-event=custom-edit 34-37 replacement="" inverse=34-34:"old"
+partial-end-strong-delete-event=custom-visual-damage utf8:31 before-end:35 after-end:36
+partial-end-strong-delete-event=custom-applied-damage mode:narrow utf16:31-35
+partial-end-strong-delete-undo-state visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=0 active=0 direction=none transactions=0 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" geometry=caretRect=4,4,2,16 selectionRects=none markedAt=0
+partial-end-strong-delete-undo-event=custom-visual-damage utf8:34 before-end:34 after-end:37
+partial-end-strong-delete-undo-event=custom-applied-damage mode:narrow utf16:34-34
+partial-end-strong-delete-undo-event=custom-visual-damage utf8:31 before-end:39 after-end:35
+partial-end-strong-delete-undo-event=custom-applied-damage mode:narrow utf16:31-39
+partial-inner-selection-before-reprojection-state visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=32 active=34 direction=forward transactions=0 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" geometry=caretRect=76,52,2,16 selectionRects=[60,52,16,16] markedAt=34
+partial-inner-selection-after-reprojection-state visual="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=34 active=36 direction=forward transactions=0 marked="" accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" geometry=caretRect=92,52,2,16 selectionRects=[76,52,16,16] markedAt=36
+partial-inner-selection-after-reprojection-event=custom-visual-damage utf8:31 before-end:35 after-end:39
+partial-inner-selection-after-reprojection-event=custom-applied-damage mode:narrow utf16:31-35
+partial-inner-reprojected-copy="ol" probe-copy="ol" accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text"
+cross-hidden-selection-state visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=29 active=33 direction=forward transactions=0 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" geometry=caretRect=68,52,2,16 selectionRects=[36,52,32,16] markedAt=33
+cross-hidden-selection-event=custom-visual-damage utf8:31 before-end:39 after-end:35
+cross-hidden-selection-event=custom-applied-damage mode:narrow utf16:31-39
+cross-hidden-copy="o bo" probe-copy="o bo" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text"
+cross-hidden-delete-state visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=29 active=33 direction=forward transactions=0 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" geometry=caretRect=68,52,2,16 selectionRects=[36,52,32,16] markedAt=33
+cross-hidden-delete-event=custom-edit-rejected:Rust core FFI failure -5
+cross-hidden-delete-undo-state visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=0 active=0 direction=none transactions=0 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" geometry=caretRect=4,4,2,16 selectionRects=none markedAt=0
+cross-hidden-delete-undo-event=custom-applied-damage mode:no-content-change utf16:0-53
+strong-start-boundary-caret-state visual="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=33 active=33 direction=none transactions=0 marked="" accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" geometry=caretRect=68,52,2,16 selectionRects=none markedAt=33
+strong-start-boundary-caret-event=custom-visual-damage utf8:31 before-end:35 after-end:39
+strong-start-boundary-caret-event=custom-applied-damage mode:narrow utf16:31-35
+strong-start-boundary-marked-state visual="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=33 active=33 direction=none transactions=0 marked="z" accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" geometry=caretRect=68,52,2,16 selectionRects=none markedAt=33
+strong-start-boundary-marked-event=custom-set-marked value="z" replacement=33,0
+strong-start-boundary-marked-event=custom-begin-marked 33-33
+strong-start-boundary-commit-state visual="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text" anchor=34 active=34 direction=none transactions=1 marked="" accessibility="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text" geometry=caretRect=81,52,2,16 selectionRects=none markedAt=34
+strong-start-boundary-commit-event=custom-insert value="中"
+strong-start-boundary-commit-event=custom-commit-marked 33-33 replacement="中"
+strong-start-boundary-commit-event=custom-visual-damage utf8:33 before-end:33 after-end:36
+strong-start-boundary-commit-event=custom-applied-damage mode:narrow utf16:33-33
+strong-end-boundary-caret-state visual="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=39 active=39 direction=none transactions=0 marked="" accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" geometry=caretRect=116,52,2,16 selectionRects=none markedAt=39
+strong-end-boundary-caret-event=custom-visual-damage utf8:33 before-end:36 after-end:33
+strong-end-boundary-caret-event=custom-applied-damage mode:narrow utf16:33-34
+strong-end-boundary-caret-event=custom-visual-damage utf8:31 before-end:39 after-end:35
+strong-end-boundary-caret-event=custom-applied-damage mode:narrow utf16:31-39
+strong-end-boundary-caret-event=custom-visual-damage utf8:31 before-end:35 after-end:39
+strong-end-boundary-caret-event=custom-applied-damage mode:narrow utf16:31-35
+strong-end-boundary-marked-state visual="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=39 active=39 direction=none transactions=0 marked="z" accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" geometry=caretRect=116,52,2,16 selectionRects=none markedAt=39
+strong-end-boundary-marked-event=custom-set-marked value="z" replacement=39,0
+strong-end-boundary-marked-event=custom-begin-marked 39-39
+strong-end-boundary-commit-state visual="# Title\n\nParagraph text.\nhello bold中\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**中\n- item\n中文 😄 text" anchor=36 active=36 direction=none transactions=1 marked="" accessibility="# Title\n\nParagraph text.\nhello bold中\n- item\n中文 😄 text" geometry=caretRect=97,52,2,16 selectionRects=none markedAt=36
+strong-end-boundary-commit-event=custom-insert value="中"
+strong-end-boundary-commit-event=custom-commit-marked 39-39 replacement="中"
+strong-end-boundary-commit-event=custom-visual-damage utf8:31 before-end:39 after-end:38
+strong-end-boundary-commit-event=custom-applied-damage mode:narrow utf16:31-39
+insert-state visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 textX" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 textX" anchor=54 active=54 direction=none transactions=1 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 textX" geometry=caretRect=105,84,2,16 selectionRects=none markedAt=54
+insert-event=custom-visual-damage utf8:31 before-end:38 after-end:39
+insert-event=custom-applied-damage mode:narrow utf16:31-36
+insert-event=custom-visual-damage utf8:31 before-end:39 after-end:35
+insert-event=custom-applied-damage mode:narrow utf16:31-39
+insert-event=custom-applied-damage mode:no-content-change utf16:0-53
+insert-event=custom-insert value="X"
+insert-event=custom-edit 63-63 replacement="X" inverse=63-64:""
+insert-event=custom-visual-damage utf8:59 before-end:59 after-end:60
+insert-event=custom-applied-damage mode:narrow utf16:53-53
+undo-state visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=53 active=53 direction=none transactions=0 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" geometry=caretRect=97,84,2,16 selectionRects=none markedAt=53
+undo-event=custom-visual-damage utf8:59 before-end:60 after-end:59
+undo-event=custom-applied-damage mode:narrow utf16:53-54
+inside-strong-state visual="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=34 active=34 direction=none transactions=0 marked="" accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" geometry=caretRect=76,52,2,16 selectionRects=none markedAt=34
+inside-strong-event=custom-visual-damage utf8:31 before-end:35 after-end:39
+inside-strong-event=custom-applied-damage mode:narrow utf16:31-35
+inside-strong-event=custom-applied-damage mode:no-content-change utf16:0-57
+marked-state visual="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=34 active=34 direction=none transactions=0 marked="zh" accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" geometry=caretRect=76,52,2,16 selectionRects=none markedAt=34
+marked-event=custom-set-marked value="z" replacement=34,0
+marked-event=custom-begin-marked 34-34
+marked-event=custom-set-marked value="zh" replacement=34,1
+commit-state visual="# Title\n\nParagraph text.\nhello **b中old**\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **b中old**\n- item\n中文 😄 text" anchor=35 active=35 direction=none transactions=1 marked="" accessibility="# Title\n\nParagraph text.\nhello **b中old**\n- item\n中文 😄 text" geometry=caretRect=89,52,2,16 selectionRects=none markedAt=35
+commit-event=custom-insert value="中"
+commit-event=custom-commit-marked 34-34 replacement="中"
+commit-event=custom-visual-damage utf8:34 before-end:34 after-end:37
+commit-event=custom-applied-damage mode:narrow utf16:34-34
+cancel-post-input-state visual="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n中文 😄 text" anchor=36 active=36 direction=none transactions=2 marked="" accessibility="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n中文 😄 text" geometry=caretRect=97,52,2,16 selectionRects=none markedAt=36
+cancel-post-input-event=custom-set-marked value="x" replacement=35,0
+cancel-post-input-event=custom-begin-marked 37-37
+cancel-post-input-event=custom-set-marked value="" replacement=35,1
+cancel-post-input-event=custom-cancel-marked 37-37
+cancel-post-input-event=custom-insert value="1"
+cancel-post-input-event=custom-edit 37-37 replacement="1" inverse=37-38:""
+cancel-post-input-event=custom-visual-damage utf8:37 before-end:37 after-end:38
+cancel-post-input-event=custom-applied-damage mode:narrow utf16:35-35
+unsupported-replacement-reject-state visual="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n中文 😄 text" anchor=36 active=36 direction=none transactions=2 marked="" accessibility="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n中文 😄 text" geometry=caretRect=97,52,2,16 selectionRects=none markedAt=36
+unsupported-replacement-reject-event=custom-set-marked value="x" replacement=36,0
+unsupported-replacement-reject-event=custom-begin-marked 38-38
+unsupported-replacement-reject-event=custom-insert value="中"
+unsupported-replacement-reject-event=custom-commit-rejected-unsupported-replacement 0,1 expected=36,1
+unsupported-replacement-reject-event=custom-cancel-marked 38-38
+emoji-adjacent-caret-state visual="# Title\n\nParagraph text.\nhello b中1old\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n中文 😄 text" anchor=50 active=50 direction=none transactions=2 marked="" accessibility="# Title\n\nParagraph text.\nhello b中1old\n- item\n中文 😄 text" geometry=caretRect=56,84,2,16 selectionRects=none markedAt=50
+emoji-adjacent-caret-event=custom-visual-damage utf8:31 before-end:43 after-end:39
+emoji-adjacent-caret-event=custom-applied-damage mode:narrow utf16:31-41
+emoji-adjacent-marked-state visual="# Title\n\nParagraph text.\nhello b中1old\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n中文 😄 text" anchor=50 active=50 direction=none transactions=2 marked="zh" accessibility="# Title\n\nParagraph text.\nhello b中1old\n- item\n中文 😄 text" geometry=caretRect=56,84,2,16 selectionRects=none markedAt=50
+emoji-adjacent-marked-event=custom-set-marked value="z" replacement=50,0
+emoji-adjacent-marked-event=custom-begin-marked 62-62
+emoji-adjacent-marked-event=custom-set-marked value="zh" replacement=50,1
+emoji-adjacent-commit-state visual="# Title\n\nParagraph text.\nhello b中1old\n- item\n中文 😄中 text" canonical="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n中文 😄中 text" anchor=51 active=51 direction=none transactions=3 marked="" accessibility="# Title\n\nParagraph text.\nhello b中1old\n- item\n中文 😄中 text" geometry=caretRect=69,84,2,16 selectionRects=none markedAt=51
+emoji-adjacent-commit-event=custom-insert value="中"
+emoji-adjacent-commit-event=custom-commit-marked 62-62 replacement="中"
+emoji-adjacent-commit-event=custom-visual-damage utf8:58 before-end:58 after-end:61
+emoji-adjacent-commit-event=custom-applied-damage mode:narrow utf16:50-50
+backward-selection-state visual="# Title\n\nParagraph text.\nhello b中1old\n- item\n中文 😄中 text" canonical="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n中文 😄中 text" anchor=20 active=18 direction=backward transactions=3 marked="" accessibility="# Title\n\nParagraph text.\nhello b中1old\n- item\n中文 😄中 text" geometry=caretRect=76,36,2,16 selectionRects=[76,36,16,16] markedAt=18
+backward-selection-event=custom-applied-damage mode:no-content-change utf16:0-56
+backward-copy=" t"
+delete-selection-state visual="# Title\n\nParagraphext.\nhello b中1old\n- item\n中文 😄中 text" canonical="# Title\n\nParagraphext.\nhello **b中1old**\n- item\n中文 😄中 text" anchor=18 active=18 direction=none transactions=4 marked="" accessibility="# Title\n\nParagraphext.\nhello b中1old\n- item\n中文 😄中 text" geometry=caretRect=76,36,2,16 selectionRects=none markedAt=18
+delete-selection-event=custom-edit 18-20 replacement="" inverse=18-18:" t"
+delete-selection-event=custom-visual-damage utf8:18 before-end:20 after-end:18
+delete-selection-event=custom-applied-damage mode:narrow utf16:18-20
+emoji-backward-delete-state visual="# Title\n\nParagraphext.\nhello b中1old\n- item\n中文 中 text" canonical="# Title\n\nParagraphext.\nhello **b中1old**\n- item\n中文 中 text" anchor=46 active=46 direction=none transactions=5 marked="" accessibility="# Title\n\nParagraphext.\nhello b中1old\n- item\n中文 中 text" geometry=caretRect=37,84,2,16 selectionRects=none markedAt=46
+emoji-backward-delete-event=custom-applied-damage mode:no-content-change utf16:0-54
+emoji-backward-delete-event=custom-edit 56-60 replacement="" inverse=56-56:"😄"
+emoji-backward-delete-event=custom-visual-damage utf8:52 before-end:56 after-end:52
+emoji-backward-delete-event=custom-applied-damage mode:narrow utf16:46-48
+emoji-forward-delete-state visual="# Title\n\nParagraphext.\nhello b中1old\n- item\n中文 中 text" canonical="# Title\n\nParagraphext.\nhello **b中1old**\n- item\n中文 中 text" anchor=46 active=46 direction=none transactions=5 marked="" accessibility="# Title\n\nParagraphext.\nhello b中1old\n- item\n中文 中 text" geometry=caretRect=37,84,2,16 selectionRects=none markedAt=46
+emoji-forward-delete-event=custom-visual-damage utf8:52 before-end:52 after-end:56
+emoji-forward-delete-event=custom-applied-damage mode:narrow utf16:46-46
+emoji-forward-delete-event=custom-applied-damage mode:no-content-change utf16:0-54
+emoji-forward-delete-event=custom-edit 56-60 replacement="" inverse=56-56:"😄"
+emoji-forward-delete-event=custom-visual-damage utf8:52 before-end:56 after-end:52
+emoji-forward-delete-event=custom-applied-damage mode:narrow utf16:46-48
+paste-combining-state visual="# Title\n\nParagraphext.\nhello b中1old\n- item\n中文 😄中 texté" canonical="# Title\n\nParagraphext.\nhello **b中1old**\n- item\n中文 😄中 texté" anchor=56 active=56 direction=none transactions=5 marked="" accessibility="# Title\n\nParagraphext.\nhello b中1old\n- item\n中文 😄中 texté" geometry=caretRect=117,84,2,16 selectionRects=none markedAt=56
+paste-combining-event=custom-visual-damage utf8:52 before-end:52 after-end:56
+paste-combining-event=custom-applied-damage mode:narrow utf16:46-46
+paste-combining-event=custom-applied-damage mode:no-content-change utf16:0-54
+paste-combining-event=custom-paste value="é"
+paste-combining-event=custom-edit 68-68 replacement="é" inverse=68-71:""
+paste-combining-event=custom-visual-damage utf8:64 before-end:64 after-end:67
+paste-combining-event=custom-applied-damage mode:narrow utf16:54-54
+combining-adjacent-marked-state visual="# Title\n\nParagraphext.\nhello b中1old\n- item\n中文 😄中 texté" canonical="# Title\n\nParagraphext.\nhello **b中1old**\n- item\n中文 😄中 texté" anchor=56 active=56 direction=none transactions=5 marked="zh" accessibility="# Title\n\nParagraphext.\nhello b中1old\n- item\n中文 😄中 texté" geometry=caretRect=117,84,2,16 selectionRects=none markedAt=56
+combining-adjacent-marked-event=custom-set-marked value="z" replacement=56,0
+combining-adjacent-marked-event=custom-begin-marked 71-71
+combining-adjacent-marked-event=custom-set-marked value="zh" replacement=56,1
+combining-adjacent-commit-state visual="# Title\n\nParagraphext.\nhello b中1old\n- item\n中文 😄中 texté中" canonical="# Title\n\nParagraphext.\nhello **b中1old**\n- item\n中文 😄中 texté中" anchor=57 active=57 direction=none transactions=6 marked="" accessibility="# Title\n\nParagraphext.\nhello b中1old\n- item\n中文 😄中 texté中" geometry=caretRect=130,84,2,16 selectionRects=none markedAt=57
+combining-adjacent-commit-event=custom-insert value="中"
+combining-adjacent-commit-event=custom-commit-marked 71-71 replacement="中"
+combining-adjacent-commit-event=custom-visual-damage utf8:67 before-end:67 after-end:70
+combining-adjacent-commit-event=custom-applied-damage mode:narrow utf16:56-56
+multiline-selection-state visual="# Title\n\nParagraphext.\nhello b中1old\n- item\n中文 😄中 texté中" canonical="# Title\n\nParagraphext.\nhello **b中1old**\n- item\n中文 😄中 texté中" anchor=11 active=25 direction=forward transactions=6 marked="" accessibility="# Title\n\nParagraphext.\nhello b中1old\n- item\n中文 😄中 texté中" geometry=caretRect=20,52,2,16 selectionRects=[20,36,88,16];[4,52,16,16] markedAt=25
+multiline-copy="ragraphext.\nhe"
+multiline-delete-backspace-state visual="# Title\n\nPallo b中1old\n- item\n中文 😄中 texté中" canonical="# Title\n\nPallo **b中1old**\n- item\n中文 😄中 texté中" anchor=11 active=11 direction=none transactions=7 marked="" accessibility="# Title\n\nPallo b中1old\n- item\n中文 😄中 texté中" geometry=caretRect=20,36,2,16 selectionRects=none markedAt=11
+multiline-delete-backspace-event=custom-edit 11-25 replacement="" inverse=11-11:"ragraphext.\nhe"
+multiline-delete-backspace-event=custom-visual-damage utf8:11 before-end:25 after-end:11
+multiline-delete-backspace-event=custom-applied-damage mode:narrow utf16:11-25
+multiline-delete-undo-state visual="# Title\n\nParagraphext.\nhello b中1old\n- item\n中文 😄中 texté中" canonical="# Title\n\nParagraphext.\nhello **b中1old**\n- item\n中文 😄中 texté中" anchor=11 active=11 direction=none transactions=6 marked="" accessibility="# Title\n\nParagraphext.\nhello b中1old\n- item\n中文 😄中 texté中" geometry=caretRect=20,36,2,16 selectionRects=none markedAt=11
+multiline-delete-undo-event=custom-visual-damage utf8:11 before-end:11 after-end:25
+multiline-delete-undo-event=custom-applied-damage mode:narrow utf16:11-11
+sizing-long-content-state visual="# Title\n\nParagraphext.\nhello b中1old\n- item\n中文 😄中 texté中\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32" canonical="# Title\n\nParagraphext.\nhello **b中1old**\n- item\n中文 😄中 texté中\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32" anchor=304 active=304 direction=none transactions=7 marked="" accessibility="# Title\n\nParagraphext.\nhello b中1old\n- item\n中文 😄中 texté中\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32" geometry=caretRect=4,4,2,12 selectionRects=none markedAt=304
+sizing-long-content-event=custom-applied-damage mode:no-content-change utf16:0-57
+sizing-long-content-event=custom-paste value="\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32"
+sizing-long-content-event=custom-edit 74-74 replacement="\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32" inverse=74-321:""
+sizing-long-content-event=custom-visual-damage utf8:70 before-end:70 after-end:317
+sizing-long-content-event=custom-applied-damage mode:narrow utf16:57-57
+sizing-hit-test x=24 y=420 index=208 visualUTF16Length=304 scrolling=not-implemented
+sizing-long-content-undo-state visual="# Title\n\nParagraphext.\nhello b中1old\n- item\n中文 😄中 texté中" canonical="# Title\n\nParagraphext.\nhello **b中1old**\n- item\n中文 😄中 texté中" anchor=57 active=57 direction=none transactions=6 marked="" accessibility="# Title\n\nParagraphext.\nhello b中1old\n- item\n中文 😄中 texté中" geometry=caretRect=130,84,2,16 selectionRects=none markedAt=57
+sizing-long-content-undo-event=custom-visual-damage utf8:70 before-end:317 after-end:70
+sizing-long-content-undo-event=custom-applied-damage mode:narrow utf16:57-304
+ui-probe=DONE

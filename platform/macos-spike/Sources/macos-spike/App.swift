@@ -585,11 +585,16 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
     private func writeCustomLine(_ line:String,path:String){appendProbeLine(line,path:path)}
     private func writeCustomState(_ label:String,surface:CustomTextKitInputSurface,path:String){
         let st=surface.probeState()
-        writeCustomLine("\(label)-state visual=\(st.visual.debugDescription) canonical=\(st.canonical.debugDescription) anchor=\(st.anchor) active=\(st.active) direction=\(st.direction) transactions=\(st.transactions) marked=\(st.marked.debugDescription) accessibility=\(((surface.accessibilityValue() as? String) ?? "").debugDescription)",path:path)
+        writeCustomLine("\(label)-state visual=\(st.visual.debugDescription) canonical=\(st.canonical.debugDescription) anchor=\(st.anchor) active=\(st.active) direction=\(st.direction) transactions=\(st.transactions) marked=\(st.marked.debugDescription) accessibility=\(((surface.accessibilityValue() as? String) ?? "").debugDescription) geometry=\(surface.probeGeometryEvidence())",path:path)
         for e in surface.drainProbeEvents(){writeCustomLine("\(label)-event=\(e)",path:path)}
     }
     private func runCustomAutomatedProbe(surface:CustomTextKitInputSurface,path:String){
         writeCustomState("initial",surface:surface,path:path)
+        func utf16Location(of needle:String,upperBound:Bool=false)->Int?{
+            let visual = surface.probeState().visual
+            guard let range = visual.range(of:needle) else { return nil }
+            return visual.utf16.distance(from:visual.utf16.startIndex,to:upperBound ? range.upperBound : range.lowerBound)
+        }
         if let boldRange = surface.probeState().visual.range(of:"bold") {
             let visual = surface.probeState().visual
             let boldStart = visual.utf16.distance(from:visual.utf16.startIndex,to:boldRange.lowerBound)
@@ -622,6 +627,13 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             restoreIfChanged(before)
             writeCustomState("partial-end-strong-delete-undo",surface:surface,path:path)
 
+            surface.probeSetSelection(anchor:boldStart + 1,active:boldEnd - 1,backward:false)
+            writeCustomState("partial-inner-selection-before-reprojection",surface:surface,path:path)
+            surface.probeReprojectAtActive()
+            writeCustomState("partial-inner-selection-after-reprojection",surface:surface,path:path)
+            copyEvidence("partial-inner-reprojected")
+            surface.probeSetCaret(0)
+
             surface.probeSetSelection(anchor:max(0,boldStart - 2),active:min(visual.utf16.count,boldStart + 2),backward:false)
             writeCustomState("cross-hidden-selection",surface:surface,path:path)
             copyEvidence("cross-hidden")
@@ -630,6 +642,17 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             writeCustomState("cross-hidden-delete",surface:surface,path:path)
             restoreIfChanged(before)
             writeCustomState("cross-hidden-delete-undo",surface:surface,path:path)
+        }
+        for boundary in ["start","end"] {
+            guard let boldStart = utf16Location(of:"bold"), let boldEnd = utf16Location(of:"bold",upperBound:true) else { continue }
+            surface.probeSetCaret(boundary == "start" ? boldStart : boldEnd)
+            writeCustomState("strong-\(boundary)-boundary-caret",surface:surface,path:path)
+            surface.setMarkedText("z",selectedRange:surface.selectedRange(),replacementRange:surface.selectedRange())
+            writeCustomState("strong-\(boundary)-boundary-marked",surface:surface,path:path)
+            surface.insertText("中",replacementRange:surface.markedRange())
+            writeCustomState("strong-\(boundary)-boundary-commit",surface:surface,path:path)
+            surface.undo()
+            surface.probeSetCaret(0)
         }
         surface.probeSetCaret(53)
         surface.insertText("X",replacementRange:surface.selectedRange())
@@ -654,6 +677,9 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         surface.setMarkedText("",selectedRange:surface.selectedRange(),replacementRange:surface.markedRange())
         surface.insertText("1",replacementRange:surface.selectedRange())
         writeCustomState("cancel-post-input",surface:surface,path:path)
+        surface.setMarkedText("x",selectedRange:surface.selectedRange(),replacementRange:surface.selectedRange())
+        surface.insertText("中",replacementRange:NSRange(location:0,length:1))
+        writeCustomState("unsupported-replacement-reject",surface:surface,path:path)
         if let emoji = surface.probeState().visual.range(of:"😄") {
             let visual = surface.probeState().visual
             let emojiEnd = visual.utf16.distance(from:visual.utf16.startIndex,to:emoji.upperBound)
@@ -671,6 +697,49 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("backward-copy=\((surface.probeCopySelection() ?? "").debugDescription)",path:path)
         surface.probeDeleteSelection()
         writeCustomState("delete-selection",surface:surface,path:path)
+
+        if let emojiStart = utf16Location(of:"😄"), let emojiEnd = utf16Location(of:"😄",upperBound:true) {
+            surface.probeSetCaret(emojiEnd)
+            surface.probeDeleteBackward()
+            writeCustomState("emoji-backward-delete",surface:surface,path:path)
+            surface.undo()
+            if let emojiStartAgain = utf16Location(of:"😄") {
+                surface.probeSetCaret(emojiStartAgain)
+                surface.probeDeleteForward()
+                writeCustomState("emoji-forward-delete",surface:surface,path:path)
+                surface.undo()
+            }
+            _ = emojiStart
+        }
+
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        surface.probePaste("e\u{301}")
+        writeCustomState("paste-combining",surface:surface,path:path)
+        surface.setMarkedText("z",selectedRange:surface.selectedRange(),replacementRange:surface.selectedRange())
+        surface.setMarkedText("zh",selectedRange:surface.selectedRange(),replacementRange:surface.markedRange())
+        writeCustomState("combining-adjacent-marked",surface:surface,path:path)
+        surface.insertText("中",replacementRange:surface.markedRange())
+        writeCustomState("combining-adjacent-commit",surface:surface,path:path)
+
+        if let paragraph = utf16Location(of:"Paragraphext"), let hello = utf16Location(of:"hello") {
+            surface.probeSetSelection(anchor:paragraph+2,active:hello+2,backward:false)
+            writeCustomState("multiline-selection",surface:surface,path:path)
+            surface.copy(nil)
+            writeCustomLine("multiline-copy=\((NSPasteboard.general.string(forType:.string) ?? "").debugDescription)",path:path)
+            let before = surface.probeState().canonical
+            surface.probeDeleteBackward()
+            writeCustomState("multiline-delete-backspace",surface:surface,path:path)
+            if surface.probeState().canonical != before { surface.undo() }
+            writeCustomState("multiline-delete-undo",surface:surface,path:path)
+        }
+
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        surface.probePaste("\n" + (1...32).map{"line \($0)"}.joined(separator:"\n"))
+        writeCustomState("sizing-long-content",surface:surface,path:path)
+        let hit = surface.probeCharacterIndex(x:24,y:420)
+        writeCustomLine("sizing-hit-test x=24 y=420 index=\(hit) visualUTF16Length=\(surface.probeVisualUTF16Length()) scrolling=not-implemented",path:path)
+        surface.undo()
+        writeCustomState("sizing-long-content-undo",surface:surface,path:path)
         writeCustomLine("ui-probe=DONE",path:path)
         NSApp.terminate(nil)
     }

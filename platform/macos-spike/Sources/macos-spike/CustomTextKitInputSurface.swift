@@ -21,6 +21,8 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
     private var currentCaretCanonical = 0
     private var anchorUTF16 = 0
     private var activeUTF16 = 0
+    private var anchorCanonical: Int?
+    private var activeCanonical: Int?
     private var direction = "none"
     private var composition: CompositionState?
     private var markedText = ""
@@ -43,6 +45,42 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
 
     private func selectedVisualRange() -> NSRange {
         NSRange(location: min(anchorUTF16, activeUTF16), length: abs(activeUTF16 - anchorUTF16))
+    }
+
+    private func canonicalOffset(forVisualUTF16 index: Int) -> Int? {
+        guard let utf8 = try? utf8Offset(forUTF16Offset:index,in:visualText) else { return nil }
+        return try? core.canonicalOffset(forVisualOffset:utf8,caretUTF8Offset:currentCaretCanonical)
+    }
+
+    private func rememberSelectionCanonical() {
+        anchorCanonical = canonicalOffset(forVisualUTF16:anchorUTF16)
+        activeCanonical = canonicalOffset(forVisualUTF16:activeUTF16)
+    }
+
+    private func visualUTF16Offset(forCanonicalOffset canonical:Int)->Int?{
+        guard let visualUTF8 = try? core.visualOffset(forCanonicalOffset:canonical,caretUTF8Offset:currentCaretCanonical),
+              let utf16 = try? utf16Offset(forUTF8Offset:visualUTF8,in:visualText) else { return nil }
+        return min(utf16,visualText.utf16.count)
+    }
+
+    private func restoreSelectionFromCanonical() {
+        if let canonical = anchorCanonical, let visual = visualUTF16Offset(forCanonicalOffset:canonical) { anchorUTF16 = visual }
+        if let canonical = activeCanonical, let visual = visualUTF16Offset(forCanonicalOffset:canonical) { activeUTF16 = visual }
+        anchorUTF16 = min(anchorUTF16,visualText.utf16.count)
+        activeUTF16 = min(activeUTF16,visualText.utf16.count)
+    }
+
+    private func movedUTF16Index(_ index:Int,delta:Int)->Int{
+        var boundaries = [0]
+        var offset = 0
+        for character in visualText {
+            offset += String(character).utf16.count
+            boundaries.append(offset)
+        }
+        let current = boundaries.last(where:{ $0 <= index }) ?? 0
+        let position = boundaries.firstIndex(of:current) ?? 0
+        let next = max(0,min(boundaries.count-1,position+delta))
+        return boundaries[next]
     }
 
     private func canonicalRange(forVisualRange range: NSRange) throws -> (start: Int, end: Int) {
@@ -88,16 +126,24 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         currentCaretCanonical = caretUTF8
         let visual = core.projectedText(caretUTF8Offset: caretUTF8)
         applyNarrowVisual(visual, caretUTF8: caretUTF8)
+        restoreSelectionFromCanonical()
     }
 
     private func canonicalCaret() -> Int {
-        (try? core.canonicalOffset(forVisualOffset: (try? utf8Offset(forUTF16Offset: activeUTF16, in: visualText)) ?? 0, caretUTF8Offset: currentCaretCanonical)) ?? 0
+        do {
+            let utf8 = try utf8Offset(forUTF16Offset: activeUTF16, in: visualText)
+            return try core.canonicalOffset(forVisualOffset: utf8, caretUTF8Offset: currentCaretCanonical)
+        } catch {
+            probeEvents.append("custom-caret-conversion-error:\(error) active=\(activeUTF16) fallback=\(currentCaretCanonical)")
+            return currentCaretCanonical
+        }
     }
 
     private func syncSelectionToCaret(_ canonical: Int) {
         guard let visualUTF8 = try? core.visualOffset(forCanonicalOffset: canonical, caretUTF8Offset: canonical),
               let utf16 = try? utf16Offset(forUTF8Offset: visualUTF8, in: visualText) else { return }
         anchorUTF16 = utf16; activeUTF16 = utf16; direction = "none"
+        anchorCanonical = canonical; activeCanonical = canonical
     }
 
     private func editVisualRange(_ range: NSRange, replacement: String) {
@@ -115,19 +161,28 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
     override func draw(_ dirtyRect: NSRect) {
         NSColor.textBackgroundColor.setFill(); dirtyRect.fill()
         let origin = NSPoint(x:4,y:4)
-        layoutManager.drawGlyphs(forGlyphRange: layoutManager.glyphRange(for: textContainer), at: origin)
         let sel = selectedVisualRange()
         if sel.length > 0 {
-            NSColor.selectedTextBackgroundColor.withAlphaComponent(0.35).setFill(); localRect(forCharacterRange: sel).fill()
+            NSColor.systemBlue.withAlphaComponent(0.28).setFill()
+            for rect in selectionRects(forCharacterRange: sel) { rect.fill() }
         }
+        layoutManager.drawGlyphs(forGlyphRange: layoutManager.glyphRange(for: textContainer), at: origin)
         if !markedText.isEmpty {
+            let caret = caretRect(forCharacterIndex: activeUTF16)
             let attrs:[NSAttributedString.Key:Any]=[.font:NSFont.monospacedSystemFont(ofSize:13,weight:.regular),.underlineStyle:NSUnderlineStyle.single.rawValue,.foregroundColor:NSColor.systemBlue]
-            NSAttributedString(string:markedText,attributes:attrs).draw(at:NSPoint(x:8+CGFloat(activeUTF16)*4,y:26))
+            NSAttributedString(string:markedText,attributes:attrs).draw(at:NSPoint(x:caret.minX,y:caret.minY))
+        } else if sel.length == 0 {
+            NSColor.textColor.setFill()
+            caretRect(forCharacterIndex: activeUTF16).fill()
         }
     }
 
     override func keyDown(with event: NSEvent) {
         let shift = event.modifierFlags.contains(.shift)
+        if event.modifierFlags.contains(.command), let chars = event.charactersIgnoringModifiers?.lowercased() {
+            if chars == "c" { copy(nil); return }
+            if chars == "v" { paste(nil); return }
+        }
         switch event.keyCode {
         case 123: moveActive(-1, extend: shift, dir: "backward")
         case 124: moveActive(1, extend: shift, dir: "forward")
@@ -136,28 +191,42 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
             render(caretUTF8: end)
             syncSelectionToCaret(end)
             needsDisplay = true
-        case 51: editVisualRange(selectedVisualRange().length > 0 ? selectedVisualRange() : NSRange(location:max(0,activeUTF16-1),length:activeUTF16 == 0 ? 0 : 1), replacement:"")
+        case 51: deleteSelectionOrBackward()
+        case 117: deleteSelectionOrForward()
         default: interpretKeyEvents([event])
         }
     }
     private func moveActive(_ delta:Int,extend:Bool,dir:String) {
-        activeUTF16 = max(0,min(visualText.utf16.count,activeUTF16+delta))
+        activeUTF16 = movedUTF16Index(activeUTF16,delta:delta)
         if extend { direction = dir } else { anchorUTF16 = activeUTF16; direction = "none" }
+        rememberSelectionCanonical()
         let caret = canonicalCaret()
         render(caretUTF8:caret)
-        if extend {
-            anchorUTF16 = min(anchorUTF16,visualText.utf16.count)
-            activeUTF16 = min(activeUTF16,visualText.utf16.count)
-        } else {
-            syncSelectionToCaret(caret)
-        }
+        if !extend { syncSelectionToCaret(caret) }
         needsDisplay = true
+    }
+    private func deleteSelectionOrBackward() {
+        if selectedVisualRange().length > 0 {
+            editVisualRange(selectedVisualRange(),replacement:"")
+        } else if activeUTF16 > 0 {
+            let start = movedUTF16Index(activeUTF16,delta:-1)
+            editVisualRange(NSRange(location:start,length:activeUTF16-start),replacement:"")
+        }
+    }
+    private func deleteSelectionOrForward() {
+        if selectedVisualRange().length > 0 {
+            editVisualRange(selectedVisualRange(),replacement:"")
+        } else if activeUTF16 < visualText.utf16.count {
+            let end = movedUTF16Index(activeUTF16,delta:1)
+            editVisualRange(NSRange(location:activeUTF16,length:end-activeUTF16),replacement:"")
+        }
     }
     override func mouseDown(with event:NSEvent) {
         let point = convert(event.locationInWindow,from:nil)
         let idx = characterIndex(for: point)
         probeEvents.append("custom-mouse-down point=\(point.x),\(point.y) index=\(idx)")
         anchorUTF16=idx; activeUTF16=idx; direction="none"
+        rememberSelectionCanonical()
         let caret = canonicalCaret()
         render(caretUTF8: caret)
         syncSelectionToCaret(caret)
@@ -167,6 +236,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         let point = convert(event.locationInWindow,from:nil)
         activeUTF16=characterIndex(for:point)
         direction=activeUTF16<anchorUTF16 ? "backward-mouse" : "forward-mouse"
+        rememberSelectionCanonical()
         probeEvents.append("custom-mouse-drag point=\(point.x),\(point.y) index=\(activeUTF16) direction=\(direction)")
         needsDisplay=true
     }
@@ -178,6 +248,12 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         let text = (string as? NSAttributedString)?.string ?? (string as? String) ?? String(describing:string)
         probeEvents.append("custom-insert value=\(text.debugDescription)")
         if let comp = composition {
+            let expected = markedRange()
+            if replacementRange.location != NSNotFound && (replacementRange.location != expected.location || replacementRange.length != expected.length) {
+                probeEvents.append("custom-commit-rejected-unsupported-replacement \(replacementRange.location),\(replacementRange.length) expected=\(expected.location),\(expected.length)")
+                cancelComposition()
+                return
+            }
             do {
                 let inverse = try core.applyEdit(start:comp.canonicalStart,end:comp.canonicalEnd,replacement:text)
                 undoStack.append(inverse)
@@ -196,6 +272,11 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         if composition == nil {
             let r = replacementRange.location == NSNotFound ? selectedVisualRange() : replacementRange
             if let c = try? canonicalRange(forVisualRange:r) { composition=CompositionState(canonicalStart:c.start,canonicalEnd:c.end); probeEvents.append("custom-begin-marked \(c.start)-\(c.end)") }
+        } else if replacementRange.location != NSNotFound {
+            let expected = markedRange()
+            if replacementRange.location != expected.location || replacementRange.length != expected.length {
+                probeEvents.append("custom-marked-replacement-unsupported \(replacementRange.location),\(replacementRange.length) expected=\(expected.location),\(expected.length)")
+            }
         }
         markedText=text; needsDisplay=true
     }
@@ -215,8 +296,62 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         rect.origin.y += 4
         return rect
     }
+    private func selectionRects(forCharacterRange range:NSRange)->[NSRect]{
+        layoutManager.ensureLayout(for:textContainer)
+        let glyphRange = layoutManager.glyphRange(forCharacterRange:range,actualCharacterRange:nil)
+        var rects:[NSRect] = []
+        layoutManager.enumerateLineFragments(forGlyphRange:glyphRange) { lineRect, usedRect, container, lineGlyphRange, _ in
+            let intersection = NSIntersectionRange(lineGlyphRange,glyphRange)
+            guard intersection.length > 0 else { return }
+            var drawGlyphRange = intersection
+            let characterRange = self.layoutManager.characterRange(forGlyphRange:intersection,actualGlyphRange:nil)
+            var newlineOnly = false
+            if characterRange.length > 0 {
+                let lastCharacter = characterRange.location + characterRange.length - 1
+                if lastCharacter < self.storage.length, (self.storage.string as NSString).character(at:lastCharacter) == 10 {
+                    if intersection.length > 1 { drawGlyphRange.length -= 1 } else { newlineOnly = true }
+                }
+            }
+            var rect: NSRect
+            if newlineOnly {
+                rect = NSRect(x:usedRect.maxX,y:lineRect.origin.y,width:4,height:lineRect.height)
+            } else {
+                rect = self.layoutManager.boundingRect(forGlyphRange:drawGlyphRange,in:container)
+                rect.origin.y = lineRect.origin.y
+                rect.size.height = lineRect.size.height
+            }
+            rect.origin.x += 4
+            rect.origin.y += 4
+            rects.append(rect)
+        }
+        return rects
+    }
+    private func caretRect(forCharacterIndex index:Int)->NSRect{
+        layoutManager.ensureLayout(for:textContainer)
+        guard storage.length > 0, layoutManager.numberOfGlyphs > 0 else { return NSRect(x:4,y:4,width:2,height:16) }
+        let clamped = max(0,min(index,storage.length))
+        let glyphIndex:Int
+        let x:CGFloat
+        let rect:NSRect
+        if clamped == storage.length {
+            glyphIndex = max(0,layoutManager.numberOfGlyphs - 1)
+            rect = layoutManager.boundingRect(forGlyphRange:NSRange(location:glyphIndex,length:1),in:textContainer)
+            x = rect.maxX
+        } else {
+            glyphIndex = layoutManager.glyphIndexForCharacter(at:clamped)
+            rect = layoutManager.boundingRect(forGlyphRange:NSRange(location:glyphIndex,length:1),in:textContainer)
+            x = rect.minX
+        }
+        return NSRect(x:x+4,y:rect.minY+4,width:2,height:max(12,rect.height))
+    }
     func firstRect(forCharacterRange range:NSRange,actualRange:NSRangePointer?)->NSRect{
-        let local = localRect(forCharacterRange:range)
+        var local: NSRect
+        if hasMarkedText(), range.location == activeUTF16 {
+            local = caretRect(forCharacterIndex:range.location)
+            local.size.width = max(8,CGFloat(max(1,markedText.utf16.count))*8)
+        } else {
+            local = localRect(forCharacterRange:range)
+        }
         guard let window else { return local }
         return window.convertToScreen(convert(local,to:nil))
     }
@@ -226,29 +361,56 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
     }
     override func accessibilityValue()->Any?{storage.string}
     @objc func copy(_ sender:Any?){let r=selectedVisualRange(); if r.length>0 {NSPasteboard.general.clearContents(); NSPasteboard.general.setString((storage.string as NSString).substring(with:r),forType:.string)}}
+    @objc func paste(_ sender:Any?){
+        guard let text = NSPasteboard.general.string(forType:.string), !text.isEmpty else { return }
+        probeEvents.append("custom-paste value=\(text.debugDescription)")
+        editVisualRange(selectedVisualRange(),replacement:text)
+    }
     func undo(){guard let inv=undoStack.popLast() else{return}; _=try?core.applyEdit(start:inv.start,end:inv.end,replacement:inv.replacement); render(caretUTF8:inv.start); syncSelectionToCaret(inv.start)}
     func probeSetCaret(_ location: Int) {
         anchorUTF16 = max(0,min(visualText.utf16.count,location)); activeUTF16 = anchorUTF16; direction = "none"
+        rememberSelectionCanonical()
         let caret = canonicalCaret()
         render(caretUTF8: caret)
         syncSelectionToCaret(caret)
         needsDisplay = true
     }
     func probeExtendSelection(_ location: Int, backward: Bool) {
-        activeUTF16 = max(0,min(visualText.utf16.count,location)); direction = backward ? "backward" : "forward"; needsDisplay = true
+        activeUTF16 = max(0,min(visualText.utf16.count,location)); direction = backward ? "backward" : "forward"; rememberSelectionCanonical(); needsDisplay = true
     }
     func probeSetSelection(anchor: Int, active: Int, backward: Bool) {
         anchorUTF16 = max(0,min(visualText.utf16.count,anchor))
         activeUTF16 = max(0,min(visualText.utf16.count,active))
         direction = backward ? "backward" : "forward"
+        rememberSelectionCanonical()
         needsDisplay = true
     }
     func probeDeleteSelection() {
         editVisualRange(selectedVisualRange(), replacement: "")
     }
+    func probeReprojectAtActive() {
+        let caret = canonicalCaret()
+        render(caretUTF8:caret)
+        needsDisplay = true
+    }
+    func probeDeleteBackward() { deleteSelectionOrBackward() }
+    func probeDeleteForward() { deleteSelectionOrForward() }
+    func probePaste(_ text:String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text,forType:.string)
+        paste(nil)
+    }
+    func probeCharacterIndex(x:Int,y:Int)->Int{characterIndex(for:NSPoint(x:CGFloat(x),y:CGFloat(y)))}
+    func probeVisualUTF16Length()->Int{visualText.utf16.count}
     func probeCopySelection() -> String? {
         let r = selectedVisualRange(); guard r.length > 0 else { return nil }
         return (storage.string as NSString).substring(with:r)
+    }
+    func probeGeometryEvidence()->String{
+        let caret = caretRect(forCharacterIndex:activeUTF16)
+        let sel = selectedVisualRange()
+        let rects = sel.length > 0 ? selectionRects(forCharacterRange:sel).map{"[\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width)),\(Int($0.height))]"}.joined(separator:";") : "none"
+        return "caretRect=\(Int(caret.minX)),\(Int(caret.minY)),\(Int(caret.width)),\(Int(caret.height)) selectionRects=\(rects) markedAt=\(activeUTF16)"
     }
     func probeState()->CustomProbeState{CustomProbeState(canonical:core.serialize(),visual:visualText,anchor:anchorUTF16,active:activeUTF16,direction:direction,transactions:undoStack.count,marked:markedText)}
     func drainProbeEvents()->[String]{let e=probeEvents;probeEvents.removeAll();return e}
