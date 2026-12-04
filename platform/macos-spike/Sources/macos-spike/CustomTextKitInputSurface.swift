@@ -1661,6 +1661,28 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return "legacyText=\(escaped(legacyText)) shadowText=\(escaped(shadowText)) surface=\(escaped(visualText)) legacyStrong={\(strongSummary(legacySpans))} shadowStrong={\(strongSummary(shadowSpans))} shadowConstructs=\(shadowConstructs.count) surfaceEqualsLegacy=\(surfaceEqualsLegacy) accessibilityEqualsSurface=\(accessibilityEqualsSurface) surfaceBold=\(boldAttributed) rendererLayer=faithful-consumer accessibilityLayer=inherits-surface root=\(rootCause)"
     }
 
+    func probeProjectionSwitchPreflightEvidence(caretUTF8: Int?) -> String {
+        let canonicalBefore = core.serialize()
+        let legacyText = core.projectedText(caretUTF8Offset:caretUTF8)
+        let shadowText = core.shadowProjectedText(caretUTF8Offset:caretUTF8)
+        let legacySpans = core.projectionSpans(caretUTF8Offset:caretUTF8)
+        let shadowSpans = core.shadowProjectionSpans(caretUTF8Offset:caretUTF8)
+        let constructs = core.shadowInlineConstructs(caretUTF8Offset:caretUTF8)
+        let selectionBefore = captureSelectionSnapshot()
+        let snapshot = core.acquireShadowSnapshot(caretUTF8Offset:caretUTF8)
+        let snapshotBefore = core.shadowSnapshotProjectionSpanCount(snapshot)
+        let shadowRecomputed = core.shadowProjectionSpans(caretUTF8Offset:caretUTF8)
+        let snapshotAfter = core.shadowSnapshotProjectionSpanCount(snapshot)
+        core.releaseShadowSnapshot(snapshot)
+        let canonicalAfter = core.serialize()
+        let selectionAfter = captureSelectionSnapshot()
+        func strongCount(_ spans: [CoreSyntaxSpan]) -> Int { spans.filter { (1...3).contains($0.role) }.count }
+        let visualDelta = legacyText.utf8.count - shadowText.utf8.count
+        let coordinateImpact = legacyText != shadowText || legacySpans.count != shadowSpans.count
+        let selectionStable = selectionBefore.anchorCanonical == selectionAfter.anchorCanonical && selectionBefore.activeCanonical == selectionAfter.activeCanonical && selectionBefore.direction == selectionAfter.direction
+        return "legacyUTF8=\(legacyText.utf8.count) shadowUTF8=\(shadowText.utf8.count) hiddenByteDelta=\(visualDelta) legacySpans=\(legacySpans.count) shadowSpans=\(shadowSpans.count) shadowRecomputeSpans=\(shadowRecomputed.count) legacyStrong=\(strongCount(legacySpans)) shadowStrong=\(strongCount(shadowSpans)) constructs=\(constructs.count) coordinateImpact=\(coordinateImpact) canonicalStable=\(canonicalBefore == canonicalAfter) canonicalSelectionStable=\(selectionStable) snapshotBefore=\(snapshotBefore) snapshotAfter=\(snapshotAfter) snapshotModelEpochCovered=no snapshotModelEpochRequired=yes atomicCommit=visualText+attribution+canonicalVisualMapping+selection+geometry+accessibility lazy=relayout-only partialSwitchDanger=coordinate-attribution-accessibility-divergence"
+    }
+
     func probeShadowEnvelopeEvidence()->String{
         guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
         return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"

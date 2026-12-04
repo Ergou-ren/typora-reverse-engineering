@@ -2096,6 +2096,27 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         }
         assertProbe(!diagnosisFailure,"diagnosis-layer-matrix")
 
+        writeCustomLine("SCENARIO projection-switch-preflight-dry-run",path:path)
+        let preflightRows: [(String,String,Int?)] = [
+            ("root-strong-idle","**bold**",nil),
+            ("quote-lf-idle","> **a\n> b**",nil),
+            ("quote-lf-expanded","> **a\n> b**",4),
+            ("quote-crlf-expanded","> **a\r\n> b**",4),
+            ("quote-unicode-expanded","> **中\n> 文**",4),
+            ("nested-quote-expanded","> > **a\n> > b**",6),
+            ("list-lf-expanded","- **a\n  b**",4),
+            ("nested-list-excluded","- - **a\n  - b**",6)
+        ]
+        var preflightFailure = false
+        for (label,source,caret) in preflightRows {
+            assertProbe(surface.probeReset(source:source),"preflight-reset-\(label)")
+            if let caret { surface.probeSetCaret(caret) }
+            let evidence = surface.probeProjectionSwitchPreflightEvidence(caretUTF8:caret)
+            writeCustomLine("preflight \(label) \(evidence)",path:path)
+            if !evidence.contains("snapshotModelEpochRequired=yes") || !evidence.contains("atomicCommit=visualText+attribution+canonicalVisualMapping+selection+geometry+accessibility") || !evidence.contains("partialSwitchDanger=") { preflightFailure = true }
+        }
+        assertProbe(!preflightFailure,"preflight-atomic-inventory")
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),
