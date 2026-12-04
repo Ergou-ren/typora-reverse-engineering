@@ -262,6 +262,8 @@ private final class DisposableTextKitGateDelegate: NSObject, NSTextStorageDelega
 }
 
 private protocol VersionedReadFacade {
+    var probeEpoch: Int { get }
+    var probeTransitionState: String { get }
     func begin(before: String)
     func commit(after: String)
     func abort()
@@ -274,15 +276,21 @@ private final class FixtureReadFacade: VersionedReadFacade {
     private var active = false
     private var beforeText = ""
     private var committedText = "before"
-    func begin(before: String) { beforeText = before; active = true }
-    func commit(after: String) { committedText = after; active = false }
-    func abort() { active = false }
+    private var epoch = 0
+    private var transitionState = "idle"
+    var probeEpoch: Int { epoch }
+    var probeTransitionState: String { transitionState }
+    func begin(before: String) { beforeText = before; active = true; epoch += 1; transitionState = "preparing" }
+    func commit(after: String) { committedText = after; active = false; transitionState = "committed" }
+    func abort() { active = false; transitionState = "aborted" }
     func accessibilityRead() -> String { active ? "complete-before:\(beforeText)" : "complete-after:\(committedText)" }
     func hitRead() -> Int { active ? -1 : 0 }
     func layoutHeightRead() -> Int { active ? -1 : 1 }
 }
 
 private final class ViolatingReadFacade: VersionedReadFacade {
+    var probeEpoch: Int { -1 }
+    var probeTransitionState: String { "unknown" }
     func begin(before: String) {}
     func commit(after: String) {}
     func abort() {}
@@ -354,6 +362,8 @@ private final class FixtureReadShim {
     func accessibilityRead() -> String { delegatedCalls.append("accessibility"); return facade.accessibilityRead() }
     func hitRead() -> Int { delegatedCalls.append("hit"); return facade.hitRead() }
     func layoutHeightRead() -> Int { delegatedCalls.append("layout"); return facade.layoutHeightRead() }
+    var probeEpoch: Int { facade.probeEpoch }
+    var probeTransitionState: String { facade.probeTransitionState }
 }
 
 func probeFixtureReadShimDelegation() -> [String] {
@@ -729,14 +739,22 @@ func probeInquiryLoggingSchema() -> [String] {
 private final class DisposableRuntimeAccessibilityProxy: NSAccessibilityElement {
     private let shim: FixtureReadShim
     private var valid = true
+    private var inquiryDepth = 0
+    private(set) var eventLog: [String] = []
     init(shim: FixtureReadShim) { self.shim = shim }
     func invalidate() { valid = false }
-    override func accessibilityRole() -> NSAccessibility.Role? { valid ? .textArea : nil }
-    override func accessibilityValue() -> Any? { valid ? shim.accessibilityRead() : nil }
-    override func accessibilityChildren() -> [Any]? { [] }
-    override func accessibilityLabel() -> String? { valid ? "fixture-accessibility-proxy" : nil }
-    override func accessibilitySelectedText() -> String? { nil }
-    override func accessibilityPerformAction(_ action: NSAccessibility.Action) { }
+    private func record(entry: String,result: String) {
+        inquiryDepth += 1
+        let reentrant = inquiryDepth > 1
+        eventLog.append(encodeProbeEvent(ProbeEvent(seq:eventLog.count + 1,scenario:"fixture-instrumentation",provenance:.fixtureAPI,entry:entry,thread:Thread.isMainThread ? "main" : "nonmain",epoch:shim.probeEpoch,transitionState:shim.probeTransitionState,reentrant:reentrant,result:result,valueHash:probeValueHash(result),directRef:"false",platformOwned:false,notes:"direct-fixture-api")))
+        inquiryDepth -= 1
+    }
+    override func accessibilityRole() -> NSAccessibility.Role? { let result = valid ? "role" : "invalid"; record(entry:"role",result:result); return valid ? .textArea : nil }
+    override func accessibilityValue() -> Any? { let value = valid ? shim.accessibilityRead() : nil; record(entry:"value",result:value == nil ? "invalid" : "value"); return value }
+    override func accessibilityChildren() -> [Any]? { record(entry:"children",result:"empty"); return [] }
+    override func accessibilityLabel() -> String? { record(entry:"label",result:valid ? "static" : "invalid"); return valid ? "fixture-accessibility-proxy" : nil }
+    override func accessibilitySelectedText() -> String? { record(entry:"selectedText",result:"unsupported-fail-closed"); return nil }
+    override func accessibilityPerformAction(_ action: NSAccessibility.Action) { record(entry:"action",result:"unsupported-fail-closed") }
 }
 
 private final class DisposableRuntimeAccessibilityHostView: NSView {
@@ -751,9 +769,13 @@ private final class DisposableRuntimeAccessibilityHostView: NSView {
         attached = false
         proxy.invalidate()
     }
-    override func isAccessibilityElement() -> Bool { false }
-    override func accessibilityRole() -> NSAccessibility.Role? { .group }
-    override func accessibilityChildren() -> [Any]? { attached ? [proxy] : [] }
+    private(set) var hostEventLog: [String] = []
+    private func recordHost(entry: String,result: String) {
+        hostEventLog.append(encodeProbeEvent(ProbeEvent(seq:hostEventLog.count + 1,scenario:"fixture-instrumentation",provenance:.fixtureAPI,entry:entry,thread:Thread.isMainThread ? "main" : "nonmain",epoch:0,transitionState:"host-controlled",reentrant:false,result:result,valueHash:probeValueHash(result),directRef:"false",platformOwned:false,notes:"host-fixture-api")))
+    }
+    override func isAccessibilityElement() -> Bool { recordHost(entry:"isElement",result:"false"); return false }
+    override func accessibilityRole() -> NSAccessibility.Role? { recordHost(entry:"hostRole",result:"group"); return .group }
+    override func accessibilityChildren() -> [Any]? { recordHost(entry:"hostChildren",result:attached ? "proxy-only" : "empty"); return attached ? [proxy] : [] }
 }
 
 private enum RuntimeGraphReadPath: String {
@@ -799,6 +821,35 @@ func probeRuntimeFacingHostAdapterGraph() -> [String] {
         "row=hierarchy-controlled-access active=\(activeValue) postCommit=\(afterValue) exactlyOneProxyChild=\(hierarchyOK) pass=\(activeValue == "complete-before:before" && afterValue == "complete-after:after" && hierarchyOK)",
         "row=unsupported-and-negative-paths unsupportedSelectedTextNil=\(unsupportedOK) actionFailClosed=\(actionFailClosed) directViolation=\(directViolation) unownedViolation=\(unownedViolation) pass=\(unsupportedOK && actionFailClosed && directViolation && unownedViolation)",
         "row=teardown-stale-path childrenEmpty=\((host.accessibilityChildren() ?? []).isEmpty) valueInvalid=\(proxy.accessibilityValue() == nil) roleInvalid=\(proxy.accessibilityRole() == nil) pass=\(teardownOK) productionCallSites=0"
+    ]
+}
+#endif
+
+#if DEBUG
+func probeRuntimeInquiryInstrumentationControls() -> [String] {
+    let facade = FixtureReadFacade()
+    let shim = FixtureReadShim(facade:facade)
+    let proxy = DisposableRuntimeAccessibilityProxy(shim:shim)
+    let host = DisposableRuntimeAccessibilityHostView(proxy:proxy)
+    facade.begin(before:"before")
+    _ = proxy.accessibilityValue()
+    _ = host.accessibilityChildren()
+    let proxyEvents = proxy.eventLog.compactMap(parseProbeEvent)
+    let hostEvents = host.hostEventLog.compactMap(parseProbeEvent)
+    let fixtureAPIOnly = proxyEvents.allSatisfy { $0["provenance"] == "fixture-api" } && hostEvents.allSatisfy { $0["provenance"] == "fixture-api" } && !hostEvents.isEmpty
+    let hasRequiredRuntimeFields = proxyEvents.allSatisfy { $0["thread"] != nil && $0["epoch"] != nil && $0["transitionState"] != nil && $0["reentrant"] != nil && $0["directRef"] == "false" && $0["platformOwned"] == "false" }
+    let noRuntimeMislabel = proxyEvents.allSatisfy { $0["provenance"] != "runtime-caller" }
+    let unsupported = proxy.accessibilitySelectedText() == nil
+    proxy.accessibilityPerformAction(.press)
+    let actionLogged = proxy.eventLog.compactMap(parseProbeEvent).contains { $0["entry"] == "action" && $0["result"] == "unsupported-fail-closed" }
+    host.teardown()
+    _ = proxy.accessibilityValue()
+    let staleLogged = proxy.eventLog.compactMap(parseProbeEvent).contains { $0["entry"] == "value" && $0["result"] == "invalid" }
+    let unknownHardFail = classifyProbeProvenance(runtime:false,fixture:false,owned:true,directReference:nil,platformOwned:false) == .unknown
+    let directHardFail = classifyProbeProvenance(runtime:false,fixture:true,owned:true,directReference:true,platformOwned:false) == .direct
+    return [
+        "row=entrypoint-instrumentation proxyEvents=\(proxy.eventLog.count) fixtureAPIOnly=\(fixtureAPIOnly) requiredFields=\(hasRequiredRuntimeFields) noRuntimeMislabel=\(noRuntimeMislabel) pass=\(fixtureAPIOnly && hasRequiredRuntimeFields && noRuntimeMislabel)",
+        "row=negative-controls unsupported=\(unsupported) actionLogged=\(actionLogged) staleLogged=\(staleLogged) unknownHardFail=\(unknownHardFail) directHardFail=\(directHardFail) pass=\(unsupported && actionLogged && staleLogged && unknownHardFail && directHardFail) productionCallSites=0"
     ]
 }
 #endif

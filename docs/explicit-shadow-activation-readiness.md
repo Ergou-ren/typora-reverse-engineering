@@ -580,3 +580,7 @@ A narrow disposable host/proxy object graph now exists for controlled constructi
 ## Phase177 update — runtime inquiry probe execution prerequisites audit
 
 Audit verdict: controlled runtime inquiry probe execution is not yet justified. Matrix: `evidence/runtime-inquiry-probe-execution-prerequisites.md`. The object graph and logging schema exist, but entry-point instrumentation, independent runtime trigger provenance, negative controls, thread/reentrancy capture, and caching/invalidation observation are missing; direct fixture API invocation must not be mislabeled as runtime evidence. Conditional GO remains suspended.
+
+## Phase178 update — runtime inquiry instrumentation controls
+
+Host/proxy accessibility entry points now emit parseable fixture schema events; direct fixture API invocation is labeled `fixture-api` and never `runtime-caller`. Unsupported entries/actions and post-teardown stale access are logged fail-closed/invalid, while unknown/direct provenance classify as hard-fail. Matrix: `evidence/runtime-inquiry-instrumentation-matrix.md`. No real runtime inquiry loop has been executed; conditional GO remains suspended.
