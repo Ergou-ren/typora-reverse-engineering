@@ -573,6 +573,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     func insertText(_ string: Any, replacementRange: NSRange) {
         let text = (string as? NSAttributedString)?.string ?? (string as? String) ?? String(describing:string)
         probeEvents.append("custom-insert value=\(text.debugDescription)")
+        probeEvents.append("custom-insert-input replacement=\(replacementRange.location),\(replacementRange.length) selected=\(selectedRange().location),\(selectedRange().length) markedRange=\(markedRange().location),\(markedRange().length)")
         if let comp = composition {
             let classification = classifyMarkedReplacementRange(replacementRange,composition:comp)
             let accepted = replacementRange.location == NSNotFound || classification == "virtual-marked" || classification == "initial-document"
@@ -607,6 +608,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         let text = (string as? NSAttributedString)?.string ?? (string as? String) ?? String(describing:string)
         probeEvents.append("custom-set-marked value=\(text.debugDescription) replacement=\(replacementRange.location),\(replacementRange.length)")
+        probeEvents.append("custom-set-marked-input replacement=\(replacementRange.location),\(replacementRange.length) selected=\(self.selectedRange().location),\(self.selectedRange().length) selectedInMarked=\(selectedRange.location),\(selectedRange.length) markedRange=\(markedRange().location),\(markedRange().length)")
         if text.isEmpty { cancelComposition(); return }
         if composition == nil {
             let r = replacementRange.location == NSNotFound ? selectedVisualRange() : replacementRange
