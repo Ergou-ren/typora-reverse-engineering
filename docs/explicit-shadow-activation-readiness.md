@@ -680,3 +680,7 @@ OS-level independent observation design is frozen: `evidence/os-level-independen
 ## Phase201 update — runtime cache observation fixture
 
 Runtime-facing fixture cache lifecycle markers now feed the cache/invalidation comparator through redacted immutable artifacts. Matrix: `evidence/runtime-cache-observation-matrix.md`. Evidence remains fixture/comparator evidence, not OS-level proof or real AppKit cache proof. Positive value inquiry remains no-go; conditional GO remains suspended.
+
+## Phase202 update — runtime async observation fixture
+
+Runtime fixture async lifecycle markers now feed the async ordering comparator through immutable artifacts. Matrix: `evidence/runtime-async-observation-matrix.md`. Evidence remains fixture/comparator evidence, not OS-level proof or real AppKit async proof. Positive value inquiry remains no-go; conditional GO remains suspended.

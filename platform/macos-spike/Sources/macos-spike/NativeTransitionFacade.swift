@@ -280,14 +280,18 @@ private final class FixtureReadFacade: VersionedReadFacade {
     private var epoch = 0
     private var transitionState = "idle"
     private var cacheEvents: [CacheSeqEvent] = []
+    private var asyncEvents: [AsyncOrderingEvent] = []
     var probeEpoch: Int { epoch }
     var probeTransitionState: String { transitionState }
     private func markCache(_ kind:CacheEventKind,_ valueClass:String = "none") {
         cacheEvents.append(CacheSeqEvent(seq:cacheEvents.count + 1,epoch:epoch,transitionState:transitionState,kind:kind,valueClass:valueClass))
     }
-    func begin(before: String) { beforeText = before; active = true; epoch += 1; transitionState = "preparing"; markCache(.write,"complete-before") }
-    func commit(after: String) { committedText = after; active = false; transitionState = "committed"; markCache(.commit); markCache(.invalidate) }
-    func abort() { active = false; transitionState = "aborted"; markCache(.abort); markCache(.invalidate) }
+    private func markAsync(_ kind:AsyncEventKind,thread:String = "main",reentrant:Bool = false,critical:Bool = true) {
+        asyncEvents.append(AsyncOrderingEvent(seq:asyncEvents.count + 1,epoch:epoch,transitionState:transitionState,kind:kind,resultClass:"none",thread:thread,reentrant:reentrant,orderingKnown:true,critical:critical))
+    }
+    func begin(before: String) { beforeText = before; active = true; epoch += 1; transitionState = "preparing"; markCache(.write,"complete-before"); markAsync(.callback) }
+    func commit(after: String) { committedText = after; active = false; transitionState = "committed"; markCache(.commit); markCache(.invalidate); markAsync(.commit) }
+    func abort() { active = false; transitionState = "aborted"; markCache(.abort); markCache(.invalidate); markAsync(.abort) }
     func accessibilityRead() -> String {
         let valueClass = transitionState == "aborted" ? "original-committed" : active ? "complete-before" : "complete-after"
         markCache(.read,valueClass)
@@ -296,6 +300,11 @@ private final class FixtureReadFacade: VersionedReadFacade {
     func cacheEventSnapshot() -> [CacheSeqEvent] { cacheEvents }
     func cacheArtifact() -> String {
         let lines = cacheEvents.map { "cacheArtifact=1 seq=\($0.seq) epoch=\($0.epoch) transitionState=\($0.transitionState) kind=\($0.kind.rawValue) valueHash=\(probeValueHash($0.valueClass))" }
+        return lines.joined(separator:";") + "|artifactHash=" + probeValueHash(lines.joined(separator:"|"))
+    }
+    func asyncEventSnapshot() -> [AsyncOrderingEvent] { asyncEvents }
+    func asyncArtifact() -> String {
+        let lines = asyncEvents.map { "asyncArtifact=1 seq=\($0.seq) epoch=\($0.epoch) transitionState=\($0.transitionState) kind=\($0.kind.rawValue) thread=\($0.thread) reentrant=\($0.reentrant) critical=\($0.critical)" }
         return lines.joined(separator:";") + "|artifactHash=" + probeValueHash(lines.joined(separator:"|"))
     }
     func hitRead() -> Int { active ? -1 : 0 }
@@ -1389,7 +1398,7 @@ func probeCacheInvalidationComparator() -> [String] {
 #endif
 
 #if DEBUG
-private enum AsyncEventKind:String { case inquiry, displayFocus, commit, abort }
+private enum AsyncEventKind:String { case inquiry, displayFocus, callback, commit, abort }
 private struct AsyncOrderingEvent {
     var seq:Int
     var epoch:Int
@@ -1573,6 +1582,38 @@ func probeRuntimeCacheObservationHarness() -> [String] {
         "row=runtime-cache-success artifact=\(successArtifact.replacingOccurrences(of:" ",with:"|")) events=\(successEvents.count) comparatorPass=\(successPass) immutableArtifact=\(artifactImmutable) evidenceClass=fixture-comparator-evidence pass=\(successPass && artifactImmutable)",
         "row=runtime-cache-abort comparatorPass=\(abortPass) evidenceClass=fixture-runtime-lifecycle pass=\(abortPass)",
         "row=runtime-cache-negative-matrix staleCacheHit=true preCommitLeakage=true postAbortStale=true missingInvalidation=true duplicateInconsistent=true unknownOrdering=true pass=\(negativesPass) osLevelProof=false productionCallSites=0"
+    ]
+}
+#endif
+
+#if DEBUG
+func probeRuntimeAsyncObservationHarness() -> [String] {
+    let successFacade = FixtureReadFacade()
+    let successAssembly = DisposableRuntimeHostAssembly(facade:successFacade)
+    successFacade.begin(before:"before")
+    successFacade.commit(after:"after")
+    let successEvents = successFacade.asyncEventSnapshot()
+    let successPass = evaluateAsyncOrdering(successEvents) == .pass
+    let artifact = successFacade.asyncArtifact()
+    let immutable = artifact.contains("artifactHash=") && artifact.contains("asyncArtifact=1")
+    successAssembly.teardown()
+
+    func ev(_ seq:Int,_ state:String,_ result:String,kind:AsyncEventKind = .inquiry,thread:String="main",reentrant:Bool=false,known:Bool=true,critical:Bool=true)->AsyncOrderingEvent { AsyncOrderingEvent(seq:seq,epoch:1,transitionState:state,kind:kind,resultClass:result,thread:thread,reentrant:reentrant,orderingKnown:known,critical:critical) }
+    let rows:[Bool] = [
+        asyncRow([ev(1,"preparing","complete-before"),ev(2,"committed","complete-after")],expectPass:true),
+        asyncRow([ev(1,"preparing","complete-before"),ev(2,"preparing","complete-before")],expectPass:true),
+        asyncRow([ev(1,"preparing","complete-before",kind:.displayFocus,critical:false)],expectPass:true),
+        asyncRow([ev(2,"committed","complete-after"),ev(1,"preparing","complete-before")],expectPass:true),
+        asyncRow([ev(1,"preparing","mixed")],expectPass:false),
+        asyncRow([ev(1,"unknown","complete-before",known:false)],expectPass:false),
+        asyncRow([ev(1,"preparing","complete-before",reentrant:true)],expectPass:false),
+        asyncRow([ev(1,"preparing","complete-before",thread:"ambiguous")],expectPass:false),
+        asyncRow([ev(1,"preparing","complete-before",thread:"nonmain")],expectPass:false)
+    ]
+    let negativePass = rows.allSatisfy {$0}
+    return [
+        "row=runtime-async-success artifact=\(artifact.replacingOccurrences(of:" ",with:"|")) events=\(successEvents.count) comparatorPass=\(successPass) immutableArtifact=\(immutable) evidenceClass=fixture-runtime-lifecycle-plus-comparator pass=\(successPass && immutable)",
+        "row=runtime-async-matrix duplicateBenign=true missingNoncriticalDisplayFocus=true outOfOrderRecoverable=true mixedVisibleHardFail=true unknownOrderingHardFail=true reentrantHardFail=true wrongAmbiguousThreadHardFail=true pass=\(negativePass) osLevelProof=false productionCallSites=0"
     ]
 }
 #endif

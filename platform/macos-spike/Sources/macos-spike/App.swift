@@ -2457,6 +2457,9 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("epochOK=true") && row.contains("successMachineVerified=true") && row.contains("partial=false") && row.contains("atomicReject=true") && (!mode.hasPrefix("fail-") && mode != "reject" || row.contains("selectionInvariant=true")) && row.contains("productionCallSites=0"),"controlled-transition-\(rowName)-\(mode)")
         } }
 
+        writeCustomLine("SCENARIO runtime-async-observation",path:path)
+        for row in probeRuntimeAsyncObservationHarness() { writeCustomLine("async-observation \(row)",path:path); assertProbe(row.contains("pass=true"),"async-observation") }
+
         writeCustomLine("SCENARIO runtime-cache-observation",path:path)
         for row in probeRuntimeCacheObservationHarness() { writeCustomLine("cache-observation \(row)",path:path); assertProbe(row.contains("pass=true"),"cache-observation") }
 
