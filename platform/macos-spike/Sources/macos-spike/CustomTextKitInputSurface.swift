@@ -20,7 +20,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         let initialVisualLengthUTF16: Int
     }
 
-    let core: CoreDocument
+    private var core: CoreDocument
     private let storage = NSTextStorage()
     private let layoutManager = NSLayoutManager()
     private let textContainer = NSTextContainer(size: NSSize(width: 712, height: CGFloat.greatestFiniteMagnitude))
@@ -660,6 +660,21 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         let sel = selectedVisualRange()
         let rects = sel.length > 0 ? selectionRects(forCharacterRange:sel).map{"[\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width)),\(Int($0.height))]"}.joined(separator:";") : "none"
         return "caretRect=\(Int(caret.minX)),\(Int(caret.minY)),\(Int(caret.width)),\(Int(caret.height)) selectionRects=\(rects) markedAt=\(activeUTF16) \(probeViewportEvidence())"
+    }
+    func probeReset(source:String)->Bool{
+        guard let fresh = try? CoreDocument(source:source) else { return false }
+        core = fresh
+        surfaceUndoManager.removeAllActions()
+        coreTransactionCount = 0
+        composition = nil
+        markedText = ""
+        anchorUTF16 = 0; activeUTF16 = 0; direction = "none"
+        anchorCanonical = nil; activeCanonical = nil
+        render(caretUTF8:0)
+        syncSelectionToCaret(0)
+        probeEvents.removeAll()
+        probeEvents.append("custom-fixture-reset")
+        return true
     }
     func probeState()->CustomProbeState{CustomProbeState(canonical:core.serialize(),visual:visualText,anchor:anchorUTF16,active:activeUTF16,direction:direction,transactions:coreTransactionCount,marked:markedText)}
     func probeAccessibilityEvidence()->String{

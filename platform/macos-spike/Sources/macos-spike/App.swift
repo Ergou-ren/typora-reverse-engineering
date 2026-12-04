@@ -615,6 +615,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             writeCustomLine("accessibility-after-replace \(surface.probeAccessibilityEvidence())",path:path)
             surface.undo()
         }
+        resetIMEFixture("ime-cross-hidden")
         surface.probeSetCaret(0)
         if let boldRange = surface.probeState().visual.range(of:"bold") {
             let visual = surface.probeState().visual
@@ -634,6 +635,11 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             let visual = surface.probeState().visual
             guard let range = visual.range(of:needle) else { return nil }
             return visual.utf16.distance(from:visual.utf16.startIndex,to:upperBound ? range.upperBound : range.lowerBound)
+        }
+        func resetIMEFixture(_ label:String) {
+            let ok = surface.probeReset(source:spikeInitialDocument)
+            let state = surface.probeState()
+            writeCustomLine("\(label)-baseline-reset ok=\(ok) canonicalMatches=\(state.canonical == spikeInitialDocument) visualHasIdleHidden=\(!state.visual.contains("**") && !state.visual.contains("(dest)"))",path:path)
         }
         if let boldRange = surface.probeState().visual.range(of:"bold") {
             let visual = surface.probeState().visual
@@ -834,6 +840,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         surface.insertText("中",replacementRange:NSRange(location:0,length:1))
         writeCustomState("unsupported-replacement-reject",surface:surface,path:path)
 
+        resetIMEFixture("ime-notfound")
         surface.probeSetCaret(surface.probeVisualUTF16Length())
         surface.setMarkedText("n",selectedRange:surface.selectedRange(),replacementRange:NSRange(location:NSNotFound,length:0))
         surface.setMarkedText("ni",selectedRange:surface.selectedRange(),replacementRange:NSRange(location:NSNotFound,length:0))
@@ -842,6 +849,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomState("ime-notfound-commit",surface:surface,path:path)
         surface.undo()
 
+        resetIMEFixture("ime-virtual")
         surface.probeSetCaret(surface.probeVisualUTF16Length())
         surface.setMarkedText("n",selectedRange:surface.selectedRange(),replacementRange:NSRange(location:NSNotFound,length:0))
         let virtualUpdateRange = surface.markedRange()
@@ -851,6 +859,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomState("ime-virtual-commit",surface:surface,path:path)
         surface.undo()
 
+        resetIMEFixture("ime-document-replacement")
         let replaceEnd = surface.probeVisualUTF16Length()
         surface.probeSetSelection(anchor:replaceEnd-1,active:replaceEnd,backward:false)
         let documentReplacementRange = surface.selectedRange()
@@ -860,6 +869,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomState("ime-document-replacement-commit",surface:surface,path:path)
         surface.undo()
 
+        resetIMEFixture("ime-outside")
         surface.probeSetCaret(surface.probeVisualUTF16Length())
         surface.setMarkedText("n",selectedRange:surface.selectedRange(),replacementRange:NSRange(location:NSNotFound,length:0))
         surface.setMarkedText("bad",selectedRange:surface.selectedRange(),replacementRange:NSRange(location:0,length:1))
@@ -868,14 +878,6 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomState("ime-outside-commit-after-reject",surface:surface,path:path)
         surface.undo()
 
-        if let boldRange = surface.probeState().visual.range(of:"bold") {
-            let visual = surface.probeState().visual
-            let boldStart = visual.utf16.distance(from:visual.utf16.startIndex,to:boldRange.lowerBound)
-            surface.probeSetSelection(anchor:max(0,boldStart-1),active:boldStart+2,backward:false)
-            let crossRange = surface.selectedRange()
-            surface.setMarkedText("x",selectedRange:surface.selectedRange(),replacementRange:crossRange)
-            writeCustomState("ime-cross-hidden-begin-reject",surface:surface,path:path)
-        }
         if let emoji = surface.probeState().visual.range(of:"😄") {
             let visual = surface.probeState().visual
             let emojiEnd = visual.utf16.distance(from:visual.utf16.startIndex,to:emoji.upperBound)
