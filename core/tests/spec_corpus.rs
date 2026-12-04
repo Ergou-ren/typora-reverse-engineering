@@ -183,6 +183,8 @@ fn projection_spans_cover_canonical_source_exactly() {
         "container-list-continuation.md",
         "container-quote-continuation.md",
         "container-mixed.md",
+        "container-ordered-list.md",
+        "container-ordered-unordered-mixed.md",
     ] {
         let document = assert_roundtrip(name);
         let projection = project_document(&document);
@@ -1117,4 +1119,148 @@ fn quote_marker_partial_deletion_rescans_and_inverse_restores() {
     apply_edit(&mut document, &transaction.inverse).unwrap();
     assert_eq!(document.source(), "> quote\n");
     assert_eq!(document.blocks()[0].kind, BlockKind::Quote);
+}
+
+#[test]
+fn ordered_list_container_state_handles_nested_sibling_blank_and_termination() {
+    let document = assert_roundtrip("container-ordered-list.md");
+    let ordered_depths: Vec<usize> = document
+        .blocks()
+        .iter()
+        .filter(|block| block.kind == BlockKind::OrderedListItem)
+        .map(|block| block.depth)
+        .collect();
+    assert_eq!(ordered_depths, vec![0, 1, 0, 0]);
+    assert!(document
+        .blocks()
+        .iter()
+        .any(|block| block.kind == BlockKind::Paragraph && block.depth == 0));
+    assert_eq!(document.blocks().last().unwrap().kind, BlockKind::Paragraph);
+    assert!(document.containers().iter().any(|container| {
+        container.kind == typora_core::ContainerKind::OrderedList
+            && container.depth == 0
+            && container.line_start == 0
+            && container.line_end == 5
+    }));
+    assert!(document.containers().iter().any(|container| {
+        container.kind == typora_core::ContainerKind::OrderedList
+            && container.depth == 1
+            && container.line_start == 1
+            && container.line_end == 1
+    }));
+}
+
+#[test]
+fn ordered_marker_grammar_is_positive_decimal_dot_and_rootless_indent_stays_code() {
+    for source in ["01. bad\n", "1) bad\n", "0. bad\n", "-1. bad\n"] {
+        let document = parse_document(source);
+        assert_eq!(
+            document.blocks()[0].kind,
+            BlockKind::Paragraph,
+            "{source:?}"
+        );
+    }
+    let rootless = parse_document("    1. item\n");
+    assert_eq!(rootless.blocks()[0].kind, BlockKind::IndentedCode);
+}
+
+#[test]
+fn ordered_and_unordered_lists_mix_by_explicit_nesting_not_fake_chains() {
+    let document = assert_roundtrip("container-ordered-unordered-mixed.md");
+    let kinds: Vec<BlockKind> = document
+        .blocks()
+        .iter()
+        .map(|block| block.kind.clone())
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![
+            BlockKind::UnorderedListItem,
+            BlockKind::OrderedListItem,
+            BlockKind::UnorderedListItem,
+            BlockKind::OrderedListItem,
+            BlockKind::UnorderedListItem,
+            BlockKind::OrderedListItem,
+            BlockKind::UnorderedListItem,
+            BlockKind::OrderedListItem,
+        ]
+    );
+    assert_eq!(document.blocks()[1].depth, 1);
+    assert_eq!(document.blocks()[4].depth, 1);
+    assert!(document.containers().iter().any(|container| {
+        container.kind == typora_core::ContainerKind::OrderedList && container.depth == 1
+    }));
+    assert!(document.containers().iter().any(|container| {
+        container.kind == typora_core::ContainerKind::UnorderedList && container.depth == 1
+    }));
+}
+
+#[test]
+fn ordered_continuation_indent_uses_marker_width() {
+    let narrow = parse_document("1. a\n   continuation\n");
+    assert_eq!(narrow.blocks()[1].kind, BlockKind::Paragraph);
+    assert_eq!(narrow.blocks()[1].depth, 0);
+
+    let wide = parse_document("12. a\n    continuation\n");
+    assert_eq!(wide.blocks()[1].kind, BlockKind::Paragraph);
+    assert_eq!(wide.blocks()[1].depth, 0);
+
+    let under_indented = parse_document("12. a\n   not continuation\n");
+    assert_eq!(under_indented.blocks()[1].kind, BlockKind::Paragraph);
+    assert!(under_indented.containers().iter().all(|container| {
+        container.kind == typora_core::ContainerKind::OrderedList && container.line_end == 0
+    }));
+}
+
+#[test]
+fn ordered_marker_is_visible_block_marker_and_partial_deletion_inverse_is_exact() {
+    let mut document = parse_document("1. item\n");
+    let projection = project_document(&document);
+    let marker = projection
+        .spans
+        .iter()
+        .find(|span| span.role == ProjectionRole::BlockMarker)
+        .unwrap();
+    assert_eq!(
+        &document.source()[marker.canonical_start..marker.canonical_end],
+        "1. "
+    );
+    assert_eq!(marker.visibility, ProjectionVisibility::Visible);
+    assert!(projection.visual_text.starts_with("1. item"));
+
+    let transaction = apply_edit(&mut document, &Edit::delete(1, 2)).unwrap();
+    assert_eq!(document.source(), "1 item\n");
+    assert_eq!(document.blocks()[0].kind, BlockKind::Paragraph);
+    apply_edit(&mut document, &transaction.inverse).unwrap();
+    assert_eq!(document.source(), "1. item\n");
+    assert_eq!(document.blocks()[0].kind, BlockKind::OrderedListItem);
+}
+
+#[test]
+fn ordered_scanner_preserves_numbers_without_auto_renumbering() {
+    let mut document = parse_document("1. one\n2. two\n");
+    apply_edit(&mut document, &Edit::delete(0, "1. one\n".len())).unwrap();
+    assert_eq!(document.source(), "2. two\n");
+    assert_eq!(document.blocks()[0].kind, BlockKind::OrderedListItem);
+}
+
+#[test]
+fn ordered_list_participates_in_minimal_quote_mixed_prefixes() {
+    let list_in_quote = parse_document("> 1. item\n");
+    assert_eq!(list_in_quote.blocks()[0].kind, BlockKind::OrderedListItem);
+    assert!(list_in_quote.containers().iter().any(|container| {
+        container.kind == typora_core::ContainerKind::Quote && container.depth == 0
+    }));
+    assert!(list_in_quote.containers().iter().any(|container| {
+        container.kind == typora_core::ContainerKind::OrderedList && container.depth == 0
+    }));
+
+    let quote_in_list = parse_document("1. > quote\n");
+    assert_eq!(quote_in_list.blocks()[0].kind, BlockKind::Quote);
+    assert!(quote_in_list.containers().iter().any(|container| {
+        container.kind == typora_core::ContainerKind::OrderedList && container.depth == 0
+    }));
+    assert!(quote_in_list.containers().iter().any(|container| {
+        container.kind == typora_core::ContainerKind::Quote && container.depth == 0
+    }));
 }

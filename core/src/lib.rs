@@ -5,6 +5,7 @@ pub enum BlockKind {
     Paragraph,
     AtxHeading { level: usize },
     UnorderedListItem,
+    OrderedListItem,
     Quote,
     FencedCode { marker: char },
     MathBlock,
@@ -16,6 +17,7 @@ pub enum BlockKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContainerKind {
     UnorderedList,
+    OrderedList,
     Quote,
 }
 
@@ -261,19 +263,56 @@ fn atx_heading_parts(text: &str) -> Option<AtxParts> {
     })
 }
 
-fn list_marker(text: &str) -> Option<(usize, usize)> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ListMarker {
+    kind: ContainerKind,
+    spaces: usize,
+    prefix_len: usize,
+}
+
+impl ListMarker {
+    fn frame(self) -> ListFrame {
+        ListFrame {
+            kind: self.kind,
+            indent: self.spaces,
+            continuation_indent: self.prefix_len,
+        }
+    }
+}
+
+fn list_marker(text: &str) -> Option<ListMarker> {
     let bytes = text.as_bytes();
     let spaces = bytes.iter().take_while(|byte| **byte == b' ').count();
     if spaces >= bytes.len() {
         return None;
     }
-    if !matches!(bytes[spaces], b'-' | b'+' | b'*') {
+    if matches!(bytes[spaces], b'-' | b'+' | b'*')
+        && matches!(bytes.get(spaces + 1), Some(b' ' | b'\t'))
+    {
+        return Some(ListMarker {
+            kind: ContainerKind::UnorderedList,
+            spaces,
+            prefix_len: spaces + 2,
+        });
+    }
+
+    let mut pos = spaces;
+    let digits_start = pos;
+    while pos < bytes.len() && bytes[pos].is_ascii_digit() && pos - digits_start < 10 {
+        pos += 1;
+    }
+    let digits_len = pos - digits_start;
+    if digits_len == 0 || digits_len > 9 || bytes[digits_start] == b'0' {
         return None;
     }
-    if !matches!(bytes.get(spaces + 1), Some(b' ' | b'\t')) {
+    if bytes.get(pos) != Some(&b'.') || !matches!(bytes.get(pos + 1), Some(b' ' | b'\t')) {
         return None;
     }
-    Some((spaces, spaces + 2))
+    Some(ListMarker {
+        kind: ContainerKind::OrderedList,
+        spaces,
+        prefix_len: pos + 2,
+    })
 }
 
 type QuotePrefix = (usize, Vec<(usize, usize)>, usize);
@@ -347,9 +386,16 @@ fn finish_containers(active: &mut Vec<ContainerBlock>, finished: &mut Vec<Contai
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ListFrame {
+    kind: ContainerKind,
+    indent: usize,
+    continuation_indent: usize,
+}
+
 #[derive(Clone, Debug, Default)]
 struct ContainerScanState {
-    list_indents: Vec<usize>,
+    list_frames: Vec<ListFrame>,
     list_open: bool,
     list_continuation_blocked: bool,
     quote_depth: Option<usize>,
@@ -357,7 +403,7 @@ struct ContainerScanState {
 
 impl ContainerScanState {
     fn clear_list(&mut self) {
-        self.list_indents.clear();
+        self.list_frames.clear();
         self.list_open = false;
         self.list_continuation_blocked = false;
     }
@@ -368,41 +414,41 @@ impl ContainerScanState {
     }
 
     fn list_chain(&self, depth: usize) -> Vec<(ContainerKind, usize)> {
-        container_chain(ContainerKind::UnorderedList, depth)
+        list_frames_chain(&self.list_frames, depth)
     }
 }
 
-fn resolve_list_depth(spaces: usize, indents: &[usize]) -> Option<usize> {
-    if indents.is_empty() {
+fn list_frames_chain(frames: &[ListFrame], depth: usize) -> Vec<(ContainerKind, usize)> {
+    frames
+        .iter()
+        .take(depth + 1)
+        .enumerate()
+        .map(|(index, frame)| (frame.kind, index))
+        .collect()
+}
+
+fn resolve_list_depth(spaces: usize, frames: &[ListFrame]) -> Option<usize> {
+    if frames.is_empty() {
         return (spaces <= 3).then_some(0);
     }
-    if let Some(existing) = indents.iter().position(|indent| *indent == spaces) {
+    if let Some(existing) = frames.iter().position(|frame| frame.indent == spaces) {
         return Some(existing);
     }
-    let last = *indents.last().expect("nonempty list indents");
-    if spaces > last {
-        // Narrow subset: a nested item may deepen exactly one chain level. The
-        // upper bound prevents deeply indented list-shaped text from becoming a fake item.
-        return (spaces <= last + 5).then_some(indents.len());
-    }
-    if let Some(lower) = indents.iter().rposition(|indent| *indent < spaces) {
-        return Some(lower);
+    let last = *frames.last().expect("nonempty list frames");
+    if spaces > last.indent {
+        // Narrow subset: indentation in the marker-width content column may
+        // deepen exactly one chain level. Four additional spaces are treated
+        // as continuation/code-shaped text rather than a fabricated item.
+        return (spaces >= last.continuation_indent && spaces < last.continuation_indent + 4)
+            .then_some(frames.len());
     }
     (spaces <= 3).then_some(0)
 }
 
-fn assign_list_depth(spaces: usize, indents: &mut Vec<usize>) -> Option<usize> {
-    let depth = resolve_list_depth(spaces, indents)?;
-    if indents.is_empty() {
-        indents.push(spaces);
-    } else if indents.get(depth) == Some(&spaces) {
-        indents.truncate(depth + 1);
-    } else if depth == indents.len() {
-        indents.push(spaces);
-    } else {
-        indents.truncate(depth);
-        indents.push(spaces);
-    }
+fn assign_list_depth(marker: ListMarker, frames: &mut Vec<ListFrame>) -> Option<usize> {
+    let depth = resolve_list_depth(marker.spaces, frames)?;
+    frames.truncate(depth);
+    frames.push(marker.frame());
     Some(depth)
 }
 
@@ -421,21 +467,24 @@ fn list_chain_after_blank(
     }
     let line = source_lines.get(next)?;
     let text = line.text(source);
-    if let Some((spaces, _)) = list_marker(text) {
-        let probe = resolve_list_depth(spaces, &state.list_indents);
-        if let Some(depth) = probe {
-            return Some(container_chain(ContainerKind::UnorderedList, depth));
+    if let Some(marker) = list_marker(text) {
+        if let Some(depth) = resolve_list_depth(marker.spaces, &state.list_frames) {
+            let mut frames = state.list_frames.clone();
+            frames.truncate(depth);
+            frames.push(marker.frame());
+            return Some(list_frames_chain(&frames, depth));
         }
     }
     let spaces = text.bytes().take_while(|byte| *byte == b' ').count();
-    let continuation_indent = state.list_indents.last().map(|indent| indent + 2)?;
-    (spaces >= continuation_indent).then(|| state.list_chain(state.list_indents.len() - 1))
+    let continuation_indent = state.list_frames.last()?.continuation_indent;
+    (spaces >= continuation_indent).then(|| state.list_chain(state.list_frames.len() - 1))
 }
 
 struct MixedPrefix {
     chain: Vec<(ContainerKind, usize)>,
     marker_ranges: Vec<(usize, usize)>,
     terminal: ContainerKind,
+    outer_list_frame: Option<ListFrame>,
 }
 
 fn mixed_container_prefix(text: &str) -> Option<MixedPrefix> {
@@ -443,27 +492,29 @@ fn mixed_container_prefix(text: &str) -> Option<MixedPrefix> {
     if bytes.len() >= 4 && bytes[0] == b'>' {
         let quote_end = if bytes.get(1) == Some(&b' ') { 2 } else { 1 };
         let rest = &text[quote_end..];
-        if let Some((spaces, prefix_len)) = list_marker(rest) {
-            if spaces == 0 {
+        if let Some(marker) = list_marker(rest) {
+            if marker.spaces == 0 {
                 return Some(MixedPrefix {
-                    chain: vec![(ContainerKind::Quote, 0), (ContainerKind::UnorderedList, 0)],
-                    marker_ranges: vec![(0, quote_end), (quote_end, quote_end + prefix_len)],
-                    terminal: ContainerKind::UnorderedList,
+                    chain: vec![(ContainerKind::Quote, 0), (marker.kind, 0)],
+                    marker_ranges: vec![(0, quote_end), (quote_end, quote_end + marker.prefix_len)],
+                    terminal: marker.kind,
+                    outer_list_frame: None,
                 });
             }
         }
     }
-    if let Some((spaces, list_prefix)) = list_marker(text) {
-        if spaces == 0 && bytes.get(list_prefix) == Some(&b'>') {
-            let quote_start = list_prefix;
+    if let Some(marker) = list_marker(text) {
+        if marker.spaces == 0 && bytes.get(marker.prefix_len) == Some(&b'>') {
+            let quote_start = marker.prefix_len;
             let mut quote_end = quote_start + 1;
             if bytes.get(quote_end) == Some(&b' ') {
                 quote_end += 1;
             }
             return Some(MixedPrefix {
-                chain: vec![(ContainerKind::UnorderedList, 0), (ContainerKind::Quote, 0)],
-                marker_ranges: vec![(0, list_prefix), (quote_start, quote_end)],
+                chain: vec![(marker.kind, 0), (ContainerKind::Quote, 0)],
+                marker_ranges: vec![(0, marker.prefix_len), (quote_start, quote_end)],
                 terminal: ContainerKind::Quote,
+                outer_list_frame: Some(marker.frame()),
             });
         }
     }
@@ -688,6 +739,7 @@ fn scan_document(source: &str) -> ScanOutput {
         } else if let Some(mixed) = mixed_container_prefix(text) {
             kind = match mixed.terminal {
                 ContainerKind::UnorderedList => BlockKind::UnorderedListItem,
+                ContainerKind::OrderedList => BlockKind::OrderedListItem,
                 ContainerKind::Quote => BlockKind::Quote,
             };
             depth = 0;
@@ -699,7 +751,7 @@ fn scan_document(source: &str) -> ScanOutput {
                 desired_containers.first(),
                 Some((ContainerKind::UnorderedList, 0))
             ) {
-                container_state.list_indents = vec![0];
+                container_state.list_frames = mixed.outer_list_frame.into_iter().collect();
                 container_state.list_open = true;
                 container_state.list_continuation_blocked =
                     matches!(mixed.terminal, ContainerKind::Quote);
@@ -716,12 +768,16 @@ fn scan_document(source: &str) -> ScanOutput {
             }
             container_state.quote_depth = Some(quote_depth);
             container_state.clear_list();
-        } else if let Some((spaces, prefix_len)) = list_marker(text) {
-            if let Some(list_depth) = assign_list_depth(spaces, &mut container_state.list_indents) {
-                kind = BlockKind::UnorderedListItem;
+        } else if let Some(marker) = list_marker(text) {
+            if let Some(list_depth) = assign_list_depth(marker, &mut container_state.list_frames) {
+                kind = match marker.kind {
+                    ContainerKind::UnorderedList => BlockKind::UnorderedListItem,
+                    ContainerKind::OrderedList => BlockKind::OrderedListItem,
+                    ContainerKind::Quote => unreachable!("list markers are never quotes"),
+                };
                 depth = list_depth;
-                desired_containers = container_chain(ContainerKind::UnorderedList, list_depth);
-                marker_ranges.push((line.start, line.start + prefix_len));
+                desired_containers = list_frames_chain(&container_state.list_frames, list_depth);
+                marker_ranges.push((line.start, line.start + marker.prefix_len));
                 container_state.list_open = true;
                 container_state.list_continuation_blocked = false;
                 container_state.quote_depth = None;
@@ -735,16 +791,17 @@ fn scan_document(source: &str) -> ScanOutput {
                 desired_containers = container_chain(ContainerKind::Quote, quote_depth);
             } else if container_state.list_open && !container_state.list_continuation_blocked {
                 let spaces = text.bytes().take_while(|byte| *byte == b' ').count();
-                let list_depth = container_state.list_indents.len().saturating_sub(1);
+                let list_depth = container_state.list_frames.len().saturating_sub(1);
                 let required = container_state
-                    .list_indents
+                    .list_frames
                     .get(list_depth)
-                    .map(|indent| indent + 2)
+                    .map(|frame| frame.continuation_indent)
                     .unwrap_or(usize::MAX);
                 if spaces >= required {
                     kind = BlockKind::Paragraph;
                     depth = list_depth;
-                    desired_containers = container_chain(ContainerKind::UnorderedList, list_depth);
+                    desired_containers =
+                        list_frames_chain(&container_state.list_frames, list_depth);
                     marker_ranges.push((line.start, line.start + required));
                 }
             }

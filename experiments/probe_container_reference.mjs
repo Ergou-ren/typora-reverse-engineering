@@ -9,6 +9,15 @@ const cases = {
   quote_lazy_nested: '> outer\n> > inner\nlazy\n\npara\n',
   mixed_list_in_quote: '> - item\n> - two\n',
   mixed_quote_in_list: '- > quote\n- two\n',
+  ordered_sibling_nested: '1. parent\n   1. child\n2. sibling\n',
+  ordered_continuation: '1. a\n   continuation\n2. b\n',
+  ordered_blank_continuation: '1. a\n\n   continuation\n2. b\n',
+  ordered_blank_termination: '1. a\n\nparagraph\n',
+  rootless_ordered_indent: '    1. item\n',
+  unordered_ordered_nested: '- u\n  1. o\n- u2\n',
+  ordered_unordered_nested: '1. o\n   - u\n2. o2\n',
+  unordered_ordered_root_siblings: '- a\n1. b\n',
+  wide_ordered_continuation: '12. wide\n    continuation\n',
 };
 
 function summarize(node, depth = 0) {
