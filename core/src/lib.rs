@@ -1,4 +1,6 @@
+use regex::Regex;
 use std::fmt;
+use std::sync::OnceLock;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BlockKind {
@@ -1301,20 +1303,23 @@ pub struct InlineLexeme {
     pub kind: InlineLexemeKind,
 }
 
-fn inline_ascii_punctuation(byte: u8) -> bool {
-    byte.is_ascii_punctuation()
+fn inline_unicode_punctuation(char: char) -> bool {
+    static PUNCTUATION: OnceLock<Regex> = OnceLock::new();
+    let mut buffer = [0_u8; 4];
+    PUNCTUATION
+        .get_or_init(|| Regex::new(r"^\p{P}$").expect("valid Unicode punctuation regex"))
+        .is_match(char.encode_utf8(&mut buffer))
 }
 
 fn inline_delimiter_flanking(text: &str, start: usize, len: usize, marker: u8) -> (bool, bool) {
-    let bytes = text.as_bytes();
-    let before = start.checked_sub(1).map(|index| bytes[index]);
-    let after = bytes.get(start + len).copied();
-    let before_whitespace = before
-        .map(|byte| byte.is_ascii_whitespace())
-        .unwrap_or(true);
-    let after_whitespace = after.map(|byte| byte.is_ascii_whitespace()).unwrap_or(true);
-    let before_punctuation = before.map(inline_ascii_punctuation).unwrap_or(false);
-    let after_punctuation = after.map(inline_ascii_punctuation).unwrap_or(false);
+    // Delimiter boundaries are ASCII scalar boundaries. Read complete UTF-8
+    // scalars on both sides rather than classifying individual bytes.
+    let before = text[..start].chars().next_back();
+    let after = text[start + len..].chars().next();
+    let before_whitespace = before.map(char::is_whitespace).unwrap_or(true);
+    let after_whitespace = after.map(char::is_whitespace).unwrap_or(true);
+    let before_punctuation = before.map(inline_unicode_punctuation).unwrap_or(false);
+    let after_punctuation = after.map(inline_unicode_punctuation).unwrap_or(false);
     let left_flanking =
         !after_whitespace && (!after_punctuation || before_whitespace || before_punctuation);
     let right_flanking =

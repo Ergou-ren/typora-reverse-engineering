@@ -72,3 +72,56 @@
       strong
         text:"b"
   definition:url="https://example.com":id="ref"
+## unicode_cjk_strong
+  paragraph
+    text:"中文"
+    strong
+      text:"粗体"
+    text:"中文"
+## unicode_cjk_underscore
+  paragraph
+    text:"中文_强调_中文"
+## unicode_cjk_star
+  paragraph
+    text:"中文"
+    emphasis
+      text:"强调"
+    text:"中文"
+## unicode_fullwidth_punctuation
+  paragraph
+    text:"“"
+    strong
+      text:"粗体"
+    text:"” and “"
+    emphasis
+      text:"强调"
+    text:"”"
+## unicode_emoji_adjacent
+  paragraph
+    text:"😀"
+    strong
+      text:"bold"
+    text:"😀 and 😀_em_😀"
+## unicode_combining_mark
+  paragraph
+    text:"é"
+    strong
+      text:"bold"
+    text:"x and é_em_x"
+## unicode_nbsp_after_opener
+  paragraph
+    text:"** bold**"
+## unicode_em_space_after_opener
+  paragraph
+    text:"** bold**"
+## unicode_zwsp_after_opener
+  paragraph
+    strong
+      text:"​bold"
+## unicode_cjk_triple_rule_three
+  paragraph
+    text:"中文"
+    emphasis
+      strong
+        text:"粗体"
+    text:"中文"

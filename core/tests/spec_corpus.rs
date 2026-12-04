@@ -1331,6 +1331,46 @@ fn simple_shadow_projection_representation_matches_legacy_final_projection() {
 }
 
 #[test]
+fn unicode_delimiter_flanking_matches_reference_oracle_matrix() {
+    use typora_core::ResolvedInlineFamily::*;
+    let cases: &[(&str, &[typora_core::ResolvedInlineFamily])] = &[
+        ("中文**粗体**中文", &[Strong]),
+        ("中文_强调_中文", &[]),
+        ("中文*强调*中文", &[Emphasis]),
+        ("“**粗体**” and “_强调_”", &[Strong, Emphasis]),
+        ("😀**bold**😀 and 😀_em_😀", &[Strong]),
+        ("e\u{301}**bold**x and e\u{301}_em_x", &[Strong]),
+        ("**\u{00a0}bold**", &[]),
+        ("**\u{2003}bold**", &[]),
+        ("**\u{200b}bold**", &[Strong]),
+        ("中文***粗体***中文", &[Emphasis, Strong]),
+    ];
+    for (source, expected) in cases {
+        let actual: Vec<_> = typora_core::resolve_inline_pairs(source)
+            .into_iter()
+            .map(|pair| pair.family)
+            .collect();
+        assert_eq!(
+            &actual, expected,
+            "unicode flanking mismatch for {source:?}"
+        );
+    }
+
+    for source in [
+        "**bold**",
+        "_em_",
+        "snake_case_name",
+        "before **bold** after",
+    ] {
+        assert_eq!(
+            typora_core::shadow_inline_resolution_differences(source),
+            Vec::<String>::new(),
+            "ASCII regression in {source}"
+        );
+    }
+}
+
+#[test]
 fn list_container_state_handles_nested_sibling_continuation_blank_and_termination() {
     let document = assert_roundtrip("container-list-continuation.md");
     let list_depths: Vec<usize> = document

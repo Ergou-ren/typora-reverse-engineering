@@ -8,3 +8,4 @@ license = "MIT"
 crate-type = ["rlib", "staticlib"]
 
 [dependencies]
+regex = "1.11"

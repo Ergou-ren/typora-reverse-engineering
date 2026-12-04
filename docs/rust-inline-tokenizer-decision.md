@@ -213,3 +213,42 @@ Swift `CoreDocument` can call the additive count/write sidecar API. Since migrat
 4. prove effective projection parity/intentional differences at document level;
 5. verify accessibility, keyboard, clipboard, undo inverse, and hidden ownership matrices after activation;
 6. only then consider direct-link migration; reference links remain out of scope.
+
+## Phase 62 Unicode delimiter flanking
+
+The explicit lexer now classifies delimiter-run context by complete UTF-8 scalars, not bytes:
+
+- whitespace uses Rust's Unicode `char::is_whitespace` (`White_Space`);
+- punctuation uses the `regex` crate's Unicode `\p{P}` general-category match;
+- before/after context is read with `chars().next_back()` / `chars().next()` at ASCII delimiter boundaries, so multi-byte scalars are never split;
+- `_` keeps the intraword open/close restrictions; `*` does not;
+- resolver rule-of-three behavior is unchanged.
+
+This is narrow CommonMark-compatible flanking for the implemented `*`/`_` subset, not a claim of a complete CommonMark inline parser. The resolver still lacks the full `openers_bottom` optimization and unrelated inline grammar remains out of scope.
+
+### Unicode oracle matrix
+
+`spec/inline-reference-oracle.txt` now includes reference outputs for:
+
+- CJK-adjacent strong `中文**粗体**中文` → strong;
+- CJK intraword underscore `中文_强调_中文` → literal;
+- CJK star `中文*强调*中文` → emphasis;
+- fullwidth quotes around strong/emphasis → both active;
+- emoji-adjacent strong active, emoji-adjacent intraword underscore literal;
+- combining-mark-adjacent strong active, underscore literal;
+- NBSP/em-space after an opening strong run → literal;
+- ZWSP after an opening strong run → strong because ZWSP is neither Unicode whitespace nor punctuation;
+- CJK triple run `中文***粗体***中文` → nested emphasis containing strong.
+
+The machine test `unicode_delimiter_flanking_matches_reference_oracle_matrix` asserts the shadow resolver outcome for each case. ASCII fixture parity remains exact.
+
+### Legacy diff interpretation
+
+`evidence/inline-shadow-resolver-report.md` now reports **106 exact / 9 differs**. The new Unicode differences are intentional legacy bug fixes or missing-structure evidence, not regressions:
+
+- legacy incorrectly treats CJK/emoji intraword `_` as emphasis or fails equivalent star emphasis because byte/ASCII boundary logic does not understand Unicode scalars;
+- legacy incorrectly hides strong delimiters before NBSP/em-space because it has no whitespace flanking;
+- legacy flattens CJK triple-run nesting into one strong span;
+- some rows remain exact because legacy happened to match the correct result for strong, even though it lacked the correct reason.
+
+Production projection is still unchanged. When visual text differs, legacy ownership results in the effective report are coordinate comparisons only, not semantic equivalence.

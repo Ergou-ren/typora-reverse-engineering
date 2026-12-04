@@ -66,6 +66,18 @@ fn main() {
         "**unclosed and **both**",
         "***both***",
     ];
+    let unicode = [
+        "中文**粗体**中文",
+        "中文_强调_中文",
+        "中文*强调*中文",
+        "“**粗体**” and “_强调_”",
+        "😀**bold**😀 and 😀_em_😀",
+        "e\u{301}**bold**x and e\u{301}_em_x",
+        "**\u{00a0}bold**",
+        "**\u{2003}bold**",
+        "**\u{200b}bold**",
+        "中文***粗体***中文",
+    ];
     println!("# Inline effective projection comparator report");
     println!();
     println!("Compares final legacy projection visual text/hidden canonical ranges with the nested shadow projection. Ownership rows select each construct's full visible content in the idle shadow projection and compare the same visual coordinates through the legacy projection mapper.");
@@ -93,6 +105,15 @@ fn main() {
             html_code(source),
             inner_caret,
             visual_diff_line(source, Some(inner_caret))
+        );
+    }
+
+    for source in unicode {
+        println!(
+            "| unicode-idle | {} | none | {} | {} |",
+            html_code(source),
+            visual_diff_line(source, None),
+            ownership_summary(source)
         );
     }
 

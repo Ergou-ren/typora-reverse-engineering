@@ -110,5 +110,15 @@ Legacy independent scanner tuples are compared with explicit lexer/resolver pair
 | adversarial | <code>[a **b** `c` _d_](dest)</code> | exact |  |
 | adversarial | <code>**[label](dest)**</code> | exact |  |
 | adversarial | <code>[a `b](dest)</code> | exact |  |
+| adversarial | <code>中文**粗体**中文</code> | exact |  |
+| adversarial | <code>中文_强调_中文</code> | differs | legacy=[(Emphasis, 6, 7, 7, 13, 13, 14)] resolved=[] |
+| adversarial | <code>中文*强调*中文</code> | differs | legacy=[] resolved=[(Emphasis, 6, 7, 7, 13, 13, 14)] |
+| adversarial | <code>“**粗体**” and “_强调_”</code> | exact |  |
+| adversarial | <code>😀**bold**😀 and 😀_em_😀</code> | differs | legacy=[(Strong, 4, 6, 6, 10, 10, 12), (Emphasis, 25, 26, 26, 28, 28, 29)] resolved=[(Strong, 4, 6, 6, 10, 10, 12)] |
+| adversarial | <code>é**bold**x and é_em_x</code> | exact |  |
+| adversarial | <code>** bold**</code> | differs | legacy=[(Strong, 0, 2, 2, 8, 8, 10)] resolved=[] |
+| adversarial | <code>** bold**</code> | differs | legacy=[(Strong, 0, 2, 2, 9, 9, 11)] resolved=[] |
+| adversarial | <code>**​bold**</code> | exact |  |
+| adversarial | <code>中文***粗体***中文</code> | differs | legacy=[(Strong, 6, 8, 8, 15, 15, 17)] resolved=[(Strong, 7, 9, 9, 15, 15, 17), (Emphasis, 6, 7, 7, 17, 17, 18)] |
 
-summary: exact=102, differs=4
+summary: exact=106, differs=10

@@ -14,6 +14,16 @@ const cases = {
   reference_missing: '[label][missing]\n',
   reference_inside_code: '`[label][ref]`\n\n[ref]: https://example.com\n',
   reference_nested_label: '[a **b**][ref]\n\n[ref]: https://example.com\n',
+  unicode_cjk_strong: '中文**粗体**中文\n',
+  unicode_cjk_underscore: '中文_强调_中文\n',
+  unicode_cjk_star: '中文*强调*中文\n',
+  unicode_fullwidth_punctuation: '“**粗体**” and “_强调_”\n',
+  unicode_emoji_adjacent: '😀**bold**😀 and 😀_em_😀\n',
+  unicode_combining_mark: 'é**bold**x and é_em_x\n',
+  unicode_nbsp_after_opener: '** bold**\n',
+  unicode_em_space_after_opener: '** bold**\n',
+  unicode_zwsp_after_opener: '**​bold**\n',
+  unicode_cjk_triple_rule_three: '中文***粗体***中文\n',
 };
 
 function describe(node) {

@@ -54,6 +54,16 @@ fn main() {
         "[a **b** `c` _d_](dest)",
         "**[label](dest)**",
         "[a `b](dest)",
+        "中文**粗体**中文",
+        "中文_强调_中文",
+        "中文*强调*中文",
+        "“**粗体**” and “_强调_”",
+        "😀**bold**😀 and 😀_em_😀",
+        "e\u{301}**bold**x and e\u{301}_em_x",
+        "**\u{00a0}bold**",
+        "**\u{2003}bold**",
+        "**\u{200b}bold**",
+        "中文***粗体***中文",
     ] {
         rows.push(("adversarial".to_string(), source.to_string()));
     }
