@@ -1682,3 +1682,97 @@ fn ffi_projection_controller_skeleton_contract_matrix() {
         typora_core_document_free(document);
     }
 }
+
+#[test]
+fn ffi_shadow_mapping_remap_contract_matrix() {
+    unsafe {
+        let source = "> **a\n> b**";
+        let document = typora_core_document_new(source.as_ptr(), source.len());
+        assert!(!document.is_null());
+        let mut visual = usize::MAX;
+        assert_eq!(
+            typora_core::typora_core_shadow_map_canonical_to_visual(document, -1, 4, &mut visual),
+            1
+        );
+        assert_eq!(visual, 2);
+        assert_eq!(
+            typora_core::typora_core_shadow_map_canonical_to_visual(document, -1, 3, &mut visual),
+            typora_core::CORE_SHADOW_ERROR_NO_EXACT_CANONICAL_VISUAL_MAPPING
+        );
+        let mut canonical = usize::MAX;
+        assert_eq!(
+            typora_core::typora_core_shadow_map_visual_to_canonical(
+                document,
+                -1,
+                2,
+                &mut canonical
+            ),
+            typora_core::CORE_SHADOW_ERROR_AMBIGUOUS_VISUAL_CANONICAL_MAPPING
+        );
+
+        let mut anchor = usize::MAX;
+        let mut active = usize::MAX;
+        assert_eq!(
+            typora_core::typora_core_shadow_remap_canonical_selection(
+                document,
+                -1,
+                4,
+                5,
+                &mut anchor,
+                &mut active,
+            ),
+            1
+        );
+        assert_eq!((anchor, active), (2, 3));
+        assert_eq!(
+            typora_core::typora_core_shadow_remap_canonical_selection(
+                document,
+                -1,
+                3,
+                5,
+                &mut anchor,
+                &mut active,
+            ),
+            typora_core::CORE_SHADOW_ERROR_NO_EXACT_CANONICAL_VISUAL_MAPPING
+        );
+
+        assert_eq!(
+            typora_core::typora_core_shadow_map_canonical_to_visual(document, 4, 4, &mut visual),
+            1
+        );
+        assert_eq!(visual, 4);
+        assert_eq!(
+            typora_core::typora_core_shadow_map_visual_to_canonical(document, 4, 4, &mut canonical),
+            1
+        );
+        assert_eq!(canonical, 4);
+
+        let snapshot = typora_core_shadow_snapshot_acquire(document, -1);
+        let epoch0 = typora_core_document_shadow_projection_epoch(document);
+        assert!(typora_core_shadow_snapshot_projection_span_count(snapshot) > 0);
+        assert_eq!(
+            typora_core_document_shadow_projection_epoch_advance(document),
+            epoch0 + 1
+        );
+        assert_eq!(
+            typora_core_shadow_snapshot_projection_span_count(snapshot),
+            CORE_SHADOW_ERROR_STALE_SNAPSHOT_VERSION
+        );
+        typora_core_shadow_snapshot_release(snapshot);
+        typora_core_document_free(document);
+
+        for source in ["> **a\r\n> b**", "> **中\n> 文**", "> **e\u{301}\n> x**"] {
+            let document = typora_core_document_new(source.as_ptr(), source.len());
+            let mut out = 0usize;
+            assert_eq!(
+                typora_core::typora_core_shadow_map_canonical_to_visual(document, 4, 4, &mut out),
+                1
+            );
+            assert_eq!(
+                typora_core::typora_core_shadow_map_canonical_to_visual(document, -1, 3, &mut out),
+                typora_core::CORE_SHADOW_ERROR_NO_EXACT_CANONICAL_VISUAL_MAPPING
+            );
+            typora_core_document_free(document);
+        }
+    }
+}

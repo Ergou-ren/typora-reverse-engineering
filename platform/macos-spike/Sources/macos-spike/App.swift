@@ -2185,6 +2185,28 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(controllerRows[1].contains("leaseAfterRejectedCommit=") && controllerRows[1].contains("editMutated=true") && controllerRows[1].contains("epochUnchangedByEdit=true") && controllerRows[1].contains("leaseAfterEdit=-110"),"projection-controller-edit-lease")
         assertProbe(controllerRows[2].contains("activation=no") && controllerRows[2].contains("transaction=not-real-switch"),"projection-controller-boundary")
 
+        writeCustomLine("SCENARIO shadow-mapping-remap-matrix",path:path)
+        let mappingRows: [(String,String,Int?)] = [
+            ("quote-lf-idle","> **a\n> b**",nil),
+            ("quote-lf-expanded","> **a\n> b**",4),
+            ("quote-crlf-expanded","> **a\r\n> b**",4),
+            ("quote-unicode-expanded","> **中\n> 文**",4),
+            ("quote-combining-expanded","> **é\n> x**",4),
+            ("nested-list-exclusion","- - **a\n  - b**",6)
+        ]
+        for (label,source,caret) in mappingRows {
+            let row = surface.probeMappingRemapMatrixRow(source:source,caretUTF8:caret,label:label)
+            writeCustomLine("shadow-mapping \(row)",path:path)
+            if caret == nil {
+                assertProbe(row.contains("hiddenBoundary3=-116"),"mapping-hidden-failclosed-\(label)")
+            } else {
+                assertProbe(row.contains("canonical4=1:"),"mapping-expanded-visible-\(label)")
+            }
+        }
+        let epochEvidence = surface.probeMappingEpochEvidence()
+        writeCustomLine("shadow-mapping \(epochEvidence)",path:path)
+        assertProbe(epochEvidence.contains("leaseAfter=-110") && epochEvidence.contains("discard-mappings-on-epoch-change"),"mapping-epoch-stale")
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),

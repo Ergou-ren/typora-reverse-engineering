@@ -1918,6 +1918,29 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return rows
     }
 
+    func probeMappingRemapMatrixRow(source: String, caretUTF8: Int?, label: String) -> String {
+        _ = probeReset(source:source)
+        let content = core.shadowMapCanonicalToVisual(canonical:4,caretUTF8Offset:caretUTF8)
+        let hidden = core.shadowMapCanonicalToVisual(canonical:3,caretUTF8Offset:caretUTF8)
+        let reverse = core.shadowMapVisualToCanonical(visual:content.visual,caretUTF8Offset:caretUTF8)
+        let selection = core.shadowRemapCanonicalSelection(anchor:4,active:5,caretUTF8Offset:caretUTF8)
+        let hiddenSelection = core.shadowRemapCanonicalSelection(anchor:3,active:5,caretUTF8Offset:caretUTF8)
+        let constructCount = core.shadowInlineConstructs(caretUTF8Offset:caretUTF8).count
+        return "row=\(label) caret=\(caretUTF8.map(String.init) ?? "idle") canonical4=\(content.status):\(content.visual) hiddenBoundary3=\(hidden.status) reverse=\(reverse.status):\(reverse.canonical) selection4to5=\(selection.status):\(selection.anchor)-\(selection.active) hiddenSelection=\(hiddenSelection.status) constructs=\(constructCount)"
+    }
+
+    func probeMappingEpochEvidence() -> String {
+        _ = probeReset(source:"> **a\n> b**")
+        let snapshot = core.acquireShadowSnapshot(caretUTF8Offset:nil)
+        let epochBefore = core.shadowProjectionEpoch()
+        let before = core.shadowMapCanonicalToVisual(canonical:4,caretUTF8Offset:nil)
+        let leaseBefore = core.shadowSnapshotProjectionSpanCount(snapshot)
+        let epochAfter = core.advanceShadowProjectionEpoch()
+        let leaseAfter = core.shadowSnapshotProjectionSpanCount(snapshot)
+        core.releaseShadowSnapshot(snapshot)
+        return "mapping-epoch epoch=\(epochBefore)->\(epochAfter) mapping=\(before.status):\(before.visual) leaseBefore=\(leaseBefore) leaseAfter=\(leaseAfter) contract=discard-mappings-on-epoch-change"
+    }
+
     func probeShadowEnvelopeEvidence()->String{
         guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
         return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"

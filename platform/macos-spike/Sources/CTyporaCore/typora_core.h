@@ -53,6 +53,8 @@ extern "C" {
 #define CORE_PROJECTION_COMMIT_REJECT_UNSUPPORTED_MODEL (-113)
 #define CORE_PROJECTION_COMMIT_REJECT_SAME_MODEL (-114)
 #define CORE_PROJECTION_COMMIT_REJECT_UNIMPLEMENTED (-115)
+#define CORE_SHADOW_ERROR_NO_EXACT_CANONICAL_VISUAL_MAPPING (-116)
+#define CORE_SHADOW_ERROR_AMBIGUOUS_VISUAL_CANONICAL_MAPPING (-117)
 #define CORE_SHADOW_PROVENANCE_UNKNOWN 0
 #define CORE_SHADOW_PROVENANCE_MOUSE 1
 #define CORE_SHADOW_PROVENANCE_KEYBOARD 2
@@ -334,6 +336,14 @@ int32_t typora_core_shadow_intent_lease_selection_write_consume(
     CoreSegmentedRange *out,
     size_t capacity
 );
+
+/* Shadow-only exact insertion-position mapping primitives. They do not clamp hidden
+ * delimiter boundaries and must be interpreted together with the projection epoch:
+ * callers must discard mapping results if the epoch changes before consumption.
+ */
+int32_t typora_core_shadow_map_canonical_to_visual(const void *document, ptrdiff_t caret_offset, size_t canonical, size_t *out_visual);
+int32_t typora_core_shadow_map_visual_to_canonical(const void *document, ptrdiff_t caret_offset, size_t visual, size_t *out_canonical);
+int32_t typora_core_shadow_remap_canonical_selection(const void *document, ptrdiff_t caret_offset, size_t canonical_anchor, size_t canonical_active, size_t *out_visual_anchor, size_t *out_visual_active);
 
 /* Runtime projection controller skeleton. Legacy is the only production model.
  * Validation may accept an explicit-shadow target, but commit currently fails closed

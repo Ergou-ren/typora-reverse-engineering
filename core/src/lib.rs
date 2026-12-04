@@ -4367,6 +4367,8 @@ pub const CORE_PROJECTION_MODEL_EXPLICIT_SHADOW: i32 = 2;
 pub const CORE_PROJECTION_COMMIT_REJECT_UNSUPPORTED_MODEL: i32 = -113;
 pub const CORE_PROJECTION_COMMIT_REJECT_SAME_MODEL: i32 = -114;
 pub const CORE_PROJECTION_COMMIT_REJECT_UNIMPLEMENTED: i32 = -115;
+pub const CORE_SHADOW_ERROR_NO_EXACT_CANONICAL_VISUAL_MAPPING: i32 = -116;
+pub const CORE_SHADOW_ERROR_AMBIGUOUS_VISUAL_CANONICAL_MAPPING: i32 = -117;
 
 pub const CORE_SHADOW_PROVENANCE_UNKNOWN: i32 = 0;
 pub const CORE_SHADOW_PROVENANCE_MOUSE: i32 = 1;
@@ -5705,6 +5707,153 @@ unsafe fn shadow_snapshot_caret(snapshot: *const CoreShadowSnapshot) -> isize {
         return -1;
     }
     caret_to_ffi((*snapshot).caret)
+}
+
+fn exact_canonical_to_visual_shadow(
+    document: &Document,
+    caret: Option<usize>,
+    canonical: usize,
+) -> Result<usize, i32> {
+    if canonical > document.source.len() {
+        return Err(CORE_SHADOW_ERROR_NO_EXACT_CANONICAL_VISUAL_MAPPING);
+    }
+    if canonical == 0 {
+        return Ok(0);
+    }
+    let projection = project_document_explicit_shadow(document, caret);
+    if canonical == document.source.len() {
+        return Ok(projection.visual_text.len());
+    }
+    let mut candidates = Vec::new();
+    for span in &projection.spans {
+        if span.visual_end <= span.visual_start {
+            continue;
+        }
+        if canonical > span.canonical_start && canonical < span.canonical_end {
+            candidates.push(span.visual_start + (canonical - span.canonical_start));
+        } else if canonical == span.canonical_start {
+            candidates.push(span.visual_start);
+        } else if canonical == span.canonical_end {
+            candidates.push(span.visual_end);
+        }
+    }
+    candidates.sort_unstable();
+    candidates.dedup();
+    if candidates.len() == 1 {
+        Ok(candidates[0])
+    } else {
+        Err(CORE_SHADOW_ERROR_NO_EXACT_CANONICAL_VISUAL_MAPPING)
+    }
+}
+
+fn exact_visual_to_canonical_shadow(
+    document: &Document,
+    caret: Option<usize>,
+    visual: usize,
+) -> Result<usize, i32> {
+    let projection = project_document_explicit_shadow(document, caret);
+    if visual > projection.visual_text.len() {
+        return Err(CORE_SHADOW_ERROR_AMBIGUOUS_VISUAL_CANONICAL_MAPPING);
+    }
+    let mut candidates = Vec::new();
+    for span in &projection.spans {
+        if span.visual_end <= span.visual_start {
+            continue;
+        }
+        if visual > span.visual_start && visual < span.visual_end {
+            candidates.push(span.canonical_start + (visual - span.visual_start));
+        } else if visual == span.visual_start {
+            candidates.push(span.canonical_start);
+        } else if visual == span.visual_end {
+            candidates.push(span.canonical_end);
+        }
+    }
+    candidates.sort_unstable();
+    candidates.dedup();
+    if candidates.len() == 1 {
+        Ok(candidates[0])
+    } else {
+        Err(CORE_SHADOW_ERROR_AMBIGUOUS_VISUAL_CANONICAL_MAPPING)
+    }
+}
+
+/// Shadow-only exact canonical insertion-position to visual insertion-position mapping.
+/// Hidden delimiter interior boundaries have no exact visible insertion position and
+/// return `-116`; zero-length hidden spans are never silently clamped. Document endpoints
+/// map to projection endpoints.
+/// # Safety
+/// `document` and `out_visual` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_shadow_map_canonical_to_visual(
+    document: *const Document,
+    caret_offset: isize,
+    canonical: usize,
+    out_visual: *mut usize,
+) -> i32 {
+    if document.is_null() || out_visual.is_null() {
+        return CORE_SHADOW_ERROR_NO_EXACT_CANONICAL_VISUAL_MAPPING;
+    }
+    match exact_canonical_to_visual_shadow(&*document, caret_from_ffi(caret_offset), canonical) {
+        Ok(visual) => {
+            *out_visual = visual;
+            1
+        }
+        Err(status) => status,
+    }
+}
+
+/// Shadow-only exact visual insertion-position to canonical insertion-position mapping.
+/// Ambiguous reverse positions, including visual positions where hidden-delimiter
+/// boundaries collapse, return `-117` rather than choosing ownership silently.
+/// # Safety
+/// `document` and `out_canonical` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_shadow_map_visual_to_canonical(
+    document: *const Document,
+    caret_offset: isize,
+    visual: usize,
+    out_canonical: *mut usize,
+) -> i32 {
+    if document.is_null() || out_canonical.is_null() {
+        return CORE_SHADOW_ERROR_AMBIGUOUS_VISUAL_CANONICAL_MAPPING;
+    }
+    match exact_visual_to_canonical_shadow(&*document, caret_from_ffi(caret_offset), visual) {
+        Ok(canonical) => {
+            *out_canonical = canonical;
+            1
+        }
+        Err(status) => status,
+    }
+}
+
+/// Shadow-only canonical selection remap. Both endpoints must map exactly; either
+/// endpoint failure rejects the whole selection remap.
+/// # Safety
+/// `document`, `out_visual_anchor`, and `out_visual_active` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_shadow_remap_canonical_selection(
+    document: *const Document,
+    caret_offset: isize,
+    canonical_anchor: usize,
+    canonical_active: usize,
+    out_visual_anchor: *mut usize,
+    out_visual_active: *mut usize,
+) -> i32 {
+    if document.is_null() || out_visual_anchor.is_null() || out_visual_active.is_null() {
+        return CORE_SHADOW_ERROR_NO_EXACT_CANONICAL_VISUAL_MAPPING;
+    }
+    let caret = caret_from_ffi(caret_offset);
+    let anchor = match exact_canonical_to_visual_shadow(&*document, caret, canonical_anchor) {
+        Ok(value) => value,
+        Err(status) => return status,
+    };
+    let active = match exact_canonical_to_visual_shadow(&*document, caret, canonical_active) {
+        Ok(value) => value,
+        Err(status) => return status,
+    };
+    *out_visual_anchor = anchor;
+    *out_visual_active = active;
+    1
 }
 
 /// Returns the runtime projection model identifier. The only production model is legacy;

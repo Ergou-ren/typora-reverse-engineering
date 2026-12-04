@@ -276,3 +276,7 @@ Decision remains **NO-GO** because production rendering parity, real explicit in
 ## Phase101 update — runtime projection controller skeleton
 
 A no-behavior-change runtime projection controller skeleton now exposes current model/epoch and commit validation/rejection APIs. Legacy remains the only active production model. Explicit-shadow targets can validate syntactically but commit execution fails closed `-115`; unsupported models reject `-113` and same-model no-op requests `-114`. Rejected commits leave model/epoch and snapshot leases unchanged, while document edits still invalidate leases through revision. This is not activation and does not implement storage/attribution/accessibility switching. Evidence matrix: `evidence/projection-controller-contract-matrix.md`.
+
+## Phase102 update — canonical/visual mapping primitive
+
+Shadow-only insertion-position mapping primitives now define canonical→visual, visual→canonical, and canonical selection remap behavior. Hidden delimiter interior boundaries fail `-116` while hidden; ambiguous reverse mappings fail `-117`; selection remap succeeds only when both endpoints exact. Expanded delimiter positions are visible and may map exactly. Mapping results are epoch-scoped and must be discarded if projection epoch changes before consumption. Evidence matrix: `evidence/shadow-mapping-remap-matrix.md`.

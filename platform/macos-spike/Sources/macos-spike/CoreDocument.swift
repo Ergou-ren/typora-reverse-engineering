@@ -240,6 +240,25 @@ final class CoreDocument {
         typora_core_document_segmented_shadow_structural_delete_count(pointer, caretUTF8Offset ?? -1, visualStart, visualEnd)
     }
 
+    func shadowMapCanonicalToVisual(canonical: Int, caretUTF8Offset: Int?) -> (status: Int32, visual: Int) {
+        var visual = 0
+        let status = typora_core_shadow_map_canonical_to_visual(pointer,caretUTF8Offset ?? -1,canonical,&visual)
+        return (status,visual)
+    }
+
+    func shadowMapVisualToCanonical(visual: Int, caretUTF8Offset: Int?) -> (status: Int32, canonical: Int) {
+        var canonical = 0
+        let status = typora_core_shadow_map_visual_to_canonical(pointer,caretUTF8Offset ?? -1,visual,&canonical)
+        return (status,canonical)
+    }
+
+    func shadowRemapCanonicalSelection(anchor: Int, active: Int, caretUTF8Offset: Int?) -> (status: Int32, anchor: Int, active: Int) {
+        var visualAnchor = 0
+        var visualActive = 0
+        let status = typora_core_shadow_remap_canonical_selection(pointer,caretUTF8Offset ?? -1,anchor,active,&visualAnchor,&visualActive)
+        return (status,visualAnchor,visualActive)
+    }
+
     func projectionModel() -> Int32 {
         typora_core_document_projection_model(pointer)
     }
