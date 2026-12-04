@@ -1699,8 +1699,10 @@ func probeLockedPositiveHelperMode() -> [String] {
     let wrongCommit = runLockedPositiveHelper(approvalArgs:["--approval-runbook","x","--approval-expires","true"])
     let wrongHash = runLockedPositiveHelper(approvalArgs:["--approval-commit","x","--approval-expires","true"])
     let expired = runLockedPositiveHelper(approvalArgs:["--approval-commit","x","--approval-runbook","x","--approval-expires","false"])
-    let validShape = runLockedPositiveHelper(approvalArgs:["--approval-commit","x","--approval-runbook","x","--approval-expires","true"])
-    let pass = missing.contains("error=missing-approval") && wrongCommit.contains("error=missing-approval") && wrongHash.contains("error=wrong-runbook-hash") && expired.contains("error=expired-approval") && validShape.contains("error=execution-locked-pending-reviewer") && [missing,wrongCommit,wrongHash,expired,validShape].allSatisfy { $0.contains("inquiryCount=0") && $0.contains("valueAttributeRequests=0") }
-    return ["row=locked-positive-helper missing=\(missing.contains("missing-approval")) wrongCommit=\(wrongCommit.contains("missing-approval")) wrongHash=\(wrongHash.contains("wrong-runbook-hash")) expired=\(expired.contains("expired-approval")) validShapeLocked=\(validShape.contains("execution-locked-pending-reviewer")) valueInquiries=0 positiveExecuted=false pass=\(pass) productionCallSites=0"]
+    let token = probeValueHash("x|x|one-value-one-target-one-run")
+    let wrongBinding = runLockedPositiveHelper(approvalArgs:["--approval-commit","x","--approval-runbook","x","--approval-expires","true","--approval-token","wrong"])
+    let validShape = runLockedPositiveHelper(approvalArgs:["--approval-commit","x","--approval-runbook","x","--approval-expires","true","--approval-token",token,"--dry-run","true"])
+    let pass = missing.contains("error=missing-approval") && wrongCommit.contains("error=missing-approval") && wrongHash.contains("error=wrong-runbook-hash") && expired.contains("error=expired-approval") && wrongBinding.contains("error=wrong-approval-binding") && validShape.contains("positive=eligible-dry-run") && [missing,wrongCommit,wrongHash,expired,wrongBinding,validShape].allSatisfy { $0.contains("inquiryCount=0") && $0.contains("valueAttributeRequests=0") }
+    return ["row=locked-positive-helper missing=\(missing.contains("missing-approval")) wrongCommit=\(wrongCommit.contains("missing-approval")) wrongHash=\(wrongHash.contains("wrong-runbook-hash")) expired=\(expired.contains("expired-approval")) wrongBinding=\(wrongBinding.contains("wrong-approval-binding")) validShapeNoExecution=\(validShape.contains("eligible-dry-run")) valueInquiries=0 positiveExecuted=false executableBranch=present pass=\(pass) productionCallSites=0"]
 }
 #endif

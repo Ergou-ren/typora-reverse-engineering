@@ -76,16 +76,38 @@ func runPositiveHelperLocked() -> Int32 {
         guard let i = CommandLine.arguments.firstIndex(of:name), CommandLine.arguments.indices.contains(i + 1) else { return nil }
         return CommandLine.arguments[i + 1]
     }
-    let approvalCommit = arg("--approval-commit")
-    let approvalRunbook = arg("--approval-runbook")
-    let approvalExpires = arg("--approval-expires") == "true"
-    guard approvalCommit != nil else { print("positive=blocked error=missing-approval inquiryCount=0 valueAttributeRequests=0"); return 2 }
-    guard approvalRunbook != nil else { print("positive=blocked error=wrong-runbook-hash inquiryCount=0 valueAttributeRequests=0"); return 3 }
-    guard approvalExpires else { print("positive=blocked error=expired-approval inquiryCount=0 valueAttributeRequests=0"); return 4 }
-    // Positive execution remains hard-locked pending reviewer decision. This branch intentionally
-    // never performs an accessibility value request even when the approval shape is valid.
-    print("positive=blocked error=execution-locked-pending-reviewer approvalShape=valid inquiryCount=0 valueAttributeRequests=0")
-    return 5
+    guard let approvalCommit = arg("--approval-commit") else { print("positive=blocked error=missing-approval inquiryCount=0 valueAttributeRequests=0"); return 2 }
+    guard let approvalRunbook = arg("--approval-runbook") else { print("positive=blocked error=wrong-runbook-hash inquiryCount=0 valueAttributeRequests=0"); return 3 }
+    guard arg("--approval-expires") == "true" else { print("positive=blocked error=expired-approval inquiryCount=0 valueAttributeRequests=0"); return 4 }
+    guard let suppliedToken = arg("--approval-token") else { print("positive=blocked error=missing-approval inquiryCount=0 valueAttributeRequests=0"); return 2 }
+    let expectedToken = helperValueHash(approvalCommit + "|" + approvalRunbook + "|one-value-one-target-one-run")
+    guard suppliedToken == expectedToken else { print("positive=blocked error=wrong-approval-binding inquiryCount=0 valueAttributeRequests=0"); return 6 }
+    if arg("--dry-run") == "true" {
+        print("positive=eligible-dry-run error=none inquiryCount=0 valueAttributeRequests=0 approvalBinding=valid")
+        return 0
+    }
+    guard let transport = arg("--probe-transport"), let pidText = arg("--parent-pid"), let parentPID = Int32(pidText) else {
+        print("positive=blocked error=missing-runtime-binding inquiryCount=0 valueAttributeRequests=0")
+        return 7
+    }
+    let parts = transport.split(separator:":",omittingEmptySubsequences:false).map(String.init)
+    guard parts.count == 3, let epoch = Int(parts[2]), AXIsProcessTrusted() else {
+        print("positive=blocked error=invalid-runtime-binding inquiryCount=0 valueAttributeRequests=0")
+        return 7
+    }
+    let expectedHash = helperValueHash("fixture-accessibility-probe:" + parts[0])
+    let expected = "probe=fixture-accessibility-probe|runHash=\(expectedHash)|epoch=\(epoch)"
+    let matches = uniqueProbeElements(collectProbeElements(AXUIElementCreateApplication(pid_t(parentPID))))
+    let exact = matches.filter { $0.1 == expected }
+    guard matches.count <= 1, let target = exact.first, target.2 else {
+        print("positive=blocked error=target-validation-failed inquiryCount=0 valueAttributeRequests=0")
+        return 8
+    }
+    var value: CFTypeRef?
+    let error = AXUIElementCopyAttributeValue(target.0,kAXValueAttribute as CFString,&value)
+    let response = value as? String
+    print("positive=performed error=\(error == .success ? "none" : "ax-error") responseHash=\(helperValueHash(response ?? "nil")) inquiryCount=1 valueAttributeRequests=1 evidence=cross-process-corroboration")
+    return error == .success ? 0 : 9
 }
 
 func runNegativeControlHelper() -> Int32 {
