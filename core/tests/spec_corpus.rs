@@ -1375,6 +1375,108 @@ fn unicode_delimiter_flanking_matches_reference_oracle_matrix() {
 }
 
 #[test]
+fn unified_direct_link_delimiter_token_stream_matches_cross_boundary_oracle() {
+    use typora_core::ResolvedInlineFamily as Family;
+    for (source, expected_visual, expected_families) in [
+        ("**[label](dest)**", "label", vec![Family::Strong]),
+        (
+            "*[label **bold**](dest)*",
+            "label bold",
+            vec![Family::Emphasis, Family::Strong],
+        ),
+        ("[label **bold**](dest)", "label bold", vec![Family::Strong]),
+        (
+            "**before [label](dest) after**",
+            "before label after",
+            vec![Family::Strong],
+        ),
+        ("**before [label**](dest)", "**before label**", vec![]),
+        ("[**label](dest) after**", "**label after**", vec![]),
+        ("**[label](dest**", "[label](dest", vec![Family::Strong]),
+        (
+            "**[label](dest after**",
+            "[label](dest after",
+            vec![Family::Strong],
+        ),
+        (
+            "`**[label](dest)**` and **[label](dest)**",
+            "**[label](dest)** and label",
+            vec![Family::InlineCode, Family::Strong],
+        ),
+        ("中文**[标签](dest)**中文", "中文**标签**中文", vec![]),
+        ("[label](**x**)", "label", vec![]),
+    ] {
+        let projection = typora_core::project_inline_unified_shadow_as_projection(source, None);
+        assert_eq!(
+            projection.visual_text, expected_visual,
+            "visual mismatch for {source}"
+        );
+        let families: Vec<_> = projection
+            .inline_constructs
+            .iter()
+            .map(|construct| construct.family)
+            .collect();
+        assert_eq!(
+            families, expected_families,
+            "construct mismatch for {source}"
+        );
+    }
+
+    let projection =
+        typora_core::project_inline_unified_shadow_as_projection("**[label](dest)**", None);
+    let strong = &projection.inline_constructs[0];
+    assert_eq!((strong.open_start, strong.close_end), (0, 17));
+    assert_eq!((strong.content_start, strong.content_end), (2, 15));
+    assert_eq!(
+        &projection.visual_text[strong.content_visual_start..strong.content_visual_end],
+        "label"
+    );
+}
+
+#[test]
+fn document_level_unified_cross_link_sidecar_and_inverse_matrix() {
+    let source = "x **[label](dest)** z";
+    let document = parse_document(source);
+    let projection = typora_core::project_document_explicit_shadow(&document, None);
+    assert_eq!(projection.visual_text, "x label z");
+    assert_eq!(projection.inline_constructs.len(), 1);
+    let strong = &projection.inline_constructs[0];
+    assert_eq!((strong.open_start, strong.close_end), (2, 19));
+    assert_eq!(
+        &projection.visual_text[strong.content_visual_start..strong.content_visual_end],
+        "label"
+    );
+    let owned = typora_core::document_shadow_selection_ownership(
+        &projection,
+        strong.content_visual_start,
+        strong.content_visual_end,
+    )
+    .unwrap();
+    assert_eq!((owned.0, owned.1), (strong.open_start, strong.close_end));
+    let expanded = typora_core::project_document_explicit_shadow(&document, Some(7));
+    assert_eq!(expanded.visual_text, source);
+    let expanded_strong = &expanded.inline_constructs[0];
+    assert_eq!(
+        (
+            expanded_strong.content_visual_start,
+            expanded_strong.content_visual_end
+        ),
+        (expanded_strong.content_start, expanded_strong.content_end)
+    );
+    assert_eq!(
+        &expanded.visual_text
+            [expanded_strong.content_visual_start..expanded_strong.content_visual_end],
+        "[label](dest)"
+    );
+
+    let mut edited = parse_document(source);
+    let transaction = apply_edit(&mut edited, &Edit::delete(owned.0, owned.1)).unwrap();
+    assert_eq!(edited.source(), "x  z");
+    apply_edit(&mut edited, &transaction.inverse).unwrap();
+    assert_eq!(edited.source(), source);
+}
+
+#[test]
 fn document_aware_explicit_shadow_matches_legacy_on_simple_inline_documents() {
     for source in [
         "hello **bold**",
@@ -1384,7 +1486,6 @@ fn document_aware_explicit_shadow_matches_legacy_on_simple_inline_documents() {
         "before [label](https://example.com) after",
         "[a **b** `c` _d_](dest)",
         "`[label](dest)` and `**literal**`",
-        "**[label](dest)**",
         "[[x](y)](z)",
     ] {
         let document = parse_document(source);

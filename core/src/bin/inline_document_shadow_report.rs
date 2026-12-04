@@ -25,7 +25,7 @@ fn diff_summary(source: &str) -> String {
 fn main() {
     println!("# Document-aware inline shadow comparator report");
     println!();
-    println!("Compares final legacy document projection with explicit-shadow document projection at visual text and hidden canonical ranges. The shadow uses real block scanner segmentation plus explicit strong/emphasis/code resolution; direct-link bracket scanning remains the existing narrow scanner.");
+    println!("Compares final legacy document projection with explicit-shadow document projection at visual text and hidden canonical ranges. The shadow uses real block scanner segmentation plus explicit strong/emphasis/code resolution; direct-link structure and delimiter resolution use the unified token-stream shadow model.");
     println!();
     println!("| group | source | diff |");
     println!("| --- | --- | --- |");
@@ -66,6 +66,16 @@ fn main() {
         "[a **b** `c` _d_](dest)",
         "`[label](dest)` and `**literal**`",
         "**[label](dest)**",
+        "*[label **bold**](dest)*",
+        "[label **bold**](dest)",
+        "**before [label](dest) after**",
+        "**before [label**](dest)",
+        "[**label](dest) after**",
+        "**[label](dest**",
+        "**[label](dest after**",
+        "`**[label](dest)**` and **[label](dest)**",
+        "中文**[标签](dest)**中文",
+        "[label](**x**)",
         "[[x](y)](z)",
         "[a [x](y)](z)",
         "[label `code`](dest)",

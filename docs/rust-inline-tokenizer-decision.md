@@ -297,6 +297,10 @@ The first two rows confirm that BMP symbol context affects opener eligibility. T
 
 Performance assessment: punctuation classification uses one statically compiled regex and is evaluated only for the boundary scalar on each side of a delimiter run, not every text byte. Because the explicit path is still shadow-only, this is not a production hot-path regression. No unrelated Unicode table optimization was made.
 
+### Expanded-visible delimiter ownership decision
+
+Product-semantics decision for the shadow contract: selecting a construct's full visible content atomically owns its delimiters even when caret expansion has made those delimiters visible. Visibility does not change ownership. This preserves stable delete/copy semantics across caret movement and prevents the same logical content selection from changing meaning merely because syntax is temporarily expanded. A direct selection of only expanded delimiter bytes still maps to exactly those canonical delimiter bytes and does not implicitly expand ownership. The phase 64/65 ownership matrices encode both cases; this contract must be reviewed again before production activation.
+
 ### Document-level sidecar representation
 
 `project_document_explicit_shadow` now emits `InlineConstructMetadata` in the same shape as the production-capable ABI:
@@ -333,5 +337,52 @@ It is not production FFI evidence. Existing production FFI count/write APIs stil
 2. direct-link parsing is still split into pre-link/label/post-link fragments, so constructs crossing link boundaries such as `**[label](dest)**` cannot be represented correctly; bracket/link parsing and delimiter resolution must eventually share one token stream or the divergence must be explicit;
 3. resolver parity evidence is still primarily legacy/shadow comparator evidence, not a full CommonMark emphasis-algorithm oracle;
 4. sidecar nonzero records are harness-only until activation is separately gated;
+5. Swift does not consume nonzero sidecar metadata yet;
+6. reference links/images remain out of scope.
+
+## Phase 65 unified direct-link/delimiter token-stream shadow
+
+The explicit document shadow no longer resolves pre-link, label, and post-link text as independent inline fragments. One inline range is lexed once into source-order tokens covering text, delimiter runs, atomic inline code, brackets, parentheses, bang, and backslash bytes. The same lexeme stream now feeds both direct-link structural resolution and strong/emphasis/code delimiter resolution.
+
+### Precedence contract
+
+- inline code remains atomic and opaque: bracket/paren/delimiter bytes inside a code span are not structural tokens;
+- direct-link bracket/destination matching is token-driven, but intentionally remains the existing narrow direct-link subset;
+- emphasis may contain a complete direct link, and a direct-link label may contain complete emphasis/code constructs;
+- partially overlapping emphasis/link structures are rejected as non-tree crossings. For example `**before [label**](dest)` and `[**label](dest) after**` remain literal in the reference oracle and emit no shadow emphasis sidecar;
+- unmatched brackets/parens do not create link structure, so ordinary delimiter resolution still applies to the literal bytes;
+- reference links/images remain out of scope.
+
+This is still a narrow resolver, not a full CommonMark inline parser. In particular, cross-link invalid pairs are filtered after deterministic delimiter resolution rather than through CommonMark's complete delimiter-stack interaction, so pathological delimiter-run reuse across multiple invalid links remains activation-blocking evidence to review later.
+
+### Cross-link oracle matrix
+
+`spec/inline-reference-oracle.txt` now includes micromark reference shapes for:
+
+- `**[label](dest)**` → strong containing link;
+- `*[label **bold**](dest)*` → emphasis containing link, with strong inside the label;
+- `[label **bold**](dest)` → link containing strong;
+- `**before [label](dest) after**` → strong containing text/link/text;
+- `**before [label**](dest)` → no emphasis because the construct would partially cross the link boundary;
+- `[**label](dest) after**` → no emphasis for the same non-tree crossing reason;
+- unmatched bracket/paren rows → strong may still apply to the literal text bytes;
+- `[label](**x**)` → link destination bytes are opaque and produce no emphasis sidecar;
+- inline-code precedence row → code opaque, second valid strong(link) still active;
+- `中文**[标签](dest)**中文` → literal because the closing run is not right-flanking before CJK.
+
+`core/src/bin/inline_unified_link_report.rs` writes the executable unified matrix to `evidence/inline-unified-link-report.md`; `experiments/check_inline_unified_link.sh` verifies reproducibility. Machine tests assert visual projection, sidecar families, canonical ranges, ownership expansion, and inverse byte restoration for cross-link constructs.
+
+### Document comparator impact
+
+The document-aware explicit shadow uses the unified projection for each scanner-provided line-local inline range. Sidecar records continue to carry global canonical byte offsets and caret-state-specific global visual offsets. Priority-role spans remain source-covering and non-overlapping.
+
+`evidence/inline-document-shadow-report.md` now reports **46 exact / 13 differs**. The new cross-link differences are intentional missing-structure/bug-fix differences where legacy fragment splitting left outer delimiters visible even though the reference parse has emphasis containing the complete link. Rows whose emphasis partially crosses a link boundary remain exact against legacy output but are now backed by an explicit no-sidecar oracle assertion rather than accidental fragment splitting.
+
+### Remaining activation blockers after phase 65
+
+1. softbreak-crossing inline constructs remain unsupported because scanner segmentation is line-local;
+2. delimiter/link filtering is narrow and not the full CommonMark delimiter-stack algorithm;
+3. escapes/entities are still not semantically resolved even though backslash bytes are present in the token stream;
+4. nonzero sidecar records remain harness-only; production FFI activation is not connected;
 5. Swift does not consume nonzero sidecar metadata yet;
 6. reference links/images remain out of scope.

@@ -1,6 +1,6 @@
 # Document-aware inline shadow comparator report
 
-Compares final legacy document projection with explicit-shadow document projection at visual text and hidden canonical ranges. The shadow uses real block scanner segmentation plus explicit strong/emphasis/code resolution; direct-link bracket scanning remains the existing narrow scanner.
+Compares final legacy document projection with explicit-shadow document projection at visual text and hidden canonical ranges. The shadow uses real block scanner segmentation plus explicit strong/emphasis/code resolution; direct-link structure and delimiter resolution use the unified token-stream shadow model.
 
 | group | source | diff |
 | --- | --- | --- |
@@ -34,7 +34,17 @@ Compares final legacy document projection with explicit-shadow document projecti
 | link-label/simple | <code>before [label](https://example.com) after</code> | exact |
 | link-label/simple | <code>[a **b** `c` _d_](dest)</code> | exact |
 | link-label/simple | <code>`[label](dest)` and `**literal**`</code> | exact |
-| link-label/simple | <code>**[label](dest)**</code> | exact |
+| link-label/simple | <code>**[label](dest)**</code> | visual legacy="**label**" shadow="label"<br>hidden legacy=[(2, 3), (8, 9), (9, 10), (10, 14), (14, 15)] shadow=[(0, 2), (2, 3), (8, 9), (9, 10), (10, 14), (14, 15), (15, 17)] |
+| link-label/simple | <code>*[label **bold**](dest)*</code> | visual legacy="*label bold*" shadow="label bold"<br>hidden legacy=[(1, 2), (8, 10), (14, 16), (16, 17), (17, 18), (18, 22), (22, 23)] shadow=[(0, 1), (1, 2), (8, 10), (14, 16), (16, 17), (17, 18), (18, 22), (22, 23), (23, 24)] |
+| link-label/simple | <code>[label **bold**](dest)</code> | exact |
+| link-label/simple | <code>**before [label](dest) after**</code> | visual legacy="**before label after**" shadow="before label after"<br>hidden legacy=[(9, 10), (15, 16), (16, 17), (17, 21), (21, 22)] shadow=[(0, 2), (9, 10), (15, 16), (16, 17), (17, 21), (21, 22), (28, 30)] |
+| link-label/simple | <code>**before [label**](dest)</code> | exact |
+| link-label/simple | <code>[**label](dest) after**</code> | exact |
+| link-label/simple | <code>**[label](dest**</code> | exact |
+| link-label/simple | <code>**[label](dest after**</code> | exact |
+| link-label/simple | <code>`**[label](dest)**` and **[label](dest)**</code> | visual legacy="**[label](dest)** and **label**" shadow="**[label](dest)** and label"<br>hidden legacy=[(0, 1), (18, 19), (26, 27), (32, 33), (33, 34), (34, 38), (38, 39)] shadow=[(0, 1), (18, 19), (24, 26), (26, 27), (32, 33), (33, 34), (34, 38), (38, 39), (39, 41)] |
+| link-label/simple | <code>中文**[标签](dest)**中文</code> | exact |
+| link-label/simple | <code>[label](**x**)</code> | exact |
 | link-label/simple | <code>[[x](y)](z)</code> | exact |
 | link-label/simple | <code>[a [x](y)](z)</code> | exact |
 | link-label/simple | <code>[label `code`](dest)</code> | exact |
@@ -54,4 +64,4 @@ Compares final legacy document projection with explicit-shadow document projecti
 | intentional/unicode | <code>😀**!**😀</code> | exact |
 | intentional/unicode | <code>x**!**x</code> | visual legacy="x!x" shadow="x**!**x"<br>hidden legacy=[(1, 3), (4, 6)] shadow=[] |
 
-summary: exact=40, differs=9
+summary: exact=46, differs=13

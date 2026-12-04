@@ -143,3 +143,63 @@
 ## unicode_nonsymbol_discriminating_letter
   paragraph
     text:"x**!**x"
+## cross_link_strong_wraps_link
+  paragraph
+    strong
+      link:url="dest"
+        text:"label"
+## cross_link_emphasis_wraps_inner_strong_label
+  paragraph
+    emphasis
+      link:url="dest"
+        text:"label "
+        strong
+          text:"bold"
+## cross_link_strong_inside_label
+  paragraph
+    link:url="dest"
+      text:"label "
+      strong
+        text:"bold"
+## cross_link_strong_wraps_text_and_link
+  paragraph
+    strong
+      text:"before "
+      link:url="dest"
+        text:"label"
+      text:" after"
+## cross_link_starts_outside_ends_inside_label
+  paragraph
+    text:"**before "
+    link:url="dest"
+      text:"label**"
+## cross_link_starts_inside_ends_after_link
+  paragraph
+    link:url="dest"
+      text:"**label"
+    text:" after**"
+## cross_link_unmatched_bracket
+  paragraph
+    strong
+      text:"[label](dest"
+## cross_link_unmatched_paren
+  paragraph
+    strong
+      text:"[label](dest after"
+## cross_link_code_precedence
+  paragraph
+    inlineCode:"**[label](dest)**"
+    text:" and "
+    strong
+      link:url="dest"
+        text:"label"
+## cross_link_unicode_adjacent
+  paragraph
+    text:"中文**"
+    link:url="dest"
+      text:"标签"
+    text:"**中文"
+## cross_link_destination_delimiters_opaque
+  paragraph
+    link:url="**x**"
+      text:"label"

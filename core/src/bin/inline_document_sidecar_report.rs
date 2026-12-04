@@ -143,6 +143,36 @@ fn emit_ownership_matrix() {
             )
         )
     );
+
+    let cross_source = "x **[label](dest)** z";
+    let cross_document = typora_core::parse_document(cross_source);
+    let cross_projection = typora_core::project_document_explicit_shadow(&cross_document, None);
+    let cross_strong = &cross_projection.inline_constructs[0];
+    println!(
+        "- `{}`",
+        ownership_row(
+            "cross-link full-strong",
+            typora_core::document_shadow_selection_ownership(
+                &cross_projection,
+                cross_strong.content_visual_start,
+                cross_strong.content_visual_end
+            )
+        )
+    );
+
+    let cross_expanded = typora_core::project_document_explicit_shadow(&cross_document, Some(7));
+    let cross_expanded_strong = &cross_expanded.inline_constructs[0];
+    println!(
+        "- `{}`",
+        ownership_row(
+            "cross-link expanded full-strong",
+            typora_core::document_shadow_selection_ownership(
+                &cross_expanded,
+                cross_expanded_strong.content_visual_start,
+                cross_expanded_strong.content_visual_end
+            )
+        )
+    );
 }
 
 fn main() {
@@ -165,6 +195,7 @@ fn main() {
     for source in [
         "# h\n\n**strong *em* strong**\n",
         "x [a **b** `c` _d_](dest) z",
+        "x **[label](dest)** z",
         "中文***粗体***中文",
         "***both***",
     ] {

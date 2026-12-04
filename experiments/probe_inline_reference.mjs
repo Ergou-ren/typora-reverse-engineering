@@ -28,6 +28,18 @@ const cases = {
   unicode_symbol_discriminating_dollar: '$**!**$\n',
   unicode_symbol_discriminating_emoji: '😀**!**😀\n',
   unicode_nonsymbol_discriminating_letter: 'x**!**x\n',
+  cross_link_strong_wraps_link: '**[label](dest)**\n',
+  cross_link_emphasis_wraps_inner_strong_label: '*[label **bold**](dest)*\n',
+  cross_link_strong_inside_label: '[label **bold**](dest)\n',
+  cross_link_strong_wraps_text_and_link: '**before [label](dest) after**\n',
+  cross_link_starts_outside_ends_inside_label: '**before [label**](dest)\n',
+  cross_link_starts_inside_ends_after_link: '[**label](dest) after**\n',
+  cross_link_unmatched_bracket: '**[label](dest**\n',
+  cross_link_unmatched_paren: '**[label](dest after**\n',
+  cross_link_code_precedence: '`**[label](dest)**` and **[label](dest)**\n',
+  cross_link_unicode_adjacent: '中文**[标签](dest)**中文\n',
+  cross_link_destination_delimiters_opaque: '[label](**x**)\n',
+
 };
 
 function describe(node) {

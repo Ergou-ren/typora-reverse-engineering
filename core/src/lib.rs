@@ -1504,11 +1504,10 @@ fn delimiter_run_pair_valid(opener: &MutableDelimiterRun, closer: &MutableDelimi
 /// participate in delimiter matching. Delimiter pairing is deterministic:
 /// scan closers left-to-right, pair with the nearest active compatible opener,
 /// consume two bytes for strong when possible and one for emphasis otherwise.
-pub fn resolve_inline_pairs(text: &str) -> Vec<ResolvedInlinePair> {
-    let lexemes = tokenize_inline_lexemes(text);
+fn resolve_inline_pairs_from_lexemes(lexemes: &[InlineLexeme]) -> Vec<ResolvedInlinePair> {
     let mut pairs = Vec::new();
     let mut runs = Vec::new();
-    for lexeme in lexemes {
+    for lexeme in lexemes.iter().copied() {
         match lexeme.kind {
             InlineLexemeKind::CodeSpan { delimiter_len } => pairs.push(ResolvedInlinePair {
                 family: ResolvedInlineFamily::InlineCode,
@@ -1585,6 +1584,10 @@ pub fn resolve_inline_pairs(text: &str) -> Vec<ResolvedInlinePair> {
     }
     pairs.sort_by_key(|pair| (pair.open_start, usize::MAX - pair.close_end));
     pairs
+}
+
+pub fn resolve_inline_pairs(text: &str) -> Vec<ResolvedInlinePair> {
+    resolve_inline_pairs_from_lexemes(&tokenize_inline_lexemes(text))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1859,6 +1862,338 @@ pub fn project_inline_shadow_as_projection(text: &str, caret: Option<usize>) -> 
             .map(metadata_from_shadow_construct)
             .collect(),
     }
+}
+
+fn link_pair_crossing_valid(pair: &ResolvedInlinePair, link: &LinkSpan) -> bool {
+    let pair_start = pair.open_start;
+    let pair_end = pair.close_end;
+    let disjoint = pair_end <= link.open_start || pair_start >= link.close_end;
+    let encloses_link = pair_start <= link.open_start && pair_end >= link.close_end;
+    let inside_label = pair_start >= link.label_start && pair_end <= link.label_end;
+    disjoint || encloses_link || inside_label
+}
+
+fn direct_link_spans_from_lexemes(text: &str, lexemes: &[InlineLexeme]) -> Vec<LinkSpan> {
+    let bytes = text.as_bytes();
+    let mut spans = Vec::new();
+    for (index, token) in lexemes.iter().enumerate() {
+        if token.kind != InlineLexemeKind::BracketOpen {
+            continue;
+        }
+        let label_start = token.end;
+        let mut close_index = None;
+        let mut scan = index + 1;
+        let mut nested_open = false;
+        while scan < lexemes.len() {
+            match lexemes[scan].kind {
+                InlineLexemeKind::BracketOpen => {
+                    nested_open = true;
+                    break;
+                }
+                InlineLexemeKind::BracketClose => {
+                    close_index = Some(scan);
+                    break;
+                }
+                _ => scan += 1,
+            }
+        }
+        if nested_open {
+            continue;
+        }
+        let Some(close_index) = close_index else {
+            continue;
+        };
+        let close_bracket = lexemes[close_index].start;
+        if close_bracket == label_start {
+            continue;
+        }
+        let Some(paren_token) = lexemes.get(close_index + 1) else {
+            continue;
+        };
+        if paren_token.kind != InlineLexemeKind::ParenOpen || paren_token.start != close_bracket + 1
+        {
+            continue;
+        }
+        let open_paren = paren_token.start;
+        let destination_start = open_paren + 1;
+        let mut destination_end = destination_start;
+        let close_paren;
+        if bytes.get(destination_start) == Some(&b'<') {
+            destination_end += 1;
+            while destination_end < bytes.len() && bytes[destination_end] != b'>' {
+                if bytes[destination_end].is_ascii_whitespace()
+                    || bytes[destination_end].is_ascii_control()
+                {
+                    break;
+                }
+                destination_end += 1;
+            }
+            if destination_end >= bytes.len()
+                || bytes[destination_end] != b'>'
+                || destination_end == destination_start + 1
+                || bytes.get(destination_end + 1) != Some(&b')')
+            {
+                continue;
+            }
+            close_paren = destination_end + 1;
+            destination_end += 1;
+        } else {
+            while destination_end < bytes.len() && bytes[destination_end] != b')' {
+                if !valid_destination_byte(bytes[destination_end]) {
+                    break;
+                }
+                destination_end += 1;
+            }
+            if destination_end >= bytes.len()
+                || bytes[destination_end] != b')'
+                || destination_end == destination_start
+            {
+                continue;
+            }
+            close_paren = destination_end;
+        }
+        spans.push(LinkSpan {
+            open_start: token.start,
+            label_start,
+            label_end: close_bracket,
+            close_bracket,
+            open_paren,
+            destination_start,
+            destination_end,
+            close_end: close_paren + 1,
+        });
+    }
+    spans
+}
+
+fn ranges_overlap(start: usize, end: usize, other_start: usize, other_end: usize) -> bool {
+    start < other_end && end > other_start
+}
+
+fn delimiter_intersects_link_structure(
+    delimiter_start: usize,
+    delimiter_end: usize,
+    link: &LinkSpan,
+) -> bool {
+    ranges_overlap(
+        delimiter_start,
+        delimiter_end,
+        link.open_start,
+        link.label_start,
+    ) || ranges_overlap(
+        delimiter_start,
+        delimiter_end,
+        link.close_bracket,
+        link.close_end,
+    )
+}
+
+fn pair_uses_link_structure_bytes(pair: &ResolvedInlinePair, link: &LinkSpan) -> bool {
+    delimiter_intersects_link_structure(pair.open_start, pair.open_end, link)
+        || delimiter_intersects_link_structure(pair.close_start, pair.close_end, link)
+}
+
+fn unified_inline_pairs(text: &str) -> (Vec<ResolvedInlinePair>, Vec<LinkSpan>) {
+    let lexemes = tokenize_inline_lexemes(text);
+    let resolved = resolve_inline_pairs_from_lexemes(&lexemes);
+    let links = direct_link_spans_from_lexemes(text, &lexemes);
+    let pairs = resolved
+        .into_iter()
+        .filter(|pair| {
+            pair.family == ResolvedInlineFamily::InlineCode
+                || links.iter().all(|link| {
+                    !pair_uses_link_structure_bytes(pair, link)
+                        && link_pair_crossing_valid(pair, link)
+                })
+        })
+        .collect();
+    (pairs, links)
+}
+
+fn link_role_at(link: &LinkSpan, start: usize, end: usize) -> Option<ProjectionRole> {
+    if start >= link.open_start && end <= link.label_start {
+        return Some(ProjectionRole::LinkOpen);
+    }
+    if start >= link.close_bracket && end <= link.close_bracket + 1 {
+        return Some(ProjectionRole::LinkCloseBracket);
+    }
+    if start >= link.open_paren && end <= link.open_paren + 1 {
+        return Some(ProjectionRole::LinkOpenParen);
+    }
+    if start >= link.destination_start && end <= link.destination_end {
+        return Some(ProjectionRole::LinkDestination);
+    }
+    if start >= link.close_end - 1 && end <= link.close_end {
+        return Some(ProjectionRole::LinkCloseParen);
+    }
+    None
+}
+
+fn pair_delimiter_at(
+    pairs: &[ResolvedInlinePair],
+    start: usize,
+    end: usize,
+) -> Option<(usize, ResolvedInlineFamily, bool)> {
+    for (index, pair) in pairs.iter().enumerate() {
+        if start >= pair.open_start && end <= pair.open_end {
+            return Some((index, pair.family, true));
+        }
+        if start >= pair.close_start && end <= pair.close_end {
+            return Some((index, pair.family, false));
+        }
+    }
+    None
+}
+
+/// Project one complete inline range using a unified direct-link/delimiter
+/// token-stream shadow model. Link detection and emphasis pairing share the
+/// same source-order token stream; inline code is opaque, links may be nested
+/// inside emphasis or contain emphasis in labels, but partially overlapping
+/// link/emphasis structures are rejected as non-tree crossings.
+pub fn project_inline_unified_shadow_as_projection(text: &str, caret: Option<usize>) -> Projection {
+    let (pairs, links) = unified_inline_pairs(text);
+    let mut boundaries = vec![0, text.len()];
+    for pair in &pairs {
+        boundaries.extend([
+            pair.open_start,
+            pair.open_end,
+            pair.content_start,
+            pair.content_end,
+            pair.close_start,
+            pair.close_end,
+        ]);
+    }
+    for link in &links {
+        boundaries.extend([
+            link.open_start,
+            link.label_start,
+            link.label_end,
+            link.close_bracket + 1,
+            link.open_paren + 1,
+            link.destination_start,
+            link.destination_end,
+            link.close_end - 1,
+            link.close_end,
+        ]);
+    }
+    boundaries.sort_unstable();
+    boundaries.dedup();
+
+    let mut spans = Vec::new();
+    let mut visual_text = String::new();
+    for window in boundaries.windows(2) {
+        let (start, end) = (window[0], window[1]);
+        if start == end {
+            continue;
+        }
+        let mut visibility = ProjectionVisibility::Visible;
+
+        let role =
+            if let Some((pair_index, family, is_open)) = pair_delimiter_at(&pairs, start, end) {
+                let role = match (family, is_open) {
+                    (ResolvedInlineFamily::Strong, true) => ProjectionRole::StrongOpen,
+                    (ResolvedInlineFamily::Strong, false) => ProjectionRole::StrongClose,
+                    (ResolvedInlineFamily::Emphasis, true) => ProjectionRole::EmphasisOpen,
+                    (ResolvedInlineFamily::Emphasis, false) => ProjectionRole::EmphasisClose,
+                    (ResolvedInlineFamily::InlineCode, true) => ProjectionRole::InlineCodeOpen,
+                    (ResolvedInlineFamily::InlineCode, false) => ProjectionRole::InlineCodeClose,
+                };
+                visibility = if shadow_pair_active(pairs[pair_index], caret) {
+                    ProjectionVisibility::ExpandedAtCaret
+                } else {
+                    ProjectionVisibility::HiddenWhenIdle
+                };
+                role
+            } else if let Some((link, link_role)) = links
+                .iter()
+                .find_map(|link| link_role_at(link, start, end).map(|role| (link, role)))
+            {
+                let inside_link = caret
+                    .map(|offset| offset >= link.open_start && offset <= link.close_end)
+                    .unwrap_or(false);
+                visibility = if inside_link {
+                    ProjectionVisibility::ExpandedAtCaret
+                } else {
+                    ProjectionVisibility::HiddenWhenIdle
+                };
+                link_role
+            } else {
+                let memberships: Vec<_> = pairs
+                    .iter()
+                    .filter(|pair| start >= pair.content_start && end <= pair.content_end)
+                    .map(|pair| pair.family)
+                    .collect();
+                if memberships.is_empty() {
+                    if links.iter().any(|link| {
+                        start >= link.label_start
+                            && end <= link.label_end
+                            && link.label_start < link.label_end
+                    }) {
+                        ProjectionRole::LinkLabel
+                    } else {
+                        ProjectionRole::Text
+                    }
+                } else {
+                    priority_role_for_memberships(&memberships)
+                }
+            };
+
+        let visual_start = visual_text.len();
+        if visibility != ProjectionVisibility::HiddenWhenIdle {
+            visual_text.push_str(&text[start..end]);
+        }
+        spans.push(ProjectionSpan {
+            canonical_start: start,
+            canonical_end: end,
+            visual_start,
+            visual_end: visual_text.len(),
+            role,
+            visibility,
+            block_index: 0,
+        });
+    }
+
+    let mut inline_constructs = Vec::new();
+    for pair in &pairs {
+        inline_constructs.push(InlineConstructMetadata {
+            family: pair.family,
+            open_start: pair.open_start,
+            open_end: pair.open_end,
+            content_start: pair.content_start,
+            content_end: pair.content_end,
+            close_start: pair.close_start,
+            close_end: pair.close_end,
+            open_visual_start: 0,
+            open_visual_end: 0,
+            content_visual_start: 0,
+            content_visual_end: 0,
+            close_visual_start: 0,
+            close_visual_end: 0,
+            expanded: shadow_pair_active(*pair, caret),
+        });
+    }
+    let mut projection = Projection {
+        spans,
+        visual_text,
+        inline_constructs,
+    };
+    let position_spans = projection.spans.clone();
+    let visual_len = projection.visual_text.len();
+    for construct in &mut projection.inline_constructs {
+        construct.open_visual_start =
+            projection_visual_position(&position_spans, visual_len, construct.open_start);
+        construct.open_visual_end =
+            projection_visual_position(&position_spans, visual_len, construct.open_end);
+        construct.content_visual_start =
+            projection_visual_position(&position_spans, visual_len, construct.content_start);
+        construct.content_visual_end =
+            projection_visual_position(&position_spans, visual_len, construct.content_end);
+        construct.close_visual_start =
+            projection_visual_position(&position_spans, visual_len, construct.close_start);
+        construct.close_visual_end =
+            projection_visual_position(&position_spans, visual_len, construct.close_end);
+    }
+    projection
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2585,7 +2920,7 @@ fn push_explicit_delimited_inline_spans(
     }
     let local_caret =
         caret.and_then(|offset| (offset >= start && offset <= end).then(|| offset - start));
-    let fragment = project_inline_shadow_as_projection(&source[start..end], local_caret);
+    let fragment = project_inline_unified_shadow_as_projection(&source[start..end], local_caret);
     for construct in &fragment.inline_constructs {
         constructs.push(InlineConstructMetadata {
             family: construct.family,
@@ -2617,10 +2952,8 @@ fn push_explicit_delimited_inline_spans(
 }
 
 /// Hybrid document-aware explicit-shadow inline segmentation. Direct-link
-/// bracket/destination scanning intentionally remains the existing narrow
-/// scanner, but inline-code precedence uses explicit atomic code pairs and all
-/// strong/emphasis/code content inside or outside labels uses the explicit
-/// Unicode-aware resolver. Offsets remain global canonical byte offsets.
+/// structure and strong/emphasis/code resolution share the unified token-stream
+/// shadow model. Offsets remain global canonical byte offsets.
 fn push_text_with_explicit_shadow_spans(
     spans: &mut Vec<RawProjectionSpan>,
     constructs: &mut Vec<InlineConstructMetadata>,
@@ -2630,100 +2963,7 @@ fn push_text_with_explicit_shadow_spans(
     block_index: usize,
     caret: Option<usize>,
 ) {
-    let mut cursor = start;
-    let code_ranges: Vec<(usize, usize)> = resolve_inline_pairs(&source[start..end])
-        .into_iter()
-        .filter(|pair| pair.family == ResolvedInlineFamily::InlineCode)
-        .map(|pair| (start + pair.open_start, start + pair.close_end))
-        .collect();
-    let links: Vec<_> = link_spans(&source[start..end], start)
-        .into_iter()
-        .filter(|link| {
-            !code_ranges.iter().any(|(code_start, code_end)| {
-                let overlaps_link = link.open_start < *code_end && link.close_end > *code_start;
-                let inside_label = *code_start >= link.label_start && *code_end <= link.label_end;
-                overlaps_link && !inside_label
-            })
-        })
-        .collect();
-    for link in links {
-        push_explicit_delimited_inline_spans(
-            spans,
-            constructs,
-            source,
-            cursor,
-            link.open_start,
-            block_index,
-            caret,
-        );
-        let inside_link = caret
-            .map(|offset| offset >= link.open_start && offset <= link.close_end)
-            .unwrap_or(false);
-        let syntax_visibility = if inside_link {
-            ProjectionVisibility::ExpandedAtCaret
-        } else {
-            ProjectionVisibility::HiddenWhenIdle
-        };
-        push_raw_span(
-            spans,
-            link.open_start,
-            link.label_start,
-            ProjectionRole::LinkOpen,
-            syntax_visibility,
-            block_index,
-        );
-        push_explicit_delimited_inline_spans(
-            spans,
-            constructs,
-            source,
-            link.label_start,
-            link.label_end,
-            block_index,
-            caret,
-        );
-        push_raw_span(
-            spans,
-            link.close_bracket,
-            link.close_bracket + 1,
-            ProjectionRole::LinkCloseBracket,
-            syntax_visibility,
-            block_index,
-        );
-        push_raw_span(
-            spans,
-            link.open_paren,
-            link.open_paren + 1,
-            ProjectionRole::LinkOpenParen,
-            syntax_visibility,
-            block_index,
-        );
-        push_raw_span(
-            spans,
-            link.destination_start,
-            link.destination_end,
-            ProjectionRole::LinkDestination,
-            syntax_visibility,
-            block_index,
-        );
-        push_raw_span(
-            spans,
-            link.close_end - 1,
-            link.close_end,
-            ProjectionRole::LinkCloseParen,
-            syntax_visibility,
-            block_index,
-        );
-        cursor = link.close_end;
-    }
-    push_explicit_delimited_inline_spans(
-        spans,
-        constructs,
-        source,
-        cursor,
-        end,
-        block_index,
-        caret,
-    );
+    push_explicit_delimited_inline_spans(spans, constructs, source, start, end, block_index, caret);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
