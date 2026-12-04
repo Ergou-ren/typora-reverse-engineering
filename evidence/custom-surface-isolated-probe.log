@@ -721,6 +721,28 @@ document-save-failure caught=true
 ASSERT-PASS document-save-failure-preserves-target
 ASSERT-PASS document-invalid-utf8-rejected
 ASSERT-PASS document-empty-save-zero-bytes
+isolated-menu-document-open-save-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
+SCENARIO isolated-menu-document-open-save
+menu-validation document-open action=openDocument: enabled=true
+menu-action document-open action=openDocument: delivered=true
+ASSERT-PASS menu-open-action-delivered
+ASSERT-PASS menu-open-canonical-exact
+ASSERT-PASS menu-open-clears-undo-state
+ASSERT-PASS menu-save-enabled-after-edit
+menu-validation document-save action=saveDocument: enabled=true
+menu-action document-save action=saveDocument: delivered=true
+ASSERT-PASS menu-save-action-delivered
+ASSERT-PASS menu-save-byte-exact
+menu-validation document-save-clean enabled=false
+ASSERT-PASS menu-save-disabled-when-clean
+menu-validation document-open-dirty action=openDocument: enabled=true
+menu-action document-open-dirty action=openDocument: delivered=true
+ASSERT-PASS menu-open-dirty-failsafe-reject
+ASSERT-PASS menu-open-dirty-rejection-event
+menu-validation document-save-as action=saveDocumentAs: enabled=true
+menu-action document-save-as action=saveDocumentAs: delivered=true
+ASSERT-PASS menu-save-as-action-delivered
+ASSERT-PASS menu-save-as-byte-exact
 isolated-accessibility-hidden-contract-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
 SCENARIO isolated-accessibility-hidden-contract
 ASSERT-PASS accessibility-idle-hidden-nonleak

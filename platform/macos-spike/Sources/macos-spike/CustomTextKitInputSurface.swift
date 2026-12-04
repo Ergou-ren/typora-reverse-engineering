@@ -61,6 +61,8 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     private var coreTransactionCount = 0
     private(set) var probeEvents: [String] = []
     var probeLog: ((String) -> Void)?
+    var probeOpenPanelPath: String?
+    var probeSavePanelPath: String?
 
     init(core: CoreDocument, frame frameRect: NSRect) {
         self.core = core
@@ -827,6 +829,56 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         finalizePendingTypingInsertion()
         editVisualRange(selectedVisualRange(),replacement:text)
     }
+    private func chooseOpenPanelPath()->String?{
+        if let probeOpenPanelPath { return probeOpenPanelPath }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.plainText]
+        panel.allowsMultipleSelection = false
+        return panel.runModal() == .OK ? panel.url?.path : nil
+    }
+
+    private func chooseSavePanelPath()->String?{
+        if let probeSavePanelPath { return probeSavePanelPath }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = documentURL?.lastPathComponent ?? "Untitled.md"
+        return panel.runModal() == .OK ? panel.url?.path : nil
+    }
+
+    @objc func openDocument(_ sender:Any?) {
+        guard core.serialize() == savedCanonical else {
+            probeEvents.append("custom-open-rejected-unsaved-changes")
+            return
+        }
+        guard let path = chooseOpenPanelPath() else { probeEvents.append("custom-open-cancelled"); return }
+        do {
+            try loadMarkdownDocument(from:path)
+            probeEvents.append("custom-menu-open path=\(path)")
+        } catch {
+            probeEvents.append("custom-menu-open-rejected:\(error)")
+        }
+    }
+
+    @objc func saveDocument(_ sender:Any?) {
+        do {
+            if documentURL != nil { try saveMarkdownDocument() }
+            else if let path = chooseSavePanelPath() { try saveMarkdownDocument(to:path) }
+            else { probeEvents.append("custom-save-cancelled"); return }
+            probeEvents.append("custom-menu-save")
+        } catch {
+            probeEvents.append("custom-menu-save-rejected:\(error)")
+        }
+    }
+
+    @objc func saveDocumentAs(_ sender:Any?) {
+        guard let path = chooseSavePanelPath() else { probeEvents.append("custom-save-as-cancelled"); return }
+        do {
+            try saveMarkdownDocument(to:path)
+            probeEvents.append("custom-menu-save-as path=\(path)")
+        } catch {
+            probeEvents.append("custom-menu-save-as-rejected:\(error)")
+        }
+    }
+
     func undo(){finalizePendingTypingInsertion(); surfaceUndoManager.undo()}
     func redo(){finalizePendingTypingInsertion(); surfaceUndoManager.redo()}
     @objc func undo(_ sender:Any?) { undo() }
@@ -834,6 +886,9 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         if item.action == #selector(undo(_:)) { return surfaceUndoManager.canUndo }
         if item.action == #selector(redo(_:)) { return surfaceUndoManager.canRedo }
+        if item.action == #selector(openDocument(_:)) { return true }
+        if item.action == #selector(saveDocument(_:)) { return core.serialize() != savedCanonical || documentURL == nil }
+        if item.action == #selector(saveDocumentAs(_:)) { return true }
         return true
     }
     func probeUndoEvidence()->String{"undoManager=custom-surface canUndo=\(surfaceUndoManager.canUndo) canRedo=\(surfaceUndoManager.canRedo) groupsByEvent=\(surfaceUndoManager.groupsByEvent)"}

@@ -559,7 +559,25 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func installCustomSurfaceMenu() {
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem()
+        mainMenu.addItem(appItem)
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle:"Quit",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        appItem.submenu = appMenu
+        let fileItem = NSMenuItem()
+        mainMenu.addItem(fileItem)
+        let fileMenu = NSMenu(title:"File")
+        fileMenu.addItem(withTitle:"Open…",action:#selector(CustomTextKitInputSurface.openDocument(_:)),keyEquivalent:"o")
+        fileMenu.addItem(withTitle:"Save",action:#selector(CustomTextKitInputSurface.saveDocument(_:)),keyEquivalent:"s")
+        fileMenu.addItem(withTitle:"Save As…",action:#selector(CustomTextKitInputSurface.saveDocumentAs(_:)),keyEquivalent:"S")
+        fileItem.submenu = fileMenu
+        NSApp.mainMenu = mainMenu
+    }
+
     private func startCustomSurfaceMode() {
+        installCustomSurfaceMenu()
         do {
             let core = try CoreDocument(source: spikeInitialDocument)
             let surface = CustomTextKitInputSurface(core: core, frame: NSRect(x:0,y:0,width:720,height:430))
@@ -632,6 +650,17 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             guard let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:surface.window?.windowNumber ?? 0,context:nil,characters:redo ? "Z" : "z",charactersIgnoringModifiers:"z",isARepeat:false,keyCode:6) else { return }
             writeCustomLine("native-undo-key source=\(redo ? "Cmd-Shift-Z" : "Cmd-Z")",path:path)
             surface.keyDown(with:event)
+        }
+        func invokeMenuAction(_ selectorName:String,title:String,label:String)->Bool {
+            let item = NSMenuItem(title:title,action:Selector(selectorName),keyEquivalent:"")
+            let enabled = surface.validateUserInterfaceItem(item)
+            writeCustomLine("menu-validation \(label) action=\(selectorName) enabled=\(enabled)",path:path)
+            var delivered = false
+            if enabled,let action = item.action {
+                delivered = NSApp.sendAction(action,to:nil,from:item)
+            }
+            writeCustomLine("menu-action \(label) action=\(selectorName) delivered=\(delivered)",path:path)
+            return enabled && delivered
         }
         func invokeMenuUndoRedo(redo:Bool,label:String)->Bool {
             let item = NSMenuItem(title:redo ? "Redo" : "Undo",action:Selector(redo ? "redo:" : "undo:"),keyEquivalent:redo ? "Z" : "z")
@@ -1448,6 +1477,40 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         } catch { }
         let emptyBytes = (try? Data(contentsOf:URL(fileURLWithPath:lifecycleEmptyOutput))) ?? Data([1])
         assertProbe(emptyBytes.count == 0,"document-empty-save-zero-bytes")
+
+        resetScenario("isolated-menu-document-open-save")
+        let menuInput = "/tmp/typora-phase48-menu-input.md"
+        let menuOther = "/tmp/typora-phase48-menu-other.md"
+        let menuSaveAs = "/tmp/typora-phase48-save-as.md"
+        for file in [menuInput,menuOther,menuSaveAs] { try? FileManager.default.removeItem(atPath:file) }
+        let menuSource = "menu **bold**\n中文 😄\n"
+        try? Data(menuSource.utf8).write(to:URL(fileURLWithPath:menuInput))
+        try? Data("other".utf8).write(to:URL(fileURLWithPath:menuOther))
+        surface.probeOpenPanelPath = menuInput
+        surface.probeSavePanelPath = nil
+        assertProbe(invokeMenuAction("openDocument:",title:"Open…",label:"document-open"),"menu-open-action-delivered")
+        assertProbe(surface.probeState().canonical == menuSource,"menu-open-canonical-exact")
+        assertProbe(surface.probeState().transactions == 0 && !(surface.undoManager?.canUndo ?? true),"menu-open-clears-undo-state")
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        surface.insertText("M",replacementRange:NSRange(location:NSNotFound,length:0))
+        assertProbe(surface.probeDocumentEvidence().contains("dirty=true"),"menu-save-enabled-after-edit")
+        assertProbe(invokeMenuAction("saveDocument:",title:"Save",label:"document-save"),"menu-save-action-delivered")
+        let menuSavedBytes = (try? Data(contentsOf:URL(fileURLWithPath:menuInput))) ?? Data()
+        assertProbe(menuSavedBytes == Data((menuSource + "M").utf8),"menu-save-byte-exact")
+        let cleanSaveItem = NSMenuItem(title:"Save",action:#selector(CustomTextKitInputSurface.saveDocument(_:)),keyEquivalent:"s")
+        writeCustomLine("menu-validation document-save-clean enabled=\(surface.validateUserInterfaceItem(cleanSaveItem))",path:path)
+        assertProbe(!surface.validateUserInterfaceItem(cleanSaveItem),"menu-save-disabled-when-clean")
+        surface.insertText("N",replacementRange:NSRange(location:NSNotFound,length:0))
+        let dirtyCanonical = surface.probeState().canonical
+        surface.probeOpenPanelPath = menuOther
+        _ = invokeMenuAction("openDocument:",title:"Open…",label:"document-open-dirty")
+        assertProbe(surface.probeState().canonical == dirtyCanonical,"menu-open-dirty-failsafe-reject")
+        assertProbe(surface.probeEvents.contains { $0.contains("custom-open-rejected-unsaved-changes") },"menu-open-dirty-rejection-event")
+        surface.probeSavePanelPath = menuSaveAs
+        assertProbe(invokeMenuAction("saveDocumentAs:",title:"Save As…",label:"document-save-as"),"menu-save-as-action-delivered")
+        assertProbe((try? Data(contentsOf:URL(fileURLWithPath:menuSaveAs))) == Data(dirtyCanonical.utf8),"menu-save-as-byte-exact")
+        surface.probeOpenPanelPath = nil
+        surface.probeSavePanelPath = nil
 
         resetScenario("isolated-accessibility-hidden-contract")
         let accessibilityValue = (surface.accessibilityValue() as? String) ?? ""

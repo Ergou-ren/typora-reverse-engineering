@@ -374,3 +374,14 @@ Saving writes `core.serialize()` as exact UTF-8 bytes using Foundation atomic wr
 Dirty state is exact canonical comparison against last-saved bytes. Therefore editing makes the document dirty, saving makes it clean, and undoing back to the same canonical bytes makes it clean again; this simple spike does not track separate persistent dirty versions. Loading a document or resetting a fixture is a document replacement, not an undoable edit.
 
 Machine evidence covers load with trailing spaces/blank lines/Unicode/CRLF+LF mixed endings, no-edit byte-identical save, edit-save byte-exactness, dirty/clean transitions across edit/save/undo/redo, invalid UTF-8 rejection, zero-byte empty document save, and read-only-directory save failure preserving the original file. Remaining product integration gaps are real Open/Save menu wiring, multi-document/window management, file watching, conflict resolution, autosave/versioning, and formal UI.
+
+
+## Phase 48 Open/Save menu wiring contract
+
+The custom spike installs a minimal File menu with Open, Save, and Save As items whose targets are nil so actions resolve through the responder chain. The custom surface owns the narrow document binding and implements `openDocument:`, `saveDocument:`, and `saveDocumentAs:` as first-responder actions. Automated evidence uses `NSApp.sendAction(action,to:nil,from:menuItem)` after the window becomes key/main, so delivery is responder/menu routing rather than direct lifecycle invocation.
+
+Open uses a real `NSOpenPanel` outside probes; the headless probe injects a deterministic path through `probeOpenPanelPath`. Save/Save As similarly use `NSSavePanel` outside probes and `probeSavePanelPath` in automation. This is the current panel evidence level: menu routing is real, while file-panel choice is scripted rather than GUI-driven.
+
+Open is fail-safe for unsaved changes: if canonical bytes differ from last-saved bytes, it does not replace the document and records `custom-open-rejected-unsaved-changes`. No prompt/discard/save dialog exists yet. Opening a clean document is a document replacement that clears undo, composition, selection, and transaction state.
+
+Save validation is deterministic: enabled when the document is dirty or unbound, disabled when a bound document is clean. Save As is always enabled. Save writes through the phase-47 exact canonical atomic lifecycle. This remains a narrow spike, not `NSDocument`; missing pieces are real panel GUI automation, unsaved-changes dialog, multi-document/window architecture, autosave/versioning, file watching, conflict resolution, and formal product shell integration.
