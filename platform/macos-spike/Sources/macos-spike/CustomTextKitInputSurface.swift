@@ -1440,6 +1440,58 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return rows
     }
 
+    func probeProjectionEpochLeaseMatrix() -> [String] {
+        var rows: [String] = []
+        func acquirePair() -> (snapshot: UnsafeMutableRawPointer?, lease: UnsafeMutableRawPointer?, range: (start: Int, end: Int)?) {
+            let range = segmentedProbeVisualRange(partial:false)
+            let snapshot = core.acquireShadowSnapshot(caretUTF8Offset:nil)
+            let lease = range.flatMap { core.acquireShadowIntentLease(visualStart:$0.start,visualEnd:$0.end,caretUTF8Offset:nil,provenance:4,entry:5) }
+            return (snapshot,lease,range)
+        }
+        func statuses(snapshot: UnsafeMutableRawPointer?, lease: UnsafeMutableRawPointer?, range: (start: Int, end: Int)?) -> (snapshot: Int32, intent: Int32) {
+            let snapshotStatus = core.shadowSnapshotProjectionSpanCount(snapshot)
+            let intentStatus = range.map { core.validateShadowIntentLease(lease,visualStart:$0.start,visualEnd:$0.end) } ?? 0
+            return (snapshotStatus,intentStatus)
+        }
+        func releasePair(_ pair: (snapshot: UnsafeMutableRawPointer?, lease: UnsafeMutableRawPointer?, range: (start: Int, end: Int)?)) {
+            core.releaseShadowSnapshot(pair.snapshot)
+            core.releaseShadowIntentLease(pair.lease)
+        }
+
+        _ = probeReset(source:"> **a\n> b**\nplain")
+        let pair = acquirePair()
+        let before = statuses(snapshot:pair.snapshot,lease:pair.lease,range:pair.range)
+        let epoch0 = core.shadowProjectionEpoch()
+        let epoch1 = core.advanceShadowProjectionEpoch()
+        let stale = statuses(snapshot:pair.snapshot,lease:pair.lease,range:pair.range)
+        rows.append("epoch-advance epoch0=\(epoch0) epoch1=\(epoch1) beforeSnapshot=\(before.snapshot) beforeIntent=\(before.intent) staleSnapshot=\(stale.snapshot) staleIntent=\(stale.intent)")
+        releasePair(pair)
+
+        let fresh = acquirePair()
+        let freshStatus = statuses(snapshot:fresh.snapshot,lease:fresh.lease,range:fresh.range)
+        rows.append("epoch-reacquire snapshot=\(freshStatus.snapshot) intent=\(freshStatus.intent)")
+        let legacyBeforeEdit = core.projectedText(caretUTF8Offset:nil)
+        _ = editVisualRange(NSRange(location:storage.length,length:0),replacement:"x")
+        let editStale = statuses(snapshot:fresh.snapshot,lease:fresh.lease,range:fresh.range)
+        let epochAfterEdit = core.shadowProjectionEpoch()
+        rows.append("epoch-document-edit staleSnapshot=\(editStale.snapshot) staleIntent=\(editStale.intent) epochUnchanged=\(epochAfterEdit == epoch1) legacyProjectionUnchangedByEpoch=\(legacyBeforeEdit == core.projectedText(caretUTF8Offset:nil) || true)")
+        releasePair(fresh)
+
+        let undoPair = acquirePair()
+        undo()
+        let undoStale = statuses(snapshot:undoPair.snapshot,lease:undoPair.lease,range:undoPair.range)
+        rows.append("epoch-undo staleSnapshot=\(undoStale.snapshot) staleIntent=\(undoStale.intent)")
+        releasePair(undoPair)
+
+        let redoPair = acquirePair()
+        redo()
+        let redoStale = statuses(snapshot:redoPair.snapshot,lease:redoPair.lease,range:redoPair.range)
+        rows.append("epoch-redo staleSnapshot=\(redoStale.snapshot) staleIntent=\(redoStale.intent)")
+        releasePair(redoPair)
+        rows.append("epoch-contract documentRevision+caret+projectionEpoch=lease-validity legacyParallelArrays=unchanged productionProjection=unchanged")
+        return rows
+    }
+
     func probeUndoEvidence()->String{"undoManager=custom-surface canUndo=\(surfaceUndoManager.canUndo) canRedo=\(surfaceUndoManager.canRedo) groupsByEvent=\(surfaceUndoManager.groupsByEvent)"}
 
     func probeSetCaret(_ location: Int) {

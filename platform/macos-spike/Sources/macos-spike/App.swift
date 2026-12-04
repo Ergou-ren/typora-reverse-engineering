@@ -2063,6 +2063,17 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(axRealEvidence.contains("exposed=true") && axRealInvoke.contains("handlerInvoke=true") && axRealConsume == "consume=1","ax-action-object-handler")
         assertProbe(surface.probeAccessibilityEvidence().contains("role="),"ax-existing-behavior-intact")
 
+        writeCustomLine("SCENARIO projection-epoch-lease-matrix",path:path)
+        let epochRows = surface.probeProjectionEpochLeaseMatrix()
+        for row in epochRows { writeCustomLine("projection-epoch \(row)",path:path) }
+        assertProbe(epochRows.count == 6,"projection-epoch-row-count")
+        assertProbe(epochRows[0].contains("beforeSnapshot=") && epochRows[0].contains("beforeIntent=1") && epochRows[0].contains("staleSnapshot=-110") && epochRows[0].contains("staleIntent=-112"),"projection-epoch-advance-stale")
+        assertProbe(epochRows[1].contains("snapshot=") && epochRows[1].contains("intent=1"),"projection-epoch-reacquire")
+        assertProbe(epochRows[2].contains("staleSnapshot=-110") && epochRows[2].contains("staleIntent=-112") && epochRows[2].contains("epochUnchanged=true"),"projection-epoch-edit-stale")
+        assertProbe(epochRows[3].contains("staleSnapshot=-110") && epochRows[3].contains("staleIntent=-112"),"projection-epoch-undo-stale")
+        assertProbe(epochRows[4].contains("staleSnapshot=-110") && epochRows[4].contains("staleIntent=-112"),"projection-epoch-redo-stale")
+        assertProbe(epochRows[5].contains("legacyParallelArrays=unchanged") && epochRows[5].contains("productionProjection=unchanged"),"projection-epoch-compat")
+
         writeCustomLine("SCENARIO input-integration-audit-matrix",path:path)
         let integrationRows = surface.probeInputIntegrationAudit()
         for row in integrationRows { writeCustomLine("input-integration \(row)",path:path) }

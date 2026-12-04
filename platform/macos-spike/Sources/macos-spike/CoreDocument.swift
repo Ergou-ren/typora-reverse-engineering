@@ -240,6 +240,14 @@ final class CoreDocument {
         typora_core_document_segmented_shadow_structural_delete_count(pointer, caretUTF8Offset ?? -1, visualStart, visualEnd)
     }
 
+    func shadowProjectionEpoch() -> UInt64 {
+        typora_core_document_shadow_projection_epoch(pointer)
+    }
+
+    func advanceShadowProjectionEpoch() -> UInt64 {
+        typora_core_document_shadow_projection_epoch_advance(pointer)
+    }
+
     func acquireShadowSnapshot(caretUTF8Offset: Int?) -> UnsafeMutableRawPointer? {
         typora_core_shadow_snapshot_acquire(pointer, caretUTF8Offset ?? -1)
     }

@@ -60,6 +60,7 @@ pub struct Document {
     containers: Vec<ContainerBlock>,
     scan_lines: Vec<ScanLine>,
     revision: u64,
+    projection_epoch: u64,
 }
 
 impl Document {
@@ -1146,6 +1147,7 @@ pub fn parse_document(source: &str) -> Document {
         containers: scanned.containers,
         scan_lines,
         revision: 0,
+        projection_epoch: 0,
     }
 }
 
@@ -1244,8 +1246,10 @@ pub fn apply_edit(document: &mut Document, edit: &Edit) -> Result<EditTransactio
     let mut source_after = source_before.clone();
     source_after.replace_range(edit.start..edit.end, &edit.replacement);
     let next_revision = document.revision.wrapping_add(1);
+    let projection_epoch = document.projection_epoch;
     let mut reparsed = parse_document(&source_after);
     reparsed.revision = next_revision;
+    reparsed.projection_epoch = projection_epoch;
     *document = reparsed;
 
     Ok(EditTransaction {
@@ -5420,6 +5424,7 @@ pub unsafe extern "C" fn typora_core_document_segmented_shadow_structural_status
 pub struct CoreShadowIntentLease {
     document_identity: usize,
     revision: u64,
+    projection_epoch: u64,
     caret: Option<usize>,
     visual_start: usize,
     visual_end: usize,
@@ -5456,6 +5461,7 @@ pub unsafe extern "C" fn typora_core_shadow_intent_lease_acquire(
     Box::into_raw(Box::new(CoreShadowIntentLease {
         document_identity: document as usize,
         revision: (*document).revision,
+        projection_epoch: (*document).projection_epoch,
         caret: caret_from_ffi(caret_offset),
         visual_start,
         visual_end,
@@ -5492,6 +5498,7 @@ unsafe fn validate_shadow_intent_lease(
     }
     if lease_ref.document_identity != document as usize
         || lease_ref.revision != (*document).revision
+        || lease_ref.projection_epoch != (*document).projection_epoch
         || lease_ref.visual_start != visual_start
         || lease_ref.visual_end != visual_end
         || !valid_shadow_provenance(lease_ref.provenance)
@@ -5662,6 +5669,7 @@ pub unsafe extern "C" fn typora_core_shadow_intent_lease_selection_write_consume
 pub struct CoreShadowSnapshot {
     document: *const Document,
     revision: u64,
+    projection_epoch: u64,
     caret: Option<usize>,
 }
 
@@ -5676,7 +5684,9 @@ unsafe fn shadow_snapshot_document<'a>(
         return Err(CORE_SHADOW_ERROR_STALE_SNAPSHOT_VERSION);
     }
     let document = &*snapshot_ref.document;
-    if document.revision != snapshot_ref.revision {
+    if document.revision != snapshot_ref.revision
+        || document.projection_epoch != snapshot_ref.projection_epoch
+    {
         return Err(CORE_SHADOW_ERROR_STALE_SNAPSHOT_VERSION);
     }
     Ok(document)
@@ -5687,6 +5697,37 @@ unsafe fn shadow_snapshot_caret(snapshot: *const CoreShadowSnapshot) -> isize {
         return -1;
     }
     caret_to_ffi((*snapshot).caret)
+}
+
+/// Returns the shadow-only projection model epoch. This is a coherence token for
+/// projection model/caret/revision state; production projection behavior does not use it.
+/// # Safety
+/// `document` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_shadow_projection_epoch(
+    document: *const Document,
+) -> u64 {
+    if document.is_null() {
+        return 0;
+    }
+    (*document).projection_epoch
+}
+
+/// Advances the shadow-only projection model epoch and returns the new value. This
+/// harness/API models a model-only projection switch without a document edit. Existing
+/// snapshot and intent leases become stale because they record the prior epoch.
+/// Production projection/editing behavior is unchanged.
+/// # Safety
+/// `document` must be valid and serialized on one thread with lease users.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_shadow_projection_epoch_advance(
+    document: *mut Document,
+) -> u64 {
+    if document.is_null() {
+        return 0;
+    }
+    (*document).projection_epoch = (*document).projection_epoch.wrapping_add(1);
+    (*document).projection_epoch
 }
 
 /// Acquires a shadow-only snapshot lease for one document revision and caret state.
@@ -5707,6 +5748,7 @@ pub unsafe extern "C" fn typora_core_shadow_snapshot_acquire(
     Box::into_raw(Box::new(CoreShadowSnapshot {
         document,
         revision: (*document).revision,
+        projection_epoch: (*document).projection_epoch,
         caret: caret_from_ffi(caret_offset),
     }))
 }

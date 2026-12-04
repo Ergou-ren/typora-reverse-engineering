@@ -330,6 +330,13 @@ int32_t typora_core_shadow_intent_lease_selection_write_consume(
     size_t capacity
 );
 
+/* Shadow-only projection model epoch coherence token. Advancing the epoch models a
+ * model-only projection switch; existing snapshot/intent leases become stale even when
+ * document revision is unchanged. Production projection/editing behavior is unchanged.
+ */
+uint64_t typora_core_document_shadow_projection_epoch(const void *document);
+uint64_t typora_core_document_shadow_projection_epoch_advance(void *document);
+
 /* Shadow-only snapshot lease prototype. The returned opaque handle borrows the document,
  * records its revision/caret state, is host-process-only/non-persisted, not thread-safe,
  * and must be released exactly once before document destruction. Any document mutation
