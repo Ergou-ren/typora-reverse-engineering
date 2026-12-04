@@ -128,6 +128,8 @@ async function selectTextSpan(startText, endText) {
 }
 
 async function readSourceText() {
+  const composingSource = await page.evaluate(() => window.__markdownHybridView?.composing ? window.__markdownHybridView.getMarkdown() : null)
+  if (composingSource !== null) return composingSource
   await page.getByRole('button', { name: 'source' }).click()
   await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
   const text = await page.evaluate(() =>
@@ -181,14 +183,19 @@ async function typeAndInspect(id, initial, typed, expected) {
   await record(id, expected, await hybridState())
 }
 
-async function composeText(preedit, committed = preedit) {
+async function composeText(preedit) {
   await cdp.send('Input.imeSetComposition', { text: preedit, selectionStart: preedit.length, selectionEnd: preedit.length })
-  await page.waitForTimeout(220)
+  await page.waitForFunction((text) => {
+    const view = window.__markdownHybridView
+    return Boolean(view?.composing && view.getMarkdown().includes(text))
+  }, preedit, { timeout: 5_000 })
 }
 
 async function commitComposition(committed) {
   await cdp.send('Input.insertText', { text: committed })
-  await page.waitForTimeout(450)
+  await page.waitForFunction(() => !window.__markdownHybridView?.composing, undefined, { timeout: 5_000 })
+  // compositionend schedules the canonical refresh in a zero timeout; yield once so commit assertions observe it.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)))
 }
 
 try {
@@ -2650,7 +2657,7 @@ try {
 
   await loadFixture('ime-plain-commit.md', 'abc')
   await clickHybridEnd()
-  await composeText('nihao', '你好')
+  await composeText('nihao')
   await commitComposition('你好')
   const committedChineseState = await hybridState()
   await record('ime-plain-commit-preserves-source-and-caret-order', (state) => state.source === 'abc你好', committedChineseState)

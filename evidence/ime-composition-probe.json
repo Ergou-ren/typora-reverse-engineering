@@ -1,0 +1,3008 @@
+{
+  "metadata": {
+    "probe": "phase10-ime-composition-commit-correctness",
+    "conclusion": "Both sides contributed. Chromium Input.insertText is implemented as ImeCommitText and commits a stable active composition in the plain-contenteditable control. The editor could nevertheless lose or partially replace the browser composition after tokenized DOM updates; composition snapshots now repair canonical source and treat a non-composing insertText with a pending snapshot as the composition commit. Independently, the editing-feel harness could destroy the browser-side composition by switching to source mode for measurement, after which the same insertText could become ordinary input depending on focus timing. The diagnostic control records that post-switch ordinary-insertText path; whether a compositionend event is observed is timing dependent."
+  },
+  "plainContenteditableControl": [
+    {
+      "text": "[",
+      "log": [
+        {
+          "type": "compositionstart",
+          "data": "",
+          "text": ""
+        },
+        {
+          "type": "compositionupdate",
+          "data": "[",
+          "text": ""
+        },
+        {
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "text": ""
+        },
+        {
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "text": "["
+        },
+        {
+          "type": "compositionupdate",
+          "data": "[",
+          "text": "["
+        },
+        {
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "text": "["
+        },
+        {
+          "type": "textInput",
+          "data": "[",
+          "text": "["
+        },
+        {
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "text": "["
+        },
+        {
+          "type": "compositionend",
+          "data": "[",
+          "text": "["
+        }
+      ],
+      "pass": true
+    },
+    {
+      "text": "[",
+      "log": [
+        {
+          "type": "compositionstart",
+          "data": "",
+          "text": ""
+        },
+        {
+          "type": "compositionupdate",
+          "data": "[",
+          "text": ""
+        },
+        {
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "text": ""
+        },
+        {
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "text": "["
+        },
+        {
+          "type": "compositionupdate",
+          "data": "[",
+          "text": "["
+        },
+        {
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "text": "["
+        },
+        {
+          "type": "textInput",
+          "data": "[",
+          "text": "["
+        },
+        {
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "text": "["
+        },
+        {
+          "type": "compositionend",
+          "data": "[",
+          "text": "["
+        }
+      ],
+      "pass": true
+    },
+    {
+      "text": "[",
+      "log": [
+        {
+          "type": "compositionstart",
+          "data": "",
+          "text": ""
+        },
+        {
+          "type": "compositionupdate",
+          "data": "[",
+          "text": ""
+        },
+        {
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "text": ""
+        },
+        {
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "text": "["
+        },
+        {
+          "type": "compositionupdate",
+          "data": "[",
+          "text": "["
+        },
+        {
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "text": "["
+        },
+        {
+          "type": "textInput",
+          "data": "[",
+          "text": "["
+        },
+        {
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "text": "["
+        },
+        {
+          "type": "compositionend",
+          "data": "[",
+          "text": "["
+        }
+      ],
+      "pass": true
+    },
+    {
+      "text": "[",
+      "log": [
+        {
+          "type": "compositionstart",
+          "data": "",
+          "text": ""
+        },
+        {
+          "type": "compositionupdate",
+          "data": "[",
+          "text": ""
+        },
+        {
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "text": ""
+        },
+        {
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "text": "["
+        },
+        {
+          "type": "compositionupdate",
+          "data": "[",
+          "text": "["
+        },
+        {
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "text": "["
+        },
+        {
+          "type": "textInput",
+          "data": "[",
+          "text": "["
+        },
+        {
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "text": "["
+        },
+        {
+          "type": "compositionend",
+          "data": "[",
+          "text": "["
+        }
+      ],
+      "pass": true
+    },
+    {
+      "text": "[",
+      "log": [
+        {
+          "type": "compositionstart",
+          "data": "",
+          "text": ""
+        },
+        {
+          "type": "compositionupdate",
+          "data": "[",
+          "text": ""
+        },
+        {
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "text": ""
+        },
+        {
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "text": "["
+        },
+        {
+          "type": "compositionupdate",
+          "data": "[",
+          "text": "["
+        },
+        {
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "text": "["
+        },
+        {
+          "type": "textInput",
+          "data": "[",
+          "text": "["
+        },
+        {
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "text": "["
+        },
+        {
+          "type": "compositionend",
+          "data": "[",
+          "text": "["
+        }
+      ],
+      "pass": true
+    }
+  ],
+  "instrumented": [
+    {
+      "id": "clean-bracket-commit-does-not-duplicate-or-autopair",
+      "pass": true,
+      "initial": "",
+      "preedit": "[",
+      "committed": "[",
+      "expectedSource": "[",
+      "composing": {
+        "source": "[",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "[",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "log": [
+        {
+          "kind": "event",
+          "type": "compositionstart",
+          "data": "",
+          "viewComposing": false,
+          "source": ""
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "[",
+          "viewComposing": true,
+          "source": ""
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": ""
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 1,
+              "to": 1,
+              "slice": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "["
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [],
+          "selection": [
+            2,
+            2
+          ],
+          "viewComposing": true,
+          "sourceBefore": "",
+          "sourceAfter": "["
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "[",
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "textInput",
+          "data": "[",
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "compositionend",
+          "data": "[",
+          "viewComposing": true,
+          "source": "["
+        }
+      ]
+    },
+    {
+      "id": "clean-list-commit-converts-after-composition",
+      "pass": true,
+      "initial": "",
+      "preedit": "- ",
+      "committed": "- ",
+      "expectedSource": "- ",
+      "composing": {
+        "source": "- ",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "- ",
+        "composing": false,
+        "headings": 0,
+        "listItems": 1,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "log": [
+        {
+          "kind": "event",
+          "type": "compositionstart",
+          "data": "",
+          "viewComposing": false,
+          "source": ""
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "- ",
+          "viewComposing": true,
+          "source": ""
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "- ",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": ""
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 1,
+              "to": 1,
+              "slice": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "- "
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [],
+          "selection": [
+            3,
+            3
+          ],
+          "viewComposing": true,
+          "sourceBefore": "",
+          "sourceAfter": "- "
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "- ",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "- "
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "- ",
+          "viewComposing": true,
+          "source": "- "
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "- ",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "- "
+        },
+        {
+          "kind": "event",
+          "type": "textInput",
+          "data": "- ",
+          "viewComposing": true,
+          "source": "- "
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "- ",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "- "
+        },
+        {
+          "kind": "event",
+          "type": "compositionend",
+          "data": "- ",
+          "viewComposing": true,
+          "source": "- "
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 0,
+              "to": 4,
+              "slice": {
+                "content": [
+                  {
+                    "type": "list",
+                    "content": [
+                      {
+                        "type": "listItem",
+                        "content": [
+                          {
+                            "type": "paragraph",
+                            "attrs": {
+                              "kind": "list-item",
+                              "prefix": "- ",
+                              "level": 0,
+                              "suffix": "",
+                              "marker": "",
+                              "indent": 0,
+                              "softBefore": false,
+                              "softAfter": false
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [
+            "canonical-input",
+            "ime-composition-refresh"
+          ],
+          "selection": [
+            3,
+            3
+          ],
+          "viewComposing": false,
+          "sourceBefore": "- ",
+          "sourceAfter": "- "
+        }
+      ]
+    },
+    {
+      "id": "clean-heading-commit-converts-after-composition",
+      "pass": true,
+      "initial": "",
+      "preedit": "# ",
+      "committed": "# ",
+      "expectedSource": "# ",
+      "composing": {
+        "source": "# ",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "# ",
+        "composing": false,
+        "headings": 1,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "log": [
+        {
+          "kind": "event",
+          "type": "compositionstart",
+          "data": "",
+          "viewComposing": false,
+          "source": ""
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "# ",
+          "viewComposing": true,
+          "source": ""
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "# ",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": ""
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 1,
+              "to": 1,
+              "slice": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "# "
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [],
+          "selection": [
+            3,
+            3
+          ],
+          "viewComposing": true,
+          "sourceBefore": "",
+          "sourceAfter": "# "
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "# ",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "# "
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "# ",
+          "viewComposing": true,
+          "source": "# "
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "# ",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "# "
+        },
+        {
+          "kind": "event",
+          "type": "textInput",
+          "data": "# ",
+          "viewComposing": true,
+          "source": "# "
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 2,
+              "to": 2,
+              "slice": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "#"
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [],
+          "selection": [
+            4,
+            4
+          ],
+          "viewComposing": true,
+          "sourceBefore": "# ",
+          "sourceAfter": "## "
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "# ",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "## "
+        },
+        {
+          "kind": "event",
+          "type": "compositionend",
+          "data": "# ",
+          "viewComposing": true,
+          "source": "## "
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 0,
+              "to": 5,
+              "slice": {
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "kind": "heading",
+                      "prefix": "# ",
+                      "level": 1,
+                      "suffix": "",
+                      "marker": "",
+                      "indent": 0,
+                      "softBefore": false,
+                      "softAfter": false
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [
+            "canonical-input",
+            "ime-composition-refresh"
+          ],
+          "selection": [
+            1,
+            1
+          ],
+          "viewComposing": false,
+          "sourceBefore": "# ",
+          "sourceAfter": "# "
+        }
+      ]
+    },
+    {
+      "id": "clean-quote-commit-converts-after-composition",
+      "pass": true,
+      "initial": "",
+      "preedit": "> ",
+      "committed": "> ",
+      "expectedSource": "> ",
+      "composing": {
+        "source": "> ",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "> ",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 1,
+        "strong": 0,
+        "tables": 0
+      },
+      "log": [
+        {
+          "kind": "event",
+          "type": "compositionstart",
+          "data": "",
+          "viewComposing": false,
+          "source": ""
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "> ",
+          "viewComposing": true,
+          "source": ""
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "> ",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": ""
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 1,
+              "to": 1,
+              "slice": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "> "
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [],
+          "selection": [
+            3,
+            3
+          ],
+          "viewComposing": true,
+          "sourceBefore": "",
+          "sourceAfter": "> "
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "> ",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "> "
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "> ",
+          "viewComposing": true,
+          "source": "> "
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "> ",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "> "
+        },
+        {
+          "kind": "event",
+          "type": "textInput",
+          "data": "> ",
+          "viewComposing": true,
+          "source": "> "
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "> ",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "> "
+        },
+        {
+          "kind": "event",
+          "type": "compositionend",
+          "data": "> ",
+          "viewComposing": true,
+          "source": "> "
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 0,
+              "to": 4,
+              "slice": {
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "kind": "quote",
+                      "prefix": "> ",
+                      "level": 0,
+                      "suffix": "",
+                      "marker": "",
+                      "indent": 0,
+                      "softBefore": false,
+                      "softAfter": false
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [
+            "canonical-input",
+            "ime-composition-refresh"
+          ],
+          "selection": [
+            1,
+            1
+          ],
+          "viewComposing": false,
+          "sourceBefore": "> ",
+          "sourceAfter": "> "
+        }
+      ]
+    },
+    {
+      "id": "inline-structure-commit-retokenizes-once",
+      "pass": true,
+      "initial": "",
+      "preedit": "**a**",
+      "committed": "**a**",
+      "expectedSource": "**a**",
+      "composing": {
+        "source": "**a**",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "**a**",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 1,
+        "tables": 0
+      },
+      "log": [
+        {
+          "kind": "event",
+          "type": "compositionstart",
+          "data": "",
+          "viewComposing": false,
+          "source": ""
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "**a**",
+          "viewComposing": true,
+          "source": ""
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "**a**",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": ""
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 1,
+              "to": 1,
+              "slice": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "**a**"
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [],
+          "selection": [
+            6,
+            6
+          ],
+          "viewComposing": true,
+          "sourceBefore": "",
+          "sourceAfter": "**a**"
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "**a**",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "**a**"
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "**a**",
+          "viewComposing": true,
+          "source": "**a**"
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "**a**",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "**a**"
+        },
+        {
+          "kind": "event",
+          "type": "textInput",
+          "data": "**a**",
+          "viewComposing": true,
+          "source": "**a**"
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "**a**",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "**a**"
+        },
+        {
+          "kind": "event",
+          "type": "compositionend",
+          "data": "**a**",
+          "viewComposing": true,
+          "source": "**a**"
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 0,
+              "to": 7,
+              "slice": {
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "kind": "paragraph",
+                      "prefix": "",
+                      "level": 0,
+                      "suffix": "",
+                      "marker": "",
+                      "indent": 0,
+                      "softBefore": false,
+                      "softAfter": false
+                    },
+                    "content": [
+                      {
+                        "type": "mdSyntax",
+                        "attrs": {
+                          "char": "*",
+                          "constructIds": [
+                            "p0-c1"
+                          ],
+                          "constructTypes": [
+                            "strong"
+                          ],
+                          "roles": [
+                            "open",
+                            "syntax"
+                          ]
+                        }
+                      },
+                      {
+                        "type": "mdSyntax",
+                        "attrs": {
+                          "char": "*",
+                          "constructIds": [
+                            "p0-c1"
+                          ],
+                          "constructTypes": [
+                            "strong"
+                          ],
+                          "roles": [
+                            "open",
+                            "syntax"
+                          ]
+                        }
+                      },
+                      {
+                        "type": "text",
+                        "marks": [
+                          {
+                            "type": "strong",
+                            "attrs": {
+                              "constructId": "p0-c1"
+                            }
+                          }
+                        ],
+                        "text": "a"
+                      },
+                      {
+                        "type": "mdSyntax",
+                        "attrs": {
+                          "char": "*",
+                          "constructIds": [
+                            "p0-c1"
+                          ],
+                          "constructTypes": [
+                            "strong"
+                          ],
+                          "roles": [
+                            "close",
+                            "syntax"
+                          ]
+                        }
+                      },
+                      {
+                        "type": "mdSyntax",
+                        "attrs": {
+                          "char": "*",
+                          "constructIds": [
+                            "p0-c1"
+                          ],
+                          "constructTypes": [
+                            "strong"
+                          ],
+                          "roles": [
+                            "close",
+                            "syntax"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [
+            "canonical-input",
+            "ime-composition-refresh"
+          ],
+          "selection": [
+            6,
+            6
+          ],
+          "viewComposing": false,
+          "sourceBefore": "**a**",
+          "sourceAfter": "**a**"
+        }
+      ]
+    },
+    {
+      "id": "nonclean-chinese-commit-replaces-preedit",
+      "pass": true,
+      "initial": "abc",
+      "preedit": "nihao",
+      "committed": "你好",
+      "expectedSource": "abc你好",
+      "composing": {
+        "source": "abcnihao",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "abc你好",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "log": [
+        {
+          "kind": "event",
+          "type": "compositionstart",
+          "data": "",
+          "viewComposing": false,
+          "source": "abc"
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "nihao",
+          "viewComposing": true,
+          "source": "abc"
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "nihao",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "abc"
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 4,
+              "to": 4,
+              "slice": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "nihao"
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [],
+          "selection": [
+            9,
+            9
+          ],
+          "viewComposing": true,
+          "sourceBefore": "abc",
+          "sourceAfter": "abcnihao"
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "nihao",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "abcnihao"
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "你好",
+          "viewComposing": true,
+          "source": "abcnihao"
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "你好",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "abcnihao"
+        },
+        {
+          "kind": "event",
+          "type": "textInput",
+          "data": "你好",
+          "viewComposing": true,
+          "source": "abcnihao"
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 4,
+              "to": 9,
+              "slice": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "你好"
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [],
+          "selection": [
+            6,
+            6
+          ],
+          "viewComposing": true,
+          "sourceBefore": "abcnihao",
+          "sourceAfter": "abc你好"
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "你好",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "abc你好"
+        },
+        {
+          "kind": "event",
+          "type": "compositionend",
+          "data": "你好",
+          "viewComposing": true,
+          "source": "abc你好"
+        }
+      ]
+    },
+    {
+      "id": "table-cell-commit-preserves-table",
+      "pass": true,
+      "initial": "| a | b |\n| - | - |\n",
+      "preedit": "你",
+      "committed": "你",
+      "expectedSource": "| a你 | b |\n| - | - |\n",
+      "composing": {
+        "source": "| a你 | b |\n| - | - |\n",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 1
+      },
+      "final": {
+        "source": "| a你 | b |\n| - | - |\n",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 1
+      },
+      "log": [
+        {
+          "kind": "event",
+          "type": "compositionstart",
+          "data": "",
+          "viewComposing": false,
+          "source": "| a | b |\n| - | - |\n"
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "你",
+          "viewComposing": true,
+          "source": "| a | b |\n| - | - |\n"
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "你",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "| a | b |\n| - | - |\n"
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 4,
+              "to": 4,
+              "slice": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "你"
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [],
+          "selection": [
+            5,
+            5
+          ],
+          "viewComposing": true,
+          "sourceBefore": "| a | b |\n| - | - |\n",
+          "sourceAfter": "| a你 | b |\n| - | - |\n"
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "你",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "| a你 | b |\n| - | - |\n"
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "你",
+          "viewComposing": true,
+          "source": "| a你 | b |\n| - | - |\n"
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "你",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "| a你 | b |\n| - | - |\n"
+        },
+        {
+          "kind": "event",
+          "type": "textInput",
+          "data": "你",
+          "viewComposing": true,
+          "source": "| a你 | b |\n| - | - |\n"
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "你",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "| a你 | b |\n| - | - |\n"
+        },
+        {
+          "kind": "event",
+          "type": "compositionend",
+          "data": "你",
+          "viewComposing": true,
+          "source": "| a你 | b |\n| - | - |\n"
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 0,
+              "to": 24,
+              "slice": {
+                "content": [
+                  {
+                    "type": "table",
+                    "content": [
+                      {
+                        "type": "tableRow",
+                        "attrs": {
+                          "suffix": "\n"
+                        },
+                        "content": [
+                          {
+                            "type": "tableCell",
+                            "attrs": {
+                              "prefix": "| ",
+                              "trailing": " ",
+                              "suffix": "",
+                              "cellIndex": 0,
+                              "virtual": false,
+                              "overflow": false
+                            },
+                            "content": [
+                              {
+                                "type": "text",
+                                "text": "a你"
+                              }
+                            ]
+                          },
+                          {
+                            "type": "tableCell",
+                            "attrs": {
+                              "prefix": "| ",
+                              "trailing": " |",
+                              "suffix": "\n",
+                              "cellIndex": 1,
+                              "virtual": false,
+                              "overflow": false
+                            },
+                            "content": [
+                              {
+                                "type": "text",
+                                "text": "b"
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "paragraph",
+                        "attrs": {
+                          "kind": "table-separator",
+                          "prefix": "",
+                          "level": 0,
+                          "suffix": "\n",
+                          "marker": "",
+                          "indent": 0,
+                          "softBefore": false,
+                          "softAfter": false
+                        },
+                        "content": [
+                          {
+                            "type": "mdSyntax",
+                            "attrs": {
+                              "char": "|",
+                              "constructIds": [],
+                              "constructTypes": [],
+                              "roles": [
+                                "table-delimiter"
+                              ]
+                            }
+                          },
+                          {
+                            "type": "text",
+                            "marks": [
+                              {
+                                "type": "tableCellSegment",
+                                "attrs": {
+                                  "cellIndex": 0
+                                }
+                              }
+                            ],
+                            "text": " - "
+                          },
+                          {
+                            "type": "mdSyntax",
+                            "attrs": {
+                              "char": "|",
+                              "constructIds": [],
+                              "constructTypes": [],
+                              "roles": [
+                                "table-delimiter"
+                              ]
+                            }
+                          },
+                          {
+                            "type": "text",
+                            "marks": [
+                              {
+                                "type": "tableCellSegment",
+                                "attrs": {
+                                  "cellIndex": 1
+                                }
+                              }
+                            ],
+                            "text": " - "
+                          },
+                          {
+                            "type": "mdSyntax",
+                            "attrs": {
+                              "char": "|",
+                              "constructIds": [],
+                              "constructTypes": [],
+                              "roles": [
+                                "table-delimiter"
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "kind": "paragraph",
+                      "prefix": "",
+                      "level": 0,
+                      "suffix": "",
+                      "marker": "",
+                      "indent": 0,
+                      "softBefore": false,
+                      "softAfter": false
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [
+            "canonical-input",
+            "ime-composition-refresh"
+          ],
+          "selection": [
+            5,
+            5
+          ],
+          "viewComposing": false,
+          "sourceBefore": "| a你 | b |\n| - | - |\n",
+          "sourceAfter": "| a你 | b |\n| - | - |\n"
+        }
+      ]
+    }
+  ],
+  "caretAndUndo": [
+    {
+      "id": "chinese-commit-caret-accepts-following-text-in-order",
+      "pass": true,
+      "initial": "abc",
+      "preedit": "nihao",
+      "committed": "你好",
+      "typeText": "x",
+      "expectedSource": "abc你好x",
+      "final": {
+        "source": "abc你好x",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      }
+    },
+    {
+      "id": "heading-commit-caret-accepts-heading-text",
+      "pass": true,
+      "initial": "",
+      "preedit": "# ",
+      "committed": "# ",
+      "typeText": "text",
+      "expectedSource": "# text",
+      "final": {
+        "source": "# text",
+        "composing": false,
+        "headings": 1,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      }
+    },
+    {
+      "id": "table-cell-commit-caret-accepts-following-cell-text",
+      "pass": true,
+      "initial": "| a | b |\n| - | - |\n",
+      "preedit": "你",
+      "committed": "你",
+      "typeText": "x",
+      "expectedSource": "| a你x | b |\n| - | - |\n",
+      "final": {
+        "source": "| a你x | b |\n| - | - |\n",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 1
+      }
+    },
+    {
+      "id": "inline-structure-composition-undo-removes-commit-and-refresh",
+      "pass": true,
+      "initial": "",
+      "preedit": "**a**",
+      "committed": "**a**",
+      "final": {
+        "source": "",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      }
+    },
+    {
+      "id": "chinese-composition-undo-removes-whole-composition",
+      "pass": true,
+      "initial": "abc",
+      "preedit": "nihao",
+      "committed": "你好",
+      "final": {
+        "source": "abc",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      }
+    }
+  ],
+  "stress": [
+    {
+      "id": "stress-clean-bracket-1",
+      "pass": true,
+      "initial": "",
+      "preedit": "[",
+      "committed": "[",
+      "expectedSource": "[",
+      "composing": {
+        "source": "[",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "[",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "log": [
+        {
+          "kind": "event",
+          "type": "compositionstart",
+          "data": "",
+          "viewComposing": false,
+          "source": ""
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "[",
+          "viewComposing": true,
+          "source": ""
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": ""
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 1,
+              "to": 1,
+              "slice": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "["
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [],
+          "selection": [
+            2,
+            2
+          ],
+          "viewComposing": true,
+          "sourceBefore": "",
+          "sourceAfter": "["
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertText",
+          "data": "[",
+          "isComposing": false,
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "textInput",
+          "data": "[",
+          "viewComposing": false,
+          "source": "["
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 0,
+              "to": 3,
+              "slice": {
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "kind": "paragraph",
+                      "prefix": "",
+                      "level": 0,
+                      "suffix": "",
+                      "marker": "",
+                      "indent": 0,
+                      "softBefore": false,
+                      "softAfter": false
+                    },
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "["
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [
+            "canonical-input"
+          ],
+          "selection": [
+            2,
+            2
+          ],
+          "viewComposing": false,
+          "sourceBefore": "[",
+          "sourceAfter": "["
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertText",
+          "data": "[",
+          "isComposing": false,
+          "viewComposing": false,
+          "source": "["
+        }
+      ]
+    },
+    {
+      "id": "stress-clean-bracket-2",
+      "pass": true,
+      "initial": "",
+      "preedit": "[",
+      "committed": "[",
+      "expectedSource": "[",
+      "composing": {
+        "source": "[",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "[",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "log": [
+        {
+          "kind": "event",
+          "type": "compositionstart",
+          "data": "",
+          "viewComposing": false,
+          "source": ""
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "[",
+          "viewComposing": true,
+          "source": ""
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": ""
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 1,
+              "to": 1,
+              "slice": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "["
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [],
+          "selection": [
+            2,
+            2
+          ],
+          "viewComposing": true,
+          "sourceBefore": "",
+          "sourceAfter": "["
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "[",
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "textInput",
+          "data": "[",
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "compositionend",
+          "data": "[",
+          "viewComposing": true,
+          "source": "["
+        }
+      ]
+    },
+    {
+      "id": "stress-clean-bracket-3",
+      "pass": true,
+      "initial": "",
+      "preedit": "[",
+      "committed": "[",
+      "expectedSource": "[",
+      "composing": {
+        "source": "[",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "[",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "log": [
+        {
+          "kind": "event",
+          "type": "compositionstart",
+          "data": "",
+          "viewComposing": false,
+          "source": ""
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "[",
+          "viewComposing": true,
+          "source": ""
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": ""
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 1,
+              "to": 1,
+              "slice": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "["
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [],
+          "selection": [
+            2,
+            2
+          ],
+          "viewComposing": true,
+          "sourceBefore": "",
+          "sourceAfter": "["
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "[",
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "textInput",
+          "data": "[",
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "compositionend",
+          "data": "[",
+          "viewComposing": true,
+          "source": "["
+        }
+      ]
+    },
+    {
+      "id": "stress-clean-bracket-4",
+      "pass": true,
+      "initial": "",
+      "preedit": "[",
+      "committed": "[",
+      "expectedSource": "[",
+      "composing": {
+        "source": "[",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "[",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "log": [
+        {
+          "kind": "event",
+          "type": "compositionstart",
+          "data": "",
+          "viewComposing": false,
+          "source": ""
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "[",
+          "viewComposing": true,
+          "source": ""
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": ""
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 1,
+              "to": 1,
+              "slice": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "["
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [],
+          "selection": [
+            2,
+            2
+          ],
+          "viewComposing": true,
+          "sourceBefore": "",
+          "sourceAfter": "["
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertText",
+          "data": "[",
+          "isComposing": false,
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "textInput",
+          "data": "[",
+          "viewComposing": false,
+          "source": "["
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 0,
+              "to": 3,
+              "slice": {
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "kind": "paragraph",
+                      "prefix": "",
+                      "level": 0,
+                      "suffix": "",
+                      "marker": "",
+                      "indent": 0,
+                      "softBefore": false,
+                      "softAfter": false
+                    },
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "["
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [
+            "canonical-input"
+          ],
+          "selection": [
+            2,
+            2
+          ],
+          "viewComposing": false,
+          "sourceBefore": "[",
+          "sourceAfter": "["
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertText",
+          "data": "[",
+          "isComposing": false,
+          "viewComposing": false,
+          "source": "["
+        }
+      ]
+    },
+    {
+      "id": "stress-clean-bracket-5",
+      "pass": true,
+      "initial": "",
+      "preedit": "[",
+      "committed": "[",
+      "expectedSource": "[",
+      "composing": {
+        "source": "[",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "[",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "log": [
+        {
+          "kind": "event",
+          "type": "compositionstart",
+          "data": "",
+          "viewComposing": false,
+          "source": ""
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "[",
+          "viewComposing": true,
+          "source": ""
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": ""
+        },
+        {
+          "kind": "transaction",
+          "steps": [
+            {
+              "stepType": "replace",
+              "from": 1,
+              "to": 1,
+              "slice": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "["
+                  }
+                ]
+              }
+            }
+          ],
+          "meta": [],
+          "selection": [
+            2,
+            2
+          ],
+          "viewComposing": true,
+          "sourceBefore": "",
+          "sourceAfter": "["
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "compositionupdate",
+          "data": "[",
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "textInput",
+          "data": "[",
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "[",
+          "isComposing": true,
+          "viewComposing": true,
+          "source": "["
+        },
+        {
+          "kind": "event",
+          "type": "compositionend",
+          "data": "[",
+          "viewComposing": true,
+          "source": "["
+        }
+      ]
+    },
+    {
+      "id": "stress-forward-1-\"[\"",
+      "pass": true,
+      "initial": "",
+      "preedit": "[",
+      "committed": "[",
+      "expectedSource": "[",
+      "composing": {
+        "source": "[",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "[",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      }
+    },
+    {
+      "id": "stress-forward-1-\"- \"",
+      "pass": true,
+      "initial": "",
+      "preedit": "- ",
+      "committed": "- ",
+      "expectedSource": "- ",
+      "composing": {
+        "source": "- ",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "- ",
+        "composing": false,
+        "headings": 0,
+        "listItems": 1,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      }
+    },
+    {
+      "id": "stress-forward-1-\"# \"",
+      "pass": true,
+      "initial": "",
+      "preedit": "# ",
+      "committed": "# ",
+      "expectedSource": "# ",
+      "composing": {
+        "source": "# ",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "# ",
+        "composing": false,
+        "headings": 1,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      }
+    },
+    {
+      "id": "stress-forward-1-\"> \"",
+      "pass": true,
+      "initial": "",
+      "preedit": "> ",
+      "committed": "> ",
+      "expectedSource": "> ",
+      "composing": {
+        "source": "> ",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "> ",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 1,
+        "strong": 0,
+        "tables": 0
+      }
+    },
+    {
+      "id": "stress-forward-2-\"[\"",
+      "pass": true,
+      "initial": "",
+      "preedit": "[",
+      "committed": "[",
+      "expectedSource": "[",
+      "composing": {
+        "source": "[",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "[",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      }
+    },
+    {
+      "id": "stress-forward-2-\"- \"",
+      "pass": true,
+      "initial": "",
+      "preedit": "- ",
+      "committed": "- ",
+      "expectedSource": "- ",
+      "composing": {
+        "source": "- ",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "- ",
+        "composing": false,
+        "headings": 0,
+        "listItems": 1,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      }
+    },
+    {
+      "id": "stress-forward-2-\"# \"",
+      "pass": true,
+      "initial": "",
+      "preedit": "# ",
+      "committed": "# ",
+      "expectedSource": "# ",
+      "composing": {
+        "source": "# ",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "# ",
+        "composing": false,
+        "headings": 1,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      }
+    },
+    {
+      "id": "stress-forward-2-\"> \"",
+      "pass": true,
+      "initial": "",
+      "preedit": "> ",
+      "committed": "> ",
+      "expectedSource": "> ",
+      "composing": {
+        "source": "> ",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "> ",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 1,
+        "strong": 0,
+        "tables": 0
+      }
+    },
+    {
+      "id": "stress-reverse-1-\"> \"",
+      "pass": true,
+      "initial": "",
+      "preedit": "> ",
+      "committed": "> ",
+      "expectedSource": "> ",
+      "composing": {
+        "source": "> ",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "> ",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 1,
+        "strong": 0,
+        "tables": 0
+      }
+    },
+    {
+      "id": "stress-reverse-1-\"# \"",
+      "pass": true,
+      "initial": "",
+      "preedit": "# ",
+      "committed": "# ",
+      "expectedSource": "# ",
+      "composing": {
+        "source": "# ",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "# ",
+        "composing": false,
+        "headings": 1,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      }
+    },
+    {
+      "id": "stress-reverse-1-\"- \"",
+      "pass": true,
+      "initial": "",
+      "preedit": "- ",
+      "committed": "- ",
+      "expectedSource": "- ",
+      "composing": {
+        "source": "- ",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "- ",
+        "composing": false,
+        "headings": 0,
+        "listItems": 1,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      }
+    },
+    {
+      "id": "stress-reverse-1-\"[\"",
+      "pass": true,
+      "initial": "",
+      "preedit": "[",
+      "committed": "[",
+      "expectedSource": "[",
+      "composing": {
+        "source": "[",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "[",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      }
+    },
+    {
+      "id": "stress-reverse-2-\"> \"",
+      "pass": true,
+      "initial": "",
+      "preedit": "> ",
+      "committed": "> ",
+      "expectedSource": "> ",
+      "composing": {
+        "source": "> ",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "> ",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 1,
+        "strong": 0,
+        "tables": 0
+      }
+    },
+    {
+      "id": "stress-reverse-2-\"# \"",
+      "pass": true,
+      "initial": "",
+      "preedit": "# ",
+      "committed": "# ",
+      "expectedSource": "# ",
+      "composing": {
+        "source": "# ",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "# ",
+        "composing": false,
+        "headings": 1,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      }
+    },
+    {
+      "id": "stress-reverse-2-\"- \"",
+      "pass": true,
+      "initial": "",
+      "preedit": "- ",
+      "committed": "- ",
+      "expectedSource": "- ",
+      "composing": {
+        "source": "- ",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "- ",
+        "composing": false,
+        "headings": 0,
+        "listItems": 1,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      }
+    },
+    {
+      "id": "stress-reverse-2-\"[\"",
+      "pass": true,
+      "initial": "",
+      "preedit": "[",
+      "committed": "[",
+      "expectedSource": "[",
+      "composing": {
+        "source": "[",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "[",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      }
+    },
+    {
+      "id": "stress-nonclean-bracket-does-not-autopair",
+      "pass": true,
+      "initial": "abc ",
+      "preedit": "[",
+      "committed": "[",
+      "expectedSource": "abc [",
+      "composing": {
+        "source": "abc [",
+        "composing": true,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      },
+      "final": {
+        "source": "abc [",
+        "composing": false,
+        "headings": 0,
+        "listItems": 0,
+        "quotes": 0,
+        "strong": 0,
+        "tables": 0
+      }
+    }
+  ],
+  "harnessArtifact": {
+    "id": "destructive-mode-switch-interference-control",
+    "pass": true,
+    "diagnostic": true,
+    "compositionEndedByModeSwitch": false,
+    "commitArrivedAsOrdinaryInsertText": true,
+    "artifactReproduced": false,
+    "sourceVisibleText": "[",
+    "beforeModeSwitch": {
+      "source": "[",
+      "composing": true,
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "tables": 0
+    },
+    "afterModeSwitch": {
+      "source": "[",
+      "composing": true,
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "tables": 0
+    },
+    "destructiveCommit": {
+      "source": "[",
+      "composing": false,
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "tables": 0
+    },
+    "log": [
+      {
+        "kind": "event",
+        "type": "compositionstart",
+        "data": "",
+        "viewComposing": false,
+        "source": ""
+      },
+      {
+        "kind": "event",
+        "type": "compositionupdate",
+        "data": "[",
+        "viewComposing": true,
+        "source": ""
+      },
+      {
+        "kind": "event",
+        "type": "beforeinput",
+        "inputType": "insertCompositionText",
+        "data": "[",
+        "isComposing": true,
+        "viewComposing": true,
+        "source": ""
+      },
+      {
+        "kind": "transaction",
+        "steps": [
+          {
+            "stepType": "replace",
+            "from": 1,
+            "to": 1,
+            "slice": {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "["
+                }
+              ]
+            }
+          }
+        ],
+        "meta": [],
+        "selection": [
+          2,
+          2
+        ],
+        "viewComposing": true,
+        "sourceBefore": "",
+        "sourceAfter": "["
+      },
+      {
+        "kind": "event",
+        "type": "input",
+        "inputType": "insertCompositionText",
+        "data": "[",
+        "isComposing": true,
+        "viewComposing": true,
+        "source": "["
+      },
+      {
+        "kind": "event",
+        "type": "beforeinput",
+        "inputType": "insertText",
+        "data": "[",
+        "isComposing": false,
+        "viewComposing": false,
+        "source": "["
+      },
+      {
+        "kind": "event",
+        "type": "textInput",
+        "data": "[",
+        "viewComposing": false,
+        "source": "["
+      },
+      {
+        "kind": "transaction",
+        "steps": [
+          {
+            "stepType": "replace",
+            "from": 0,
+            "to": 3,
+            "slice": {
+              "content": [
+                {
+                  "type": "paragraph",
+                  "attrs": {
+                    "kind": "paragraph",
+                    "prefix": "",
+                    "level": 0,
+                    "suffix": "",
+                    "marker": "",
+                    "indent": 0,
+                    "softBefore": false,
+                    "softAfter": false
+                  },
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "["
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "meta": [
+          "canonical-input"
+        ],
+        "selection": [
+          2,
+          2
+        ],
+        "viewComposing": false,
+        "sourceBefore": "[",
+        "sourceAfter": "["
+      },
+      {
+        "kind": "event",
+        "type": "input",
+        "inputType": "insertText",
+        "data": "[",
+        "isComposing": false,
+        "viewComposing": false,
+        "source": "["
+      }
+    ]
+  }
+}

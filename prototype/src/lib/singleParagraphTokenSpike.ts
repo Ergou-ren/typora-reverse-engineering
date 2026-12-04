@@ -3234,15 +3234,21 @@ function createCanonicalTypingPlugin(
     })
   }
 
-  const refreshAfterComposition = (view: EditorView) => {
+  // Tokenized DOM updates can make Chrome drop the browser-side composition before commit.
+  let compositionSnapshot: { source: string, from: number, to: number, text: string } | null = null
+
+  const refreshAfterComposition = (view: EditorView, expectedCompositionSource?: string, expectedCaret?: number) => {
     window.setTimeout(() => {
       if (view.isDestroyed || view.composing) return
       const source = getSource()
-      const reparsed = parseDocument(source)
-      if (tokenizedStructureFingerprint(source) === documentStructureFingerprint(view.state.doc)
+      const targetSource = expectedCompositionSource ?? source
+      const reparsed = parseDocument(targetSource)
+      if (source === targetSource
+        && tokenizedStructureFingerprint(targetSource) === documentStructureFingerprint(view.state.doc)
         && documentIndentedCodeFingerprint(reparsed) === documentIndentedCodeFingerprint(view.state.doc)
         && documentBlockShapeFingerprint(reparsed) === documentBlockShapeFingerprint(view.state.doc)) return
-      const caret = sourceOffsetFromPosition(view.state.doc, view.state.selection.from)
+      if (source !== targetSource) setSource(targetSource)
+      const caret = expectedCaret ?? sourceOffsetFromPosition(view.state.doc, view.state.selection.from)
       const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, reparsed.content)
       tr.setMeta('canonical-input', true)
       tr.setMeta('ime-composition-refresh', true)
@@ -3255,19 +3261,46 @@ function createCanonicalTypingPlugin(
   return new Plugin({
     props: {
       handleDOMEvents: {
-        compositionstart() {
+        compositionstart(view) {
           setCompositionActive(true)
+          const source = getSource()
+          compositionSnapshot = {
+            source,
+            from: Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from))),
+            to: Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to))),
+            text: '',
+          }
           return false
         },
-        compositionend(view) {
+        compositionupdate(_view, event) {
+          if (compositionSnapshot) compositionSnapshot.text = event.data ?? compositionSnapshot.text
+          return false
+        },
+        compositionend(view, event) {
           setCompositionActive(false)
-          refreshAfterComposition(view)
+          const snapshot = compositionSnapshot
+          compositionSnapshot = null
+          if (!snapshot) {
+            refreshAfterComposition(view)
+            return false
+          }
+          const committed = event.data ?? snapshot.text
+          const expectedSource = `${snapshot.source.slice(0, snapshot.from)}${committed}${snapshot.source.slice(snapshot.to)}`
+          refreshAfterComposition(view, expectedSource, snapshot.from + committed.length)
           return false
         },
       },
       handleTextInput(view, from, to, text) {
         if (view.composing) return false
         const source = getSource()
+        if (compositionSnapshot) {
+          const snapshot = compositionSnapshot
+          compositionSnapshot = null
+          const preeditEnd = snapshot.from + snapshot.text.length
+          const end = source.slice(snapshot.from, preeditEnd) === snapshot.text ? preeditEnd : snapshot.from
+          replaceCanonicalRange(view, snapshot.from, end, text)
+          return true
+        }
         const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, from)))
         const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, to)))
         const parentBlock = view.state.selection.$from.parent
