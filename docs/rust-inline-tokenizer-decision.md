@@ -121,3 +121,50 @@ Before projection migration, the next phase must:
 5. re-run edit/undo/caret hidden ownership matrices before any switch.
 
 Reference-style links remain forbidden until direct-link projection parity and nested inline ownership are solved.
+
+## Phase 60 nested projection ownership contract
+
+The ownership gate chooses **model extension**, not conservative decomposition, as the target architecture. Nested inline content cannot be represented faithfully by the current production model's one `ProjectionRole` per canonical byte. The shadow model therefore keeps source-covering segments while allowing content segments to carry multiple memberships. Delimiter bytes do not need multi-role storage because the resolver consumes exact non-overlapping delimiter byte ranges.
+
+### Ownership semantics
+
+1. Every delimiter byte belongs to exactly one resolved pair. Partial delimiter consumption is represented by exact byte ranges, including split runs such as `***both***`.
+2. Content bytes may belong to multiple nested pairs. Membership order is outer-to-inner; innermost membership is the most specific visual classification input for a future renderer.
+3. Inline code remains opaque/atomic: delimiter and bracket bytes inside code do not create nested constructs.
+4. Idle projection hides all resolved delimiter bytes. Visual reflow is compressed exactly once per source byte range.
+5. When the caret enters a nested construct, that construct and all ancestors expand. Descendants do not expand merely because an ancestor is active. This minimizes visual reflow while preserving local editing context. The shadow gate currently preserves the legacy inclusive close-boundary caret test to avoid an unrelated behavior change.
+6. A visual selection covering a construct's complete visible content owns that construct's delimiters atomically. If nested descendants are also fully covered, they are owned in the same atomic deletion.
+7. A partial selection wholly inside a construct remains clamped to content and owns no delimiters.
+8. A selection crossing into or out of a construct without covering its complete visible content is rejected as hidden-syntax ownership crossing.
+9. Canonical bytes remain source-covering exactly once in the shadow segment stream; hidden ownership metadata is annotation, not duplicated editable truth.
+
+### Executable evidence
+
+`project_inline_shadow` implements the shadow ownership/projection model for one inline fragment. `shadow_inline_selection_ownership` maps visual selections to canonical ownership under the contract above. `shadow_effective_projection_differences` compares final legacy projection output with shadow output at the visual-text and hidden-canonical-range layer.
+
+`core/src/bin/inline_effective_projection_report.rs` writes `evidence/inline-effective-projection-report.md`, including legacy-vs-shadow canonical ownership results for the same visual full-content selections; `experiments/check_inline_effective_projection.sh` verifies reproducibility. Machine tests cover:
+
+- source-covering canonical/visual contiguity;
+- unique delimiter-byte ownership;
+- caret inside nested emphasis expanding strong ancestors;
+- caret in outer content not expanding nested descendants;
+- full outer selection owning outer and covered inner delimiters;
+- full inner selection owning only inner delimiters;
+- partial inner selection clamping to content;
+- crossing hidden ownership rejection;
+- exact simple-projection parity and explicit adversarial differences.
+
+### Effective projection matrix result
+
+Simple strong/emphasis/code fragments are exact at the final projection layer. The four phase59 adversarial cases remain intentional differences in idle projection because the nested resolver hides more correct delimiter structure. Some caret-expanded cases are exact because legacy already showed the relevant bytes. The `***both***` matrix now demonstrates the key ownership consequence: the complete visible rendered content is simultaneously the full visible content of emphasis and strong, so deleting it owns both nested delimiter sets atomically.
+
+Projection still did **not** switch. The production FFI/projection role model cannot yet expose multi-membership content, and the shadow matrix is a contract gate rather than authorization for behavior change.
+
+### Remaining prerequisites before resolver projection switch
+
+1. design FFI-safe multi-membership or priority-role projection representation;
+2. decide visual style precedence for overlapping strong+emphasis content;
+3. verify caret-boundary semantics against Typora evidence before changing the inclusive close-boundary rule;
+4. connect the shadow model to document/block segmentation and link labels;
+5. rerun byte-exact edit inverse, undo, clipboard, keyboard, accessibility, and custom-surface matrices after any switch;
+6. only after direct-link effective parity consider reference definitions/reference links.

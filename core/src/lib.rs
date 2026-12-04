@@ -1558,6 +1558,337 @@ pub fn resolve_inline_pairs(text: &str) -> Vec<ResolvedInlinePair> {
     pairs
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ShadowInlineSegmentKind {
+    Text,
+    Content {
+        memberships: Vec<ResolvedInlineFamily>,
+    },
+    Open {
+        family: ResolvedInlineFamily,
+        pair_index: usize,
+    },
+    Close {
+        family: ResolvedInlineFamily,
+        pair_index: usize,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShadowInlineSegment {
+    pub canonical_start: usize,
+    pub canonical_end: usize,
+    pub visual_start: usize,
+    pub visual_end: usize,
+    pub visibility: ProjectionVisibility,
+    pub kind: ShadowInlineSegmentKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShadowInlineConstruct {
+    pub pair_index: usize,
+    pub family: ResolvedInlineFamily,
+    pub open_start: usize,
+    pub open_end: usize,
+    pub content_start: usize,
+    pub content_end: usize,
+    pub close_start: usize,
+    pub close_end: usize,
+    pub content_visual_start: usize,
+    pub content_visual_end: usize,
+    pub expanded: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShadowInlineProjection {
+    pub segments: Vec<ShadowInlineSegment>,
+    pub visual_text: String,
+    pub constructs: Vec<ShadowInlineConstruct>,
+}
+
+fn shadow_pair_active(pair: ResolvedInlinePair, caret: Option<usize>) -> bool {
+    caret
+        .map(|offset| offset >= pair.open_start && offset <= pair.close_end)
+        .unwrap_or(false)
+}
+
+fn shadow_visual_position(segments: &[ShadowInlineSegment], canonical: usize) -> usize {
+    for segment in segments {
+        if canonical == segment.canonical_start {
+            return segment.visual_start;
+        }
+        if segment.visibility != ProjectionVisibility::HiddenWhenIdle
+            && canonical > segment.canonical_start
+            && canonical < segment.canonical_end
+        {
+            return segment.visual_start + (canonical - segment.canonical_start);
+        }
+        if canonical == segment.canonical_end {
+            return segment.visual_end;
+        }
+    }
+    segments
+        .last()
+        .map(|segment| segment.visual_end)
+        .unwrap_or(0)
+}
+
+/// Project one inline fragment with explicit nested ownership semantics. This
+/// shadow model is source-covering, but content segments may carry multiple
+/// memberships. Delimiter bytes belong to exactly one resolved pair. Ancestor
+/// constructs expand when the caret enters a nested descendant; descendants do
+/// not expand merely because an ancestor is active.
+pub fn project_inline_shadow(text: &str, caret: Option<usize>) -> ShadowInlineProjection {
+    let pairs = resolve_inline_pairs(text);
+    let mut boundaries = vec![0, text.len()];
+    for pair in &pairs {
+        boundaries.extend([
+            pair.open_start,
+            pair.open_end,
+            pair.content_start,
+            pair.content_end,
+            pair.close_start,
+            pair.close_end,
+        ]);
+    }
+    boundaries.sort_unstable();
+    boundaries.dedup();
+
+    let mut segments = Vec::new();
+    let mut visual_text = String::new();
+    for window in boundaries.windows(2) {
+        let (start, end) = (window[0], window[1]);
+        if start == end {
+            continue;
+        }
+        let mut delimiter_kind = None;
+        for (pair_index, pair) in pairs.iter().copied().enumerate() {
+            if start >= pair.open_start && end <= pair.open_end {
+                delimiter_kind = Some(ShadowInlineSegmentKind::Open {
+                    family: pair.family,
+                    pair_index,
+                });
+                break;
+            }
+            if start >= pair.close_start && end <= pair.close_end {
+                delimiter_kind = Some(ShadowInlineSegmentKind::Close {
+                    family: pair.family,
+                    pair_index,
+                });
+                break;
+            }
+        }
+        let (kind, visibility) = if let Some(kind) = delimiter_kind {
+            let pair_index = match kind {
+                ShadowInlineSegmentKind::Open { pair_index, .. }
+                | ShadowInlineSegmentKind::Close { pair_index, .. } => pair_index,
+                _ => unreachable!(),
+            };
+            let visibility = if shadow_pair_active(pairs[pair_index], caret) {
+                ProjectionVisibility::ExpandedAtCaret
+            } else {
+                ProjectionVisibility::HiddenWhenIdle
+            };
+            (kind, visibility)
+        } else {
+            let memberships: Vec<_> = pairs
+                .iter()
+                .filter(|pair| start >= pair.content_start && end <= pair.content_end)
+                .map(|pair| pair.family)
+                .collect();
+            (
+                if memberships.is_empty() {
+                    ShadowInlineSegmentKind::Text
+                } else {
+                    ShadowInlineSegmentKind::Content { memberships }
+                },
+                ProjectionVisibility::Visible,
+            )
+        };
+        let visual_start = visual_text.len();
+        if visibility != ProjectionVisibility::HiddenWhenIdle {
+            visual_text.push_str(&text[start..end]);
+        }
+        segments.push(ShadowInlineSegment {
+            canonical_start: start,
+            canonical_end: end,
+            visual_start,
+            visual_end: visual_text.len(),
+            visibility,
+            kind,
+        });
+    }
+
+    let constructs = pairs
+        .iter()
+        .copied()
+        .enumerate()
+        .map(|(pair_index, pair)| ShadowInlineConstruct {
+            pair_index,
+            family: pair.family,
+            open_start: pair.open_start,
+            open_end: pair.open_end,
+            content_start: pair.content_start,
+            content_end: pair.content_end,
+            close_start: pair.close_start,
+            close_end: pair.close_end,
+            content_visual_start: shadow_visual_position(&segments, pair.content_start),
+            content_visual_end: shadow_visual_position(&segments, pair.content_end),
+            expanded: shadow_pair_active(pair, caret),
+        })
+        .collect();
+
+    ShadowInlineProjection {
+        segments,
+        visual_text,
+        constructs,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShadowSelectionOwnershipError {
+    CrossesHiddenOwnership,
+    InvalidVisualRange,
+}
+
+/// Map a visual selection in the shadow projection to canonical ownership.
+/// A selection covering a construct's complete visible content owns that
+/// construct's delimiters atomically. Partially crossing into or out of a
+/// construct without covering it is rejected; partial selections wholly inside
+/// remain clamped to content. Nested constructs are evaluated independently,
+/// so selecting outer content also owns fully covered nested descendants.
+pub fn shadow_inline_selection_ownership(
+    projection: &ShadowInlineProjection,
+    visual_start: usize,
+    visual_end: usize,
+) -> Result<(usize, usize, Vec<usize>), ShadowSelectionOwnershipError> {
+    if visual_start >= visual_end || visual_end > projection.visual_text.len() {
+        return Err(ShadowSelectionOwnershipError::InvalidVisualRange);
+    }
+    let mut owned = Vec::new();
+    for construct in &projection.constructs {
+        let start = construct.content_visual_start;
+        let end = construct.content_visual_end;
+        let overlaps = visual_start < end && visual_end > start;
+        if !overlaps {
+            continue;
+        }
+        let covers_all = visual_start <= start && visual_end >= end;
+        if covers_all {
+            owned.push(construct.pair_index);
+            continue;
+        }
+        let crosses_in = visual_start < start && visual_end > start;
+        let crosses_out = visual_start < end && visual_end > end;
+        if crosses_in || crosses_out {
+            return Err(ShadowSelectionOwnershipError::CrossesHiddenOwnership);
+        }
+    }
+
+    let mut start_candidates = Vec::new();
+    let mut end_candidates = Vec::new();
+    for segment in &projection.segments {
+        if segment.visibility == ProjectionVisibility::HiddenWhenIdle
+            || segment.visual_start == segment.visual_end
+        {
+            continue;
+        }
+        if visual_start >= segment.visual_start && visual_start <= segment.visual_end {
+            start_candidates.push(segment.canonical_start + (visual_start - segment.visual_start));
+        }
+        if visual_end >= segment.visual_start && visual_end <= segment.visual_end {
+            end_candidates.push(segment.canonical_start + (visual_end - segment.visual_start));
+        }
+    }
+    // At a hidden delimiter boundary several visible segments can share one
+    // visual offset. Selection starts affine forward into the following
+    // visible content, while selection ends affine backward into the preceding
+    // visible content. Hidden delimiters are added only through explicit
+    // construct ownership below.
+    let mut start = start_candidates
+        .into_iter()
+        .max()
+        .ok_or(ShadowSelectionOwnershipError::InvalidVisualRange)?;
+    let mut end = end_candidates
+        .into_iter()
+        .min()
+        .ok_or(ShadowSelectionOwnershipError::InvalidVisualRange)?;
+    for pair_index in &owned {
+        let construct = &projection.constructs[*pair_index];
+        start = start.min(construct.open_start);
+        end = end.max(construct.close_end);
+    }
+    Ok((start, end, owned))
+}
+
+fn shadow_membership_names(kind: &ShadowInlineSegmentKind) -> String {
+    match kind {
+        ShadowInlineSegmentKind::Text => "text".to_string(),
+        ShadowInlineSegmentKind::Content { memberships } => format!(
+            "content:{}",
+            memberships
+                .iter()
+                .map(|family| format!("{family:?}"))
+                .collect::<Vec<_>>()
+                .join("+")
+        ),
+        ShadowInlineSegmentKind::Open { family, pair_index } => {
+            format!("open:{family:?}#{pair_index}")
+        }
+        ShadowInlineSegmentKind::Close { family, pair_index } => {
+            format!("close:{family:?}#{pair_index}")
+        }
+    }
+}
+
+/// Compare the production legacy projection with the shadow nested projection
+/// for a single plain inline fragment. The comparison is intentionally at the
+/// effective output layer: visual text plus canonical hidden delimiter ranges.
+pub fn shadow_effective_projection_differences(text: &str, caret: Option<usize>) -> Vec<String> {
+    let document = parse_document(text);
+    let legacy = if let Some(caret) = caret {
+        project_document_at_caret(&document, caret)
+    } else {
+        project_document(&document)
+    };
+    let shadow = project_inline_shadow(text, caret);
+    let mut differences = Vec::new();
+    if legacy.visual_text != shadow.visual_text {
+        differences.push(format!(
+            "visual legacy={:?} shadow={:?}",
+            legacy.visual_text, shadow.visual_text
+        ));
+    }
+    let legacy_ranges: Vec<_> = legacy
+        .spans
+        .iter()
+        .filter(|span| span.visibility == ProjectionVisibility::HiddenWhenIdle)
+        .map(|span| (span.canonical_start, span.canonical_end))
+        .collect();
+    let shadow_hidden: Vec<_> = shadow
+        .segments
+        .iter()
+        .filter(|segment| segment.visibility == ProjectionVisibility::HiddenWhenIdle)
+        .map(|segment| {
+            (
+                segment.canonical_start,
+                segment.canonical_end,
+                shadow_membership_names(&segment.kind),
+            )
+        })
+        .collect();
+    let shadow_ranges: Vec<_> = shadow_hidden
+        .iter()
+        .map(|(start, end, _)| (*start, *end))
+        .collect();
+    if legacy_ranges != shadow_ranges {
+        differences.push(format!(
+            "hidden-ranges legacy={legacy_ranges:?} shadow={shadow_hidden:?}"
+        ));
+    }
+    differences
+}
+
 fn legacy_inline_tuple(
     span: InlineSpan,
 ) -> (

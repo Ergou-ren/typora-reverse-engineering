@@ -1125,6 +1125,132 @@ fn inline_delimiter_resolver_handles_nesting_partial_runs_and_unmatched_determin
 }
 
 #[test]
+fn shadow_nested_projection_is_source_covering_and_delimiter_ownership_is_unique() {
+    for source in [
+        "**strong *em* strong**",
+        "*em **strong** em*",
+        "**unclosed and **both**",
+        "***both***",
+    ] {
+        let projection = typora_core::project_inline_shadow(source, None);
+        assert_eq!(projection.segments.first().unwrap().canonical_start, 0);
+        assert_eq!(
+            projection.segments.last().unwrap().canonical_end,
+            source.len()
+        );
+        for pair in projection.segments.windows(2) {
+            assert_eq!(
+                pair[0].canonical_end, pair[1].canonical_start,
+                "canonical gap in {source}"
+            );
+            assert_eq!(
+                pair[0].visual_end, pair[1].visual_start,
+                "visual gap in {source}"
+            );
+        }
+        let mut delimiter_ranges: Vec<(usize, usize)> = projection
+            .constructs
+            .iter()
+            .flat_map(|construct| {
+                [
+                    (construct.open_start, construct.open_end),
+                    (construct.close_start, construct.close_end),
+                ]
+            })
+            .collect();
+        delimiter_ranges.sort_unstable();
+        for pair in delimiter_ranges.windows(2) {
+            assert!(
+                pair[0].1 <= pair[1].0,
+                "delimiter ownership overlap in {source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn shadow_nested_caret_expands_ancestors_but_not_descendants() {
+    let source = "**strong *em* strong**";
+    let inner = typora_core::project_inline_shadow(source, Some(10));
+    assert_eq!(
+        inner.visual_text, source,
+        "caret inside nested emphasis expands strong ancestors"
+    );
+
+    let outer_only = typora_core::project_inline_shadow(source, Some(3));
+    assert_eq!(outer_only.visual_text, "**strong em strong**");
+    assert!(outer_only.constructs[0].expanded);
+    assert!(!outer_only.constructs[1].expanded);
+}
+
+#[test]
+fn shadow_nested_hidden_ownership_full_partial_and_crossing_semantics() {
+    let source = "**strong *em* strong**";
+    let projection = typora_core::project_inline_shadow(source, None);
+    assert_eq!(projection.visual_text, "strong em strong");
+
+    let outer = typora_core::shadow_inline_selection_ownership(&projection, 0, 16).unwrap();
+    assert_eq!(outer.0, 0);
+    assert_eq!(outer.1, source.len());
+    assert_eq!(outer.2, vec![0, 1]);
+
+    let inner = typora_core::shadow_inline_selection_ownership(&projection, 7, 9).unwrap();
+    assert_eq!(inner.0, 9);
+    assert_eq!(inner.1, 13);
+    assert_eq!(inner.2, vec![1]);
+
+    let partial = typora_core::shadow_inline_selection_ownership(&projection, 7, 8).unwrap();
+    assert_eq!(partial.0, 10);
+    assert_eq!(partial.1, 11);
+    assert!(partial.2.is_empty());
+
+    let trailing_partial =
+        typora_core::shadow_inline_selection_ownership(&projection, 8, 9).unwrap();
+    assert_eq!(trailing_partial.0, 11);
+    assert_eq!(trailing_partial.1, 12);
+    assert!(trailing_partial.2.is_empty());
+
+    assert_eq!(
+        typora_core::shadow_inline_selection_ownership(&projection, 6, 8),
+        Err(typora_core::ShadowSelectionOwnershipError::CrossesHiddenOwnership)
+    );
+
+    let triple = typora_core::project_inline_shadow("***both***", None);
+    let full = typora_core::shadow_inline_selection_ownership(&triple, 0, 4).unwrap();
+    assert_eq!(full.0, 0);
+    assert_eq!(full.1, "***both***".len());
+    assert_eq!(full.2, vec![0, 1]);
+}
+
+#[test]
+fn shadow_effective_projection_comparator_simple_exact_nested_differs() {
+    for source in [
+        "plain text",
+        "**bold**",
+        "before **bold** after",
+        "_em_",
+        "`code **literal**`",
+    ] {
+        assert_eq!(
+            typora_core::shadow_effective_projection_differences(source, None),
+            Vec::<String>::new(),
+            "simple effective projection parity failed for {source}"
+        );
+    }
+    for source in [
+        "**strong *em* strong**",
+        "*em **strong** em*",
+        "**unclosed and **both**",
+        "***both***",
+    ] {
+        assert!(
+            !typora_core::shadow_effective_projection_differences(source, None).is_empty(),
+            "nested/adversarial case should remain an explicit effective difference: {source}"
+        );
+    }
+}
+
+#[test]
 fn list_container_state_handles_nested_sibling_continuation_blank_and_termination() {
     let document = assert_roundtrip("container-list-continuation.md");
     let list_depths: Vec<usize> = document
