@@ -190,3 +190,7 @@ Rendering parity audit confirms activation remains no-go. Plain Unicode baseline
 ## Phase84 update — gesture/mode provenance decision
 
 The provenance hard blocker is narrower but not resolved. Shadow harness labels now distinguish mouse drag, keyboard shift, accessibility selection, paste operation flavor, and programmatic probe input. Provisional decision: source-dependent behavior; literal visible semantics remains default, while exact construct-content semantics requires explicit structural intent or a future explicit mode. Activation requires this provenance/intent metadata to be part of the selection-union/planner input contract and wired through real input paths, not only probes.
+
+## Phase85 update — provenance/intent FFI
+
+The provenance blocker is further narrowed: shadow-only FFI can now represent literal-visible versus explicit-structural intent and fails closed for default/unknown intent. Activation still requires real input paths to pass trustworthy provenance/intent and a product decision for explicit structural mode; production behavior remains unchanged.

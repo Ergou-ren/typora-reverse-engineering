@@ -1287,6 +1287,17 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
 
     func probeState()->CustomProbeState{CustomProbeState(canonical:core.serialize(),visual:visualText,anchor:anchorUTF16,active:activeUTF16,direction:direction,transactions:coreTransactionCount,marked:markedText)}
     func probeProvenanceEvidence()->String{"selection=\(selectionProvenance)"}
+    func probeIntentStatusEvidence()->String{
+        guard let range=segmentedProbeVisualRange(partial:false) else{return "intent=no-construct"}
+        let provenanceMap=["programmatic-probe":Int32(4),"mouse-drag-selection":Int32(1),"keyboard-shift-selection":Int32(2),"accessibility-selection":Int32(3)]
+        let p=provenanceMap[selectionProvenance] ?? 0
+        let literal=core.segmentedShadowSelectionStatusIntent(visualStart:range.start,visualEnd:range.end,caretUTF8Offset:nil,provenance:p,intent:1)
+        let explicit=core.segmentedShadowSelectionStatusIntent(visualStart:range.start,visualEnd:range.end,caretUTF8Offset:nil,provenance:p,intent:2)
+        let unknown=core.segmentedShadowSelectionStatusIntent(visualStart:range.start,visualEnd:range.end,caretUTF8Offset:nil,provenance:p,intent:0)
+        let structuralLiteral=core.segmentedShadowStructuralStatusIntent(visualStart:range.start,visualEnd:range.end,caretUTF8Offset:nil,provenance:p,intent:1)
+        let structuralExplicit=core.segmentedShadowStructuralStatusIntent(visualStart:range.start,visualEnd:range.end,caretUTF8Offset:nil,provenance:p,intent:2)
+        return "provenance=\(p) literal=\(literal) explicit=\(explicit) default=\(unknown) structuralLiteral=\(structuralLiteral) structuralExplicit=\(structuralExplicit)"
+    }
     func probeEventsContain(_ needle:String)->Bool{probeEvents.contains{$0.contains(needle)}}
     func probeKeyDown(keyCode:UInt16,shift:Bool=false){
         let flags:NSEvent.ModifierFlags = shift ? [.shift] : []

@@ -599,3 +599,7 @@ Route comparison:
 4. documented deviation: always literal or always exact would be simple but either loses Typora-like hidden ownership or risks destructive hidden-byte deletion; rejected as sole rule.
 
 Decision: adopt source-dependent behavior provisionally. Exact construct-content semantics must not override literal visible semantics merely because byte ranges coincide. Selection-union/structural planner input needs an explicit provenance/intent field before activation. Accessibility and keyboard selections remain literal unless a future explicit structural mode is active. Mouse drag is always literal by default. Paste/replacement needs separate operation provenance so paste bytes do not masquerade as structural intent. Production input paths and behavior remain unchanged.
+
+## Phase 85 additive provenance/intent FFI contract
+
+Shadow-only intent-aware FFI now separates selection provenance (`unknown/mouse/keyboard/accessibility/programmatic`) from intent (`default/literal-visible/explicit-structural`). Provenance is metadata and never grants structural intent by itself. Literal intent maps only visible bytes and does not expand to hidden delimiter ownership; explicit structural intent uses exact ownership/planner behavior; default/unknown intent is conservative fail-closed `-108`. Structural planning requires explicit structural intent. Paste remains an operation flavor outside selection provenance. Legacy APIs keep their prior compatibility semantics and production behavior is unchanged.

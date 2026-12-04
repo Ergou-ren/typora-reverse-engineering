@@ -1917,10 +1917,12 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(surface.probeReset(source:"> **a\n> b**"),"provenance-reset-\(label)")
             prepare()
             let evidence = surface.probeProvenanceEvidence()
+            let intentEvidence = surface.probeIntentStatusEvidence()
             _ = surface.probePerformSegmentedShadowReplacement(partial:false,replacement:"x",flavor:flavor)
             let eventMatched = surface.probeEventsContain("custom-segmented-replacement flavor=\(flavor) selectionProvenance=\(expected)")
-            writeCustomLine("provenance \(label) evidence=\(evidence) expected=\(expected) eventMatched=\(eventMatched) flavor=\(flavor)",path:path)
+            writeCustomLine("provenance \(label) evidence=\(evidence) expected=\(expected) eventMatched=\(eventMatched) flavor=\(flavor) intent={\(intentEvidence)}",path:path)
             assertProbe(evidence == "selection=\(expected)" && eventMatched,"provenance-label-\(label)")
+            assertProbe(intentEvidence.contains("default=-108") && intentEvidence.contains("structuralLiteral=-108") && intentEvidence.contains("structuralExplicit=1"),"provenance-intent-branch-\(label)")
         }
         runProvenanceRow(label:"programmatic",prepare:{ surface.probeSetSelection(anchor:4,active:5,backward:false) },expected:"programmatic-probe")
         runProvenanceRow(label:"accessibility",prepare:{ surface.probeSetAccessibilitySelection(start:4,length:1) },expected:"accessibility-selection")

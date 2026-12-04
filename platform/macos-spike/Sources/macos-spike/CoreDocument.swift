@@ -264,6 +264,14 @@ final class CoreDocument {
         typora_core_shadow_snapshot_selection_status_v2(snapshot, visualStart, visualEnd)
     }
 
+    func segmentedShadowSelectionStatusIntent(visualStart: Int, visualEnd: Int, caretUTF8Offset: Int?, provenance: Int32, intent: Int32) -> Int32 {
+        typora_core_document_segmented_shadow_selection_status_intent(pointer, caretUTF8Offset ?? -1, visualStart, visualEnd, provenance, intent)
+    }
+
+    func segmentedShadowStructuralStatusIntent(visualStart: Int, visualEnd: Int, caretUTF8Offset: Int?, provenance: Int32, intent: Int32) -> Int32 {
+        typora_core_document_segmented_shadow_structural_status_intent(pointer, caretUTF8Offset ?? -1, visualStart, visualEnd, provenance, intent)
+    }
+
     func segmentedShadowSelectionStatusV2(visualStart: Int, visualEnd: Int, caretUTF8Offset: Int?) -> Int32 {
         typora_core_document_segmented_shadow_selection_status_v2(pointer, caretUTF8Offset ?? -1, visualStart, visualEnd)
     }

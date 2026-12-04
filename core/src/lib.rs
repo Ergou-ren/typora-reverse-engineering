@@ -4354,6 +4354,15 @@ pub const CORE_SHADOW_ERROR_MIXED_NESTED_CONTAINERS: i32 = -109;
 /// snapshots are currently non-atomic and never emit this status.
 pub const CORE_SHADOW_ERROR_STALE_SNAPSHOT_VERSION: i32 = -110;
 
+pub const CORE_SHADOW_PROVENANCE_UNKNOWN: i32 = 0;
+pub const CORE_SHADOW_PROVENANCE_MOUSE: i32 = 1;
+pub const CORE_SHADOW_PROVENANCE_KEYBOARD: i32 = 2;
+pub const CORE_SHADOW_PROVENANCE_ACCESSIBILITY: i32 = 3;
+pub const CORE_SHADOW_PROVENANCE_PROGRAMMATIC: i32 = 4;
+pub const CORE_SHADOW_INTENT_DEFAULT: i32 = 0;
+pub const CORE_SHADOW_INTENT_LITERAL_VISIBLE: i32 = 1;
+pub const CORE_SHADOW_INTENT_EXPLICIT_STRUCTURAL: i32 = 2;
+
 /// Flattened ABI v3 segmented-ownership range record. `construct_index`
 /// identifies membership in the same order as the inline-construct sidecar;
 /// `kind` classifies ownership/content/hole/line-ending semantics.
@@ -5241,6 +5250,157 @@ pub unsafe extern "C" fn typora_core_document_segmented_shadow_structural_delete
         std::ptr::copy_nonoverlapping(records.as_ptr(), out, records.len());
     }
     records.len() as i32
+}
+
+fn core_literal_selection_ranges(
+    document: &Document,
+    caret: Option<usize>,
+    visual_start: usize,
+    visual_end: usize,
+) -> Result<Vec<CoreSegmentedRange>, ShadowSelectionOwnershipError> {
+    let projection = project_document_explicit_shadow(document, caret);
+    if visual_start >= visual_end || visual_end > projection.visual_text.len() {
+        return Err(ShadowSelectionOwnershipError::InvalidVisualRange);
+    }
+    let start = canonical_offset_for_visual_offset(&projection, visual_start)
+        .map_err(|_| ShadowSelectionOwnershipError::InvalidVisualRange)?;
+    let end = canonical_offset_for_visual_offset(&projection, visual_end)
+        .map_err(|_| ShadowSelectionOwnershipError::InvalidVisualRange)?;
+    if start >= end {
+        return Err(ShadowSelectionOwnershipError::InvalidVisualRange);
+    }
+    Ok(vec![CoreSegmentedRange {
+        construct_index: usize::MAX,
+        kind: CORE_SEGMENTED_RANGE_SELECTION_UNION,
+        canonical_start: start,
+        canonical_end: end,
+    }])
+}
+
+fn valid_shadow_provenance(provenance: i32) -> bool {
+    (CORE_SHADOW_PROVENANCE_UNKNOWN..=CORE_SHADOW_PROVENANCE_PROGRAMMATIC).contains(&provenance)
+}
+
+fn core_intent_selection_ranges(
+    document: &Document,
+    caret: Option<usize>,
+    visual_start: usize,
+    visual_end: usize,
+    provenance: i32,
+    intent: i32,
+) -> Result<Vec<CoreSegmentedRange>, i32> {
+    if !valid_shadow_provenance(provenance) {
+        return Err(CORE_SHADOW_ERROR_NO_CONSTRUCT_OR_UNSUPPORTED);
+    }
+    match intent {
+        CORE_SHADOW_INTENT_LITERAL_VISIBLE => {
+            core_literal_selection_ranges(document, caret, visual_start, visual_end)
+                .map_err(segmented_selection_detailed_error)
+        }
+        CORE_SHADOW_INTENT_EXPLICIT_STRUCTURAL => {
+            core_segmented_selection_ranges(document, caret, visual_start, visual_end)
+                .map_err(segmented_selection_detailed_error)
+        }
+        _ => Err(CORE_SHADOW_ERROR_NO_CONSTRUCT_OR_UNSUPPORTED),
+    }
+}
+
+/// Shadow-only intent-aware selection status. Literal intent never expands to
+/// hidden delimiter ownership; explicit structural intent uses exact ownership;
+/// default/unknown intent is conservative fail-closed. Provenance is metadata
+/// and does not itself grant structural intent.
+/// # Safety
+/// `document` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_segmented_shadow_selection_status_intent(
+    document: *const Document,
+    caret_offset: isize,
+    visual_start: usize,
+    visual_end: usize,
+    provenance: i32,
+    intent: i32,
+) -> i32 {
+    if document.is_null() {
+        return 0;
+    }
+    match core_intent_selection_ranges(
+        &*document,
+        caret_from_ffi(caret_offset),
+        visual_start,
+        visual_end,
+        provenance,
+        intent,
+    ) {
+        Ok(records) => records.len() as i32,
+        Err(error) => error,
+    }
+}
+
+/// Shadow-only intent-aware selection writer. Capacity failure returns -104 before writing.
+/// # Safety
+/// `out` must be writable for capacity records.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_segmented_shadow_selection_write_intent(
+    document: *const Document,
+    caret_offset: isize,
+    visual_start: usize,
+    visual_end: usize,
+    provenance: i32,
+    intent: i32,
+    out: *mut CoreSegmentedRange,
+    capacity: usize,
+) -> i32 {
+    if document.is_null() || (out.is_null() && capacity != 0) {
+        return 0;
+    }
+    let records = match core_intent_selection_ranges(
+        &*document,
+        caret_from_ffi(caret_offset),
+        visual_start,
+        visual_end,
+        provenance,
+        intent,
+    ) {
+        Ok(records) => records,
+        Err(error) => return error,
+    };
+    if records.len() > capacity {
+        return CORE_SHADOW_ERROR_CAPACITY;
+    }
+    if !records.is_empty() {
+        std::ptr::copy_nonoverlapping(records.as_ptr(), out, records.len());
+    }
+    records.len() as i32
+}
+
+/// Shadow-only intent-aware structural planner status. Only explicit structural
+/// intent may use exact structural ownership; literal/default are fail-closed.
+/// # Safety
+/// `document` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_segmented_shadow_structural_status_intent(
+    document: *const Document,
+    caret_offset: isize,
+    visual_start: usize,
+    visual_end: usize,
+    provenance: i32,
+    intent: i32,
+) -> i32 {
+    if document.is_null() {
+        return 0;
+    }
+    if !valid_shadow_provenance(provenance) || intent != CORE_SHADOW_INTENT_EXPLICIT_STRUCTURAL {
+        return CORE_SHADOW_ERROR_NO_CONSTRUCT_OR_UNSUPPORTED;
+    }
+    match core_segmented_structural_delete_ranges(
+        &*document,
+        caret_from_ffi(caret_offset),
+        visual_start,
+        visual_end,
+    ) {
+        Ok(records) => records.len() as i32,
+        Err(error) => error,
+    }
 }
 
 /// Opaque explicit-shadow snapshot lease. The snapshot borrows the document and

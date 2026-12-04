@@ -40,6 +40,15 @@ use typora_core::{
     typora_core_shadow_snapshot_selection_write_v2, CORE_SHADOW_ERROR_STALE_SNAPSHOT_VERSION,
 };
 
+use typora_core::{
+    typora_core_document_segmented_shadow_selection_status_intent,
+    typora_core_document_segmented_shadow_selection_write_intent,
+    typora_core_document_segmented_shadow_structural_status_intent, CORE_SHADOW_INTENT_DEFAULT,
+    CORE_SHADOW_INTENT_EXPLICIT_STRUCTURAL, CORE_SHADOW_INTENT_LITERAL_VISIBLE,
+    CORE_SHADOW_PROVENANCE_ACCESSIBILITY, CORE_SHADOW_PROVENANCE_MOUSE,
+    CORE_SHADOW_PROVENANCE_PROGRAMMATIC, CORE_SHADOW_PROVENANCE_UNKNOWN,
+};
+
 unsafe fn serialized(document: *const typora_core::Document) -> String {
     let mut buffer = CoreByteBuffer {
         ptr: std::ptr::null_mut(),
@@ -1220,6 +1229,111 @@ fn ffi_shadow_snapshot_lease_stale_and_capacity_matrix() {
         }
         assert_eq!(out[0], sentinel, "stale snapshot wrote output");
         typora_core_shadow_snapshot_release(snapshot);
+        typora_core_document_free(document);
+    }
+}
+
+#[test]
+fn ffi_shadow_provenance_intent_branch_matrix() {
+    unsafe {
+        let source = "**a**";
+        let document = typora_core_document_new(source.as_ptr(), source.len());
+        let mut out = [CoreSegmentedRange {
+            construct_index: 0,
+            kind: 0,
+            canonical_start: 0,
+            canonical_end: 0,
+        }; 4];
+        for provenance in [
+            CORE_SHADOW_PROVENANCE_MOUSE,
+            CORE_SHADOW_PROVENANCE_ACCESSIBILITY,
+            CORE_SHADOW_PROVENANCE_PROGRAMMATIC,
+        ] {
+            assert_eq!(
+                typora_core_document_segmented_shadow_selection_write_intent(
+                    document,
+                    -1,
+                    0,
+                    1,
+                    provenance,
+                    CORE_SHADOW_INTENT_LITERAL_VISIBLE,
+                    out.as_mut_ptr(),
+                    out.len(),
+                ),
+                1
+            );
+            assert_eq!(
+                (out[0].canonical_start, out[0].canonical_end),
+                (2, 3),
+                "literal visible selection must not own hidden delimiters"
+            );
+            let explicit = typora_core_document_segmented_shadow_selection_status_intent(
+                document,
+                -1,
+                0,
+                1,
+                provenance,
+                CORE_SHADOW_INTENT_EXPLICIT_STRUCTURAL,
+            );
+            assert!(
+                explicit > 1,
+                "explicit structural intent includes ownership+membership"
+            );
+            assert_eq!(
+                typora_core_document_segmented_shadow_selection_status_intent(
+                    document,
+                    -1,
+                    0,
+                    1,
+                    provenance,
+                    CORE_SHADOW_INTENT_DEFAULT,
+                ),
+                CORE_SHADOW_ERROR_NO_CONSTRUCT_OR_UNSUPPORTED
+            );
+        }
+        assert_eq!(
+            typora_core_document_segmented_shadow_selection_status_intent(
+                document,
+                -1,
+                0,
+                1,
+                CORE_SHADOW_PROVENANCE_UNKNOWN,
+                CORE_SHADOW_INTENT_LITERAL_VISIBLE,
+            ),
+            1,
+            "unknown provenance may carry explicit literal intent but never grants structural intent"
+        );
+        typora_core_document_free(document);
+
+        let quote = "> **a\n> b**";
+        let document = typora_core_document_new(quote.as_ptr(), quote.len());
+        let envelope = shadow_envelope(document, -1);
+        assert!(
+            typora_core_document_segmented_shadow_structural_status_intent(
+                document,
+                -1,
+                envelope.content_visual_start,
+                envelope.content_visual_end,
+                CORE_SHADOW_PROVENANCE_PROGRAMMATIC,
+                CORE_SHADOW_INTENT_EXPLICIT_STRUCTURAL,
+            ) > 0
+        );
+        for intent in [
+            CORE_SHADOW_INTENT_DEFAULT,
+            CORE_SHADOW_INTENT_LITERAL_VISIBLE,
+        ] {
+            assert_eq!(
+                typora_core_document_segmented_shadow_structural_status_intent(
+                    document,
+                    -1,
+                    envelope.content_visual_start,
+                    envelope.content_visual_end,
+                    CORE_SHADOW_PROVENANCE_PROGRAMMATIC,
+                    intent,
+                ),
+                CORE_SHADOW_ERROR_NO_CONSTRUCT_OR_UNSUPPORTED
+            );
+        }
         typora_core_document_free(document);
     }
 }

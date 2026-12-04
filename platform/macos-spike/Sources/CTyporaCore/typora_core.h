@@ -46,6 +46,14 @@ extern "C" {
 #define CORE_SHADOW_ERROR_NO_CONSTRUCT_OR_UNSUPPORTED (-108)
 #define CORE_SHADOW_ERROR_MIXED_NESTED_CONTAINERS (-109)
 #define CORE_SHADOW_ERROR_STALE_SNAPSHOT_VERSION (-110)
+#define CORE_SHADOW_PROVENANCE_UNKNOWN 0
+#define CORE_SHADOW_PROVENANCE_MOUSE 1
+#define CORE_SHADOW_PROVENANCE_KEYBOARD 2
+#define CORE_SHADOW_PROVENANCE_ACCESSIBILITY 3
+#define CORE_SHADOW_PROVENANCE_PROGRAMMATIC 4
+#define CORE_SHADOW_INTENT_DEFAULT 0
+#define CORE_SHADOW_INTENT_LITERAL_VISIBLE 1
+#define CORE_SHADOW_INTENT_EXPLICIT_STRUCTURAL 2
 
 
 typedef struct {
@@ -250,6 +258,19 @@ int32_t typora_core_document_segmented_shadow_structural_delete_write_v2(
     size_t visual_end,
     CoreSegmentedRange *out,
     size_t capacity
+);
+
+int32_t typora_core_document_segmented_shadow_selection_status_intent(
+    const void *document, intptr_t caret_offset, size_t visual_start, size_t visual_end,
+    int32_t provenance, int32_t intent
+);
+int32_t typora_core_document_segmented_shadow_selection_write_intent(
+    const void *document, intptr_t caret_offset, size_t visual_start, size_t visual_end,
+    int32_t provenance, int32_t intent, CoreSegmentedRange *out, size_t capacity
+);
+int32_t typora_core_document_segmented_shadow_structural_status_intent(
+    const void *document, intptr_t caret_offset, size_t visual_start, size_t visual_end,
+    int32_t provenance, int32_t intent
 );
 
 /* Shadow-only snapshot lease prototype. The returned opaque handle borrows the document,
