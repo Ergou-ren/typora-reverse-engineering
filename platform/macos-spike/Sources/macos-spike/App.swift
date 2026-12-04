@@ -2457,6 +2457,12 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("epochOK=true") && row.contains("successMachineVerified=true") && row.contains("partial=false") && row.contains("atomicReject=true") && (!mode.hasPrefix("fail-") && mode != "reject" || row.contains("selectionInvariant=true")) && row.contains("productionCallSites=0"),"controlled-transition-\(rowName)-\(mode)")
         } }
 
+        writeCustomLine("SCENARIO inquiry-logging-schema",path:path)
+        for row in probeInquiryLoggingSchema() {
+            writeCustomLine("inquiry-logging \(row)",path:path)
+            assertProbe(row.contains("pass=true"),"inquiry-logging")
+        }
+
         writeCustomLine("SCENARIO layout-callback-ownership-seam",path:path)
         for row in probeLayoutCallbackOwnershipSeam() {
             writeCustomLine("layout-callback-ownership \(row)",path:path)

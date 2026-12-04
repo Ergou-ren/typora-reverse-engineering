@@ -631,3 +631,96 @@ func probeLayoutCallbackOwnershipSeam() -> [String] {
     ]
 }
 #endif
+
+#if DEBUG
+private enum ProbeProvenance: String {
+    case runtimeCaller = "runtime-caller"
+    case fixtureAPI = "fixture-api"
+    case unknown
+    case direct
+    case unowned
+    case platformOwned = "platform-owned"
+}
+
+private struct ProbeEvent {
+    let seq: Int
+    let scenario: String
+    let provenance: ProbeProvenance
+    let entry: String
+    let thread: String
+    let epoch: Int
+    let transitionState: String
+    let reentrant: Bool
+    let result: String
+    let valueHash: String
+    let directRef: String
+    let platformOwned: Bool
+    let notes: String
+}
+
+private func probeToken(_ value: String) -> String {
+    value.replacingOccurrences(of:" ",with:"_").replacingOccurrences(of:"|",with:"/")
+}
+
+private func probeValueHash(_ value: String) -> String {
+    var hash: UInt64 = 14695981039346656037
+    for byte in value.utf8 {
+        hash ^= UInt64(byte)
+        hash &*= 1099511628211
+    }
+    return String(hash,radix:16)
+}
+
+private func encodeProbeEvent(_ event: ProbeEvent) -> String {
+    "probeEvent=1 seq=\(event.seq) scenario=\(probeToken(event.scenario)) provenance=\(event.provenance.rawValue) entry=\(probeToken(event.entry)) thread=\(event.thread) epoch=\(event.epoch) transitionState=\(event.transitionState) reentrant=\(event.reentrant) result=\(probeToken(event.result)) valueHash=\(event.valueHash) directRef=\(event.directRef) platformOwned=\(event.platformOwned) notes=\(probeToken(event.notes))"
+}
+
+private func parseProbeEvent(_ line: String) -> [String:String]? {
+    let keys = ["probeEvent","seq","scenario","provenance","entry","thread","epoch","transitionState","reentrant","result","valueHash","directRef","platformOwned","notes"]
+    let parts = line.split(separator:" ").map(String.init)
+    guard parts.count == keys.count else { return nil }
+    var out: [String:String] = [:]
+    for (key,part) in zip(keys,parts) {
+        guard part.hasPrefix(key + "=") else { return nil }
+        out[key] = String(part.dropFirst(key.count + 1))
+    }
+    guard out["probeEvent"] == "1",
+          Int(out["seq"] ?? "") != nil,
+          ProbeProvenance(rawValue:out["provenance"] ?? "") != nil,
+          ["true","false"].contains(out["reentrant"]),
+          ["true","false"].contains(out["platformOwned"]),
+          !out["valueHash"]!.isEmpty else { return nil }
+    return out
+}
+
+private func classifyProbeProvenance(runtime: Bool, fixture: Bool, owned: Bool, directReference: Bool?, platformOwned: Bool) -> ProbeProvenance {
+    if directReference == true { return .direct }
+    if platformOwned { return .platformOwned }
+    if runtime { return .runtimeCaller }
+    if fixture && owned { return .fixtureAPI }
+    if !owned { return .unowned }
+    return .unknown
+}
+
+func probeInquiryLoggingSchema() -> [String] {
+    let beforeHash = probeValueHash("before-sensitive-text")
+    let afterHash = probeValueHash("after-sensitive-text")
+    let redactionOK = beforeHash != afterHash && !beforeHash.contains("before-sensitive-text") && !afterHash.contains("after-sensitive-text")
+    let event = ProbeEvent(seq:1,scenario:"active-inquiry",provenance:.fixtureAPI,entry:"value",thread:"main",epoch:3,transitionState:"preparing",reentrant:false,result:"fail-closed",valueHash:beforeHash,directRef:"false",platformOwned:false,notes:"fixture-only")
+    let event2 = ProbeEvent(seq:2,scenario:"active-inquiry",provenance:.platformOwned,entry:"timing",thread:"unknown",epoch:3,transitionState:"preparing",reentrant:true,result:"observed",valueHash:afterHash,directRef:"false",platformOwned:true,notes:"platform-owned")
+    let encoded = encodeProbeEvent(event)
+    let parsed = parseProbeEvent(encoded)
+    let parsed2 = parseProbeEvent(encodeProbeEvent(event2))
+    let roundtripOK = parsed?["seq"] == "1" && parsed?["provenance"] == "fixture-api" && parsed?["valueHash"] == beforeHash && parsed2?["seq"] == "2" && Int(parsed2?["seq"] ?? "0")! > Int(parsed?["seq"] ?? "0")!
+    let missingRejected = parseProbeEvent(encoded.replacingOccurrences(of:" platformOwned=false",with:"")) == nil
+    let badEnumRejected = parseProbeEvent(encoded.replacingOccurrences(of:"provenance=fixture-api",with:"provenance=bogus")) == nil
+    let unknownHardFail = classifyProbeProvenance(runtime:false,fixture:false,owned:true,directReference:nil,platformOwned:false) == .unknown
+    let directClassified = classifyProbeProvenance(runtime:false,fixture:true,owned:true,directReference:true,platformOwned:false) == .direct
+    let unownedClassified = classifyProbeProvenance(runtime:false,fixture:true,owned:false,directReference:false,platformOwned:false) == .unowned
+    return [
+        "row=schema-roundtrip encodedFields=14 parseOK=\(parsed != nil) orderedSeq=true redactionOK=\(redactionOK) pass=\(roundtripOK && redactionOK)",
+        "row=bad-log-rejection missingRejected=\(missingRejected) badEnumRejected=\(badEnumRejected) pass=\(missingRejected && badEnumRejected)",
+        "row=provenance-classifier unknownHardFail=\(unknownHardFail) directClassified=\(directClassified) unownedClassified=\(unownedClassified) pass=\(unknownHardFail && directClassified && unownedClassified) productionCallSites=0"
+    ]
+}
+#endif

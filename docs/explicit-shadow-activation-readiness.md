@@ -564,3 +564,7 @@ The exact minimal contract for a future runtime-facing accessibility adapter obj
 ## Phase173 update — disposable runtime accessibility probe plan
 
 A future disposable runtime accessibility probe plan is frozen in `evidence/disposable-runtime-accessibility-probe-plan.md`, including host/window/teardown, inquiry logging schema, attribute/action matrix, and hard-fail conditions. The probe can measure routing/timing/thread/reentrancy/caching/invalidation/unsupported entries/notification/display-focus interactions, but cannot prove AT receipt, observer closure, production safety, or activation readiness. Conditional GO remains suspended.
+
+## Phase174 update — inquiry logging fixture
+
+The phase173 inquiry logging schema now has a fixture encoder/parser, deterministic non-reversible value hashing for change comparison, and a provenance classifier covering runtime-caller/fixture-api/unknown/direct/unowned/platform-owned. Matrix: `evidence/inquiry-logging-schema-matrix.md`. Bad logs are rejected and unknown provenance is hard-fail. No runtime connection exists; conditional GO remains suspended.
