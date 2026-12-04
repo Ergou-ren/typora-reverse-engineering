@@ -720,3 +720,7 @@ Approved one-value execution again did not occur. Result: `evidence/single-value
 ## Phase211 update — approval-aware orchestration entrypoint
 
 Orchestration entrypoint now exists behind approval gating and can generate/consume transport internally without reversing metadata. Matrix: `evidence/orchestration-locked-matrix.md`; approval package updated. Valid-shape dry-run performs zero inquiries. Positive inquiry awaits new reviewer decision; conditional GO remains suspended.
+
+## Phase212 update — one-value controlled execution
+
+Exactly one controlled value inquiry was executed under reviewer approval. Result: `evidence/single-value-execution-result-phase212.md`. Machine verdict pass at cross-process corroboration + fixture comparator evidence level only; raw target immutable event lines were not exported, a harness artifact-completeness limitation. No production/AT/observer claim; conditional GO remains suspended.
