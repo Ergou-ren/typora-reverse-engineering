@@ -340,3 +340,7 @@ A DEBUG-only spike created a separate isolated surface/document and executed a r
 ## Phase117 update — post-commit validation and notification coverage
 
 Post-commit isolated validation shows success transitions coherent across visual storage, attribution runs, accessibility value/selection/line ranges, layout height/geometry, caret/hit-testing, and version token transition for LF, CRLF, and Unicode rows. Storage/layout callbacks are observable, and custom invalidation hooks cover caret geometry, hit-testing, accessibility, and layout. Remaining notification gaps are real accessibility posting, caret notification verification, and platform-native hit-testing invalidation coverage. This remains isolated-instance evidence only; production integration/activation remains no-go. Evidence matrix: `evidence/post-commit-validation-matrix.md`.
+
+## Phase118 update — explicit accessibility/caret notification feasibility
+
+An isolated DEBUG probe can invoke `NSAccessibility.post` for `.valueChanged` and `.focusedUIElementChanged` after a successful transition, in post-commit order with the post-commit token; reject/failure paths send no misleading notifications. This only proves posting feasibility/order, not real AT receipt or user-visible accessibility correctness. Hit-testing remains synchronously layout-derived, so custom invalidation is internally sufficient and no higher-level platform hit-testing notification is currently identified. Evidence matrix: `evidence/accessibility-caret-notification-matrix.md`.

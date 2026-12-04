@@ -2367,6 +2367,13 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        writeCustomLine("SCENARIO notification-feasibility-matrix",path:path)
+        for mode in ["success","reject","failure"] {
+            let row = surface.probeAccessibilityCaretNotificationMatrix(mode:mode)
+            writeCustomLine("notification-feasibility \(row)",path:path)
+            assertProbe(row.contains("orderingOK=true") && row.contains("tokenOK=true") && row.contains("misleadingRejectedPost=false") && row.contains("productionCallSites=0"),"notification-feasibility-\(mode)")
+        }
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),

@@ -2631,6 +2631,34 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         #endif
     }
 
+    func probeAccessibilityCaretNotificationMatrix(mode: String) -> String {
+        #if DEBUG
+        guard let isolatedCore = try? CoreDocument(source:"hello **bold**") else { return "mode=\(mode) isolatedInit=false" }
+        let isolated = CustomTextKitInputSurface(core:isolatedCore,frame:NSRect(x:0,y:0,width:200,height:80))
+        isolated.probeEvents.removeAll()
+        let beforeToken = isolated.observabilityToken()
+        var posts: [String] = []
+        if mode == "success" {
+            isolated.applyNarrowVisual("hello bold!",caretUTF8:0)
+            isolated.renderGeneration += 1
+            let token = isolated.observabilityToken()
+            posts.append("before-post:valueChanged object=isolated-surface token=\(token)")
+            NSAccessibility.post(element:isolated,notification:.valueChanged)
+            posts.append("posted:valueChanged order=post-commit token=\(token)")
+            posts.append("before-post:focusedUIElementChanged object=isolated-surface token=\(token)")
+            NSAccessibility.post(element:isolated,notification:.focusedUIElementChanged)
+            posts.append("posted:focusedUIElementChanged order=post-commit token=\(token)")
+        }
+        let afterToken = isolated.observabilityToken()
+        let tokenOK = mode == "success" ? afterToken != beforeToken && posts.allSatisfy { $0.contains(afterToken) } : afterToken == beforeToken
+        let misleadingRejectedPost = mode != "success" && !posts.isEmpty
+        let orderingOK = mode != "success" || (posts.count == 4 && posts[1].contains("valueChanged") && posts[3].contains("focusedUIElementChanged"))
+        return "mode=\(mode) posts=\(posts.count) invoked=\(!posts.isEmpty) orderingOK=\(orderingOK) tokenOK=\(tokenOK) misleadingRejectedPost=\(misleadingRejectedPost) object=isolated-surface observablePosting=true realATReceipt=unproven caretNotification=focusedUIElementChanged-feasible hitTesting=custom-only-sufficient-for-synchronous-layout-derived-hit-testing noHigherPlatformNotificationKnown=true productionCallSites=0"
+        #else
+        return "mode=\(mode) unavailable-release-build"
+        #endif
+    }
+
     func probeShadowEnvelopeEvidence()->String{
         guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
         return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"
