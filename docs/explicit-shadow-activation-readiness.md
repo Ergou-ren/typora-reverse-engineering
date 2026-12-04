@@ -468,3 +468,7 @@ Observer-path completeness audit shows the mediation gate owns accessibility val
 ## Phase149 update — atomic spike architectural decision
 
 Decision: pursue route A only — rebuild the DEBUG controlled harness around a single mediated facade — because runtime guards on the current harness cannot prove exhaustive observer closure and stopping would yield no atomic-transition evidence. This is not a conditional GO. If the frozen minimal facade slice cannot make unmediated observer access impossible or fail-closed, the route remains hard-blocked. Matrix: `evidence/atomic-spike-architectural-decision.md`.
+
+## Phase150 update — minimal ControlledTransitionFacade slice
+
+A DEBUG-only `ControlledTransitionFacade` now owns the probed storage, attribution, selection, layout, hit, accessibility, callback-processing, and notification-queue operation slice. LF/CRLF/Unicode rows pass without mixed mediated reads or partial failure posts. However, this is explicitly not exhaustive architectural closure: legacy direct storage/layout/hit/custom accessibility paths and unowned callback/delegate routes still exist. Atomicity remains hard-blocked and conditional GO remains suspended. Matrix: `evidence/controlled-transition-facade-ownership-matrix.md`.

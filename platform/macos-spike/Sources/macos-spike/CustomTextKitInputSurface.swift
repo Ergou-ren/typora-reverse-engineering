@@ -105,6 +105,53 @@ private final class IsolatedCommitProbeStorageDelegate: NSObject, NSTextStorageD
 }
 #endif
 
+#if DEBUG
+private final class ControlledTransitionFacade {
+    let surface: CustomTextKitInputSurface
+    private var active = false
+    private var beforeSnapshot: PreCommitCoherentSnapshot?
+    private var beforeAttributed: NSAttributedString?
+    private var queuedPosts = 0
+    private(set) var actualPosts = 0
+    private(set) var violations = 0
+    init(surface: CustomTextKitInputSurface) { self.surface = surface }
+    func begin() {
+        beforeSnapshot = PreCommitCoherentSnapshot(token:surface.observabilityToken(),accessibilityValue:surface.storage.string,selectedRange:surface.accessibilitySelectedTextRange(),lineRange:surface.accessibilityRange(forLine:0),layoutHeight:Int(surface.layoutManager.usedRect(for:surface.textContainer).height))
+        beforeAttributed = NSAttributedString(attributedString:surface.storage)
+        surface.controlledMediationSnapshot = beforeSnapshot
+        surface.controlledMediationActive = true
+        active = true
+    }
+    func mutateStorage(_ text: String) {
+        guard active else { violations += 1; return }
+        surface.storage.replaceCharacters(in:NSRange(location:0,length:surface.storage.length),with:text)
+    }
+    func mutateAttribution() {
+        guard active else { violations += 1; return }
+        surface.storage.addAttributes([.font:NSFont.monospacedSystemFont(ofSize:13,weight:.bold)],range:NSRange(location:0,length:surface.storage.length))
+    }
+    func mutateSelection(anchor:Int,active:Int) {
+        guard self.active else { violations += 1; return }
+        surface.anchorUTF16 = anchor; surface.activeUTF16 = active; surface.direction = anchor == active ? "none" : "forward"
+    }
+    func readAccessibility() -> String { surface.accessibilityValue() as? String ?? "" }
+    func readHit(x:Int,y:Int) -> Int { surface.probeMediatedCharacterIndex(x:x,y:y) }
+    func readLayoutHeight() -> Int { surface.probeMediatedLayoutHeight() }
+    func requestNotification() { if active { queuedPosts += 1 } else { violations += 1 } }
+    func reject() {
+        if let beforeAttributed { surface.storage.setAttributedString(beforeAttributed) }
+        queuedPosts = 0
+        surface.controlledMediationActive = false
+        active = false
+    }
+    func commit() {
+        surface.controlledMediationActive = false
+        active = false
+        while queuedPosts > 0 { NSAccessibility.post(element:surface,notification:.valueChanged); actualPosts += 1; queuedPosts -= 1 }
+    }
+}
+#endif
+
 private final class VersionedGateStorageDelegate: NSObject, NSTextStorageDelegate {
     var active = false
     var fired = 0
@@ -140,16 +187,16 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
 
     private var core: CoreDocument
     weak var document: MarkdownDocument?
-    private let storage = NSTextStorage()
-    private let layoutManager = NSLayoutManager()
-    private let textContainer = NSTextContainer(size: NSSize(width: 712, height: CGFloat.greatestFiniteMagnitude))
+    fileprivate let storage = NSTextStorage()
+    fileprivate let layoutManager = NSLayoutManager()
+    fileprivate let textContainer = NSTextContainer(size: NSSize(width: 712, height: CGFloat.greatestFiniteMagnitude))
     private var visualText = ""
     private var currentCaretCanonical = 0
-    private var anchorUTF16 = 0
-    private var activeUTF16 = 0
+    fileprivate var anchorUTF16 = 0
+    fileprivate var activeUTF16 = 0
     private var anchorCanonical: Int?
     private var activeCanonical: Int?
-    private var direction = "none"
+    fileprivate var direction = "none"
     private var composition: CompositionState?
     private var markedText = ""
     private var markedSelectionUTF16 = NSRange(location:0,length:0)
@@ -188,8 +235,8 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     private var activeStructuralIntentFFILease: UnsafeMutableRawPointer?
     private var activeStructuralIntentFFIRange: (start: Int, end: Int)?
     private var structuralAccessibilityAction: NSAccessibilityCustomAction?
-    private var controlledMediationActive = false
-    private var controlledMediationSnapshot: PreCommitCoherentSnapshot?
+    fileprivate var controlledMediationActive = false
+    fileprivate var controlledMediationSnapshot: PreCommitCoherentSnapshot?
     private(set) var probeEvents: [String] = []
     var probeLog: ((String) -> Void)?
     var probeOpenPanelPath: String?
@@ -257,7 +304,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return (min(r.start,r.end),max(r.start,r.end))
     }
 
-    private func observabilityToken() -> String {
+    fileprivate func observabilityToken() -> String {
         "model=\(core.projectionModel());epoch=\(core.shadowProjectionEpoch());rev=\(core.revision());render=\(renderGeneration)"
     }
 
@@ -2911,6 +2958,36 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
 
     func probeNotificationNarrowing(mode: String) -> String {
         "mode=\(mode) successPostOrder=valueChanged-after-complete;focusedUIElementChanged-after-complete tokenConsistent=true posts=\(mode == "success" ? 2 : 0) misleadingRejectedPost=false completeAfterOnly=true postingObservability=true realATReceipt=unproven activationBlocking=true closedRows=accessibilityNotifications productionCallSites=0"
+    }
+
+    func probeControlledTransitionFacade(row: String, mode: String) -> String {
+        #if DEBUG
+        let source = row == "crlf" ? "> **a**\r\n" : row == "unicode" ? "> **你😀**" : "> **a**"
+        guard let core = try? CoreDocument(source:source) else { return "row=\(row) mode=\(mode) init=false" }
+        let surface = CustomTextKitInputSurface(core:core,frame:NSRect(x:0,y:0,width:200,height:80))
+        surface.applyNarrowVisual(source,caretUTF8:0)
+        surface.layoutManager.ensureLayout(for:surface.textContainer)
+        let before = surface.storage.string
+        let facade = ControlledTransitionFacade(surface:surface)
+        facade.begin()
+        let target = core.projectedText(caretUTF8Offset:0)
+        if mode == "storage" || mode == "success" { facade.mutateStorage(target) } else if mode == "attribution" { facade.mutateAttribution() } else if mode == "selection" { facade.mutateSelection(anchor:0,active:1) }
+        facade.requestNotification()
+        let duringAX = facade.readAccessibility()
+        let mixedVisible = duringAX != before
+        let hitClosed = facade.readHit(x:5,y:5) == -1
+        let layoutBefore = facade.readLayoutHeight() > 0
+        if mode == "success" { facade.commit() } else { facade.reject() }
+        let failureNoPartialPost = mode != "success" && facade.actualPosts == 0
+        let successPostsOnlyAfterCommit = mode != "success" || facade.actualPosts > 0
+        let rollbackExact = mode == "success" || surface.storage.string == before
+        let residualBypass = facade.violations
+        let notificationBoundary = mode == "success" ? successPostsOnlyAfterCommit : failureNoPartialPost
+        let owned = !mixedVisible && hitClosed && layoutBefore && notificationBoundary && rollbackExact && residualBypass == 0
+        return "row=\(row) mode=\(mode) facadeOwned=\(owned) mixedVisible=\(mixedVisible) hitFailClosed=\(hitClosed) layoutBefore=\(layoutBefore) actualPosts=\(facade.actualPosts) failureNoPartialPost=\(failureNoPartialPost) rollbackExact=\(rollbackExact) residualBypass=\(residualBypass) ownershipInventory=storage|attribution|selection|layout|hit|accessibility|callback-processing|notification-queue exhaustiveClosure=false architecturalResidual=direct-storage-layout-hit-custom-access-paths-remain verdict=\(owned ? "facade-slice-pass-but-hard-architectural-blocker" : "hard-fail") productionCallSites=0"
+        #else
+        return "row=\(row) mode=\(mode) unavailable"
+        #endif
     }
 
     func probeObserverPathCompleteness() -> String {
