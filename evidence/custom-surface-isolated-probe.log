@@ -550,6 +550,13 @@ isolated-typing-boundaries-baseline-reset ok=true canonicalMatches=true visualHa
 SCENARIO isolated-typing-boundaries
 ASSERT-PASS typing-whitespace-breaks-unit
 ASSERT-PASS typing-whitespace-itself-separate-unit
+isolated-typing-movement-boundary-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
+SCENARIO isolated-typing-movement-boundary
+ASSERT-PASS typing-movement-breaks-coalescing
+isolated-direct-manager-undo-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
+SCENARIO isolated-direct-manager-undo
+ASSERT-PASS direct-manager-undo-flushes-typing
+ASSERT-PASS direct-manager-redo-byte-exact
 isolated-paste-not-coalesced-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
 SCENARIO isolated-paste-not-coalesced
 ASSERT-PASS paste-single-character-not-coalesced

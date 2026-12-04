@@ -293,3 +293,8 @@ Root cause was an incorrect phase-36 query path, not missing hierarchy exposure:
 ## Phase 38 AX external setter roundtrip
 
 `experiments/ax_external_roundtrip.swift` uses AXUIElement as an external client. It sets `AXSelectedTextRange` to 31/4, reads back the same range and selected text `bold`, then sets `AXSelectedText` to `A`. Surface evidence shows canonical edit `31-39` replacing the full strong construct and inverse restoring `**bold**`, proving external text mutation uses the hidden-ownership edit path. Evidence: `evidence/custom-surface-ax-external-roundtrip.log`.
+
+
+## Phase 39 typing undo invocation correction
+
+Typing coalescing remains a pending inverse architecture, but the exposed undo manager is now a `TypingUndoManager` subclass whose `undo()`/`redo()` always flush pending typing before delegating. Thus surface keyDown, menu/responder-style use of the exposed manager, and direct `undoManager.undo()` share the same correctness path. Caret/selection movement and reprojection explicitly break the typing unit; internal post-edit caret synchronization does not. Isolated assertions cover movement-away/back and direct manager undo/redo byte-exactness.
