@@ -420,3 +420,7 @@ Controlled production-shaped harness spike executed narrow LF/CRLF/Unicode trans
 ## Phase137 update — controlled transition independent audit
 
 Independent audit found that the phase136 controlled transition matrix had material false-positive risk: some success rows could be no-op because target text matched the already projected surface; attribution/mapping/selection/lease assertions were partly self-certifying; failure rows were mostly non-execution rather than full-chain injected failure. Therefore phase136 is useful scaffolding but not sufficient atomic-transition evidence, and conditional GO for further controlled spike work is suspended until the minimum fix slice is completed. Audit matrix: `evidence/controlled-transition-audit-matrix.md`.
+
+## Phase138 update — real visual difference exact compare
+
+Controlled transition success rows now force real visual storage differences and machine-compare explicit-shadow projected text, visible/hidden span counts, and bold attribution runs for LF/CRLF/Unicode rows. This eliminates the no-op false-positive for visual storage/attribution. Mapping, selection remap, lease invalidation, and full-chain failure-injection gaps remain open. Matrix: `evidence/controlled-transition-exact-compare-matrix.md`.

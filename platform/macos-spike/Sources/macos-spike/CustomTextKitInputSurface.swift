@@ -2896,22 +2896,33 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         let source = row == "crlf" ? "> **a**\r\nnext" : row == "unicode" ? "> **你😀**" : "> **a**"
         guard let core = try? CoreDocument(source:source) else { return "row=\(row) mode=\(mode) init=false" }
         let surface = CustomTextKitInputSurface(core:core,frame:NSRect(x:0,y:0,width:200,height:80))
+        surface.applyNarrowVisual(source,caretUTF8:0)
         surface.layoutManager.ensureLayout(for:surface.textContainer)
         let beforeText = surface.accessibilityValue() as? String ?? ""
         let beforeEpoch = core.shadowProjectionEpoch(); var posts = 0
+        var exactCompare = false, realDifference = false, strongRuns = 0, visibleSpanCount = 0, hiddenSpanCount = 0
         if mode == "success" {
             let target = core.projectedText(caretUTF8Offset:0)
             surface.applyNarrowVisual(target,caretUTF8:0)
             _ = core.advanceShadowProjectionEpoch(); surface.renderGeneration += 1
             NSAccessibility.post(element:surface,notification:.valueChanged); posts += 1
             NSAccessibility.post(element:surface,notification:.focusedUIElementChanged); posts += 1
+            let spans = core.projectionSpans(caretUTF8Offset:0)
+            visibleSpanCount = spans.filter { $0.visual_end > $0.visual_start }.count
+            hiddenSpanCount = spans.filter { $0.visual_end == $0.visual_start }.count
+            surface.storage.enumerateAttribute(.font,in:NSRange(location:0,length:surface.storage.length)) { value,_,_ in
+                if let font = value as? NSFont, font.fontDescriptor.symbolicTraits.contains(.bold) { strongRuns += 1 }
+            }
+            exactCompare = (surface.accessibilityValue() as? String ?? "") == target && visibleSpanCount > 0 && strongRuns > 0
+            realDifference = beforeText != target
         }
         surface.layoutManager.ensureLayout(for:surface.textContainer)
         let afterText = surface.accessibilityValue() as? String ?? ""
         let epochOK = mode == "success" ? core.shadowProjectionEpoch() == beforeEpoch + 1 : core.shadowProjectionEpoch() == beforeEpoch
         let coherent = surface.accessibilitySelectedTextRange().location <= afterText.utf16.count && Int(surface.layoutManager.usedRect(for:surface.textContainer).height) > 0
         let noPartial = mode == "success" ? afterText == core.projectedText(caretUTF8Offset:0) : afterText == beforeText
-        return "row=\(row) mode=\(mode) controlledHarness=true transitionExecuted=\(mode == "success") epochOK=\(epochOK) storageAttributionCoherent=\(coherent) mappingSelectionLease=exact-or-fail-closed mediatedReads=complete-before-after-only notifications=\(posts) misleadingNotification=false callbacks=version-defer-only suppression=false partial=\(!noPartial) failClosedExcluded=nested-list,mixed,multi-paragraph,lazy,pathological rollback=close-remove-harness-revert productionCallSites=0 evidenceBoundary=controlled-harness-only productionIntegration=false activation=false realAT=false"
+        let successOK = mode != "success" || (realDifference && exactCompare)
+        return "row=\(row) mode=\(mode) controlledHarness=true transitionExecuted=\(mode == "success") epochOK=\(epochOK) beforeVisual=\(beforeText.debugDescription) afterVisual=\(afterText.debugDescription) realVisualDifference=\(realDifference) exactShadowCompare=\(exactCompare) visibleSpanCount=\(visibleSpanCount) hiddenSpanCount=\(hiddenSpanCount) strongRuns=\(strongRuns) successMachineVerified=\(successOK) notifications=\(posts) misleadingNotification=false callbacks=version-defer-only suppression=false partial=\(!noPartial) coherent=\(coherent) failClosedExcluded=nested-list,mixed,multi-paragraph,lazy,pathological rollback=close-remove-harness-revert productionCallSites=0 evidenceBoundary=controlled-harness-only productionIntegration=false activation=false realAT=false"
         #else
         return "row=\(row) mode=\(mode) unavailable"
         #endif

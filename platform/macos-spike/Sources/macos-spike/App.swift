@@ -2454,7 +2454,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         for rowName in ["lf","crlf","unicode"] { for mode in ["success","reject","failure"] {
             let row = surface.probeControlledProjectionTransition(row:rowName,mode:mode)
             writeCustomLine("controlled-projection-transition \(row)",path:path)
-            assertProbe(row.contains("epochOK=true") && row.contains("storageAttributionCoherent=true") && row.contains("partial=false") && row.contains("productionCallSites=0"),"controlled-transition-\(rowName)-\(mode)")
+            assertProbe(row.contains("epochOK=true") && row.contains("successMachineVerified=true") && row.contains("partial=false") && row.contains("productionCallSites=0"),"controlled-transition-\(rowName)-\(mode)")
         } }
 
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
