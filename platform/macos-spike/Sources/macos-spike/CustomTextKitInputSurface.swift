@@ -2009,6 +2009,66 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return "injection=\(injection) valid=\(failures.isEmpty) failures=\(failures.isEmpty ? "none" : failures.joined(separator:"|")) visualUTF8=\(bundle.visualText.utf8.count) spans=\(bundle.attributionSpanCount) strong=\(bundle.strongSpanCount) caretCanonical=\(bundle.canonicalCaret) caretVisual=\(bundle.visualCaret.map(String.init) ?? "none") mapping=\(bundle.mappingStatus) constructs=\(bundle.constructCount) controllerValidate=\(controllerValidate) controllerCommit=\(controllerCommit) execution=not-executed observerStates=1 partialCommit=false productionUnchanged=\(productionUnchanged)"
     }
 
+    private func utf16ConversionEvidence(text: String, utf8Value: Int) -> String {
+        do {
+            let utf16 = try utf16Offset(forUTF8Offset:utf8Value,in:text)
+            let roundtrip = try utf8Offset(forUTF16Offset:utf16,in:text)
+            return "utf8=\(utf8Value) utf16=\(utf16) roundtrip=\(roundtrip) status=exact"
+        } catch OffsetConversionError.insideGraphemeCluster {
+            return "utf8=\(utf8Value) status=fail-grapheme-interior"
+        } catch {
+            return "utf8=\(utf8Value) status=fail-invalid"
+        }
+    }
+
+    private func utf8ConversionEvidence(text: String, utf16OffsetValue: Int) -> String {
+        do {
+            let utf8 = try utf8Offset(forUTF16Offset:utf16OffsetValue,in:text)
+            return "utf16=\(utf16OffsetValue) utf8=\(utf8) status=exact"
+        } catch OffsetConversionError.insideGraphemeCluster {
+            return "utf16=\(utf16OffsetValue) status=fail-grapheme-interior"
+        } catch {
+            return "utf16=\(utf16OffsetValue) status=fail-invalid"
+        }
+    }
+
+    func probeUTF16GraphemeMatrix(source: String, caretUTF8: Int?, canonical: Int, label: String) -> String {
+        _ = probeReset(source:source)
+        let shadowText = core.shadowProjectedText(caretUTF8Offset:caretUTF8)
+        let forward = core.shadowMapCanonicalToVisual(canonical:canonical,caretUTF8Offset:caretUTF8)
+        var forwardUTF16 = "not-applicable"
+        var reverse = "not-applicable"
+        if forward.status == 1 {
+            forwardUTF16 = utf16ConversionEvidence(text:shadowText,utf8Value:forward.visual)
+            if forwardUTF16.contains("status=exact"), let utf16Value = forwardUTF16.split(separator:" ").first(where:{ $0.hasPrefix("utf16=") }).map({ Int($0.replacingOccurrences(of:"utf16=",with:"")) ?? -1 }) {
+                let utf8Evidence = utf8ConversionEvidence(text:shadowText,utf16OffsetValue:utf16Value)
+                if utf8Evidence.contains("status=exact"), let utf8Value = utf8Evidence.split(separator:" ").first(where:{ $0.hasPrefix("utf8=") }).map({ Int($0.replacingOccurrences(of:"utf8=",with:"")) ?? -1 }) {
+                    let mappedBack = core.shadowMapVisualToCanonical(visual:utf8Value,caretUTF8Offset:caretUTF8)
+                    reverse = "visualReverse=\(mappedBack.status):\(mappedBack.canonical)"
+                }
+            }
+        }
+        return "row=\(label) canonical=\(canonical) canonicalToVisual=\(forward.status):\(forward.visual) visualToUTF16={\(forwardUTF16)} \(reverse)"
+    }
+
+    func probeUTF16GraphemeDirectMatrix() -> [String] {
+        [
+            "direct-ascii text=ab \(utf16ConversionEvidence(text:"ab",utf8Value:1)) \(utf8ConversionEvidence(text:"ab",utf16OffsetValue:1))",
+            "direct-cjk text=中x \(utf16ConversionEvidence(text:"中x",utf8Value:3)) \(utf8ConversionEvidence(text:"中x",utf16OffsetValue:1))",
+            "direct-combining-valid text=e\\u{301}x \(utf16ConversionEvidence(text:"e\u{301}x",utf8Value:3))",
+            "direct-combining-interior text=e\\u{301}x \(utf16ConversionEvidence(text:"e\u{301}x",utf8Value:1))",
+            "direct-astral-valid text=😄x \(utf16ConversionEvidence(text:"😄x",utf8Value:4)) \(utf8ConversionEvidence(text:"😄x",utf16OffsetValue:2))",
+            "direct-astral-utf8-interior text=😄x \(utf16ConversionEvidence(text:"😄x",utf8Value:2))",
+            "direct-astral-utf16-interior text=😄x \(utf8ConversionEvidence(text:"😄x",utf16OffsetValue:1))",
+            "direct-crlf-interior text=a\\r\\nb \(utf16ConversionEvidence(text:"a\r\nb",utf8Value:2))"
+        ]
+    }
+
+    func probeAccessibilityIndexEvidence() -> String {
+        let selected = accessibilitySelectedTextRange()
+        return "accessibility-indexing selectedRangeUsesAppKitUTF16=yes selected=\(selected.location),\(selected.length) lineForIndexInput=UTF16 line0=\(accessibilityLine(for:0)) realATEvidence=missing"
+    }
+
     func probeShadowEnvelopeEvidence()->String{
         guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
         return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"

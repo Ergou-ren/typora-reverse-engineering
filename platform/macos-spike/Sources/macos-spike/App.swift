@@ -2229,6 +2229,27 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("valid=false") && row.contains(injection) && row.contains("partialCommit=false") && row.contains("execution=not-executed"),"transaction-bundle-failure-\(injection)")
         }
 
+        writeCustomLine("SCENARIO utf16-grapheme-adapter-matrix",path:path)
+        let conversionRows: [(String,String,Int?,Int)] = [
+            ("quote-ascii-expanded","> **ab\n> cd**",4,4),
+            ("quote-cjk-expanded","> **中\n> 文**",4,4),
+            ("quote-combining-expanded","> **é\n> x**",4,4),
+            ("quote-astral-expanded","> **😄\n> x**",4,4),
+            ("quote-crlf-expanded","> **a\r\n> b**",4,4),
+            ("quote-hidden-idle","> **a\n> b**",nil,4)
+        ]
+        for (label,source,caret,canonical) in conversionRows {
+            let row = surface.probeUTF16GraphemeMatrix(source:source,caretUTF8:caret,canonical:canonical,label:label)
+            writeCustomLine("utf16-grapheme \(row)",path:path)
+            assertProbe(row.contains("canonicalToVisual=1:"),"utf16-chain-forward-\(label)")
+        }
+        for row in surface.probeUTF16GraphemeDirectMatrix() {
+            writeCustomLine("utf16-grapheme \(row)",path:path)
+        }
+        let accessibilityIndexEvidence = surface.probeAccessibilityIndexEvidence()
+        writeCustomLine("utf16-grapheme \(accessibilityIndexEvidence)",path:path)
+        assertProbe(accessibilityIndexEvidence.contains("selectedRangeUsesAppKitUTF16=yes") && accessibilityIndexEvidence.contains("realATEvidence=missing"),"utf16-accessibility-indexing")
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),

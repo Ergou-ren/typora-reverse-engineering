@@ -284,3 +284,7 @@ Shadow-only insertion-position mapping primitives now define canonical→visual,
 ## Phase103 update — atomic transaction bundle dry-run
 
 The controller-facing dry-run bundle now validates complete visual storage, attribution spans, canonical/visual caret mapping, accessibility equality, epoch increment, lease invalidation, geometry/accessibility invalidation, and construct support as one all-or-nothing input. Supported rows can prepare valid bundles, but execution remains unimplemented and controller commit stays fail-closed `-115`. Missing attribution, bad mapping, selection remap failure, accessibility mismatch, and nested-list no-construct rows reject without partial commit. Byte mapping remains distinct from macOS UTF-16/grapheme adapter correctness. Evidence matrix: `evidence/atomic-transaction-bundle-matrix.md`.
+
+## Phase104 update — UTF-16/grapheme adapter correctness
+
+The adapter contract is canonical UTF-8 insertion positions → exact shadow visual UTF-8 positions → AppKit UTF-16 indexes, with reverse conversion defined in the opposite direction. Only grapheme-cluster boundaries are legal; UTF-8/scalar/UTF-16 surrogate and CRLF cluster interiors fail closed. Hidden idle reverse mappings can still fail `-117` because delimiter collapse makes canonical ownership ambiguous. Accessibility selected ranges and line APIs use AppKit UTF-16 indexing, but real AT evidence remains missing. Evidence matrix: `evidence/utf16-grapheme-adapter-matrix.md`.
