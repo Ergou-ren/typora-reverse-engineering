@@ -661,16 +661,45 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
         }
       }
 
-      if ((source.startsWith('https://', index) || source.startsWith('http://', index)) && (index === start || /[\s([{<"'']/.test(source[index - 1]))) {
-        let urlEnd = index
-        while (urlEnd < end && !/\s/.test(source[urlEnd])) urlEnd += 1
-        while (urlEnd > index && /[.,;:!?]/.test(source[urlEnd - 1])) urlEnd -= 1
-        if (urlEnd > index + 'https://'.length) {
-          const url = source.slice(index, urlEnd)
-          const ids = createConstruct('link', inheritedIds, url, true)
-          pushVisibleText(output, url, ids)
-          index = urlEnd
-          continue
+      {
+        const rest = source.slice(index, end)
+        const bareEmailMatch = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.exec(rest)
+        const bareUrlMatch = /^(?:https?:\/\/|www\.)[\x21-\x7E]*/i.exec(rest)
+        const bareMatch = bareEmailMatch ?? bareUrlMatch
+        if (bareMatch) {
+          let urlEnd = index + bareMatch[0].length
+          while (urlEnd > index && /[.,;:!?\x27"]/.test(source[urlEnd - 1])) urlEnd -= 1
+          const pairs = [['(', ')'], ['[', ']'], ['{', '}']]
+          let trimmed = true
+          while (trimmed && urlEnd > index) {
+            trimmed = false
+            for (const [open, close] of pairs) {
+              if (source[urlEnd - 1] !== close) continue
+              let depth = 0
+              for (let cursor = index; cursor < urlEnd; cursor += 1) {
+                if (source[cursor] === open) depth += 1
+                else if (source[cursor] === close) depth -= 1
+              }
+              if (depth < 0) {
+                urlEnd -= 1
+                trimmed = true
+                break
+              }
+            }
+          }
+          const label = source.slice(index, urlEnd)
+          const schemeMatch = /^https?:\/\//i.test(label)
+          const wwwMatch = /^www\./i.test(label)
+          const wwwHost = wwwMatch ? label.slice(4).split(/[/?#]/, 1)[0] : ''
+          const wwwValid = wwwMatch && /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(wwwHost) && /\.[A-Za-z]{2,}$/i.test(wwwHost)
+          const emailMatch = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(label)
+          if ((schemeMatch && label.length > label.indexOf('//') + 2) || wwwValid || emailMatch) {
+            const destination = schemeMatch ? label : wwwMatch ? `http://${label}` : `mailto:${label}`
+            const ids = createConstruct('link', inheritedIds, destination, true)
+            pushVisibleText(output, label, ids)
+            index = urlEnd
+            continue
+          }
         }
       }
 

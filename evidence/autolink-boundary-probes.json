@@ -1,0 +1,26 @@
+{
+  "xwww": {
+    "source": "xwww.example.com",
+    "html": "x<a href='http://www.example.com' target='_blank' class='url'>www.example.com</a>"
+  },
+  "upper": {
+    "source": "HTTPS://EXAMPLE.COM/A",
+    "html": "<a href='HTTPS://EXAMPLE.COM/A' target='_blank' class='url'>HTTPS://EXAMPLE.COM/A</a>"
+  },
+  "short": {
+    "source": "https://a",
+    "html": "<a href='https://a' target='_blank' class='url'>https://a</a>"
+  },
+  "emailnodot": {
+    "source": "a@example",
+    "html": "a@example"
+  },
+  "xemail": {
+    "source": "xa@example.com",
+    "html": "<a href='mailto:xa@example.com' target='_blank' class='url'>xa@example.com</a>"
+  },
+  "wwwpath": {
+    "source": "www.example.com/a?x=1",
+    "html": "<a href='http://www.example.com/a?x=1' target='_blank' class='url'>www.example.com/a?x=1</a>"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "emailslash": {
+    "source": "a@example.com/x",
+    "html": "<a href='mailto:a@example.com' target='_blank' class='url'>a@example.com</a>/x"
+  },
+  "wwwexample": {
+    "source": "www.example",
+    "html": "www.example"
+  },
+  "upperwww": {
+    "source": "WWW.EXAMPLE.COM",
+    "html": "<a href='http://WWW.EXAMPLE.COM' target='_blank' class='url'>WWW.EXAMPLE.COM</a>"
+  },
+  "emailquery": {
+    "source": "a@example.com?x=1",
+    "html": "<a href='mailto:a@example.com' target='_blank' class='url'>a@example.com</a>?x=1"
+  }
+}

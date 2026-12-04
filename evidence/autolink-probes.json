@@ -1,0 +1,74 @@
+{
+  "bare": {
+    "source": "https://example.com/a?b=1&c=2",
+    "html": "<a href='https://example.com/a?b=1&amp;c=2' target='_blank' class='url'>https://example.com/a?b=1&c=2</a>"
+  },
+  "www": {
+    "source": "www.example.com",
+    "html": "<a href='http://www.example.com' target='_blank' class='url'>www.example.com</a>"
+  },
+  "ftp": {
+    "source": "ftp://example.com/a",
+    "html": "ftp://example.com/a"
+  },
+  "email": {
+    "source": "a@example.com",
+    "html": "<a href='mailto:a@example.com' target='_blank' class='url'>a@example.com</a>"
+  },
+  "angle": {
+    "source": "<https://example.com/a>",
+    "html": "<a href='https://example.com/a' target='_blank' class='url'>https://example.com/a</a>"
+  },
+  "angleemail": {
+    "source": "<a@example.com>",
+    "html": "<a href='mailto:a@example.com' target='_blank' class='url'>a@example.com</a>"
+  },
+  "period": {
+    "source": "https://example.com.",
+    "html": "<a href='https://example.com' target='_blank' class='url'>https://example.com</a>."
+  },
+  "comma": {
+    "source": "https://example.com,",
+    "html": "<a href='https://example.com' target='_blank' class='url'>https://example.com</a>,"
+  },
+  "question": {
+    "source": "https://example.com?",
+    "html": "<a href='https://example.com' target='_blank' class='url'>https://example.com</a>?"
+  },
+  "paren": {
+    "source": "(https://example.com)",
+    "html": "(<a href='https://example.com' target='_blank' class='url'>https://example.com</a>)"
+  },
+  "bracket": {
+    "source": "[https://example.com]",
+    "html": "[<a href='https://example.com' target='_blank' class='url'>https://example.com</a>]"
+  },
+  "mid": {
+    "source": "xhttps://example.com",
+    "html": "x<a href='https://example.com' target='_blank' class='url'>https://example.com</a>"
+  },
+  "underscore": {
+    "source": "https://example.com/a_b",
+    "html": "<a href='https://example.com/a_b' target='_blank' class='url'>https://example.com/a_b</a>"
+  },
+  "unicode": {
+    "source": "https://example.com/你好",
+    "html": "<a href='https://example.com/' target='_blank' class='url'>https://example.com/</a>你好"
+  },
+  "tilde": {
+    "source": "https://example.com/~a",
+    "html": "<a href='https://example.com/~a' target='_blank' class='url'>https://example.com/~a</a>"
+  },
+  "unclosedparen": {
+    "source": "https://example.com/a(b",
+    "html": "<a href='https://example.com/a(b' target='_blank' class='url'>https://example.com/a(b</a>"
+  },
+  "balancedparen": {
+    "source": "https://example.com/a(b)",
+    "html": "<a href='https://example.com/a(b)' target='_blank' class='url'>https://example.com/a(b)</a>"
+  },
+  "exclaim": {
+    "source": "https://example.com!",
+    "html": "<a href='https://example.com' target='_blank' class='url'>https://example.com</a>!"
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "wwwshort": {
+    "source": "www.x",
+    "html": "www.x"
+  },
+  "wwwnodot": {
+    "source": "wwwexample",
+    "html": "wwwexample"
+  },
+  "wwwbare": {
+    "source": "www",
+    "html": "www"
+  },
+  "httpprefix": {
+    "source": "https://",
+    "html": "https://"
+  },
+  "httphoststart": {
+    "source": "https://e",
+    "html": "<a href='https://e' target='_blank' class='url'>https://e</a>"
+  },
+  "emailprefix": {
+    "source": "a@",
+    "html": "a@"
+  },
+  "emailhost": {
+    "source": "a@e",
+    "html": "a@e"
+  },
+  "emailshorttld": {
+    "source": "a@e.c",
+    "html": "a@e.c"
+  },
+  "quote": {
+    "source": "https://example.com'",
+    "html": "<a href='https://example.com' target='_blank' class='url'>https://example.com</a>&#39;"
+  },
+  "doublequote": {
+    "source": "https://example.com\"",
+    "html": "<a href='https://example.com' target='_blank' class='url'>https://example.com</a>&quot;"
+  },
+  "brace": {
+    "source": "{https://example.com}",
+    "html": "{<a href='https://example.com' target='_blank' class='url'>https://example.com</a>}"
+  },
+  "cjkperiod": {
+    "source": "https://example.com。",
+    "html": "<a href='https://example.com' target='_blank' class='url'>https://example.com</a>。"
+  },
+  "wwwpunct": {
+    "source": "www.example.com.",
+    "html": "<a href='http://www.example.com' target='_blank' class='url'>www.example.com</a>."
+  },
+  "emailpunct": {
+    "source": "a@example.com.",
+    "html": "<a href='mailto:a@example.com' target='_blank' class='url'>a@example.com</a>."
+  }
+}

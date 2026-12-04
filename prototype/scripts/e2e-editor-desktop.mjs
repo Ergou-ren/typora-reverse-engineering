@@ -1361,6 +1361,25 @@ try {
   await page.waitForTimeout(350)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '（', 'committed fullwidth parenthesis does not autopair')
 
+  await load('[x][id]\n\n[id]: ')
+  await hybrid.click()
+  await page.keyboard.press('Meta+ArrowDown')
+  await page.keyboard.press('End')
+  await page.keyboard.type('/url', { delay: 30 })
+  await page.waitForTimeout(300)
+  assertEqual(await hybrid.locator('a').first().getAttribute('href'), '/url', 'completing reference definition resolves link')
+
+  await load('www.example.com/a?x=1')
+  assertEqual(await hybrid.locator('a').first().getAttribute('href'), 'http://www.example.com/a?x=1', 'bare www autolink expands destination')
+  await load('a@example.com')
+  assertEqual(await hybrid.locator('a').first().getAttribute('href'), 'mailto:a@example.com', 'bare email autolink expands destination')
+  await load('(https://example.com)')
+  assertEqual(await hybrid.locator('a').first().getAttribute('href'), 'https://example.com', 'autolink trims outer closing parenthesis')
+  await load('https://example.com/你好')
+  assertEqual(await hybrid.locator('a').first().getAttribute('href'), 'https://example.com/', 'autolink stops before non-ASCII text')
+  await load('ftp://example.com/a')
+  assertEqual(await hybrid.locator('a').count(), 0, 'ftp bare URL stays literal')
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})

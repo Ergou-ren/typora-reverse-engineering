@@ -439,6 +439,38 @@ try {
   await typeAndInspect('dollar-does-not-autopair-in-default-profile', '', '$', (state) => state.source === '$')
   await typeAndInspect('autolink-transforms-continuously', '', '<https://example.com>', (state) => state.source === '<https://example.com>' && state.links === 1)
   await typeAndInspect('bare-url-autolinks-continuously', '', 'https://example.com', (state) => state.source === 'https://example.com' && state.links === 1)
+  await typeAndInspect('bare-www-autolinks-continuously', '', 'www.example.com', (state) => state.source === 'www.example.com' && state.links === 1)
+  await typeAndInspect('bare-email-autolinks-continuously', '', 'a@example.com', (state) => state.source === 'a@example.com' && state.links === 1)
+
+  for (const [name, source, expectedLinks, expectedHref] of [
+    ['www-expanded', 'www.example.com/a?x=1', 1, 'http://www.example.com/a?x=1'],
+    ['email-expanded', 'a@example.com', 1, 'mailto:a@example.com'],
+    ['ftp-literal', 'ftp://example.com/a', 0, null],
+    ['email-no-tld-literal', 'a@example', 0, null],
+    ['www-short-host-literal', 'www.x', 0, null],
+    ['www-single-label-literal', 'www.example', 0, null],
+    ['uppercase-scheme', 'HTTPS://EXAMPLE.COM/A', 1, 'HTTPS://EXAMPLE.COM/A'],
+    ['midword-scheme', 'xhttps://example.com', 1, 'https://example.com'],
+    ['period-trimmed', 'https://example.com.', 1, 'https://example.com'],
+    ['comma-trimmed', 'https://example.com,', 1, 'https://example.com'],
+    ['question-trimmed', 'https://example.com?', 1, 'https://example.com'],
+    ['exclaim-trimmed', 'https://example.com!', 1, 'https://example.com'],
+    ['outer-paren-trimmed', '(https://example.com)', 1, 'https://example.com'],
+    ['outer-bracket-trimmed', '[https://example.com]', 1, 'https://example.com'],
+    ['balanced-parens-kept', 'https://example.com/a(b)', 1, 'https://example.com/a(b)'],
+    ['unclosed-paren-kept', 'https://example.com/a(b', 1, 'https://example.com/a(b'],
+    ['unicode-stops-url', 'https://example.com/你好', 1, 'https://example.com/'],
+    ['email-stops-before-path', 'a@example.com/x', 1, 'mailto:a@example.com'],
+    ['email-stops-before-query', 'a@example.com?x=1', 1, 'mailto:a@example.com'],
+    ['single-quote-trimmed', "https://example.com'", 1, 'https://example.com'],
+    ['double-quote-trimmed', 'https://example.com"', 1, 'https://example.com'],
+  ]) {
+    await loadFixture(`autolink-${name}.md`, source)
+    const autolinkState = await hybridState({
+      hrefs: await hybridEditor().locator('a').evaluateAll((elements) => elements.map((element) => element.getAttribute('href'))),
+    })
+    await record(`autolink-${name}`, (state) => state.source === source && state.links === expectedLinks && (expectedHref === null || state.hrefs[0] === expectedHref), autolinkState)
+  }
   await loadFixture('footnote-reference.md', '')
   await clickHybridEnd()
   await page.keyboard.type('note[^1]x', { delay: 35 })
@@ -2183,6 +2215,15 @@ try {
     hrefs: await hybridEditor().locator('a').evaluateAll((elements) => elements.map((element) => element.getAttribute('href'))),
   })
   await record('reference-link-editing-definition-updates-link', (state) => state.source === '[x][id]\n\n[id]: /new' && state.links === 1 && state.hrefs[0] === '/new', editedReferenceState)
+
+  await loadFixture('reference-link-complete-definition.md', '[x][id]\n\n[id]: ')
+  await clickHybridEnd()
+  await page.keyboard.type('/url', { delay: 35 })
+  await page.waitForTimeout(350)
+  const completedDefinitionState = await hybridState({
+    hrefs: await hybridEditor().locator('a').evaluateAll((elements) => elements.map((element) => element.getAttribute('href'))),
+  })
+  await record('reference-link-completing-definition-resolves-link', (state) => state.source === '[x][id]\n\n[id]: /url' && state.links === 1 && state.hrefs[0] === '/url', completedDefinitionState)
 
   await loadFixture('ime-composition-autopair.md', '')
   await clickHybridEnd()

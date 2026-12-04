@@ -493,6 +493,42 @@ describe('InlineTokenModel', () => {
     expect(model.serializeSource()).toBe('see https://example.com/a?x=1, next')
   })
 
+  it('models Typora bare www and email autolinks with expanded destinations', () => {
+    const www = new InlineTokenModel('see www.example.com/a?x=1')
+    const email = new InlineTokenModel('mail a@example.com')
+
+    expect(www.constructs).toEqual([expect.objectContaining({ type: 'link', destination: 'http://www.example.com/a?x=1' })])
+    expect(www.renderCollapsed()).toBe('see www.example.com/a?x=1')
+    expect(email.constructs).toEqual([expect.objectContaining({ type: 'link', destination: 'mailto:a@example.com' })])
+    expect(email.renderCollapsed()).toBe('mail a@example.com')
+  })
+
+  it('follows Typora bare autolink boundary rules', () => {
+    for (const [source, destination, rendered] of [
+      ['xhttps://example.com', 'https://example.com', 'xhttps://example.com'],
+      ['xwww.example.com', 'http://www.example.com', 'xwww.example.com'],
+      ['WWW.EXAMPLE.COM', 'http://WWW.EXAMPLE.COM', 'WWW.EXAMPLE.COM'],
+      ['HTTPS://EXAMPLE.COM/A', 'HTTPS://EXAMPLE.COM/A', 'HTTPS://EXAMPLE.COM/A'],
+      ['(https://example.com)', 'https://example.com', '(https://example.com)'],
+      ['[https://example.com]', 'https://example.com', '[https://example.com]'],
+      ['https://example.com/a(b)', 'https://example.com/a(b)', 'https://example.com/a(b)'],
+      ['https://example.com/你好', 'https://example.com/', 'https://example.com/你好'],
+      ['a@example.com/x', 'mailto:a@example.com', 'a@example.com/x'],
+      ['a@example.com?x=1', 'mailto:a@example.com', 'a@example.com?x=1'],
+      ['https://example.com\'', 'https://example.com', 'https://example.com\''],
+      ['https://example.com"', 'https://example.com', 'https://example.com"'],
+    ]) {
+      const model = new InlineTokenModel(source)
+      expect(model.constructs).toEqual([expect.objectContaining({ type: 'link', destination })])
+      expect(model.renderCollapsed()).toBe(rendered)
+      expect(model.serializeSource()).toBe(source)
+    }
+
+    for (const source of ['ftp://example.com/a', 'a@example', 'www.x']) {
+      expect(new InlineTokenModel(source).constructs).toEqual([])
+    }
+  })
+
   it('models subscript and superscript markers with hidden single delimiters', () => {
     const model = new InlineTokenModel('H~2~O and X^2^')
 

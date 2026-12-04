@@ -1144,6 +1144,659 @@
     }
   },
   {
+    "id": "bare-www-autolinks-continuously",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "www.example.com",
+      "text": "www.example.com",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "bare-email-autolinks-continuously",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "a@example.com",
+      "text": "a@example.com",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "autolink-www-expanded",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "www.example.com/a?x=1",
+      "text": "www.example.com/a?x=1",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": [
+        "http://www.example.com/a?x=1"
+      ]
+    }
+  },
+  {
+    "id": "autolink-email-expanded",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "a@example.com",
+      "text": "a@example.com",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": [
+        "mailto:a@example.com"
+      ]
+    }
+  },
+  {
+    "id": "autolink-ftp-literal",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "ftp://example.com/a",
+      "text": "ftp://example.com/a",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": []
+    }
+  },
+  {
+    "id": "autolink-email-no-tld-literal",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "a@example",
+      "text": "a@example",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": []
+    }
+  },
+  {
+    "id": "autolink-www-short-host-literal",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "www.x",
+      "text": "www.x",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": []
+    }
+  },
+  {
+    "id": "autolink-www-single-label-literal",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "www.example",
+      "text": "www.example",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": []
+    }
+  },
+  {
+    "id": "autolink-uppercase-scheme",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "HTTPS://EXAMPLE.COM/A",
+      "text": "HTTPS://EXAMPLE.COM/A",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": [
+        "HTTPS://EXAMPLE.COM/A"
+      ]
+    }
+  },
+  {
+    "id": "autolink-midword-scheme",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "xhttps://example.com",
+      "text": "xhttps://example.com",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": [
+        "https://example.com"
+      ]
+    }
+  },
+  {
+    "id": "autolink-period-trimmed",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "https://example.com.",
+      "text": "https://example.com.",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": [
+        "https://example.com"
+      ]
+    }
+  },
+  {
+    "id": "autolink-comma-trimmed",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "https://example.com,",
+      "text": "https://example.com,",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": [
+        "https://example.com"
+      ]
+    }
+  },
+  {
+    "id": "autolink-question-trimmed",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "https://example.com?",
+      "text": "https://example.com?",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": [
+        "https://example.com"
+      ]
+    }
+  },
+  {
+    "id": "autolink-exclaim-trimmed",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "https://example.com!",
+      "text": "https://example.com!",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": [
+        "https://example.com"
+      ]
+    }
+  },
+  {
+    "id": "autolink-outer-paren-trimmed",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "(https://example.com)",
+      "text": "(https://example.com)",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": [
+        "https://example.com"
+      ]
+    }
+  },
+  {
+    "id": "autolink-outer-bracket-trimmed",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "[https://example.com]",
+      "text": "[https://example.com]",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": [
+        "https://example.com"
+      ]
+    }
+  },
+  {
+    "id": "autolink-balanced-parens-kept",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "https://example.com/a(b)",
+      "text": "https://example.com/a(b)",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": [
+        "https://example.com/a(b)"
+      ]
+    }
+  },
+  {
+    "id": "autolink-unclosed-paren-kept",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "https://example.com/a(b",
+      "text": "https://example.com/a(b",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": [
+        "https://example.com/a(b"
+      ]
+    }
+  },
+  {
+    "id": "autolink-unicode-stops-url",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "https://example.com/你好",
+      "text": "https://example.com/你好",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": [
+        "https://example.com/"
+      ]
+    }
+  },
+  {
+    "id": "autolink-email-stops-before-path",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "a@example.com/x",
+      "text": "a@example.com/x",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": [
+        "mailto:a@example.com"
+      ]
+    }
+  },
+  {
+    "id": "autolink-email-stops-before-query",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "a@example.com?x=1",
+      "text": "a@example.com?x=1",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": [
+        "mailto:a@example.com"
+      ]
+    }
+  },
+  {
+    "id": "autolink-single-quote-trimmed",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "https://example.com'",
+      "text": "https://example.com'",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": [
+        "https://example.com"
+      ]
+    }
+  },
+  {
+    "id": "autolink-double-quote-trimmed",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "https://example.com\"",
+      "text": "https://example.com\"",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": [
+        "https://example.com"
+      ]
+    }
+  },
+  {
     "id": "footnote-reference-transforms-continuously",
     "pass": true,
     "expected": "predicate",
@@ -1155,7 +1808,7 @@
       "quotes": 0,
       "strong": 0,
       "links": 0,
-      "activeSyntax": 0,
+      "activeSyntax": 3,
       "footnoteReferences": 1,
       "emojis": 0,
       "entities": 0,
@@ -6545,6 +7198,35 @@
       "overflowTableCells": 0,
       "hrefs": [
         "/new"
+      ]
+    }
+  },
+  {
+    "id": "reference-link-completing-definition-resolves-link",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "[x][id]\n\n[id]: /url",
+      "text": "[x][id][id]: /url",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 1,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 1,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 0,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0,
+      "hrefs": [
+        "/url"
       ]
     }
   },

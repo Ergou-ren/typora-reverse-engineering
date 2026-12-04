@@ -2806,7 +2806,9 @@ function createCanonicalTypingPlugin(
         const createsImmediateBlock = /^ {0,}(?:[-+*]|\d{1,9}[.)]|>)[\t ]/.test(editedLine)
           || /^ {0,}[-+*][\t ]+\[[ xX]\][\t ]/.test(editedLine)
         const startsLineAfterNewline = start > 0 && source[start - 1] === '\n'
-        const needsTokenRebuild = /[`*_[\]()~]/.test(inputText) || inputText.includes('\n') || inputText.includes('|') || inputText.includes('\\') || createsImmediateBlock || startsLineAfterNewline
+        const referenceDefinitionEdited = /^ {0,3}\[(?!\^)[^\]]+\]:/.test(editedLine)
+        const autolinkEdited = /(?:https?:\/\/|www\.|\S+@\S+\.\S{2,})/i.test(editedLine)
+        const needsTokenRebuild = /[`*_[\]()~]/.test(inputText) || inputText.includes('\n') || inputText.includes('|') || inputText.includes('\\') || createsImmediateBlock || startsLineAfterNewline || referenceDefinitionEdited || autolinkEdited
 
         if (!hasInlineStructure && !needsTokenRebuild) {
           mapTransientStrikeTemplateOffsets(start, end, inputText.length)
