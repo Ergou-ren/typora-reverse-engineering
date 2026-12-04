@@ -1251,6 +1251,86 @@ fn shadow_effective_projection_comparator_simple_exact_nested_differs() {
 }
 
 #[test]
+fn production_capable_projection_representation_uses_priority_role_plus_construct_sidecar() {
+    let projection =
+        typora_core::project_inline_shadow_as_projection("**strong *em* strong**", None);
+    assert_eq!(projection.visual_text, "strong em strong");
+    assert_eq!(projection.inline_constructs.len(), 2);
+    assert!(projection
+        .spans
+        .iter()
+        .any(|span| span.role == ProjectionRole::StrongContent));
+    assert!(projection
+        .spans
+        .iter()
+        .any(|span| span.role == ProjectionRole::EmphasisContent));
+
+    let outer = &projection.inline_constructs[0];
+    let inner = &projection.inline_constructs[1];
+    assert!(outer.content_start < inner.content_start);
+    assert!(inner.content_end < outer.content_end);
+    assert_eq!((outer.open_start, outer.close_end), (0, 22));
+    assert_eq!((inner.open_start, inner.close_end), (9, 13));
+
+    let triple = typora_core::project_inline_shadow_as_projection("***both***", None);
+    assert_eq!(triple.visual_text, "both");
+    assert_eq!(triple.inline_constructs.len(), 2);
+    let emphasis_content = triple
+        .spans
+        .iter()
+        .filter(|span| span.role == ProjectionRole::EmphasisContent)
+        .count();
+    let strong_content = triple
+        .spans
+        .iter()
+        .filter(|span| span.role == ProjectionRole::StrongContent)
+        .count();
+    assert_eq!(
+        emphasis_content + strong_content,
+        1,
+        "priority role remains one role per source-covering span"
+    );
+}
+
+#[test]
+fn simple_shadow_projection_representation_matches_legacy_final_projection() {
+    for source in ["**bold**", "_em_", "`code **literal**`"] {
+        let legacy_document = parse_document(source);
+        let legacy = project_document(&legacy_document);
+        let shadow = typora_core::project_inline_shadow_as_projection(source, None);
+        let legacy_tuples: Vec<_> = legacy
+            .spans
+            .iter()
+            .map(|span| {
+                (
+                    span.canonical_start,
+                    span.canonical_end,
+                    span.visual_start,
+                    span.visual_end,
+                    span.role,
+                    span.visibility,
+                )
+            })
+            .collect();
+        let shadow_tuples: Vec<_> = shadow
+            .spans
+            .iter()
+            .map(|span| {
+                (
+                    span.canonical_start,
+                    span.canonical_end,
+                    span.visual_start,
+                    span.visual_end,
+                    span.role,
+                    span.visibility,
+                )
+            })
+            .collect();
+        assert_eq!(legacy_tuples, shadow_tuples, "{source}");
+    }
+}
+
+#[test]
 fn list_container_state_handles_nested_sibling_continuation_blank_and_termination() {
     let document = assert_roundtrip("container-list-continuation.md");
     let list_depths: Vec<usize> = document

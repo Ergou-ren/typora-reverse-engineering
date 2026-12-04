@@ -1243,10 +1243,32 @@ pub struct ProjectionSpan {
     pub block_index: usize,
 }
 
+/// Caret-specific inline construct ownership metadata. Unlike flat projection
+/// roles, overlapping constructs may overlap in canonical content ranges; this
+/// sidecar is the production-capable representation for nested memberships.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InlineConstructMetadata {
+    pub family: ResolvedInlineFamily,
+    pub open_start: usize,
+    pub open_end: usize,
+    pub content_start: usize,
+    pub content_end: usize,
+    pub close_start: usize,
+    pub close_end: usize,
+    pub open_visual_start: usize,
+    pub open_visual_end: usize,
+    pub content_visual_start: usize,
+    pub content_visual_end: usize,
+    pub close_visual_start: usize,
+    pub close_visual_end: usize,
+    pub expanded: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Projection {
     pub spans: Vec<ProjectionSpan>,
     pub visual_text: String,
+    pub inline_constructs: Vec<InlineConstructMetadata>,
 }
 
 /// Experimental explicit inline lexer used by the tokenizer architecture gate.
@@ -1594,8 +1616,12 @@ pub struct ShadowInlineConstruct {
     pub content_end: usize,
     pub close_start: usize,
     pub close_end: usize,
+    pub open_visual_start: usize,
+    pub open_visual_end: usize,
     pub content_visual_start: usize,
     pub content_visual_end: usize,
+    pub close_visual_start: usize,
+    pub close_visual_end: usize,
     pub expanded: bool,
 }
 
@@ -1732,8 +1758,12 @@ pub fn project_inline_shadow(text: &str, caret: Option<usize>) -> ShadowInlinePr
             content_end: pair.content_end,
             close_start: pair.close_start,
             close_end: pair.close_end,
+            open_visual_start: shadow_visual_position(&segments, pair.open_start),
+            open_visual_end: shadow_visual_position(&segments, pair.open_end),
             content_visual_start: shadow_visual_position(&segments, pair.content_start),
             content_visual_end: shadow_visual_position(&segments, pair.content_end),
+            close_visual_start: shadow_visual_position(&segments, pair.close_start),
+            close_visual_end: shadow_visual_position(&segments, pair.close_end),
             expanded: shadow_pair_active(pair, caret),
         })
         .collect();
@@ -1742,6 +1772,85 @@ pub fn project_inline_shadow(text: &str, caret: Option<usize>) -> ShadowInlinePr
         segments,
         visual_text,
         constructs,
+    }
+}
+
+fn priority_role_for_memberships(memberships: &[ResolvedInlineFamily]) -> ProjectionRole {
+    match memberships
+        .last()
+        .copied()
+        .unwrap_or(ResolvedInlineFamily::Strong)
+    {
+        ResolvedInlineFamily::Strong => ProjectionRole::StrongContent,
+        ResolvedInlineFamily::Emphasis => ProjectionRole::EmphasisContent,
+        ResolvedInlineFamily::InlineCode => ProjectionRole::InlineCodeContent,
+    }
+}
+
+fn metadata_from_shadow_construct(construct: &ShadowInlineConstruct) -> InlineConstructMetadata {
+    InlineConstructMetadata {
+        family: construct.family,
+        open_start: construct.open_start,
+        open_end: construct.open_end,
+        content_start: construct.content_start,
+        content_end: construct.content_end,
+        close_start: construct.close_start,
+        close_end: construct.close_end,
+        open_visual_start: construct.open_visual_start,
+        open_visual_end: construct.open_visual_end,
+        content_visual_start: construct.content_visual_start,
+        content_visual_end: construct.content_visual_end,
+        close_visual_start: construct.close_visual_start,
+        close_visual_end: construct.close_visual_end,
+        expanded: construct.expanded,
+    }
+}
+
+/// Convert the nested shadow fragment projection into the production-capable
+/// representation chosen by the ABI gate: existing priority-role spans plus an
+/// inline-construct ownership sidecar. This is a representation proof, not a
+/// document projection switch.
+pub fn project_inline_shadow_as_projection(text: &str, caret: Option<usize>) -> Projection {
+    let shadow = project_inline_shadow(text, caret);
+    let spans = shadow
+        .segments
+        .iter()
+        .map(|segment| {
+            let role = match &segment.kind {
+                ShadowInlineSegmentKind::Text => ProjectionRole::Text,
+                ShadowInlineSegmentKind::Content { memberships } => {
+                    priority_role_for_memberships(memberships)
+                }
+                ShadowInlineSegmentKind::Open { family, .. } => match family {
+                    ResolvedInlineFamily::Strong => ProjectionRole::StrongOpen,
+                    ResolvedInlineFamily::Emphasis => ProjectionRole::EmphasisOpen,
+                    ResolvedInlineFamily::InlineCode => ProjectionRole::InlineCodeOpen,
+                },
+                ShadowInlineSegmentKind::Close { family, .. } => match family {
+                    ResolvedInlineFamily::Strong => ProjectionRole::StrongClose,
+                    ResolvedInlineFamily::Emphasis => ProjectionRole::EmphasisClose,
+                    ResolvedInlineFamily::InlineCode => ProjectionRole::InlineCodeClose,
+                },
+            };
+            ProjectionSpan {
+                canonical_start: segment.canonical_start,
+                canonical_end: segment.canonical_end,
+                visual_start: segment.visual_start,
+                visual_end: segment.visual_end,
+                role,
+                visibility: segment.visibility,
+                block_index: 0,
+            }
+        })
+        .collect();
+    Projection {
+        spans,
+        visual_text: shadow.visual_text,
+        inline_constructs: shadow
+            .constructs
+            .iter()
+            .map(metadata_from_shadow_construct)
+            .collect(),
     }
 }
 
@@ -2569,7 +2678,11 @@ fn materialize_projection(document: &Document, raw_spans: Vec<RawProjectionSpan>
             block_index: raw.block_index,
         });
     }
-    Projection { spans, visual_text }
+    Projection {
+        spans,
+        visual_text,
+        inline_constructs: Vec::new(),
+    }
 }
 
 pub fn project_document(document: &Document) -> Projection {
@@ -2793,6 +2906,7 @@ pub fn apply_command(document: &mut Document, edit: &Edit) -> Result<EditTransac
 // - Functions do not retain pointers passed by the caller. Output arrays/buffers are written only when capacity
 //   is sufficient; count-query/write pairs avoid allocation-size guessing.
 // - Document handles are not thread-safe or reentrant; the caller must serialize access to each handle.
+// - ABI version 2 is additive: inline construct sidecar APIs may be ignored by older clients.
 // - Projection role codes are stable ABI values: 0 text, 1 strong-open, 2 strong-content, 3 strong-close,
 //   4 block-marker, 5 blank, 6 line-ending, 7 emphasis-open, 8 emphasis-content, 9 emphasis-close,
 //   10 link-open, 11 link-label, 12 link-close-bracket, 13 link-open-paren,
@@ -2844,6 +2958,25 @@ pub struct CoreSyntaxSpan {
     pub role: i32,
     pub visibility: i32,
     pub block_index: usize,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CoreInlineConstruct {
+    pub family: i32,
+    pub open_start: usize,
+    pub open_end: usize,
+    pub content_start: usize,
+    pub content_end: usize,
+    pub close_start: usize,
+    pub close_end: usize,
+    pub open_visual_start: usize,
+    pub open_visual_end: usize,
+    pub content_visual_start: usize,
+    pub content_visual_end: usize,
+    pub close_visual_start: usize,
+    pub close_visual_end: usize,
+    pub expanded: i32,
 }
 
 fn core_bytes_from_slice(bytes: &[u8]) -> CoreByteBuffer {
@@ -3051,6 +3184,41 @@ fn projection_visibility_code(visibility: ProjectionVisibility) -> i32 {
     }
 }
 
+fn inline_family_code(family: ResolvedInlineFamily) -> i32 {
+    match family {
+        ResolvedInlineFamily::Strong => 0,
+        ResolvedInlineFamily::Emphasis => 1,
+        ResolvedInlineFamily::InlineCode => 2,
+    }
+}
+
+fn core_inline_construct(construct: &InlineConstructMetadata) -> CoreInlineConstruct {
+    CoreInlineConstruct {
+        family: inline_family_code(construct.family),
+        open_start: construct.open_start,
+        open_end: construct.open_end,
+        content_start: construct.content_start,
+        content_end: construct.content_end,
+        close_start: construct.close_start,
+        close_end: construct.close_end,
+        open_visual_start: construct.open_visual_start,
+        open_visual_end: construct.open_visual_end,
+        content_visual_start: construct.content_visual_start,
+        content_visual_end: construct.content_visual_end,
+        close_visual_start: construct.close_visual_start,
+        close_visual_end: construct.close_visual_end,
+        expanded: i32::from(construct.expanded),
+    }
+}
+
+fn inline_constructs(document: &Document, caret: Option<usize>) -> Vec<CoreInlineConstruct> {
+    project_document_with_caret(document, caret)
+        .inline_constructs
+        .iter()
+        .map(core_inline_construct)
+        .collect()
+}
+
 fn projection_spans(document: &Document, caret: Option<usize>) -> Vec<CoreSyntaxSpan> {
     project_document_with_caret(document, caret)
         .spans
@@ -3214,4 +3382,52 @@ pub unsafe extern "C" fn typora_core_document_projection_write(
         std::ptr::copy_nonoverlapping(spans.as_ptr(), out, spans.len());
     }
     spans.len() as i32
+}
+
+/// Returns the additive FFI ABI version. Version 2 adds inline construct
+/// sidecar count/write APIs without changing CoreSyntaxSpan layout or role codes.
+#[no_mangle]
+pub extern "C" fn typora_core_abi_version() -> i32 {
+    2
+}
+
+/// Returns the number of caret-specific inline construct ownership records.
+/// Legacy projection currently emits zero records; the API is additive so
+/// older platform adapters can safely ignore it.
+///
+/// # Safety
+/// `document` must be a valid document pointer.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_inline_construct_count(
+    document: *const Document,
+    caret_offset: isize,
+) -> usize {
+    if document.is_null() {
+        return 0;
+    }
+    inline_constructs(&*document, caret_from_ffi(caret_offset)).len()
+}
+
+/// Writes inline construct ownership sidecar records in ascending resolver order.
+///
+/// # Safety
+/// `out` must be writable for `capacity` CoreInlineConstruct values when capacity is nonzero.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_inline_construct_write(
+    document: *const Document,
+    caret_offset: isize,
+    out: *mut CoreInlineConstruct,
+    capacity: usize,
+) -> i32 {
+    if document.is_null() || (out.is_null() && capacity != 0) {
+        return 0;
+    }
+    let constructs = inline_constructs(&*document, caret_from_ffi(caret_offset));
+    if constructs.len() > capacity {
+        return -4;
+    }
+    if !constructs.is_empty() {
+        std::ptr::copy_nonoverlapping(constructs.as_ptr(), out, constructs.len());
+    }
+    constructs.len() as i32
 }

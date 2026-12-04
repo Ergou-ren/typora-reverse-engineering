@@ -95,4 +95,59 @@ fn main() {
             visual_diff_line(source, Some(inner_caret))
         );
     }
+
+    println!();
+    println!("## Priority-role + ownership-sidecar representation matrix");
+    println!();
+    println!("| source | visual | content priority roles | inline construct sidecar |");
+    println!("| --- | --- | --- | --- |");
+    for source in [
+        "**bold**",
+        "**strong *em* strong**",
+        "*em **strong** em*",
+        "***both***",
+    ] {
+        let projection = typora_core::project_inline_shadow_as_projection(source, None);
+        let roles: Vec<String> = projection
+            .spans
+            .iter()
+            .filter(|span| {
+                matches!(
+                    span.role,
+                    typora_core::ProjectionRole::StrongContent
+                        | typora_core::ProjectionRole::EmphasisContent
+                        | typora_core::ProjectionRole::InlineCodeContent
+                )
+            })
+            .map(|span| {
+                format!(
+                    "{:?}@{}..{}",
+                    span.role, span.canonical_start, span.canonical_end
+                )
+            })
+            .collect();
+        let constructs: Vec<String> = projection
+            .inline_constructs
+            .iter()
+            .map(|construct| {
+                format!(
+                    "{:?}[open{}..{} content{}..{} close{}..{}]",
+                    construct.family,
+                    construct.open_start,
+                    construct.open_end,
+                    construct.content_start,
+                    construct.content_end,
+                    construct.close_start,
+                    construct.close_end
+                )
+            })
+            .collect();
+        println!(
+            "| {} | {} | {} | {} |",
+            html_code(source),
+            html_code(&projection.visual_text),
+            roles.join("<br>"),
+            constructs.join("<br>")
+        );
+    }
 }

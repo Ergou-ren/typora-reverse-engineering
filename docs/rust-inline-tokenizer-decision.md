@@ -168,3 +168,48 @@ Projection still did **not** switch. The production FFI/projection role model ca
 4. connect the shadow model to document/block segmentation and link labels;
 5. rerun byte-exact edit inverse, undo, clipboard, keyboard, accessibility, and custom-surface matrices after any switch;
 6. only after direct-link effective parity consider reference definitions/reference links.
+
+## Phase 61 ABI representation decision
+
+Choose **priority role + inline-construct ownership sidecar** as the production-capable ABI representation.
+
+### Alternatives considered
+
+| Option | Verdict | Reason |
+| --- | --- | --- |
+| bitmask in existing `role` field | rejected | current Swift and tests compare exact role codes; high bits would be a silent breaking semantic change |
+| replace spans with parallel overlapping span list | rejected | breaks source-covering projection assumptions and makes every platform consumer diff overlapping ranges |
+| priority role + construct sidecar | accepted | preserves `CoreSyntaxSpan` layout and exact legacy role codes while adding explicit ownership/membership metadata |
+| parallel separate visual style API | deferred | useful later, but not needed to prove nested ownership ABI |
+
+### ABI contract
+
+- Existing `CoreSyntaxSpan` layout, stable role codes, visibility codes, offsets, and error codes are unchanged.
+- `role` remains one priority visual role per source-covering span. For nested content the innermost/most specific construct wins; outer membership is not encoded in the role.
+- ABI version is additive version 2 via `typora_core_abi_version()`.
+- Version 2 adds `CoreInlineConstruct` plus count/write APIs. Older Swift/platform code can ignore the sidecar without crashing or changing behavior.
+- Inline construct family codes: 0 strong, 1 emphasis, 2 inline-code.
+- A construct record carries exact canonical open/content/close byte ranges, caret-specific open/content/close visual ranges, and expanded state.
+- Overlapping construct content ranges represent nested memberships. Delimiter ranges remain unique and non-overlapping.
+- Hidden canonical ownership is derived from construct metadata, not from overloading visual classification roles.
+
+### Implementation/evidence status
+
+Rust now has `InlineConstructMetadata` on `Projection` and `project_inline_shadow_as_projection`, which converts the nested shadow fragment model into priority-role spans plus construct sidecar. The conversion is representation evidence only; document projection still uses the legacy scanner and emits zero sidecar records.
+
+The representation matrix is included in `evidence/inline-effective-projection-report.md`:
+
+- `**strong *em* strong**` keeps strong/emphasis priority content roles split at nested boundaries while sidecar records overlap;
+- `***both***` chooses strong as the innermost priority content role while the emphasis construct exists only in sidecar metadata;
+- delimiter ranges remain exact and unique.
+
+Swift `CoreDocument` can call the additive count/write sidecar API. Since migration is not active, the current product path returns zero records; the self-test proves this is safe and non-crashing. Existing exact role comparisons therefore remain valid.
+
+### Remaining switch prerequisites
+
+1. implement Unicode-correct delimiter flanking;
+2. connect resolver/shadow conversion to document block segmentation and link-label recursive segmentation;
+3. define whether Swift uses only priority roles or reads sidecar for nested style composition;
+4. prove effective projection parity/intentional differences at document level;
+5. verify accessibility, keyboard, clipboard, undo inverse, and hidden ownership matrices after activation;
+6. only then consider direct-link migration; reference links remain out of scope.

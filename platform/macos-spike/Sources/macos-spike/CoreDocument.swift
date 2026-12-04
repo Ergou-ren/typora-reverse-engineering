@@ -129,6 +129,24 @@ final class CoreDocument {
         return output
     }
 
+    func abiVersion() -> Int32 {
+        typora_core_abi_version()
+    }
+
+    func inlineConstructCount(caretUTF8Offset: Int?) -> Int {
+        typora_core_document_inline_construct_count(pointer, caretUTF8Offset ?? -1)
+    }
+
+    func inlineConstructs(caretUTF8Offset: Int?) -> [CoreInlineConstruct] {
+        let caret = caretUTF8Offset ?? -1
+        let count = typora_core_document_inline_construct_count(pointer, caret)
+        guard count > 0 else { return [] }
+        var constructs = Array(repeating: CoreInlineConstruct(family: 0, open_start: 0, open_end: 0, content_start: 0, content_end: 0, close_start: 0, close_end: 0, open_visual_start: 0, open_visual_end: 0, content_visual_start: 0, content_visual_end: 0, close_visual_start: 0, close_visual_end: 0, expanded: 0), count: count)
+        let written = typora_core_document_inline_construct_write(pointer, caret, &constructs, count)
+        precondition(written >= 0, "inline construct write failed")
+        return Array(constructs.prefix(Int(written)))
+    }
+
     func projectionSpans(caretUTF8Offset: Int?) -> [CoreSyntaxSpan] {
         let caret = caretUTF8Offset ?? -1
         let count = typora_core_document_projection_span_count(pointer, caret)

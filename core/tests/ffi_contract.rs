@@ -1,12 +1,13 @@
 use typora_core::{
-    typora_core_byte_buffer_free, typora_core_document_apply_edit,
+    typora_core_abi_version, typora_core_byte_buffer_free, typora_core_document_apply_edit,
     typora_core_document_canonical_offset_for_visual,
     typora_core_document_canonical_range_for_visual, typora_core_document_delete,
-    typora_core_document_free, typora_core_document_insert, typora_core_document_new,
-    typora_core_document_parse, typora_core_document_projected_text,
+    typora_core_document_free, typora_core_document_inline_construct_count,
+    typora_core_document_inline_construct_write, typora_core_document_insert,
+    typora_core_document_new, typora_core_document_parse, typora_core_document_projected_text,
     typora_core_document_projection_span_count, typora_core_document_projection_write,
     typora_core_document_serialize, typora_core_document_visual_offset_for_canonical,
-    CoreByteBuffer, CoreSyntaxSpan,
+    CoreByteBuffer, CoreInlineConstruct, CoreSyntaxSpan,
 };
 
 unsafe fn serialized(document: *const typora_core::Document) -> String {
@@ -146,6 +147,47 @@ fn ffi_projection_reports_idle_hidden_and_caret_expanded_strong_spans() {
         assert_eq!(
             typora_core_document_projection_write(document, -1, spans.as_mut_ptr(), 2),
             -4
+        );
+        typora_core_document_free(document);
+    }
+}
+
+#[test]
+fn ffi_inline_construct_sidecar_is_additive_and_legacy_empty() {
+    unsafe {
+        assert_eq!(typora_core_abi_version(), 2);
+        let source = "***both***";
+        let document = typora_core_document_new(source.as_ptr(), source.len());
+        assert!(!document.is_null());
+        assert_eq!(typora_core_document_inline_construct_count(document, -1), 0);
+        let mut constructs = [CoreInlineConstruct {
+            family: -1,
+            open_start: 0,
+            open_end: 0,
+            content_start: 0,
+            content_end: 0,
+            close_start: 0,
+            close_end: 0,
+            open_visual_start: 0,
+            open_visual_end: 0,
+            content_visual_start: 0,
+            content_visual_end: 0,
+            close_visual_start: 0,
+            close_visual_end: 0,
+            expanded: 0,
+        }; 2];
+        assert_eq!(
+            typora_core_document_inline_construct_write(
+                document,
+                -1,
+                constructs.as_mut_ptr(),
+                constructs.len()
+            ),
+            0
+        );
+        assert_eq!(
+            constructs[0].family, -1,
+            "empty sidecar write must not mutate output"
         );
         typora_core_document_free(document);
     }

@@ -20,6 +20,7 @@ extern "C" {
  *   projected visual text for the same caret state, not to canonical source.
  * - Document handles are not thread-safe or reentrant. The platform adapter must serialize all calls
  *   on one handle and must not call edit/projection APIs concurrently from multiple threads.
+ * - ABI version 2 is additive: inline construct sidecar APIs may be ignored by older clients.
  * - Stable projection role codes: 0 text, 1 strong-open, 2 strong-content, 3 strong-close,
  *   4 block-marker, 5 blank, 6 line-ending, 7 emphasis-open, 8 emphasis-content,
  *   9 emphasis-close, 10 link-open, 11 link-label, 12 link-close-bracket,
@@ -48,6 +49,29 @@ typedef struct {
     int32_t visibility;
     size_t block_index;
 } CoreSyntaxSpan;
+
+/* Inline construct ownership sidecar (additive ABI v2). Family codes:
+ * 0 strong, 1 emphasis, 2 inline-code. Canonical ranges are exact byte ownership;
+ * overlapping content ranges represent nested memberships. Visual ranges are caret-state-specific.
+ * Existing CoreSyntaxSpan
+ * role remains the priority visual role and is not a bitmask.
+ */
+typedef struct {
+    int32_t family;
+    size_t open_start;
+    size_t open_end;
+    size_t content_start;
+    size_t content_end;
+    size_t close_start;
+    size_t close_end;
+    size_t open_visual_start;
+    size_t open_visual_end;
+    size_t content_visual_start;
+    size_t content_visual_end;
+    size_t close_visual_start;
+    size_t close_visual_end;
+    int32_t expanded;
+} CoreInlineConstruct;
 
 void typora_core_byte_buffer_free(CoreByteBuffer buffer);
 void *typora_core_document_new(const uint8_t *source, size_t source_len);
@@ -107,6 +131,14 @@ int32_t typora_core_document_projection_write(
     const void *document,
     intptr_t caret_offset,
     CoreSyntaxSpan *out,
+    size_t capacity
+);
+int32_t typora_core_abi_version(void);
+size_t typora_core_document_inline_construct_count(const void *document, intptr_t caret_offset);
+int32_t typora_core_document_inline_construct_write(
+    const void *document,
+    intptr_t caret_offset,
+    CoreInlineConstruct *out,
     size_t capacity
 );
 

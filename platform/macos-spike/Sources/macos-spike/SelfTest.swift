@@ -103,6 +103,10 @@ func runIntegrationSelfTest() throws {
     _ = try mappingCore.applyEdit(start: visualReplaceInverse.start, end: visualReplaceInverse.end, replacement: visualReplaceInverse.replacement)
     try expect(mappingCore.serialize() == "hello **bold** 中😄", "visual-mapped replace inverse mismatch")
 
+    try expect(core.abiVersion() >= 2, "additive inline-construct ABI v2 missing")
+    try expect(core.inlineConstructCount(caretUTF8Offset: nil) == 0, "legacy projection unexpectedly emits inline sidecar before migration")
+    try expect(core.inlineConstructs(caretUTF8Offset: nil).isEmpty, "legacy inline sidecar write unexpectedly non-empty")
+
     let idleSpans = core.projectionSpans(caretUTF8Offset: nil)
     let openIdle = idleSpans.first { $0.role == 1 }
     let content = idleSpans.first { $0.role == 2 }
