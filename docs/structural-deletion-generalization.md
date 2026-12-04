@@ -20,7 +20,7 @@ Conclusion: mixed nested containers and multi-paragraph payload require a **bloc
 
 | Category | Current observation | Structural risk | Decision |
 |---|---|---|---|
-| Exact full single-line construct with trailing sibling (`> **a** tail`) | ownership `2..7`; diagnostic deletion `>  tail`; quote depth remains 0; structural planner rejects `NonSpanningConstruct` | Low for exact selection, but exact-range provenance and spacing behavior remain product decisions. A one-byte-beyond selection currently expands ownership to `2..8` and removes the space before `tail`, proving boundary oracle is necessary. | **Approve as the only candidate narrow extension**: treat exact full single-line construct deletion as ordinary inline deletion, not block-aware container rewrite. Require executable oracle before integration. |
+| Exact full single-line construct with trailing sibling (`> **a** tail`) | ownership `2..7`; diagnostic deletion `>  tail`; quote depth remains 0; structural planner rejects `NonSpanningConstruct` | Low for exact selection, but exact-range provenance and spacing behavior remain product decisions. A one-byte-beyond selection currently expands ownership to `2..8` and removes the space before `tail`, proving boundary oracle is necessary. | **Approve as the only narrow extension**: treat exact full single-line construct deletion as ordinary inline deletion, not block-aware container rewrite. The phase78 executable oracle is now required and present. |
 | Same-line partial content deletion | ownership `4..5`; diagnostic residual `> **\n> b**`; quote line structure remains separate | Low because no newline/marker byte is deleted, though inline ownership/selection semantics still apply. | **Keep ordinary non-structural deletion** for same-line partial ranges. |
 | Cross-line partial content deletion | ownership `4..6`; diagnostic residual `> **> b**`; two source lines merge into one quote line | High: byte inverse succeeds while structural meaning is wrong. Selection restoration and subsequent parsing become ambiguous. | **Must fail closed** whenever a non-exact/partial ownership range intersects interior line-ending bytes or structural marker holes. |
 | Mixed nested quote/list (`> - **a\n>   b**`, `- > **a\n  > b**`) | explicit shadow currently emits no construct; scanner fails before planner | High: flat chain/per-family depth lacks unified frame identity and continuation indent ownership. | **Keep fail-closed**. Do not extend by byte-range expansion. Requires scanner tree-frame representation plus block/tree edit planner. |
@@ -39,16 +39,22 @@ Conclusion: mixed nested containers and multi-paragraph payload require a **bloc
 ## Executable oracles required before any extension
 
 1. **Trailing sibling exact-boundary oracle**: exact full construct deletion removes only construct bytes; one visual byte beyond exact content must not silently capture trailing sibling bytes; residual whitespace is either preserved intentionally or normalized by explicit contract.
-2. **Partial structural-intersection oracle**: same-line partial deletion allowed; any partial range intersecting `LineEnding` or `BlockMarker` holes fails closed before edit/undo registration.
+2. **Partial structural-intersection oracle**: same-line partial deletion allowed; any partial range intersecting `LineEnding` or `BlockMarker` holes fails closed before edit/undo registration. Implemented in phase78 for the shadow selection-union model.
 3. **Mixed-frame scanner oracle**: quote/list chain includes stable frame identity, continuation indentation, marker ownership, lazy continuation behavior, and termination cases before any mixed support.
 4. **Tree planner oracle**: parent/child container rewrite output, subsequent parse state, selection endpoint mapping, undo/redo ordering, and replacement behavior for mixed/multi-paragraph cases.
 5. **Undo integration oracle**: any newly allowed ordinary/structural operation must be packaged as one native UndoManager operation with canonical-backed selection snapshots.
 
 ## Final decision
 
-- **Extend next, narrowly**: exact full single-line inline construct deletion with trailing sibling text, as ordinary inline deletion rather than block-aware structural rewrite, but only after the boundary oracle exists.
-- **Add a safety gate before broader use**: partial/cross-line ownership that intersects interior line endings or marker holes must fail closed instead of being treated as ordinary byte deletion.
+- **Extended narrowly in phase78**: exact full single-line inline construct deletion with trailing sibling text is ordinary inline deletion rather than block-aware structural rewrite, backed by the boundary oracle.
+- **Safety gate added in phase78**: partial/cross-line ownership that intersects interior line endings or marker holes fails closed instead of being treated as ordinary byte deletion.
 - **Continue fail-closed**: mixed nested quote/list and multi-paragraph container payloads. These require scanner frame identity plus a block/tree-level structural edit planner.
 - **Do not expand byte ranges** as a substitute for tree-aware structural editing.
 
 No production activation is implied. Production projection and user-visible behavior remain unchanged.
+
+## Phase78 update — boundary oracle and partial guard implemented
+
+The trailing-sibling oracle matrix now covers quote, list, root, Unicode, and CRLF rows. Exact full single-line construct deletion does not capture trailing sibling bytes: ownership ends at `close_end`. A selection one visual byte beyond exact content includes exactly that selected visible byte (`close_end + 1`) and no additional sibling byte. Residual spacing is explicit and preserved; no normalization is implied.
+
+The cross-line partial structural-intersection guard is now implemented in the shadow selection-union model. Non-exact selections whose canonical ownership intersects `LineEnding` or `BlockMarker` spans fail closed as `CrossesContainerStructure` / FFI `-6`. Exact full construct-content selections remain available for structural deletion planning. Same-line partial ordinary deletion remains allowed.

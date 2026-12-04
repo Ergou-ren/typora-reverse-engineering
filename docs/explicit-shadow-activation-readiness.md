@@ -162,3 +162,7 @@ This is integration evidence, not activation. The structural planner remains nar
 ## Phase77 update — structural deletion generalization remains constrained
 
 The generalization gate confirms that byte-range expansion is not a safe strategy for mixed nested containers or multi-paragraph payload. A newly documented hazard is cross-line partial ownership: diagnostic deletion can merge source lines while remaining byte-inverse correct. Activation remains no-go unless partial structural intersections fail closed and any trailing-sibling extension passes an exact-boundary oracle.
+
+## Phase78 update — cross-line partial guard and trailing boundary oracle
+
+Cross-line partial ownership now fails closed with `CrossesContainerStructure` / FFI `-6` when it intersects line-ending or marker structure outside exact full construct-content selection. Trailing-sibling exact full single-line deletion has executable boundary evidence across quote/list/root/Unicode/CRLF. These are safety improvements, but activation remains no-go due to unresolved gesture provenance, rendering mismatch, replacement/paste coverage, mixed containers, atomic snapshots, and CommonMark oracle gaps.

@@ -1796,6 +1796,11 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             ("lazy-quote","> **a\nb**","> "),
             ("crlf-quote","> **a\r\n> b**","> "),
             ("unicode-quote","> **中文\n> 粗体**","> "),
+            ("trailing-quote","> **a** tail",">  tail"),
+            ("trailing-list","- **a** tail","-  tail"),
+            ("trailing-root","**a** tail"," tail"),
+            ("trailing-unicode","> **中** 粗体",">  粗体"),
+            ("trailing-crlf","> **a** tail\r\n",">  tail\r\n"),
         ]
         for (label,source,residual) in segmentedCases {
             assertProbe(surface.probeReset(source:source),"segmented-reset-\(label)")

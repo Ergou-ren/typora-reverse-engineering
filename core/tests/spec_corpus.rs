@@ -4,7 +4,7 @@ use typora_core::{
     apply_edit, container_structural_delete_ranges, parse_document, project_document,
     project_document_at_caret, project_document_explicit_shadow, serialize_document, BlockKind,
     ContainerStructuralDeleteError, ContainerStructuralDeleteRoute, Edit, ProjectionRole,
-    ProjectionVisibility,
+    ProjectionVisibility, ShadowSelectionOwnershipError,
 };
 
 fn fixture(name: &str) -> String {
@@ -2762,4 +2762,109 @@ fn block_aware_structural_delete_fails_closed_for_non_spanning_construct() {
         result,
         Err(ContainerStructuralDeleteError::NonSpanningConstruct)
     );
+}
+
+#[test]
+fn cross_line_partial_selection_fail_closed_matrix() {
+    for source in [
+        "> **a\n> b**",
+        "- **a\n  b**",
+        "> **a\nb**",
+        "> **a\r\n> b**",
+        "**a\nb**",
+        "> **中文\n> 粗体**",
+    ] {
+        let document = parse_document(source);
+        let projection = project_document_explicit_shadow(&document, None);
+        let construct = projection.inline_constructs.first().unwrap();
+        let start = construct.content_visual_start;
+        let first_char_len = projection.visual_text[start..]
+            .chars()
+            .next()
+            .unwrap()
+            .len_utf8();
+        let same_line = typora_core::document_shadow_segmented_selection_ownership_model(
+            &projection,
+            start,
+            start + first_char_len,
+        );
+        assert!(
+            same_line.is_ok(),
+            "same-line partial must remain ordinary for {source:?}"
+        );
+
+        let newline_end = projection.visual_text[..construct.content_visual_end]
+            .find('\n')
+            .map(|index| index + 1)
+            .unwrap();
+        let cross_line = typora_core::document_shadow_segmented_selection_ownership_model(
+            &projection,
+            start,
+            newline_end,
+        );
+        assert_eq!(
+            cross_line,
+            Err(ShadowSelectionOwnershipError::CrossesContainerStructure),
+            "cross-line partial must fail closed for {source:?}"
+        );
+
+        let exact = typora_core::document_shadow_segmented_selection_ownership_model(
+            &projection,
+            start,
+            construct.content_visual_end,
+        );
+        assert!(
+            exact.is_ok(),
+            "exact full construct remains available for {source:?}"
+        );
+    }
+}
+
+#[test]
+fn trailing_sibling_exact_boundary_oracle_matrix() {
+    for (source, exact_residual, beyond_residual) in [
+        ("> **a** tail", ">  tail", "> tail"),
+        ("- **a** tail", "-  tail", "- tail"),
+        ("**a** tail", " tail", "tail"),
+        ("> **中** 粗体", ">  粗体", "> 粗体"),
+        ("> **a** tail\r\n", ">  tail\r\n", "> tail\r\n"),
+    ] {
+        let document = parse_document(source);
+        let projection = project_document_explicit_shadow(&document, None);
+        let construct = projection.inline_constructs.first().unwrap();
+        let exact = typora_core::document_shadow_segmented_selection_ownership_model(
+            &projection,
+            construct.content_visual_start,
+            construct.content_visual_end,
+        )
+        .unwrap();
+        assert_eq!(
+            exact.canonical_ranges,
+            vec![(construct.open_start, construct.close_end)],
+            "exact trailing-sibling deletion must not capture sibling bytes for {source:?}"
+        );
+        let mut exact_document = parse_document(source);
+        let exact_transaction =
+            typora_core::apply_segmented_delete(&mut exact_document, &exact.canonical_ranges)
+                .unwrap();
+        assert_eq!(exact_document.source(), exact_residual);
+        typora_core::undo_segmented_delete(&mut exact_document, &exact_transaction).unwrap();
+        assert_eq!(exact_document.source(), source);
+
+        let beyond = typora_core::document_shadow_segmented_selection_ownership_model(
+            &projection,
+            construct.content_visual_start,
+            construct.content_visual_end + 1,
+        )
+        .unwrap();
+        assert_eq!(
+            beyond.canonical_ranges,
+            vec![(construct.open_start, construct.close_end + 1)],
+            "one selected visible sibling byte may be included, but no additional sibling byte for {source:?}"
+        );
+        let mut beyond_document = parse_document(source);
+        typora_core::apply_segmented_delete(&mut beyond_document, &beyond.canonical_ranges)
+            .unwrap();
+        assert_eq!(beyond_document.source(), beyond_residual);
+    }
 }

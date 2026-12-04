@@ -2253,6 +2253,7 @@ pub fn project_inline_unified_shadow_as_projection(text: &str, caret: Option<usi
 pub enum ShadowSelectionOwnershipError {
     CrossesHiddenOwnership,
     InvalidVisualRange,
+    CrossesContainerStructure,
 }
 
 /// Map a visual selection in the shadow projection to canonical ownership.
@@ -3892,6 +3893,21 @@ pub fn document_shadow_segmented_selection_ownership_model(
 ) -> Result<SegmentedSelectionOwnership, ShadowSelectionOwnershipError> {
     let (start, end, owned) =
         document_shadow_selection_ownership_impl(projection, visual_start, visual_end, false)?;
+    let exact_full_construct = owned.iter().any(|index| {
+        let construct = &projection.inline_constructs[*index];
+        visual_start == construct.content_visual_start && visual_end == construct.content_visual_end
+    });
+    if !exact_full_construct
+        && projection.spans.iter().any(|span| {
+            matches!(
+                span.role,
+                ProjectionRole::LineEnding | ProjectionRole::BlockMarker
+            ) && start < span.canonical_end
+                && end > span.canonical_start
+        })
+    {
+        return Err(ShadowSelectionOwnershipError::CrossesContainerStructure);
+    }
     let mut ranges = vec![(start, end)];
     for span in &projection.spans {
         if span.role == ProjectionRole::BlockMarker {
@@ -4976,6 +4992,7 @@ fn segmented_selection_ffi_error(error: ShadowSelectionOwnershipError) -> i32 {
     match error {
         ShadowSelectionOwnershipError::InvalidVisualRange => -2,
         ShadowSelectionOwnershipError::CrossesHiddenOwnership => -5,
+        ShadowSelectionOwnershipError::CrossesContainerStructure => -6,
     }
 }
 

@@ -31,7 +31,9 @@ fn ranges_text(ranges: &[(usize, usize)]) -> String {
 fn delete_once(source: &str, ranges: &[(usize, usize)]) -> String {
     let mut document = parse_document(source);
     for (start, end) in ranges.iter().rev() {
-        apply_edit(&mut document, &Edit::delete(*start, *end)).unwrap();
+        if let Err(error) = apply_edit(&mut document, &Edit::delete(*start, *end)) {
+            panic!("delete {start}..{end} in {source:?}: {error:?}");
+        }
     }
     document.source().to_string()
 }
@@ -122,18 +124,21 @@ fn main() {
     println!();
     println!("| case | selection | source | observed ownership | diagnostic byte residual | residual parse state | current planner/selection state |");
     println!("| --- | --- | --- | --- | --- | --- | --- |");
-    emit_selection_row(
-        "trailing sibling",
-        "> **a** tail",
-        "exact full single-line construct",
-        1,
-    );
-    emit_selection_row(
-        "trailing sibling",
-        "> **a** tail",
-        "one visual byte beyond exact content",
-        2,
-    );
+    for (case, source, exact_len, beyond_len) in [
+        ("trailing sibling quote", "> **a** tail", 1, 2),
+        ("trailing sibling list", "- **a** tail", 1, 2),
+        ("trailing sibling root", "**a** tail", 1, 2),
+        ("trailing sibling Unicode", "> **中** 粗体", 3, 4),
+        ("trailing sibling CRLF", "> **a** tail\r\n", 1, 2),
+    ] {
+        emit_selection_row(case, source, "exact full single-line construct", exact_len);
+        emit_selection_row(
+            case,
+            source,
+            "one visual byte beyond exact content",
+            beyond_len,
+        );
+    }
     emit_selection_row(
         "partial content",
         "> **a\n> b**",
@@ -157,7 +162,7 @@ fn main() {
     println!();
     println!("## Decision");
     println!();
-    println!("1. Extend only exact full **single-line** construct deletion with trailing sibling text as ordinary inline deletion after a dedicated oracle; do not use container structural rewrite for that case. The oracle must prove trailing bytes are not captured and parse depth/spacing behavior is intentional.");
-    println!("2. Keep same-line partial deletion ordinary, but fail closed for partial selections that intersect interior line-ending bytes or container structural holes. The diagnostic `> **> b**` row shows byte inverse alone can preserve a structurally wrong merge.");
+    println!("1. Exact full **single-line** construct deletion with trailing sibling text is treated as ordinary inline deletion, not container structural rewrite. The oracle rows prove exact deletion does not capture sibling bytes; one visual byte beyond exact content includes only that selected visible byte and no additional sibling byte.");
+    println!("2. Keep same-line partial deletion ordinary, but fail closed for partial selections that intersect interior line-ending bytes or container structural holes. The guard row now shows `CrossesContainerStructure`; the earlier diagnostic residual `> **> b**` demonstrated that byte inverse alone could preserve a structurally wrong merge.");
     println!("3. Keep mixed nested quote/list and multi-paragraph container payload fail-closed. They require block/tree-level edit planning and stronger scanner frame identity, not byte-range expansion.");
 }

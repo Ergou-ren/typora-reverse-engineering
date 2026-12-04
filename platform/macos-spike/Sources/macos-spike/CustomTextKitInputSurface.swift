@@ -960,7 +960,8 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
 
     func probePerformSegmentedShadowDeletion(partial: Bool) -> String {
         guard let range = segmentedProbeVisualRange(partial: partial) else { return "segmented=no-construct" }
-        let unionKind: Int32 = partial ? 5 : 7
+        var unionKind: Int32 = partial ? 5 : 7
+        var structural = false
         let records: [CoreSegmentedRange]
         if partial {
             records = core.segmentedShadowSelection(
@@ -974,12 +975,27 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
                 visualEnd: range.end,
                 caretUTF8Offset: nil
             )
-            guard status > 0 else { return "segmented-structural-rejected=\(status)" }
-            records = core.segmentedShadowStructuralDelete(
-                visualStart: range.start,
-                visualEnd: range.end,
-                caretUTF8Offset: nil
-            )
+            if status > 0 {
+                structural = true
+                records = core.segmentedShadowStructuralDelete(
+                    visualStart: range.start,
+                    visualEnd: range.end,
+                    caretUTF8Offset: nil
+                )
+            } else {
+                let constructRanges = core.segmentedShadowRanges(caretUTF8Offset: nil).filter {
+                    $0.construct_index == 0 && ($0.kind == 3 || $0.kind == 4)
+                }
+                guard status == -6 && constructRanges.isEmpty else {
+                    return "segmented-structural-rejected=\(status)"
+                }
+                unionKind = 5
+                records = core.segmentedShadowSelection(
+                    visualStart: range.start,
+                    visualEnd: range.end,
+                    caretUTF8Offset: nil
+                )
+            }
         }
         let ranges: [(start: Int, end: Int)] = records.filter { $0.kind == unionKind }.map { ($0.canonical_start, $0.canonical_end) }
         guard !ranges.isEmpty else { return partial ? "segmented=no-union" : "segmented=no-structural-union" }
@@ -993,11 +1009,11 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
             let postSelection = captureSelectionSnapshot(caretFallback: caret)
             registerSegmentedUndoInverses(
                 deletionInverses.reversed(),
-                action: partial ? "segmented-partial-delete" : "segmented-structural-delete",
+                action: partial ? "segmented-partial-delete" : (structural ? "segmented-structural-delete" : "segmented-single-line-delete"),
                 undoSelection: preSelection,
                 redoSelection: postSelection
             )
-            probeEvents.append("custom-segmented-delete ranges=\(ranges.map { "\($0.start)..\($0.end)" }.joined(separator:",")) partial=\(partial) structural=\(!partial)")
+            probeEvents.append("custom-segmented-delete ranges=\(ranges.map { "\($0.start)..\($0.end)" }.joined(separator:",")) partial=\(partial) structural=\(structural)")
             return "segmented-delete canonical=\(core.serialize()) ranges=\(ranges.count)"
         } catch {
             probeEvents.append("custom-segmented-delete-rejected:\(error)")

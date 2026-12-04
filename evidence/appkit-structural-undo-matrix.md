@@ -1,6 +1,6 @@
 # Block-aware structural deletion UndoManager integration matrix
 
-Machine evidence extracted from automated custom probe after phase76 integration. Full runs end `ui-probe=DONE`; production projection/user-visible behavior remains unchanged. Full logical deletion rows now use the shadow-only block-aware structural delete route; partial ordinary deletion remains the non-structural control path.
+Machine evidence extracted from automated custom probe after phase78 guard/trailing-boundary integration. Full runs end `ui-probe=DONE`; production projection/user-visible behavior remains unchanged. Container-crossing full logical deletion rows use block-aware structural delete; exact single-line trailing/root rows use ordinary inline deletion; partial ordinary deletion remains a non-structural control path.
 
 ```text
 SCENARIO segmented-shadow-undomanager-packaging
@@ -48,6 +48,41 @@ segmented-undo unicode-quote canonical="> **中文\n> 粗体**" selection=0,0,no
 ASSERT-PASS segmented-undo-byteexact-unicode-quote
 segmented-redo unicode-quote canonical="> "
 ASSERT-PASS segmented-redo-byteexact-unicode-quote
+ASSERT-PASS segmented-reset-trailing-quote
+segmented-full trailing-quote result=segmented-delete canonical=>  tail ranges=1 canonical=">  tail"
+ASSERT-PASS segmented-delete-residual-trailing-quote
+segmented-undo trailing-quote canonical="> **a** tail" selection=0,0,none
+ASSERT-PASS segmented-undo-byteexact-trailing-quote
+segmented-redo trailing-quote canonical=">  tail"
+ASSERT-PASS segmented-redo-byteexact-trailing-quote
+ASSERT-PASS segmented-reset-trailing-list
+segmented-full trailing-list result=segmented-delete canonical=-  tail ranges=1 canonical="-  tail"
+ASSERT-PASS segmented-delete-residual-trailing-list
+segmented-undo trailing-list canonical="- **a** tail" selection=0,0,none
+ASSERT-PASS segmented-undo-byteexact-trailing-list
+segmented-redo trailing-list canonical="-  tail"
+ASSERT-PASS segmented-redo-byteexact-trailing-list
+ASSERT-PASS segmented-reset-trailing-root
+segmented-full trailing-root result=segmented-delete canonical= tail ranges=1 canonical=" tail"
+ASSERT-PASS segmented-delete-residual-trailing-root
+segmented-undo trailing-root canonical="**a** tail" selection=0,0,none
+ASSERT-PASS segmented-undo-byteexact-trailing-root
+segmented-redo trailing-root canonical=" tail"
+ASSERT-PASS segmented-redo-byteexact-trailing-root
+ASSERT-PASS segmented-reset-trailing-unicode
+segmented-full trailing-unicode result=segmented-delete canonical=>  粗体 ranges=1 canonical=">  粗体"
+ASSERT-PASS segmented-delete-residual-trailing-unicode
+segmented-undo trailing-unicode canonical="> **中** 粗体" selection=0,0,none
+ASSERT-PASS segmented-undo-byteexact-trailing-unicode
+segmented-redo trailing-unicode canonical=">  粗体"
+ASSERT-PASS segmented-redo-byteexact-trailing-unicode
+ASSERT-PASS segmented-reset-trailing-crlf
+segmented-full trailing-crlf result=segmented-delete canonical=>  tail
+ASSERT-PASS segmented-delete-residual-trailing-crlf
+segmented-undo trailing-crlf canonical="> **a** tail\r\n" selection=0,0,none
+ASSERT-PASS segmented-undo-byteexact-trailing-crlf
+segmented-redo trailing-crlf canonical=">  tail\r\n"
+ASSERT-PASS segmented-redo-byteexact-trailing-crlf
 SCENARIO segmented-structural-fail-closed
 ASSERT-PASS segmented-reset-partial-planner
 segmented-structural-status partial=-6

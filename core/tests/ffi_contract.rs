@@ -556,6 +556,15 @@ fn ffi_selection_union_matrix_and_error_contract() {
             -5
         );
         assert_eq!(
+            typora_core_document_segmented_shadow_selection_count(
+                document,
+                -1,
+                envelope.content_visual_start,
+                envelope.content_visual_start + 2,
+            ),
+            -6
+        );
+        assert_eq!(
             typora_core_document_segmented_shadow_selection_count(document, -1, 0, usize::MAX),
             -2
         );
