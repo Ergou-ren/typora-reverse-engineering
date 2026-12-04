@@ -393,26 +393,66 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         switch event.keyCode {
         case 123: moveActive(-1, extend: shift, dir: "backward")
         case 124: moveActive(1, extend: shift, dir: "forward")
-        case 125 where event.modifierFlags.contains(.command):
-            finalizePendingTypingInsertion()
-            let end = core.serialize().utf8.count
-            render(caretUTF8: end)
-            syncSelectionToCaret(end)
-            needsDisplay = true
+        case 125 where event.modifierFlags.contains(.command): moveActiveToUTF16Index(visualText.utf16.count,extend:shift,dir:"forward")
+        case 126 where event.modifierFlags.contains(.command): moveActiveToUTF16Index(0,extend:shift,dir:"backward")
+        case 125: moveActiveVertical(1,extend:shift,dir:"forward")
+        case 126: moveActiveVertical(-1,extend:shift,dir:"backward")
+        case 115: moveActiveToUTF16Index(logicalLineBounds(containing:activeUTF16).start,extend:shift,dir:"backward")
+        case 119: moveActiveToUTF16Index(logicalLineBounds(containing:activeUTF16).end,extend:shift,dir:"forward")
         case 51: deleteSelectionOrBackward()
         case 117: deleteSelectionOrForward()
         default: interpretKeyEvents([event])
         }
     }
+    private func cancelCompositionForMovement() {
+        if composition != nil {
+            probeEvents.append("custom-movement-cancels-composition")
+            cancelComposition()
+        }
+    }
+
     private func moveActive(_ delta:Int,extend:Bool,dir:String) {
         finalizePendingTypingInsertion()
+        cancelCompositionForMovement()
         activeUTF16 = movedUTF16Index(activeUTF16,delta:delta)
-        if extend { direction = dir } else { anchorUTF16 = activeUTF16; direction = "none" }
+        if !extend { anchorUTF16 = activeUTF16 }
+        direction = extend ? (activeUTF16 == anchorUTF16 ? "none" : (activeUTF16 < anchorUTF16 ? "backward" : "forward")) : "none"
         rememberSelectionCanonical()
         let caret = canonicalCaret()
         render(caretUTF8:caret)
         if !extend { syncSelectionToCaret(caret) }
         needsDisplay = true
+    }
+
+    private func moveActiveToUTF16Index(_ index:Int,extend:Bool,dir:String) {
+        finalizePendingTypingInsertion()
+        cancelCompositionForMovement()
+        activeUTF16 = max(0,min(visualText.utf16.count,index))
+        if !extend { anchorUTF16 = activeUTF16 }
+        direction = extend ? (activeUTF16 == anchorUTF16 ? "none" : (activeUTF16 < anchorUTF16 ? "backward" : "forward")) : "none"
+        rememberSelectionCanonical()
+        let caret = canonicalCaret()
+        render(caretUTF8:caret)
+        if !extend { syncSelectionToCaret(caret) }
+        needsDisplay = true
+    }
+
+    private func logicalLineBounds(containing index:Int)->(start:Int,end:Int){
+        let text = visualText as NSString
+        let clamped = max(0,min(text.length,index))
+        let range = text.lineRange(for:NSRange(location:clamped,length:0))
+        var end = NSMaxRange(range)
+        if end > range.location,end <= text.length,text.substring(with:NSRange(location:end-1,length:1)) == "\n" { end -= 1 }
+        return (range.location,end)
+    }
+
+    private func moveActiveVertical(_ lineDelta:Int,extend:Bool,dir:String) {
+        finalizePendingTypingInsertion()
+        cancelCompositionForMovement()
+        let rect = caretRect(forCharacterIndex:activeUTF16)
+        let step = max(12,rect.height)
+        let target = NSPoint(x:rect.minX+1,y:rect.minY+CGFloat(lineDelta)*step+1)
+        moveActiveToUTF16Index(characterIndex(for:target),extend:extend,dir:dir)
     }
     private func deleteSelectionOrBackward() {
         if selectedVisualRange().length > 0 {

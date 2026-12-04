@@ -639,6 +639,39 @@ ASSERT-PASS hidden-strong-redo-deletion-caret
 isolated-arrow-movement-breaks-typing-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
 SCENARIO isolated-arrow-movement-breaks-typing
 ASSERT-PASS arrow-movement-breaks-typing-unit
+isolated-keyboard-unicode-grapheme-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
+SCENARIO isolated-keyboard-unicode-grapheme
+ASSERT-PASS keyboard-unicode-after-chinese-index
+ASSERT-PASS keyboard-unicode-after-second-chinese-index
+ASSERT-PASS keyboard-unicode-after-emoji-index
+ASSERT-PASS keyboard-unicode-before-emoji-index
+ASSERT-PASS keyboard-movement-no-transaction
+ASSERT-PASS keyboard-multiline-fixture-reset
+SCENARIO isolated-keyboard-vertical-lines
+ASSERT-PASS keyboard-down-first-line-index
+ASSERT-PASS keyboard-down-second-line-index
+ASSERT-PASS keyboard-up-second-line-index
+ASSERT-PASS keyboard-up-first-line-index
+SCENARIO isolated-keyboard-line-document-home-end
+ASSERT-PASS keyboard-home-line-start-index
+ASSERT-PASS keyboard-end-line-end-index
+ASSERT-PASS keyboard-cmd-up-document-start-index
+ASSERT-PASS keyboard-cmd-down-document-end-index
+SCENARIO isolated-keyboard-shift-direction
+ASSERT-PASS keyboard-shift-right-forward-selection
+ASSERT-PASS keyboard-shift-left-backward-selection
+isolated-keyboard-hidden-boundaries-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
+SCENARIO isolated-keyboard-hidden-boundaries
+keyboard-hidden-strong-indexes=[33, 34, 35, 36, 37, 38, 39, 36]
+ASSERT-PASS keyboard-hidden-strong-index-matrix
+keyboard-hidden-link-indexes=[44, 45, 46, 47, 48]
+ASSERT-PASS keyboard-hidden-link-index-matrix
+keyboard-hidden-code-indexes=[52, 53, 54, 55, 48]
+ASSERT-PASS keyboard-hidden-code-index-matrix
+ASSERT-PASS keyboard-hidden-movement-no-transaction
+isolated-keyboard-ime-movement-cancels-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
+SCENARIO isolated-keyboard-ime-movement-cancels
+ASSERT-PASS keyboard-movement-cancels-ime-composition
 isolated-accessibility-hidden-contract-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
 SCENARIO isolated-accessibility-hidden-contract
 ASSERT-PASS accessibility-idle-hidden-nonleak

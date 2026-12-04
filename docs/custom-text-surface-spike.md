@@ -338,3 +338,14 @@ The custom surface now implements `undo:`/`redo:` responder actions and `NSUserI
 Typing coalescing registration was strengthened for menu correctness: the first ordinary typing character immediately registers a mutable typing undo box with native `UndoManager`, and adjacent characters update that box until a boundary finalizes it. This keeps Undo enabled while typing is in progress, clears stale Redo as soon as new typing occurs, and avoids the earlier invisible lazy-registration state. Boundary finalization only freezes coalescing; it does not register a second inverse. Byte authority remains the Rust inverse transaction, and selection snapshots remain attached to the same undo operation closure.
 
 The automated probe now starts after the window becomes key/main so `NSApp.sendAction(action,to:nil,from:menuItem)` exercises real responder-chain routing rather than direct method invocation. Machine evidence covers empty-history disabled no-op, typing/paste/delete Undo and Redo byte-exactly, enablement transitions, and redo invalidation when new typing follows Undo. Remaining undo gaps are persistent undo history, time-based coalescing, and complete platform navigation/command parity.
+
+
+## Phase 44 keyboard navigation contract
+
+Left/right arrows move by visible Swift `Character` boundaries in the visual projection, so emoji and composed user-perceived characters are not split and hidden syntax bytes are never exposed as canonical caret positions. Shift-left/right extend selection; direction is derived from canonical-backed anchor/active ordering (`backward` when active is before anchor, `forward` when after) rather than from the last key pressed.
+
+Up/down use deterministic hit-testing from the current caret x coordinate to the adjacent visual line. There is no persistent goal-column memory yet. Home/End move to the logical newline-delimited line start/end; Cmd-Up/Cmd-Down move to document start/end. These are the supported narrow subset, not a complete macOS navigation implementation.
+
+Hidden construct boundaries use caret-dependent reprojection. While the caret is inside a construct, delimiters become visible and arrow indexes step across the expanded projection. When the caret leaves the construct, delimiters hide and the visual index can compress backward even though canonical movement progressed; this is intentional visual reflow, not hidden-interior selection. Machine evidence pins exact strong/link/code sequences so regressions are visible. Movement cancels active IME composition without canonical mutation, breaks typing coalescing, and never creates an undo transaction.
+
+Remaining keyboard gaps include word/option movement and deletion, persistent vertical goal column, wrapped-line Home/End parity, selection-page movement, full macOS command matrix, services, and complete platform navigation semantics.

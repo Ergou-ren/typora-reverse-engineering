@@ -644,11 +644,14 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             writeCustomLine("menu-action \(label) action=\(redo ? "redo" : "undo") delivered=\(delivered) firstResponderIsSurface=\(surface.window?.firstResponder === surface)",path:path)
             return enabled && delivered
         }
-        func invokeArrowKey(left:Bool,shift:Bool=false) {
-            let flags: NSEvent.ModifierFlags = shift ? [.shift] : []
-            guard let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:surface.window?.windowNumber ?? 0,context:nil,characters:"",charactersIgnoringModifiers:"",isARepeat:false,keyCode:left ? 123 : 124) else { return }
+        func invokeKey(_ keyCode:UInt16,shift:Bool=false,command:Bool=false) {
+            var flags: NSEvent.ModifierFlags = []
+            if shift { flags.insert(.shift) }
+            if command { flags.insert(.command) }
+            guard let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:surface.window?.windowNumber ?? 0,context:nil,characters:"",charactersIgnoringModifiers:"",isARepeat:false,keyCode:keyCode) else { return }
             surface.keyDown(with:event)
         }
+        func invokeArrowKey(left:Bool,shift:Bool=false) { invokeKey(left ? 123 : 124,shift:shift) }
         func utf16Location(of needle:String,upperBound:Bool=false)->Int?{
             let visual = surface.probeState().visual
             guard let range = visual.range(of:needle) else { return nil }
@@ -1235,6 +1238,85 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         surface.insertText("b",replacementRange:surface.selectedRange())
         surface.undo()
         assertProbe(surface.probeState().canonical.hasSuffix("a"),"arrow-movement-breaks-typing-unit")
+
+        resetScenario("isolated-keyboard-unicode-grapheme")
+        if let zhStart = utf16Location(of:"中") {
+            surface.probeSetCaret(zhStart)
+            let noMutationCount = surface.probeState().transactions
+            invokeArrowKey(left:false)
+            assertProbe(surface.probeState().active == zhStart + 1,"keyboard-unicode-after-chinese-index")
+            invokeArrowKey(left:false)
+            assertProbe(surface.probeState().active == zhStart + 2,"keyboard-unicode-after-second-chinese-index")
+            if let emojiStart = utf16Location(of:"😄") {
+                surface.probeSetCaret(emojiStart)
+                invokeArrowKey(left:false)
+                assertProbe(surface.probeState().active == emojiStart + 2,"keyboard-unicode-after-emoji-index")
+                invokeArrowKey(left:true)
+                assertProbe(surface.probeState().active == emojiStart,"keyboard-unicode-before-emoji-index")
+            }
+            assertProbe(surface.probeState().transactions == noMutationCount,"keyboard-movement-no-transaction")
+        }
+
+        assertProbe(surface.probeReset(source:"ab\ncd\nef"),"keyboard-multiline-fixture-reset")
+        writeCustomLine("SCENARIO isolated-keyboard-vertical-lines",path:path)
+        surface.probeSetCaret(1)
+        invokeKey(125)
+        assertProbe(surface.probeState().active == 4,"keyboard-down-first-line-index")
+        invokeKey(125)
+        assertProbe(surface.probeState().active == 7,"keyboard-down-second-line-index")
+        invokeKey(126)
+        assertProbe(surface.probeState().active == 4,"keyboard-up-second-line-index")
+        invokeKey(126)
+        assertProbe(surface.probeState().active == 1,"keyboard-up-first-line-index")
+
+        writeCustomLine("SCENARIO isolated-keyboard-line-document-home-end",path:path)
+        surface.probeSetCaret(4)
+        invokeKey(115)
+        assertProbe(surface.probeState().active == 3,"keyboard-home-line-start-index")
+        invokeKey(119)
+        assertProbe(surface.probeState().active == 5,"keyboard-end-line-end-index")
+        invokeKey(126,command:true)
+        assertProbe(surface.probeState().active == 0,"keyboard-cmd-up-document-start-index")
+        invokeKey(125,command:true)
+        assertProbe(surface.probeState().active == 8,"keyboard-cmd-down-document-end-index")
+
+        writeCustomLine("SCENARIO isolated-keyboard-shift-direction",path:path)
+        surface.probeSetCaret(0)
+        invokeKey(124,shift:true)
+        invokeKey(124,shift:true)
+        assertProbe(surface.probeState().anchor == 0 && surface.probeState().active == 2 && surface.probeState().direction == "forward","keyboard-shift-right-forward-selection")
+        surface.probeSetCaret(5)
+        invokeKey(123,shift:true)
+        invokeKey(123,shift:true)
+        assertProbe(surface.probeState().anchor == 5 && surface.probeState().active == 3 && surface.probeState().direction == "backward","keyboard-shift-left-backward-selection")
+
+        resetScenario("isolated-keyboard-hidden-boundaries")
+        surface.probeSetCaret(0)
+        if let boldStart = utf16Location(of:"bold"),let linkStart = utf16Location(of:"link"),let codeStart = utf16Location(of:"code") {
+            let initialCount = surface.probeState().transactions
+            surface.probeSetCaret(max(0,boldStart-1))
+            var indexes:[Int]=[]
+            for _ in 0..<8 { invokeArrowKey(left:false); indexes.append(surface.probeState().active) }
+            writeCustomLine("keyboard-hidden-strong-indexes=\(indexes)",path:path)
+            assertProbe(indexes == [33,34,35,36,37,38,39,36],"keyboard-hidden-strong-index-matrix")
+            surface.probeSetCaret(max(0,linkStart-1))
+            var linkIndexes:[Int]=[]
+            for _ in 0..<5 { invokeArrowKey(left:false); linkIndexes.append(surface.probeState().active) }
+            writeCustomLine("keyboard-hidden-link-indexes=\(linkIndexes)",path:path)
+            assertProbe(linkIndexes == [44,45,46,47,48],"keyboard-hidden-link-index-matrix")
+            surface.probeSetCaret(max(0,codeStart-1))
+            var codeIndexes:[Int]=[]
+            for _ in 0..<5 { invokeArrowKey(left:false); codeIndexes.append(surface.probeState().active) }
+            writeCustomLine("keyboard-hidden-code-indexes=\(codeIndexes)",path:path)
+            assertProbe(codeIndexes == [52,53,54,55,48],"keyboard-hidden-code-index-matrix")
+            assertProbe(surface.probeState().transactions == initialCount,"keyboard-hidden-movement-no-transaction")
+        }
+
+        resetScenario("isolated-keyboard-ime-movement-cancels")
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        surface.setMarkedText("n",selectedRange:surface.selectedRange(),replacementRange:NSRange(location:NSNotFound,length:0))
+        invokeArrowKey(left:true)
+        assertProbe(surface.probeState().marked.isEmpty,"keyboard-movement-cancels-ime-composition")
 
         resetScenario("isolated-accessibility-hidden-contract")
         let accessibilityValue = (surface.accessibilityValue() as? String) ?? ""
