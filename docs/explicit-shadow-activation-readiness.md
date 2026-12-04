@@ -544,3 +544,7 @@ Notification evidence now distinguishes internal logical queued posts from platf
 ## Phase168 update — layout callback ownership seam
 
 A minimal disposable fixture now separates layout callback firing from transaction-facade-owned processing. Machine coverage proves active defer/fail-closed behavior, post-commit owned drain, abort discard, and unowned-processing violation. Matrix: `evidence/layout-callback-ownership-seam-matrix.md`. Verdict remains hard-blocked for production/platform claims because asynchronous layout timing and AppKit-internal processing are not controllable; conditional GO remains suspended.
+
+## Phase169 update — facade-first fixture synthesis and runtime seam requirements
+
+Facade-first fixture evidence has been synthesized across storage, callbacks, read facade/shim/caller, notification publisher, and layout callback seams. The synthesis distinguishes controllable adapter ownership from platform-owned uncontrollable behavior and freezes runtime seam evidence requirements. Requirements doc: `evidence/facade-first-runtime-seam-requirements.md`. Main unresolved hard blockers: real runtime receipt/interception, layout timing/internal processing, platform-visible notification/AT receipt, excluded input/lifecycle surfaces, and observer closure. Conditional GO remains suspended.
