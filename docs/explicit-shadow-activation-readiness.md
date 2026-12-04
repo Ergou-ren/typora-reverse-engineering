@@ -344,3 +344,7 @@ Post-commit isolated validation shows success transitions coherent across visual
 ## Phase118 update — explicit accessibility/caret notification feasibility
 
 An isolated DEBUG probe can invoke `NSAccessibility.post` for `.valueChanged` and `.focusedUIElementChanged` after a successful transition, in post-commit order with the post-commit token; reject/failure paths send no misleading notifications. This only proves posting feasibility/order, not real AT receipt or user-visible accessibility correctness. Hit-testing remains synchronously layout-derived, so custom invalidation is internally sufficient and no higher-level platform hit-testing notification is currently identified. Evidence matrix: `evidence/accessibility-caret-notification-matrix.md`.
+
+## Phase119 update — production integration gate architecture freeze
+
+Production integration gate frozen: every accessibility/layout read, callback, notification, input path, undo/IME/paste boundary, document lifecycle path, and rollback path must be mediated, blocked, versioned, or documented unsafe before a production-disabled execution spike. Isolated spike evidence does not cover visible surface lifecycle, real focus/selection, real input clients, undo manager behavior, external accessibility clients, or the production layout/display loop. Release builds must have no activation path or behavior change. Checklist: `evidence/production-integration-gate-checklist.md`.
