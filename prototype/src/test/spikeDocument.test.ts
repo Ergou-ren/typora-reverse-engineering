@@ -83,6 +83,22 @@ describe('spike document block structure', () => {
     expect(serializeSpikeDocument(doc)).toBe(markdown)
   })
 
+  it('preserves inline token source in indented list continuation paragraphs', () => {
+    const markdown = '- item\n\n  para **bold** [x](u)'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+    const strongText: string[] = []
+    let linkMarks = 0
+    doc.descendants((node) => {
+      if (node.isText && node.marks.some((mark) => mark.type.name === 'strong')) strongText.push(node.text ?? '')
+      linkMarks += node.marks.filter((mark) => mark.type.name === 'link').length
+      return true
+    })
+    expect(strongText).toEqual(['bold'])
+    expect(linkMarks).toBe(1)
+  })
+
   it('spans inline emphasis across softbreak paragraph lines', () => {
     const markdown = '**abc\ndef**'
     const doc = spikeDocumentFromMarkdown(markdown)

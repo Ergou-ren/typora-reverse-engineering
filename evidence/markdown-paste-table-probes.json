@@ -1,0 +1,30 @@
+{
+  "table-heading-blank": {
+    "clipboard": "# Title\n\npara",
+    "source": "| a    | b                      |\n| ---- | ---------------------- |\n| c    | d# Title<br/><br/>para |"
+  },
+  "table-through-list": {
+    "clipboard": "# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n- one\n- two",
+    "source": "| a    | b                                                            |\n| ---- | ------------------------------------------------------------ |\n| c    | d# Title<br/><br/>para **bold** [x](u)<br/><br/>- one<br/>- two<br/><br/>> quote<br/><br/>- one<br/>- two |"
+  },
+  "table-through-quote": {
+    "clipboard": "# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n> quote",
+    "source": "| a    | b                                                            |\n| ---- | ------------------------------------------------------------ |\n| c    | d# Title<br/><br/>para **bold** [x](u)<br/><br/>- one<br/>- two<br/><br/>> quote<br/><br/>> quote |"
+  },
+  "table-no-table-no-code": {
+    "clipboard": "# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n",
+    "source": "| a    | b                                                            |\n| ---- | ------------------------------------------------------------ |\n| c    | d# Title<br/><br/>para **bold** [x](u)<br/><br/>- one<br/>- two<br/><br/>> quote |"
+  },
+  "table-with-table": {
+    "clipboard": "# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n| a | b |\n| - | - |\n| c | d |",
+    "source": "| a    | b        |\n| ---- | -------- |\n| c    | d# Title |"
+  },
+  "table-with-code": {
+    "clipboard": "# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n```js\ncode\n```\n",
+    "source": "| a    | b                                                            |\n| ---- | ------------------------------------------------------------ |\n| c    | d# Title<br/><br/>para **bold** [x](u)<br/><br/>- one<br/>- two<br/><br/>> quote<br/><br/>```js<br/>code<br/>``` |"
+  },
+  "table-full": {
+    "clipboard": "# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n| a | b |\n| - | - |\n| c | d |\n\n```js\ncode\n```\n",
+    "source": "| a    | b        |\n| ---- | -------- |\n| c    | d# Title |"
+  }
+}

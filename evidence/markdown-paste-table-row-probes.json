@@ -1,0 +1,12 @@
+{
+  "two-rows": {
+    "initial": "| a | b |\n| - | - |\n| c | d |\n| e | f |",
+    "clipboard": "| x | y |\n| - | - |\n| u | v |",
+    "source": "| a    | b    |\n| ---- | ---- |\n| c    | d    |\n| x    | y    |"
+  },
+  "wide-two-rows": {
+    "initial": "| a | b | z |\n| - | - | - |\n| c | d | e |\n| f | g | h |",
+    "clipboard": "| x | y |\n| - | - |\n| u | v |",
+    "source": "| a    | b    | z    |\n| ---- | ---- | ---- |\n| c    | d    | e    |\n| f    | x    | y    |"
+  }
+}

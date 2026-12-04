@@ -1,0 +1,47 @@
+{
+  "code-large": {
+    "initial": "```js\nabc\n```\n",
+    "clipboard": "# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n| a | b |\n| - | - |\n| c | d |\n\n```js\ncode\n```\n",
+    "source": "````js\nabc# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n| a | b |\n| - | - |\n| c | d |\n\n```js\ncode\n```\n\n````\n"
+  },
+  "table-plain-multiline": {
+    "initial": "| a | b |\n| - | - |\n| c | d |",
+    "clipboard": "one\ntwo",
+    "source": "| a    | b            |\n| ---- | ------------ |\n| c    | done<br/>two |"
+  },
+  "table-plain-single": {
+    "initial": "| a | b |\n| - | - |\n| c | d |",
+    "clipboard": "one **bold**",
+    "source": "| a    | b             |\n| ---- | ------------- |\n| c    | done **bold** |"
+  },
+  "list-large-plain": {
+    "initial": "- item",
+    "clipboard": "plain **bold**\n\n- one\n- two",
+    "source": "- item\n- plain **bold**\n\n  - one\n  - two"
+  },
+  "list-heading-only": {
+    "initial": "- item",
+    "clipboard": "# Title",
+    "source": "- item# Title"
+  },
+  "list-single-inline": {
+    "initial": "- item",
+    "clipboard": "plain **bold**",
+    "source": "- itemplain **bold**"
+  },
+  "quote-large-plain": {
+    "initial": "> item",
+    "clipboard": "plain **bold**\n\n- one\n- two",
+    "source": "> itemplain **bold**\n>\n> - one\n> - two"
+  },
+  "quote-heading-only": {
+    "initial": "> item",
+    "clipboard": "# Title",
+    "source": "> item# Title"
+  },
+  "paragraph-single-inline": {
+    "initial": "abc",
+    "clipboard": "plain **bold** [x](u)",
+    "source": "abcplain **bold** [x](u)"
+  }
+}

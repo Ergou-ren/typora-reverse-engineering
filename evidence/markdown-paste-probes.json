@@ -1,0 +1,42 @@
+{
+  "empty": {
+    "initial": "",
+    "clipboard": "# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n| a | b |\n| - | - |\n| c | d |\n\n```js\ncode\n```\n",
+    "source": "# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n| a    | b    |\n| ---- | ---- |\n| c    | d    |\n\n```js\ncode\n```",
+    "html": "<h1>Title</h1>\n<p>para <strong>bold</strong> <a href='u'>x</a></p>\n<ul>\n<li>one</li>\n<li>two</li>\n\n</ul>\n<blockquote><p>quote</p>\n</blockquote>\n<figure class='table-figure'><table>\n<thead>\n<tr><th>a</th><th>b</th></tr></thead>\n<tbody><tr><td>c</td><td>d</td></tr></tbody>\n</table></figure>\n<pre><code class='language-javascript' lang='javascript'>code\n</code></pre>\n"
+  },
+  "paragraph-end": {
+    "initial": "abc",
+    "clipboard": "# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n| a | b |\n| - | - |\n| c | d |\n\n```js\ncode\n```\n",
+    "source": "abc# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n| a    | b    |\n| ---- | ---- |\n| c    | d    |\n\n```js\ncode\n```",
+    "html": "<p>abc# Title</p>\n<p>para <strong>bold</strong> <a href='u'>x</a></p>\n<ul>\n<li>one</li>\n<li>two</li>\n\n</ul>\n<blockquote><p>quote</p>\n</blockquote>\n<figure class='table-figure'><table>\n<thead>\n<tr><th>a</th><th>b</th></tr></thead>\n<tbody><tr><td>c</td><td>d</td></tr></tbody>\n</table></figure>\n<pre><code class='language-javascript' lang='javascript'>code\n</code></pre>\n"
+  },
+  "list-end": {
+    "initial": "- item",
+    "clipboard": "# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n| a | b |\n| - | - |\n| c | d |\n\n```js\ncode\n```\n",
+    "source": "- item\n\n- # Title\n\n  para **bold** [x](u)\n\n  - one\n  - two\n\n  > quote\n\n  | a    | b    |\n  | ---- | ---- |\n  | c    | d    |\n\n  ```js\n  code\n  ```",
+    "html": "<ul>\n<li><p>item</p>\n</li>\n<li><h1>Title</h1>\n<p>para <strong>bold</strong> <a href='u'>x</a></p>\n<ul>\n<li>one</li>\n<li>two</li>\n\n</ul>\n<blockquote><p>quote</p>\n</blockquote>\n<figure class='table-figure'><table>\n<thead>\n<tr><th>a</th><th>b</th></tr></thead>\n<tbody><tr><td>c</td><td>d</td></tr></tbody>\n</table></figure>\n<pre><code class='language-javascript' lang='javascript'>code\n</code></pre>\n</li>\n\n</ul>\n"
+  },
+  "quote-end": {
+    "initial": "> item",
+    "clipboard": "# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n| a | b |\n| - | - |\n| c | d |\n\n```js\ncode\n```\n",
+    "source": "> item# Title\n>\n> para **bold** [x](u)\n>\n> - one\n> - two\n>\n> > quote\n>\n> | a    | b    |\n> | ---- | ---- |\n> | c    | d    |\n>\n> ```js\n> code\n> ```",
+    "html": "<p>item# Title</p>\n<p>para <strong>bold</strong> <a href='u'>x</a></p>\n<ul>\n<li>one</li>\n<li>two</li>\n\n</ul>\n<blockquote><p>quote</p>\n</blockquote>\n<figure class='table-figure'><table>\n<thead>\n<tr><th>a</th><th>b</th></tr></thead>\n<tbody><tr><td>c</td><td>d</td></tr></tbody>\n</table></figure>\n<pre><code class='language-javascript' lang='javascript'>code\n</code></pre>\n"
+  },
+  "table-end": {
+    "initial": "| a | b |\n| - | - |\n| c | d |",
+    "clipboard": "# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n| a | b |\n| - | - |\n| c | d |\n\n```js\ncode\n```\n",
+    "source": "| a    | b        |\n| ---- | -------- |\n| c    | d# Title |",
+    "html": "d# Title"
+  },
+  "undo-once": {
+    "initial": "abc",
+    "clipboard": "# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n| a | b |\n| - | - |\n| c | d |\n\n```js\ncode\n```\n",
+    "source": "abc"
+  },
+  "caret-type-after-paste": {
+    "initial": "abc",
+    "clipboard": "# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n| a | b |\n| - | - |\n| c | d |\n\n```js\ncode\n```\n",
+    "source": "abc# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n| a    | b    |\n| ---- | ---- |\n| c    | d    |\n\n```js\ncodeX\n```"
+  }
+}

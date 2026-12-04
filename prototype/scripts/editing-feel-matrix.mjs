@@ -331,6 +331,75 @@ try {
   await page.waitForTimeout(250)
   await record('paste-is-one-undo-unit', (state) => state.source === 'abc', await hybridState())
 
+  const largeMarkdownPaste = '# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n| a | b |\n| - | - |\n| c | d |\n\n```js\ncode\n```\n'
+  const pasteClipboard = async (text) => {
+    await page.evaluate((value) => navigator.clipboard.writeText(value), text)
+    await page.keyboard.press(`${modKey}+V`)
+    await page.waitForTimeout(400)
+  }
+
+  await loadFixture('paste-large-empty.md', '')
+  await clickHybridEnd()
+  await pasteClipboard(largeMarkdownPaste)
+  await record('paste-large-markdown-empty-parses-blocks', (state) => state.source === largeMarkdownPaste.replace(/\n+$/, '') && state.headings === 1 && state.strong === 1 && state.links === 1 && state.listItems === 2 && state.quotes === 1 && state.tables === 1 && state.codeBlocks === 1, await hybridState())
+
+  await loadFixture('paste-large-paragraph.md', 'abc')
+  await clickHybridEnd()
+  await pasteClipboard(largeMarkdownPaste)
+  await record('paste-large-markdown-paragraph-end', (state) => state.source === `abc${largeMarkdownPaste.replace(/\n+$/, '')}` && state.headings === 0, await hybridState())
+
+  const expectedListPaste = '- item\n\n- # Title\n\n  para **bold** [x](u)\n\n  - one\n  - two\n\n  > quote\n\n  | a | b |\n  | - | - |\n  | c | d |\n\n  ```js\n  code\n  ```'
+  await loadFixture('paste-large-list.md', '- item')
+  await clickHybridEnd()
+  await pasteClipboard(largeMarkdownPaste)
+  await record('paste-large-markdown-list-adapts-container', (state) => state.source === expectedListPaste, await hybridState())
+
+  await loadFixture('paste-list-fragment.md', '- item')
+  await clickHybridEnd()
+  await pasteClipboard('- one\n- two')
+  await record('paste-list-fragment-into-list-merges-sibling-items', (state) => state.source === '- item\n- one\n- two', await hybridState())
+
+  const expectedQuotePaste = '> item# Title\n>\n> para **bold** [x](u)\n>\n> - one\n> - two\n>\n> > quote\n>\n> | a | b |\n> | - | - |\n> | c | d |\n>\n> ```js\n> code\n> ```'
+  await loadFixture('paste-large-quote.md', '> item')
+  await clickHybridEnd()
+  await pasteClipboard(largeMarkdownPaste)
+  await record('paste-large-markdown-quote-adapts-container', (state) => state.source === expectedQuotePaste, await hybridState())
+
+  await loadFixture('paste-table-lines.md', '| a | b |\n| - | - |\n| c | d |')
+  await hybridEditor().locator('.token-spike-table-row').nth(1).locator('.token-spike-table-cell').nth(1).click()
+  await page.keyboard.press('End')
+  await pasteClipboard('one\ntwo')
+  await record('paste-multiline-into-table-cell-uses-html-breaks', (state) => state.source === '| a | b |\n| - | - |\n| c | done<br/>two |', await hybridState())
+
+  await loadFixture('paste-table-markdown-table.md', '| a | b |\n| - | - |\n| c | d |')
+  await hybridEditor().locator('.token-spike-table-row').nth(1).locator('.token-spike-table-cell').nth(1).click()
+  await page.keyboard.press('End')
+  await pasteClipboard(largeMarkdownPaste)
+  await record('paste-markdown-containing-table-into-cell-keeps-first-line', (state) => state.source === '| a | b |\n| - | - |\n| c | d# Title |', await hybridState())
+
+  const expectedFencePaste = '````js\nabc# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n| a | b |\n| - | - |\n| c | d |\n\n```js\ncode\n```\n\n````\n'
+  await loadFixture('paste-large-code.md', '```js\nabc\n```\n')
+  await hybridEditor().click()
+  await page.keyboard.press(`${modKey}+ArrowDown`)
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowLeft')
+  await pasteClipboard(largeMarkdownPaste)
+  await record('paste-markdown-inside-code-stays-literal-and-expands-fence', (state) => state.source === expectedFencePaste && state.codeBlocks === 1, await hybridState())
+
+  await loadFixture('paste-large-caret.md', 'abc')
+  await clickHybridEnd()
+  await pasteClipboard(largeMarkdownPaste)
+  await page.keyboard.type('X', { delay: 35 })
+  await page.waitForTimeout(250)
+  await record('paste-large-markdown-caret-lands-in-final-code-content', (state) => state.source === `abc${largeMarkdownPaste.replace(/\n+$/, '').replace('code\n```', 'codeX\n```')}`, await hybridState())
+
+  await loadFixture('paste-large-undo.md', 'abc')
+  await clickHybridEnd()
+  await pasteClipboard(largeMarkdownPaste)
+  await page.keyboard.press(`${modKey}+Z`)
+  await page.waitForTimeout(250)
+  await record('paste-large-markdown-is-one-undo-unit', (state) => state.source === 'abc', await hybridState())
+
   await loadFixture('undo-mode-roundtrip.md', 'abc')
   await clickHybridEnd()
   await page.keyboard.type('x', { delay: 45 })

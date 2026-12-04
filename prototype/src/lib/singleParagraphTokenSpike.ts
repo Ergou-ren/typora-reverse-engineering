@@ -641,7 +641,7 @@ function listContinuationNode(node: ProseMirrorNode, index: number, referenceDes
 }
 
 function continuationNodeFromParagraph(node: ProseMirrorNode, index: number, referenceDestinations?: ReadonlyMap<string, InlineReferenceTarget>) {
-  const raw = node.textContent
+  const raw = serializeSpikeBlock(node)
   const spaces = raw.match(/^ +/)?.[0] ?? ''
   if ((node.attrs.indent ?? 0) > 0) {
     return spikeSchema.nodes.paragraph.create(
@@ -2405,6 +2405,131 @@ function escapeUnescapedPipes(text: string) {
   return output
 }
 
+function normalizePastedPlainText(text: string, stripTrailingNewlines = true) {
+  const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+  return stripTrailingNewlines ? normalized.replace(/\n+$/, '') : normalized
+}
+
+function pastedTextContainsMarkdownTable(text: string) {
+  const lines = text.split('\n')
+  for (let index = 0; index + 1 < lines.length; index += 1) {
+    if (isCanonicalTableLine(lines[index]) && isCanonicalTableSeparator(lines[index + 1])) return true
+  }
+  return false
+}
+
+function tableCellPasteText(text: string) {
+  if (!text) return text
+  if (pastedTextContainsMarkdownTable(text)) return escapeUnescapedPipes(text.split('\n', 1)[0])
+  return escapeUnescapedPipes(text.replace(/\n/g, '<br/>'))
+}
+
+function quotePasteText(source: string, sourceOffset: number, text: string) {
+  if (!text.includes('\n')) return text
+  const lines = canonicalLines(source)
+  const lineIndex = canonicalLineIndexAt(lines, sourceOffset)
+  const line = lines[lineIndex]
+  if (!line) return text
+  const block = parseSpikeBlockSource(line.text)
+  if (block.kind !== 'quote') return text
+  const pasteLines = text.split('\n')
+  const blankPrefix = block.prefix.replace(/[\t ]+$/, '')
+  return pasteLines[0] + pasteLines.slice(1).map((pasteLine) => `\n${pasteLine ? block.prefix + pasteLine : blankPrefix}`).join('')
+}
+
+function listPasteText(source: string, sourceOffset: number, text: string) {
+  if (!text.includes('\n')) return text
+  const lines = canonicalLines(source)
+  const lineIndex = canonicalLineIndexAt(lines, sourceOffset)
+  const line = lines[lineIndex]
+  if (!line) return text
+  const block = parseSpikeBlockSource(line.text)
+  if (!isSpikeListKind(block.kind)) return text
+  const markerMatch = /^( *)([-+*]|(\d{1,9})([.)]))([\t ]+)/.exec(line.text)
+  if (!markerMatch) return text
+  const pasteLines = text.split('\n')
+  if (!pasteLines[0]) return pasteLines.slice(1).join('\n')
+  if (/^ *(?:[-+*]|\d{1,9}[.)])[\t ]/.test(pasteLines[0])) return `\n${text}`
+  const marker = markerMatch[3]
+    ? `${Number(markerMatch[3]) + 1}${markerMatch[4]}`
+    : markerMatch[2]
+  const markerPrefix = `${markerMatch[1]}${marker}${markerMatch[5]}`
+  const continuationIndent = ' '.repeat(markerPrefix.length)
+  const hasPastedListLine = pasteLines.some((pasteLine) => /^ *(?:[-+*]|\d{1,9}[.)])[\t ]/.test(pasteLine))
+  const needsBlankBeforeItem = /^#{1,6}[\t ]/.test(pasteLines[0]) || !hasPastedListLine
+  const continuation = pasteLines.slice(1).map((pasteLine) => pasteLine ? continuationIndent + pasteLine : '')
+  return `\n${needsBlankBeforeItem ? '\n' : ''}${markerPrefix}${pasteLines[0]}${continuation.length ? `\n${continuation.join('\n')}` : ''}`
+}
+
+function enclosingTopLevelFenceAt(source: string, sourceOffset: number) {
+  const lines = canonicalLines(source)
+  let openFence: ReturnType<typeof containerFenceMarkerInfo> = null
+  let openIndex = -1
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const line = lines[lineIndex]
+    const fence = containerFenceMarkerInfo(line.text)
+    if (openFence) {
+      if (sourceOffset >= line.start && sourceOffset <= line.end) {
+        let closeIndex = -1
+        for (let scan = lineIndex; scan < lines.length; scan += 1) {
+          if (closesFenceMarker(containerFenceMarkerInfo(lines[scan].text), openFence)) {
+            closeIndex = scan
+            break
+          }
+        }
+        if (closeIndex >= 0) return { openFence, openIndex, closeIndex, lines }
+        return null
+      }
+      if (closesFenceMarker(fence, openFence)) openFence = null
+      continue
+    }
+    if (fence && !fence.quoteDepth) {
+      if (sourceOffset >= line.start && sourceOffset <= line.end) return null
+      openFence = fence
+      openIndex = lineIndex
+    }
+  }
+  return null
+}
+
+function markdownPasteCaretOffset(text: string) {
+  const pasteLines = text.split('\n')
+  const finalFence = containerFenceMarkerInfo(pasteLines[pasteLines.length - 1] ?? '')
+  if (!finalFence?.closing) return text.length
+  const hasOpeningFence = pasteLines.slice(0, -1).some((line) => {
+    const fence = containerFenceMarkerInfo(line)
+    return Boolean(fence && fence.char === finalFence.char && !fence.closing)
+  })
+  if (!hasOpeningFence) return text.length
+  return Math.max(0, text.length - (pasteLines[pasteLines.length - 1]?.length ?? 0) - 1)
+}
+
+function prepareFencePaste(source: string, start: number, end: number, text: string) {
+  const enclosing = enclosingTopLevelFenceAt(source, start)
+  if (!enclosing) return null
+  const pasteLines = text.split('\n')
+  let requiredLength = enclosing.openFence.length
+  for (const line of pasteLines) {
+    const match = /^ {0,3}(`{3,}|~{3,})[\t ]*$/.exec(line)
+    if (match && match[1][0] === enclosing.openFence.char) requiredLength = Math.max(requiredLength, match[1].length + 1)
+  }
+  if (requiredLength === enclosing.openFence.length) return null
+  const { lines, openIndex, closeIndex } = enclosing
+  const openLine = lines[openIndex]
+  const closeLine = lines[closeIndex]
+  const closeFence = containerFenceMarkerInfo(closeLine.text)
+  const openMarkerStart = openLine.start + enclosing.openFence.indent
+  const closeMarkerStart = closeLine.start + (closeFence?.indent ?? enclosing.openFence.indent)
+  const marker = enclosing.openFence.char.repeat(requiredLength)
+  let adjusted = `${source.slice(0, closeMarkerStart)}${marker}${source.slice(closeMarkerStart + (closeFence?.length ?? enclosing.openFence.length))}`
+  adjusted = `${adjusted.slice(0, openMarkerStart)}${marker}${adjusted.slice(openMarkerStart + enclosing.openFence.length)}`
+  const delta = requiredLength - enclosing.openFence.length
+  const insertionStart = start + delta
+  const insertionEnd = end + delta
+  const nextSource = `${adjusted.slice(0, insertionStart)}${text}${adjusted.slice(insertionEnd)}`
+  return { source: nextSource, caret: insertionStart + text.length }
+}
+
 function splitPipeRowCells(line: string) {
   const pipes: number[] = []
   for (let index = 0; index < line.length; index += 1) {
@@ -2838,16 +2963,26 @@ function createCanonicalTypingPlugin(
         const source = getSource()
         const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
         const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+        const pastePreservesTrailingNewlines = isOffsetInsideRawTextBlock(source, start)
+        const normalizedText = normalizePastedPlainText(text, !pastePreservesTrailingNewlines)
+        const fencePaste = prepareFencePaste(source, start, end, normalizedText)
+        if (fencePaste) {
+          replaceCanonicalRange(view, 0, source.length, fencePaste.source, fencePaste.caret)
+          return true
+        }
         const tableContext = editableTableContextAt(source, start)
-        const tablePaste = tableContext ? distributeTablePasteAt(source, start, end, text) : null
+        const tablePaste = tableContext ? distributeTablePasteAt(source, start, end, normalizedText) : null
         if (tablePaste) {
           replaceCanonicalRange(view, 0, source.length, tablePaste.source, tablePaste.caret)
           return true
         }
-        const pasteText = tableContext && !text.includes('\n') && text.includes('|')
-          ? escapeUnescapedPipes(text)
-          : text
-        replaceCanonicalRange(view, start, end, pasteText)
+        let pasteText = normalizedText
+        if (tableContext) pasteText = tableCellPasteText(normalizedText)
+        else {
+          pasteText = quotePasteText(source, start, pasteText)
+          pasteText = listPasteText(source, start, pasteText)
+        }
+        replaceCanonicalRange(view, start, end, pasteText, start + markdownPasteCaretOffset(pasteText))
         return true
       },
       handleDrop(view, event) {

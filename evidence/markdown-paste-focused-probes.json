@@ -1,0 +1,57 @@
+{
+  "list-heading-blank": {
+    "initial": "- item",
+    "clipboard": "# Title\n\npara",
+    "source": "- item\n\n- # Title\n\n  para"
+  },
+  "list-heading-noblank": {
+    "initial": "- item",
+    "clipboard": "# Title\npara",
+    "source": "- item\n\n- # Title\n  para"
+  },
+  "list-plain-blocks": {
+    "initial": "- item",
+    "clipboard": "plain\n\npara",
+    "source": "- item\n\n- plain\n\n  para"
+  },
+  "list-leading-blank": {
+    "initial": "- item",
+    "clipboard": "\n# Title",
+    "source": "- item# Title"
+  },
+  "table-heading-line": {
+    "initial": "| a | b |\n| - | - |\n| c | d |",
+    "clipboard": "# Title\npara",
+    "source": "| a    | b                 |\n| ---- | ----------------- |\n| c    | d# Title<br/>para |"
+  },
+  "table-inline-lines": {
+    "initial": "| a | b |\n| - | - |\n| c | d |",
+    "clipboard": "**bold**\ntext",
+    "source": "| a    | b                  |\n| ---- | ------------------ |\n| c    | d**bold**<br/>text |"
+  },
+  "table-plain-blank": {
+    "initial": "| a | b |\n| - | - |\n| c | d |",
+    "clipboard": "one\n\ntwo",
+    "source": "| a    | b                 |\n| ---- | ----------------- |\n| c    | done<br/><br/>two |"
+  },
+  "table-list-lines": {
+    "initial": "| a | b |\n| - | - |\n| c | d |",
+    "clipboard": "- one\n- two",
+    "source": "| a    | b                |\n| ---- | ---------------- |\n| c    | d- one<br/>- two |"
+  },
+  "table-trailing-newline": {
+    "initial": "| a | b |\n| - | - |\n| c | d |",
+    "clipboard": "one\ntwo\n",
+    "source": "| a    | b            |\n| ---- | ------------ |\n| c    | done<br/>two |"
+  },
+  "list-caret": {
+    "initial": "- item",
+    "clipboard": "plain **bold**\n\n- one\n- two",
+    "source": "- item\n- plain **bold**\n\n  - one\n  - twoX"
+  },
+  "quote-caret": {
+    "initial": "> item",
+    "clipboard": "plain **bold**\n\n- one\n- two",
+    "source": "> itemplain **bold**\n>\n> - one\n> - twoX"
+  }
+}

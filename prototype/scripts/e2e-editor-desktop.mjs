@@ -1380,6 +1380,55 @@ try {
   await load('ftp://example.com/a')
   assertEqual(await hybrid.locator('a').count(), 0, 'ftp bare URL stays literal')
 
+  const largeMarkdownPaste = '# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n| a | b |\n| - | - |\n| c | d |\n\n```js\ncode\n```\n'
+  const pasteText = async (text) => {
+    await page.evaluate((value) => navigator.clipboard.writeText(value), text)
+    await page.keyboard.press('Meta+V')
+    await page.waitForTimeout(350)
+  }
+
+  await load('')
+  await hybrid.click()
+  await pasteText(largeMarkdownPaste)
+  await page.keyboard.type('X', { delay: 25 })
+  await page.waitForTimeout(220)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), largeMarkdownPaste.replace(/\n+$/, '').replace('code\n```', 'codeX\n```'), 'large Markdown paste parses blocks and leaves caret in final code content')
+
+  await load('abc')
+  await page.waitForTimeout(700)
+  await hybrid.click()
+  await page.keyboard.press('Meta+ArrowDown')
+  await pasteText(largeMarkdownPaste)
+  await page.keyboard.press('Meta+Z')
+  await page.waitForTimeout(220)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'abc', 'large Markdown paste is one undo unit')
+
+  await load('- item')
+  await hybrid.click()
+  await page.keyboard.press('Meta+ArrowDown')
+  await pasteText(largeMarkdownPaste)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '- item\n\n- # Title\n\n  para **bold** [x](u)\n\n  - one\n  - two\n\n  > quote\n\n  | a | b |\n  | - | - |\n  | c | d |\n\n  ```js\n  code\n  ```', 'large Markdown paste adapts to list container')
+
+  await load('- item')
+  await hybrid.click()
+  await page.keyboard.press('Meta+ArrowDown')
+  await pasteText('- one\n- two')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '- item\n- one\n- two', 'list fragment paste merges sibling items')
+
+  await load('| a | b |\n| - | - |\n| c | d |')
+  await hybrid.locator('.token-spike-table-row').nth(1).locator('.token-spike-table-cell').nth(1).click()
+  await page.keyboard.press('End')
+  await pasteText('one\ntwo')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '| a | b |\n| - | - |\n| c | done<br/>two |', 'multiline paste in table cell uses HTML breaks')
+
+  await load('```js\nabc\n```\n')
+  await hybrid.click()
+  await page.keyboard.press('Meta+ArrowDown')
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowLeft')
+  await pasteText('# Title\n\npara\n\n```js\ncode\n```\n')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '````js\nabc# Title\n\npara\n\n```js\ncode\n```\n\n````\n', 'Markdown paste in code fence stays literal and expands outer fence')
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})

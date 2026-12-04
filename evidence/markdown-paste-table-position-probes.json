@@ -1,0 +1,12 @@
+{
+  "first-cell": {
+    "initial": "| a | b |\n| - | - |\n| c | d |",
+    "clipboard": "| x | y |\n| - | - |\n| u | v |",
+    "source": "| a    | b    |\n| ---- | ---- |\n| x    | y    |"
+  },
+  "empty-cell": {
+    "initial": "| a | b |\n| - | - |\n| c |  |",
+    "clipboard": "| x | y |\n| - | - |\n| u | v |",
+    "source": "| a | b |\n| - | - |\n| c | x |"
+  }
+}

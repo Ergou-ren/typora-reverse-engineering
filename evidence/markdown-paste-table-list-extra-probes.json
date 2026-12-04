@@ -1,0 +1,22 @@
+{
+  "pure-table": {
+    "initial": "| a | b |\n| - | - |\n| c | d |",
+    "clipboard": "| x | y |\n| - | - |\n| u | v |",
+    "source": "| a    | b    |\n| ---- | ---- |\n| c    | d x  |"
+  },
+  "table-no-leading": {
+    "initial": "| a | b |\n| - | - |\n| c | d |",
+    "clipboard": "x | y\n- | -\nu | v",
+    "source": "| a    | b    |\n| ---- | ---- |\n| c    | dx   |"
+  },
+  "ordered-plain": {
+    "initial": "1. item",
+    "clipboard": "plain\n\npara",
+    "source": "1. item\n\n2. plain\n\n   para"
+  },
+  "ordered-list": {
+    "initial": "1. item",
+    "clipboard": "plain\n\n- one\n- two",
+    "source": "1. item\n2. plain\n\n   - one\n   - two"
+  }
+}

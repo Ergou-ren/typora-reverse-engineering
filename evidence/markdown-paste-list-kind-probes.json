@@ -1,0 +1,12 @@
+{
+  "task": {
+    "initial": "- [ ] item",
+    "clipboard": "plain\n\npara",
+    "source": "- [ ] item\n\n- plain\n\n  para"
+  },
+  "ordered": {
+    "initial": "1. item",
+    "clipboard": "plain\n\npara",
+    "source": "1. item\n\n2. plain\n\n   para"
+  }
+}

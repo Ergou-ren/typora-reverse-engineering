@@ -1,0 +1,17 @@
+{
+  "list-list": {
+    "initial": "- item",
+    "clipboard": "- one\n- two",
+    "source": "- item\n- one\n- two"
+  },
+  "quote-list": {
+    "initial": "> item",
+    "clipboard": "- one\n- two",
+    "source": "> item- one\n> - two"
+  },
+  "paragraph-list": {
+    "initial": "abc",
+    "clipboard": "- one\n- two",
+    "source": "abc- one\n- two"
+  }
+}
