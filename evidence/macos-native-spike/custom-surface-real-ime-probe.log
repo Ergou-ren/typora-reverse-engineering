@@ -1,0 +1,76 @@
+custom-real-ime-listener=ready
+state-state visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=0 active=0 direction=none transactions=0 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text"
+state-event=custom-visual-damage utf8:0 before-end:0 after-end:59
+state-event=custom-applied-damage mode:narrow utf16:0-0
+state-state visual="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=33 active=33 direction=none transactions=0 marked="" accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text"
+state-event=custom-mouse-down point=57.0,59.0 index=31
+state-event=custom-visual-damage utf8:31 before-end:35 after-end:39
+state-event=custom-applied-damage mode:narrow utf16:31-35
+state-state visual="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=33 active=33 direction=none transactions=0 marked="zh" accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text"
+state-event=custom-set-marked value="z" replacement=9223372036854775807,0
+state-event=custom-begin-marked 33-33
+state-event=custom-set-marked value="zh" replacement=9223372036854775807,0
+state-state visual="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text" anchor=34 active=34 direction=none transactions=1 marked="" accessibility="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text"
+state-event=custom-insert value="中"
+state-event=custom-commit-marked 33-33 replacement="中"
+state-event=custom-visual-damage utf8:33 before-end:33 after-end:36
+state-event=custom-applied-damage mode:narrow utf16:33-33
+state-state visual="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text" anchor=54 active=54 direction=none transactions=1 marked="" accessibility="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text"
+state-event=custom-visual-damage utf8:31 before-end:42 after-end:38
+state-event=custom-applied-damage mode:narrow utf16:31-40
+state-state visual="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text" anchor=54 active=54 direction=none transactions=1 marked="zh" accessibility="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text"
+state-event=custom-set-marked value="z" replacement=9223372036854775807,0
+state-event=custom-begin-marked 66-66
+state-event=custom-set-marked value="zh" replacement=9223372036854775807,0
+state-state visual="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text" anchor=54 active=54 direction=none transactions=1 marked="" accessibility="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text"
+state-event=custom-set-marked value="" replacement=9223372036854775807,0
+state-event=custom-cancel-marked 66-66
+state-state visual="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text1" canonical="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text1" anchor=55 active=55 direction=none transactions=2 marked="" accessibility="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text1"
+state-event=custom-insert value="1"
+state-event=custom-edit 66-66 replacement="1" inverse=66-67:""
+state-event=custom-visual-damage utf8:62 before-end:62 after-end:63
+state-event=custom-applied-damage mode:narrow utf16:54-54
+state-state visual="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text1" canonical="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text1" anchor=55 active=54 direction=backward transactions=2 marked="" accessibility="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text1"
+state-event=custom-applied-damage mode:no-content-change utf16:0-55
+state-state visual="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text1" canonical="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text1" anchor=33 active=33 direction=none transactions=2 marked="" accessibility="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text1"
+state-event=custom-mouse-down point=57.0,59.0 index=31
+state-event=custom-visual-damage utf8:31 before-end:38 after-end:42
+state-event=custom-applied-damage mode:narrow utf16:31-36
+state-state visual="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text1" canonical="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text1" anchor=33 active=34 direction=forward-mouse transactions=2 marked="" accessibility="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text1"
+state-event=custom-mouse-drag point=58.0,59.0 index=31 direction=backward-mouse
+state-event=custom-mouse-drag point=60.0,59.0 index=31 direction=backward-mouse
+state-event=custom-mouse-drag point=61.0,59.0 index=32 direction=backward-mouse
+state-event=custom-mouse-drag point=62.0,59.0 index=32 direction=backward-mouse
+state-event=custom-mouse-drag point=65.0,59.0 index=32 direction=backward-mouse
+state-event=custom-mouse-drag point=67.0,59.0 index=32 direction=backward-mouse
+state-event=custom-mouse-drag point=70.0,59.0 index=33 direction=forward-mouse
+state-event=custom-mouse-drag point=71.0,59.0 index=33 direction=forward-mouse
+state-event=custom-mouse-drag point=74.0,59.0 index=33 direction=forward-mouse
+state-event=custom-mouse-drag point=75.0,59.0 index=33 direction=forward-mouse
+state-event=custom-mouse-drag point=78.0,59.0 index=33 direction=forward-mouse
+state-event=custom-mouse-drag point=79.0,59.0 index=33 direction=forward-mouse
+state-event=custom-mouse-drag point=82.0,59.0 index=34 direction=forward-mouse
+state-event=custom-mouse-drag point=83.0,59.0 index=34 direction=forward-mouse
+state-event=custom-mouse-drag point=86.0,59.0 index=34 direction=forward-mouse
+state-event=custom-mouse-drag point=87.0,59.0 index=34 direction=forward-mouse
+event=custom-mouse-drag point=88.0,59.0 index=34 direction=forward-mouse
+state-state visual="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text1" canonical="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text1" anchor=34 active=33 direction=backward-mouse transactions=2 marked="" accessibility="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text1"
+state-event=custom-mouse-down point=88.0,59.0 index=34
+state-event=custom-applied-damage mode:no-content-change utf16:0-59
+state-event=custom-mouse-drag point=87.0,59.0 index=34 direction=forward-mouse
+state-event=custom-mouse-drag point=85.0,59.0 index=34 direction=forward-mouse
+state-event=custom-mouse-drag point=84.0,59.0 index=34 direction=forward-mouse
+state-event=custom-mouse-drag point=82.0,59.0 index=34 direction=forward-mouse
+state-event=custom-mouse-drag point=80.0,59.0 index=33 direction=backward-mouse
+state-event=custom-mouse-drag point=78.0,59.0 index=33 direction=backward-mouse
+state-state visual="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text1" canonical="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text1" anchor=34 active=31 direction=backward-mouse transactions=2 marked="" accessibility="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text1"
+state-event=custom-mouse-drag point=76.0,59.0 index=33 direction=backward-mouse
+state-event=custom-mouse-drag point=74.0,59.0 index=33 direction=backward-mouse
+state-event=custom-mouse-drag point=71.0,59.0 index=33 direction=backward-mouse
+state-event=custom-mouse-drag point=70.0,59.0 index=33 direction=backward-mouse
+state-event=custom-mouse-drag point=67.0,59.0 index=32 direction=backward-mouse
+state-event=custom-mouse-drag point=66.0,59.0 index=32 direction=backward-mouse
+state-event=custom-mouse-drag point=63.0,59.0 index=32 direction=backward-mouse
+state-event=custom-mouse-drag point=62.0,59.0 index=32 direction=backward-mouse
+state-event=custom-mouse-drag point=59.0,59.0 index=31 direction=backward-mouse
+state-event=custom-mouse-drag point=57.0,59.0 index=31 direction=backward-mouse

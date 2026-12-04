@@ -30,6 +30,12 @@ if let probeIndex = CommandLine.arguments.firstIndex(of: "--ui-probe"), CommandL
 if let probeIndex = CommandLine.arguments.firstIndex(of: "--real-ime-probe"), CommandLine.arguments.indices.contains(probeIndex + 1) {
     delegate.realIMEProbePath = CommandLine.arguments[probeIndex + 1]
 }
+if let probeIndex = CommandLine.arguments.firstIndex(of: "--custom-ui-probe"), CommandLine.arguments.indices.contains(probeIndex + 1) {
+    delegate.customUIProbePath = CommandLine.arguments[probeIndex + 1]
+}
+if let probeIndex = CommandLine.arguments.firstIndex(of: "--custom-real-ime-probe"), CommandLine.arguments.indices.contains(probeIndex + 1) {
+    delegate.customRealIMEProbePath = CommandLine.arguments[probeIndex + 1]
+}
 application.delegate = delegate
 application.setActivationPolicy(.regular)
 application.run()

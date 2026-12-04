@@ -481,10 +481,19 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
     private var controller: EditorController?
     var uiProbePath: String?
     var realIMEProbePath: String?
+    var customUIProbePath: String?
+    var customRealIMEProbePath: String?
+    private var customSurface: CustomTextKitInputSurface?
+    private var customTimer: Timer?
+    private var lastCustomFingerprint = ""
     private var realIMEProbeTimer: Timer?
     private var lastRealIMEFingerprint = ""
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if customUIProbePath != nil || customRealIMEProbePath != nil {
+            startCustomSurfaceMode()
+            return
+        }
         do {
             let core = try CoreDocument(source: spikeInitialDocument)
             let controller = EditorController(core: core)
@@ -548,6 +557,128 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             alert.runModal()
             NSApp.terminate(nil)
         }
+    }
+
+    private func startCustomSurfaceMode() {
+        do {
+            let core = try CoreDocument(source: spikeInitialDocument)
+            let surface = CustomTextKitInputSurface(core: core, frame: NSRect(x:0,y:0,width:720,height:430))
+            customSurface = surface
+            let window = NSWindow(contentRect:NSRect(x:130,y:130,width:760,height:500),styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
+            window.title = "Custom TextKit input surface spike"
+            window.contentView = surface
+            window.makeKeyAndOrderFront(nil)
+            self.window = window
+            NSApp.activate(ignoringOtherApps:true)
+            window.makeFirstResponder(surface)
+            if let path=customUIProbePath {
+                try? FileManager.default.removeItem(atPath:path)
+                runCustomAutomatedProbe(surface:surface,path:path)
+            }
+            if let path=customRealIMEProbePath {
+                try? FileManager.default.removeItem(atPath:path)
+                appendProbeLine("custom-real-ime-listener=ready",path:path)
+                customTimer=Timer.scheduledTimer(withTimeInterval:0.25,repeats:true){[weak self]_ in self?.writeCustomSnapshot()}
+            }
+        } catch { NSApp.terminate(nil) }
+    }
+    private func writeCustomLine(_ line:String,path:String){appendProbeLine(line,path:path)}
+    private func writeCustomState(_ label:String,surface:CustomTextKitInputSurface,path:String){
+        let st=surface.probeState()
+        writeCustomLine("\(label)-state visual=\(st.visual.debugDescription) canonical=\(st.canonical.debugDescription) anchor=\(st.anchor) active=\(st.active) direction=\(st.direction) transactions=\(st.transactions) marked=\(st.marked.debugDescription) accessibility=\(((surface.accessibilityValue() as? String) ?? "").debugDescription)",path:path)
+        for e in surface.drainProbeEvents(){writeCustomLine("\(label)-event=\(e)",path:path)}
+    }
+    private func runCustomAutomatedProbe(surface:CustomTextKitInputSurface,path:String){
+        writeCustomState("initial",surface:surface,path:path)
+        if let boldRange = surface.probeState().visual.range(of:"bold") {
+            let visual = surface.probeState().visual
+            let boldStart = visual.utf16.distance(from:visual.utf16.startIndex,to:boldRange.lowerBound)
+            let boldEnd = boldStart + 4
+            func copyEvidence(_ label:String) {
+                surface.copy(nil)
+                let copied = NSPasteboard.general.string(forType:.string) ?? ""
+                writeCustomLine("\(label)-copy=\(copied.debugDescription) probe-copy=\((surface.probeCopySelection() ?? "").debugDescription) accessibility=\(((surface.accessibilityValue() as? String) ?? "").debugDescription)",path:path)
+            }
+            func restoreIfChanged(_ before:String) {
+                if surface.probeState().canonical != before { surface.undo() }
+                surface.probeSetCaret(0)
+            }
+
+            surface.probeSetSelection(anchor:boldStart,active:boldEnd,backward:false)
+            writeCustomState("full-strong-selection",surface:surface,path:path)
+            copyEvidence("full-strong")
+            var before = surface.probeState().canonical
+            surface.probeDeleteSelection()
+            writeCustomState("full-strong-delete",surface:surface,path:path)
+            restoreIfChanged(before)
+            writeCustomState("full-strong-delete-undo",surface:surface,path:path)
+
+            surface.probeSetSelection(anchor:boldStart + 1,active:boldEnd,backward:false)
+            writeCustomState("partial-end-strong-selection",surface:surface,path:path)
+            copyEvidence("partial-end-strong")
+            before = surface.probeState().canonical
+            surface.probeDeleteSelection()
+            writeCustomState("partial-end-strong-delete",surface:surface,path:path)
+            restoreIfChanged(before)
+            writeCustomState("partial-end-strong-delete-undo",surface:surface,path:path)
+
+            surface.probeSetSelection(anchor:max(0,boldStart - 2),active:min(visual.utf16.count,boldStart + 2),backward:false)
+            writeCustomState("cross-hidden-selection",surface:surface,path:path)
+            copyEvidence("cross-hidden")
+            before = surface.probeState().canonical
+            surface.probeDeleteSelection()
+            writeCustomState("cross-hidden-delete",surface:surface,path:path)
+            restoreIfChanged(before)
+            writeCustomState("cross-hidden-delete-undo",surface:surface,path:path)
+        }
+        surface.probeSetCaret(53)
+        surface.insertText("X",replacementRange:surface.selectedRange())
+        writeCustomState("insert",surface:surface,path:path)
+        surface.undo()
+        writeCustomState("undo",surface:surface,path:path)
+        if let bold=surface.probeState().visual.range(of:"bold") {
+            let loc=surface.probeState().visual.utf16.distance(from:surface.probeState().visual.utf16.startIndex,to:bold.lowerBound)+1
+            surface.probeSetCaret(loc)
+        }
+        if let bold=surface.probeState().visual.range(of:"bold") {
+            let loc=surface.probeState().visual.utf16.distance(from:surface.probeState().visual.utf16.startIndex,to:bold.lowerBound)+1
+            surface.probeSetCaret(loc)
+        }
+        writeCustomState("inside-strong",surface:surface,path:path)
+        surface.setMarkedText("z",selectedRange:surface.selectedRange(),replacementRange:surface.selectedRange())
+        surface.setMarkedText("zh",selectedRange:surface.selectedRange(),replacementRange:surface.markedRange())
+        writeCustomState("marked",surface:surface,path:path)
+        surface.insertText("中",replacementRange:surface.markedRange())
+        writeCustomState("commit",surface:surface,path:path)
+        surface.setMarkedText("x",selectedRange:surface.selectedRange(),replacementRange:surface.selectedRange())
+        surface.setMarkedText("",selectedRange:surface.selectedRange(),replacementRange:surface.markedRange())
+        surface.insertText("1",replacementRange:surface.selectedRange())
+        writeCustomState("cancel-post-input",surface:surface,path:path)
+        if let emoji = surface.probeState().visual.range(of:"😄") {
+            let visual = surface.probeState().visual
+            let emojiEnd = visual.utf16.distance(from:visual.utf16.startIndex,to:emoji.upperBound)
+            surface.probeSetCaret(emojiEnd)
+            writeCustomState("emoji-adjacent-caret",surface:surface,path:path)
+            surface.setMarkedText("z",selectedRange:surface.selectedRange(),replacementRange:surface.selectedRange())
+            surface.setMarkedText("zh",selectedRange:surface.selectedRange(),replacementRange:surface.markedRange())
+            writeCustomState("emoji-adjacent-marked",surface:surface,path:path)
+            surface.insertText("中",replacementRange:surface.markedRange())
+            writeCustomState("emoji-adjacent-commit",surface:surface,path:path)
+        }
+        surface.probeSetCaret(20)
+        surface.probeExtendSelection(18,backward:true)
+        writeCustomState("backward-selection",surface:surface,path:path)
+        writeCustomLine("backward-copy=\((surface.probeCopySelection() ?? "").debugDescription)",path:path)
+        surface.probeDeleteSelection()
+        writeCustomState("delete-selection",surface:surface,path:path)
+        writeCustomLine("ui-probe=DONE",path:path)
+        NSApp.terminate(nil)
+    }
+    private func writeCustomSnapshot(){
+        guard let path=customRealIMEProbePath,let surface=customSurface else{return}
+        let st=surface.probeState();let fp="\(st.visual)|\(st.canonical)|\(st.anchor)|\(st.active)|\(st.direction)|\(st.transactions)|\(st.marked)"
+        if fp != lastCustomFingerprint {lastCustomFingerprint=fp;writeCustomState("state",surface:surface,path:path)}
+        else {for e in surface.drainProbeEvents(){writeCustomLine("event=\(e)",path:path)}}
     }
 
     private func appendProbeLine(_ line: String, path: String) {

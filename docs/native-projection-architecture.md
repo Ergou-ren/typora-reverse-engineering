@@ -143,7 +143,7 @@ Limitations:
 
 ### B. Custom TextKit/NSView input surface
 
-Evidence: `CustomTextKitInputSurface` compile-time/prototype probe in the command-line self-test. It owns projected `NSTextStorage`, draws through `NSLayoutManager`, and implements `NSTextInputClient` marked/commit callbacks explicitly.
+Evidence: `CustomTextKitInputSurface` now has automated and real-IME probes. It owns projected `NSTextStorage`, draws through `NSLayoutManager`, implements `NSTextInputClient` marked/commit callbacks explicitly, tracks selection direction/mouse hit-testing itself, applies narrow visual damage, and exposes basic copy/accessibility evidence. The detailed phase 17 decision record is `docs/custom-text-surface-spike.md`.
 
 Advantages:
 
@@ -155,12 +155,12 @@ Advantages:
 Limitations:
 
 - selection geometry, accessibility, scrolling, hit-testing, editing commands, undo integration, and pasteboard behavior must be implemented manually;
-- the prototype is intentionally not an editor and does not validate real user interaction;
+- the prototype is intentionally not an editor; although real IME and mouse/keyboard direction are now validated, marked-text rendering, multi-line selection geometry, scrolling, paste, and full accessibility remain incomplete;
 - correctness cost is high because many behaviors that `NSTextView` supplies must be recreated.
 
 ### Decision evidence
 
-Phase 16 decision: **C — hybrid**. Continue projected `NSTextView` for the next narrow core-editing spike, but treat custom TextKit/NSView as the required product-direction surface before broader editor features.
+Phase 16 decision was **C — hybrid**. Phase 17 sharpens the product-direction decision: **custom TextKit/NSView is now the preferred product-direction prototype**, while projected `NSTextView` remains a reference/regression comparison. Do not expand editor features until the custom surface blockers listed in `docs/custom-text-surface-spike.md` are addressed.
 
 Evidence supporting short-term `NSTextView` continuation:
 
