@@ -133,6 +133,82 @@ func runIntegrationSelfTest() throws {
     try expect(unionRanges == ["2..6", "8..11"], "Swift selection-union decode mismatch")
     try expect(membershipCount == 1, "Swift selection membership count mismatch")
 
+
+    let conversionText = "a中😄e\u{0301}\r\nx"
+    var utf8Boundaries: [Int] = [0]
+    var accumulatedUTF8 = 0
+    for scalar in conversionText.unicodeScalars {
+        accumulatedUTF8 += scalar.utf8.count
+        utf8Boundaries.append(accumulatedUTF8)
+    }
+    var sawWideUTF16Difference = false
+    for utf8Offset in utf8Boundaries {
+        let utf16Offset = CoreDocument.visualUTF16Offset(forUTF8Offset: utf8Offset, in: conversionText)
+        try expect(utf16Offset != nil, "UTF-8 to UTF-16 visual conversion failed")
+        let roundtrip = CoreDocument.visualUTF8Offset(forUTF16Offset: utf16Offset!, in: conversionText)
+        try expect(roundtrip == utf8Offset, "UTF-16 visual conversion roundtrip mismatch")
+        sawWideUTF16Difference = sawWideUTF16Difference || utf16Offset != utf8Offset
+    }
+    try expect(sawWideUTF16Difference, "conversion matrix did not cover non-ASCII width differences")
+    try expect(CoreDocument.visualUTF8Offset(forUTF16Offset: 3, in: "😄") == nil, "surrogate-interior UTF-16 offset unexpectedly accepted")
+
+    let shadowVisual = segmentedContainer.shadowProjectedText(caretUTF8Offset: nil)
+    let utf16Start = CoreDocument.visualUTF16Offset(forUTF8Offset: shadowEnvelopes[0].content_visual_start, in: shadowVisual)!
+    let utf16End = CoreDocument.visualUTF16Offset(forUTF8Offset: shadowEnvelopes[0].content_visual_end, in: shadowVisual)!
+    let utf8Start = CoreDocument.visualUTF8Offset(forUTF16Offset: utf16Start, in: shadowVisual)!
+    let utf8End = CoreDocument.visualUTF8Offset(forUTF16Offset: utf16End, in: shadowVisual)!
+    let convertedRecords = segmentedContainer.segmentedShadowSelection(visualStart: utf8Start, visualEnd: utf8End, caretUTF8Offset: nil)
+    let convertedUnion = convertedRecords.filter { $0.kind == selectionUnionKind }.map { "\($0.canonical_start)..\($0.canonical_end)" }
+    try expect(convertedUnion == unionRanges, "AppKit UTF-16 converted selection union mismatch")
+
+    let expandedEnvelope = segmentedContainer.shadowInlineConstructs(caretUTF8Offset: 4)[0]
+    let expandedRecords = segmentedContainer.segmentedShadowSelection(
+        visualStart: expandedEnvelope.content_visual_start,
+        visualEnd: expandedEnvelope.content_visual_end,
+        caretUTF8Offset: 4
+    )
+    try expect(expandedRecords.filter { $0.kind == selectionMembershipKind }.count == 1, "expanded selection membership mismatch")
+
+    let partialRecords = segmentedContainer.segmentedShadowSelection(
+        visualStart: shadowEnvelopes[0].content_visual_start,
+        visualEnd: shadowEnvelopes[0].content_visual_start + 1,
+        caretUTF8Offset: nil
+    )
+    try expect(partialRecords.count == 1 && partialRecords[0].canonical_start == 4 && partialRecords[0].canonical_end == 5, "partial inside-content adapter union mismatch")
+    let crossingStatus = segmentedContainer.segmentedShadowSelectionStatus(
+        visualStart: 1,
+        visualEnd: shadowEnvelopes[0].content_visual_start + 1,
+        caretUTF8Offset: nil
+    )
+    try expect(crossingStatus == -5, "crossing hidden ownership was not fail-closed in adapter")
+
+    let deleteRanges: [(start: Int, end: Int)] = [(2, 6), (8, 11)]
+    let deleteInverses = try segmentedContainer.applySegmentedDelete(ranges: deleteRanges)
+    try expect(segmentedContainer.serialize() == "> > ", "segmented deletion swallowed container markers or softbreak contract mismatch")
+    try segmentedContainer.undoSegmentedDelete(inverses: deleteInverses)
+    try expect(segmentedContainer.serialize() == "> **a\n> b**", "segmented undo inverse byte restoration mismatch")
+
+    let unicodeContainer = try CoreDocument(source: "> **中文\n> 粗体**")
+    let unicodeEnvelope = unicodeContainer.shadowInlineConstructs(caretUTF8Offset: nil)[0]
+    let unicodeVisual = unicodeContainer.shadowProjectedText(caretUTF8Offset: nil)
+    let unicodeStart16 = CoreDocument.visualUTF16Offset(forUTF8Offset: unicodeEnvelope.content_visual_start, in: unicodeVisual)!
+    let unicodeEnd16 = CoreDocument.visualUTF16Offset(forUTF8Offset: unicodeEnvelope.content_visual_end, in: unicodeVisual)!
+    let unicodeStart8 = CoreDocument.visualUTF8Offset(forUTF16Offset: unicodeStart16, in: unicodeVisual)!
+    let unicodeEnd8 = CoreDocument.visualUTF8Offset(forUTF16Offset: unicodeEnd16, in: unicodeVisual)!
+    let unicodeUnion = unicodeContainer.segmentedShadowSelection(visualStart: unicodeStart8, visualEnd: unicodeEnd8, caretUTF8Offset: nil)
+        .filter { $0.kind == selectionUnionKind }
+        .map { "\($0.canonical_start)..\($0.canonical_end)" }
+    try expect(unicodeUnion == ["2..11", "13..21"], "Unicode container adapter union mismatch")
+
+    let crlfContainer = try CoreDocument(source: "> **a\r\n> b**")
+    let crlfEnvelope = crlfContainer.shadowInlineConstructs(caretUTF8Offset: nil)[0]
+    let crlfUnion = crlfContainer.segmentedShadowSelection(
+        visualStart: crlfEnvelope.content_visual_start,
+        visualEnd: crlfEnvelope.content_visual_end,
+        caretUTF8Offset: nil
+    ).filter { $0.kind == selectionUnionKind }.map { "\($0.canonical_start)..\($0.canonical_end)" }
+    try expect(crlfUnion == ["2..7", "9..12"], "CRLF container adapter union mismatch")
+
     let idleSpans = core.projectionSpans(caretUTF8Offset: nil)
     let openIdle = idleSpans.first { $0.role == 1 }
     let content = idleSpans.first { $0.role == 2 }

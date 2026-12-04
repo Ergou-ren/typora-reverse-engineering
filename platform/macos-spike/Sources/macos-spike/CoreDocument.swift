@@ -81,6 +81,43 @@ final class CoreDocument {
     }
 
 
+    func shadowProjectedText(caretUTF8Offset: Int?) -> String {
+        var output = CoreByteBuffer(ptr: nil, len: 0, capacity: 0)
+        let status = typora_core_document_shadow_projected_text(pointer, caretUTF8Offset ?? -1, &output)
+        precondition(status == 1, "shadow projected text failed")
+        defer { typora_core_byte_buffer_free(output) }
+        guard let ptr = output.ptr, output.len > 0 else { return "" }
+        return String(decoding: UnsafeBufferPointer(start: ptr, count: output.len), as: UTF8.self)
+    }
+
+    static func visualUTF8Offset(forUTF16Offset target: Int, in text: String) -> Int? {
+        var utf16 = 0
+        var utf8 = 0
+        if target == 0 { return 0 }
+        for scalar in text.unicodeScalars {
+            if utf16 == target { return utf8 }
+            utf16 += scalar.utf16.count
+            utf8 += scalar.utf8.count
+            if utf16 == target { return utf8 }
+            if utf16 > target { return nil }
+        }
+        return target == utf16 ? utf8 : nil
+    }
+
+    static func visualUTF16Offset(forUTF8Offset target: Int, in text: String) -> Int? {
+        var utf16 = 0
+        var utf8 = 0
+        if target == 0 { return 0 }
+        for scalar in text.unicodeScalars {
+            if utf8 == target { return utf16 }
+            utf16 += scalar.utf16.count
+            utf8 += scalar.utf8.count
+            if utf8 == target { return utf16 }
+            if utf8 > target { return nil }
+        }
+        return target == utf8 ? utf16 : nil
+    }
+
     func canonicalRange(forVisualStart visualStart: Int, visualEnd: Int, caretUTF8Offset: Int?) throws -> (start: Int, end: Int) {
         var start = 0
         var end = 0
@@ -129,6 +166,24 @@ final class CoreDocument {
         return output
     }
 
+    func applySegmentedDelete(ranges: [(start: Int, end: Int)]) throws -> [CoreEditInverse] {
+        let ordered = ranges.sorted { $0.start < $1.start }
+        for pair in zip(ordered, ordered.dropFirst()) {
+            guard pair.0.end <= pair.1.start else { throw CoreDocumentError.ffiFailure(-2) }
+        }
+        var inverses: [CoreEditInverse] = []
+        for range in ordered.reversed() {
+            inverses.append(try applyEdit(start: range.start, end: range.end, replacement: ""))
+        }
+        return inverses
+    }
+
+    func undoSegmentedDelete(inverses: [CoreEditInverse]) throws {
+        for inverse in inverses.reversed() {
+            _ = try applyEdit(start: inverse.start, end: inverse.end, replacement: inverse.replacement)
+        }
+    }
+
     func abiVersion() -> Int32 {
         typora_core_abi_version()
     }
@@ -167,9 +222,13 @@ final class CoreDocument {
         return Array(ranges.prefix(Int(written)))
     }
 
+    func segmentedShadowSelectionStatus(visualStart: Int, visualEnd: Int, caretUTF8Offset: Int?) -> Int32 {
+        typora_core_document_segmented_shadow_selection_count(pointer, caretUTF8Offset ?? -1, visualStart, visualEnd)
+    }
+
     func segmentedShadowSelection(visualStart: Int, visualEnd: Int, caretUTF8Offset: Int?) -> [CoreSegmentedRange] {
         let caret = caretUTF8Offset ?? -1
-        let count = typora_core_document_segmented_shadow_selection_count(pointer, caret, visualStart, visualEnd)
+        let count = segmentedShadowSelectionStatus(visualStart: visualStart, visualEnd: visualEnd, caretUTF8Offset: caretUTF8Offset)
         guard count > 0 else { return [] }
         var ranges = Array(repeating: CoreSegmentedRange(construct_index: 0, kind: 0, canonical_start: 0, canonical_end: 0), count: Int(count))
         let written = typora_core_document_segmented_shadow_selection_write(pointer, caret, visualStart, visualEnd, &ranges, Int(count))

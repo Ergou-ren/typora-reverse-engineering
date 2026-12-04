@@ -4929,3 +4929,22 @@ pub unsafe extern "C" fn typora_core_document_segmented_shadow_selection_write(
     }
     records.len() as i32
 }
+
+/// Returns explicit-shadow projected visual text for adapter conversion
+/// harnesses. Production projected-text APIs remain unchanged.
+///
+/// # Safety
+/// `document` must be valid and `out` must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_shadow_projected_text(
+    document: *const Document,
+    caret_offset: isize,
+    out: *mut CoreByteBuffer,
+) -> i32 {
+    if document.is_null() || out.is_null() {
+        return 0;
+    }
+    let projection = project_document_explicit_shadow(&*document, caret_from_ffi(caret_offset));
+    *out = CoreByteBuffer::from_vec(projection.visual_text.into_bytes());
+    1
+}

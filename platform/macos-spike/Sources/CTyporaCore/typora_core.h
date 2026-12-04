@@ -120,6 +120,7 @@ int32_t typora_core_document_delete(
     CoreByteBuffer *inverse_replacement
 );
 int32_t typora_core_document_projected_text(const void *document, intptr_t caret_offset, CoreByteBuffer *out);
+int32_t typora_core_document_shadow_projected_text(const void *document, intptr_t caret_offset, CoreByteBuffer *out);
 int32_t typora_core_document_visual_offset_for_canonical(
     const void *document,
     intptr_t caret_offset,

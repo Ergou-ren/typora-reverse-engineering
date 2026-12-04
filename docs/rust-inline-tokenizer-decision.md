@@ -491,3 +491,11 @@ Error contract: invalid visual ranges return `-2`; crossing hidden/construct own
 Machine matrix covers quote, nested quote, list continuation, lazy quote, CRLF, Unicode content, idle and expanded caret states, exact full logical-content selection, partial inside-content selection, crossing fail-closed, invalid visual range, capacity-no-partial-write, and inverse byte-exact restore. Full inverse roundtrip uses the FFI-returned disjoint ranges with descending deletion and reverse-order inverse application. Production projection and production sidecar behavior remain unchanged/zero.
 
 The exact construct-content selection vs literal visible selection ambiguity remains an activation blocker. The shadow contract uses exact-range semantics; product activation still needs gesture/mode provenance or an explicit intentional-deviation decision.
+
+## Phase 72 AppKit adapter selection conversion and deletion integration shadow gate
+
+The Swift/AppKit adapter harness now combines visual-coordinate conversion with the selection-union FFI. Shadow projected visual text is exposed only through a migration harness FFI. Adapter conversion treats visual offsets as Unicode scalar boundaries: UTF-8 visual byte offsets roundtrip through UTF-16 for CJK, emoji, combining marks, and CRLF; surrogate-interior UTF-16 offsets are rejected rather than split.
+
+Swift evidence covers idle and expanded caret states, exact full logical-content ownership, partial inside-content ownership, crossing fail-closed `-5`, container marker preservation, phase68 softbreak deletion semantics, Unicode and CRLF container matrix rows. Segmented deletion is applied descending and inverse edits are applied in reverse order; `> **a\n> b**` deletes to `> > ` and restores byte-exactly.
+
+This is not surface activation. Production projection, production sidecar counts, and user-visible custom-surface behavior are unchanged. The adapter harness verifies canonical inverse bytes but does not yet package segmented inverse lists into native `UndoManager` selection snapshot operations. Activation requires that integration plus an explicit selection-restoration fallback contract.

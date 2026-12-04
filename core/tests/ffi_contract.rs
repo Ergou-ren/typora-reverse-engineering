@@ -18,7 +18,7 @@ use typora_core::{
     typora_core_document_segmented_shadow_range_write,
     typora_core_document_segmented_shadow_selection_count,
     typora_core_document_segmented_shadow_selection_write,
-    typora_core_document_shadow_projection_span_count,
+    typora_core_document_shadow_projected_text, typora_core_document_shadow_projection_span_count,
     typora_core_document_shadow_projection_write,
 };
 
@@ -464,6 +464,28 @@ fn selection_records(
             count
         );
         records
+    }
+}
+
+#[test]
+fn ffi_shadow_projected_text_is_harness_only() {
+    unsafe {
+        let source = "> **a\n> b**";
+        let document = typora_core_document_new(source.as_ptr(), source.len());
+        let mut buffer = CoreByteBuffer {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+            capacity: 0,
+        };
+        assert_eq!(
+            typora_core_document_shadow_projected_text(document, -1, &mut buffer),
+            1
+        );
+        let bytes = std::slice::from_raw_parts(buffer.ptr, buffer.len);
+        assert_eq!(std::str::from_utf8(bytes).unwrap(), "> a\n> b");
+        typora_core_byte_buffer_free(buffer);
+        assert_eq!(typora_core_document_inline_construct_count(document, -1), 0);
+        typora_core_document_free(document);
     }
 }
 
