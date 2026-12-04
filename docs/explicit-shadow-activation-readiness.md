@@ -178,3 +178,7 @@ Dedicated shadow evidence now distinguishes exact-representable restoration, nea
 ## Phase81 update — detailed error taxonomy
 
 Shadow-only v2 APIs now distinguish invalid visual range, capacity, hidden ownership, non-exact structural intersection, non-spanning planner input, unsupported/no construct, mixed nested containers, and reserved stale snapshot/version. Legacy `-2/-4/-5/-6` behavior remains frozen. This reduces the `-6` ambiguity for future harnesses but does not activate production paths; parallel arrays remain non-atomic and no snapshot handle/version exists.
+
+## Phase82 update — snapshot lease prototype
+
+Shadow-only snapshot leases now prototype atomic revision/caret-state consistency and stale `-110` invalidation across delete, replace, paste-flavored replacement, undo, and redo mutations. This is evidence toward atomic snapshot design only. Activation remains blocked because the lease is a raw borrowing FFI contract rather than a production-safe resource abstraction, real surface rendering/provenance/paste integration is unresolved, mixed containers lack tree planning, and resolver/rendering oracle gaps remain.

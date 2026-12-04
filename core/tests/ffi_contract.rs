@@ -32,6 +32,13 @@ use typora_core::{
     typora_core_document_shadow_projected_text, typora_core_document_shadow_projection_span_count,
     typora_core_document_shadow_projection_write,
 };
+use typora_core::{
+    typora_core_shadow_snapshot_acquire, typora_core_shadow_snapshot_inline_construct_count,
+    typora_core_shadow_snapshot_projection_span_count, typora_core_shadow_snapshot_release,
+    typora_core_shadow_snapshot_segmented_range_count,
+    typora_core_shadow_snapshot_selection_status_v2,
+    typora_core_shadow_snapshot_selection_write_v2, CORE_SHADOW_ERROR_STALE_SNAPSHOT_VERSION,
+};
 
 unsafe fn serialized(document: *const typora_core::Document) -> String {
     let mut buffer = CoreByteBuffer {
@@ -1116,6 +1123,103 @@ fn ffi_shadow_error_taxonomy_v2_matrix() {
         );
         assert!(legacy > 0);
         assert_eq!(legacy, detailed);
+        typora_core_document_free(document);
+    }
+}
+
+#[test]
+fn ffi_shadow_snapshot_lease_stale_and_capacity_matrix() {
+    unsafe {
+        let source = "> **a\n> b**";
+        let document = typora_core_document_new(source.as_ptr(), source.len());
+        assert!(!document.is_null());
+        let snapshot = typora_core_shadow_snapshot_acquire(document, -1);
+        assert!(!snapshot.is_null());
+        let envelope = shadow_envelope(document, -1);
+        let selection_status = typora_core_shadow_snapshot_selection_status_v2(
+            snapshot,
+            envelope.content_visual_start,
+            envelope.content_visual_end,
+        );
+        assert!(selection_status > 0);
+        assert_eq!(
+            selection_status as usize as i32,
+            typora_core_document_segmented_shadow_selection_status_v2(
+                document,
+                -1,
+                envelope.content_visual_start,
+                envelope.content_visual_end,
+            ),
+            "snapshot selection consistency differs from same-caret direct query"
+        );
+        assert!(typora_core_shadow_snapshot_projection_span_count(snapshot) > 0);
+        assert!(typora_core_shadow_snapshot_inline_construct_count(snapshot) > 0);
+        assert!(typora_core_shadow_snapshot_segmented_range_count(snapshot) > 0);
+
+        let mut sentinel = CoreSegmentedRange {
+            construct_index: 99,
+            kind: 99,
+            canonical_start: 99,
+            canonical_end: 99,
+        };
+        let mut out = [sentinel];
+        assert_eq!(
+            typora_core_shadow_snapshot_selection_write_v2(
+                snapshot,
+                envelope.content_visual_start,
+                envelope.content_visual_end,
+                out.as_mut_ptr(),
+                0,
+            ),
+            CORE_SHADOW_ERROR_CAPACITY
+        );
+        assert_eq!(out[0], sentinel);
+        sentinel.canonical_end = 100;
+        out[0].canonical_end = 100;
+
+        let insertion = "x";
+        let mut inverse_start = 0;
+        let mut inverse_end = 0;
+        let mut inverse = CoreByteBuffer {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+            capacity: 0,
+        };
+        assert_eq!(
+            typora_core_document_insert(
+                document,
+                source.len(),
+                insertion.as_ptr(),
+                insertion.len(),
+                &mut inverse_start,
+                &mut inverse_end,
+                &mut inverse,
+            ),
+            1
+        );
+        typora_core_byte_buffer_free(inverse);
+
+        for status in [
+            typora_core_shadow_snapshot_projection_span_count(snapshot),
+            typora_core_shadow_snapshot_inline_construct_count(snapshot),
+            typora_core_shadow_snapshot_segmented_range_count(snapshot),
+            typora_core_shadow_snapshot_selection_status_v2(
+                snapshot,
+                envelope.content_visual_start,
+                envelope.content_visual_end,
+            ),
+            typora_core_shadow_snapshot_selection_write_v2(
+                snapshot,
+                envelope.content_visual_start,
+                envelope.content_visual_end,
+                out.as_mut_ptr(),
+                1,
+            ),
+        ] {
+            assert_eq!(status, CORE_SHADOW_ERROR_STALE_SNAPSHOT_VERSION);
+        }
+        assert_eq!(out[0], sentinel, "stale snapshot wrote output");
+        typora_core_shadow_snapshot_release(snapshot);
         typora_core_document_free(document);
     }
 }

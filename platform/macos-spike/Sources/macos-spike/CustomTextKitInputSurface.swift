@@ -972,6 +972,31 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return (records.filter { $0.kind == 5 }.map { ($0.canonical_start, $0.canonical_end) }, false, ordinaryStatus)
     }
 
+    func probeAcquireShadowSnapshot() -> UnsafeMutableRawPointer? {
+        core.acquireShadowSnapshot(caretUTF8Offset: nil)
+    }
+
+    func probeReleaseShadowSnapshot(_ snapshot: UnsafeMutableRawPointer?) {
+        core.releaseShadowSnapshot(snapshot)
+    }
+
+    func probeShadowSnapshotSelectionRange() -> (start: Int, end: Int)? {
+        segmentedProbeVisualRange(partial: false)
+    }
+
+    func probeShadowSnapshotCounts(_ snapshot: UnsafeMutableRawPointer?, visualRange: (start: Int, end: Int)? = nil) -> (spans: Int32, constructs: Int32, segmented: Int32, selection: Int32) {
+        let range = visualRange ?? segmentedProbeVisualRange(partial: false)
+        let selection = range.map {
+            core.shadowSnapshotSelectionStatusV2(snapshot, visualStart: $0.start, visualEnd: $0.end)
+        } ?? 0
+        return (
+            core.shadowSnapshotProjectionSpanCount(snapshot),
+            core.shadowSnapshotInlineConstructCount(snapshot),
+            core.shadowSnapshotSegmentedRangeCount(snapshot),
+            selection
+        )
+    }
+
     func probeSegmentedSelectionStatus(partialLength: Int) -> Int32 {
         guard let range = segmentedProbeVisualRange(partial: true, partialLength: partialLength) else { return 0 }
         return core.segmentedShadowSelectionStatus(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: nil)

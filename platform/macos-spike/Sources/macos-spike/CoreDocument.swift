@@ -240,6 +240,30 @@ final class CoreDocument {
         typora_core_document_segmented_shadow_structural_delete_count(pointer, caretUTF8Offset ?? -1, visualStart, visualEnd)
     }
 
+    func acquireShadowSnapshot(caretUTF8Offset: Int?) -> UnsafeMutableRawPointer? {
+        typora_core_shadow_snapshot_acquire(pointer, caretUTF8Offset ?? -1)
+    }
+
+    func releaseShadowSnapshot(_ snapshot: UnsafeMutableRawPointer?) {
+        typora_core_shadow_snapshot_release(snapshot)
+    }
+
+    func shadowSnapshotProjectionSpanCount(_ snapshot: UnsafeMutableRawPointer?) -> Int32 {
+        typora_core_shadow_snapshot_projection_span_count(snapshot)
+    }
+
+    func shadowSnapshotInlineConstructCount(_ snapshot: UnsafeMutableRawPointer?) -> Int32 {
+        typora_core_shadow_snapshot_inline_construct_count(snapshot)
+    }
+
+    func shadowSnapshotSegmentedRangeCount(_ snapshot: UnsafeMutableRawPointer?) -> Int32 {
+        typora_core_shadow_snapshot_segmented_range_count(snapshot)
+    }
+
+    func shadowSnapshotSelectionStatusV2(_ snapshot: UnsafeMutableRawPointer?, visualStart: Int, visualEnd: Int) -> Int32 {
+        typora_core_shadow_snapshot_selection_status_v2(snapshot, visualStart, visualEnd)
+    }
+
     func segmentedShadowSelectionStatusV2(visualStart: Int, visualEnd: Int, caretUTF8Offset: Int?) -> Int32 {
         typora_core_document_segmented_shadow_selection_status_v2(pointer, caretUTF8Offset ?? -1, visualStart, visualEnd)
     }

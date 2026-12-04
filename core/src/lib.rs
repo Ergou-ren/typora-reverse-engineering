@@ -59,6 +59,7 @@ pub struct Document {
     blocks: Vec<Block>,
     containers: Vec<ContainerBlock>,
     scan_lines: Vec<ScanLine>,
+    revision: u64,
 }
 
 impl Document {
@@ -1144,6 +1145,7 @@ pub fn parse_document(source: &str) -> Document {
         blocks: scanned.blocks,
         containers: scanned.containers,
         scan_lines,
+        revision: 0,
     }
 }
 
@@ -1241,7 +1243,10 @@ pub fn apply_edit(document: &mut Document, edit: &Edit) -> Result<EditTransactio
     let removed = source_before[edit.start..edit.end].to_string();
     let mut source_after = source_before.clone();
     source_after.replace_range(edit.start..edit.end, &edit.replacement);
-    *document = parse_document(&source_after);
+    let next_revision = document.revision.wrapping_add(1);
+    let mut reparsed = parse_document(&source_after);
+    reparsed.revision = next_revision;
+    *document = reparsed;
 
     Ok(EditTransaction {
         inverse: Edit {
@@ -4753,6 +4758,10 @@ fn caret_from_ffi(caret_offset: isize) -> Option<usize> {
     }
 }
 
+fn caret_to_ffi(caret: Option<usize>) -> isize {
+    caret.map_or(-1, |offset| offset as isize)
+}
+
 /// Returns the projected visual text for a caret state. The visual text is derived from
 /// canonical source and omits currently hidden syntax spans.
 ///
@@ -5232,6 +5241,224 @@ pub unsafe extern "C" fn typora_core_document_segmented_shadow_structural_delete
         std::ptr::copy_nonoverlapping(records.as_ptr(), out, records.len());
     }
     records.len() as i32
+}
+
+/// Opaque explicit-shadow snapshot lease. The snapshot borrows the document and
+/// records the document revision/caret state at acquire time. It is shadow-only,
+/// host-process-only, non-persisted, not thread-safe, and must be released before
+/// the document is freed. Any document mutation makes the lease stale; using a
+/// released snapshot pointer is a client contract violation.
+pub struct CoreShadowSnapshot {
+    document: *const Document,
+    revision: u64,
+    caret: Option<usize>,
+}
+
+unsafe fn shadow_snapshot_document<'a>(
+    snapshot: *const CoreShadowSnapshot,
+) -> Result<&'a Document, i32> {
+    if snapshot.is_null() {
+        return Err(0);
+    }
+    let snapshot_ref = &*snapshot;
+    if snapshot_ref.document.is_null() {
+        return Err(CORE_SHADOW_ERROR_STALE_SNAPSHOT_VERSION);
+    }
+    let document = &*snapshot_ref.document;
+    if document.revision != snapshot_ref.revision {
+        return Err(CORE_SHADOW_ERROR_STALE_SNAPSHOT_VERSION);
+    }
+    Ok(document)
+}
+
+unsafe fn shadow_snapshot_caret(snapshot: *const CoreShadowSnapshot) -> isize {
+    if snapshot.is_null() {
+        return -1;
+    }
+    caret_to_ffi((*snapshot).caret)
+}
+
+/// Acquires a shadow-only snapshot lease for one document revision and caret state.
+/// Returns null for invalid input. The caller must release it exactly once with
+/// typora_core_shadow_snapshot_release and must not use it after release or after
+/// the document is freed.
+///
+/// # Safety
+/// `document` must remain valid and serialized on one thread until release.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_shadow_snapshot_acquire(
+    document: *const Document,
+    caret_offset: isize,
+) -> *mut CoreShadowSnapshot {
+    if document.is_null() {
+        return std::ptr::null_mut();
+    }
+    Box::into_raw(Box::new(CoreShadowSnapshot {
+        document,
+        revision: (*document).revision,
+        caret: caret_from_ffi(caret_offset),
+    }))
+}
+
+/// Releases a shadow snapshot lease. Using the pointer after this call is forbidden.
+///
+/// # Safety
+/// `snapshot` must be a live pointer returned by acquire and not previously released.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_shadow_snapshot_release(snapshot: *mut CoreShadowSnapshot) {
+    if !snapshot.is_null() {
+        drop(Box::from_raw(snapshot));
+    }
+}
+
+macro_rules! snapshot_query {
+    ($name:ident, $legacy:ident, $snapshot:ident, $($arg:expr),*) => {{
+        let caret = shadow_snapshot_caret($snapshot);
+        match shadow_snapshot_document($snapshot) {
+            Ok(document) => {
+                let result = $legacy(document as *const Document, caret, $($arg),*);
+                result as i32
+            }
+            Err(error) => error,
+        }
+    }};
+}
+
+/// Returns projection span count for a live snapshot or `-110` when stale.
+/// # Safety
+/// Snapshot/document lifetime and single-threaded lease contract must be upheld.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_shadow_snapshot_projection_span_count(
+    snapshot: *const CoreShadowSnapshot,
+) -> i32 {
+    snapshot_query!(
+        typora_core_shadow_snapshot_projection_span_count,
+        typora_core_document_shadow_projection_span_count,
+        snapshot,
+    )
+}
+
+/// Writes projection spans for a live snapshot. Capacity failure returns -4 and stale returns -110.
+/// # Safety
+/// `out` must be writable for capacity records; lease contract must be upheld.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_shadow_snapshot_projection_write(
+    snapshot: *const CoreShadowSnapshot,
+    out: *mut CoreSyntaxSpan,
+    capacity: usize,
+) -> i32 {
+    snapshot_query!(
+        typora_core_shadow_snapshot_projection_write,
+        typora_core_document_shadow_projection_write,
+        snapshot,
+        out,
+        capacity
+    )
+}
+
+/// Returns inline construct count for a live snapshot or `-110` when stale.
+/// # Safety
+/// Lease contract must be upheld.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_shadow_snapshot_inline_construct_count(
+    snapshot: *const CoreShadowSnapshot,
+) -> i32 {
+    snapshot_query!(
+        typora_core_shadow_snapshot_inline_construct_count,
+        typora_core_document_inline_construct_shadow_count,
+        snapshot,
+    )
+}
+
+/// Writes inline construct envelopes for a live snapshot.
+/// # Safety
+/// `out` must be writable for capacity records; lease contract must be upheld.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_shadow_snapshot_inline_construct_write(
+    snapshot: *const CoreShadowSnapshot,
+    out: *mut CoreInlineConstruct,
+    capacity: usize,
+) -> i32 {
+    snapshot_query!(
+        typora_core_shadow_snapshot_inline_construct_write,
+        typora_core_document_inline_construct_shadow_write,
+        snapshot,
+        out,
+        capacity
+    )
+}
+
+/// Returns segmented range count for a live snapshot or `-110` when stale.
+/// # Safety
+/// Lease contract must be upheld.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_shadow_snapshot_segmented_range_count(
+    snapshot: *const CoreShadowSnapshot,
+) -> i32 {
+    snapshot_query!(
+        typora_core_shadow_snapshot_segmented_range_count,
+        typora_core_document_segmented_shadow_range_count,
+        snapshot,
+    )
+}
+
+/// Writes segmented ownership ranges for a live snapshot.
+/// # Safety
+/// `out` must be writable for capacity records; lease contract must be upheld.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_shadow_snapshot_segmented_range_write(
+    snapshot: *const CoreShadowSnapshot,
+    out: *mut CoreSegmentedRange,
+    capacity: usize,
+) -> i32 {
+    snapshot_query!(
+        typora_core_shadow_snapshot_segmented_range_write,
+        typora_core_document_segmented_shadow_range_write,
+        snapshot,
+        out,
+        capacity
+    )
+}
+
+/// Returns detailed selection-union status for a live snapshot or `-110` when stale.
+/// # Safety
+/// Lease contract must be upheld.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_shadow_snapshot_selection_status_v2(
+    snapshot: *const CoreShadowSnapshot,
+    visual_start: usize,
+    visual_end: usize,
+) -> i32 {
+    snapshot_query!(
+        typora_core_shadow_snapshot_selection_status_v2,
+        typora_core_document_segmented_shadow_selection_status_v2,
+        snapshot,
+        visual_start,
+        visual_end
+    )
+}
+
+/// Writes selection-union records for a live snapshot. Capacity failure returns -104
+/// before writing; stale returns -110.
+/// # Safety
+/// `out` must be writable for capacity records; lease contract must be upheld.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_shadow_snapshot_selection_write_v2(
+    snapshot: *const CoreShadowSnapshot,
+    visual_start: usize,
+    visual_end: usize,
+    out: *mut CoreSegmentedRange,
+    capacity: usize,
+) -> i32 {
+    snapshot_query!(
+        typora_core_shadow_snapshot_selection_write_v2,
+        typora_core_document_segmented_shadow_selection_write_v2,
+        snapshot,
+        visual_start,
+        visual_end,
+        out,
+        capacity
+    )
 }
 
 /// Detailed additive shadow-only selection status. Successful return is the

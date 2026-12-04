@@ -252,6 +252,44 @@ int32_t typora_core_document_segmented_shadow_structural_delete_write_v2(
     size_t capacity
 );
 
+/* Shadow-only snapshot lease prototype. The returned opaque handle borrows the document,
+ * records its revision/caret state, is host-process-only/non-persisted, not thread-safe,
+ * and must be released exactly once before document destruction. Any document mutation
+ * makes it stale; stale snapshot queries return CORE_SHADOW_ERROR_STALE_SNAPSHOT_VERSION.
+ */
+void *typora_core_shadow_snapshot_acquire(const void *document, intptr_t caret_offset);
+void typora_core_shadow_snapshot_release(void *snapshot);
+int32_t typora_core_shadow_snapshot_projection_span_count(const void *snapshot);
+int32_t typora_core_shadow_snapshot_projection_write(
+    const void *snapshot,
+    CoreSyntaxSpan *out,
+    size_t capacity
+);
+int32_t typora_core_shadow_snapshot_inline_construct_count(const void *snapshot);
+int32_t typora_core_shadow_snapshot_inline_construct_write(
+    const void *snapshot,
+    CoreInlineConstruct *out,
+    size_t capacity
+);
+int32_t typora_core_shadow_snapshot_segmented_range_count(const void *snapshot);
+int32_t typora_core_shadow_snapshot_segmented_range_write(
+    const void *snapshot,
+    CoreSegmentedRange *out,
+    size_t capacity
+);
+int32_t typora_core_shadow_snapshot_selection_status_v2(
+    const void *snapshot,
+    size_t visual_start,
+    size_t visual_end
+);
+int32_t typora_core_shadow_snapshot_selection_write_v2(
+    const void *snapshot,
+    size_t visual_start,
+    size_t visual_end,
+    CoreSegmentedRange *out,
+    size_t capacity
+);
+
 #ifdef __cplusplus
 }
 #endif

@@ -573,3 +573,9 @@ Detailed taxonomy:
 - `-110` stale snapshot/version, reserved only.
 
 No snapshot/version handle is introduced. Unified shadow FFI remains parallel arrays and therefore non-atomic; `-110` documents the future error-growth path rather than current behavior. Error growth policy: new failures must use new additive detailed codes or new v-next APIs, never reassign existing legacy meanings. Swift probe evidence covers invalid visual range, non-exact intersection, non-spanning planner, no-construct/unsupported, and legacy `-6` compatibility; Rust FFI evidence additionally covers hidden ownership and capacity no-partial-write.
+
+## Phase 82 atomic shadow snapshot handle/version prototype
+
+A shadow-only opaque snapshot lease prototype now records the document revision and caret state at acquire time. The lease borrows the document; it does not copy or persist document data. It is host-process-only, non-thread-safe, non-reentrant, and must be released exactly once before the document is freed. Using a released snapshot pointer remains a client contract violation. The document revision increments on every core edit, including undo/redo because those are applied as edits.
+
+Snapshot query families cover projection spans, inline construct envelopes, segmented ranges, and detailed selection unions. Before mutation they are consistent with direct same-caret queries. Any mutation makes the lease stale and all snapshot query families fail closed with `-110` (`CORE_SHADOW_ERROR_STALE_SNAPSHOT_VERSION`). Capacity failure remains `-104` and occurs before output writes. Legacy parallel-array APIs remain unchanged and non-atomic; this prototype is not production activation and does not claim thread-safe or memory-safe use-after-release protection beyond the FFI contract.

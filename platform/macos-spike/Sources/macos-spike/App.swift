@@ -1912,6 +1912,33 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("replacement-mixed result=\(mixedResult)",path:path)
         assertProbe(mixedResult == "replacement=no-construct","replacement-mixed-failclosed")
 
+        writeCustomLine("SCENARIO shadow-snapshot-lease-stale-matrix",path:path)
+        func runSnapshotMutationRow(label:String,prepare:(()->Void)? = nil,mutate:@escaping ()->Void) {
+            assertProbe(surface.probeReset(source:"> **a\n> b**"),"snapshot-reset-\(label)")
+            prepare?()
+            guard let snapshot = surface.probeAcquireShadowSnapshot() else {
+                assertProbe(false,"snapshot-acquire-\(label)")
+                return
+            }
+            let selectionRange = surface.probeShadowSnapshotSelectionRange()
+            let before = surface.probeShadowSnapshotCounts(snapshot)
+            writeCustomLine("snapshot-before \(label) spans=\(before.spans) constructs=\(before.constructs) segmented=\(before.segmented) selection=\(before.selection)",path:path)
+            assertProbe(before.spans > 0 && before.constructs > 0 && before.segmented > 0 && before.selection > 0,"snapshot-before-consistent-\(label)")
+            mutate()
+            let after = surface.probeShadowSnapshotCounts(snapshot,visualRange:selectionRange)
+            writeCustomLine("snapshot-after \(label) spans=\(after.spans) constructs=\(after.constructs) segmented=\(after.segmented) selection=\(after.selection)",path:path)
+            assertProbe(after.spans == -110 && after.constructs == -110 && after.segmented == -110 && after.selection == -110,"snapshot-stale-\(label)")
+            surface.probeReleaseShadowSnapshot(snapshot)
+        }
+        runSnapshotMutationRow(label:"delete",mutate:{ _ = surface.probePerformSegmentedShadowDeletion(partial:false) })
+        runSnapshotMutationRow(label:"replace",mutate:{ _ = surface.probePerformSegmentedShadowReplacement(partial:false,replacement:"x",flavor:"replace") })
+        runSnapshotMutationRow(label:"paste",mutate:{ _ = surface.probePerformSegmentedShadowReplacement(partial:false,replacement:"P",flavor:"paste") })
+        runSnapshotMutationRow(label:"undo",prepare:{ _ = surface.probePerformSegmentedShadowReplacement(partial:true,replacement:"x",flavor:"replace") },mutate:{ surface.undo() })
+        runSnapshotMutationRow(label:"redo",prepare:{
+            _ = surface.probePerformSegmentedShadowReplacement(partial:true,replacement:"x",flavor:"replace")
+            surface.undo()
+        },mutate:{ surface.redo() })
+
         writeCustomLine("SCENARIO shadow-error-taxonomy-v2",path:path)
         assertProbe(surface.probeReset(source:"> **a\n> b**"),"taxonomy-reset-quote")
         let invalidStatus = surface.probeSegmentedSelectionStatusV2(visualStart:0,visualEnd:Int.max)
