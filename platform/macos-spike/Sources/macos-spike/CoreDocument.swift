@@ -310,6 +310,16 @@ final class CoreDocument {
         return Array(ranges.prefix(Int(written)))
     }
 
+    func shadowProjectionSpans(caretUTF8Offset: Int?) -> [CoreSyntaxSpan] {
+        let caret = caretUTF8Offset ?? -1
+        let count = typora_core_document_shadow_projection_span_count(pointer, caret)
+        guard count > 0 else { return [] }
+        var spans = Array(repeating: CoreSyntaxSpan(canonical_start: 0, canonical_end: 0, visual_start: 0, visual_end: 0, role: 0, visibility: 0, block_index: 0), count: count)
+        let written = typora_core_document_shadow_projection_write(pointer, caret, &spans, count)
+        precondition(written >= 0, "shadow projection write failed")
+        return Array(spans.prefix(Int(written)))
+    }
+
     func projectionSpans(caretUTF8Offset: Int?) -> [CoreSyntaxSpan] {
         let caret = caretUTF8Offset ?? -1
         let count = typora_core_document_projection_span_count(pointer, caret)

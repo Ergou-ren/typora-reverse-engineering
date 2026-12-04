@@ -2075,6 +2075,27 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(integrationRows[5].contains("shadowTransaction=yes") && integrationRows[5].contains("structuralIntent=not-threaded-real-input"),"input-integration-shadow-gap")
         assertProbe(integrationRows[6].contains("fail closed when provenance/intent/snapshot unavailable"),"input-integration-decision")
 
+        writeCustomLine("SCENARIO rendering-mismatch-diagnosis-matrix",path:path)
+        let diagnosisRows: [(String,String,Int?)] = [
+            ("quote-lf-idle","> **a\n> b**",nil),
+            ("quote-lf-expanded","> **a\n> b**",4),
+            ("quote-crlf-expanded","> **a\r\n> b**",4),
+            ("quote-unicode-expanded","> **中\n> 文**",4),
+            ("nested-quote-expanded","> > **a\n> > b**",6),
+            ("list-lf-expanded","- **a\n  b**",4),
+            ("nested-list-expanded","- - **a\n  - b**",6),
+            ("nested-list-idle","- - **a\n  - b**",nil)
+        ]
+        var diagnosisFailure = false
+        for (label,source,caret) in diagnosisRows {
+            assertProbe(surface.probeReset(source:source),"diagnosis-reset-\(label)")
+            if let caret { surface.probeSetCaret(caret) }
+            let evidence = surface.probeRenderingMismatchEvidence(caretUTF8:caret)
+            writeCustomLine("diagnosis \(label) \(evidence)",path:path)
+            if !evidence.contains("rendererLayer=faithful-consumer") || !evidence.contains("accessibilityLayer=inherits-surface") || !evidence.contains("root=") { diagnosisFailure = true }
+        }
+        assertProbe(!diagnosisFailure,"diagnosis-layer-matrix")
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),

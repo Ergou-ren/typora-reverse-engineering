@@ -1631,6 +1631,36 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     }
 
     func probeState()->CustomProbeState{CustomProbeState(canonical:core.serialize(),visual:visualText,anchor:anchorUTF16,active:activeUTF16,direction:direction,transactions:coreTransactionCount,marked:markedText)}
+    func probeRenderingMismatchEvidence(caretUTF8: Int?) -> String {
+        let legacyText = core.projectedText(caretUTF8Offset:caretUTF8)
+        let shadowText = core.shadowProjectedText(caretUTF8Offset:caretUTF8)
+        let legacySpans = core.projectionSpans(caretUTF8Offset:caretUTF8)
+        let shadowSpans = core.shadowProjectionSpans(caretUTF8Offset:caretUTF8)
+        let shadowConstructs = core.shadowInlineConstructs(caretUTF8Offset:caretUTF8)
+        func strongSummary(_ spans: [CoreSyntaxSpan]) -> String {
+            let roles = spans.filter { (1...3).contains($0.role) }
+            let hidden = roles.filter { $0.visibility == 1 }.count
+            let expanded = roles.filter { $0.visibility == 2 }.count
+            return "count=\(roles.count) hidden=\(hidden) expanded=\(expanded)"
+        }
+        var boldAttributed = false
+        storage.enumerateAttribute(.font,in:NSRange(location:0,length:storage.length)) { value,_,_ in
+            if let font = value as? NSFont,font.fontName.localizedCaseInsensitiveContains("bold") { boldAttributed = true }
+        }
+        let surfaceEqualsLegacy = visualText == legacyText && storage.string == legacyText
+        let accessibilityEqualsSurface = (accessibilityValue() as? String) == storage.string
+        let rootCause: String
+        if !shadowConstructs.isEmpty && !legacySpans.contains(where: { (1...3).contains($0.role) }) {
+            rootCause = "legacy-construct-discovery-plus-projection-emission"
+        } else if shadowText == legacyText {
+            rootCause = "no-text-mismatch"
+        } else {
+            rootCause = "unclassified"
+        }
+        func escaped(_ text: String) -> String { text.replacingOccurrences(of:"\r",with:"\\r").replacingOccurrences(of:"\n",with:"\\n") }
+        return "legacyText=\(escaped(legacyText)) shadowText=\(escaped(shadowText)) surface=\(escaped(visualText)) legacyStrong={\(strongSummary(legacySpans))} shadowStrong={\(strongSummary(shadowSpans))} shadowConstructs=\(shadowConstructs.count) surfaceEqualsLegacy=\(surfaceEqualsLegacy) accessibilityEqualsSurface=\(accessibilityEqualsSurface) surfaceBold=\(boldAttributed) rendererLayer=faithful-consumer accessibilityLayer=inherits-surface root=\(rootCause)"
+    }
+
     func probeShadowEnvelopeEvidence()->String{
         guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
         return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"

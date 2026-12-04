@@ -240,3 +240,9 @@ Probe entry wiring now covers keyboard command-option-S and an accessibility-ent
 ## Phase94 update — accessibility real action gate
 
 `NSAccessibilityCustomAction` exposure is feasible and its handler can acquire/consume a real FFI lease, but direct handler invocation is not assistive-technology invocation evidence. No public API was found to synthesize the user/AT action in automation, so real accessibility user-path verification remains a hard evidence blocker; manual or AT-driven verification is required before activation.
+
+## Phase95 update — crossline rendering mismatch diagnosis
+
+The crossline hidden delimiter mismatch is rooted in legacy production inline construct discovery/projection emission, not in the custom surface renderer or accessibility inheritance. Legacy projection emits zero strong roles for quote/list container continuations and leaves delimiters visible; explicit-shadow groups supported same-chain continuations, discovers the construct, and emits hidden/expanded strong roles. The surface faithfully renders the legacy projection it consumes, and accessibility inherits that storage.
+
+Minimum correct fix is a coordinated activation-time switch of production visual text, attribution, selection geometry, hit-testing, accessibility, and canonical/visual mapping to the explicit-shadow projection model for supported same-kind container continuation groups (or an exactly equivalent backport). Renderer-only or accessibility-only fixes are insufficient. Nested-list rows currently emit no construct in either model and remain coverage exclusions. Evidence matrix: `evidence/rendering-mismatch-diagnosis-matrix.md`.
