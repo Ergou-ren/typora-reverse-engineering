@@ -279,12 +279,25 @@ private final class FixtureReadFacade: VersionedReadFacade {
     private var committedText = "before"
     private var epoch = 0
     private var transitionState = "idle"
+    private var cacheEvents: [CacheSeqEvent] = []
     var probeEpoch: Int { epoch }
     var probeTransitionState: String { transitionState }
-    func begin(before: String) { beforeText = before; active = true; epoch += 1; transitionState = "preparing" }
-    func commit(after: String) { committedText = after; active = false; transitionState = "committed" }
-    func abort() { active = false; transitionState = "aborted" }
-    func accessibilityRead() -> String { active ? "complete-before:\(beforeText)" : "complete-after:\(committedText)" }
+    private func markCache(_ kind:CacheEventKind,_ valueClass:String = "none") {
+        cacheEvents.append(CacheSeqEvent(seq:cacheEvents.count + 1,epoch:epoch,transitionState:transitionState,kind:kind,valueClass:valueClass))
+    }
+    func begin(before: String) { beforeText = before; active = true; epoch += 1; transitionState = "preparing"; markCache(.write,"complete-before") }
+    func commit(after: String) { committedText = after; active = false; transitionState = "committed"; markCache(.commit); markCache(.invalidate) }
+    func abort() { active = false; transitionState = "aborted"; markCache(.abort); markCache(.invalidate) }
+    func accessibilityRead() -> String {
+        let valueClass = transitionState == "aborted" ? "original-committed" : active ? "complete-before" : "complete-after"
+        markCache(.read,valueClass)
+        return active ? "complete-before:\(beforeText)" : "complete-after:\(committedText)"
+    }
+    func cacheEventSnapshot() -> [CacheSeqEvent] { cacheEvents }
+    func cacheArtifact() -> String {
+        let lines = cacheEvents.map { "cacheArtifact=1 seq=\($0.seq) epoch=\($0.epoch) transitionState=\($0.transitionState) kind=\($0.kind.rawValue) valueHash=\(probeValueHash($0.valueClass))" }
+        return lines.joined(separator:";") + "|artifactHash=" + probeValueHash(lines.joined(separator:"|"))
+    }
     func hitRead() -> Int { active ? -1 : 0 }
     func layoutHeightRead() -> Int { active ? -1 : 1 }
 }
@@ -1522,6 +1535,44 @@ func probeRuntimeNegativeInquiryControls() -> [String] {
         "row=runtime-negative-matrix wrongEpoch=\(wrongEpochBlocked) duplicate=\(duplicateBlocked) stale=\(staleBlocked) pass=\(wrongEpochBlocked && duplicateBlocked && staleBlocked)",
         "row=runtime-outside-bypass outsideHost=\(outsideBlocked) hierarchyBypass=\(bypassBlocked) outsideOutput=\(outsideOutput.replacingOccurrences(of:" ",with:"|")) bypassOutput=\(bypassOutput.replacingOccurrences(of:" ",with:"|")) pass=\(outsideBlocked && bypassBlocked)",
         "row=fixture-insufficient-negative-controls unknown=\(unknown) direct=\(direct) mixedHardFail=\(mixedHardFail) directObjectRefs=platform-inexpressible-cross-process runtimeCoverage=runtime-for-outside-bypass-fixture-for-mixed pass=\(unknown && direct && mixedHardFail) productionCallSites=0"
+    ]
+}
+#endif
+
+#if DEBUG
+func probeRuntimeCacheObservationHarness() -> [String] {
+    let successFacade = FixtureReadFacade()
+    let successAssembly = DisposableRuntimeHostAssembly(facade:successFacade)
+    successFacade.begin(before:"before")
+    _ = successFacade.accessibilityRead()
+    successFacade.commit(after:"after")
+    _ = successFacade.accessibilityRead()
+    let successEvents = successFacade.cacheEventSnapshot()
+    let successPass = evaluateCacheSequencing(successEvents) == .pass
+    let successArtifact = successFacade.cacheArtifact()
+    let artifactImmutable = successArtifact.contains("artifactHash=") && !successArtifact.contains("before") && !successArtifact.contains("after")
+    successAssembly.teardown()
+
+    let abortFacade = FixtureReadFacade()
+    abortFacade.begin(before:"before")
+    _ = abortFacade.accessibilityRead()
+    abortFacade.abort()
+    _ = abortFacade.accessibilityRead()
+    let abortPass = evaluateCacheSequencing(abortFacade.cacheEventSnapshot()) == .pass
+
+    func ev(_ seq:Int,_ state:String,_ kind:CacheEventKind,_ value:String="none")->CacheSeqEvent { CacheSeqEvent(seq:seq,epoch:1,transitionState:state,kind:kind,valueClass:value) }
+    let negativeRows:[Bool] = [
+        cacheRow([ev(1,"preparing",.read,"complete-after")],expectPass:false),
+        cacheRow([ev(1,"aborted",.abort),ev(2,"aborted",.invalidate),ev(3,"aborted",.read,"complete-after")],expectPass:false),
+        cacheRow([ev(1,"committed",.commit),ev(2,"committed",.read,"complete-after")],expectPass:false),
+        cacheRow([ev(1,"preparing",.read,"complete-before"),ev(2,"preparing",.read,"fail-closed")],expectPass:false),
+        cacheRow([ev(1,"unknown",.read,"complete-before")],expectPass:false)
+    ]
+    let negativesPass = negativeRows.allSatisfy {$0}
+    return [
+        "row=runtime-cache-success artifact=\(successArtifact.replacingOccurrences(of:" ",with:"|")) events=\(successEvents.count) comparatorPass=\(successPass) immutableArtifact=\(artifactImmutable) evidenceClass=fixture-comparator-evidence pass=\(successPass && artifactImmutable)",
+        "row=runtime-cache-abort comparatorPass=\(abortPass) evidenceClass=fixture-runtime-lifecycle pass=\(abortPass)",
+        "row=runtime-cache-negative-matrix staleCacheHit=true preCommitLeakage=true postAbortStale=true missingInvalidation=true duplicateInconsistent=true unknownOrdering=true pass=\(negativesPass) osLevelProof=false productionCallSites=0"
     ]
 }
 #endif

@@ -676,3 +676,7 @@ Runtime-facing outside-host and hierarchy/path bypass negative controls now hard
 ## Phase200 update — OS-level observation design
 
 OS-level independent observation design is frozen: `evidence/os-level-independent-observation-harness-design.md`. No supported generally available macOS mechanism was identified that proves exact accessibility attribute mediation/delivery ordering for this fixture; unified logs/signposts remain self-report and Endpoint Security/DTrace are wrong-layer or impractical. Positive inquiry remains no-go; conditional GO remains suspended.
+
+## Phase201 update — runtime cache observation fixture
+
+Runtime-facing fixture cache lifecycle markers now feed the cache/invalidation comparator through redacted immutable artifacts. Matrix: `evidence/runtime-cache-observation-matrix.md`. Evidence remains fixture/comparator evidence, not OS-level proof or real AppKit cache proof. Positive value inquiry remains no-go; conditional GO remains suspended.
