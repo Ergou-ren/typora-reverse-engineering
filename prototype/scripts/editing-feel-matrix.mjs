@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { createServer } from 'vite'
 import { chromium } from 'playwright-core'
+import { gotoHarnessPage } from './browser-harness-utils.mjs'
 
 const modKey = process.platform === 'darwin' ? 'Meta' : 'Control'
 const server = await createServer({ server: { host: '127.0.0.1', strictPort: false } })
@@ -191,8 +192,7 @@ async function commitComposition(committed) {
 }
 
 try {
-  await page.goto(url, { waitUntil: 'networkidle' })
-  await page.waitForSelector('.editor-column [data-testid=token-hybrid-editor] .ProseMirror', { timeout: 10_000 })
+  await gotoHarnessPage(page, url, '.editor-column [data-testid=token-hybrid-editor] .ProseMirror')
   await page.waitForTimeout(500)
 
   await typeAndInspect('heading-remains-literal-before-enter', '', '# text', (state) => state.source === '# text' && state.headings === 0)

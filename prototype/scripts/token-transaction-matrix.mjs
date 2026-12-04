@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { createServer } from 'vite'
 import { chromium } from 'playwright-core'
+import { gotoHarnessPage } from './browser-harness-utils.mjs'
 
 const modKey = process.platform === 'darwin' ? 'Meta' : 'Control'
 const server = await createServer({ server: { host: '127.0.0.1', strictPort: false } })
@@ -109,8 +110,7 @@ async function selectWholeDocumentContent() {
 }
 
 try {
-  await page.goto(url, { waitUntil: 'networkidle' })
-  await page.waitForSelector('[data-testid=token-spike-editor] .ProseMirror')
+  await gotoHarnessPage(page, url, '[data-testid=token-spike-editor] .ProseMirror')
   await page.waitForTimeout(400)
 
   await resetToEmpty()
@@ -210,8 +210,7 @@ try {
   await page.waitForTimeout(400)
   results.push({ id: 'paste-nested-emphasis-in-strong', ...(await snapshot()) })
 
-  await page.goto(url, { waitUntil: 'networkidle' })
-  await page.waitForSelector('[data-testid=token-spike-editor] .ProseMirror')
+  await gotoHarnessPage(page, url, '[data-testid=token-spike-editor] .ProseMirror')
   await page.waitForTimeout(300)
   await editor().click()
   for (let index = 0; index < 35; index += 1) await page.keyboard.press('ArrowLeft')

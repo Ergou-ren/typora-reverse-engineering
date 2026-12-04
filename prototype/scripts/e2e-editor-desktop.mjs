@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createServer } from 'vite'
 import electronPath from 'electron'
 import { chromium } from 'playwright-core'
+import { HARNESS_READY_TIMEOUT } from './browser-harness-utils.mjs'
 
 const workspace = mkdtempSync(path.join(os.tmpdir(), 'workbench-editor-e2e-'))
 let userDataDir = null
@@ -23,7 +24,7 @@ await server.listen()
 const url = server.resolvedUrls?.local?.[0]
 if (!url) throw new Error('Vite did not expose a local URL')
 const electron = spawn(electronPath, ['.', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`, markdownPath], {
-  env: { ...process.env, VITE_DEV_SERVER_URL: url },
+  env: { ...process.env, VITE_DEV_SERVER_URL: url, ELECTRON_ENABLE_LOGGING: 'true' },
   stdio: ['ignore', 'pipe', 'pipe'],
 })
 electronStarted = true
@@ -32,8 +33,29 @@ let electronLog = ''
 electron.stdout.on('data', (data) => { electronLog += data.toString() })
 electron.stderr.on('data', (data) => { electronLog += data.toString() })
 
+function profileDiagnostics() {
+  if (!userDataDir || !existsSync(userDataDir)) return 'profile directory missing'
+  const rows = []
+  const walk = (dir, depth) => {
+    if (rows.length >= 40 || depth > 2) return
+    for (const entry of readdirSync(dir)) {
+      if (rows.length >= 40) return
+      const full = path.join(dir, entry)
+      const rel = path.relative(userDataDir, full)
+      try {
+        const stat = statSync(full)
+        rows.push(`${rel}${stat.isDirectory() ? '/' : ` (${stat.size} bytes)`}`)
+        if (stat.isDirectory()) walk(full, depth + 1)
+      } catch {}
+    }
+  }
+  walk(userDataDir, 0)
+  return rows.length ? rows.join('\n') : 'profile directory empty'
+}
+
 async function waitForDebuggingEndpoint() {
-  const deadline = Date.now() + 15_000
+  const timeout = 30_000
+  const deadline = Date.now() + timeout
   const portFile = path.join(userDataDir, 'DevToolsActivePort')
   while (Date.now() < deadline) {
     try {
@@ -45,7 +67,7 @@ async function waitForDebuggingEndpoint() {
     } catch {}
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
-  throw new Error(`Electron debugging endpoint did not start\n${electronLog}`)
+  throw new Error(`Electron debugging endpoint did not start after ${timeout}ms\nelectron exitCode=${electron.exitCode} signal=${electron.signalCode} killed=${electron.killed}\nprofile=${userDataDir}\n${profileDiagnostics()}\nelectron log:\n${electronLog || '(empty)'}`)
 }
 
 function assertEqual(actual, expected, label) {
@@ -61,7 +83,7 @@ try {
   if (!page) throw new Error('Electron page was not exposed over CDP')
   const hybrid = page.locator('.editor-column [data-testid=token-hybrid-editor] .ProseMirror')
   const cdp = await page.context().newCDPSession(page)
-  await hybrid.waitFor({ timeout: 15_000 })
+  await hybrid.waitFor({ timeout: HARNESS_READY_TIMEOUT })
 
   async function load(markdown) {
     await page.getByRole('button', { name: 'source' }).click()
