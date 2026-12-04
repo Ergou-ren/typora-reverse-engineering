@@ -243,12 +243,53 @@ fn visual_range_mapping_expands_full_idle_hidden_strong_ownership() {
     let range = typora_core::canonical_range_for_visual_range(&idle, 6, 10).unwrap();
     assert_eq!(range, (6, 14));
 
-    let partial = typora_core::canonical_range_for_visual_range(&idle, 7, 10).unwrap();
-    assert_ne!(
-        partial,
-        (6, 14),
-        "partial visual content selection must not own hidden delimiters"
+    let trailing_partial = typora_core::canonical_range_for_visual_range(&idle, 7, 10).unwrap();
+    assert_eq!(
+        trailing_partial,
+        (9, 12),
+        "trailing partial selection stops before hidden close delimiter"
     );
+    let leading_partial = typora_core::canonical_range_for_visual_range(&idle, 6, 9).unwrap();
+    assert_eq!(
+        leading_partial,
+        (8, 11),
+        "leading partial selection starts after hidden open delimiter"
+    );
+    assert_eq!(
+        typora_core::canonical_range_for_visual_range(&idle, 5, 7),
+        Err(typora_core::ProjectionMapError::HiddenSyntaxOwnership),
+        "selection crossing into strong content is rejected"
+    );
+    assert_eq!(
+        typora_core::canonical_range_for_visual_range(&idle, 7, 11),
+        Err(typora_core::ProjectionMapError::HiddenSyntaxOwnership),
+        "selection crossing out of strong content is rejected"
+    );
+    let wide = typora_core::canonical_range_for_visual_range(&idle, 5, 11).unwrap();
+    assert!(
+        wide.0 <= 6 && wide.1 >= 14,
+        "wide selection covering all visible strong content owns both delimiters"
+    );
+}
+
+#[test]
+fn hidden_strong_point_affinity_matrix_is_explicit() {
+    let document = parse_document("hello **bold** after");
+    let idle = project_document(&document);
+    for (visual, canonical) in [(0, 0), (6, 8), (7, 9), (10, 14)] {
+        assert_eq!(
+            typora_core::canonical_offset_for_visual_offset(&idle, visual).unwrap(),
+            canonical,
+            "visual {visual} affinity"
+        );
+    }
+    for (canonical, visual) in [(6, 6), (7, 6), (8, 6), (12, 10), (13, 10), (14, 10)] {
+        assert_eq!(
+            typora_core::visual_offset_for_canonical_offset(&idle, canonical).unwrap(),
+            visual,
+            "canonical {canonical} affinity"
+        );
+    }
 }
 
 #[test]

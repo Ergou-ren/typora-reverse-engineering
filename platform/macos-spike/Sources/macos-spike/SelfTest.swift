@@ -30,6 +30,19 @@ func runIntegrationSelfTest() throws {
     try expect(utf16Offset(forUTF8Offset: 8, in: probe) == 4, "emoji UTF8→UTF16 conversion mismatch")
     try expect(utf16Offset(forUTF8Offset: 9, in: probe) == 5, "post-emoji UTF8→UTF16 conversion mismatch")
 
+    func expectGraphemeRejection(_ body: () throws -> Int, _ message: String) throws {
+        do {
+            _ = try body()
+            throw SelfTestFailure(message)
+        } catch OffsetConversionError.insideGraphemeCluster {
+        }
+    }
+    try expectGraphemeRejection({ try utf8Offset(forUTF16Offset: 2, in: "a😄z") }, "surrogate-interior UTF16 offset was accepted")
+    try expectGraphemeRejection({ try utf8Offset(forUTF16Offset: 1, in: "e\u{301}x") }, "grapheme-interior UTF16 offset was accepted")
+    try expectGraphemeRejection({ try utf16Offset(forUTF8Offset: 2, in: "😄x") }, "grapheme-interior UTF8 offset was accepted")
+    try expect(utf8Offset(forUTF16Offset: 3, in: "a😄z") == 5, "valid post-emoji UTF16 boundary rejected")
+    try expect(utf16Offset(forUTF8Offset: 4, in: "😄x") == 2, "valid post-emoji UTF8 boundary rejected")
+
     let canonical = core.serialize()
     let insertionUTF16 = canonical.utf16.count
     let insertionUTF8 = try utf8Offset(forUTF16Offset: insertionUTF16, in: canonical)
@@ -102,6 +115,10 @@ func runIntegrationSelfTest() throws {
     let expandedSpans = core.projectionSpans(caretUTF8Offset: boldStart + 1)
     try expect(expandedSpans.first { $0.role == 1 }?.visibility == 2, "caret-expanded strong open delimiter missing")
     try expect(expandedSpans.first { $0.role == 3 }?.visibility == 2, "caret-expanded strong close delimiter missing")
+
+    try expect(measureVisualDamage(before: "hello bold", after: "hello boldX") == VisualDamage(start: 10, beforeEnd: 10, afterEnd: 11), "insert damage measurement mismatch")
+    try expect(measureVisualDamage(before: "hello bold", after: "hello **bold**") == VisualDamage(start: 6, beforeEnd: 10, afterEnd: 14), "delimiter expansion damage measurement mismatch")
+    try expect(measureVisualDamage(before: "same", after: "same") == nil, "unchanged visual text produced damage")
 
     try runCustomTextKitSurfaceProbe()
 

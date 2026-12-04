@@ -725,6 +725,7 @@ fn project_document_with_caret(document: &Document, caret: Option<usize>) -> Pro
 pub enum ProjectionMapError {
     OutOfRange,
     NotUtf8Boundary,
+    HiddenSyntaxOwnership,
 }
 
 pub fn visual_offset_for_canonical_offset(
@@ -808,16 +809,32 @@ pub fn canonical_range_for_visual_range(
         let open = &projection.spans[index];
         let content = &projection.spans[index + 1];
         let close = &projection.spans[index + 2];
-        if open.role == ProjectionRole::StrongOpen
+        let hidden_strong = open.role == ProjectionRole::StrongOpen
             && content.role == ProjectionRole::StrongContent
             && close.role == ProjectionRole::StrongClose
             && open.visibility == ProjectionVisibility::HiddenWhenIdle
-            && close.visibility == ProjectionVisibility::HiddenWhenIdle
-            && visual_start <= content.visual_start
-            && visual_end >= content.visual_end
-        {
-            canonical_start = canonical_start.min(open.canonical_start);
-            canonical_end = canonical_end.max(close.canonical_end);
+            && close.visibility == ProjectionVisibility::HiddenWhenIdle;
+        if hidden_strong {
+            let covers_visible_content =
+                visual_start <= content.visual_start && visual_end >= content.visual_end;
+            let intersects_visible_content =
+                visual_start < content.visual_end && visual_end > content.visual_start;
+            if covers_visible_content {
+                canonical_start = canonical_start.min(open.canonical_start);
+                canonical_end = canonical_end.max(close.canonical_end);
+            } else if intersects_visible_content {
+                let fully_inside_content =
+                    visual_start >= content.visual_start && visual_end <= content.visual_end;
+                if !fully_inside_content {
+                    return Err(ProjectionMapError::HiddenSyntaxOwnership);
+                }
+                if visual_end == content.visual_end {
+                    canonical_end = content.canonical_end;
+                }
+                if visual_start == content.visual_start {
+                    canonical_start = content.canonical_start;
+                }
+            }
         }
         index += 1;
     }
@@ -837,9 +854,13 @@ pub fn apply_command(document: &mut Document, edit: &Edit) -> Result<EditTransac
 //   with typora_core_byte_buffer_free, including buffers returned for successful edit inverses.
 // - Functions do not retain pointers passed by the caller. Output arrays/buffers are written only when capacity
 //   is sufficient; count-query/write pairs avoid allocation-size guessing.
+// - Document handles are not thread-safe or reentrant; the caller must serialize access to each handle.
+// - Projection role codes are stable ABI values: 0 text, 1 strong-open, 2 strong-content, 3 strong-close,
+//   4 block-marker, 5 blank, 6 line-ending. Visibility codes: 0 visible, 1 hidden-when-idle, 2 expanded-at-caret.
 // - Serialization/edit functions return 1 on success or a nonpositive error. Projection write returns a
 //   nonnegative written count on success or a negative error. Error codes: 0 invalid arguments/null pointers;
-//   -1 invalid UTF-8 input; -2 invalid edit range; -3 non-boundary UTF-8 edit offset; -4 output capacity too small.
+//   -1 invalid UTF-8 input; -2 invalid edit range; -3 non-boundary UTF-8 edit offset; -4 output capacity too small;
+//   -5 visual range would cross hidden syntax without safe structural ownership.
 
 #[repr(C)]
 pub struct CoreByteBuffer {
@@ -1124,6 +1145,7 @@ fn projection_map_error_code(error: ProjectionMapError) -> i32 {
     match error {
         ProjectionMapError::OutOfRange => -2,
         ProjectionMapError::NotUtf8Boundary => -3,
+        ProjectionMapError::HiddenSyntaxOwnership => -5,
     }
 }
 

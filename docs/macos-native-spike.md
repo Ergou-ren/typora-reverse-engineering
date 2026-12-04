@@ -45,13 +45,14 @@ The command-line integration test (`macos-spike --self-test`) validates:
 6. Core inverse transactions restore exact canonical source and visual projection.
 7. A minimal custom TextKit/NSView input surface can own projected text and marked-text callbacks explicitly.
 
-The automated UI probe (`macos-spike --ui-probe <log>`) validates:
+The automated UI probe (`macos-spike --ui-probe <log>`) validates ordinary editing plus phase-15 IME/affinity/damage cases:
 
 - idle `NSTextView` visual storage is `# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text` and contains no `**`;
 - idle `accessibilityValue()` and pasteboard copy also contain no `**`;
 - caret entry into strong content reprojects storage/accessibility to include `**bold**` intentionally;
-- `setMarkedText("zhong")` remains visual marked text rather than canonical content;
-- committing `insertText("中")` creates exactly one core transaction, preserves canonical Markdown, reprojects visual text, and inverse undo restores both canonical and visual states.
+- multi-stage `setMarkedText` remains visual marked text rather than canonical content, while cancellation does not pollute canonical source;
+- committing `insertText` creates exactly one core transaction in end/middle/strong/Unicode-adjacent scenarios, preserves canonical Markdown, reprojects visual text, and inverse undo restores both canonical and visual states;
+- visual-damage UTF-8 bounds and heuristic forward/backward selection direction are logged as architecture evidence.
 
 Authoritative evidence: `evidence/macos-native-spike/projection-ui-probe.log` and `evidence/macos-native-spike/gui-evidence.log`.
 
@@ -61,7 +62,7 @@ This is still a spike:
 
 - every edit/selection-driven reprojection refreshes the full visual string;
 - selection direction, anchor affinity, and grapheme-level caret behavior are not final;
-- real input-method hardware/IME sequences, cancellation, and complex replacement ranges remain unproven;
+- real input-method hardware/IME sequences and input-method-chosen complex replacement ranges remain unproven; programmatic lifecycle/cancellation evidence exists but is not real IME proof;
 - undo has no grouping/coalescing/redo;
 - paste shortcuts and full application menus are absent;
 - block-level layout, inline widgets, accessibility customization, scrolling performance, and fine-grained TextKit damage are absent;

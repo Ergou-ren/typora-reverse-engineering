@@ -336,6 +336,17 @@ fn ffi_projected_text_and_offset_mapping_cover_hidden_syntax() {
             1
         );
         assert_eq!((range_start, range_end), (6, 14));
+        assert_eq!(
+            typora_core_document_canonical_range_for_visual(
+                document,
+                -1,
+                7,
+                11,
+                &mut range_start,
+                &mut range_end,
+            ),
+            -5
+        );
 
         let inside_visual_unicode = visual.find('😄').unwrap() + 1;
         assert_eq!(

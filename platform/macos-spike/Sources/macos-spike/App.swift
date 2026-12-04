@@ -8,6 +8,14 @@ final class ProjectedTextView: NSTextView {
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
     }
 
+    override func unmarkText() {
+        let cancel = inputController?.shouldCancelMarkedTextOnUnmark() == true
+        super.unmarkText()
+        if cancel {
+            inputController?.cancelMarkedText()
+        }
+    }
+
     override func insertText(_ string: Any, replacementRange: NSRange) {
         if inputController?.beginMarkedTextCommit(string) == true {
             super.insertText(string, replacementRange: replacementRange)
@@ -16,6 +24,10 @@ final class ProjectedTextView: NSTextView {
         }
         super.insertText(string, replacementRange: replacementRange)
     }
+}
+
+enum ProbeSelectionDirection: String {
+    case none, forward, backward
 }
 
 final class EditorController: NSObject, NSTextViewDelegate {
@@ -32,6 +44,8 @@ final class EditorController: NSObject, NSTextViewDelegate {
     private var currentCaretCanonical = 0
     private var currentSelectionCanonical: (start: Int, end: Int)?
     private var currentVisualText = ""
+    private var selectionDirection: ProbeSelectionDirection = .none
+    private var lastVisualSelection: NSRange?
     private var compositionState: CompositionState?
     private var markedCommitInProgress = false
     private var markedCommitCaret = 0
@@ -64,6 +78,9 @@ final class EditorController: NSObject, NSTextViewDelegate {
         currentCaretCanonical = caretUTF8Offset
         currentSelectionCanonical = selectionCanonical
         let visual = core.projectedText(caretUTF8Offset: caretUTF8Offset)
+        if let damage = measureVisualDamage(before: currentVisualText, after: visual) {
+            probeEvents.append("visual-damage utf8:\(damage.start) before-end:\(damage.beforeEnd) after-end:\(damage.afterEnd)")
+        }
         currentVisualText = visual
 
         let attributed = NSMutableAttributedString(string: visual)
@@ -115,6 +132,7 @@ final class EditorController: NSObject, NSTextViewDelegate {
         }
         applyingCoreUpdate = true
         textView.selectedRange = selected
+        lastVisualSelection = selected
         applyingCoreUpdate = false
         updateStatus()
     }
@@ -156,14 +174,38 @@ final class EditorController: NSObject, NSTextViewDelegate {
         guard visual == currentVisualText else { return }
         do {
             let visualSelection = textView.selectedRange()
+            if visualSelection == lastVisualSelection {
+                return
+            }
+            let previousDirection = selectionDirection
+            if visualSelection.length == 0 {
+                selectionDirection = .none
+            } else if let previous = lastVisualSelection {
+                let visualEndLocation = visualSelection.location + visualSelection.length
+                let previousEndLocation = previous.location + previous.length
+                if visualSelection.location == previous.location && visualEndLocation != previousEndLocation {
+                    selectionDirection = .forward
+                } else if visualEndLocation == previousEndLocation && visualSelection.location != previous.location {
+                    selectionDirection = .backward
+                } else if visualSelection.length >= previous.length {
+                    selectionDirection = .forward
+                }
+            } else {
+                selectionDirection = .forward
+            }
+            let activeVisualLocation = selectionDirection == .backward
+                ? visualSelection.location
+                : visualSelection.location + visualSelection.length
             let visualStart = try utf8Offset(forUTF16Offset: visualSelection.location, in: visual)
             let visualEnd = try utf8Offset(forUTF16Offset: visualSelection.location + visualSelection.length, in: visual)
+            let visualActive = try utf8Offset(forUTF16Offset: activeVisualLocation, in: visual)
             let canonicalStart = try core.canonicalOffset(forVisualOffset: visualStart, caretUTF8Offset: currentCaretCanonical)
             let canonicalEnd = try core.canonicalOffset(forVisualOffset: visualEnd, caretUTF8Offset: currentCaretCanonical)
+            let canonicalActive = try core.canonicalOffset(forVisualOffset: visualActive, caretUTF8Offset: currentCaretCanonical)
             let selection = (min(canonicalStart, canonicalEnd), max(canonicalStart, canonicalEnd))
             let selectionChanged = currentSelectionCanonical?.start != selection.0 || currentSelectionCanonical?.end != selection.1
-            if selectionChanged || canonicalEnd != currentCaretCanonical {
-                renderFromCore(caretUTF8Offset: canonicalEnd, selectionCanonical: (start: selection.0, end: selection.1))
+            if selectionChanged || canonicalActive != currentCaretCanonical || selectionDirection != previousDirection {
+                renderFromCore(caretUTF8Offset: canonicalActive, selectionCanonical: (start: selection.0, end: selection.1))
             }
         } catch {
             statusLabel?.stringValue = "selection mapping rejected: \(error)"
@@ -178,8 +220,20 @@ final class EditorController: NSObject, NSTextViewDelegate {
             compositionState = CompositionState(canonicalStart: canonical.start, canonicalEnd: canonical.end)
             probeEvents.append("begin-marked \(canonical.start)-\(canonical.end)")
         } catch {
+            probeEvents.append("begin-marked-rejected:\(error)")
             statusLabel?.stringValue = "marked text range rejected: \(error)"
         }
+    }
+
+    func shouldCancelMarkedTextOnUnmark() -> Bool {
+        compositionState != nil && !markedCommitInProgress
+    }
+
+    func cancelMarkedText() {
+        guard compositionState != nil else { return }
+        probeEvents.append("cancel-marked \(compositionState?.canonicalStart ?? -1)-\(compositionState?.canonicalEnd ?? -1)")
+        compositionState = nil
+        renderFromCore(caretUTF8Offset: currentCaretCanonical, selectionCanonical: (currentCaretCanonical, currentCaretCanonical))
     }
 
     func beginMarkedTextCommit(_ value: Any) -> Bool {
@@ -263,6 +317,10 @@ final class EditorController: NSObject, NSTextViewDelegate {
 
     func probeMoveCaretToEnd() {
         textView?.selectedRange = NSRange(location: textView?.string.utf16.count ?? 0, length: 0)
+    }
+
+    func probeSelectionDirection() -> String {
+        selectionDirection.rawValue
     }
 
     func probeStatus() -> String {
@@ -391,7 +449,9 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeProbeLine("ascii-delete-visual=\(controller.probeVisualText().debugDescription)")
         writeProbeLine("ascii-delete-canonical=\(controller.probeCanonicalText().debugDescription)")
         controller.probeMoveCaretToEnd()
-        textView.setMarkedText("zhong", selectedRange: textView.selectedRange(), replacementRange: textView.selectedRange())
+        textView.setMarkedText("z", selectedRange: textView.selectedRange(), replacementRange: textView.selectedRange())
+        textView.setMarkedText("zh", selectedRange: textView.selectedRange(), replacementRange: textView.markedRange())
+        textView.setMarkedText("zhong", selectedRange: textView.selectedRange(), replacementRange: textView.markedRange())
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             self?.runUIProbeStep3()
         }
@@ -417,8 +477,80 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeProbeLine("undo-canonical=\(controller.probeCanonicalText().debugDescription)")
         for event in controller.drainProbeEvents() { writeProbeLine("undo-event=\(event)") }
         writeProbeLine("undo-status=\(controller.probeStatus().debugDescription)")
-        writeProbeLine("ui-probe=DONE")
-        NSApp.terminate(nil)
+        runIMECancellationAndMiddleProbe(controller: controller)
+    }
+
+
+    private func runIMECancellationAndMiddleProbe(controller: EditorController) {
+        guard let window, let textView = window.contentView?.subviews.compactMap({ ($0 as? NSScrollView)?.documentView as? ProjectedTextView }).first else { return }
+        controller.probeMoveCaretToEnd()
+        textView.setMarkedText("cancel", selectedRange: textView.selectedRange(), replacementRange: textView.selectedRange())
+        writeProbeLine("cancel-marked-visual=\(controller.probeVisualText().debugDescription)")
+        textView.setMarkedText("", selectedRange: textView.selectedRange(), replacementRange: textView.markedRange())
+        controller.cancelMarkedText()
+        writeProbeLine("cancel-visual=\(controller.probeVisualText().debugDescription)")
+        writeProbeLine("cancel-canonical=\(controller.probeCanonicalText().debugDescription)")
+
+        if let paragraph = controller.probeVisualText().range(of: "Paragraph") {
+            let visual = controller.probeVisualText()
+            let startUTF16 = visual.utf16.distance(from: visual.utf16.startIndex, to: paragraph.lowerBound) + 2
+            let replaceRange = NSRange(location: startUTF16, length: 1)
+            textView.selectedRange = replaceRange
+            textView.setMarkedText("x", selectedRange: replaceRange, replacementRange: replaceRange)
+            textView.insertText("X", replacementRange: replaceRange)
+        }
+        writeProbeLine("middle-commit-visual=\(controller.probeVisualText().debugDescription)")
+        writeProbeLine("middle-commit-canonical=\(controller.probeCanonicalText().debugDescription)")
+
+        controller.probeMoveCaretInsideBold()
+        controller.textViewDidChangeSelection(Notification(name: Notification.Name("probe-selection")))
+        if let bold = controller.probeVisualText().range(of: "bold") {
+            let visual = controller.probeVisualText()
+            let startUTF16 = visual.utf16.distance(from: visual.utf16.startIndex, to: bold.lowerBound) + 1
+            let replaceRange = NSRange(location: startUTF16, length: 1)
+            textView.selectedRange = replaceRange
+            textView.setMarkedText("z", selectedRange: replaceRange, replacementRange: replaceRange)
+            textView.insertText("中", replacementRange: replaceRange)
+        }
+        writeProbeLine("strong-commit-visual=\(controller.probeVisualText().debugDescription)")
+        writeProbeLine("strong-commit-canonical=\(controller.probeCanonicalText().debugDescription)")
+
+        if let emoji = controller.probeVisualText().range(of: "😄") {
+            let visual = controller.probeVisualText()
+            let caretUTF16 = visual.utf16.distance(from: visual.utf16.startIndex, to: emoji.upperBound)
+            textView.selectedRange = NSRange(location: caretUTF16, length: 0)
+            controller.textViewDidChangeSelection(Notification(name: Notification.Name("probe-selection")))
+        }
+        if let emoji = controller.probeVisualText().range(of: "😄") {
+            let visual = controller.probeVisualText()
+            let caretUTF16 = visual.utf16.distance(from: visual.utf16.startIndex, to: emoji.upperBound)
+            let caretRange = NSRange(location: caretUTF16, length: 0)
+            textView.selectedRange = caretRange
+            textView.setMarkedText("h", selectedRange: caretRange, replacementRange: caretRange)
+            textView.insertText("好", replacementRange: caretRange)
+        }
+        writeProbeLine("unicode-adjacent-commit-visual=\(controller.probeVisualText().debugDescription)")
+        writeProbeLine("unicode-adjacent-commit-canonical=\(controller.probeCanonicalText().debugDescription)")
+
+        textView.selectedRange = NSRange(location: 20, length: 0)
+        controller.textViewDidChangeSelection(Notification(name: Notification.Name("probe-selection")))
+        textView.selectedRange = NSRange(location: 18, length: 2)
+        controller.textViewDidChangeSelection(Notification(name: Notification.Name("probe-selection")))
+        writeProbeLine("backward-selection-direction=\(controller.probeSelectionDirection())")
+        textView.selectedRange = NSRange(location: 18, length: 0)
+        controller.textViewDidChangeSelection(Notification(name: Notification.Name("probe-selection")))
+        textView.selectedRange = NSRange(location: 18, length: 2)
+        controller.textViewDidChangeSelection(Notification(name: Notification.Name("probe-selection")))
+        writeProbeLine("forward-selection-direction=\(controller.probeSelectionDirection())")
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self, let controller = self.controller else { return }
+            self.writeProbeLine("final-visual=\(controller.probeVisualText().debugDescription)")
+            self.writeProbeLine("final-canonical=\(controller.probeCanonicalText().debugDescription)")
+            for event in controller.drainProbeEvents() { self.writeProbeLine("late-event=\(event)") }
+            self.writeProbeLine("ui-probe=DONE")
+            NSApp.terminate(nil)
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

@@ -18,9 +18,15 @@ extern "C" {
  *   typora_core_byte_buffer_free.
  * - Canonical and visual span ends are exclusive UTF-8 byte offsets. Visual offsets refer to the
  *   projected visual text for the same caret state, not to canonical source.
+ * - Document handles are not thread-safe or reentrant. The platform adapter must serialize all calls
+ *   on one handle and must not call edit/projection APIs concurrently from multiple threads.
+ * - Stable projection role codes: 0 text, 1 strong-open, 2 strong-content, 3 strong-close,
+ *   4 block-marker, 5 blank, 6 line-ending. Visibility: 0 visible, 1 hidden-when-idle,
+ *   2 expanded-at-caret. Hidden ranges have empty visual ranges.
  * - Serialization/edit functions return 1 on success or a nonpositive error. Projection write returns
  *   a nonnegative written count on success or a negative error. Error codes: 0 invalid argument;
- *   -1 invalid UTF-8; -2 invalid edit range; -3 non-boundary UTF-8 edit offset; -4 output capacity too small.
+ *   -1 invalid UTF-8; -2 invalid edit range; -3 non-boundary UTF-8 edit offset; -4 output capacity too small;
+ *   -5 visual range would cross hidden syntax without safe structural ownership.
  */
 
 typedef struct {

@@ -12,4 +12,12 @@ Key probe facts:
 - Core inverse undo removes the committed `中` and restores both canonical source and visual projection exactly.
 - Selecting all for copy necessarily moves the active selection endpoint outside the strong construct, so the copy probe reprojects idle and copies `hello bold`; this selection-affinity behavior is documented in `docs/native-projection-architecture.md`.
 
-The phase 13 transparent/near-zero delimiter screenshots are superseded by the phase 14 projected-storage probe. The retained `.jpg` files are historical visual references only; the log above is the authoritative ownership evidence for phase 14.
+Phase 15 additions in the same probe:
+
+- multi-stage marked text `z`/`zh`/`zhong` produces no canonical transaction until one final commit;
+- cancellation clears visual marked text without polluting canonical source;
+- composition commit in the middle of `Paragraph`, inside strong content, and immediately after CJK/emoji text all map to the intended canonical ranges;
+- transaction event lines show ordinary edit/delete, one commit per composition, inverse undo, and visual-damage UTF-8 bounds;
+- backward/forward selection-direction heuristic probe outputs `backward` then `forward`.
+
+The phase 13 transparent/near-zero delimiter screenshots are superseded by the projected-storage probe. The retained `.jpg` files are historical visual references only; `projection-ui-probe.log` is the authoritative ownership evidence for phases 14–15.

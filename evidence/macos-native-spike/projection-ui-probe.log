@@ -12,12 +12,47 @@ marked-visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 textz
 committed-visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text中"
 committed-canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text中"
 status="canonical UTF-8 bytes: 66, visual UTF-16 chars: 54, undo transactions: 3"
+event=visual-damage utf8:0 before-end:0 after-end:59
+event=visual-damage utf8:31 before-end:35 after-end:39
+event=visual-damage utf8:31 before-end:39 after-end:35
+event=visual-damage utf8:31 before-end:35 after-end:39
+event=visual-damage utf8:31 before-end:39 after-end:35
 event=edit 63-63 replacement="X" inverse=63-64:""
+event=visual-damage utf8:59 before-end:59 after-end:60
 event=edit 63-64 replacement="" inverse=63-63:"X"
+event=visual-damage utf8:59 before-end:60 after-end:59
 event=begin-marked 63-63
 event=commit-marked 63-63 replacement="中" inverse=63-66:""
+event=visual-damage utf8:59 before-end:59 after-end:62
 undo-visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text"
 undo-canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text"
 undo-event=undo-apply 63-66:""
+undo-event=visual-damage utf8:59 before-end:62 after-end:59
 undo-status="canonical UTF-8 bytes: 63, visual UTF-16 chars: 53, undo transactions: 2"
+cancel-marked-visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 textcancel"
+cancel-visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text"
+cancel-canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text"
+middle-commit-visual="# Title\n\nPaXagraph text.\nhello bold\n- item\n中文 😄 text"
+middle-commit-canonical="# Title\n\nPaXagraph text.\nhello **bold**\n- item\n中文 😄 text"
+strong-commit-visual="# Title\n\nPaXagraph text.\nhello **b中ld**\n- item\n中文 😄 text"
+strong-commit-canonical="# Title\n\nPaXagraph text.\nhello **b中ld**\n- item\n中文 😄 text"
+unicode-adjacent-commit-visual="# Title\n\nPaXagraph text.\nhello b中ld\n- item\n中文 😄好 text"
+unicode-adjacent-commit-canonical="# Title\n\nPaXagraph text.\nhello **b中ld**\n- item\n中文 😄好 text"
+backward-selection-direction=backward
+forward-selection-direction=forward
+final-visual="# Title\n\nPaXagraph text.\nhello b中ld\n- item\n中文 😄好 text"
+final-canonical="# Title\n\nPaXagraph text.\nhello **b中ld**\n- item\n中文 😄好 text"
+late-event=begin-marked 63-63
+late-event=cancel-marked 63-63
+late-event=begin-marked 11-12
+late-event=commit-marked 11-12 replacement="X" inverse=11-12:"r"
+late-event=visual-damage utf8:11 before-end:12 after-end:12
+late-event=visual-damage utf8:31 before-end:35 after-end:39
+late-event=begin-marked 34-35
+late-event=commit-marked 34-35 replacement="中" inverse=34-37:"o"
+late-event=visual-damage utf8:34 before-end:35 after-end:37
+late-event=visual-damage utf8:31 before-end:41 after-end:37
+late-event=begin-marked 60-60
+late-event=commit-marked 60-60 replacement="好" inverse=60-63:""
+late-event=visual-damage utf8:56 before-end:56 after-end:59
 ui-probe=DONE
