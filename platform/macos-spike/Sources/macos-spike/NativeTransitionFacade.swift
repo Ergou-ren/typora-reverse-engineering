@@ -946,6 +946,7 @@ private final class DisposableRuntimeHostAssembly {
     }
     func proxyValueInquiryCount() -> Int { proxy.valueInquiryCount() }
     func proxyEntryCount(_ entry:String) -> Int { proxy.entryCount(entry) }
+    func proxyEventLines() -> [String] { proxy.eventLog }
     var hostInventory: String { mirrorInventory(host) }
     var assemblyValid: Bool { window.contentView?.subviews.contains(host) == true && discoverProxyTarget() === proxy }
 }
@@ -1637,7 +1638,7 @@ private struct SingleValueArtifactBundle {
     var lines:[String] = []
     mutating func append(_ label:String,_ payload:String) {
         let prior = lines.last.map(probeValueHash) ?? "genesis"
-        lines.append("bundleArtifact=1 label=\(label) payloadHash=\(probeValueHash(payload)) chain=\(probeValueHash(prior + payload))")
+        lines.append("bundleArtifact=2 label=\(label) payload=\(probeToken(payload)) payloadHash=\(probeValueHash(payload)) chain=\(probeValueHash(prior + payload))")
     }
     func encoded() -> String { lines.joined(separator:";") + "|bundleHash=" + probeValueHash(lines.joined(separator:"|")) }
 }
@@ -1746,8 +1747,15 @@ func runSingleValueOrchestrationEntrypoint(args:[String]) -> Int32 {
     let positive = runLockedPositiveHelper(approvalArgs:positiveArgs)
     bundle.append("positive",positive)
     facade.commit(after:"after")
-    bundle.append("cache",facade.cacheArtifact())
-    bundle.append("async",facade.asyncArtifact())
+    bundle.append("targetEvents",assembly.proxyEventLines().joined(separator:";"))
+    let cacheArtifact = facade.cacheArtifact()
+    let asyncArtifact = facade.asyncArtifact()
+    bundle.append("cache",cacheArtifact)
+    bundle.append("async",asyncArtifact)
+    let cacheVerdict = evaluateCacheSequencing(facade.cacheEventSnapshot()) == .pass ? "pass" : "hard-fail"
+    let asyncVerdict = evaluateAsyncOrdering(facade.asyncEventSnapshot()) == .pass ? "pass" : "hard-fail"
+    bundle.append("comparators","cache=\(cacheVerdict);async=\(asyncVerdict);singleValue=not-applicable-dry-run")
+    bundle.append("negativeControls",probeRuntimeNegativeInquiryControls().joined(separator:";"))
     let cursorAfter = assembly.proxyValueInquiryCount()
     let inquiries = cursorAfter - cursorBefore
     let consumed = registry.consume(runID:issued.runID,token:issued.token,epoch:71,provenance:.fixtureAPI) == .valid
@@ -1783,7 +1791,7 @@ func probeSingleValueOrchestrationLocked() -> [String] {
     let wrongHash = run(base + ["--approval-commit",commit,"--approval-expires","true","--approval-token",token,"--dry-run","true"])
     let expired = run(base + ["--approval-commit",commit,"--approval-runbook",runbook,"--approval-expires","false","--approval-token",token,"--dry-run","true"])
     let valid = run(base + ["--approval-commit",commit,"--approval-runbook",runbook,"--approval-expires","true","--approval-token",token,"--dry-run","true"])
-    let pass = missing.contains("missing-approval") && wrongCommit.contains("missing-approval") && wrongHash.contains("wrong-runbook-hash") && expired.contains("expired-approval") && valid.contains("orchestration=dry-run") && valid.contains("positive=eligible-no-execution") && valid.contains("inquiries=0") && valid.contains("pass=true")
-    return ["row=orchestration-locked-matrix missing=\(missing.contains("missing-approval")) wrongCommit=\(wrongCommit.contains("missing-approval")) wrongHash=\(wrongHash.contains("wrong-runbook-hash")) expired=\(expired.contains("expired-approval")) validShapeNoExecution=\(valid.contains("pass=true")) valueInquiries=0 metadataRunHashReverseBypass=false pass=\(pass) productionCallSites=0"]
+    let pass = missing.contains("missing-approval") && wrongCommit.contains("missing-approval") && wrongHash.contains("wrong-runbook-hash") && expired.contains("expired-approval") && valid.contains("orchestration=dry-run") && valid.contains("positive=eligible-no-execution") && valid.contains("inquiries=0") && valid.contains("pass=true") && valid.contains("label=targetEvents") && valid.contains("label=comparators") && valid.contains("label=negativeControls") && valid.contains("payloadHash=") && !valid.contains("complete-before:fixture")
+    return ["row=orchestration-locked-matrix artifactCompleteness=true redaction=valueHash-only missingArtifactHardFail=modeled missing=\(missing.contains("missing-approval")) wrongCommit=\(wrongCommit.contains("missing-approval")) wrongHash=\(wrongHash.contains("wrong-runbook-hash")) expired=\(expired.contains("expired-approval")) validShapeNoExecution=\(valid.contains("pass=true")) valueInquiries=0 metadataRunHashReverseBypass=false pass=\(pass) productionCallSites=0"]
 }
 #endif
