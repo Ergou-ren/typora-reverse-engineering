@@ -1,0 +1,39 @@
+{
+  "paste-eq": {
+    "source": "abc\n===",
+    "html": "abc"
+  },
+  "paste-dash": {
+    "source": "abc\n---",
+    "html": "abc"
+  },
+  "blank-dash": {
+    "source": "abc\n\n---",
+    "html": "<p>abc</p>\n<hr />\n"
+  },
+  "multiline-eq": {
+    "source": "abc\ndef\n===",
+    "html": "<p>abc</p>\n<h1>def</h1>\n"
+  },
+  "atx-then-dash": {
+    "source": "# abc\n---",
+    "html": "<h1>abc</h1>\n<hr />\n"
+  },
+  "typed-eq": {
+    "source": "abc\n\n===",
+    "html": "<p>abc</p>\n<p>===</p>\n"
+  },
+  "typed-dash": {
+    "source": "abc\n\n---",
+    "html": "<p>abc</p>\n<p>---</p>\n"
+  },
+  "cmd1-eq": {
+    "source": "abc\n==="
+  },
+  "cmd2-eq": {
+    "source": "abc\n---"
+  },
+  "cmd1-dash": {
+    "source": "abc\n==="
+  }
+}

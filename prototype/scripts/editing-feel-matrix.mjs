@@ -2033,11 +2033,46 @@ try {
     await record(`escaped-${name}-closer-overtypes-without-duplicating`, (state) => state.source === source, await hybridState())
   }
 
+  for (const [name, source, extraExpectation] of [
+    ['equals-level-one', 'abc\n===', (state) => state.h1s === 1 && state.h1Text === 'abc'],
+    ['dashes-level-two', 'abc\n---', (state) => state.h2s === 1 && state.h2Text === 'abc'],
+    ['blank-line-dash-is-thematic', 'abc\n\n---', (state) => state.headings === 0 && state.hrs === 1],
+    ['multiline-uses-immediate-line', 'abc\ndef\n===', (state) => state.h1s === 1 && state.h1Text === 'def'],
+    ['indented-equals-level-one', 'abc\n  ===', (state) => state.h1s === 1 && state.h1Text === 'abc'],
+    ['four-space-equals-stays-literal', 'abc\n    ===', (state) => state.headings === 0],
+    ['single-equals-stays-literal', 'abc\n=', (state) => state.headings === 0],
+    ['double-equals-level-one', 'abc\n==', (state) => state.h1s === 1 && state.h1Text === 'abc'],
+  ]) {
+    await loadFixture(`setext-${name}.md`, source)
+    const setextState = await hybridState({
+      h1s: await hybridEditor().locator('h1').count(),
+      h2s: await hybridEditor().locator('h2').count(),
+      h1Text: await hybridEditor().locator('h1').evaluateAll((elements) => elements.map((element) => element.textContent).join('')),
+      h2Text: await hybridEditor().locator('h2').evaluateAll((elements) => elements.map((element) => element.textContent).join('')),
+      hrs: await hybridEditor().locator('hr').count(),
+    })
+    await record(`setext-${name}`, (state) => state.source === source && extraExpectation(state), setextState)
+  }
+
+  await loadFixture('setext-typed-enter.md', '')
+  await clickHybridEnd()
+  await page.keyboard.type('abc', { delay: 35 })
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('===', { delay: 35 })
+  await page.waitForTimeout(350)
+  await record('setext-typed-enter-remains-separate-paragraph', (state) => state.source === 'abc\n\n===' && state.headings === 0, await hybridState())
+
   for (const [name, initial, key, expected] of [
     ['plain-to-h1', 'abc', '1', '# abc'],
     ['plain-to-h2', 'abc', '2', '## abc'],
     ['existing-h1-to-h2', '# abc', '2', '## abc'],
     ['same-level-is-idempotent', '# abc', '1', '# abc'],
+    ['setext-same-level-is-idempotent', 'abc\n===', '1', 'abc\n==='],
+    ['setext-h1-to-h2', 'abc\n===', '2', 'abc\n---'],
+    ['setext-h2-to-h1', 'abc\n---', '1', 'abc\n==='],
+    ['setext-to-atx-level-three', 'abc\n===', '3', '### abc'],
+    ['math-block-is-not-converted', '$$\nx\n$$', '1', '$$\nx\n$$'],
+    ['yaml-block-is-not-converted', '---\ntitle: x\n---', '1', '---\ntitle: x\n---'],
   ]) {
     await loadFixture(`heading-shortcut-${name}.md`, initial)
     await clickHybridEnd()

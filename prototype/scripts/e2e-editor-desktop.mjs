@@ -1291,6 +1291,19 @@ try {
   await load('`A &amp; B`')
   assertEqual(await hybrid.locator('.token-spike-entity').count(), 0, 'code span entity stays literal')
 
+  await load('abc\n===')
+  assertEqual(await hybrid.locator('h1').count(), 1, 'setext equals renders as h1')
+  assertEqual(await hybrid.locator('h1').first().textContent(), 'abc', 'setext h1 exposes content')
+  await hybrid.click()
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+2' : 'Control+2')
+  await page.waitForTimeout(250)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'abc\n---', 'setext shortcut changes underline level')
+  await load('$$\nx\n$$')
+  await hybrid.click()
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+1' : 'Control+1')
+  await page.waitForTimeout(250)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '$$\nx\n$$', 'heading shortcut does not mutate math block')
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})

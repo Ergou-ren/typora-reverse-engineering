@@ -1,0 +1,14 @@
+{
+  "eq1": {
+    "html": "abc\n="
+  },
+  "eq2": {
+    "html": "abc"
+  },
+  "dash2": {
+    "html": "abc"
+  },
+  "dash3": {
+    "html": "abc"
+  }
+}

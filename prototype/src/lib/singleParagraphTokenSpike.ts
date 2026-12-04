@@ -929,7 +929,7 @@ export function spikeDocumentFromMarkdown(markdown: string, options: { transient
     if (rawContainerLines.has(index) || htmlBlockLines.has(index)) return false
     if (parseSpikeBlockSource(lineBlock.source).kind !== 'paragraph') return false
     const nextLine = blocks[index + 1]
-    if (nextLine && lineBlock.suffix === '\n' && /^(=+|-+)[\t ]*$/.test(nextLine.source)) return false
+    if (nextLine && lineBlock.suffix === '\n' && /^ {0,3}(={2,}|-{2,})[\t ]*$/.test(nextLine.source)) return false
     return true
   }
   for (let index = 0; index < blocks.length; index += 1) {
@@ -1101,7 +1101,7 @@ export function spikeDocumentFromMarkdown(markdown: string, options: { transient
     }
     const previousLine = index > 0 ? blocks[index - 1] : null
     const nextLine = index + 1 < blocks.length ? blocks[index + 1] : null
-    const isUnderline = /^(=+|-+)[\t ]*$/.test(lineBlock.source)
+    const isUnderline = /^ {0,3}(={2,}|-{2,})[\t ]*$/.test(lineBlock.source)
     const previousIsPlain = previousLine
       && previousLine.suffix === '\n'
       && parseSpikeBlockSource(previousLine.source).kind === 'paragraph'
@@ -1115,7 +1115,7 @@ export function spikeDocumentFromMarkdown(markdown: string, options: { transient
 
     const nextIsUnderline = nextLine
       && lineBlock.suffix === '\n'
-      && /^(=+|-+)[\t ]*$/.test(nextLine.source)
+      && /^ {0,3}(={2,}|-{2,})[\t ]*$/.test(nextLine.source)
     if (block.kind === 'paragraph' && lineBlock.source.trim().length > 0 && nextIsUnderline) {
       return spikeSchema.nodes.paragraph.create(
         { kind: 'heading', prefix: '', level: nextLine.source.trimStart().startsWith('=') ? 1 : 2, suffix: lineBlock.suffix, marker: '', indent: 0 },
@@ -1780,12 +1780,66 @@ function mergeableStrikethroughRange(source: string, start: number, end: number)
   }
 }
 
+function setextUnderlineInfo(text: string) {
+  const match = /^( {0,3})(={2,}|-{2,})([\t ]*)$/.exec(text)
+  if (!match) return null
+  return { indent: match[1], marker: match[2], trailing: match[3], level: match[2].startsWith('=') ? 1 : 2 }
+}
+
+function setextHeadingPairAt(lines: CanonicalLine[], lineIndex: number) {
+  const line = lines[lineIndex]
+  if (!line) return null
+  const asContent = lineIndex + 1 < lines.length ? setextUnderlineInfo(lines[lineIndex + 1].text) : null
+  if (asContent && line.end + 1 === lines[lineIndex + 1].start && parseSpikeBlockSource(line.text).kind === 'paragraph' && line.text.trim()) {
+    return { contentIndex: lineIndex, underlineIndex: lineIndex + 1, level: asContent.level }
+  }
+  const asUnderline = setextUnderlineInfo(line.text)
+  if (asUnderline && lineIndex > 0) {
+    const contentLine = lines[lineIndex - 1]
+    if (contentLine.end + 1 === line.start && parseSpikeBlockSource(contentLine.text).kind === 'paragraph' && contentLine.text.trim()) {
+      return { contentIndex: lineIndex - 1, underlineIndex: lineIndex, level: asUnderline.level }
+    }
+  }
+  return null
+}
+
 function headingShortcutReplacement(source: string, start: number, end: number, level: number) {
   if (start !== end) return null
   const lines = canonicalLines(source)
   const lineIndex = canonicalLineIndexAt(lines, start)
   const line = lines[lineIndex]
   if (!line || start < line.start || start > line.end || isOffsetInsideRawTextBlock(source, Math.min(line.end, line.start + 1))) return null
+
+  const setextPair = setextHeadingPairAt(lines, lineIndex)
+  if (setextPair) {
+    const contentLine = lines[setextPair.contentIndex]
+    const underlineLine = lines[setextPair.underlineIndex]
+    if (level <= 2) {
+      if (setextPair.level === level) return null
+      const underline = setextUnderlineInfo(underlineLine.text)
+      if (!underline) return null
+      const marker = (level === 1 ? '=' : '-').repeat(underline.marker.length)
+      return {
+        start: underlineLine.start,
+        end: underlineLine.end,
+        text: `${underline.indent}${marker}${underline.trailing}`,
+        caret: start,
+      }
+    }
+    const prefix = `${'#'.repeat(level)} `
+    const content = contentLine.text
+    const nextText = `${prefix}${content}`
+    const delta = nextText.length - contentLine.text.length
+    return {
+      start: contentLine.start,
+      end: underlineLine.end,
+      text: nextText,
+      caret: start <= contentLine.end
+        ? Math.max(contentLine.start + prefix.length, Math.min(contentLine.end + delta, start + delta))
+        : contentLine.start + nextText.length,
+    }
+  }
+
   const block = parseSpikeBlockSource(line.text)
   if (block.kind !== 'paragraph' && block.kind !== 'heading') return null
   const content = block.kind === 'heading' ? block.content : line.text
@@ -2151,7 +2205,11 @@ function isOffsetInsideCodeFence(source: string, sourceOffset: number) {
       && !inMath
       && (lineIndex === 0 || lines[lineIndex - 1].text === '' || inIndentedCode)
     const lineFence = isRegisteredTransientStrikeTemplateLine(line.text, line.start) ? null : containerFenceMarkerInfo(line.text)
-    if (sourceOffset >= line.start && sourceOffset <= line.end) return openFence !== null || startsIndentedCode || Boolean(lineFence)
+    if (sourceOffset >= line.start && sourceOffset <= line.end) {
+      const mathFenceLine = /^\s*\$\$\s*$/.test(line.text)
+      const yamlOpeningLine = lineIndex === 0 && line.text === '---'
+      return openFence !== null || startsIndentedCode || Boolean(lineFence) || inYaml || inMath || mathFenceLine || yamlOpeningLine
+    }
     inIndentedCode = startsIndentedCode
     if (inYaml) {
       if (lineIndex > 0 && (line.text === '---' || line.text === '...')) inYaml = false

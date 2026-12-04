@@ -1,0 +1,18 @@
+{
+  "indent2": {
+    "source": "abc\n  ===",
+    "html": "abc"
+  },
+  "trailspace": {
+    "source": "abc\n===  ",
+    "html": "abc"
+  },
+  "single-dash": {
+    "source": "abc\n-",
+    "html": "abc\n-"
+  },
+  "indent4": {
+    "source": "abc\n    ===",
+    "html": "abc\n    ==="
+  }
+}
