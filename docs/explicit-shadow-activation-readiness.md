@@ -464,3 +464,7 @@ The controlled transition rows now integrate the DEBUG mediation gate rather tha
 ## Phase148 update — observer-path completeness hard architectural blocker
 
 Observer-path completeness audit shows the mediation gate owns accessibility value/selection/line reads, but direct internal storage access, direct layout access, direct hit testing, accessibility custom reads/actions, layout callbacks, and non-gate delegates remain unowned or bypass-capable. Runtime probing detects active-transition violations directly. Verdict: hard architectural blocker; controlled transition atomic observer semantics cannot be claimed and conditional GO remains suspended. Matrix: `evidence/observer-path-completeness-matrix.md`.
+
+## Phase149 update — atomic spike architectural decision
+
+Decision: pursue route A only — rebuild the DEBUG controlled harness around a single mediated facade — because runtime guards on the current harness cannot prove exhaustive observer closure and stopping would yield no atomic-transition evidence. This is not a conditional GO. If the frozen minimal facade slice cannot make unmediated observer access impossible or fail-closed, the route remains hard-blocked. Matrix: `evidence/atomic-spike-architectural-decision.md`.
