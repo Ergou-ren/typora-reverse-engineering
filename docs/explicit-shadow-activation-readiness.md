@@ -484,3 +484,7 @@ The current harness retrofit is stopped. Long-term direction is a facade-first n
 ## Phase153 update — fixture-only NativeTransitionFacade skeleton
 
 A DEBUG fixture-only `NativeTransitionFacadeFixture` now implements explicit states, versioned snapshots, violation cases, notification queueing, fail-closed hit reads, commit flush, and abort discard semantics. Matrix: `evidence/native-transition-facade-skeleton-matrix.md`. This is not TextKit/platform integration and does not change the suspended conditional GO.
+
+## Phase154 update — NativeTransitionFacade contract tests
+
+Fixture-only contract tests now cover legal/illegal state transitions, lifecycle serialize-or-block behavior, input boundary fail-closed semantics, snapshot epoch consistency, lease staleness, and notification outcomes with explicit violation enums. Matrix: `evidence/native-transition-facade-contract-matrix.md`. This remains non-platform evidence; conditional GO remains suspended.

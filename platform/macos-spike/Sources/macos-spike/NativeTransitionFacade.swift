@@ -12,6 +12,10 @@ enum NativeTransitionViolation: String {
     case mixedRead
     case callbackProcessingDuringActive
     case notificationBeforeCommit
+    case lifecycleDuringActive
+    case inputCrossesEpoch
+    case staleLeaseAccepted
+    case illegalStateTransition
 }
 
 struct NativeVersionedSnapshot {
@@ -67,6 +71,21 @@ final class NativeTransitionFacadeFixture {
         queuedNotifications += 1
     }
 
+    func lifecycle(_ event: String) -> String {
+        if state == .preparing { violations.append(.lifecycleDuringActive); return "blocked:\(event)" }
+        return "serialized:\(event):\(state.rawValue)"
+    }
+
+    func inputBoundary(_ kind: String, finalized: Bool) -> String {
+        if state == .preparing && !finalized { violations.append(.inputCrossesEpoch); return "fail-closed:\(kind)" }
+        return "accepted:\(kind)"
+    }
+
+    func validateLease(epoch: Int) -> String {
+        if epoch != committed.epoch { violations.append(.staleLeaseAccepted); return "stale:-110" }
+        return "valid:\(epoch)"
+    }
+
     func commit() {
         guard state == .preparing, let staged else { violations.append(.unknownPath); return }
         committed = staged
@@ -107,6 +126,29 @@ func probeNativeTransitionFacadeSkeleton() -> [String] {
     violation.requestNotification()
     violation.begin(); violation.fireCallback(processImmediately:true)
     rows.append("row=violations violations=\(violation.violations.map{$0.rawValue}.joined(separator:"|")) hardFail=\(!violation.violations.isEmpty) pass=\(violation.violations.contains(.directMutationOutsideFacade) && violation.violations.contains(.notificationBeforeCommit) && violation.violations.contains(.callbackProcessingDuringActive))")
+
+    let lifecycle = NativeTransitionFacadeFixture()
+    let idleOpen = lifecycle.lifecycle("open")
+    lifecycle.begin()
+    let activeSave = lifecycle.lifecycle("save")
+    let activeRevert = lifecycle.lifecycle("revert")
+    lifecycle.abort()
+    let closeAfterAbort = lifecycle.lifecycle("close")
+    rows.append("row=lifecycle expected=open-serialized|save-blocked|revert-blocked|close-serialized actual=\(idleOpen)|\(activeSave)|\(activeRevert)|\(closeAfterAbort) violations=\(lifecycle.violations.map{$0.rawValue}.joined(separator:"|")) pass=\(idleOpen.contains("serialized") && activeSave.contains("blocked") && activeRevert.contains("blocked") && closeAfterAbort.contains("serialized") && lifecycle.violations.filter{$0 == .lifecycleDuringActive}.count == 2)")
+
+    let input = NativeTransitionFacadeFixture()
+    input.begin()
+    let imePending = input.inputBoundary("ime",finalized:false)
+    let typingFinal = input.inputBoundary("typing",finalized:true)
+    input.stageMutation(text:"after")
+    input.commit()
+    let stale = input.validateLease(epoch:0)
+    let valid = input.validateLease(epoch:1)
+    rows.append("row=input-lease expected=ime-fail-closed|typing-accepted|lease0-stale|lease1-valid actual=\(imePending)|\(typingFinal)|\(stale)|\(valid) violations=\(input.violations.map{$0.rawValue}.joined(separator:"|")) pass=\(imePending.contains("fail-closed") && typingFinal.contains("accepted") && stale.contains("stale") && valid.contains("valid") && input.violations.contains(.inputCrossesEpoch) && input.violations.contains(.staleLeaseAccepted))")
+
+    let illegal = NativeTransitionFacadeFixture()
+    illegal.commit(); illegal.abort()
+    rows.append("row=illegal-transitions expected=commit-idle-violation|abort-idle-violation violations=\(illegal.violations.map{$0.rawValue}.joined(separator:"|")) state=\(illegal.state.rawValue) pass=\(illegal.violations.filter{$0 == .unknownPath}.count == 2 && illegal.state == .idle)")
     return rows
 }
 #endif
