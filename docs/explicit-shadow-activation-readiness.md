@@ -684,3 +684,7 @@ Runtime-facing fixture cache lifecycle markers now feed the cache/invalidation c
 ## Phase202 update — runtime async observation fixture
 
 Runtime fixture async lifecycle markers now feed the async ordering comparator through immutable artifacts. Matrix: `evidence/runtime-async-observation-matrix.md`. Evidence remains fixture/comparator evidence, not OS-level proof or real AppKit async proof. Positive value inquiry remains no-go; conditional GO remains suspended.
+
+## Phase203 update — single-value immutable runbook design
+
+Single-value inquiry runbook/artifact capture design is frozen: `evidence/single-value-inquiry-immutable-runbook-design.md`. Execution requires explicit reviewer approval tied to commit/runbook hash; any pass would remain cross-process corroboration plus fixture comparator evidence, not OS-level/AT/observer/production proof. Positive inquiry remains no-go; conditional GO remains suspended.
