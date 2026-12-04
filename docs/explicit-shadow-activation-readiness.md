@@ -456,3 +456,7 @@ Controlled-transition-specific probing shows that accessibility reads can observ
 ## Phase146 update — controlled harness versioned mediation gate
 
 A DEBUG controlled-harness mediation gate prototype now covers accessibility, selection, line, layout, hit-testing, storage callbacks, and notification posting during begun mutations. Across LF/CRLF/Unicode rows, mediated reads return complete-before snapshots or fail closed, callback processing is deferred without mixed-state processing, and notifications queued before an injected failure are discarded with zero externally visible partial posts. This addresses the phase145 hard blocker only at harness-gate prototype scope; end-to-end integration/re-audit and production/activation remain no-go. Matrix: `evidence/versioned-mediation-gate-matrix.md`.
+
+## Phase147 update — end-to-end mediation gate integration and bypass audit
+
+The controlled transition rows now integrate the DEBUG mediation gate rather than only using an isolated prototype. Accessibility/selection/line/layout/hit paths are mediated or fail closed in the harness probe, storage callback processing is deferred, and failure-time queued notifications produce zero externally visible partial posts. However, the audit cannot machine-prove absence of bypass for every layout callback or direct internal storage/layout access. Atomic observer evidence therefore remains incomplete/hard-blocked and conditional GO remains suspended. Matrix: `evidence/end-to-end-mediation-gate-audit-matrix.md`.

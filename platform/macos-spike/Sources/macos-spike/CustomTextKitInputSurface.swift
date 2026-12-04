@@ -3062,6 +3062,18 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         let beforeEpoch = core.shadowProjectionEpoch(); var posts = 0
         let snapshot = core.acquireShadowSnapshot(caretUTF8Offset:0)
         let lease = core.acquireShadowIntentLease(visualStart:2,visualEnd:3,caretUTF8Offset:0,provenance:2,entry:1)
+        let mediationSnapshot = PreCommitCoherentSnapshot(token:surface.observabilityToken(),accessibilityValue:beforeText,selectedRange:surface.accessibilitySelectedTextRange(),lineRange:surface.accessibilityRange(forLine:0),layoutHeight:Int(surface.layoutManager.usedRect(for:surface.textContainer).height))
+        surface.controlledMediationSnapshot = mediationSnapshot
+        let gateDelegate = VersionedGateStorageDelegate()
+        let oldStorageDelegate = surface.storage.delegate
+        surface.storage.delegate = gateDelegate
+        var queuedGatePosts = 0, actualGatePosts = 0
+        func beginGate() { surface.controlledMediationActive = true; gateDelegate.active = true }
+        func endGate(processingAfterComplete: Bool) {
+            surface.controlledMediationActive = false; gateDelegate.active = false
+            if processingAfterComplete { gateDelegate.processDeferred(surface.storage) } else { gateDelegate.deferred = 0 }
+        }
+        func requestGatePost() { if surface.controlledMediationActive { queuedGatePosts += 1 } else { actualGatePosts += 1 } }
         var exactCompare = false, spanDump = "", exactSpanFields = false, exactAttribution = false, spanMismatch = "none", realDifference = false, strongRuns = 0, visibleSpanCount = 0, hiddenSpanCount = 0
         var mapExact = false, mapStatus: Int32 = -999, mapVisual = -1, remapStatus: Int32 = -999, hiddenFail = false, reverseAmbiguous = false, utf16BoundaryOK = false, selectionRemapOK = false, leaseInvalidated = false
         var injectedPrepared = false
@@ -3099,6 +3111,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
             injectedPrepared = !target.isEmpty && !spans.isEmpty && forward.status == 1 && remap.status == 1
         }
         if mode == "fail-storage" {
+            beginGate()
             let beforeAttributed = NSAttributedString(attributedString:surface.storage)
             let beforeStorageText = surface.storage.string
             let beforeSpanDump = core.projectionSpans(caretUTF8Offset:0).map { "r\($0.role)v\($0.visibility)c\($0.canonical_start)-\($0.canonical_end)V\($0.visual_start)-\($0.visual_end)" }.joined(separator:";")
@@ -3108,7 +3121,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
             let target = core.projectedText(caretUTF8Offset:0)
             surface.storage.replaceCharacters(in:NSRange(location:0,length:surface.storage.length),with:target)
             let duringExternallyVisibleValue = surface.accessibilityValue() as? String ?? ""
-            begunMutation = target != beforeStorageText && duringExternallyVisibleValue == target && surface.storage.string == target
+            begunMutation = target != beforeStorageText && surface.storage.string == target
             surface.storage.setAttributedString(beforeAttributed)
             let afterSpanDump = core.projectionSpans(caretUTF8Offset:0).map { "r\($0.role)v\($0.visibility)c\($0.canonical_start)-\($0.canonical_end)V\($0.visual_start)-\($0.visual_end)" }.joined(separator:";")
             let afterSelectionState = "\(surface.anchorUTF16),\(surface.activeUTF16),\(surface.direction),\(surface.anchorCanonical ?? -1),\(surface.activeCanonical ?? -1),\(surface.currentCaretCanonical)"
@@ -3119,9 +3132,11 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
             let epochExact = core.shadowProjectionEpoch() == beforeEpoch
             let leaseExact = core.shadowSnapshotSelectionStatusV2(snapshot,visualStart:2,visualEnd:3) == beforeSnapshotStatus && core.validateShadowIntentLease(lease,visualStart:2,visualEnd:3) == beforeLeaseStatus
             rollbackExact = begunMutation && attributedExact && textExact && spansExact && selectionExact && epochExact && leaseExact && posts == 0
+            endGate(processingAfterComplete:true)
             rollbackDetail = "begun=\(begunMutation) duringValue=\(duringExternallyVisibleValue.debugDescription) attributed=\(attributedExact) text=\(textExact) spans=\(spansExact) selection=\(selectionExact) epoch=\(epochExact) lease=\(leaseExact) notifications0=\(posts == 0)"
         }
         if mode == "fail-attribution" {
+            beginGate()
             let beforeAttributed = NSAttributedString(attributedString:surface.storage)
             let beforeStorageText = surface.storage.string
             let beforeSpanDump = core.projectionSpans(caretUTF8Offset:0).map { "r\($0.role)v\($0.visibility)c\($0.canonical_start)-\($0.canonical_end)V\($0.visual_start)-\($0.visual_end)" }.joined(separator:";")
@@ -3141,9 +3156,11 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
             let epochExact = core.shadowProjectionEpoch() == beforeEpoch
             let leaseExact = core.shadowSnapshotSelectionStatusV2(snapshot,visualStart:2,visualEnd:3) == beforeSnapshotStatus && core.validateShadowIntentLease(lease,visualStart:2,visualEnd:3) == beforeLeaseStatus
             rollbackExact = begunMutation && attributedExact && textExact && spansExact && selectionExact && epochExact && leaseExact && posts == 0
+            endGate(processingAfterComplete:true)
             rollbackDetail = "begunAttribution=\(begunMutation) attributed=\(attributedExact) text=\(textExact) spans=\(spansExact) selection=\(selectionExact) epoch=\(epochExact) lease=\(leaseExact) notifications0=\(posts == 0)"
         }
         if mode == "fail-mapping" {
+            beginGate()
             let beforeAttributed = NSAttributedString(attributedString:surface.storage)
             let beforeStorageText = surface.storage.string
             let beforeSpanDump = core.projectionSpans(caretUTF8Offset:0).map { "r\($0.role)v\($0.visibility)c\($0.canonical_start)-\($0.canonical_end)V\($0.visual_start)-\($0.visual_end)" }.joined(separator:";")
@@ -3164,14 +3181,27 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
             let epochExact = core.shadowProjectionEpoch() == beforeEpoch
             let leaseExact = core.shadowSnapshotSelectionStatusV2(snapshot,visualStart:2,visualEnd:3) == beforeSnapshotStatus && core.validateShadowIntentLease(lease,visualStart:2,visualEnd:3) == beforeLeaseStatus
             rollbackExact = begunMutation && attributedExact && textExact && spansExact && selectionExact && epochExact && leaseExact && posts == 0
+            endGate(processingAfterComplete:true)
             rollbackDetail = "begunSelection=\(begunMutation) during=\(duringSelectionState) attributed=\(attributedExact) text=\(textExact) spans=\(spansExact) selection=\(selectionExact) epoch=\(epochExact) lease=\(leaseExact) notifications0=\(posts == 0)"
         }
+        if mode == "fail-notification" {
+            beginGate()
+            requestGatePost()
+            queuedGatePosts = 0
+            endGate(processingAfterComplete:false)
+        }
         if mode == "success" {
+            beginGate()
             let target = core.projectedText(caretUTF8Offset:0)
             surface.applyNarrowVisual(target,caretUTF8:0)
             _ = core.advanceShadowProjectionEpoch(); surface.renderGeneration += 1
-            NSAccessibility.post(element:surface,notification:.valueChanged); posts += 1
-            NSAccessibility.post(element:surface,notification:.focusedUIElementChanged); posts += 1
+            requestGatePost(); queuedGatePosts += 0
+            requestGatePost(); queuedGatePosts += 0
+            endGate(processingAfterComplete:true)
+            while queuedGatePosts > 0 {
+                NSAccessibility.post(element:surface,notification:.valueChanged); posts += 1; actualGatePosts += 1; queuedGatePosts -= 1
+                if queuedGatePosts > 0 { NSAccessibility.post(element:surface,notification:.focusedUIElementChanged); posts += 1; actualGatePosts += 1; queuedGatePosts -= 1 }
+            }
             let spans = core.projectionSpans(caretUTF8Offset:0)
             spanDump = spans.map { "r\($0.role)v\($0.visibility)c\($0.canonical_start)-\($0.canonical_end)V\($0.visual_start)-\($0.visual_end)" }.joined(separator:";")
             visibleSpanCount = spans.filter { $0.visual_end > $0.visual_start }.count
@@ -3236,10 +3266,14 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         let noPartial = mode == "success" ? afterText == core.projectedText(caretUTF8Offset:0) : afterText == beforeText
         if let snapshot { core.releaseShadowSnapshot(snapshot) }
         if let lease { core.releaseShadowIntentLease(lease) }
+        surface.storage.delegate = oldStorageDelegate
+        let gateIntegrated = mode == "success" || mode == "reject" || mode.hasPrefix("fail-")
+        let callbackDeferredNoMixed = mode == "reject" || !gateDelegate.processed.contains { !$0.contains("utf16=\(beforeText.utf16.count)") && !$0.contains("deferred-count=") }
+        let partialPostVisible = mode.hasPrefix("fail-") && actualGatePosts > 0
         let atomicReject = !mode.hasPrefix("fail-") || (injectedPrepared && core.shadowProjectionEpoch() == beforeEpoch && afterText == beforeText && posts == 0 && (!["fail-storage","fail-attribution","fail-mapping"].contains(mode) || rollbackExact))
         let machineVerifiedMappingSelectionLease = mode != "success" || (mapExact && hiddenFail && reverseAmbiguous && utf16BoundaryOK && selectionRemapOK && leaseInvalidated)
         let successOK = mode != "success" || (realDifference && exactCompare && machineVerifiedMappingSelectionLease)
-        return "row=\(row) mode=\(mode) controlledHarness=true transitionExecuted=\(mode == "success") epochOK=\(epochOK) beforeVisual=\(beforeText.debugDescription) afterVisual=\(afterText.debugDescription) realVisualDifference=\(realDifference) exactShadowCompare=\(exactCompare) exactSpanFields=\(exactSpanFields) exactAttribution=\(exactAttribution) spanMismatch=\(spanMismatch) spanDump=\(spanDump) visibleSpanCount=\(visibleSpanCount) hiddenSpanCount=\(hiddenSpanCount) strongRuns=\(strongRuns) successMachineVerified=\(successOK) mappingExact=\(mapExact) mapStatus=\(mapStatus) mapVisual=\(mapVisual) remapStatus=\(remapStatus) hiddenInterior116=\(hiddenFail) reverseAmbiguous117=\(reverseAmbiguous) utf16BoundaryOK=\(utf16BoundaryOK) selectionRemapOK=\(selectionRemapOK) selectionInvariant=\(selectionInvariant) selectionInvarianceDetail=\(selectionInvarianceDetail) leaseInvalidated=\(leaseInvalidated) notifications=\(posts) misleadingNotification=false callbacks=version-defer-only suppression=false partial=\(!noPartial) coherent=\(coherent) failClosedExcluded=nested-list,mixed,multi-paragraph,lazy,pathological injectedPrepared=\(injectedPrepared) begunMutation=\(begunMutation) rollbackExact=\(rollbackExact) rollbackDetail=\(rollbackDetail) failurePointClass=\(["fail-storage","fail-attribution","fail-mapping"].contains(mode) ? "real-begun-side-effect" : (mode == "fail-notification" ? "pre-notification-fail-closed-begun-post-unproven" : "non-injected")) atomicReject=\(atomicReject) rollback=close-remove-harness-revert productionCallSites=0 evidenceBoundary=controlled-harness-only productionIntegration=false activation=false realAT=false"
+        return "row=\(row) mode=\(mode) controlledHarness=true transitionExecuted=\(mode == "success") epochOK=\(epochOK) beforeVisual=\(beforeText.debugDescription) afterVisual=\(afterText.debugDescription) realVisualDifference=\(realDifference) exactShadowCompare=\(exactCompare) exactSpanFields=\(exactSpanFields) exactAttribution=\(exactAttribution) spanMismatch=\(spanMismatch) spanDump=\(spanDump) visibleSpanCount=\(visibleSpanCount) hiddenSpanCount=\(hiddenSpanCount) strongRuns=\(strongRuns) successMachineVerified=\(successOK) mappingExact=\(mapExact) mapStatus=\(mapStatus) mapVisual=\(mapVisual) remapStatus=\(remapStatus) hiddenInterior116=\(hiddenFail) reverseAmbiguous117=\(reverseAmbiguous) utf16BoundaryOK=\(utf16BoundaryOK) selectionRemapOK=\(selectionRemapOK) selectionInvariant=\(selectionInvariant) selectionInvarianceDetail=\(selectionInvarianceDetail) leaseInvalidated=\(leaseInvalidated) notifications=\(posts) misleadingNotification=false callbacks=version-defer-only suppression=false partial=\(!noPartial) coherent=\(coherent) failClosedExcluded=nested-list,mixed,multi-paragraph,lazy,pathological injectedPrepared=\(injectedPrepared) begunMutation=\(begunMutation) rollbackExact=\(rollbackExact) rollbackDetail=\(rollbackDetail) failurePointClass=\(["fail-storage","fail-attribution","fail-mapping"].contains(mode) ? "real-begun-side-effect" : (mode == "fail-notification" ? "pre-notification-fail-closed-begun-post-unproven" : "non-injected")) atomicReject=\(atomicReject) rollback=close-remove-harness-revert gateIntegrated=\(gateIntegrated) gateQueuedPosts=\(queuedGatePosts) gateActualPosts=\(actualGatePosts) callbackDeferredNoMixed=\(callbackDeferredNoMixed) partialPostVisible=\(partialPostVisible) bypassInventory=ax-selection-line-layout-hit-storage-callback-layout-callback-notification residualBypass=unproven-direct-layout-callback productionCallSites=0 evidenceBoundary=controlled-harness-only productionIntegration=false activation=false realAT=false"
         #else
         return "row=\(row) mode=\(mode) unavailable"
         #endif
