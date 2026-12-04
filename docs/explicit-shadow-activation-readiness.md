@@ -170,3 +170,7 @@ Cross-line partial ownership now fails closed with `CrossesContainerStructure` /
 ## Phase79 update — replacement/paste transaction evidence
 
 Replacement now has shadow UndoManager evidence: descending disjoint deletion, insertion at the lowest deleted canonical offset, reverse inverse ordering, and canonical-backed selection snapshots are packaged as one native operation. Paste is only a replacement-with-clipboard-bytes harness. Activation remains no-go because real pasteboard/input paths, replacement selection provenance, mixed containers, atomic snapshots, rendering parity, and broader resolver oracle coverage remain unresolved; `-6` also needs a finer error taxonomy before production use.
+
+## Phase80 update — selection restoration/fallback matrix
+
+Dedicated shadow evidence now distinguishes exact-representable restoration, nearby canonical boundary fallback, and legal collapsed fallback. Forward/backward selection direction and redo post-selection restoration are machine-asserted across deletion, replacement, paste-flavored replacement, idle, and expanded rows. Earlier `0,0,none` restoration values are fixture artifacts where no selection was assigned, not product evidence. Activation remains blocked by exact-selection gesture provenance, rendering mismatch, replacement/paste input integration, mixed containers, atomic snapshots, and resolver oracle gaps.

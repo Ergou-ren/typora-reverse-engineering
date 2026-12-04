@@ -941,34 +941,34 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         if item.action == #selector(saveDocumentAs(_:)) { return true }
         return true
     }
-    private func segmentedProbeVisualRange(partial: Bool, partialLength: Int = 1) -> (start: Int, end: Int)? {
-        guard let envelope = core.shadowInlineConstructs(caretUTF8Offset: nil).first else { return nil }
+    private func segmentedProbeVisualRange(partial: Bool, partialLength: Int = 1, caretUTF8Offset: Int? = nil) -> (start: Int, end: Int)? {
+        guard let envelope = core.shadowInlineConstructs(caretUTF8Offset: caretUTF8Offset).first else { return nil }
         return (
             envelope.content_visual_start,
             partial ? envelope.content_visual_start + partialLength : envelope.content_visual_end
         )
     }
 
-    private func segmentedProbeRanges(partial: Bool, partialLength: Int = 1) -> (ranges: [(start: Int, end: Int)], structural: Bool, status: Int32)? {
-        guard let range = segmentedProbeVisualRange(partial: partial, partialLength: partialLength) else { return nil }
+    private func segmentedProbeRanges(partial: Bool, partialLength: Int = 1, caretUTF8Offset: Int? = nil) -> (ranges: [(start: Int, end: Int)], structural: Bool, status: Int32)? {
+        guard let range = segmentedProbeVisualRange(partial: partial, partialLength: partialLength, caretUTF8Offset: caretUTF8Offset) else { return nil }
         if partial {
-            let status = core.segmentedShadowSelectionStatus(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: nil)
+            let status = core.segmentedShadowSelectionStatus(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: caretUTF8Offset)
             guard status > 0 else { return ([], false, status) }
-            let records = core.segmentedShadowSelection(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: nil)
+            let records = core.segmentedShadowSelection(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: caretUTF8Offset)
             return (records.filter { $0.kind == 5 }.map { ($0.canonical_start, $0.canonical_end) }, false, status)
         }
-        let status = core.segmentedShadowStructuralDeleteStatus(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: nil)
+        let status = core.segmentedShadowStructuralDeleteStatus(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: caretUTF8Offset)
         if status > 0 {
-            let records = core.segmentedShadowStructuralDelete(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: nil)
+            let records = core.segmentedShadowStructuralDelete(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: caretUTF8Offset)
             return (records.filter { $0.kind == 7 }.map { ($0.canonical_start, $0.canonical_end) }, true, status)
         }
-        let constructRanges = core.segmentedShadowRanges(caretUTF8Offset: nil).filter {
+        let constructRanges = core.segmentedShadowRanges(caretUTF8Offset: caretUTF8Offset).filter {
             $0.construct_index == 0 && ($0.kind == 3 || $0.kind == 4)
         }
         guard status == -6 && constructRanges.isEmpty else { return ([], false, status) }
-        let ordinaryStatus = core.segmentedShadowSelectionStatus(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: nil)
+        let ordinaryStatus = core.segmentedShadowSelectionStatus(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: caretUTF8Offset)
         guard ordinaryStatus > 0 else { return ([], false, ordinaryStatus) }
-        let records = core.segmentedShadowSelection(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: nil)
+        let records = core.segmentedShadowSelection(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: caretUTF8Offset)
         return (records.filter { $0.kind == 5 }.map { ($0.canonical_start, $0.canonical_end) }, false, ordinaryStatus)
     }
 
@@ -986,8 +986,8 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         )
     }
 
-    func probePerformSegmentedShadowDeletion(partial: Bool) -> String {
-        guard let plan = segmentedProbeRanges(partial: partial) else { return "segmented=no-construct" }
+    func probePerformSegmentedShadowDeletion(partial: Bool, caretUTF8Offset: Int? = nil) -> String {
+        guard let plan = segmentedProbeRanges(partial: partial, caretUTF8Offset: caretUTF8Offset) else { return "segmented=no-construct" }
         guard plan.status > 0 else { return partial ? "segmented-selection-rejected=\(plan.status)" : "segmented-structural-rejected=\(plan.status)" }
         let ranges = plan.ranges
         guard !ranges.isEmpty else { return partial ? "segmented=no-union" : "segmented=no-structural-union" }
@@ -1013,8 +1013,8 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         }
     }
 
-    func probePerformSegmentedShadowReplacement(partial: Bool, partialLength: Int = 1, replacement: String, flavor: String) -> String {
-        guard let plan = segmentedProbeRanges(partial: partial, partialLength: partialLength) else { return "replacement=no-construct" }
+    func probePerformSegmentedShadowReplacement(partial: Bool, partialLength: Int = 1, replacement: String, flavor: String, caretUTF8Offset: Int? = nil) -> String {
+        guard let plan = segmentedProbeRanges(partial: partial, partialLength: partialLength, caretUTF8Offset: caretUTF8Offset) else { return "replacement=no-construct" }
         guard plan.status > 0 else { return "replacement-rejected=\(plan.status)" }
         let ranges = plan.ranges.sorted { $0.start < $1.start }
         guard let insertionOffset = ranges.first?.start else { return "replacement=no-union" }
@@ -1174,6 +1174,17 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         let dirty = document?.isDocumentEdited == true
         let savedBytes = document?.lastSavedCanonical.utf8.count ?? 0
         return "path=\(path) dirty=\(dirty) canonicalBytes=\(core.serialize().utf8.count) savedBytes=\(savedBytes)"
+    }
+
+    func probeShadowContentRange(caretUTF8Offset: Int?) -> (canonicalStart: Int, canonicalEnd: Int, visualStart: Int, visualEnd: Int)? {
+        guard let envelope = core.shadowInlineConstructs(caretUTF8Offset: caretUTF8Offset).first else { return nil }
+        return (envelope.content_start, envelope.content_end, envelope.content_visual_start, envelope.content_visual_end)
+    }
+
+    func probeRenderAtCanonicalCaret(_ caret: Int) {
+        render(caretUTF8: caret)
+        syncSelectionToCaret(caret)
+        needsDisplay = true
     }
 
     func probeReset(source:String)->Bool{

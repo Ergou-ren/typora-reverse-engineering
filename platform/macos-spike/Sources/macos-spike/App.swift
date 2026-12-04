@@ -1912,6 +1912,77 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("replacement-mixed result=\(mixedResult)",path:path)
         assertProbe(mixedResult == "replacement=no-construct","replacement-mixed-failclosed")
 
+        writeCustomLine("SCENARIO selection-restoration-fallback-matrix",path:path)
+        func runRestorationRow(
+            label:String,
+            source:String,
+            operation:String,
+            partial:Bool = false,
+            replacement:String = "",
+            residual:String,
+            preAnchor:Int,
+            preActive:Int,
+            backward:Bool,
+            expanded:Bool = false,
+            expectedRedoCaret:Int
+        ) {
+            assertProbe(surface.probeReset(source:source),"restore-reset-\(label)")
+            var anchor = preAnchor
+            var active = preActive
+            var expandedCaret:Int? = nil
+            if expanded {
+                guard let idleEnvelope = surface.probeShadowContentRange(caretUTF8Offset:nil) else {
+                    assertProbe(false,"restore-expanded-envelope-idle-\(label)")
+                    return
+                }
+                let caret = idleEnvelope.canonicalStart + 1
+                expandedCaret = caret
+                surface.probeRenderAtCanonicalCaret(caret)
+                guard let expandedEnvelope = surface.probeShadowContentRange(caretUTF8Offset:caret) else {
+                    assertProbe(false,"restore-expanded-envelope-expanded-\(label)")
+                    return
+                }
+                anchor = expandedEnvelope.visualStart + 1
+                active = expandedEnvelope.visualEnd
+            }
+            surface.probeSetSelection(anchor:anchor,active:active,backward:backward)
+            let result:String
+            if operation == "delete" {
+                result = surface.probePerformSegmentedShadowDeletion(partial:partial,caretUTF8Offset:expandedCaret)
+            } else {
+                result = surface.probePerformSegmentedShadowReplacement(partial:partial,replacement:replacement,flavor:operation,caretUTF8Offset:expandedCaret)
+            }
+            let post = surface.probeState()
+            writeCustomLine("restore-forward \(label) op=\(operation) expanded=\(expanded) result=\(result) canonical=\(post.canonical.debugDescription) post=\(post.anchor),\(post.active),\(post.direction)",path:path)
+            assertProbe(post.canonical == residual,"restore-forward-byteexact-\(label)")
+            assertProbe(post.anchor == expectedRedoCaret && post.active == expectedRedoCaret && post.direction == "none","restore-forward-collapsed-legal-caret-\(label)")
+            surface.undo()
+            let undo = surface.probeState()
+            writeCustomLine("restore-undo \(label) canonical=\(undo.canonical.debugDescription) selection=\(undo.anchor),\(undo.active),\(undo.direction)",path:path)
+            assertProbe(undo.canonical == source,"restore-undo-byteexact-\(label)")
+            assertProbe(undo.anchor == anchor && undo.active == active && undo.direction == (backward ? "backward" : "forward"),"restore-undo-exact-selection-\(label)")
+            surface.redo()
+            let redo = surface.probeState()
+            writeCustomLine("restore-redo \(label) canonical=\(redo.canonical.debugDescription) selection=\(redo.anchor),\(redo.active),\(redo.direction)",path:path)
+            assertProbe(redo.canonical == residual,"restore-redo-byteexact-\(label)")
+            assertProbe(redo.anchor == expectedRedoCaret && redo.active == expectedRedoCaret && redo.direction == "none","restore-redo-collapsed-legal-caret-\(label)")
+        }
+
+        runRestorationRow(label:"delete-quote-forward",source:"> **a\n> b**",operation:"delete",residual:"> ",preAnchor:4,preActive:5,backward:false,expectedRedoCaret:2)
+        runRestorationRow(label:"delete-quote-backward",source:"> **a\n> b**",operation:"delete",residual:"> ",preAnchor:5,preActive:4,backward:true,expectedRedoCaret:2)
+        runRestorationRow(label:"replace-quote-forward",source:"> **a\n> b**",operation:"replace",replacement:"x",residual:"> x",preAnchor:4,preActive:5,backward:false,expectedRedoCaret:3)
+        runRestorationRow(label:"paste-quote-backward",source:"> **a\n> b**",operation:"paste",replacement:"P",residual:"> P",preAnchor:5,preActive:4,backward:true,expectedRedoCaret:3)
+        runRestorationRow(label:"delete-nested-forward",source:"> > **a\n> > b**",operation:"delete",residual:"> > ",preAnchor:4,preActive:5,backward:false,expectedRedoCaret:4)
+        runRestorationRow(label:"delete-list-forward",source:"- **a\n  b**",operation:"delete",residual:"- ",preAnchor:2,preActive:3,backward:false,expectedRedoCaret:2)
+        runRestorationRow(label:"delete-lazy-forward",source:"> **a\nb**",operation:"delete",residual:"> ",preAnchor:2,preActive:3,backward:false,expectedRedoCaret:2)
+        runRestorationRow(label:"delete-crlf-forward",source:"> **a\r\n> b**",operation:"delete",residual:"> ",preAnchor:2,preActive:3,backward:false,expectedRedoCaret:2)
+        runRestorationRow(label:"delete-unicode-forward",source:"> **中文\n> 粗体**",operation:"delete",residual:"> ",preAnchor:2,preActive:3,backward:false,expectedRedoCaret:2)
+        runRestorationRow(label:"delete-partial-forward",source:"> **a\n> b**",operation:"delete",partial:true,residual:"> **\n> b**",preAnchor:4,preActive:5,backward:false,expectedRedoCaret:4)
+        runRestorationRow(label:"replace-partial-backward",source:"> **a\n> b**",operation:"replace",partial:true,replacement:"x",residual:"> **x\n> b**",preAnchor:5,preActive:4,backward:true,expectedRedoCaret:5)
+        runRestorationRow(label:"delete-quote-expanded",source:"> **a\n> b**",operation:"delete",residual:"> ",preAnchor:0,preActive:0,backward:false,expanded:true,expectedRedoCaret:2)
+        runRestorationRow(label:"replace-quote-expanded",source:"> **a\n> b**",operation:"replace",replacement:"x",residual:"> x",preAnchor:0,preActive:0,backward:false,expanded:true,expectedRedoCaret:3)
+        runRestorationRow(label:"paste-quote-expanded",source:"> **a\n> b**",operation:"paste",replacement:"P",residual:"> P",preAnchor:0,preActive:0,backward:false,expanded:true,expectedRedoCaret:3)
+
         for event in surface.drainProbeEvents() { writeCustomLine("segmented-event=\(event)",path:path) }
 
         surface.probeClearPasteboard()

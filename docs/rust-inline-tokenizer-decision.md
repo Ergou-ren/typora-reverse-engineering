@@ -546,3 +546,14 @@ The replacement transaction ordering is now explicit: forward order is descendin
 The custom surface shadow probe packages replacement as one native UndoManager operation using that ordered inverse list plus canonical-backed pre/post selection snapshots. Matrix evidence covers quote/list structural replacement, root trailing single-line replacement, Unicode and CRLF container replacement, partial ordinary replacement, and a paste-flavored replacement harness. Undo/redo are byte-exact; quote replacement restores the pre-edit forward selection after undo and falls back to a legal collapsed post-insertion caret after redo. Cross-line partial replacement remains fail-closed `-6`; mixed nested containers remain no-construct fail-closed. Paste is clipboard-bytes harness semantics, not a new GUI pasteboard path.
 
 The `-6` taxonomy is now explicitly overloaded: it can mean structural planner fail-closed or non-exact structural intersection. This is acceptable for the shadow harness but should be split into additive distinct codes before production activation. Production projection and user-visible behavior remain unchanged.
+
+## Phase 80 selection restoration/fallback dedicated shadow matrix
+
+Selection restoration now has a dedicated machine matrix rather than relying on fixture defaults. Each deletion/replacement/paste row explicitly sets a nonzero visual selection before capture; snapshots canonicalize anchor/active/direction before the edit. Matrix rows cover quote, nested quote, list, lazy quote, CRLF, Unicode, partial ordinary deletion/replacement, and quote delete/replace/paste in both idle and expanded shadow states.
+
+The restoration taxonomy is explicit:
+- exact-representable restore: canonical anchor/active/direction are restored exactly after undo;
+- nearby canonical boundary fallback: disappeared endpoints may clamp through `nearestVisualMapping` and emit clamp evidence;
+- legal collapsed fallback: after destructive deletion/replacement/container rewrite, the post-edit/redo selection is an explicit collapsed legal caret at the deletion or insertion boundary.
+
+Forward and backward direction are both machine-asserted. Redo now verifies the post-edit selection snapshot as well as canonical bytes, so redo does not merely re-delete/re-replace content. The prior `0,0,none` rows are therefore classified as fixture artifacts for rows that never assigned a selection, not as evidence of correct restoration. Production projection and user-visible behavior remain unchanged.
