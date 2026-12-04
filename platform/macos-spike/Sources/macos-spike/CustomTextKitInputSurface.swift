@@ -319,6 +319,33 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         }
     }
 
+    private func registerSegmentedUndoInverses(_ inverses: [CoreEditInverse], action: String, undoSelection: SelectionSnapshot, redoSelection: SelectionSnapshot) {
+        probeEvents.append("custom-segmented-undo-register action=\(action) edits=\(inverses.count) undoCaret=\(undoSelection.caretCanonical) redoCaret=\(redoSelection.caretCanonical)")
+        let explicitGroup = !surfaceUndoManager.isUndoing && !surfaceUndoManager.isRedoing
+        if explicitGroup { surfaceUndoManager.beginUndoGrouping() }
+        surfaceUndoManager.registerUndo(withTarget:self) { target in
+            target.applySegmentedInverseTransaction(inverses,action:action,undoSelection:undoSelection,redoSelection:redoSelection)
+        }
+        if explicitGroup { surfaceUndoManager.endUndoGrouping() }
+    }
+
+    private func applySegmentedInverseTransaction(_ inverses: [CoreEditInverse], action: String, undoSelection: SelectionSnapshot, redoSelection: SelectionSnapshot) {
+        do {
+            var oppositeInverses: [CoreEditInverse] = []
+            for inverse in inverses {
+                let opposite = try core.applyEdit(start:inverse.start,end:inverse.end,replacement:inverse.replacement)
+                oppositeInverses.append(opposite)
+                coreTransactionCount += 1
+            }
+            let target = surfaceUndoManager.isRedoing ? redoSelection : undoSelection
+            probeEvents.append("custom-segmented-undo-apply action=\(action) edits=\(inverses.count) targetCaret=\(target.caretCanonical)")
+            restoreSelectionSnapshot(target)
+            registerSegmentedUndoInverses(oppositeInverses.reversed(),action:action,undoSelection:undoSelection,redoSelection:redoSelection)
+        } catch {
+            probeEvents.append("custom-segmented-undo-rejected:\(error)")
+        }
+    }
+
     private func finalizePendingTypingInsertion() {
         pendingTypingInsertion = nil
     }
@@ -913,6 +940,39 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         if item.action == #selector(saveDocumentAs(_:)) { return true }
         return true
     }
+    func probePerformSegmentedShadowDeletion(partial: Bool) -> String {
+        guard let envelope = core.shadowInlineConstructs(caretUTF8Offset: nil).first else { return "segmented=no-construct" }
+        let visualEnd = partial ? envelope.content_visual_start + 1 : envelope.content_visual_end
+        let records = core.segmentedShadowSelection(
+            visualStart: envelope.content_visual_start,
+            visualEnd: visualEnd,
+            caretUTF8Offset: nil
+        )
+        let unionKind: Int32 = 5
+        let ranges: [(start: Int, end: Int)] = records.filter { $0.kind == unionKind }.map { ($0.canonical_start, $0.canonical_end) }
+        guard !ranges.isEmpty else { return "segmented=no-union" }
+        do {
+            let preSelection = captureSelectionSnapshot()
+            let deletionInverses = try core.applySegmentedDelete(ranges: ranges)
+            coreTransactionCount += ranges.count
+            let caret = ranges.first?.start ?? 0
+            render(caretUTF8: caret)
+            syncSelectionToCaret(caret)
+            let postSelection = captureSelectionSnapshot(caretFallback: caret)
+            registerSegmentedUndoInverses(
+                deletionInverses.reversed(),
+                action: partial ? "segmented-partial-delete" : "segmented-full-delete",
+                undoSelection: preSelection,
+                redoSelection: postSelection
+            )
+            probeEvents.append("custom-segmented-delete ranges=\(ranges.map { "\($0.start)..\($0.end)" }.joined(separator:",")) partial=\(partial)")
+            return "segmented-delete canonical=\(core.serialize()) ranges=\(ranges.count)"
+        } catch {
+            probeEvents.append("custom-segmented-delete-rejected:\(error)")
+            return "segmented-delete-rejected"
+        }
+    }
+
     func probeUndoEvidence()->String{"undoManager=custom-surface canUndo=\(surfaceUndoManager.canUndo) canRedo=\(surfaceUndoManager.canRedo) groupsByEvent=\(surfaceUndoManager.groupsByEvent)"}
     func probeSetCaret(_ location: Int) {
         finalizePendingTypingInsertion()

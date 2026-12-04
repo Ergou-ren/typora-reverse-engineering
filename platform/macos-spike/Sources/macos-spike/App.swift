@@ -1788,6 +1788,48 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         let callbackFailure = runCloseCallbackCase("failure",decision:.save,saveFailure:true)
         assertProbe(callbackFailure.visible && callbackFailure.callbacks == [false] && callbackFailure.invocations == 1,"close-callback-save-failure-false-no-close")
 
+        writeCustomLine("SCENARIO segmented-shadow-undomanager-packaging",path:path)
+        let segmentedCases:[(String,String,String)] = [
+            ("quote","> **a\n> b**","> > "),
+            ("nested-quote","> > **a\n> > b**","> > > > "),
+            ("list","- **a\n  b**","-   "),
+            ("lazy-quote","> **a\nb**","> "),
+            ("crlf-quote","> **a\r\n> b**","> > "),
+            ("unicode-quote","> **中文\n> 粗体**","> > "),
+        ]
+        for (label,source,residual) in segmentedCases {
+            assertProbe(surface.probeReset(source:source),"segmented-reset-\(label)")
+            if label == "quote" { surface.probeSetSelection(anchor:4,active:5,backward:false) }
+            let result = surface.probePerformSegmentedShadowDeletion(partial:false)
+            let deletedState = surface.probeState()
+            writeCustomLine("segmented-full \(label) result=\(result) canonical=\(deletedState.canonical.debugDescription)",path:path)
+            assertProbe(deletedState.canonical == residual,"segmented-delete-residual-\(label)")
+            surface.undo()
+            let undoState = surface.probeState()
+            writeCustomLine("segmented-undo \(label) canonical=\(undoState.canonical.debugDescription) selection=\(undoState.anchor),\(undoState.active),\(undoState.direction)",path:path)
+            assertProbe(undoState.canonical == source,"segmented-undo-byteexact-\(label)")
+            if label == "quote" {
+                assertProbe(undoState.anchor == 4 && undoState.active == 5 && undoState.direction == "forward","segmented-undo-selection-restored-quote")
+            }
+            surface.redo()
+            let redoState = surface.probeState()
+            writeCustomLine("segmented-redo \(label) canonical=\(redoState.canonical.debugDescription)",path:path)
+            assertProbe(redoState.canonical == residual,"segmented-redo-byteexact-\(label)")
+        }
+        assertProbe(surface.probeReset(source:"> **a\n> b**"),"segmented-reset-partial")
+        surface.probeSetSelection(anchor:4,active:5,backward:false)
+        let partialResult = surface.probePerformSegmentedShadowDeletion(partial:true)
+        let partialDeleted = surface.probeState()
+        writeCustomLine("segmented-partial result=\(partialResult) canonical=\(partialDeleted.canonical.debugDescription)",path:path)
+        assertProbe(partialDeleted.canonical == "> **\n> b**","segmented-partial-delete-residual")
+        surface.undo()
+        let partialUndo = surface.probeState()
+        assertProbe(partialUndo.canonical == "> **a\n> b**","segmented-partial-undo-byteexact")
+        writeCustomLine("segmented-partial-undo canonical=\(partialUndo.canonical.debugDescription) selection=\(partialUndo.anchor),\(partialUndo.active),\(partialUndo.direction)",path:path)
+        surface.redo()
+        assertProbe(surface.probeState().canonical == "> **\n> b**","segmented-partial-redo-byteexact")
+        for event in surface.drainProbeEvents() { writeCustomLine("segmented-event=\(event)",path:path) }
+
         surface.probeClearPasteboard()
         if assertionFailures > 0 {
             writeCustomLine("ui-probe=FAILED assertions=\(assertionFailures)",path:path)
