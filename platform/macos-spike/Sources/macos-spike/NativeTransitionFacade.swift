@@ -1256,3 +1256,40 @@ func probeLookupOnlyHelperSlice() -> [String] {
     ]
 }
 #endif
+
+#if DEBUG
+private struct ComparatorEvent {
+    var seq:Int; var epoch:Int; var transitionState:String; var resultClass:String; var provenance:ProbeProvenance = .fixtureAPI; var errorClass:String = "none"; var duplicateCount:Int = 0; var unsupported:Bool = false; var stale:Bool = false; var midFailure:Bool = false; var timestamp:Double = 0
+}
+private enum ComparatorVerdict:String { case pass, hardFail }
+private func evaluateComparatorEvents(_ events:[ComparatorEvent]) -> ComparatorVerdict {
+    let ordered = events.sorted { ($0.seq,$0.epoch,$0.transitionState) < ($1.seq,$1.epoch,$1.transitionState) }
+    for e in ordered {
+        if e.duplicateCount > 1 || e.provenance == .unknown || e.errorClass != "none" || e.unsupported || e.stale || e.midFailure { return .hardFail }
+        if e.transitionState == "unknown" { return .hardFail }
+        if e.transitionState == "preparing" && !(e.resultClass == "complete-before" || e.resultClass == "fail-closed") { return .hardFail }
+        if e.transitionState == "committed" && e.resultClass != "complete-after" { return .hardFail }
+        if e.transitionState == "aborted" && e.resultClass != "original-committed" { return .hardFail }
+    }
+    return .pass
+}
+private func comparatorRow(_ events:[ComparatorEvent],expectPass:Bool) -> Bool { (evaluateComparatorEvents(events) == .pass) == expectPass }
+func probeSingleValueComparatorEvaluator() -> [String] {
+    func e(_ seq:Int,_ state:String,_ result:String,error:String = "none",dup:Int = 1,prov:ProbeProvenance = .fixtureAPI,unsupported:Bool = false,stale:Bool = false,mid:Bool = false)->ComparatorEvent { ComparatorEvent(seq:seq,epoch:1,transitionState:state,resultClass:result,provenance:prov,errorClass:error,duplicateCount:dup,unsupported:unsupported,stale:stale,midFailure:mid) }
+    let rows:[Bool] = [
+        comparatorRow([e(1,"preparing","complete-before"),e(2,"committed","complete-after")],expectPass:true),
+        comparatorRow([e(1,"preparing","fail-closed"),e(2,"aborted","original-committed")],expectPass:true),
+        comparatorRow([e(1,"preparing","complete-after")],expectPass:false),
+        comparatorRow([e(1,"preparing","complete-before",mid:true)],expectPass:false),
+        comparatorRow([e(1,"preparing","complete-before",unsupported:true)],expectPass:false),
+        comparatorRow([e(1,"preparing","complete-before",stale:true)],expectPass:false),
+        comparatorRow([e(1,"preparing","complete-before",error:"wrong-epoch")],expectPass:false),
+        comparatorRow([e(1,"preparing","complete-before",dup:2)],expectPass:false),
+        comparatorRow([e(1,"preparing","complete-before",prov:.unknown)],expectPass:false),
+        comparatorRow([e(1,"unknown","complete-before")],expectPass:false),
+        comparatorRow([e(1,"preparing","complete-before"),e(2,"preparing","complete-before")],expectPass:true)
+    ]
+    let pass = rows.allSatisfy {$0}
+    return ["row=comparator-evaluator rows=\(rows.count) orderingKey=seq-epoch-transitionState timestampDiagnostic=true allExpected=\(pass) atProof=false observerProof=false productionReady=false pass=\(pass) productionCallSites=0"]
+}
+#endif

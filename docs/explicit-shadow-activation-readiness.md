@@ -644,3 +644,11 @@ Lookup now includes recursive duplicate detection, capability/runHash/epoch bind
 ## Phase193 update — single-value inquiry comparator design
 
 Single-value inquiry comparator sequence, fields, expected rows, and diff logic are frozen in `evidence/single-value-inquiry-comparator-design.md`. No inquiry was executed. Comparator pass would still not imply AT receipt, observer closure, or production readiness; conditional GO remains suspended.
+
+## Phase194 update — comparator evaluator
+
+Fixture comparator data structures and diff evaluator now implement `(seq,epoch,transitionState)` ordering with hard-fail rows for mixed/unorderable/stale/wrong/duplicate/unknown/unsupported/mid-failure cases. Matrix: `evidence/single-value-comparator-evaluator-matrix.md`. No inquiry executed; conditional GO remains suspended.
+
+## Phase194 update — comparator evaluator
+
+Fixture comparator data structures and diff evaluator implement `(seq,epoch,transitionState)` ordering and hard-fail rows for mixed/unorderable/stale/wrong/duplicate/unknown/unsupported/mid-failure cases. Matrix: `evidence/single-value-comparator-evaluator-matrix.md`. No inquiry executed; conditional GO remains suspended.
