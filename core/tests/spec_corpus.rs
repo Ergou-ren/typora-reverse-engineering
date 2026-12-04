@@ -2915,3 +2915,26 @@ fn segmented_replacement_transaction_ordering_matrix() {
     typora_core::undo_segmented_replacement(&mut partial, &transaction).unwrap();
     assert_eq!(partial.source(), "> **a\n> b**");
 }
+
+#[test]
+fn resolver_partial_run_and_intraword_outer_pair_regression() {
+    let partial = typora_core::resolve_inline_pairs("**foo*");
+    assert_eq!(partial.len(), 1);
+    assert_eq!(
+        partial[0].family,
+        typora_core::ResolvedInlineFamily::Emphasis
+    );
+    assert_eq!((partial[0].open_start, partial[0].open_end), (1, 2));
+    assert_eq!((partial[0].close_start, partial[0].close_end), (5, 6));
+
+    for (source, family) in [
+        ("_foo_bar_", typora_core::ResolvedInlineFamily::Emphasis),
+        ("__foo_bar__", typora_core::ResolvedInlineFamily::Strong),
+        ("_中文_", typora_core::ResolvedInlineFamily::Emphasis),
+        ("_中a文_", typora_core::ResolvedInlineFamily::Emphasis),
+    ] {
+        let pairs = typora_core::resolve_inline_pairs(source);
+        assert_eq!(pairs.len(), 1, "pair count for {source:?}");
+        assert_eq!(pairs[0].family, family, "family for {source:?}");
+    }
+}

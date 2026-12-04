@@ -198,3 +198,7 @@ The provenance blocker is further narrowed: shadow-only FFI can now represent li
 ## Phase86 update — resolver oracle gap
 
 Activation remains blocked by resolver correctness gaps: partial strong close `**foo*` incorrectly resolves as emphasis and intraword underscore rows incorrectly form emphasis/strong. Rule-of-three nested rows and Unicode/astral rows have positive evidence; crossing rows need spec interpretation. Minimum activation coverage is now machine-indexed in `evidence/resolver-oracle-gap-matrix.md`.
+
+## Phase87 update — resolver false positives corrected
+
+The phase86 partial-run and intraword underscore findings are corrected: both are CommonMark-correct residual/outer-pair behavior, now locked by regression tests and oracle evidence. Remaining resolver activation gaps are crossing-row spec interpretation and broader oracle coverage, not those two rows.
