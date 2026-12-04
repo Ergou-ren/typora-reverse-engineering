@@ -588,3 +588,7 @@ Host/proxy accessibility entry points now emit parseable fixture schema events; 
 ## Phase179 update — independent runtime trigger and negative-control audit
 
 Independent runtime-facing trigger and negative-control requirements are frozen in `evidence/runtime-inquiry-trigger-negative-control-audit.md`. Verdict: runtime inquiry execution remains closed because the independent trigger harness, disposable externally discoverable host assembly, real bypass negative control, permission capture, cache/invalidation sequencing, and async ordering comparator are not implemented. Conditional GO remains suspended.
+
+## Phase180 update — disposable host assembly identity harness
+
+A disposable host window/view hierarchy assembly now supports controlled external-style discovery of the proxy target without executing a real runtime inquiry. Matrix: `evidence/disposable-host-assembly-matrix.md`. Negative paths cover outside-host targets, bypass proxy/direct reads, stale teardown, and wrong hierarchy. Independent runtime trigger and routing proof remain missing; conditional GO remains suspended.

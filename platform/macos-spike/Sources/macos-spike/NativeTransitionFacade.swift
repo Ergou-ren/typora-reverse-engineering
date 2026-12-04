@@ -853,3 +853,53 @@ func probeRuntimeInquiryInstrumentationControls() -> [String] {
     ]
 }
 #endif
+
+#if DEBUG
+private final class DisposableRuntimeHostAssembly {
+    private let window: NSWindow
+    private let host: DisposableRuntimeAccessibilityHostView
+    private let proxy: DisposableRuntimeAccessibilityProxy
+    init(facade: FixtureReadFacade) {
+        proxy = DisposableRuntimeAccessibilityProxy(shim:FixtureReadShim(facade:facade))
+        host = DisposableRuntimeAccessibilityHostView(proxy:proxy)
+        window = NSWindow(contentRect:NSRect(x:0,y:0,width:160,height:100),styleMask:[.borderless],backing:.buffered,defer:false)
+        window.contentView?.addSubview(host)
+    }
+    func discoverProxyTarget() -> DisposableRuntimeAccessibilityProxy? {
+        guard let content = window.contentView, content.subviews.contains(host) else { return nil }
+        return host.accessibilityChildren()?.first as? DisposableRuntimeAccessibilityProxy
+    }
+    func validateTarget(_ candidate: DisposableRuntimeAccessibilityProxy?) -> String {
+        guard let candidate, let discovered = discoverProxyTarget(), candidate === discovered else { return "violation" }
+        return "owned"
+    }
+    func teardown() {
+        host.teardown()
+        host.removeFromSuperview()
+        window.close()
+    }
+    func teardownStaleInvalid() -> Bool {
+        discoverProxyTarget() == nil && proxy.accessibilityValue() == nil && proxy.accessibilityRole() == nil
+    }
+    var hostInventory: String { mirrorInventory(host) }
+    var assemblyValid: Bool { window.contentView?.subviews.contains(host) == true && discoverProxyTarget() === proxy }
+}
+
+func probeDisposableHostAssemblyIdentity() -> [String] {
+    let facade = FixtureReadFacade()
+    let assembly = DisposableRuntimeHostAssembly(facade:facade)
+    let discovered = assembly.discoverProxyTarget()
+    let valid = assembly.assemblyValid && discovered != nil
+    let outside = DisposableRuntimeAccessibilityProxy(shim:FixtureReadShim(facade:facade))
+    let outsideViolation = assembly.validateTarget(outside) == "violation"
+    let bypassViolation = controlledRuntimeGraphRead(outside,path:.directStorage) == "violation"
+    let inventory = assembly.hostInventory
+    let noDirect = !inventory.contains("TextStorage") && !inventory.contains("NSLayoutManager") && !inventory.contains("NSTextContainer") && !inventory.contains("FixtureReadFacade")
+    assembly.teardown()
+    let staleViolation = assembly.teardownStaleInvalid()
+    return [
+        "row=assembly-identity externallyDiscoverable=\(valid) inventory=\(inventory) noDirectRefs=\(noDirect) pass=\(valid && noDirect)",
+        "row=assembly-negative-paths outsideTargetViolation=\(outsideViolation) bypassProxyViolation=\(bypassViolation) staleOrWrongHierarchyViolation=\(staleViolation) pass=\(outsideViolation && bypassViolation && staleViolation) productionCallSites=0"
+    ]
+}
+#endif
