@@ -508,7 +508,7 @@
     ],
     "definitions": 1,
     "serialized": "see [label][Docs Guide] now\n\n[docs guide]: https://example.com/docs",
-    "position": "30",
+    "position": "68",
     "listGroups": 0,
     "tables": 0,
     "codeBlocks": 0,
@@ -519,19 +519,15 @@
   },
   {
     "id": "paste-reference-style-images",
-    "images": 3,
-    "imageSources": [
-      "assets/pixel.png",
-      "assets/logo.png",
-      "assets/icon.png"
-    ],
+    "images": 0,
+    "imageSources": [],
     "definitions": 3,
     "serialized": "![alt][Pixel] ![Logo][] ![Icon]\n\n[pixel]: assets/pixel.png\n[logo]: assets/logo.png\n[icon]: assets/icon.png",
-    "position": "38",
+    "position": "109",
     "listGroups": 0,
     "tables": 0,
     "codeBlocks": 0,
-    "syntaxNodes": 18,
+    "syntaxNodes": 0,
     "strong": 0,
     "emphasis": 0,
     "links": 0,
@@ -539,18 +535,17 @@
   },
   {
     "id": "paste-collapsed-shortcut-reference-links",
-    "links": 2,
+    "links": 1,
     "hrefs": [
-      "https://example.com/docs",
-      "/home"
+      "https://example.com/docs"
     ],
     "definitions": 2,
     "serialized": "see [Docs Guide][] and [Home]\n\n[docs guide]: https://example.com/docs\n[home]: /home",
-    "position": "34",
+    "position": "85",
     "listGroups": 0,
     "tables": 0,
     "codeBlocks": 0,
-    "syntaxNodes": 6,
+    "syntaxNodes": 4,
     "strong": 0,
     "emphasis": 0,
     "code": 0
