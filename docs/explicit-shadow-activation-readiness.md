@@ -158,3 +158,7 @@ This reduces but does not remove the activation blocker. The prototype is narrow
 The block-aware route is now integrated into the selection-union/UndoManager shadow probe through additive flattened FFI kind 7 records. Exact full logical-content deletion in narrow quote/list matrix rows produces structurally coherent residuals and byte-exact undo/redo. Partial selections and trailing sibling content fail closed with `-6`; mixed nested quote/list continuation fixtures currently fail even earlier with no construct (`0`).
 
 This is integration evidence, not activation. The structural planner remains narrow, mixed nested containers are unsupported, and replacement/paste plus real user-visible rendering remain unresolved.
+
+## Phase77 update — structural deletion generalization remains constrained
+
+The generalization gate confirms that byte-range expansion is not a safe strategy for mixed nested containers or multi-paragraph payload. A newly documented hazard is cross-line partial ownership: diagnostic deletion can merge source lines while remaining byte-inverse correct. Activation remains no-go unless partial structural intersections fail closed and any trailing-sibling extension passes an exact-boundary oracle.
