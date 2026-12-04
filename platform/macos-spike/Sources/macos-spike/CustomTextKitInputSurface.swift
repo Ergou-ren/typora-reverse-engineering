@@ -393,7 +393,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         }
     }
 
-    private func shadowParallelReplacementAssessment(operationFlavor: String, inputProvenanceLabel: String, provenance: Int32, visualRange: NSRange) -> String {
+    private func shadowParallelReplacementAssessment(operationFlavor: String, inputProvenanceLabel: String, provenance: Int32, visualRange: NSRange, structuralLeaseStatus: Int32? = nil, replacementBytes: String = "") -> String {
         guard visualRange.location != NSNotFound, visualRange.location >= 0, visualRange.length >= 0, NSMaxRange(visualRange) <= storage.length else {
             let result = "flavor=\(operationFlavor) inputProvenance=\(inputProvenanceLabel) provenance=\(provenance) visualUTF8=invalid literal=-102 structural=-102 default=-108 conservative=fail-closed"
             probeEvents.append("custom-real-input-shadow-eval \(result)")
@@ -408,6 +408,22 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         let structural = core.segmentedShadowStructuralStatusIntent(visualStart:start,visualEnd:end,caretUTF8Offset:nil,provenance:provenance,intent:2)
         let defaultStatus = core.segmentedShadowSelectionStatusIntent(visualStart:start,visualEnd:end,caretUTF8Offset:nil,provenance:provenance,intent:0)
         let conservative = literal > 0 ? "ordinary-literal" : "fail-closed"
+        let boundary = inputBoundaryMachineState(selectionRemapSafe:true)
+        let leasePresence = structuralLeaseStatus != nil
+        let validation: String
+        if boundary != .idleReady {
+            validation = "fail-closed-boundary"
+        } else if structuralLeaseStatus == 1 && structural > 0 {
+            validation = "structural-ready-unimplemented"
+        } else if structuralLeaseStatus != nil && structuralLeaseStatus != 1 {
+            validation = "fail-closed-invalid-lease"
+        } else if literal > 0 {
+            validation = "literal-fallback"
+        } else {
+            validation = "fail-closed"
+        }
+        let object = "flavor=\(operationFlavor) provenance=\(inputProvenanceLabel)/\(provenance) replacementBytes=\(replacementBytes.utf8.count) visualUTF8=\(start)..\(end) literal=\(literal) structural=\(structural) leasePresent=\(leasePresence) leaseStatus=\(structuralLeaseStatus.map(String.init) ?? "none") boundary=\(boundary.rawValue) validation=\(validation) execution=ordinary-external"
+        probeEvents.append("custom-explicit-replacement-object \(object)")
         let result = "flavor=\(operationFlavor) inputProvenance=\(inputProvenanceLabel) provenance=\(provenance) visualUTF8=\(start)..\(end) literal=\(literal) structural=\(structural) default=\(defaultStatus) conservative=\(conservative)"
         probeEvents.append("custom-real-input-shadow-eval \(result)")
         return result
@@ -2154,6 +2170,57 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         if kind == "pending-prohibited", composition != nil { unmarkText() }
         let productionUnchanged = true
         return "kind=\(kind) stateBefore=\(preparation.stateBefore.rawValue) action=\(preparation.action) stateAfter=\(preparation.stateAfter.rawValue) validate=\(controllerValidate) controllerCommit=\(controllerCommit) undoEvidence=\(undoEvidence) productionUnchanged=\(productionUnchanged) rules=pending-composition-blocks;cancel-or-finalize-before-boundary;typing-group-break;no-auto-commit"
+    }
+
+    func probeExplicitReplacementPlumbingMatrix() -> [String] {
+        var rows: [String] = []
+        func drainObjects() -> [String] {
+            drainProbeEvents().filter { $0.contains("custom-explicit-replacement-object") }
+        }
+        _ = probeReset(source:"**bold**")
+        probeSetSelection(anchor:0,active:4,backward:false)
+        _ = copySelectionToPasteboard()
+        paste(nil)
+        rows.append("paste-real-object=\(drainObjects().last ?? "missing")")
+
+        _ = probeReset(source:"hello")
+        probeSetCaret(5)
+        insertText("x",replacementRange:selectedVisualRange())
+        rows.append("insert-real-object=\(drainObjects().last ?? "missing")")
+
+        _ = probeReset(source:"hello")
+        probeSetCaret(5)
+        setMarkedText("a",selectedRange:NSRange(location:1,length:0),replacementRange:NSRange(location:NSNotFound,length:0))
+        insertText("啊",replacementRange:NSRange(location:NSNotFound,length:0))
+        rows.append("ime-commit-object=\(drainObjects().last ?? "missing")")
+
+        _ = probeReset(source:"hello")
+        probeSetCaret(5)
+        setMarkedText("a",selectedRange:NSRange(location:1,length:0),replacementRange:NSRange(location:NSNotFound,length:0))
+        let cancelTransactions = probeState().transactions
+        unmarkText()
+        rows.append("ime-cancel transactionCountDelta=\(probeState().transactions - cancelTransactions) object=none-required")
+
+        _ = probeReset(source:"> **a\n> b**")
+        probeSetCaret(4)
+        guard let range = segmentedProbeVisualRange(partial:false) else {
+            rows.append("lease-matrix error=no-range")
+            return rows
+        }
+        let validLease = core.acquireShadowIntentLease(visualStart:range.start,visualEnd:range.end,caretUTF8Offset:4,provenance:4,entry:5)
+        let validStatus = core.validateShadowIntentLease(validLease,visualStart:range.start,visualEnd:range.end)
+        _ = shadowParallelReplacementAssessment(operationFlavor:"probe-structural",inputProvenanceLabel:"programmatic-probe",provenance:4,visualRange:NSRange(location:range.start,length:range.end-range.start),structuralLeaseStatus:validStatus,replacementBytes:"x")
+        rows.append("valid-lease-object=\(drainObjects().last ?? "missing")")
+        core.releaseShadowIntentLease(validLease)
+
+        let staleLease = core.acquireShadowIntentLease(visualStart:range.start,visualEnd:range.end,caretUTF8Offset:4,provenance:4,entry:5)
+        _ = editVisualRange(NSRange(location:storage.length,length:0),replacement:"xy")
+        let staleStatus = core.validateShadowIntentLease(staleLease,visualStart:range.start,visualEnd:range.end)
+        _ = shadowParallelReplacementAssessment(operationFlavor:"probe-structural",inputProvenanceLabel:"programmatic-probe",provenance:4,visualRange:NSRange(location:range.start,length:range.end-range.start),structuralLeaseStatus:staleStatus,replacementBytes:"x")
+        rows.append("stale-lease-object=\(drainObjects().last ?? "missing") leaseStatus=\(staleStatus)")
+        core.releaseShadowIntentLease(staleLease)
+        rows.append("contract pasteFlavorDoesNotImplyStructural=yes productionExecution=ordinary-only projectionCommit=-115")
+        return rows
     }
 
     func probeShadowEnvelopeEvidence()->String{

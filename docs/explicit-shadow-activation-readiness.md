@@ -292,3 +292,7 @@ The adapter contract is canonical UTF-8 insertion positions → exact shadow vis
 ## Phase105 update — input boundary controller skeleton
 
 A runtime input boundary state machine now distinguishes `idle-ready`, `blocked-pending-composition`, `requires-typing-flush`, and `blocked-unsafe-selection`. Pending IME composition blocks projection epoch validation unless canceled first and is never auto-committed. Finalized IME/paste input is ready; open typing coalescing must break; unsafe selection remap blocks. Validation may then pass syntactically, but cross-model commit still fails closed `-115` and production input/editing/undo behavior is unchanged. Evidence matrix: `evidence/input-boundary-controller-matrix.md`.
+
+## Phase106 update — explicit replacement transaction plumbing skeleton
+
+Paste, insertText, and IME commit now construct parallel explicit replacement transaction objects containing flavor/provenance, visual range, literal/structural statuses, lease state, input-boundary state, validation, and execution mode. Real paste falls back to literal ordinary execution; collapsed/untrusted input fails closed; IME cancel has no transaction. A valid structural lease can only be `structural-ready-unimplemented`, while stale leases and unsafe boundaries reject. Paste flavor never implies structural intent and production execution remains ordinary. Evidence matrix: `evidence/explicit-replacement-plumbing-matrix.md`.

@@ -2266,6 +2266,18 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("controllerCommit=-115"),"input-controller-commit-failclosed-\(kind)")
         }
 
+        writeCustomLine("SCENARIO explicit-replacement-plumbing-matrix",path:path)
+        let replacementRows = surface.probeExplicitReplacementPlumbingMatrix()
+        for row in replacementRows { writeCustomLine("replacement-plumbing \(row)",path:path) }
+        assertProbe(replacementRows.count == 7,"replacement-plumbing-row-count")
+        assertProbe(replacementRows[0].contains("literal-fallback") && replacementRows[0].contains("leasePresent=false"),"replacement-paste-literal")
+        assertProbe(replacementRows[1].contains("validation=fail-closed") && replacementRows[1].contains("leasePresent=false"),"replacement-insert-failclosed")
+        assertProbe(replacementRows[2].contains("validation=fail-closed-boundary"),"replacement-ime-boundary")
+        assertProbe(replacementRows[3].contains("transactionCountDelta=0"),"replacement-ime-cancel-none")
+        assertProbe(replacementRows[4].contains("structural-ready-unimplemented"),"replacement-valid-lease-branch")
+        assertProbe(replacementRows[5].contains("fail-closed-invalid-lease") && replacementRows[5].contains("leaseStatus=-112"),"replacement-stale-lease")
+        assertProbe(replacementRows[6].contains("pasteFlavorDoesNotImplyStructural=yes") && replacementRows[6].contains("productionExecution=ordinary-only"),"replacement-contract")
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),
