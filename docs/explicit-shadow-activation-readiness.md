@@ -608,3 +608,7 @@ An independent helper-process dry-run skeleton now launches as a distinct proces
 ## Phase184 update — helper target resolution protocol
 
 The helper-triggered target resolution protocol is frozen in `evidence/helper-target-resolution-protocol.md`: run identity, opaque capability, disposable hierarchy path, epoch/lifetime, teardown invalidation, anti-false-positive provenance rules, and negative controls. Resolution success would still not imply inquiry routing or AT receipt; controlled runtime inquiry remains no-go.
+
+## Phase185 update — capability registry
+
+Opaque run-id/capability issuance, validation, single-use consumption, epoch binding, and teardown invalidation now exist in fixture form. Matrix: `evidence/capability-registry-matrix.md`. Wrong/reused/stale/unknown/direct-reference cases are distinct violations. No runtime lookup or inquiry exists; conditional GO remains suspended.

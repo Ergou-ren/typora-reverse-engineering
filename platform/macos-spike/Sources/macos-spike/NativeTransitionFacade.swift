@@ -1000,3 +1000,72 @@ func probeIndependentHelperPermissionWorkflow() -> [String] {
     ]
 }
 #endif
+
+#if DEBUG
+private enum CapabilityValidationResult: String {
+    case valid
+    case wrongCapability
+    case reusedCapability
+    case wrongEpoch
+    case staleTeardown
+    case unknownProvenance
+    case directObjectReference
+}
+
+private final class FixtureCapabilityRegistry {
+    private struct Record {
+        let runID: String
+        let token: String
+        let epoch: Int
+        var consumed: Bool
+        var tornDown: Bool
+    }
+    private var records: [String:Record] = [:]
+    func issue(epoch: Int) -> (runID:String,token:String) {
+        let runID = UUID().uuidString
+        let token = UUID().uuidString
+        records[token] = Record(runID:runID,token:token,epoch:epoch,consumed:false,tornDown:false)
+        return (runID,token)
+    }
+    func consume(runID:String,token:String,epoch:Int,provenance:ProbeProvenance,carriesDirectObjectReference:Bool = false) -> CapabilityValidationResult {
+        if carriesDirectObjectReference { return .directObjectReference }
+        guard provenance != .unknown else { return .unknownProvenance }
+        guard var record = records[token] else { return .wrongCapability }
+        if record.tornDown { return .staleTeardown }
+        if record.consumed { return .reusedCapability }
+        guard record.runID == runID else { return .wrongCapability }
+        guard record.epoch == epoch else { return .wrongEpoch }
+        record.consumed = true
+        records[token] = record
+        return .valid
+    }
+    func teardown(token:String) {
+        guard var record = records[token] else { return }
+        record.tornDown = true
+        records[token] = record
+    }
+}
+
+func probeCapabilityRegistry() -> [String] {
+    let registry = FixtureCapabilityRegistry()
+    let issued = registry.issue(epoch:7)
+    let valid = registry.consume(runID:issued.runID,token:issued.token,epoch:7,provenance:.fixtureAPI) == .valid
+    let reused = registry.consume(runID:issued.runID,token:issued.token,epoch:7,provenance:.fixtureAPI) == .reusedCapability
+
+    let wrongIssue = registry.issue(epoch:8)
+    let wrongCapability = registry.consume(runID:wrongIssue.runID,token:"forged",epoch:8,provenance:.fixtureAPI) == .wrongCapability
+    let wrongEpoch = registry.consume(runID:wrongIssue.runID,token:wrongIssue.token,epoch:9,provenance:.fixtureAPI) == .wrongEpoch
+    let unknown = registry.consume(runID:wrongIssue.runID,token:wrongIssue.token,epoch:8,provenance:.unknown) == .unknownProvenance
+    let direct = registry.consume(runID:wrongIssue.runID,token:wrongIssue.token,epoch:8,provenance:.fixtureAPI,carriesDirectObjectReference:true) == .directObjectReference
+
+    let staleIssue = registry.issue(epoch:10)
+    registry.teardown(token:staleIssue.token)
+    let stale = registry.consume(runID:staleIssue.runID,token:staleIssue.token,epoch:10,provenance:.fixtureAPI) == .staleTeardown
+    let allPass = valid && reused && wrongCapability && wrongEpoch && unknown && direct && stale
+    return [
+        "row=capability-valid-single-use valid=\(valid) reusedDetected=\(reused) pass=\(valid && reused)",
+        "row=capability-negative-paths wrongCapability=\(wrongCapability) wrongEpoch=\(wrongEpoch) staleTeardown=\(stale) unknownProvenance=\(unknown) directObjectRef=\(direct) pass=\(wrongCapability && wrongEpoch && stale && unknown && direct)",
+        "row=capability-scope runtimeLookup=false inquiry=false routingClaim=false atClaim=false pass=\(allPass) productionCallSites=0"
+    ]
+}
+#endif
