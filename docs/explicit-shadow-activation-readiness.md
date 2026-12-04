@@ -516,3 +516,7 @@ Independent audit accepts the fixture's narrow storage ownership, callback defer
 ## Phase161 update — real read facade interface fixture
 
 Disposable fixture active reads now dispatch through `FixtureReadFacade` rather than test-side conditionals. Accessibility reads return facade-owned complete-before snapshots; hit/layout reads fail closed. Matrix: `evidence/read-facade-interface-matrix.md`. Real AppKit caller interception and layout callback ownership remain unproven; conditional GO remains suspended.
+
+## Phase162 update — FixtureReadFacade boundary audit
+
+Audit verdict: `FixtureReadFacade` proves fixture read semantics but is not yet a real adapter boundary because it is concrete/private, not injectable, and no real platform caller passes through it. A disposable read shim should wait for a protocol-based injected facade and direct-access violation audit. Matrix: `evidence/read-facade-boundary-audit-matrix.md`. Conditional GO remains suspended.
