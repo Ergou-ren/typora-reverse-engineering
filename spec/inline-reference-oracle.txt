@@ -235,3 +235,31 @@
   paragraph
     strong
       text:"a\nb\nc"
+## container_quote_cross
+  blockquote
+    paragraph
+      strong
+        text:"a\nb"
+## container_nested_quote_cross
+  blockquote
+    blockquote
+      paragraph
+        strong
+          text:"a\nb"
+## container_list_cross
+  list
+    listItem
+      paragraph
+        strong
+          text:"a\nb"
+## container_lazy_quote_cross
+  blockquote
+    paragraph
+      strong
+        text:"a\nb"
+## container_blank_boundary
+  blockquote
+    paragraph
+      text:"**a"
+    paragraph
+      text:"b**"

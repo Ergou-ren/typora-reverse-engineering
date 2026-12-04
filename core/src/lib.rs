@@ -132,6 +132,8 @@ struct ScanLine {
     block_index: Option<usize>,
     inline_code: bool,
     paragraph_continuation: bool,
+    container_chain: Vec<(ContainerKind, usize)>,
+    container_continuation: bool,
 }
 
 impl ScanLine {
@@ -141,6 +143,8 @@ impl ScanLine {
             block_index: None,
             inline_code: false,
             paragraph_continuation: false,
+            container_chain: Vec::new(),
+            container_continuation: false,
         }
     }
 }
@@ -1068,6 +1072,7 @@ fn scan_document(source: &str) -> ScanOutput {
         let block_index = blocks.len();
         scan_lines[index].block_index = Some(block_index);
         scan_lines[index].marker_ranges = marker_ranges;
+        scan_lines[index].container_chain = desired_containers.clone();
         scan_lines[index].paragraph_continuation = continued_root_paragraph
             && matches!(kind, BlockKind::Paragraph)
             && desired_containers.is_empty();
@@ -1090,13 +1095,55 @@ fn scan_document(source: &str) -> ScanOutput {
     }
 }
 
+fn scan_line_content_nonblank(source: &str, line: Line, scan: &ScanLine) -> bool {
+    let mut cursor = line.start;
+    let mut marker_ranges = scan.marker_ranges.clone();
+    marker_ranges.sort_by_key(|range| range.0);
+    for (marker_start, marker_end) in marker_ranges {
+        if source[cursor..marker_start.min(line.content_end)]
+            .bytes()
+            .any(|byte| byte != b' ' && byte != b'\t')
+        {
+            return true;
+        }
+        cursor = cursor.max(marker_end.min(line.content_end));
+    }
+    source[cursor..line.content_end]
+        .bytes()
+        .any(|byte| byte != b' ' && byte != b'\t')
+}
+
 pub fn parse_document(source: &str) -> Document {
     let scanned = scan_document(source);
+    let source_lines = lines(source);
+    let mut scan_lines = scanned.scan_lines;
+    for index in 1..scan_lines.len() {
+        let Some(block_index) = scan_lines[index].block_index else {
+            continue;
+        };
+        let Some(previous_block_index) = scan_lines[index - 1].block_index else {
+            continue;
+        };
+        let kind = &scanned.blocks[block_index].kind;
+        let previous_kind = &scanned.blocks[previous_block_index].kind;
+        scan_lines[index].container_continuation = !scan_lines[index].container_chain.is_empty()
+            && scan_lines[index].container_chain == scan_lines[index - 1].container_chain
+            && scan_line_content_nonblank(source, source_lines[index], &scan_lines[index])
+            && scan_line_content_nonblank(source, source_lines[index - 1], &scan_lines[index - 1])
+            && matches!(kind, BlockKind::Paragraph | BlockKind::Quote)
+            && matches!(
+                previous_kind,
+                BlockKind::Paragraph
+                    | BlockKind::Quote
+                    | BlockKind::UnorderedListItem
+                    | BlockKind::OrderedListItem
+            );
+    }
     Document {
         source: source.to_string(),
         blocks: scanned.blocks,
         containers: scanned.containers,
-        scan_lines: scanned.scan_lines,
+        scan_lines,
     }
 }
 
@@ -3006,6 +3053,188 @@ fn push_text_with_explicit_shadow_spans(
     push_explicit_delimited_inline_spans(spans, constructs, source, start, end, block_index, caret);
 }
 
+#[derive(Clone, Debug)]
+struct LogicalInlinePiece {
+    logical_start: usize,
+    logical_end: usize,
+    canonical_start: usize,
+    canonical_end: usize,
+    block_index: usize,
+    line_ending: bool,
+}
+
+fn logical_range_envelope(
+    pieces: &[LogicalInlinePiece],
+    start: usize,
+    end: usize,
+) -> (usize, usize) {
+    let overlapping: Vec<_> = pieces
+        .iter()
+        .filter(|piece| start < piece.logical_end && end > piece.logical_start)
+        .collect();
+    let Some(first) = overlapping.first() else {
+        return (0, 0);
+    };
+    let last = overlapping.last().unwrap();
+    (
+        first.canonical_start + (start - first.logical_start),
+        last.canonical_start + (end - last.logical_start),
+    )
+}
+
+/// Project a container paragraph as a logical inline string while keeping a
+/// piecewise map back to global canonical bytes. Container markers are emitted
+/// separately as visible block markers and never enter the logical inline text.
+fn push_container_explicit_shadow_spans(
+    spans: &mut Vec<RawProjectionSpan>,
+    constructs: &mut Vec<InlineConstructMetadata>,
+    document: &Document,
+    start_line: usize,
+    end_line: usize,
+    caret: Option<usize>,
+) {
+    let source_lines = lines(document.source());
+    let mut pieces = Vec::new();
+    let mut logical_text = String::new();
+    let mut markers = Vec::new();
+    for line_index in start_line..=end_line {
+        let line = source_lines[line_index];
+        let scan = &document.scan_lines[line_index];
+        let block_index = scan.block_index.unwrap_or(usize::MAX);
+        let mut cursor = line.start;
+        let mut marker_ranges = scan.marker_ranges.clone();
+        marker_ranges.sort_by_key(|range| range.0);
+        for (marker_start, marker_end) in marker_ranges {
+            let marker_start = marker_start.max(cursor).min(line.content_end);
+            let marker_end = marker_end.max(marker_start).min(line.content_end);
+            if cursor < marker_start {
+                let logical_start = logical_text.len();
+                logical_text.push_str(&document.source()[cursor..marker_start]);
+                pieces.push(LogicalInlinePiece {
+                    logical_start,
+                    logical_end: logical_text.len(),
+                    canonical_start: cursor,
+                    canonical_end: marker_start,
+                    block_index,
+                    line_ending: false,
+                });
+            }
+            if marker_start < marker_end {
+                markers.push((marker_start, marker_end, block_index));
+            }
+            cursor = marker_end;
+        }
+        if cursor < line.content_end {
+            let logical_start = logical_text.len();
+            logical_text.push_str(&document.source()[cursor..line.content_end]);
+            pieces.push(LogicalInlinePiece {
+                logical_start,
+                logical_end: logical_text.len(),
+                canonical_start: cursor,
+                canonical_end: line.content_end,
+                block_index,
+                line_ending: false,
+            });
+        }
+        if line_index < end_line && line.content_end < line.end {
+            let logical_start = logical_text.len();
+            logical_text.push_str(&document.source()[line.content_end..line.end]);
+            pieces.push(LogicalInlinePiece {
+                logical_start,
+                logical_end: logical_text.len(),
+                canonical_start: line.content_end,
+                canonical_end: line.end,
+                block_index,
+                line_ending: true,
+            });
+        }
+    }
+
+    let logical_start_canonical = pieces
+        .first()
+        .map(|piece| piece.canonical_start)
+        .unwrap_or(0);
+    let local_caret = caret.and_then(|offset| {
+        let mut logical = None;
+        let mut prior = 0;
+        for piece in &pieces {
+            if offset >= piece.canonical_start && offset <= piece.canonical_end {
+                logical = Some(piece.logical_start + (offset - piece.canonical_start));
+                break;
+            }
+            if offset < piece.canonical_start {
+                logical = Some(piece.logical_start);
+                break;
+            }
+            prior = piece.logical_end;
+        }
+        logical.or(Some(prior))
+    });
+    let fragment = project_inline_unified_shadow_as_projection(&logical_text, local_caret);
+    let first_span_index = spans.len();
+    for span in fragment.spans {
+        for piece in &pieces {
+            let overlap_start = span.canonical_start.max(piece.logical_start);
+            let overlap_end = span.canonical_end.min(piece.logical_end);
+            if overlap_start >= overlap_end {
+                continue;
+            }
+            let canonical_start = piece.canonical_start + (overlap_start - piece.logical_start);
+            let canonical_end = piece.canonical_start + (overlap_end - piece.logical_start);
+            let (role, visibility) = if piece.line_ending {
+                (ProjectionRole::LineEnding, ProjectionVisibility::Visible)
+            } else {
+                (span.role, span.visibility)
+            };
+            push_raw_span(
+                spans,
+                canonical_start,
+                canonical_end,
+                role,
+                visibility,
+                piece.block_index,
+            );
+        }
+    }
+    for (marker_start, marker_end, block_index) in markers {
+        push_raw_span(
+            spans,
+            marker_start,
+            marker_end,
+            ProjectionRole::BlockMarker,
+            ProjectionVisibility::Visible,
+            block_index,
+        );
+    }
+    spans[first_span_index..].sort_by_key(|span| span.canonical_start);
+
+    for construct in &fragment.inline_constructs {
+        let (open_start, open_end) =
+            logical_range_envelope(&pieces, construct.open_start, construct.open_end);
+        let (content_start, content_end) =
+            logical_range_envelope(&pieces, construct.content_start, construct.content_end);
+        let (close_start, close_end) =
+            logical_range_envelope(&pieces, construct.close_start, construct.close_end);
+        constructs.push(InlineConstructMetadata {
+            family: construct.family,
+            open_start,
+            open_end,
+            content_start,
+            content_end,
+            close_start,
+            close_end,
+            open_visual_start: 0,
+            open_visual_end: 0,
+            content_visual_start: 0,
+            content_visual_end: 0,
+            close_visual_start: 0,
+            close_visual_end: 0,
+            expanded: construct.expanded,
+        });
+    }
+    let _ = logical_start_canonical;
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DocumentInlineMode {
     Legacy,
@@ -3042,6 +3271,46 @@ fn raw_source_covering_spans_mode(
             .and_then(|index| document.blocks.get(index))
             .map(|block| matches!(block.kind, BlockKind::Paragraph) && block.depth == 0)
             .unwrap_or(false);
+
+        if mode == DocumentInlineMode::ExplicitShadow
+            && !scan.container_chain.is_empty()
+            && !scan.inline_code
+        {
+            if scan.container_continuation {
+                continue;
+            }
+            let mut group_end_line = line_index;
+            while document
+                .scan_lines
+                .get(group_end_line + 1)
+                .map(|next| next.container_continuation)
+                .unwrap_or(false)
+            {
+                group_end_line += 1;
+            }
+            if group_end_line > line_index {
+                push_container_explicit_shadow_spans(
+                    &mut spans,
+                    &mut inline_constructs,
+                    document,
+                    line_index,
+                    group_end_line,
+                    caret,
+                );
+                let final_line = source_lines[group_end_line];
+                push_raw_span(
+                    &mut spans,
+                    final_line.content_end,
+                    final_line.end,
+                    ProjectionRole::LineEnding,
+                    ProjectionVisibility::Visible,
+                    document.scan_lines[group_end_line]
+                        .block_index
+                        .unwrap_or(usize::MAX),
+                );
+                continue;
+            }
+        }
 
         if mode == DocumentInlineMode::ExplicitShadow && root_paragraph && !scan.inline_code {
             if scan.paragraph_continuation {
@@ -3291,10 +3560,11 @@ pub fn project_document_explicit_shadow(document: &Document, caret: Option<usize
 /// Map a visual selection in a document-aware explicit-shadow projection to
 /// canonical hidden ownership using inline construct sidecar metadata. This is
 /// the document-level analogue of the fragment shadow ownership gate.
-pub fn document_shadow_selection_ownership(
+fn document_shadow_selection_ownership_impl(
     projection: &Projection,
     visual_start: usize,
     visual_end: usize,
+    reject_container_markers: bool,
 ) -> Result<(usize, usize, Vec<usize>), ShadowSelectionOwnershipError> {
     if visual_start >= visual_end || visual_end > projection.visual_text.len() {
         return Err(ShadowSelectionOwnershipError::InvalidVisualRange);
@@ -3346,7 +3616,92 @@ pub fn document_shadow_selection_ownership(
         start = start.min(construct.open_start);
         end = end.max(construct.close_end);
     }
+    if reject_container_markers
+        && projection.spans.iter().any(|span| {
+            span.role == ProjectionRole::BlockMarker
+                && start < span.canonical_end
+                && end > span.canonical_start
+        })
+    {
+        return Err(ShadowSelectionOwnershipError::CrossesHiddenOwnership);
+    }
     Ok((start, end, owned))
+}
+
+/// Map a visual selection in a document-aware explicit-shadow projection to
+/// canonical hidden ownership using inline construct sidecar metadata. This
+/// compatibility wrapper is fail-closed when a construct envelope crosses
+/// visible container markers; use the segmented shadow API for those cases.
+pub fn document_shadow_selection_ownership(
+    projection: &Projection,
+    visual_start: usize,
+    visual_end: usize,
+) -> Result<(usize, usize, Vec<usize>), ShadowSelectionOwnershipError> {
+    document_shadow_selection_ownership_impl(projection, visual_start, visual_end, true)
+}
+
+fn subtract_canonical_ranges(ranges: &mut Vec<(usize, usize)>, cut_start: usize, cut_end: usize) {
+    let mut result = Vec::new();
+    for (start, end) in ranges.drain(..) {
+        if cut_end <= start || cut_start >= end {
+            result.push((start, end));
+            continue;
+        }
+        if cut_start > start {
+            result.push((start, cut_start));
+        }
+        if cut_end < end {
+            result.push((cut_end, end));
+        }
+    }
+    *ranges = result;
+}
+
+fn merge_canonical_ranges(mut ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+    ranges.sort_unstable();
+    let mut merged: Vec<(usize, usize)> = Vec::new();
+    for (start, end) in ranges {
+        if start >= end {
+            continue;
+        }
+        if let Some(last) = merged.last_mut() {
+            if start <= last.1 {
+                last.1 = last.1.max(end);
+                continue;
+            }
+        }
+        merged.push((start, end));
+    }
+    merged
+}
+
+type SegmentedOwnership = (Vec<(usize, usize)>, Vec<usize>);
+
+/// Segmented shadow ownership evidence for container-crossing constructs. The
+/// production-shaped sidecar can only store canonical envelopes; this harness
+/// API subtracts visible container markers and returns disjoint canonical edit
+/// ranges. It is not yet a production FFI contract.
+pub fn document_shadow_segmented_selection_ownership(
+    projection: &Projection,
+    visual_start: usize,
+    visual_end: usize,
+) -> Result<SegmentedOwnership, ShadowSelectionOwnershipError> {
+    let (start, end, owned) =
+        document_shadow_selection_ownership_impl(projection, visual_start, visual_end, false)?;
+    let mut ranges = vec![(start, end)];
+    for index in &owned {
+        let construct = &projection.inline_constructs[*index];
+        ranges.push((construct.open_start, construct.open_end));
+        ranges.push((construct.content_start, construct.content_end));
+        ranges.push((construct.close_start, construct.close_end));
+    }
+    let mut ranges = merge_canonical_ranges(ranges);
+    for span in &projection.spans {
+        if span.role == ProjectionRole::BlockMarker {
+            subtract_canonical_ranges(&mut ranges, span.canonical_start, span.canonical_end);
+        }
+    }
+    Ok((merge_canonical_ranges(ranges), owned))
 }
 
 /// Compare final legacy document projection with document-aware explicit shadow

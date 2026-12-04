@@ -431,3 +431,15 @@ Ownership/inverse tests cover full visible content selection across a softbreak,
 5. nonzero sidecar remains harness-only; production FFI activation is not connected;
 6. Swift does not consume nonzero sidecar metadata yet;
 7. reference links/images remain out of scope.
+
+## Phase 67 container-aware paragraph inline ranges shadow slice
+
+Container continuation lines are now grouped in document-aware explicit shadow mode when adjacent lines carry the same non-empty container chain. The shadow parser builds a logical inline string from contiguous logical pieces: quote/list continuation marker bytes are excluded from resolver input, while interior softbreak bytes are included. Every logical offset is mapped piecewise back to global canonical UTF-8 document offsets for projection spans and sidecar metadata.
+
+Reference-oracle rows confirm that micromark parses strong emphasis across quote continuation (`> **a\n> b**`), nested quote continuation (`> > **a\n> > b**`), list continuation (`- **a\n  b**`), and lazy quote continuation (`> **a\nb**`). A blank quoted line terminates the paragraph even when it still carries a quote marker; the scanner post-pass therefore rejects continuation grouping when either the current or previous marker-stripped content is blank. CRLF continuation is covered by the same matrix.
+
+Projection remains source-covering and production remains unchanged. Marker ranges are emitted independently as visible `BlockMarker` spans and never become hidden inline syntax. Logical newline bytes are split back to visible `LineEnding` roles in global projection output.
+
+Container-crossing constructs expose a representation boundary rather than a completed editing model. The production-shaped sidecar stores canonical envelopes, so a content envelope such as `4..9` can contain an intervening continuation marker. It must not be interpreted as a contiguous editable content range. The compatibility ownership API therefore fail-closes with `CrossesHiddenOwnership` whenever the envelope intersects visible container markers. A shadow-only segmented ownership harness subtracts visible container-marker ranges and returns disjoint canonical edit ranges; the narrow quote matrix yields `[(2, 6), (8, 11)]` for `> **a\n> b**`. Interior softbreak bytes currently remain part of full logical inline-content selection and are deleted with that selection; this is explicit shadow semantics, not an activated product contract. Sequential reverse-order deletion plus inverse transactions restores bytes exactly in machine tests.
+
+Decision gate: before production activation, the inline-construct ownership ABI needs a first-class segmented/multi-range ownership representation and an explicit product decision about whether full container-crossing content deletion preserves or removes interior softbreak bytes. The current single contiguous canonical range API is insufficient for container-crossing constructs. No production projection or FFI behavior was activated.

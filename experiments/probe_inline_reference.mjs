@@ -46,6 +46,12 @@ const cases = {
   hardbreak_strong: '**a  \nb**\n',
   softbreak_blank_boundary: '**a\n\nb**\n',
   softbreak_multiple_lines: '**a\nb\nc**\n',
+  container_quote_cross: '> **a\n> b**\n',
+  container_nested_quote_cross: '> > **a\n> > b**\n',
+  container_list_cross: '- **a\n  b**\n',
+  container_lazy_quote_cross: '> **a\nb**\n',
+  container_blank_boundary: '> **a\n>\n> b**\n',
+
 
 
 };

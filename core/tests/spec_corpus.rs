@@ -1518,7 +1518,11 @@ fn document_level_softbreak_link_code_unicode_and_boundaries() {
             vec![typora_core::ResolvedInlineFamily::Strong],
         ),
         ("**a\n\nb**", "**a\n\nb**", vec![]),
-        ("> **a\n> b**", "> **a\n> b**", vec![]),
+        (
+            "> **a\n> b**",
+            "> a\n> b",
+            vec![typora_core::ResolvedInlineFamily::Strong],
+        ),
     ] {
         let document = parse_document(source);
         let projection = typora_core::project_document_explicit_shadow(&document, None);
@@ -1545,6 +1549,98 @@ fn document_level_softbreak_link_code_unicode_and_boundaries() {
             && span.canonical_start == 3
             && span.canonical_end == 5
     }));
+}
+
+#[test]
+fn document_level_container_inline_ranges_matrix() {
+    use typora_core::ResolvedInlineFamily as Family;
+    for (source, expected_visual, expected_families) in [
+        ("> **a\n> b**", "> a\n> b", vec![Family::Strong]),
+        ("> > **a\n> > b**", "> > a\n> > b", vec![Family::Strong]),
+        ("- **a\n  b**", "- a\n  b", vec![Family::Strong]),
+        ("> **a\nb**", "> a\nb", vec![Family::Strong]),
+        ("> **a\n>\n> b**", "> **a\n>\n> b**", vec![]),
+        ("> **a\r\n> b**", "> a\r\n> b", vec![Family::Strong]),
+    ] {
+        let document = parse_document(source);
+        let projection = typora_core::project_document_explicit_shadow(&document, None);
+        assert_eq!(
+            projection.visual_text, expected_visual,
+            "visual mismatch for {source:?}"
+        );
+        let families: Vec<_> = projection
+            .inline_constructs
+            .iter()
+            .map(|construct| construct.family)
+            .collect();
+        assert_eq!(
+            families, expected_families,
+            "construct mismatch for {source:?}"
+        );
+        assert!(projection
+            .spans
+            .windows(2)
+            .all(|pair| pair[0].canonical_end == pair[1].canonical_start));
+        assert!(projection
+            .spans
+            .iter()
+            .filter(|span| span.role == ProjectionRole::BlockMarker)
+            .all(|span| span.visibility == ProjectionVisibility::Visible));
+    }
+}
+
+#[test]
+fn document_level_container_ownership_fail_closed_and_lazy_inverse() {
+    let quoted = parse_document("> **a\n> b**");
+    let quoted_projection = typora_core::project_document_explicit_shadow(&quoted, None);
+    let strong = &quoted_projection.inline_constructs[0];
+    assert_eq!(
+        typora_core::document_shadow_selection_ownership(
+            &quoted_projection,
+            strong.content_visual_start,
+            strong.content_visual_end,
+        ),
+        Err(typora_core::ShadowSelectionOwnershipError::CrossesHiddenOwnership)
+    );
+
+    let segmented = typora_core::document_shadow_segmented_selection_ownership(
+        &quoted_projection,
+        strong.content_visual_start,
+        strong.content_visual_end,
+    )
+    .unwrap();
+    assert_eq!(segmented.0, vec![(2, 6), (8, 11)]);
+    let mut segmented_edit = parse_document("> **a\n> b**");
+    let mut inverses = Vec::new();
+    for (start, end) in segmented.0.iter().rev() {
+        let transaction = apply_edit(&mut segmented_edit, &Edit::delete(*start, *end)).unwrap();
+        inverses.push(transaction.inverse);
+    }
+    assert_eq!(segmented_edit.source(), "> > ");
+    for inverse in inverses.iter().rev() {
+        apply_edit(&mut segmented_edit, inverse).unwrap();
+    }
+    assert_eq!(segmented_edit.source(), "> **a\n> b**");
+
+    let lazy_source = "> **a\nb**";
+    let lazy = parse_document(lazy_source);
+    let lazy_projection = typora_core::project_document_explicit_shadow(&lazy, None);
+    let lazy_strong = &lazy_projection.inline_constructs[0];
+    let owned = typora_core::document_shadow_selection_ownership(
+        &lazy_projection,
+        lazy_strong.content_visual_start,
+        lazy_strong.content_visual_end,
+    )
+    .unwrap();
+    assert_eq!(
+        (owned.0, owned.1),
+        (lazy_strong.open_start, lazy_strong.close_end)
+    );
+    let mut edited = parse_document(lazy_source);
+    let transaction = apply_edit(&mut edited, &Edit::delete(owned.0, owned.1)).unwrap();
+    assert_eq!(edited.source(), "> ");
+    apply_edit(&mut edited, &transaction.inverse).unwrap();
+    assert_eq!(edited.source(), lazy_source);
 }
 
 #[test]

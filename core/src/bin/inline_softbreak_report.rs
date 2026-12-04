@@ -70,7 +70,7 @@ fn main() {
         ("**a\n\nb**", "blank-line boundary: two literal paragraphs"),
         (
             "> **a\n> b**",
-            "container boundary narrow slice: remains line-local/literal",
+            "container-aware quote continuation strong (phase67 supersedes line-local fallback)",
         ),
     ] {
         emit(source, oracle);

@@ -10,4 +10,4 @@
 | <code>**a\r\nb**</code> | strong CRLF softbreak | <code>a\r\nb</code> | 0..2,6..8 | 3..5 | Strong[0..8 content 2..6] |
 | <code>**a\nb\nc**</code> | strong across two softbreaks | <code>a\nb\nc</code> | 0..2,7..9 | 3..4,5..6 | Strong[0..9 content 2..7] |
 | <code>**a\n\nb**</code> | blank-line boundary: two literal paragraphs | <code>**a\n\nb**</code> |  | 3..4,4..5 |  |
-| <code>&gt; **a\n&gt; b**</code> | container boundary narrow slice: remains line-local/literal | <code>&gt; **a\n&gt; b**</code> |  | 5..6 |  |
+| <code>&gt; **a\n&gt; b**</code> | container-aware quote continuation strong (phase67 supersedes line-local fallback) | <code>&gt; a\n&gt; b</code> | 2..4,9..11 | 5..6 | Strong[2..11 content 4..9] |

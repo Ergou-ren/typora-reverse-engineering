@@ -52,7 +52,12 @@ Compares final legacy document projection with explicit-shadow document projecti
 | link-label/simple | <code>**a  \nb**</code> | visual legacy="**a  \nb**" shadow="a  \nb"<br>hidden legacy=[] shadow=[(0, 2), (7, 9)] |
 | link-label/simple | <code>**a\nb\nc**</code> | visual legacy="**a\nb\nc**" shadow="a\nb\nc"<br>hidden legacy=[] shadow=[(0, 2), (7, 9)] |
 | link-label/simple | <code>**a\n\nb**</code> | exact |
-| link-label/simple | <code>&gt; **a\n&gt; b**</code> | exact |
+| link-label/simple | <code>&gt; **a\n&gt; b**</code> | visual legacy="> **a\n> b**" shadow="> a\n> b"<br>hidden legacy=[] shadow=[(2, 4), (9, 11)] |
+| link-label/simple | <code>&gt; &gt; **a\n&gt; &gt; b**</code> | visual legacy="> > **a\n> > b**" shadow="> > a\n> > b"<br>hidden legacy=[] shadow=[(4, 6), (13, 15)] |
+| link-label/simple | <code>- **a\n  b**</code> | visual legacy="- **a\n  b**" shadow="- a\n  b"<br>hidden legacy=[] shadow=[(2, 4), (9, 11)] |
+| link-label/simple | <code>&gt; **a\nb**</code> | visual legacy="> **a\nb**" shadow="> a\nb"<br>hidden legacy=[] shadow=[(2, 4), (7, 9)] |
+| link-label/simple | <code>&gt; **a\n&gt;\n&gt; b**</code> | exact |
+| link-label/simple | <code>&gt; **a\n&gt; b**</code> | visual legacy="> **a\r\n> b**" shadow="> a\r\n> b"<br>hidden legacy=[] shadow=[(2, 4), (10, 12)] |
 | link-label/simple | <code>[[x](y)](z)</code> | exact |
 | link-label/simple | <code>[a [x](y)](z)</code> | exact |
 | link-label/simple | <code>[label `code`](dest)</code> | exact |
@@ -72,4 +77,4 @@ Compares final legacy document projection with explicit-shadow document projecti
 | intentional/unicode | <code>😀**!**😀</code> | exact |
 | intentional/unicode | <code>x**!**x</code> | visual legacy="x!x" shadow="x**!**x"<br>hidden legacy=[(1, 3), (4, 6)] shadow=[] |
 
-summary: exact=48, differs=19
+summary: exact=48, differs=24
