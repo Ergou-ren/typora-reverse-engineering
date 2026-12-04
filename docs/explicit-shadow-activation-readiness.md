@@ -436,3 +436,7 @@ Storage/attribution/mapping/notification failure injection now occurs after tran
 ## Phase141 update — fixed controlled transition independent re-audit
 
 Re-audit verdict: conditional GO remains suspended. Real visual difference and representative mapping/lease checks improved materially, but exact attribution span comparison, selection invariance, stronger CRLF/Unicode boundaries, distinct failure-injection side-effect points, rollback/partial-state proof, and controlled-transition-specific observer mediation remain open. Production integration and activation remain no-go. Matrix: `evidence/controlled-transition-reaudit-matrix.md`.
+
+## Phase142 update — exact span-by-span attribution compare
+
+Controlled transition success rows now machine compare every projection span's serialized role, visibility, canonical range, and visual range, plus exact visible-range attribution segmentation. LF, CRLF, and Unicode rows pass; Unicode exposes exact platform-normalized emoji fallback segmentation (`2+1:bold;3+2:plain`) rather than hiding it behind a Boolean. This closes the exact-attribution residual gap only; conditional GO remains suspended for the other phase141 gaps. Matrix: `evidence/span-exact-attribution-compare-matrix.md`.

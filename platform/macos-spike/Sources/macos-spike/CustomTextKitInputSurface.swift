@@ -2902,7 +2902,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         let beforeEpoch = core.shadowProjectionEpoch(); var posts = 0
         let snapshot = core.acquireShadowSnapshot(caretUTF8Offset:0)
         let lease = core.acquireShadowIntentLease(visualStart:2,visualEnd:3,caretUTF8Offset:0,provenance:2,entry:1)
-        var exactCompare = false, realDifference = false, strongRuns = 0, visibleSpanCount = 0, hiddenSpanCount = 0
+        var exactCompare = false, spanDump = "", exactSpanFields = false, exactAttribution = false, spanMismatch = "none", realDifference = false, strongRuns = 0, visibleSpanCount = 0, hiddenSpanCount = 0
         var mapExact = false, mapStatus: Int32 = -999, mapVisual = -1, remapStatus: Int32 = -999, hiddenFail = false, reverseAmbiguous = false, utf16BoundaryOK = false, selectionRemapOK = false, leaseInvalidated = false
         var injectedPrepared = false
         if mode.hasPrefix("fail-") {
@@ -2919,12 +2919,50 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
             NSAccessibility.post(element:surface,notification:.valueChanged); posts += 1
             NSAccessibility.post(element:surface,notification:.focusedUIElementChanged); posts += 1
             let spans = core.projectionSpans(caretUTF8Offset:0)
+            spanDump = spans.map { "r\($0.role)v\($0.visibility)c\($0.canonical_start)-\($0.canonical_end)V\($0.visual_start)-\($0.visual_end)" }.joined(separator:";")
             visibleSpanCount = spans.filter { $0.visual_end > $0.visual_start }.count
             hiddenSpanCount = spans.filter { $0.visual_end == $0.visual_start }.count
+            let lfExpected = "r4v0c0-2V0-2;r1v1c2-4V2-2;r2v0c4-5V2-3;r3v1c5-7V3-3"
+            let crlfExpected = lfExpected + ";r6v0c7-9V3-5"
+            let unicodeExpected = "r4v0c0-2V0-2;r1v1c2-4V2-2;r2v0c4-11V2-9;r3v1c11-13V9-9"
+            let expectedDump = row == "crlf" ? crlfExpected : row == "unicode" ? unicodeExpected : lfExpected
+            exactSpanFields = spanDump == expectedDump
+            if !exactSpanFields { spanMismatch = "expected=\(expectedDump) actual=\(spanDump)" }
             surface.storage.enumerateAttribute(.font,in:NSRange(location:0,length:surface.storage.length)) { value,_,_ in
                 if let font = value as? NSFont, font.fontDescriptor.symbolicTraits.contains(.bold) { strongRuns += 1 }
             }
-            exactCompare = (surface.accessibilityValue() as? String ?? "") == target && visibleSpanCount > 0 && strongRuns > 0
+            exactAttribution = true
+            for (index,span) in spans.enumerated() {
+                let expectedEffect = span.visual_end == span.visual_start ? "hidden" : (span.role == 2 ? (row == "unicode" ? "mixed" : "bold") : "plain")
+                let expectedDetail: String
+                if span.visual_end == span.visual_start { expectedDetail = "hidden" }
+                else if span.role == 2 && row == "unicode" { expectedDetail = "2+1:bold;3+2:plain" }
+                else if span.role == 2 { expectedDetail = "2+1:bold" }
+                else if span.role == 6 { expectedDetail = "3+2:plain" }
+                else { expectedDetail = "0+2:plain" }
+                var actualEffect = "hidden"
+                var actualDetail = "hidden"
+                if span.visual_end > span.visual_start {
+                    actualEffect = "conversion-failure"
+                    if let range = try? utf16Range(forUTF8Range:span.visual_start,end:span.visual_end,in:target) {
+                        var allBold = true
+                        var anyBold = false
+                        var pieces: [String] = []
+                        surface.storage.enumerateAttribute(.font,in:range) { value,subrange,_ in
+                            guard subrange.length > 0 else { return }
+                            let bold = (value as? NSFont)?.fontDescriptor.symbolicTraits.contains(.bold) ?? false
+                            if !bold { allBold = false } else { anyBold = true }
+                            pieces.append("\(subrange.location)+\(subrange.length):\(bold ? "bold" : "plain")")
+                        }
+                        actualEffect = allBold ? "bold" : (anyBold ? "mixed" : "plain"); actualDetail = pieces.joined(separator:";")
+                    }
+                }
+                if actualEffect != expectedEffect || actualDetail != expectedDetail {
+                    exactAttribution = false
+                    if spanMismatch == "none" { spanMismatch = "span\(index) expectedEffect=\(expectedEffect)/\(expectedDetail) actualEffect=\(actualEffect)/\(actualDetail) role=\(span.role) c\(span.canonical_start)-\(span.canonical_end) V\(span.visual_start)-\(span.visual_end)" }
+                }
+            }
+            exactCompare = (surface.accessibilityValue() as? String ?? "") == target && exactSpanFields && exactAttribution
             realDifference = beforeText != target
             let forward = core.shadowMapCanonicalToVisual(canonical:4,caretUTF8Offset:0)
             let hidden = core.shadowMapCanonicalToVisual(canonical:3,caretUTF8Offset:0)
@@ -2947,7 +2985,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         let atomicReject = !mode.hasPrefix("fail-") || (injectedPrepared && core.shadowProjectionEpoch() == beforeEpoch && afterText == beforeText && posts == 0)
         let machineVerifiedMappingSelectionLease = mode != "success" || (mapExact && hiddenFail && reverseAmbiguous && utf16BoundaryOK && selectionRemapOK && leaseInvalidated)
         let successOK = mode != "success" || (realDifference && exactCompare && machineVerifiedMappingSelectionLease)
-        return "row=\(row) mode=\(mode) controlledHarness=true transitionExecuted=\(mode == "success") epochOK=\(epochOK) beforeVisual=\(beforeText.debugDescription) afterVisual=\(afterText.debugDescription) realVisualDifference=\(realDifference) exactShadowCompare=\(exactCompare) visibleSpanCount=\(visibleSpanCount) hiddenSpanCount=\(hiddenSpanCount) strongRuns=\(strongRuns) successMachineVerified=\(successOK) mappingExact=\(mapExact) mapStatus=\(mapStatus) mapVisual=\(mapVisual) remapStatus=\(remapStatus) hiddenInterior116=\(hiddenFail) reverseAmbiguous117=\(reverseAmbiguous) utf16BoundaryOK=\(utf16BoundaryOK) selectionRemapOK=\(selectionRemapOK) leaseInvalidated=\(leaseInvalidated) notifications=\(posts) misleadingNotification=false callbacks=version-defer-only suppression=false partial=\(!noPartial) coherent=\(coherent) failClosedExcluded=nested-list,mixed,multi-paragraph,lazy,pathological injectedPrepared=\(injectedPrepared) atomicReject=\(atomicReject) rollback=close-remove-harness-revert productionCallSites=0 evidenceBoundary=controlled-harness-only productionIntegration=false activation=false realAT=false"
+        return "row=\(row) mode=\(mode) controlledHarness=true transitionExecuted=\(mode == "success") epochOK=\(epochOK) beforeVisual=\(beforeText.debugDescription) afterVisual=\(afterText.debugDescription) realVisualDifference=\(realDifference) exactShadowCompare=\(exactCompare) exactSpanFields=\(exactSpanFields) exactAttribution=\(exactAttribution) spanMismatch=\(spanMismatch) spanDump=\(spanDump) visibleSpanCount=\(visibleSpanCount) hiddenSpanCount=\(hiddenSpanCount) strongRuns=\(strongRuns) successMachineVerified=\(successOK) mappingExact=\(mapExact) mapStatus=\(mapStatus) mapVisual=\(mapVisual) remapStatus=\(remapStatus) hiddenInterior116=\(hiddenFail) reverseAmbiguous117=\(reverseAmbiguous) utf16BoundaryOK=\(utf16BoundaryOK) selectionRemapOK=\(selectionRemapOK) leaseInvalidated=\(leaseInvalidated) notifications=\(posts) misleadingNotification=false callbacks=version-defer-only suppression=false partial=\(!noPartial) coherent=\(coherent) failClosedExcluded=nested-list,mixed,multi-paragraph,lazy,pathological injectedPrepared=\(injectedPrepared) atomicReject=\(atomicReject) rollback=close-remove-harness-revert productionCallSites=0 evidenceBoundary=controlled-harness-only productionIntegration=false activation=false realAT=false"
         #else
         return "row=\(row) mode=\(mode) unavailable"
         #endif
