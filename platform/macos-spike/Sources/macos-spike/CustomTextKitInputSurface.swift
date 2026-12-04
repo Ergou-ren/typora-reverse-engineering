@@ -664,6 +664,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
     func probeReset(source:String)->Bool{
         guard let fresh = try? CoreDocument(source:source) else { return false }
         core = fresh
+        NSPasteboard.general.clearContents()
         surfaceUndoManager.removeAllActions()
         coreTransactionCount = 0
         composition = nil

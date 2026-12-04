@@ -258,3 +258,16 @@ The surface renders marked text as an overlay rather than inserting it into `NST
 Programmatic evidence covers ASCII composition, document replacement of an existing character, virtual-range update/commit, outside-range rejection, hidden strong boundary rejection, emoji-adjacent composition, and undo/redo. Real macOS Pinyin was rerun with `--use-pinyin` and GUI keystrokes: observed `ni` composition and candidate commit both used `NSNotFound` replacement ranges, so input-method-generated complex replacement ranges remain unobserved even though the programmatic virtual/initial matrix is now covered.
 
 Remaining IME blockers: no full input-method protocol certification, reconversion, exact candidate typography, or observed non-`NSNotFound` real input-method stream.
+
+
+## Phase 34 probe isolation and assertion contract
+
+Authoritative scenario evidence: `evidence/custom-surface-isolated-probe.log`
+
+The automated custom probe now ends with isolated scenario sections. Each scenario resets the canonical fixture, visual projection, selection/caret, composition state, native undo manager, and pasteboard before running. Scenario output includes machine-checkable `ASSERT-PASS` lines; any failure writes `ASSERT-FAIL` and `ui-probe=FAILED`, then exits non-zero. `ui-probe=DONE` is written only after all assertions pass.
+
+The isolated matrix currently asserts full strong/link/inline-code canonical clipboard payloads, cross-hidden copy/paste/delete fail-closed behavior, ordinary undo/redo byte-exactness, accessibility idle hidden non-leakage, and IME virtual-range update/commit state. This corrects the misleading cumulative cross-hidden evidence noted in review: isolated cross-hidden paste/delete now proves no canonical mutation against a fresh baseline.
+
+Negative validation was performed by temporarily inverting the inline-code payload assertion; the probe wrote `ASSERT-FAIL inline-code-canonical-payload` and exited `1`. The inversion was reverted and the final probe passes.
+
+Remaining evidence gaps: older cumulative log sections remain for detailed geometry/input history and are not the authoritative regression matrix; a future cleanup may split them into per-scenario files.

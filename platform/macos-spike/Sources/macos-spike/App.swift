@@ -641,6 +641,14 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             let state = surface.probeState()
             writeCustomLine("\(label)-baseline-reset ok=\(ok) canonicalMatches=\(state.canonical == spikeInitialDocument) visualHasIdleHidden=\(!state.visual.contains("**") && !state.visual.contains("(dest)"))",path:path)
         }
+        var assertionFailures = 0
+        func assertProbe(_ condition:Bool,_ label:String) {
+            if condition { writeCustomLine("ASSERT-PASS \(label)",path:path) } else { assertionFailures += 1; writeCustomLine("ASSERT-FAIL \(label)",path:path) }
+        }
+        func resetScenario(_ label:String) {
+            resetIMEFixture(label)
+            writeCustomLine("SCENARIO \(label)",path:path)
+        }
         if let boldRange = surface.probeState().visual.range(of:"bold") {
             let visual = surface.probeState().visual
             let boldStart = visual.utf16.distance(from:visual.utf16.startIndex,to:boldRange.lowerBound)
@@ -961,7 +969,73 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("viewport-resize-hit x=24 y=24 index=\(resizedHit)",path:path)
         surface.undo()
         writeCustomState("sizing-long-content-undo",surface:surface,path:path)
+        resetScenario("isolated-hidden-clipboard")
+        surface.probeSetCaret(0)
+        if let boldRange = surface.probeState().visual.range(of:"bold") {
+            let visual = surface.probeState().visual
+            let start = visual.utf16.distance(from:visual.utf16.startIndex,to:boldRange.lowerBound)
+            surface.probeSetSelection(anchor:start,active:start+4,backward:false)
+            surface.copy(nil)
+            assertProbe(NSPasteboard.general.string(forType:.string) == "bold","full-strong-plain-payload")
+            assertProbe(NSPasteboard.general.string(forType:canonicalMarkdownPasteboardType) == "**bold**","full-strong-canonical-payload")
+        }
+        resetScenario("isolated-inline-code-link-payloads")
+        surface.probeSetCaret(0)
+        if let codeRange = surface.probeState().visual.range(of:"code") {
+            let visual = surface.probeState().visual
+            let start = visual.utf16.distance(from:visual.utf16.startIndex,to:codeRange.lowerBound)
+            surface.probeSetSelection(anchor:start,active:start+4,backward:false)
+            surface.copy(nil)
+            assertProbe(NSPasteboard.general.string(forType:canonicalMarkdownPasteboardType) == "`code`","inline-code-canonical-payload")
+        }
+        if let linkRange = surface.probeState().visual.range(of:"link") {
+            let visual = surface.probeState().visual
+            let start = visual.utf16.distance(from:visual.utf16.startIndex,to:linkRange.lowerBound)
+            surface.probeSetSelection(anchor:start,active:start+4,backward:false)
+            surface.copy(nil)
+            assertProbe(NSPasteboard.general.string(forType:canonicalMarkdownPasteboardType) == "[link](dest)","link-canonical-payload")
+        }
+        resetScenario("isolated-cross-hidden-fail-closed")
+        surface.probeSetCaret(0)
+        let crossBaseline = surface.probeState().canonical
+        if let boldRange = surface.probeState().visual.range(of:"bold") {
+            let visual = surface.probeState().visual
+            let start = visual.utf16.distance(from:visual.utf16.startIndex,to:boldRange.lowerBound)
+            surface.probeSetSelection(anchor:max(0,start-1),active:start+2,backward:false)
+            surface.copy(nil)
+            assertProbe(NSPasteboard.general.string(forType:canonicalMarkdownPasteboardType) == nil,"cross-hidden-copy-no-canonical-payload")
+            surface.probeSetPlainPasteboard("X")
+            surface.paste(nil)
+            assertProbe(surface.probeState().canonical == crossBaseline,"cross-hidden-paste-no-mutation")
+            surface.probeDeleteSelection()
+            assertProbe(surface.probeState().canonical == crossBaseline,"cross-hidden-delete-no-mutation")
+        }
+        resetScenario("isolated-undo-redo-byte-exact")
+        let undoBaseline = surface.probeState().canonical
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        surface.insertText("U",replacementRange:surface.selectedRange())
+        let inserted = surface.probeState().canonical
+        surface.undo()
+        assertProbe(surface.probeState().canonical == undoBaseline,"ordinary-insert-undo-byte-exact")
+        surface.redo()
+        assertProbe(surface.probeState().canonical == inserted,"ordinary-insert-redo-byte-exact")
+        resetScenario("isolated-accessibility-hidden-contract")
+        let accessibilityValue = (surface.accessibilityValue() as? String) ?? ""
+        assertProbe(!accessibilityValue.contains("**") && !accessibilityValue.contains("(dest)") && !accessibilityValue.contains("`"),"accessibility-idle-hidden-nonleak")
+        resetScenario("isolated-ime-range-classification")
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        surface.setMarkedText("n",selectedRange:surface.selectedRange(),replacementRange:NSRange(location:NSNotFound,length:0))
+        surface.setMarkedText("ni",selectedRange:surface.selectedRange(),replacementRange:surface.markedRange())
+        assertProbe(surface.probeState().marked == "ni","ime-virtual-update-marked-state")
+        surface.insertText("你",replacementRange:surface.markedRange())
+        assertProbe(surface.probeState().canonical.hasSuffix("你"),"ime-virtual-commit-canonical")
+        surface.undo()
+
         surface.probeClearPasteboard()
+        if assertionFailures > 0 {
+            writeCustomLine("ui-probe=FAILED assertions=\(assertionFailures)",path:path)
+            exit(1)
+        }
         writeCustomLine("ui-probe=DONE",path:path)
         NSApp.terminate(nil)
     }
