@@ -408,3 +408,7 @@ Display invalidation is now classified post-commit-only in the controlled harnes
 ## Phase134 update — accessibility notification narrowing
 
 Notification ordering is post-commit-only with token consistency and no reject/failure posts in the controlled harness. This closes the final productionDisabledBlocking row for controlled harness readiness only; real AT receipt and activation remain blocked. Matrix: `evidence/notification-narrowing-matrix.md`.
+
+## Phase135 update — production-disabled final gate
+
+Final gate decision: conditional GO for a controlled production-shaped harness real projection transition spike, but continued NO-GO for production integration or activation. The spike is limited to DEBUG compile-time probes, independent harness documents/windows, narrow LF/CRLF/Unicode rows, finalized input boundaries, mediated reads, post-commit-only notifications, and rollback by closing/removing the harness plus reverting code. `productionDisabledReady=true` does not mean activation readiness. Decision matrix: `evidence/production-disabled-final-gate.md`.
