@@ -23,7 +23,8 @@ extern "C" {
  * - Stable projection role codes: 0 text, 1 strong-open, 2 strong-content, 3 strong-close,
  *   4 block-marker, 5 blank, 6 line-ending, 7 emphasis-open, 8 emphasis-content,
  *   9 emphasis-close, 10 link-open, 11 link-label, 12 link-close-bracket,
- *   13 link-open-paren, 14 link-destination, 15 link-close-paren.
+ *   13 link-open-paren, 14 link-destination, 15 link-close-paren,
+ *   16 inline-code-open, 17 inline-code-content, 18 inline-code-close.
  *   Visibility: 0 visible, 1 hidden-when-idle,
  *   2 expanded-at-caret. Hidden ranges have empty visual ranges.
  * - Serialization/edit functions return 1 on success or a nonpositive error. Projection write returns

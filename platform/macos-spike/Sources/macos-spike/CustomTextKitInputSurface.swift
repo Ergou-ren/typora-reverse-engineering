@@ -121,7 +121,8 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
             }
             if span.role == 11 { storage.addAttributes([.foregroundColor:NSColor.systemBlue,.underlineStyle:NSUnderlineStyle.single.rawValue],range:r) }
             if span.role == 14 { storage.addAttributes([.foregroundColor:NSColor.secondaryLabelColor],range:r) }
-            if (span.role == 1 || span.role == 3 || span.role == 7 || span.role == 9 || (10...15).contains(span.role)) && span.visibility == 2 && span.role != 11 && span.role != 14 { storage.addAttributes([.foregroundColor:NSColor.systemOrange],range:r) }
+            if span.role == 17 { storage.addAttributes([.font:NSFont.monospacedSystemFont(ofSize:13,weight:.regular)],range:r) }
+            if (span.role == 1 || span.role == 3 || span.role == 7 || span.role == 9 || (10...18).contains(span.role)) && span.visibility == 2 && span.role != 11 && span.role != 14 && span.role != 17 { storage.addAttributes([.foregroundColor:NSColor.systemOrange],range:r) }
         }
         storage.endEditing()
         visualText = visual

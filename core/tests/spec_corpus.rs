@@ -178,6 +178,7 @@ fn projection_spans_cover_canonical_source_exactly() {
         "atx-edges.md",
         "inline-emphasis.md",
         "link-inline.md",
+        "inline-code.md",
     ] {
         let document = assert_roundtrip(name);
         let projection = project_document(&document);
@@ -322,7 +323,7 @@ fn insert_delete_replace_spec_cases_and_inverse_undo() {
         assert_eq!(document.source(), source, "inverse undo failed: {line}");
         executed += 1;
     }
-    assert_eq!(executed, 11);
+    assert_eq!(executed, 13);
 }
 
 #[test]
@@ -525,13 +526,18 @@ fn realistic_block_boundary_and_marker_edits_rescan_without_losing_inverse() {
     apply_edit(&mut document, &transaction.inverse).unwrap();
     assert_eq!(document.source(), "- one\n- two\n");
 
-    let mut marker_document = parse_document("  - nested\n");
-    let transaction = apply_edit(&mut marker_document, &Edit::delete(0, 2)).unwrap();
-    assert_eq!(marker_document.source(), "- nested\n");
-    assert_eq!(marker_document.blocks()[0].depth, 0);
+    let mut marker_document = parse_document("- parent\n  - nested\n");
+    let nested_indent = marker_document.source().find("  - nested").unwrap();
+    let transaction = apply_edit(
+        &mut marker_document,
+        &Edit::delete(nested_indent, nested_indent + 2),
+    )
+    .unwrap();
+    assert_eq!(marker_document.source(), "- parent\n- nested\n");
+    assert_eq!(marker_document.blocks()[1].depth, 0);
     apply_edit(&mut marker_document, &transaction.inverse).unwrap();
-    assert_eq!(marker_document.source(), "  - nested\n");
-    assert_eq!(marker_document.blocks()[0].depth, 1);
+    assert_eq!(marker_document.source(), "- parent\n  - nested\n");
+    assert_eq!(marker_document.blocks()[1].depth, 1);
 }
 
 #[test]
@@ -698,4 +704,116 @@ fn realistic_link_boundary_edits_fail_closed_or_rescan_inverse() {
         .any(|span| span.role == ProjectionRole::LinkOpen));
     apply_edit(&mut edited, &transaction.inverse).unwrap();
     assert_eq!(edited.source(), "a [label](dest) z");
+}
+
+#[test]
+fn phase19_regressions_rootless_list_double_underscore_and_empty_atx_close() {
+    let rootless = parse_document("    - item");
+    assert_eq!(rootless.blocks()[0].kind, BlockKind::IndentedCode);
+
+    let skipped = parse_document("- parent\n    - grandchild\n");
+    assert_eq!(skipped.blocks()[1].kind, BlockKind::UnorderedListItem);
+    assert_eq!(
+        skipped.blocks()[1].depth,
+        1,
+        "indentation may deepen one chain level but not fabricate depth 2"
+    );
+
+    let double = parse_document("__bold__");
+    let projection = project_document(&double);
+    assert_eq!(projection.visual_text, "__bold__");
+    assert!(!projection.spans.iter().any(|span| matches!(
+        span.role,
+        ProjectionRole::EmphasisOpen
+            | ProjectionRole::EmphasisContent
+            | ProjectionRole::EmphasisClose
+    )));
+
+    let heading = parse_document("# ###");
+    assert_eq!(heading.blocks()[0].kind, BlockKind::AtxHeading { level: 1 });
+    let heading_projection = project_document(&heading);
+    assert!(heading_projection.spans.iter().any(|span| {
+        span.role == ProjectionRole::BlockMarker
+            && &heading.source()[span.canonical_start..span.canonical_end] == " ###"
+    }));
+}
+
+#[test]
+fn inline_code_projects_literal_content_and_hides_matching_backticks() {
+    let document = assert_roundtrip("inline-code.md");
+    let idle = project_document(&document);
+    assert!(idle.visual_text.contains("before code **literal** after"));
+    assert!(idle.visual_text.contains("- code `tick`  end"));
+    assert!(idle.visual_text.contains("> [label](dest) literal"));
+    assert!(idle.visual_text.contains("label code"));
+    assert!(idle.visual_text.contains("`unmatched literal"));
+    assert!(!idle.visual_text.contains("before `code"));
+    assert!(idle.spans.iter().any(|span| {
+        span.role == ProjectionRole::InlineCodeContent
+            && &document.source()[span.canonical_start..span.canonical_end] == "code **literal**"
+    }));
+    assert!(idle.spans.iter().any(|span| {
+        span.role == ProjectionRole::InlineCodeContent
+            && &document.source()[span.canonical_start..span.canonical_end] == "code `tick` "
+    }));
+}
+
+#[test]
+fn inline_code_takes_precedence_over_link_and_inner_inline_constructs() {
+    let document = parse_document("`[label](dest)` and `**bold**`");
+    let projection = project_document(&document);
+    assert_eq!(projection.visual_text, "[label](dest) and **bold**");
+    assert!(!projection
+        .spans
+        .iter()
+        .any(|span| span.role == ProjectionRole::LinkOpen));
+    assert!(!projection
+        .spans
+        .iter()
+        .any(|span| span.role == ProjectionRole::StrongOpen));
+    assert_eq!(
+        projection
+            .spans
+            .iter()
+            .filter(|span| span.role == ProjectionRole::InlineCodeContent)
+            .count(),
+        2
+    );
+
+    let caret = document.source().find("label").unwrap();
+    let expanded = project_document_at_caret(&document, caret);
+    assert!(expanded.visual_text.contains("`[label](dest)`"));
+    assert!(!expanded
+        .spans
+        .iter()
+        .any(|span| span.role == ProjectionRole::LinkOpen));
+}
+
+#[test]
+fn inline_code_hidden_ownership_matches_other_inline_delimiters() {
+    let document = parse_document("a `code` z");
+    let idle = project_document(&document);
+    assert_eq!(idle.visual_text, "a code z");
+    let full = typora_core::canonical_range_for_visual_range(&idle, 2, 6).unwrap();
+    assert_eq!(full, (2, 8));
+    let partial = typora_core::canonical_range_for_visual_range(&idle, 3, 6).unwrap();
+    assert_eq!(partial, (4, 7));
+    assert_eq!(
+        typora_core::canonical_range_for_visual_range(&idle, 1, 3),
+        Err(typora_core::ProjectionMapError::HiddenSyntaxOwnership)
+    );
+}
+
+#[test]
+fn inline_code_boundary_edit_rescans_and_inverse_restores() {
+    let mut document = parse_document("a `code` z");
+    let open = document.source().find('`').unwrap();
+    let transaction = apply_edit(&mut document, &Edit::delete(open, open + 1)).unwrap();
+    assert_eq!(document.source(), "a code` z");
+    assert!(!project_document(&document)
+        .spans
+        .iter()
+        .any(|span| span.role == ProjectionRole::InlineCodeOpen));
+    apply_edit(&mut document, &transaction.inverse).unwrap();
+    assert_eq!(document.source(), "a `code` z");
 }

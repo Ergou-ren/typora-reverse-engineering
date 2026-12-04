@@ -228,10 +228,14 @@ fn atx_heading_parts(text: &str) -> Option<AtxParts> {
     while closing_hashes < body_end && bytes[body_end - 1 - closing_hashes] == b'#' {
         closing_hashes += 1;
     }
+    let mut open_len = open_len;
     let closing_start = if closing_hashes > 0 {
         let hash_start = body_end - closing_hashes;
         if hash_start > open_len && matches!(bytes[hash_start - 1], b' ' | b'\t') {
             Some(hash_start - 1)
+        } else if hash_start == open_len && open_len > 0 && has_separator {
+            open_len -= 1;
+            Some(open_len)
         } else {
             None
         }
@@ -258,7 +262,7 @@ fn list_marker(text: &str) -> Option<(usize, usize)> {
     if !matches!(bytes.get(spaces + 1), Some(b' ' | b'\t')) {
         return None;
     }
-    Some((spaces / 2, spaces + 2))
+    Some((spaces, spaces + 2))
 }
 
 type QuotePrefix = (usize, Vec<(usize, usize)>, usize);
@@ -346,6 +350,7 @@ fn scan_document(source: &str) -> ScanOutput {
     let mut active_containers = Vec::new();
     let mut index = 0;
     let mut previous_list_depth = None;
+    let mut list_indent_stack: Vec<usize> = Vec::new();
     let mut previous_quote_depth = None;
 
     while index < source_lines.len() {
@@ -408,12 +413,12 @@ fn scan_document(source: &str) -> ScanOutput {
                 line_end: end_line,
             });
             previous_list_depth = None;
+            list_indent_stack.clear();
             previous_quote_depth = None;
             continue;
         }
 
         let starts_indented_code = is_indented_code_text(text)
-            && list_marker(text).is_none()
             && (index == 0 || is_blank(source_lines[index - 1].text(source)));
         if starts_indented_code {
             let start_line = index;
@@ -480,6 +485,7 @@ fn scan_document(source: &str) -> ScanOutput {
                 line_end: end_line,
             });
             previous_list_depth = None;
+            list_indent_stack.clear();
             previous_quote_depth = None;
             continue;
         }
@@ -495,13 +501,35 @@ fn scan_document(source: &str) -> ScanOutput {
             if let Some(closing_start) = parts.closing_start {
                 marker_ranges.push((line.start + closing_start, line.content_end));
             }
-        } else if let Some((list_depth, prefix_len)) = list_marker(text) {
-            kind = BlockKind::UnorderedListItem;
-            depth = list_depth;
-            desired_containers = container_chain(ContainerKind::UnorderedList, list_depth);
-            marker_ranges.push((line.start, line.start + prefix_len));
-            previous_list_depth = Some(list_depth);
-            previous_quote_depth = None;
+        } else if let Some((spaces, prefix_len)) = list_marker(text) {
+            let mut assigned_depth = None;
+            if list_indent_stack.is_empty() {
+                if spaces <= 3 {
+                    list_indent_stack.push(spaces);
+                    assigned_depth = Some(0);
+                }
+            } else if let Some(existing) = list_indent_stack
+                .iter()
+                .position(|indent| *indent == spaces)
+            {
+                list_indent_stack.truncate(existing + 1);
+                assigned_depth = Some(existing);
+            } else if spaces > *list_indent_stack.last().expect("list indent stack") {
+                list_indent_stack.push(spaces);
+                assigned_depth = Some(list_indent_stack.len() - 1);
+            } else {
+                list_indent_stack.clear();
+                list_indent_stack.push(spaces);
+                assigned_depth = Some(0);
+            }
+            if let Some(list_depth) = assigned_depth {
+                kind = BlockKind::UnorderedListItem;
+                depth = list_depth;
+                desired_containers = container_chain(ContainerKind::UnorderedList, list_depth);
+                marker_ranges.push((line.start, line.start + prefix_len));
+                previous_list_depth = Some(list_depth);
+                previous_quote_depth = None;
+            }
         } else if let Some((quote_depth, ranges, _content_start)) = quote_prefix(text) {
             kind = BlockKind::Quote;
             depth = quote_depth;
@@ -528,6 +556,7 @@ fn scan_document(source: &str) -> ScanOutput {
 
         if matches!(kind, BlockKind::Paragraph) {
             previous_list_depth = None;
+            list_indent_stack.clear();
             previous_quote_depth = None;
         }
         update_containers(
@@ -694,6 +723,9 @@ pub enum ProjectionRole {
     LinkOpenParen,
     LinkDestination,
     LinkCloseParen,
+    InlineCodeOpen,
+    InlineCodeContent,
+    InlineCodeClose,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -727,6 +759,7 @@ pub struct Projection {
 enum InlineFamily {
     Strong,
     Emphasis,
+    InlineCode,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -790,7 +823,9 @@ fn emphasis_spans(text: &str, base: usize) -> Vec<InlineSpan> {
             index += 1;
             continue;
         }
-        let valid_open = index == 0 || !ascii_alphanumeric(bytes[index - 1]);
+        let valid_open = (index == 0 || !ascii_alphanumeric(bytes[index - 1]))
+            && bytes.get(index + 1) != Some(&b'_')
+            && (index == 0 || bytes[index - 1] != b'_');
         if !valid_open {
             index += 1;
             continue;
@@ -800,7 +835,10 @@ fn emphasis_spans(text: &str, base: usize) -> Vec<InlineSpan> {
         let mut found = None;
         while close < bytes.len() {
             if bytes[close] == b'_' {
-                let valid_close = close + 1 == bytes.len() || !ascii_alphanumeric(bytes[close + 1]);
+                let valid_close = (close + 1 == bytes.len()
+                    || !ascii_alphanumeric(bytes[close + 1]))
+                    && bytes.get(close + 1) != Some(&b'_')
+                    && (close == 0 || bytes[close - 1] != b'_');
                 if valid_close {
                     found = Some(close);
                     break;
@@ -823,6 +861,56 @@ fn emphasis_spans(text: &str, base: usize) -> Vec<InlineSpan> {
         } else {
             break;
         }
+    }
+    spans
+}
+
+fn inline_code_spans(text: &str, base: usize) -> Vec<InlineSpan> {
+    let bytes = text.as_bytes();
+    let mut spans = Vec::new();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] != b'`' {
+            index += 1;
+            continue;
+        }
+        let mut delimiter_len = 0;
+        while bytes.get(index + delimiter_len) == Some(&b'`') {
+            delimiter_len += 1;
+        }
+        let content_start = index + delimiter_len;
+        let mut search = content_start;
+        let mut found_close = None;
+        while search < bytes.len() {
+            if bytes[search] == b'`' {
+                let mut close_len = 0;
+                while bytes.get(search + close_len) == Some(&b'`') {
+                    close_len += 1;
+                }
+                if close_len == delimiter_len {
+                    found_close = Some(search);
+                    break;
+                }
+                search += close_len;
+            } else {
+                search += 1;
+            }
+        }
+        if let Some(close_start) = found_close {
+            if close_start > content_start {
+                spans.push(InlineSpan {
+                    family: InlineFamily::InlineCode,
+                    open_start: base + index,
+                    content_start: base + content_start,
+                    content_end: base + close_start,
+                    close_end: base + close_start + delimiter_len,
+                    open_len: delimiter_len,
+                });
+                index = close_start + delimiter_len;
+                continue;
+            }
+        }
+        index += delimiter_len;
     }
     spans
 }
@@ -926,8 +1014,15 @@ fn link_spans(text: &str, base: usize) -> Vec<LinkSpan> {
 }
 
 fn inline_spans(text: &str, base: usize) -> Vec<InlineSpan> {
+    let code = inline_code_spans(text, base);
     let mut spans = strong_spans(text, base);
     spans.extend(emphasis_spans(text, base));
+    spans.retain(|span| {
+        !code.iter().any(|code_span| {
+            span.open_start < code_span.close_end && span.close_end > code_span.open_start
+        })
+    });
+    spans.extend(code);
     spans.sort_by_key(|span| span.open_start);
     let mut result: Vec<InlineSpan> = Vec::new();
     for span in spans {
@@ -982,6 +1077,11 @@ fn inline_roles(span: InlineSpan) -> (ProjectionRole, ProjectionRole, Projection
             ProjectionRole::EmphasisOpen,
             ProjectionRole::EmphasisContent,
             ProjectionRole::EmphasisClose,
+        ),
+        InlineFamily::InlineCode => (
+            ProjectionRole::InlineCodeOpen,
+            ProjectionRole::InlineCodeContent,
+            ProjectionRole::InlineCodeClose,
         ),
     }
 }
@@ -1059,7 +1159,19 @@ fn push_text_with_inline_spans(
     caret: Option<usize>,
 ) {
     let mut cursor = start;
-    for link in link_spans(&source[start..end], start) {
+    let code_ranges: Vec<(usize, usize)> = inline_code_spans(&source[start..end], start)
+        .iter()
+        .map(|span| (span.open_start, span.close_end))
+        .collect();
+    let links: Vec<_> = link_spans(&source[start..end], start)
+        .into_iter()
+        .filter(|link| {
+            !code_ranges.iter().any(|(code_start, code_end)| {
+                link.open_start < *code_end && link.close_end > *code_start
+            })
+        })
+        .collect();
+    for link in links {
         push_delimited_inline_spans(
             spans,
             source,
@@ -1429,7 +1541,10 @@ pub fn canonical_range_for_visual_range(
             && close.role == ProjectionRole::StrongClose)
             || (open.role == ProjectionRole::EmphasisOpen
                 && content.role == ProjectionRole::EmphasisContent
-                && close.role == ProjectionRole::EmphasisClose);
+                && close.role == ProjectionRole::EmphasisClose)
+            || (open.role == ProjectionRole::InlineCodeOpen
+                && content.role == ProjectionRole::InlineCodeContent
+                && close.role == ProjectionRole::InlineCodeClose);
         let hidden_strong = hidden_inline_delimiters
             && open.visibility == ProjectionVisibility::HiddenWhenIdle
             && close.visibility == ProjectionVisibility::HiddenWhenIdle;
@@ -1477,7 +1592,8 @@ pub fn apply_command(document: &mut Document, edit: &Edit) -> Result<EditTransac
 // - Projection role codes are stable ABI values: 0 text, 1 strong-open, 2 strong-content, 3 strong-close,
 //   4 block-marker, 5 blank, 6 line-ending, 7 emphasis-open, 8 emphasis-content, 9 emphasis-close,
 //   10 link-open, 11 link-label, 12 link-close-bracket, 13 link-open-paren,
-//   14 link-destination, 15 link-close-paren.
+//   14 link-destination, 15 link-close-paren, 16 inline-code-open,
+//   17 inline-code-content, 18 inline-code-close.
 //   Visibility codes: 0 visible, 1 hidden-when-idle, 2 expanded-at-caret.
 // - Serialization/edit functions return 1 on success or a nonpositive error. Projection write returns a
 //   nonnegative written count on success or a negative error. Error codes: 0 invalid arguments/null pointers;
@@ -1717,6 +1833,9 @@ fn projection_role_code(role: ProjectionRole) -> i32 {
         ProjectionRole::LinkOpenParen => 13,
         ProjectionRole::LinkDestination => 14,
         ProjectionRole::LinkCloseParen => 15,
+        ProjectionRole::InlineCodeOpen => 16,
+        ProjectionRole::InlineCodeContent => 17,
+        ProjectionRole::InlineCodeClose => 18,
     }
 }
 
