@@ -12,8 +12,8 @@ let userDataDir = null
 let electronStarted = false
 process.on('exit', () => {
   if (electronStarted) return
-  rmSync(workspace, { recursive: true, force: true })
-  if (userDataDir) rmSync(userDataDir, { recursive: true, force: true })
+  rmSync(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  if (userDataDir) rmSync(userDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 })
 userDataDir = mkdtempSync(path.join(os.tmpdir(), 'workbench-editor-profile-'))
 const markdownPath = path.join(workspace, 'editor.md')
@@ -1429,6 +1429,40 @@ try {
   await pasteText('# Title\n\npara\n\n```js\ncode\n```\n')
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '````js\nabc# Title\n\npara\n\n```js\ncode\n```\n\n````\n', 'Markdown paste in code fence stays literal and expands outer fence')
 
+  await load('> ```js\n> abc\n> ```')
+  await setCaretAfterText('abc')
+  await pasteText('x\n```\ny')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '> ````js\n> abcx\n> ```\n> y\n> ````', 'quoted fence paste expands outer fence')
+
+  await load('$$\nabc\n$$')
+  await setCaretAfterText('abc')
+  await pasteText('x\n$$\ny')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '$$\nabcx\n\\$$\ny\n$$', 'math paste escapes closing delimiter')
+
+  await load('---\ntitle: value\n---\nbody')
+  await setCaretAfterText('value')
+  await pasteText('x\n---\ny')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '---\ntitle: valuex\n\u200b---\ny\n---\nbody', 'YAML paste protects dash closing delimiter')
+
+  const markdownTablePaste = '| x | y |\n| - | - |\n| u | v |'
+  await load('| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await hybrid.locator('.token-spike-table-row').nth(1).locator('.token-spike-table-cell').nth(0).click()
+  await page.keyboard.press('End')
+  await pasteText(markdownTablePaste)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '| aa | bb |\n| - | - |\n| cc x | y |\n| ee | ff |', 'Markdown table paste distributes first row across existing cells')
+  await page.keyboard.type('X', { delay: 25 })
+  await page.waitForTimeout(180)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '| aa | bb |\n| - | - |\n| cc x | yX |\n| ee | ff |', 'Markdown table paste caret lands in last pasted cell')
+
+  await load('| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await page.waitForTimeout(700)
+  await hybrid.locator('.token-spike-table-row').nth(1).locator('.token-spike-table-cell').nth(0).click()
+  await page.keyboard.press('End')
+  await pasteText(markdownTablePaste)
+  await page.keyboard.press('Meta+Z')
+  await page.waitForTimeout(220)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |', 'Markdown table paste is one undo unit')
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})
@@ -1436,8 +1470,8 @@ try {
   const exited = await Promise.race([electronExit, new Promise((resolve) => setTimeout(() => resolve(false), 2000))])
   await server.close()
   if (exited || electron.exitCode !== null) {
-    rmSync(workspace, { recursive: true, force: true })
-    rmSync(userDataDir, { recursive: true, force: true })
+    rmSync(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    rmSync(userDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   } else {
     process.exitCode = 1
     console.error(`Electron did not exit before cleanup; leaving temporary directories in place: ${workspace}, ${userDataDir}`)

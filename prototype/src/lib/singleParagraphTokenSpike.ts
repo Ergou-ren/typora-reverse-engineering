@@ -2461,7 +2461,55 @@ function listPasteText(source: string, sourceOffset: number, text: string) {
   return `\n${needsBlankBeforeItem ? '\n' : ''}${markerPrefix}${pasteLines[0]}${continuation.length ? `\n${continuation.join('\n')}` : ''}`
 }
 
-function enclosingTopLevelFenceAt(source: string, sourceOffset: number) {
+function indentedFencePasteText(source: string, sourceOffset: number, text: string) {
+  if (!text.includes('\n')) return text
+  const lines = canonicalLines(source)
+  const lineIndex = canonicalLineIndexAt(lines, sourceOffset)
+  const line = lines[lineIndex]
+  if (!line) return text
+  const indent = line.text.match(/^[\t ]+/)?.[0] ?? ''
+  if (!indent || !isOffsetInsideCodeFence(source, sourceOffset)) return text
+  const pasteLines = text.split('\n')
+  return pasteLines[0] + pasteLines.slice(1).map((pasteLine) => `\n${pasteLine ? indent + pasteLine : ''}`).join('')
+}
+
+function rawContainerPasteKindAt(source: string, sourceOffset: number) {
+  const lines = canonicalLines(source)
+  let inYaml = false
+  let inMath = false
+  for (const [lineIndex, line] of lines.entries()) {
+    if (sourceOffset >= line.start && sourceOffset <= line.end) {
+      if (inYaml) return 'yaml'
+      if (inMath) return 'math'
+      return null
+    }
+    if (inYaml) {
+      if (lineIndex > 0 && (line.text === '---' || line.text === '...')) inYaml = false
+      continue
+    }
+    if (inMath) {
+      if (/^\s*\$\$\s*$/.test(line.text)) inMath = false
+      continue
+    }
+    if (lineIndex === 0 && line.text === '---') {
+      inYaml = true
+      continue
+    }
+    if (/^\s*\$\$\s*$/.test(line.text)) inMath = true
+  }
+  return null
+}
+
+function protectRawContainerPasteText(kind: string | null, text: string) {
+  if (!kind) return text
+  return text.split('\n').map((line) => {
+    if (kind === 'math' && line === '$$') return `\\${line}`
+    if (kind === 'yaml' && (line === '---' || line === '...')) return `\u200b${line}`
+    return line
+  }).join('\n')
+}
+
+function enclosingContainerFenceAt(source: string, sourceOffset: number) {
   const lines = canonicalLines(source)
   let openFence: ReturnType<typeof containerFenceMarkerInfo> = null
   let openIndex = -1
@@ -2483,7 +2531,7 @@ function enclosingTopLevelFenceAt(source: string, sourceOffset: number) {
       if (closesFenceMarker(fence, openFence)) openFence = null
       continue
     }
-    if (fence && !fence.quoteDepth) {
+    if (fence) {
       if (sourceOffset >= line.start && sourceOffset <= line.end) return null
       openFence = fence
       openIndex = lineIndex
@@ -2505,21 +2553,27 @@ function markdownPasteCaretOffset(text: string) {
 }
 
 function prepareFencePaste(source: string, start: number, end: number, text: string) {
-  const enclosing = enclosingTopLevelFenceAt(source, start)
+  const enclosing = enclosingContainerFenceAt(source, start)
   if (!enclosing) return null
   const pasteLines = text.split('\n')
   let requiredLength = enclosing.openFence.length
   for (const line of pasteLines) {
-    const match = /^ {0,3}(`{3,}|~{3,})[\t ]*$/.exec(line)
-    if (match && match[1][0] === enclosing.openFence.char) requiredLength = Math.max(requiredLength, match[1].length + 1)
+    const fence = containerFenceMarkerInfo(line)
+    if (fence?.closing && fence.char === enclosing.openFence.char && (fence.quoteDepth ?? 0) === (enclosing.openFence.quoteDepth ?? 0)) {
+      requiredLength = Math.max(requiredLength, fence.length + 1)
+    }
   }
   if (requiredLength === enclosing.openFence.length) return null
   const { lines, openIndex, closeIndex } = enclosing
   const openLine = lines[openIndex]
   const closeLine = lines[closeIndex]
   const closeFence = containerFenceMarkerInfo(closeLine.text)
-  const openMarkerStart = openLine.start + enclosing.openFence.indent
-  const closeMarkerStart = closeLine.start + (closeFence?.indent ?? enclosing.openFence.indent)
+  const openMarkerText = enclosing.openFence.rawMarker ?? enclosing.openFence.char.repeat(enclosing.openFence.length)
+  const openMarkerIndex = openLine.text.indexOf(openMarkerText)
+  const closeMarkerText = closeFence?.rawMarker ?? closeFence?.char.repeat(closeFence?.length ?? enclosing.openFence.length) ?? enclosing.openFence.char.repeat(enclosing.openFence.length)
+  const closeMarkerIndex = closeLine.text.indexOf(closeMarkerText)
+  const openMarkerStart = openLine.start + (openMarkerIndex >= 0 ? openMarkerIndex : enclosing.openFence.indent)
+  const closeMarkerStart = closeLine.start + (closeMarkerIndex >= 0 ? closeMarkerIndex : (closeFence?.indent ?? enclosing.openFence.indent))
   const marker = enclosing.openFence.char.repeat(requiredLength)
   let adjusted = `${source.slice(0, closeMarkerStart)}${marker}${source.slice(closeMarkerStart + (closeFence?.length ?? enclosing.openFence.length))}`
   adjusted = `${adjusted.slice(0, openMarkerStart)}${marker}${adjusted.slice(openMarkerStart + enclosing.openFence.length)}`
@@ -2589,11 +2643,20 @@ function tableMarkdownAt(source: string, sourceOffset: number, prettify = false)
   return (prettify ? prettifyPipeTableLines(tableLines) : tableLines).join('\n')
 }
 
+function markdownTableFirstRowCells(text: string) {
+  const lines = text.split('\n')
+  if (lines.length < 2 || !isCanonicalTableLine(lines[0]) || !isCanonicalTableSeparator(lines[1])) return null
+  if (!lines.every((line) => isCanonicalTableLine(line))) return null
+  const cells = splitPipeRowCells(lines[0])
+  return cells.length > 1 ? cells : null
+}
+
 function distributeTablePasteAt(source: string, start: number, end: number, text: string) {
-  if (!text.includes('\t')) return null
   const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n+$/, '')
-  const pasteRows = normalized.split('\n').map((row) => row.split('\t'))
+  const markdownFirstRow = markdownTableFirstRowCells(normalized)
+  const pasteRows = markdownFirstRow ? [markdownFirstRow] : normalized.split('\n').map((row) => row.split('\t'))
   if (!pasteRows.length || !pasteRows.some((row) => row.length > 1)) return null
+  const isMarkdownTablePaste = Boolean(markdownFirstRow)
 
   const baseSource = `${source.slice(0, start)}${source.slice(end)}`
   const context = editableTableContextAt(baseSource, start)
@@ -2623,7 +2686,7 @@ function distributeTablePasteAt(source: string, start: number, end: number, text
 
   const pasteWidth = Math.max(...pasteRows.map((row) => row.length))
   const requiredColumns = context.cellIndex + pasteWidth
-  while (columnCount < requiredColumns) {
+  while (!isMarkdownTablePaste && columnCount < requiredColumns) {
     for (let index = 0; index < rows.length; index += 1) {
       rows[index].push(index === separatorIndex ? '---' : '')
     }
@@ -2631,7 +2694,7 @@ function distributeTablePasteAt(source: string, start: number, end: number, text
   }
 
   const requiredRows = startRowOrder + pasteRows.length
-  while (dataRowIndexes.length < requiredRows) {
+  while (!isMarkdownTablePaste && dataRowIndexes.length < requiredRows) {
     const insertionIndex = dataRowIndexes[dataRowIndexes.length - 1] + 1
     const blankRow = formatPipeRow(Array.from({ length: columnCount }, () => ''))
     tableLines.splice(insertionIndex, 0, blankRow)
@@ -2639,19 +2702,41 @@ function distributeTablePasteAt(source: string, start: number, end: number, text
     dataRowIndexes.push(insertionIndex)
   }
 
+  const affectedLineIndexes = new Set<number>()
   pasteRows.forEach((pasteRow, rowOffset) => {
-    const targetLineIndex = dataRowIndexes[startRowOrder + rowOffset]
+    const targetRowOrder = startRowOrder + rowOffset
+    const targetLineIndex = dataRowIndexes[targetRowOrder]
+    if (targetLineIndex === undefined) return
+    affectedLineIndexes.add(targetLineIndex)
     pasteRow.forEach((cell, columnOffset) => {
-      rows[targetLineIndex][context.cellIndex + columnOffset] = cell
+      const targetColumn = context.cellIndex + columnOffset
+      if (targetColumn >= columnCount) return
+      if (isMarkdownTablePaste && rowOffset === 0 && columnOffset === 0) {
+        const lineIndex = dataRowIndexes[targetRowOrder]
+        const canonicalLine = lines[groupStart + lineIndex]
+        const ranges = tableCellRanges(tableLines[lineIndex])
+        const range = ranges[Math.min(targetColumn, ranges.length - 1)]
+        const existing = rows[targetLineIndex][targetColumn] ?? ''
+        const relativeCaret = range
+          ? Math.max(0, Math.min(existing.length, start - (canonicalLine.start + range.start)))
+          : existing.length
+        let insertion = cell
+        if (relativeCaret > 0 && existing[relativeCaret - 1] && !/\s/.test(existing[relativeCaret - 1])) insertion = ` ${insertion}`
+        if (relativeCaret < existing.length && existing[relativeCaret] && !/\s/.test(existing[relativeCaret])) insertion = `${insertion} `
+        rows[targetLineIndex][targetColumn] = `${existing.slice(0, relativeCaret)}${insertion}${existing.slice(relativeCaret)}`
+        return
+      }
+      rows[targetLineIndex][targetColumn] = cell
     })
   })
 
   for (let index = 0; index < tableLines.length; index += 1) {
+    if (isMarkdownTablePaste && !affectedLineIndexes.has(index)) continue
     tableLines[index] = formatPipeRow(rows[index])
   }
 
-  const targetRowOrder = startRowOrder + pasteRows.length - 1
-  const targetColumn = context.cellIndex + pasteRows[pasteRows.length - 1].length - 1
+  const targetRowOrder = Math.min(startRowOrder + pasteRows.length - 1, dataRowIndexes.length - 1)
+  const targetColumn = Math.min(context.cellIndex + pasteRows[pasteRows.length - 1].length - 1, columnCount - 1)
   const targetLineIndex = dataRowIndexes[targetRowOrder]
   let caretLineOffset = 0
   for (let index = 0; index < targetLineIndex; index += 1) caretLineOffset += tableLines[index].length + 1
@@ -2965,22 +3050,24 @@ function createCanonicalTypingPlugin(
         const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
         const pastePreservesTrailingNewlines = isOffsetInsideRawTextBlock(source, start)
         const normalizedText = normalizePastedPlainText(text, !pastePreservesTrailingNewlines)
-        const fencePaste = prepareFencePaste(source, start, end, normalizedText)
-        if (fencePaste) {
-          replaceCanonicalRange(view, 0, source.length, fencePaste.source, fencePaste.caret)
-          return true
-        }
         const tableContext = editableTableContextAt(source, start)
-        const tablePaste = tableContext ? distributeTablePasteAt(source, start, end, normalizedText) : null
-        if (tablePaste) {
-          replaceCanonicalRange(view, 0, source.length, tablePaste.source, tablePaste.caret)
-          return true
-        }
         let pasteText = normalizedText
         if (tableContext) pasteText = tableCellPasteText(normalizedText)
         else {
           pasteText = quotePasteText(source, start, pasteText)
           pasteText = listPasteText(source, start, pasteText)
+          pasteText = indentedFencePasteText(source, start, pasteText)
+          pasteText = protectRawContainerPasteText(rawContainerPasteKindAt(source, start), pasteText)
+        }
+        const fencePaste = tableContext ? null : prepareFencePaste(source, start, end, pasteText)
+        if (fencePaste) {
+          replaceCanonicalRange(view, 0, source.length, fencePaste.source, fencePaste.caret)
+          return true
+        }
+        const tablePaste = tableContext ? distributeTablePasteAt(source, start, end, normalizedText) : null
+        if (tablePaste) {
+          replaceCanonicalRange(view, 0, source.length, tablePaste.source, tablePaste.caret)
+          return true
         }
         replaceCanonicalRange(view, start, end, pasteText, start + markdownPasteCaretOffset(pasteText))
         return true

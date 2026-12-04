@@ -386,6 +386,99 @@ try {
   await pasteClipboard(largeMarkdownPaste)
   await record('paste-markdown-inside-code-stays-literal-and-expands-fence', (state) => state.source === expectedFencePaste && state.codeBlocks === 1, await hybridState())
 
+  await loadFixture('paste-quoted-fence-closer.md', '> ```js\n> abc\n> ```')
+  await setCaretAfterText('abc')
+  await pasteClipboard('x\n```\ny')
+  await record('paste-closing-fence-inside-quoted-code-expands-fence', (state) => state.source === '> ````js\n> abcx\n> ```\n> y\n> ````', await hybridState())
+
+  await loadFixture('paste-nested-list-fence-closer.md', '- item\n\n  ```js\n  abc\n  ```')
+  await setCaretAfterText('abc')
+  await pasteClipboard('x\n```\ny')
+  await record('paste-closing-fence-inside-nested-list-code-expands-fence', (state) => state.source === '- item\n\n  ````js\n  abcx\n  ```\n  y\n  ````', await hybridState())
+
+  await loadFixture('paste-math-closer.md', '$$\nabc\n$$')
+  await setCaretAfterText('abc')
+  await pasteClipboard('x\n$$\ny')
+  await record('paste-closing-delimiter-inside-math-is-escaped', (state) => state.source === '$$\nabcx\n\\$$\ny\n$$' && state.mathBlocks === 1, await hybridState())
+
+  await loadFixture('paste-yaml-dash-closer.md', '---\ntitle: value\n---\nbody')
+  await setCaretAfterText('value')
+  await pasteClipboard('x\n---\ny')
+  const yamlDashPasteState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    yamlBlocks: await hybridEditor().locator('.token-spike-yaml-block').count(),
+  }
+  await record('paste-dash-closer-inside-yaml-is-protected', (state) => state.source === '---\ntitle: valuex\n\u200b---\ny\n---\nbody' && state.yamlBlocks === 1, yamlDashPasteState)
+
+  await loadFixture('paste-yaml-dot-closer.md', '---\ntitle: value\n...\nbody')
+  await setCaretAfterText('value')
+  await pasteClipboard('x\n...\ny')
+  const yamlDotPasteState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    yamlBlocks: await hybridEditor().locator('.token-spike-yaml-block').count(),
+  }
+  await record('paste-dot-closer-inside-yaml-is-protected', (state) => state.source === '---\ntitle: valuex\n\u200b...\ny\n...\nbody' && state.yamlBlocks === 1, yamlDotPasteState)
+
+  const markdownTablePaste = '| x | y |\n| - | - |\n| u | v |'
+  const clickTableCell = async (row, column) => {
+    await hybridEditor().locator('.token-spike-table-row').nth(row).locator('.token-spike-table-cell').nth(column).click()
+    await page.keyboard.press('End')
+  }
+
+  await loadFixture('paste-table-grid-existing-cell.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await clickTableCell(1, 0)
+  await pasteClipboard(markdownTablePaste)
+  await record('paste-markdown-table-distributes-first-row-across-existing-cells', (state) => state.source === '| aa | bb |\n| - | - |\n| cc x | y |\n| ee | ff |', await hybridState())
+
+  await loadFixture('paste-table-grid-preserves-unaffected-whitespace.md', '| aa   | bb   |\n| :--- | ---: |\n| cc   | dd   |\n| ee   | ff   |')
+  await clickTableCell(1, 0)
+  await pasteClipboard(markdownTablePaste)
+  await record('paste-markdown-table-preserves-unaffected-table-whitespace', (state) => state.source === '| aa   | bb   |\n| :--- | ---: |\n| cc x | y |\n| ee   | ff   |', await hybridState())
+
+  await loadFixture('paste-table-grid-first-cell-selection.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await selectTextSpan('cc', 'cc')
+  await pasteClipboard(markdownTablePaste)
+  await record('paste-markdown-table-first-cell-selection-distributes-grid', (state) => state.source === '| aa | bb |\n| - | - |\n| x | y |\n| ee | ff |', await hybridState())
+
+  await loadFixture('paste-table-grid-second-row-selection.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await selectTextSpan('ee', 'ee')
+  await pasteClipboard(markdownTablePaste)
+  await record('paste-markdown-table-second-row-selection-distributes-without-row-expansion', (state) => state.source === '| aa | bb |\n| - | - |\n| cc | dd |\n| x | y |', await hybridState())
+
+  await loadFixture('paste-table-grid-wide-column-selection.md', '| aa | bb | zz |\n| - | - | - |\n| cc | dd | ee |\n| ff | gg | hh |')
+  await selectTextSpan('gg', 'gg')
+  await pasteClipboard(markdownTablePaste)
+  await record('paste-markdown-table-wide-column-selection-distributes-without-column-expansion', (state) => state.source === '| aa | bb | zz |\n| - | - | - |\n| cc | dd | ee |\n| ff | x | y |', await hybridState())
+
+  await loadFixture('paste-table-grid-empty-cell.md', '| aa | bb |\n| - | - |\n| cc |  |')
+  await clickTableCell(1, 1)
+  await pasteClipboard(markdownTablePaste)
+  await record('paste-markdown-table-empty-cell-receives-first-cell', (state) => state.source === '| aa | bb |\n| - | - |\n| cc | x |', await hybridState())
+
+  await loadFixture('paste-table-grid-row-overflow.md', '| aa | bb |\n| - | - |\n| cc | dd |')
+  await clickTableCell(1, 0)
+  await pasteClipboard(markdownTablePaste)
+  await record('paste-markdown-table-row-overflow-does-not-expand-rows', (state) => state.source === '| aa | bb |\n| - | - |\n| cc x | y |', await hybridState())
+
+  await loadFixture('paste-table-grid-column-overflow.md', '| aa | bb |\n| - | - |\n| cc | dd |')
+  await clickTableCell(1, 1)
+  await pasteClipboard(markdownTablePaste)
+  await record('paste-markdown-table-column-overflow-does-not-expand-columns', (state) => state.source === '| aa | bb |\n| - | - |\n| cc | dd x |', await hybridState())
+
+  await loadFixture('paste-table-grid-caret.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await clickTableCell(1, 0)
+  await pasteClipboard(markdownTablePaste)
+  await page.keyboard.type('X', { delay: 35 })
+  await page.waitForTimeout(250)
+  await record('paste-markdown-table-caret-lands-in-last-pasted-cell', (state) => state.source === '| aa | bb |\n| - | - |\n| cc x | yX |\n| ee | ff |', await hybridState())
+
+  await loadFixture('paste-table-grid-undo.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await clickTableCell(1, 0)
+  await pasteClipboard(markdownTablePaste)
+  await page.keyboard.press(`${modKey}+Z`)
+  await page.waitForTimeout(250)
+  await record('paste-markdown-table-is-one-undo-unit', (state) => state.source === '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |', await hybridState())
+
   await loadFixture('paste-large-caret.md', 'abc')
   await clickHybridEnd()
   await pasteClipboard(largeMarkdownPaste)

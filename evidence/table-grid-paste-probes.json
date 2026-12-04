@@ -1,0 +1,37 @@
+{
+  "existing-cell": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n",
+    "clipboard": "| x | y |\n| - | - |\n| u | v |",
+    "source": "| aa | bb |\n| - | - |\n| cc x | y |\n"
+  },
+  "first-cell-two-rows": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n",
+    "clipboard": "| x | y |\n| - | - |\n| u | v |",
+    "source": "| aa | bb |\n| - | - |\n| cc x | y |\n| ee | ff |\n"
+  },
+  "empty-cell": {
+    "initial": "| aa | bb |\n| - | - |\n| cc |  |\n",
+    "clipboard": "| x | y |\n| - | - |\n| u | v |",
+    "source": "| aa | bb |\n| - | - |\n| cc | x |\n"
+  },
+  "row-overflow-one-row": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n",
+    "clipboard": "| x | y |\n| - | - |\n| u | v |",
+    "source": "| aa | bb |\n| - | - |\n| cc x | y |\n"
+  },
+  "column-expansion": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n",
+    "clipboard": "| x | y |\n| - | - |\n| u | v |",
+    "source": "| aa | bb |\n| - | - |\n| cc | dd x |\n"
+  },
+  "caret-after-paste": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n",
+    "clipboard": "| x | y |\n| - | - |\n| u | v |",
+    "source": "| aa | bb |\n| - | - |\n| cc x | y X |\n| ee | ff |\n"
+  },
+  "undo-after-paste": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n",
+    "clipboard": "| x | y |\n| - | - |\n| u | v |",
+    "source": "| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n"
+  }
+}

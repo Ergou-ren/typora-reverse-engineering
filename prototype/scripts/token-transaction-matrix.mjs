@@ -968,6 +968,54 @@ try {
   await page.waitForTimeout(300)
   results.push({ id: 'type-incomplete-strong-remains-literal', ...(await snapshot()) })
 
+  const assertSnapshot = (id, expected) => {
+    const actual = results.find((result) => result.id === id)
+    if (!actual) throw new Error(`missing snapshot assertion target: ${id}`)
+    const mismatches = Object.entries(expected)
+      .filter(([key, value]) => JSON.stringify(actual[key]) !== JSON.stringify(value))
+      .map(([key, value]) => `${key}: expected ${JSON.stringify(value)}, got ${JSON.stringify(actual[key])}`)
+    if (mismatches.length) throw new Error(`${id} assertion failed — ${mismatches.join('; ')}`)
+  }
+
+  assertSnapshot('paste-mixed-inline-markdown', {
+    serialized: 'pre **bold** [x](u) post',
+    strong: 1,
+    links: 1,
+  })
+  assertSnapshot('undo-paste-once-after-history-gap', {
+    serialized: '',
+    strong: 0,
+    links: 0,
+  })
+  assertSnapshot('paste-multi-paragraph-inline-markdown', {
+    serialized: 'aa **bb**\n\nsecond [x](u)',
+    strong: 1,
+    links: 1,
+  })
+  assertSnapshot('paste-structural-blocks', {
+    serialized: '# Title **bold**\n\n> quote [x](u)\n\n- item `code`',
+    headings: 1,
+    quotes: 1,
+    listItems: 1,
+    links: 1,
+  })
+  assertSnapshot('paste-display-math-block', {
+    serialized: 'before\n\n$$\n\\int_0^1 x\\,dx\n$$\n\nafter',
+    mathBlocks: 1,
+  })
+  assertSnapshot('paste-fenced-code-block-lines', {
+    serialized: '```ts\nconst x = "**not strong**"\n// [not link](u)\n```\n\nafter',
+    codeFences: 2,
+    codeLines: 2,
+    links: 0,
+  })
+  assertSnapshot('paste-reference-link-and-definition', {
+    serialized: 'see [label][Docs Guide] now\n\n[docs guide]: https://example.com/docs',
+    links: 1,
+    definitions: 1,
+  })
+  console.log(`token transaction matrix: ${results.length} snapshots, 7 paste assertions pass`)
+
   writeFileSync('../evidence/token-transaction-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))
 } finally {
