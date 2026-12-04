@@ -125,7 +125,7 @@ This is not approval to broaden Markdown parsing or build product UI. The next p
 
 ## Next-phase blockers
 
-1. Accessibility ranged attributes/actions.
+1. Full VoiceOver certification and advanced accessibility parity.
 2. Complex input-method replacement-range semantics; unexpected ranges currently reject explicitly rather than silently corrupting.
 3. Word/line deletion granularity, command-modified movement, selection menus, and complete keyboard parity.
 4. More realistic caret/selection/inline-marked rendering.
@@ -210,3 +210,29 @@ Keyboard integration is narrow but real product-path wiring: Cmd-Z invokes `undo
 Automated evidence covers ordinary insert undo/redo, selection delete undo/redo, full visible strong deletion owning hidden delimiters undo/redo, cut/paste undo/redo, and IME commit undo/redo as a single `ime-commit` transaction. Cross-hidden rejected edits still create no undo entry. The probe synthesizes Cmd-Z/Cmd-Shift-Z key events and records `custom-undo-register`/`custom-undo-apply` inverse/redo byte ranges plus canonical state and caret positions.
 
 Known undo gaps: no typing coalescing, so every character is its own undo transaction; no persistent undo history; no selection restoration beyond caret-at-edit-boundary; menu validation/polish is minimal; complex IME replacement ranges remain rejected; accessibility integration is still absent.
+
+
+## Phase 32 ranged accessibility contract
+
+Additional evidence file:
+
+- Automated accessibility matrix: `evidence/custom-surface-accessibility-probe.log`
+
+Accessibility exposes the current visual projection text using the normal AppKit UTF-16 character contract. It does not expose canonical Markdown byte offsets and does not invent a canonical accessibility coordinate system. Idle hidden strong/link/code syntax is absent from `accessibilityValue`; caret-expanded syntax is visible only when it is part of the current projection. Canonical correctness and hidden ownership remain the responsibility of the editing path: accessibility-driven replacement calls the same `editVisualRange` visual→canonical ownership path as keyboard/paste editing.
+
+Implemented narrow attributes/actions:
+
+| Contract | Behavior |
+|---|---|
+| role/value | `AXTextArea`; value is visual projection text |
+| numberOfCharacters | AppKit UTF-16 storage length |
+| selectedText/selectedTextRange | current visual selection |
+| insertionPointLineNumber / lineForIndex / rangeForLine | zero-based visual line mapping, fail-safe `NSNotFound` for invalid lines |
+| visibleCharacterRange | narrow viewport-derived character range fallback |
+| attributedSubstringForRange | attributed substring for valid ranges, `nil` for out-of-bounds ranges |
+| setSelectedTextRange | valid visual ranges update caret/selection and post `selectedTextChanged`; invalid ranges ignored fail-safe |
+| setSelectedText | replaces through the same canonical ownership edit transaction and posts `valueChanged` |
+
+Automated evidence covers idle hidden syntax non-leakage, emoji UTF-16 substring/line mapping, invalid range fail-safe behavior, accessibility selection mutation, and full visible strong replacement owning hidden delimiters (`custom-edit 31-39`, inverse restoring `**bold**`). Notifications are posted through `NSAccessibility.post`, but this spike does not certify external VoiceOver delivery.
+
+Remaining accessibility blockers: no full VoiceOver manual certification, custom rotors, complex text attribute parity, spelling/services, accessibility-driven structural editing commands, or canonical accessibility offsets.

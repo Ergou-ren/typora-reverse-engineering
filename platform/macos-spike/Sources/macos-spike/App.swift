@@ -601,6 +601,20 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
     }
     private func runCustomAutomatedProbe(surface:CustomTextKitInputSurface,path:String){
         writeCustomState("initial",surface:surface,path:path)
+        writeCustomLine("accessibility-initial \(surface.probeAccessibilityEvidence()) valueHasStrongSyntax=\(((surface.accessibilityValue() as? String) ?? "").contains("**")) valueHasLinkSyntax=\(((surface.accessibilityValue() as? String) ?? "").contains("(dest)")) valueHasCodeSyntax=\(((surface.accessibilityValue() as? String) ?? "").contains("`"))",path:path)
+        if let emojiStart = utf16Location(of:"😄") {
+            writeCustomLine("accessibility-unicode emojiIndex=\(emojiStart) line=\(surface.accessibilityLine(for:emojiStart)) substring=\((surface.probeAccessibilitySubstring(start:emojiStart,length:2) ?? "").debugDescription) lineRange=\(surface.accessibilityRange(forLine:surface.accessibilityLine(for:emojiStart)).location)-\(NSMaxRange(surface.accessibilityRange(forLine:surface.accessibilityLine(for:emojiStart))))",path:path)
+        }
+        if let boldRange = surface.probeState().visual.range(of:"bold") {
+            let visual = surface.probeState().visual
+            let boldStart = visual.utf16.distance(from:visual.utf16.startIndex,to:boldRange.lowerBound)
+            surface.probeSetAccessibilitySelection(start:boldStart,length:4)
+            writeCustomLine("accessibility-selection \(surface.probeAccessibilityEvidence())",path:path)
+            surface.probeAccessibilityReplaceSelection("A")
+            writeCustomState("accessibility-full-strong-replace",surface:surface,path:path)
+            writeCustomLine("accessibility-after-replace \(surface.probeAccessibilityEvidence())",path:path)
+            surface.undo()
+        }
         func invokeNativeUndoKey(redo:Bool) {
             let flags: NSEvent.ModifierFlags = redo ? [.command,.shift] : [.command]
             guard let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:surface.window?.windowNumber ?? 0,context:nil,characters:redo ? "Z" : "z",charactersIgnoringModifiers:"z",isARepeat:false,keyCode:6) else { return }
