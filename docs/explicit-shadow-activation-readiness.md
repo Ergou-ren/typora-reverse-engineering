@@ -688,3 +688,7 @@ Runtime fixture async lifecycle markers now feed the async ordering comparator t
 ## Phase203 update — single-value immutable runbook design
 
 Single-value inquiry runbook/artifact capture design is frozen: `evidence/single-value-inquiry-immutable-runbook-design.md`. Execution requires explicit reviewer approval tied to commit/runbook hash; any pass would remain cross-process corroboration plus fixture comparator evidence, not OS-level/AT/observer/production proof. Positive inquiry remains no-go; conditional GO remains suspended.
+
+## Phase204 update — single-value readiness re-audit
+
+Re-audit verdict: no-go for execution and no actual approval request yet. Audit: `evidence/single-value-inquiry-readiness-reaudit-phase204.md`. Runbook/approval design and fixture corroboration controls exist, but executable artifact capture, approved one-value helper mode, and inquiry-connected cache/async integration are missing. Conditional GO remains suspended.
