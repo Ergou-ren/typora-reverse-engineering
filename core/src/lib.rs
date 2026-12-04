@@ -3697,6 +3697,78 @@ pub fn undo_segmented_delete(
     Ok(())
 }
 
+/// Ordered transaction for replacing a disjoint segmented selection with one
+/// replacement string. Forward order is descending canonical deletion followed
+/// by insertion at the lowest deleted canonical offset. Undo order is the exact
+/// reverse: remove the insertion first, then restore deletions from low to high.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SegmentedReplacementTransaction {
+    pub forward_edits: Vec<Edit>,
+    pub inverse_edits: Vec<Edit>,
+}
+
+pub fn apply_segmented_replacement(
+    document: &mut Document,
+    ranges: &[(usize, usize)],
+    replacement: &str,
+) -> Result<SegmentedReplacementTransaction, EditError> {
+    let mut ordered = ranges.to_vec();
+    ordered.sort_unstable();
+    if ordered.is_empty() {
+        return Err(EditError::InvalidRange {
+            start: 0,
+            end: 0,
+            len: document.source().len(),
+        });
+    }
+    if let Some(pair) = ordered.windows(2).find(|pair| pair[0].1 > pair[1].0) {
+        return Err(EditError::InvalidRange {
+            start: pair[0].0,
+            end: pair[1].1,
+            len: document.source().len(),
+        });
+    }
+    let insertion_offset = ordered[0].0;
+    let mut forward_edits = Vec::new();
+    let mut deletion_inverses = Vec::new();
+    for (start, end) in ordered.iter().rev() {
+        let edit = Edit::delete(*start, *end);
+        let transaction = apply_edit(document, &edit)?;
+        deletion_inverses.push(transaction.inverse);
+        forward_edits.push(edit);
+    }
+    let insertion = Edit::insert(insertion_offset, replacement);
+    let insertion_transaction = apply_edit(document, &insertion)?;
+    forward_edits.push(insertion);
+
+    let mut inverse_edits = vec![insertion_transaction.inverse];
+    inverse_edits.extend(deletion_inverses.iter().rev().cloned());
+    Ok(SegmentedReplacementTransaction {
+        forward_edits,
+        inverse_edits,
+    })
+}
+
+pub fn undo_segmented_replacement(
+    document: &mut Document,
+    transaction: &SegmentedReplacementTransaction,
+) -> Result<(), EditError> {
+    for edit in &transaction.inverse_edits {
+        apply_edit(document, edit)?;
+    }
+    Ok(())
+}
+
+pub fn redo_segmented_replacement(
+    document: &mut Document,
+    transaction: &SegmentedReplacementTransaction,
+) -> Result<(), EditError> {
+    for edit in &transaction.forward_edits {
+        apply_edit(document, edit)?;
+    }
+    Ok(())
+}
+
 /// Shadow-only prototype routes for container-crossing full logical-content deletion.
 /// These routes are migration harness semantics, not production editing behavior.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

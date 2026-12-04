@@ -1849,6 +1849,69 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("segmented-partial-undo canonical=\(partialUndo.canonical.debugDescription) selection=\(partialUndo.anchor),\(partialUndo.active),\(partialUndo.direction)",path:path)
         surface.redo()
         assertProbe(surface.probeState().canonical == "> **\n> b**","segmented-partial-redo-byteexact")
+        writeCustomLine("SCENARIO segmented-replacement-transactions",path:path)
+        let replacementCases:[(String,String,String,String)] = [
+            ("quote","> **a\n> b**","x","> x"),
+            ("list","- **a\n  b**","x","- x"),
+            ("trailing-root","**a** tail","X","X tail"),
+            ("unicode-quote","> **中文\n> 粗体**","x","> x"),
+            ("crlf-quote","> **a\r\n> b**","x","> x"),
+        ]
+        for (label,source,replacement,residual) in replacementCases {
+            assertProbe(surface.probeReset(source:source),"replacement-reset-\(label)")
+            if label == "quote" { surface.probeSetSelection(anchor:4,active:5,backward:false) }
+            let result = surface.probePerformSegmentedShadowReplacement(partial:false,replacement:replacement,flavor:"replace")
+            let replaced = surface.probeState()
+            writeCustomLine("replacement-full \(label) result=\(result) canonical=\(replaced.canonical.debugDescription)",path:path)
+            assertProbe(replaced.canonical == residual,"replacement-residual-\(label)")
+            if label == "quote" {
+                assertProbe(replaced.anchor == 3 && replaced.active == 3 && replaced.direction == "none","replacement-post-caret-quote")
+            }
+            surface.undo()
+            let undoState = surface.probeState()
+            writeCustomLine("replacement-undo \(label) canonical=\(undoState.canonical.debugDescription) selection=\(undoState.anchor),\(undoState.active),\(undoState.direction)",path:path)
+            assertProbe(undoState.canonical == source,"replacement-undo-byteexact-\(label)")
+            if label == "quote" {
+                assertProbe(undoState.anchor == 4 && undoState.active == 5 && undoState.direction == "forward","replacement-undo-selection-restored-quote")
+            }
+            surface.redo()
+            let redoState = surface.probeState()
+            writeCustomLine("replacement-redo \(label) canonical=\(redoState.canonical.debugDescription)",path:path)
+            assertProbe(redoState.canonical == residual,"replacement-redo-byteexact-\(label)")
+        }
+
+        assertProbe(surface.probeReset(source:"> **a\n> b**"),"replacement-reset-partial")
+        surface.probeSetSelection(anchor:4,active:5,backward:false)
+        let partialReplaceResult = surface.probePerformSegmentedShadowReplacement(partial:true,replacement:"x",flavor:"replace")
+        let partialReplaced = surface.probeState()
+        writeCustomLine("replacement-partial result=\(partialReplaceResult) canonical=\(partialReplaced.canonical.debugDescription)",path:path)
+        assertProbe(partialReplaced.canonical == "> **x\n> b**","replacement-partial-residual")
+        surface.undo()
+        let replacementPartialUndo = surface.probeState()
+        assertProbe(replacementPartialUndo.canonical == "> **a\n> b**" && replacementPartialUndo.anchor == 4 && replacementPartialUndo.active == 5 && replacementPartialUndo.direction == "forward","replacement-partial-undo-selection")
+        surface.redo()
+        assertProbe(surface.probeState().canonical == "> **x\n> b**","replacement-partial-redo-byteexact")
+
+        assertProbe(surface.probeReset(source:"> **a\n> b**"),"replacement-reset-paste")
+        let pasteResult = surface.probePerformSegmentedShadowReplacement(partial:false,replacement:"P",flavor:"paste")
+        let pasted = surface.probeState()
+        writeCustomLine("replacement-paste result=\(pasteResult) canonical=\(pasted.canonical.debugDescription)",path:path)
+        assertProbe(pasted.canonical == "> P","replacement-paste-residual")
+        surface.undo()
+        assertProbe(surface.probeState().canonical == "> **a\n> b**","replacement-paste-undo-byteexact")
+        surface.redo()
+        assertProbe(surface.probeState().canonical == "> P","replacement-paste-redo-byteexact")
+
+        assertProbe(surface.probeReset(source:"> **a\n> b**"),"replacement-reset-crossline-guard")
+        let crossStatus = surface.probeSegmentedSelectionStatus(partialLength:2)
+        let crossResult = surface.probePerformSegmentedShadowReplacement(partial:true,partialLength:2,replacement:"x",flavor:"replace")
+        writeCustomLine("replacement-crossline-partial status=\(crossStatus) result=\(crossResult)",path:path)
+        assertProbe(crossStatus == -6 && crossResult == "replacement-rejected=-6","replacement-crossline-partial-failclosed")
+        assertProbe(surface.probeReset(source:"> - **a\n>   b**"),"replacement-reset-mixed")
+        let mixedResult = surface.probePerformSegmentedShadowReplacement(partial:false,replacement:"x",flavor:"replace")
+        writeCustomLine("replacement-mixed result=\(mixedResult)",path:path)
+        assertProbe(mixedResult == "replacement=no-construct","replacement-mixed-failclosed")
+
         for event in surface.drainProbeEvents() { writeCustomLine("segmented-event=\(event)",path:path) }
 
         surface.probeClearPasteboard()

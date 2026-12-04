@@ -2868,3 +2868,50 @@ fn trailing_sibling_exact_boundary_oracle_matrix() {
         assert_eq!(beyond_document.source(), beyond_residual);
     }
 }
+
+#[test]
+fn segmented_replacement_transaction_ordering_matrix() {
+    for (source, ranges, replacement, expected) in [
+        ("> **a\n> b**", vec![(2, 11)], "x", "> x"),
+        ("> > **a\n> > b**", vec![(4, 15)], "x", "> > x"),
+        ("- **a\n  b**", vec![(2, 11)], "x", "- x"),
+        ("> **a** tail", vec![(2, 7)], "X", "> X tail"),
+        ("**a** tail", vec![(0, 5)], "X", "X tail"),
+        ("> **中** 粗体", vec![(2, 9)], "x", "> x 粗体"),
+        ("> **a** tail\r\n", vec![(2, 7)], "X", "> X tail\r\n"),
+    ] {
+        let mut document = parse_document(source);
+        let transaction =
+            typora_core::apply_segmented_replacement(&mut document, &ranges, replacement).unwrap();
+        assert_eq!(
+            document.source(),
+            expected,
+            "replacement residual for {source:?}"
+        );
+        assert_eq!(
+            transaction.inverse_edits[0].replacement, "",
+            "first undo edit removes replacement insertion"
+        );
+        typora_core::undo_segmented_replacement(&mut document, &transaction).unwrap();
+        assert_eq!(document.source(), source, "undo byte-exact for {source:?}");
+        typora_core::redo_segmented_replacement(&mut document, &transaction).unwrap();
+        assert_eq!(
+            document.source(),
+            expected,
+            "redo byte-exact for {source:?}"
+        );
+    }
+
+    let quote_replaced = parse_document("> x");
+    assert_eq!(quote_replaced.blocks()[0].kind, BlockKind::Quote);
+    assert_eq!(quote_replaced.blocks()[0].depth, 0);
+    let list_replaced = parse_document("- x");
+    assert_eq!(list_replaced.blocks()[0].kind, BlockKind::UnorderedListItem);
+
+    let mut partial = parse_document("> **a\n> b**");
+    let transaction =
+        typora_core::apply_segmented_replacement(&mut partial, &[(4, 5)], "x").unwrap();
+    assert_eq!(partial.source(), "> **x\n> b**");
+    typora_core::undo_segmented_replacement(&mut partial, &transaction).unwrap();
+    assert_eq!(partial.source(), "> **a\n> b**");
+}

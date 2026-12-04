@@ -166,3 +166,7 @@ The generalization gate confirms that byte-range expansion is not a safe strateg
 ## Phase78 update — cross-line partial guard and trailing boundary oracle
 
 Cross-line partial ownership now fails closed with `CrossesContainerStructure` / FFI `-6` when it intersects line-ending or marker structure outside exact full construct-content selection. Trailing-sibling exact full single-line deletion has executable boundary evidence across quote/list/root/Unicode/CRLF. These are safety improvements, but activation remains no-go due to unresolved gesture provenance, rendering mismatch, replacement/paste coverage, mixed containers, atomic snapshots, and CommonMark oracle gaps.
+
+## Phase79 update — replacement/paste transaction evidence
+
+Replacement now has shadow UndoManager evidence: descending disjoint deletion, insertion at the lowest deleted canonical offset, reverse inverse ordering, and canonical-backed selection snapshots are packaged as one native operation. Paste is only a replacement-with-clipboard-bytes harness. Activation remains no-go because real pasteboard/input paths, replacement selection provenance, mixed containers, atomic snapshots, rendering parity, and broader resolver oracle coverage remain unresolved; `-6` also needs a finer error taxonomy before production use.

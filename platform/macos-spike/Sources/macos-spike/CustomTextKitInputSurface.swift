@@ -941,12 +941,40 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         if item.action == #selector(saveDocumentAs(_:)) { return true }
         return true
     }
-    private func segmentedProbeVisualRange(partial: Bool) -> (start: Int, end: Int)? {
+    private func segmentedProbeVisualRange(partial: Bool, partialLength: Int = 1) -> (start: Int, end: Int)? {
         guard let envelope = core.shadowInlineConstructs(caretUTF8Offset: nil).first else { return nil }
         return (
             envelope.content_visual_start,
-            partial ? envelope.content_visual_start + 1 : envelope.content_visual_end
+            partial ? envelope.content_visual_start + partialLength : envelope.content_visual_end
         )
+    }
+
+    private func segmentedProbeRanges(partial: Bool, partialLength: Int = 1) -> (ranges: [(start: Int, end: Int)], structural: Bool, status: Int32)? {
+        guard let range = segmentedProbeVisualRange(partial: partial, partialLength: partialLength) else { return nil }
+        if partial {
+            let status = core.segmentedShadowSelectionStatus(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: nil)
+            guard status > 0 else { return ([], false, status) }
+            let records = core.segmentedShadowSelection(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: nil)
+            return (records.filter { $0.kind == 5 }.map { ($0.canonical_start, $0.canonical_end) }, false, status)
+        }
+        let status = core.segmentedShadowStructuralDeleteStatus(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: nil)
+        if status > 0 {
+            let records = core.segmentedShadowStructuralDelete(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: nil)
+            return (records.filter { $0.kind == 7 }.map { ($0.canonical_start, $0.canonical_end) }, true, status)
+        }
+        let constructRanges = core.segmentedShadowRanges(caretUTF8Offset: nil).filter {
+            $0.construct_index == 0 && ($0.kind == 3 || $0.kind == 4)
+        }
+        guard status == -6 && constructRanges.isEmpty else { return ([], false, status) }
+        let ordinaryStatus = core.segmentedShadowSelectionStatus(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: nil)
+        guard ordinaryStatus > 0 else { return ([], false, ordinaryStatus) }
+        let records = core.segmentedShadowSelection(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: nil)
+        return (records.filter { $0.kind == 5 }.map { ($0.canonical_start, $0.canonical_end) }, false, ordinaryStatus)
+    }
+
+    func probeSegmentedSelectionStatus(partialLength: Int) -> Int32 {
+        guard let range = segmentedProbeVisualRange(partial: true, partialLength: partialLength) else { return 0 }
+        return core.segmentedShadowSelectionStatus(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: nil)
     }
 
     func probeSegmentedStructuralDeleteStatus(partial: Bool) -> Int32 {
@@ -959,45 +987,9 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     }
 
     func probePerformSegmentedShadowDeletion(partial: Bool) -> String {
-        guard let range = segmentedProbeVisualRange(partial: partial) else { return "segmented=no-construct" }
-        var unionKind: Int32 = partial ? 5 : 7
-        var structural = false
-        let records: [CoreSegmentedRange]
-        if partial {
-            records = core.segmentedShadowSelection(
-                visualStart: range.start,
-                visualEnd: range.end,
-                caretUTF8Offset: nil
-            )
-        } else {
-            let status = core.segmentedShadowStructuralDeleteStatus(
-                visualStart: range.start,
-                visualEnd: range.end,
-                caretUTF8Offset: nil
-            )
-            if status > 0 {
-                structural = true
-                records = core.segmentedShadowStructuralDelete(
-                    visualStart: range.start,
-                    visualEnd: range.end,
-                    caretUTF8Offset: nil
-                )
-            } else {
-                let constructRanges = core.segmentedShadowRanges(caretUTF8Offset: nil).filter {
-                    $0.construct_index == 0 && ($0.kind == 3 || $0.kind == 4)
-                }
-                guard status == -6 && constructRanges.isEmpty else {
-                    return "segmented-structural-rejected=\(status)"
-                }
-                unionKind = 5
-                records = core.segmentedShadowSelection(
-                    visualStart: range.start,
-                    visualEnd: range.end,
-                    caretUTF8Offset: nil
-                )
-            }
-        }
-        let ranges: [(start: Int, end: Int)] = records.filter { $0.kind == unionKind }.map { ($0.canonical_start, $0.canonical_end) }
+        guard let plan = segmentedProbeRanges(partial: partial) else { return "segmented=no-construct" }
+        guard plan.status > 0 else { return partial ? "segmented-selection-rejected=\(plan.status)" : "segmented-structural-rejected=\(plan.status)" }
+        let ranges = plan.ranges
         guard !ranges.isEmpty else { return partial ? "segmented=no-union" : "segmented=no-structural-union" }
         do {
             let preSelection = captureSelectionSnapshot()
@@ -1009,15 +1001,47 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
             let postSelection = captureSelectionSnapshot(caretFallback: caret)
             registerSegmentedUndoInverses(
                 deletionInverses.reversed(),
-                action: partial ? "segmented-partial-delete" : (structural ? "segmented-structural-delete" : "segmented-single-line-delete"),
+                action: partial ? "segmented-partial-delete" : (plan.structural ? "segmented-structural-delete" : "segmented-single-line-delete"),
                 undoSelection: preSelection,
                 redoSelection: postSelection
             )
-            probeEvents.append("custom-segmented-delete ranges=\(ranges.map { "\($0.start)..\($0.end)" }.joined(separator:",")) partial=\(partial) structural=\(structural)")
+            probeEvents.append("custom-segmented-delete ranges=\(ranges.map { "\($0.start)..\($0.end)" }.joined(separator:",")) partial=\(partial) structural=\(plan.structural)")
             return "segmented-delete canonical=\(core.serialize()) ranges=\(ranges.count)"
         } catch {
             probeEvents.append("custom-segmented-delete-rejected:\(error)")
             return "segmented-delete-rejected"
+        }
+    }
+
+    func probePerformSegmentedShadowReplacement(partial: Bool, partialLength: Int = 1, replacement: String, flavor: String) -> String {
+        guard let plan = segmentedProbeRanges(partial: partial, partialLength: partialLength) else { return "replacement=no-construct" }
+        guard plan.status > 0 else { return "replacement-rejected=\(plan.status)" }
+        let ranges = plan.ranges.sorted { $0.start < $1.start }
+        guard let insertionOffset = ranges.first?.start else { return "replacement=no-union" }
+        do {
+            let preSelection = captureSelectionSnapshot()
+            var deletionInverses: [CoreEditInverse] = []
+            for range in ranges.reversed() {
+                deletionInverses.append(try core.applyEdit(start: range.start, end: range.end, replacement: ""))
+            }
+            let insertionInverse = try core.applyEdit(start: insertionOffset, end: insertionOffset, replacement: replacement)
+            coreTransactionCount += ranges.count + 1
+            let caret = insertionOffset + replacement.utf8.count
+            render(caretUTF8: caret)
+            syncSelectionToCaret(caret)
+            let postSelection = captureSelectionSnapshot(caretFallback: caret)
+            let undoInverses = [insertionInverse] + deletionInverses.reversed()
+            registerSegmentedUndoInverses(
+                undoInverses,
+                action: "segmented-\(flavor)-replacement",
+                undoSelection: preSelection,
+                redoSelection: postSelection
+            )
+            probeEvents.append("custom-segmented-replacement flavor=\(flavor) ranges=\(ranges.map { "\($0.start)..\($0.end)" }.joined(separator:",")) replacement=\(replacement.debugDescription) structural=\(plan.structural)")
+            return "replacement canonical=\(core.serialize()) flavor=\(flavor)"
+        } catch {
+            probeEvents.append("custom-segmented-replacement-rejected:\(error)")
+            return "replacement-edit-rejected"
         }
     }
 
