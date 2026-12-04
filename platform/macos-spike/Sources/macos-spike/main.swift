@@ -42,16 +42,32 @@ func collectAccessibilityIdentifiers(_ element: AXUIElement, depth: Int = 0) -> 
     return matches
 }
 
-func collectProbeElements(_ element: AXUIElement, depth: Int = 0) -> [(AXUIElement,String)] {
+func axElementParent(_ element: AXUIElement) -> AXUIElement? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element,kAXParentAttribute as CFString,&value) == .success else { return nil }
+    return value == nil ? nil : (value as! AXUIElement)
+}
+
+func collectProbeElements(_ element: AXUIElement, depth: Int = 0, insideRuntimeHost: Bool = false, branchIdentifiers: [String] = []) -> [(AXUIElement,String,Bool)] {
     if depth > 8 { return [] }
-    var matches: [(AXUIElement,String)] = []
-    if let identifier = axString(element,kAXIdentifierAttribute), identifier.hasPrefix("probe=fixture-accessibility-probe") {
-        matches.append((element,identifier))
+    let identifier = axString(element,kAXIdentifierAttribute)
+    if let identifier, branchIdentifiers.contains(identifier) { return [] }
+    let branch = branchIdentifiers + (identifier.map { [$0] } ?? [])
+    let nowInsideHost = insideRuntimeHost || identifier == "fixture-runtime-host"
+    var matches: [(AXUIElement,String,Bool)] = []
+    if let identifier, identifier.hasPrefix("probe=fixture-accessibility-probe") {
+        matches.append((element,identifier,nowInsideHost))
     }
     for child in axChildren(of:element) {
-        matches.append(contentsOf:collectProbeElements(child,depth:depth + 1))
+        matches.append(contentsOf:collectProbeElements(child,depth:depth + 1,insideRuntimeHost:nowInsideHost,branchIdentifiers:branch))
     }
     return matches
+}
+
+func uniqueProbeElements(_ matches:[(AXUIElement,String,Bool)]) -> [(AXUIElement,String,Bool)] {
+    var unique:[(AXUIElement,String,Bool)] = []
+    for match in matches where !unique.contains(where:{ CFEqual($0.0,match.0) }) { unique.append(match) }
+    return unique
 }
 
 func runNegativeControlHelper() -> Int32 {
@@ -72,7 +88,7 @@ func runNegativeControlHelper() -> Int32 {
     }
     let expectedHash = helperValueHash("fixture-accessibility-probe:" + parts[0])
     let expected = "probe=fixture-accessibility-probe|runHash=\(expectedHash)|epoch=\(epoch)"
-    let matches = collectProbeElements(AXUIElementCreateApplication(pid_t(parentPID)))
+    let matches = uniqueProbeElements(collectProbeElements(AXUIElementCreateApplication(pid_t(parentPID))))
     let exact = matches.filter { $0.1 == expected }
     guard matches.count <= 1 else {
         print("negative=blocked error=duplicate-target targetMatches=\(matches.count) unsupportedAttributeRequests=0 actionAttempts=0 inquiryCount=0")
@@ -82,6 +98,10 @@ func runNegativeControlHelper() -> Int32 {
         let error = matches.isEmpty ? "no-target" : "wrong-target-or-epoch"
         print("negative=blocked error=\(error) targetMatches=\(matches.count) unsupportedAttributeRequests=0 actionAttempts=0 inquiryCount=0")
         return 4
+    }
+    if !target.2 {
+        print("negative=blocked error=hierarchy-bypass targetMatches=\(matches.count) unsupportedAttributeRequests=0 actionAttempts=0 inquiryCount=0")
+        return 5
     }
     let unsupported = axString(target.0,"AXSelectedText")
     let actionError = AXUIElementPerformAction(target.0,kAXPressAction as CFString)

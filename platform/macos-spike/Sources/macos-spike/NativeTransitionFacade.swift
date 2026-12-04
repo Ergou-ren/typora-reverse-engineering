@@ -781,11 +781,23 @@ private final class DisposableRuntimeAccessibilityProxy: NSAccessibilityElement 
     }
 }
 
+private final class FixtureRuntimeHostCarrier: NSAccessibilityElement {
+    private let proxy: DisposableRuntimeAccessibilityProxy
+    init(proxy:DisposableRuntimeAccessibilityProxy) {
+        self.proxy = proxy
+        super.init()
+    }
+    override func accessibilityIdentifier() -> String? { "fixture-runtime-host" }
+    override func accessibilityChildren() -> [Any]? { [proxy] }
+}
+
 private final class DisposableRuntimeAccessibilityHostView: NSView {
     private let proxy: DisposableRuntimeAccessibilityProxy
+    private let carrier: FixtureRuntimeHostCarrier
     private var attached = true
     init(proxy: DisposableRuntimeAccessibilityProxy) {
         self.proxy = proxy
+        self.carrier = FixtureRuntimeHostCarrier(proxy:proxy)
         super.init(frame:NSRect(x:0,y:0,width:120,height:80))
     }
     required init?(coder:NSCoder) { nil }
@@ -799,7 +811,7 @@ private final class DisposableRuntimeAccessibilityHostView: NSView {
     }
     override func isAccessibilityElement() -> Bool { recordHost(entry:"isElement",result:"true"); return true }
     override func accessibilityRole() -> NSAccessibility.Role? { recordHost(entry:"hostRole",result:"group"); return .group }
-    override func accessibilityChildren() -> [Any]? { recordHost(entry:"hostChildren",result:attached ? "proxy-only" : "empty"); return attached ? [proxy] : [] }
+    override func accessibilityChildren() -> [Any]? { recordHost(entry:"hostChildren",result:attached ? "proxy-only" : "empty"); return attached ? [carrier] : [] }
 }
 
 private enum RuntimeGraphReadPath: String {
@@ -831,7 +843,9 @@ func probeRuntimeFacingHostAdapterGraph() -> [String] {
     let noDirectHost = !hostInventory.contains("TextStorage") && !hostInventory.contains("NSLayoutManager") && !hostInventory.contains("NSTextContainer") && !hostInventory.contains("FixtureReadFacade")
     let noDirectProxy = !proxyInventory.contains("TextStorage") && !proxyInventory.contains("NSLayoutManager") && !proxyInventory.contains("NSTextContainer") && !proxyInventory.contains("FixtureReadFacade")
     let children = host.accessibilityChildren() ?? []
-    let hierarchyOK = children.count == 1 && (children.first as? DisposableRuntimeAccessibilityProxy) === proxy && host.isAccessibilityElement() == true && proxy.accessibilityChildren()?.isEmpty == true
+    let carrier = children.first as? FixtureRuntimeHostCarrier
+    let nested = carrier?.accessibilityChildren() ?? []
+    let hierarchyOK = children.count == 1 && carrier != nil && nested.count == 1 && (nested.first as? DisposableRuntimeAccessibilityProxy) === proxy && host.isAccessibilityElement() == true && proxy.accessibilityChildren()?.isEmpty == true
     let unsupportedOK = proxy.accessibilitySelectedText() == nil
     proxy.accessibilityPerformAction(.press)
     let afterUnsupported = proxy.accessibilityValue() as? String ?? "invalid"
@@ -892,7 +906,9 @@ private final class DisposableRuntimeHostAssembly {
     }
     func discoverProxyTarget() -> DisposableRuntimeAccessibilityProxy? {
         guard let content = window.contentView, content.subviews.contains(host) else { return nil }
-        return host.accessibilityChildren()?.first as? DisposableRuntimeAccessibilityProxy
+        if let direct = host.accessibilityChildren()?.first as? DisposableRuntimeAccessibilityProxy { return direct }
+        if let carrier = host.accessibilityChildren()?.first as? FixtureRuntimeHostCarrier { return carrier.accessibilityChildren()?.first as? DisposableRuntimeAccessibilityProxy }
+        return nil
     }
     func validateTarget(_ candidate: DisposableRuntimeAccessibilityProxy?) -> String {
         guard let candidate, let discovered = discoverProxyTarget(), candidate === discovered else { return "violation" }
@@ -1422,6 +1438,30 @@ private func runNegativeControlHelper(transport:String,parentPID:Int32) -> Strin
 private func negativeAssembly(runID:String,epoch:Int,facade:FixtureReadFacade) -> DisposableRuntimeHostAssembly {
     DisposableRuntimeHostAssembly(facade:facade,identityMetadata:FixtureRunIdentityMetadata(runID:runID,epoch:epoch))
 }
+private final class DisposableRuntimeBypassContainerView: NSView {
+    private let proxy: DisposableRuntimeAccessibilityProxy
+    init(proxy:DisposableRuntimeAccessibilityProxy) {
+        self.proxy = proxy
+        super.init(frame:NSRect(x:0,y:0,width:8,height:8))
+    }
+    required init?(coder:NSCoder) { nil }
+    override func accessibilityIdentifier() -> String { "fixture-bypass-container" }
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityChildren() -> [Any]? { [proxy] }
+}
+private func makeBypassAssembly(runID:String,epoch:Int,facade:FixtureReadFacade) -> DisposableRuntimeHostAssembly {
+    let assembly = DisposableRuntimeHostAssembly(facade:facade,identityMetadata:FixtureRunIdentityMetadata(runID:runID,epoch:epoch))
+    assembly.teardown()
+    let window = NSWindow(contentRect:NSRect(x:20,y:20,width:10,height:10),styleMask:[.borderless],backing:.buffered,defer:false)
+    let proxy = DisposableRuntimeAccessibilityProxy(shim:FixtureReadShim(facade:facade),identityMetadata:FixtureRunIdentityMetadata(runID:runID,epoch:epoch))
+    window.contentView = DisposableRuntimeBypassContainerView(proxy:proxy)
+    window.orderFrontRegardless()
+    // Keep window alive for probe duration using associated static storage.
+    bypassWindows.append(window)
+    return assembly
+}
+private var bypassWindows:[NSWindow] = []
+
 func probeRuntimeNegativeInquiryControls() -> [String] {
     let parent = Int32(ProcessInfo.processInfo.processIdentifier)
     let registry = FixtureCapabilityRegistry()
@@ -1457,13 +1497,31 @@ func probeRuntimeNegativeInquiryControls() -> [String] {
     let staleOutput = runNegativeControlHelper(transport:encodeCapabilityTransport(runID:staleIssue.runID,token:staleIssue.token,epoch:54),parentPID:parent)
     let staleBlocked = staleOutput.contains("negative=blocked") && staleOutput.contains("error=no-target")
 
+    let outsideIssue = registry.issue(epoch:55)
+    let outsideFacade = FixtureReadFacade()
+    let outsideAssembly = negativeAssembly(runID:outsideIssue.runID,epoch:56,facade:outsideFacade)
+    RunLoop.current.run(mode:.default,before:Date().addingTimeInterval(0.1))
+    let outsideOutput = runNegativeControlHelper(transport:encodeCapabilityTransport(runID:outsideIssue.runID,token:outsideIssue.token,epoch:55),parentPID:parent)
+    let outsideBlocked = outsideOutput.contains("negative=blocked") && outsideOutput.contains("error=wrong-target-or-epoch") && outsideAssembly.proxyEntryCount("selectedText") == 0
+    outsideAssembly.teardown()
+
+    let bypassIssue = registry.issue(epoch:57)
+    let bypassFacade = FixtureReadFacade()
+    _ = makeBypassAssembly(runID:bypassIssue.runID,epoch:57,facade:bypassFacade)
+    RunLoop.current.run(mode:.default,before:Date().addingTimeInterval(0.1))
+    let bypassOutput = runNegativeControlHelper(transport:encodeCapabilityTransport(runID:bypassIssue.runID,token:bypassIssue.token,epoch:57),parentPID:parent)
+    let bypassBlocked = bypassOutput.contains("negative=blocked") && bypassOutput.contains("error=hierarchy-bypass") && bypassOutput.contains("unsupportedAttributeRequests=0") && bypassOutput.contains("actionAttempts=0")
+    for window in bypassWindows { window.close() }
+    bypassWindows.removeAll()
+
     let unknown = classifyProbeProvenance(runtime:false,fixture:false,owned:true,directReference:nil,platformOwned:false) == .unknown
     let direct = classifyProbeProvenance(runtime:false,fixture:true,owned:true,directReference:true,platformOwned:false) == .direct
     let mixedHardFail = evaluateComparatorEvents([ComparatorEvent(seq:1,epoch:1,transitionState:"preparing",resultClass:"mixed")]) == .hardFail
     return [
         "row=runtime-unsupported-action output=\(validOutput.replacingOccurrences(of:" ",with:"|")) runtimeFacing=\(validRuntime) failClosed=\(validRuntime) mutation=false partialVisible=false pass=\(validRuntime)",
         "row=runtime-negative-matrix wrongEpoch=\(wrongEpochBlocked) duplicate=\(duplicateBlocked) stale=\(staleBlocked) pass=\(wrongEpochBlocked && duplicateBlocked && staleBlocked)",
-        "row=fixture-insufficient-negative-controls outsideHost=fixture-only bypassProxy=fixture-only unknown=\(unknown) direct=\(direct) mixedHardFail=\(mixedHardFail) runtimeCoverage=insufficient-for-outside-bypass-mixed pass=\(unknown && direct && mixedHardFail) productionCallSites=0"
+        "row=runtime-outside-bypass outsideHost=\(outsideBlocked) hierarchyBypass=\(bypassBlocked) outsideOutput=\(outsideOutput.replacingOccurrences(of:" ",with:"|")) bypassOutput=\(bypassOutput.replacingOccurrences(of:" ",with:"|")) pass=\(outsideBlocked && bypassBlocked)",
+        "row=fixture-insufficient-negative-controls unknown=\(unknown) direct=\(direct) mixedHardFail=\(mixedHardFail) directObjectRefs=platform-inexpressible-cross-process runtimeCoverage=runtime-for-outside-bypass-fixture-for-mixed pass=\(unknown && direct && mixedHardFail) productionCallSites=0"
     ]
 }
 #endif

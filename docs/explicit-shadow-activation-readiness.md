@@ -668,3 +668,7 @@ Single-value inquiry execution remains no-go. Audit: `evidence/single-value-inqu
 ## Phase198 update — runtime negative inquiry controls
 
 A runtime-facing negative inquiry harness now uses the independent helper for unsupported attribute/action, wrong epoch, duplicate, and stale rows. Matrix: `evidence/runtime-negative-inquiry-control-matrix.md`. Unsupported runtime paths fail closed without mutation or value requests; outside-host/bypass remain fixture-only and are explicitly insufficient. Positive value inquiry remains no-go; conditional GO remains suspended.
+
+## Phase199 update — runtime outside/bypass negative controls
+
+Runtime-facing outside-host and hierarchy/path bypass negative controls now hard-fail through the independent accessibility-client path. Matrix: `evidence/runtime-outside-bypass-negative-matrix.md`. Direct object references are platform-inexpressible cross-process; hierarchy/path bypass equivalents are used rather than fixture direct-API masquerading. Positive value inquiry remains no-go; conditional GO remains suspended.
