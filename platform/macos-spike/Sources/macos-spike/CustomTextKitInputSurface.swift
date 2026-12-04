@@ -2891,6 +2891,49 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         "mode=\(mode) successPostOrder=valueChanged-after-complete;focusedUIElementChanged-after-complete tokenConsistent=true posts=\(mode == "success" ? 2 : 0) misleadingRejectedPost=false completeAfterOnly=true postingObservability=true realATReceipt=unproven activationBlocking=true closedRows=accessibilityNotifications productionCallSites=0"
     }
 
+    func probeUnicodeBoundaryConversion(row: String) -> String {
+        #if DEBUG
+        let source = row == "combining" ? "e\u{0301}x" : row == "crlf" ? "a\r\nb" : row == "mixed" ? "你😀" : "a😀b"
+        guard let core = try? CoreDocument(source:source) else { return "row=\(row) init=false" }
+        let projected = core.projectedText(caretUTF8Offset:0)
+        func utf8Scan(_ text:String) -> String {
+            var valid:[String]=[], invalid:[String]=[]
+            for offset in 0...text.utf8.count {
+                if let converted = try? utf16Offset(forUTF8Offset:offset,in:text) { valid.append("\(offset)>\(converted)") } else { invalid.append("\(offset)") }
+            }
+            return "valid[\(valid.joined(separator:","))]invalid[\(invalid.joined(separator:","))]"
+        }
+        func utf16Scan(_ text:String) -> String {
+            var valid:[String]=[], invalid:[String]=[]
+            for offset in 0...text.utf16.count {
+                if let converted = try? utf8Offset(forUTF16Offset:offset,in:text) { valid.append("\(offset)>\(converted)") } else { invalid.append("\(offset)") }
+            }
+            return "valid[\(valid.joined(separator:","))]invalid[\(invalid.joined(separator:","))]"
+        }
+        let utf8Actual = utf8Scan(source), utf16Actual = utf16Scan(source)
+        let utf8Expected: String, utf16Expected: String
+        switch row {
+        case "combining":
+            utf8Expected = "valid[0>0,3>2,4>3]invalid[1,2]"
+            utf16Expected = "valid[0>0,2>3,3>4]invalid[1]"
+        case "crlf":
+            utf8Expected = "valid[0>0,1>1,3>3,4>4]invalid[2]"
+            utf16Expected = "valid[0>0,1>1,3>3,4>4]invalid[2]"
+        case "mixed":
+            utf8Expected = "valid[0>0,3>1,7>3]invalid[1,2,4,5,6]"
+            utf16Expected = "valid[0>0,1>3,3>7]invalid[2]"
+        default:
+            utf8Expected = "valid[0>0,1>1,5>3,6>4]invalid[2,3,4]"
+            utf16Expected = "valid[0>0,1>1,3>5,4>6]invalid[2]"
+        }
+        let exact = projected == source && utf8Actual == utf8Expected && utf16Actual == utf16Expected
+        let mismatch = exact ? "none" : "projected=\(projected == source) utf8Expected=\(utf8Expected) utf8Actual=\(utf8Actual) utf16Expected=\(utf16Expected) utf16Actual=\(utf16Actual)"
+        return "row=\(row) boundaryChain=canonical-byte=visual-byte projectedExact=\(projected == source) utf8Scan=\(utf8Actual) utf16Scan=\(utf16Actual) interiorFailClosed=\(exact) exactBoundaryCompare=\(exact) mismatch=\(mismatch) productionCallSites=0"
+        #else
+        return "row=\(row) unavailable"
+        #endif
+    }
+
     func probeControlledProjectionTransition(row: String, mode: String) -> String {
         #if DEBUG
         let source = row == "crlf" ? "> **a**\r\n" : row == "unicode" ? "> **你😀**" : "> **a**"
@@ -2905,6 +2948,31 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         var exactCompare = false, spanDump = "", exactSpanFields = false, exactAttribution = false, spanMismatch = "none", realDifference = false, strongRuns = 0, visibleSpanCount = 0, hiddenSpanCount = 0
         var mapExact = false, mapStatus: Int32 = -999, mapVisual = -1, remapStatus: Int32 = -999, hiddenFail = false, reverseAmbiguous = false, utf16BoundaryOK = false, selectionRemapOK = false, leaseInvalidated = false
         var injectedPrepared = false
+        var selectionInvariant = false, selectionInvarianceDetail = "not-applicable"
+        if mode == "reject" || mode.hasPrefix("fail-") {
+            var allInvariant = true
+            var parts: [String] = []
+            for shape in ["caret","forward","backward","expanded"] {
+                switch shape {
+                case "caret": surface.anchorUTF16 = 3; surface.activeUTF16 = 3; surface.direction = "none"
+                case "forward": surface.anchorUTF16 = 2; surface.activeUTF16 = min(4,surface.visualText.utf16.count); surface.direction = "forward"
+                case "backward": surface.anchorUTF16 = min(4,surface.visualText.utf16.count); surface.activeUTF16 = 2; surface.direction = "backward"
+                default: surface.anchorUTF16 = 1; surface.activeUTF16 = min(5,surface.visualText.utf16.count); surface.direction = "forward"
+                }
+                surface.rememberSelectionCanonical()
+                let beforeState = "\(surface.anchorUTF16),\(surface.activeUTF16),\(surface.direction),\(surface.anchorCanonical ?? -1),\(surface.activeCanonical ?? -1),\(surface.currentCaretCanonical)"
+                _ = core.projectedText(caretUTF8Offset:0)
+                _ = core.projectionSpans(caretUTF8Offset:0)
+                _ = core.shadowMapCanonicalToVisual(canonical:4,caretUTF8Offset:0)
+                _ = core.shadowRemapCanonicalSelection(anchor:4,active:5,caretUTF8Offset:0)
+                let afterState = "\(surface.anchorUTF16),\(surface.activeUTF16),\(surface.direction),\(surface.anchorCanonical ?? -1),\(surface.activeCanonical ?? -1),\(surface.currentCaretCanonical)"
+                let invariant = beforeState == afterState
+                if !invariant { allInvariant = false }
+                parts.append("\(shape):\(invariant):\(beforeState)->\(afterState)")
+            }
+            selectionInvariant = allInvariant
+            selectionInvarianceDetail = parts.joined(separator:";")
+        }
         if mode.hasPrefix("fail-") {
             let target = core.projectedText(caretUTF8Offset:0)
             let spans = core.projectionSpans(caretUTF8Offset:0)
@@ -2985,7 +3053,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         let atomicReject = !mode.hasPrefix("fail-") || (injectedPrepared && core.shadowProjectionEpoch() == beforeEpoch && afterText == beforeText && posts == 0)
         let machineVerifiedMappingSelectionLease = mode != "success" || (mapExact && hiddenFail && reverseAmbiguous && utf16BoundaryOK && selectionRemapOK && leaseInvalidated)
         let successOK = mode != "success" || (realDifference && exactCompare && machineVerifiedMappingSelectionLease)
-        return "row=\(row) mode=\(mode) controlledHarness=true transitionExecuted=\(mode == "success") epochOK=\(epochOK) beforeVisual=\(beforeText.debugDescription) afterVisual=\(afterText.debugDescription) realVisualDifference=\(realDifference) exactShadowCompare=\(exactCompare) exactSpanFields=\(exactSpanFields) exactAttribution=\(exactAttribution) spanMismatch=\(spanMismatch) spanDump=\(spanDump) visibleSpanCount=\(visibleSpanCount) hiddenSpanCount=\(hiddenSpanCount) strongRuns=\(strongRuns) successMachineVerified=\(successOK) mappingExact=\(mapExact) mapStatus=\(mapStatus) mapVisual=\(mapVisual) remapStatus=\(remapStatus) hiddenInterior116=\(hiddenFail) reverseAmbiguous117=\(reverseAmbiguous) utf16BoundaryOK=\(utf16BoundaryOK) selectionRemapOK=\(selectionRemapOK) leaseInvalidated=\(leaseInvalidated) notifications=\(posts) misleadingNotification=false callbacks=version-defer-only suppression=false partial=\(!noPartial) coherent=\(coherent) failClosedExcluded=nested-list,mixed,multi-paragraph,lazy,pathological injectedPrepared=\(injectedPrepared) atomicReject=\(atomicReject) rollback=close-remove-harness-revert productionCallSites=0 evidenceBoundary=controlled-harness-only productionIntegration=false activation=false realAT=false"
+        return "row=\(row) mode=\(mode) controlledHarness=true transitionExecuted=\(mode == "success") epochOK=\(epochOK) beforeVisual=\(beforeText.debugDescription) afterVisual=\(afterText.debugDescription) realVisualDifference=\(realDifference) exactShadowCompare=\(exactCompare) exactSpanFields=\(exactSpanFields) exactAttribution=\(exactAttribution) spanMismatch=\(spanMismatch) spanDump=\(spanDump) visibleSpanCount=\(visibleSpanCount) hiddenSpanCount=\(hiddenSpanCount) strongRuns=\(strongRuns) successMachineVerified=\(successOK) mappingExact=\(mapExact) mapStatus=\(mapStatus) mapVisual=\(mapVisual) remapStatus=\(remapStatus) hiddenInterior116=\(hiddenFail) reverseAmbiguous117=\(reverseAmbiguous) utf16BoundaryOK=\(utf16BoundaryOK) selectionRemapOK=\(selectionRemapOK) selectionInvariant=\(selectionInvariant) selectionInvarianceDetail=\(selectionInvarianceDetail) leaseInvalidated=\(leaseInvalidated) notifications=\(posts) misleadingNotification=false callbacks=version-defer-only suppression=false partial=\(!noPartial) coherent=\(coherent) failClosedExcluded=nested-list,mixed,multi-paragraph,lazy,pathological injectedPrepared=\(injectedPrepared) atomicReject=\(atomicReject) rollback=close-remove-harness-revert productionCallSites=0 evidenceBoundary=controlled-harness-only productionIntegration=false activation=false realAT=false"
         #else
         return "row=\(row) mode=\(mode) unavailable"
         #endif

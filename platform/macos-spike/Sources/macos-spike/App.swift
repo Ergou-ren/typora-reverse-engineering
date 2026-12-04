@@ -2454,8 +2454,15 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         for rowName in ["lf","crlf","unicode"] { for mode in ["success","reject","fail-storage","fail-attribution","fail-mapping","fail-notification"] {
             let row = surface.probeControlledProjectionTransition(row:rowName,mode:mode)
             writeCustomLine("controlled-projection-transition \(row)",path:path)
-            assertProbe(row.contains("epochOK=true") && row.contains("successMachineVerified=true") && row.contains("partial=false") && row.contains("atomicReject=true") && row.contains("productionCallSites=0"),"controlled-transition-\(rowName)-\(mode)")
+            assertProbe(row.contains("epochOK=true") && row.contains("successMachineVerified=true") && row.contains("partial=false") && row.contains("atomicReject=true") && (!mode.hasPrefix("fail-") && mode != "reject" || row.contains("selectionInvariant=true")) && row.contains("productionCallSites=0"),"controlled-transition-\(rowName)-\(mode)")
         } }
+
+        writeCustomLine("SCENARIO unicode-grapheme-boundary-conversion",path:path)
+        for rowName in ["astral","combining","crlf","mixed"] {
+            let row = surface.probeUnicodeBoundaryConversion(row:rowName)
+            writeCustomLine("unicode-boundary \(row)",path:path)
+            assertProbe(row.contains("interiorFailClosed=true") && row.contains("exactBoundaryCompare=true") && row.contains("productionCallSites=0"),"unicode-boundary-\(rowName)")
+        }
 
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [

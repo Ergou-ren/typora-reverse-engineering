@@ -440,3 +440,7 @@ Re-audit verdict: conditional GO remains suspended. Real visual difference and r
 ## Phase142 update — exact span-by-span attribution compare
 
 Controlled transition success rows now machine compare every projection span's serialized role, visibility, canonical range, and visual range, plus exact visible-range attribution segmentation. LF, CRLF, and Unicode rows pass; Unicode exposes exact platform-normalized emoji fallback segmentation (`2+1:bold;3+2:plain`) rather than hiding it behind a Boolean. This closes the exact-attribution residual gap only; conditional GO remains suspended for the other phase141 gaps. Matrix: `evidence/span-exact-attribution-compare-matrix.md`.
+
+## Phase143 update — selection invariance and grapheme boundaries
+
+Reject/failure rows now machine compare exact selection state before and after preparation for caret, forward, backward, and expanded representative shapes across LF/CRLF/Unicode. Unicode boundary probes scan every UTF8 and UTF16 offset in both directions for astral, combining-sequence, CRLF, and mixed CJK/astral rows, proving only grapheme/legal boundaries convert and interiors fail closed. These close the selection-invariance and boundary-conversion evidence slices only. Conditional GO remains suspended because side-effect-begin failure injection/rollback and controlled-transition-specific observer mediation remain open. Matrix: `evidence/selection-grapheme-boundary-matrix.md`.
