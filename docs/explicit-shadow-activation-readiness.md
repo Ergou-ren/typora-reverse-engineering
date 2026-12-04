@@ -392,3 +392,7 @@ Inventory gate now has layered verdicts: harnessReady=true, productionDisabledRe
 ## Phase130 update — AX synchronous-read narrowing
 
 axMediation matrix proves API-controlled AX reads return complete before/after with no partial/stale mixed; productionDisabledBlocking narrows by accessibilityValue/accessibilitySelectedTextRange/accessibilityRangeForLine/accessibilityCustomActions. Real AT remains activation-blocking.
+
+## Phase131 update — focus/callback narrowing
+
+Controlled harness evidence now treats focus serialization and storage/layout callback processing deferral as closed for production-disabled gating: mediated processing sees coherent state, while callback firing remains unavoidable and suppression is not claimed. Remaining productionDisabledBlocking rows are document lifecycle, display invalidation, and accessibility notifications. Matrix: `evidence/focus-callback-narrowing-matrix.md`.

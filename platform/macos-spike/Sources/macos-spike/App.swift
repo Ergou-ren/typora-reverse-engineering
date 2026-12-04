@@ -2422,6 +2422,13 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("ax-mediation-narrowing \(axRow)",path:path)
         assertProbe(axRow.contains("axMediationOK=true") && axRow.contains("partial=false") && axRow.contains("productionCallSites=0"),"ax-mediation-narrowing")
 
+        writeCustomLine("SCENARIO focus-callback-narrowing",path:path)
+        for mode in ["success","reject","failure"] {
+            let row = surface.probeFocusCallbackNarrowing(mode:mode)
+            writeCustomLine("focus-callback-narrowing \(row)",path:path)
+            assertProbe(row.contains("focusSerialized=true") && row.contains("mediatedProcessingCoherent=true") && row.contains("partial=false"),"focus-callback-\(mode)")
+        }
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),

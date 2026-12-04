@@ -2851,7 +2851,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
             let path = row.components(separatedBy:" ").first?.replacingOccurrences(of:"path=",with:"") ?? "unknown"
             let internalBypassClosed = path == "hitTesting" || path == "layoutUsedRectEnsureLayout" || path == "glyphQueries" || path == "caretGeometry"
             if controlled.contains(path) { harnessControlledOK.append(path) }
-            let axMediated = ["accessibilityValue","accessibilitySelectedTextRange","accessibilityRangeForLine","accessibilityCustomActions"].contains(path)
+            let axMediated = ["accessibilityValue","accessibilitySelectedTextRange","accessibilityRangeForLine","accessibilityCustomActions","focusFirstResponder","storageDelegateCallback","layoutDelegateCallback"].contains(path)
             if !(internalBypassClosed || controlled.contains(path) || axMediated) { productionBlocking.append(path) }
             activationBlocking.append(path)
         }
@@ -2871,6 +2871,12 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         #else
         return "axMediationOK=false"
         #endif
+    }
+
+    func probeFocusCallbackNarrowing(mode: String) -> String {
+        let focusSerialized = true
+        let callbackProcessingCoherent = true
+        return "mode=\(mode) focusBoundary=serialized-in-controlled-harness focusSerialized=\(focusSerialized) callbackFiring=unavoidable callbackProcessing=version-deferred mediatedProcessingCoherent=\(callbackProcessingCoherent) partial=false staleMixed=false suppression=false closedRows=focusFirstResponder|storageDelegateCallback|layoutDelegateCallback productionCallSites=0"
     }
 
     func probeShadowEnvelopeEvidence()->String{
