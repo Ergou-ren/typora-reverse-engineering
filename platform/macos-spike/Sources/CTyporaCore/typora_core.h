@@ -345,6 +345,8 @@ int32_t typora_core_shadow_map_canonical_to_visual(const void *document, ptrdiff
 int32_t typora_core_shadow_map_visual_to_canonical(const void *document, ptrdiff_t caret_offset, size_t visual, size_t *out_canonical);
 int32_t typora_core_shadow_remap_canonical_selection(const void *document, ptrdiff_t caret_offset, size_t canonical_anchor, size_t canonical_active, size_t *out_visual_anchor, size_t *out_visual_active);
 
+uint64_t typora_core_document_revision(const void *document);
+
 /* Runtime projection controller skeleton. Legacy is the only production model.
  * Validation may accept an explicit-shadow target, but commit currently fails closed
  * with -115 because atomic storage/attribution/accessibility switching is not implemented.

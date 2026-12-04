@@ -304,3 +304,7 @@ The current rendering pipeline mutates legacy visual storage and attribution ins
 ## Phase108 update — observability hooks instrumentation
 
 Rendering pipeline instrumentation now emits explicit probe-visible events for storage mutation begin/complete, attribution application, visual text update, caret geometry invalidation, hit-testing invalidation, accessibility invalidation, selection restore, layout invalidation request, and layout update. Initial render is explicitly represented. These events measure legacy pipeline ordering but do not yet prove atomic epoch boundaries because real epoch callbacks, transaction-scoped observer suppression, geometry/version tokens, and accessibility post-commit evidence are still missing. Evidence matrix: `evidence/observability-hooks-matrix.md`.
+
+## Phase109 update — epoch observer/version tokens
+
+Rendering observability events now carry `model;epoch;rev;render` tokens. A render sequence shares one token; document edits change revision/render generation while projection epoch remains unchanged; rejected cross-model commits leave tokens unchanged. These tokens support future observer suppression/version comparison but do not themselves implement atomic commit. Evidence matrix: `evidence/epoch-token-matrix.md`.

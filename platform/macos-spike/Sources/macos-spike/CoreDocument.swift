@@ -259,6 +259,10 @@ final class CoreDocument {
         return (status,visualAnchor,visualActive)
     }
 
+    func revision() -> UInt64 {
+        typora_core_document_revision(pointer)
+    }
+
     func projectionModel() -> Int32 {
         typora_core_document_projection_model(pointer)
     }

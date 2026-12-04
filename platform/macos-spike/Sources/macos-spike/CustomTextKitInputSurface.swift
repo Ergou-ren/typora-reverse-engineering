@@ -71,6 +71,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     private let surfaceUndoManager = TypingUndoManager()
     private var pendingTypingInsertion: TypingUndoBox?
     private var coreTransactionCount = 0
+    private var renderGeneration = 0
     private var selectionProvenance = "programmatic-probe"
     private var pendingPasteInputProvenance = "unknown-real-input"
     private var activeStructuralIntentFFILease: UnsafeMutableRawPointer?
@@ -143,6 +144,10 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return (min(r.start,r.end),max(r.start,r.end))
     }
 
+    private func observabilityToken() -> String {
+        "model=\(core.projectionModel());epoch=\(core.shadowProjectionEpoch());rev=\(core.revision());render=\(renderGeneration)"
+    }
+
     private func applyNarrowVisual(_ visual: String, caretUTF8: Int) {
         let old = visualText
         var mode = "narrow"
@@ -161,10 +166,10 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         } else { mode = "full-no-damage" }
         if mode != "narrow" { editRange = NSRange(location:0,length:storage.length); replacement = visual }
         probeEvents.append("custom-applied-damage mode:\(mode) utf16:\(editRange.location)-\(editRange.location+editRange.length)")
-        probeEvents.append("custom-render-hook storage-mutation-begin mode=\(mode) utf16=\(editRange.location)-\(editRange.location+editRange.length)")
+        probeEvents.append("custom-render-hook token=\(observabilityToken()) storage-mutation-begin mode=\(mode) utf16=\(editRange.location)-\(editRange.location+editRange.length)")
         storage.beginEditing()
         if mode != "no-content-change" { storage.replaceCharacters(in: editRange, with: replacement) }
-        probeEvents.append("custom-render-hook storage-mutation-complete mode=\(mode)")
+        probeEvents.append("custom-render-hook token=\(observabilityToken()) storage-mutation-complete mode=\(mode)")
         let full = NSRange(location:0,length:visual.utf16.count)
         storage.setAttributes([.font:NSFont.monospacedSystemFont(ofSize:13,weight:.regular),.foregroundColor:NSColor.labelColor],range:full)
         for span in core.projectionSpans(caretUTF8Offset: caretUTF8) where span.visual_end > span.visual_start {
@@ -179,21 +184,21 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
             if span.role == 17 { storage.addAttributes([.font:NSFont.monospacedSystemFont(ofSize:13,weight:.regular)],range:r) }
             if (span.role == 1 || span.role == 3 || span.role == 7 || span.role == 9 || (10...18).contains(span.role)) && span.visibility == 2 && span.role != 11 && span.role != 14 && span.role != 17 { storage.addAttributes([.foregroundColor:NSColor.systemOrange],range:r) }
         }
-        probeEvents.append("custom-render-hook attribution-applied spans=\(core.projectionSpans(caretUTF8Offset:caretUTF8).count)")
+        probeEvents.append("custom-render-hook token=\(observabilityToken()) attribution-applied spans=\(core.projectionSpans(caretUTF8Offset:caretUTF8).count)")
         storage.endEditing()
         visualText = visual
-        probeEvents.append("custom-render-hook visual-text-updated utf16=\(visual.utf16.count)")
-        probeEvents.append("custom-render-hook caret-geometry-invalidated reason=storage-visual-update")
-        probeEvents.append("custom-render-hook hit-testing-invalidated reason=storage-visual-update")
-        probeEvents.append("custom-render-hook accessibility-invalidated reason=storage-visual-update")
+        probeEvents.append("custom-render-hook token=\(observabilityToken()) visual-text-updated utf16=\(visual.utf16.count)")
+        probeEvents.append("custom-render-hook token=\(observabilityToken()) caret-geometry-invalidated reason=storage-visual-update")
+        probeEvents.append("custom-render-hook token=\(observabilityToken()) hit-testing-invalidated reason=storage-visual-update")
+        probeEvents.append("custom-render-hook token=\(observabilityToken()) accessibility-invalidated reason=storage-visual-update")
         needsDisplay = true
     }
 
     private func updateDocumentHeight() {
-        probeEvents.append("custom-render-hook layout-invalidation-requested range=storage")
+        probeEvents.append("custom-render-hook token=\(observabilityToken()) layout-invalidation-requested range=storage")
         layoutManager.ensureLayout(for: textContainer)
         let used = layoutManager.usedRect(for: textContainer)
-        probeEvents.append("custom-render-hook layout-updated height=\(Int(used.height))")
+        probeEvents.append("custom-render-hook token=\(observabilityToken()) layout-updated height=\(Int(used.height))")
         let height = max(430, ceil(used.height + 8))
         if abs(frame.height - height) > 0.5 {
             setFrameSize(NSSize(width: frame.width, height: height))
@@ -201,11 +206,12 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     }
 
     private func render(caretUTF8: Int) {
+        renderGeneration += 1
         currentCaretCanonical = caretUTF8
         let visual = core.projectedText(caretUTF8Offset: caretUTF8)
         applyNarrowVisual(visual, caretUTF8: caretUTF8)
         restoreSelectionFromCanonical()
-        probeEvents.append("custom-render-hook selection-restored caret=\(caretUTF8)")
+        probeEvents.append("custom-render-hook token=\(observabilityToken()) selection-restored caret=\(caretUTF8)")
         updateDocumentHeight()
     }
 
@@ -2271,6 +2277,27 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         let missing = required.filter { !order.contains($0) }
         let canonicalBefore = core.serialize()
         return "row=\(label) order=\(order) missing=\(missing.isEmpty ? "none" : missing.joined(separator:"|")) initialRenderExplicit=\(events.isEmpty == false) accessibilityRead=\((accessibilityValue() as? String) == storage.string) productionCanonicalStable=\(core.serialize() == canonicalBefore) behavior=instrumentation-only atomicBoundarySufficient=partial-needs-real-epoch-callbacks"
+    }
+
+    func probeEpochTokenMatrix() -> [String] {
+        var rows: [String] = []
+        _ = probeReset(source:"> **a\n> b**")
+        let events = drainProbeEvents().filter { $0.contains("custom-render-hook") }
+        let tokens = Array(Set(events.compactMap { event -> String? in
+            guard let range = event.range(of:"token=") else { return nil }
+            let tail = event[range.upperBound...]
+            return tail.split(separator:" ").first.map(String.init)
+        }))
+        rows.append("render-sequence tokenCount=\(tokens.count) token=\(tokens.first ?? "missing") events=\(events.count)")
+        let beforeEditToken = observabilityToken()
+        _ = editVisualRange(NSRange(location:storage.length,length:0),replacement:"xy")
+        let afterEditToken = observabilityToken()
+        rows.append("edit-token before=\(beforeEditToken) after=\(afterEditToken) revisionChanged=\(beforeEditToken != afterEditToken)")
+        let beforeReject = observabilityToken()
+        let commit = core.commitProjection(targetModel:2)
+        rows.append("rejected-commit commit=\(commit) tokenUnchanged=\(observabilityToken() == beforeReject) token=\(observabilityToken())")
+        rows.append("token-contract model+projectionEpoch+documentRevision+renderGeneration observerUse=compare-token-before-after futureUse=suppress-observers-until-post-commit-token")
+        return rows
     }
 
     func probeShadowEnvelopeEvidence()->String{

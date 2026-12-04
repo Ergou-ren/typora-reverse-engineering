@@ -5856,6 +5856,17 @@ pub unsafe extern "C" fn typora_core_shadow_remap_canonical_selection(
     1
 }
 
+/// Returns the canonical document revision used for snapshot/lease coherence.
+/// # Safety
+/// `document` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_revision(document: *const Document) -> u64 {
+    if document.is_null() {
+        return 0;
+    }
+    (*document).revision
+}
+
 /// Returns the runtime projection model identifier. The only production model is legacy;
 /// explicit-shadow remains a migration/test target and is not active.
 /// # Safety

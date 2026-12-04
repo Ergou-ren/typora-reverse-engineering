@@ -2310,6 +2310,14 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("missing=none") && row.contains("initialRenderExplicit=true") && row.contains("behavior=instrumentation-only"),"observability-row-\(label)")
         }
 
+        writeCustomLine("SCENARIO epoch-token-matrix",path:path)
+        let epochTokenRows = surface.probeEpochTokenMatrix()
+        for row in epochTokenRows { writeCustomLine("epoch-token \(row)",path:path) }
+        assertProbe(epochTokenRows.count == 4,"epoch-token-row-count")
+        assertProbe(epochTokenRows[0].contains("tokenCount=1"),"epoch-token-render-sequence")
+        assertProbe(epochTokenRows[1].contains("revisionChanged=true"),"epoch-token-edit")
+        assertProbe(epochTokenRows[2].contains("commit=-115") && epochTokenRows[2].contains("tokenUnchanged=true"),"epoch-token-reject")
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),
