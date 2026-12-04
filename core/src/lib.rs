@@ -1227,7 +1227,9 @@ fn push_text_with_inline_spans(
         .into_iter()
         .filter(|link| {
             !code_ranges.iter().any(|(code_start, code_end)| {
-                link.open_start < *code_end && link.close_end > *code_start
+                let overlaps_link = link.open_start < *code_end && link.close_end > *code_start;
+                let inside_label = *code_start >= link.label_start && *code_end <= link.label_end;
+                overlaps_link && !inside_label
             })
         })
         .collect();

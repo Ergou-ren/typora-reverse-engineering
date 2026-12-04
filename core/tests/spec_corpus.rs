@@ -901,3 +901,87 @@ fn math_delimiters_inside_fenced_code_remain_literal() {
         BlockKind::FencedCode { marker: '`' }
     );
 }
+
+#[test]
+fn link_label_inline_code_composition_and_ownership_are_deterministic() {
+    for source in ["[label `code`](dest)", "[x `code` y](dest)"] {
+        let document = parse_document(source);
+        let idle = project_document(&document);
+        assert!(
+            idle.spans
+                .iter()
+                .any(|span| span.role == ProjectionRole::LinkOpen),
+            "{source}"
+        );
+        assert!(
+            idle.spans
+                .iter()
+                .any(|span| span.role == ProjectionRole::InlineCodeOpen),
+            "{source}"
+        );
+        assert!(
+            !idle.visual_text.contains('`'),
+            "{source} idle visual hides code delimiters"
+        );
+        assert!(
+            !idle.visual_text.contains("(dest)"),
+            "{source} idle visual hides link suffix"
+        );
+    }
+
+    let document = parse_document("[label `code`](dest)");
+    let idle = project_document(&document);
+    assert_eq!(idle.visual_text, "label code");
+    let code_open = document.source().find('`').unwrap();
+    let code_close = document.source().rfind('`').unwrap();
+    let full_code = typora_core::canonical_range_for_visual_range(&idle, 6, 10).unwrap();
+    assert_eq!(full_code, (code_open, code_close + 1));
+    let partial_code = typora_core::canonical_range_for_visual_range(&idle, 7, 10).unwrap();
+    assert_eq!(partial_code, (code_open + 2, code_close));
+    let full_label = typora_core::canonical_range_for_visual_range(&idle, 0, 10).unwrap();
+    assert_eq!(full_label, (0, document.source().len()));
+    assert_eq!(
+        typora_core::canonical_range_for_visual_range(&idle, 5, 7),
+        Err(typora_core::ProjectionMapError::HiddenSyntaxOwnership)
+    );
+}
+
+#[test]
+fn adversarial_inline_composition_matrix_is_explicit() {
+    let combined = parse_document("[a **b** `c` _d_](dest)");
+    let projection = project_document(&combined);
+    assert_eq!(projection.visual_text, "a b c d");
+    for role in [
+        ProjectionRole::StrongContent,
+        ProjectionRole::EmphasisContent,
+        ProjectionRole::InlineCodeContent,
+        ProjectionRole::LinkOpen,
+    ] {
+        assert!(
+            projection.spans.iter().any(|span| span.role == role),
+            "missing {role:?}"
+        );
+    }
+
+    let code_outer = parse_document("`[label](dest)`");
+    assert!(!project_document(&code_outer)
+        .spans
+        .iter()
+        .any(|span| span.role == ProjectionRole::LinkOpen));
+
+    let strong_outer = parse_document("**[label](dest)**");
+    let strong_projection = project_document(&strong_outer);
+    assert!(strong_projection.visual_text.contains("**label**"));
+    assert!(!strong_projection
+        .spans
+        .iter()
+        .any(|span| span.role == ProjectionRole::StrongOpen));
+
+    let unmatched = parse_document("[a `b](dest)");
+    let unmatched_projection = project_document(&unmatched);
+    assert_eq!(unmatched_projection.visual_text, "a `b");
+    assert!(!unmatched_projection
+        .spans
+        .iter()
+        .any(|span| span.role == ProjectionRole::InlineCodeOpen));
+}
