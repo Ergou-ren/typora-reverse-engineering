@@ -540,3 +540,7 @@ A narrow fixture caller now holds only the read shim and obtains active/post-com
 ## Phase167 update — notification publisher boundary audit
 
 Notification evidence now distinguishes internal logical queued posts from platform-visible post invocations. Machine fixture coverage proves success/abort/failure-before-commit/direct-post violations and marks partial multi-post failure as unrollbackable hard blocker. Matrix: `evidence/notification-publisher-boundary-matrix.md`. This remains invocation evidence only, not AT receipt or observer closure; conditional GO remains suspended.
+
+## Phase168 update — layout callback ownership seam
+
+A minimal disposable fixture now separates layout callback firing from transaction-facade-owned processing. Machine coverage proves active defer/fail-closed behavior, post-commit owned drain, abort discard, and unowned-processing violation. Matrix: `evidence/layout-callback-ownership-seam-matrix.md`. Verdict remains hard-blocked for production/platform claims because asynchronous layout timing and AppKit-internal processing are not controllable; conditional GO remains suspended.

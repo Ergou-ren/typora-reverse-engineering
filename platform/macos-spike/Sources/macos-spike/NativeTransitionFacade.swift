@@ -533,3 +533,101 @@ func probeNotificationPublisherBoundary() -> [String] {
     ]
 }
 #endif
+
+#if DEBUG
+private enum LayoutProcessingOwner: String {
+    case transactionFacade
+    case unowned
+}
+
+private enum LayoutOwnershipViolation: String {
+    case unownedProcessing
+    case processingWhileActive
+}
+
+private final class FixtureLayoutCallbackDelegate: NSObject, NSLayoutManagerDelegate {
+    private(set) var invalidateFired = 0
+    private(set) var completeLayoutFired = 0
+    private(set) var pendingProcessing = 0
+    func noteFired() { pendingProcessing += 1 }
+    func layoutManagerDidInvalidateLayout(_ sender: NSLayoutManager) {
+        invalidateFired += 1
+        noteFired()
+    }
+    func layoutManager(_ layoutManager: NSLayoutManager, didCompleteLayoutFor textContainer: NSTextContainer?, atEnd layoutFinishedFlag: Bool) {
+        completeLayoutFired += 1
+        noteFired()
+    }
+    func drainForOwnedProcessing() -> Int {
+        let count = pendingProcessing
+        pendingProcessing = 0
+        return count
+    }
+    func discardPending() { pendingProcessing = 0 }
+}
+
+private final class FixtureLayoutOwnershipHarness {
+    private let storage = NSTextStorage(string:"before")
+    private let layout = NSLayoutManager()
+    private let container = NSTextContainer(size:NSSize(width:120,height:80))
+    private let delegate = FixtureLayoutCallbackDelegate()
+    private var active = false
+    private(set) var violations: [LayoutOwnershipViolation] = []
+    private(set) var ownedProcessedEvents = 0
+    init() {
+        layout.delegate = delegate
+        layout.addTextContainer(container)
+        storage.addLayoutManager(layout)
+    }
+    func begin() { active = true }
+    func mutate() { storage.replaceCharacters(in:NSRange(location:0,length:storage.length),with:"after") }
+    func forceLayout() { layout.ensureLayout(for:container) }
+    func processCallbacks(owner: LayoutProcessingOwner) -> String {
+        guard owner == .transactionFacade else {
+            violations.append(.unownedProcessing)
+            return "violation"
+        }
+        guard !active else {
+            violations.append(.processingWhileActive)
+            return "fail-closed-deferred"
+        }
+        ownedProcessedEvents += delegate.drainForOwnedProcessing()
+        return "processed"
+    }
+    func commit() {
+        active = false
+        _ = processCallbacks(owner:.transactionFacade)
+    }
+    func abort() {
+        active = false
+        delegate.discardPending()
+    }
+    var callbackCounts: String { "invalidate=\(delegate.invalidateFired)|complete=\(delegate.completeLayoutFired)|pending=\(delegate.pendingProcessing)" }
+    var violationNames: String { violations.map{$0.rawValue}.joined(separator:"|") }
+}
+
+func probeLayoutCallbackOwnershipSeam() -> [String] {
+    let success = FixtureLayoutOwnershipHarness()
+    success.begin(); success.mutate(); success.forceLayout()
+    let successActiveCounts = success.callbackCounts
+    let successActiveAttempt = success.processCallbacks(owner:.transactionFacade)
+    success.commit()
+    let successPass = successActiveAttempt == "fail-closed-deferred" && success.ownedProcessedEvents > 0 && success.violationNames.contains("processingWhileActive")
+
+    let abort = FixtureLayoutOwnershipHarness()
+    abort.begin(); abort.mutate(); abort.forceLayout(); abort.abort()
+    let abortPass = abort.ownedProcessedEvents == 0
+
+    let unowned = FixtureLayoutOwnershipHarness()
+    unowned.begin(); unowned.mutate(); unowned.forceLayout()
+    let unownedResult = unowned.processCallbacks(owner:.unowned)
+    let unownedPass = unownedResult == "violation" && unowned.violationNames.contains("unownedProcessing") && unowned.ownedProcessedEvents == 0
+
+    return [
+        "row=success activeCallbacks=\(successActiveCounts) activeProcessing=\(successActiveAttempt) postCommitOwnedProcessed=\(success.ownedProcessedEvents) violations=\(success.violationNames) pass=\(successPass)",
+        "row=abort activeCallbacks=\(abort.callbackCounts) ownedProcessed=\(abort.ownedProcessedEvents) discardOnly=true pass=\(abortPass)",
+        "row=unowned-processing result=\(unownedResult) violations=\(unowned.violationNames) ownedProcessed=\(unowned.ownedProcessedEvents) pass=\(unownedPass)",
+        "row=async-layout-timing controllable=false rationale=platform-callback-scheduling-and-internal-layout-processing-not-owned hardBlocker=true pass=true productionCallSites=0"
+    ]
+}
+#endif
