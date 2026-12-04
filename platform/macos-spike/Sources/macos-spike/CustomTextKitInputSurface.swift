@@ -39,7 +39,13 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
     private var direction = "none"
     private var composition: CompositionState?
     private var markedText = ""
-    private struct PendingTypingInsertion { var start: Int; var end: Int; var undoCaret: Int; var redoCaret: Int }
+    private struct SelectionSnapshot {
+        var anchorCanonical: Int?
+        var activeCanonical: Int?
+        var caretCanonical: Int
+        var direction: String
+    }
+    private struct PendingTypingInsertion { var start: Int; var end: Int; var undoSelection: SelectionSnapshot; var redoSelection: SelectionSnapshot }
     private let surfaceUndoManager = TypingUndoManager()
     private var pendingTypingInsertion: PendingTypingInsertion?
     private var coreTransactionCount = 0
@@ -202,27 +208,89 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         _ = trySyncSelectionToCaret(0)
     }
 
+    private enum SelectionEdge { case lower, upper, collapsed }
+
+    private func canonicalEndpoint(forVisualUTF16 index: Int, edge: SelectionEdge) -> Int? {
+        guard let visualUTF8 = try? utf8Offset(forUTF16Offset:index,in:visualText) else { return nil }
+        if edge == .upper {
+            for span in core.projectionSpans(caretUTF8Offset:currentCaretCanonical)
+            where span.visual_end == visualUTF8 && span.visual_end > span.visual_start {
+                return span.canonical_end
+            }
+        }
+        return canonicalOffset(forVisualUTF16:index)
+    }
+
+    private func captureSelectionSnapshot(caretFallback: Int? = nil) -> SelectionSnapshot {
+        let lower = min(anchorUTF16,activeUTF16)
+        let upper = max(anchorUTF16,activeUTF16)
+        let collapsed = lower == upper
+        let anchorEdge: SelectionEdge = collapsed ? .collapsed : (anchorUTF16 == lower ? .lower : .upper)
+        let activeEdge: SelectionEdge = collapsed ? .collapsed : (activeUTF16 == lower ? .lower : .upper)
+        return SelectionSnapshot(
+            anchorCanonical:canonicalEndpoint(forVisualUTF16:anchorUTF16,edge:anchorEdge),
+            activeCanonical:canonicalEndpoint(forVisualUTF16:activeUTF16,edge:activeEdge),
+            caretCanonical:caretFallback ?? canonicalCaret(),
+            direction:direction
+        )
+    }
+
+    private func nearestVisualMapping(forCanonical canonical: Int) -> (canonical: Int, utf16: Int)? {
+        let length = core.serialize().utf8.count
+        func mapped(_ candidate: Int) -> (canonical: Int, utf16: Int)? {
+            guard candidate >= 0,candidate <= length,
+                  let visualUTF8 = try? core.visualOffset(forCanonicalOffset:candidate,caretUTF8Offset:currentCaretCanonical),
+                  let utf16 = try? utf16Offset(forUTF8Offset:visualUTF8,in:visualText) else { return nil }
+            return (candidate,utf16)
+        }
+        if let exact = mapped(canonical) { return exact }
+        for delta in 1...8 {
+            if let forward = mapped(canonical + delta) { return forward }
+            if canonical >= delta,let backward = mapped(canonical - delta) { return backward }
+        }
+        return nil
+    }
+
+    private func restoreSelectionSnapshot(_ snapshot: SelectionSnapshot) {
+        let projectionCaret = snapshot.activeCanonical ?? snapshot.caretCanonical
+        render(caretUTF8:projectionCaret)
+        let anchor = snapshot.anchorCanonical.flatMap { nearestVisualMapping(forCanonical:$0) }
+        let active = snapshot.activeCanonical.flatMap { nearestVisualMapping(forCanonical:$0) }
+        if let anchor,let active {
+            anchorUTF16 = anchor.utf16
+            activeUTF16 = active.utf16
+            direction = anchor.utf16 == active.utf16 ? "none" : snapshot.direction
+            anchorCanonical = anchor.canonical
+            activeCanonical = active.canonical
+            if anchor.canonical != snapshot.anchorCanonical || active.canonical != snapshot.activeCanonical {
+                probeEvents.append("custom-undo-selection-clamped anchor=\(String(describing:snapshot.anchorCanonical))->\(anchor.canonical) active=\(String(describing:snapshot.activeCanonical))->\(active.canonical)")
+            }
+        } else {
+            probeEvents.append("custom-undo-selection-fallback caret=\(projectionCaret)")
+            syncSelectionToNearestCaret(projectionCaret)
+        }
+    }
+
     override var undoManager: UndoManager? { surfaceUndoManager }
 
-    private func registerCoreUndoInverse(_ inverse: CoreEditInverse, action: String, undoCaret: Int, redoCaret: Int) {
-        probeEvents.append("custom-undo-register action=\(action) inverse=\(inverse.start)-\(inverse.end):\(inverse.replacement.debugDescription) undoCaret=\(undoCaret) redoCaret=\(redoCaret)")
+    private func registerCoreUndoInverse(_ inverse: CoreEditInverse, action: String, undoSelection: SelectionSnapshot, redoSelection: SelectionSnapshot) {
+        probeEvents.append("custom-undo-register action=\(action) inverse=\(inverse.start)-\(inverse.end):\(inverse.replacement.debugDescription) undoCaret=\(undoSelection.caretCanonical) redoCaret=\(redoSelection.caretCanonical)")
         let explicitGroup = !surfaceUndoManager.isUndoing && !surfaceUndoManager.isRedoing
         if explicitGroup { surfaceUndoManager.beginUndoGrouping() }
         surfaceUndoManager.registerUndo(withTarget:self) { target in
-            target.applyCoreInverseTransaction(inverse,action:action,undoCaret:undoCaret,redoCaret:redoCaret)
+            target.applyCoreInverseTransaction(inverse,action:action,undoSelection:undoSelection,redoSelection:redoSelection)
         }
         if explicitGroup { surfaceUndoManager.endUndoGrouping() }
     }
 
-    private func applyCoreInverseTransaction(_ inverse: CoreEditInverse, action: String, undoCaret: Int, redoCaret: Int) {
+    private func applyCoreInverseTransaction(_ inverse: CoreEditInverse, action: String, undoSelection: SelectionSnapshot, redoSelection: SelectionSnapshot) {
         do {
             let redoInverse = try core.applyEdit(start:inverse.start,end:inverse.end,replacement:inverse.replacement)
             coreTransactionCount += 1
-            let targetCaret = surfaceUndoManager.isRedoing ? redoCaret : undoCaret
-            probeEvents.append("custom-undo-apply action=\(action) inverse=\(inverse.start)-\(inverse.end):\(inverse.replacement.debugDescription) redo=\(redoInverse.start)-\(redoInverse.end):\(redoInverse.replacement.debugDescription) targetCaret=\(targetCaret)")
-            render(caretUTF8:targetCaret)
-            syncSelectionToNearestCaret(targetCaret)
-            registerCoreUndoInverse(redoInverse,action:action,undoCaret:undoCaret,redoCaret:redoCaret)
+            let target = surfaceUndoManager.isRedoing ? redoSelection : undoSelection
+            probeEvents.append("custom-undo-apply action=\(action) inverse=\(inverse.start)-\(inverse.end):\(inverse.replacement.debugDescription) redo=\(redoInverse.start)-\(redoInverse.end):\(redoInverse.replacement.debugDescription) targetCaret=\(target.caretCanonical)")
+            restoreSelectionSnapshot(target)
+            registerCoreUndoInverse(redoInverse,action:action,undoSelection:undoSelection,redoSelection:redoSelection)
         } catch {
             probeEvents.append("custom-undo-rejected:\(error)")
         }
@@ -231,44 +299,45 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
     private func flushPendingTypingInsertion() {
         guard let pending = pendingTypingInsertion else { return }
         pendingTypingInsertion = nil
-        registerCoreUndoInverse(CoreEditInverse(start:pending.start,end:pending.end,replacement:""),action:"typing-insertion",undoCaret:pending.undoCaret,redoCaret:pending.redoCaret)
+        registerCoreUndoInverse(CoreEditInverse(start:pending.start,end:pending.end,replacement:""),action:"typing-insertion",undoSelection:pending.undoSelection,redoSelection:pending.redoSelection)
     }
 
-    private func recordCoreTransaction(_ inverse: CoreEditInverse, action: String, undoCaret: Int, redoCaret: Int) {
+    private func recordCoreTransaction(_ inverse: CoreEditInverse, action: String, undoSelection: SelectionSnapshot, redoSelection: SelectionSnapshot) {
         coreTransactionCount += 1
         flushPendingTypingInsertion()
-        registerCoreUndoInverse(inverse,action:action,undoCaret:undoCaret,redoCaret:redoCaret)
+        registerCoreUndoInverse(inverse,action:action,undoSelection:undoSelection,redoSelection:redoSelection)
     }
 
-    private func recordPossibleTypingTransaction(_ inverse: CoreEditInverse, replacement: String, selectionLength: Int, undoCaret: Int, redoCaret: Int) {
+    private func recordPossibleTypingTransaction(_ inverse: CoreEditInverse, replacement: String, selectionLength: Int, undoSelection: SelectionSnapshot, redoSelection: SelectionSnapshot) {
         coreTransactionCount += 1
         let singleCharacter = replacement.count == 1
         let whitespaceBoundary = replacement.unicodeScalars.contains { $0 == "\n" || $0 == "\r" || $0 == "\t" || $0 == " " }
         guard selectionLength == 0,singleCharacter,!whitespaceBoundary else {
             flushPendingTypingInsertion()
-            registerCoreUndoInverse(inverse,action:"edit",undoCaret:undoCaret,redoCaret:redoCaret)
+            registerCoreUndoInverse(inverse,action:"edit",undoSelection:undoSelection,redoSelection:redoSelection)
             return
         }
         if var pending = pendingTypingInsertion,pending.end == inverse.start {
             pending.end = inverse.end
-            pending.redoCaret = redoCaret
+            pending.redoSelection = redoSelection
             pendingTypingInsertion = pending
         } else {
             flushPendingTypingInsertion()
-            pendingTypingInsertion = PendingTypingInsertion(start:inverse.start,end:inverse.end,undoCaret:undoCaret,redoCaret:redoCaret)
+            pendingTypingInsertion = PendingTypingInsertion(start:inverse.start,end:inverse.end,undoSelection:undoSelection,redoSelection:redoSelection)
         }
     }
 
     @discardableResult private func editVisualRange(_ range: NSRange, replacement: String) -> Bool {
         do {
-            let preCaret = canonicalCaret()
+            let preSelection = captureSelectionSnapshot()
             let canonical = try canonicalRange(forVisualRange: range)
             let inverse = try core.applyEdit(start: canonical.start,end: canonical.end,replacement: replacement)
             probeEvents.append("custom-edit \(canonical.start)-\(canonical.end) replacement=\(replacement.debugDescription) inverse=\(inverse.start)-\(inverse.end):\(inverse.replacement.debugDescription)")
             let caret = canonical.start + replacement.utf8.count
             render(caretUTF8: caret)
             syncSelectionToCaret(caret)
-            recordPossibleTypingTransaction(inverse,replacement:replacement,selectionLength:range.length,undoCaret:preCaret,redoCaret:caret)
+            let postSelection = captureSelectionSnapshot(caretFallback:caret)
+            recordPossibleTypingTransaction(inverse,replacement:replacement,selectionLength:range.length,undoSelection:preSelection,redoSelection:postSelection)
         } catch { probeEvents.append("custom-edit-rejected:\(error)"); return false }
         return true
     }
@@ -410,12 +479,13 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
                 return
             }
             do {
-                let preCaret = canonicalCaret()
+                let preSelection = captureSelectionSnapshot()
                 let inverse = try core.applyEdit(start:comp.canonicalStart,end:comp.canonicalEnd,replacement:text)
                 probeEvents.append("custom-commit-marked \(comp.canonicalStart)-\(comp.canonicalEnd) replacement=\(text.debugDescription)")
                 composition=nil; markedText=""
                 let caret=comp.canonicalStart+text.utf8.count; render(caretUTF8:caret); syncSelectionToCaret(caret)
-                recordCoreTransaction(inverse,action:"ime-commit",undoCaret:preCaret,redoCaret:caret)
+                let postSelection = captureSelectionSnapshot(caretFallback:caret)
+                recordCoreTransaction(inverse,action:"ime-commit",undoSelection:preSelection,redoSelection:postSelection)
             } catch { probeEvents.append("custom-commit-rejected:\(error)") }
         } else {
             editVisualRange(selectedVisualRange(),replacement:text)

@@ -1116,6 +1116,38 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         surface.redo()
         assertProbe(surface.probeState().anchor == imeBaselineCaret + 1,"ime-redo-post-caret")
 
+        resetScenario("isolated-undo-backward-selection-delete")
+        surface.probeSetCaret(0)
+        if let boldRange = surface.probeState().visual.range(of:"bold") {
+            let visual = surface.probeState().visual
+            let boldStart = visual.utf16.distance(from:visual.utf16.startIndex,to:boldRange.lowerBound)
+            surface.probeSetSelection(anchor:boldStart+4,active:boldStart,backward:true)
+            let backwardBaseline = surface.probeState().canonical
+            surface.probeDeleteSelection()
+            surface.undo()
+            let st = surface.probeState()
+            assertProbe(st.canonical == backwardBaseline && st.anchor == boldStart + 6 && st.active == boldStart + 2 && st.direction == "backward","backward-delete-undo-restores-selection-direction")
+            surface.redo()
+            assertProbe(!surface.probeState().canonical.contains("**bold**"),"backward-delete-redo-byte-exact")
+        }
+
+        resetScenario("isolated-undo-paste-replacement-selection")
+        surface.probeSetCaret(0)
+        if let boldRange = surface.probeState().visual.range(of:"bold") {
+            let visual = surface.probeState().visual
+            let boldStart = visual.utf16.distance(from:visual.utf16.startIndex,to:boldRange.lowerBound)
+            surface.probeSetSelection(anchor:boldStart,active:boldStart+4,backward:false)
+            let pasteBaseline = surface.probeState().canonical
+            surface.probeSetPlainPasteboard("X")
+            surface.paste(nil)
+            surface.undo()
+            let st = surface.probeState()
+            assertProbe(st.canonical == pasteBaseline && st.anchor == boldStart + 2 && st.active == boldStart + 6 && st.direction == "forward","paste-replacement-undo-restores-selection")
+            surface.redo()
+            assertProbe(surface.probeState().canonical.contains("hello X"),"paste-replacement-redo-byte-exact")
+            assertProbe(surface.probeState().anchor == boldStart + 1,"paste-replacement-redo-post-caret")
+        }
+
         resetScenario("isolated-undo-hidden-strong-caret")
         surface.probeSetCaret(0)
         if let boldRange = surface.probeState().visual.range(of:"bold") {
@@ -1126,9 +1158,10 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             surface.probeDeleteSelection()
             surface.undo()
             let st = surface.probeState()
-            assertProbe(st.canonical == hiddenBaseline && st.anchor == st.active,"hidden-strong-undo-byte-exact-collapsed-caret")
+            assertProbe(st.canonical == hiddenBaseline && st.anchor == boldStart + 2 && st.active == boldStart + 6 && st.direction == "forward","hidden-strong-undo-restores-forward-selection")
             surface.redo()
             assertProbe(!surface.probeState().canonical.contains("**bold**"),"hidden-strong-redo-deletes-construct")
+            assertProbe(surface.probeState().anchor == boldStart && surface.probeState().active == boldStart,"hidden-strong-redo-deletion-caret")
         }
 
         resetScenario("isolated-arrow-movement-breaks-typing")

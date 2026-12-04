@@ -73,7 +73,7 @@ full-inline-code-delete-event=custom-edit 64-70 replacement="" inverse=64-64:"`c
 full-inline-code-delete-event=custom-visual-damage utf8:52 before-end:56 after-end:52
 full-inline-code-delete-event=custom-applied-damage mode:narrow utf16:52-56
 full-inline-code-delete-event=custom-undo-register action=edit inverse=64-64:"`code`" undoCaret=70 redoCaret=64
-full-inline-code-delete-undo-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and `code`\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=58 active=58 direction=none transactions=6 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and `code`\n中文 😄 text" geometry=caretRect=124,84,2,16 selectionRects=none markedAt=58 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
+full-inline-code-delete-undo-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and `code`\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=53 active=57 direction=forward transactions=6 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and `code`\n中文 😄 text" geometry=caretRect=116,84,2,16 selectionRects=[84,84,32,16] markedAt=57 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 full-inline-code-delete-undo-event=custom-undo-apply action=edit inverse=64-64:"`code`" redo=64-70:"" targetCaret=70
 full-inline-code-delete-undo-event=custom-visual-damage utf8:52 before-end:52 after-end:58
 full-inline-code-delete-undo-event=custom-applied-damage mode:narrow utf16:52-52
@@ -120,7 +120,7 @@ full-strong-cut-paste-roundtrip-event=custom-edit 31-31 replacement="**bold**" i
 full-strong-cut-paste-roundtrip-event=custom-visual-damage utf8:31 before-end:31 after-end:39
 full-strong-cut-paste-roundtrip-event=custom-applied-damage mode:narrow utf16:31-31
 full-strong-cut-paste-roundtrip-event=custom-undo-register action=edit inverse=31-39:"" undoCaret=31 redoCaret=39
-full-strong-cut-paste-undo-state visual="# Title\n\nParagraph text.\nhello **bold**\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=39 active=39 direction=none transactions=14 marked="" accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\nlink and code\n中文 😄 text" geometry=caretRect=116,52,2,16 selectionRects=none markedAt=39 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
+full-strong-cut-paste-undo-state visual="# Title\n\nParagraph text.\nhello **bold**\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=33 active=37 direction=forward transactions=14 marked="" accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\nlink and code\n中文 😄 text" geometry=caretRect=100,52,2,16 selectionRects=[68,52,32,16] markedAt=37 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 full-strong-cut-paste-undo-event=custom-undo-apply action=edit inverse=31-39:"" redo=31-31:"**bold**" targetCaret=31
 full-strong-cut-paste-undo-event=custom-visual-damage utf8:31 before-end:39 after-end:31
 full-strong-cut-paste-undo-event=custom-applied-damage mode:narrow utf16:31-39
@@ -161,7 +161,7 @@ undo-native-selection-delete-event=custom-visual-damage utf8:72 before-end:73 af
 undo-native-selection-delete-event=custom-applied-damage mode:narrow utf16:66-67
 undo-native-selection-delete-event=custom-undo-register action=edit inverse=86-86:"t" undoCaret=87 redoCaret=86
 native-undo-key source=Cmd-Z
-undo-native-selection-delete-undo-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=67 active=67 direction=none transactions=20 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text" geometry=caretRect=97,100,2,16 selectionRects=none markedAt=67 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
+undo-native-selection-delete-undo-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=66 active=67 direction=forward transactions=20 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text" geometry=caretRect=97,100,2,16 selectionRects=[88,100,8,16] markedAt=67 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 undo-native-selection-delete-undo-event=custom-undo-apply action=edit inverse=86-86:"t" redo=86-87:"" targetCaret=87
 undo-native-selection-delete-undo-event=custom-visual-damage utf8:72 before-end:72 after-end:73
 undo-native-selection-delete-undo-event=custom-applied-damage mode:narrow utf16:66-66
@@ -183,7 +183,7 @@ undo-hidden-full-strong-delete-event=custom-visual-damage utf8:31 before-end:35 
 undo-hidden-full-strong-delete-event=custom-applied-damage mode:narrow utf16:31-35
 undo-hidden-full-strong-delete-event=custom-undo-register action=edit inverse=31-31:"**bold**" undoCaret=39 redoCaret=31
 native-undo-key source=Cmd-Z
-undo-hidden-full-strong-delete-undo-state visual="# Title\n\nParagraph text.\nhello **bold**\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=39 active=39 direction=none transactions=24 marked="" accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\nlink and code\n中文 😄 text" geometry=caretRect=116,52,2,16 selectionRects=none markedAt=39 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
+undo-hidden-full-strong-delete-undo-state visual="# Title\n\nParagraph text.\nhello **bold**\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=33 active=37 direction=forward transactions=24 marked="" accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\nlink and code\n中文 😄 text" geometry=caretRect=100,52,2,16 selectionRects=[68,52,32,16] markedAt=37 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 undo-hidden-full-strong-delete-undo-event=custom-undo-apply action=edit inverse=31-31:"**bold**" redo=31-39:"" targetCaret=39
 undo-hidden-full-strong-delete-undo-event=custom-visual-damage utf8:31 before-end:31 after-end:39
 undo-hidden-full-strong-delete-undo-event=custom-applied-damage mode:narrow utf16:31-31
@@ -474,7 +474,7 @@ multiline-delete-backspace-event=custom-edit 11-25 replacement="" inverse=11-11:
 multiline-delete-backspace-event=custom-visual-damage utf8:11 before-end:25 after-end:11
 multiline-delete-backspace-event=custom-applied-damage mode:narrow utf16:11-25
 multiline-delete-backspace-event=custom-undo-register action=edit inverse=11-11:"ragraphext.\nhe" undoCaret=25 redoCaret=11
-multiline-delete-undo-state visual="# Title\n\nParagraphext.\nhello bold\n- item\nlink and code\n中文 😄中 texté中" canonical="# Title\n\nParagraphext.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄中 texté中" anchor=25 active=25 direction=none transactions=12 marked="" accessibility="# Title\n\nParagraphext.\nhello bold\n- item\nlink and code\n中文 😄中 texté中" geometry=caretRect=20,52,2,16 selectionRects=none markedAt=25 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
+multiline-delete-undo-state visual="# Title\n\nParagraphext.\nhello bold\n- item\nlink and code\n中文 😄中 texté中" canonical="# Title\n\nParagraphext.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄中 texté中" anchor=11 active=25 direction=forward transactions=12 marked="" accessibility="# Title\n\nParagraphext.\nhello bold\n- item\nlink and code\n中文 😄中 texté中" geometry=caretRect=20,52,2,16 selectionRects=[20,36,88,16];[4,52,16,16] markedAt=25 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 multiline-delete-undo-event=custom-undo-apply action=edit inverse=11-11:"ragraphext.\nhe" redo=11-25:"" targetCaret=25
 multiline-delete-undo-event=custom-visual-damage utf8:11 before-end:11 after-end:25
 multiline-delete-undo-event=custom-applied-damage mode:narrow utf16:11-11
@@ -576,10 +576,20 @@ isolated-undo-caret-ime-baseline-reset ok=true canonicalMatches=true visualHasId
 SCENARIO isolated-undo-caret-ime
 ASSERT-PASS ime-undo-pre-caret
 ASSERT-PASS ime-redo-post-caret
+isolated-undo-backward-selection-delete-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
+SCENARIO isolated-undo-backward-selection-delete
+ASSERT-PASS backward-delete-undo-restores-selection-direction
+ASSERT-PASS backward-delete-redo-byte-exact
+isolated-undo-paste-replacement-selection-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
+SCENARIO isolated-undo-paste-replacement-selection
+ASSERT-PASS paste-replacement-undo-restores-selection
+ASSERT-PASS paste-replacement-redo-byte-exact
+ASSERT-PASS paste-replacement-redo-post-caret
 isolated-undo-hidden-strong-caret-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
 SCENARIO isolated-undo-hidden-strong-caret
-ASSERT-PASS hidden-strong-undo-byte-exact-collapsed-caret
+ASSERT-PASS hidden-strong-undo-restores-forward-selection
 ASSERT-PASS hidden-strong-redo-deletes-construct
+ASSERT-PASS hidden-strong-redo-deletion-caret
 isolated-arrow-movement-breaks-typing-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
 SCENARIO isolated-arrow-movement-breaks-typing
 ASSERT-PASS arrow-movement-breaks-typing-unit

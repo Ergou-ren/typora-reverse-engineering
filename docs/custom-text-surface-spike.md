@@ -309,3 +309,14 @@ Current restoration is a documented caret fallback, not full selection restorati
 Typing coalescing stores the first pre-edit caret and latest post-edit caret for the merged unit, so `abc` and Unicode typing undo/redo as one unit with correct endpoints. Keyboard arrow movement, mouse movement, accessibility selection mutation, programmatic selection helpers, reprojection, paste/cut/delete, and IME composition all break typing units; internal post-edit caret synchronization does not.
 
 Machine evidence in `evidence/custom-surface-isolated-probe.log` covers ordinary insert, paste, IME, hidden strong deletion, typing `abc`, Unicode `中😄`, arrow movement away/back, direct manager invocation, and byte-exact undo/redo. Remaining undo UX gaps are full pre-edit selection restoration, persistent undo, menu validation polish, and complete platform navigation coalescing parity.
+
+
+## Phase 41 full pre-edit selection restoration contract
+
+Undo/redo metadata now stores canonical-backed selection snapshots instead of only collapsed carets. Each snapshot records canonical anchor/active endpoints, direction, and a caret fallback. Snapshot endpoints use selection-edge semantics: the lower edge follows the visible span after hidden opening syntax, while the upper edge ends at the visible content span before hidden closing syntax. This preserves the user's visible selection without claiming hidden delimiter bytes for restoration, even though editing ownership may still expand a full-construct deletion to remove those delimiters atomically.
+
+Undo restores the pre-edit snapshot and redo restores the post-edit snapshot. Post-edit snapshots are currently collapsed carets for insertion, deletion replacement, paste replacement, and IME commit. Typing coalescing stores the pre-unit snapshot and latest post-unit endpoint. Collapsed carets remain the degenerate selection case.
+
+Restoration renders the projection using the active canonical endpoint, then maps anchor/active through the current projection. Hidden syntax interiors never become selected bytes: a hidden boundary maps to its nearest visible projection boundary. If an endpoint cannot be represented after scanner reprojection, the surface probes nearby canonical boundaries within eight bytes; if either endpoint remains unmappable it falls back to a legal collapsed caret. This is defensive fail-safe behavior and does not bypass cross-hidden editing ownership.
+
+Machine evidence covers forward full-strong deletion, backward selection deletion, paste-over-selection, ordinary insertion, IME commit, typing `abc`, Unicode `中😄`, arrow movement boundaries, direct manager invocation, and regression assertions for clipboard, hidden ownership, accessibility, and IME. Remaining platform undo parity gaps are persistent undo history, menu validation polish, time-based coalescing, and full navigation/command parity.
