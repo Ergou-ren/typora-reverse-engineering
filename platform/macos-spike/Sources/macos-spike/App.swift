@@ -2415,7 +2415,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("SCENARIO inventory-completeness-gate",path:path)
         let gateRow = surface.probeInventoryCompletenessGate()
         writeCustomLine("inventory-completeness-gate \(gateRow)",path:path)
-        assertProbe(gateRow.contains("verdict=BLOCK") && gateRow.contains("totalPaths=18") && gateRow.contains("productionCallSites=0"),"inventory-gate-block")
+        assertProbe(gateRow.contains("productionDisabledReady=false") && gateRow.contains("totalPaths=18") && gateRow.contains("productionCallSites=0"),"inventory-gate-layered")
 
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [

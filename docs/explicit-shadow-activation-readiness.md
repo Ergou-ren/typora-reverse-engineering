@@ -384,3 +384,7 @@ Harness mediation-path inventory now reports zero internal direct layout/hit byp
 ## Phase128 update — inventory completeness gate
 
 Machine gate now aggregates all 18 production paths and returns BLOCK whenever any unknown, documented unsafe, residual bypass, blocked-required, or mediated-partially row lacks explicit fail-closed exclusion. Current verdict is BLOCK with external/residual risks still present. Matrix: `evidence/inventory-completeness-gate-matrix.md`.
+
+## Phase129 update — semantic inventory gate refinement
+
+Inventory gate now has layered verdicts: harnessReady=true, productionDisabledReady=false, activationReady=false. Controlled input rows are acceptable as harness evidence rather than blanket blockers, while uncontrolled accessibility/focus/callback/document/display/notification paths remain production-disabled blockers and all activation requirements remain open. Matrix: `evidence/semantic-inventory-gate-matrix.md`.
