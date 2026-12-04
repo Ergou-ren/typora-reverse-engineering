@@ -542,6 +542,31 @@ try {
   await pasteClipboard('| x | y |\n| - | - |\n| u | v |\n\nafter para')
   await record('paste-table-then-paragraph-does-not-truncate-markdown', (state) => state.source === '| aa | bb |\n| - | - |\n| cc\\| x \\| y \\|<br/>\\| - \\| - \\|<br/>\\| u \\| v \\|<br/><br/>after para | dd |\n| ee | ff |', await hybridState())
 
+  await loadFixture('paste-math-shaped-inside-fence.md', '```\n$$\nabc\n$$\n```')
+  await setCaretAfterText('abc')
+  await pasteClipboard('x\n$$\ny')
+  await record('paste-math-shaped-lines-inside-fence-stay-literal', (state) => state.source === '```\n$$\nabcx\n$$\ny\n$$\n```' && state.mathBlocks === 0, await hybridState())
+
+  await loadFixture('paste-math-shaped-inside-html.md', '<pre>\n$$\nabc\n$$\n</pre>')
+  await setCaretAfterText('abc')
+  await pasteClipboard('x\n$$\ny')
+  await record('paste-math-shaped-lines-inside-html-stay-literal', (state) => state.source === '<pre>\n$$\nabcx\n$$\ny\n$$\n</pre>' && state.mathBlocks === 0, await hybridState())
+
+  await loadFixture('paste-leading-space-math-closer.md', '$$\nabc\n$$')
+  await setCaretAfterText('abc')
+  await pasteClipboard('x\n  $$\ny')
+  await record('paste-leading-space-math-closer-is-protected', (state) => state.source === '$$\nabcx\n  \\$$\ny\n$$' && state.mathBlocks === 1, await hybridState())
+
+  await loadFixture('paste-trailing-space-math-closer.md', '$$\nabc\n$$')
+  await setCaretAfterText('abc')
+  await pasteClipboard('x\n$$  \ny')
+  await record('paste-trailing-space-math-closer-is-protected', (state) => state.source === '$$\nabcx\n\\$$  \ny\n$$' && state.mathBlocks === 1, await hybridState())
+
+  await loadFixture('paste-table-escaped-pipe.md', '| aa | bb | zz |\n| - | - | - |\n| cc | dd | ee |')
+  await clickTableCell(1, 0)
+  await pasteClipboard('| a \\| b | y |\n| - | - |\n| u | v |')
+  await record('paste-table-escaped-pipe-stays-in-first-pasted-cell', (state) => state.source === '| aa | bb | zz |\n| - | - | - |\n| cc a \\| b | y |  |', await hybridState())
+
   const complexSelectionPaste = '# Paste\n\npara **bold**\n\n- one\n- two'
   const pastedComplexCaret = '# Paste\n\npara **bold**\n\n- one\n- twoZ'
   const recordComplexSelectionPaste = async (id, initial, setupSelection, expectedCaret) => {
@@ -583,6 +608,18 @@ try {
     '---\ntitle: b\n---\n\n- item\n\n```js\ncode\n```\nafter\n',
     async () => selectFromAfterTextToDocumentEnd('b'),
     `---\ntitle: b${pastedComplexCaret}\n---\n`,
+  )
+  await recordComplexSelectionPaste(
+    'fence-start-crossing-selection',
+    '```js\nabc\n```\nafter\n',
+    async () => selectFromAfterTextToDocumentEnd('abc'),
+    '```js\nabc# Paste\n\npara **bold**\n\n- one\n- twoZ\n```\nafter\n',
+  )
+  await recordComplexSelectionPaste(
+    'math-start-crossing-selection',
+    '$$\nabc\n$$\nafter\n',
+    async () => selectFromAfterTextToDocumentEnd('abc'),
+    '$$\nabc# Paste\n\npara **bold**\n\n- one\n- twoZ\n$$\nafter\n',
   )
   const selectionTable = 'before\n\n| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n\nafter\n'
   await recordComplexSelectionPaste(

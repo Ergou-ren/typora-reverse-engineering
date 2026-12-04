@@ -1502,6 +1502,44 @@ try {
   await page.waitForTimeout(180)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'before\n\n| aa | bb |\n| - | - |\n| cc# Paste<br/><br/>para **bold**<br/><br/>- one<br/>- twoZ |  |\n|  |  |\n', 'cross-table selection paste preserves rectangular table skeleton')
 
+  await load('```\n$$\nabc\n$$\n```')
+  await setCaretAfterText('abc')
+  await pasteText('x\n$$\ny')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '```\n$$\nabcx\n$$\ny\n$$\n```', 'math-shaped paste inside fence stays literal')
+
+  await load('$$\nabc\n$$')
+  await setCaretAfterText('abc')
+  await pasteText('x\n  $$\ny')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '$$\nabcx\n  \\$$\ny\n$$', 'whitespace math closing paste is protected')
+
+  await load('| aa | bb | zz |\n| - | - | - |\n| cc | dd | ee |')
+  await hybrid.locator('.token-spike-table-row').nth(1).locator('.token-spike-table-cell').nth(0).click()
+  await page.keyboard.press('End')
+  await pasteText('| a \\| b | y |\n| - | - |\n| u | v |')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '| aa | bb | zz |\n| - | - | - |\n| cc a \\| b | y |  |', 'escaped pipe table paste keeps cell boundary')
+
+  await load('$$\nabc\n$$\nafter\n')
+  await selectFromAfterTextToDocumentEnd('abc')
+  await pasteText('# Paste\n\npara **bold**\n\n- one\n- two')
+  await page.keyboard.type('Z')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '$$\nabc# Paste\n\npara **bold**\n\n- one\n- twoZ\n$$\nafter\n', 'math-start cross-container selection paste preserves closing delimiter')
+
+  await load('<pre>\n$$\nabc\n$$\n</pre>')
+  await setCaretAfterText('abc')
+  await pasteText('x\n$$\ny')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '<pre>\n$$\nabcx\n$$\ny\n$$\n</pre>', 'math-shaped paste inside html stays literal')
+
+  await load('$$\nabc\n$$')
+  await setCaretAfterText('abc')
+  await pasteText('x\n$$  \ny')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '$$\nabcx\n\\$$  \ny\n$$', 'trailing-whitespace math closing paste is protected')
+
+  await load('```js\nabc\n```\nafter\n')
+  await selectFromAfterTextToDocumentEnd('abc')
+  await pasteText('# Paste\n\npara **bold**\n\n- one\n- two')
+  await page.keyboard.type('Z')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '```js\nabc# Paste\n\npara **bold**\n\n- one\n- twoZ\n```\nafter\n', 'fence-start cross-container selection paste preserves closing fence')
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})

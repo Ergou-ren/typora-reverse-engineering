@@ -1,0 +1,8 @@
+{
+  "math-start-up-arrow-selection": {
+    "initial": "$$\nabc\n$$\nafter\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "output": "$$\nabc# Paste\n\npara **bold**\n\n- one\n- twoz\n$$\nafter\n",
+    "note": "Caret moved one visual line up from document end into rendered math, then Shift+Cmd+Down selected through document end."
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "math-leading-space": {
+    "initial": "$$\nabc\n$$\n",
+    "clipboard": "x\n  $$\ny",
+    "source": "$$\nax\n  $$\nybc\n$$\n"
+  },
+  "math-trailing-space": {
+    "initial": "$$\nabc\n$$\n",
+    "clipboard": "x\n$$  \ny",
+    "source": "$$\nax\n$$  \nybc\n$$\n"
+  },
+  "fence-math-shaped": {
+    "initial": "```\n$$\nabc\n$$\n```\n",
+    "clipboard": "x\n$$\ny",
+    "source": "```\n$$\nabcx\n$$\ny\n$$\n```\n"
+  },
+  "html-math-shaped": {
+    "initial": "<pre>\n$$\nabc\n$$\n</pre>\n",
+    "clipboard": "x\n$$\ny",
+    "source": "<pre>\n$$\nabc\n$$\n</pre>\n"
+  },
+  "escaped-pipe-table": {
+    "initial": "| aa | bb | zz |\n| - | - | - |\n| cc | dd | ee |\n",
+    "clipboard": "| a \\| b | y |\n| - | - |\n| u | v |",
+    "source": "| aa | bb | zz |\n| - | - | - |\n| cc a \\|b | y |  |\n"
+  },
+  "fence-start-caret": {
+    "initial": "```js\nabc\n```\nafter\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "mode": "caret",
+    "source": "```js\nabc# Paste\n\npara **bold**\n\n- one\n- twoZ\n```\nafter\n"
+  },
+  "fence-start-undo": {
+    "initial": "```js\nabc\n```\nafter\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "mode": "undo",
+    "source": "```js\nabc\n```\nafter\n"
+  },
+  "math-start-caret": {
+    "initial": "$$\nabc\n$$\nafter\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "mode": "caret",
+    "source": "$$\nabc\n$$\nafter# Paste\n\npara **bold**\n\n- one\n- twoZ\n"
+  },
+  "math-start-undo": {
+    "initial": "$$\nabc\n$$\nafter\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "mode": "undo",
+    "source": "$$\nabc\n$$\nafter\n"
+  },
+  "yaml-start-caret": {
+    "initial": "---\ntitle: abc\n---\nafter\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "mode": "caret",
+    "source": "---\ntitle: abc# Paste\n\npara **bold**\n\n- one\n- twoZ\n---\n"
+  },
+  "yaml-start-undo": {
+    "initial": "---\ntitle: abc\n---\nafter\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "mode": "undo",
+    "source": "---\ntitle: abc\n---\nafter\n"
+  }
+}
