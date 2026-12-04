@@ -616,3 +616,7 @@ Opaque run-id/capability issuance, validation, single-use consumption, epoch bin
 ## Phase186 update — capability transport fixture
 
 Capability transport now uses parent→helper launch arguments as a disposable fixture choice, with leakage/forgery/replay/teardown risks documented. Matrix: `evidence/capability-transport-matrix.md`. Valid transport reaches an independent helper with inquiryCount zero; corrupt/wrong/reused/wrong-epoch/stale/unknown cases fail. No runtime lookup/inquiry exists; conditional GO remains suspended.
+
+## Phase187 update — run identity exposure design
+
+Externally discoverable run identity exposure rules are frozen in `evidence/run-identity-exposure-design.md`: public probe/static metadata and hashed run/epoch identity only, capability never exposed, canonical text/object references forbidden, teardown invalidates identity, and wrong/stale/forged/unknown cases hard fail. Identity discovery would still not imply target resolution or inquiry routing. Conditional GO remains suspended.
