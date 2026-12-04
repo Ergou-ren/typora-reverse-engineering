@@ -1644,6 +1644,79 @@ fn document_level_container_ownership_fail_closed_and_lazy_inverse() {
 }
 
 #[test]
+fn document_level_segmented_ownership_model_matrix() {
+    for (source, expected_holes, expected_residual) in [
+        ("> **a\n> b**", 1, "> > "),
+        ("> > **a\n> > b**", 2, "> > > > "),
+        ("- **a\n  b**", 1, "-   "),
+        ("> **a\nb**", 0, "> "),
+        ("> **a\r\n> b**", 1, "> > "),
+    ] {
+        let document = parse_document(source);
+        let projection = typora_core::project_document_explicit_shadow(&document, None);
+        let construct = &projection.inline_constructs[0];
+        let model = typora_core::document_shadow_segmented_selection_ownership_model(
+            &projection,
+            construct.content_visual_start,
+            construct.content_visual_end,
+        )
+        .unwrap();
+        assert_eq!(model.constructs.len(), 1);
+        let segmented = &model.constructs[0];
+        assert_eq!(
+            segmented.container_marker_holes.len(),
+            expected_holes,
+            "holes for {source:?}"
+        );
+        assert!(
+            !segmented.line_ending_ranges.is_empty(),
+            "line endings for {source:?}"
+        );
+        for (start, end) in &model.canonical_ranges {
+            assert!(projection.spans.iter().all(|span| {
+                span.role != ProjectionRole::BlockMarker
+                    || *end <= span.canonical_start
+                    || *start >= span.canonical_end
+            }));
+        }
+
+        let mut edited = parse_document(source);
+        let mut inverses = Vec::new();
+        for (start, end) in model.canonical_ranges.iter().rev() {
+            let transaction = apply_edit(&mut edited, &Edit::delete(*start, *end)).unwrap();
+            inverses.push(transaction.inverse);
+        }
+        assert_eq!(edited.source(), expected_residual);
+        for inverse in inverses.iter().rev() {
+            apply_edit(&mut edited, inverse).unwrap();
+        }
+        assert_eq!(edited.source(), source);
+    }
+
+    let source = "> **a\n> b**";
+    let document = parse_document(source);
+    let projection = typora_core::project_document_explicit_shadow(&document, None);
+    let construct = &projection.inline_constructs[0];
+    let partial = typora_core::document_shadow_segmented_selection_ownership_model(
+        &projection,
+        construct.content_visual_start,
+        construct.content_visual_start + 1,
+    )
+    .unwrap();
+    assert_eq!(partial.canonical_ranges, vec![(4, 5)]);
+    assert!(partial.constructs.is_empty());
+    let crossing = typora_core::document_shadow_segmented_selection_ownership_model(
+        &projection,
+        1,
+        construct.content_visual_start + 1,
+    );
+    assert_eq!(
+        crossing,
+        Err(typora_core::ShadowSelectionOwnershipError::CrossesHiddenOwnership)
+    );
+}
+
+#[test]
 fn document_level_unified_cross_link_sidecar_and_inverse_matrix() {
     let source = "x **[label](dest)** z";
     let document = parse_document(source);

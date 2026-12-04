@@ -3640,23 +3640,6 @@ pub fn document_shadow_selection_ownership(
     document_shadow_selection_ownership_impl(projection, visual_start, visual_end, true)
 }
 
-fn subtract_canonical_ranges(ranges: &mut Vec<(usize, usize)>, cut_start: usize, cut_end: usize) {
-    let mut result = Vec::new();
-    for (start, end) in ranges.drain(..) {
-        if cut_end <= start || cut_start >= end {
-            result.push((start, end));
-            continue;
-        }
-        if cut_start > start {
-            result.push((start, cut_start));
-        }
-        if cut_end < end {
-            result.push((cut_end, end));
-        }
-    }
-    *ranges = result;
-}
-
 fn merge_canonical_ranges(mut ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
     ranges.sort_unstable();
     let mut merged: Vec<(usize, usize)> = Vec::new();
@@ -3675,33 +3658,153 @@ fn merge_canonical_ranges(mut ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)
     merged
 }
 
+/// Canonical ownership segments for one inline construct in document-aware
+/// explicit shadow mode. Envelope fields in `InlineConstructMetadata` remain
+/// useful for caret/hit-testing, but these disjoint ranges are the editing
+/// ownership candidate because container markers may create holes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SegmentedInlineOwnership {
+    pub construct_index: usize,
+    pub family: ResolvedInlineFamily,
+    pub canonical_ranges: Vec<(usize, usize)>,
+    pub content_ranges: Vec<(usize, usize)>,
+    pub container_marker_holes: Vec<(usize, usize)>,
+    pub line_ending_ranges: Vec<(usize, usize)>,
+}
+
+/// Production-candidate shadow model for a visual selection. `canonical_ranges`
+/// is the disjoint byte ownership after structural marker holes are removed;
+/// `constructs` preserves construct identity and membership instead of reducing
+/// the result to bytes alone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SegmentedSelectionOwnership {
+    pub canonical_ranges: Vec<(usize, usize)>,
+    pub constructs: Vec<SegmentedInlineOwnership>,
+}
+
+fn subtract_one_canonical_range(
+    ranges: &[(usize, usize)],
+    cut_start: usize,
+    cut_end: usize,
+) -> Vec<(usize, usize)> {
+    let mut result = Vec::new();
+    for (start, end) in ranges.iter().copied() {
+        if cut_end <= start || cut_start >= end {
+            result.push((start, end));
+            continue;
+        }
+        if cut_start > start {
+            result.push((start, cut_start));
+        }
+        if cut_end < end {
+            result.push((cut_end, end));
+        }
+    }
+    result
+}
+
+fn overlapping_canonical_ranges(
+    spans: &[ProjectionSpan],
+    role: ProjectionRole,
+    start: usize,
+    end: usize,
+) -> Vec<(usize, usize)> {
+    spans
+        .iter()
+        .filter(|span| {
+            span.role == role && start < span.canonical_end && end > span.canonical_start
+        })
+        .map(|span| (span.canonical_start.max(start), span.canonical_end.min(end)))
+        .collect()
+}
+
+fn segmented_inline_ownership(
+    projection: &Projection,
+    construct_index: usize,
+) -> SegmentedInlineOwnership {
+    let construct = &projection.inline_constructs[construct_index];
+    let mut content_ranges = vec![(construct.content_start, construct.content_end)];
+    let marker_holes = overlapping_canonical_ranges(
+        &projection.spans,
+        ProjectionRole::BlockMarker,
+        construct.content_start,
+        construct.content_end,
+    );
+    for (hole_start, hole_end) in &marker_holes {
+        content_ranges = subtract_one_canonical_range(&content_ranges, *hole_start, *hole_end);
+    }
+    let line_ending_ranges = overlapping_canonical_ranges(
+        &projection.spans,
+        ProjectionRole::LineEnding,
+        construct.content_start,
+        construct.content_end,
+    );
+    let canonical_ranges = merge_canonical_ranges(
+        [
+            vec![(construct.open_start, construct.open_end)],
+            content_ranges.clone(),
+            vec![(construct.close_start, construct.close_end)],
+        ]
+        .concat(),
+    );
+    SegmentedInlineOwnership {
+        construct_index,
+        family: construct.family,
+        canonical_ranges,
+        content_ranges,
+        container_marker_holes: marker_holes,
+        line_ending_ranges,
+    }
+}
+
 type SegmentedOwnership = (Vec<(usize, usize)>, Vec<usize>);
 
 /// Segmented shadow ownership evidence for container-crossing constructs. The
 /// production-shaped sidecar can only store canonical envelopes; this harness
 /// API subtracts visible container markers and returns disjoint canonical edit
 /// ranges. It is not yet a production FFI contract.
+pub fn document_shadow_segmented_selection_ownership_model(
+    projection: &Projection,
+    visual_start: usize,
+    visual_end: usize,
+) -> Result<SegmentedSelectionOwnership, ShadowSelectionOwnershipError> {
+    let (start, end, owned) =
+        document_shadow_selection_ownership_impl(projection, visual_start, visual_end, false)?;
+    let mut ranges = vec![(start, end)];
+    for span in &projection.spans {
+        if span.role == ProjectionRole::BlockMarker {
+            ranges =
+                subtract_one_canonical_range(&ranges, span.canonical_start, span.canonical_end);
+        }
+    }
+    let constructs: Vec<_> = owned
+        .iter()
+        .map(|index| segmented_inline_ownership(projection, *index))
+        .collect();
+    for construct in &constructs {
+        ranges.extend(construct.canonical_ranges.iter().copied());
+    }
+    Ok(SegmentedSelectionOwnership {
+        canonical_ranges: merge_canonical_ranges(ranges),
+        constructs,
+    })
+}
+
 pub fn document_shadow_segmented_selection_ownership(
     projection: &Projection,
     visual_start: usize,
     visual_end: usize,
 ) -> Result<SegmentedOwnership, ShadowSelectionOwnershipError> {
-    let (start, end, owned) =
-        document_shadow_selection_ownership_impl(projection, visual_start, visual_end, false)?;
-    let mut ranges = vec![(start, end)];
-    for index in &owned {
-        let construct = &projection.inline_constructs[*index];
-        ranges.push((construct.open_start, construct.open_end));
-        ranges.push((construct.content_start, construct.content_end));
-        ranges.push((construct.close_start, construct.close_end));
-    }
-    let mut ranges = merge_canonical_ranges(ranges);
-    for span in &projection.spans {
-        if span.role == ProjectionRole::BlockMarker {
-            subtract_canonical_ranges(&mut ranges, span.canonical_start, span.canonical_end);
-        }
-    }
-    Ok((merge_canonical_ranges(ranges), owned))
+    let model =
+        document_shadow_segmented_selection_ownership_model(projection, visual_start, visual_end)?;
+    Ok((
+        model.canonical_ranges,
+        model
+            .constructs
+            .iter()
+            .map(|construct| construct.construct_index)
+            .collect(),
+    ))
 }
 
 /// Compare final legacy document projection with document-aware explicit shadow
