@@ -624,3 +624,7 @@ Externally discoverable run identity exposure rules are frozen in `evidence/run-
 ## Phase188 update — metadata carrier/encoding
 
 The fixture proxy can now carry static probe metadata with hashed run identity and epoch through its accessibility identifier. Matrix: `evidence/fixture-metadata-carrier-matrix.md`. Machine coverage proves leakage prohibition, wrong/forged/epoch/stale/outside/unknown negative paths, and teardown invalidation. No runtime lookup/inquiry exists; conditional GO remains suspended.
+
+## Phase189 update — helper runtime lookup prerequisites audit
+
+Audit verdict: helper runtime lookup implementation remains no-go because no concrete validated accessibility-client hierarchy traversal/read path exists yet. Audit and frozen minimum lookup-only implementation slice: `evidence/helper-runtime-lookup-prerequisites-audit.md`. Lookup success would still not imply inquiry routing or AT receipt; conditional GO remains suspended.
