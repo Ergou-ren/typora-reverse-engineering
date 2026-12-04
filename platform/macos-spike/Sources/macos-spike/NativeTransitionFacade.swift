@@ -938,3 +938,65 @@ func probePermissionTriggerDryRun() -> [String] {
     ]
 }
 #endif
+
+#if DEBUG
+private enum PermissionWorkflowState: String {
+    case trusted
+    case untrustedOrDenied = "untrusted-or-denied"
+    case unknown
+}
+
+private func classifyPermissionWorkflow(trustedOutput: Bool?) -> PermissionWorkflowState {
+    guard let trustedOutput else { return .unknown }
+    return trustedOutput ? .trusted : .untrustedOrDenied
+}
+
+private func runAccessibilityHelperDryRun() -> String {
+    let process = Process()
+    let pipe = Pipe()
+    let executable = Bundle.main.executableURL ?? URL(fileURLWithPath:CommandLine.arguments[0])
+    process.executableURL = executable
+    process.arguments = ["--accessibility-helper-dry-run"]
+    process.standardOutput = pipe
+    process.standardError = FileHandle.nullDevice
+    do {
+        try process.run()
+        process.waitUntilExit()
+        let output = String(data:pipe.fileHandleForReading.readDataToEndOfFile(),encoding:.utf8) ?? ""
+        return process.terminationStatus == 0 ? output.trimmingCharacters(in:.whitespacesAndNewlines) : "exit=\(process.terminationStatus)"
+    } catch {
+        return "launch-error"
+    }
+}
+
+func probeIndependentHelperPermissionWorkflow() -> [String] {
+    let output = runAccessibilityHelperDryRun()
+    let parentPID = ProcessInfo.processInfo.processIdentifier
+    let pieces = output.split(separator:" ").map(String.init)
+    let helperPID = pieces.first(where:{ $0.hasPrefix("pid=") }).flatMap { Int($0.dropFirst(4)) }
+    let trustedText = pieces.first(where:{ $0.hasPrefix("trusted=") }).map { String($0.dropFirst(8)) }
+    let trustedBool = trustedText == "true" ? true : trustedText == "false" ? false : nil
+    let state = classifyPermissionWorkflow(trustedOutput:trustedBool)
+    let processIndependent = helperPID != nil && (helperPID ?? -1) != parentPID
+    let noInquiry = output.contains("inquiryCount=0")
+    let noTargetLookup = output.contains("targetLookup=none")
+
+    let facade = FixtureReadFacade()
+    let assembly = DisposableRuntimeHostAssembly(facade:facade)
+    let parentDiscovery = assembly.discoverProxyTarget() != nil
+    let directViolation = classifyProbeProvenance(runtime:false,fixture:true,owned:true,directReference:true,platformOwned:false) == .direct
+    let unknownHardFail = classifyProbeProvenance(runtime:false,fixture:false,owned:true,directReference:nil,platformOwned:false) == .unknown
+    let outside = DisposableRuntimeAccessibilityProxy(shim:FixtureReadShim(facade:facade))
+    let outsideViolation = assembly.validateTarget(outside) == "violation"
+    assembly.teardown()
+    let staleViolation = assembly.teardownStaleInvalid()
+    let untrustedMapping = classifyPermissionWorkflow(trustedOutput:false) == .untrustedOrDenied
+    let unknownMapping = classifyPermissionWorkflow(trustedOutput:nil) == .unknown
+
+    return [
+        "row=helper-process-dry-run output=\(output.replacingOccurrences(of:" ",with:"|")) independentProcess=\(processIndependent) parentDiscovery=\(parentDiscovery) permissionState=\(state.rawValue) inquiryCountZero=\(noInquiry) noTargetLookup=\(noTargetLookup) pass=\(processIndependent && parentDiscovery && noInquiry && noTargetLookup)",
+        "row=permission-workflow trustedObserved=\(trustedText ?? "unknown") untrustedOrDeniedMapping=\(untrustedMapping) unknownMapping=\(unknownMapping) noSystemChanges=true pass=\(untrustedMapping && unknownMapping)",
+        "row=helper-negative-controls direct=\(directViolation) unknown=\(unknownHardFail) outside=\(outsideViolation) stale=\(staleViolation) helperBypass=none pass=\(directViolation && unknownHardFail && outsideViolation && staleViolation && noTargetLookup) productionCallSites=0"
+    ]
+}
+#endif

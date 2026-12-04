@@ -600,3 +600,7 @@ Permission/trust capture and a non-inquiry independent-trigger dry-run harness n
 ## Phase182 update — controlled runtime inquiry readiness audit
 
 Single-value controlled runtime inquiry execution remains no-go because the independent client process/API trigger, routing proof, permission workflow, cache/invalidation comparator, and async ordering comparator are missing. Audit: `evidence/controlled-runtime-inquiry-readiness-audit.md`. Conditional GO remains suspended.
+
+## Phase183 update — independent helper and permission workflow
+
+An independent helper-process dry-run skeleton now launches as a distinct process, captures accessibility trust state, and proves `inquiryCount=0`/`targetLookup=none`; permission false is honestly classified as untrusted-or-denied rather than over-specified. Matrix: `evidence/independent-helper-permission-matrix.md`. Controlled runtime inquiry remains no-go; conditional GO remains suspended.

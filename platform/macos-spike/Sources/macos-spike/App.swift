@@ -2457,6 +2457,12 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("epochOK=true") && row.contains("successMachineVerified=true") && row.contains("partial=false") && row.contains("atomicReject=true") && (!mode.hasPrefix("fail-") && mode != "reject" || row.contains("selectionInvariant=true")) && row.contains("productionCallSites=0"),"controlled-transition-\(rowName)-\(mode)")
         } }
 
+        writeCustomLine("SCENARIO independent-helper-permission-workflow",path:path)
+        for row in probeIndependentHelperPermissionWorkflow() {
+            writeCustomLine("helper-permission \(row)",path:path)
+            assertProbe(row.contains("pass=true"),"helper-permission")
+        }
+
         writeCustomLine("SCENARIO permission-trigger-dry-run",path:path)
         for row in probePermissionTriggerDryRun() {
             writeCustomLine("permission-trigger-dry-run \(row)",path:path)

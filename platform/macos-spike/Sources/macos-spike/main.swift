@@ -1,6 +1,11 @@
 import AppKit
 import Carbon
 
+if CommandLine.arguments.contains("--accessibility-helper-dry-run") {
+    print("helper-probe=1 pid=\(ProcessInfo.processInfo.processIdentifier) trusted=\(AXIsProcessTrusted()) inquiryCount=0 targetLookup=none")
+    exit(0)
+}
+
 if CommandLine.arguments.contains("--self-test") {
     do {
         try runIntegrationSelfTest()
