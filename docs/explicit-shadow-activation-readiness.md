@@ -288,3 +288,7 @@ The controller-facing dry-run bundle now validates complete visual storage, attr
 ## Phase104 update — UTF-16/grapheme adapter correctness
 
 The adapter contract is canonical UTF-8 insertion positions → exact shadow visual UTF-8 positions → AppKit UTF-16 indexes, with reverse conversion defined in the opposite direction. Only grapheme-cluster boundaries are legal; UTF-8/scalar/UTF-16 surrogate and CRLF cluster interiors fail closed. Hidden idle reverse mappings can still fail `-117` because delimiter collapse makes canonical ownership ambiguous. Accessibility selected ranges and line APIs use AppKit UTF-16 indexing, but real AT evidence remains missing. Evidence matrix: `evidence/utf16-grapheme-adapter-matrix.md`.
+
+## Phase105 update — input boundary controller skeleton
+
+A runtime input boundary state machine now distinguishes `idle-ready`, `blocked-pending-composition`, `requires-typing-flush`, and `blocked-unsafe-selection`. Pending IME composition blocks projection epoch validation unless canceled first and is never auto-committed. Finalized IME/paste input is ready; open typing coalescing must break; unsafe selection remap blocks. Validation may then pass syntactically, but cross-model commit still fails closed `-115` and production input/editing/undo behavior is unchanged. Evidence matrix: `evidence/input-boundary-controller-matrix.md`.

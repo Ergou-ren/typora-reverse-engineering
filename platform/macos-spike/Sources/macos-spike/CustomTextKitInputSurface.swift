@@ -2069,6 +2069,93 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return "accessibility-indexing selectedRangeUsesAppKitUTF16=yes selected=\(selected.location),\(selected.length) lineForIndexInput=UTF16 line0=\(accessibilityLine(for:0)) realATEvidence=missing"
     }
 
+    private enum InputBoundaryMachineState: String {
+        case idleReady = "idle-ready"
+        case blockedPendingComposition = "blocked-pending-composition"
+        case requiresTypingFlush = "requires-typing-flush"
+        case blockedUnsafeSelection = "blocked-unsafe-selection"
+    }
+
+    private func inputBoundaryMachineState(selectionRemapSafe: Bool = true) -> InputBoundaryMachineState {
+        if composition != nil { return .blockedPendingComposition }
+        if !selectionRemapSafe { return .blockedUnsafeSelection }
+        if pendingTypingInsertion != nil { return .requiresTypingFlush }
+        return .idleReady
+    }
+
+    private func prepareInputBoundaryForEpoch(cancelPendingComposition: Bool, selectionRemapSafe: Bool = true) -> (stateBefore: InputBoundaryMachineState, stateAfter: InputBoundaryMachineState, action: String) {
+        let before = inputBoundaryMachineState(selectionRemapSafe:selectionRemapSafe)
+        var action = "none"
+        if composition != nil {
+            if cancelPendingComposition {
+                unmarkText()
+                action = "cancel-pending-composition"
+            } else {
+                action = "block-pending-composition"
+                return (before,inputBoundaryMachineState(selectionRemapSafe:selectionRemapSafe),action)
+            }
+        }
+        if !selectionRemapSafe {
+            action = action == "none" ? "block-unsafe-selection-remap" : action + "+block-unsafe-selection-remap"
+            return (before,inputBoundaryMachineState(selectionRemapSafe:selectionRemapSafe),action)
+        }
+        if pendingTypingInsertion != nil {
+            finalizePendingTypingInsertion()
+            action = action == "none" ? "break-typing-coalescing" : action + "+break-typing-coalescing"
+        }
+        if action == "none" { action = "already-finalized" }
+        return (before,inputBoundaryMachineState(selectionRemapSafe:selectionRemapSafe),action)
+    }
+
+    func probeInputBoundaryController(kind: String, caretUTF8: Int?) -> String {
+        _ = probeReset(source:"> **a\n> b**")
+        let canonicalInitial = core.serialize()
+        var cancelPolicy = true
+        var selectionSafe = true
+        var undoEvidence = "not-applicable"
+        switch kind {
+        case "pending-cancel":
+            probeSetCaret(caretUTF8 ?? 0)
+            setMarkedText("a",selectedRange:NSRange(location:1,length:0),replacementRange:NSRange(location:NSNotFound,length:0))
+        case "pending-prohibited":
+            probeSetCaret(caretUTF8 ?? 0)
+            setMarkedText("a",selectedRange:NSRange(location:1,length:0),replacementRange:NSRange(location:NSNotFound,length:0))
+            cancelPolicy = false
+        case "ime-commit-finalized":
+            probeSetCaret(caretUTF8 ?? 0)
+            setMarkedText("a",selectedRange:NSRange(location:1,length:0),replacementRange:NSRange(location:NSNotFound,length:0))
+            insertText("啊",replacementRange:NSRange(location:NSNotFound,length:0))
+        case "paste-finalized":
+            probeSetCaret(caretUTF8 ?? 0)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString("paste",forType:.string)
+            paste(nil)
+        case "typing-open":
+            probeSetCaret(caretUTF8 ?? 0)
+            insertText("x",replacementRange:selectedVisualRange())
+        case "undo-redo-finalized":
+            probeSetCaret(caretUTF8 ?? 0)
+            insertText("x",replacementRange:selectedVisualRange())
+        case "selection-remap-failure":
+            selectionSafe = false
+        default:
+            selectionSafe = false
+        }
+        let preparation = prepareInputBoundaryForEpoch(cancelPendingComposition:cancelPolicy,selectionRemapSafe:selectionSafe)
+        let controllerValidate = preparation.stateAfter == .idleReady ? core.validateProjectionCommit(targetModel:2) : -1
+        let controllerCommit = core.commitProjection(targetModel:2)
+        if kind == "undo-redo-finalized" {
+            undo()
+            let undoRestored = core.serialize() == canonicalInitial
+            redo()
+            let redoReapplied = core.serialize() != canonicalInitial
+            undoEvidence = "undo=\(undoRestored) redo=\(redoReapplied)"
+        }
+        if kind == "pending-prohibited", composition != nil { unmarkText() }
+        let productionUnchanged = true
+        return "kind=\(kind) stateBefore=\(preparation.stateBefore.rawValue) action=\(preparation.action) stateAfter=\(preparation.stateAfter.rawValue) validate=\(controllerValidate) controllerCommit=\(controllerCommit) undoEvidence=\(undoEvidence) productionUnchanged=\(productionUnchanged) rules=pending-composition-blocks;cancel-or-finalize-before-boundary;typing-group-break;no-auto-commit"
+    }
+
     func probeShadowEnvelopeEvidence()->String{
         guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
         return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"

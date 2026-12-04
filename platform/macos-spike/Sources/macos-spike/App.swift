@@ -2250,6 +2250,22 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("utf16-grapheme \(accessibilityIndexEvidence)",path:path)
         assertProbe(accessibilityIndexEvidence.contains("selectedRangeUsesAppKitUTF16=yes") && accessibilityIndexEvidence.contains("realATEvidence=missing"),"utf16-accessibility-indexing")
 
+        writeCustomLine("SCENARIO input-boundary-controller-matrix",path:path)
+        let boundaryControllerKinds = [
+            "pending-cancel",
+            "pending-prohibited",
+            "ime-commit-finalized",
+            "paste-finalized",
+            "typing-open",
+            "undo-redo-finalized",
+            "selection-remap-failure"
+        ]
+        for kind in boundaryControllerKinds {
+            let row = surface.probeInputBoundaryController(kind:kind,caretUTF8:4)
+            writeCustomLine("input-controller \(row)",path:path)
+            assertProbe(row.contains("controllerCommit=-115"),"input-controller-commit-failclosed-\(kind)")
+        }
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),
