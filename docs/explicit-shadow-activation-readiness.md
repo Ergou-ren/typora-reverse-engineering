@@ -640,3 +640,7 @@ Lookup-only evidence audit is recorded in `evidence/lookup-only-anti-false-posit
 ## Phase192 update — strengthened lookup anti-false-positive controls
 
 Lookup now includes recursive duplicate detection, capability/runHash/epoch binding validation, explicit AX error taxonomy, helper attribute-request instrumentation, and target-side zero-value-entry verification. Matrix: `evidence/strengthened-lookup-anti-false-positive-matrix.md`. Evidence is instrumented but not independent OS-level proof; runtime value inquiry remains no-go and conditional GO remains suspended.
+
+## Phase193 update — single-value inquiry comparator design
+
+Single-value inquiry comparator sequence, fields, expected rows, and diff logic are frozen in `evidence/single-value-inquiry-comparator-design.md`. No inquiry was executed. Comparator pass would still not imply AT receipt, observer closure, or production readiness; conditional GO remains suspended.
