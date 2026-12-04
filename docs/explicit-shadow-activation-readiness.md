@@ -664,3 +664,7 @@ Async duplicate/missing/display-focus/out-of-order/thread/reentrancy events now 
 ## Phase197 update — single-value inquiry readiness audit
 
 Single-value inquiry execution remains no-go. Audit: `evidence/single-value-inquiry-execution-readiness-audit.md`. Fixture lookup/comparator/cache/async controls exist, but real runtime negative inquiry controls, OS-level independent observation, runtime cache/invalidation observation, and runtime async observation are missing. Conditional GO remains suspended.
+
+## Phase198 update — runtime negative inquiry controls
+
+A runtime-facing negative inquiry harness now uses the independent helper for unsupported attribute/action, wrong epoch, duplicate, and stale rows. Matrix: `evidence/runtime-negative-inquiry-control-matrix.md`. Unsupported runtime paths fail closed without mutation or value requests; outside-host/bypass remain fixture-only and are explicitly insufficient. Positive value inquiry remains no-go; conditional GO remains suspended.

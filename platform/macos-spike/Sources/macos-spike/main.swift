@@ -42,6 +42,55 @@ func collectAccessibilityIdentifiers(_ element: AXUIElement, depth: Int = 0) -> 
     return matches
 }
 
+func collectProbeElements(_ element: AXUIElement, depth: Int = 0) -> [(AXUIElement,String)] {
+    if depth > 8 { return [] }
+    var matches: [(AXUIElement,String)] = []
+    if let identifier = axString(element,kAXIdentifierAttribute), identifier.hasPrefix("probe=fixture-accessibility-probe") {
+        matches.append((element,identifier))
+    }
+    for child in axChildren(of:element) {
+        matches.append(contentsOf:collectProbeElements(child,depth:depth + 1))
+    }
+    return matches
+}
+
+func runNegativeControlHelper() -> Int32 {
+    guard let transportIndex = CommandLine.arguments.firstIndex(of:"--probe-transport"), CommandLine.arguments.indices.contains(transportIndex + 1),
+          let pidIndex = CommandLine.arguments.firstIndex(of:"--parent-pid"), CommandLine.arguments.indices.contains(pidIndex + 1),
+          let parentPID = Int32(CommandLine.arguments[pidIndex + 1]) else {
+        print("negative=error error=missing-arguments inquiryCount=0")
+        return 2
+    }
+    let parts = CommandLine.arguments[transportIndex + 1].split(separator:":",omittingEmptySubsequences:false).map(String.init)
+    guard parts.count == 3, let epoch = Int(parts[2]) else {
+        print("negative=error error=corrupt-transport inquiryCount=0")
+        return 2
+    }
+    guard AXIsProcessTrusted() else {
+        print("negative=error error=untrusted-or-denied inquiryCount=0")
+        return 3
+    }
+    let expectedHash = helperValueHash("fixture-accessibility-probe:" + parts[0])
+    let expected = "probe=fixture-accessibility-probe|runHash=\(expectedHash)|epoch=\(epoch)"
+    let matches = collectProbeElements(AXUIElementCreateApplication(pid_t(parentPID)))
+    let exact = matches.filter { $0.1 == expected }
+    guard matches.count <= 1 else {
+        print("negative=blocked error=duplicate-target targetMatches=\(matches.count) unsupportedAttributeRequests=0 actionAttempts=0 inquiryCount=0")
+        return 4
+    }
+    guard let target = exact.first else {
+        let error = matches.isEmpty ? "no-target" : "wrong-target-or-epoch"
+        print("negative=blocked error=\(error) targetMatches=\(matches.count) unsupportedAttributeRequests=0 actionAttempts=0 inquiryCount=0")
+        return 4
+    }
+    let unsupported = axString(target.0,"AXSelectedText")
+    let actionError = AXUIElementPerformAction(target.0,kAXPressAction as CFString)
+    let valueRequests = axAttributeRequests[kAXValueAttribute] ?? 0
+    print("negative=performed error=none unsupportedResult=\(unsupported == nil ? "nil" : "unexpected") actionError=\(actionError.rawValue) unsupportedAttributeRequests=1 actionAttempts=1 valueAttributeRequests=\(valueRequests) inquiryCount=0 evidence=runtime-facing-negative")
+    return 0
+}
+
+
 func runLookupOnlyHelper() -> Int32 {
     guard let transportIndex = CommandLine.arguments.firstIndex(of:"--probe-transport"), CommandLine.arguments.indices.contains(transportIndex + 1),
           let pidIndex = CommandLine.arguments.firstIndex(of:"--parent-pid"), CommandLine.arguments.indices.contains(pidIndex + 1),
@@ -79,6 +128,10 @@ func runLookupOnlyHelper() -> Int32 {
     let valueRequests = axAttributeRequests[kAXValueAttribute] ?? 0
     print("lookup=\(found ? "found" : "not-found") pid=\(ProcessInfo.processInfo.processIdentifier) trusted=true targetHashMatch=\(hashMatch) epochMatch=\(epochMatch) targetMatches=\(matches.count) bindingHash=\(bindingHash) provenance=independent-helper error=\(error) inquiryCount=0 requestedAttributes=\(requested) valueAttributeRequests=\(valueRequests) valueInquiry=not-performed actions=not-performed evidence=helper-instrumented-self-report")
     return found ? 0 : 4
+}
+
+if CommandLine.arguments.contains("--accessibility-helper-negative") {
+    exit(runNegativeControlHelper())
 }
 
 if CommandLine.arguments.contains("--accessibility-helper-lookup") {

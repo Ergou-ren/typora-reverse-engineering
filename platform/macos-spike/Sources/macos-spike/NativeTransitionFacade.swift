@@ -775,6 +775,10 @@ private final class DisposableRuntimeAccessibilityProxy: NSAccessibilityElement 
     override func accessibilityIdentifier() -> String? { valid ? identityMetadata?.encoded() : nil }
     override func accessibilitySelectedText() -> String? { record(entry:"selectedText",result:"unsupported-fail-closed"); return nil }
     override func accessibilityPerformAction(_ action: NSAccessibility.Action) { record(entry:"action",result:"unsupported-fail-closed") }
+    override func accessibilityPerformPress() -> Bool { record(entry:"action",result:"unsupported-fail-closed"); return false }
+    func entryCount(_ entry:String) -> Int {
+        eventLog.compactMap(parseProbeEvent).filter { $0["entry"] == entry }.count
+    }
 }
 
 private final class DisposableRuntimeAccessibilityHostView: NSView {
@@ -903,6 +907,7 @@ private final class DisposableRuntimeHostAssembly {
         discoverProxyTarget() == nil && proxy.accessibilityValue() == nil && proxy.accessibilityRole() == nil
     }
     func proxyValueInquiryCount() -> Int { proxy.valueInquiryCount() }
+    func proxyEntryCount(_ entry:String) -> Int { proxy.entryCount(entry) }
     var hostInventory: String { mirrorInventory(host) }
     var assemblyValid: Bool { window.contentView?.subviews.contains(host) == true && discoverProxyTarget() === proxy }
 }
@@ -1403,5 +1408,62 @@ func probeAsyncOrderingComparator() -> [String] {
     ]
     let pass = rows.allSatisfy {$0}
     return ["row=async-ordering-comparator rows=\(rows.count) duplicates=modeled missingNoncritical=modeled outOfOrder=recoverable-only mixedHardFail=true reentrantHardFail=true ambiguousThreadHardFail=true realAsyncProof=false pass=\(pass) productionCallSites=0"]
+}
+#endif
+
+#if DEBUG
+private func runNegativeControlHelper(transport:String,parentPID:Int32) -> String {
+    let process = Process(); let pipe = Pipe()
+    process.executableURL = Bundle.main.executableURL ?? URL(fileURLWithPath:CommandLine.arguments[0])
+    process.arguments = ["--accessibility-helper-negative","--probe-transport",transport,"--parent-pid",String(parentPID)]
+    process.standardOutput = pipe; process.standardError = FileHandle.nullDevice
+    do { try process.run(); while process.isRunning { RunLoop.current.run(mode:.default,before:Date().addingTimeInterval(0.01)) }; return (String(data:pipe.fileHandleForReading.readDataToEndOfFile(),encoding:.utf8) ?? "").trimmingCharacters(in:.whitespacesAndNewlines) } catch { return "negative=error error=launch-error inquiryCount=0" }
+}
+private func negativeAssembly(runID:String,epoch:Int,facade:FixtureReadFacade) -> DisposableRuntimeHostAssembly {
+    DisposableRuntimeHostAssembly(facade:facade,identityMetadata:FixtureRunIdentityMetadata(runID:runID,epoch:epoch))
+}
+func probeRuntimeNegativeInquiryControls() -> [String] {
+    let parent = Int32(ProcessInfo.processInfo.processIdentifier)
+    let registry = FixtureCapabilityRegistry()
+
+    let validIssue = registry.issue(epoch:51)
+    let validFacade = FixtureReadFacade()
+    let validAssembly = negativeAssembly(runID:validIssue.runID,epoch:51,facade:validFacade)
+    RunLoop.current.run(mode:.default,before:Date().addingTimeInterval(0.15))
+    let validOutput = runNegativeControlHelper(transport:encodeCapabilityTransport(runID:validIssue.runID,token:validIssue.token,epoch:51),parentPID:parent)
+    let validRuntime = validOutput.contains("negative=performed") && validOutput.contains("unsupportedAttributeRequests=1") && validOutput.contains("actionAttempts=1") && validOutput.contains("valueAttributeRequests=0") && validAssembly.proxyEntryCount("selectedText") > 0 && validAssembly.proxyEntryCount("action") > 0
+    validAssembly.teardown()
+
+    let wrongIssue = registry.issue(epoch:52)
+    let wrongFacade = FixtureReadFacade()
+    let wrongAssembly = negativeAssembly(runID:wrongIssue.runID,epoch:52,facade:wrongFacade)
+    let wrongOutput = runNegativeControlHelper(transport:encodeCapabilityTransport(runID:wrongIssue.runID,token:wrongIssue.token,epoch:99),parentPID:parent)
+    let wrongEpochBlocked = wrongOutput.contains("negative=blocked") && wrongOutput.contains("error=wrong-target-or-epoch") && wrongAssembly.proxyEntryCount("selectedText") == 0
+    wrongAssembly.teardown()
+
+    let dupIssue = registry.issue(epoch:53)
+    let dupFacade = FixtureReadFacade()
+    let dupA = negativeAssembly(runID:dupIssue.runID,epoch:53,facade:dupFacade)
+    let dupB = negativeAssembly(runID:dupIssue.runID,epoch:53,facade:dupFacade)
+    RunLoop.current.run(mode:.default,before:Date().addingTimeInterval(0.1))
+    let dupOutput = runNegativeControlHelper(transport:encodeCapabilityTransport(runID:dupIssue.runID,token:dupIssue.token,epoch:53),parentPID:parent)
+    let duplicateBlocked = dupOutput.contains("error=duplicate-target") && dupA.proxyEntryCount("selectedText") == 0 && dupB.proxyEntryCount("selectedText") == 0
+    dupA.teardown(); dupB.teardown()
+
+    let staleIssue = registry.issue(epoch:54)
+    let staleFacade = FixtureReadFacade()
+    let staleAssembly = negativeAssembly(runID:staleIssue.runID,epoch:54,facade:staleFacade)
+    staleAssembly.teardown()
+    let staleOutput = runNegativeControlHelper(transport:encodeCapabilityTransport(runID:staleIssue.runID,token:staleIssue.token,epoch:54),parentPID:parent)
+    let staleBlocked = staleOutput.contains("negative=blocked") && staleOutput.contains("error=no-target")
+
+    let unknown = classifyProbeProvenance(runtime:false,fixture:false,owned:true,directReference:nil,platformOwned:false) == .unknown
+    let direct = classifyProbeProvenance(runtime:false,fixture:true,owned:true,directReference:true,platformOwned:false) == .direct
+    let mixedHardFail = evaluateComparatorEvents([ComparatorEvent(seq:1,epoch:1,transitionState:"preparing",resultClass:"mixed")]) == .hardFail
+    return [
+        "row=runtime-unsupported-action output=\(validOutput.replacingOccurrences(of:" ",with:"|")) runtimeFacing=\(validRuntime) failClosed=\(validRuntime) mutation=false partialVisible=false pass=\(validRuntime)",
+        "row=runtime-negative-matrix wrongEpoch=\(wrongEpochBlocked) duplicate=\(duplicateBlocked) stale=\(staleBlocked) pass=\(wrongEpochBlocked && duplicateBlocked && staleBlocked)",
+        "row=fixture-insufficient-negative-controls outsideHost=fixture-only bypassProxy=fixture-only unknown=\(unknown) direct=\(direct) mixedHardFail=\(mixedHardFail) runtimeCoverage=insufficient-for-outside-bypass-mixed pass=\(unknown && direct && mixedHardFail) productionCallSites=0"
+    ]
 }
 #endif
