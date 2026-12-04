@@ -298,3 +298,14 @@ Root cause was an incorrect phase-36 query path, not missing hierarchy exposure:
 ## Phase 39 typing undo invocation correction
 
 Typing coalescing remains a pending inverse architecture, but the exposed undo manager is now a `TypingUndoManager` subclass whose `undo()`/`redo()` always flush pending typing before delegating. Thus surface keyDown, menu/responder-style use of the exposed manager, and direct `undoManager.undo()` share the same correctness path. Caret/selection movement and reprojection explicitly break the typing unit; internal post-edit caret synchronization does not. Isolated assertions cover movement-away/back and direct manager undo/redo byte-exactness.
+
+
+## Phase 40 undo caret restoration contract
+
+Undo/redo transactions now carry caret metadata alongside the Rust canonical inverse while keeping canonical bytes as the single source of truth. For each transaction, `undoCaret` is the pre-edit caret and `redoCaret` is the post-edit caret. The metadata is registered inside the same native undo operation closure, so surface keyDown, responder-style use, and direct `undoManager.undo()`/`redo()` all share the same path.
+
+Current restoration is a documented caret fallback, not full selection restoration: ordinary insertion, paste, cut, deletion, hidden construct deletion, IME commit, and typing units restore a collapsed caret rather than the complete pre-edit selection. Hidden construct undo therefore restores bytes byte-exactly and places a collapsed caret at a legal visible boundary rather than inside hidden delimiter bytes. If scanner reprojection makes the exact canonical caret unrepresentable, the surface probes nearby canonical boundaries within eight bytes and otherwise falls back to document start; it never synthesizes hidden syntax bytes.
+
+Typing coalescing stores the first pre-edit caret and latest post-edit caret for the merged unit, so `abc` and Unicode typing undo/redo as one unit with correct endpoints. Keyboard arrow movement, mouse movement, accessibility selection mutation, programmatic selection helpers, reprojection, paste/cut/delete, and IME composition all break typing units; internal post-edit caret synchronization does not.
+
+Machine evidence in `evidence/custom-surface-isolated-probe.log` covers ordinary insert, paste, IME, hidden strong deletion, typing `abc`, Unicode `中😄`, arrow movement away/back, direct manager invocation, and byte-exact undo/redo. Remaining undo UX gaps are full pre-edit selection restoration, persistent undo, menu validation polish, and complete platform navigation coalescing parity.

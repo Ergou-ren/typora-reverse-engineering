@@ -631,6 +631,11 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             writeCustomLine("native-undo-key source=\(redo ? "Cmd-Shift-Z" : "Cmd-Z")",path:path)
             surface.keyDown(with:event)
         }
+        func invokeArrowKey(left:Bool,shift:Bool=false) {
+            let flags: NSEvent.ModifierFlags = shift ? [.shift] : []
+            guard let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:surface.window?.windowNumber ?? 0,context:nil,characters:"",charactersIgnoringModifiers:"",isARepeat:false,keyCode:left ? 123 : 124) else { return }
+            surface.keyDown(with:event)
+        }
         func utf16Location(of needle:String,upperBound:Bool=false)->Int?{
             let visual = surface.probeState().visual
             guard let range = visual.range(of:needle) else { return nil }
@@ -1021,24 +1026,30 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(surface.probeState().canonical == inserted,"ordinary-insert-redo-byte-exact")
         resetScenario("isolated-typing-coalescing")
         let typingBaseline = surface.probeState().canonical
-        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        let typingBaselineCaret = surface.probeVisualUTF16Length()
+        surface.probeSetCaret(typingBaselineCaret)
         for character in ["a","b","c"] { surface.insertText(character,replacementRange:surface.selectedRange()) }
         let typedABC = surface.probeState().canonical
         surface.undo()
         assertProbe(surface.probeState().canonical == typingBaseline,"typing-abc-single-undo-byte-exact")
+        assertProbe(surface.probeState().anchor == typingBaselineCaret,"typing-abc-undo-restores-pre-caret")
         surface.redo()
         assertProbe(surface.probeState().canonical == typedABC,"typing-abc-single-redo-byte-exact")
+        assertProbe(surface.probeState().anchor == surface.probeVisualUTF16Length(),"typing-abc-redo-restores-post-caret")
 
         resetScenario("isolated-typing-unicode-coalescing")
         let unicodeBaseline = surface.probeState().canonical
-        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        let unicodeBaselineCaret = surface.probeVisualUTF16Length()
+        surface.probeSetCaret(unicodeBaselineCaret)
         surface.insertText("中",replacementRange:surface.selectedRange())
         surface.insertText("😄",replacementRange:surface.selectedRange())
         let typedUnicode = surface.probeState().canonical
         surface.undo()
         assertProbe(surface.probeState().canonical == unicodeBaseline,"typing-unicode-single-undo-byte-exact")
+        assertProbe(surface.probeState().anchor == unicodeBaselineCaret,"typing-unicode-undo-restores-pre-caret")
         surface.redo()
         assertProbe(surface.probeState().canonical == typedUnicode,"typing-unicode-single-redo-byte-exact")
+        assertProbe(surface.probeState().anchor == unicodeBaselineCaret + 3,"typing-unicode-redo-restores-post-caret")
 
         resetScenario("isolated-typing-boundaries")
         surface.probeSetCaret(surface.probeVisualUTF16Length())
@@ -1075,6 +1086,59 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         surface.paste(nil)
         surface.undo()
         assertProbe(surface.probeState().canonical.hasSuffix("a"),"paste-single-character-not-coalesced")
+
+        resetScenario("isolated-undo-caret-ordinary-insert")
+        let ordinaryBaselineCaret = surface.probeVisualUTF16Length()
+        surface.probeSetCaret(ordinaryBaselineCaret)
+        surface.insertText("X",replacementRange:surface.selectedRange())
+        surface.undo()
+        assertProbe(surface.probeState().anchor == ordinaryBaselineCaret,"ordinary-insert-undo-pre-caret")
+        surface.redo()
+        assertProbe(surface.probeState().anchor == ordinaryBaselineCaret + 1,"ordinary-insert-redo-post-caret")
+
+        resetScenario("isolated-undo-caret-paste")
+        let pasteBaselineCaret = surface.probeVisualUTF16Length()
+        surface.probeSetCaret(pasteBaselineCaret)
+        surface.probeSetPlainPasteboard("XY")
+        surface.paste(nil)
+        surface.undo()
+        assertProbe(surface.probeState().anchor == pasteBaselineCaret,"paste-undo-pre-caret")
+        surface.redo()
+        assertProbe(surface.probeState().anchor == pasteBaselineCaret + 2,"paste-redo-post-caret")
+
+        resetScenario("isolated-undo-caret-ime")
+        let imeBaselineCaret = surface.probeVisualUTF16Length()
+        surface.probeSetCaret(imeBaselineCaret)
+        surface.setMarkedText("n",selectedRange:surface.selectedRange(),replacementRange:NSRange(location:NSNotFound,length:0))
+        surface.insertText("你",replacementRange:NSRange(location:NSNotFound,length:0))
+        surface.undo()
+        assertProbe(surface.probeState().anchor == imeBaselineCaret,"ime-undo-pre-caret")
+        surface.redo()
+        assertProbe(surface.probeState().anchor == imeBaselineCaret + 1,"ime-redo-post-caret")
+
+        resetScenario("isolated-undo-hidden-strong-caret")
+        surface.probeSetCaret(0)
+        if let boldRange = surface.probeState().visual.range(of:"bold") {
+            let visual = surface.probeState().visual
+            let boldStart = visual.utf16.distance(from:visual.utf16.startIndex,to:boldRange.lowerBound)
+            surface.probeSetSelection(anchor:boldStart,active:boldStart+4,backward:false)
+            let hiddenBaseline = surface.probeState().canonical
+            surface.probeDeleteSelection()
+            surface.undo()
+            let st = surface.probeState()
+            assertProbe(st.canonical == hiddenBaseline && st.anchor == st.active,"hidden-strong-undo-byte-exact-collapsed-caret")
+            surface.redo()
+            assertProbe(!surface.probeState().canonical.contains("**bold**"),"hidden-strong-redo-deletes-construct")
+        }
+
+        resetScenario("isolated-arrow-movement-breaks-typing")
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        surface.insertText("a",replacementRange:surface.selectedRange())
+        invokeArrowKey(left:true)
+        invokeArrowKey(left:false)
+        surface.insertText("b",replacementRange:surface.selectedRange())
+        surface.undo()
+        assertProbe(surface.probeState().canonical.hasSuffix("a"),"arrow-movement-breaks-typing-unit")
 
         resetScenario("isolated-accessibility-hidden-contract")
         let accessibilityValue = (surface.accessibilityValue() as? String) ?? ""

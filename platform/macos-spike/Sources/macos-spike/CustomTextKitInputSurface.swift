@@ -39,7 +39,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
     private var direction = "none"
     private var composition: CompositionState?
     private var markedText = ""
-    private struct PendingTypingInsertion { var start: Int; var end: Int }
+    private struct PendingTypingInsertion { var start: Int; var end: Int; var undoCaret: Int; var redoCaret: Int }
     private let surfaceUndoManager = TypingUndoManager()
     private var pendingTypingInsertion: PendingTypingInsertion?
     private var coreTransactionCount = 0
@@ -174,34 +174,55 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         }
     }
 
-    private func syncSelectionToCaret(_ canonical: Int) {
+    @discardableResult private func trySyncSelectionToCaret(_ canonical: Int) -> Bool {
         guard let visualUTF8 = try? core.visualOffset(forCanonicalOffset: canonical, caretUTF8Offset: canonical),
-              let utf16 = try? utf16Offset(forUTF8Offset: visualUTF8, in: visualText) else { return }
+              let utf16 = try? utf16Offset(forUTF8Offset: visualUTF8, in: visualText) else { return false }
         anchorUTF16 = utf16; activeUTF16 = utf16; direction = "none"
         anchorCanonical = canonical; activeCanonical = canonical
+        return true
+    }
+
+    private func syncSelectionToCaret(_ canonical: Int) {
+        _ = trySyncSelectionToCaret(canonical)
+    }
+
+    private func syncSelectionToNearestCaret(_ canonical: Int) {
+        if trySyncSelectionToCaret(canonical) { return }
+        let length = core.serialize().utf8.count
+        for delta in 1...8 {
+            if canonical + delta <= length,trySyncSelectionToCaret(canonical + delta) {
+                probeEvents.append("custom-undo-caret-clamped requested=\(canonical) used=\(canonical + delta)")
+                return
+            }
+            if canonical >= delta,trySyncSelectionToCaret(canonical - delta) {
+                probeEvents.append("custom-undo-caret-clamped requested=\(canonical) used=\(canonical - delta)")
+                return
+            }
+        }
+        _ = trySyncSelectionToCaret(0)
     }
 
     override var undoManager: UndoManager? { surfaceUndoManager }
 
-    private func registerCoreUndoInverse(_ inverse: CoreEditInverse, action: String) {
-        probeEvents.append("custom-undo-register action=\(action) inverse=\(inverse.start)-\(inverse.end):\(inverse.replacement.debugDescription)")
+    private func registerCoreUndoInverse(_ inverse: CoreEditInverse, action: String, undoCaret: Int, redoCaret: Int) {
+        probeEvents.append("custom-undo-register action=\(action) inverse=\(inverse.start)-\(inverse.end):\(inverse.replacement.debugDescription) undoCaret=\(undoCaret) redoCaret=\(redoCaret)")
         let explicitGroup = !surfaceUndoManager.isUndoing && !surfaceUndoManager.isRedoing
         if explicitGroup { surfaceUndoManager.beginUndoGrouping() }
         surfaceUndoManager.registerUndo(withTarget:self) { target in
-            target.applyCoreInverseTransaction(inverse,action:action)
+            target.applyCoreInverseTransaction(inverse,action:action,undoCaret:undoCaret,redoCaret:redoCaret)
         }
         if explicitGroup { surfaceUndoManager.endUndoGrouping() }
     }
 
-    private func applyCoreInverseTransaction(_ inverse: CoreEditInverse, action: String) {
+    private func applyCoreInverseTransaction(_ inverse: CoreEditInverse, action: String, undoCaret: Int, redoCaret: Int) {
         do {
             let redoInverse = try core.applyEdit(start:inverse.start,end:inverse.end,replacement:inverse.replacement)
             coreTransactionCount += 1
-            probeEvents.append("custom-undo-apply action=\(action) inverse=\(inverse.start)-\(inverse.end):\(inverse.replacement.debugDescription) redo=\(redoInverse.start)-\(redoInverse.end):\(redoInverse.replacement.debugDescription)")
-            let caret = inverse.start + inverse.replacement.utf8.count
-            render(caretUTF8:caret)
-            syncSelectionToCaret(caret)
-            registerCoreUndoInverse(redoInverse,action:action)
+            let targetCaret = surfaceUndoManager.isRedoing ? redoCaret : undoCaret
+            probeEvents.append("custom-undo-apply action=\(action) inverse=\(inverse.start)-\(inverse.end):\(inverse.replacement.debugDescription) redo=\(redoInverse.start)-\(redoInverse.end):\(redoInverse.replacement.debugDescription) targetCaret=\(targetCaret)")
+            render(caretUTF8:targetCaret)
+            syncSelectionToNearestCaret(targetCaret)
+            registerCoreUndoInverse(redoInverse,action:action,undoCaret:undoCaret,redoCaret:redoCaret)
         } catch {
             probeEvents.append("custom-undo-rejected:\(error)")
         }
@@ -210,41 +231,44 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
     private func flushPendingTypingInsertion() {
         guard let pending = pendingTypingInsertion else { return }
         pendingTypingInsertion = nil
-        registerCoreUndoInverse(CoreEditInverse(start:pending.start,end:pending.end,replacement:""),action:"typing-insertion")
+        registerCoreUndoInverse(CoreEditInverse(start:pending.start,end:pending.end,replacement:""),action:"typing-insertion",undoCaret:pending.undoCaret,redoCaret:pending.redoCaret)
     }
 
-    private func recordCoreTransaction(_ inverse: CoreEditInverse, action: String) {
+    private func recordCoreTransaction(_ inverse: CoreEditInverse, action: String, undoCaret: Int, redoCaret: Int) {
         coreTransactionCount += 1
-        if action != "typing-candidate" { flushPendingTypingInsertion() }
-        registerCoreUndoInverse(inverse,action:action)
+        flushPendingTypingInsertion()
+        registerCoreUndoInverse(inverse,action:action,undoCaret:undoCaret,redoCaret:redoCaret)
     }
 
-    private func recordPossibleTypingTransaction(_ inverse: CoreEditInverse, replacement: String, selectionLength: Int) {
+    private func recordPossibleTypingTransaction(_ inverse: CoreEditInverse, replacement: String, selectionLength: Int, undoCaret: Int, redoCaret: Int) {
         coreTransactionCount += 1
         let singleCharacter = replacement.count == 1
         let whitespaceBoundary = replacement.unicodeScalars.contains { $0 == "\n" || $0 == "\r" || $0 == "\t" || $0 == " " }
         guard selectionLength == 0,singleCharacter,!whitespaceBoundary else {
             flushPendingTypingInsertion()
-            registerCoreUndoInverse(inverse,action:"edit")
+            registerCoreUndoInverse(inverse,action:"edit",undoCaret:undoCaret,redoCaret:redoCaret)
             return
         }
-        if let pending = pendingTypingInsertion,pending.end == inverse.start {
-            pendingTypingInsertion = PendingTypingInsertion(start:pending.start,end:inverse.end)
+        if var pending = pendingTypingInsertion,pending.end == inverse.start {
+            pending.end = inverse.end
+            pending.redoCaret = redoCaret
+            pendingTypingInsertion = pending
         } else {
             flushPendingTypingInsertion()
-            pendingTypingInsertion = PendingTypingInsertion(start:inverse.start,end:inverse.end)
+            pendingTypingInsertion = PendingTypingInsertion(start:inverse.start,end:inverse.end,undoCaret:undoCaret,redoCaret:redoCaret)
         }
     }
 
     @discardableResult private func editVisualRange(_ range: NSRange, replacement: String) -> Bool {
         do {
+            let preCaret = canonicalCaret()
             let canonical = try canonicalRange(forVisualRange: range)
             let inverse = try core.applyEdit(start: canonical.start,end: canonical.end,replacement: replacement)
-            recordPossibleTypingTransaction(inverse,replacement:replacement,selectionLength:range.length)
             probeEvents.append("custom-edit \(canonical.start)-\(canonical.end) replacement=\(replacement.debugDescription) inverse=\(inverse.start)-\(inverse.end):\(inverse.replacement.debugDescription)")
             let caret = canonical.start + replacement.utf8.count
             render(caretUTF8: caret)
             syncSelectionToCaret(caret)
+            recordPossibleTypingTransaction(inverse,replacement:replacement,selectionLength:range.length,undoCaret:preCaret,redoCaret:caret)
         } catch { probeEvents.append("custom-edit-rejected:\(error)"); return false }
         return true
     }
@@ -283,6 +307,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         case 123: moveActive(-1, extend: shift, dir: "backward")
         case 124: moveActive(1, extend: shift, dir: "forward")
         case 125 where event.modifierFlags.contains(.command):
+            flushPendingTypingInsertion()
             let end = core.serialize().utf8.count
             render(caretUTF8: end)
             syncSelectionToCaret(end)
@@ -293,6 +318,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         }
     }
     private func moveActive(_ delta:Int,extend:Bool,dir:String) {
+        flushPendingTypingInsertion()
         activeUTF16 = movedUTF16Index(activeUTF16,delta:delta)
         if extend { direction = dir } else { anchorUTF16 = activeUTF16; direction = "none" }
         rememberSelectionCanonical()
@@ -335,6 +361,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         mouseDraggedAtDocumentPoint(convert(event.locationInWindow,from:nil))
     }
     private func mouseDraggedAtDocumentPoint(_ point:NSPoint) {
+        flushPendingTypingInsertion()
         activeUTF16=characterIndex(for:point)
         direction=activeUTF16<anchorUTF16 ? "backward-mouse" : "forward-mouse"
         rememberSelectionCanonical()
@@ -383,11 +410,12 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
                 return
             }
             do {
+                let preCaret = canonicalCaret()
                 let inverse = try core.applyEdit(start:comp.canonicalStart,end:comp.canonicalEnd,replacement:text)
-                recordCoreTransaction(inverse,action:"ime-commit")
                 probeEvents.append("custom-commit-marked \(comp.canonicalStart)-\(comp.canonicalEnd) replacement=\(text.debugDescription)")
                 composition=nil; markedText=""
                 let caret=comp.canonicalStart+text.utf8.count; render(caretUTF8:caret); syncSelectionToCaret(caret)
+                recordCoreTransaction(inverse,action:"ime-commit",undoCaret:preCaret,redoCaret:caret)
             } catch { probeEvents.append("custom-commit-rejected:\(error)") }
         } else {
             editVisualRange(selectedVisualRange(),replacement:text)
@@ -542,6 +570,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         return storage.attributedSubstring(from:range)
     }
     override func setAccessibilitySelectedTextRange(_ range: NSRange) {
+        flushPendingTypingInsertion()
         guard range.location != NSNotFound,range.location >= 0,range.length >= 0,NSMaxRange(range) <= storage.length else { return }
         anchorUTF16 = range.location
         activeUTF16 = NSMaxRange(range)
@@ -628,9 +657,11 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         needsDisplay = true
     }
     func probeExtendSelection(_ location: Int, backward: Bool) {
+        flushPendingTypingInsertion()
         activeUTF16 = max(0,min(visualText.utf16.count,location)); direction = backward ? "backward" : "forward"; rememberSelectionCanonical(); needsDisplay = true
     }
     func probeSetSelection(anchor: Int, active: Int, backward: Bool) {
+        flushPendingTypingInsertion()
         anchorUTF16 = max(0,min(visualText.utf16.count,anchor))
         activeUTF16 = max(0,min(visualText.utf16.count,active))
         direction = backward ? "backward" : "forward"
