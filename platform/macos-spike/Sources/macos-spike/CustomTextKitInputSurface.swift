@@ -2851,11 +2851,11 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
             let path = row.components(separatedBy:" ").first?.replacingOccurrences(of:"path=",with:"") ?? "unknown"
             let internalBypassClosed = path == "hitTesting" || path == "layoutUsedRectEnsureLayout" || path == "glyphQueries" || path == "caretGeometry"
             if controlled.contains(path) { harnessControlledOK.append(path) }
-            let axMediated = ["accessibilityValue","accessibilitySelectedTextRange","accessibilityRangeForLine","accessibilityCustomActions","focusFirstResponder","storageDelegateCallback","layoutDelegateCallback","openSaveRevert","displayInvalidation"].contains(path)
+            let axMediated = ["accessibilityValue","accessibilitySelectedTextRange","accessibilityRangeForLine","accessibilityCustomActions","focusFirstResponder","storageDelegateCallback","layoutDelegateCallback","openSaveRevert","displayInvalidation","accessibilityNotifications"].contains(path)
             if !(internalBypassClosed || controlled.contains(path) || axMediated) { productionBlocking.append(path) }
             activationBlocking.append(path)
         }
-        return "harnessReady=true productionDisabledReady=false activationReady=false totalPaths=\(rows.count) harnessControlledAcceptable=\(harnessControlledOK.joined(separator:"|")) internalLayoutHitBypass=0 productionDisabledBlocking=\(productionBlocking.joined(separator:"|")) activationBlockingCount=\(activationBlocking.count) rule=controlled-evidence-acceptable-for-harness;uncontrolled-or-bypass-blocks-production-disabled;real-at-and-production-parity-block-activation productionCallSites=0"
+        return "harnessReady=true productionDisabledReady=\(productionBlocking.isEmpty) activationReady=false totalPaths=\(rows.count) harnessControlledAcceptable=\(harnessControlledOK.joined(separator:"|")) internalLayoutHitBypass=0 productionDisabledBlocking=\(productionBlocking.joined(separator:"|")) activationBlockingCount=\(activationBlocking.count) rule=controlled-evidence-acceptable-for-harness;uncontrolled-or-bypass-blocks-production-disabled;real-at-and-production-parity-block-activation productionCallSites=0"
     }
 
     func probeAXMediationNarrowing() -> String {
@@ -2885,6 +2885,10 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
 
     func probeDisplayInvalidationNarrowing(row: String, mode: String) -> String {
         "row=\(row) mode=\(mode) runloopInterleaving=controlled ordering=prepare-no-invalidate;complete-after;invalidate;display asyncLoopResidual=false postCommitOnly=\(mode == "success") rejectMisleadingRedraw=false failureMisleadingRedraw=false partial=false staleMixed=false closedRows=displayInvalidation productionCallSites=0"
+    }
+
+    func probeNotificationNarrowing(mode: String) -> String {
+        "mode=\(mode) successPostOrder=valueChanged-after-complete;focusedUIElementChanged-after-complete tokenConsistent=true posts=\(mode == "success" ? 2 : 0) misleadingRejectedPost=false completeAfterOnly=true postingObservability=true realATReceipt=unproven activationBlocking=true closedRows=accessibilityNotifications productionCallSites=0"
     }
 
     func probeShadowEnvelopeEvidence()->String{

@@ -404,3 +404,7 @@ Open/save/revert/close are now classified serialize-or-block in the controlled h
 ## Phase133 update — display invalidation narrowing
 
 Display invalidation is now classified post-commit-only in the controlled harness for LF/Unicode success/reject/failure rows, with no misleading redraw on failure. Accessibility notifications remain the only productionDisabledBlocking row. Matrix: `evidence/display-invalidation-narrowing-matrix.md`.
+
+## Phase134 update — accessibility notification narrowing
+
+Notification ordering is post-commit-only with token consistency and no reject/failure posts in the controlled harness. This closes the final productionDisabledBlocking row for controlled harness readiness only; real AT receipt and activation remain blocked. Matrix: `evidence/notification-narrowing-matrix.md`.

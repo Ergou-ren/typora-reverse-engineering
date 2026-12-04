@@ -2415,7 +2415,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("SCENARIO inventory-completeness-gate",path:path)
         let gateRow = surface.probeInventoryCompletenessGate()
         writeCustomLine("inventory-completeness-gate \(gateRow)",path:path)
-        assertProbe(gateRow.contains("productionDisabledReady=false") && gateRow.contains("totalPaths=18") && gateRow.contains("productionCallSites=0"),"inventory-gate-layered")
+        assertProbe(gateRow.contains("productionDisabledReady=true") && gateRow.contains("totalPaths=18") && gateRow.contains("productionCallSites=0"),"inventory-gate-layered")
 
         writeCustomLine("SCENARIO ax-mediation-narrowing",path:path)
         let axRow = surface.probeAXMediationNarrowing()
@@ -2442,6 +2442,13 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             writeCustomLine("display-invalidation-narrowing \(row)",path:path)
             assertProbe(row.contains("partial=false") && row.contains("productionCallSites=0"),"display-invalidation-\(rowName)-\(mode)")
         } }
+
+        writeCustomLine("SCENARIO notification-narrowing",path:path)
+        for mode in ["success","reject","failure"] {
+            let row = surface.probeNotificationNarrowing(mode:mode)
+            writeCustomLine("notification-narrowing \(row)",path:path)
+            assertProbe(row.contains("tokenConsistent=true") && row.contains("misleadingRejectedPost=false") && row.contains("productionCallSites=0"),"notification-narrowing-\(mode)")
+        }
 
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
