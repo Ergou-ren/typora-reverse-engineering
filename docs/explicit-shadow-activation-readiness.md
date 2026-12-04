@@ -548,3 +548,7 @@ A minimal disposable fixture now separates layout callback firing from transacti
 ## Phase169 update — facade-first fixture synthesis and runtime seam requirements
 
 Facade-first fixture evidence has been synthesized across storage, callbacks, read facade/shim/caller, notification publisher, and layout callback seams. The synthesis distinguishes controllable adapter ownership from platform-owned uncontrollable behavior and freezes runtime seam evidence requirements. Requirements doc: `evidence/facade-first-runtime-seam-requirements.md`. Main unresolved hard blockers: real runtime receipt/interception, layout timing/internal processing, platform-visible notification/AT receipt, excluded input/lifecycle surfaces, and observer closure. Conditional GO remains suspended.
+
+## Phase170 update — runtime seam gap triage and implementation order
+
+Runtime seam blockers have been triaged into non-bypassable architectural constraints, adapter-replaceable gaps, platform-experiment-required gaps, and unknowns. Triage/order doc: `evidence/runtime-seam-gap-triage.md`. The frozen order prioritizes inventory, fixture ownership, negative evidence, isolated disposable probes, then cross-seam interaction; production integration/activation remain no-go and conditional GO remains suspended.
