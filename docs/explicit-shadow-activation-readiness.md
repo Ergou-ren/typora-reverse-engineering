@@ -368,3 +368,7 @@ A DEBUG-only production-shaped harness can create/show/close an independent real
 ## Phase124 update — production-shaped controlled-input baseline
 
 Controlled-input baseline in the DEBUG-only harness verifies typing coalescing/boundary break, paste flavor/provenance observability, IME block/cancel/commit behavior, and undo/redo canonical restoration without any projection transition. Evidence remains controlled-harness-only; real user input timing, real IME clients, bypass callers, and AT/user behavior remain gaps. Matrix: `evidence/controlled-input-baseline-matrix.md`.
+
+## Phase125 update — caller mediation decision
+
+Conditional GO for a DEBUG-only caller-mediation spike inside the production-shaped harness; production integration/activation remains NO-GO. Accessibility/layout/hit/input/undo paths can be prototyped through provider wrappers, facades, explicit gates, and versioned precommit snapshots. Document lifecycle and display-loop behavior need further platform spikes. Any family whose bypass callers cannot be closed remains activation-blocking. Decision matrix: `evidence/caller-mediation-decision-matrix.md`.
