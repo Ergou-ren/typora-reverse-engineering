@@ -790,7 +790,7 @@ private final class DisposableRuntimeAccessibilityHostView: NSView {
     private func recordHost(entry: String,result: String) {
         hostEventLog.append(encodeProbeEvent(ProbeEvent(seq:hostEventLog.count + 1,scenario:"fixture-instrumentation",provenance:.fixtureAPI,entry:entry,thread:Thread.isMainThread ? "main" : "nonmain",epoch:0,transitionState:"host-controlled",reentrant:false,result:result,valueHash:probeValueHash(result),directRef:"false",platformOwned:false,notes:"host-fixture-api")))
     }
-    override func isAccessibilityElement() -> Bool { recordHost(entry:"isElement",result:"false"); return false }
+    override func isAccessibilityElement() -> Bool { recordHost(entry:"isElement",result:"true"); return true }
     override func accessibilityRole() -> NSAccessibility.Role? { recordHost(entry:"hostRole",result:"group"); return .group }
     override func accessibilityChildren() -> [Any]? { recordHost(entry:"hostChildren",result:attached ? "proxy-only" : "empty"); return attached ? [proxy] : [] }
 }
@@ -824,7 +824,7 @@ func probeRuntimeFacingHostAdapterGraph() -> [String] {
     let noDirectHost = !hostInventory.contains("TextStorage") && !hostInventory.contains("NSLayoutManager") && !hostInventory.contains("NSTextContainer") && !hostInventory.contains("FixtureReadFacade")
     let noDirectProxy = !proxyInventory.contains("TextStorage") && !proxyInventory.contains("NSLayoutManager") && !proxyInventory.contains("NSTextContainer") && !proxyInventory.contains("FixtureReadFacade")
     let children = host.accessibilityChildren() ?? []
-    let hierarchyOK = children.count == 1 && (children.first as? DisposableRuntimeAccessibilityProxy) === proxy && host.isAccessibilityElement() == false && proxy.accessibilityChildren()?.isEmpty == true
+    let hierarchyOK = children.count == 1 && (children.first as? DisposableRuntimeAccessibilityProxy) === proxy && host.isAccessibilityElement() == true && proxy.accessibilityChildren()?.isEmpty == true
     let unsupportedOK = proxy.accessibilitySelectedText() == nil
     proxy.accessibilityPerformAction(.press)
     let afterUnsupported = proxy.accessibilityValue() as? String ?? "invalid"
@@ -876,11 +876,12 @@ private final class DisposableRuntimeHostAssembly {
     private let window: NSWindow
     private let host: DisposableRuntimeAccessibilityHostView
     private let proxy: DisposableRuntimeAccessibilityProxy
-    init(facade: FixtureReadFacade) {
-        proxy = DisposableRuntimeAccessibilityProxy(shim:FixtureReadShim(facade:facade))
+    init(facade: FixtureReadFacade, identityMetadata: FixtureRunIdentityMetadata? = nil) {
+        proxy = DisposableRuntimeAccessibilityProxy(shim:FixtureReadShim(facade:facade),identityMetadata:identityMetadata)
         host = DisposableRuntimeAccessibilityHostView(proxy:proxy)
         window = NSWindow(contentRect:NSRect(x:0,y:0,width:160,height:100),styleMask:[.borderless],backing:.buffered,defer:false)
         window.contentView?.addSubview(host)
+        window.orderFrontRegardless()
     }
     func discoverProxyTarget() -> DisposableRuntimeAccessibilityProxy? {
         guard let content = window.contentView, content.subviews.contains(host) else { return nil }
@@ -1184,6 +1185,58 @@ func probeFixtureMetadataCarrierEncoding() -> [String] {
     return [
         "row=metadata-valid encoded=\(encoded ?? "none") valid=\(valid) noLeaks=\(!leaks) pass=\(valid && !leaks)",
         "row=metadata-negative forged=\(forged) wrongEpoch=\(wrongEpoch) rawCapability=\(rawCapability) canonicalText=\(canonicalLeak) directRef=\(directLeak) staleInvalid=\(staleInvalid) outsideHost=\(outsideViolation) unknown=\(unknown) pass=\(pass) productionCallSites=0"
+    ]
+}
+#endif
+
+#if DEBUG
+private func runAccessibilityLookupHelper(transport:String,parentPID:Int32) -> String {
+    let process = Process()
+    let pipe = Pipe()
+    process.executableURL = Bundle.main.executableURL ?? URL(fileURLWithPath:CommandLine.arguments[0])
+    process.arguments = ["--accessibility-helper-lookup","--probe-transport",transport,"--parent-pid",String(parentPID)]
+    process.standardOutput = pipe
+    process.standardError = FileHandle.nullDevice
+    do {
+        try process.run()
+        while process.isRunning {
+            RunLoop.current.run(mode:.default,before:Date().addingTimeInterval(0.01))
+        }
+        return (String(data:pipe.fileHandleForReading.readDataToEndOfFile(),encoding:.utf8) ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+    } catch { return "lookup=error error=launch-error inquiryCount=0" }
+}
+
+func probeLookupOnlyHelperSlice() -> [String] {
+    let registry = FixtureCapabilityRegistry()
+    let issued = registry.issue(epoch:31)
+    let transport = encodeCapabilityTransport(runID:issued.runID,token:issued.token,epoch:31)
+    let metadata = FixtureRunIdentityMetadata(runID:issued.runID,epoch:31)
+    let facade = FixtureReadFacade()
+    let assembly = DisposableRuntimeHostAssembly(facade:facade,identityMetadata:metadata)
+    RunLoop.current.run(mode:.default,before:Date().addingTimeInterval(0.2))
+    let output = runAccessibilityLookupHelper(transport:transport,parentPID:Int32(ProcessInfo.processInfo.processIdentifier))
+    let fields = output.split(separator:" ").map(String.init)
+    let helperPID = fields.first(where:{ $0.hasPrefix("pid=") }).flatMap { Int($0.dropFirst(4)) }
+    let independent = helperPID != nil && helperPID != Int(ProcessInfo.processInfo.processIdentifier)
+    let found = output.contains("lookup=found")
+    let metadataCorroborated = output.contains("targetHashMatch=true") && output.contains("epochMatch=true") && output.contains("provenance=independent-helper")
+    let noInquiry = output.contains("inquiryCount=0") && output.contains("valueInquiry=not-performed") && output.contains("actions=not-performed")
+    let consume = (independent && found && metadataCorroborated && noInquiry) ? registry.consume(runID:issued.runID,token:issued.token,epoch:31,provenance:.fixtureAPI) : .wrongCapability
+    let validConsume = consume == .valid
+    let reused = registry.consume(runID:issued.runID,token:issued.token,epoch:31,provenance:.fixtureAPI) == .reusedCapability
+
+    let wrongIssue = registry.issue(epoch:32)
+    let wrongCapability = registry.consume(runID:wrongIssue.runID,token:"wrong",epoch:32,provenance:.fixtureAPI) == .wrongCapability
+    let wrongEpoch = registry.consume(runID:wrongIssue.runID,token:wrongIssue.token,epoch:99,provenance:.fixtureAPI) == .wrongEpoch
+    let unknown = classifyProbeProvenance(runtime:false,fixture:false,owned:true,directReference:nil,platformOwned:false) == .unknown
+    let outside = DisposableRuntimeAccessibilityProxy(shim:FixtureReadShim(facade:facade))
+    let outsideViolation = assembly.validateTarget(outside) == "violation"
+    assembly.teardown()
+    let staleViolation = assembly.teardownStaleInvalid()
+    let permissionMapping = classifyPermissionWorkflow(trustedOutput:false) == .untrustedOrDenied && classifyPermissionWorkflow(trustedOutput:nil) == .unknown
+    return [
+        "row=lookup-only-valid output=\(output.replacingOccurrences(of:" ",with:"|")) independent=\(independent) found=\(found) metadataCorroborated=\(metadataCorroborated) noInquiry=\(noInquiry) consumeValid=\(validConsume) pass=\(independent && found && metadataCorroborated && noInquiry && validConsume)",
+        "row=lookup-only-negative wrongCapability=\(wrongCapability) wrongEpoch=\(wrongEpoch) reused=\(reused) outside=\(outsideViolation) stale=\(staleViolation) unknown=\(unknown) permissionMappings=\(permissionMapping) forgedRejected=\(wrongCapability) attemptedValueAction=absent pass=\(wrongCapability && wrongEpoch && reused && outsideViolation && staleViolation && unknown && permissionMapping) productionCallSites=0"
     ]
 }
 #endif

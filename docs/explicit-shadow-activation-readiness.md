@@ -628,3 +628,7 @@ The fixture proxy can now carry static probe metadata with hashed run identity a
 ## Phase189 update — helper runtime lookup prerequisites audit
 
 Audit verdict: helper runtime lookup implementation remains no-go because no concrete validated accessibility-client hierarchy traversal/read path exists yet. Audit and frozen minimum lookup-only implementation slice: `evidence/helper-runtime-lookup-prerequisites-audit.md`. Lookup success would still not imply inquiry routing or AT receipt; conditional GO remains suspended.
+
+## Phase190 update — lookup-only helper accessibility-client slice
+
+The helper can now perform a real accessibility-client lookup limited to disposable hierarchy metadata: probe marker/runHash/epoch only, no value inquiry or actions. Matrix: `evidence/lookup-only-helper-matrix.md`. Parent consumes capability only after independent process identity and metadata corroboration; negative controls pass. This is target lookup evidence only, and controlled runtime inquiry remains no-go. Conditional GO remains suspended.
