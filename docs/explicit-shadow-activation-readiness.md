@@ -560,3 +560,7 @@ Runtime-facing accessibility caller provenance has been inventoried from AppKit 
 ## Phase172 update — runtime-facing accessibility adapter contract
 
 The exact minimal contract for a future runtime-facing accessibility adapter object is frozen in `evidence/runtime-accessibility-adapter-contract.md`: facade-owned host, accessibility-proxy child, shim/protocol-only references, static narrow metadata, no actions, and fail-closed threading/reentrancy/caching rules. Runtime probe requirements are separated from fixture-verifiable evidence. Conditional GO remains suspended.
+
+## Phase173 update — disposable runtime accessibility probe plan
+
+A future disposable runtime accessibility probe plan is frozen in `evidence/disposable-runtime-accessibility-probe-plan.md`, including host/window/teardown, inquiry logging schema, attribute/action matrix, and hard-fail conditions. The probe can measure routing/timing/thread/reentrancy/caching/invalidation/unsupported entries/notification/display-focus interactions, but cannot prove AT receipt, observer closure, production safety, or activation readiness. Conditional GO remains suspended.
