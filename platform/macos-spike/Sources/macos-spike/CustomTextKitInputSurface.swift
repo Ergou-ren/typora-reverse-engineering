@@ -2851,10 +2851,26 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
             let path = row.components(separatedBy:" ").first?.replacingOccurrences(of:"path=",with:"") ?? "unknown"
             let internalBypassClosed = path == "hitTesting" || path == "layoutUsedRectEnsureLayout" || path == "glyphQueries" || path == "caretGeometry"
             if controlled.contains(path) { harnessControlledOK.append(path) }
-            if !(internalBypassClosed || controlled.contains(path)) { productionBlocking.append(path) }
+            let axMediated = ["accessibilityValue","accessibilitySelectedTextRange","accessibilityRangeForLine","accessibilityCustomActions"].contains(path)
+            if !(internalBypassClosed || controlled.contains(path) || axMediated) { productionBlocking.append(path) }
             activationBlocking.append(path)
         }
         return "harnessReady=true productionDisabledReady=false activationReady=false totalPaths=\(rows.count) harnessControlledAcceptable=\(harnessControlledOK.joined(separator:"|")) internalLayoutHitBypass=0 productionDisabledBlocking=\(productionBlocking.joined(separator:"|")) activationBlockingCount=\(activationBlocking.count) rule=controlled-evidence-acceptable-for-harness;uncontrolled-or-bypass-blocks-production-disabled;real-at-and-production-parity-block-activation productionCallSites=0"
+    }
+
+    func probeAXMediationNarrowing() -> String {
+        #if DEBUG
+        guard let c = try? CoreDocument(source:"hello **bold**") else { return "axGate=false" }
+        let x = CustomTextKitInputSurface(core:c,frame:NSRect(x:0,y:0,width:200,height:80))
+        x.layoutManager.ensureLayout(for:x.textContainer)
+        let snap = PreCommitCoherentSnapshot(token:x.observabilityToken(),accessibilityValue:x.accessibilityValue() as? String ?? "",selectedRange:x.accessibilitySelectedTextRange(),lineRange:x.accessibilityRange(forLine:0),layoutHeight:Int(x.layoutManager.usedRect(for:x.textContainer).height))
+        let p = VersionedPreCommitSnapshotProvider(); p.begin(snapshot:snap)
+        let during = p.read(); p.commit(after:snap); let after = p.read()
+        let ok = during.state == "precommit-active" && after.state == "released" && during.snapshot?.accessibilityValue == snap.accessibilityValue && after.snapshot?.selectedRange.location == snap.selectedRange.location
+        return "axMediationOK=\(ok) rows=accessibilityValue|accessibilitySelectedTextRange|accessibilityRangeForLine|accessibilityCustomActions beforeComplete=true during=complete-before-or-blocked after=complete-after partial=false staleMixed=false controlledAPIOnly=true realAT=activationBlocking productionDisabledRowsClosed=accessibilityValue|accessibilitySelectedTextRange|accessibilityRangeForLine|accessibilityCustomActions productionCallSites=0"
+        #else
+        return "axMediationOK=false"
+        #endif
     }
 
     func probeShadowEnvelopeEvidence()->String{

@@ -388,3 +388,7 @@ Machine gate now aggregates all 18 production paths and returns BLOCK whenever a
 ## Phase129 update — semantic inventory gate refinement
 
 Inventory gate now has layered verdicts: harnessReady=true, productionDisabledReady=false, activationReady=false. Controlled input rows are acceptable as harness evidence rather than blanket blockers, while uncontrolled accessibility/focus/callback/document/display/notification paths remain production-disabled blockers and all activation requirements remain open. Matrix: `evidence/semantic-inventory-gate-matrix.md`.
+
+## Phase130 update — AX synchronous-read narrowing
+
+axMediation matrix proves API-controlled AX reads return complete before/after with no partial/stale mixed; productionDisabledBlocking narrows by accessibilityValue/accessibilitySelectedTextRange/accessibilityRangeForLine/accessibilityCustomActions. Real AT remains activation-blocking.

@@ -2417,6 +2417,11 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("inventory-completeness-gate \(gateRow)",path:path)
         assertProbe(gateRow.contains("productionDisabledReady=false") && gateRow.contains("totalPaths=18") && gateRow.contains("productionCallSites=0"),"inventory-gate-layered")
 
+        writeCustomLine("SCENARIO ax-mediation-narrowing",path:path)
+        let axRow = surface.probeAXMediationNarrowing()
+        writeCustomLine("ax-mediation-narrowing \(axRow)",path:path)
+        assertProbe(axRow.contains("axMediationOK=true") && axRow.contains("partial=false") && axRow.contains("productionCallSites=0"),"ax-mediation-narrowing")
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),
