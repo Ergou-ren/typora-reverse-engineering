@@ -96,7 +96,7 @@ Remaining limitations:
 - Inline marked text is still an overlay rather than a typeset temporary insertion, so complex input-method-owned replacement ranges are not fully represented. Real Pinyin still used `NSNotFound` replacement ranges in the observed evidence. If a commit supplies an unexpected explicit replacement range, the surface now rejects it explicitly instead of silently misapplying it.
 - Scrolling/viewport correctness now has narrow evidence: the surface is embedded in `NSScrollView`, the TextKit container uses unbounded height, document height is derived from layout, viewport hit-testing converts through the clip origin, and resize invalidates/recomputes layout. There is still no virtualization or performance optimization.
 - Accessibility currently exposes a textual value but not the full attributed-string/range/action contract expected from a product editor.
-- Copy and paste are plain-string pasteboard paths only. There is no canonical Markdown pasteboard flavor contract yet, no rich text, drag-and-drop, spelling, services, or system undo integration.
+- Copy and paste now have a narrow two-flavor clipboard contract: visual plain text plus canonical Markdown payload. Rich text/HTML, drag-and-drop, spelling, services, table-aware paste, image paste, and system undo integration remain absent.
 - Word/line deletion granularity, command-modified movement, selection menus, and complete keyboard parity are absent.
 - Custom layout/rendering is visually minimal; bold and expanded delimiters are distinguishable, but typography is not a Typora-like rendering implementation.
 
@@ -125,7 +125,7 @@ This is not approval to broaden Markdown parsing or build product UI. The next p
 
 ## Next-phase blockers
 
-1. Paste flavor policy, system undo integration, and accessibility ranged attributes/actions.
+1. System undo integration and accessibility ranged attributes/actions.
 2. Complex input-method replacement-range semantics; unexpected ranges currently reject explicitly rather than silently corrupting.
 3. Word/line deletion granularity, command-modified movement, selection menus, and complete keyboard parity.
 4. More realistic caret/selection/inline-marked rendering.
@@ -175,3 +175,23 @@ Validated additions:
 3. **Resize invalidation.** Resizing the viewport to 620×300 updates the clip bounds and TextKit container width (`container=572`), re-clamps scroll origin, and keeps hit-testing deterministic.
 4. **Scrolled IME composition.** Programmatic marked text and commit at a scrolled insertion point inserts at the clicked line (`li中ne 5`) with narrow visual damage; complex replacement-range rejection remains unchanged.
 5. **Surface hidden ownership.** The same probe now includes inline-code surface evidence: selecting visible `code` copies `code`, deleting it owns canonical `` `code` `` bytes (`64-70`) rather than only visible content, and inverse undo restores exact source. Existing full/partial/cross-hidden strong evidence remains in the same log.
+
+
+## Phase 30 clipboard flavor contract
+
+Additional evidence file:
+
+- Automated clipboard matrix: `evidence/custom-surface-clipboard-probe.log`
+
+The custom surface writes two pasteboard flavors on successful copy:
+
+| Flavor | Payload | Contract |
+|---|---|---|
+| `public.utf8-plain-text` | Currently visible visual text | External apps receive the visual projection. Idle hidden delimiters are absent; intentionally caret-expanded syntax may be present because it is genuinely visible. |
+| `net.daringfireball.markdown` | Exact selected canonical UTF-8 bytes | Editor-internal paste prefers this flavor so hidden syntax/destinations survive copy/paste. This de facto Markdown UTI improves interoperability with Markdown-aware apps, but external apps may also write it; the surface treats such payloads as canonical Markdown rather than plain visual text. |
+
+Paste prefers `net.daringfireball.markdown` when present and falls back deterministically to plain text. Both paths insert the payload bytes as exactly one Rust core edit transaction and inverse; there is no normalization, re-serialization, HTML/RTF import, or table-aware paste. Scanner rescan may reclassify the inserted canonical bytes, but paste never rewrites them. Plain text is therefore literal canonical insertion, not a separate Markdown importer.
+
+Hidden ownership is enforced before writing either flavor: full visible strong content copies plain `bold` plus canonical `**bold**`; full visible inline-code content copies plain `code` plus canonical `` `code` ``; a visible link label copies plain `link` plus canonical `[link](dest)`; partial selections clamp without delimiter leakage; unsafe cross-hidden copy is rejected with FFI `-5` and writes no new payload. Cut uses the same copy payload and then performs exactly one delete transaction/inverse. Paste of that payload is exactly one insert transaction/inverse, and the automated probe verifies cut→paste→double-undo roundtrip.
+
+Remaining clipboard gaps: system undo integration, rich HTML/RTF paste, drag-and-drop/services, table-aware TSV/CSV or grid paste, image/file paste, pasteboard datatype negotiation beyond this two-flavor contract, and product-level handling of untrusted external Markdown flavor payloads.

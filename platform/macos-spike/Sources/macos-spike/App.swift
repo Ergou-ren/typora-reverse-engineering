@@ -613,7 +613,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             func copyEvidence(_ label:String) {
                 surface.copy(nil)
                 let copied = NSPasteboard.general.string(forType:.string) ?? ""
-                writeCustomLine("\(label)-copy=\(copied.debugDescription) probe-copy=\((surface.probeCopySelection() ?? "").debugDescription) accessibility=\(((surface.accessibilityValue() as? String) ?? "").debugDescription)",path:path)
+                writeCustomLine("\(label)-copy=\(copied.debugDescription) probe-copy=\((surface.probeCopySelection() ?? "").debugDescription) pasteboard=\(surface.probePasteboardEvidence()) accessibility=\(((surface.accessibilityValue() as? String) ?? "").debugDescription)",path:path)
             }
             func restoreIfChanged(_ before:String) {
                 if surface.probeState().canonical != before { surface.undo() }
@@ -647,7 +647,11 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
 
             surface.probeSetSelection(anchor:max(0,boldStart - 2),active:min(visual.utf16.count,boldStart + 2),backward:false)
             writeCustomState("cross-hidden-selection",surface:surface,path:path)
+            surface.probeClearPasteboard()
             copyEvidence("cross-hidden")
+            surface.probeSetPlainPasteboard("X")
+            surface.paste(nil)
+            writeCustomState("cross-hidden-paste-reject",surface:surface,path:path)
             before = surface.probeState().canonical
             surface.probeDeleteSelection()
             writeCustomState("cross-hidden-delete",surface:surface,path:path)
@@ -667,6 +671,46 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             if surface.probeState().canonical != before { surface.undo() }
             writeCustomState("full-inline-code-delete-undo",surface:surface,path:path)
         }
+        if let linkRange = surface.probeState().visual.range(of:"link") {
+            let visual = surface.probeState().visual
+            let linkStart = visual.utf16.distance(from:visual.utf16.startIndex,to:linkRange.lowerBound)
+            surface.probeSetSelection(anchor:linkStart,active:linkStart+4,backward:false)
+            writeCustomState("full-link-label-selection",surface:surface,path:path)
+            surface.copy(nil)
+            writeCustomLine("full-link-copy pasteboard=\(surface.probePasteboardEvidence())",path:path)
+        }
+        if surface.probeState().visual.contains("code") {
+            surface.probeSetCaret(0)
+            let visual = surface.probeState().visual
+            let codeRange = visual.range(of:"code")!
+            let codeStart = visual.utf16.distance(from:visual.utf16.startIndex,to:codeRange.lowerBound)
+            surface.probeSetSelection(anchor:codeStart,active:codeStart+4,backward:false)
+            surface.copy(nil)
+            writeCustomLine("inline-code-internal-copy pasteboard=\(surface.probePasteboardEvidence())",path:path)
+            surface.probeSetCaret(surface.probeVisualUTF16Length())
+            surface.paste(nil)
+            writeCustomState("inline-code-internal-paste",surface:surface,path:path)
+            surface.undo()
+        }
+        surface.probeSetPlainPasteboard("plain **literal**")
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        surface.paste(nil)
+        writeCustomState("plain-text-fallback-paste",surface:surface,path:path)
+        surface.undo()
+        if let boldRange = surface.probeState().visual.range(of:"bold") {
+            let visual = surface.probeState().visual
+            let boldStart = visual.utf16.distance(from:visual.utf16.startIndex,to:boldRange.lowerBound)
+            surface.probeSetSelection(anchor:boldStart,active:boldStart+4,backward:false)
+            surface.probeCutSelection()
+            writeCustomState("full-strong-cut",surface:surface,path:path)
+            writeCustomLine("full-strong-cut pasteboard=\(surface.probePasteboardEvidence())",path:path)
+            surface.paste(nil)
+            writeCustomState("full-strong-cut-paste-roundtrip",surface:surface,path:path)
+            surface.undo()
+            surface.undo()
+            writeCustomState("full-strong-cut-paste-undo",surface:surface,path:path)
+        }
+        surface.probeClearPasteboard()
         for boundary in ["start","end"] {
             guard let boldStart = utf16Location(of:"bold"), let boldEnd = utf16Location(of:"bold",upperBound:true) else { continue }
             surface.probeSetCaret(boundary == "start" ? boldStart : boldEnd)
@@ -749,7 +793,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             surface.probeSetSelection(anchor:paragraph+2,active:hello+2,backward:false)
             writeCustomState("multiline-selection",surface:surface,path:path)
             surface.copy(nil)
-            writeCustomLine("multiline-copy=\((NSPasteboard.general.string(forType:.string) ?? "").debugDescription)",path:path)
+            writeCustomLine("multiline-copy=\((NSPasteboard.general.string(forType:.string) ?? "").debugDescription) pasteboard=\(surface.probePasteboardEvidence())",path:path)
             let before = surface.probeState().canonical
             surface.probeDeleteBackward()
             writeCustomState("multiline-delete-backspace",surface:surface,path:path)
@@ -787,6 +831,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("viewport-resize-hit x=24 y=24 index=\(resizedHit)",path:path)
         surface.undo()
         writeCustomState("sizing-long-content-undo",surface:surface,path:path)
+        surface.probeClearPasteboard()
         writeCustomLine("ui-probe=DONE",path:path)
         NSApp.terminate(nil)
     }

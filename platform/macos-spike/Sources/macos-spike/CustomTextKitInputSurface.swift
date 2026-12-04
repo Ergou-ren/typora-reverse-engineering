@@ -1,5 +1,7 @@
 import AppKit
 
+let canonicalMarkdownPasteboardType = NSPasteboard.PasteboardType("net.daringfireball.markdown")
+
 struct CustomProbeState {
     var canonical = ""
     var visual = ""
@@ -198,6 +200,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         let shift = event.modifierFlags.contains(.shift)
         if event.modifierFlags.contains(.command), let chars = event.charactersIgnoringModifiers?.lowercased() {
             if chars == "c" { copy(nil); return }
+            if chars == "x" { cut(nil); return }
             if chars == "v" { paste(nil); return }
         }
         switch event.keyCode {
@@ -381,10 +384,38 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         return min(visualText.utf16.count,layoutManager.characterIndex(for:NSPoint(x:point.x-4,y:point.y-4),in:textContainer,fractionOfDistanceBetweenInsertionPoints:nil))
     }
     override func accessibilityValue()->Any?{storage.string}
-    @objc func copy(_ sender:Any?){let r=selectedVisualRange(); if r.length>0 {NSPasteboard.general.clearContents(); NSPasteboard.general.setString((storage.string as NSString).substring(with:r),forType:.string)}}
+    private func canonicalSlice(start:Int,end:Int)->String{
+        let bytes = Array(core.serialize().utf8)
+        guard start >= 0,end >= start,end <= bytes.count else { return "" }
+        return String(decoding:bytes[start..<end],as:UTF8.self)
+    }
+    private func copySelectionToPasteboard()->Bool{
+        let r=selectedVisualRange()
+        guard r.length>0 else { return false }
+        do {
+            let canonical = try canonicalRange(forVisualRange:r)
+            let canonicalPayload = canonicalSlice(start:canonical.start,end:canonical.end)
+            let visualPayload = (storage.string as NSString).substring(with:r)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(visualPayload,forType:.string)
+            NSPasteboard.general.setString(canonicalPayload,forType:canonicalMarkdownPasteboardType)
+            probeEvents.append("custom-copy-canonical \(canonical.start)-\(canonical.end) payload=\(canonicalPayload.debugDescription) visual=\(visualPayload.debugDescription) types=\(NSPasteboard.general.types?.map{$0.rawValue}.joined(separator:"+") ?? "")")
+            return true
+        } catch {
+            probeEvents.append("custom-copy-rejected:\(error)")
+            return false
+        }
+    }
+    @objc func copy(_ sender:Any?){_ = copySelectionToPasteboard()}
+    @objc func cut(_ sender:Any?){
+        if copySelectionToPasteboard() { editVisualRange(selectedVisualRange(),replacement:"") }
+    }
     @objc func paste(_ sender:Any?){
-        guard let text = NSPasteboard.general.string(forType:.string), !text.isEmpty else { return }
-        probeEvents.append("custom-paste value=\(text.debugDescription)")
+        let markdown = NSPasteboard.general.string(forType:canonicalMarkdownPasteboardType)
+        let plain = NSPasteboard.general.string(forType:.string)
+        guard let text = markdown ?? plain, !text.isEmpty else { return }
+        let flavor = markdown != nil ? "canonical-markdown" : "plain-text"
+        probeEvents.append("custom-paste flavor=\(flavor) value=\(text.debugDescription)")
         editVisualRange(selectedVisualRange(),replacement:text)
     }
     func undo(){guard let inv=undoStack.popLast() else{return}; _=try?core.applyEdit(start:inv.start,end:inv.end,replacement:inv.replacement); render(caretUTF8:inv.start); syncSelectionToCaret(inv.start)}
@@ -457,6 +488,15 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         let r = selectedVisualRange(); guard r.length > 0 else { return nil }
         return (storage.string as NSString).substring(with:r)
     }
+    func probePasteboardEvidence()->String{
+        let types = NSPasteboard.general.types?.map{$0.rawValue}.joined(separator:"+") ?? "none"
+        let plain = NSPasteboard.general.string(forType:.string) ?? ""
+        let markdown = NSPasteboard.general.string(forType:canonicalMarkdownPasteboardType) ?? ""
+        return "types=\(types) plain=\(plain.debugDescription) markdown=\(markdown.debugDescription)"
+    }
+    func probeClearPasteboard(){NSPasteboard.general.clearContents()}
+    func probeSetPlainPasteboard(_ text:String){NSPasteboard.general.clearContents();NSPasteboard.general.setString(text,forType:.string)}
+    func probeCutSelection(){cut(nil)}
     func probeGeometryEvidence()->String{
         let caret = caretRect(forCharacterIndex:activeUTF16)
         let sel = selectedVisualRange()
