@@ -584,3 +584,7 @@ Audit verdict: controlled runtime inquiry probe execution is not yet justified. 
 ## Phase178 update — runtime inquiry instrumentation controls
 
 Host/proxy accessibility entry points now emit parseable fixture schema events; direct fixture API invocation is labeled `fixture-api` and never `runtime-caller`. Unsupported entries/actions and post-teardown stale access are logged fail-closed/invalid, while unknown/direct provenance classify as hard-fail. Matrix: `evidence/runtime-inquiry-instrumentation-matrix.md`. No real runtime inquiry loop has been executed; conditional GO remains suspended.
+
+## Phase179 update — independent runtime trigger and negative-control audit
+
+Independent runtime-facing trigger and negative-control requirements are frozen in `evidence/runtime-inquiry-trigger-negative-control-audit.md`. Verdict: runtime inquiry execution remains closed because the independent trigger harness, disposable externally discoverable host assembly, real bypass negative control, permission capture, cache/invalidation sequencing, and async ordering comparator are not implemented. Conditional GO remains suspended.
