@@ -476,3 +476,7 @@ A DEBUG-only `ControlledTransitionFacade` now owns the probed storage, attributi
 ## Phase151 update — facade hardening audit / stop recommendation
 
 Audit of legacy direct access shows exhaustive facade hardening would require rewriting the controlled harness's editing/rendering implementation around a facade-first design. Direct storage/layout/hit/custom accessibility paths, arbitrary delegates/layout callbacks, and wrapper-external notification posting cannot be exhaustively closed by incremental wrappers or runtime guards. Verdict: hard architectural blocker remains; stop the atomic-transition spike route in the current harness. Matrix: `evidence/facade-architectural-hardening-matrix.md`.
+
+## Phase152 update — facade-first native adapter architecture frozen
+
+The current harness retrofit is stopped. Long-term direction is a facade-first native adapter where storage, attribution, selection, layout/hit, accessibility, callback processing, notifications, input boundary, and lifecycle have explicit owners and external reads are complete-before/complete-after/fail-closed. Existing exact compare/mapping/lease/rollback probes remain reusable tests, but direct-access harness implementation must be rewritten rather than migrated. First slice: fixture-only `NativeTransitionFacade` ownership skeleton; no production integration or conditional GO. Details: `docs/facade-first-native-adapter-architecture.md`.
