@@ -2904,6 +2904,14 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         let lease = core.acquireShadowIntentLease(visualStart:2,visualEnd:3,caretUTF8Offset:0,provenance:2,entry:1)
         var exactCompare = false, realDifference = false, strongRuns = 0, visibleSpanCount = 0, hiddenSpanCount = 0
         var mapExact = false, mapStatus: Int32 = -999, mapVisual = -1, remapStatus: Int32 = -999, hiddenFail = false, reverseAmbiguous = false, utf16BoundaryOK = false, selectionRemapOK = false, leaseInvalidated = false
+        var injectedPrepared = false
+        if mode.hasPrefix("fail-") {
+            let target = core.projectedText(caretUTF8Offset:0)
+            let spans = core.projectionSpans(caretUTF8Offset:0)
+            let forward = core.shadowMapCanonicalToVisual(canonical:4,caretUTF8Offset:0)
+            let remap = core.shadowRemapCanonicalSelection(anchor:4,active:5,caretUTF8Offset:0)
+            injectedPrepared = !target.isEmpty && !spans.isEmpty && forward.status == 1 && remap.status == 1
+        }
         if mode == "success" {
             let target = core.projectedText(caretUTF8Offset:0)
             surface.applyNarrowVisual(target,caretUTF8:0)
@@ -2936,9 +2944,10 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         let noPartial = mode == "success" ? afterText == core.projectedText(caretUTF8Offset:0) : afterText == beforeText
         if let snapshot { core.releaseShadowSnapshot(snapshot) }
         if let lease { core.releaseShadowIntentLease(lease) }
+        let atomicReject = !mode.hasPrefix("fail-") || (injectedPrepared && core.shadowProjectionEpoch() == beforeEpoch && afterText == beforeText && posts == 0)
         let machineVerifiedMappingSelectionLease = mode != "success" || (mapExact && hiddenFail && reverseAmbiguous && utf16BoundaryOK && selectionRemapOK && leaseInvalidated)
         let successOK = mode != "success" || (realDifference && exactCompare && machineVerifiedMappingSelectionLease)
-        return "row=\(row) mode=\(mode) controlledHarness=true transitionExecuted=\(mode == "success") epochOK=\(epochOK) beforeVisual=\(beforeText.debugDescription) afterVisual=\(afterText.debugDescription) realVisualDifference=\(realDifference) exactShadowCompare=\(exactCompare) visibleSpanCount=\(visibleSpanCount) hiddenSpanCount=\(hiddenSpanCount) strongRuns=\(strongRuns) successMachineVerified=\(successOK) mappingExact=\(mapExact) mapStatus=\(mapStatus) mapVisual=\(mapVisual) remapStatus=\(remapStatus) hiddenInterior116=\(hiddenFail) reverseAmbiguous117=\(reverseAmbiguous) utf16BoundaryOK=\(utf16BoundaryOK) selectionRemapOK=\(selectionRemapOK) leaseInvalidated=\(leaseInvalidated) notifications=\(posts) misleadingNotification=false callbacks=version-defer-only suppression=false partial=\(!noPartial) coherent=\(coherent) failClosedExcluded=nested-list,mixed,multi-paragraph,lazy,pathological rollback=close-remove-harness-revert productionCallSites=0 evidenceBoundary=controlled-harness-only productionIntegration=false activation=false realAT=false"
+        return "row=\(row) mode=\(mode) controlledHarness=true transitionExecuted=\(mode == "success") epochOK=\(epochOK) beforeVisual=\(beforeText.debugDescription) afterVisual=\(afterText.debugDescription) realVisualDifference=\(realDifference) exactShadowCompare=\(exactCompare) visibleSpanCount=\(visibleSpanCount) hiddenSpanCount=\(hiddenSpanCount) strongRuns=\(strongRuns) successMachineVerified=\(successOK) mappingExact=\(mapExact) mapStatus=\(mapStatus) mapVisual=\(mapVisual) remapStatus=\(remapStatus) hiddenInterior116=\(hiddenFail) reverseAmbiguous117=\(reverseAmbiguous) utf16BoundaryOK=\(utf16BoundaryOK) selectionRemapOK=\(selectionRemapOK) leaseInvalidated=\(leaseInvalidated) notifications=\(posts) misleadingNotification=false callbacks=version-defer-only suppression=false partial=\(!noPartial) coherent=\(coherent) failClosedExcluded=nested-list,mixed,multi-paragraph,lazy,pathological injectedPrepared=\(injectedPrepared) atomicReject=\(atomicReject) rollback=close-remove-harness-revert productionCallSites=0 evidenceBoundary=controlled-harness-only productionIntegration=false activation=false realAT=false"
         #else
         return "row=\(row) mode=\(mode) unavailable"
         #endif

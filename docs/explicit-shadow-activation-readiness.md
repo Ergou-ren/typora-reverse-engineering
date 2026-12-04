@@ -428,3 +428,7 @@ Controlled transition success rows now force real visual storage differences and
 ## Phase139 update — mapping/selection/lease verification
 
 Controlled transition success rows now machine-verify exact mapping, hidden interior `-116`, reverse ambiguity `-117`, UTF16 boundary conversion, caret/forward/backward/expanded selection remaps, and snapshot/intent lease invalidation across LF/CRLF/Unicode rows. Full-chain failure injection remains open, so conditional GO remains suspended. Matrix: `evidence/mapping-selection-lease-matrix.md`.
+
+## Phase140 update — full-chain failure injection
+
+Storage/attribution/mapping/notification failure injection now occurs after transaction preparation and verifies atomic rejection: no visual mutation, no mixed attribution, no epoch advance, no notifications, and no partial mediated reads across LF/CRLF/Unicode rows. Independent re-audit remains required before conditional GO can be reconsidered. Matrix: `evidence/full-chain-failure-injection-matrix.md`.
