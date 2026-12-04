@@ -131,6 +131,25 @@ final class MarkdownDocument: NSDocument {
         }
     }
 
+    static func openIndependentDocument(from path:String) throws -> MarkdownDocument {
+        let url = URL(fileURLWithPath:path)
+        let data = try Data(contentsOf:url)
+        let document = MarkdownDocument()
+        try document.read(from:data,ofType:UTType.plainText.identifier)
+        document.fileURL = url
+        NSDocumentController.shared.addDocument(document)
+        document.makeWindowControllers()
+        return document
+    }
+
+    static func newIndependentDocument() throws -> MarkdownDocument {
+        let document = MarkdownDocument()
+        try document.installInitialDocument("")
+        NSDocumentController.shared.addDocument(document)
+        document.makeWindowControllers()
+        return document
+    }
+
     func installFixtureBaseline(_ source:String) {
         initialCanonical = source
         lastSavedCanonical = source

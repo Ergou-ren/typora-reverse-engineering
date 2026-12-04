@@ -857,6 +857,25 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         }
     }
 
+    @objc func openDocumentInNewWindow(_ sender:Any?) {
+        guard let path = chooseOpenPanelPath() else { probeEvents.append("custom-open-new-cancelled"); return }
+        do {
+            let document = try MarkdownDocument.openIndependentDocument(from:path)
+            probeEvents.append("custom-menu-open-new documents=\(NSDocumentController.shared.documents.count) path=\(document.fileURL?.path ?? "unbound")")
+        } catch {
+            probeEvents.append("custom-open-new-failed \(error.localizedDescription)")
+        }
+    }
+
+    @objc func newDocument(_ sender:Any?) {
+        do {
+            _ = try MarkdownDocument.newIndependentDocument()
+            probeEvents.append("custom-menu-new-document documents=\(NSDocumentController.shared.documents.count)")
+        } catch {
+            probeEvents.append("custom-new-document-failed \(error.localizedDescription)")
+        }
+    }
+
     @objc func saveDocument(_ sender:Any?) {
         do {
             if document?.fileURL != nil { try saveMarkdownDocument() }

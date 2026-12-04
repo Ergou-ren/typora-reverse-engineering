@@ -766,6 +766,31 @@ isolated-ime-range-classification-baseline-reset ok=true canonicalMatches=true v
 SCENARIO isolated-ime-range-classification
 ASSERT-PASS ime-virtual-update-marked-state
 ASSERT-PASS ime-virtual-commit-canonical
+SCENARIO isolated-multi-document-controller
+menu-validation multi-open-a action=openDocumentInNewWindow: enabled=true
+menu-action multi-open-a action=openDocumentInNewWindow: delivered=true
+ASSERT-PASS multi-open-a-menu-delivered
+ASSERT-PASS multi-open-a-independent-document
+ASSERT-PASS multi-a-canonical-exact
+ASSERT-PASS multi-controller-registered-a
+menu-validation multi-open-b action=openDocumentInNewWindow: enabled=true
+menu-action multi-open-b action=openDocumentInNewWindow: delivered=true
+ASSERT-PASS multi-open-b-menu-delivered
+ASSERT-PASS multi-open-b-independent-document
+ASSERT-PASS multi-b-canonical-exact
+ASSERT-PASS multi-controller-registered-b
+ASSERT-PASS multi-edit-a-dirty-b-clean
+ASSERT-PASS multi-undo-managers-independent
+ASSERT-PASS multi-undo-a-does-not-affect-b
+multi-save-a enabled=true delivered=true firstResponderIsA=true
+ASSERT-PASS multi-save-a-menu-delivered
+ASSERT-PASS multi-save-a-byte-exact
+ASSERT-PASS multi-save-a-leaves-b-file-unchanged
+ASSERT-PASS multi-close-cancel-only-b-stays-open
+ASSERT-PASS multi-close-discard-b-leaves-a-open
+multi-new delivered=true countBefore=2 countAfter=3
+ASSERT-PASS multi-new-menu-creates-independent-document
+ASSERT-PASS multi-new-unbound-empty-independent
 SCENARIO isolated-document-close-prompt
 close-case cancel visible=true decision=cancel delegateIsDocument=false
 ASSERT-PASS close-dirty-cancel-preserves-open-document

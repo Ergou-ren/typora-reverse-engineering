@@ -570,7 +570,9 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         let fileItem = NSMenuItem()
         mainMenu.addItem(fileItem)
         let fileMenu = NSMenu(title:"File")
+        fileMenu.addItem(withTitle:"New",action:#selector(CustomTextKitInputSurface.newDocument(_:)),keyEquivalent:"n")
         fileMenu.addItem(withTitle:"Open…",action:#selector(CustomTextKitInputSurface.openDocument(_:)),keyEquivalent:"o")
+        fileMenu.addItem(withTitle:"Open in New Document…",action:#selector(CustomTextKitInputSurface.openDocumentInNewWindow(_:)),keyEquivalent:"O")
         fileMenu.addItem(withTitle:"Save",action:#selector(CustomTextKitInputSurface.saveDocument(_:)),keyEquivalent:"s")
         fileMenu.addItem(withTitle:"Save As…",action:#selector(CustomTextKitInputSurface.saveDocumentAs(_:)),keyEquivalent:"S")
         fileItem.submenu = fileMenu
@@ -582,6 +584,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         do {
             let document = MarkdownDocument()
             try document.installInitialDocument(spikeInitialDocument)
+            NSDocumentController.shared.addDocument(document)
             document.makeWindowControllers()
             guard let surface = document.editorSurface,let window = document.windowControllers.first?.window else { throw NSError(domain:"SpikeApp",code:1) }
             customDocument = document
@@ -1558,6 +1561,81 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         surface.insertText("你",replacementRange:surface.markedRange())
         assertProbe(surface.probeState().canonical.hasSuffix("你"),"ime-virtual-commit-canonical")
         surface.undo()
+
+        writeCustomLine("SCENARIO isolated-multi-document-controller",path:path)
+        let multiAPath = "/tmp/typora-phase51-a.md"
+        let multiBPath = "/tmp/typora-phase51-b.md"
+        for file in [multiAPath,multiBPath] { try? FileManager.default.removeItem(atPath:file) }
+        try? Data("alpha **one**\n".utf8).write(to:URL(fileURLWithPath:multiAPath))
+        try? Data("beta `two`\n".utf8).write(to:URL(fileURLWithPath:multiBPath))
+        let documentController = NSDocumentController.shared
+        let multiStartCount = documentController.documents.count
+        surface.probeOpenPanelPath = multiAPath
+        assertProbe(invokeMenuAction("openDocumentInNewWindow:",title:"Open in New Document…",label:"multi-open-a"),"multi-open-a-menu-delivered")
+        let markdownDocuments = { documentController.documents.compactMap { $0 as? MarkdownDocument } }
+        if let documentA = markdownDocuments().first(where:{ $0.fileURL?.path == multiAPath }),let surfaceA = documentA.editorSurface {
+            assertProbe(documentA !== surface.document,"multi-open-a-independent-document")
+            assertProbe(surfaceA.probeState().canonical == "alpha **one**\n","multi-a-canonical-exact")
+            assertProbe(documentController.documents.count == multiStartCount + 1,"multi-controller-registered-a")
+
+            surfaceA.probeOpenPanelPath = multiBPath
+            assertProbe(invokeMenuAction("openDocumentInNewWindow:",title:"Open in New Document…",label:"multi-open-b"),"multi-open-b-menu-delivered")
+            if let documentB = markdownDocuments().first(where:{ $0.fileURL?.path == multiBPath }),let surfaceB = documentB.editorSurface {
+                assertProbe(documentB !== documentA && surfaceB !== surfaceA,"multi-open-b-independent-document")
+                assertProbe(surfaceB.probeState().canonical == "beta `two`\n","multi-b-canonical-exact")
+                assertProbe(documentController.documents.count == multiStartCount + 2,"multi-controller-registered-b")
+
+                surfaceA.probeSetCaret(surfaceA.probeVisualUTF16Length())
+                surfaceA.insertText("X",replacementRange:NSRange(location:NSNotFound,length:0))
+                assertProbe(documentA.isDocumentEdited && !documentB.isDocumentEdited,"multi-edit-a-dirty-b-clean")
+                assertProbe(surfaceA.probeState().transactions == 1 && surfaceB.probeState().transactions == 0,"multi-undo-managers-independent")
+                surfaceA.undo()
+                assertProbe(!documentA.isDocumentEdited && surfaceB.probeState().canonical == "beta `two`\n","multi-undo-a-does-not-affect-b")
+
+                surfaceA.probeSetCaret(surfaceA.probeVisualUTF16Length())
+                surfaceA.insertText("X",replacementRange:NSRange(location:NSNotFound,length:0))
+                if let windowA = documentA.windowControllers.first?.window {
+                    windowA.makeKeyAndOrderFront(nil)
+                    windowA.makeFirstResponder(surfaceA)
+                }
+                let multiSaveItem = NSMenuItem(title:"Save",action:#selector(CustomTextKitInputSurface.saveDocument(_:)),keyEquivalent:"s")
+                let multiSaveEnabled = surfaceA.validateUserInterfaceItem(multiSaveItem)
+                let multiSaveDelivered = multiSaveEnabled && NSApp.sendAction(#selector(CustomTextKitInputSurface.saveDocument(_:)),to:nil,from:multiSaveItem)
+                writeCustomLine("multi-save-a enabled=\(multiSaveEnabled) delivered=\(multiSaveDelivered) firstResponderIsA=\(documentA.windowControllers.first?.window?.firstResponder === surfaceA)",path:path)
+                assertProbe(multiSaveDelivered,"multi-save-a-menu-delivered")
+                assertProbe((try? Data(contentsOf:URL(fileURLWithPath:multiAPath))) == Data("alpha **one**\nX".utf8),"multi-save-a-byte-exact")
+                assertProbe((try? Data(contentsOf:URL(fileURLWithPath:multiBPath))) == Data("beta `two`\n".utf8),"multi-save-a-leaves-b-file-unchanged")
+
+                surfaceB.probeSetCaret(surfaceB.probeVisualUTF16Length())
+                surfaceB.insertText("Y",replacementRange:NSRange(location:NSNotFound,length:0))
+                documentB.unsavedDecisionProvider = { .cancel }
+                if let windowB = documentB.windowControllers.first?.window {
+                    windowB.performClose(nil)
+                    assertProbe(windowB.isVisible && documentA.windowControllers.first?.window?.isVisible == true,"multi-close-cancel-only-b-stays-open")
+                    documentB.unsavedDecisionProvider = { .discard }
+                    windowB.performClose(nil)
+                    assertProbe(!windowB.isVisible && documentA.windowControllers.first?.window?.isVisible == true,"multi-close-discard-b-leaves-a-open")
+                } else {
+                    assertProbe(false,"multi-close-b-window-present")
+                }
+
+                let existingBeforeNew = Set(documentController.documents.map { ObjectIdentifier($0) })
+                let countBeforeNew = documentController.documents.count
+                let newItem = NSMenuItem(title:"New",action:#selector(CustomTextKitInputSurface.newDocument(_:)),keyEquivalent:"n")
+                let newDelivered = NSApp.sendAction(#selector(CustomTextKitInputSurface.newDocument(_:)),to:nil,from:newItem)
+                let newDocument = documentController.documents.first { !existingBeforeNew.contains(ObjectIdentifier($0)) } as? MarkdownDocument
+                writeCustomLine("multi-new delivered=\(newDelivered) countBefore=\(countBeforeNew) countAfter=\(documentController.documents.count)",path:path)
+                assertProbe(newDelivered && documentController.documents.count == countBeforeNew + 1,"multi-new-menu-creates-independent-document")
+                assertProbe(newDocument != nil && newDocument !== documentA && newDocument?.fileURL == nil && newDocument?.currentCanonical == "","multi-new-unbound-empty-independent")
+                newDocument?.close()
+                documentA.close()
+            } else {
+                assertProbe(false,"multi-open-b-created")
+            }
+        } else {
+            assertProbe(false,"multi-open-a-created")
+        }
+        surface.probeOpenPanelPath = nil
 
         writeCustomLine("SCENARIO isolated-document-close-prompt",path:path)
         func runCloseCase(_ label:String,decision:UnsavedChangesDecision?,dirty:Bool,saveFailure:Bool=false)->(visible:Bool,bytes:Data,decision:String,delegateIsDocument:Bool){

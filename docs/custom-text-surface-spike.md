@@ -395,3 +395,8 @@ The document lifecycle owner moved from temporary surface state to `MarkdownDocu
 ## Phase 50 unsaved-changes decisions
 
 `MarkdownDocument` now owns dirty Open replacement and close decision routing. Dirty actions resolve Save / Don't Save / Cancel before mutation: Cancel preserves state, Don't Save permits replacement/close, Save writes canonical bytes first and blocks replacement/close on failure. The probe injects scripted alert decisions but exercises real document close/Open integration; panel paths remain scripted. `writeSafely` uses `.saveOperation` when writing the current URL and `.saveAsOperation` when an explicit target differs, preserving Save As byte-exact behavior.
+
+
+## Phase 51 multi-document architecture
+
+The spike now registers documents with `NSDocumentController.shared`. `Open in New Document…` opens an independent `MarkdownDocument` with its own window controller, surface, canonical core, file URL, dirty baseline, and undo manager; `New` creates an independent unbound empty document. Machine evidence covers A/B canonical isolation, dirty isolation, independent undo managers, byte-exact save of A without changing B, and per-document close decisions. Legacy `Open…` remains a documented single-document replacement fallback for lifecycle regression coverage; normal product-shell Open should later migrate fully to independent documents.
