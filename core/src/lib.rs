@@ -61,6 +61,7 @@ pub struct Document {
     scan_lines: Vec<ScanLine>,
     revision: u64,
     projection_epoch: u64,
+    projection_model: i32,
 }
 
 impl Document {
@@ -1148,6 +1149,7 @@ pub fn parse_document(source: &str) -> Document {
         scan_lines,
         revision: 0,
         projection_epoch: 0,
+        projection_model: CORE_PROJECTION_MODEL_LEGACY,
     }
 }
 
@@ -1250,6 +1252,7 @@ pub fn apply_edit(document: &mut Document, edit: &Edit) -> Result<EditTransactio
     let mut reparsed = parse_document(&source_after);
     reparsed.revision = next_revision;
     reparsed.projection_epoch = projection_epoch;
+    reparsed.projection_model = document.projection_model;
     *document = reparsed;
 
     Ok(EditTransaction {
@@ -4359,6 +4362,11 @@ pub const CORE_SHADOW_ERROR_MIXED_NESTED_CONTAINERS: i32 = -109;
 pub const CORE_SHADOW_ERROR_STALE_SNAPSHOT_VERSION: i32 = -110;
 pub const CORE_SHADOW_ERROR_CONSUMED_INTENT_LEASE: i32 = -111;
 pub const CORE_SHADOW_ERROR_INVALID_INTENT_LEASE: i32 = -112;
+pub const CORE_PROJECTION_MODEL_LEGACY: i32 = 1;
+pub const CORE_PROJECTION_MODEL_EXPLICIT_SHADOW: i32 = 2;
+pub const CORE_PROJECTION_COMMIT_REJECT_UNSUPPORTED_MODEL: i32 = -113;
+pub const CORE_PROJECTION_COMMIT_REJECT_SAME_MODEL: i32 = -114;
+pub const CORE_PROJECTION_COMMIT_REJECT_UNIMPLEMENTED: i32 = -115;
 
 pub const CORE_SHADOW_PROVENANCE_UNKNOWN: i32 = 0;
 pub const CORE_SHADOW_PROVENANCE_MOUSE: i32 = 1;
@@ -5697,6 +5705,60 @@ unsafe fn shadow_snapshot_caret(snapshot: *const CoreShadowSnapshot) -> isize {
         return -1;
     }
     caret_to_ffi((*snapshot).caret)
+}
+
+/// Returns the runtime projection model identifier. The only production model is legacy;
+/// explicit-shadow remains a migration/test target and is not active.
+/// # Safety
+/// `document` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_projection_model(document: *const Document) -> i32 {
+    if document.is_null() {
+        return 0;
+    }
+    (*document).projection_model
+}
+
+/// Validates a runtime projection commit request without changing state. A syntactically
+/// valid explicit-shadow target returns `1`; unsupported targets return `-113`, and a
+/// same-model no-op request returns `-114`. Validation success does not imply execution
+/// support.
+/// # Safety
+/// `document` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_projection_commit_validate(
+    document: *const Document,
+    target_model: i32,
+) -> i32 {
+    if document.is_null() {
+        return CORE_PROJECTION_COMMIT_REJECT_UNSUPPORTED_MODEL;
+    }
+    if target_model != CORE_PROJECTION_MODEL_LEGACY
+        && target_model != CORE_PROJECTION_MODEL_EXPLICIT_SHADOW
+    {
+        return CORE_PROJECTION_COMMIT_REJECT_UNSUPPORTED_MODEL;
+    }
+    if target_model == (*document).projection_model {
+        return CORE_PROJECTION_COMMIT_REJECT_SAME_MODEL;
+    }
+    1
+}
+
+/// Runtime projection commit skeleton. The controller currently has no atomic
+/// storage/attribution/accessibility transaction implementation, so even a validated
+/// cross-model request fails closed with `-115` and leaves model/epoch unchanged.
+/// # Safety
+/// `document` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_projection_commit(
+    document: *mut Document,
+    target_model: i32,
+) -> i32 {
+    let validation = typora_core_document_projection_commit_validate(document, target_model);
+    if validation != 1 {
+        return validation;
+    }
+    CORE_PROJECTION_COMMIT_REJECT_UNIMPLEMENTED
 }
 
 /// Returns the shadow-only projection model epoch. This is a coherence token for

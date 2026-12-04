@@ -272,3 +272,7 @@ The first activation slice is frozen as root inline constructs plus supported co
 The implementation order is frozen as: projection epoch controller, canonical/visual selection remap, atomic storage/attribution/accessibility commit, input boundary controller, explicit replacement transaction plumbing, disabled production explicit-shadow consumption, verification gate, then narrow enablement. Rollback is another atomic projection epoch transaction back to legacy projection, never byte undo or a partial renderer patch.
 
 Decision remains **NO-GO** because production rendering parity, real explicit input transaction plumbing, and trustworthy real AT/user accessibility evidence are missing. Full checklist: `evidence/activation-design-freeze-checklist.md`.
+
+## Phase101 update — runtime projection controller skeleton
+
+A no-behavior-change runtime projection controller skeleton now exposes current model/epoch and commit validation/rejection APIs. Legacy remains the only active production model. Explicit-shadow targets can validate syntactically but commit execution fails closed `-115`; unsupported models reject `-113` and same-model no-op requests `-114`. Rejected commits leave model/epoch and snapshot leases unchanged, while document edits still invalidate leases through revision. This is not activation and does not implement storage/attribution/accessibility switching. Evidence matrix: `evidence/projection-controller-contract-matrix.md`.

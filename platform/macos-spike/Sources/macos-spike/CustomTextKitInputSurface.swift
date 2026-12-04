@@ -1886,6 +1886,38 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return "kind=\(kind) inputMutation=\(inputMutation) pendingCompositionAtBoundary=\(pendingCompositionAtBoundary) boundaryAction=\(boundaryAction) inputTransactions=\(preEpochTransactions) epoch=\(epochBefore)->\(epochAfter) boundaryCommitted=\(committedBoundary) failClosed=\(failClosed) selectionRemap=\(selectionRemap) undoAfter=\(undoAfter) redoAfter=\(redoAfter) canonicalPreserved=\(kind == "undo-after-boundary" ? core.serialize() == preEpochCanonical : core.serialize() == preEpochCanonical) contract=flush-or-cancel-input;break-coalescing;no-cross-boundary-composition;canonical-undo-remap"
     }
 
+    func probeProjectionControllerContractMatrix() -> [String] {
+        _ = probeReset(source:"> **a\n> b**")
+        let legacyTextBefore = core.projectedText(caretUTF8Offset:nil)
+        let legacySpansBefore = core.projectionSpans(caretUTF8Offset:nil)
+        let accessibilityBefore = accessibilityValue() as? String ?? ""
+        let model = core.projectionModel()
+        let epoch = core.shadowProjectionEpoch()
+        let unsupported = core.validateProjectionCommit(targetModel:999)
+        let same = core.validateProjectionCommit(targetModel:1)
+        let validExplicit = core.validateProjectionCommit(targetModel:2)
+        let invalidCommit = core.commitProjection(targetModel:999)
+        let sameCommit = core.commitProjection(targetModel:1)
+        let explicitCommit = core.commitProjection(targetModel:2)
+        let unchangedAfterReject = core.projectionModel() == model && core.shadowProjectionEpoch() == epoch
+        let productionUnchanged = core.projectedText(caretUTF8Offset:nil) == legacyTextBefore && core.projectionSpans(caretUTF8Offset:nil).count == legacySpansBefore.count && (accessibilityValue() as? String ?? "") == accessibilityBefore
+        var rows: [String] = []
+        rows.append("controller-default model=\(model) epoch=\(epoch) unsupportedValidate=\(unsupported) sameValidate=\(same) explicitValidate=\(validExplicit) invalidCommit=\(invalidCommit) sameCommit=\(sameCommit) explicitCommit=\(explicitCommit) unchangedAfterReject=\(unchangedAfterReject) productionUnchanged=\(productionUnchanged)")
+
+        let snapshot = core.acquireShadowSnapshot(caretUTF8Offset:nil)
+        let beforeLease = core.shadowSnapshotProjectionSpanCount(snapshot)
+        _ = core.commitProjection(targetModel:2)
+        let leaseAfterRejectedCommit = core.shadowSnapshotProjectionSpanCount(snapshot)
+        let editCanonicalBefore = core.serialize()
+        _ = editVisualRange(NSRange(location:storage.length,length:0),replacement:"x")
+        let epochAfterEdit = core.shadowProjectionEpoch()
+        let leaseAfterEdit = core.shadowSnapshotProjectionSpanCount(snapshot)
+        core.releaseShadowSnapshot(snapshot)
+        rows.append("controller-edit-lease beforeLease=\(beforeLease) leaseAfterRejectedCommit=\(leaseAfterRejectedCommit) editMutated=\(core.serialize() != editCanonicalBefore) epochUnchangedByEdit=\(epochAfterEdit == epoch) leaseAfterEdit=\(leaseAfterEdit)")
+        rows.append("controller-boundary execution=unimplemented-failclosed transaction=not-real-switch storageAttributionAccessibility=not-implemented activation=no inputImeUndo=unchanged simulationReview=not-production-switch accessibilityRealEvidence=hard-blocker")
+        return rows
+    }
+
     func probeShadowEnvelopeEvidence()->String{
         guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
         return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"

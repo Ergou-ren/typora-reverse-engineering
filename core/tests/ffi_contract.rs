@@ -1617,3 +1617,68 @@ fn ffi_projection_epoch_snapshot_and_intent_lease_matrix() {
         typora_core_document_free(document);
     }
 }
+
+#[test]
+fn ffi_projection_controller_skeleton_contract_matrix() {
+    unsafe {
+        let source = "> **a\n> b**";
+        let document = typora_core_document_new(source.as_ptr(), source.len());
+        assert!(!document.is_null());
+        assert_eq!(
+            typora_core::typora_core_document_projection_model(document),
+            typora_core::CORE_PROJECTION_MODEL_LEGACY
+        );
+        assert_eq!(typora_core_document_shadow_projection_epoch(document), 0);
+        assert_eq!(
+            typora_core::typora_core_document_projection_commit_validate(document, 999),
+            typora_core::CORE_PROJECTION_COMMIT_REJECT_UNSUPPORTED_MODEL
+        );
+        assert_eq!(
+            typora_core::typora_core_document_projection_commit_validate(
+                document,
+                typora_core::CORE_PROJECTION_MODEL_LEGACY
+            ),
+            typora_core::CORE_PROJECTION_COMMIT_REJECT_SAME_MODEL
+        );
+        assert_eq!(
+            typora_core::typora_core_document_projection_commit_validate(
+                document,
+                typora_core::CORE_PROJECTION_MODEL_EXPLICIT_SHADOW
+            ),
+            1
+        );
+        assert_eq!(
+            typora_core::typora_core_document_projection_commit(
+                document,
+                typora_core::CORE_PROJECTION_MODEL_EXPLICIT_SHADOW
+            ),
+            typora_core::CORE_PROJECTION_COMMIT_REJECT_UNIMPLEMENTED
+        );
+        assert_eq!(
+            typora_core::typora_core_document_projection_model(document),
+            typora_core::CORE_PROJECTION_MODEL_LEGACY
+        );
+        assert_eq!(typora_core_document_shadow_projection_epoch(document), 0);
+
+        let snapshot = typora_core_shadow_snapshot_acquire(document, -1);
+        assert!(typora_core_shadow_snapshot_projection_span_count(snapshot) > 0);
+        assert_eq!(
+            typora_core::typora_core_document_projection_commit(
+                document,
+                typora_core::CORE_PROJECTION_MODEL_EXPLICIT_SHADOW
+            ),
+            typora_core::CORE_PROJECTION_COMMIT_REJECT_UNIMPLEMENTED
+        );
+        assert!(typora_core_shadow_snapshot_projection_span_count(snapshot) > 0);
+        assert_eq!(
+            typora_core_document_shadow_projection_epoch_advance(document),
+            1
+        );
+        assert_eq!(
+            typora_core_shadow_snapshot_projection_span_count(snapshot),
+            CORE_SHADOW_ERROR_STALE_SNAPSHOT_VERSION
+        );
+        typora_core_shadow_snapshot_release(snapshot);
+        typora_core_document_free(document);
+    }
+}

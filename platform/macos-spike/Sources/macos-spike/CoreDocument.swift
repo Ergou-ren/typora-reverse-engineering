@@ -240,6 +240,18 @@ final class CoreDocument {
         typora_core_document_segmented_shadow_structural_delete_count(pointer, caretUTF8Offset ?? -1, visualStart, visualEnd)
     }
 
+    func projectionModel() -> Int32 {
+        typora_core_document_projection_model(pointer)
+    }
+
+    func validateProjectionCommit(targetModel: Int32) -> Int32 {
+        typora_core_document_projection_commit_validate(pointer,targetModel)
+    }
+
+    func commitProjection(targetModel: Int32) -> Int32 {
+        typora_core_document_projection_commit(pointer,targetModel)
+    }
+
     func shadowProjectionEpoch() -> UInt64 {
         typora_core_document_shadow_projection_epoch(pointer)
     }

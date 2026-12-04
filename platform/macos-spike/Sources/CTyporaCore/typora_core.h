@@ -48,6 +48,11 @@ extern "C" {
 #define CORE_SHADOW_ERROR_STALE_SNAPSHOT_VERSION (-110)
 #define CORE_SHADOW_ERROR_CONSUMED_INTENT_LEASE (-111)
 #define CORE_SHADOW_ERROR_INVALID_INTENT_LEASE (-112)
+#define CORE_PROJECTION_MODEL_LEGACY (1)
+#define CORE_PROJECTION_MODEL_EXPLICIT_SHADOW (2)
+#define CORE_PROJECTION_COMMIT_REJECT_UNSUPPORTED_MODEL (-113)
+#define CORE_PROJECTION_COMMIT_REJECT_SAME_MODEL (-114)
+#define CORE_PROJECTION_COMMIT_REJECT_UNIMPLEMENTED (-115)
 #define CORE_SHADOW_PROVENANCE_UNKNOWN 0
 #define CORE_SHADOW_PROVENANCE_MOUSE 1
 #define CORE_SHADOW_PROVENANCE_KEYBOARD 2
@@ -329,6 +334,14 @@ int32_t typora_core_shadow_intent_lease_selection_write_consume(
     CoreSegmentedRange *out,
     size_t capacity
 );
+
+/* Runtime projection controller skeleton. Legacy is the only production model.
+ * Validation may accept an explicit-shadow target, but commit currently fails closed
+ * with -115 because atomic storage/attribution/accessibility switching is not implemented.
+ */
+int32_t typora_core_document_projection_model(const void *document);
+int32_t typora_core_document_projection_commit_validate(const void *document, int32_t target_model);
+int32_t typora_core_document_projection_commit(void *document, int32_t target_model);
 
 /* Shadow-only projection model epoch coherence token. Advancing the epoch models a
  * model-only projection switch; existing snapshot/intent leases become stale even when

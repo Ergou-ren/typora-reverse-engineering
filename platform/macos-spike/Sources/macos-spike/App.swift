@@ -2177,6 +2177,14 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        writeCustomLine("SCENARIO projection-controller-contract-matrix",path:path)
+        let controllerRows = surface.probeProjectionControllerContractMatrix()
+        for row in controllerRows { writeCustomLine("projection-controller \(row)",path:path) }
+        assertProbe(controllerRows.count == 3,"projection-controller-row-count")
+        assertProbe(controllerRows[0].contains("model=1") && controllerRows[0].contains("epoch=0") && controllerRows[0].contains("unsupportedValidate=-113") && controllerRows[0].contains("sameValidate=-114") && controllerRows[0].contains("explicitValidate=1") && controllerRows[0].contains("explicitCommit=-115") && controllerRows[0].contains("unchangedAfterReject=true") && controllerRows[0].contains("productionUnchanged=true"),"projection-controller-state")
+        assertProbe(controllerRows[1].contains("leaseAfterRejectedCommit=") && controllerRows[1].contains("editMutated=true") && controllerRows[1].contains("epochUnchangedByEdit=true") && controllerRows[1].contains("leaseAfterEdit=-110"),"projection-controller-edit-lease")
+        assertProbe(controllerRows[2].contains("activation=no") && controllerRows[2].contains("transaction=not-real-switch"),"projection-controller-boundary")
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),
