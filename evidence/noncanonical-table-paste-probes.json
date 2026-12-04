@@ -1,0 +1,47 @@
+{
+  "no-leading-or-trailing-pipes": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n",
+    "clipboard": "x | y\n- | -\nu | v",
+    "source": "| aa | bb |\n| - | - |\n| ccx | ydd |\n| u | vff |\n"
+  },
+  "leading-no-trailing-pipes": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n",
+    "clipboard": "| x | y\n| - | -\n| u | v",
+    "source": "| aa | bb |\n| - | - |\n| cc x | ydd |\n| u | vff |\n"
+  },
+  "no-leading-with-trailing-pipes": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n",
+    "clipboard": "x | y |\n- | - |\nu | v |",
+    "source": "| aa | bb |\n| - | - |\n| ccx | y |\n| ee | ff |\n"
+  },
+  "mismatched-separator-columns": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n",
+    "clipboard": "| x | y |\n| - |\n| u | v |",
+    "source": "| aa | bb |\n| - | - |\n| cc x | y |\n| ee | ff |\n"
+  },
+  "equals-separator": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n",
+    "clipboard": "| x | y |\n| == | == |\n| u | v |",
+    "source": "| aa | bb |\n| - | - |\n| cc x | y |\n| ee | ff |\n"
+  },
+  "inconsistent-columns": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n",
+    "clipboard": "| x | y | z |\n| - | - |\n| u | v |",
+    "source": "| aa | bb |\n| - | - |\n| cc x | y |\n| ee | ff |\n"
+  },
+  "header-and-separator-only": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n",
+    "clipboard": "| x | y |\n| - | - |",
+    "source": "| aa | bb |\n| - | - |\n| cc x | y |\n| ee | ff |\n"
+  },
+  "table-then-paragraph": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n",
+    "clipboard": "| x | y |\n| - | - |\n| u | v |\n\nafter para",
+    "source": "| aa | bb |\n| - | - |\n| cc x | y |\n| ee | ff |\n"
+  },
+  "paragraph-before-table": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n",
+    "clipboard": "intro\n\n| x | y |\n| - | - |\n| u | v |",
+    "source": "| aa | bb |\n| - | - |\n| ccintro | dd |\n| x | y |\n"
+  }
+}

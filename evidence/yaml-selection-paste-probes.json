@@ -1,0 +1,14 @@
+{
+  "yaml-cross-boundary-caret": {
+    "initial": "---\ntitle: b\n---\n\n- item\n\n```js\ncode\n```\nafter\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "mode": "caret",
+    "source": "---\ntitle: b# Paste\n\npara **bold**\n\n- one\n- twoZ\n---\n"
+  },
+  "yaml-cross-boundary-undo": {
+    "initial": "---\ntitle: b\n---\n\n- item\n\n```js\ncode\n```\nafter\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "mode": "undo",
+    "source": "---\ntitle: b\n---\n\n- item\n\n```js\ncode\n```\nafter\n"
+  }
+}

@@ -90,6 +90,20 @@ try {
     }, text)
   }
 
+  async function selectFromAfterTextToDocumentEnd(text) {
+    await page.evaluate((targetText) => {
+      const view = window.__markdownHybridView
+      let start = null
+      view.state.doc.descendants((node, pos) => {
+        if (start === null && node.isText && node.text?.includes(targetText)) start = pos + node.text.indexOf(targetText) + targetText.length
+        return true
+      })
+      const Selection = view.state.selection.constructor
+      view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, view.state.doc.content.size - 1)))
+      view.focus()
+    }, text)
+  }
+
   async function collapseCaretBeforeText(text) {
     await page.evaluate((targetText) => {
       const view = window.__markdownHybridView
@@ -1462,6 +1476,31 @@ try {
   await page.keyboard.press('Meta+Z')
   await page.waitForTimeout(220)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |', 'Markdown table paste is one undo unit')
+
+  const complexSelectionPaste = '# Paste\n\npara **bold**\n\n- one\n- two'
+  await load('abc\n\ndef\n\nghi\n')
+  await hybrid.click()
+  await page.keyboard.press('Meta+A')
+  await pasteText(complexSelectionPaste)
+  await page.keyboard.type('Z', { delay: 25 })
+  await page.waitForTimeout(180)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '# Paste\n\npara **bold**\n\n- one\n- twoZ\n', 'whole-document selection paste replaces document and keeps caret at paste end')
+
+  await load('abc\n\ndef\n\nghi\n')
+  await page.waitForTimeout(700)
+  await hybrid.click()
+  await page.keyboard.press('Meta+A')
+  await pasteText(complexSelectionPaste)
+  await page.keyboard.press('Meta+Z')
+  await page.waitForTimeout(220)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'abc\n\ndef\n\nghi\n', 'whole-document selection paste is one undo unit')
+
+  await load('before\n\n| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n\nafter\n')
+  await selectFromAfterTextToDocumentEnd('cc')
+  await pasteText(complexSelectionPaste)
+  await page.keyboard.type('Z', { delay: 25 })
+  await page.waitForTimeout(180)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'before\n\n| aa | bb |\n| - | - |\n| cc# Paste<br/><br/>para **bold**<br/><br/>- one<br/>- twoZ |  |\n|  |  |\n', 'cross-table selection paste preserves rectangular table skeleton')
 
   console.log('desktop editor e2e: PASS')
 } finally {

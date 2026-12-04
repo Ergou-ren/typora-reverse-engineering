@@ -198,6 +198,37 @@ try {
     ...(await snapshot()),
   })
 
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('abc def ghi'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(500)
+  await page.evaluate(() => {
+    const view = window.__tokenSpikeView
+    let start = null
+    view.state.doc.descendants((node, pos) => {
+      if (start === null && node.isText && node.text?.includes('abc')) start = pos + node.text.indexOf('abc')
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, start + 3)))
+    view.focus()
+  })
+  await page.evaluate(() => navigator.clipboard.writeText('# Paste\n\npara **bold**\n\n- one\n- two'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(500)
+  results.push({ id: 'paste-replaces-inline-selection-with-markdown', headings: await count('h1'), listItems: await count('.token-spike-list-item'), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('abc def ghi'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(700)
+  await editor().click()
+  await page.keyboard.press(`${modKey}+A`)
+  await page.evaluate(() => navigator.clipboard.writeText('# Paste\n\npara **bold**\n\n- one\n- two'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(500)
+  results.push({ id: 'paste-replaces-whole-document-selection', headings: await count('h1'), listItems: await count('.token-spike-list-item'), ...(await snapshot()) })
+
   await page.evaluate(() => {
     const view = window.__tokenSpikeView
     const Selection = view.state.selection.constructor
@@ -1014,7 +1045,19 @@ try {
     links: 1,
     definitions: 1,
   })
-  console.log(`token transaction matrix: ${results.length} snapshots, 7 paste assertions pass`)
+  assertSnapshot('paste-replaces-inline-selection-with-markdown', {
+    serialized: '# Paste\n\npara **bold**\n\n- one\n- two def ghi',
+    headings: 1,
+    listItems: 2,
+    strong: 1,
+  })
+  assertSnapshot('paste-replaces-whole-document-selection', {
+    serialized: '# Paste\n\npara **bold**\n\n- one\n- two',
+    headings: 1,
+    listItems: 2,
+    strong: 1,
+  })
+  console.log(`token transaction matrix: ${results.length} snapshots, 9 paste assertions pass`)
 
   writeFileSync('../evidence/token-transaction-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))

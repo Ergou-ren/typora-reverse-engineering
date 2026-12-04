@@ -70,6 +70,39 @@ async function collapseCaretAtPosition(position) {
   }, position)
 }
 
+async function selectFromAfterTextToDocumentEnd(text) {
+  await page.evaluate((targetText) => {
+    const view = window.__markdownHybridView
+    let start = null
+    view.state.doc.descendants((node, pos) => {
+      if (start === null && node.isText && node.text?.includes(targetText)) start = pos + node.text.indexOf(targetText) + targetText.length
+      return true
+    })
+    if (start === null) throw new Error(`selection start text not found: ${targetText}`)
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, view.state.doc.content.size - 1)))
+    view.focus()
+  }, text)
+}
+
+async function selectFromAfterTextThroughText(startText, endText, endCharacters = endText.length) {
+  await page.evaluate(([startTarget, endTarget, endLength]) => {
+    const view = window.__markdownHybridView
+    let start = null
+    let end = null
+    view.state.doc.descendants((node, pos) => {
+      if (!node.isText) return true
+      if (start === null && node.text?.includes(startTarget)) start = pos + node.text.indexOf(startTarget) + startTarget.length
+      if (end === null && node.text?.includes(endTarget)) end = pos + node.text.indexOf(endTarget) + endLength
+      return true
+    })
+    if (start === null || end === null) throw new Error(`selection text not found: ${startTarget}/${endTarget}`)
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, end)))
+    view.focus()
+  }, [startText, endText, endCharacters])
+}
+
 async function selectWholeDocumentContent() {
   await page.evaluate(() => {
     const view = window.__markdownHybridView
@@ -375,7 +408,7 @@ try {
   await hybridEditor().locator('.token-spike-table-row').nth(1).locator('.token-spike-table-cell').nth(1).click()
   await page.keyboard.press('End')
   await pasteClipboard(largeMarkdownPaste)
-  await record('paste-markdown-containing-table-into-cell-keeps-first-line', (state) => state.source === '| a | b |\n| - | - |\n| c | d# Title |', await hybridState())
+  await record('paste-markdown-containing-table-into-cell-preserves-all-lines', (state) => state.source === '| a | b |\n| - | - |\n| c | d# Title<br/><br/>para **bold** [x](u)<br/><br/>- one<br/>- two<br/><br/>> quote<br/><br/>\\| a \\| b \\|<br/>\\| - \\| - \\|<br/>\\| c \\| d \\|<br/><br/>```js<br/>code<br/>``` |', await hybridState())
 
   const expectedFencePaste = '````js\nabc# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n| a | b |\n| - | - |\n| c | d |\n\n```js\ncode\n```\n\n````\n'
   await loadFixture('paste-large-code.md', '```js\nabc\n```\n')
@@ -478,6 +511,104 @@ try {
   await page.keyboard.press(`${modKey}+Z`)
   await page.waitForTimeout(250)
   await record('paste-markdown-table-is-one-undo-unit', (state) => state.source === '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |', await hybridState())
+
+  await loadFixture('paste-table-mismatched-separator.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await clickTableCell(1, 0)
+  await pasteClipboard('| x | y |\n| - |\n| u | v |')
+  await record('paste-table-mismatched-separator-distributes-first-row', (state) => state.source === '| aa | bb |\n| - | - |\n| cc x | y |\n| ee | ff |', await hybridState())
+
+  await loadFixture('paste-table-equals-separator.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await clickTableCell(1, 0)
+  await pasteClipboard('| x | y |\n| == | == |\n| u | v |')
+  await record('paste-table-equals-separator-distributes-first-row', (state) => state.source === '| aa | bb |\n| - | - |\n| cc x | y |\n| ee | ff |', await hybridState())
+
+  await loadFixture('paste-table-inconsistent-columns.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await clickTableCell(1, 0)
+  await pasteClipboard('| x | y | z |\n| - | - |\n| u | v |')
+  await record('paste-table-inconsistent-columns-drops-overflow', (state) => state.source === '| aa | bb |\n| - | - |\n| cc x | y |\n| ee | ff |', await hybridState())
+
+  await loadFixture('paste-table-header-separator-only.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await clickTableCell(1, 0)
+  await pasteClipboard('| x | y |\n| - | - |')
+  await record('paste-table-header-separator-only-distributes-header', (state) => state.source === '| aa | bb |\n| - | - |\n| cc x | y |\n| ee | ff |', await hybridState())
+
+  await loadFixture('paste-table-like-without-leading-pipes.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await clickTableCell(1, 0)
+  await pasteClipboard('x | y\n- | -\nu | v')
+  await record('paste-table-like-without-leading-pipes-preserves-lines-literally', (state) => state.source === '| aa | bb |\n| - | - |\n| ccx \\| y<br/>- \\| -<br/>u \\| v | dd |\n| ee | ff |', await hybridState())
+
+  await loadFixture('paste-table-then-paragraph.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await clickTableCell(1, 0)
+  await pasteClipboard('| x | y |\n| - | - |\n| u | v |\n\nafter para')
+  await record('paste-table-then-paragraph-does-not-truncate-markdown', (state) => state.source === '| aa | bb |\n| - | - |\n| cc\\| x \\| y \\|<br/>\\| - \\| - \\|<br/>\\| u \\| v \\|<br/><br/>after para | dd |\n| ee | ff |', await hybridState())
+
+  const complexSelectionPaste = '# Paste\n\npara **bold**\n\n- one\n- two'
+  const pastedComplexCaret = '# Paste\n\npara **bold**\n\n- one\n- twoZ'
+  const recordComplexSelectionPaste = async (id, initial, setupSelection, expectedCaret) => {
+    await loadFixture(`paste-${id}-caret.md`, initial)
+    await setupSelection()
+    await pasteClipboard(complexSelectionPaste)
+    await page.keyboard.type('Z', { delay: 35 })
+    await page.waitForTimeout(250)
+    await record(`paste-${id}-caret`, (state) => state.source === expectedCaret, await hybridState())
+    await loadFixture(`paste-${id}-undo.md`, initial)
+    await page.waitForTimeout(100)
+    await setupSelection()
+    await pasteClipboard(complexSelectionPaste)
+    await page.keyboard.press(`${modKey}+Z`)
+    await page.waitForTimeout(250)
+    await record(`paste-${id}-single-undo`, (state) => state.source === initial, await hybridState())
+  }
+
+  await recordComplexSelectionPaste(
+    'inline-selection',
+    'abc def ghi',
+    async () => selectTextSpan('abc', 'abc'),
+    `${pastedComplexCaret} def ghi`,
+  )
+  await recordComplexSelectionPaste(
+    'cross-paragraph-selection',
+    'abc\n\ndef\n\nghi\n',
+    async () => selectFromAfterTextToDocumentEnd('abc'),
+    `abc${pastedComplexCaret}\n`,
+  )
+  await recordComplexSelectionPaste(
+    'cross-raw-block-selection',
+    '- item\n\n> quote\n\n```js\ncode\n```\n\n$$\nx\n$$\nafter\n',
+    async () => selectFromAfterTextToDocumentEnd('item'),
+    '- item\n\n- # Paste\n\n  para **bold**\n\n  - one\n  - twoZ\n',
+  )
+  await recordComplexSelectionPaste(
+    'cross-yaml-boundary-selection',
+    '---\ntitle: b\n---\n\n- item\n\n```js\ncode\n```\nafter\n',
+    async () => selectFromAfterTextToDocumentEnd('b'),
+    `---\ntitle: b${pastedComplexCaret}\n---\n`,
+  )
+  const selectionTable = 'before\n\n| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n\nafter\n'
+  await recordComplexSelectionPaste(
+    'table-cell-selection',
+    selectionTable,
+    async () => selectTextSpan('cc', 'cc'),
+    'before\n\n| aa | bb |\n| - | - |\n| # Paste<br/><br/>para **bold**<br/><br/>- one<br/>- twoZ | dd |\n| ee | ff |\n\nafter\n',
+  )
+  await recordComplexSelectionPaste(
+    'cross-table-cell-selection',
+    selectionTable,
+    async () => selectFromAfterTextThroughText('cc', 'dd', 1),
+    'before\n\n| aa | bb |\n| - | - |\n| cc# Paste<br/><br/>para **bold**<br/><br/>- one<br/>- twoZ | d |\n| ee | ff |\n\nafter\n',
+  )
+  await recordComplexSelectionPaste(
+    'cross-table-boundary-selection',
+    selectionTable,
+    async () => selectFromAfterTextToDocumentEnd('cc'),
+    'before\n\n| aa | bb |\n| - | - |\n| cc# Paste<br/><br/>para **bold**<br/><br/>- one<br/>- twoZ |  |\n|  |  |\n',
+  )
+  await recordComplexSelectionPaste(
+    'whole-document-selection',
+    'abc\n\ndef\n\nghi\n',
+    selectWholeDocumentContent,
+    `${pastedComplexCaret}\n`,
+  )
 
   await loadFixture('paste-large-caret.md', 'abc')
   await clickHybridEnd()

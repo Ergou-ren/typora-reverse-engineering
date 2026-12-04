@@ -1,0 +1,86 @@
+{
+  "inline-selection-caret": {
+    "initial": "abc def ghi",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "selectionAction": "inline-selection",
+    "mode": "caret",
+    "source": "# Paste\n\npara **bold**\n\n- one\n- twoZ def ghi"
+  },
+  "inline-selection-undo": {
+    "initial": "abc def ghi",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "selectionAction": "inline-selection",
+    "mode": "undo",
+    "source": "abc def ghi"
+  },
+  "cross-paragraph-selection-caret": {
+    "initial": "abc\n\ndef\n\nghi\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "selectionAction": "cross-paragraph-selection",
+    "mode": "caret",
+    "source": "abc# Paste\n\npara **bold**\n\n- one\n- twoZ\n"
+  },
+  "cross-paragraph-selection-undo": {
+    "initial": "abc\n\ndef\n\nghi\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "selectionAction": "cross-paragraph-selection",
+    "mode": "undo",
+    "source": "abc\n\ndef\n\nghi\n"
+  },
+  "cross-raw-boundary-selection-caret": {
+    "initial": "- item\n\n> quote\n\n```js\ncode\n```\n\n$$\nx\n$$\n\n---\na: b\n---\nafter\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "selectionAction": "cross-raw-boundary-selection",
+    "mode": "caret",
+    "source": "- item\n\n- # Paste\n\n  para **bold**\n\n  - one\n  - twoZ\n"
+  },
+  "cross-raw-boundary-selection-undo": {
+    "initial": "- item\n\n> quote\n\n```js\ncode\n```\n\n$$\nx\n$$\n\n---\na: b\n---\nafter\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "selectionAction": "cross-raw-boundary-selection",
+    "mode": "undo",
+    "source": "- item\n\n> quote\n\n```js\ncode\n```\n\n$$\nx\n$$\n\n---\na: b\n---\nafter\n"
+  },
+  "table-cell-selection-caret": {
+    "initial": "before\n\n| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n\nafter\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "selectionAction": "table-cell-selection",
+    "mode": "caret",
+    "source": "before\n\n| aa | bb |\n| - | - |\n| # Paste<br/><br/>para **bold**<br/><br/>- one<br/>- twoZ | dd |\n| ee | ff |\n\nafter\n"
+  },
+  "table-cell-selection-undo": {
+    "initial": "before\n\n| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n\nafter\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "selectionAction": "table-cell-selection",
+    "mode": "undo",
+    "source": "before\n\n| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n\nafter\n"
+  },
+  "cross-table-boundary-selection-caret": {
+    "initial": "before\n\n| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n\nafter\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "selectionAction": "cross-table-boundary-selection",
+    "mode": "caret",
+    "source": "before\n\n| aa | bb |\n| - | - |\n| cc# Paste<br/><br/>para **bold**<br/><br/>- one<br/>- twoZ |      |\n|                                                            |      |\n\n"
+  },
+  "cross-table-boundary-selection-undo": {
+    "initial": "before\n\n| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n\nafter\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "selectionAction": "cross-table-boundary-selection",
+    "mode": "undo",
+    "source": "before\n\n| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n\nafter\n"
+  },
+  "whole-document-selection-caret": {
+    "initial": "abc\n\ndef\n\nghi\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "selectionAction": "whole-document-selection",
+    "mode": "caret",
+    "source": "# Paste\n\npara **bold**\n\n- one\n- twoZ\n"
+  },
+  "whole-document-selection-undo": {
+    "initial": "abc\n\ndef\n\nghi\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "selectionAction": "whole-document-selection",
+    "mode": "undo",
+    "source": "abc\n\ndef\n\nghi\n"
+  }
+}
