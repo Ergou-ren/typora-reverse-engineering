@@ -349,3 +349,12 @@ Up/down use deterministic hit-testing from the current caret x coordinate to the
 Hidden construct boundaries use caret-dependent reprojection. While the caret is inside a construct, delimiters become visible and arrow indexes step across the expanded projection. When the caret leaves the construct, delimiters hide and the visual index can compress backward even though canonical movement progressed; this is intentional visual reflow, not hidden-interior selection. Machine evidence pins exact strong/link/code sequences so regressions are visible. Movement cancels active IME composition without canonical mutation, breaks typing coalescing, and never creates an undo transaction.
 
 Remaining keyboard gaps include word/option movement and deletion, persistent vertical goal column, wrapped-line Home/End parity, selection-page movement, full macOS command matrix, services, and complete platform navigation semantics.
+
+
+## Phase 45 ordinary insertText replacement-range contract
+
+When no composition is active, `insertText(_:replacementRange:)` interprets `NSNotFound` as the current selection and a valid document-storage visual UTF-16 range as the exact replacement target. Invalid or out-of-range values are no-ops. Explicit ranges finalize any pending typing unit before editing; they may start a new ordinary typing unit only after the explicit edit completes.
+
+Explicit ranges use the same visual-to-canonical hidden-ownership path as selection editing. Cross-hidden partial constructs fail closed with no canonical mutation, no undo transaction, and no success notification. Successful replacement remains exactly one Rust inverse/native undo transaction with selection snapshot metadata. Active compositions continue to use the separate virtual marked-text contract.
+
+Machine evidence covers ASCII word replacement, emoji replacement, cross-hidden and invalid rejection, explicit-range typing-boundary behavior, and byte-exact undo/redo. Remaining text-system gaps include reconversion, composition-internal caret modeling, candidate typography, real input-method complex replacement streams, services, and full protocol certification.

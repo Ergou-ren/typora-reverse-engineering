@@ -546,7 +546,16 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
                 recordCoreTransaction(inverse,action:"ime-commit",undoSelection:preSelection,redoSelection:postSelection)
             } catch { probeEvents.append("custom-commit-rejected:\(error)") }
         } else {
-            editVisualRange(selectedVisualRange(),replacement:text)
+            let targetRange = replacementRange.location == NSNotFound ? selectedVisualRange() : replacementRange
+            guard targetRange.location >= 0,targetRange.length >= 0,NSMaxRange(targetRange) <= storage.length else {
+                probeEvents.append("custom-insert-rejected-invalid-replacement-range \(replacementRange.location),\(replacementRange.length)")
+                return
+            }
+            if replacementRange.location != NSNotFound {
+                probeEvents.append("custom-insert-explicit-range \(targetRange.location),\(targetRange.length)")
+                finalizePendingTypingInsertion()
+            }
+            _ = editVisualRange(targetRange,replacement:text)
         }
     }
     func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {

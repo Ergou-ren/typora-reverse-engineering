@@ -3,15 +3,15 @@ external-role=AXTextArea
 external-chars=Optional(67)
 external-value-length=67
 external-crosshidden-setrange-error=0(AXError(rawValue: 0))
-external-crosshidden-selrange=Optional(<AXValue 0xca4c100f0> {value = location:30 length:3 type = kAXValueCFRangeType})
+external-crosshidden-selrange=Optional(<AXValue 0x846c100f0> {value = location:30 length:3 type = kAXValueCFRangeType})
 external-crosshidden-seltext= bo
 external-crosshidden-settext-error=0(AXError(rawValue: 0))
 external-crosshidden-value-length=67
 external-crosshidden-value-has-bold=true
 external-invalid-setrange-error=0(AXError(rawValue: 0))
-external-invalid-selrange=Optional(<AXValue 0xca4c100f0> {value = location:30 length:3 type = kAXValueCFRangeType})
+external-invalid-selrange=Optional(<AXValue 0x846c100f0> {value = location:30 length:3 type = kAXValueCFRangeType})
 external-invalid-seltext= bo
-external-invalid-final-selrange=Optional(<AXValue 0xca4c10180> {value = location:30 length:3 type = kAXValueCFRangeType})
+external-invalid-final-selrange=Optional(<AXValue 0x846c10180> {value = location:30 length:3 type = kAXValueCFRangeType})
 external-invalid-final-value-length=67
 
 # Direct surface observation

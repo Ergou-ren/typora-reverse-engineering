@@ -777,7 +777,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         surface.probeClearPasteboard()
         writeCustomLine("undo-architecture \(surface.probeUndoEvidence())",path:path)
         surface.probeSetCaret(surface.probeVisualUTF16Length())
-        surface.insertText("U",replacementRange:surface.selectedRange())
+        surface.insertText("U",replacementRange:NSRange(location:NSNotFound,length:0))
         writeCustomState("undo-native-insert",surface:surface,path:path)
         invokeNativeUndoKey(redo:false)
         writeCustomState("undo-native-insert-undo",surface:surface,path:path)
@@ -822,7 +822,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         invokeNativeUndoKey(redo:false)
 
         surface.probeSetCaret(surface.probeVisualUTF16Length())
-        surface.setMarkedText("zh",selectedRange:surface.selectedRange(),replacementRange:surface.selectedRange())
+        surface.setMarkedText("zh",selectedRange:surface.selectedRange(),replacementRange:NSRange(location:NSNotFound,length:0))
         surface.insertText("中",replacementRange:surface.markedRange())
         writeCustomState("undo-native-ime-commit",surface:surface,path:path)
         invokeNativeUndoKey(redo:false)
@@ -835,7 +835,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             guard let boldStart = utf16Location(of:"bold"), let boldEnd = utf16Location(of:"bold",upperBound:true) else { continue }
             surface.probeSetCaret(boundary == "start" ? boldStart : boldEnd)
             writeCustomState("strong-\(boundary)-boundary-caret",surface:surface,path:path)
-            surface.setMarkedText("z",selectedRange:surface.selectedRange(),replacementRange:surface.selectedRange())
+            surface.setMarkedText("z",selectedRange:surface.selectedRange(),replacementRange:NSRange(location:NSNotFound,length:0))
             writeCustomState("strong-\(boundary)-boundary-marked",surface:surface,path:path)
             surface.insertText("中",replacementRange:surface.markedRange())
             writeCustomState("strong-\(boundary)-boundary-commit",surface:surface,path:path)
@@ -843,7 +843,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             surface.probeSetCaret(0)
         }
         surface.probeSetCaret(53)
-        surface.insertText("X",replacementRange:surface.selectedRange())
+        surface.insertText("X",replacementRange:NSRange(location:NSNotFound,length:0))
         writeCustomState("insert",surface:surface,path:path)
         surface.undo()
         writeCustomState("undo",surface:surface,path:path)
@@ -856,16 +856,16 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             surface.probeSetCaret(loc)
         }
         writeCustomState("inside-strong",surface:surface,path:path)
-        surface.setMarkedText("z",selectedRange:surface.selectedRange(),replacementRange:surface.selectedRange())
+        surface.setMarkedText("z",selectedRange:surface.selectedRange(),replacementRange:NSRange(location:NSNotFound,length:0))
         surface.setMarkedText("zh",selectedRange:surface.selectedRange(),replacementRange:surface.markedRange())
         writeCustomState("marked",surface:surface,path:path)
         surface.insertText("中",replacementRange:surface.markedRange())
         writeCustomState("commit",surface:surface,path:path)
-        surface.setMarkedText("x",selectedRange:surface.selectedRange(),replacementRange:surface.selectedRange())
+        surface.setMarkedText("x",selectedRange:surface.selectedRange(),replacementRange:NSRange(location:NSNotFound,length:0))
         surface.setMarkedText("",selectedRange:surface.selectedRange(),replacementRange:surface.markedRange())
-        surface.insertText("1",replacementRange:surface.selectedRange())
+        surface.insertText("1",replacementRange:NSRange(location:NSNotFound,length:0))
         writeCustomState("cancel-post-input",surface:surface,path:path)
-        surface.setMarkedText("x",selectedRange:surface.selectedRange(),replacementRange:surface.selectedRange())
+        surface.setMarkedText("x",selectedRange:surface.selectedRange(),replacementRange:NSRange(location:NSNotFound,length:0))
         surface.insertText("中",replacementRange:NSRange(location:0,length:1))
         writeCustomState("unsupported-replacement-reject",surface:surface,path:path)
 
@@ -912,7 +912,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             let emojiEnd = visual.utf16.distance(from:visual.utf16.startIndex,to:emoji.upperBound)
             surface.probeSetCaret(emojiEnd)
             writeCustomState("emoji-adjacent-caret",surface:surface,path:path)
-            surface.setMarkedText("z",selectedRange:surface.selectedRange(),replacementRange:surface.selectedRange())
+            surface.setMarkedText("z",selectedRange:surface.selectedRange(),replacementRange:NSRange(location:NSNotFound,length:0))
             surface.setMarkedText("zh",selectedRange:surface.selectedRange(),replacementRange:surface.markedRange())
             writeCustomState("emoji-adjacent-marked",surface:surface,path:path)
             surface.insertText("中",replacementRange:surface.markedRange())
@@ -942,7 +942,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         surface.probeSetCaret(surface.probeVisualUTF16Length())
         surface.probePaste("e\u{301}")
         writeCustomState("paste-combining",surface:surface,path:path)
-        surface.setMarkedText("z",selectedRange:surface.selectedRange(),replacementRange:surface.selectedRange())
+        surface.setMarkedText("z",selectedRange:surface.selectedRange(),replacementRange:NSRange(location:NSNotFound,length:0))
         surface.setMarkedText("zh",selectedRange:surface.selectedRange(),replacementRange:surface.markedRange())
         writeCustomState("combining-adjacent-marked",surface:surface,path:path)
         surface.insertText("中",replacementRange:surface.markedRange())
@@ -977,7 +977,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             writeCustomLine("scroll-middle-selection-screenshot=/tmp/custom-scrolled-selection.png",path:path)
         }
         surface.probeViewportMouseDown(x:24,y:24)
-        surface.setMarkedText("z",selectedRange:surface.selectedRange(),replacementRange:surface.selectedRange())
+        surface.setMarkedText("z",selectedRange:surface.selectedRange(),replacementRange:NSRange(location:NSNotFound,length:0))
         writeCustomState("scroll-middle-marked",surface:surface,path:path)
         surface.insertText("中",replacementRange:surface.markedRange())
         writeCustomState("scroll-middle-ime-commit",surface:surface,path:path)
@@ -1034,7 +1034,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         resetScenario("isolated-undo-redo-byte-exact")
         let undoBaseline = surface.probeState().canonical
         surface.probeSetCaret(surface.probeVisualUTF16Length())
-        surface.insertText("U",replacementRange:surface.selectedRange())
+        surface.insertText("U",replacementRange:NSRange(location:NSNotFound,length:0))
         let inserted = surface.probeState().canonical
         surface.undo()
         assertProbe(surface.probeState().canonical == undoBaseline,"ordinary-insert-undo-byte-exact")
@@ -1044,7 +1044,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         let typingBaseline = surface.probeState().canonical
         let typingBaselineCaret = surface.probeVisualUTF16Length()
         surface.probeSetCaret(typingBaselineCaret)
-        for character in ["a","b","c"] { surface.insertText(character,replacementRange:surface.selectedRange()) }
+        for character in ["a","b","c"] { surface.insertText(character,replacementRange:NSRange(location:NSNotFound,length:0)) }
         let typedABC = surface.probeState().canonical
         surface.undo()
         assertProbe(surface.probeState().canonical == typingBaseline,"typing-abc-single-undo-byte-exact")
@@ -1057,8 +1057,8 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         let unicodeBaseline = surface.probeState().canonical
         let unicodeBaselineCaret = surface.probeVisualUTF16Length()
         surface.probeSetCaret(unicodeBaselineCaret)
-        surface.insertText("中",replacementRange:surface.selectedRange())
-        surface.insertText("😄",replacementRange:surface.selectedRange())
+        surface.insertText("中",replacementRange:NSRange(location:NSNotFound,length:0))
+        surface.insertText("😄",replacementRange:NSRange(location:NSNotFound,length:0))
         let typedUnicode = surface.probeState().canonical
         surface.undo()
         assertProbe(surface.probeState().canonical == unicodeBaseline,"typing-unicode-single-undo-byte-exact")
@@ -1069,9 +1069,9 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
 
         resetScenario("isolated-typing-boundaries")
         surface.probeSetCaret(surface.probeVisualUTF16Length())
-        surface.insertText("x",replacementRange:surface.selectedRange())
-        surface.insertText(" ",replacementRange:surface.selectedRange())
-        surface.insertText("y",replacementRange:surface.selectedRange())
+        surface.insertText("x",replacementRange:NSRange(location:NSNotFound,length:0))
+        surface.insertText(" ",replacementRange:NSRange(location:NSNotFound,length:0))
+        surface.insertText("y",replacementRange:NSRange(location:NSNotFound,length:0))
         surface.undo()
         assertProbe(surface.probeState().canonical.hasSuffix("x "),"typing-whitespace-breaks-unit")
         surface.undo()
@@ -1079,10 +1079,10 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
 
         resetScenario("isolated-typing-movement-boundary")
         surface.probeSetCaret(surface.probeVisualUTF16Length())
-        surface.insertText("a",replacementRange:surface.selectedRange())
+        surface.insertText("a",replacementRange:NSRange(location:NSNotFound,length:0))
         surface.probeSetCaret(0)
         surface.probeSetCaret(surface.probeVisualUTF16Length())
-        surface.insertText("b",replacementRange:surface.selectedRange())
+        surface.insertText("b",replacementRange:NSRange(location:NSNotFound,length:0))
         surface.undo()
         assertProbe(surface.probeState().canonical.hasSuffix("a"),"typing-movement-breaks-coalescing")
         resetScenario("isolated-menu-empty-history")
@@ -1093,8 +1093,8 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
 
         resetScenario("isolated-menu-typing-undo-redo")
         surface.probeSetCaret(surface.probeVisualUTF16Length())
-        surface.insertText("m",replacementRange:surface.selectedRange())
-        surface.insertText("n",replacementRange:surface.selectedRange())
+        surface.insertText("m",replacementRange:NSRange(location:NSNotFound,length:0))
+        surface.insertText("n",replacementRange:NSRange(location:NSNotFound,length:0))
         let menuTyped = surface.probeState().canonical
         assertProbe(invokeMenuUndoRedo(redo:false,label:"typing-undo"),"menu-typing-undo-delivered")
         assertProbe(surface.probeState().canonical == spikeInitialDocument,"menu-typing-undo-byte-exact")
@@ -1103,9 +1103,9 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
 
         resetScenario("isolated-menu-redo-invalidation")
         surface.probeSetCaret(surface.probeVisualUTF16Length())
-        surface.insertText("a",replacementRange:surface.selectedRange())
+        surface.insertText("a",replacementRange:NSRange(location:NSNotFound,length:0))
         surface.undo()
-        surface.insertText("b",replacementRange:surface.selectedRange())
+        surface.insertText("b",replacementRange:NSRange(location:NSNotFound,length:0))
         let invalidationState = surface.probeState().canonical
         assertProbe(!(surface.undoManager?.canRedo ?? false),"typing-after-undo-clears-redo-enablement")
         assertProbe(!invokeMenuUndoRedo(redo:true,label:"invalidated-redo"),"menu-invalidated-redo-disabled-noop")
@@ -1137,8 +1137,8 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
 
         resetScenario("isolated-direct-manager-undo")
         surface.probeSetCaret(surface.probeVisualUTF16Length())
-        surface.insertText("a",replacementRange:surface.selectedRange())
-        surface.insertText("b",replacementRange:surface.selectedRange())
+        surface.insertText("a",replacementRange:NSRange(location:NSNotFound,length:0))
+        surface.insertText("b",replacementRange:NSRange(location:NSNotFound,length:0))
         let directTyped = surface.probeState().canonical
         surface.undoManager?.undo()
         assertProbe(surface.probeState().canonical == spikeInitialDocument,"direct-manager-undo-flushes-typing")
@@ -1147,7 +1147,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
 
         resetScenario("isolated-paste-not-coalesced")
         surface.probeSetCaret(surface.probeVisualUTF16Length())
-        surface.insertText("a",replacementRange:surface.selectedRange())
+        surface.insertText("a",replacementRange:NSRange(location:NSNotFound,length:0))
         surface.probeSetPlainPasteboard("b")
         surface.paste(nil)
         surface.undo()
@@ -1156,7 +1156,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         resetScenario("isolated-undo-caret-ordinary-insert")
         let ordinaryBaselineCaret = surface.probeVisualUTF16Length()
         surface.probeSetCaret(ordinaryBaselineCaret)
-        surface.insertText("X",replacementRange:surface.selectedRange())
+        surface.insertText("X",replacementRange:NSRange(location:NSNotFound,length:0))
         surface.undo()
         assertProbe(surface.probeState().anchor == ordinaryBaselineCaret,"ordinary-insert-undo-pre-caret")
         surface.redo()
@@ -1232,10 +1232,10 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
 
         resetScenario("isolated-arrow-movement-breaks-typing")
         surface.probeSetCaret(surface.probeVisualUTF16Length())
-        surface.insertText("a",replacementRange:surface.selectedRange())
+        surface.insertText("a",replacementRange:NSRange(location:NSNotFound,length:0))
         invokeArrowKey(left:true)
         invokeArrowKey(left:false)
-        surface.insertText("b",replacementRange:surface.selectedRange())
+        surface.insertText("b",replacementRange:NSRange(location:NSNotFound,length:0))
         surface.undo()
         assertProbe(surface.probeState().canonical.hasSuffix("a"),"arrow-movement-breaks-typing-unit")
 
@@ -1317,6 +1317,40 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         surface.setMarkedText("n",selectedRange:surface.selectedRange(),replacementRange:NSRange(location:NSNotFound,length:0))
         invokeArrowKey(left:true)
         assertProbe(surface.probeState().marked.isEmpty,"keyboard-movement-cancels-ime-composition")
+
+        resetScenario("isolated-inserttext-explicit-ascii")
+        surface.insertText("X",replacementRange:NSRange(location:9,length:9))
+        let explicitASCII = surface.probeState().canonical
+        assertProbe(explicitASCII.contains("X text."),"inserttext-explicit-ascii-replaced")
+        surface.undo()
+        assertProbe(surface.probeState().canonical == spikeInitialDocument,"inserttext-explicit-ascii-undo")
+        surface.redo()
+        assertProbe(surface.probeState().canonical == explicitASCII,"inserttext-explicit-ascii-redo")
+
+        resetScenario("isolated-inserttext-explicit-unicode")
+        surface.insertText("好",replacementRange:NSRange(location:60,length:2))
+        let explicitUnicode = surface.probeState().canonical
+        assertProbe(explicitUnicode.contains("中文 好 text"),"inserttext-explicit-unicode-replaced")
+        surface.undo()
+        assertProbe(surface.probeState().canonical == spikeInitialDocument,"inserttext-explicit-unicode-undo")
+        surface.redo()
+        assertProbe(surface.probeState().canonical == explicitUnicode,"inserttext-explicit-unicode-redo")
+
+        resetScenario("isolated-inserttext-explicit-rejections")
+        let rejectionBaseline = surface.probeState().canonical
+        let rejectionCount = surface.probeState().transactions
+        surface.insertText("X",replacementRange:NSRange(location:30,length:3))
+        assertProbe(surface.probeState().canonical == rejectionBaseline && surface.probeState().transactions == rejectionCount,"inserttext-cross-hidden-rejected")
+        surface.insertText("X",replacementRange:NSRange(location:999,length:2))
+        assertProbe(surface.probeState().canonical == rejectionBaseline && surface.probeState().transactions == rejectionCount,"inserttext-invalid-range-noop")
+
+        assertProbe(surface.probeReset(source:"ab"),"inserttext-coalescing-fixture-reset")
+        writeCustomLine("SCENARIO isolated-inserttext-explicit-breaks-typing",path:path)
+        surface.probeSetCaret(2)
+        surface.insertText("x",replacementRange:NSRange(location:NSNotFound,length:0))
+        surface.insertText("y",replacementRange:NSRange(location:2,length:0))
+        surface.undo()
+        assertProbe(surface.probeState().canonical == "abx","inserttext-explicit-breaks-prior-typing")
 
         resetScenario("isolated-accessibility-hidden-contract")
         let accessibilityValue = (surface.accessibilityValue() as? String) ?? ""
