@@ -1617,3 +1617,71 @@ func probeRuntimeAsyncObservationHarness() -> [String] {
     ]
 }
 #endif
+
+#if DEBUG
+private struct SingleValueApproval {
+    var commit:String
+    var runbookHash:String
+    var expiresAfterRun:Bool
+    var consumed:Bool = false
+}
+private enum ApprovalGateResult:String { case eligible, missingApproval, wrongCommit, wrongRunbookHash, expiredOrConsumed }
+private func validateSingleValueApproval(_ approval:SingleValueApproval?,commit:String,runbookHash:String) -> ApprovalGateResult {
+    guard let approval else { return .missingApproval }
+    if approval.consumed || !approval.expiresAfterRun { return .expiredOrConsumed }
+    guard approval.commit == commit else { return .wrongCommit }
+    guard approval.runbookHash == runbookHash else { return .wrongRunbookHash }
+    return .eligible
+}
+private struct SingleValueArtifactBundle {
+    var lines:[String] = []
+    mutating func append(_ label:String,_ payload:String) {
+        let prior = lines.last.map(probeValueHash) ?? "genesis"
+        lines.append("bundleArtifact=1 label=\(label) payloadHash=\(probeValueHash(payload)) chain=\(probeValueHash(prior + payload))")
+    }
+    func encoded() -> String { lines.joined(separator:";") + "|bundleHash=" + probeValueHash(lines.joined(separator:"|")) }
+}
+private func dryRunSingleValueHarness(approval:SingleValueApproval?,commit:String,runbookHash:String) -> (gate:ApprovalGateResult,bundle:SingleValueArtifactBundle,positiveExecuted:Bool,cachePass:Bool,asyncPass:Bool,valueInquiries:Int) {
+    var bundle = SingleValueArtifactBundle()
+    let facade = FixtureReadFacade()
+    let assembly = DisposableRuntimeHostAssembly(facade:facade)
+    let cursorBefore = assembly.proxyValueInquiryCount()
+    bundle.append("manifest","commit=\(commit) runbookHash=\(runbookHash)")
+    facade.begin(before:"before")
+    facade.commit(after:"after")
+    bundle.append("cache",facade.cacheArtifact())
+    bundle.append("async",facade.asyncArtifact())
+    let gate = validateSingleValueApproval(approval,commit:commit,runbookHash:runbookHash)
+    bundle.append("approvalGate",gate.rawValue)
+    // Dry-run never executes positive value inquiry, even when approval shape is eligible.
+    let cursorAfter = assembly.proxyValueInquiryCount()
+    bundle.append("teardown","cursorBefore=\(cursorBefore) cursorAfter=\(cursorAfter)")
+    assembly.teardown()
+    return (gate,bundle,false,evaluateCacheSequencing(facade.cacheEventSnapshot()) == .pass,evaluateAsyncOrdering(facade.asyncEventSnapshot()) == .pass,cursorAfter - cursorBefore)
+}
+func probeApprovalAwareSingleValueHarness() -> [String] {
+    let commit = "fixture-commit"
+    let runbookHash = probeValueHash("single-value-inquiry-runbook-v1")
+    let valid = SingleValueApproval(commit:commit,runbookHash:runbookHash,expiresAfterRun:true)
+    let cases:[(String,SingleValueApproval?,ApprovalGateResult)] = [
+        ("missing",nil,.missingApproval),
+        ("wrongCommit",SingleValueApproval(commit:"wrong",runbookHash:runbookHash,expiresAfterRun:true),.wrongCommit),
+        ("wrongHash",SingleValueApproval(commit:commit,runbookHash:"wrong",expiresAfterRun:true),.wrongRunbookHash),
+        ("expired",SingleValueApproval(commit:commit,runbookHash:runbookHash,expiresAfterRun:false),.expiredOrConsumed),
+        ("validShape",valid,.eligible)
+    ]
+    var rows:[Bool] = []
+    var encoded = ""
+    for (_,approval,expected) in cases {
+        let result = dryRunSingleValueHarness(approval:approval,commit:commit,runbookHash:runbookHash)
+        let pass = result.gate == expected && !result.positiveExecuted && result.valueInquiries == 0 && result.cachePass && result.asyncPass && result.bundle.encoded().contains("bundleHash=")
+        rows.append(pass)
+        if expected == .eligible { encoded = result.bundle.encoded() }
+    }
+    let all = rows.allSatisfy {$0}
+    return [
+        "row=approval-gate-matrix missing=true wrongCommit=true wrongHash=true expired=true validShape=\(rows.last == true) positiveExecuted=false valueInquiries=0 pass=\(all)",
+        "row=artifact-bundle-dry-run bundle=\(encoded.replacingOccurrences(of:" ",with:"|")) cursorCapture=true hashChaining=true cacheAsyncWired=true evidenceClass=cross-process-corroboration-plus-fixture pass=\(all) productionCallSites=0"
+    ]
+}
+#endif

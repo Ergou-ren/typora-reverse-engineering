@@ -692,3 +692,7 @@ Single-value inquiry runbook/artifact capture design is frozen: `evidence/single
 ## Phase204 update — single-value readiness re-audit
 
 Re-audit verdict: no-go for execution and no actual approval request yet. Audit: `evidence/single-value-inquiry-readiness-reaudit-phase204.md`. Runbook/approval design and fixture corroboration controls exist, but executable artifact capture, approved one-value helper mode, and inquiry-connected cache/async integration are missing. Conditional GO remains suspended.
+
+## Phase205 update — approval-aware harness dry-run
+
+Approval-aware single-value harness skeleton and immutable artifact bundle/hash chaining now exist. Matrix: `evidence/approval-aware-single-value-harness-matrix.md`. Dry-run validates approval failures and cache/async wiring with zero positive inquiries. Positive inquiry remains no-go pending explicit reviewer approval; conditional GO remains suspended.
