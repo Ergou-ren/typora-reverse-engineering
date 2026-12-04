@@ -576,3 +576,7 @@ Prerequisites for a narrowly scoped disposable runtime-facing host/adapter fixtu
 ## Phase176 update — runtime-facing host/adapter object graph fixture
 
 A narrow disposable host/proxy object graph now exists for controlled construction/access. Matrix: `evidence/runtime-host-adapter-object-graph-matrix.md`. Machine evidence shows shim-only proxy references, exactly-one-proxy-child host exposure, unsupported/action fail-closed behavior, direct/unowned violations, and teardown invalidation. No real runtime inquiry loop is connected; conditional GO remains suspended.
+
+## Phase177 update — runtime inquiry probe execution prerequisites audit
+
+Audit verdict: controlled runtime inquiry probe execution is not yet justified. Matrix: `evidence/runtime-inquiry-probe-execution-prerequisites.md`. The object graph and logging schema exist, but entry-point instrumentation, independent runtime trigger provenance, negative controls, thread/reentrancy capture, and caching/invalidation observation are missing; direct fixture API invocation must not be mislabeled as runtime evidence. Conditional GO remains suspended.
