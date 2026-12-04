@@ -73,6 +73,8 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     private var coreTransactionCount = 0
     private var selectionProvenance = "programmatic-probe"
     private var pendingPasteInputProvenance = "unknown-real-input"
+    private var activeStructuralIntentFFILease: UnsafeMutableRawPointer?
+    private var activeStructuralIntentFFIRange: (start: Int, end: Int)?
     private(set) var probeEvents: [String] = []
     var probeLog: ((String) -> Void)?
     var probeOpenPanelPath: String?
@@ -454,6 +456,11 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     }
 
     override func keyDown(with event: NSEvent) {
+        if event.modifierFlags.contains([.command,.option]), event.charactersIgnoringModifiers?.lowercased() == "s" {
+            let result = performKeyboardStructuralIntentEntry()
+            probeEvents.append("custom-structural-keyboard-entry-result \(result)")
+            return
+        }
         let shift = event.modifierFlags.contains(.shift)
         if shift && [123,124,125,126,115,119].contains(event.keyCode) {
             selectionProvenance = "keyboard-shift-selection"
@@ -1222,6 +1229,63 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return rows
     }
 
+    private func releaseActiveStructuralIntentFFILease(reason: String) {
+        if let lease = activeStructuralIntentFFILease {
+            core.releaseShadowIntentLease(lease)
+            probeEvents.append("custom-structural-entry-lease-released reason=\(reason)")
+        }
+        activeStructuralIntentFFILease = nil
+        activeStructuralIntentFFIRange = nil
+    }
+
+    private func acquireStructuralIntentLeaseFromCurrentSelection(entry: Int32, provenance: Int32, label: String) -> String {
+        releaseActiveStructuralIntentFFILease(reason:"rearm")
+        let range = selectedVisualRange()
+        guard range.location != NSNotFound,range.length > 0 else {
+            probeEvents.append("custom-structural-entry-acquire-rejected entry=\(label) reason=collapsed-selection")
+            return "acquire-rejected=collapsed-selection"
+        }
+        guard let start = try? utf8Offset(forUTF16Offset:range.location,in:visualText), let end = try? utf8Offset(forUTF16Offset:NSMaxRange(range),in:visualText) else {
+            probeEvents.append("custom-structural-entry-acquire-rejected entry=\(label) reason=utf8-conversion")
+            return "acquire-rejected=utf8-conversion"
+        }
+        guard let lease = core.acquireShadowIntentLease(visualStart:start,visualEnd:end,caretUTF8Offset:currentCaretCanonical,provenance:provenance,entry:entry) else {
+            probeEvents.append("custom-structural-entry-acquire-rejected entry=\(label) reason=ffi-null")
+            return "acquire-rejected=ffi-null"
+        }
+        activeStructuralIntentFFILease = lease
+        activeStructuralIntentFFIRange = (start,end)
+        probeEvents.append("custom-structural-entry-acquired entry=\(label) visualUTF8=\(start)..\(end)")
+        return "acquired entry=\(label) visualUTF8=\(start)..\(end) visualLen=\(visualText.utf8.count)"
+    }
+
+    private func performKeyboardStructuralIntentEntry() -> String {
+        acquireStructuralIntentLeaseFromCurrentSelection(entry:1,provenance:2,label:"keyboard-one-shot")
+    }
+
+    func probeAccessibilityStructuralIntentEntry() -> String {
+        acquireStructuralIntentLeaseFromCurrentSelection(entry:2,provenance:3,label:"accessibility-action")
+    }
+
+    func probeStructuralEntryLeasePresence() -> String {
+        activeStructuralIntentFFILease == nil ? "lease=none" : "lease=active"
+    }
+
+    func probeConsumeEntryStructuralIntentLease() -> String {
+        guard let lease = activeStructuralIntentFFILease,let range = activeStructuralIntentFFIRange else { return "consume=no-active-lease" }
+        let selected = selectedVisualRange()
+        if selected.location != NSNotFound,
+           let start = try? utf8Offset(forUTF16Offset:selected.location,in:visualText),
+           let end = try? utf8Offset(forUTF16Offset:NSMaxRange(selected),in:visualText),
+           start != range.start || end != range.end {
+            probeEvents.append("custom-structural-entry-consume-rejected reason=selection-moved")
+            return "consume-rejected=selection-moved-no-ffi-consume"
+        }
+        let status = core.consumeShadowIntentLeaseStructuralStatus(lease,visualStart:range.start,visualEnd:range.end)
+        probeEvents.append("custom-structural-entry-consumed status=\(status)")
+        return "consume=\(status)"
+    }
+
     func probeArmStructuralIntent(entry: String) -> String {
         let allowed = ["keyboard-one-shot","accessibility-action","context-menu","command-palette","programmatic-api"]
         guard allowed.contains(entry) else {
@@ -1470,6 +1534,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return "caretRect=\(Int(caret.minX)),\(Int(caret.minY)),\(Int(caret.width)),\(Int(caret.height)) selectionRects=\(rects) markedAt=\(activeUTF16) \(probeViewportEvidence())"
     }
     func installDocumentCore(_ fresh:CoreDocument) {
+        releaseActiveStructuralIntentFFILease(reason:"document-reset")
         core = fresh
         NSPasteboard.general.clearContents()
         surfaceUndoManager.removeAllActions()
@@ -1536,6 +1601,10 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     }
 
     func probeState()->CustomProbeState{CustomProbeState(canonical:core.serialize(),visual:visualText,anchor:anchorUTF16,active:activeUTF16,direction:direction,transactions:coreTransactionCount,marked:markedText)}
+    func probeShadowEnvelopeEvidence()->String{
+        guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
+        return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"
+    }
     func probeProvenanceEvidence()->String{"selection=\(selectionProvenance)"}
     func probeIntentStatusEvidence()->String{
         guard let range=segmentedProbeVisualRange(partial:false) else{return "intent=no-construct"}
@@ -1549,10 +1618,11 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return "provenance=\(p) literal=\(literal) explicit=\(explicit) default=\(unknown) structuralLiteral=\(structuralLiteral) structuralExplicit=\(structuralExplicit)"
     }
     func probeEventsContain(_ needle:String)->Bool{probeEvents.contains{$0.contains(needle)}}
-    func probeKeyDown(keyCode:UInt16,shift:Bool=false,command:Bool=false,characters:String=""){
+    func probeKeyDown(keyCode:UInt16,shift:Bool=false,command:Bool=false,option:Bool=false,characters:String=""){
         var flags:NSEvent.ModifierFlags = []
         if shift { flags.insert(.shift) }
         if command { flags.insert(.command) }
+        if option { flags.insert(.option) }
         if let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:window?.windowNumber ?? 0,context:nil,characters:characters,charactersIgnoringModifiers:characters,isARepeat:false,keyCode:keyCode) {
             keyDown(with:event)
         }
