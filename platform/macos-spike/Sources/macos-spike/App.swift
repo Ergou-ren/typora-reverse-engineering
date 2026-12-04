@@ -2457,6 +2457,12 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("epochOK=true") && row.contains("successMachineVerified=true") && row.contains("partial=false") && row.contains("atomicReject=true") && (!mode.hasPrefix("fail-") && mode != "reject" || row.contains("selectionInvariant=true")) && row.contains("productionCallSites=0"),"controlled-transition-\(rowName)-\(mode)")
         } }
 
+        writeCustomLine("SCENARIO notification-publisher-boundary",path:path)
+        for row in probeNotificationPublisherBoundary() {
+            writeCustomLine("notification-publisher-boundary \(row)",path:path)
+            assertProbe(row.contains("pass=true"),"notification-publisher-boundary")
+        }
+
         writeCustomLine("SCENARIO disposable-accessibility-shim-caller",path:path)
         for row in probeDisposableAccessibilityShimCaller() {
             writeCustomLine("accessibility-shim-caller \(row)",path:path)

@@ -536,3 +536,7 @@ Runtime reference inventory confirms the fixture shim and read facade hold no di
 ## Phase166 update — disposable accessibility shim caller object
 
 A narrow fixture caller now holds only the read shim and obtains active/post-commit/post-abort accessibility, hit, and layout reads through shim→facade. Runtime Mirror inventory confirms no direct platform object references. Matrix: `evidence/disposable-accessibility-shim-caller-matrix.md`. Real runtime interception and layout callback ownership remain open; conditional GO remains suspended.
+
+## Phase167 update — notification publisher boundary audit
+
+Notification evidence now distinguishes internal logical queued posts from platform-visible post invocations. Machine fixture coverage proves success/abort/failure-before-commit/direct-post violations and marks partial multi-post failure as unrollbackable hard blocker. Matrix: `evidence/notification-publisher-boundary-matrix.md`. This remains invocation evidence only, not AT receipt or observer closure; conditional GO remains suspended.

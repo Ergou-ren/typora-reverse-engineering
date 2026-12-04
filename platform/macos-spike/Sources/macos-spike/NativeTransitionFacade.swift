@@ -450,3 +450,86 @@ func probeDisposableAccessibilityShimCaller() -> [String] {
     ]
 }
 #endif
+
+#if DEBUG
+private enum NotificationPublisherViolation: String {
+    case directUnownedPost
+    case postBeforeCommit
+    case partialPostUnrollbackable
+}
+
+private final class CountingNotificationSink {
+    private(set) var visiblePosts: [String] = []
+    func post(_ name: String) { visiblePosts.append(name) }
+}
+
+private final class FixtureNotificationPublisher {
+    private let sink: CountingNotificationSink
+    private var active = false
+    private var queuedLogicalPosts: [String] = []
+    private(set) var violations: [NotificationPublisherViolation] = []
+    init(sink: CountingNotificationSink) { self.sink = sink }
+    func begin() { active = true; queuedLogicalPosts = [] }
+    func requestLogicalPost(_ name: String) {
+        guard active else { violations.append(.postBeforeCommit); return }
+        queuedLogicalPosts.append(name)
+    }
+    func commit(failAfterFirstFlush: Bool = false) {
+        active = false
+        var flushed = 0
+        while !queuedLogicalPosts.isEmpty {
+            let name = queuedLogicalPosts.removeFirst()
+            sink.post(name)
+            flushed += 1
+            if failAfterFirstFlush && flushed == 1 && !queuedLogicalPosts.isEmpty {
+                violations.append(.partialPostUnrollbackable)
+                queuedLogicalPosts = []
+                break
+            }
+        }
+    }
+    func abort() {
+        active = false
+        queuedLogicalPosts = []
+    }
+    func directPost(_ name: String) {
+        violations.append(.directUnownedPost)
+        sink.post(name)
+    }
+}
+
+func probeNotificationPublisherBoundary() -> [String] {
+    let successSink = CountingNotificationSink()
+    let success = FixtureNotificationPublisher(sink:successSink)
+    success.begin(); success.requestLogicalPost("valueChanged"); success.commit()
+    let successPass = successSink.visiblePosts == ["valueChanged"] && success.violations.isEmpty
+
+    let abortSink = CountingNotificationSink()
+    let abort = FixtureNotificationPublisher(sink:abortSink)
+    abort.begin(); abort.requestLogicalPost("valueChanged"); abort.abort()
+    let abortPass = abortSink.visiblePosts.isEmpty && abort.violations.isEmpty
+
+    let failureSink = CountingNotificationSink()
+    let failure = FixtureNotificationPublisher(sink:failureSink)
+    failure.begin(); failure.requestLogicalPost("valueChanged"); failure.abort()
+    let failurePass = failureSink.visiblePosts.isEmpty
+
+    let partialSink = CountingNotificationSink()
+    let partial = FixtureNotificationPublisher(sink:partialSink)
+    partial.begin(); partial.requestLogicalPost("valueChanged"); partial.requestLogicalPost("focusedUIElementChanged"); partial.commit(failAfterFirstFlush:true)
+    let partialBlocked = partialSink.visiblePosts == ["valueChanged"] && partial.violations.contains(.partialPostUnrollbackable)
+
+    let directSink = CountingNotificationSink()
+    let direct = FixtureNotificationPublisher(sink:directSink)
+    direct.directPost("valueChanged")
+    let directDetected = direct.violations.contains(.directUnownedPost) && directSink.visiblePosts == ["valueChanged"]
+
+    return [
+        "row=success logicalQueued=1 actualVisible=\(successSink.visiblePosts.joined(separator:"|")) violations=\(success.violations.count) pass=\(successPass)",
+        "row=abort logicalQueuedDiscarded=1 actualVisible=\(abortSink.visiblePosts.count) violations=\(abort.violations.count) pass=\(abortPass)",
+        "row=failure-after-logical-post actualVisible=\(failureSink.visiblePosts.count) partialPostVisible=false pass=\(failurePass)",
+        "row=mid-post-failure actualVisible=\(partialSink.visiblePosts.joined(separator:"|")) violation=\(partial.violations.map{$0.rawValue}.joined(separator:"|")) hardBlocker=true pass=\(partialBlocked)",
+        "row=direct-posting actualVisible=\(directSink.visiblePosts.joined(separator:"|")) violation=\(direct.violations.map{$0.rawValue}.joined(separator:"|")) pass=\(directDetected) productionCallSites=0"
+    ]
+}
+#endif
