@@ -11,6 +11,10 @@ const cases = {
   strong_pipe: '**a|b** | c\n--- | ---\nx | y\n',
   unmatched_strong_pipe: 'unmatched **a|b\n--- | ---\n',
   escaped_pipe: 'a \\| b | c\n--- | ---\n',
+  escaped_backslash_pipe: 'a \\\\| b | c\n--- | ---\n',
+  multiple_escaped_pipes: 'a \\| b \\| c | d\n--- | ---\nx | y\n',
+  delimiter_escaped_pipe: 'a | b\n--- \\| --- | ---\n',
+  escaped_body_mismatch: 'a | b\n--- | ---\nx \\| y\n',
   rootless_indent: '    a | b\n    --- | ---\n',
 };
 

@@ -546,17 +546,24 @@ fn table_row_scan(text: &str) -> Option<TableRowScan> {
     if leading_spaces > 3 || leading_spaces == bytes.len() {
         return None;
     }
-    let row_text = &text[leading_spaces..];
-    if row_text.contains("\\|") {
-        return None;
-    }
     // GFM row splitting is lexical in this narrow slice: inline constructs do
-    // not mask pipe bytes. Rows with escaped pipes are rejected above because
-    // escape-aware cell ownership is outside the subset.
+    // not mask pipe bytes, but a pipe preceded by an odd run of backslashes is
+    // escaped and therefore is not a cell separator. The backslash bytes remain
+    // canonical source bytes.
     let pipes: Vec<usize> = bytes
         .iter()
         .enumerate()
-        .filter_map(|(index, byte)| (*byte == b'|').then_some(index))
+        .filter_map(|(index, byte)| {
+            if *byte != b'|' {
+                return None;
+            }
+            let backslashes = bytes[..index]
+                .iter()
+                .rev()
+                .take_while(|byte| **byte == b'\\')
+                .count();
+            (backslashes % 2 == 0).then_some(index)
+        })
         .collect();
     if pipes.is_empty() {
         return None;

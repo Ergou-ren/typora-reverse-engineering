@@ -419,3 +419,7 @@ Composition state now preserves the `selectedRange` supplied to `setMarkedText` 
 ## Phase 55 table edit ownership
 
 GFM tables remain source-visible scanner-owned blocks: pipes are block markers but no bytes are hidden and cell text has no inline hidden ownership. Rust and surface evidence now cover cell text edit/undo/redo, delimiter hyphen deletion causing deterministic rescan/dissolution without byte loss, interior pipe deletion excluding the irregular body row conservatively, body-row deletion, and byte-exact inverse restoration. Rendered grid widgets, alignment, cell navigation, uneven-row expansion, escaped-pipe semantics, and TSV paste remain outside scope.
+
+## Phase 56 escaped-pipe table scanning
+
+Table row splitting now treats a pipe preceded by an odd-length run of backslashes as escaped rather than as a cell separator; the backslash bytes remain canonical source bytes. This matches the GFM reference oracle for a simple escaped pipe, multiple escaped pipes, delimiter-row escaped pipe, and escaped-backslash-plus-pipe (`\\|` is not an escaped pipe because the first backslash escapes the second). Table cells remain literal scanner-owned text with no inline formatting or hidden ownership. The implementation intentionally remains more conservative than the reference oracle for irregular body rows: fixed-count mismatches end the table rather than projecting missing cells. Deleting the backslash makes the pipe a real delimiter and gracefully rescans/dissolves the table with byte-exact inverse undo.

@@ -66,5 +66,33 @@
         text
       tableCell
         text
+## escaped_backslash_pipe
+  paragraph
+    text
+## multiple_escaped_pipes
+  table:align=[null,null]
+    tableRow
+      tableCell
+        text
+      tableCell
+        text
+    tableRow
+      tableCell
+        text
+      tableCell
+        text
+## delimiter_escaped_pipe
+  paragraph
+    text
+## escaped_body_mismatch
+  table:align=[null,null]
+    tableRow
+      tableCell
+        text
+      tableCell
+        text
+    tableRow
+      tableCell
+        text
 ## rootless_indent
   code

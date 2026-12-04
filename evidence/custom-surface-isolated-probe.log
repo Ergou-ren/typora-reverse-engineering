@@ -844,6 +844,10 @@ ASSERT-PASS table-cell-edit-redo-byte-exact
 ASSERT-PASS table-delimiter-edit-dissolves-gracefully
 ASSERT-PASS table-visible-projection-byte-exact
 ASSERT-PASS table-delimiter-undo-restores-table-bytes
+SCENARIO isolated-table-escaped-pipe-edit
+ASSERT-PASS table-escaped-fixture-reset
+ASSERT-PASS table-escaped-backslash-delete-byte-exact
+ASSERT-PASS table-escaped-backslash-undo-byte-exact
 SCENARIO isolated-multi-document-controller
 menu-validation multi-open-a action=openDocument: enabled=true
 menu-action multi-open-a action=openDocument: delivered=true

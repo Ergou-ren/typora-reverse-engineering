@@ -1626,6 +1626,17 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             surface.undo(); assertProbe(surface.probeState().canonical == tableSource,"table-delimiter-undo-restores-table-bytes")
         }
 
+        writeCustomLine("SCENARIO isolated-table-escaped-pipe-edit",path:path)
+        let escapedTable="a \\| b | c\n--- | ---\n"
+        assertProbe(surface.probeReset(source:escapedTable),"table-escaped-fixture-reset")
+        if let slash = utf16Location(of:"\\") {
+            surface.probeSetCaret(slash+1)
+            invokeKey(51)
+            assertProbe(surface.probeState().canonical == "a | b | c\n--- | ---\n","table-escaped-backslash-delete-byte-exact")
+            surface.undo()
+            assertProbe(surface.probeState().canonical == escapedTable,"table-escaped-backslash-undo-byte-exact")
+        }
+
         writeCustomLine("SCENARIO isolated-multi-document-controller",path:path)
         let multiAPath = "/tmp/typora-phase51-a.md"
         let multiBPath = "/tmp/typora-phase51-b.md"

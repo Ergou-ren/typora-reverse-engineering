@@ -1449,7 +1449,6 @@ fn gfm_table_inline_pipe_matrix_is_lexical_and_fail_safe() {
     for source in [
         "`a|b` | c\n--- | ---\nx | y\n",
         "**a|b** | c\n--- | ---\nx | y\n",
-        "a \\| b | c\n--- | ---\n",
     ] {
         let document = parse_document(source);
         assert!(
@@ -1460,6 +1459,29 @@ fn gfm_table_inline_pipe_matrix_is_lexical_and_fail_safe() {
             "{source:?}"
         );
     }
+
+    let escaped = parse_document("a \\| b | c\n--- | ---\n");
+    assert_eq!(escaped.blocks()[0].kind, BlockKind::Table);
+    assert_eq!(escaped.source(), "a \\| b | c\n--- | ---\n");
+    let escaped_backslash = parse_document("a \\\\| b | c\n--- | ---\n");
+    assert!(escaped_backslash
+        .blocks()
+        .iter()
+        .all(|block| block.kind != BlockKind::Table));
+    let multiple = parse_document("a \\| b \\| c | d\n--- | ---\nx | y\n");
+    assert_eq!(multiple.blocks()[0].kind, BlockKind::Table);
+    assert_eq!(multiple.blocks()[0].line_end, 2);
+
+    let mut editable = parse_document("a \\| b | c\n--- | ---\n");
+    let backslash = editable.source().find("\\").unwrap();
+    let transaction = apply_edit(&mut editable, &Edit::delete(backslash, backslash + 1)).unwrap();
+    assert!(editable
+        .blocks()
+        .iter()
+        .all(|block| block.kind != BlockKind::Table));
+    apply_edit(&mut editable, &transaction.inverse).unwrap();
+    assert_eq!(editable.source(), "a \\| b | c\n--- | ---\n");
+    assert_eq!(editable.blocks()[0].kind, BlockKind::Table);
 
     let unmatched = parse_document("unmatched **a|b\n--- | ---\n");
     assert_eq!(unmatched.blocks()[0].kind, BlockKind::Table);
