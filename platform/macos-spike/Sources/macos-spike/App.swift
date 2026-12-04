@@ -2457,6 +2457,13 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("epochOK=true") && row.contains("successMachineVerified=true") && row.contains("partial=false") && row.contains("atomicReject=true") && (!mode.hasPrefix("fail-") && mode != "reject" || row.contains("selectionInvariant=true")) && row.contains("productionCallSites=0"),"controlled-transition-\(rowName)-\(mode)")
         } }
 
+        writeCustomLine("SCENARIO disposable-textkit-fixture-slice",path:path)
+        for mode in ["success","abort"] {
+            let row = probeDisposableTextKitFixtureSlice(mode:mode)
+            writeCustomLine("disposable-textkit-slice \(row)",path:path)
+            assertProbe(row.contains("pass=true") && row.contains("productionCallSites=0"),"disposable-textkit-slice-\(mode)")
+        }
+
         writeCustomLine("SCENARIO cross-object-fixture-interactions",path:path)
         for row in probeCrossObjectFixtureInteractions() {
             writeCustomLine("cross-object-interaction \(row)",path:path)

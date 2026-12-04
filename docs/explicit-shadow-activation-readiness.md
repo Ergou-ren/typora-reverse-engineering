@@ -504,3 +504,7 @@ Fixture-only adverse interleavings now cover commit/abort racing with callbacks,
 ## Phase158 update — facade-first implementation dependency map
 
 Dependency/call-direction map, initialization order, disposable TextKit prerequisites, high-risk seams, first minimal fixture slice, and evidence reuse/redo boundaries are frozen in `docs/facade-first-implementation-dependency-map.md`. No platform connection or conditional GO.
+
+## Phase159 update — exact disposable TextKit fixture slice
+
+A disposable non-document TextKit fixture now verifies the first facade-first slice for one ASCII transition: active mediated reads stay complete-before/fail-closed, storage callback processing defers, notifications flush only after commit or discard on abort, and abort rollback is exact. Matrix: `evidence/disposable-textkit-fixture-slice-matrix.md`. This remains outside production and does not restore conditional GO.

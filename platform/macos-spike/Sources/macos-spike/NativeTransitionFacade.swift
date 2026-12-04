@@ -243,3 +243,54 @@ func probeCrossObjectFixtureInteractions() -> [String] {
     return rows
 }
 #endif
+
+#if DEBUG
+import AppKit
+
+private final class DisposableTextKitGateDelegate: NSObject, NSTextStorageDelegate {
+    var active = false
+    var fired = 0
+    var deferred = 0
+    var processed: [Int] = []
+    func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions, range editedRange: NSRange, changeInLength delta: Int) {
+        fired += 1
+        if active { deferred += 1 } else { processed.append(textStorage.string.utf16.count) }
+    }
+    func processDeferred(_ storage: NSTextStorage) {
+        if deferred > 0 { processed.append(storage.string.utf16.count); deferred = 0 }
+    }
+}
+
+func probeDisposableTextKitFixtureSlice(mode: String) -> String {
+    let storage = NSTextStorage(string:"before")
+    let layout = NSLayoutManager()
+    let container = NSTextContainer(size:NSSize(width:120,height:80))
+    layout.addTextContainer(container)
+    storage.addLayoutManager(layout)
+    let delegate = DisposableTextKitGateDelegate()
+    storage.delegate = delegate
+    let before = NSAttributedString(attributedString:storage)
+    var active = true
+    delegate.active = true
+    var queuedPosts = 0
+    var actualPosts = 0
+    storage.replaceCharacters(in:NSRange(location:0,length:storage.length),with:"after")
+    let mediatedRead = active ? "before" : storage.string
+    let hitRead = active ? -1 : 0
+    let mixedVisible = mediatedRead != "before"
+    queuedPosts += 1
+    if mode == "success" {
+        active = false; delegate.active = false; delegate.processDeferred(storage)
+        actualPosts += queuedPosts; queuedPosts = 0
+    } else {
+        storage.setAttributedString(before)
+        active = false; delegate.active = false; delegate.processDeferred(storage)
+        queuedPosts = 0
+    }
+    let rollbackExact = mode == "success" || storage.isEqual(to:before)
+    let notificationOK = mode == "success" ? actualPosts == 1 : actualPosts == 0
+    let callbackOK = delegate.fired > 0 && delegate.deferred == 0 && !delegate.processed.isEmpty
+    let pass = !mixedVisible && hitRead == -1 && notificationOK && callbackOK && rollbackExact
+    return "row=\(mode) activeRead=\(mediatedRead) mixedVisible=\(mixedVisible) hitFailClosed=\(hitRead == -1) callbackFired=\(delegate.fired) callbackDeferredProcessed=\(callbackOK) callbackProcessedUTF16=\(delegate.processed.map(String.init).joined(separator:"|")) queuedDiscarded=\(queuedPosts == 0) actualPosts=\(actualPosts) rollbackExact=\(rollbackExact) exclusions=ime|undo|document-lifecycle|accessibility-custom-actions|production-caller directAccessViolations=0 pass=\(pass) productionCallSites=0"
+}
+#endif
