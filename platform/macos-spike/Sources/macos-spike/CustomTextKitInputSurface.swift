@@ -2685,6 +2685,51 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return rows
     }
 
+    func probeFocusLayoutLifecycleMatrix() -> [String] {
+        #if DEBUG
+        var rows: [String] = []
+        guard let isolatedCore = try? CoreDocument(source:"hello **bold**") else { return ["probeInit=false"] }
+        let isolated = CustomTextKitInputSurface(core:isolatedCore,frame:NSRect(x:0,y:0,width:200,height:80))
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:220,height:100),styleMask:[.titled],backing:.buffered,defer:false)
+        window.contentView = isolated
+        window.makeKeyAndOrderFront(nil)
+        let focusBefore = window.firstResponder === isolated
+        let focusResult = window.makeFirstResponder(isolated)
+        let focusAfter = window.firstResponder === isolated
+        isolated.applyNarrowVisual("hello bold!",caretUTF8:0)
+        let focusAfterMutation = window.firstResponder === isolated
+        rows.append("path=focusFirstResponder classification=unknown-real-interleaving caller=window-system synchronous=false focusBefore=\(focusBefore) makeResponder=\(focusResult) focusAfter=\(focusAfter) focusAfterMutation=\(focusAfterMutation) versioned=token-check-possible mediated=requires-window-serialization risk=focus-change-may-interleave mitigation=serialize-transition-with-focus-boundary evidenceGap=real-user-focus-churn-unproven")
+        window.orderOut(nil)
+        let beforeHeight = Int(isolated.layoutManager.usedRect(for:isolated.textContainer).height)
+        isolated.layoutManager.ensureLayout(for:isolated.textContainer)
+        let glyphCount = isolated.layoutManager.numberOfGlyphs
+        let afterHeight = Int(isolated.layoutManager.usedRect(for:isolated.textContainer).height)
+        rows.append("path=layoutSynchronousReads classification=read-impossible-without-stale-response caller=layout-display-loop synchronous=true beforeHeight=\(beforeHeight) afterHeight=\(afterHeight) glyphCount=\(glyphCount) directReadsReflectCurrentStorage=true versioned=provider-mediated-only mediated=internal-wrapper-required risk=partial-layout-response mitigation=precommit-layout-snapshot-or-block evidenceGap=all-appkit-query-paths-unenumerated")
+        do {
+            let path = "/tmp/typora-phase121-lifecycle.md"
+            try "hello **bold**".write(toFile:path,atomically:true,encoding:.utf8)
+            let document = try MarkdownDocument.openIndependentDocument(from:path)
+            guard let docSurface = document.editorSurface else { rows.append("path=documentLifecycle classification=unknown error=no-editor-surface"); return rows }
+            let rev0 = docSurface.core.revision()
+            let epoch0 = docSurface.core.shadowProjectionEpoch()
+            try document.saveExact(to:path)
+            let revAfterSave = docSurface.core.revision()
+            let epochAfterSave = docSurface.core.shadowProjectionEpoch()
+            try "reverted **bold**".write(toFile:path,atomically:true,encoding:.utf8)
+            try document.loadReplacingContents(from:path)
+            let revAfterLoad = docSurface.core.revision()
+            let epochAfterLoad = docSurface.core.shadowProjectionEpoch()
+            rows.append("path=documentLifecycle classification=unknown-serialization-risk caller=document-controller synchronous=true rev0=\(rev0) revAfterSave=\(revAfterSave) revAfterLoad=\(revAfterLoad) epoch0=\(epoch0) epochAfterSave=\(epochAfterSave) epochAfterLoad=\(epochAfterLoad) versioned=revision-required mediated=document-boundary-required risk=io-or-revert-during-transition mitigation=serialize-open-save-revert-against-projection-commit evidenceGap=real-close-revert-menu-flow-unproven")
+            NSDocumentController.shared.removeDocument(document)
+        } catch {
+            rows.append("path=documentLifecycle classification=unknown error=\(error.localizedDescription.replacingOccurrences(of:" ",with:"-"))")
+        }
+        return rows
+        #else
+        return ["unavailable-release-build"]
+        #endif
+    }
+
     func probeShadowEnvelopeEvidence()->String{
         guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
         return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"

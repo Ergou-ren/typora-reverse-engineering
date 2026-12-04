@@ -352,3 +352,7 @@ Production integration gate frozen: every accessibility/layout read, callback, n
 ## Phase120 update — production path inventory audit
 
 Machine-readable inventory now classifies 18 real custom-surface paths by caller, synchronous behavior, versioning/mediation feasibility, transition risk, and required mitigation. Current documented-unsafe paths include synchronous accessibility reads, caret geometry, hit testing, and undo/redo selection restoration. Unknown/minimum-probe paths include layout usedRect/glyph queries, focus/first-responder interleaving, real AT custom action behavior, and document lifecycle serialization. No integration implementation was added. Evidence matrix: `evidence/production-path-inventory-matrix.md`.
+
+## Phase121 update — focus/layout/document lifecycle minimum probes
+
+Controlled DEBUG probes narrowed unknowns: focus assignment can remain stable across a local isolated mutation, but real user focus churn is unproven; synchronous layout reads reflect current storage and require precommit snapshots or blocking; document open/save/load did not change revision/epoch in the no-edit probe but still requires serialization against any future transition. Real close/revert menu flow remains unproven. Evidence matrix: `evidence/focus-layout-lifecycle-matrix.md`.

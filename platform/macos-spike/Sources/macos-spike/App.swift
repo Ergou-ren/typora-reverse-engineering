@@ -2382,6 +2382,13 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(inventoryRows.contains { $0.contains("classification=documented-unsafe-currently") },"production-path-inventory-unsafe")
         assertProbe(inventoryRows.allSatisfy { $0.contains("requiredMitigation=") },"production-path-inventory-mitigations")
 
+        writeCustomLine("SCENARIO focus-layout-lifecycle-matrix",path:path)
+        let lifecycleRows = surface.probeFocusLayoutLifecycleMatrix()
+        for row in lifecycleRows { writeCustomLine("focus-layout-lifecycle \(row)",path:path) }
+        assertProbe(lifecycleRows.count == 3,"focus-layout-lifecycle-count")
+        assertProbe(lifecycleRows[0].contains("path=focusFirstResponder") && lifecycleRows[1].contains("path=layoutSynchronousReads") && lifecycleRows[2].contains("path=documentLifecycle"),"focus-layout-lifecycle-paths")
+        assertProbe(lifecycleRows.allSatisfy { $0.contains("mitigation=") && $0.contains("evidenceGap=") },"focus-layout-lifecycle-gaps")
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),
