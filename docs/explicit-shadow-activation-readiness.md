@@ -416,3 +416,7 @@ Final gate decision: conditional GO for a controlled production-shaped harness r
 ## Phase136 update — controlled harness projection transition spike
 
 Controlled production-shaped harness spike executed narrow LF/CRLF/Unicode transition rows with coherent epoch/storage/accessibility/layout evidence and post-commit-only notifications; reject/failure rows had no transition, partial state, or misleading notifications. Evidence remains controlled-harness-only and activation/production integration remain no-go. Matrix: `evidence/controlled-projection-transition-matrix.md`.
+
+## Phase137 update — controlled transition independent audit
+
+Independent audit found that the phase136 controlled transition matrix had material false-positive risk: some success rows could be no-op because target text matched the already projected surface; attribution/mapping/selection/lease assertions were partly self-certifying; failure rows were mostly non-execution rather than full-chain injected failure. Therefore phase136 is useful scaffolding but not sufficient atomic-transition evidence, and conditional GO for further controlled spike work is suspended until the minimum fix slice is completed. Audit matrix: `evidence/controlled-transition-audit-matrix.md`.
