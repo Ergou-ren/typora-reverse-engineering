@@ -716,3 +716,7 @@ Executable positive branch now exists behind token-bound approval gating. Update
 ## Phase210 update — execution preflight hard-fail
 
 Approved one-value execution again did not occur. Result: `evidence/single-value-execution-result-phase210.md`. Implementation binding passed, but no approved orchestration entrypoint can create/expose/consume a validated disposable target and capture artifacts without bypassing scope. Zero inquiries; conditional GO remains suspended.
+
+## Phase211 update — approval-aware orchestration entrypoint
+
+Orchestration entrypoint now exists behind approval gating and can generate/consume transport internally without reversing metadata. Matrix: `evidence/orchestration-locked-matrix.md`; approval package updated. Valid-shape dry-run performs zero inquiries. Positive inquiry awaits new reviewer decision; conditional GO remains suspended.
