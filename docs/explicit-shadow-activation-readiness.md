@@ -632,3 +632,7 @@ Audit verdict: helper runtime lookup implementation remains no-go because no con
 ## Phase190 update — lookup-only helper accessibility-client slice
 
 The helper can now perform a real accessibility-client lookup limited to disposable hierarchy metadata: probe marker/runHash/epoch only, no value inquiry or actions. Matrix: `evidence/lookup-only-helper-matrix.md`. Parent consumes capability only after independent process identity and metadata corroboration; negative controls pass. This is target lookup evidence only, and controlled runtime inquiry remains no-go. Conditional GO remains suspended.
+
+## Phase191 update — lookup-only anti-false-positive audit
+
+Lookup-only evidence audit is recorded in `evidence/lookup-only-anti-false-positive-audit.md`. Verdict: candidate target lookup evidence is conditionally acceptable for fixture purposes, but self-reported no-inquiry fields, weak capability corroboration, missing duplicate detection, and missing real runtime negative controls prevent opening single-value inquiry execution. Comparator prerequisites and stop conditions are frozen. Conditional GO remains suspended.
