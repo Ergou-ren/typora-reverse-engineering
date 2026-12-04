@@ -2659,6 +2659,32 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         #endif
     }
 
+    func probeProductionPathInventoryMatrix() -> [String] {
+        var rows: [String] = []
+        func row(_ path:String,_ caller:String,_ sync:Bool,_ versioned:String,_ mediated:String,_ classification:String,_ risk:String,_ mitigation:String) {
+            rows.append("path=\(path) caller=\(caller) synchronous=\(sync) versioned=\(versioned) mediated=\(mediated) classification=\(classification) transitionRisk=\(risk) requiredMitigation=\(mitigation)")
+        }
+        row("accessibilityValue","AX/external-sync",true,"possible-provider-snapshot","possible-accessibility-wrapper","documented-unsafe-currently","partial-storage-read","route-through-versioned-provider-or-block")
+        row("accessibilitySelectedTextRange","AX/external-sync",true,"possible-provider-snapshot","possible-accessibility-wrapper","documented-unsafe-currently","mixed-selection-storage","versioned-selection-snapshot")
+        row("accessibilityRangeForLine","AX/external-sync",true,"possible-provider-snapshot","possible-accessibility-wrapper","documented-unsafe-currently","partial-line-range","versioned-layout-text-pair")
+        row("accessibilityCustomActions","AX/external-sync",true,"filterable-by-version","possible-accessibility-wrapper","unknown-real-at","unexpected-action-invocation","disable-or-version-filter-structural-action")
+        row("layoutUsedRectEnsureLayout","layout/display-loop-sync",true,"difficult-same-object","internal-mediation-only","unknown","partial-layout-response","serialize-layout-or-precommit-layout-snapshot")
+        row("glyphQueries","layout/display-loop-sync",true,"difficult-same-object","internal-mediation-only","unknown","mixed-storage-layout","block-or-version-layout-queries")
+        row("caretGeometry","first-responder/display-sync",true,"possible-provider-snapshot","possible-internal-wrapper","documented-unsafe-currently","caret-from-mixed-layout","versioned-caret-snapshot")
+        row("focusFirstResponder","window/system-async",false,"token-check-possible","mediation-possible","unknown","focus-change-during-transition","serialize-transition-with-focus-boundary")
+        row("hitTesting","mouse/display-sync",true,"possible-if-layout-versioned","internal-mediation-only","documented-unsafe-currently","hit-index-from-mixed-layout","versioned-layout-hit-test")
+        row("storageDelegateCallback","AppKit-callback",false,"deferrable","delegate-wrapper","mediated-partially","callback-still-fires","version-defer-processing-no-suppression-claim")
+        row("layoutDelegateCallback","AppKit-callback",false,"deferrable","delegate-wrapper","mediated-partially","callback-still-fires","version-defer-processing")
+        row("insertText","real-input-sync",true,"not-applicable-input-blocked","input-boundary-controller","blocked-required","input-during-transition","block-until-boundary-ready")
+        row("setMarkedText","IME-client-sync",true,"not-applicable-input-blocked","input-boundary-controller","blocked-required","pending-composition-crosses-epoch","cancel-or-block-never-auto-commit")
+        row("paste","real-input-sync",true,"not-applicable-input-blocked","input-boundary-controller","blocked-required","paste-crosses-transition","finalize-before-transition")
+        row("undoRedo","user/menu-sync",true,"canonical-inverse-versioned-required","undo-boundary-controller","documented-unsafe-currently","selection-restore-stale","break-coalescing-remap-selection")
+        row("openSaveRevert","document-lifecycle-sync",true,"document-revision-versioned","document-controller-boundary","unknown","io-during-transition","serialize-document-lifecycle")
+        row("displayInvalidation","runloop-async",false,"token-ordering-possible","render-controller","mediated-partially","display-before-complete-state","invalidate-only-after-coherent-commit")
+        row("accessibilityNotifications","accessibility-post-explicit",false,"postcommit-token-possible","notification-controller","mediated-partially","misleading-post-on-failure","post-only-after-success")
+        return rows
+    }
+
     func probeShadowEnvelopeEvidence()->String{
         guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
         return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"

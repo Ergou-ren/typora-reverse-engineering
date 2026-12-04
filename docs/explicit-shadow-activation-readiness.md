@@ -348,3 +348,7 @@ An isolated DEBUG probe can invoke `NSAccessibility.post` for `.valueChanged` an
 ## Phase119 update — production integration gate architecture freeze
 
 Production integration gate frozen: every accessibility/layout read, callback, notification, input path, undo/IME/paste boundary, document lifecycle path, and rollback path must be mediated, blocked, versioned, or documented unsafe before a production-disabled execution spike. Isolated spike evidence does not cover visible surface lifecycle, real focus/selection, real input clients, undo manager behavior, external accessibility clients, or the production layout/display loop. Release builds must have no activation path or behavior change. Checklist: `evidence/production-integration-gate-checklist.md`.
+
+## Phase120 update — production path inventory audit
+
+Machine-readable inventory now classifies 18 real custom-surface paths by caller, synchronous behavior, versioning/mediation feasibility, transition risk, and required mitigation. Current documented-unsafe paths include synchronous accessibility reads, caret geometry, hit testing, and undo/redo selection restoration. Unknown/minimum-probe paths include layout usedRect/glyph queries, focus/first-responder interleaving, real AT custom action behavior, and document lifecycle serialization. No integration implementation was added. Evidence matrix: `evidence/production-path-inventory-matrix.md`.

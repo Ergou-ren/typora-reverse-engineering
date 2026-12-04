@@ -2374,6 +2374,14 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("orderingOK=true") && row.contains("tokenOK=true") && row.contains("misleadingRejectedPost=false") && row.contains("productionCallSites=0"),"notification-feasibility-\(mode)")
         }
 
+        writeCustomLine("SCENARIO production-path-inventory-matrix",path:path)
+        let inventoryRows = surface.probeProductionPathInventoryMatrix()
+        for row in inventoryRows { writeCustomLine("production-path-inventory \(row)",path:path) }
+        assertProbe(inventoryRows.count == 18,"production-path-inventory-count")
+        assertProbe(inventoryRows.contains { $0.contains("classification=unknown") },"production-path-inventory-unknowns")
+        assertProbe(inventoryRows.contains { $0.contains("classification=documented-unsafe-currently") },"production-path-inventory-unsafe")
+        assertProbe(inventoryRows.allSatisfy { $0.contains("requiredMitigation=") },"production-path-inventory-mitigations")
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),
