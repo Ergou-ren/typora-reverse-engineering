@@ -7,3 +7,6 @@ marker-partial-delete|- item|0|1|| item
 marker-space-delete|- item|1|2||-item
 inline-open-partial|**bold**|0|1||*bold**
 inline-close-partial|**bold**|6|7||**bold*
+link-open-delete|a [label](dest) z|2|3||a label](dest) z
+link-close-bracket-delete|a [label](dest) z|8|9||a [label(dest) z
+link-destination-delete|a [label](dest) z|10|14||a [label]() z

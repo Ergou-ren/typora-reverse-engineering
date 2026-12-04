@@ -177,6 +177,7 @@ fn projection_spans_cover_canonical_source_exactly() {
         "fenced-code-edges.md",
         "atx-edges.md",
         "inline-emphasis.md",
+        "link-inline.md",
     ] {
         let document = assert_roundtrip(name);
         let projection = project_document(&document);
@@ -321,7 +322,7 @@ fn insert_delete_replace_spec_cases_and_inverse_undo() {
         assert_eq!(document.source(), source, "inverse undo failed: {line}");
         executed += 1;
     }
-    assert_eq!(executed, 8);
+    assert_eq!(executed, 11);
 }
 
 #[test]
@@ -531,4 +532,170 @@ fn realistic_block_boundary_and_marker_edits_rescan_without_losing_inverse() {
     apply_edit(&mut marker_document, &transaction.inverse).unwrap();
     assert_eq!(marker_document.source(), "  - nested\n");
     assert_eq!(marker_document.blocks()[0].depth, 1);
+}
+
+#[test]
+fn inline_links_project_idle_hidden_syntax_and_caret_expanded_destination() {
+    let document = assert_roundtrip("link-inline.md");
+    let idle = project_document(&document);
+    assert!(idle.visual_text.contains("before label after"));
+    assert!(idle.visual_text.contains("- item bold"));
+    assert!(idle.visual_text.contains("> quote em"));
+    assert!(idle.visual_text.contains("[bad](has space)"));
+    assert!(!idle.visual_text.contains("https://example.com"));
+
+    let first_link_open = document.source().find('[').unwrap();
+    let label_caret = first_link_open + 2;
+    let expanded = project_document_at_caret(&document, label_caret);
+    assert!(expanded
+        .visual_text
+        .contains("before [label](https://example.com) after"));
+    assert!(expanded.spans.iter().any(|span| {
+        span.role == ProjectionRole::LinkOpen
+            && span.visibility == ProjectionVisibility::ExpandedAtCaret
+    }));
+    assert!(expanded.spans.iter().any(|span| {
+        span.role == ProjectionRole::LinkDestination
+            && span.visibility == ProjectionVisibility::ExpandedAtCaret
+            && &document.source()[span.canonical_start..span.canonical_end] == "https://example.com"
+    }));
+}
+
+#[test]
+fn inline_link_labels_support_strong_and_emphasis_subset() {
+    let document = assert_roundtrip("link-inline.md");
+    let projection = project_document(&document);
+    assert!(projection.spans.iter().any(|span| {
+        span.role == ProjectionRole::StrongContent
+            && &document.source()[span.canonical_start..span.canonical_end] == "bold"
+    }));
+    assert!(projection.spans.iter().any(|span| {
+        span.role == ProjectionRole::EmphasisContent
+            && &document.source()[span.canonical_start..span.canonical_end] == "em"
+    }));
+    assert!(projection.spans.iter().any(|span| {
+        span.role == ProjectionRole::LinkDestination
+            && &document.source()[span.canonical_start..span.canonical_end] == "<angle-dest>"
+    }));
+}
+
+#[test]
+fn link_syntax_is_literal_inside_fenced_and_indented_code() {
+    let source = "```\n[label](dest)\n```\n\n    [indented](dest)\n";
+    let document = parse_document(source);
+    let projection = project_document(&document);
+    assert!(!projection
+        .spans
+        .iter()
+        .any(|span| span.role == ProjectionRole::LinkOpen));
+    assert!(projection.visual_text.contains("[label](dest)"));
+    assert!(projection.visual_text.contains("[indented](dest)"));
+}
+
+#[test]
+fn strong_delimiters_spanning_across_link_boundaries_remain_literal_in_subset() {
+    let document = parse_document("**[label](dest)**");
+    let projection = project_document(&document);
+    assert!(projection.visual_text.contains("**label**"));
+    assert!(projection
+        .spans
+        .iter()
+        .any(|span| span.role == ProjectionRole::LinkOpen));
+    assert!(!projection
+        .spans
+        .iter()
+        .any(|span| span.role == ProjectionRole::StrongOpen));
+}
+
+#[test]
+fn idle_link_hidden_ownership_expands_full_label_and_clamps_partial_label() {
+    let document = parse_document("hello [label](dest) after");
+    let idle = project_document(&document);
+    assert_eq!(idle.visual_text, "hello label after");
+    let full = typora_core::canonical_range_for_visual_range(&idle, 6, 11).unwrap();
+    assert_eq!(
+        full,
+        (6, 19),
+        "full visible label owns the complete link construct"
+    );
+    let trailing_partial = typora_core::canonical_range_for_visual_range(&idle, 7, 11).unwrap();
+    assert_eq!(trailing_partial, (8, 12));
+    let leading_partial = typora_core::canonical_range_for_visual_range(&idle, 6, 9).unwrap();
+    assert_eq!(leading_partial, (7, 10));
+    assert_eq!(
+        typora_core::canonical_range_for_visual_range(&idle, 5, 7),
+        Err(typora_core::ProjectionMapError::HiddenSyntaxOwnership)
+    );
+    assert_eq!(
+        typora_core::canonical_range_for_visual_range(&idle, 7, 12),
+        Err(typora_core::ProjectionMapError::HiddenSyntaxOwnership)
+    );
+}
+
+#[test]
+fn link_label_with_nested_strong_keeps_outer_and_inner_hidden_ownership() {
+    let document = parse_document("[a **b**](dest) z");
+    let idle = project_document(&document);
+    assert_eq!(idle.visual_text, "a b z");
+    let full = typora_core::canonical_range_for_visual_range(&idle, 0, 3).unwrap();
+    assert_eq!(full, (0, 15), "full visible label owns the whole link");
+    let trailing_partial = typora_core::canonical_range_for_visual_range(&idle, 1, 3).unwrap();
+    assert_eq!(
+        trailing_partial,
+        (2, 8),
+        "full visible strong content inside a partial label selection owns strong delimiters but not the link suffix"
+    );
+    assert_eq!(
+        typora_core::canonical_range_for_visual_range(&idle, 2, 5),
+        Err(typora_core::ProjectionMapError::HiddenSyntaxOwnership)
+    );
+}
+
+#[test]
+fn expanded_link_destination_is_directly_editable_and_inverse_restores() {
+    let mut document = parse_document("hello [label](dest) after");
+    let destination_start = document.source().find("dest").unwrap();
+    let expanded = project_document_at_caret(&document, destination_start + 1);
+    assert!(expanded.visual_text.contains("[label](dest)"));
+    let visual_destination_start = expanded.visual_text.find("dest").unwrap();
+    let range = typora_core::canonical_range_for_visual_range(
+        &expanded,
+        visual_destination_start,
+        visual_destination_start + 4,
+    )
+    .unwrap();
+    assert_eq!(range, (destination_start, destination_start + 4));
+    let transaction = apply_edit(
+        &mut document,
+        &Edit::replace(range.0, range.1, "https://example.com"),
+    )
+    .unwrap();
+    assert_eq!(
+        document.source(),
+        "hello [label](https://example.com) after"
+    );
+    apply_edit(&mut document, &transaction.inverse).unwrap();
+    assert_eq!(document.source(), "hello [label](dest) after");
+}
+
+#[test]
+fn realistic_link_boundary_edits_fail_closed_or_rescan_inverse() {
+    let document = parse_document("a [label](dest) z");
+    let idle = project_document(&document);
+    assert_eq!(
+        typora_core::canonical_range_for_visual_range(&idle, 1, 4),
+        Err(typora_core::ProjectionMapError::HiddenSyntaxOwnership),
+        "crossing into an idle-hidden link label is rejected"
+    );
+
+    let mut edited = parse_document("a [label](dest) z");
+    let open = edited.source().find('[').unwrap();
+    let transaction = apply_edit(&mut edited, &Edit::delete(open, open + 1)).unwrap();
+    assert_eq!(edited.source(), "a label](dest) z");
+    assert!(!project_document(&edited)
+        .spans
+        .iter()
+        .any(|span| span.role == ProjectionRole::LinkOpen));
+    apply_edit(&mut edited, &transaction.inverse).unwrap();
+    assert_eq!(edited.source(), "a [label](dest) z");
 }

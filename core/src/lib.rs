@@ -688,6 +688,12 @@ pub enum ProjectionRole {
     EmphasisOpen,
     EmphasisContent,
     EmphasisClose,
+    LinkOpen,
+    LinkLabel,
+    LinkCloseBracket,
+    LinkOpenParen,
+    LinkDestination,
+    LinkCloseParen,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -821,6 +827,104 @@ fn emphasis_spans(text: &str, base: usize) -> Vec<InlineSpan> {
     spans
 }
 
+#[derive(Clone, Copy, Debug)]
+struct LinkSpan {
+    open_start: usize,
+    label_start: usize,
+    label_end: usize,
+    close_bracket: usize,
+    open_paren: usize,
+    destination_start: usize,
+    destination_end: usize,
+    close_end: usize,
+}
+
+fn valid_destination_byte(byte: u8) -> bool {
+    !byte.is_ascii_whitespace() && !byte.is_ascii_control() && byte != b'(' && byte != b')'
+}
+
+fn link_spans(text: &str, base: usize) -> Vec<LinkSpan> {
+    let bytes = text.as_bytes();
+    let mut spans = Vec::new();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] != b'[' {
+            index += 1;
+            continue;
+        }
+        let label_start = index + 1;
+        let mut close_bracket = label_start;
+        let mut nested_or_empty = false;
+        while close_bracket < bytes.len() && bytes[close_bracket] != b']' {
+            if bytes[close_bracket] == b'[' {
+                nested_or_empty = true;
+                break;
+            }
+            close_bracket += 1;
+        }
+        if nested_or_empty || close_bracket >= bytes.len() || close_bracket == label_start {
+            index += 1;
+            continue;
+        }
+        let open_paren = close_bracket + 1;
+        if bytes.get(open_paren) != Some(&b'(') {
+            index += 1;
+            continue;
+        }
+        let destination_start = open_paren + 1;
+        let mut destination_end = destination_start;
+        let close_paren;
+        if bytes.get(destination_start) == Some(&b'<') {
+            destination_end += 1;
+            while destination_end < bytes.len() && bytes[destination_end] != b'>' {
+                if bytes[destination_end].is_ascii_whitespace()
+                    || bytes[destination_end].is_ascii_control()
+                {
+                    break;
+                }
+                destination_end += 1;
+            }
+            if destination_end >= bytes.len()
+                || bytes[destination_end] != b'>'
+                || destination_end == destination_start + 1
+                || bytes.get(destination_end + 1) != Some(&b')')
+            {
+                index += 1;
+                continue;
+            }
+            close_paren = destination_end + 1;
+            destination_end += 1;
+        } else {
+            while destination_end < bytes.len() && bytes[destination_end] != b')' {
+                if !valid_destination_byte(bytes[destination_end]) {
+                    break;
+                }
+                destination_end += 1;
+            }
+            if destination_end >= bytes.len()
+                || bytes[destination_end] != b')'
+                || destination_end == destination_start
+            {
+                index += 1;
+                continue;
+            }
+            close_paren = destination_end;
+        }
+        spans.push(LinkSpan {
+            open_start: base + index,
+            label_start: base + label_start,
+            label_end: base + close_bracket,
+            close_bracket: base + close_bracket,
+            open_paren: base + open_paren,
+            destination_start: base + destination_start,
+            destination_end: base + destination_end,
+            close_end: base + close_paren + 1,
+        });
+        index = close_paren + 1;
+    }
+    spans
+}
+
 fn inline_spans(text: &str, base: usize) -> Vec<InlineSpan> {
     let mut spans = strong_spans(text, base);
     spans.extend(emphasis_spans(text, base));
@@ -882,13 +986,14 @@ fn inline_roles(span: InlineSpan) -> (ProjectionRole, ProjectionRole, Projection
     }
 }
 
-fn push_text_with_inline_spans(
+fn push_delimited_inline_spans(
     spans: &mut Vec<RawProjectionSpan>,
     source: &str,
     start: usize,
     end: usize,
     block_index: usize,
     caret: Option<usize>,
+    text_role: ProjectionRole,
 ) {
     let mut cursor = start;
     for inline in inline_spans(&source[start..end], start) {
@@ -905,7 +1010,7 @@ fn push_text_with_inline_spans(
             spans,
             cursor,
             inline.open_start,
-            ProjectionRole::Text,
+            text_role,
             ProjectionVisibility::Visible,
             block_index,
         );
@@ -939,9 +1044,98 @@ fn push_text_with_inline_spans(
         spans,
         cursor,
         end,
-        ProjectionRole::Text,
+        text_role,
         ProjectionVisibility::Visible,
         block_index,
+    );
+}
+
+fn push_text_with_inline_spans(
+    spans: &mut Vec<RawProjectionSpan>,
+    source: &str,
+    start: usize,
+    end: usize,
+    block_index: usize,
+    caret: Option<usize>,
+) {
+    let mut cursor = start;
+    for link in link_spans(&source[start..end], start) {
+        push_delimited_inline_spans(
+            spans,
+            source,
+            cursor,
+            link.open_start,
+            block_index,
+            caret,
+            ProjectionRole::Text,
+        );
+        let inside_link = caret
+            .map(|offset| offset >= link.open_start && offset <= link.close_end)
+            .unwrap_or(false);
+        let syntax_visibility = if inside_link {
+            ProjectionVisibility::ExpandedAtCaret
+        } else {
+            ProjectionVisibility::HiddenWhenIdle
+        };
+        push_raw_span(
+            spans,
+            link.open_start,
+            link.label_start,
+            ProjectionRole::LinkOpen,
+            syntax_visibility,
+            block_index,
+        );
+        push_delimited_inline_spans(
+            spans,
+            source,
+            link.label_start,
+            link.label_end,
+            block_index,
+            caret,
+            ProjectionRole::LinkLabel,
+        );
+        push_raw_span(
+            spans,
+            link.close_bracket,
+            link.close_bracket + 1,
+            ProjectionRole::LinkCloseBracket,
+            syntax_visibility,
+            block_index,
+        );
+        push_raw_span(
+            spans,
+            link.open_paren,
+            link.open_paren + 1,
+            ProjectionRole::LinkOpenParen,
+            syntax_visibility,
+            block_index,
+        );
+        push_raw_span(
+            spans,
+            link.destination_start,
+            link.destination_end,
+            ProjectionRole::LinkDestination,
+            syntax_visibility,
+            block_index,
+        );
+        push_raw_span(
+            spans,
+            link.close_end - 1,
+            link.close_end,
+            ProjectionRole::LinkCloseParen,
+            syntax_visibility,
+            block_index,
+        );
+        cursor = link.close_end;
+    }
+    push_delimited_inline_spans(
+        spans,
+        source,
+        cursor,
+        end,
+        block_index,
+        caret,
+        ProjectionRole::Text,
     );
 }
 
@@ -1157,6 +1351,74 @@ pub fn canonical_range_for_visual_range(
     let mut canonical_start = canonical_offset_for_visual_offset(projection, visual_start)?;
     let mut canonical_end = canonical_offset_for_visual_offset(projection, visual_end)?;
 
+    let mut link_index = 0;
+    while link_index < projection.spans.len() {
+        if projection.spans[link_index].role != ProjectionRole::LinkOpen {
+            link_index += 1;
+            continue;
+        }
+        let open_index = link_index;
+        let mut close_bracket_index = None;
+        let mut close_paren_index = None;
+        let mut scan = open_index + 1;
+        while scan < projection.spans.len() {
+            if projection.spans[scan].role == ProjectionRole::LinkCloseBracket {
+                close_bracket_index = Some(scan);
+            }
+            if projection.spans[scan].role == ProjectionRole::LinkCloseParen {
+                close_paren_index = Some(scan);
+                break;
+            }
+            if projection.spans[scan].role == ProjectionRole::LinkOpen {
+                break;
+            }
+            scan += 1;
+        }
+        let (Some(close_bracket_index), Some(close_paren_index)) =
+            (close_bracket_index, close_paren_index)
+        else {
+            link_index += 1;
+            continue;
+        };
+        let open = &projection.spans[open_index];
+        let close = &projection.spans[close_paren_index];
+        let hidden_link = open.visibility == ProjectionVisibility::HiddenWhenIdle
+            && close.visibility == ProjectionVisibility::HiddenWhenIdle;
+        if hidden_link {
+            let label_spans = &projection.spans[open_index + 1..close_bracket_index];
+            let visible_label: Vec<_> = label_spans
+                .iter()
+                .filter(|span| span.visual_end > span.visual_start)
+                .collect();
+            if let (Some(first), Some(last)) = (visible_label.first(), visible_label.last()) {
+                let label_visual_start = first.visual_start;
+                let label_visual_end = last.visual_end;
+                let covers_visible_label =
+                    visual_start <= label_visual_start && visual_end >= label_visual_end;
+                let intersects_visible_label =
+                    visual_start < label_visual_end && visual_end > label_visual_start;
+                if covers_visible_label {
+                    canonical_start = canonical_start.min(open.canonical_start);
+                    canonical_end = canonical_end.max(close.canonical_end);
+                } else if intersects_visible_label {
+                    let fully_inside_label =
+                        visual_start >= label_visual_start && visual_end <= label_visual_end;
+                    if !fully_inside_label {
+                        return Err(ProjectionMapError::HiddenSyntaxOwnership);
+                    }
+                    if visual_start == label_visual_start {
+                        canonical_start = canonical_start.max(open.canonical_end);
+                    }
+                    if visual_end == label_visual_end {
+                        canonical_end = canonical_end
+                            .min(projection.spans[close_bracket_index].canonical_start);
+                    }
+                }
+            }
+        }
+        link_index = close_paren_index + 1;
+    }
+
     let mut index = 0;
     while index + 2 < projection.spans.len() {
         let open = &projection.spans[index];
@@ -1213,7 +1475,9 @@ pub fn apply_command(document: &mut Document, edit: &Edit) -> Result<EditTransac
 //   is sufficient; count-query/write pairs avoid allocation-size guessing.
 // - Document handles are not thread-safe or reentrant; the caller must serialize access to each handle.
 // - Projection role codes are stable ABI values: 0 text, 1 strong-open, 2 strong-content, 3 strong-close,
-//   4 block-marker, 5 blank, 6 line-ending, 7 emphasis-open, 8 emphasis-content, 9 emphasis-close.
+//   4 block-marker, 5 blank, 6 line-ending, 7 emphasis-open, 8 emphasis-content, 9 emphasis-close,
+//   10 link-open, 11 link-label, 12 link-close-bracket, 13 link-open-paren,
+//   14 link-destination, 15 link-close-paren.
 //   Visibility codes: 0 visible, 1 hidden-when-idle, 2 expanded-at-caret.
 // - Serialization/edit functions return 1 on success or a nonpositive error. Projection write returns a
 //   nonnegative written count on success or a negative error. Error codes: 0 invalid arguments/null pointers;
@@ -1447,6 +1711,12 @@ fn projection_role_code(role: ProjectionRole) -> i32 {
         ProjectionRole::EmphasisOpen => 7,
         ProjectionRole::EmphasisContent => 8,
         ProjectionRole::EmphasisClose => 9,
+        ProjectionRole::LinkOpen => 10,
+        ProjectionRole::LinkLabel => 11,
+        ProjectionRole::LinkCloseBracket => 12,
+        ProjectionRole::LinkOpenParen => 13,
+        ProjectionRole::LinkDestination => 14,
+        ProjectionRole::LinkCloseParen => 15,
     }
 }
 
