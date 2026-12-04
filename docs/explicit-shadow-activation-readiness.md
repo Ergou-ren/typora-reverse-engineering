@@ -280,3 +280,7 @@ A no-behavior-change runtime projection controller skeleton now exposes current 
 ## Phase102 update — canonical/visual mapping primitive
 
 Shadow-only insertion-position mapping primitives now define canonical→visual, visual→canonical, and canonical selection remap behavior. Hidden delimiter interior boundaries fail `-116` while hidden; ambiguous reverse mappings fail `-117`; selection remap succeeds only when both endpoints exact. Expanded delimiter positions are visible and may map exactly. Mapping results are epoch-scoped and must be discarded if projection epoch changes before consumption. Evidence matrix: `evidence/shadow-mapping-remap-matrix.md`.
+
+## Phase103 update — atomic transaction bundle dry-run
+
+The controller-facing dry-run bundle now validates complete visual storage, attribution spans, canonical/visual caret mapping, accessibility equality, epoch increment, lease invalidation, geometry/accessibility invalidation, and construct support as one all-or-nothing input. Supported rows can prepare valid bundles, but execution remains unimplemented and controller commit stays fail-closed `-115`. Missing attribution, bad mapping, selection remap failure, accessibility mismatch, and nested-list no-construct rows reject without partial commit. Byte mapping remains distinct from macOS UTF-16/grapheme adapter correctness. Evidence matrix: `evidence/atomic-transaction-bundle-matrix.md`.

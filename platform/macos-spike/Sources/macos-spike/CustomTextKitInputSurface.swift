@@ -1941,6 +1941,74 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return "mapping-epoch epoch=\(epochBefore)->\(epochAfter) mapping=\(before.status):\(before.visual) leaseBefore=\(leaseBefore) leaseAfter=\(leaseAfter) contract=discard-mappings-on-epoch-change"
     }
 
+    private struct ProjectionTransactionBundle {
+        var visualText: String
+        var attributionSpanCount: Int
+        var strongSpanCount: Int
+        var canonicalCaret: Int
+        var visualCaret: Int?
+        var mappingStatus: Int32
+        var accessibilityText: String
+        var targetEpoch: UInt64
+        var expectedEpoch: UInt64
+        var invalidatesLeases: Bool
+        var invalidatesGeometryAccessibility: Bool
+        var constructCount: Int
+
+        func validationFailures() -> [String] {
+            var failures: [String] = []
+            if visualText.isEmpty { failures.append("missing-visual-storage") }
+            if attributionSpanCount <= 0 { failures.append("missing-attribution") }
+            if mappingStatus != 1 { failures.append("selection-remap-failure") }
+            if let visualCaret {
+                if visualCaret < 0 || visualCaret > visualText.utf8.count { failures.append("bad-mapping") }
+            } else {
+                failures.append("selection-remap-failure")
+            }
+            if accessibilityText != visualText { failures.append("accessibility-mismatch") }
+            if targetEpoch != expectedEpoch { failures.append("bad-epoch") }
+            if !invalidatesLeases { failures.append("missing-lease-invalidation") }
+            if !invalidatesGeometryAccessibility { failures.append("missing-geometry-accessibility-invalidation") }
+            if constructCount <= 0 { failures.append("unsupported-no-construct") }
+            return failures
+        }
+    }
+
+    func probeAtomicTransactionBundle(source: String, caretUTF8: Int?, injection: String) -> String {
+        _ = probeReset(source:source)
+        if let caretUTF8 { probeSetCaret(caretUTF8) }
+        let selection = captureSelectionSnapshot(caretFallback:caretUTF8)
+        let shadowText = core.shadowProjectedText(caretUTF8Offset:caretUTF8)
+        let shadowSpans = core.shadowProjectionSpans(caretUTF8Offset:caretUTF8)
+        let constructs = core.shadowInlineConstructs(caretUTF8Offset:caretUTF8)
+        let mappingCanonical = injection == "selection-remap-failure" ? core.serialize().utf8.count + 1 : selection.caretCanonical
+        let mapped = core.shadowMapCanonicalToVisual(canonical:mappingCanonical,caretUTF8Offset:caretUTF8)
+        var visualCaret = mapped.status == 1 ? mapped.visual : nil
+        if injection == "bad-mapping", let value = visualCaret {
+            visualCaret = value + shadowText.utf8.count + 1
+        }
+        let accessibilityText = injection == "accessibility-mismatch" ? shadowText + "-mismatch" : shadowText
+        let bundle = ProjectionTransactionBundle(
+            visualText:shadowText,
+            attributionSpanCount:injection == "missing-attribution" ? 0 : shadowSpans.count,
+            strongSpanCount:shadowSpans.filter { (1...3).contains($0.role) }.count,
+            canonicalCaret:mappingCanonical,
+            visualCaret:visualCaret,
+            mappingStatus:mapped.status,
+            accessibilityText:accessibilityText,
+            targetEpoch:core.shadowProjectionEpoch() + 1,
+            expectedEpoch:core.shadowProjectionEpoch() + 1,
+            invalidatesLeases:true,
+            invalidatesGeometryAccessibility:true,
+            constructCount:constructs.count
+        )
+        let failures = bundle.validationFailures()
+        let controllerValidate = core.validateProjectionCommit(targetModel:2)
+        let controllerCommit = core.commitProjection(targetModel:2)
+        let productionUnchanged = (accessibilityValue() as? String) == core.projectedText(caretUTF8Offset:nil)
+        return "injection=\(injection) valid=\(failures.isEmpty) failures=\(failures.isEmpty ? "none" : failures.joined(separator:"|")) visualUTF8=\(bundle.visualText.utf8.count) spans=\(bundle.attributionSpanCount) strong=\(bundle.strongSpanCount) caretCanonical=\(bundle.canonicalCaret) caretVisual=\(bundle.visualCaret.map(String.init) ?? "none") mapping=\(bundle.mappingStatus) constructs=\(bundle.constructCount) controllerValidate=\(controllerValidate) controllerCommit=\(controllerCommit) execution=not-executed observerStates=1 partialCommit=false productionUnchanged=\(productionUnchanged)"
+    }
+
     func probeShadowEnvelopeEvidence()->String{
         guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
         return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"

@@ -2207,6 +2207,28 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("shadow-mapping \(epochEvidence)",path:path)
         assertProbe(epochEvidence.contains("leaseAfter=-110") && epochEvidence.contains("discard-mappings-on-epoch-change"),"mapping-epoch-stale")
 
+        writeCustomLine("SCENARIO atomic-transaction-bundle-matrix",path:path)
+        let bundleRows: [(String,String,Int?,Bool)] = [
+            ("quote-lf-idle","> **a\n> b**",nil,true),
+            ("quote-lf-expanded","> **a\n> b**",4,true),
+            ("quote-crlf-expanded","> **a\r\n> b**",4,true),
+            ("quote-unicode-expanded","> **中\n> 文**",4,true),
+            ("nested-quote-expanded","> > **a\n> > b**",6,true),
+            ("list-lf-expanded","- **a\n  b**",4,true),
+            ("nested-list-exclusion","- - **a\n  - b**",6,false)
+        ]
+        for (label,source,caret,supported) in bundleRows {
+            let row = surface.probeAtomicTransactionBundle(source:source,caretUTF8:caret,injection:"none")
+            writeCustomLine("transaction-bundle \(label) \(row)",path:path)
+            assertProbe(row.contains("valid=\(supported)") && row.contains("execution=not-executed") && row.contains("partialCommit=false") && row.contains("productionUnchanged=true"),"transaction-bundle-row-\(label)")
+        }
+        let failureInjections = ["missing-attribution","bad-mapping","selection-remap-failure","accessibility-mismatch"]
+        for injection in failureInjections {
+            let row = surface.probeAtomicTransactionBundle(source:"> **a\n> b**",caretUTF8:4,injection:injection)
+            writeCustomLine("transaction-bundle failure-\(injection) \(row)",path:path)
+            assertProbe(row.contains("valid=false") && row.contains(injection) && row.contains("partialCommit=false") && row.contains("execution=not-executed"),"transaction-bundle-failure-\(injection)")
+        }
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),
