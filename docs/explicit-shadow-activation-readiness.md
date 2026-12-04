@@ -264,3 +264,11 @@ The shadow-only simulation models a projection switch as preparation plus one ep
 ## Phase99 update — production-input integration boundary preflight
 
 Projection epoch activation must not allow an in-flight IME composition to cross the boundary. Pending composition is canceled before activation or activation fails closed; already committed IME input is a finalized canonical transaction. Paste and typing must finalize before the boundary, and undo grouping/typing coalescing must break there. Undo/redo canonical inverse transactions may still execute after the boundary, but selection restoration must remap through the active projection and fail closed if unsafe. Evidence matrix: `evidence/input-projection-boundary-matrix.md`.
+
+## Phase100 update — activation design freeze / no-go gate
+
+The first activation slice is frozen as root inline constructs plus supported contiguous same-kind quote/list continuation groups (LF/CRLF/Unicode and nested quote baseline). Nested-list no-construct rows, mixed/multi-paragraph/lazy containers, pathological resolver shapes, reference links/images, entities/autolinks/math/footnotes/HTML, and table UI remain exclusions.
+
+The implementation order is frozen as: projection epoch controller, canonical/visual selection remap, atomic storage/attribution/accessibility commit, input boundary controller, explicit replacement transaction plumbing, disabled production explicit-shadow consumption, verification gate, then narrow enablement. Rollback is another atomic projection epoch transaction back to legacy projection, never byte undo or a partial renderer patch.
+
+Decision remains **NO-GO** because production rendering parity, real explicit input transaction plumbing, and trustworthy real AT/user accessibility evidence are missing. Full checklist: `evidence/activation-design-freeze-checklist.md`.
