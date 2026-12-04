@@ -80,14 +80,14 @@ After each edit the document is rescanned and reprojected. This is deliberately 
 
 ## FFI direction
 
-Initial integration should use a small C ABI plus a handwritten Swift wrapper:
+Initial integration uses a small C ABI plus a handwritten Swift wrapper. The first implemented surface is intentionally narrow:
 
-- opaque document handle creation/destruction;
-- document replacement/access using UTF-8 byte buffers with explicit lengths;
-- edit application returning serialized transaction data or compact structured out-parameters;
-- projection extraction in a stable data format.
+- opaque document handle creation/parsing/destruction;
+- canonical serialization using UTF-8 byte buffers with explicit lengths and ownership;
+- byte-range insert/delete/replace application returning inverse range/replacement data for minimal undo;
+- projection span count/write extraction in a stable C struct format.
 
-The C ABI keeps the first integration explicit and debuggable. UniFFI can be evaluated after the API stabilizes, especially if it reduces boilerplate for Swift and future platform adapters. FFI must pass bytes plus lengths, never NUL-only strings, because Markdown can contain arbitrary valid UTF-8 text.
+The exact memory ownership, UTF-8, and error-code contract is documented in `platform/macos-spike/Sources/CTyporaCore/typora_core.h` and validated by `core/tests/ffi_contract.rs`. The C ABI keeps the first integration explicit and debuggable. UniFFI can be evaluated after the API stabilizes, especially if it reduces boilerplate for Swift and future platform adapters. FFI must pass bytes plus lengths, never NUL-only strings, because Markdown can contain arbitrary valid UTF-8 text. The first AppKit validation and its limitations are documented in `docs/macos-native-spike.md`.
 
 ## Relationship to the Web reference implementation
 
@@ -97,12 +97,6 @@ The Rust core is not a line-by-line translation of the TypeScript implementation
 
 ## Immediate next stage
 
-The next stage should be a minimal macOS Swift/AppKit spike that:
+The first macOS Swift/AppKit spike now exists in `platform/macos-spike/` and validates the minimal path: Rust FFI document creation, one native text surface, UTF-16/UTF-8 offset conversion, core insert/replace transactions, inverse undo, and basic idle-hidden/caret-expanded strong delimiter projection. Its remaining text-layout and IME questions are documented in `docs/macos-native-spike.md`.
 
-1. creates a document through the Rust FFI;
-2. displays a single native text surface;
-3. maps AppKit selection/UTF-16 offsets to core UTF-8 byte offsets;
-4. applies insert/delete/replace through core transactions;
-5. renders a basic idle-hidden/caret-expanded strong delimiter projection.
-
-No Terminal/Todo/Calendar/Remote modules or complete application UI should be built during that spike.
+The next stage should focus on true projected text layout rather than application features. No Terminal/Todo/Calendar/Remote modules or complete application UI should be built during that spike.

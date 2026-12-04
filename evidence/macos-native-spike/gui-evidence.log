@@ -1,0 +1,19 @@
+macOS AppKit spike GUI evidence, 2026-12-04
+
+Automated command-line evidence:
+- `./.build/debug/macos-spike --self-test`: PASS
+- FFI canonical roundtrip: PASS
+- UTF-16/AppKit ↔ UTF-8/core conversion with ASCII, CJK, and emoji: PASS
+- Core insert/delete/replace operations and inverse undo transactions: PASS
+- Strong projection idle-hidden/caret-expanded span query: PASS
+
+GUI/accessibility evidence:
+- App launched as `./.build/debug/macos-spike` with one window titled `Rust core/AppKit native editor spike`.
+- Accessibility tree showed canonical source `# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text`, status `canonical UTF-8 bytes: 63, undo transactions: 0`.
+- Keyboard insertion of `X` at document end changed accessibility source to `...textX`, status to `canonical UTF-8 bytes: 64, undo transactions: 1`.
+- Pressing `Undo core transaction` restored exact source and status `canonical UTF-8 bytes: 63, undo transactions: 0`.
+- `idle-hidden-strong-delimiters.jpg` shows the visual projection with `**` delimiters not visibly rendered in `hello bold`.
+- `caret-expanded-strong-delimiters.jpg` shows orange `**` delimiters after clicking inside the strong content.
+
+GUI limitations observed:
+- Synthetic Unicode typing and Cmd+V paste were not reliable in the automation environment because the spike has no full application menu/IME integration; non-ASCII conversion and Unicode insertion are therefore validated in the command-line integration test instead.

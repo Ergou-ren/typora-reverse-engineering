@@ -486,3 +486,300 @@ fn project_document_with_caret(document: &Document, caret: Option<usize>) -> Pro
 pub fn apply_command(document: &mut Document, edit: &Edit) -> Result<EditTransaction, EditError> {
     apply_edit(document, edit)
 }
+
+// FFI contract:
+// - All strings are UTF-8 byte slices passed as pointer + length; they are not required to be NUL-terminated.
+// - Null document pointers are invalid. Null byte pointers are allowed only when the matching length is zero.
+// - Opaque document pointers returned by typora_core_document_new are owned by the caller and must be freed
+//   exactly once with typora_core_document_free.
+// - CoreByteBuffer values returned through out parameters are owned by the caller and must be freed exactly once
+//   with typora_core_byte_buffer_free, including buffers returned for successful edit inverses.
+// - Functions do not retain pointers passed by the caller. Output arrays/buffers are written only when capacity
+//   is sufficient; count-query/write pairs avoid allocation-size guessing.
+// - Serialization/edit functions return 1 on success or a nonpositive error. Projection write returns a
+//   nonnegative written count on success or a negative error. Error codes: 0 invalid arguments/null pointers;
+//   -1 invalid UTF-8 input; -2 invalid edit range; -3 non-boundary UTF-8 edit offset; -4 output capacity too small.
+
+#[repr(C)]
+pub struct CoreByteBuffer {
+    pub ptr: *mut u8,
+    pub len: usize,
+    pub capacity: usize,
+}
+
+impl CoreByteBuffer {
+    fn empty() -> Self {
+        Self {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+            capacity: 0,
+        }
+    }
+
+    fn from_vec(mut bytes: Vec<u8>) -> Self {
+        if bytes.is_empty() {
+            return Self::empty();
+        }
+        let buffer = Self {
+            ptr: bytes.as_mut_ptr(),
+            len: bytes.len(),
+            capacity: bytes.capacity(),
+        };
+        std::mem::forget(bytes);
+        buffer
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CoreSyntaxSpan {
+    pub start: usize,
+    pub end: usize,
+    pub role: i32,
+    pub visibility: i32,
+    pub block_index: usize,
+}
+
+fn core_bytes_from_slice(bytes: &[u8]) -> CoreByteBuffer {
+    CoreByteBuffer::from_vec(bytes.to_vec())
+}
+
+/// # Safety
+/// `ptr` must be valid for `len` bytes when `len > 0`. The caller owns the input buffer.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_byte_buffer_free(buffer: CoreByteBuffer) {
+    if !buffer.ptr.is_null() && buffer.capacity != 0 {
+        drop(Vec::from_raw_parts(buffer.ptr, buffer.len, buffer.capacity));
+    }
+}
+
+/// # Safety
+/// `source` must point to `source_len` readable bytes when nonzero. Returns null for invalid UTF-8 or allocation failure.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_new(
+    source: *const u8,
+    source_len: usize,
+) -> *mut Document {
+    if source.is_null() && source_len != 0 {
+        return std::ptr::null_mut();
+    }
+    let bytes = if source_len == 0 {
+        &[][..]
+    } else {
+        std::slice::from_raw_parts(source, source_len)
+    };
+    let Ok(source) = std::str::from_utf8(bytes) else {
+        return std::ptr::null_mut();
+    };
+    Box::into_raw(Box::new(parse_document(source)))
+}
+
+/// Parses a document with the same ownership contract as typora_core_document_new.
+///
+/// # Safety
+/// `source` must point to `source_len` readable bytes when nonzero.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_parse(
+    source: *const u8,
+    source_len: usize,
+) -> *mut Document {
+    typora_core_document_new(source, source_len)
+}
+
+/// # Safety
+/// `document` must be a pointer returned by typora_core_document_new, or null. It is consumed exactly once.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_free(document: *mut Document) {
+    if !document.is_null() {
+        drop(Box::from_raw(document));
+    }
+}
+
+/// # Safety
+/// `document` must be a valid document pointer. `out` must be a valid writable out parameter.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_serialize(
+    document: *const Document,
+    out: *mut CoreByteBuffer,
+) -> i32 {
+    if document.is_null() || out.is_null() {
+        return 0;
+    }
+    *out = core_bytes_from_slice((*document).source().as_bytes());
+    1
+}
+
+fn copy_inverse_to_out(inverse: String, out: *mut CoreByteBuffer) -> i32 {
+    if out.is_null() {
+        return 0;
+    }
+    unsafe { *out = CoreByteBuffer::from_vec(inverse.into_bytes()) };
+    1
+}
+
+/// Applies a UTF-8 byte-range replacement and returns inverse range metadata. On success,
+/// `inverse_replacement` owns the bytes needed to undo the edit.
+///
+/// # Safety
+/// All pointers must satisfy the FFI contract at the top of this section.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_apply_edit(
+    document: *mut Document,
+    start: usize,
+    end: usize,
+    replacement: *const u8,
+    replacement_len: usize,
+    inverse_start: *mut usize,
+    inverse_end: *mut usize,
+    inverse_replacement: *mut CoreByteBuffer,
+) -> i32 {
+    if document.is_null()
+        || inverse_start.is_null()
+        || inverse_end.is_null()
+        || inverse_replacement.is_null()
+    {
+        return 0;
+    }
+    *inverse_start = 0;
+    *inverse_end = 0;
+    *inverse_replacement = CoreByteBuffer::empty();
+    if replacement.is_null() && replacement_len != 0 {
+        return 0;
+    }
+    let replacement_bytes = if replacement_len == 0 {
+        &[][..]
+    } else {
+        std::slice::from_raw_parts(replacement, replacement_len)
+    };
+    let Ok(replacement_text) = std::str::from_utf8(replacement_bytes) else {
+        return -1;
+    };
+    let edit = Edit::replace(start, end, replacement_text);
+    match apply_edit(&mut *document, &edit) {
+        Ok(transaction) => {
+            *inverse_start = transaction.inverse.start;
+            *inverse_end = transaction.inverse.end;
+            copy_inverse_to_out(transaction.inverse.replacement, inverse_replacement)
+        }
+        Err(EditError::InvalidRange { .. }) => -2,
+        Err(EditError::NotUtf8Boundary { .. }) => -3,
+    }
+}
+
+/// # Safety
+/// Convenience insert wrapper with the same contract as typora_core_document_apply_edit.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_insert(
+    document: *mut Document,
+    offset: usize,
+    replacement: *const u8,
+    replacement_len: usize,
+    inverse_start: *mut usize,
+    inverse_end: *mut usize,
+    inverse_replacement: *mut CoreByteBuffer,
+) -> i32 {
+    typora_core_document_apply_edit(
+        document,
+        offset,
+        offset,
+        replacement,
+        replacement_len,
+        inverse_start,
+        inverse_end,
+        inverse_replacement,
+    )
+}
+
+/// # Safety
+/// Convenience delete wrapper with the same contract as typora_core_document_apply_edit.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_delete(
+    document: *mut Document,
+    start: usize,
+    end: usize,
+    inverse_start: *mut usize,
+    inverse_end: *mut usize,
+    inverse_replacement: *mut CoreByteBuffer,
+) -> i32 {
+    typora_core_document_apply_edit(
+        document,
+        start,
+        end,
+        std::ptr::null(),
+        0,
+        inverse_start,
+        inverse_end,
+        inverse_replacement,
+    )
+}
+
+fn projection_spans(document: &Document, caret: Option<usize>) -> Vec<CoreSyntaxSpan> {
+    let projection = project_document_with_caret(document, caret);
+    let mut spans = Vec::new();
+    for block in projection.blocks {
+        for span in block.inline_spans {
+            spans.push(CoreSyntaxSpan {
+                start: span.start,
+                end: span.end,
+                role: match span.role {
+                    InlineRole::Text => 0,
+                    InlineRole::StrongOpen => 1,
+                    InlineRole::StrongContent => 2,
+                    InlineRole::StrongClose => 3,
+                },
+                visibility: match span.visibility {
+                    ProjectionVisibility::Visible => 0,
+                    ProjectionVisibility::HiddenWhenIdle => 1,
+                    ProjectionVisibility::ExpandedAtCaret => 2,
+                },
+                block_index: block.block_index,
+            });
+        }
+    }
+    spans
+}
+
+fn caret_from_ffi(caret_offset: isize) -> Option<usize> {
+    if caret_offset < 0 {
+        None
+    } else {
+        Some(caret_offset as usize)
+    }
+}
+
+/// # Safety
+/// `document` must be a valid document pointer.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_projection_span_count(
+    document: *const Document,
+    caret_offset: isize,
+) -> usize {
+    if document.is_null() {
+        return 0;
+    }
+    projection_spans(&*document, caret_from_ffi(caret_offset)).len()
+}
+
+/// Writes projection spans in ascending document order. `caret_offset < 0` means no active caret.
+///
+/// # Safety
+/// `out` must be writable for `capacity` CoreSyntaxSpan values when capacity is nonzero.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_projection_write(
+    document: *const Document,
+    caret_offset: isize,
+    out: *mut CoreSyntaxSpan,
+    capacity: usize,
+) -> i32 {
+    if document.is_null() || (out.is_null() && capacity != 0) {
+        return 0;
+    }
+    let spans = projection_spans(&*document, caret_from_ffi(caret_offset));
+    if spans.len() > capacity {
+        return -4;
+    }
+    if !spans.is_empty() {
+        std::ptr::copy_nonoverlapping(spans.as_ptr(), out, spans.len());
+    }
+    spans.len() as i32
+}
