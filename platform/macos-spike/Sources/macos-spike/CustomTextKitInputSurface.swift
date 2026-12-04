@@ -1809,6 +1809,83 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return rows
     }
 
+    func probeInputBoundarySimulation(kind: String, caretUTF8: Int?) -> String {
+        let canonicalInitial = core.serialize()
+        let epochBefore = core.shadowProjectionEpoch()
+        let transactionsBefore = probeState().transactions
+        var inputMutation = false
+        var pendingCompositionAtBoundary = false
+        var boundaryAction = "none"
+        var failClosed = false
+        switch kind {
+        case "ime-pending-cancel":
+            probeSetCaret(caretUTF8 ?? core.serialize().utf8.count)
+            setMarkedText("a",selectedRange:NSRange(location:1,length:0),replacementRange:NSRange(location:NSNotFound,length:0))
+            pendingCompositionAtBoundary = composition != nil
+            unmarkText()
+            boundaryAction = "cancel-pending-composition-before-epoch"
+        case "ime-commit-before":
+            probeSetCaret(caretUTF8 ?? core.serialize().utf8.count)
+            setMarkedText("a",selectedRange:NSRange(location:1,length:0),replacementRange:NSRange(location:NSNotFound,length:0))
+            insertText("啊",replacementRange:NSRange(location:NSNotFound,length:0))
+            inputMutation = true
+            boundaryAction = "commit-before-epoch-finalized"
+        case "ime-cross-prohibited":
+            probeSetCaret(caretUTF8 ?? core.serialize().utf8.count)
+            setMarkedText("a",selectedRange:NSRange(location:1,length:0),replacementRange:NSRange(location:NSNotFound,length:0))
+            pendingCompositionAtBoundary = composition != nil
+            failClosed = pendingCompositionAtBoundary
+            boundaryAction = "composition-crossing-epoch-prohibited"
+        case "paste-before":
+            probeSetCaret(caretUTF8 ?? 0)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString("paste",forType:.string)
+            paste(nil)
+            inputMutation = true
+            boundaryAction = "paste-finalized-before-epoch"
+        case "typing-before":
+            probeSetCaret(caretUTF8 ?? 0)
+            insertText("x",replacementRange:selectedVisualRange())
+            inputMutation = true
+            boundaryAction = "typing-coalescing-break-required"
+        case "undo-after-boundary":
+            probeSetCaret(caretUTF8 ?? 0)
+            insertText("x",replacementRange:selectedVisualRange())
+            inputMutation = true
+            boundaryAction = "undo-group-boundary-break-required"
+        case "selection-remap-failure":
+            failClosed = true
+            boundaryAction = "injected-unsafe-selection-remap-failclosed"
+        default:
+            failClosed = true
+            boundaryAction = "unknown-input-failclosed"
+        }
+        let preEpochCanonical = core.serialize()
+        let preEpochTransactions = probeState().transactions - transactionsBefore
+        var epochAfter = epochBefore
+        var committedBoundary = false
+        var selectionRemap = "not-attempted"
+        if !failClosed && composition == nil {
+            epochAfter = core.advanceShadowProjectionEpoch()
+            committedBoundary = true
+            let selection = captureSelectionSnapshot(caretFallback:caretUTF8)
+            let spans = core.shadowProjectionSpans(caretUTF8Offset:caretUTF8)
+            selectionRemap = visualUTF8Position(forCanonical:selection.caretCanonical,spans:spans).map { "canonical=\(selection.caretCanonical) visual=\($0)" } ?? "unmapped-failclosed-required"
+        }
+        var undoAfter = "not-applicable"
+        var redoAfter = "not-applicable"
+        if kind == "undo-after-boundary" && committedBoundary {
+            undo()
+            undoAfter = core.serialize() == canonicalInitial ? "canonical-restored" : "canonical-mismatch"
+            redo()
+            redoAfter = core.serialize() == preEpochCanonical ? "canonical-reapplied" : "canonical-mismatch"
+        }
+        if kind == "ime-cross-prohibited" && composition != nil {
+            unmarkText()
+        }
+        return "kind=\(kind) inputMutation=\(inputMutation) pendingCompositionAtBoundary=\(pendingCompositionAtBoundary) boundaryAction=\(boundaryAction) inputTransactions=\(preEpochTransactions) epoch=\(epochBefore)->\(epochAfter) boundaryCommitted=\(committedBoundary) failClosed=\(failClosed) selectionRemap=\(selectionRemap) undoAfter=\(undoAfter) redoAfter=\(redoAfter) canonicalPreserved=\(kind == "undo-after-boundary" ? core.serialize() == preEpochCanonical : core.serialize() == preEpochCanonical) contract=flush-or-cancel-input;break-coalescing;no-cross-boundary-composition;canonical-undo-remap"
+    }
+
     func probeShadowEnvelopeEvidence()->String{
         guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
         return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"

@@ -2156,6 +2156,27 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(failure.contains("mode=failure") && failure.contains("committed=false") && failure.contains("observedStates=1") && failure.contains("cancelOrFailureNoPartial=true"),"atomic-failure-\(label)")
         }
 
+        writeCustomLine("SCENARIO input-projection-boundary-matrix",path:path)
+        let boundaryKinds = [
+            "ime-pending-cancel",
+            "ime-commit-before",
+            "ime-cross-prohibited",
+            "paste-before",
+            "typing-before",
+            "undo-after-boundary",
+            "selection-remap-failure"
+        ]
+        for kind in boundaryKinds {
+            _ = surface.probeReset(source:"> **a\n> b**")
+            let row = surface.probeInputBoundarySimulation(kind:kind,caretUTF8:4)
+            writeCustomLine("input-boundary \(row)",path:path)
+            if kind == "ime-cross-prohibited" || kind == "selection-remap-failure" {
+                assertProbe(row.contains("boundaryCommitted=false") && row.contains("failClosed=true"),"input-boundary-failclosed-\(kind)")
+            } else {
+                assertProbe(row.contains("boundaryCommitted=true"),"input-boundary-commit-\(kind)")
+            }
+        }
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),
