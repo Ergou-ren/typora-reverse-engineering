@@ -300,3 +300,7 @@ Paste, insertText, and IME commit now construct parallel explicit replacement tr
 ## Phase107 update — rendering implementation preflight
 
 The current rendering pipeline mutates legacy visual storage and attribution inside `applyNarrowVisual`, restores canonical selection afterward, updates layout height, and serves accessibility from current storage on demand. Measurement shows storage damage is only partly observable, attribution/layout invalidation lacks explicit hook events, and caret geometry/hit-testing invalidation hooks are missing. Atomic activation must prepare the full bundle, flush input, remap canonical selection, replace storage+attribution, switch mapping/epoch, and invalidate geometry/hit-testing/accessibility before observers run. Evidence matrix: `evidence/rendering-implementation-preflight-matrix.md`.
+
+## Phase108 update — observability hooks instrumentation
+
+Rendering pipeline instrumentation now emits explicit probe-visible events for storage mutation begin/complete, attribution application, visual text update, caret geometry invalidation, hit-testing invalidation, accessibility invalidation, selection restore, layout invalidation request, and layout update. Initial render is explicitly represented. These events measure legacy pipeline ordering but do not yet prove atomic epoch boundaries because real epoch callbacks, transaction-scoped observer suppression, geometry/version tokens, and accessibility post-commit evidence are still missing. Evidence matrix: `evidence/observability-hooks-matrix.md`.

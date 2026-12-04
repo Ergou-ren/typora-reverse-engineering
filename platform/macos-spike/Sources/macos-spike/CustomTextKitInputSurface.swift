@@ -161,8 +161,10 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         } else { mode = "full-no-damage" }
         if mode != "narrow" { editRange = NSRange(location:0,length:storage.length); replacement = visual }
         probeEvents.append("custom-applied-damage mode:\(mode) utf16:\(editRange.location)-\(editRange.location+editRange.length)")
+        probeEvents.append("custom-render-hook storage-mutation-begin mode=\(mode) utf16=\(editRange.location)-\(editRange.location+editRange.length)")
         storage.beginEditing()
         if mode != "no-content-change" { storage.replaceCharacters(in: editRange, with: replacement) }
+        probeEvents.append("custom-render-hook storage-mutation-complete mode=\(mode)")
         let full = NSRange(location:0,length:visual.utf16.count)
         storage.setAttributes([.font:NSFont.monospacedSystemFont(ofSize:13,weight:.regular),.foregroundColor:NSColor.labelColor],range:full)
         for span in core.projectionSpans(caretUTF8Offset: caretUTF8) where span.visual_end > span.visual_start {
@@ -177,14 +179,21 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
             if span.role == 17 { storage.addAttributes([.font:NSFont.monospacedSystemFont(ofSize:13,weight:.regular)],range:r) }
             if (span.role == 1 || span.role == 3 || span.role == 7 || span.role == 9 || (10...18).contains(span.role)) && span.visibility == 2 && span.role != 11 && span.role != 14 && span.role != 17 { storage.addAttributes([.foregroundColor:NSColor.systemOrange],range:r) }
         }
+        probeEvents.append("custom-render-hook attribution-applied spans=\(core.projectionSpans(caretUTF8Offset:caretUTF8).count)")
         storage.endEditing()
         visualText = visual
+        probeEvents.append("custom-render-hook visual-text-updated utf16=\(visual.utf16.count)")
+        probeEvents.append("custom-render-hook caret-geometry-invalidated reason=storage-visual-update")
+        probeEvents.append("custom-render-hook hit-testing-invalidated reason=storage-visual-update")
+        probeEvents.append("custom-render-hook accessibility-invalidated reason=storage-visual-update")
         needsDisplay = true
     }
 
     private func updateDocumentHeight() {
+        probeEvents.append("custom-render-hook layout-invalidation-requested range=storage")
         layoutManager.ensureLayout(for: textContainer)
         let used = layoutManager.usedRect(for: textContainer)
+        probeEvents.append("custom-render-hook layout-updated height=\(Int(used.height))")
         let height = max(430, ceil(used.height + 8))
         if abs(frame.height - height) > 0.5 {
             setFrameSize(NSSize(width: frame.width, height: height))
@@ -196,6 +205,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         let visual = core.projectedText(caretUTF8Offset: caretUTF8)
         applyNarrowVisual(visual, caretUTF8: caretUTF8)
         restoreSelectionFromCanonical()
+        probeEvents.append("custom-render-hook selection-restored caret=\(caretUTF8)")
         updateDocumentHeight()
     }
 
@@ -1643,9 +1653,9 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         pendingTypingInsertion = nil
         anchorUTF16 = 0; activeUTF16 = 0; direction = "none"
         anchorCanonical = nil; activeCanonical = nil
+        probeEvents.removeAll()
         render(caretUTF8:0)
         syncSelectionToCaret(0)
-        probeEvents.removeAll()
         probeEvents.append("custom-document-installed")
     }
 
@@ -1686,9 +1696,9 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
 
     func probeReset(source:String)->Bool{
         guard let fresh = try? CoreDocument(source:source) else { return false }
+        probeEvents.removeAll()
         installDocumentCore(fresh)
         document?.installFixtureBaseline(source)
-        probeEvents.removeAll()
         selectionProvenance = "programmatic-probe"
         probeEvents.append("custom-fixture-reset")
         return true
@@ -2238,6 +2248,29 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         let selection = captureSelectionSnapshot(caretFallback:caretUTF8)
         let remap = core.shadowMapCanonicalToVisual(canonical:selection.caretCanonical,caretUTF8Offset:caretUTF8)
         return "row=\(label) legacyUTF8=\(legacyText.utf8.count) shadowUTF8=\(shadowText.utf8.count) visualDelta=\(legacyText.utf8.count - shadowText.utf8.count) legacySpans=\(legacySpans.count) shadowSpans=\(shadowSpans.count) legacyStrong=\(legacyStrong) shadowStrong=\(shadowStrong) storageDamageObservable=\(damageObserved) attributionObservable=partial-no-hook-event layoutObservable=partial-height-only caretGeometryObservable=missing hitTestingObservable=missing accessibilityObservable=\(accessibilityCoherent) selectionRemap=\(remap.status) orderingRisk=storage-attribution-before-epoch-and-missing-atomic-hooks utf16AdapterPoint=visual-byte-to-appkit-index accessibilityPoint=value-selectedRange-lineRanges execution=not-implemented"
+    }
+
+    func probeObservabilityHooksMatrixRow(source: String, caretUTF8: Int?, label: String) -> String {
+        _ = probeReset(source:source)
+        if let caretUTF8 { probeSetCaret(caretUTF8) }
+        let events = drainProbeEvents().filter { $0.contains("custom-render-hook") }
+        let order = events.map { event -> String in
+            if event.contains("storage-mutation-begin") { return "storage-begin" }
+            if event.contains("storage-mutation-complete") { return "storage-complete" }
+            if event.contains("attribution-applied") { return "attribution" }
+            if event.contains("visual-text-updated") { return "visual" }
+            if event.contains("caret-geometry-invalidated") { return "caret" }
+            if event.contains("hit-testing-invalidated") { return "hit" }
+            if event.contains("accessibility-invalidated") { return "a11y-invalidate" }
+            if event.contains("selection-restored") { return "selection" }
+            if event.contains("layout-invalidation-requested") { return "layout-request" }
+            if event.contains("layout-updated") { return "layout" }
+            return "other"
+        }.joined(separator:">")
+        let required = ["storage-begin","storage-complete","attribution","visual","caret","hit","a11y-invalidate","selection","layout-request","layout"]
+        let missing = required.filter { !order.contains($0) }
+        let canonicalBefore = core.serialize()
+        return "row=\(label) order=\(order) missing=\(missing.isEmpty ? "none" : missing.joined(separator:"|")) initialRenderExplicit=\(events.isEmpty == false) accessibilityRead=\((accessibilityValue() as? String) == storage.string) productionCanonicalStable=\(core.serialize() == canonicalBefore) behavior=instrumentation-only atomicBoundarySufficient=partial-needs-real-epoch-callbacks"
     }
 
     func probeShadowEnvelopeEvidence()->String{

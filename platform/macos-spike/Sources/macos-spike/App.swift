@@ -2294,6 +2294,22 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("execution=not-implemented") && row.contains("orderingRisk="),"rendering-preflight-\(label)")
         }
 
+        writeCustomLine("SCENARIO observability-hooks-matrix",path:path)
+        let observabilityRows: [(String,String,Int?)] = [
+            ("plain","plain",nil),
+            ("quote-lf-idle","> **a\n> b**",nil),
+            ("quote-lf-expanded","> **a\n> b**",4),
+            ("quote-crlf-expanded","> **a\r\n> b**",4),
+            ("quote-unicode-expanded","> **中\n> 文**",4),
+            ("nested-quote-expanded","> > **a\n> > b**",6),
+            ("list-lf-expanded","- **a\n  b**",4)
+        ]
+        for (label,source,caret) in observabilityRows {
+            let row = surface.probeObservabilityHooksMatrixRow(source:source,caretUTF8:caret,label:label)
+            writeCustomLine("observability \(row)",path:path)
+            assertProbe(row.contains("missing=none") && row.contains("initialRenderExplicit=true") && row.contains("behavior=instrumentation-only"),"observability-row-\(label)")
+        }
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),
