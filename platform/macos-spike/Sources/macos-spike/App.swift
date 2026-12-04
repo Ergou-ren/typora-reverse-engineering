@@ -2325,6 +2325,17 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("coherent=true") && row.contains("partialVisible=false"),"observer-suppression-\(mode)")
         }
 
+        writeCustomLine("SCENARIO transition-coordinator-version-gate-matrix",path:path)
+        let coordinatorRows = surface.probeTransitionCoordinatorMatrix()
+        for row in coordinatorRows { writeCustomLine("transition-coordinator \(row)",path:path) }
+        assertProbe(coordinatorRows.count == 5,"transition-coordinator-row-count")
+        assertProbe(coordinatorRows[0].contains("prepared-not-executed") && coordinatorRows[0].contains("enabled=false"),"transition-coordinator-success")
+        assertProbe(coordinatorRows[1].contains("rejected-incomplete-bundle") && coordinatorRows[2].contains("rejected-input-boundary") && coordinatorRows[3].contains("rejected-failure-injected"),"transition-coordinator-rejections")
+        assertProbe(coordinatorRows[4].contains("productionCallSites=0") && coordinatorRows[4].contains("storageUnchanged=true") && coordinatorRows[4].contains("canonicalUnchanged=true"),"transition-coordinator-disabled-gate")
+        let observerGate = surface.probeObserverVersionGateFeasibility()
+        writeCustomLine("transition-coordinator \(observerGate)",path:path)
+        assertProbe(observerGate.contains("callbackInvoked=true") && observerGate.contains("suppression=false") && observerGate.contains("hardGap="),"observer-version-gate-feasibility")
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),

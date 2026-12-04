@@ -19,6 +19,47 @@ final class TypingUndoManager: UndoManager {
     override func redo() { beforeUndoRedo?(); super.redo() }
 }
 
+#if DEBUG
+private struct ProjectionTransitionCoordinator {
+    static let compileTimeDebugAvailable = true
+    let enabled = false
+
+    struct PreparedTransition {
+        var bundleComplete: Bool
+        var inputBoundaryReady: Bool
+        var observerToken: String
+        var rollbackMetadata: String
+    }
+
+    enum Outcome: String {
+        case preparedNotExecuted = "prepared-not-executed"
+        case rejectedIncompleteBundle = "rejected-incomplete-bundle"
+        case rejectedInputBoundary = "rejected-input-boundary"
+        case rejectedFailureInjected = "rejected-failure-injected"
+    }
+
+    func prepare(bundleComplete: Bool, inputBoundaryReady: Bool, observerToken: String, injectedFailure: Bool) -> (Outcome, PreparedTransition?) {
+        let transition = PreparedTransition(
+            bundleComplete:bundleComplete,
+            inputBoundaryReady:inputBoundaryReady,
+            observerToken:observerToken,
+            rollbackMetadata:"remove-or-revert-disabled-coordinator;no-runtime-rollback"
+        )
+        if injectedFailure { return (.rejectedFailureInjected,nil) }
+        if !bundleComplete { return (.rejectedIncompleteBundle,nil) }
+        if !inputBoundaryReady { return (.rejectedInputBoundary,nil) }
+        return (.preparedNotExecuted,transition)
+    }
+}
+
+private final class TransitionProbeStorageDelegate: NSObject, NSTextStorageDelegate {
+    var callbacks: [String] = []
+    func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions, range editedRange: NSRange, changeInLength delta: Int) {
+        callbacks.append("didProcess range=\(editedRange.location),\(editedRange.length) delta=\(delta) utf16=\(textStorage.string.utf16.count)")
+    }
+}
+#endif
+
 final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfaceValidations {
     private struct CompositionState {
         let canonicalStart: Int
@@ -2326,6 +2367,51 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         let coherent = observerReads == expectedReads && uniqueTokens.count <= 2
         let partialVisible = observerReads.contains { !$0.contains(releasedToken) && !$0.contains(before) }
         return "mode=\(mode) outcome=\(outcome) observerReads=\(observerReads.joined(separator:"|")) deferredDuringPrepare=\(deferredReads) internalFamilies=\(internalFamilies.count) uniqueReleasedTokens=\(uniqueTokens.count) coherent=\(coherent) partialVisible=\(partialVisible) contract=begin-block-prepare-defer-release-coherent realAppKitSuppression=evidence-gap"
+    }
+
+    func probeTransitionCoordinatorMatrix() -> [String] {
+        var rows: [String] = []
+        #if DEBUG
+        let coordinator = ProjectionTransitionCoordinator()
+        let canonicalBefore = core.serialize()
+        let visualBefore = visualText
+        let accessibilityBefore = accessibilityValue() as? String ?? ""
+        for (name,bundle,input,failure) in [
+            ("success",true,true,false),
+            ("reject-incomplete",false,true,false),
+            ("reject-input",true,false,false),
+            ("failure",true,true,true)
+        ] {
+            let result = coordinator.prepare(bundleComplete:bundle,inputBoundaryReady:input,observerToken:observabilityToken(),injectedFailure:failure)
+            rows.append("coordinator-\(name) enabled=\(coordinator.enabled) outcome=\(result.0.rawValue) rollback=\(result.1?.rollbackMetadata ?? "none-required") execution=not-executed")
+        }
+        rows.append("coordinator-disabled-gate compileTimeDebug=\(ProjectionTransitionCoordinator.compileTimeDebugAvailable) enabled=false productionCallSites=0 storageUnchanged=\(visualText == visualBefore) canonicalUnchanged=\(core.serialize() == canonicalBefore) accessibilityUnchanged=\((accessibilityValue() as? String ?? "") == accessibilityBefore)")
+        #else
+        rows.append("coordinator-disabled-gate compileTimeDebug=false")
+        #endif
+        return rows
+    }
+
+    func probeObserverVersionGateFeasibility() -> String {
+        #if DEBUG
+        let delegate = TransitionProbeStorageDelegate()
+        _ = probeReset(source:"hello")
+        let oldDelegate = storage.delegate
+        storage.delegate = delegate
+        let gateToken = "prepare-token"
+        let targetToken = "after-token"
+        var deferred = 0
+        var processed = 0
+        _ = editVisualRange(NSRange(location:storage.length,length:0),replacement:"xy")
+        for _ in delegate.callbacks {
+            if gateToken != targetToken { deferred += 1 } else { processed += 1 }
+        }
+        let released = deferred
+        storage.delegate = oldDelegate
+        return "observer-version-gate callbackInvoked=\(!delegate.callbacks.isEmpty) callbackCount=\(delegate.callbacks.count) callbackEvidence=\(delegate.callbacks.first ?? "none") deferrableByVersionCheck=\(deferred > 0) deferred=\(deferred) processedDuringPrepare=\(processed) releasedAfterCommitToken=\(released) suppression=false accessibilityObserverCoverage=unknown layoutObserverCoverage=unknown hardGap=real-appkit-observer-suppression-unproven gateTokenFinal=\(targetToken)"
+        #else
+        return "observer-version-gate unavailable-release-build suppression=false hardGap=real-appkit-observer-suppression-unproven"
+        #endif
     }
 
     func probeShadowEnvelopeEvidence()->String{

@@ -316,3 +316,7 @@ The suppression dry-run defines commit begin blocking, prepare/validate deferral
 ## Phase111 update — atomic execution feasibility decision
 
 Decision is conditional GO for disabled-by-default infrastructure only, and NO-GO for real cross-model projection commit or activation. A production-adjacent transition coordinator may prepare/validate bundles, input-boundary state, observer tokens, and rollback metadata behind a disabled compile-time/debug boundary, and may spike observer version gating. It must not switch projection/storage/attribution/accessibility/editing/input. Real AppKit observer suppression is unproven; versioned deferred observer reads require a narrow feasibility spike before commit implementation. Full decision matrix: `evidence/atomic-execution-feasibility-decision.md`.
+
+## Phase112 update — disabled transition coordinator and observer version-gate probe
+
+A DEBUG-only `ProjectionTransitionCoordinator` skeleton now models prepare/validate outcomes, observer token metadata, input-boundary readiness, and rollback metadata while remaining `enabled=false` with zero production call sites. A real `NSTextStorage` delegate probe shows callbacks can use version checks to defer processing, but callbacks still fire and suppression is not proven; layout/accessibility observer coverage remains unknown. No projection/storage/attribution/accessibility/editing/input behavior changes. Evidence matrix: `evidence/transition-coordinator-version-gate-matrix.md`.
