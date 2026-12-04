@@ -432,3 +432,7 @@ Controlled transition success rows now machine-verify exact mapping, hidden inte
 ## Phase140 update — full-chain failure injection
 
 Storage/attribution/mapping/notification failure injection now occurs after transaction preparation and verifies atomic rejection: no visual mutation, no mixed attribution, no epoch advance, no notifications, and no partial mediated reads across LF/CRLF/Unicode rows. Independent re-audit remains required before conditional GO can be reconsidered. Matrix: `evidence/full-chain-failure-injection-matrix.md`.
+
+## Phase141 update — fixed controlled transition independent re-audit
+
+Re-audit verdict: conditional GO remains suspended. Real visual difference and representative mapping/lease checks improved materially, but exact attribution span comparison, selection invariance, stronger CRLF/Unicode boundaries, distinct failure-injection side-effect points, rollback/partial-state proof, and controlled-transition-specific observer mediation remain open. Production integration and activation remain no-go. Matrix: `evidence/controlled-transition-reaudit-matrix.md`.
