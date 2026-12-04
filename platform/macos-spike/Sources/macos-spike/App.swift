@@ -1912,6 +1912,23 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("replacement-mixed result=\(mixedResult)",path:path)
         assertProbe(mixedResult == "replacement=no-construct","replacement-mixed-failclosed")
 
+        writeCustomLine("SCENARIO shadow-error-taxonomy-v2",path:path)
+        assertProbe(surface.probeReset(source:"> **a\n> b**"),"taxonomy-reset-quote")
+        let invalidStatus = surface.probeSegmentedSelectionStatusV2(visualStart:0,visualEnd:Int.max)
+        let crosslineDetailed = surface.probeSegmentedSelectionStatusV2(partialLength:2)
+        writeCustomLine("taxonomy selection invalid=\(invalidStatus) crossline=\(crosslineDetailed)",path:path)
+        assertProbe(invalidStatus == -102,"taxonomy-invalid-visual-range")
+        assertProbe(crosslineDetailed == -106,"taxonomy-nonexact-structural-intersection")
+        assertProbe(surface.probeReset(source:"> **a** tail"),"taxonomy-reset-trailing")
+        let trailingLegacy = surface.probeSegmentedStructuralDeleteStatus(partial:false)
+        let trailingDetailed = surface.probeSegmentedStructuralDeleteStatusV2(partial:false)
+        writeCustomLine("taxonomy trailing legacy=\(trailingLegacy) detailed=\(trailingDetailed)",path:path)
+        assertProbe(trailingLegacy == -6 && trailingDetailed == -107,"taxonomy-nonspanning-planner")
+        assertProbe(surface.probeReset(source:"plain"),"taxonomy-reset-plain")
+        let plainDetailed = surface.probeSegmentedStructuralDeleteStatusV2(visualStart:0,visualEnd:1)
+        writeCustomLine("taxonomy plain detailed=\(plainDetailed)",path:path)
+        assertProbe(plainDetailed == -108,"taxonomy-no-construct-unsupported")
+
         writeCustomLine("SCENARIO selection-restoration-fallback-matrix",path:path)
         func runRestorationRow(
             label:String,

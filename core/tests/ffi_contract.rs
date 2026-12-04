@@ -10,7 +10,11 @@ use typora_core::{
     CoreByteBuffer, CoreInlineConstruct, CoreSegmentedRange, CoreSyntaxSpan,
     CORE_SEGMENTED_RANGE_CONTAINER_MARKER_HOLE, CORE_SEGMENTED_RANGE_OWNERSHIP,
     CORE_SEGMENTED_RANGE_SELECTION_MEMBERSHIP, CORE_SEGMENTED_RANGE_SELECTION_UNION,
-    CORE_SEGMENTED_RANGE_STRUCTURAL_DELETE,
+    CORE_SEGMENTED_RANGE_STRUCTURAL_DELETE, CORE_SHADOW_ERROR_CAPACITY,
+    CORE_SHADOW_ERROR_CROSSES_HIDDEN_OWNERSHIP, CORE_SHADOW_ERROR_INVALID_VISUAL_RANGE,
+    CORE_SHADOW_ERROR_NON_EXACT_STRUCTURAL_INTERSECTION,
+    CORE_SHADOW_ERROR_NON_SPANNING_STRUCTURAL_PLANNER,
+    CORE_SHADOW_ERROR_NO_CONSTRUCT_OR_UNSUPPORTED,
 };
 use typora_core::{
     typora_core_document_inline_construct_shadow_count,
@@ -18,9 +22,13 @@ use typora_core::{
     typora_core_document_segmented_shadow_range_count,
     typora_core_document_segmented_shadow_range_write,
     typora_core_document_segmented_shadow_selection_count,
+    typora_core_document_segmented_shadow_selection_status_v2,
     typora_core_document_segmented_shadow_selection_write,
+    typora_core_document_segmented_shadow_selection_write_v2,
     typora_core_document_segmented_shadow_structural_delete_count,
+    typora_core_document_segmented_shadow_structural_delete_status_v2,
     typora_core_document_segmented_shadow_structural_delete_write,
+    typora_core_document_segmented_shadow_structural_delete_write_v2,
     typora_core_document_shadow_projected_text, typora_core_document_shadow_projection_span_count,
     typora_core_document_shadow_projection_write,
 };
@@ -995,5 +1003,119 @@ fn ffi_segmented_shadow_structural_delete_roundtrip_and_fail_closed() {
             -6
         );
         typora_core_document_free(trailing);
+    }
+}
+
+#[test]
+fn ffi_shadow_error_taxonomy_v2_matrix() {
+    unsafe {
+        let source = "> **a\n> b**";
+        let document = typora_core_document_new(source.as_ptr(), source.len());
+        let envelope = shadow_envelope(document, -1);
+        let start = envelope.content_visual_start;
+        assert_eq!(
+            typora_core_document_segmented_shadow_selection_status_v2(document, -1, 0, usize::MAX),
+            CORE_SHADOW_ERROR_INVALID_VISUAL_RANGE
+        );
+        assert_eq!(
+            typora_core_document_segmented_shadow_selection_status_v2(document, -1, 1, start + 1),
+            CORE_SHADOW_ERROR_CROSSES_HIDDEN_OWNERSHIP
+        );
+        assert_eq!(
+            typora_core_document_segmented_shadow_selection_status_v2(
+                document,
+                -1,
+                start,
+                start + 2
+            ),
+            CORE_SHADOW_ERROR_NON_EXACT_STRUCTURAL_INTERSECTION
+        );
+        assert_eq!(
+            typora_core_document_segmented_shadow_selection_count(document, -1, start, start + 2),
+            -6,
+            "legacy cross-line intersection remains overloaded"
+        );
+
+        let mut sentinel = CoreSegmentedRange {
+            construct_index: 77,
+            kind: 77,
+            canonical_start: 77,
+            canonical_end: 77,
+        };
+        let mut out = [sentinel];
+        let capacity_status = typora_core_document_segmented_shadow_selection_write_v2(
+            document,
+            -1,
+            start,
+            envelope.content_visual_end,
+            out.as_mut_ptr(),
+            1,
+        );
+        assert_eq!(capacity_status, CORE_SHADOW_ERROR_CAPACITY);
+        assert_eq!(out[0], sentinel);
+        out[0].canonical_end = 78;
+        sentinel.canonical_end = 78;
+        let structural_capacity = typora_core_document_segmented_shadow_structural_delete_write_v2(
+            document,
+            -1,
+            start,
+            envelope.content_visual_end,
+            out.as_mut_ptr(),
+            0,
+        );
+        assert_eq!(structural_capacity, CORE_SHADOW_ERROR_CAPACITY);
+        assert_eq!(out[0], sentinel);
+        typora_core_document_free(document);
+
+        let trailing = "> **a** tail";
+        let trailing_doc = typora_core_document_new(trailing.as_ptr(), trailing.len());
+        let trailing_envelope = shadow_envelope(trailing_doc, -1);
+        assert_eq!(
+            typora_core_document_segmented_shadow_structural_delete_status_v2(
+                trailing_doc,
+                -1,
+                trailing_envelope.content_visual_start,
+                trailing_envelope.content_visual_end,
+            ),
+            CORE_SHADOW_ERROR_NON_SPANNING_STRUCTURAL_PLANNER
+        );
+        assert_eq!(
+            typora_core_document_segmented_shadow_structural_delete_count(
+                trailing_doc,
+                -1,
+                trailing_envelope.content_visual_start,
+                trailing_envelope.content_visual_end,
+            ),
+            -6,
+            "legacy structural planner remains generic"
+        );
+        typora_core_document_free(trailing_doc);
+
+        let unsupported = "plain";
+        let document = typora_core_document_new(unsupported.as_ptr(), unsupported.len());
+        assert_eq!(
+            typora_core_document_segmented_shadow_structural_delete_status_v2(document, -1, 0, 1),
+            CORE_SHADOW_ERROR_NO_CONSTRUCT_OR_UNSUPPORTED
+        );
+        typora_core_document_free(document);
+
+        let quote = "> **a\n> b**";
+        let document = typora_core_document_new(quote.as_ptr(), quote.len());
+        let envelope = shadow_envelope(document, -1);
+        let legacy = typora_core_document_segmented_shadow_structural_delete_count(
+            document,
+            -1,
+            envelope.content_visual_start,
+            envelope.content_visual_end,
+        );
+        let detailed = typora_core_document_segmented_shadow_structural_delete_status_v2(
+            document,
+            -1,
+            envelope.content_visual_start,
+            envelope.content_visual_end,
+        );
+        assert!(legacy > 0);
+        assert_eq!(legacy, detailed);
+        typora_core_document_free(document);
     }
 }

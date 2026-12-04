@@ -174,3 +174,7 @@ Replacement now has shadow UndoManager evidence: descending disjoint deletion, i
 ## Phase80 update — selection restoration/fallback matrix
 
 Dedicated shadow evidence now distinguishes exact-representable restoration, nearby canonical boundary fallback, and legal collapsed fallback. Forward/backward selection direction and redo post-selection restoration are machine-asserted across deletion, replacement, paste-flavored replacement, idle, and expanded rows. Earlier `0,0,none` restoration values are fixture artifacts where no selection was assigned, not product evidence. Activation remains blocked by exact-selection gesture provenance, rendering mismatch, replacement/paste input integration, mixed containers, atomic snapshots, and resolver oracle gaps.
+
+## Phase81 update — detailed error taxonomy
+
+Shadow-only v2 APIs now distinguish invalid visual range, capacity, hidden ownership, non-exact structural intersection, non-spanning planner input, unsupported/no construct, mixed nested containers, and reserved stale snapshot/version. Legacy `-2/-4/-5/-6` behavior remains frozen. This reduces the `-6` ambiguity for future harnesses but does not activate production paths; parallel arrays remain non-atomic and no snapshot handle/version exists.

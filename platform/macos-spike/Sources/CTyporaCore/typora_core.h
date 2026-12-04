@@ -32,7 +32,21 @@ extern "C" {
  *   a nonnegative written count on success or a negative error. Error codes: 0 invalid argument;
  *   -1 invalid UTF-8; -2 invalid edit range; -3 non-boundary UTF-8 edit offset; -4 output capacity too small;
  *   -5 visual range would cross hidden syntax without safe structural ownership.
+ * - Legacy shadow APIs also use -6 as an overloaded generic structural fail-closed status.
+ *   Additive shadow-only v2 status/write APIs preserve nonnegative count semantics but return
+ *   detailed CORE_SHADOW_ERROR_* values instead. The parallel-array snapshot remains non-atomic;
+ *   stale snapshot/version is reserved for a future handle-based ABI.
  */
+
+#define CORE_SHADOW_ERROR_INVALID_VISUAL_RANGE (-102)
+#define CORE_SHADOW_ERROR_CAPACITY (-104)
+#define CORE_SHADOW_ERROR_CROSSES_HIDDEN_OWNERSHIP (-105)
+#define CORE_SHADOW_ERROR_NON_EXACT_STRUCTURAL_INTERSECTION (-106)
+#define CORE_SHADOW_ERROR_NON_SPANNING_STRUCTURAL_PLANNER (-107)
+#define CORE_SHADOW_ERROR_NO_CONSTRUCT_OR_UNSUPPORTED (-108)
+#define CORE_SHADOW_ERROR_MIXED_NESTED_CONTAINERS (-109)
+#define CORE_SHADOW_ERROR_STALE_SNAPSHOT_VERSION (-110)
+
 
 typedef struct {
     uint8_t *ptr;
@@ -201,6 +215,35 @@ int32_t typora_core_document_segmented_shadow_structural_delete_count(
     size_t visual_end
 );
 int32_t typora_core_document_segmented_shadow_structural_delete_write(
+    const void *document,
+    intptr_t caret_offset,
+    size_t visual_start,
+    size_t visual_end,
+    CoreSegmentedRange *out,
+    size_t capacity
+);
+
+int32_t typora_core_document_segmented_shadow_selection_status_v2(
+    const void *document,
+    intptr_t caret_offset,
+    size_t visual_start,
+    size_t visual_end
+);
+int32_t typora_core_document_segmented_shadow_selection_write_v2(
+    const void *document,
+    intptr_t caret_offset,
+    size_t visual_start,
+    size_t visual_end,
+    CoreSegmentedRange *out,
+    size_t capacity
+);
+int32_t typora_core_document_segmented_shadow_structural_delete_status_v2(
+    const void *document,
+    intptr_t caret_offset,
+    size_t visual_start,
+    size_t visual_end
+);
+int32_t typora_core_document_segmented_shadow_structural_delete_write_v2(
     const void *document,
     intptr_t caret_offset,
     size_t visual_start,

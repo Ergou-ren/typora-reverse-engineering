@@ -557,3 +557,19 @@ The restoration taxonomy is explicit:
 - legal collapsed fallback: after destructive deletion/replacement/container rewrite, the post-edit/redo selection is an explicit collapsed legal caret at the deletion or insertion boundary.
 
 Forward and backward direction are both machine-asserted. Redo now verifies the post-edit selection snapshot as well as canonical bytes, so redo does not merely re-delete/re-replace content. The prior `0,0,none` rows are therefore classified as fixture artifacts for rows that never assigned a selection, not as evidence of correct restoration. Production projection and user-visible behavior remain unchanged.
+
+## Phase 81 additive shadow FFI error taxonomy/versioning
+
+Shadow-only v2 status/write APIs now provide detailed negative statuses while legacy APIs remain unchanged. Compatibility policy: existing `-2` invalid visual range, `-4` capacity, `-5` hidden ownership, and overloaded `-6` structural fail-closed are frozen for legacy clients; additive v2 APIs may return `CORE_SHADOW_ERROR_*` detailed codes. Existing fixed structs and production projection behavior are unchanged.
+
+Detailed taxonomy:
+- `-102` invalid visual range;
+- `-104` capacity too small, with no partial write;
+- `-105` crosses hidden ownership;
+- `-106` non-exact structural intersection;
+- `-107` non-spanning structural planner input;
+- `-108` no construct or unsupported construct;
+- `-109` mixed nested containers (reserved for planner-reachable shapes; current mixed scanner rows often fail earlier as no-construct);
+- `-110` stale snapshot/version, reserved only.
+
+No snapshot/version handle is introduced. Unified shadow FFI remains parallel arrays and therefore non-atomic; `-110` documents the future error-growth path rather than current behavior. Error growth policy: new failures must use new additive detailed codes or new v-next APIs, never reassign existing legacy meanings. Swift probe evidence covers invalid visual range, non-exact intersection, non-spanning planner, no-construct/unsupported, and legacy `-6` compatibility; Rust FFI evidence additionally covers hidden ownership and capacity no-partial-write.

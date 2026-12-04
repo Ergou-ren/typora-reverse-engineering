@@ -4336,6 +4336,19 @@ pub const CORE_SEGMENTED_RANGE_SELECTION_UNION: i32 = 5;
 pub const CORE_SEGMENTED_RANGE_SELECTION_MEMBERSHIP: i32 = 6;
 pub const CORE_SEGMENTED_RANGE_STRUCTURAL_DELETE: i32 = 7;
 
+/// Detailed additive shadow error taxonomy. Legacy APIs keep returning
+/// -2/-4/-5/-6; v2 shadow-only APIs may return these more specific negative codes.
+pub const CORE_SHADOW_ERROR_INVALID_VISUAL_RANGE: i32 = -102;
+pub const CORE_SHADOW_ERROR_CAPACITY: i32 = -104;
+pub const CORE_SHADOW_ERROR_CROSSES_HIDDEN_OWNERSHIP: i32 = -105;
+pub const CORE_SHADOW_ERROR_NON_EXACT_STRUCTURAL_INTERSECTION: i32 = -106;
+pub const CORE_SHADOW_ERROR_NON_SPANNING_STRUCTURAL_PLANNER: i32 = -107;
+pub const CORE_SHADOW_ERROR_NO_CONSTRUCT_OR_UNSUPPORTED: i32 = -108;
+pub const CORE_SHADOW_ERROR_MIXED_NESTED_CONTAINERS: i32 = -109;
+/// Reserved for a future atomic snapshot/version ABI. Parallel-array shadow
+/// snapshots are currently non-atomic and never emit this status.
+pub const CORE_SHADOW_ERROR_STALE_SNAPSHOT_VERSION: i32 = -110;
+
 /// Flattened ABI v3 segmented-ownership range record. `construct_index`
 /// identifies membership in the same order as the inline-construct sidecar;
 /// `kind` classifies ownership/content/hole/line-ending semantics.
@@ -4434,9 +4447,9 @@ fn core_segmented_structural_delete_ranges(
     let projection = project_document_explicit_shadow(document, caret);
     let model =
         document_shadow_segmented_selection_ownership_model(&projection, visual_start, visual_end)
-            .map_err(segmented_selection_ffi_error)?;
+            .map_err(segmented_selection_detailed_error)?;
     if model.constructs.len() != 1 {
-        return Err(-6);
+        return Err(CORE_SHADOW_ERROR_NO_CONSTRUCT_OR_UNSUPPORTED);
     }
     let construct = &model.constructs[0];
     let ranges = container_structural_delete_ranges(
@@ -4446,7 +4459,16 @@ fn core_segmented_structural_delete_ranges(
         &construct.line_ending_ranges,
         ContainerStructuralDeleteRoute::BlockAwareStructuralEdit,
     )
-    .map_err(|_| -6)?;
+    .map_err(|error| match error {
+        ContainerStructuralDeleteError::MixedNestedContainers => {
+            CORE_SHADOW_ERROR_MIXED_NESTED_CONTAINERS
+        }
+        ContainerStructuralDeleteError::EmptyOwnership
+        | ContainerStructuralDeleteError::NoOwningContainer
+        | ContainerStructuralDeleteError::NonSpanningConstruct => {
+            CORE_SHADOW_ERROR_NON_SPANNING_STRUCTURAL_PLANNER
+        }
+    })?;
     Ok(ranges
         .iter()
         .map(|(start, end)| CoreSegmentedRange {
@@ -5068,6 +5090,26 @@ fn segmented_selection_ffi_error(error: ShadowSelectionOwnershipError) -> i32 {
     }
 }
 
+fn segmented_selection_detailed_error(error: ShadowSelectionOwnershipError) -> i32 {
+    match error {
+        ShadowSelectionOwnershipError::InvalidVisualRange => CORE_SHADOW_ERROR_INVALID_VISUAL_RANGE,
+        ShadowSelectionOwnershipError::CrossesHiddenOwnership => {
+            CORE_SHADOW_ERROR_CROSSES_HIDDEN_OWNERSHIP
+        }
+        ShadowSelectionOwnershipError::CrossesContainerStructure => {
+            CORE_SHADOW_ERROR_NON_EXACT_STRUCTURAL_INTERSECTION
+        }
+    }
+}
+
+fn legacy_structural_status_from_detailed(detail: i32) -> i32 {
+    match detail {
+        CORE_SHADOW_ERROR_INVALID_VISUAL_RANGE => -2,
+        CORE_SHADOW_ERROR_CROSSES_HIDDEN_OWNERSHIP => -5,
+        _ => -6,
+    }
+}
+
 /// Returns the flattened record count for an explicit-shadow visual-selection
 /// ownership union, or a negative error. Nonnegative records are union ranges
 /// followed by construct membership records.
@@ -5153,7 +5195,7 @@ pub unsafe extern "C" fn typora_core_document_segmented_shadow_structural_delete
         visual_end,
     ) {
         Ok(records) => records.len() as i32,
-        Err(error) => error,
+        Err(error) => legacy_structural_status_from_detailed(error),
     }
 }
 
@@ -5181,10 +5223,134 @@ pub unsafe extern "C" fn typora_core_document_segmented_shadow_structural_delete
         visual_end,
     ) {
         Ok(records) => records,
-        Err(error) => return error,
+        Err(error) => return legacy_structural_status_from_detailed(error),
     };
     if records.len() > capacity {
         return -4;
+    }
+    if !records.is_empty() {
+        std::ptr::copy_nonoverlapping(records.as_ptr(), out, records.len());
+    }
+    records.len() as i32
+}
+
+/// Detailed additive shadow-only selection status. Successful return is the
+/// record count; negative returns use CORE_SHADOW_ERROR_* rather than the
+/// legacy overloaded -2/-5/-6 values. This does not change the legacy API.
+///
+/// # Safety
+/// `document` must be a valid document pointer.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_segmented_shadow_selection_status_v2(
+    document: *const Document,
+    caret_offset: isize,
+    visual_start: usize,
+    visual_end: usize,
+) -> i32 {
+    if document.is_null() {
+        return 0;
+    }
+    match core_segmented_selection_ranges(
+        &*document,
+        caret_from_ffi(caret_offset),
+        visual_start,
+        visual_end,
+    ) {
+        Ok(records) => records.len() as i32,
+        Err(error) => segmented_selection_detailed_error(error),
+    }
+}
+
+/// Detailed additive shadow-only selection writer. Capacity failure returns
+/// CORE_SHADOW_ERROR_CAPACITY before writing any output record.
+///
+/// # Safety
+/// `out` must be writable for `capacity` CoreSegmentedRange values when capacity is nonzero.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_segmented_shadow_selection_write_v2(
+    document: *const Document,
+    caret_offset: isize,
+    visual_start: usize,
+    visual_end: usize,
+    out: *mut CoreSegmentedRange,
+    capacity: usize,
+) -> i32 {
+    if document.is_null() || (out.is_null() && capacity != 0) {
+        return 0;
+    }
+    let records = match core_segmented_selection_ranges(
+        &*document,
+        caret_from_ffi(caret_offset),
+        visual_start,
+        visual_end,
+    ) {
+        Ok(records) => records,
+        Err(error) => return segmented_selection_detailed_error(error),
+    };
+    if records.len() > capacity {
+        return CORE_SHADOW_ERROR_CAPACITY;
+    }
+    if !records.is_empty() {
+        std::ptr::copy_nonoverlapping(records.as_ptr(), out, records.len());
+    }
+    records.len() as i32
+}
+
+/// Detailed additive shadow-only structural deletion status. Negative returns
+/// distinguish non-exact structural intersection, non-spanning planner input,
+/// unsupported/no construct, mixed nested containers, and hidden ownership.
+///
+/// # Safety
+/// `document` must be a valid document pointer.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_segmented_shadow_structural_delete_status_v2(
+    document: *const Document,
+    caret_offset: isize,
+    visual_start: usize,
+    visual_end: usize,
+) -> i32 {
+    if document.is_null() {
+        return 0;
+    }
+    match core_segmented_structural_delete_ranges(
+        &*document,
+        caret_from_ffi(caret_offset),
+        visual_start,
+        visual_end,
+    ) {
+        Ok(records) => records.len() as i32,
+        Err(error) => error,
+    }
+}
+
+/// Detailed additive shadow-only structural deletion writer. Capacity failure
+/// returns CORE_SHADOW_ERROR_CAPACITY before writing any output record.
+///
+/// # Safety
+/// `out` must be writable for `capacity` CoreSegmentedRange values when capacity is nonzero.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_segmented_shadow_structural_delete_write_v2(
+    document: *const Document,
+    caret_offset: isize,
+    visual_start: usize,
+    visual_end: usize,
+    out: *mut CoreSegmentedRange,
+    capacity: usize,
+) -> i32 {
+    if document.is_null() || (out.is_null() && capacity != 0) {
+        return 0;
+    }
+    let records = match core_segmented_structural_delete_ranges(
+        &*document,
+        caret_from_ffi(caret_offset),
+        visual_start,
+        visual_end,
+    ) {
+        Ok(records) => records,
+        Err(error) => return error,
+    };
+    if records.len() > capacity {
+        return CORE_SHADOW_ERROR_CAPACITY;
     }
     if !records.is_empty() {
         std::ptr::copy_nonoverlapping(records.as_ptr(), out, records.len());

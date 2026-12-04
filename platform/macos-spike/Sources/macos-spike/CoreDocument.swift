@@ -240,6 +240,14 @@ final class CoreDocument {
         typora_core_document_segmented_shadow_structural_delete_count(pointer, caretUTF8Offset ?? -1, visualStart, visualEnd)
     }
 
+    func segmentedShadowSelectionStatusV2(visualStart: Int, visualEnd: Int, caretUTF8Offset: Int?) -> Int32 {
+        typora_core_document_segmented_shadow_selection_status_v2(pointer, caretUTF8Offset ?? -1, visualStart, visualEnd)
+    }
+
+    func segmentedShadowStructuralDeleteStatusV2(visualStart: Int, visualEnd: Int, caretUTF8Offset: Int?) -> Int32 {
+        typora_core_document_segmented_shadow_structural_delete_status_v2(pointer, caretUTF8Offset ?? -1, visualStart, visualEnd)
+    }
+
     func segmentedShadowStructuralDelete(visualStart: Int, visualEnd: Int, caretUTF8Offset: Int?) -> [CoreSegmentedRange] {
         let caret = caretUTF8Offset ?? -1
         let count = segmentedShadowStructuralDeleteStatus(visualStart: visualStart, visualEnd: visualEnd, caretUTF8Offset: caretUTF8Offset)

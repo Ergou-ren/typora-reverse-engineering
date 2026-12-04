@@ -977,6 +977,25 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return core.segmentedShadowSelectionStatus(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: nil)
     }
 
+
+    func probeSegmentedSelectionStatusV2(partialLength: Int) -> Int32 {
+        guard let range = segmentedProbeVisualRange(partial: true, partialLength: partialLength) else { return 0 }
+        return core.segmentedShadowSelectionStatusV2(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: nil)
+    }
+
+    func probeSegmentedSelectionStatusV2(visualStart: Int, visualEnd: Int) -> Int32 {
+        core.segmentedShadowSelectionStatusV2(visualStart: visualStart, visualEnd: visualEnd, caretUTF8Offset: nil)
+    }
+
+    func probeSegmentedStructuralDeleteStatusV2(partial: Bool) -> Int32 {
+        guard let range = segmentedProbeVisualRange(partial: partial) else { return 0 }
+        return core.segmentedShadowStructuralDeleteStatusV2(visualStart: range.start, visualEnd: range.end, caretUTF8Offset: nil)
+    }
+
+    func probeSegmentedStructuralDeleteStatusV2(visualStart: Int, visualEnd: Int) -> Int32 {
+        core.segmentedShadowStructuralDeleteStatusV2(visualStart: visualStart, visualEnd: visualEnd, caretUTF8Offset: nil)
+    }
+
     func probeSegmentedStructuralDeleteStatus(partial: Bool) -> Int32 {
         guard let range = segmentedProbeVisualRange(partial: partial) else { return 0 }
         return core.segmentedShadowStructuralDeleteStatus(
