@@ -390,6 +390,15 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
             if chars == "x" { cut(nil); return }
             if chars == "v" { paste(nil); return }
         }
+        if event.modifierFlags.contains(.option) {
+            switch event.keyCode {
+            case 123: moveActiveWord(false,extend:shift); return
+            case 124: moveActiveWord(true,extend:shift); return
+            case 51: deleteWordBackward(); return
+            case 117: deleteWordForward(); return
+            default: break
+            }
+        }
         switch event.keyCode {
         case 123: moveActive(-1, extend: shift, dir: "backward")
         case 124: moveActive(1, extend: shift, dir: "forward")
@@ -454,6 +463,40 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         let target = NSPoint(x:rect.minX+1,y:rect.minY+CGFloat(lineDelta)*step+1)
         moveActiveToUTF16Index(characterIndex(for:target),extend:extend,dir:dir)
     }
+    private func wordIndexForward(from index:Int)->Int{
+        let text=visualText as NSString
+        let clamped=max(0,min(text.length,index))
+        var result=text.length
+        text.enumerateSubstrings(in:NSRange(location:clamped,length:text.length-clamped),options:[.byWords]) { _,range,_,stop in
+            result=NSMaxRange(range)+clamped
+            stop.pointee=true
+        }
+        return result
+    }
+    private func wordIndexBackward(from index:Int)->Int{
+        let text=visualText as NSString
+        let clamped=max(0,min(text.length,index))
+        var result=0
+        text.enumerateSubstrings(in:NSRange(location:0,length:clamped),options:[.byWords,.reverse]) { _,range,_,stop in
+            result=range.location
+            stop.pointee=true
+        }
+        return result
+    }
+    private func moveActiveWord(_ forward:Bool,extend:Bool){
+        moveActiveToUTF16Index(forward ? wordIndexForward(from:activeUTF16) : wordIndexBackward(from:activeUTF16),extend:extend,dir:forward ? "forward" : "backward")
+    }
+    private func deleteWordBackward(){
+        guard selectedVisualRange().length == 0 else { editVisualRange(selectedVisualRange(),replacement:""); return }
+        let start=wordIndexBackward(from:activeUTF16)
+        if start < activeUTF16 { editVisualRange(NSRange(location:start,length:activeUTF16-start),replacement:"") }
+    }
+    private func deleteWordForward(){
+        guard selectedVisualRange().length == 0 else { editVisualRange(selectedVisualRange(),replacement:""); return }
+        let end=wordIndexForward(from:activeUTF16)
+        if end > activeUTF16 { editVisualRange(NSRange(location:activeUTF16,length:end-activeUTF16),replacement:"") }
+    }
+
     private func deleteSelectionOrBackward() {
         if selectedVisualRange().length > 0 {
             editVisualRange(selectedVisualRange(),replacement:"")

@@ -644,10 +644,11 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             writeCustomLine("menu-action \(label) action=\(redo ? "redo" : "undo") delivered=\(delivered) firstResponderIsSurface=\(surface.window?.firstResponder === surface)",path:path)
             return enabled && delivered
         }
-        func invokeKey(_ keyCode:UInt16,shift:Bool=false,command:Bool=false) {
+        func invokeKey(_ keyCode:UInt16,shift:Bool=false,command:Bool=false,option:Bool=false) {
             var flags: NSEvent.ModifierFlags = []
             if shift { flags.insert(.shift) }
             if command { flags.insert(.command) }
+            if option { flags.insert(.option) }
             guard let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:surface.window?.windowNumber ?? 0,context:nil,characters:"",charactersIgnoringModifiers:"",isARepeat:false,keyCode:keyCode) else { return }
             surface.keyDown(with:event)
         }
@@ -1351,6 +1352,48 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         surface.insertText("y",replacementRange:NSRange(location:2,length:0))
         surface.undo()
         assertProbe(surface.probeState().canonical == "abx","inserttext-explicit-breaks-prior-typing")
+
+        assertProbe(surface.probeReset(source:"one two! 中文😄x"),"word-fixture-reset")
+        writeCustomLine("SCENARIO isolated-keyboard-word-movement",path:path)
+        surface.probeSetCaret(0)
+        var wordIndexes:[Int]=[]
+        for _ in 0..<6 { invokeKey(124,option:true); wordIndexes.append(surface.probeState().active) }
+        writeCustomLine("word-forward-indexes=\(wordIndexes)",path:path)
+        assertProbe(wordIndexes.count == 6 && wordIndexes.first! > 0 && wordIndexes.last! >= wordIndexes.first!,"keyboard-word-forward-deterministic")
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        invokeKey(123,option:true)
+        let wordBack = surface.probeState().active
+        writeCustomLine("word-back-index=\(wordBack)",path:path)
+        assertProbe(wordBack < surface.probeVisualUTF16Length(),"keyboard-word-backward-moves")
+        surface.probeSetCaret(4)
+        invokeKey(124,shift:true,option:true)
+        assertProbe(surface.probeState().direction == "forward" && surface.probeState().active > 4,"keyboard-option-shift-forward-selection")
+        invokeKey(123,shift:true,option:true)
+        assertProbe(surface.probeState().active == 9 && surface.probeState().direction == "forward","keyboard-option-shift-backward-deterministic")
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        invokeKey(123,shift:true,option:true)
+        assertProbe(surface.probeState().active == 13 && surface.probeState().direction == "backward","keyboard-option-shift-backward-selection")
+
+        writeCustomLine("SCENARIO isolated-keyboard-word-deletion",path:path)
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        let beforeDelete = surface.probeState().canonical
+        invokeKey(51,option:true)
+        let afterDelete = surface.probeState().canonical
+        writeCustomLine("word-delete-before=\(beforeDelete.debugDescription) after=\(afterDelete.debugDescription)",path:path)
+        assertProbe(afterDelete.count < beforeDelete.count,"keyboard-option-backspace-deletes")
+        surface.undo()
+        assertProbe(surface.probeState().canonical == beforeDelete,"keyboard-option-backspace-undo-byte-exact")
+        surface.redo()
+        assertProbe(surface.probeState().canonical == afterDelete,"keyboard-option-backspace-redo-byte-exact")
+
+        resetScenario("isolated-keyboard-word-hidden-strong")
+        if let boldStart = utf16Location(of:"bold") {
+            surface.probeSetCaret(boldStart+4)
+            invokeKey(51,option:true)
+            assertProbe(!surface.probeState().canonical.contains("**bold**"),"keyboard-option-backspace-full-strong-atomic")
+            surface.undo()
+            assertProbe(surface.probeState().canonical == spikeInitialDocument,"keyboard-option-hidden-undo-byte-exact")
+        }
 
         resetScenario("isolated-accessibility-hidden-contract")
         let accessibilityValue = (surface.accessibilityValue() as? String) ?? ""

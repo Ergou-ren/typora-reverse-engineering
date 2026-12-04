@@ -689,6 +689,24 @@ ASSERT-PASS inserttext-invalid-range-noop
 ASSERT-PASS inserttext-coalescing-fixture-reset
 SCENARIO isolated-inserttext-explicit-breaks-typing
 ASSERT-PASS inserttext-explicit-breaks-prior-typing
+ASSERT-PASS word-fixture-reset
+SCENARIO isolated-keyboard-word-movement
+word-forward-indexes=[3, 10, 14, 14, 14, 14]
+ASSERT-PASS keyboard-word-forward-deterministic
+word-back-index=13
+ASSERT-PASS keyboard-word-backward-moves
+ASSERT-PASS keyboard-option-shift-forward-selection
+ASSERT-PASS keyboard-option-shift-backward-deterministic
+ASSERT-PASS keyboard-option-shift-backward-selection
+SCENARIO isolated-keyboard-word-deletion
+word-delete-before="one two! 中文😄x" after="one two! 中文😄"
+ASSERT-PASS keyboard-option-backspace-deletes
+ASSERT-PASS keyboard-option-backspace-undo-byte-exact
+ASSERT-PASS keyboard-option-backspace-redo-byte-exact
+isolated-keyboard-word-hidden-strong-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
+SCENARIO isolated-keyboard-word-hidden-strong
+ASSERT-PASS keyboard-option-backspace-full-strong-atomic
+ASSERT-PASS keyboard-option-hidden-undo-byte-exact
 isolated-accessibility-hidden-contract-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
 SCENARIO isolated-accessibility-hidden-contract
 ASSERT-PASS accessibility-idle-hidden-nonleak

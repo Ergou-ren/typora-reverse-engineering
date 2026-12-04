@@ -358,3 +358,8 @@ When no composition is active, `insertText(_:replacementRange:)` interprets `NSN
 Explicit ranges use the same visual-to-canonical hidden-ownership path as selection editing. Cross-hidden partial constructs fail closed with no canonical mutation, no undo transaction, and no success notification. Successful replacement remains exactly one Rust inverse/native undo transaction with selection snapshot metadata. Active compositions continue to use the separate virtual marked-text contract.
 
 Machine evidence covers ASCII word replacement, emoji replacement, cross-hidden and invalid rejection, explicit-range typing-boundary behavior, and byte-exact undo/redo. Remaining text-system gaps include reconversion, composition-internal caret modeling, candidate typography, real input-method complex replacement streams, services, and full protocol certification.
+
+
+## Phase 46 word movement contract
+
+Option-left/right use `NSString.enumerateSubstrings` word segmentation over visual projection text; shift extends selection, option-backspace/delete remove adjacent word segments through the same canonical ownership edit path. The behavior is deterministic for ASCII punctuation, Chinese, emoji, and mixed text, but intentionally platform-spike simple rather than full macOS parity. Hidden constructs are never partially edited: word deletion either maps to a safe visible range or uses existing full-construct ownership/fail-closed behavior. Movement breaks typing coalescing and creates no transaction; deletion is one inverse transaction with selection snapshots. Remaining gaps are exact macOS word granularity, option-forward-delete parity, services, wrapped-line behavior, and full command matrix.
