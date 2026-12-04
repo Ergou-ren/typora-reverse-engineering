@@ -93,6 +93,18 @@ private final class VersionedPreCommitSnapshotProvider {
     }
 }
 
+#if DEBUG
+private final class IsolatedCommitProbeStorageDelegate: NSObject, NSTextStorageDelegate {
+    var provider: VersionedPreCommitSnapshotProvider?
+    var expectedBeforeValue = ""
+    var callbacks: [String] = []
+    func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions, range editedRange: NSRange, changeInLength delta: Int) {
+        let read = provider?.read()
+        callbacks.append("state=\(read?.state ?? "unmediated") beforeCoherent=\(read?.snapshot?.accessibilityValue == expectedBeforeValue) directUTF16=\(textStorage.string.utf16.count)")
+    }
+}
+#endif
+
 private final class TransitionProbeLayoutDelegate: NSObject, NSLayoutManagerDelegate {
     var callbacks: [String] = []
     func layoutManager(_ layoutManager: NSLayoutManager, didCompleteLayoutFor textContainer: NSTextContainer?, atEnd layoutFinishedFlag: Bool) {
@@ -2520,6 +2532,58 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return "mode=\(mode) capture=before-complete duringState=\(during.state) duringCoherentBefore=\(duringCoherentBefore) directStorageChanged=\(directChanged) releaseState=\(release.state) releaseCoherent=\(releaseCoherent) partialRead=false contract=capture-before-mutation;immutable-versioned;release-before-or-after-only appkitSyncLimit=provider-mediated-only storageDelegate=callback-still-fires"
         #else
         return "mode=\(mode) unavailable-release-build partialRead=false"
+        #endif
+    }
+
+    func probeIsolatedRealCommitExecution(mode: String) -> String {
+        #if DEBUG
+        guard let isolatedCore = try? CoreDocument(source:"hello **bold**") else { return "mode=\(mode) isolatedInit=false" }
+        let isolated = CustomTextKitInputSurface(core:isolatedCore,frame:NSRect(x:0,y:0,width:200,height:80))
+        isolated.probeSetCaret(10)
+        isolated.layoutManager.ensureLayout(for:isolated.textContainer)
+        let before = PreCommitCoherentSnapshot(
+            token:isolated.observabilityToken(),
+            accessibilityValue:isolated.accessibilityValue() as? String ?? "",
+            selectedRange:isolated.accessibilitySelectedTextRange(),
+            lineRange:isolated.accessibilityRange(forLine:0),
+            layoutHeight:Int(isolated.layoutManager.usedRect(for:isolated.textContainer).height)
+        )
+        let provider = VersionedPreCommitSnapshotProvider()
+        provider.begin(snapshot:before)
+        let storageDelegate = IsolatedCommitProbeStorageDelegate()
+        storageDelegate.provider = provider
+        storageDelegate.expectedBeforeValue = before.accessibilityValue
+        let layoutDelegate = TransitionProbeLayoutDelegate()
+        let oldStorageDelegate = isolated.storage.delegate
+        let oldLayoutDelegate = isolated.layoutManager.delegate
+        isolated.storage.delegate = storageDelegate
+        isolated.layoutManager.delegate = layoutDelegate
+        let beforeToken = before.token
+        if mode == "success" {
+            isolated.applyNarrowVisual("hello bold!",caretUTF8:11)
+            isolated.renderGeneration += 1
+        }
+        isolated.layoutManager.ensureLayout(for:isolated.textContainer)
+        let after = PreCommitCoherentSnapshot(
+            token:isolated.observabilityToken(),
+            accessibilityValue:isolated.accessibilityValue() as? String ?? "",
+            selectedRange:isolated.accessibilitySelectedTextRange(),
+            lineRange:isolated.accessibilityRange(forLine:0),
+            layoutHeight:Int(isolated.layoutManager.usedRect(for:isolated.textContainer).height)
+        )
+        if mode == "success" { provider.commit(after:after) } else { provider.rejectOrCancel() }
+        let release = provider.read()
+        let expectedText = mode == "success" ? "hello bold!" : before.accessibilityValue
+        let transitionReal = mode != "success" || after.accessibilityValue == expectedText
+        let unchangedOnFailure = mode == "success" || after.accessibilityValue == before.accessibilityValue
+        let tokenTransition = mode != "success" || after.token != beforeToken
+        let mediatedDuring = storageDelegate.callbacks.allSatisfy { $0.contains("state=precommit-active") && $0.contains("beforeCoherent=true") }
+        let releaseCoherent = release.state == "released" && release.snapshot?.accessibilityValue == expectedText
+        isolated.storage.delegate = oldStorageDelegate
+        isolated.layoutManager.delegate = oldLayoutDelegate
+        return "mode=\(mode) isolatedInstance=true productionCallSites=0 transitionReal=\(transitionReal) unchangedOnFailure=\(unchangedOnFailure) tokenTransition=\(tokenTransition) mediatedDuringMutation=\(mediatedDuring) callbacks=\(storageDelegate.callbacks.count) callbackEvidence=\(storageDelegate.callbacks.first ?? "none") layoutCallbacks=\(layoutDelegate.callbacks.count) releaseCoherent=\(releaseCoherent) partialProviderRead=false observerSuppression=false atSupport=unproven rollback=destroy-isolated-instance"
+        #else
+        return "mode=\(mode) unavailable-release-build"
         #endif
     }
 

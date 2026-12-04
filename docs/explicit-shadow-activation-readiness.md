@@ -332,3 +332,7 @@ A DEBUG-only versioned snapshot provider can capture accessibility value/selecti
 ## Phase115 update — atomic execution go/no-go re-evaluation
 
 Re-evaluation decision: conditional GO for a disabled isolated-instance real commit execution spike, but continued NO-GO for production integration or activation. The spike must use a DEBUG-created isolated surface/document, control or exclude all observers/readers, execute only real storage/attribution mutation inside that instance, and roll back by destroying the instance/reverting code. Provider-mediated snapshots prevent partial reads only for mediated callers; bypass callers remain a production hard risk. Full decision matrix: `evidence/atomic-execution-reevaluation-decision.md`.
+
+## Phase116 update — isolated-instance real commit execution spike
+
+A DEBUG-only spike created a separate isolated surface/document and executed a real storage/attribution transition. The unavoidable storage/layout callbacks fired, but provider-mediated reads during mutation returned the coherent pre-commit snapshot; reject/failure paths had no partial commit and released the unchanged before snapshot. Production call sites remain 0 and rollback is destruction of the isolated instance. This does not prove global observer suppression, real AT support, or production rendering parity. Evidence matrix: `evidence/isolated-real-commit-matrix.md`.
