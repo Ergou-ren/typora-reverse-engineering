@@ -724,3 +724,7 @@ Orchestration entrypoint now exists behind approval gating and can generate/cons
 ## Phase212 update — one-value controlled execution
 
 Exactly one controlled value inquiry was executed under reviewer approval. Result: `evidence/single-value-execution-result-phase212.md`. Machine verdict pass at cross-process corroboration + fixture comparator evidence level only; raw target immutable event lines were not exported, a harness artifact-completeness limitation. No production/AT/observer claim; conditional GO remains suspended.
+
+## Phase213 update — artifact audit
+
+Phase212 artifact audit: `evidence/single-value-artifact-audit-phase213.md`. Verdict: narrow machine-pass but artifact-incomplete; raw target/helper/cache/async/comparator details must be exported before any future new approval cycle. No additional inquiry was executed. Conditional GO remains suspended.
