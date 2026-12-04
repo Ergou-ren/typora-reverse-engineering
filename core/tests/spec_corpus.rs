@@ -1437,8 +1437,19 @@ fn gfm_table_bare_rows_no_body_and_alignment_variants() {
 fn gfm_table_irregular_and_rootless_rows_are_conservative() {
     let irregular = parse_document("a | b\n--- | ---\nc | d | e\n");
     assert_eq!(irregular.blocks()[0].kind, BlockKind::Table);
-    assert_eq!(irregular.blocks()[0].line_end, 1);
-    assert_eq!(irregular.blocks()[1].kind, BlockKind::Paragraph);
+    assert_eq!(irregular.blocks()[0].line_end, 2);
+
+    let interrupted = parse_document("a | b\n--- | ---\nx | y | z\n# heading\n- item | pipe\n");
+    assert_eq!(interrupted.blocks()[0].kind, BlockKind::Table);
+    assert_eq!(interrupted.blocks()[0].line_end, 2);
+    assert!(interrupted
+        .blocks()
+        .iter()
+        .any(|block| matches!(block.kind, BlockKind::AtxHeading { .. })));
+    assert!(interrupted
+        .blocks()
+        .iter()
+        .any(|block| block.kind == BlockKind::UnorderedListItem));
 
     let rootless = parse_document("    a | b\n    --- | ---\n");
     assert_eq!(rootless.blocks()[0].kind, BlockKind::IndentedCode);
@@ -1555,8 +1566,8 @@ after
     assert_eq!(document.blocks()[0].kind, BlockKind::Table);
     assert_eq!(
         document.blocks()[0].line_end,
-        1,
-        "irregular edited row leaves table conservatively"
+        2,
+        "irregular edited row remains absorbed as a GFM table row"
     );
     assert!(document.source().ends_with(
         "

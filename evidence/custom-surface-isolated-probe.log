@@ -844,6 +844,11 @@ ASSERT-PASS table-cell-edit-redo-byte-exact
 ASSERT-PASS table-delimiter-edit-dissolves-gracefully
 ASSERT-PASS table-visible-projection-byte-exact
 ASSERT-PASS table-delimiter-undo-restores-table-bytes
+SCENARIO isolated-table-irregular-absorption-edit
+ASSERT-PASS table-irregular-fixture-reset
+ASSERT-PASS table-irregular-cell-edit-byte-exact
+ASSERT-PASS table-irregular-projection-source-visible
+ASSERT-PASS table-irregular-edit-undo-byte-exact
 SCENARIO isolated-table-escaped-pipe-edit
 ASSERT-PASS table-escaped-fixture-reset
 ASSERT-PASS table-escaped-backslash-delete-byte-exact

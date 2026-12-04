@@ -636,6 +636,14 @@ fn valid_table_delimiter_row(text: &str, row: &TableRowScan) -> bool {
     cells.len() == row.cell_count && cells.iter().all(|cell| table_delimiter_cell(cell))
 }
 
+fn table_body_interrupted(text: &str) -> bool {
+    atx_heading_parts(text).is_some()
+        || list_marker(text).is_some()
+        || fence_open(text).is_some()
+        || math_delimiter(text)
+        || quote_prefix(text).is_some()
+}
+
 fn table_start(source_lines: &[Line], source: &str, index: usize) -> Option<usize> {
     let header = source_lines.get(index)?;
     let delimiter = source_lines.get(index + 1)?;
@@ -901,16 +909,16 @@ fn scan_document(source: &str) -> ScanOutput {
             continue;
         }
 
-        if let Some(cell_count) = table_start(&source_lines, source, index) {
+        if table_start(&source_lines, source, index).is_some() {
             let start_line = index;
             let mut end_line = index + 1;
             index += 2;
             while index < source_lines.len() {
                 let row_text = source_lines[index].text(source);
-                let Some(row_scan) = table_row_scan(row_text) else {
+                if row_text.trim().is_empty() || table_body_interrupted(row_text) {
                     break;
-                };
-                if row_scan.cell_count != cell_count {
+                }
+                if row_text.len() - row_text.trim_start_matches(' ').len() > 3 {
                     break;
                 }
                 end_line = index;

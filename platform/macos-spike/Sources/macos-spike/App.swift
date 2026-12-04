@@ -1626,6 +1626,18 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             surface.undo(); assertProbe(surface.probeState().canonical == tableSource,"table-delimiter-undo-restores-table-bytes")
         }
 
+        writeCustomLine("SCENARIO isolated-table-irregular-absorption-edit",path:path)
+        let irregularTable="a | b\n--- | ---\nx | y | z\n# heading\n"
+        assertProbe(surface.probeReset(source:irregularTable),"table-irregular-fixture-reset")
+        if let xIndex = utf16Location(of:"x") {
+            surface.probeSetCaret(xIndex+1)
+            surface.insertText("q",replacementRange:NSRange(location:NSNotFound,length:0))
+            assertProbe(surface.probeState().canonical.contains("xq | y | z"),"table-irregular-cell-edit-byte-exact")
+            assertProbe(surface.probeState().visual == surface.probeState().canonical,"table-irregular-projection-source-visible")
+            surface.undo()
+            assertProbe(surface.probeState().canonical == irregularTable,"table-irregular-edit-undo-byte-exact")
+        }
+
         writeCustomLine("SCENARIO isolated-table-escaped-pipe-edit",path:path)
         let escapedTable="a \\| b | c\n--- | ---\n"
         assertProbe(surface.probeReset(source:escapedTable),"table-escaped-fixture-reset")

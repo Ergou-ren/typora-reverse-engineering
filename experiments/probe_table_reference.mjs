@@ -15,6 +15,14 @@ const cases = {
   multiple_escaped_pipes: 'a \\| b \\| c | d\n--- | ---\nx | y\n',
   delimiter_escaped_pipe: 'a | b\n--- \\| --- | ---\n',
   escaped_body_mismatch: 'a | b\n--- | ---\nx \\| y\n',
+  short_body_row: 'a | b\n--- | ---\nonlyone\n',
+  short_body_pipe: 'a | b\n--- | ---\nonly |\n',
+  long_body_row: 'a | b\n--- | ---\nx | y | z\n',
+  empty_body_row: 'a | b\n--- | ---\n\nnext | row\n',
+  missing_trailing_pipe: 'a | b\n--- | ---\n| x | y\n',
+  extra_then_heading: 'a | b\n--- | ---\nx | y | z\n# heading\n',
+  pipe_then_list: 'a | b\n--- | ---\n- item | pipe\n',
+  short_escaped_combination: 'a | b\n--- | ---\nx \\| y\n',
   rootless_indent: '    a | b\n    --- | ---\n',
 };
 
