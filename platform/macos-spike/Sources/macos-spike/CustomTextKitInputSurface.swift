@@ -843,27 +843,12 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     }
 
     @objc func openDocument(_ sender:Any?) {
-        guard document?.resolveUnsavedChangesForAction() == true else {
-            probeEvents.append("custom-open-cancelled-by-unsaved-decision")
-            return
-        }
-        probeEvents.append("custom-open-unsaved-decision \(document?.lastUnsavedDecision ?? "none")")
         guard let path = chooseOpenPanelPath() else { probeEvents.append("custom-open-cancelled"); return }
         do {
-            try loadMarkdownDocument(from:path)
-            probeEvents.append("custom-menu-open path=\(path)")
-        } catch {
-            probeEvents.append("custom-menu-open-rejected:\(error)")
-        }
-    }
-
-    @objc func openDocumentInNewWindow(_ sender:Any?) {
-        guard let path = chooseOpenPanelPath() else { probeEvents.append("custom-open-new-cancelled"); return }
-        do {
             let document = try MarkdownDocument.openIndependentDocument(from:path)
-            probeEvents.append("custom-menu-open-new documents=\(NSDocumentController.shared.documents.count) path=\(document.fileURL?.path ?? "unbound")")
+            probeEvents.append("custom-menu-open-independent documents=\(NSDocumentController.shared.documents.count) path=\(document.fileURL?.path ?? "unbound")")
         } catch {
-            probeEvents.append("custom-open-new-failed \(error.localizedDescription)")
+            probeEvents.append("custom-open-failed \(error.localizedDescription)")
         }
     }
 

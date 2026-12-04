@@ -14,6 +14,7 @@ final class MarkdownDocument: NSDocument {
     var unsavedDecisionProvider: (() -> UnsavedChangesDecision)?
     var savePathProvider: (() -> String?)?
     private(set) var lastUnsavedDecision = "not-requested"
+    private(set) var canCloseInvocationCount = 0
 
     override class var readableTypes: [String] { [UTType.plainText.identifier, "net.daringfireball.markdown"] }
     override class var writableTypes: [String] { [UTType.plainText.identifier, "net.daringfireball.markdown"] }
@@ -126,13 +127,26 @@ final class MarkdownDocument: NSDocument {
     }
 
     override func canClose(withDelegate delegate: Any, shouldClose shouldCloseSelector: Selector?, contextInfo: UnsafeMutableRawPointer?) {
-        if resolveUnsavedChangesForAction() {
-            close()
-        }
+        canCloseInvocationCount += 1
+        let shouldClose = resolveUnsavedChangesForAction()
+        guard let selector = shouldCloseSelector,
+              let target = delegate as? NSObject,
+              target.responds(to:selector),
+              let implementation = target.method(for:selector) else { return }
+        typealias CloseCallback = @convention(c) (NSObject,Selector,NSDocument,Bool,UnsafeMutableRawPointer?) -> Void
+        let callback = unsafeBitCast(implementation,to:CloseCallback.self)
+        callback(target,selector,self,shouldClose,contextInfo)
     }
 
     static func openIndependentDocument(from path:String) throws -> MarkdownDocument {
-        let url = URL(fileURLWithPath:path)
+        let url = URL(fileURLWithPath:path).standardizedFileURL
+        if let existing = NSDocumentController.shared.documents.compactMap({ $0 as? MarkdownDocument }).first(where:{ $0.fileURL?.standardizedFileURL == url }) {
+            if let window = existing.windowControllers.first?.window {
+                window.makeKeyAndOrderFront(nil)
+                if let surface = existing.editorSurface { window.makeFirstResponder(surface) }
+            }
+            return existing
+        }
         let data = try Data(contentsOf:url)
         let document = MarkdownDocument()
         try document.read(from:data,ofType:UTType.plainText.identifier)

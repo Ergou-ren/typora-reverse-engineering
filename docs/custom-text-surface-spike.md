@@ -399,4 +399,9 @@ The document lifecycle owner moved from temporary surface state to `MarkdownDocu
 
 ## Phase 51 multi-document architecture
 
-The spike now registers documents with `NSDocumentController.shared`. `Open in New Document…` opens an independent `MarkdownDocument` with its own window controller, surface, canonical core, file URL, dirty baseline, and undo manager; `New` creates an independent unbound empty document. Machine evidence covers A/B canonical isolation, dirty isolation, independent undo managers, byte-exact save of A without changing B, and per-document close decisions. Legacy `Open…` remains a documented single-document replacement fallback for lifecycle regression coverage; normal product-shell Open should later migrate fully to independent documents.
+The spike registers documents with `NSDocumentController.shared`. Normal `Open…` opens an independent `MarkdownDocument` with its own window controller, surface, canonical core, file URL, dirty baseline, and undo manager; `New` creates an independent unbound empty document. Machine evidence covers A/B canonical isolation, dirty isolation, independent undo managers, byte-exact save of A without changing B, and per-document close decisions. Programmatic replacement remains available only as an explicit lifecycle fixture API.
+
+
+## Phase 52 normal Open and close callback correction
+
+Normal `Open…` is now the multi-document path: it creates an independent document or focuses the existing document for the same standardized file URL. It never replaces or prompts away the current dirty document. Programmatic `loadMarkdownDocument(from:)` remains only an explicit fixture/regression replacement API. `MarkdownDocument.canClose` now invokes the standard delegate callback with true/false rather than closing directly; machine evidence covers false on cancel/save failure, true on discard/save success, byte-exact save behavior, and single non-recursive invocation.

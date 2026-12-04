@@ -476,6 +476,18 @@ final class EditorController: NSObject, NSTextViewDelegate {
     }
 }
 
+final class CloseProbeDelegate: NSObject {
+    private(set) var receivedShouldClose: [Bool] = []
+
+    @objc(document:shouldClose:contextInfo:)
+    func document(_ document: NSDocument, shouldClose: Bool, contextInfo: UnsafeMutableRawPointer?) {
+        receivedShouldClose.append(shouldClose)
+        if shouldClose {
+            document.close()
+        }
+    }
+}
+
 final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow?
     private var controller: EditorController?
@@ -572,7 +584,6 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         let fileMenu = NSMenu(title:"File")
         fileMenu.addItem(withTitle:"New",action:#selector(CustomTextKitInputSurface.newDocument(_:)),keyEquivalent:"n")
         fileMenu.addItem(withTitle:"Open…",action:#selector(CustomTextKitInputSurface.openDocument(_:)),keyEquivalent:"o")
-        fileMenu.addItem(withTitle:"Open in New Document…",action:#selector(CustomTextKitInputSurface.openDocumentInNewWindow(_:)),keyEquivalent:"O")
         fileMenu.addItem(withTitle:"Save",action:#selector(CustomTextKitInputSurface.saveDocument(_:)),keyEquivalent:"s")
         fileMenu.addItem(withTitle:"Save As…",action:#selector(CustomTextKitInputSurface.saveDocumentAs(_:)),keyEquivalent:"S")
         fileItem.submenu = fileMenu
@@ -649,9 +660,9 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             writeCustomLine("native-undo-key source=\(redo ? "Cmd-Shift-Z" : "Cmd-Z")",path:path)
             surface.keyDown(with:event)
         }
-        func invokeMenuAction(_ selectorName:String,title:String,label:String)->Bool {
+        func invokeMenuAction(_ selectorName:String,title:String,label:String,validator:CustomTextKitInputSurface? = nil)->Bool {
             let item = NSMenuItem(title:title,action:Selector(selectorName),keyEquivalent:"")
-            let enabled = surface.validateUserInterfaceItem(item)
+            let enabled = (validator ?? surface).validateUserInterfaceItem(item)
             writeCustomLine("menu-validation \(label) action=\(selectorName) enabled=\(enabled)",path:path)
             var delivered = false
             if enabled,let action = item.action {
@@ -1488,57 +1499,65 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         let menuSource = "menu **bold**\n中文 😄\n"
         try? Data(menuSource.utf8).write(to:URL(fileURLWithPath:menuInput))
         try? Data("other".utf8).write(to:URL(fileURLWithPath:menuOther))
+        let openStartCount = NSDocumentController.shared.documents.count
         surface.probeOpenPanelPath = menuInput
         surface.probeSavePanelPath = nil
-        assertProbe(invokeMenuAction("openDocument:",title:"Open…",label:"document-open"),"menu-open-action-delivered")
-        assertProbe(surface.probeState().canonical == menuSource,"menu-open-canonical-exact")
-        assertProbe(surface.probeState().transactions == 0 && !(surface.undoManager?.canUndo ?? true),"menu-open-clears-undo-state")
-        surface.probeSetCaret(surface.probeVisualUTF16Length())
-        surface.insertText("M",replacementRange:NSRange(location:NSNotFound,length:0))
-        assertProbe(surface.probeDocumentEvidence().contains("dirty=true"),"menu-save-enabled-after-edit")
-        assertProbe(invokeMenuAction("saveDocument:",title:"Save",label:"document-save"),"menu-save-action-delivered")
+        assertProbe(invokeMenuAction("openDocument:",title:"Open…",label:"document-open-independent"),"menu-open-action-delivered")
+        let markdownDocs = { NSDocumentController.shared.documents.compactMap { $0 as? MarkdownDocument } }
+        guard let menuDocument = markdownDocs().first(where:{ $0.fileURL?.path == menuInput }),let menuSurface = menuDocument.editorSurface,let menuWindow = menuDocument.windowControllers.first?.window else {
+            assertProbe(false,"menu-open-independent-document-created")
+            return
+        }
+        assertProbe(menuDocument !== surface.document,"menu-open-creates-independent-document")
+        assertProbe(surface.probeState().canonical == spikeInitialDocument,"menu-open-does-not-replace-current-document")
+        assertProbe(menuSurface.probeState().canonical == menuSource,"menu-open-canonical-exact")
+        assertProbe(menuSurface.probeState().transactions == 0 && !(menuSurface.undoManager?.canUndo ?? true),"menu-open-new-document-clean-undo-state")
+        assertProbe(NSDocumentController.shared.documents.count == openStartCount + 1,"menu-open-controller-count-increases")
+
+        menuWindow.makeKeyAndOrderFront(nil)
+        menuWindow.makeFirstResponder(menuSurface)
+        menuSurface.probeSetCaret(menuSurface.probeVisualUTF16Length())
+        menuSurface.insertText("M",replacementRange:NSRange(location:NSNotFound,length:0))
+        assertProbe(menuDocument.isDocumentEdited,"menu-save-enabled-after-edit")
+        assertProbe(invokeMenuAction("saveDocument:",title:"Save",label:"document-save",validator:menuSurface),"menu-save-action-delivered")
         let menuSavedBytes = (try? Data(contentsOf:URL(fileURLWithPath:menuInput))) ?? Data()
         assertProbe(menuSavedBytes == Data((menuSource + "M").utf8),"menu-save-byte-exact")
         let cleanSaveItem = NSMenuItem(title:"Save",action:#selector(CustomTextKitInputSurface.saveDocument(_:)),keyEquivalent:"s")
-        writeCustomLine("menu-validation document-save-clean enabled=\(surface.validateUserInterfaceItem(cleanSaveItem))",path:path)
-        assertProbe(!surface.validateUserInterfaceItem(cleanSaveItem),"menu-save-disabled-when-clean")
-        surface.insertText("N",replacementRange:NSRange(location:NSNotFound,length:0))
-        let dirtyCanonical = surface.probeState().canonical
-        surface.probeOpenPanelPath = menuOther
-        surface.document?.unsavedDecisionProvider = { .cancel }
-        _ = invokeMenuAction("openDocument:",title:"Open…",label:"document-open-dirty-cancel")
-        assertProbe(surface.probeState().canonical == dirtyCanonical,"menu-open-dirty-cancel-no-mutation")
-        assertProbe(surface.document?.lastUnsavedDecision == "cancel","menu-open-dirty-cancel-decision")
+        assertProbe(!menuSurface.validateUserInterfaceItem(cleanSaveItem),"menu-save-disabled-when-clean")
 
-        surface.document?.unsavedDecisionProvider = { .discard }
-        _ = invokeMenuAction("openDocument:",title:"Open…",label:"document-open-dirty-discard")
-        assertProbe(surface.probeState().canonical == "other","menu-open-dirty-discard-replaces")
-        assertProbe(surface.probeState().transactions == 0,"menu-open-discard-resets-transactions")
+        menuSurface.insertText("N",replacementRange:NSRange(location:NSNotFound,length:0))
+        let dirtyMenuCanonical = menuSurface.probeState().canonical
+        menuSurface.probeOpenPanelPath = menuOther
+        assertProbe(invokeMenuAction("openDocument:",title:"Open…",label:"document-open-while-dirty",validator:menuSurface),"menu-open-dirty-action-delivered")
+        guard let otherDocument = markdownDocs().first(where:{ $0.fileURL?.path == menuOther }),let otherSurface = otherDocument.editorSurface,let otherWindow = otherDocument.windowControllers.first?.window else {
+            assertProbe(false,"menu-open-dirty-created-independent-document")
+            return
+        }
+        assertProbe(menuSurface.probeState().canonical == dirtyMenuCanonical,"menu-open-dirty-current-document-unchanged")
+        assertProbe(menuDocument.lastUnsavedDecision == "not-requested","menu-open-dirty-no-unsaved-prompt")
+        assertProbe(otherDocument !== menuDocument && otherSurface.probeState().canonical == "other","menu-open-dirty-independent-canonical")
 
-        surface.probeSetCaret(surface.probeVisualUTF16Length())
-        surface.insertText("S",replacementRange:NSRange(location:NSNotFound,length:0))
-        let saveBeforeOpenCanonical = surface.probeState().canonical
-        surface.probeOpenPanelPath = menuInput
-        surface.document?.unsavedDecisionProvider = { .save }
-        _ = invokeMenuAction("openDocument:",title:"Open…",label:"document-open-dirty-save")
-        assertProbe((try? Data(contentsOf:URL(fileURLWithPath:menuOther))) == Data(saveBeforeOpenCanonical.utf8),"menu-open-save-writes-before-replace")
-        assertProbe(surface.probeState().canonical == menuSource + "M","menu-open-save-then-replaces")
+        menuSurface.probeOpenPanelPath = menuOther
+        menuWindow.makeKeyAndOrderFront(nil)
+        menuWindow.makeFirstResponder(menuSurface)
+        let duplicateCount = NSDocumentController.shared.documents.count
+        assertProbe(invokeMenuAction("openDocument:",title:"Open…",label:"document-open-duplicate",validator:menuSurface),"menu-open-duplicate-action-delivered")
+        let duplicateMatches = markdownDocs().filter { $0.fileURL?.path == menuOther }
+        writeCustomLine("menu-open-duplicate countBefore=\(duplicateCount) countAfter=\(NSDocumentController.shared.documents.count) firstResponderIsExisting=\(otherWindow.firstResponder === otherSurface)",path:path)
+        assertProbe(NSDocumentController.shared.documents.count == duplicateCount && duplicateMatches.count == 1,"menu-open-duplicate-no-new-document")
+        assertProbe(otherWindow.firstResponder === otherSurface,"menu-open-duplicate-focuses-existing-document")
 
-        surface.probeSetCaret(surface.probeVisualUTF16Length())
-        surface.insertText("U",replacementRange:NSRange(location:NSNotFound,length:0))
-        let saveFailureCanonical = surface.probeState().canonical
-        surface.document?.fileURL = URL(fileURLWithPath:"/tmp/typora-phase50-no-such-dir/out.md")
-        surface.probeOpenPanelPath = menuOther
-        surface.document?.unsavedDecisionProvider = { .save }
-        _ = invokeMenuAction("openDocument:",title:"Open…",label:"document-open-save-failure")
-        assertProbe(surface.probeState().canonical == saveFailureCanonical,"menu-open-save-failure-no-replace")
-        assertProbe(surface.document?.lastUnsavedDecision == "save-failed","menu-open-save-failure-decision")
-        surface.document?.unsavedDecisionProvider = nil
-        surface.probeSavePanelPath = menuSaveAs
-        assertProbe(invokeMenuAction("saveDocumentAs:",title:"Save As…",label:"document-save-as"),"menu-save-as-action-delivered")
-        assertProbe((try? Data(contentsOf:URL(fileURLWithPath:menuSaveAs))) == Data(surface.probeState().canonical.utf8),"menu-save-as-byte-exact")
+        menuWindow.makeKeyAndOrderFront(nil)
+        menuWindow.makeFirstResponder(menuSurface)
+        menuSurface.probeSavePanelPath = menuSaveAs
+        assertProbe(invokeMenuAction("saveDocumentAs:",title:"Save As…",label:"document-save-as",validator:menuSurface),"menu-save-as-action-delivered")
+        assertProbe((try? Data(contentsOf:URL(fileURLWithPath:menuSaveAs))) == Data(menuSurface.probeState().canonical.utf8),"menu-save-as-byte-exact")
         surface.probeOpenPanelPath = nil
         surface.probeSavePanelPath = nil
+        menuSurface.probeOpenPanelPath = nil
+        menuSurface.probeSavePanelPath = nil
+        otherDocument.close()
+        menuDocument.close()
 
         resetScenario("isolated-accessibility-hidden-contract")
         let accessibilityValue = (surface.accessibilityValue() as? String) ?? ""
@@ -1571,7 +1590,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         let documentController = NSDocumentController.shared
         let multiStartCount = documentController.documents.count
         surface.probeOpenPanelPath = multiAPath
-        assertProbe(invokeMenuAction("openDocumentInNewWindow:",title:"Open in New Document…",label:"multi-open-a"),"multi-open-a-menu-delivered")
+        assertProbe(invokeMenuAction("openDocument:",title:"Open…",label:"multi-open-a"),"multi-open-a-menu-delivered")
         let markdownDocuments = { documentController.documents.compactMap { $0 as? MarkdownDocument } }
         if let documentA = markdownDocuments().first(where:{ $0.fileURL?.path == multiAPath }),let surfaceA = documentA.editorSurface {
             assertProbe(documentA !== surface.document,"multi-open-a-independent-document")
@@ -1579,7 +1598,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(documentController.documents.count == multiStartCount + 1,"multi-controller-registered-a")
 
             surfaceA.probeOpenPanelPath = multiBPath
-            assertProbe(invokeMenuAction("openDocumentInNewWindow:",title:"Open in New Document…",label:"multi-open-b"),"multi-open-b-menu-delivered")
+            assertProbe(invokeMenuAction("openDocument:",title:"Open…",label:"multi-open-b"),"multi-open-b-menu-delivered")
             if let documentB = markdownDocuments().first(where:{ $0.fileURL?.path == multiBPath }),let surfaceB = documentB.editorSurface {
                 assertProbe(documentB !== documentA && surfaceB !== surfaceA,"multi-open-b-independent-document")
                 assertProbe(surfaceB.probeState().canonical == "beta `two`\n","multi-b-canonical-exact")
@@ -1669,6 +1688,37 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(closeFailure.visible && closeFailure.decision == "save-failed","close-save-failure-keeps-open")
         let closeClean = runCloseCase("clean",decision:nil,dirty:false)
         assertProbe(!closeClean.visible && closeClean.decision == "clean","close-clean-closes-directly")
+
+        writeCustomLine("SCENARIO isolated-document-close-callback-contract",path:path)
+        func runCloseCallbackCase(_ label:String,decision:UnsavedChangesDecision,saveFailure:Bool=false)->(visible:Bool,bytes:Data,decision:String,callbacks:[Bool],invocations:Int){
+            let file = "/tmp/typora-phase52-callback-\(label).md"
+            try? FileManager.default.removeItem(atPath:file)
+            try? Data("base".utf8).write(to:URL(fileURLWithPath:file))
+            let document = MarkdownDocument()
+            try? document.installInitialDocument("base")
+            document.makeWindowControllers()
+            try? document.loadReplacingContents(from:file)
+            if let closeSurface = document.editorSurface {
+                closeSurface.probeSetCaret(closeSurface.probeVisualUTF16Length())
+                closeSurface.insertText("X",replacementRange:NSRange(location:NSNotFound,length:0))
+            }
+            if saveFailure { document.fileURL = URL(fileURLWithPath:"/tmp/typora-phase52-callback-no-dir/out.md") }
+            document.unsavedDecisionProvider = { decision }
+            let delegate = CloseProbeDelegate()
+            document.canClose(withDelegate:delegate,shouldClose:#selector(CloseProbeDelegate.document(_:shouldClose:contextInfo:)),contextInfo:nil)
+            let visible = document.windowControllers.first?.window?.isVisible ?? false
+            let bytes = (try? Data(contentsOf:URL(fileURLWithPath:file))) ?? Data()
+            writeCustomLine("close-callback \(label) visible=\(visible) decision=\(document.lastUnsavedDecision) callbacks=\(delegate.receivedShouldClose) invocations=\(document.canCloseInvocationCount)",path:path)
+            return (visible,bytes,document.lastUnsavedDecision,delegate.receivedShouldClose,document.canCloseInvocationCount)
+        }
+        let callbackCancel = runCloseCallbackCase("cancel",decision:.cancel)
+        assertProbe(callbackCancel.visible && callbackCancel.callbacks == [false] && callbackCancel.invocations == 1,"close-callback-cancel-false-no-close-no-recursion")
+        let callbackDiscard = runCloseCallbackCase("discard",decision:.discard)
+        assertProbe(!callbackDiscard.visible && callbackDiscard.bytes == Data("base".utf8) && callbackDiscard.callbacks == [true] && callbackDiscard.invocations == 1,"close-callback-discard-true-close-no-write")
+        let callbackSave = runCloseCallbackCase("save",decision:.save)
+        assertProbe(!callbackSave.visible && callbackSave.bytes == Data("baseX".utf8) && callbackSave.callbacks == [true] && callbackSave.invocations == 1,"close-callback-save-true-write-close-no-recursion")
+        let callbackFailure = runCloseCallbackCase("failure",decision:.save,saveFailure:true)
+        assertProbe(callbackFailure.visible && callbackFailure.callbacks == [false] && callbackFailure.invocations == 1,"close-callback-save-failure-false-no-close")
 
         surface.probeClearPasteboard()
         if assertionFailures > 0 {
