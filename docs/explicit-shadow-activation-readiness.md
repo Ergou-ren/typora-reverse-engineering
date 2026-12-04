@@ -320,3 +320,7 @@ Decision is conditional GO for disabled-by-default infrastructure only, and NO-G
 ## Phase112 update — disabled transition coordinator and observer version-gate probe
 
 A DEBUG-only `ProjectionTransitionCoordinator` skeleton now models prepare/validate outcomes, observer token metadata, input-boundary readiness, and rollback metadata while remaining `enabled=false` with zero production call sites. A real `NSTextStorage` delegate probe shows callbacks can use version checks to defer processing, but callbacks still fire and suppression is not proven; layout/accessibility observer coverage remains unknown. No projection/storage/attribution/accessibility/editing/input behavior changes. Evidence matrix: `evidence/transition-coordinator-version-gate-matrix.md`.
+
+## Phase113 update — layout/accessibility version-gating feasibility
+
+`NSLayoutManager` completion callbacks are observable and can defer work by version token, but callback suppression is not proven. Synchronous layout and accessibility reads cannot truly defer; they require versioned pre-commit snapshots or post-commit-only access to avoid partial responses. Accessibility custom actions can be filtered by version, but real AT/user invocation remains unproven. Atomic execution therefore requires blocking external entry before mutation or serving coherent pre-commit snapshots, then invalidating and releasing after commit. Evidence matrix: `evidence/layout-accessibility-gating-matrix.md`.

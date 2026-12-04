@@ -58,6 +58,13 @@ private final class TransitionProbeStorageDelegate: NSObject, NSTextStorageDeleg
         callbacks.append("didProcess range=\(editedRange.location),\(editedRange.length) delta=\(delta) utf16=\(textStorage.string.utf16.count)")
     }
 }
+
+private final class TransitionProbeLayoutDelegate: NSObject, NSLayoutManagerDelegate {
+    var callbacks: [String] = []
+    func layoutManager(_ layoutManager: NSLayoutManager, didCompleteLayoutFor textContainer: NSTextContainer?, atEnd layoutFinishedFlag: Bool) {
+        callbacks.append("didCompleteLayout atEnd=\(layoutFinishedFlag)")
+    }
+}
 #endif
 
 final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfaceValidations {
@@ -2412,6 +2419,33 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         #else
         return "observer-version-gate unavailable-release-build suppression=false hardGap=real-appkit-observer-suppression-unproven"
         #endif
+    }
+
+    func probeLayoutAccessibilityVersionGateMatrix() -> [String] {
+        var rows: [String] = []
+        #if DEBUG
+        _ = probeReset(source:"hello")
+        let layoutDelegate = TransitionProbeLayoutDelegate()
+        let oldLayoutDelegate = layoutManager.delegate
+        layoutManager.delegate = layoutDelegate
+        _ = editVisualRange(NSRange(location:storage.length,length:0),replacement:"xy")
+        layoutManager.ensureLayout(for:textContainer)
+        layoutManager.delegate = oldLayoutDelegate
+        let layoutCallback = !layoutDelegate.callbacks.isEmpty
+        rows.append("layout-callback classification=callback-deferrable observed=\(layoutCallback) count=\(layoutDelegate.callbacks.count) evidence=\(layoutDelegate.callbacks.first ?? "none") versionCheck=can-defer-work suppression=false")
+        rows.append("layout-read classification=read-impossible-without-stale-response syncCaller=usedRect/ensureLayout partialRisk=layout-may-reflect-current-storage mitigation=precommit-snapshot-or-postcommit-only")
+        let accessibilityValueEvidence = accessibilityValue() as? String ?? ""
+        let selected = accessibilitySelectedTextRange()
+        let lineRange = accessibilityRange(forLine:0)
+        let actions = accessibilityCustomActions()?.map(\.name).joined(separator:"|") ?? "none"
+        rows.append("accessibility-value classification=read-impossible-without-stale-response syncCaller=AXValue valueUTF16=\(accessibilityValueEvidence.utf16.count) mitigation=versioned-precommit-snapshot-never-partial")
+        rows.append("accessibility-range classification=read-impossible-without-stale-response syncCaller=AXSelectedTextRange/AXRangeForLine selected=\(selected.location),\(selected.length) line=\(lineRange.location),\(lineRange.length) mitigation=versioned-precommit-snapshot-never-partial")
+        rows.append("accessibility-custom-action classification=read-deferrable-but-not-at-evidence actions=\(actions) note=action-list-can-be-filtered-by-version-real-user-invocation-unproven")
+        rows.append("atomic-impact callbacksMayDefer=true synchronousReads=require-precommit-versioned-snapshot ordering=block-external-entry-before-storage-mutation;complete-commit;invalidate;release suppressionNotProven=true")
+        #else
+        rows.append("layout-accessibility-gate unavailable-release-build suppressionNotProven=true")
+        #endif
+        return rows
     }
 
     func probeShadowEnvelopeEvidence()->String{

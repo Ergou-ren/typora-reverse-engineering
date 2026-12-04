@@ -2336,6 +2336,14 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("transition-coordinator \(observerGate)",path:path)
         assertProbe(observerGate.contains("callbackInvoked=true") && observerGate.contains("suppression=false") && observerGate.contains("hardGap="),"observer-version-gate-feasibility")
 
+        writeCustomLine("SCENARIO layout-accessibility-gating-matrix",path:path)
+        let layoutGateRows = surface.probeLayoutAccessibilityVersionGateMatrix()
+        for row in layoutGateRows { writeCustomLine("layout-accessibility-gate \(row)",path:path) }
+        assertProbe(layoutGateRows.count == 6,"layout-accessibility-row-count")
+        assertProbe(layoutGateRows[0].contains("classification=callback-deferrable"),"layout-callback-classification")
+        assertProbe(layoutGateRows[1].contains("read-impossible-without-stale-response") && layoutGateRows[2].contains("read-impossible-without-stale-response") && layoutGateRows[3].contains("read-impossible-without-stale-response"),"sync-read-hard-gaps")
+        assertProbe(layoutGateRows[5].contains("suppressionNotProven=true") && layoutGateRows[5].contains("synchronousReads=require-precommit-versioned-snapshot"),"atomic-impact-gating")
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),
