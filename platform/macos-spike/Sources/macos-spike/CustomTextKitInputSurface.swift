@@ -533,7 +533,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         guard range.location != NSNotFound,range.location >= 0,range.length >= 0,NSMaxRange(range) <= storage.length else { return nil }
         return storage.attributedSubstring(from:range)
     }
-    func accessibilitySetSelectedTextRange(_ range: NSRange) {
+    override func setAccessibilitySelectedTextRange(_ range: NSRange) {
         guard range.location != NSNotFound,range.location >= 0,range.length >= 0,NSMaxRange(range) <= storage.length else { return }
         anchorUTF16 = range.location
         activeUTF16 = NSMaxRange(range)
@@ -543,7 +543,8 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         probeEvents.append("custom-accessibility-notification selectedTextChanged")
         NSAccessibility.post(element:self,notification:.selectedTextChanged)
     }
-    func accessibilitySetSelectedText(_ string: String) {
+    override func setAccessibilitySelectedText(_ string: String?) {
+        guard let string else { return }
         guard editVisualRange(selectedVisualRange(),replacement:string) else { return }
         probeEvents.append("custom-accessibility-notification valueChanged")
         NSAccessibility.post(element:self,notification:.valueChanged)
@@ -722,8 +723,8 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         return "role=\(accessibilityRole()?.rawValue ?? "none") chars=\(accessibilityNumberOfCharacters()) selected=\(selected.debugDescription) selectedRange=\(selectedRange.location)-\(NSMaxRange(selectedRange)) insertionLine=\(insertionLine) line0=\(line0Range.location)-\(NSMaxRange(line0Range)) visibleRange=\(visibleRange.location)-\(NSMaxRange(visibleRange)) badLine=\(badRange.location) badAttributed=\(badAttributed)"
     }
     func probeAccessibilitySubstring(start:Int,length:Int)->String?{accessibilityAttributedString(for:NSRange(location:start,length:length))?.string}
-    func probeSetAccessibilitySelection(start:Int,length:Int){accessibilitySetSelectedTextRange(NSRange(location:start,length:length))}
-    func probeAccessibilityReplaceSelection(_ text:String){accessibilitySetSelectedText(text)}
+    func probeSetAccessibilitySelection(start:Int,length:Int){setAccessibilitySelectedTextRange(NSRange(location:start,length:length))}
+    func probeAccessibilityReplaceSelection(_ text:String){setAccessibilitySelectedText(text)}
     func drainProbeEvents()->[String]{let e=probeEvents;probeEvents.removeAll();return e}
 }
 

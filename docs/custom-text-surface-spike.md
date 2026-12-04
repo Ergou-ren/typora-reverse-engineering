@@ -288,3 +288,8 @@ Isolated assertions cover `abc` and `中😄` each undoing/redoing as one byte-e
 ## Phase 37 AX hierarchy evidence
 
 Root cause was an incorrect phase-36 query path, not missing hierarchy exposure: `AXTextArea` is a child of `AXScrollArea`, not the window. System Events now reads role/value/`AXNumberOfCharacters` externally; value matches direct visual projection and contains no idle hidden syntax. Evidence: `evidence/custom-surface-external-accessibility-attempt.log`.
+
+
+## Phase 38 AX external setter roundtrip
+
+`experiments/ax_external_roundtrip.swift` uses AXUIElement as an external client. It sets `AXSelectedTextRange` to 31/4, reads back the same range and selected text `bold`, then sets `AXSelectedText` to `A`. Surface evidence shows canonical edit `31-39` replacing the full strong construct and inverse restoring `**bold**`, proving external text mutation uses the hidden-ownership edit path. Evidence: `evidence/custom-surface-ax-external-roundtrip.log`.
