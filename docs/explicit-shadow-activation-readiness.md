@@ -728,3 +728,7 @@ Exactly one controlled value inquiry was executed under reviewer approval. Resul
 ## Phase213 update — artifact audit
 
 Phase212 artifact audit: `evidence/single-value-artifact-audit-phase213.md`. Verdict: narrow machine-pass but artifact-incomplete; raw target/helper/cache/async/comparator details must be exported before any future new approval cycle. No additional inquiry was executed. Conditional GO remains suspended.
+
+## Phase214 update — complete artifact export
+
+Complete redacted artifact export now includes target event lines/event evidence, helper output, cache/async artifacts, comparator verdicts, negative controls, teardown, payload hashes, chain hashes, and bundleHash. Matrix: `evidence/artifact-completeness-matrix.md`; approval package updated. Valid-shape dry-run remains zero-inquiry; conditional GO remains suspended.
