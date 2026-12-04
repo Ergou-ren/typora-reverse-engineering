@@ -620,3 +620,7 @@ Capability transport now uses parent→helper launch arguments as a disposable f
 ## Phase187 update — run identity exposure design
 
 Externally discoverable run identity exposure rules are frozen in `evidence/run-identity-exposure-design.md`: public probe/static metadata and hashed run/epoch identity only, capability never exposed, canonical text/object references forbidden, teardown invalidates identity, and wrong/stale/forged/unknown cases hard fail. Identity discovery would still not imply target resolution or inquiry routing. Conditional GO remains suspended.
+
+## Phase188 update — metadata carrier/encoding
+
+The fixture proxy can now carry static probe metadata with hashed run identity and epoch through its accessibility identifier. Matrix: `evidence/fixture-metadata-carrier-matrix.md`. Machine coverage proves leakage prohibition, wrong/forged/epoch/stale/outside/unknown negative paths, and teardown invalidation. No runtime lookup/inquiry exists; conditional GO remains suspended.

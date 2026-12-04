@@ -737,12 +737,27 @@ func probeInquiryLoggingSchema() -> [String] {
 #endif
 
 #if DEBUG
+private struct FixtureRunIdentityMetadata {
+    let probeMarker = "fixture-accessibility-probe"
+    let runHash: String
+    let epoch: Int
+    init(runID:String,epoch:Int) {
+        runHash = probeValueHash("fixture-accessibility-probe:" + runID)
+        self.epoch = epoch
+    }
+    func encoded() -> String { "probe=\(probeMarker)|runHash=\(runHash)|epoch=\(epoch)" }
+}
+
 private final class DisposableRuntimeAccessibilityProxy: NSAccessibilityElement {
     private let shim: FixtureReadShim
+    private let identityMetadata: FixtureRunIdentityMetadata?
     private var valid = true
     private var inquiryDepth = 0
     private(set) var eventLog: [String] = []
-    init(shim: FixtureReadShim) { self.shim = shim }
+    init(shim: FixtureReadShim, identityMetadata: FixtureRunIdentityMetadata? = nil) {
+        self.shim = shim
+        self.identityMetadata = identityMetadata
+    }
     func invalidate() { valid = false }
     private func record(entry: String,result: String) {
         inquiryDepth += 1
@@ -754,6 +769,7 @@ private final class DisposableRuntimeAccessibilityProxy: NSAccessibilityElement 
     override func accessibilityValue() -> Any? { let value = valid ? shim.accessibilityRead() : nil; record(entry:"value",result:value == nil ? "invalid" : "value"); return value }
     override func accessibilityChildren() -> [Any]? { record(entry:"children",result:"empty"); return [] }
     override func accessibilityLabel() -> String? { record(entry:"label",result:valid ? "static" : "invalid"); return valid ? "fixture-accessibility-proxy" : nil }
+    override func accessibilityIdentifier() -> String? { valid ? identityMetadata?.encoded() : nil }
     override func accessibilitySelectedText() -> String? { record(entry:"selectedText",result:"unsupported-fail-closed"); return nil }
     override func accessibilityPerformAction(_ action: NSAccessibility.Action) { record(entry:"action",result:"unsupported-fail-closed") }
 }
@@ -1117,6 +1133,57 @@ func probeCapabilityTransportFixture() -> [String] {
     return [
         "row=transport-valid helperReceived=\(helperReceived) decodeExact=\(decoded != nil) consumeValid=\(validConsume) inquiryCountZero=true pass=\(helperReceived && validConsume)",
         "row=transport-negative corruptRejected=\(corruptRejected) wrongCapability=\(wrong) wrongEpoch=\(wrongEpoch) staleTeardown=\(stale) reused=\(reused) forgedTransportRejected=\(wrong) unknownProvenance=\(unknown) pass=\(corruptRejected && wrong && wrongEpoch && stale && reused && unknown) productionCallSites=0"
+    ]
+}
+#endif
+
+#if DEBUG
+private enum MetadataValidationResult: String {
+    case valid
+    case wrongTarget
+    case forgedIdentity
+    case wrongEpoch
+    case rawCapabilityLeak
+    case directReferenceLeak
+    case canonicalTextLeak
+    case malformed
+}
+
+private func validateFixtureMetadata(_ encoded:String?,runID:String,epoch:Int,capability:String,canonicalText:String,directReferenceToken:String) -> MetadataValidationResult {
+    guard let encoded, encoded.hasPrefix("probe=fixture-accessibility-probe|runHash=") else { return .malformed }
+    if encoded.contains(capability) { return .rawCapabilityLeak }
+    if encoded.contains(directReferenceToken) { return .directReferenceLeak }
+    if encoded.contains(canonicalText) { return .canonicalTextLeak }
+    let expected = FixtureRunIdentityMetadata(runID:runID,epoch:epoch).encoded()
+    guard encoded.contains("epoch=\(epoch)") else { return .wrongEpoch }
+    guard encoded == expected else { return encoded.contains("runHash=") ? .forgedIdentity : .wrongTarget }
+    return .valid
+}
+
+func probeFixtureMetadataCarrierEncoding() -> [String] {
+    let registry = FixtureCapabilityRegistry()
+    let issued = registry.issue(epoch:21)
+    let metadata = FixtureRunIdentityMetadata(runID:issued.runID,epoch:21)
+    let facade = FixtureReadFacade()
+    let proxy = DisposableRuntimeAccessibilityProxy(shim:FixtureReadShim(facade:facade),identityMetadata:metadata)
+    let encoded = proxy.accessibilityIdentifier()
+    let valid = validateFixtureMetadata(encoded,runID:issued.runID,epoch:21,capability:issued.token,canonicalText:"before",directReferenceToken:"NSTextStorage") == .valid
+    let leaks = encoded?.contains(issued.token) == true || encoded?.contains("before") == true || encoded?.contains("NSTextStorage") == true || encoded?.contains("0x") == true
+    let forged = validateFixtureMetadata("probe=fixture-accessibility-probe|runHash=forged|epoch=21",runID:issued.runID,epoch:21,capability:issued.token,canonicalText:"before",directReferenceToken:"NSTextStorage") == .forgedIdentity
+    let wrongEpoch = validateFixtureMetadata(FixtureRunIdentityMetadata(runID:issued.runID,epoch:22).encoded(),runID:issued.runID,epoch:21,capability:issued.token,canonicalText:"before",directReferenceToken:"NSTextStorage") == .wrongEpoch
+    let rawCapability = validateFixtureMetadata(encoded.map { $0 + "|capability=\(issued.token)" },runID:issued.runID,epoch:21,capability:issued.token,canonicalText:"before",directReferenceToken:"NSTextStorage") == .rawCapabilityLeak
+    let canonicalLeak = validateFixtureMetadata(encoded.map { $0 + "|text=before" },runID:issued.runID,epoch:21,capability:issued.token,canonicalText:"before",directReferenceToken:"NSTextStorage") == .canonicalTextLeak
+    let directLeak = validateFixtureMetadata(encoded.map { $0 + "|ref=NSTextStorage" },runID:issued.runID,epoch:21,capability:issued.token,canonicalText:"before",directReferenceToken:"NSTextStorage") == .directReferenceLeak
+    proxy.invalidate()
+    let staleInvalid = proxy.accessibilityIdentifier() == nil
+    let assembly = DisposableRuntimeHostAssembly(facade:facade)
+    let outsideViolation = assembly.validateTarget(proxy) == "violation"
+    assembly.teardown()
+    let unknown = classifyProbeProvenance(runtime:false,fixture:false,owned:true,directReference:nil,platformOwned:false) == .unknown
+    let pass = valid && !leaks && forged && wrongEpoch && rawCapability && canonicalLeak && directLeak && staleInvalid && outsideViolation && unknown
+    return [
+        "row=metadata-valid encoded=\(encoded ?? "none") valid=\(valid) noLeaks=\(!leaks) pass=\(valid && !leaks)",
+        "row=metadata-negative forged=\(forged) wrongEpoch=\(wrongEpoch) rawCapability=\(rawCapability) canonicalText=\(canonicalLeak) directRef=\(directLeak) staleInvalid=\(staleInvalid) outsideHost=\(outsideViolation) unknown=\(unknown) pass=\(pass) productionCallSites=0"
     ]
 }
 #endif
