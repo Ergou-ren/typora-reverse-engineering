@@ -356,3 +356,7 @@ Machine-readable inventory now classifies 18 real custom-surface paths by caller
 ## Phase121 update — focus/layout/document lifecycle minimum probes
 
 Controlled DEBUG probes narrowed unknowns: focus assignment can remain stable across a local isolated mutation, but real user focus churn is unproven; synchronous layout reads reflect current storage and require precommit snapshots or blocking; document open/save/load did not change revision/epoch in the no-edit probe but still requires serialization against any future transition. Real close/revert menu flow remains unproven. Evidence matrix: `evidence/focus-layout-lifecycle-matrix.md`.
+
+## Phase122 update — production-shaped harness go/no-go decision
+
+Decision: conditional GO for a DEBUG-only production-shaped real-window harness, with continued NO-GO for production integration or activation. The harness must create its own document/window/surface, control or fail-closed input/focus/undo/accessibility/display-loop/document-lifecycle variables, keep production call sites at 0, and roll back by closing/removing the harness and reverting code. Harness success must not be represented as global observer suppression, real AT support, production rendering parity, or production readiness. Decision matrix: `evidence/production-shaped-harness-decision.md`.
