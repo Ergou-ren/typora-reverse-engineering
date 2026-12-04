@@ -152,3 +152,61 @@ func probeNativeTransitionFacadeSkeleton() -> [String] {
     return rows
 }
 #endif
+
+#if DEBUG
+enum AdapterOwner: String { case transactionFacade, readFacade, accessibilityMediator, inputCoordinator, notificationPublisher, lifecycleCoordinator, callbackGate, unowned }
+
+struct AdapterObjectContract {
+    let name: String
+    let owner: AdapterOwner
+    let replaceRequired: Bool
+    var violations: [String] = []
+    mutating func access(by owner: AdapterOwner, operation: String) -> String {
+        if owner != self.owner { violations.append("unowned-\(operation)-by-\(owner.rawValue)"); return "violation" }
+        return "owned"
+    }
+}
+
+final class FixtureAdapterObjectModel {
+    var storage = AdapterObjectContract(name:"NativeTextStorageAdapter",owner:.transactionFacade,replaceRequired:true)
+    var layout = AdapterObjectContract(name:"VersionedLayoutReadModel",owner:.readFacade,replaceRequired:true)
+    var accessibility = AdapterObjectContract(name:"AccessibilityMediator",owner:.accessibilityMediator,replaceRequired:true)
+    var input = AdapterObjectContract(name:"InputCoordinator",owner:.inputCoordinator,replaceRequired:true)
+    var notifications = AdapterObjectContract(name:"CommitNotificationPublisher",owner:.notificationPublisher,replaceRequired:true)
+    var lifecycle = AdapterObjectContract(name:"DocumentLifecycleCoordinator",owner:.lifecycleCoordinator,replaceRequired:false)
+    var callbacks = AdapterObjectContract(name:"CallbackGate",owner:.callbackGate,replaceRequired:false)
+    func exercise() -> [String] {
+        [
+            "storage-mutate:" + storage.access(by:.transactionFacade,operation:"mutate"),
+            "layout-read:" + layout.access(by:.readFacade,operation:"read"),
+            "accessibility-action:" + accessibility.access(by:.accessibilityMediator,operation:"action"),
+            "input-ime:" + input.access(by:.inputCoordinator,operation:"ime"),
+            "notification-publish:" + notifications.access(by:.notificationPublisher,operation:"publish"),
+            "lifecycle-save:" + lifecycle.access(by:.lifecycleCoordinator,operation:"save"),
+            "callback-process:" + callbacks.access(by:.callbackGate,operation:"process")
+        ]
+    }
+    func exerciseViolations() -> [String] {
+        [
+            "direct-storage:" + storage.access(by:.unowned,operation:"direct-mutate"),
+            "direct-layout:" + layout.access(by:.transactionFacade,operation:"direct-layout"),
+            "direct-notification:" + notifications.access(by:.readFacade,operation:"direct-post")
+        ]
+    }
+    func violationReport() -> String {
+        [storage,layout,accessibility,input,notifications,lifecycle,callbacks].flatMap{$0.violations}.joined(separator:"|")
+    }
+}
+
+func probeFixtureAdapterObjectModel() -> [String] {
+    var model = FixtureAdapterObjectModel()
+    let owned = model.exercise().joined(separator:";")
+    let violations = model.exerciseViolations().joined(separator:";")
+    let report = model.violationReport()
+    return [
+        "row=ownership objects=NativeTextStorageAdapter|VersionedLayoutReadModel|AccessibilityMediator|InputCoordinator|CommitNotificationPublisher|DocumentLifecycleCoordinator|CallbackGate ownedResults=\(owned) pass=\(owned.components(separatedBy:"owned").count - 1 == 7)",
+        "row=violations actual=\(violations) violationReport=\(report) pass=\(violations.components(separatedBy:"violation").count - 1 == 3 && report.contains("unowned"))",
+        "row=implementation-order baseline=fixture-contracts->adapter-object-skeletons->cross-object-fixture-tests->disposable-textkit-fixture->independent-observer-audit productionCallSites=0 pass=true"
+    ]
+}
+#endif

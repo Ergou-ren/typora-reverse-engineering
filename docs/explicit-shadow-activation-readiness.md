@@ -492,3 +492,7 @@ Fixture-only contract tests now cover legal/illegal state transitions, lifecycle
 ## Phase155 update — facade-first TextKit interface mapping frozen
 
 AppKit/TextKit entry mapping is frozen in `docs/textkit-facade-interface-mapping.md`. Storage mutation, hit testing, accessibility custom actions, input composition, and notification publication must be facade-first adapter objects rather than wrappers around the old harness. Next implementation order is fixture adapter object skeletons before any disposable TextKit connection. No integration or conditional GO.
+
+## Phase156 update — fixture-only adapter object model skeletons
+
+Fixture-only adapter object contracts now model transaction facade, read facade, accessibility mediator, input coordinator, notification publisher, lifecycle coordinator, and callback gate ownership. Cross-owner/unowned mutation/read/publish attempts are explicit violations. Matrix: `evidence/fixture-adapter-object-model-matrix.md`. No TextKit integration or conditional GO.
