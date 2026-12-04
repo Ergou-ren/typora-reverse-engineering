@@ -16,7 +16,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
     let core: CoreDocument
     private let storage = NSTextStorage()
     private let layoutManager = NSLayoutManager()
-    private let textContainer = NSTextContainer(size: NSSize(width: 720, height: 430))
+    private let textContainer = NSTextContainer(size: NSSize(width: 712, height: CGFloat.greatestFiniteMagnitude))
     private var visualText = ""
     private var currentCaretCanonical = 0
     private var anchorUTF16 = 0
@@ -129,11 +129,21 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         needsDisplay = true
     }
 
+    private func updateDocumentHeight() {
+        layoutManager.ensureLayout(for: textContainer)
+        let used = layoutManager.usedRect(for: textContainer)
+        let height = max(430, ceil(used.height + 8))
+        if abs(frame.height - height) > 0.5 {
+            setFrameSize(NSSize(width: frame.width, height: height))
+        }
+    }
+
     private func render(caretUTF8: Int) {
         currentCaretCanonical = caretUTF8
         let visual = core.projectedText(caretUTF8Offset: caretUTF8)
         applyNarrowVisual(visual, caretUTF8: caretUTF8)
         restoreSelectionFromCanonical()
+        updateDocumentHeight()
     }
 
     private func canonicalCaret() -> Int {
@@ -229,7 +239,9 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         }
     }
     override func mouseDown(with event:NSEvent) {
-        let point = convert(event.locationInWindow,from:nil)
+        mouseDownAtDocumentPoint(convert(event.locationInWindow,from:nil))
+    }
+    private func mouseDownAtDocumentPoint(_ point:NSPoint) {
         let idx = characterIndex(for: point)
         probeEvents.append("custom-mouse-down point=\(point.x),\(point.y) index=\(idx)")
         anchorUTF16=idx; activeUTF16=idx; direction="none"
@@ -240,7 +252,9 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         needsDisplay=true
     }
     override func mouseDragged(with event:NSEvent) {
-        let point = convert(event.locationInWindow,from:nil)
+        mouseDraggedAtDocumentPoint(convert(event.locationInWindow,from:nil))
+    }
+    private func mouseDraggedAtDocumentPoint(_ point:NSPoint) {
         activeUTF16=characterIndex(for:point)
         direction=activeUTF16<anchorUTF16 ? "backward-mouse" : "forward-mouse"
         rememberSelectionCanonical()
@@ -407,7 +421,37 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         NSPasteboard.general.setString(text,forType:.string)
         paste(nil)
     }
+    private func documentPoint(forViewportX x:Int,y:Int)->NSPoint {
+        guard let scrollView = enclosingScrollView else { return NSPoint(x:CGFloat(x),y:CGFloat(y)) }
+        let visible = scrollView.contentView.bounds
+        return NSPoint(x:CGFloat(x) + visible.origin.x,y:CGFloat(y) + visible.origin.y)
+    }
+    func probeViewportMouseDown(x:Int,y:Int){mouseDownAtDocumentPoint(documentPoint(forViewportX:x,y:y))}
+    func probeViewportMouseDrag(x:Int,y:Int){mouseDraggedAtDocumentPoint(documentPoint(forViewportX:x,y:y))}
+    func probeScrollTo(y:CGFloat)->String{
+        guard let scrollView = enclosingScrollView else { return "scroll=missing" }
+        scrollView.contentView.scroll(to:NSPoint(x:0,y:y))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+        return probeViewportEvidence()
+    }
+    func probeResizeViewport(width:CGFloat,height:CGFloat)->String{
+        guard let scrollView = enclosingScrollView else { return "resize=missing" }
+        scrollView.setFrameSize(NSSize(width:width,height:height))
+        let containerWidth = max(80,width-48)
+        textContainer.containerSize = NSSize(width:containerWidth,height:CGFloat.greatestFiniteMagnitude)
+        setFrameSize(NSSize(width:containerWidth+8,height:frame.height))
+        layoutManager.invalidateLayout(forCharacterRange:NSRange(location:0,length:storage.length),actualCharacterRange:nil)
+        updateDocumentHeight()
+        needsDisplay = true
+        return probeViewportEvidence()
+    }
+    func probeViewportEvidence()->String{
+        guard let scrollView = enclosingScrollView else { return "scroll=missing" }
+        let visible = scrollView.contentView.bounds
+        return "scrollOrigin=\(Int(visible.origin.x)),\(Int(visible.origin.y)) viewport=\(Int(visible.width)),\(Int(visible.height)) document=\(Int(frame.width)),\(Int(frame.height)) container=\(Int(textContainer.containerSize.width))"
+    }
     func probeCharacterIndex(x:Int,y:Int)->Int{characterIndex(for:NSPoint(x:CGFloat(x),y:CGFloat(y)))}
+    func probeViewportCharacterIndex(x:Int,y:Int)->Int{characterIndex(for:documentPoint(forViewportX:x,y:y))}
     func probeVisualUTF16Length()->Int{visualText.utf16.count}
     func probeCopySelection() -> String? {
         let r = selectedVisualRange(); guard r.length > 0 else { return nil }
@@ -417,7 +461,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         let caret = caretRect(forCharacterIndex:activeUTF16)
         let sel = selectedVisualRange()
         let rects = sel.length > 0 ? selectionRects(forCharacterRange:sel).map{"[\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width)),\(Int($0.height))]"}.joined(separator:";") : "none"
-        return "caretRect=\(Int(caret.minX)),\(Int(caret.minY)),\(Int(caret.width)),\(Int(caret.height)) selectionRects=\(rects) markedAt=\(activeUTF16)"
+        return "caretRect=\(Int(caret.minX)),\(Int(caret.minY)),\(Int(caret.width)),\(Int(caret.height)) selectionRects=\(rects) markedAt=\(activeUTF16) \(probeViewportEvidence())"
     }
     func probeState()->CustomProbeState{CustomProbeState(canonical:core.serialize(),visual:visualText,anchor:anchorUTF16,active:activeUTF16,direction:direction,transactions:undoStack.count,marked:markedText)}
     func drainProbeEvents()->[String]{let e=probeEvents;probeEvents.removeAll();return e}

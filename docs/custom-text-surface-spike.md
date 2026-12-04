@@ -94,7 +94,7 @@ Phase 18 resolves several of the original phase 17 limitations: marked text is d
 Remaining limitations:
 
 - Inline marked text is still an overlay rather than a typeset temporary insertion, so complex input-method-owned replacement ranges are not fully represented. Real Pinyin still used `NSNotFound` replacement ranges in the observed evidence. If a commit supplies an unexpected explicit replacement range, the surface now rejects it explicitly instead of silently misapplying it.
-- Scrolling is not implemented. A fixed-viewport long-content probe verifies that bottom-of-viewport hit-testing is not systematically offset, but content beyond the viewport clips and scrolling/virtualization remain blockers.
+- Scrolling/viewport correctness now has narrow evidence: the surface is embedded in `NSScrollView`, the TextKit container uses unbounded height, document height is derived from layout, viewport hit-testing converts through the clip origin, and resize invalidates/recomputes layout. There is still no virtualization or performance optimization.
 - Accessibility currently exposes a textual value but not the full attributed-string/range/action contract expected from a product editor.
 - Copy and paste are plain-string pasteboard paths only. There is no canonical Markdown pasteboard flavor contract yet, no rich text, drag-and-drop, spelling, services, or system undo integration.
 - Word/line deletion granularity, command-modified movement, selection menus, and complete keyboard parity are absent.
@@ -125,12 +125,12 @@ This is not approval to broaden Markdown parsing or build product UI. The next p
 
 ## Next-phase blockers
 
-1. Scrolling/viewport geometry, container resizing, and larger-document layout invalidation measurements.
-2. Paste flavor policy, system undo integration, and accessibility ranged attributes/actions.
-3. Complex input-method replacement-range semantics; unexpected ranges currently reject explicitly rather than silently corrupting.
-4. Word/line deletion granularity, command-modified movement, selection menus, and complete keyboard parity.
-5. More realistic caret/selection/inline-marked rendering.
-6. Broader real IME coverage for input methods that generate non-`NSNotFound` replacement ranges.
+1. Paste flavor policy, system undo integration, and accessibility ranged attributes/actions.
+2. Complex input-method replacement-range semantics; unexpected ranges currently reject explicitly rather than silently corrupting.
+3. Word/line deletion granularity, command-modified movement, selection menus, and complete keyboard parity.
+4. More realistic caret/selection/inline-marked rendering.
+5. Broader real IME coverage for input methods that generate non-`NSNotFound` replacement ranges.
+6. Scrolling virtualization/performance and full responsive width/layout policy.
 
 
 ## Phase 18 hardening update
@@ -154,8 +154,24 @@ Validated additions:
 
 ### Minimal viable editor surface gap
 
-The custom surface is now credible for the narrow correctness matrix, but it is still not a minimal viable editor surface. Before product editor features, it still needs scrolling/viewport geometry, full accessibility ranges/actions, paste flavor policy, system undo integration, complete deletion/movement granularity, robust complex IME replacement-range semantics, and more realistic caret/selection rendering.
+The custom surface is now credible for the narrow correctness matrix and has first scrolling/viewport evidence, but it is still not a minimal viable editor surface. Before product editor features, it still needs full accessibility ranges/actions, paste flavor policy, system undo integration, complete deletion/movement granularity, robust complex IME replacement-range semantics, scrolling virtualization/performance, and more realistic caret/selection rendering.
 
 ### Scanner/core expansion recommendation
 
 Do **not** start broad table/nested/full-CommonMark expansion yet. The surface has passed the narrow architecture gate, but one more focused surface-hardening slice is recommended for scrolling/viewport + paste/undo/accessibility contracts. Limited scanner/spec work can be prepared in parallel as backlog design, but implementation should wait until those input-surface contracts stop being product blockers.
+
+
+## Phase 28 scrolling and hidden-boundary surface evidence
+
+Additional evidence files:
+
+- Automated scroll/hidden-ownership matrix: `evidence/custom-surface-scroll-probe.log`
+- Scrolled multi-line selection screenshot: `evidence/screenshots/custom-scrolled-selection.png`
+
+Validated additions:
+
+1. **Scroll viewport geometry.** Long-document projection grows the document to 632px while the viewport remains 498px. Scrolling to y=160 records `scrollOrigin=0,160`; a viewport hit at `(24,24)` maps to visual index 102 near `line 5`, not the unscrolled document-top index. Scrolling to y=420 maps the same viewport point to index 225.
+2. **Scrolled mouse selection.** Programmatic viewport mouse down/drag at scroll y=160 creates forward-mouse multi-line selection with document-local per-line rects (`line 5` through `line 7`); copy returns exactly `ne 5\nline 6\nline 7`. The screenshot shows the scrolled selection in the visible viewport.
+3. **Resize invalidation.** Resizing the viewport to 620×300 updates the clip bounds and TextKit container width (`container=572`), re-clamps scroll origin, and keeps hit-testing deterministic.
+4. **Scrolled IME composition.** Programmatic marked text and commit at a scrolled insertion point inserts at the clicked line (`li中ne 5`) with narrow visual damage; complex replacement-range rejection remains unchanged.
+5. **Surface hidden ownership.** The same probe now includes inline-code surface evidence: selecting visible `code` copies `code`, deleting it owns canonical `` `code` `` bytes (`64-70`) rather than only visible content, and inverse undo restores exact source. Existing full/partial/cross-hidden strong evidence remains in the same log.

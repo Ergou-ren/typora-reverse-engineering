@@ -566,7 +566,11 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             customSurface = surface
             let window = NSWindow(contentRect:NSRect(x:130,y:130,width:760,height:500),styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
             window.title = "Custom TextKit input surface spike"
-            window.contentView = surface
+            let scrollView = NSScrollView(frame:NSRect(x:0,y:0,width:760,height:500))
+            scrollView.hasVerticalScroller = true
+            scrollView.borderType = .lineBorder
+            scrollView.documentView = surface
+            window.contentView = scrollView
             window.makeKeyAndOrderFront(nil)
             self.window = window
             NSApp.activate(ignoringOtherApps:true)
@@ -587,6 +591,13 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         let st=surface.probeState()
         writeCustomLine("\(label)-state visual=\(st.visual.debugDescription) canonical=\(st.canonical.debugDescription) anchor=\(st.anchor) active=\(st.active) direction=\(st.direction) transactions=\(st.transactions) marked=\(st.marked.debugDescription) accessibility=\(((surface.accessibilityValue() as? String) ?? "").debugDescription) geometry=\(surface.probeGeometryEvidence())",path:path)
         for e in surface.drainProbeEvents(){writeCustomLine("\(label)-event=\(e)",path:path)}
+    }
+    private func captureViewPNG(view:NSView,path:String) {
+        guard let rep = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { return }
+        view.cacheDisplay(in:view.bounds,to:rep)
+        if let png = rep.representation(using:.png,properties:[:]) {
+            try? png.write(to:URL(fileURLWithPath:path))
+        }
     }
     private func runCustomAutomatedProbe(surface:CustomTextKitInputSurface,path:String){
         writeCustomState("initial",surface:surface,path:path)
@@ -642,6 +653,19 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             writeCustomState("cross-hidden-delete",surface:surface,path:path)
             restoreIfChanged(before)
             writeCustomState("cross-hidden-delete-undo",surface:surface,path:path)
+        }
+        if let codeRange = surface.probeState().visual.range(of:"code") {
+            let visual = surface.probeState().visual
+            let codeStart = visual.utf16.distance(from:visual.utf16.startIndex,to:codeRange.lowerBound)
+            let codeEnd = codeStart + 4
+            surface.probeSetSelection(anchor:codeStart,active:codeEnd,backward:false)
+            writeCustomState("full-inline-code-selection",surface:surface,path:path)
+            writeCustomLine("full-inline-code-copy=\((surface.probeCopySelection() ?? "").debugDescription)",path:path)
+            let before = surface.probeState().canonical
+            surface.probeDeleteSelection()
+            writeCustomState("full-inline-code-delete",surface:surface,path:path)
+            if surface.probeState().canonical != before { surface.undo() }
+            writeCustomState("full-inline-code-delete-undo",surface:surface,path:path)
         }
         for boundary in ["start","end"] {
             guard let boldStart = utf16Location(of:"bold"), let boldEnd = utf16Location(of:"bold",upperBound:true) else { continue }
@@ -736,8 +760,31 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         surface.probeSetCaret(surface.probeVisualUTF16Length())
         surface.probePaste("\n" + (1...32).map{"line \($0)"}.joined(separator:"\n"))
         writeCustomState("sizing-long-content",surface:surface,path:path)
-        let hit = surface.probeCharacterIndex(x:24,y:420)
-        writeCustomLine("sizing-hit-test x=24 y=420 index=\(hit) visualUTF16Length=\(surface.probeVisualUTF16Length()) scrolling=not-implemented",path:path)
+        writeCustomLine("scroll-initial \(surface.probeViewportEvidence())",path:path)
+        writeCustomLine("scroll-middle-result \(surface.probeScrollTo(y:160))",path:path)
+        let middleHit = surface.probeViewportCharacterIndex(x:24,y:24)
+        writeCustomLine("scroll-middle-hit viewport x=24 y=24 index=\(middleHit) visualUTF16Length=\(surface.probeVisualUTF16Length())",path:path)
+        surface.probeViewportMouseDown(x:24,y:24)
+        writeCustomState("scroll-middle-mouse-down",surface:surface,path:path)
+        surface.probeViewportMouseDrag(x:180,y:64)
+        writeCustomState("scroll-middle-mouse-drag-selection",surface:surface,path:path)
+        writeCustomLine("scroll-middle-drag-copy=\((surface.probeCopySelection() ?? "").debugDescription)",path:path)
+        if let scrollView = surface.enclosingScrollView {
+            captureViewPNG(view:scrollView,path:"/tmp/custom-scrolled-selection.png")
+            writeCustomLine("scroll-middle-selection-screenshot=/tmp/custom-scrolled-selection.png",path:path)
+        }
+        surface.probeViewportMouseDown(x:24,y:24)
+        surface.setMarkedText("z",selectedRange:surface.selectedRange(),replacementRange:surface.selectedRange())
+        writeCustomState("scroll-middle-marked",surface:surface,path:path)
+        surface.insertText("中",replacementRange:surface.markedRange())
+        writeCustomState("scroll-middle-ime-commit",surface:surface,path:path)
+        surface.undo()
+        writeCustomLine("scroll-bottom-result \(surface.probeScrollTo(y:420))",path:path)
+        let bottomHit = surface.probeViewportCharacterIndex(x:24,y:24)
+        writeCustomLine("scroll-bottom-hit viewport x=24 y=24 index=\(bottomHit)",path:path)
+        writeCustomLine("viewport-resize-result \(surface.probeResizeViewport(width:620,height:300))",path:path)
+        let resizedHit = surface.probeViewportCharacterIndex(x:24,y:24)
+        writeCustomLine("viewport-resize-hit x=24 y=24 index=\(resizedHit)",path:path)
         surface.undo()
         writeCustomState("sizing-long-content-undo",surface:surface,path:path)
         writeCustomLine("ui-probe=DONE",path:path)

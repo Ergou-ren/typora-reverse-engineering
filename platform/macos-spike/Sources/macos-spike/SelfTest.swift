@@ -6,6 +6,7 @@ let spikeInitialDocument = """
 Paragraph text.
 hello **bold**
 - item
+[link](dest) and `code`
 中文 😄 text
 """
 
