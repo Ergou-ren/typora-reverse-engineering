@@ -1,0 +1,53 @@
+# Document-aware inline shadow comparator report
+
+Compares final legacy document projection with explicit-shadow document projection at visual text and hidden canonical ranges. The shadow uses real block scanner segmentation plus explicit strong/emphasis/code resolution; direct-link bracket scanning remains the existing narrow scanner.
+
+| group | source | diff |
+| --- | --- | --- |
+| atx-edges.md | <code>#\n## \n  ### spaced\n## closed ##\n    ### not heading\n</code> | exact |
+| basic-blocks.md | <code># Heading\n\n- item\n\n&gt; quote\n</code> | exact |
+| container-list-continuation.md | <code>- parent\n  - child\n- sibling\n\n  continuation\n- loose\n\nparagraph\n</code> | exact |
+| container-mixed.md | <code>&gt; - item\n&gt; - sibling\n\n- &gt; quote\n- sibling\n</code> | exact |
+| container-ordered-list.md | <code>1. parent\n   1. child\n2. sibling\n\n   continuation\n3. loose\n\nparagraph\n</code> | exact |
+| container-ordered-unordered-mixed.md | <code>- unordered\n  1. ordered child\n- unordered sibling\n\n1. ordered\n   - unordered child\n2. ordered sibling\n\n- root unordered\n1. root ordered\n</code> | exact |
+| container-quote-continuation.md | <code>&gt; outer\n&gt; &gt; nested\nlazy continuation\n# heading\n&gt; quote\nlazy\n\nparagraph\n</code> | exact |
+| crlf-roundtrip.md | <code>para\n\nnext\n</code> | exact |
+| fenced-code-edges.md | <code>```rust info\nalpha **literal**\n   \n````\n~~~\nunclosed **literal**\n</code> | exact |
+| indented-code-empty-blank.md | <code>    code\n\n    more\n</code> | exact |
+| indented-code-tab-blank.md | <code>    code\n	\n    more\n</code> | exact |
+| indented-code-whitespace-blank.md | <code>    code\n   \n    more\n</code> | exact |
+| inline-code.md | <code>before `code **literal**` after\n- ``code `tick` `` end\n&gt; `[label](dest)` literal\n[label `code`](dest)\n`unmatched **literal**\n</code> | exact |
+| inline-emphasis.md | <code>before _em_ after\n- item with **bold** and _em_\n&gt; quote _em_\nsnake_case_name\n</code> | exact |
+| link-inline.md | <code>before [label](https://example.com) after\n- [item **bold**](dest)\n&gt; [quote _em_](&lt;angle-dest&gt;)\n[bad](has space)\n</code> | exact |
+| math-block.md | <code>$$\nx **literal**\n   \n$$\n$$\nunclosed `x`\n</code> | exact |
+| math-shaped-fenced-code.md | <code>```\n$$\nabc\n$$\n```\n</code> | exact |
+| math-shaped-indented-code.md | <code>    code\n   \n    $$\n    abc\n    $$\n</code> | exact |
+| nested-list-quote.md | <code>- parent\n  - child **bold**\n    - grandchild _em_\n\n&gt; outer\n&gt; &gt; nested **quote**\nlazy continuation\n</code> | exact |
+| roundtrip-whitespace.md | <code>para\n   \nnext\n</code> | exact |
+| strong-delimiters.md | <code>before **bold** after\n</code> | exact |
+| table-gfm.md | <code>&#124; name &#124; value &#124;\n&#124; --- &#124; :---: &#124;\n&#124; **a** &#124; `b` &#124;\n&#124; c &#124; d &#124;\n\nafter\n</code> | exact |
+| yaml-front-matter.md | <code>---  \ntitle: **literal**\nunicode: 中文\n   \n---	\n# Heading\n</code> | exact |
+| link-label/simple | <code>hello **bold**</code> | exact |
+| link-label/simple | <code># hello **bold**</code> | exact |
+| link-label/simple | <code>- item with **bold** and _em_</code> | exact |
+| link-label/simple | <code>&gt; quote `code **literal**`</code> | exact |
+| link-label/simple | <code>before [label](https://example.com) after</code> | exact |
+| link-label/simple | <code>[a **b** `c` _d_](dest)</code> | exact |
+| link-label/simple | <code>`[label](dest)` and `**literal**`</code> | exact |
+| link-label/simple | <code>**[label](dest)**</code> | exact |
+| link-label/simple | <code>[[x](y)](z)</code> | exact |
+| link-label/simple | <code>[a [x](y)](z)</code> | exact |
+| link-label/simple | <code>[label `code`](dest)</code> | exact |
+| link-label/simple | <code>[a `b](dest)</code> | exact |
+| intentional/unicode | <code>**strong *em* strong**</code> | visual legacy="strong *em* strong" shadow="strong em strong"<br>hidden legacy=[(0, 2), (20, 22)] shadow=[(0, 2), (9, 10), (12, 13), (20, 22)] |
+| intentional/unicode | <code>*em **strong** em*</code> | visual legacy="*em strong em*" shadow="em strong em"<br>hidden legacy=[(4, 6), (12, 14)] shadow=[(0, 1), (4, 6), (12, 14), (17, 18)] |
+| intentional/unicode | <code>**unclosed and **both**</code> | visual legacy="unclosed and both**" shadow="**unclosed and both"<br>hidden legacy=[(0, 2), (15, 17)] shadow=[(15, 17), (21, 23)] |
+| intentional/unicode | <code>***both***</code> | visual legacy="*both*" shadow="both"<br>hidden legacy=[(0, 2), (7, 9)] shadow=[(0, 1), (1, 3), (7, 9), (9, 10)] |
+| intentional/unicode | <code>中文**粗体**中文</code> | exact |
+| intentional/unicode | <code>中文_强调_中文</code> | visual legacy="中文强调中文" shadow="中文_强调_中文"<br>hidden legacy=[(6, 7), (13, 14)] shadow=[] |
+| intentional/unicode | <code>中文*强调*中文</code> | visual legacy="中文*强调*中文" shadow="中文强调中文"<br>hidden legacy=[] shadow=[(6, 7), (13, 14)] |
+| intentional/unicode | <code>😀**bold**😀 and 😀_em_😀</code> | visual legacy="😀bold😀 and 😀em😀" shadow="😀bold😀 and 😀_em_😀"<br>hidden legacy=[(4, 6), (10, 12), (25, 26), (28, 29)] shadow=[(4, 6), (10, 12)] |
+| intentional/unicode | <code>** bold**</code> | visual legacy="\u{a0}bold" shadow="**\u{a0}bold**"<br>hidden legacy=[(0, 2), (8, 10)] shadow=[] |
+| intentional/unicode | <code>中文***粗体***中文</code> | visual legacy="中文*粗体*中文" shadow="中文粗体中文"<br>hidden legacy=[(6, 8), (15, 17)] shadow=[(6, 7), (7, 9), (15, 17), (17, 18)] |
+
+summary: exact=36, differs=9

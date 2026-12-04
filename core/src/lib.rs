@@ -2569,7 +2569,142 @@ fn push_text_with_inline_spans(
     );
 }
 
-fn raw_source_covering_spans(document: &Document, caret: Option<usize>) -> Vec<RawProjectionSpan> {
+fn push_explicit_delimited_inline_spans(
+    spans: &mut Vec<RawProjectionSpan>,
+    source: &str,
+    start: usize,
+    end: usize,
+    block_index: usize,
+    caret: Option<usize>,
+) {
+    if start >= end {
+        return;
+    }
+    let local_caret =
+        caret.and_then(|offset| (offset >= start && offset <= end).then_some(offset - start));
+    let fragment = project_inline_shadow_as_projection(&source[start..end], local_caret);
+    for span in fragment.spans {
+        push_raw_span(
+            spans,
+            start + span.canonical_start,
+            start + span.canonical_end,
+            span.role,
+            span.visibility,
+            block_index,
+        );
+    }
+}
+
+/// Hybrid document-aware explicit-shadow inline segmentation. Direct-link
+/// bracket/destination scanning intentionally remains the existing narrow
+/// scanner, but inline-code precedence uses explicit atomic code pairs and all
+/// strong/emphasis/code content inside or outside labels uses the explicit
+/// Unicode-aware resolver. Offsets remain global canonical byte offsets.
+fn push_text_with_explicit_shadow_spans(
+    spans: &mut Vec<RawProjectionSpan>,
+    source: &str,
+    start: usize,
+    end: usize,
+    block_index: usize,
+    caret: Option<usize>,
+) {
+    let mut cursor = start;
+    let code_ranges: Vec<(usize, usize)> = resolve_inline_pairs(&source[start..end])
+        .into_iter()
+        .filter(|pair| pair.family == ResolvedInlineFamily::InlineCode)
+        .map(|pair| (start + pair.open_start, start + pair.close_end))
+        .collect();
+    let links: Vec<_> = link_spans(&source[start..end], start)
+        .into_iter()
+        .filter(|link| {
+            !code_ranges.iter().any(|(code_start, code_end)| {
+                let overlaps_link = link.open_start < *code_end && link.close_end > *code_start;
+                let inside_label = *code_start >= link.label_start && *code_end <= link.label_end;
+                overlaps_link && !inside_label
+            })
+        })
+        .collect();
+    for link in links {
+        push_explicit_delimited_inline_spans(
+            spans,
+            source,
+            cursor,
+            link.open_start,
+            block_index,
+            caret,
+        );
+        let inside_link = caret
+            .map(|offset| offset >= link.open_start && offset <= link.close_end)
+            .unwrap_or(false);
+        let syntax_visibility = if inside_link {
+            ProjectionVisibility::ExpandedAtCaret
+        } else {
+            ProjectionVisibility::HiddenWhenIdle
+        };
+        push_raw_span(
+            spans,
+            link.open_start,
+            link.label_start,
+            ProjectionRole::LinkOpen,
+            syntax_visibility,
+            block_index,
+        );
+        push_explicit_delimited_inline_spans(
+            spans,
+            source,
+            link.label_start,
+            link.label_end,
+            block_index,
+            caret,
+        );
+        push_raw_span(
+            spans,
+            link.close_bracket,
+            link.close_bracket + 1,
+            ProjectionRole::LinkCloseBracket,
+            syntax_visibility,
+            block_index,
+        );
+        push_raw_span(
+            spans,
+            link.open_paren,
+            link.open_paren + 1,
+            ProjectionRole::LinkOpenParen,
+            syntax_visibility,
+            block_index,
+        );
+        push_raw_span(
+            spans,
+            link.destination_start,
+            link.destination_end,
+            ProjectionRole::LinkDestination,
+            syntax_visibility,
+            block_index,
+        );
+        push_raw_span(
+            spans,
+            link.close_end - 1,
+            link.close_end,
+            ProjectionRole::LinkCloseParen,
+            syntax_visibility,
+            block_index,
+        );
+        cursor = link.close_end;
+    }
+    push_explicit_delimited_inline_spans(spans, source, cursor, end, block_index, caret);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DocumentInlineMode {
+    Legacy,
+    ExplicitShadow,
+}
+
+fn raw_source_covering_spans_mode(
+    document: &Document,
+    caret: Option<usize>,
+    mode: DocumentInlineMode,
+) -> Vec<RawProjectionSpan> {
     let source_lines = lines(&document.source);
     let mut spans = Vec::new();
 
@@ -2611,14 +2746,24 @@ fn raw_source_covering_spans(document: &Document, caret: Option<usize>) -> Vec<R
                         block_index,
                     );
                 } else {
-                    push_text_with_inline_spans(
-                        &mut spans,
-                        &document.source,
-                        cursor,
-                        marker_start,
-                        block_index,
-                        caret,
-                    );
+                    match mode {
+                        DocumentInlineMode::Legacy => push_text_with_inline_spans(
+                            &mut spans,
+                            &document.source,
+                            cursor,
+                            marker_start,
+                            block_index,
+                            caret,
+                        ),
+                        DocumentInlineMode::ExplicitShadow => push_text_with_explicit_shadow_spans(
+                            &mut spans,
+                            &document.source,
+                            cursor,
+                            marker_start,
+                            block_index,
+                            caret,
+                        ),
+                    }
                 }
                 push_raw_span(
                     &mut spans,
@@ -2640,14 +2785,24 @@ fn raw_source_covering_spans(document: &Document, caret: Option<usize>) -> Vec<R
                     block_index,
                 );
             } else {
-                push_text_with_inline_spans(
-                    &mut spans,
-                    &document.source,
-                    cursor,
-                    content_end,
-                    block_index,
-                    caret,
-                );
+                match mode {
+                    DocumentInlineMode::Legacy => push_text_with_inline_spans(
+                        &mut spans,
+                        &document.source,
+                        cursor,
+                        content_end,
+                        block_index,
+                        caret,
+                    ),
+                    DocumentInlineMode::ExplicitShadow => push_text_with_explicit_shadow_spans(
+                        &mut spans,
+                        &document.source,
+                        cursor,
+                        content_end,
+                        block_index,
+                        caret,
+                    ),
+                }
             }
         }
 
@@ -2662,6 +2817,14 @@ fn raw_source_covering_spans(document: &Document, caret: Option<usize>) -> Vec<R
     }
 
     spans
+}
+
+fn raw_source_covering_spans(document: &Document, caret: Option<usize>) -> Vec<RawProjectionSpan> {
+    raw_source_covering_spans_mode(document, caret, DocumentInlineMode::Legacy)
+}
+
+fn raw_explicit_shadow_spans(document: &Document, caret: Option<usize>) -> Vec<RawProjectionSpan> {
+    raw_source_covering_spans_mode(document, caret, DocumentInlineMode::ExplicitShadow)
 }
 
 fn materialize_projection(document: &Document, raw_spans: Vec<RawProjectionSpan>) -> Projection {
@@ -2688,6 +2851,47 @@ fn materialize_projection(document: &Document, raw_spans: Vec<RawProjectionSpan>
         visual_text,
         inline_constructs: Vec::new(),
     }
+}
+
+/// Document-aware explicit-shadow projection. It uses the real block scanner's
+/// line/marker segmentation, but replaces only strong/emphasis/code segmentation
+/// with the explicit resolver while preserving the existing direct-link scanner.
+/// This is a comparator artifact, not production activation.
+pub fn project_document_explicit_shadow(document: &Document, caret: Option<usize>) -> Projection {
+    materialize_projection(document, raw_explicit_shadow_spans(document, caret))
+}
+
+/// Compare final legacy document projection with document-aware explicit shadow
+/// at visual text and hidden canonical range granularity.
+pub fn document_explicit_shadow_differences(
+    document: &Document,
+    caret: Option<usize>,
+) -> Vec<String> {
+    let legacy = project_document_with_caret(document, caret);
+    let shadow = project_document_explicit_shadow(document, caret);
+    let mut differences = Vec::new();
+    if legacy.visual_text != shadow.visual_text {
+        differences.push(format!(
+            "visual legacy={:?} shadow={:?}",
+            legacy.visual_text, shadow.visual_text
+        ));
+    }
+    let hidden = |projection: &Projection| {
+        projection
+            .spans
+            .iter()
+            .filter(|span| span.visibility == ProjectionVisibility::HiddenWhenIdle)
+            .map(|span| (span.canonical_start, span.canonical_end))
+            .collect::<Vec<_>>()
+    };
+    let legacy_hidden = hidden(&legacy);
+    let shadow_hidden = hidden(&shadow);
+    if legacy_hidden != shadow_hidden {
+        differences.push(format!(
+            "hidden legacy={legacy_hidden:?} shadow={shadow_hidden:?}"
+        ));
+    }
+    differences
 }
 
 pub fn project_document(document: &Document) -> Projection {

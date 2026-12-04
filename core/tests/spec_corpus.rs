@@ -1371,6 +1371,50 @@ fn unicode_delimiter_flanking_matches_reference_oracle_matrix() {
 }
 
 #[test]
+fn document_aware_explicit_shadow_matches_legacy_on_simple_inline_documents() {
+    for source in [
+        "hello **bold**",
+        "# hello **bold**",
+        "- item with **bold** and _em_",
+        "> quote `code **literal**`",
+        "before [label](https://example.com) after",
+        "[a **b** `c` _d_](dest)",
+        "`[label](dest)` and `**literal**`",
+        "**[label](dest)**",
+        "[[x](y)](z)",
+    ] {
+        let document = parse_document(source);
+        assert_eq!(
+            typora_core::document_explicit_shadow_differences(&document, None),
+            Vec::<String>::new(),
+            "document shadow parity failed for {source}"
+        );
+    }
+}
+
+#[test]
+fn document_aware_explicit_shadow_keeps_global_offsets_and_marks_intentional_diffs() {
+    let source = "# head
+
+**strong *em* strong**
+中文_强调_中文
+";
+    let document = parse_document(source);
+    let legacy = project_document(&document);
+    let shadow = typora_core::project_document_explicit_shadow(&document, None);
+    assert!(shadow
+        .spans
+        .iter()
+        .all(|span| span.canonical_end <= source.len()));
+    assert!(shadow
+        .spans
+        .windows(2)
+        .all(|pair| pair[0].canonical_end == pair[1].canonical_start));
+    assert_ne!(legacy.visual_text, shadow.visual_text);
+    assert!(!typora_core::document_explicit_shadow_differences(&document, None).is_empty());
+}
+
+#[test]
 fn list_container_state_handles_nested_sibling_continuation_blank_and_termination() {
     let document = assert_roundtrip("container-list-continuation.md");
     let list_depths: Vec<usize> = document

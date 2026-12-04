@@ -252,3 +252,29 @@ The machine test `unicode_delimiter_flanking_matches_reference_oracle_matrix` as
 - some rows remain exact because legacy happened to match the correct result for strong, even though it lacked the correct reason.
 
 Production projection is still unchanged. When visual text differs, legacy ownership results in the effective report are coordinate comparisons only, not semantic equivalence.
+
+## Phase 63 document-aware shadow integration
+
+The explicit resolver now has a document-aware shadow path. It uses the real block scanner's line/marker segmentation and global canonical offsets, then replaces only strong/emphasis/code segmentation with the explicit lexer/resolver. It is still comparator-only; production projection remains legacy.
+
+### Segmentation contract
+
+- canonical offsets are global document UTF-8 byte offsets; fragment-local offsets are translated before raw projection spans are emitted;
+- inline code is atomic inside each scanner-provided inline range and suppresses delimiter/link participation inside its bytes;
+- inline code and emphasis do not cross line/block boundaries in this shadow slice because the current Rust document scanner still provides line-local inline ranges;
+- blank-line hard boundaries remain block boundaries; softbreak-crossing inline constructs are therefore still an activation blocker rather than a silently supported feature;
+- fenced/indented/math/YAML/table raw scanner behavior is unchanged.
+
+### Direct-link label integration
+
+Direct-link bracket and destination scanning intentionally remains the existing narrow scanner. The explicit resolver is applied independently to text outside links and recursively to label content inside links. Inline-code precedence uses explicit atomic code pairs when filtering link candidates. This is not a reference-link or image expansion.
+
+The document comparator matrix covers direct links, nested labels, labels containing strong/emphasis/code, unmatched code in labels, links inside inline code, strong delimiters spanning link boundaries, and nested bracket cases. All those matrix rows are exact against legacy final projection.
+
+### Executable comparator
+
+`core/src/bin/inline_document_shadow_report.rs` writes `evidence/inline-document-shadow-report.md`; `experiments/check_inline_document_shadow.sh` verifies reproducibility. It compares final legacy document projection with explicit-shadow document projection at visual text and hidden canonical-range granularity across all Markdown spec fixtures plus link-label and adversarial/Unicode matrices.
+
+Current result: **36 exact / 9 differs**. All spec fixture documents and all direct-link/simple matrix rows are exact. The 9 differences are the already-classified nested/Unicode intentional missing-structure or legacy-bug-fix cases; no new document-segmentation or link-label regression appeared.
+
+The document shadow projection does not yet emit inline-construct sidecar records; ABI ownership metadata remains fragment-level shadow-only. Emitting document-level sidecar metadata is an activation prerequisite.
