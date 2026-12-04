@@ -1249,6 +1249,185 @@ pub struct Projection {
     pub visual_text: String,
 }
 
+/// Experimental explicit inline lexer used by the tokenizer architecture gate.
+/// It is not yet wired into projection; it exists so delimiter/link resolution can
+/// migrate from independent ad hoc scanners to a source-covering token stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InlineLexemeKind {
+    Text,
+    DelimiterRun {
+        marker: u8,
+        len: usize,
+        can_open: bool,
+        can_close: bool,
+    },
+    CodeSpan {
+        delimiter_len: usize,
+    },
+    BracketOpen,
+    BracketClose,
+    ParenOpen,
+    ParenClose,
+    Bang,
+    Backslash,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InlineLexeme {
+    pub start: usize,
+    pub end: usize,
+    pub kind: InlineLexemeKind,
+}
+
+fn inline_ascii_punctuation(byte: u8) -> bool {
+    byte.is_ascii_punctuation()
+}
+
+fn inline_delimiter_flanking(text: &str, start: usize, len: usize, marker: u8) -> (bool, bool) {
+    let bytes = text.as_bytes();
+    let before = start.checked_sub(1).map(|index| bytes[index]);
+    let after = bytes.get(start + len).copied();
+    let before_whitespace = before
+        .map(|byte| byte.is_ascii_whitespace())
+        .unwrap_or(true);
+    let after_whitespace = after.map(|byte| byte.is_ascii_whitespace()).unwrap_or(true);
+    let before_punctuation = before.map(inline_ascii_punctuation).unwrap_or(false);
+    let after_punctuation = after.map(inline_ascii_punctuation).unwrap_or(false);
+    let left_flanking =
+        !after_whitespace && (!after_punctuation || before_whitespace || before_punctuation);
+    let right_flanking =
+        !before_whitespace && (!before_punctuation || after_whitespace || after_punctuation);
+    if marker == b'_' {
+        (
+            left_flanking && (!right_flanking || before_punctuation),
+            right_flanking && (!left_flanking || after_punctuation),
+        )
+    } else {
+        (left_flanking, right_flanking)
+    }
+}
+
+fn matching_inline_code_close(
+    text: &str,
+    content_start: usize,
+    delimiter_len: usize,
+) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut search = content_start;
+    while search < bytes.len() {
+        if bytes[search] != b'`' {
+            search += 1;
+            continue;
+        }
+        let mut close_len = 0;
+        while bytes.get(search + close_len) == Some(&b'`') {
+            close_len += 1;
+        }
+        if close_len == delimiter_len {
+            return (search > content_start).then_some(search);
+        }
+        search += close_len;
+    }
+    None
+}
+
+/// Lex the inline subset into source-covering tokens. Inline code is atomic at
+/// lexing time so bracket/emphasis bytes inside it cannot participate in later
+/// link or delimiter resolution. Delimiters are intentionally unresolved runs:
+/// pairing/nesting belongs to the next explicit resolver phase, not to this lexer.
+pub fn tokenize_inline_lexemes(text: &str) -> Vec<InlineLexeme> {
+    let bytes = text.as_bytes();
+    let mut tokens = Vec::new();
+    let mut index = 0;
+    let push_text = |tokens: &mut Vec<InlineLexeme>, start: usize, end: usize| {
+        if start >= end {
+            return;
+        }
+        if let Some(last) = tokens.last_mut() {
+            if last.kind == InlineLexemeKind::Text && last.end == start {
+                last.end = end;
+                return;
+            }
+        }
+        tokens.push(InlineLexeme {
+            start,
+            end,
+            kind: InlineLexemeKind::Text,
+        });
+    };
+    while index < bytes.len() {
+        match bytes[index] {
+            b'`' => {
+                let mut delimiter_len = 0;
+                while bytes.get(index + delimiter_len) == Some(&b'`') {
+                    delimiter_len += 1;
+                }
+                if let Some(close) =
+                    matching_inline_code_close(text, index + delimiter_len, delimiter_len)
+                {
+                    tokens.push(InlineLexeme {
+                        start: index,
+                        end: close + delimiter_len,
+                        kind: InlineLexemeKind::CodeSpan { delimiter_len },
+                    });
+                    index = close + delimiter_len;
+                } else {
+                    push_text(&mut tokens, index, index + delimiter_len);
+                    index += delimiter_len;
+                }
+            }
+            marker @ (b'*' | b'_') => {
+                let mut len = 0;
+                while bytes.get(index + len) == Some(&marker) {
+                    len += 1;
+                }
+                let (can_open, can_close) = inline_delimiter_flanking(text, index, len, marker);
+                tokens.push(InlineLexeme {
+                    start: index,
+                    end: index + len,
+                    kind: InlineLexemeKind::DelimiterRun {
+                        marker,
+                        len,
+                        can_open,
+                        can_close,
+                    },
+                });
+                index += len;
+            }
+            b'[' | b']' | b'(' | b')' | b'!' | b'\\' => {
+                let kind = match bytes[index] {
+                    b'[' => InlineLexemeKind::BracketOpen,
+                    b']' => InlineLexemeKind::BracketClose,
+                    b'(' => InlineLexemeKind::ParenOpen,
+                    b')' => InlineLexemeKind::ParenClose,
+                    b'!' => InlineLexemeKind::Bang,
+                    _ => InlineLexemeKind::Backslash,
+                };
+                tokens.push(InlineLexeme {
+                    start: index,
+                    end: index + 1,
+                    kind,
+                });
+                index += 1;
+            }
+            _ => {
+                let start = index;
+                index += 1;
+                while index < bytes.len()
+                    && !matches!(
+                        bytes[index],
+                        b'`' | b'*' | b'_' | b'[' | b']' | b'(' | b')' | b'!' | b'\\'
+                    )
+                {
+                    index += 1;
+                }
+                push_text(&mut tokens, start, index);
+            }
+        }
+    }
+    tokens
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum InlineFamily {
     Strong,

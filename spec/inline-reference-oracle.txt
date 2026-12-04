@@ -1,0 +1,74 @@
+## strong_basic
+  paragraph
+    strong
+      text:"bold"
+## nested_delimiters
+  paragraph
+    strong
+      text:"strong "
+      emphasis
+        text:"em"
+      text:" strong"
+    text:" and "
+    emphasis
+      text:"em "
+      strong
+        text:"strong"
+      text:" em"
+## delimiter_run_edges
+  paragraph
+    text:"snake_case_word and **unclosed and "
+    strong
+      text:"both"
+## inline_code_precedence
+  paragraph
+    inlineCode:"[label](dest)"
+    text:" and "
+    inlineCode:"**literal**"
+## inline_link
+  paragraph
+    link:url="dest"
+      text:"label"
+    text:" and "
+    link:url="a b"
+      text:"angle"
+## nested_link_label
+  paragraph
+    link:url="dest"
+      text:"a "
+      strong
+        text:"b"
+      text:" "
+      inlineCode:"c"
+## image_inline
+  paragraph
+    image:url="img.png"
+## reference_full
+  paragraph
+    linkReference:id="ref":ref=full
+      text:"label"
+  definition:url="https://example.com":id="ref"
+## reference_collapsed
+  paragraph
+    linkReference:id="label":ref=collapsed
+      text:"label"
+  definition:url="https://example.com":id="label"
+## reference_shortcut
+  paragraph
+    linkReference:id="label":ref=shortcut
+      text:"label"
+  definition:url="https://example.com":id="label"
+## reference_missing
+  paragraph
+    text:"[label][missing]"
+## reference_inside_code
+  paragraph
+    inlineCode:"[label][ref]"
+  definition:url="https://example.com":id="ref"
+## reference_nested_label
+  paragraph
+    linkReference:id="ref":ref=full
+      text:"a "
+      strong
+        text:"b"
+  definition:url="https://example.com":id="ref"

@@ -994,6 +994,64 @@ fn adversarial_inline_composition_matrix_is_explicit() {
 }
 
 #[test]
+fn inline_tokenizer_skeleton_is_source_covering_and_code_atomic() {
+    for source in [
+        "**bold** and _em_",
+        "`[label](dest)` and `**literal**`",
+        "[a **b** `c`](dest)",
+        "[label][ref]\n\n[ref]: https://example.com",
+        "snake_case_word and **unclosed",
+    ] {
+        let tokens = typora_core::tokenize_inline_lexemes(source);
+        assert_eq!(tokens.first().map(|token| token.start), Some(0), "{source}");
+        assert_eq!(
+            tokens.last().map(|token| token.end),
+            Some(source.len()),
+            "{source}"
+        );
+        for pair in tokens.windows(2) {
+            assert_eq!(pair[0].end, pair[1].start, "token gap/overlap in {source}");
+        }
+    }
+
+    let code = typora_core::tokenize_inline_lexemes("`[label](dest)` and `**literal**`");
+    assert_eq!(
+        code.iter()
+            .filter(|token| matches!(token.kind, typora_core::InlineLexemeKind::CodeSpan { .. }))
+            .count(),
+        2
+    );
+    assert!(
+        !code.iter().any(|token| matches!(
+            token.kind,
+            typora_core::InlineLexemeKind::BracketOpen
+                | typora_core::InlineLexemeKind::DelimiterRun { .. }
+        )),
+        "code contents must not emit link or delimiter tokens"
+    );
+
+    let delimiters = typora_core::tokenize_inline_lexemes("**bold**");
+    assert!(matches!(
+        delimiters[0].kind,
+        typora_core::InlineLexemeKind::DelimiterRun {
+            marker: b'*',
+            len: 2,
+            can_open: true,
+            can_close: false
+        }
+    ));
+    assert!(matches!(
+        delimiters[2].kind,
+        typora_core::InlineLexemeKind::DelimiterRun {
+            marker: b'*',
+            len: 2,
+            can_open: false,
+            can_close: true
+        }
+    ));
+}
+
+#[test]
 fn list_container_state_handles_nested_sibling_continuation_blank_and_termination() {
     let document = assert_roundtrip("container-list-continuation.md");
     let list_depths: Vec<usize> = document
