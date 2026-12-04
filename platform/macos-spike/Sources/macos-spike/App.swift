@@ -1607,6 +1607,25 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(surface.probeMarkedSelectionEvidence().contains("markedSelection=3,0"),"ime-composition-invalid-selection-fallback-end")
         surface.unmarkText()
 
+        writeCustomLine("SCENARIO isolated-table-edit-ownership",path:path)
+        let tableSource="| a | b |\n| --- | --- |\n| c | d |\n\nafter\n"
+        assertProbe(surface.probeReset(source:tableSource),"table-fixture-reset")
+        if let aIndex = utf16Location(of:"a") {
+            surface.probeSetCaret(aIndex+1)
+            surface.insertText("x",replacementRange:NSRange(location:NSNotFound,length:0))
+            assertProbe(surface.probeState().canonical.contains("| ax | b |"),"table-cell-edit-byte-exact")
+            surface.undo(); assertProbe(surface.probeState().canonical == tableSource,"table-cell-edit-undo-byte-exact")
+            surface.redo(); assertProbe(surface.probeState().canonical.contains("| ax | b |"),"table-cell-edit-redo-byte-exact")
+            surface.undo()
+        }
+        if let hyphen = utf16Location(of:"---") {
+            surface.probeSetCaret(hyphen+1)
+            invokeKey(51)
+            assertProbe(surface.probeState().canonical.contains("| -- | --- |"),"table-delimiter-edit-dissolves-gracefully")
+            assertProbe(surface.probeState().visual == surface.probeState().canonical,"table-visible-projection-byte-exact")
+            surface.undo(); assertProbe(surface.probeState().canonical == tableSource,"table-delimiter-undo-restores-table-bytes")
+        }
+
         writeCustomLine("SCENARIO isolated-multi-document-controller",path:path)
         let multiAPath = "/tmp/typora-phase51-a.md"
         let multiBPath = "/tmp/typora-phase51-b.md"

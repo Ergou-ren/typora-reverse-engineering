@@ -836,6 +836,14 @@ ime-composition-unicode markedSelection=3,0 firstRectX=252 width=7
 ASSERT-PASS ime-composition-unicode-caret-preserved
 ASSERT-PASS ime-composition-cancel-clears-selection
 ASSERT-PASS ime-composition-invalid-selection-fallback-end
+SCENARIO isolated-table-edit-ownership
+ASSERT-PASS table-fixture-reset
+ASSERT-PASS table-cell-edit-byte-exact
+ASSERT-PASS table-cell-edit-undo-byte-exact
+ASSERT-PASS table-cell-edit-redo-byte-exact
+ASSERT-PASS table-delimiter-edit-dissolves-gracefully
+ASSERT-PASS table-visible-projection-byte-exact
+ASSERT-PASS table-delimiter-undo-restores-table-bytes
 SCENARIO isolated-multi-document-controller
 menu-validation multi-open-a action=openDocument: enabled=true
 menu-action multi-open-a action=openDocument: delivered=true

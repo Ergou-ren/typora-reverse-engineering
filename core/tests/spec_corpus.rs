@@ -1508,6 +1508,45 @@ fn gfm_table_delimiter_edits_rescan_and_inverse_restores() {
 }
 
 #[test]
+fn gfm_table_cell_and_boundary_edits_rescan_without_byte_loss() {
+    let original = "| a | b |
+| --- | --- |
+| c | d |
+
+after
+";
+    let mut document = parse_document(original);
+    let a = document.source().find("a").unwrap();
+    let transaction = apply_edit(&mut document, &Edit::replace(a, a + 1, "alpha")).unwrap();
+    assert_eq!(document.blocks()[0].kind, BlockKind::Table);
+    assert_eq!(document.blocks()[0].line_end, 2);
+    assert_eq!(project_document(&document).visual_text, document.source());
+    apply_edit(&mut document, &transaction.inverse).unwrap();
+    assert_eq!(document.source(), original);
+
+    let trailing_pipe = document.source().find("c |").unwrap() + 2;
+    let transaction = apply_edit(
+        &mut document,
+        &Edit::delete(trailing_pipe, trailing_pipe + 1),
+    )
+    .unwrap();
+    assert_eq!(document.blocks()[0].kind, BlockKind::Table);
+    assert_eq!(
+        document.blocks()[0].line_end,
+        1,
+        "irregular edited row leaves table conservatively"
+    );
+    assert!(document.source().ends_with(
+        "
+after
+"
+    ));
+    apply_edit(&mut document, &transaction.inverse).unwrap();
+    assert_eq!(document.source(), original);
+    assert_eq!(project_document(&document).visual_text, original);
+}
+
+#[test]
 fn ordered_list_paragraph_interruption_requires_start_one() {
     let two = parse_document("paragraph\n2. item\n");
     assert!(two
