@@ -1353,3 +1353,55 @@ func probeCacheInvalidationComparator() -> [String] {
     return ["row=cache-invalidation-comparator rows=\(rows.count) staleDetection=true preCommitLeakage=true postAbortStale=true missingInvalidation=true inconsistentDuplicates=true realAppKitCacheProof=false pass=\(pass) productionCallSites=0"]
 }
 #endif
+
+#if DEBUG
+private enum AsyncEventKind:String { case inquiry, displayFocus, commit, abort }
+private struct AsyncOrderingEvent {
+    var seq:Int
+    var epoch:Int
+    var transitionState:String
+    var kind:AsyncEventKind
+    var resultClass:String = "none"
+    var thread:String = "main"
+    var reentrant:Bool = false
+    var orderingKnown:Bool = true
+    var critical:Bool = true
+}
+private enum AsyncComparatorVerdict:String { case pass, hardFail }
+private func evaluateAsyncOrdering(_ events:[AsyncOrderingEvent]) -> AsyncComparatorVerdict {
+    let ordered = events.sorted { ($0.seq,$0.epoch,$0.transitionState) < ($1.seq,$1.epoch,$1.transitionState) }
+    var seen:[String:String] = [:]
+    for event in ordered {
+        if !event.orderingKnown || event.reentrant || event.thread == "ambiguous" || event.thread == "unknown" { return .hardFail }
+        if event.thread != "main" && event.critical { return .hardFail }
+        if event.resultClass == "mixed" { return .hardFail }
+        if event.kind == .inquiry {
+            let key = "\(event.epoch)|\(event.transitionState)"
+            if let prior = seen[key], prior != event.resultClass { return .hardFail }
+            seen[key] = event.resultClass
+            if event.transitionState == "preparing" && !(event.resultClass == "complete-before" || event.resultClass == "fail-closed") { return .hardFail }
+            if event.transitionState == "committed" && event.resultClass != "complete-after" { return .hardFail }
+            if event.transitionState == "aborted" && event.resultClass != "original-committed" { return .hardFail }
+        }
+    }
+    return .pass
+}
+private func asyncRow(_ events:[AsyncOrderingEvent],expectPass:Bool) -> Bool { (evaluateAsyncOrdering(events) == .pass) == expectPass }
+func probeAsyncOrderingComparator() -> [String] {
+    func ev(_ seq:Int,_ state:String,_ result:String,kind:AsyncEventKind = .inquiry,thread:String="main",reentrant:Bool=false,known:Bool=true,critical:Bool=true)->AsyncOrderingEvent { AsyncOrderingEvent(seq:seq,epoch:1,transitionState:state,kind:kind,resultClass:result,thread:thread,reentrant:reentrant,orderingKnown:known,critical:critical) }
+    let rows:[Bool] = [
+        asyncRow([ev(1,"preparing","complete-before"),ev(2,"committed","complete-after")],expectPass:true),
+        asyncRow([ev(1,"preparing","complete-before"),ev(2,"preparing","complete-before")],expectPass:true),
+        asyncRow([ev(1,"preparing","complete-before",kind:.displayFocus,critical:false)],expectPass:true),
+        asyncRow([ev(2,"committed","complete-after"),ev(1,"preparing","complete-before")],expectPass:true),
+        asyncRow([ev(1,"preparing","mixed")],expectPass:false),
+        asyncRow([ev(1,"unknown","complete-before",known:false)],expectPass:false),
+        asyncRow([ev(1,"preparing","complete-before",reentrant:true)],expectPass:false),
+        asyncRow([ev(1,"preparing","complete-before",thread:"ambiguous")],expectPass:false),
+        asyncRow([ev(1,"preparing","complete-before",thread:"nonmain")],expectPass:false),
+        asyncRow([ev(1,"preparing","complete-before",kind:.displayFocus,thread:"nonmain",critical:false)],expectPass:true)
+    ]
+    let pass = rows.allSatisfy {$0}
+    return ["row=async-ordering-comparator rows=\(rows.count) duplicates=modeled missingNoncritical=modeled outOfOrder=recoverable-only mixedHardFail=true reentrantHardFail=true ambiguousThreadHardFail=true realAsyncProof=false pass=\(pass) productionCallSites=0"]
+}
+#endif

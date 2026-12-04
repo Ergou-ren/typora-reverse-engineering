@@ -2457,6 +2457,9 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("epochOK=true") && row.contains("successMachineVerified=true") && row.contains("partial=false") && row.contains("atomicReject=true") && (!mode.hasPrefix("fail-") && mode != "reject" || row.contains("selectionInvariant=true")) && row.contains("productionCallSites=0"),"controlled-transition-\(rowName)-\(mode)")
         } }
 
+        writeCustomLine("SCENARIO async-ordering-comparator",path:path)
+        for row in probeAsyncOrderingComparator() { writeCustomLine("async-comparator \(row)",path:path); assertProbe(row.contains("pass=true"),"async-comparator") }
+
         writeCustomLine("SCENARIO cache-invalidation-comparator",path:path)
         for row in probeCacheInvalidationComparator() { writeCustomLine("cache-comparator \(row)",path:path); assertProbe(row.contains("pass=true"),"cache-comparator") }
 

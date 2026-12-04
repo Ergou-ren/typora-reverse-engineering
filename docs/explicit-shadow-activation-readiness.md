@@ -656,3 +656,7 @@ Fixture comparator data structures and diff evaluator implement `(seq,epoch,tran
 ## Phase195 update — cache/invalidation comparator
 
 Cache read/write/invalidation events and boundary-aware sequencing comparator now exist in fixture form. Matrix: `evidence/cache-invalidation-comparator-matrix.md`. Machine rows cover stale hits, pre-commit leakage, post-abort stale values, missing invalidation, inconsistent duplicates, mid-failure, and unknown ordering. No real AppKit caching or inquiry evidence exists; conditional GO remains suspended.
+
+## Phase196 update — async ordering comparator
+
+Async duplicate/missing/display-focus/out-of-order/thread/reentrancy events now have a fixture comparator. Matrix: `evidence/async-ordering-comparator-matrix.md`. Correctness-relevant nondeterminism hard-fails; no real async runtime behavior is proven. Conditional GO remains suspended.
