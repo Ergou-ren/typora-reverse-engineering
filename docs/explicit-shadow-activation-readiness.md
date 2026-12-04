@@ -220,3 +220,9 @@ Pasteboard paste, keyboard command-V paste, non-composition `insertText`, IME co
 Branch evidence: ordinary paste and insertText rows choose conservative `ordinary-literal`; explicit structural evaluation remains rejected (`-107`/`-108`) for these real-input rows; default/unknown intent remains `-108`; IME composition's collapsed virtual range fails closed. Keyboard command-V provenance is observable, but it is input-source metadata only and never grants structural intent.
 
 Remaining hard blocker: real input still does not execute through the explicit segmented replacement transaction, and there is no trustworthy structural-intent signal. Hidden delimiter ownership must remain unavailable until an explicit mode/action exists.
+
+## Phase91 update — explicit structural mode/action design gate
+
+Recommended explicit structural intent representation is a one-shot selection lease rather than a persistent structural editing mode. The lease is armed only by an explicit user action on a non-collapsed selection, is bound to the exact selection and document transaction state, invalidates on selection movement or document mutation/undo/redo, and is consumed at most once. Unknown entry points, collapsed selections, repeat consumption, paste flavor, IME input, and input provenance all fail closed or remain non-structural.
+
+Activation gate recommendation: keyboard one-shot entry plus accessibility action are minimum required; programmatic API is harness-only; context menu and command palette are discoverability follow-ups; persistent mode is rejected for the minimum slice due latent-state risk. Machine evidence: `evidence/structural-intent-design-matrix.md`.

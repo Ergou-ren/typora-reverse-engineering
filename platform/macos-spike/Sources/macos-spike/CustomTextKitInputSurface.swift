@@ -48,6 +48,17 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         var caretCanonical: Int
         var direction: String
     }
+    private struct StructuralIntentLease {
+        let entry: String
+        let anchorUTF16: Int
+        let activeUTF16: Int
+        let direction: String
+        let source: String
+        let transactions: Int
+        var consumed = false
+    }
+    private var structuralIntentLease: StructuralIntentLease?
+
     private final class TypingUndoBox {
         var start: Int
         var end: Int
@@ -1209,6 +1220,52 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
 
         rows.append("integration-decision minimumGate=thread pasteboard/input-method operation flavor plus selection provenance into one explicit replacement transaction; preserve literal-visible default, require explicit structural intent for hidden delimiter ownership, fail closed when provenance/intent/snapshot unavailable; do not infer structural intent from paste or IME")
         return rows
+    }
+
+    func probeArmStructuralIntent(entry: String) -> String {
+        let allowed = ["keyboard-one-shot","accessibility-action","context-menu","command-palette","programmatic-api"]
+        guard allowed.contains(entry) else {
+            probeEvents.append("custom-structural-intent-arm-rejected entry=\(entry) reason=unknown-entry")
+            return "arm-rejected=unknown-entry"
+        }
+        let range = selectedVisualRange()
+        guard range.location != NSNotFound,range.length > 0 else {
+            probeEvents.append("custom-structural-intent-arm-rejected entry=\(entry) reason=collapsed-selection")
+            return "arm-rejected=collapsed-selection"
+        }
+        structuralIntentLease = StructuralIntentLease(
+            entry:entry,
+            anchorUTF16:anchorUTF16,
+            activeUTF16:activeUTF16,
+            direction:direction,
+            source:core.serialize(),
+            transactions:coreTransactionCount
+        )
+        probeEvents.append("custom-structural-intent-armed entry=\(entry) selection=\(range.location)..\(NSMaxRange(range))")
+        return "armed entry=\(entry)"
+    }
+
+    func probeStructuralIntentStatus() -> String {
+        guard let lease = structuralIntentLease else { return "intent=none" }
+        if lease.consumed { return "intent=consumed entry=\(lease.entry)" }
+        if lease.source != core.serialize() || lease.transactions != coreTransactionCount {
+            return "intent=invalidated-edit entry=\(lease.entry)"
+        }
+        if lease.anchorUTF16 != anchorUTF16 || lease.activeUTF16 != activeUTF16 || lease.direction != direction {
+            return "intent=invalidated-selection entry=\(lease.entry)"
+        }
+        return "intent=armed entry=\(lease.entry) lifecycle=one-shot-selection-lease"
+    }
+
+    func probeConsumeStructuralIntent() -> String {
+        let status = probeStructuralIntentStatus()
+        guard status.hasPrefix("intent=armed") else {
+            probeEvents.append("custom-structural-intent-consume-rejected status=\(status)")
+            return "consume-rejected \(status)"
+        }
+        structuralIntentLease?.consumed = true
+        probeEvents.append("custom-structural-intent-consumed")
+        return "consumed-one-shot"
     }
 
     func probeUndoEvidence()->String{"undoManager=custom-surface canUndo=\(surfaceUndoManager.canUndo) canRedo=\(surfaceUndoManager.canRedo) groupsByEvent=\(surfaceUndoManager.groupsByEvent)"}

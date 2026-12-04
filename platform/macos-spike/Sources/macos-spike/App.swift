@@ -1936,6 +1936,47 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         },expected:"mouse-drag-selection")
         runProvenanceRow(label:"paste-flavor",prepare:{ surface.probeSetSelection(anchor:4,active:5,backward:false) },expected:"programmatic-probe",flavor:"paste")
 
+        writeCustomLine("SCENARIO structural-intent-design-matrix",path:path)
+        let structuralRoutes = [
+            "keyboard-one-shot trust=high-explicit-user-action discoverability=low-medium misinvokeRisk=low-medium accessibility=not-sufficient-alone pasteIMEConflict=none lifecycle=one-shot decision=minimum-required",
+            "accessibility-action trust=high-explicit-user-action discoverability=medium misinvokeRisk=low accessibility=required pasteIMEConflict=none lifecycle=one-shot decision=minimum-required",
+            "context-menu trust=high-explicit-user-action discoverability=high misinvokeRisk=low accessibility=indirect pasteIMEConflict=none lifecycle=one-shot decision=post activation-followup",
+            "command-palette trust=high-explicit-user-action discoverability=high misinvokeRisk=low accessibility=indirect pasteIMEConflict=none lifecycle=one-shot decision=post activation-followup",
+            "programmatic-api trust=test-only discoverability=none misinvokeRisk=not-user-facing accessibility=not-applicable pasteIMEConflict=none lifecycle=one-shot decision=harness-only",
+            "persistent-mode trust=medium discoverability=medium misinvokeRisk=high-latent-state accessibility=mode-complex pasteIMEConflict=high lifecycle=modeful decision=rejected-for-minimum-slice"
+        ]
+        for route in structuralRoutes { writeCustomLine("structural-route \(route)",path:path) }
+
+        assertProbe(surface.probeReset(source:"**bold**"),"structural-reset-arm")
+        surface.probeSetSelection(anchor:0,active:4,backward:false)
+        let armKeyboard = surface.probeArmStructuralIntent(entry:"keyboard-one-shot")
+        let armedStatus = surface.probeStructuralIntentStatus()
+        writeCustomLine("structural-lifecycle armKeyboard=\(armKeyboard) status=\(armedStatus)",path:path)
+        assertProbe(armKeyboard == "armed entry=keyboard-one-shot" && armedStatus.contains("intent=armed"),"structural-arm-keyboard")
+        surface.probeSetCaret(0)
+        let selectionInvalid = surface.probeStructuralIntentStatus()
+        writeCustomLine("structural-lifecycle selectionChanged=\(selectionInvalid)",path:path)
+        assertProbe(selectionInvalid.contains("invalidated-selection"),"structural-invalidate-selection")
+        surface.probeSetSelection(anchor:0,active:4,backward:false)
+        _ = surface.probeArmStructuralIntent(entry:"accessibility-action")
+        surface.insertText("x",replacementRange:surface.selectedRange())
+        let editInvalid = surface.probeStructuralIntentStatus()
+        writeCustomLine("structural-lifecycle editChanged=\(editInvalid) canonical=\(surface.probeState().canonical)",path:path)
+        assertProbe(editInvalid.contains("invalidated-edit"),"structural-invalidate-edit")
+        assertProbe(surface.probeReset(source:"**bold**"),"structural-reset-consume")
+        surface.probeSetSelection(anchor:0,active:4,backward:false)
+        _ = surface.probeArmStructuralIntent(entry:"context-menu")
+        let consumed = surface.probeConsumeStructuralIntent()
+        let consumedStatus = surface.probeStructuralIntentStatus()
+        let secondConsume = surface.probeConsumeStructuralIntent()
+        writeCustomLine("structural-lifecycle consume=\(consumed) status=\(consumedStatus) second=\(secondConsume)",path:path)
+        assertProbe(consumed == "consumed-one-shot" && consumedStatus.contains("intent=consumed") && secondConsume.contains("consume-rejected"),"structural-consume-one-shot")
+        surface.probeSetCaret(0)
+        let collapsedArm = surface.probeArmStructuralIntent(entry:"command-palette")
+        let unknownArm = surface.probeArmStructuralIntent(entry:"unknown")
+        writeCustomLine("structural-lifecycle collapsedArm=\(collapsedArm) unknownArm=\(unknownArm)",path:path)
+        assertProbe(collapsedArm == "arm-rejected=collapsed-selection" && unknownArm == "arm-rejected=unknown-entry","structural-failclosed-arms")
+
         writeCustomLine("SCENARIO input-integration-audit-matrix",path:path)
         let integrationRows = surface.probeInputIntegrationAudit()
         for row in integrationRows { writeCustomLine("input-integration \(row)",path:path) }
