@@ -18,6 +18,9 @@ const cases = {
   ordered_unordered_nested: '1. o\n   - u\n2. o2\n',
   unordered_ordered_root_siblings: '- a\n1. b\n',
   wide_ordered_continuation: '12. wide\n    continuation\n',
+  ordered_interrupt_paragraph_one: 'paragraph\n1. item\n',
+  ordered_interrupt_paragraph_two: 'paragraph\n2. item\n',
+  ordered_after_blank_two: 'paragraph\n\n2. item\n',
 };
 
 function summarize(node, depth = 0) {

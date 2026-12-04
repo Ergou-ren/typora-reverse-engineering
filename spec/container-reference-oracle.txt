@@ -141,3 +141,20 @@
     listItem
       paragraph
         text
+## ordered_interrupt_paragraph_one
+  paragraph
+    text
+  list
+    listItem
+      paragraph
+        text
+## ordered_interrupt_paragraph_two
+  paragraph
+    text
+## ordered_after_blank_two
+  paragraph
+    text
+  list
+    listItem
+      paragraph
+        text

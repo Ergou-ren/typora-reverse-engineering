@@ -274,6 +274,7 @@ struct ListMarker {
     kind: ContainerKind,
     spaces: usize,
     prefix_len: usize,
+    start_number: Option<u64>,
 }
 
 impl ListMarker {
@@ -299,6 +300,7 @@ fn list_marker(text: &str) -> Option<ListMarker> {
             kind: ContainerKind::UnorderedList,
             spaces,
             prefix_len: spaces + 2,
+            start_number: None,
         });
     }
 
@@ -314,10 +316,12 @@ fn list_marker(text: &str) -> Option<ListMarker> {
     if bytes.get(pos) != Some(&b'.') || !matches!(bytes.get(pos + 1), Some(b' ' | b'\t')) {
         return None;
     }
+    let start_number = text[digits_start..pos].parse::<u64>().ok();
     Some(ListMarker {
         kind: ContainerKind::OrderedList,
         spaces,
         prefix_len: pos + 2,
+        start_number,
     })
 }
 
@@ -649,6 +653,7 @@ fn scan_document(source: &str) -> ScanOutput {
     let mut active_containers = Vec::new();
     let mut index = 0;
     let mut container_state = ContainerScanState::default();
+    let mut paragraph_open = false;
 
     while index < source_lines.len() {
         let line = source_lines[index];
@@ -696,10 +701,12 @@ fn scan_document(source: &str) -> ScanOutput {
                 line_start: start_line,
                 line_end: end_line,
             });
+            paragraph_open = false;
             container_state.clear_all();
             continue;
         }
         if is_blank(text) {
+            paragraph_open = false;
             container_state.quote_depth = None;
             let continuation_chain =
                 list_chain_after_blank(source, &source_lines, index, &container_state);
@@ -762,6 +769,7 @@ fn scan_document(source: &str) -> ScanOutput {
                 line_start: start_line,
                 line_end: end_line,
             });
+            paragraph_open = false;
             container_state.clear_all();
             continue;
         }
@@ -833,6 +841,7 @@ fn scan_document(source: &str) -> ScanOutput {
                 line_start: start_line,
                 line_end: end_line,
             });
+            paragraph_open = false;
             container_state.clear_all();
             continue;
         }
@@ -880,6 +889,7 @@ fn scan_document(source: &str) -> ScanOutput {
                 line_start: start_line,
                 line_end: end_line,
             });
+            paragraph_open = false;
             container_state.clear_all();
             continue;
         }
@@ -928,6 +938,7 @@ fn scan_document(source: &str) -> ScanOutput {
                 line_start: start_line,
                 line_end: end_line,
             });
+            paragraph_open = false;
             container_state.clear_all();
             continue;
         }
@@ -977,18 +988,26 @@ fn scan_document(source: &str) -> ScanOutput {
             container_state.quote_depth = Some(quote_depth);
             container_state.clear_list();
         } else if let Some(marker) = list_marker(text) {
-            if let Some(list_depth) = assign_list_depth(marker, &mut container_state.list_frames) {
-                kind = match marker.kind {
-                    ContainerKind::UnorderedList => BlockKind::UnorderedListItem,
-                    ContainerKind::OrderedList => BlockKind::OrderedListItem,
-                    ContainerKind::Quote => unreachable!("list markers are never quotes"),
-                };
-                depth = list_depth;
-                desired_containers = list_frames_chain(&container_state.list_frames, list_depth);
-                marker_ranges.push((line.start, line.start + marker.prefix_len));
-                container_state.list_open = true;
-                container_state.list_continuation_blocked = false;
-                container_state.quote_depth = None;
+            let blocked_ordered_interruption = marker.kind == ContainerKind::OrderedList
+                && paragraph_open
+                && marker.start_number != Some(1);
+            if !blocked_ordered_interruption {
+                if let Some(list_depth) =
+                    assign_list_depth(marker, &mut container_state.list_frames)
+                {
+                    kind = match marker.kind {
+                        ContainerKind::UnorderedList => BlockKind::UnorderedListItem,
+                        ContainerKind::OrderedList => BlockKind::OrderedListItem,
+                        ContainerKind::Quote => unreachable!("list markers are never quotes"),
+                    };
+                    depth = list_depth;
+                    desired_containers =
+                        list_frames_chain(&container_state.list_frames, list_depth);
+                    marker_ranges.push((line.start, line.start + marker.prefix_len));
+                    container_state.list_open = true;
+                    container_state.list_continuation_blocked = false;
+                    container_state.quote_depth = None;
+                }
             }
         }
 
@@ -1018,6 +1037,7 @@ fn scan_document(source: &str) -> ScanOutput {
         if matches!(kind, BlockKind::Paragraph) && desired_containers.is_empty() {
             container_state.clear_all();
         }
+        paragraph_open = matches!(kind, BlockKind::Paragraph) && desired_containers.is_empty();
         update_containers(
             &mut active_containers,
             &mut containers,

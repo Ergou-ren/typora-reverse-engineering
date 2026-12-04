@@ -1506,3 +1506,37 @@ fn gfm_table_delimiter_edits_rescan_and_inverse_restores() {
     apply_edit(&mut document, &transaction.inverse).unwrap();
     assert_eq!(document.source(), original);
 }
+
+#[test]
+fn ordered_list_paragraph_interruption_requires_start_one() {
+    let two = parse_document("paragraph\n2. item\n");
+    assert!(two
+        .blocks()
+        .iter()
+        .all(|block| block.kind == BlockKind::Paragraph));
+    assert!(two.containers().is_empty());
+
+    let one = parse_document("paragraph\n1. item\n");
+    assert_eq!(one.blocks()[0].kind, BlockKind::Paragraph);
+    assert_eq!(one.blocks()[1].kind, BlockKind::OrderedListItem);
+
+    let after_blank = parse_document("paragraph\n\n2. item\n");
+    assert_eq!(after_blank.blocks()[0].kind, BlockKind::Paragraph);
+    assert_eq!(after_blank.blocks()[1].kind, BlockKind::OrderedListItem);
+
+    let document_start = parse_document("2. item\n");
+    assert_eq!(document_start.blocks()[0].kind, BlockKind::OrderedListItem);
+}
+
+#[test]
+fn ordered_interruption_marker_edit_rescans_and_inverse_restores() {
+    let mut document = parse_document("paragraph\n2. item\n");
+    assert_eq!(document.blocks()[1].kind, BlockKind::Paragraph);
+    let offset = "paragraph\n".len();
+    let transaction = apply_edit(&mut document, &Edit::replace(offset, offset + 1, "1")).unwrap();
+    assert_eq!(document.source(), "paragraph\n1. item\n");
+    assert_eq!(document.blocks()[1].kind, BlockKind::OrderedListItem);
+    apply_edit(&mut document, &transaction.inverse).unwrap();
+    assert_eq!(document.source(), "paragraph\n2. item\n");
+    assert_eq!(document.blocks()[1].kind, BlockKind::Paragraph);
+}
