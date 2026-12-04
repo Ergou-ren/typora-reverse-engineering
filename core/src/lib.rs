@@ -4167,6 +4167,8 @@ pub const CORE_SEGMENTED_RANGE_OWNERSHIP: i32 = 1;
 pub const CORE_SEGMENTED_RANGE_CONTENT: i32 = 2;
 pub const CORE_SEGMENTED_RANGE_CONTAINER_MARKER_HOLE: i32 = 3;
 pub const CORE_SEGMENTED_RANGE_LINE_ENDING: i32 = 4;
+pub const CORE_SEGMENTED_RANGE_SELECTION_UNION: i32 = 5;
+pub const CORE_SEGMENTED_RANGE_SELECTION_MEMBERSHIP: i32 = 6;
 
 /// Flattened ABI v3 segmented-ownership range record. `construct_index`
 /// identifies membership in the same order as the inline-construct sidecar;
@@ -4224,6 +4226,37 @@ fn core_segmented_ranges(document: &Document, caret: Option<usize>) -> Vec<CoreS
         }
     }
     records
+}
+
+fn core_segmented_selection_ranges(
+    document: &Document,
+    caret: Option<usize>,
+    visual_start: usize,
+    visual_end: usize,
+) -> Result<Vec<CoreSegmentedRange>, ShadowSelectionOwnershipError> {
+    let projection = project_document_explicit_shadow(document, caret);
+    let model =
+        document_shadow_segmented_selection_ownership_model(&projection, visual_start, visual_end)?;
+    let mut records: Vec<_> = model
+        .canonical_ranges
+        .iter()
+        .map(|(start, end)| CoreSegmentedRange {
+            construct_index: usize::MAX,
+            kind: CORE_SEGMENTED_RANGE_SELECTION_UNION,
+            canonical_start: *start,
+            canonical_end: *end,
+        })
+        .collect();
+    records.extend(model.constructs.iter().map(|construct| {
+        let envelope = &projection.inline_constructs[construct.construct_index];
+        CoreSegmentedRange {
+            construct_index: construct.construct_index,
+            kind: CORE_SEGMENTED_RANGE_SELECTION_MEMBERSHIP,
+            canonical_start: envelope.open_start,
+            canonical_end: envelope.close_end,
+        }
+    }));
+    Ok(records)
 }
 
 fn core_bytes_from_slice(bytes: &[u8]) -> CoreByteBuffer {
@@ -4826,4 +4859,73 @@ pub unsafe extern "C" fn typora_core_document_shadow_projection_write(
         std::ptr::copy_nonoverlapping(spans.as_ptr(), out, spans.len());
     }
     spans.len() as i32
+}
+
+fn segmented_selection_ffi_error(error: ShadowSelectionOwnershipError) -> i32 {
+    match error {
+        ShadowSelectionOwnershipError::InvalidVisualRange => -2,
+        ShadowSelectionOwnershipError::CrossesHiddenOwnership => -5,
+    }
+}
+
+/// Returns the flattened record count for an explicit-shadow visual-selection
+/// ownership union, or a negative error. Nonnegative records are union ranges
+/// followed by construct membership records.
+///
+/// # Safety
+/// `document` must be a valid document pointer.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_segmented_shadow_selection_count(
+    document: *const Document,
+    caret_offset: isize,
+    visual_start: usize,
+    visual_end: usize,
+) -> i32 {
+    if document.is_null() {
+        return 0;
+    }
+    match core_segmented_selection_ranges(
+        &*document,
+        caret_from_ffi(caret_offset),
+        visual_start,
+        visual_end,
+    ) {
+        Ok(records) => records.len() as i32,
+        Err(error) => segmented_selection_ffi_error(error),
+    }
+}
+
+/// Writes flattened selection-union and membership records. Capacity failure
+/// returns -4 before writing any output record.
+///
+/// # Safety
+/// `out` must be writable for `capacity` CoreSegmentedRange values when capacity is nonzero.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_segmented_shadow_selection_write(
+    document: *const Document,
+    caret_offset: isize,
+    visual_start: usize,
+    visual_end: usize,
+    out: *mut CoreSegmentedRange,
+    capacity: usize,
+) -> i32 {
+    if document.is_null() || (out.is_null() && capacity != 0) {
+        return 0;
+    }
+    let records = match core_segmented_selection_ranges(
+        &*document,
+        caret_from_ffi(caret_offset),
+        visual_start,
+        visual_end,
+    ) {
+        Ok(records) => records,
+        Err(error) => return segmented_selection_ffi_error(error),
+    };
+    if records.len() > capacity {
+        return -4;
+    }
+    if !records.is_empty() {
+        std::ptr::copy_nonoverlapping(records.as_ptr(), out, records.len());
+    }
+    records.len() as i32
 }

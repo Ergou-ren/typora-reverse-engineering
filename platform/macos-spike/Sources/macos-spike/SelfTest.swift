@@ -121,6 +121,18 @@ func runIntegrationSelfTest() throws {
     try expect(segmentedRanges.allSatisfy { $0.construct_index < shadowEnvelopes.count }, "Swift unified snapshot construct index inconsistency")
     try expect(shadowEnvelopes[0].content_visual_end >= shadowEnvelopes[0].content_visual_start, "Swift shadow envelope visual range invalid")
 
+    let selectionRecords = segmentedContainer.segmentedShadowSelection(
+        visualStart: shadowEnvelopes[0].content_visual_start,
+        visualEnd: shadowEnvelopes[0].content_visual_end,
+        caretUTF8Offset: nil
+    )
+    let selectionUnionKind: Int32 = 5
+    let selectionMembershipKind: Int32 = 6
+    let unionRanges = selectionRecords.filter { $0.kind == selectionUnionKind }.map { "\($0.canonical_start)..\($0.canonical_end)" }
+    let membershipCount = selectionRecords.filter { $0.kind == selectionMembershipKind }.count
+    try expect(unionRanges == ["2..6", "8..11"], "Swift selection-union decode mismatch")
+    try expect(membershipCount == 1, "Swift selection membership count mismatch")
+
     let idleSpans = core.projectionSpans(caretUTF8Offset: nil)
     let openIdle = idleSpans.first { $0.role == 1 }
     let content = idleSpans.first { $0.role == 2 }

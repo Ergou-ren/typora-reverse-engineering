@@ -481,3 +481,13 @@ Selection-union API contract for the shadow editing model:
 - Gesture/mode provenance is still unresolved for activation: an exact-range visual selection is currently interpreted as construct-content ownership, while a future product may need to distinguish that from literal visible selection intent.
 
 Swift decodes envelope and segmented parallel arrays and validates that every segmented `construct_index` is in bounds for the envelope array. The unified matrix covers quote, nested quote, list continuation, lazy quote, CRLF, and Unicode content. Host-endian/native-width/non-persisted ABI limitations remain unchanged; this is not production activation.
+
+## Phase 71 selection-union FFI harness
+
+ABI v3 now includes additive explicit-shadow selection-union count/write APIs. Input is caret state plus visual UTF-8 offsets in that caret state's projection. Output is flattened fixed-size `CoreSegmentedRange` records: kind 5 records are the disjoint canonical union (`construct_index = usize::MAX`), followed by kind 6 membership records carrying the real construct index and canonical construct envelope. This preserves range/membership separation without changing existing fixed ABI structs.
+
+Error contract: invalid visual ranges return `-2`; crossing hidden/construct ownership returns `-5`; output capacity too small returns `-4` before any output record is written; null/invalid arguments return `0`. Internal overlapping ranges are rejected by the segmented deletion harness as invalid edit input. Records remain host-endian/native-width in-process ABI data, not persisted or IPC serialization.
+
+Machine matrix covers quote, nested quote, list continuation, lazy quote, CRLF, Unicode content, idle and expanded caret states, exact full logical-content selection, partial inside-content selection, crossing fail-closed, invalid visual range, capacity-no-partial-write, and inverse byte-exact restore. Full inverse roundtrip uses the FFI-returned disjoint ranges with descending deletion and reverse-order inverse application. Production projection and production sidecar behavior remain unchanged/zero.
+
+The exact construct-content selection vs literal visible selection ambiguity remains an activation blocker. The shadow contract uses exact-range semantics; product activation still needs gesture/mode provenance or an explicit intentional-deviation decision.

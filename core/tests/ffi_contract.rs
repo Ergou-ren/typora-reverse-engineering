@@ -9,12 +9,15 @@ use typora_core::{
     typora_core_document_serialize, typora_core_document_visual_offset_for_canonical,
     CoreByteBuffer, CoreInlineConstruct, CoreSegmentedRange, CoreSyntaxSpan,
     CORE_SEGMENTED_RANGE_CONTAINER_MARKER_HOLE, CORE_SEGMENTED_RANGE_OWNERSHIP,
+    CORE_SEGMENTED_RANGE_SELECTION_MEMBERSHIP, CORE_SEGMENTED_RANGE_SELECTION_UNION,
 };
 use typora_core::{
     typora_core_document_inline_construct_shadow_count,
     typora_core_document_inline_construct_shadow_write,
     typora_core_document_segmented_shadow_range_count,
     typora_core_document_segmented_shadow_range_write,
+    typora_core_document_segmented_shadow_selection_count,
+    typora_core_document_segmented_shadow_selection_write,
     typora_core_document_shadow_projection_span_count,
     typora_core_document_shadow_projection_write,
 };
@@ -375,6 +378,174 @@ fn ffi_unified_shadow_snapshot_roundtrip_matrix() {
             }));
             typora_core_document_free(document);
         }
+    }
+}
+
+fn shadow_envelope(document: *const typora_core::Document, caret: isize) -> CoreInlineConstruct {
+    unsafe {
+        let count = typora_core_document_inline_construct_shadow_count(document, caret);
+        assert_eq!(count, 1);
+        let mut constructs = vec![
+            CoreInlineConstruct {
+                family: 0,
+                open_start: 0,
+                open_end: 0,
+                content_start: 0,
+                content_end: 0,
+                close_start: 0,
+                close_end: 0,
+                open_visual_start: 0,
+                open_visual_end: 0,
+                content_visual_start: 0,
+                content_visual_end: 0,
+                close_visual_start: 0,
+                close_visual_end: 0,
+                expanded: 0,
+            };
+            count
+        ];
+        assert_eq!(
+            typora_core_document_inline_construct_shadow_write(
+                document,
+                caret,
+                constructs.as_mut_ptr(),
+                count,
+            ),
+            count as i32
+        );
+        constructs[0]
+    }
+}
+
+fn selection_records(
+    document: *const typora_core::Document,
+    caret: isize,
+    visual_start: usize,
+    visual_end: usize,
+) -> Vec<CoreSegmentedRange> {
+    unsafe {
+        let count = typora_core_document_segmented_shadow_selection_count(
+            document,
+            caret,
+            visual_start,
+            visual_end,
+        );
+        assert!(count > 0, "selection count error {count}");
+        let mut records = vec![
+            CoreSegmentedRange {
+                construct_index: 0,
+                kind: 0,
+                canonical_start: 777,
+                canonical_end: 777,
+            };
+            count as usize
+        ];
+        assert_eq!(
+            typora_core_document_segmented_shadow_selection_write(
+                document,
+                caret,
+                visual_start,
+                visual_end,
+                records.as_mut_ptr(),
+                records.len() - 1,
+            ),
+            -4
+        );
+        assert!(records.iter().all(|record| record.canonical_start == 777));
+        assert_eq!(
+            typora_core_document_segmented_shadow_selection_write(
+                document,
+                caret,
+                visual_start,
+                visual_end,
+                records.as_mut_ptr(),
+                records.len(),
+            ),
+            count
+        );
+        records
+    }
+}
+
+#[test]
+fn ffi_selection_union_matrix_and_error_contract() {
+    unsafe {
+        for source in [
+            "> **a\n> b**",
+            "> > **a\n> > b**",
+            "- **a\n  b**",
+            "> **a\nb**",
+            "> **a\r\n> b**",
+            "> **中文\n> 粗体**",
+        ] {
+            let document = typora_core_document_new(source.as_ptr(), source.len());
+            let envelope = shadow_envelope(document, -1);
+            let records = selection_records(
+                document,
+                -1,
+                envelope.content_visual_start,
+                envelope.content_visual_end,
+            );
+            let union: Vec<_> = records
+                .iter()
+                .filter(|record| record.kind == CORE_SEGMENTED_RANGE_SELECTION_UNION)
+                .collect();
+            let memberships: Vec<_> = records
+                .iter()
+                .filter(|record| record.kind == CORE_SEGMENTED_RANGE_SELECTION_MEMBERSHIP)
+                .collect();
+            assert!(!union.is_empty(), "missing union for {source:?}");
+            assert_eq!(memberships.len(), 1, "membership mismatch for {source:?}");
+            assert!(union
+                .windows(2)
+                .all(|pair| { pair[0].canonical_end <= pair[1].canonical_start }));
+            assert!(union
+                .iter()
+                .all(|record| record.construct_index == usize::MAX));
+            assert_eq!(memberships[0].construct_index, 0);
+            typora_core_document_free(document);
+        }
+
+        let source = "> **a\n> b**";
+        let document = typora_core_document_new(source.as_ptr(), source.len());
+        let envelope = shadow_envelope(document, -1);
+        let partial = selection_records(
+            document,
+            -1,
+            envelope.content_visual_start,
+            envelope.content_visual_start + 1,
+        );
+        assert_eq!(partial.len(), 1);
+        assert_eq!(partial[0].kind, CORE_SEGMENTED_RANGE_SELECTION_UNION);
+        assert_eq!(
+            (partial[0].canonical_start, partial[0].canonical_end),
+            (4, 5)
+        );
+        assert_eq!(
+            typora_core_document_segmented_shadow_selection_count(
+                document,
+                -1,
+                1,
+                envelope.content_visual_start + 1,
+            ),
+            -5
+        );
+        assert_eq!(
+            typora_core_document_segmented_shadow_selection_count(document, -1, 0, usize::MAX),
+            -2
+        );
+
+        let expanded = shadow_envelope(document, 4);
+        let expanded_records = selection_records(
+            document,
+            4,
+            expanded.content_visual_start,
+            expanded.content_visual_end,
+        );
+        assert!(expanded_records.iter().any(|record| {
+            record.kind == CORE_SEGMENTED_RANGE_SELECTION_MEMBERSHIP && record.construct_index == 0
+        }));
+        typora_core_document_free(document);
     }
 }
 
