@@ -520,3 +520,7 @@ Disposable fixture active reads now dispatch through `FixtureReadFacade` rather 
 ## Phase162 update — FixtureReadFacade boundary audit
 
 Audit verdict: `FixtureReadFacade` proves fixture read semantics but is not yet a real adapter boundary because it is concrete/private, not injectable, and no real platform caller passes through it. A disposable read shim should wait for a protocol-based injected facade and direct-access violation audit. Matrix: `evidence/read-facade-boundary-audit-matrix.md`. Conditional GO remains suspended.
+
+## Phase163 update — VersionedReadFacade protocol/DI boundary
+
+`FixtureReadFacade` is now behind an injectable `VersionedReadFacade` protocol. Alternate violating implementations can be injected and are detected through actual dispatch. Matrix: `evidence/versioned-read-facade-di-matrix.md`. This is still fixture-only and does not complete shim prerequisites or restore conditional GO.

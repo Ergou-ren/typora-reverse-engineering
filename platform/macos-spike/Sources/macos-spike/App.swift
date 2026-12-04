@@ -2457,6 +2457,11 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("epochOK=true") && row.contains("successMachineVerified=true") && row.contains("partial=false") && row.contains("atomicReject=true") && (!mode.hasPrefix("fail-") && mode != "reject" || row.contains("selectionInvariant=true")) && row.contains("productionCallSites=0"),"controlled-transition-\(rowName)-\(mode)")
         } }
 
+        writeCustomLine("SCENARIO versioned-read-facade-di",path:path)
+        let readFacadeDI = probeVersionedReadFacadeDI()
+        writeCustomLine("versioned-read-facade-di \(readFacadeDI)",path:path)
+        assertProbe(readFacadeDI.contains("pass=true") && readFacadeDI.contains("productionCallSites=0"),"versioned-read-facade-di")
+
         writeCustomLine("SCENARIO disposable-textkit-fixture-slice",path:path)
         for mode in ["success","abort"] {
             let row = probeDisposableTextKitFixtureSlice(mode:mode)

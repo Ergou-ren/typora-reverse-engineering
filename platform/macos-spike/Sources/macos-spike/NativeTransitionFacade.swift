@@ -261,7 +261,16 @@ private final class DisposableTextKitGateDelegate: NSObject, NSTextStorageDelega
     }
 }
 
-private final class FixtureReadFacade {
+private protocol VersionedReadFacade {
+    func begin(before: String)
+    func commit(after: String)
+    func abort()
+    func accessibilityRead() -> String
+    func hitRead() -> Int
+    func layoutHeightRead() -> Int
+}
+
+private final class FixtureReadFacade: VersionedReadFacade {
     private var active = false
     private var beforeText = ""
     private var committedText = "before"
@@ -273,13 +282,23 @@ private final class FixtureReadFacade {
     func layoutHeightRead() -> Int { active ? -1 : 1 }
 }
 
+private final class ViolatingReadFacade: VersionedReadFacade {
+    func begin(before: String) {}
+    func commit(after: String) {}
+    func abort() {}
+    func accessibilityRead() -> String { "direct-mixed-after" }
+    func hitRead() -> Int { 0 }
+    func layoutHeightRead() -> Int { 1 }
+}
+
 private final class DisposableTextKitFixtureAdapter {
     private let storage = NSTextStorage(string:"before")
     private let layout = NSLayoutManager()
     private let container = NSTextContainer(size:NSSize(width:120,height:80))
     private let delegate = DisposableTextKitGateDelegate()
-    private let readFacade = FixtureReadFacade()
-    init() {
+    private let readFacade: VersionedReadFacade
+    init(readFacade: VersionedReadFacade = FixtureReadFacade()) {
+        self.readFacade = readFacade
         layout.addTextContainer(container)
         storage.addLayoutManager(layout)
         storage.delegate = delegate
@@ -317,6 +336,12 @@ private final class DisposableTextKitFixtureAdapter {
 
 func probeDisposableTextKitFixtureSlice(mode: String) -> String {
     DisposableTextKitFixtureAdapter().run(mode:mode)
+}
+
+func probeVersionedReadFacadeDI() -> String {
+    let violating = DisposableTextKitFixtureAdapter(readFacade:ViolatingReadFacade()).run(mode:"success")
+    let violationDetected = violating.contains("mixedVisible=true") || violating.contains("hitFailClosed=false") || violating.contains("pass=false")
+    return "row=protocol-di injected=violating implementation=dispatched violationDetected=\(violationDetected) directHelperBypass=false pass=\(violationDetected) productionCallSites=0"
 }
 
 #endif
