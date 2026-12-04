@@ -74,3 +74,50 @@ Reference-style links may enter implementation only when all are true:
 - link nesting/image/reference precedence has many oracle edge cases beyond the minimal matrix;
 - hidden ownership for reference definitions may require a document metadata model rather than purely local span ownership;
 - the web prototype has more mature inline behavior, but its architecture is not directly reusable in Rust without careful parity tests.
+
+## Phase 59 resolver migration status
+
+The explicit lexer now has a shadow delimiter resolver:
+
+- inline-code lexemes remain atomic and therefore outrank all delimiter/link bytes inside code spans;
+- `*`/`_` delimiter runs carry open/close eligibility and original run lengths;
+- closers scan left-to-right and pair with the nearest active compatible opener;
+- a pair consumes two delimiter bytes for strong when possible, otherwise one byte for emphasis;
+- partial runs are represented by exact open/close byte ranges, and overlapping pairs can represent nesting;
+- pair validity includes the CommonMark rule-of-three shape used by the web prototype.
+
+The resolver output is `ResolvedInlinePair`, deliberately separate from the legacy flat non-overlapping `InlineSpan`. This separation matters: nested emphasis/strong cannot faithfully map to the current single-role-per-byte projection model without a projection ownership redesign.
+
+### Shadow parity evidence
+
+`core/src/bin/inline_shadow_report.rs` compares legacy independent scanner tuples with explicit resolver pairs across every nonblank line of every Markdown fixture in `spec/`, plus an adversarial inline matrix. The reproducible report is `evidence/inline-shadow-resolver-report.md`; `experiments/check_inline_shadow_resolver.sh` regenerates and diffs it.
+
+Current result: **102 exact, 4 differs**. All existing spec fixture lines are exact. The four differences are limited to adversarial cases where the resolver is intentionally more structural:
+
+1. `**strong *em* strong**`: resolver represents nested emphasis inside strong; legacy only reports outer strong.
+2. `*em **strong** em*`: resolver represents outer emphasis plus inner strong; legacy only reports strong.
+3. `**unclosed and **both**`: resolver pairs the later valid strong span; legacy greedily pairs the first opener.
+4. `***both***`: resolver represents overlapping emphasis+strong from partial delimiter consumption; legacy reports one flat strong span.
+
+These differences are evidence for the new architecture, but they are not authorized product behavior changes. Projection remains on the legacy scanner in this phase.
+
+### Why projection did not switch
+
+A narrow switch is not yet safe even though existing fixtures are exact:
+
+- the four adversarial differences would change visible hidden syntax ownership and caret expansion;
+- overlapping nested pairs cannot be represented by the current one-role-per-byte projection spans;
+- link labels currently use a separate recursive segmentation path, so raw tokenizer parity does not yet prove effective projection parity in link contexts;
+- Unicode punctuation/flanking is still approximate in Rust because the lexer currently uses byte/ASCII-oriented classification.
+
+### Resolver contract going forward
+
+Before projection migration, the next phase must:
+
+1. define how overlapping inline constructs map to projection roles and hidden ownership;
+2. compare effective projection output, not only raw legacy `inline_spans` tuples;
+3. upgrade delimiter flanking to Unicode whitespace/punctuation semantics or document a temporary narrower subset;
+4. keep atomic inline-code precedence byte-exact;
+5. re-run edit/undo/caret hidden ownership matrices before any switch.
+
+Reference-style links remain forbidden until direct-link projection parity and nested inline ownership are solved.

@@ -1052,6 +1052,79 @@ fn inline_tokenizer_skeleton_is_source_covering_and_code_atomic() {
 }
 
 #[test]
+fn inline_shadow_resolver_matches_legacy_on_existing_spec_fixture_lines() {
+    let spec_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../spec");
+    let mut paths: Vec<_> = fs::read_dir(spec_dir)
+        .unwrap()
+        .filter_map(|entry| {
+            let path = entry.unwrap().path();
+            (path.extension().and_then(|extension| extension.to_str()) == Some("md")
+                && path.file_name().unwrap() != "README.md")
+                .then_some(path)
+        })
+        .collect();
+    paths.sort();
+    for path in paths {
+        let name = path.file_name().unwrap().to_string_lossy();
+        for line in fs::read_to_string(&path)
+            .unwrap()
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+        {
+            assert_eq!(
+                typora_core::shadow_inline_resolution_differences(line),
+                Vec::<String>::new(),
+                "shadow resolver parity failed for {name}: {line}"
+            );
+        }
+    }
+}
+
+#[test]
+fn inline_delimiter_resolver_handles_nesting_partial_runs_and_unmatched_deterministically() {
+    let nested = typora_core::resolve_inline_pairs("**strong *em* strong**");
+    assert!(nested
+        .iter()
+        .any(|pair| pair.family == typora_core::ResolvedInlineFamily::Strong));
+    assert!(nested
+        .iter()
+        .any(|pair| pair.family == typora_core::ResolvedInlineFamily::Emphasis));
+
+    let reversed = typora_core::resolve_inline_pairs("*em **strong** em*");
+    assert_eq!(reversed.len(), 2);
+    assert!(reversed
+        .iter()
+        .any(|pair| pair.family == typora_core::ResolvedInlineFamily::Emphasis));
+    assert!(reversed
+        .iter()
+        .any(|pair| pair.family == typora_core::ResolvedInlineFamily::Strong));
+
+    let unmatched = typora_core::resolve_inline_pairs("**unclosed and **both**");
+    assert_eq!(unmatched.len(), 1);
+    assert_eq!(
+        unmatched[0].family,
+        typora_core::ResolvedInlineFamily::Strong
+    );
+    assert_eq!((unmatched[0].open_start, unmatched[0].close_end), (15, 23));
+
+    let triple = typora_core::resolve_inline_pairs("***both***");
+    assert_eq!(triple.len(), 2);
+    assert!(triple
+        .iter()
+        .any(|pair| pair.family == typora_core::ResolvedInlineFamily::Strong));
+    assert!(triple
+        .iter()
+        .any(|pair| pair.family == typora_core::ResolvedInlineFamily::Emphasis));
+
+    let code = typora_core::resolve_inline_pairs("`**not strong**`");
+    assert_eq!(code.len(), 1);
+    assert_eq!(
+        code[0].family,
+        typora_core::ResolvedInlineFamily::InlineCode
+    );
+}
+
+#[test]
 fn list_container_state_handles_nested_sibling_continuation_blank_and_termination() {
     let document = assert_roundtrip("container-list-continuation.md");
     let list_depths: Vec<usize> = document

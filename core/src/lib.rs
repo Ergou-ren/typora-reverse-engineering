@@ -1428,6 +1428,204 @@ pub fn tokenize_inline_lexemes(text: &str) -> Vec<InlineLexeme> {
     tokens
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ResolvedInlineFamily {
+    Strong,
+    Emphasis,
+    InlineCode,
+}
+
+/// One resolved inline delimiter/code pair. Unlike the legacy flat `InlineSpan`,
+/// pairs may overlap to represent nesting; partial delimiter consumption is
+/// represented by exact open/close byte ranges. This is shadow migration output,
+/// not yet projection input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResolvedInlinePair {
+    pub family: ResolvedInlineFamily,
+    pub open_start: usize,
+    pub open_end: usize,
+    pub content_start: usize,
+    pub content_end: usize,
+    pub close_start: usize,
+    pub close_end: usize,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct MutableDelimiterRun {
+    marker: u8,
+    len: usize,
+    start: usize,
+    can_open: bool,
+    can_close: bool,
+    open_remaining: usize,
+    close_remaining: usize,
+    close_consumed: usize,
+}
+
+fn delimiter_run_pair_valid(opener: &MutableDelimiterRun, closer: &MutableDelimiterRun) -> bool {
+    // CommonMark's rule of three for emphasis delimiter matching. Exact
+    // Unicode punctuation classification remains a documented lexer gap.
+    (!closer.can_open && !opener.can_close)
+        || closer.len.is_multiple_of(3)
+        || !(opener.len + closer.len).is_multiple_of(3)
+}
+
+/// Resolve the explicit lexeme stream into overlapping strong/emphasis/code
+/// pairs. Inline code is already atomic from the lexer and therefore cannot
+/// participate in delimiter matching. Delimiter pairing is deterministic:
+/// scan closers left-to-right, pair with the nearest active compatible opener,
+/// consume two bytes for strong when possible and one for emphasis otherwise.
+pub fn resolve_inline_pairs(text: &str) -> Vec<ResolvedInlinePair> {
+    let lexemes = tokenize_inline_lexemes(text);
+    let mut pairs = Vec::new();
+    let mut runs = Vec::new();
+    for lexeme in lexemes {
+        match lexeme.kind {
+            InlineLexemeKind::CodeSpan { delimiter_len } => pairs.push(ResolvedInlinePair {
+                family: ResolvedInlineFamily::InlineCode,
+                open_start: lexeme.start,
+                open_end: lexeme.start + delimiter_len,
+                content_start: lexeme.start + delimiter_len,
+                content_end: lexeme.end - delimiter_len,
+                close_start: lexeme.end - delimiter_len,
+                close_end: lexeme.end,
+            }),
+            InlineLexemeKind::DelimiterRun {
+                marker,
+                len,
+                can_open,
+                can_close,
+            } => runs.push(MutableDelimiterRun {
+                marker,
+                len,
+                start: lexeme.start,
+                can_open,
+                can_close,
+                open_remaining: len,
+                close_remaining: len,
+                close_consumed: 0,
+            }),
+            _ => {}
+        }
+    }
+
+    for closer_index in 0..runs.len() {
+        while runs[closer_index].can_close && runs[closer_index].close_remaining > 0 {
+            let mut opener_index = None;
+            for candidate in (0..closer_index).rev() {
+                if runs[candidate].can_open
+                    && runs[candidate].open_remaining > 0
+                    && runs[candidate].marker == runs[closer_index].marker
+                    && delimiter_run_pair_valid(&runs[candidate], &runs[closer_index])
+                {
+                    opener_index = Some(candidate);
+                    break;
+                }
+            }
+            let Some(opener_index) = opener_index else {
+                break;
+            };
+            let consume = if runs[opener_index].open_remaining >= 2
+                && runs[closer_index].close_remaining >= 2
+            {
+                2
+            } else {
+                1
+            };
+            let open_start = runs[opener_index].start + runs[opener_index].open_remaining - consume;
+            let open_end = open_start + consume;
+            let close_start = runs[closer_index].start + runs[closer_index].close_consumed;
+            let close_end = close_start + consume;
+            pairs.push(ResolvedInlinePair {
+                family: if consume == 2 {
+                    ResolvedInlineFamily::Strong
+                } else {
+                    ResolvedInlineFamily::Emphasis
+                },
+                open_start,
+                open_end,
+                content_start: open_end,
+                content_end: close_start,
+                close_start,
+                close_end,
+            });
+            runs[opener_index].open_remaining -= consume;
+            runs[closer_index].close_remaining -= consume;
+            runs[closer_index].close_consumed += consume;
+        }
+    }
+    pairs.sort_by_key(|pair| (pair.open_start, usize::MAX - pair.close_end));
+    pairs
+}
+
+fn legacy_inline_tuple(
+    span: InlineSpan,
+) -> (
+    ResolvedInlineFamily,
+    usize,
+    usize,
+    usize,
+    usize,
+    usize,
+    usize,
+) {
+    let family = match span.family {
+        InlineFamily::Strong => ResolvedInlineFamily::Strong,
+        InlineFamily::Emphasis => ResolvedInlineFamily::Emphasis,
+        InlineFamily::InlineCode => ResolvedInlineFamily::InlineCode,
+    };
+    (
+        family,
+        span.open_start,
+        span.open_start + span.open_len,
+        span.content_start,
+        span.content_end,
+        span.close_end - span.open_len,
+        span.close_end,
+    )
+}
+
+fn resolved_inline_tuple(
+    pair: ResolvedInlinePair,
+) -> (
+    ResolvedInlineFamily,
+    usize,
+    usize,
+    usize,
+    usize,
+    usize,
+    usize,
+) {
+    (
+        pair.family,
+        pair.open_start,
+        pair.open_end,
+        pair.content_start,
+        pair.content_end,
+        pair.close_start,
+        pair.close_end,
+    )
+}
+
+/// Compare legacy independent scanner output with the explicit lexer/resolver
+/// for one inline text fragment. Empty output means exact tuple parity.
+pub fn shadow_inline_resolution_differences(text: &str) -> Vec<String> {
+    let mut legacy: Vec<_> = inline_spans(text, 0)
+        .into_iter()
+        .map(legacy_inline_tuple)
+        .collect();
+    let mut resolved: Vec<_> = resolve_inline_pairs(text)
+        .into_iter()
+        .map(resolved_inline_tuple)
+        .collect();
+    legacy.sort();
+    resolved.sort();
+    if legacy == resolved {
+        return Vec::new();
+    }
+    vec![format!("legacy={legacy:?} resolved={resolved:?}")]
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum InlineFamily {
     Strong,
