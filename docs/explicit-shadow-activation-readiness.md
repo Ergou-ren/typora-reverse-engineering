@@ -328,3 +328,7 @@ A DEBUG-only `ProjectionTransitionCoordinator` skeleton now models prepare/valid
 ## Phase114 update — pre-commit coherent snapshot provider prototype
 
 A DEBUG-only versioned snapshot provider can capture accessibility value/selection/line ranges and layout height before mutation, serve that immutable before snapshot during preparation even after direct storage changes, and release either a complete after snapshot on success or the unchanged before snapshot on reject/failure. This prevents partial reads only for provider-mediated callers; real AppKit callers that bypass the provider and storage/layout callbacks remain integration constraints. Evidence matrix: `evidence/precommit-snapshot-matrix.md`.
+
+## Phase115 update — atomic execution go/no-go re-evaluation
+
+Re-evaluation decision: conditional GO for a disabled isolated-instance real commit execution spike, but continued NO-GO for production integration or activation. The spike must use a DEBUG-created isolated surface/document, control or exclude all observers/readers, execute only real storage/attribution mutation inside that instance, and roll back by destroying the instance/reverting code. Provider-mediated snapshots prevent partial reads only for mediated callers; bypass callers remain a production hard risk. Full decision matrix: `evidence/atomic-execution-reevaluation-decision.md`.
