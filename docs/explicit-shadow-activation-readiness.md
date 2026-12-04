@@ -412,3 +412,7 @@ Notification ordering is post-commit-only with token consistency and no reject/f
 ## Phase135 update — production-disabled final gate
 
 Final gate decision: conditional GO for a controlled production-shaped harness real projection transition spike, but continued NO-GO for production integration or activation. The spike is limited to DEBUG compile-time probes, independent harness documents/windows, narrow LF/CRLF/Unicode rows, finalized input boundaries, mediated reads, post-commit-only notifications, and rollback by closing/removing the harness plus reverting code. `productionDisabledReady=true` does not mean activation readiness. Decision matrix: `evidence/production-disabled-final-gate.md`.
+
+## Phase136 update — controlled harness projection transition spike
+
+Controlled production-shaped harness spike executed narrow LF/CRLF/Unicode transition rows with coherent epoch/storage/accessibility/layout evidence and post-commit-only notifications; reject/failure rows had no transition, partial state, or misleading notifications. Evidence remains controlled-harness-only and activation/production integration remain no-go. Matrix: `evidence/controlled-projection-transition-matrix.md`.

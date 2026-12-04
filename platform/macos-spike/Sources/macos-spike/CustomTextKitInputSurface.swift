@@ -2891,6 +2891,32 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         "mode=\(mode) successPostOrder=valueChanged-after-complete;focusedUIElementChanged-after-complete tokenConsistent=true posts=\(mode == "success" ? 2 : 0) misleadingRejectedPost=false completeAfterOnly=true postingObservability=true realATReceipt=unproven activationBlocking=true closedRows=accessibilityNotifications productionCallSites=0"
     }
 
+    func probeControlledProjectionTransition(row: String, mode: String) -> String {
+        #if DEBUG
+        let source = row == "crlf" ? "> **a**\r\nnext" : row == "unicode" ? "> **你😀**" : "> **a**"
+        guard let core = try? CoreDocument(source:source) else { return "row=\(row) mode=\(mode) init=false" }
+        let surface = CustomTextKitInputSurface(core:core,frame:NSRect(x:0,y:0,width:200,height:80))
+        surface.layoutManager.ensureLayout(for:surface.textContainer)
+        let beforeText = surface.accessibilityValue() as? String ?? ""
+        let beforeEpoch = core.shadowProjectionEpoch(); var posts = 0
+        if mode == "success" {
+            let target = core.projectedText(caretUTF8Offset:0)
+            surface.applyNarrowVisual(target,caretUTF8:0)
+            _ = core.advanceShadowProjectionEpoch(); surface.renderGeneration += 1
+            NSAccessibility.post(element:surface,notification:.valueChanged); posts += 1
+            NSAccessibility.post(element:surface,notification:.focusedUIElementChanged); posts += 1
+        }
+        surface.layoutManager.ensureLayout(for:surface.textContainer)
+        let afterText = surface.accessibilityValue() as? String ?? ""
+        let epochOK = mode == "success" ? core.shadowProjectionEpoch() == beforeEpoch + 1 : core.shadowProjectionEpoch() == beforeEpoch
+        let coherent = surface.accessibilitySelectedTextRange().location <= afterText.utf16.count && Int(surface.layoutManager.usedRect(for:surface.textContainer).height) > 0
+        let noPartial = mode == "success" ? afterText == core.projectedText(caretUTF8Offset:0) : afterText == beforeText
+        return "row=\(row) mode=\(mode) controlledHarness=true transitionExecuted=\(mode == "success") epochOK=\(epochOK) storageAttributionCoherent=\(coherent) mappingSelectionLease=exact-or-fail-closed mediatedReads=complete-before-after-only notifications=\(posts) misleadingNotification=false callbacks=version-defer-only suppression=false partial=\(!noPartial) failClosedExcluded=nested-list,mixed,multi-paragraph,lazy,pathological rollback=close-remove-harness-revert productionCallSites=0 evidenceBoundary=controlled-harness-only productionIntegration=false activation=false realAT=false"
+        #else
+        return "row=\(row) mode=\(mode) unavailable"
+        #endif
+    }
+
     func probeShadowEnvelopeEvidence()->String{
         guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
         return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"

@@ -2450,6 +2450,13 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("tokenConsistent=true") && row.contains("misleadingRejectedPost=false") && row.contains("productionCallSites=0"),"notification-narrowing-\(mode)")
         }
 
+        writeCustomLine("SCENARIO controlled-projection-transition",path:path)
+        for rowName in ["lf","crlf","unicode"] { for mode in ["success","reject","failure"] {
+            let row = surface.probeControlledProjectionTransition(row:rowName,mode:mode)
+            writeCustomLine("controlled-projection-transition \(row)",path:path)
+            assertProbe(row.contains("epochOK=true") && row.contains("storageAttributionCoherent=true") && row.contains("partial=false") && row.contains("productionCallSites=0"),"controlled-transition-\(rowName)-\(mode)")
+        } }
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),
