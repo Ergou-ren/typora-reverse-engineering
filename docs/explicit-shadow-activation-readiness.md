@@ -604,3 +604,7 @@ Single-value controlled runtime inquiry execution remains no-go because the inde
 ## Phase183 update — independent helper and permission workflow
 
 An independent helper-process dry-run skeleton now launches as a distinct process, captures accessibility trust state, and proves `inquiryCount=0`/`targetLookup=none`; permission false is honestly classified as untrusted-or-denied rather than over-specified. Matrix: `evidence/independent-helper-permission-matrix.md`. Controlled runtime inquiry remains no-go; conditional GO remains suspended.
+
+## Phase184 update — helper target resolution protocol
+
+The helper-triggered target resolution protocol is frozen in `evidence/helper-target-resolution-protocol.md`: run identity, opaque capability, disposable hierarchy path, epoch/lifetime, teardown invalidation, anti-false-positive provenance rules, and negative controls. Resolution success would still not imply inquiry routing or AT receipt; controlled runtime inquiry remains no-go.
