@@ -1293,3 +1293,63 @@ func probeSingleValueComparatorEvaluator() -> [String] {
     return ["row=comparator-evaluator rows=\(rows.count) orderingKey=seq-epoch-transitionState timestampDiagnostic=true allExpected=\(pass) atProof=false observerProof=false productionReady=false pass=\(pass) productionCallSites=0"]
 }
 #endif
+
+#if DEBUG
+private enum CacheEventKind:String { case read, write, invalidate, commit, abort, failure }
+private struct CacheSeqEvent {
+    var seq:Int
+    var epoch:Int
+    var transitionState:String
+    var kind:CacheEventKind
+    var valueClass:String = "none"
+}
+private enum CacheComparatorVerdict:String { case pass, hardFail }
+private func evaluateCacheSequencing(_ events:[CacheSeqEvent]) -> CacheComparatorVerdict {
+    let ordered = events.sorted { ($0.seq,$0.epoch,$0.transitionState) < ($1.seq,$1.epoch,$1.transitionState) }
+    var boundarySeq:Int? = nil
+    var invalidationAfterBoundary = false
+    var seenReadResults:[String:String] = [:]
+    for event in ordered {
+        if event.transitionState == "unknown" { return .hardFail }
+        switch event.kind {
+        case .failure:
+            return .hardFail
+        case .commit, .abort:
+            boundarySeq = event.seq
+            invalidationAfterBoundary = false
+        case .invalidate:
+            if boundarySeq != nil { invalidationAfterBoundary = true }
+        case .write:
+            continue
+        case .read:
+            let key = "\(event.epoch)|\(event.transitionState)"
+            if let prior = seenReadResults[key], prior != event.valueClass { return .hardFail }
+            seenReadResults[key] = event.valueClass
+            if event.valueClass.contains("stale") { return .hardFail }
+            if event.transitionState == "preparing" && event.valueClass == "complete-after" { return .hardFail }
+            if event.transitionState == "preparing" && !(event.valueClass == "complete-before" || event.valueClass == "fail-closed") { return .hardFail }
+            if event.transitionState == "aborted" && event.valueClass != "original-committed" { return .hardFail }
+            if event.transitionState == "committed" && event.valueClass != "complete-after" { return .hardFail }
+            if boundarySeq != nil && event.seq > (boundarySeq ?? 0) && !invalidationAfterBoundary { return .hardFail }
+        }
+    }
+    return .pass
+}
+private func cacheRow(_ events:[CacheSeqEvent],expectPass:Bool) -> Bool { (evaluateCacheSequencing(events) == .pass) == expectPass }
+func probeCacheInvalidationComparator() -> [String] {
+    func ev(_ seq:Int,_ epoch:Int,_ state:String,_ kind:CacheEventKind,_ value:String="none")->CacheSeqEvent { CacheSeqEvent(seq:seq,epoch:epoch,transitionState:state,kind:kind,valueClass:value) }
+    let rows:[Bool] = [
+        cacheRow([ev(1,1,"preparing",.read,"complete-before"),ev(2,1,"committed",.commit),ev(3,1,"committed",.invalidate),ev(4,1,"committed",.read,"complete-after")],expectPass:true),
+        cacheRow([ev(1,1,"preparing",.read,"complete-before"),ev(2,1,"aborted",.abort),ev(3,1,"aborted",.invalidate),ev(4,1,"aborted",.read,"original-committed")],expectPass:true),
+        cacheRow([ev(1,1,"preparing",.read,"complete-before"),ev(2,1,"preparing",.failure)],expectPass:false),
+        cacheRow([ev(1,1,"preparing",.read,"complete-after")],expectPass:false),
+        cacheRow([ev(1,1,"committed",.commit),ev(2,1,"committed",.read,"complete-after")],expectPass:false),
+        cacheRow([ev(1,1,"aborted",.abort),ev(2,1,"aborted",.invalidate),ev(3,1,"aborted",.read,"complete-after")],expectPass:false),
+        cacheRow([ev(1,1,"preparing",.read,"complete-before"),ev(2,1,"preparing",.read,"fail-closed")],expectPass:false),
+        cacheRow([ev(1,1,"unknown",.read,"complete-before")],expectPass:false),
+        cacheRow([ev(1,1,"committed",.commit),ev(2,1,"committed",.invalidate),ev(3,1,"committed",.read,"stale-before")],expectPass:false)
+    ]
+    let pass = rows.allSatisfy {$0}
+    return ["row=cache-invalidation-comparator rows=\(rows.count) staleDetection=true preCommitLeakage=true postAbortStale=true missingInvalidation=true inconsistentDuplicates=true realAppKitCacheProof=false pass=\(pass) productionCallSites=0"]
+}
+#endif

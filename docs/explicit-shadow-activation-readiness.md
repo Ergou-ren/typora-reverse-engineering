@@ -652,3 +652,7 @@ Fixture comparator data structures and diff evaluator now implement `(seq,epoch,
 ## Phase194 update — comparator evaluator
 
 Fixture comparator data structures and diff evaluator implement `(seq,epoch,transitionState)` ordering and hard-fail rows for mixed/unorderable/stale/wrong/duplicate/unknown/unsupported/mid-failure cases. Matrix: `evidence/single-value-comparator-evaluator-matrix.md`. No inquiry executed; conditional GO remains suspended.
+
+## Phase195 update — cache/invalidation comparator
+
+Cache read/write/invalidation events and boundary-aware sequencing comparator now exist in fixture form. Matrix: `evidence/cache-invalidation-comparator-matrix.md`. Machine rows cover stale hits, pre-commit leakage, post-abort stale values, missing invalidation, inconsistent duplicates, mid-failure, and unknown ordering. No real AppKit caching or inquiry evidence exists; conditional GO remains suspended.
