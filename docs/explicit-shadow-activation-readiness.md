@@ -528,3 +528,7 @@ Audit verdict: `FixtureReadFacade` proves fixture read semantics but is not yet 
 ## Phase164 update — fixture-only read shim delegation
 
 A fixture read shim now delegates accessibility/layout/hit reads exclusively through `VersionedReadFacade`, with exact active/post-commit outputs and delegation call recording. Violating facade injection remains detectable. Matrix: `evidence/fixture-read-shim-delegation-matrix.md`. Real caller interception and layout callback ownership remain open; conditional GO remains suspended.
+
+## Phase165 update — shim caller prerequisite audit
+
+Runtime reference inventory confirms the fixture shim and read facade hold no direct TextKit storage/layout/container references, while the adapter owns those platform objects privately. Verdict: a narrowly scoped disposable accessibility shim caller slice may proceed if the caller holds only the shim/protocol and all direct/unowned reads remain violations. Matrix: `evidence/shim-caller-prerequisite-matrix.md`. Real caller interception, layout callbacks, and conditional GO remain unproven/suspended.

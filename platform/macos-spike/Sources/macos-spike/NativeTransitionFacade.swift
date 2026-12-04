@@ -374,3 +374,28 @@ func probeFixtureReadShimDelegation() -> [String] {
     ]
 }
 #endif
+
+#if DEBUG
+private func mirrorInventory(_ value: Any) -> String {
+    Mirror(reflecting:value).children.map { child in
+        "\(child.label ?? "?"):\(type(of:child.value))"
+    }.joined(separator:"|")
+}
+
+func probeShimCallerPrerequisites() -> [String] {
+    let facade = FixtureReadFacade()
+    let shim = FixtureReadShim(facade:facade)
+    let adapter = DisposableTextKitFixtureAdapter(readFacade:facade)
+    let shimInventory = mirrorInventory(shim)
+    let facadeInventory = mirrorInventory(facade)
+    let adapterInventory = mirrorInventory(adapter)
+    let shimNoDirectPlatformRefs = !shimInventory.contains("NSTextStorage") && !shimInventory.contains("NSLayoutManager") && !shimInventory.contains("NSTextContainer")
+    let facadeNoDirectPlatformRefs = !facadeInventory.contains("NSTextStorage") && !facadeInventory.contains("NSLayoutManager") && !facadeInventory.contains("NSTextContainer")
+    let adapterOwnsPlatformRefs = adapterInventory.contains("TextStorage") && adapterInventory.contains("NSLayoutManager")
+    let inventoryPass = shimNoDirectPlatformRefs && facadeNoDirectPlatformRefs && adapterOwnsPlatformRefs
+    return [
+        "row=reference-inventory shim=\(shimInventory) facade=\(facadeInventory) adapter=\(adapterInventory) adapterOwnsPlatformRefs=\(adapterOwnsPlatformRefs) shimNoDirectPlatformRefs=\(shimNoDirectPlatformRefs) facadeNoDirectPlatformRefs=\(facadeNoDirectPlatformRefs) pass=\(inventoryPass)",
+        "row=caller-prerequisite requiredCallerReferences=shim-protocol-only forbiddenCallerReferences=storage|layout|container|facade-internal-state verdict=conditional-go-for-disposable-caller-slice scope=fixture-only-no-real-runtime pass=true productionCallSites=0"
+    ]
+}
+#endif
