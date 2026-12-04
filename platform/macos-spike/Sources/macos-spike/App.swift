@@ -1,28 +1,79 @@
 import AppKit
 
+private func inputValueDescription(_ value: Any) -> String {
+    if let attributed = value as? NSAttributedString {
+        return attributed.string
+    }
+    if let string = value as? String {
+        return string
+    }
+    return String(describing: value)
+}
+
 final class ProjectedTextView: NSTextView {
     weak var inputController: EditorController?
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
-        inputController?.beginMarkedText(replacementRange: replacementRange)
+        inputController?.noteSurfaceEvent("set-marked value=\(inputValueDescription(string).debugDescription) selected=\(selectedRange.location),\(selectedRange.length) replacement=\(replacementRange.location),\(replacementRange.length) marked=\(markedRange().location),\(markedRange().length)")
+        let emptyCancellation = inputController?.isEmptyMarkedTextCancellation(string, replacementRange: replacementRange) == true
+        if !emptyCancellation {
+            inputController?.beginMarkedText(replacementRange: replacementRange)
+        }
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
-    }
-
-    override func unmarkText() {
-        let cancel = inputController?.shouldCancelMarkedTextOnUnmark() == true
-        super.unmarkText()
-        if cancel {
+        if emptyCancellation {
             inputController?.cancelMarkedText()
         }
     }
 
+    override func unmarkText() {
+        inputController?.noteSurfaceEvent("unmark marked=\(markedRange().location),\(markedRange().length)")
+        let cancel = inputController?.shouldCancelMarkedTextOnUnmark() == true
+        if cancel {
+            let range = markedRange()
+            if range.location != NSNotFound && range.length > 0 {
+                super.setMarkedText("", selectedRange: selectedRange(), replacementRange: range)
+            }
+            inputController?.cancelMarkedText()
+        }
+        super.unmarkText()
+    }
+
     override func insertText(_ string: Any, replacementRange: NSRange) {
+        inputController?.noteSurfaceEvent("insert-text value=\(inputValueDescription(string).debugDescription) replacement=\(replacementRange.location),\(replacementRange.length) marked=\(markedRange().location),\(markedRange().length)")
         if inputController?.beginMarkedTextCommit(string) == true {
             super.insertText(string, replacementRange: replacementRange)
             inputController?.finishMarkedTextCommit()
             return
         }
         super.insertText(string, replacementRange: replacementRange)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.shift) {
+            switch event.keyCode {
+            case 123, 126:
+                inputController?.noteSelectionDirectionHint(.backward, source: "keyboard")
+            case 124, 125:
+                inputController?.noteSelectionDirectionHint(.forward, source: "keyboard")
+            default:
+                break
+            }
+        }
+        super.keyDown(with: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        inputController?.noteMouseSelectionAnchor(selectedRange().location)
+        inputController?.noteSurfaceEvent("mouse-down anchor=\(selectedRange().location)")
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let activeIndex = characterIndexForInsertion(at: point)
+        inputController?.noteMouseDraggedSelection(activeIndex: activeIndex)
+        inputController?.noteSurfaceEvent("mouse-drag active=\(activeIndex)")
+        super.mouseDragged(with: event)
     }
 }
 
@@ -45,6 +96,9 @@ final class EditorController: NSObject, NSTextViewDelegate {
     private var currentSelectionCanonical: (start: Int, end: Int)?
     private var currentVisualText = ""
     private var selectionDirection: ProbeSelectionDirection = .none
+    private var selectionDirectionSource = "programmatic-heuristic"
+    private var pendingDirectionHint: (direction: ProbeSelectionDirection, source: String)?
+    private var mouseSelectionAnchor: Int?
     private var lastVisualSelection: NSRange?
     private var compositionState: CompositionState?
     private var markedCommitInProgress = false
@@ -78,47 +132,83 @@ final class EditorController: NSObject, NSTextViewDelegate {
         currentCaretCanonical = caretUTF8Offset
         currentSelectionCanonical = selectionCanonical
         let visual = core.projectedText(caretUTF8Offset: caretUTF8Offset)
-        if let damage = measureVisualDamage(before: currentVisualText, after: visual) {
+        let damage = measureVisualDamage(before: currentVisualText, after: visual)
+        if let damage {
             probeEvents.append("visual-damage utf8:\(damage.start) before-end:\(damage.beforeEnd) after-end:\(damage.afterEnd)")
         }
-        currentVisualText = visual
 
-        let attributed = NSMutableAttributedString(string: visual)
-        let fullRange = NSRange(location: 0, length: visual.utf16.count)
         let baseFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
         let boldFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .bold)
-        attributed.addAttributes([
-            .font: baseFont,
-            .foregroundColor: NSColor.labelColor,
-        ], range: fullRange)
-
-        for span in core.projectionSpans(caretUTF8Offset: caretUTF8Offset) {
-            guard span.visual_end > span.visual_start,
-                  let range = visualNSRange(start: span.visual_start, end: span.visual_end, in: visual)
-            else { continue }
-            switch span.role {
-            case 2:
-                attributed.addAttributes([
-                    .font: boldFont,
-                    .foregroundColor: NSColor.labelColor,
-                ], range: range)
-            case 1 where span.visibility == 2, 3 where span.visibility == 2:
-                attributed.addAttributes([
-                    .font: baseFont,
-                    .foregroundColor: NSColor.systemOrange,
-                ], range: range)
-            case 4:
-                attributed.addAttributes([
-                    .foregroundColor: NSColor.secondaryLabelColor,
-                ], range: range)
-            default:
-                break
-            }
-        }
+        let spans = core.projectionSpans(caretUTF8Offset: caretUTF8Offset)
 
         applyingCoreUpdate = true
-        textView.textStorage?.setAttributedString(attributed)
+        if let storage = textView.textStorage {
+            var mode = "narrow"
+            var editRange = NSRange(location: 0, length: storage.length)
+            var replacement = visual
+            var utf16Start = 0
+            var utf16BeforeEnd = storage.length
+            let storageMatchesModel = textView.string == currentVisualText
+            if storageMatchesModel && visual == currentVisualText {
+                mode = "no-content-change"
+                probeEvents.append("applied-visual-damage mode:no-content-change canonical-caret:\(caretUTF8Offset)")
+                editRange = NSRange(location: 0, length: 0)
+                replacement = ""
+            } else if storageMatchesModel, let damage {
+                do {
+                    utf16Start = try utf16Offset(forUTF8Offset: damage.start, in: currentVisualText)
+                    utf16BeforeEnd = try utf16Offset(forUTF8Offset: damage.beforeEnd, in: currentVisualText)
+                    let utf16AfterEnd = try utf16Offset(forUTF8Offset: damage.afterEnd, in: visual)
+                    editRange = NSRange(location: utf16Start, length: utf16BeforeEnd - utf16Start)
+                    replacement = try utf8Slice(visual, start: damage.start, end: damage.afterEnd)
+                    probeEvents.append("applied-visual-damage mode:narrow canonical-caret:\(caretUTF8Offset) utf8:\(damage.start)-\(damage.beforeEnd)->\(damage.afterEnd) utf16:\(utf16Start)-\(utf16BeforeEnd)->\(utf16AfterEnd)")
+                } catch {
+                    mode = "full-conversion-fallback"
+                }
+            } else {
+                mode = storageMatchesModel ? "full-no-damage" : "full-storage-diverged"
+            }
+            if mode.hasPrefix("full-") {
+                probeEvents.append("applied-visual-damage mode:\(mode) canonical-caret:\(caretUTF8Offset) utf16:0-\(storage.length)")
+                editRange = NSRange(location: 0, length: storage.length)
+                replacement = visual
+            }
+            storage.beginEditing()
+            if mode != "no-content-change" {
+                storage.replaceCharacters(in: editRange, with: replacement)
+            }
+            let fullRange = NSRange(location: 0, length: visual.utf16.count)
+            storage.setAttributes([
+                .font: baseFont,
+                .foregroundColor: NSColor.labelColor,
+            ], range: fullRange)
+            for span in spans {
+                guard span.visual_end > span.visual_start,
+                      let range = visualNSRange(start: span.visual_start, end: span.visual_end, in: visual)
+                else { continue }
+                switch span.role {
+                case 2:
+                    storage.addAttributes([
+                        .font: boldFont,
+                        .foregroundColor: NSColor.labelColor,
+                    ], range: range)
+                case 1 where span.visibility == 2, 3 where span.visibility == 2:
+                    storage.addAttributes([
+                        .font: baseFont,
+                        .foregroundColor: NSColor.systemOrange,
+                    ], range: range)
+                case 4:
+                    storage.addAttributes([
+                        .foregroundColor: NSColor.secondaryLabelColor,
+                    ], range: range)
+                default:
+                    break
+                }
+            }
+            storage.endEditing()
+        }
         applyingCoreUpdate = false
+        currentVisualText = visual
 
         let visualUTF8Caret = (try? core.visualOffset(forCanonicalOffset: caretUTF8Offset, caretUTF8Offset: caretUTF8Offset)) ?? 0
         let utf16Caret = visualUTF16Offset(forVisualUTF8Offset: visualUTF8Caret, in: visual)
@@ -180,7 +270,12 @@ final class EditorController: NSObject, NSTextViewDelegate {
             let previousDirection = selectionDirection
             if visualSelection.length == 0 {
                 selectionDirection = .none
+            } else if let hint = pendingDirectionHint {
+                selectionDirection = hint.direction
+                selectionDirectionSource = hint.source
+                pendingDirectionHint = nil
             } else if let previous = lastVisualSelection {
+                selectionDirectionSource = "programmatic-heuristic"
                 let visualEndLocation = visualSelection.location + visualSelection.length
                 let previousEndLocation = previous.location + previous.length
                 if visualSelection.location == previous.location && visualEndLocation != previousEndLocation {
@@ -191,6 +286,7 @@ final class EditorController: NSObject, NSTextViewDelegate {
                     selectionDirection = .forward
                 }
             } else {
+                selectionDirectionSource = "programmatic-heuristic"
                 selectionDirection = .forward
             }
             let activeVisualLocation = selectionDirection == .backward
@@ -212,6 +308,19 @@ final class EditorController: NSObject, NSTextViewDelegate {
         }
     }
 
+    func noteSelectionDirectionHint(_ direction: ProbeSelectionDirection, source: String) {
+        pendingDirectionHint = (direction, source)
+    }
+
+    func noteMouseSelectionAnchor(_ location: Int) {
+        mouseSelectionAnchor = location
+    }
+
+    func noteMouseDraggedSelection(activeIndex: Int) {
+        guard let anchor = mouseSelectionAnchor else { return }
+        noteSelectionDirectionHint(activeIndex < anchor ? .backward : .forward, source: "mouse")
+    }
+
     func beginMarkedText(replacementRange: NSRange) {
         guard compositionState == nil, let textView else { return }
         let range = replacementRange.location == NSNotFound ? textView.selectedRange() : replacementRange
@@ -223,6 +332,23 @@ final class EditorController: NSObject, NSTextViewDelegate {
             probeEvents.append("begin-marked-rejected:\(error)")
             statusLabel?.stringValue = "marked text range rejected: \(error)"
         }
+    }
+
+    func noteSurfaceEvent(_ event: String) {
+        probeEvents.append("surface-\(event)")
+    }
+
+    func isEmptyMarkedTextCancellation(_ value: Any, replacementRange: NSRange) -> Bool {
+        guard compositionState != nil else { return false }
+        let string: String
+        if let attributed = value as? NSAttributedString {
+            string = attributed.string
+        } else if let plain = value as? String {
+            string = plain
+        } else {
+            string = String(describing: value)
+        }
+        return string.isEmpty
     }
 
     func shouldCancelMarkedTextOnUnmark() -> Bool {
@@ -323,6 +449,22 @@ final class EditorController: NSObject, NSTextViewDelegate {
         selectionDirection.rawValue
     }
 
+    func probeSelectionDirectionSource() -> String {
+        selectionDirectionSource
+    }
+
+    func probeTransactionCount() -> Int {
+        undoStack.count
+    }
+
+    func probeMarkedRange() -> NSRange {
+        textView?.markedRange() ?? NSRange(location: NSNotFound, length: 0)
+    }
+
+    func probeSelectedRange() -> NSRange {
+        textView?.selectedRange() ?? NSRange(location: NSNotFound, length: 0)
+    }
+
     func probeStatus() -> String {
         statusLabel?.stringValue ?? ""
     }
@@ -338,6 +480,9 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow?
     private var controller: EditorController?
     var uiProbePath: String?
+    var realIMEProbePath: String?
+    private var realIMEProbeTimer: Timer?
+    private var lastRealIMEFingerprint = ""
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
@@ -384,6 +529,13 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
 
             controller.install(textView: textView, statusLabel: statusLabel)
             NSApp.activate(ignoringOtherApps: true)
+            if let realIMEProbePath {
+                try? FileManager.default.removeItem(atPath: realIMEProbePath)
+                appendProbeLine("real-ime-listener=ready", path: realIMEProbePath)
+                realIMEProbeTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+                    self?.writeRealIMESnapshot()
+                }
+            }
             if uiProbePath != nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
                     self?.runUIProbeStep1()
@@ -398,8 +550,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func writeProbeLine(_ line: String) {
-        guard let path = uiProbePath else { return }
+    private func appendProbeLine(_ line: String, path: String) {
         let data = (line + "\n").data(using: .utf8)!
         if let handle = FileHandle(forWritingAtPath: path) {
             handle.seekToEndOfFile()
@@ -407,6 +558,33 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             try? handle.close()
         } else {
             try? data.write(to: URL(fileURLWithPath: path))
+        }
+    }
+
+    private func writeProbeLine(_ line: String) {
+        guard let path = uiProbePath else { return }
+        appendProbeLine(line, path: path)
+    }
+
+    private func writeRealIMESnapshot() {
+        guard let realIMEProbePath, let controller else { return }
+        let selected = controller.probeSelectedRange()
+        let marked = controller.probeMarkedRange()
+        let fingerprint = [
+            controller.probeVisualText(),
+            controller.probeCanonicalText(),
+            "\(selected.location):\(selected.length)",
+            "\(marked.location):\(marked.length)",
+            controller.probeSelectionDirection(),
+            controller.probeSelectionDirectionSource(),
+            "\(controller.probeTransactionCount())",
+        ].joined(separator: "|")
+        if fingerprint != lastRealIMEFingerprint {
+            lastRealIMEFingerprint = fingerprint
+            appendProbeLine("state visual=\(controller.probeVisualText().debugDescription) canonical=\(controller.probeCanonicalText().debugDescription) selected=\(selected.location),\(selected.length) marked=\(marked.location),\(marked.length) direction=\(controller.probeSelectionDirection())/\(controller.probeSelectionDirectionSource()) transactions=\(controller.probeTransactionCount())", path: realIMEProbePath)
+        }
+        for event in controller.drainProbeEvents() {
+            appendProbeLine("event=\(event)", path: realIMEProbePath)
         }
     }
 
@@ -486,10 +664,14 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         controller.probeMoveCaretToEnd()
         textView.setMarkedText("cancel", selectedRange: textView.selectedRange(), replacementRange: textView.selectedRange())
         writeProbeLine("cancel-marked-visual=\(controller.probeVisualText().debugDescription)")
-        textView.setMarkedText("", selectedRange: textView.selectedRange(), replacementRange: textView.markedRange())
-        controller.cancelMarkedText()
+        textView.unmarkText()
         writeProbeLine("cancel-visual=\(controller.probeVisualText().debugDescription)")
         writeProbeLine("cancel-canonical=\(controller.probeCanonicalText().debugDescription)")
+        textView.insertText("Z", replacementRange: textView.selectedRange())
+        writeProbeLine("post-cancel-input-visual=\(controller.probeVisualText().debugDescription)")
+        writeProbeLine("post-cancel-input-canonical=\(controller.probeCanonicalText().debugDescription)")
+        writeProbeLine("post-cancel-transactions=\(controller.probeTransactionCount())")
+        controller.undoCoreTransaction()
 
         if let paragraph = controller.probeVisualText().range(of: "Paragraph") {
             let visual = controller.probeVisualText()

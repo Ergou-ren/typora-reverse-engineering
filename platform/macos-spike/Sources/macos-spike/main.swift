@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 
 if CommandLine.arguments.contains("--self-test") {
     do {
@@ -10,10 +11,24 @@ if CommandLine.arguments.contains("--self-test") {
     exit(0)
 }
 
+if CommandLine.arguments.contains("--use-pinyin") {
+    let sources = TISCreateInputSourceList(nil, true)?.takeRetainedValue() as? [TISInputSource] ?? []
+    for source in sources where {
+        guard let pointer = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { return false }
+        return (Unmanaged<CFString>.fromOpaque(pointer).takeUnretainedValue() as String) == "com.apple.inputmethod.SCIM.ITABC"
+    }() {
+        TISEnableInputSource(source)
+        TISSelectInputSource(source)
+    }
+}
+
 let application = NSApplication.shared
 let delegate = SpikeAppDelegate()
 if let probeIndex = CommandLine.arguments.firstIndex(of: "--ui-probe"), CommandLine.arguments.indices.contains(probeIndex + 1) {
     delegate.uiProbePath = CommandLine.arguments[probeIndex + 1]
+}
+if let probeIndex = CommandLine.arguments.firstIndex(of: "--real-ime-probe"), CommandLine.arguments.indices.contains(probeIndex + 1) {
+    delegate.realIMEProbePath = CommandLine.arguments[probeIndex + 1]
 }
 application.delegate = delegate
 application.setActivationPolicy(.regular)

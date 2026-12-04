@@ -1,0 +1,7 @@
+real-ime-listener=ready
+state visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" selected=0,0 marked=53,0 direction=none/programmatic-heuristic transactions=0
+event=visual-damage utf8:0 before-end:0 after-end:59
+event=applied-visual-damage mode:narrow canonical-caret:0 utf8:0-0->59 utf16:0-0->53
+state visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" selected=10,6 marked=53,0 direction=forward/programmatic-heuristic transactions=0
+event=applied-visual-damage mode:no-content-change canonical-caret:16
+event=surface-mouse-down anchor=10

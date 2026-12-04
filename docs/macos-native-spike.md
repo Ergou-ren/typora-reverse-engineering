@@ -52,7 +52,7 @@ The automated UI probe (`macos-spike --ui-probe <log>`) validates ordinary editi
 - caret entry into strong content reprojects storage/accessibility to include `**bold**` intentionally;
 - multi-stage `setMarkedText` remains visual marked text rather than canonical content, while cancellation does not pollute canonical source;
 - committing `insertText` creates exactly one core transaction in end/middle/strong/Unicode-adjacent scenarios, preserves canonical Markdown, reprojects visual text, and inverse undo restores both canonical and visual states;
-- visual-damage UTF-8 bounds and heuristic forward/backward selection direction are logged as architecture evidence.
+- narrow visual-damage application, post-cancellation ordinary-input regression, keyboard forward/backward direction, real Pinyin lifecycle evidence, and the mouse-direction limitation are logged as architecture evidence.
 
 Authoritative evidence: `evidence/macos-native-spike/projection-ui-probe.log` and `evidence/macos-native-spike/gui-evidence.log`.
 
@@ -62,7 +62,7 @@ This is still a spike:
 
 - every edit/selection-driven reprojection refreshes the full visual string;
 - selection direction, anchor affinity, and grapheme-level caret behavior are not final;
-- real input-method hardware/IME sequences and input-method-chosen complex replacement ranges remain unproven; programmatic lifecycle/cancellation evidence exists but is not real IME proof;
+- real macOS Pinyin composition/commit/cancellation is now evidenced in `evidence/macos-native-spike/real-ime-probe.log`; input-method-generated complex replacement ranges remain unproven because observed events use `NSNotFound`;
 - undo has no grouping/coalescing/redo;
 - paste shortcuts and full application menus are absent;
 - block-level layout, inline widgets, accessibility customization, scrolling performance, and fine-grained TextKit damage are absent;

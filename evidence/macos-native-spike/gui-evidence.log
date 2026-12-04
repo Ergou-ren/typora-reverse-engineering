@@ -21,3 +21,10 @@ Phase 15 additions in the same probe:
 - backward/forward selection-direction heuristic probe outputs `backward` then `forward`.
 
 The phase 13 transparent/near-zero delimiter screenshots are superseded by the projected-storage probe. The retained `.jpg` files are historical visual references only; `projection-ui-probe.log` is the authoritative ownership evidence for phases 14–15.
+
+Phase 16 additions:
+
+- `real-ime-probe.log` is real system Pinyin (`com.apple.inputmethod.SCIM.ITABC`) keyboard evidence, not direct programmatic setMarkedText simulation. It records multi-stage composition, commit inside strong content, Escape cancellation, post-cancellation ordinary digit insertion as a Rust transaction, keyboard backward/forward direction, transaction counts, canonical/visual state, and applied damage modes.
+- `real-ime-candidate.png` shows the native Pinyin candidate window over the spike surface.
+- `mouse-direction-probe.log` records the negative mouse-direction result: NSTextView modal mouse tracking did not expose useful mouseDragged callbacks, so drag direction fell back to heuristic. This is decision evidence against treating NSTextView as final architecture.
+- `projection-ui-probe.log` now includes applied narrow textStorage damage, no-content-change caret updates, cancellation then ordinary input regression, and programmatic non-end/strong/unicode composition matrix.

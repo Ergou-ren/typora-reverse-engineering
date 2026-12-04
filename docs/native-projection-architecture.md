@@ -96,7 +96,16 @@ undo-visual        ... text
 undo-canonical     ... text
 ```
 
-This is meaningful programmatic input-client evidence, but it is not proof of real input-method behavior. Phase 15 covers multi-stage updates, strong-content composition, non-end replacement ranges, composition after CJK/emoji, and adapter cancellation. Real IME cancellation, input-source switching, and replacement ranges chosen by an actual input method remain open.
+This is meaningful programmatic input-client evidence. Phase 16 adds real-system IME evidence using the macOS Simplified Chinese input source `com.apple.inputmethod.SCIM.ITABC`, selected inside the spike process with `--use-pinyin`, with keyboard events driven through the GUI rather than direct `setMarkedText` calls. Evidence is in `evidence/macos-native-spike/real-ime-probe.log` and `real-ime-candidate.png`:
+
+- real IME multi-stage composition at document end: marked visual text changed while canonical source and transaction count stayed unchanged;
+- real IME commit at document end: one core transaction;
+- real IME composition inside strong content: canonical `**` structure was preserved;
+- real Escape cancellation: macOS sent empty `setMarkedText` with `replacementRange=NSNotFound`, not a useful unmark-only lifecycle; the spike now treats empty marked text during an active composition as cancellation, clears controller state, and restores canonical/visual state without a transaction;
+- post-cancellation ordinary digit input: routed as a normal Rust `edit` transaction, proving that cancellation state did not remain latched;
+- keyboard shift-extension: adapter-level direction tracking recorded `backward/keyboard` and `forward/keyboard`.
+
+Classification boundary: explicit non-end replacement ranges and hidden-delimiter boundary cases are still programmatic `NSTextInputClient` evidence rather than real input-method-generated replacement ranges. Real macOS Pinyin generally passes `NSNotFound` replacement ranges in the observed cases.
 
 ## Copy/accessibility ownership evidence
 
@@ -127,9 +136,10 @@ Limitations:
 
 - full-string replacement after every edit/selection-driven reprojection;
 - selection direction/affinity is not represented well;
-- real IME cancellation and input-method-chosen complex replacement-range behavior are still unproven;
+- input-method-generated complex replacement-range behavior is unproven because observed Pinyin events use `NSNotFound` replacement ranges;
 - text storage still performs normal TextKit layout for bytes whose visibility can change, so reprojection is a storage mutation rather than a pure layout operation;
-- block-level custom layout, inline widgets, applied incremental damage, and large-document performance are not validated; phase 15 only measures visual damage bounds.
+- mouse drag selection direction is not reliably observable: `NSTextView.mouseDown` performs modal drag tracking, the subclass did not receive useful `mouseDragged` callbacks in the probe, and direction fell back to heuristic (`evidence/macos-native-spike/mouse-direction-probe.log`);
+- block-level custom layout, inline widgets, applied large-document damage optimization, and scrolling performance are not validated.
 
 ### B. Custom TextKit/NSView input surface
 
@@ -150,9 +160,28 @@ Limitations:
 
 ### Decision evidence
 
-Continue with **projected `NSTextView`/custom input subclass for the next narrow native iteration**, while designing the abstraction so a custom TextKit surface can replace it. The reason is not that `NSTextView` is final architecture; it is that phase 14 proved it can expose the critical copy/accessibility/edit/IME ownership questions quickly. A custom surface is the likely long-term direction for true layout control, but building it now would spend the next phase reimplementing editing infrastructure before answering remaining projection semantics.
+Phase 16 decision: **C — hybrid**. Continue projected `NSTextView` for the next narrow core-editing spike, but treat custom TextKit/NSView as the required product-direction surface before broader editor features.
 
-The next architectural gate is real/native IME behavior plus applied incremental/fine-grained reprojection. Programmatic input-client evidence means projected `NSTextView` can continue for one more narrow spike, but full-string visual replacement remains a scaling/IME-stability risk. If real IME or incremental damage requires fighting the text system, custom TextKit should become the main line.
+Evidence supporting short-term `NSTextView` continuation:
+
+- real macOS Pinyin composition/commit/cancellation now works without canonical pollution or latched composition state;
+- keyboard shift-extension direction can be tracked causally at adapter level;
+- ordinary insertion/deletion now applies narrow `NSTextStorage` damage instead of blind full-string replacement (`applied-visual-damage mode:narrow` in the probe);
+- caret expansion/collapse often applies narrow bounds, and unchanged visual projections are `no-content-change` rather than text mutations;
+- idle copy/accessibility ownership remains correct.
+
+Evidence preventing `NSTextView` from being accepted as final product architecture:
+
+- composition commits still use `full-storage-diverged` fallback because AppKit mutates marked text outside projection control before the core transaction is applied;
+- mouse drag direction is hidden inside `NSTextView` modal mouse tracking and cannot be recovered reliably from subclass callbacks;
+- true input-method replacement-range behavior remains unobserved;
+- hidden syntax visibility still requires changing text storage rather than layout-only presentation.
+
+Migration boundary: use projected `NSTextView` only while validating core projection/editing semantics. Before implementing product editor features, widgets, complex block layout, or robust large-document editing, build the minimal custom TextKit/NSView input surface slice: projected storage, explicit input-context lifecycle, keyboard/mouse selection state machine, damage application, accessibility, copy/paste. If that slice cannot reproduce the current real IME and copy/accessibility matrix, the architecture must be reconsidered before feature expansion.
+
+## Phase 16 applied damage prototype
+
+`renderFromCore` no longer blindly calls `setAttributedString` for every update. It computes common prefix/suffix visual UTF-8 damage, converts those bounds to UTF-16, applies `NSTextStorage.replaceCharacters` for the narrow replacement, then reapplies attributes. Probe evidence records canonical caret, visual UTF-8 damage, applied UTF-16 storage range, and mode. Ordinary ASCII insertion/deletion and post-cancellation input use narrow damage; unchanged caret-only projections use no content mutation; IME commits currently fall back to full storage because AppKit has already mutated visual storage for marked text. This is a mechanism prototype, not a large-document performance validation.
 
 ## FFI/API hardening contract
 
