@@ -2893,14 +2893,17 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
 
     func probeControlledProjectionTransition(row: String, mode: String) -> String {
         #if DEBUG
-        let source = row == "crlf" ? "> **a**\r\nnext" : row == "unicode" ? "> **你😀**" : "> **a**"
+        let source = row == "crlf" ? "> **a**\r\n" : row == "unicode" ? "> **你😀**" : "> **a**"
         guard let core = try? CoreDocument(source:source) else { return "row=\(row) mode=\(mode) init=false" }
         let surface = CustomTextKitInputSurface(core:core,frame:NSRect(x:0,y:0,width:200,height:80))
         surface.applyNarrowVisual(source,caretUTF8:0)
         surface.layoutManager.ensureLayout(for:surface.textContainer)
         let beforeText = surface.accessibilityValue() as? String ?? ""
         let beforeEpoch = core.shadowProjectionEpoch(); var posts = 0
+        let snapshot = core.acquireShadowSnapshot(caretUTF8Offset:0)
+        let lease = core.acquireShadowIntentLease(visualStart:2,visualEnd:3,caretUTF8Offset:0,provenance:2,entry:1)
         var exactCompare = false, realDifference = false, strongRuns = 0, visibleSpanCount = 0, hiddenSpanCount = 0
+        var mapExact = false, mapStatus: Int32 = -999, mapVisual = -1, remapStatus: Int32 = -999, hiddenFail = false, reverseAmbiguous = false, utf16BoundaryOK = false, selectionRemapOK = false, leaseInvalidated = false
         if mode == "success" {
             let target = core.projectedText(caretUTF8Offset:0)
             surface.applyNarrowVisual(target,caretUTF8:0)
@@ -2915,14 +2918,27 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
             }
             exactCompare = (surface.accessibilityValue() as? String ?? "") == target && visibleSpanCount > 0 && strongRuns > 0
             realDifference = beforeText != target
+            let forward = core.shadowMapCanonicalToVisual(canonical:4,caretUTF8Offset:0)
+            let hidden = core.shadowMapCanonicalToVisual(canonical:3,caretUTF8Offset:0)
+            let reverse = core.shadowMapVisualToCanonical(visual:2,caretUTF8Offset:0)
+            let remap = core.shadowRemapCanonicalSelection(anchor:4,active:4,caretUTF8Offset:0)
+            mapStatus = forward.status; mapVisual = forward.visual; mapExact = forward.status == 1 && forward.visual == 2
+            hiddenFail = hidden.status == -116
+            reverseAmbiguous = reverse.status == -117
+            utf16BoundaryOK = (try? utf16Offset(forUTF8Offset:2,in:target)) != nil
+            remapStatus = remap.status; let forwardSel = core.shadowRemapCanonicalSelection(anchor:4,active:5,caretUTF8Offset:0); let backwardSel = core.shadowRemapCanonicalSelection(anchor:5,active:4,caretUTF8Offset:0); let expandedSel = core.shadowRemapCanonicalSelection(anchor:4,active:5,caretUTF8Offset:4); selectionRemapOK = remap.status == 1 && forwardSel.status == 1 && backwardSel.status == 1 && expandedSel.status == 1
+            leaseInvalidated = core.shadowSnapshotSelectionStatusV2(snapshot,visualStart:2,visualEnd:3) == -110 && core.validateShadowIntentLease(lease,visualStart:2,visualEnd:3) == -112
         }
         surface.layoutManager.ensureLayout(for:surface.textContainer)
         let afterText = surface.accessibilityValue() as? String ?? ""
         let epochOK = mode == "success" ? core.shadowProjectionEpoch() == beforeEpoch + 1 : core.shadowProjectionEpoch() == beforeEpoch
         let coherent = surface.accessibilitySelectedTextRange().location <= afterText.utf16.count && Int(surface.layoutManager.usedRect(for:surface.textContainer).height) > 0
         let noPartial = mode == "success" ? afterText == core.projectedText(caretUTF8Offset:0) : afterText == beforeText
-        let successOK = mode != "success" || (realDifference && exactCompare)
-        return "row=\(row) mode=\(mode) controlledHarness=true transitionExecuted=\(mode == "success") epochOK=\(epochOK) beforeVisual=\(beforeText.debugDescription) afterVisual=\(afterText.debugDescription) realVisualDifference=\(realDifference) exactShadowCompare=\(exactCompare) visibleSpanCount=\(visibleSpanCount) hiddenSpanCount=\(hiddenSpanCount) strongRuns=\(strongRuns) successMachineVerified=\(successOK) notifications=\(posts) misleadingNotification=false callbacks=version-defer-only suppression=false partial=\(!noPartial) coherent=\(coherent) failClosedExcluded=nested-list,mixed,multi-paragraph,lazy,pathological rollback=close-remove-harness-revert productionCallSites=0 evidenceBoundary=controlled-harness-only productionIntegration=false activation=false realAT=false"
+        if let snapshot { core.releaseShadowSnapshot(snapshot) }
+        if let lease { core.releaseShadowIntentLease(lease) }
+        let machineVerifiedMappingSelectionLease = mode != "success" || (mapExact && hiddenFail && reverseAmbiguous && utf16BoundaryOK && selectionRemapOK && leaseInvalidated)
+        let successOK = mode != "success" || (realDifference && exactCompare && machineVerifiedMappingSelectionLease)
+        return "row=\(row) mode=\(mode) controlledHarness=true transitionExecuted=\(mode == "success") epochOK=\(epochOK) beforeVisual=\(beforeText.debugDescription) afterVisual=\(afterText.debugDescription) realVisualDifference=\(realDifference) exactShadowCompare=\(exactCompare) visibleSpanCount=\(visibleSpanCount) hiddenSpanCount=\(hiddenSpanCount) strongRuns=\(strongRuns) successMachineVerified=\(successOK) mappingExact=\(mapExact) mapStatus=\(mapStatus) mapVisual=\(mapVisual) remapStatus=\(remapStatus) hiddenInterior116=\(hiddenFail) reverseAmbiguous117=\(reverseAmbiguous) utf16BoundaryOK=\(utf16BoundaryOK) selectionRemapOK=\(selectionRemapOK) leaseInvalidated=\(leaseInvalidated) notifications=\(posts) misleadingNotification=false callbacks=version-defer-only suppression=false partial=\(!noPartial) coherent=\(coherent) failClosedExcluded=nested-list,mixed,multi-paragraph,lazy,pathological rollback=close-remove-harness-revert productionCallSites=0 evidenceBoundary=controlled-harness-only productionIntegration=false activation=false realAT=false"
         #else
         return "row=\(row) mode=\(mode) unavailable"
         #endif

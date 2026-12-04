@@ -424,3 +424,7 @@ Independent audit found that the phase136 controlled transition matrix had mater
 ## Phase138 update — real visual difference exact compare
 
 Controlled transition success rows now force real visual storage differences and machine-compare explicit-shadow projected text, visible/hidden span counts, and bold attribution runs for LF/CRLF/Unicode rows. This eliminates the no-op false-positive for visual storage/attribution. Mapping, selection remap, lease invalidation, and full-chain failure-injection gaps remain open. Matrix: `evidence/controlled-transition-exact-compare-matrix.md`.
+
+## Phase139 update — mapping/selection/lease verification
+
+Controlled transition success rows now machine-verify exact mapping, hidden interior `-116`, reverse ambiguity `-117`, UTF16 boundary conversion, caret/forward/backward/expanded selection remaps, and snapshot/intent lease invalidation across LF/CRLF/Unicode rows. Full-chain failure injection remains open, so conditional GO remains suspended. Matrix: `evidence/mapping-selection-lease-matrix.md`.
