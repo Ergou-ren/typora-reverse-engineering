@@ -737,10 +737,22 @@ ASSERT-PASS menu-save-action-delivered
 ASSERT-PASS menu-save-byte-exact
 menu-validation document-save-clean enabled=false
 ASSERT-PASS menu-save-disabled-when-clean
-menu-validation document-open-dirty action=openDocument: enabled=true
-menu-action document-open-dirty action=openDocument: delivered=true
-ASSERT-PASS menu-open-dirty-failsafe-reject
-ASSERT-PASS menu-open-dirty-rejection-event
+menu-validation document-open-dirty-cancel action=openDocument: enabled=true
+menu-action document-open-dirty-cancel action=openDocument: delivered=true
+ASSERT-PASS menu-open-dirty-cancel-no-mutation
+ASSERT-PASS menu-open-dirty-cancel-decision
+menu-validation document-open-dirty-discard action=openDocument: enabled=true
+menu-action document-open-dirty-discard action=openDocument: delivered=true
+ASSERT-PASS menu-open-dirty-discard-replaces
+ASSERT-PASS menu-open-discard-resets-transactions
+menu-validation document-open-dirty-save action=openDocument: enabled=true
+menu-action document-open-dirty-save action=openDocument: delivered=true
+ASSERT-PASS menu-open-save-writes-before-replace
+ASSERT-PASS menu-open-save-then-replaces
+menu-validation document-open-save-failure action=openDocument: enabled=true
+menu-action document-open-save-failure action=openDocument: delivered=true
+ASSERT-PASS menu-open-save-failure-no-replace
+ASSERT-PASS menu-open-save-failure-decision
 menu-validation document-save-as action=saveDocumentAs: enabled=true
 menu-action document-save-as action=saveDocumentAs: delivered=true
 ASSERT-PASS menu-save-as-action-delivered
@@ -754,4 +766,15 @@ isolated-ime-range-classification-baseline-reset ok=true canonicalMatches=true v
 SCENARIO isolated-ime-range-classification
 ASSERT-PASS ime-virtual-update-marked-state
 ASSERT-PASS ime-virtual-commit-canonical
+SCENARIO isolated-document-close-prompt
+close-case cancel visible=true decision=cancel delegateIsDocument=false
+ASSERT-PASS close-dirty-cancel-preserves-open-document
+close-case discard visible=false decision=discard delegateIsDocument=false
+ASSERT-PASS close-dirty-discard-closes-without-save
+close-case save visible=false decision=save delegateIsDocument=false
+ASSERT-PASS close-dirty-save-writes-and-closes
+close-case save-failure visible=true decision=save-failed delegateIsDocument=false
+ASSERT-PASS close-save-failure-keeps-open
+close-case clean visible=false decision=clean delegateIsDocument=false
+ASSERT-PASS close-clean-closes-directly
 ui-probe=DONE

@@ -1,16 +1,62 @@
 import AppKit
 import UniformTypeIdentifiers
 
+enum UnsavedChangesDecision: String {
+    case save
+    case discard
+    case cancel
+}
+
 final class MarkdownDocument: NSDocument {
     private var initialCanonical = ""
     private(set) var lastSavedCanonical = ""
     private(set) var editorSurface: CustomTextKitInputSurface?
+    var unsavedDecisionProvider: (() -> UnsavedChangesDecision)?
+    var savePathProvider: (() -> String?)?
+    private(set) var lastUnsavedDecision = "not-requested"
 
     override class var readableTypes: [String] { [UTType.plainText.identifier, "net.daringfireball.markdown"] }
     override class var writableTypes: [String] { [UTType.plainText.identifier, "net.daringfireball.markdown"] }
 
     var currentCanonical: String { editorSurface?.canonicalText ?? initialCanonical }
     override var isDocumentEdited: Bool { currentCanonical != lastSavedCanonical }
+
+    private func presentUnsavedChangesAlert() -> UnsavedChangesDecision {
+        let alert = NSAlert()
+        alert.messageText = "Do you want to save the changes to this Markdown document?"
+        alert.informativeText = "Your changes will be lost if you don't save them."
+        alert.addButton(withTitle:"Save")
+        alert.addButton(withTitle:"Don't Save")
+        alert.addButton(withTitle:"Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return .save
+        case .alertSecondButtonReturn: return .discard
+        default: return .cancel
+        }
+    }
+
+    func resolveUnsavedChangesForAction() -> Bool {
+        guard isDocumentEdited else {
+            lastUnsavedDecision = "clean"
+            return true
+        }
+        let decision = unsavedDecisionProvider?() ?? presentUnsavedChangesAlert()
+        lastUnsavedDecision = decision.rawValue
+        switch decision {
+        case .cancel:
+            return false
+        case .discard:
+            return true
+        case .save:
+            do {
+                try saveExact()
+                return true
+            } catch {
+                lastUnsavedDecision = "save-failed"
+                return false
+            }
+        }
+    }
 
     func installInitialDocument(_ source: String) throws {
         _ = try CoreDocument(source:source)
@@ -23,6 +69,7 @@ final class MarkdownDocument: NSDocument {
         let surface = CustomTextKitInputSurface(core:core,frame:NSRect(x:0,y:0,width:720,height:430))
         surface.document = self
         editorSurface = surface
+        savePathProvider = { [weak surface] in surface?.chooseSavePanelPath() }
         let window = NSWindow(contentRect:NSRect(x:130,y:130,width:760,height:500),styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
         window.title = "Markdown document architecture spike"
         let scrollView = NSScrollView(frame:NSRect(x:0,y:0,width:760,height:500))
@@ -70,10 +117,18 @@ final class MarkdownDocument: NSDocument {
         let target: URL
         if let path { target = URL(fileURLWithPath:path) }
         else if let fileURL { target = fileURL }
+        else if let chosen = savePathProvider?() { target = URL(fileURLWithPath:chosen) }
         else { throw NSError(domain:"MarkdownDocument",code:2,userInfo:[NSLocalizedDescriptionKey:"save requires a path for an unbound document"]) }
-        try writeSafely(to:target,ofType:UTType.plainText.identifier,for:.saveOperation)
+        let operation: NSDocument.SaveOperationType = target == fileURL ? .saveOperation : .saveAsOperation
+        try writeSafely(to:target,ofType:UTType.plainText.identifier,for:operation)
         fileURL = target
         lastSavedCanonical = currentCanonical
+    }
+
+    override func canClose(withDelegate delegate: Any, shouldClose shouldCloseSelector: Selector?, contextInfo: UnsafeMutableRawPointer?) {
+        if resolveUnsavedChangesForAction() {
+            close()
+        }
     }
 
     func installFixtureBaseline(_ source:String) {

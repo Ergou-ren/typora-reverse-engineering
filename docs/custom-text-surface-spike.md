@@ -390,3 +390,8 @@ Save validation is deterministic: enabled when the document is dirty or unbound,
 ## Phase 49 document architecture migration
 
 The document lifecycle owner moved from temporary surface state to `MarkdownDocument`, an `NSDocument` subclass. See `docs/macos-document-architecture.md` for the architecture decision and ownership boundary. The surface remains the editing/projection owner and only bridges responder menu actions to the document. Saving uses the `NSDocument` safe-write path; current canonical bytes remain `core.serialize()` rather than a duplicated document model.
+
+
+## Phase 50 unsaved-changes decisions
+
+`MarkdownDocument` now owns dirty Open replacement and close decision routing. Dirty actions resolve Save / Don't Save / Cancel before mutation: Cancel preserves state, Don't Save permits replacement/close, Save writes canonical bytes first and blocks replacement/close on failure. The probe injects scripted alert decisions but exercises real document close/Open integration; panel paths remain scripted. `writeSafely` uses `.saveOperation` when writing the current URL and `.saveAsOperation` when an explicit target differs, preserving Save As byte-exact behavior.

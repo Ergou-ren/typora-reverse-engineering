@@ -1502,12 +1502,38 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         surface.insertText("N",replacementRange:NSRange(location:NSNotFound,length:0))
         let dirtyCanonical = surface.probeState().canonical
         surface.probeOpenPanelPath = menuOther
-        _ = invokeMenuAction("openDocument:",title:"Open…",label:"document-open-dirty")
-        assertProbe(surface.probeState().canonical == dirtyCanonical,"menu-open-dirty-failsafe-reject")
-        assertProbe(surface.probeEvents.contains { $0.contains("custom-open-rejected-unsaved-changes") },"menu-open-dirty-rejection-event")
+        surface.document?.unsavedDecisionProvider = { .cancel }
+        _ = invokeMenuAction("openDocument:",title:"Open…",label:"document-open-dirty-cancel")
+        assertProbe(surface.probeState().canonical == dirtyCanonical,"menu-open-dirty-cancel-no-mutation")
+        assertProbe(surface.document?.lastUnsavedDecision == "cancel","menu-open-dirty-cancel-decision")
+
+        surface.document?.unsavedDecisionProvider = { .discard }
+        _ = invokeMenuAction("openDocument:",title:"Open…",label:"document-open-dirty-discard")
+        assertProbe(surface.probeState().canonical == "other","menu-open-dirty-discard-replaces")
+        assertProbe(surface.probeState().transactions == 0,"menu-open-discard-resets-transactions")
+
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        surface.insertText("S",replacementRange:NSRange(location:NSNotFound,length:0))
+        let saveBeforeOpenCanonical = surface.probeState().canonical
+        surface.probeOpenPanelPath = menuInput
+        surface.document?.unsavedDecisionProvider = { .save }
+        _ = invokeMenuAction("openDocument:",title:"Open…",label:"document-open-dirty-save")
+        assertProbe((try? Data(contentsOf:URL(fileURLWithPath:menuOther))) == Data(saveBeforeOpenCanonical.utf8),"menu-open-save-writes-before-replace")
+        assertProbe(surface.probeState().canonical == menuSource + "M","menu-open-save-then-replaces")
+
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        surface.insertText("U",replacementRange:NSRange(location:NSNotFound,length:0))
+        let saveFailureCanonical = surface.probeState().canonical
+        surface.document?.fileURL = URL(fileURLWithPath:"/tmp/typora-phase50-no-such-dir/out.md")
+        surface.probeOpenPanelPath = menuOther
+        surface.document?.unsavedDecisionProvider = { .save }
+        _ = invokeMenuAction("openDocument:",title:"Open…",label:"document-open-save-failure")
+        assertProbe(surface.probeState().canonical == saveFailureCanonical,"menu-open-save-failure-no-replace")
+        assertProbe(surface.document?.lastUnsavedDecision == "save-failed","menu-open-save-failure-decision")
+        surface.document?.unsavedDecisionProvider = nil
         surface.probeSavePanelPath = menuSaveAs
         assertProbe(invokeMenuAction("saveDocumentAs:",title:"Save As…",label:"document-save-as"),"menu-save-as-action-delivered")
-        assertProbe((try? Data(contentsOf:URL(fileURLWithPath:menuSaveAs))) == Data(dirtyCanonical.utf8),"menu-save-as-byte-exact")
+        assertProbe((try? Data(contentsOf:URL(fileURLWithPath:menuSaveAs))) == Data(surface.probeState().canonical.utf8),"menu-save-as-byte-exact")
         surface.probeOpenPanelPath = nil
         surface.probeSavePanelPath = nil
 
@@ -1532,6 +1558,39 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         surface.insertText("你",replacementRange:surface.markedRange())
         assertProbe(surface.probeState().canonical.hasSuffix("你"),"ime-virtual-commit-canonical")
         surface.undo()
+
+        writeCustomLine("SCENARIO isolated-document-close-prompt",path:path)
+        func runCloseCase(_ label:String,decision:UnsavedChangesDecision?,dirty:Bool,saveFailure:Bool=false)->(visible:Bool,bytes:Data,decision:String,delegateIsDocument:Bool){
+            let file = "/tmp/typora-phase50-close-\(label).md"
+            try? FileManager.default.removeItem(atPath:file)
+            try? Data("base".utf8).write(to:URL(fileURLWithPath:file))
+            let document = MarkdownDocument()
+            try? document.installInitialDocument("base")
+            document.makeWindowControllers()
+            try? document.loadReplacingContents(from:file)
+            guard let closeSurface = document.editorSurface,let closeWindow = document.windowControllers.first?.window else { return (false,Data(),"missing",false) }
+            if dirty {
+                closeSurface.probeSetCaret(closeSurface.probeVisualUTF16Length())
+                closeSurface.insertText("X",replacementRange:NSRange(location:NSNotFound,length:0))
+            }
+            if saveFailure { document.fileURL = URL(fileURLWithPath:"/tmp/typora-phase50-close-no-dir/out.md") }
+            if let decision { document.unsavedDecisionProvider = { decision } }
+            let delegateIsDocument = closeWindow.delegate === document
+            closeWindow.performClose(nil)
+            let bytes = (try? Data(contentsOf:URL(fileURLWithPath:file))) ?? Data()
+            writeCustomLine("close-case \(label) visible=\(closeWindow.isVisible) decision=\(document.lastUnsavedDecision) delegateIsDocument=\(delegateIsDocument)",path:path)
+            return (closeWindow.isVisible,bytes,document.lastUnsavedDecision,delegateIsDocument)
+        }
+        let closeCancel = runCloseCase("cancel",decision:.cancel,dirty:true)
+        assertProbe(closeCancel.visible && closeCancel.bytes == Data("base".utf8) && closeCancel.decision == "cancel","close-dirty-cancel-preserves-open-document")
+        let closeDiscard = runCloseCase("discard",decision:.discard,dirty:true)
+        assertProbe(!closeDiscard.visible && closeDiscard.bytes == Data("base".utf8) && closeDiscard.decision == "discard","close-dirty-discard-closes-without-save")
+        let closeSave = runCloseCase("save",decision:.save,dirty:true)
+        assertProbe(!closeSave.visible && closeSave.bytes == Data("baseX".utf8) && closeSave.decision == "save","close-dirty-save-writes-and-closes")
+        let closeFailure = runCloseCase("save-failure",decision:.save,dirty:true,saveFailure:true)
+        assertProbe(closeFailure.visible && closeFailure.decision == "save-failed","close-save-failure-keeps-open")
+        let closeClean = runCloseCase("clean",decision:nil,dirty:false)
+        assertProbe(!closeClean.visible && closeClean.decision == "clean","close-clean-closes-directly")
 
         surface.probeClearPasteboard()
         if assertionFailures > 0 {

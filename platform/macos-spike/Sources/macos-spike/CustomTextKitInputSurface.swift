@@ -835,7 +835,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return panel.runModal() == .OK ? panel.url?.path : nil
     }
 
-    private func chooseSavePanelPath()->String?{
+    func chooseSavePanelPath()->String?{
         if let probeSavePanelPath { return probeSavePanelPath }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = document?.fileURL?.lastPathComponent ?? "Untitled.md"
@@ -843,10 +843,11 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     }
 
     @objc func openDocument(_ sender:Any?) {
-        guard document?.isDocumentEdited != true else {
-            probeEvents.append("custom-open-rejected-unsaved-changes")
+        guard document?.resolveUnsavedChangesForAction() == true else {
+            probeEvents.append("custom-open-cancelled-by-unsaved-decision")
             return
         }
+        probeEvents.append("custom-open-unsaved-decision \(document?.lastUnsavedDecision ?? "none")")
         guard let path = chooseOpenPanelPath() else { probeEvents.append("custom-open-cancelled"); return }
         do {
             try loadMarkdownDocument(from:path)
