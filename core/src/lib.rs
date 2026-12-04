@@ -347,6 +347,129 @@ fn finish_containers(active: &mut Vec<ContainerBlock>, finished: &mut Vec<Contai
     }
 }
 
+#[derive(Clone, Debug, Default)]
+struct ContainerScanState {
+    list_indents: Vec<usize>,
+    list_open: bool,
+    list_continuation_blocked: bool,
+    quote_depth: Option<usize>,
+}
+
+impl ContainerScanState {
+    fn clear_list(&mut self) {
+        self.list_indents.clear();
+        self.list_open = false;
+        self.list_continuation_blocked = false;
+    }
+
+    fn clear_all(&mut self) {
+        self.clear_list();
+        self.quote_depth = None;
+    }
+
+    fn list_chain(&self, depth: usize) -> Vec<(ContainerKind, usize)> {
+        container_chain(ContainerKind::UnorderedList, depth)
+    }
+}
+
+fn resolve_list_depth(spaces: usize, indents: &[usize]) -> Option<usize> {
+    if indents.is_empty() {
+        return (spaces <= 3).then_some(0);
+    }
+    if let Some(existing) = indents.iter().position(|indent| *indent == spaces) {
+        return Some(existing);
+    }
+    let last = *indents.last().expect("nonempty list indents");
+    if spaces > last {
+        // Narrow subset: a nested item may deepen exactly one chain level. The
+        // upper bound prevents deeply indented list-shaped text from becoming a fake item.
+        return (spaces <= last + 5).then_some(indents.len());
+    }
+    if let Some(lower) = indents.iter().rposition(|indent| *indent < spaces) {
+        return Some(lower);
+    }
+    (spaces <= 3).then_some(0)
+}
+
+fn assign_list_depth(spaces: usize, indents: &mut Vec<usize>) -> Option<usize> {
+    let depth = resolve_list_depth(spaces, indents)?;
+    if indents.is_empty() {
+        indents.push(spaces);
+    } else if indents.get(depth) == Some(&spaces) {
+        indents.truncate(depth + 1);
+    } else if depth == indents.len() {
+        indents.push(spaces);
+    } else {
+        indents.truncate(depth);
+        indents.push(spaces);
+    }
+    Some(depth)
+}
+
+fn list_chain_after_blank(
+    source: &str,
+    source_lines: &[Line],
+    blank_index: usize,
+    state: &ContainerScanState,
+) -> Option<Vec<(ContainerKind, usize)>> {
+    if !state.list_open || state.list_continuation_blocked {
+        return None;
+    }
+    let mut next = blank_index + 1;
+    while next < source_lines.len() && is_blank(source_lines[next].text(source)) {
+        next += 1;
+    }
+    let line = source_lines.get(next)?;
+    let text = line.text(source);
+    if let Some((spaces, _)) = list_marker(text) {
+        let probe = resolve_list_depth(spaces, &state.list_indents);
+        if let Some(depth) = probe {
+            return Some(container_chain(ContainerKind::UnorderedList, depth));
+        }
+    }
+    let spaces = text.bytes().take_while(|byte| *byte == b' ').count();
+    let continuation_indent = state.list_indents.last().map(|indent| indent + 2)?;
+    (spaces >= continuation_indent).then(|| state.list_chain(state.list_indents.len() - 1))
+}
+
+struct MixedPrefix {
+    chain: Vec<(ContainerKind, usize)>,
+    marker_ranges: Vec<(usize, usize)>,
+    terminal: ContainerKind,
+}
+
+fn mixed_container_prefix(text: &str) -> Option<MixedPrefix> {
+    let bytes = text.as_bytes();
+    if bytes.len() >= 4 && bytes[0] == b'>' {
+        let quote_end = if bytes.get(1) == Some(&b' ') { 2 } else { 1 };
+        let rest = &text[quote_end..];
+        if let Some((spaces, prefix_len)) = list_marker(rest) {
+            if spaces == 0 {
+                return Some(MixedPrefix {
+                    chain: vec![(ContainerKind::Quote, 0), (ContainerKind::UnorderedList, 0)],
+                    marker_ranges: vec![(0, quote_end), (quote_end, quote_end + prefix_len)],
+                    terminal: ContainerKind::UnorderedList,
+                });
+            }
+        }
+    }
+    if let Some((spaces, list_prefix)) = list_marker(text) {
+        if spaces == 0 && bytes.get(list_prefix) == Some(&b'>') {
+            let quote_start = list_prefix;
+            let mut quote_end = quote_start + 1;
+            if bytes.get(quote_end) == Some(&b' ') {
+                quote_end += 1;
+            }
+            return Some(MixedPrefix {
+                chain: vec![(ContainerKind::UnorderedList, 0), (ContainerKind::Quote, 0)],
+                marker_ranges: vec![(0, list_prefix), (quote_start, quote_end)],
+                terminal: ContainerKind::Quote,
+            });
+        }
+    }
+    None
+}
+
 struct ScanOutput {
     blocks: Vec<Block>,
     containers: Vec<ContainerBlock>,
@@ -360,16 +483,21 @@ fn scan_document(source: &str) -> ScanOutput {
     let mut containers = Vec::new();
     let mut active_containers = Vec::new();
     let mut index = 0;
-    let mut previous_list_depth = None;
-    let mut list_indent_stack: Vec<usize> = Vec::new();
-    let mut previous_quote_depth = None;
+    let mut container_state = ContainerScanState::default();
 
     while index < source_lines.len() {
         let line = source_lines[index];
         let text = line.text(source);
         if is_blank(text) {
-            update_containers(&mut active_containers, &mut containers, &[], line, index);
-            previous_quote_depth = None;
+            container_state.quote_depth = None;
+            let continuation_chain =
+                list_chain_after_blank(source, &source_lines, index, &container_state);
+            if let Some(chain) = continuation_chain {
+                update_containers(&mut active_containers, &mut containers, &chain, line, index);
+            } else {
+                container_state.clear_list();
+                update_containers(&mut active_containers, &mut containers, &[], line, index);
+            }
             index += 1;
             continue;
         }
@@ -423,13 +551,12 @@ fn scan_document(source: &str) -> ScanOutput {
                 line_start: start_line,
                 line_end: end_line,
             });
-            previous_list_depth = None;
-            list_indent_stack.clear();
-            previous_quote_depth = None;
+            container_state.clear_all();
             continue;
         }
 
         let starts_indented_code = is_indented_code_text(text)
+            && !container_state.list_open
             && (index == 0 || is_blank(source_lines[index - 1].text(source)));
         if starts_indented_code {
             let start_line = index;
@@ -495,9 +622,7 @@ fn scan_document(source: &str) -> ScanOutput {
                 line_start: start_line,
                 line_end: end_line,
             });
-            previous_list_depth = None;
-            list_indent_stack.clear();
-            previous_quote_depth = None;
+            container_state.clear_all();
             continue;
         }
 
@@ -544,9 +669,7 @@ fn scan_document(source: &str) -> ScanOutput {
                 line_start: start_line,
                 line_end: end_line,
             });
-            previous_list_depth = None;
-            list_indent_stack.clear();
-            previous_quote_depth = None;
+            container_state.clear_all();
             continue;
         }
 
@@ -556,39 +679,33 @@ fn scan_document(source: &str) -> ScanOutput {
         let mut marker_ranges = Vec::new();
 
         if let Some(parts) = atx_heading_parts(text) {
+            container_state.clear_all();
             kind = BlockKind::AtxHeading { level: parts.level };
             marker_ranges.push((line.start, line.start + parts.open_len));
             if let Some(closing_start) = parts.closing_start {
                 marker_ranges.push((line.start + closing_start, line.content_end));
             }
-        } else if let Some((spaces, prefix_len)) = list_marker(text) {
-            let mut assigned_depth = None;
-            if list_indent_stack.is_empty() {
-                if spaces <= 3 {
-                    list_indent_stack.push(spaces);
-                    assigned_depth = Some(0);
-                }
-            } else if let Some(existing) = list_indent_stack
-                .iter()
-                .position(|indent| *indent == spaces)
-            {
-                list_indent_stack.truncate(existing + 1);
-                assigned_depth = Some(existing);
-            } else if spaces > *list_indent_stack.last().expect("list indent stack") {
-                list_indent_stack.push(spaces);
-                assigned_depth = Some(list_indent_stack.len() - 1);
-            } else {
-                list_indent_stack.clear();
-                list_indent_stack.push(spaces);
-                assigned_depth = Some(0);
+        } else if let Some(mixed) = mixed_container_prefix(text) {
+            kind = match mixed.terminal {
+                ContainerKind::UnorderedList => BlockKind::UnorderedListItem,
+                ContainerKind::Quote => BlockKind::Quote,
+            };
+            depth = 0;
+            desired_containers = mixed.chain;
+            for (start, end) in mixed.marker_ranges {
+                marker_ranges.push((line.start + start, line.start + end));
             }
-            if let Some(list_depth) = assigned_depth {
-                kind = BlockKind::UnorderedListItem;
-                depth = list_depth;
-                desired_containers = container_chain(ContainerKind::UnorderedList, list_depth);
-                marker_ranges.push((line.start, line.start + prefix_len));
-                previous_list_depth = Some(list_depth);
-                previous_quote_depth = None;
+            if matches!(
+                desired_containers.first(),
+                Some((ContainerKind::UnorderedList, 0))
+            ) {
+                container_state.list_indents = vec![0];
+                container_state.list_open = true;
+                container_state.list_continuation_blocked =
+                    matches!(mixed.terminal, ContainerKind::Quote);
+                container_state.quote_depth = None;
+            } else {
+                container_state.clear_all();
             }
         } else if let Some((quote_depth, ranges, _content_start)) = quote_prefix(text) {
             kind = BlockKind::Quote;
@@ -597,27 +714,44 @@ fn scan_document(source: &str) -> ScanOutput {
             for (start, end) in ranges {
                 marker_ranges.push((line.start + start, line.start + end));
             }
-            previous_quote_depth = Some(quote_depth);
-            previous_list_depth = None;
-        } else if let Some(quote_depth) = previous_quote_depth {
-            kind = BlockKind::Quote;
-            depth = quote_depth;
-            desired_containers = container_chain(ContainerKind::Quote, quote_depth);
-        } else if let Some(list_depth) = previous_list_depth {
-            let spaces = text.bytes().take_while(|byte| *byte == b' ').count();
-            let required = (list_depth + 1) * 2;
-            if spaces >= required {
+            container_state.quote_depth = Some(quote_depth);
+            container_state.clear_list();
+        } else if let Some((spaces, prefix_len)) = list_marker(text) {
+            if let Some(list_depth) = assign_list_depth(spaces, &mut container_state.list_indents) {
                 kind = BlockKind::UnorderedListItem;
                 depth = list_depth;
                 desired_containers = container_chain(ContainerKind::UnorderedList, list_depth);
-                marker_ranges.push((line.start, line.start + required));
+                marker_ranges.push((line.start, line.start + prefix_len));
+                container_state.list_open = true;
+                container_state.list_continuation_blocked = false;
+                container_state.quote_depth = None;
             }
         }
 
         if matches!(kind, BlockKind::Paragraph) {
-            previous_list_depth = None;
-            list_indent_stack.clear();
-            previous_quote_depth = None;
+            if let Some(quote_depth) = container_state.quote_depth {
+                kind = BlockKind::Paragraph;
+                depth = quote_depth;
+                desired_containers = container_chain(ContainerKind::Quote, quote_depth);
+            } else if container_state.list_open && !container_state.list_continuation_blocked {
+                let spaces = text.bytes().take_while(|byte| *byte == b' ').count();
+                let list_depth = container_state.list_indents.len().saturating_sub(1);
+                let required = container_state
+                    .list_indents
+                    .get(list_depth)
+                    .map(|indent| indent + 2)
+                    .unwrap_or(usize::MAX);
+                if spaces >= required {
+                    kind = BlockKind::Paragraph;
+                    depth = list_depth;
+                    desired_containers = container_chain(ContainerKind::UnorderedList, list_depth);
+                    marker_ranges.push((line.start, line.start + required));
+                }
+            }
+        }
+
+        if matches!(kind, BlockKind::Paragraph) && desired_containers.is_empty() {
+            container_state.clear_all();
         }
         update_containers(
             &mut active_containers,

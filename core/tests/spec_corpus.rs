@@ -180,6 +180,9 @@ fn projection_spans_cover_canonical_source_exactly() {
         "link-inline.md",
         "inline-code.md",
         "math-block.md",
+        "container-list-continuation.md",
+        "container-quote-continuation.md",
+        "container-mixed.md",
     ] {
         let document = assert_roundtrip(name);
         let projection = project_document(&document);
@@ -351,7 +354,7 @@ fn nested_list_and_quote_have_structural_depth_and_container_extents() {
             (BlockKind::UnorderedListItem, 2),
             (BlockKind::Quote, 0),
             (BlockKind::Quote, 1),
-            (BlockKind::Quote, 1),
+            (BlockKind::Paragraph, 1),
         ]
     );
     assert!(document.containers().iter().any(|container| {
@@ -984,4 +987,134 @@ fn adversarial_inline_composition_matrix_is_explicit() {
         .spans
         .iter()
         .any(|span| span.role == ProjectionRole::InlineCodeOpen));
+}
+
+#[test]
+fn list_container_state_handles_nested_sibling_continuation_blank_and_termination() {
+    let document = assert_roundtrip("container-list-continuation.md");
+    let list_depths: Vec<usize> = document
+        .blocks()
+        .iter()
+        .filter(|block| block.kind == BlockKind::UnorderedListItem)
+        .map(|block| block.depth)
+        .collect();
+    assert_eq!(list_depths, vec![0, 1, 0, 0]);
+    assert_eq!(document.blocks().last().unwrap().kind, BlockKind::Paragraph);
+    assert!(
+        document.containers().iter().any(|container| {
+            container.kind == typora_core::ContainerKind::UnorderedList
+                && container.depth == 0
+                && container.line_start == 0
+                && container.line_end == 5
+        }),
+        "loose blank continuation remains inside depth-zero list container"
+    );
+    assert!(
+        document.containers().iter().any(|container| {
+            container.kind == typora_core::ContainerKind::UnorderedList
+                && container.depth == 1
+                && container.line_start == 1
+                && container.line_end == 1
+        }),
+        "de-nesting closes nested container before the sibling"
+    );
+}
+
+#[test]
+fn list_indentation_context_distinguishes_rootless_code_nested_item_and_continuation() {
+    let rootless = parse_document("    - item");
+    assert_eq!(rootless.blocks()[0].kind, BlockKind::IndentedCode);
+
+    let nested = parse_document("- parent\n    - child\n");
+    assert_eq!(nested.blocks()[1].kind, BlockKind::UnorderedListItem);
+    assert_eq!(nested.blocks()[1].depth, 1);
+
+    let continuation = parse_document("- parent\n\n    continuation\n");
+    assert_eq!(continuation.blocks().len(), 2);
+    assert_eq!(continuation.blocks()[0].kind, BlockKind::UnorderedListItem);
+    assert_eq!(continuation.blocks()[1].kind, BlockKind::Paragraph);
+    assert_eq!(continuation.blocks()[1].depth, 0);
+}
+
+#[test]
+fn quote_container_state_handles_lazy_nesting_blank_and_interruptions() {
+    let document = assert_roundtrip("container-quote-continuation.md");
+    let kinds: Vec<(BlockKind, usize)> = document
+        .blocks()
+        .iter()
+        .map(|block| (block.kind.clone(), block.depth))
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![
+            (BlockKind::Quote, 0),
+            (BlockKind::Quote, 1),
+            (BlockKind::Paragraph, 1),
+            (BlockKind::AtxHeading { level: 1 }, 0),
+            (BlockKind::Quote, 0),
+            (BlockKind::Paragraph, 0),
+            (BlockKind::Paragraph, 0),
+        ]
+    );
+    assert!(document.containers().iter().any(|container| {
+        container.kind == typora_core::ContainerKind::Quote
+            && container.depth == 1
+            && container.line_start == 1
+            && container.line_end == 2
+    }));
+    assert!(document.containers().iter().any(|container| {
+        container.kind == typora_core::ContainerKind::Quote
+            && container.depth == 0
+            && container.line_start == 4
+            && container.line_end == 5
+    }));
+}
+
+#[test]
+fn mixed_container_minimal_slice_has_explicit_chain_and_marker_ownership() {
+    let document = assert_roundtrip("container-mixed.md");
+    assert_eq!(document.blocks()[0].kind, BlockKind::UnorderedListItem);
+    assert_eq!(document.blocks()[2].kind, BlockKind::Quote);
+    assert_eq!(document.blocks()[3].kind, BlockKind::UnorderedListItem);
+    assert!(document.containers().iter().any(|container| {
+        container.kind == typora_core::ContainerKind::Quote
+            && container.depth == 0
+            && container.line_start == 0
+    }));
+    assert!(document.containers().iter().any(|container| {
+        container.kind == typora_core::ContainerKind::UnorderedList
+            && container.depth == 0
+            && container.line_start == 0
+    }));
+    let projection = project_document(&document);
+    assert!(projection.visual_text.contains("> - item"));
+    assert!(projection.visual_text.contains("- > quote"));
+}
+
+#[test]
+fn quote_interruption_matrix_covers_list_fence_and_math() {
+    for (source, expected) in [
+        ("> quote\n- item\n", BlockKind::UnorderedListItem),
+        (
+            "> quote\n```\nx\n```\n",
+            BlockKind::FencedCode { marker: '`' },
+        ),
+        ("> quote\n$$\nx\n$$\n", BlockKind::MathBlock),
+    ] {
+        let document = parse_document(source);
+        assert_eq!(document.blocks().last().unwrap().kind, expected);
+        assert_eq!(document.blocks()[0].kind, BlockKind::Quote);
+    }
+}
+
+#[test]
+fn quote_marker_partial_deletion_rescans_and_inverse_restores() {
+    let mut document = parse_document("> quote\n");
+    let transaction = apply_edit(&mut document, &Edit::delete(0, 1)).unwrap();
+    assert_eq!(document.source(), " quote\n");
+    assert_eq!(document.blocks()[0].kind, BlockKind::Paragraph);
+    assert!(document.containers().is_empty());
+    apply_edit(&mut document, &transaction.inverse).unwrap();
+    assert_eq!(document.source(), "> quote\n");
+    assert_eq!(document.blocks()[0].kind, BlockKind::Quote);
 }
