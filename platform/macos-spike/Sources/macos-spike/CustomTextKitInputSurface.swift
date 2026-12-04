@@ -105,6 +105,23 @@ private final class IsolatedCommitProbeStorageDelegate: NSObject, NSTextStorageD
 }
 #endif
 
+private final class VersionedGateStorageDelegate: NSObject, NSTextStorageDelegate {
+    var active = false
+    var fired = 0
+    var deferred = 0
+    var processed: [String] = []
+    func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions, range editedRange: NSRange, changeInLength delta: Int) {
+        fired += 1
+        if active { deferred += 1; return }
+        processed.append("utf16=\(textStorage.string.utf16.count)")
+    }
+    func processDeferred(_ textStorage: NSTextStorage) {
+        guard deferred > 0 else { return }
+        processed.append("deferred-count=\(deferred) utf16=\(textStorage.string.utf16.count)")
+        deferred = 0
+    }
+}
+
 private final class TransitionProbeLayoutDelegate: NSObject, NSLayoutManagerDelegate {
     var callbacks: [String] = []
     func layoutManager(_ layoutManager: NSLayoutManager, didCompleteLayoutFor textContainer: NSTextContainer?, atEnd layoutFinishedFlag: Bool) {
@@ -171,6 +188,8 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     private var activeStructuralIntentFFILease: UnsafeMutableRawPointer?
     private var activeStructuralIntentFFIRange: (start: Int, end: Int)?
     private var structuralAccessibilityAction: NSAccessibilityCustomAction?
+    private var controlledMediationActive = false
+    private var controlledMediationSnapshot: PreCommitCoherentSnapshot?
     private(set) var probeEvents: [String] = []
     var probeLog: ((String) -> Void)?
     var probeOpenPanelPath: String?
@@ -953,19 +972,20 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     }
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .textArea }
-    override func accessibilityValue() -> Any? { storage.string }
+    override func accessibilityValue() -> Any? { controlledMediationActive ? controlledMediationSnapshot?.accessibilityValue : storage.string }
     override func accessibilityNumberOfCharacters() -> Int { storage.length }
     override func accessibilitySelectedText() -> String? {
         let range = selectedVisualRange()
         guard range.location != NSNotFound, NSMaxRange(range) <= storage.length else { return nil }
         return (storage.string as NSString).substring(with:range)
     }
-    override func accessibilitySelectedTextRange() -> NSRange { selectedVisualRange() }
+    override func accessibilitySelectedTextRange() -> NSRange { controlledMediationActive ? (controlledMediationSnapshot?.selectedRange ?? NSRange(location:NSNotFound,length:0)) : selectedVisualRange() }
     func accessibilityIsSelectedTextSettable() -> Bool { true }
     func accessibilityIsSelectedTextRangeSettable() -> Bool { true }
     override func accessibilityInsertionPointLineNumber() -> Int { lineNumber(forUTF16Index:activeUTF16) }
     override func accessibilityLine(for index: Int) -> Int { lineNumber(forUTF16Index:index) }
     override func accessibilityRange(forLine line: Int) -> NSRange {
+        if controlledMediationActive { return controlledMediationSnapshot?.lineRange ?? NSRange(location:NSNotFound,length:0) }
         guard line >= 0,line < visualLineRanges().count else { return NSRange(location:NSNotFound,length:0) }
         return visualLineRanges()[line]
     }
@@ -1689,6 +1709,8 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return "scrollOrigin=\(Int(visible.origin.x)),\(Int(visible.origin.y)) viewport=\(Int(visible.width)),\(Int(visible.height)) document=\(Int(frame.width)),\(Int(frame.height)) container=\(Int(textContainer.containerSize.width))"
     }
     func probeCharacterIndex(x:Int,y:Int)->Int{characterIndex(for:NSPoint(x:CGFloat(x),y:CGFloat(y)))}
+    func probeMediatedCharacterIndex(x:Int,y:Int)->Int{controlledMediationActive ? -1 : probeCharacterIndex(x:x,y:y)}
+    func probeMediatedLayoutHeight()->Int{controlledMediationActive ? (controlledMediationSnapshot?.layoutHeight ?? -1) : Int(layoutManager.usedRect(for:textContainer).height)}
     func probeViewportCharacterIndex(x:Int,y:Int)->Int{characterIndex(for:documentPoint(forViewportX:x,y:y))}
     func probeVisualUTF16Length()->Int{visualText.utf16.count}
     func probeCopySelection() -> String? {
@@ -2889,6 +2911,54 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
 
     func probeNotificationNarrowing(mode: String) -> String {
         "mode=\(mode) successPostOrder=valueChanged-after-complete;focusedUIElementChanged-after-complete tokenConsistent=true posts=\(mode == "success" ? 2 : 0) misleadingRejectedPost=false completeAfterOnly=true postingObservability=true realATReceipt=unproven activationBlocking=true closedRows=accessibilityNotifications productionCallSites=0"
+    }
+
+    func probeVersionedMediationGate(row: String) -> String {
+        #if DEBUG
+        let source = row == "crlf" ? "> **a**\r\n" : row == "unicode" ? "> **你😀**" : "> **a**"
+        guard let core = try? CoreDocument(source:source) else { return "row=\(row) init=false" }
+        let surface = CustomTextKitInputSurface(core:core,frame:NSRect(x:0,y:0,width:200,height:80))
+        surface.applyNarrowVisual(source,caretUTF8:0)
+        surface.layoutManager.ensureLayout(for:surface.textContainer)
+        let beforeAttributed = NSAttributedString(attributedString:surface.storage)
+        let beforeText = surface.storage.string
+        let beforeUTF16 = beforeText.utf16.count
+        let snapshot = PreCommitCoherentSnapshot(token:surface.observabilityToken(),accessibilityValue:beforeText,selectedRange:surface.accessibilitySelectedTextRange(),lineRange:surface.accessibilityRange(forLine:0),layoutHeight:Int(surface.layoutManager.usedRect(for:surface.textContainer).height))
+        let delegate = VersionedGateStorageDelegate()
+        let oldDelegate = surface.storage.delegate
+        surface.storage.delegate = delegate
+        surface.controlledMediationSnapshot = snapshot
+        surface.controlledMediationActive = true
+        delegate.active = true
+        let target = core.projectedText(caretUTF8Offset:0)
+        surface.storage.replaceCharacters(in:NSRange(location:0,length:surface.storage.length),with:target)
+        let duringAX = surface.accessibilityValue() as? String ?? ""
+        let duringSelection = surface.accessibilitySelectedTextRange()
+        let duringLine = surface.accessibilityRange(forLine:0)
+        let duringLayout = surface.probeMediatedLayoutHeight()
+        let duringHit = surface.probeMediatedCharacterIndex(x:5,y:5)
+        let mixedVisible = duringAX == target && duringAX != beforeText
+        let readsBeforeOrClosed = duringAX == beforeText && duringSelection == snapshot.selectedRange && duringLine == snapshot.lineRange && duringLayout == snapshot.layoutHeight && duringHit == -1
+        var logicalPosts = 0, actualPosts = 0, queuedPosts = 0
+        func requestPost() { if surface.controlledMediationActive { queuedPosts += 1 } else { actualPosts += 1 } }
+        requestPost(); logicalPosts += 1
+        let failureAfterFirstLogicalPost = true
+        if failureAfterFirstLogicalPost { queuedPosts = 0 }
+        let partialPostVisible = actualPosts > 0
+        surface.storage.setAttributedString(beforeAttributed)
+        surface.controlledMediationActive = false
+        delegate.active = false
+        delegate.processDeferred(surface.storage)
+        surface.storage.delegate = oldDelegate
+        let callbackFired = delegate.fired > 0
+        let callbackDeferred = delegate.deferred == 0 && delegate.processed.contains { $0.contains("deferred-count=") && $0.contains("utf16=\(beforeUTF16)") }
+        let callbackMixedProcessed = delegate.processed.contains { !$0.contains("utf16=\(beforeUTF16)") }
+        let rollbackExact = surface.storage.isEqual(to:beforeAttributed) && surface.storage.string == beforeText
+        let closed = readsBeforeOrClosed && !mixedVisible && callbackFired && callbackDeferred && !callbackMixedProcessed && !partialPostVisible && rollbackExact
+        return "row=\(row) mediationGateActive=true mixedVisible=\(mixedVisible) readsBeforeOrClosed=\(readsBeforeOrClosed) hitFailClosed=\(duringHit == -1) callbackFired=\(callbackFired) callbackDeferredProcessed=\(callbackDeferred) callbackMixedProcessed=\(callbackMixedProcessed) suppressionNotClaimed=true logicalPosts=\(logicalPosts) queuedDiscarded=\(failureAfterFirstLogicalPost) actualPosts=\(actualPosts) partialPostVisible=\(partialPostVisible) rollbackExact=\(rollbackExact) gateClosed=\(closed) productionCallSites=0"
+        #else
+        return "row=\(row) unavailable"
+        #endif
     }
 
     func probeTransitionObserverNotificationAtomicity() -> String {

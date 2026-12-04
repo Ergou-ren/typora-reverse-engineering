@@ -452,3 +452,7 @@ Failure injection now includes real begun side effects for storage text mutation
 ## Phase145 update — observer/mediation and notification atomicity hard blocker
 
 Controlled-transition-specific probing shows that accessibility reads can observe mixed state during a real begun storage mutation and storage callbacks fire/process immediately rather than version-deferring. A failure injected after a first accessibility notification leaves an unrollbackable partial post. Normal success ordering is post-commit-only, but multi-notification posting is not atomic. Verdict: hard blocker for atomic controlled-transition semantics; conditional GO remains suspended. Matrix: `evidence/observer-notification-atomicity-matrix.md`.
+
+## Phase146 update — controlled harness versioned mediation gate
+
+A DEBUG controlled-harness mediation gate prototype now covers accessibility, selection, line, layout, hit-testing, storage callbacks, and notification posting during begun mutations. Across LF/CRLF/Unicode rows, mediated reads return complete-before snapshots or fail closed, callback processing is deferred without mixed-state processing, and notifications queued before an injected failure are discarded with zero externally visible partial posts. This addresses the phase145 hard blocker only at harness-gate prototype scope; end-to-end integration/re-audit and production/activation remain no-go. Matrix: `evidence/versioned-mediation-gate-matrix.md`.

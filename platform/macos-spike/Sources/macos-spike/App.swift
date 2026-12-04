@@ -2457,6 +2457,13 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("epochOK=true") && row.contains("successMachineVerified=true") && row.contains("partial=false") && row.contains("atomicReject=true") && (!mode.hasPrefix("fail-") && mode != "reject" || row.contains("selectionInvariant=true")) && row.contains("productionCallSites=0"),"controlled-transition-\(rowName)-\(mode)")
         } }
 
+        writeCustomLine("SCENARIO versioned-mediation-gate",path:path)
+        for rowName in ["lf","crlf","unicode"] {
+            let row = surface.probeVersionedMediationGate(row:rowName)
+            writeCustomLine("versioned-mediation-gate \(row)",path:path)
+            assertProbe(row.contains("gateClosed=true") && row.contains("mixedVisible=false") && row.contains("callbackMixedProcessed=false") && row.contains("partialPostVisible=false") && row.contains("productionCallSites=0"),"versioned-mediation-gate-\(rowName)")
+        }
+
         writeCustomLine("SCENARIO observer-notification-atomicity",path:path)
         let observerNotificationAtomicity = surface.probeTransitionObserverNotificationAtomicity()
         writeCustomLine(observerNotificationAtomicity,path:path)
