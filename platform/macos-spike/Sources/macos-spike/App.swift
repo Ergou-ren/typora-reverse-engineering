@@ -1581,6 +1581,32 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(surface.probeState().canonical.hasSuffix("你"),"ime-virtual-commit-canonical")
         surface.undo()
 
+        resetScenario("isolated-ime-composition-caret-selection")
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        let baselineTransactionCount = surface.probeState().transactions
+        surface.setMarkedText("abcd",selectedRange:NSRange(location:2,length:0),replacementRange:NSRange(location:NSNotFound,length:0))
+        let asciiCaretEvidence = surface.probeMarkedSelectionEvidence()
+        writeCustomLine("ime-composition-ascii-caret \(asciiCaretEvidence)",path:path)
+        assertProbe(asciiCaretEvidence.contains("markedSelection=2,0"),"ime-composition-ascii-caret-preserved")
+        surface.setMarkedText("abcd",selectedRange:NSRange(location:1,length:2),replacementRange:NSRange(location:NSNotFound,length:0))
+        writeCustomLine("ime-composition-nonempty \(surface.probeMarkedSelectionEvidence())",path:path)
+        assertProbe(surface.probeState().transactions == baselineTransactionCount,"ime-composition-selection-no-transaction")
+        assertProbe(surface.probeMarkedSelectionEvidence().contains("markedSelection=1,2"),"ime-composition-nonempty-selection-preserved")
+        surface.insertText("中",replacementRange:NSRange(location:NSNotFound,length:0))
+        assertProbe(surface.probeState().transactions == baselineTransactionCount + 1,"ime-composition-commit-exactly-one-transaction")
+        assertProbe(surface.probeMarkedSelectionEvidence().contains("markedSelection=0,0"),"ime-composition-commit-clears-selection")
+
+        resetScenario("isolated-ime-composition-unicode-cancel")
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        surface.setMarkedText("中😄x",selectedRange:NSRange(location:3,length:0),replacementRange:NSRange(location:NSNotFound,length:0))
+        writeCustomLine("ime-composition-unicode \(surface.probeMarkedSelectionEvidence())",path:path)
+        assertProbe(surface.probeMarkedSelectionEvidence().contains("markedSelection=3,0"),"ime-composition-unicode-caret-preserved")
+        surface.unmarkText()
+        assertProbe(surface.probeState().marked.isEmpty && surface.probeMarkedSelectionEvidence().contains("markedSelection=0,0"),"ime-composition-cancel-clears-selection")
+        surface.setMarkedText("abc",selectedRange:NSRange(location:99,length:2),replacementRange:NSRange(location:NSNotFound,length:0))
+        assertProbe(surface.probeMarkedSelectionEvidence().contains("markedSelection=3,0"),"ime-composition-invalid-selection-fallback-end")
+        surface.unmarkText()
+
         writeCustomLine("SCENARIO isolated-multi-document-controller",path:path)
         let multiAPath = "/tmp/typora-phase51-a.md"
         let multiBPath = "/tmp/typora-phase51-b.md"

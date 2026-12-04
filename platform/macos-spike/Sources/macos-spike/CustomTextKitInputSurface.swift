@@ -40,6 +40,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     private var direction = "none"
     private var composition: CompositionState?
     private var markedText = ""
+    private var markedSelectionUTF16 = NSRange(location:0,length:0)
     private struct SelectionSnapshot {
         var anchorCanonical: Int?
         var activeCanonical: Int?
@@ -375,7 +376,16 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         if !markedText.isEmpty {
             let caret = caretRect(forCharacterIndex: activeUTF16)
             let attrs:[NSAttributedString.Key:Any]=[.font:NSFont.monospacedSystemFont(ofSize:13,weight:.regular),.underlineStyle:NSUnderlineStyle.single.rawValue,.foregroundColor:NSColor.systemBlue]
-            NSAttributedString(string:markedText,attributes:attrs).draw(at:NSPoint(x:caret.minX,y:caret.minY))
+            let originX = caret.minX
+            if markedSelectionUTF16.length > 0 {
+                NSColor.systemBlue.withAlphaComponent(0.24).setFill()
+                NSRect(x:originX+CGFloat(markedSelectionUTF16.location)*8,y:caret.minY,width:CGFloat(markedSelectionUTF16.length)*8,height:caret.height).fill()
+            }
+            NSAttributedString(string:markedText,attributes:attrs).draw(at:NSPoint(x:originX,y:caret.minY))
+            if markedSelectionUTF16.length == 0 {
+                NSColor.systemBlue.setFill()
+                NSRect(x:originX+CGFloat(markedSelectionUTF16.location)*8,y:caret.minY,width:1,height:caret.height).fill()
+            }
         } else if sel.length == 0 {
             NSColor.textColor.setFill()
             caretRect(forCharacterIndex: activeUTF16).fill()
@@ -587,7 +597,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
                 let preSelection = captureSelectionSnapshot()
                 let inverse = try core.applyEdit(start:comp.canonicalStart,end:comp.canonicalEnd,replacement:text)
                 probeEvents.append("custom-commit-marked \(comp.canonicalStart)-\(comp.canonicalEnd) replacement=\(text.debugDescription)")
-                composition=nil; markedText=""
+                composition=nil; markedText=""; markedSelectionUTF16=NSRange(location:0,length:0)
                 let caret=comp.canonicalStart+text.utf8.count; render(caretUTF8:caret); syncSelectionToCaret(caret)
                 let postSelection = captureSelectionSnapshot(caretFallback:caret)
                 recordCoreTransaction(inverse,action:"ime-commit",undoSelection:preSelection,redoSelection:postSelection)
@@ -609,6 +619,12 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         let text = (string as? NSAttributedString)?.string ?? (string as? String) ?? String(describing:string)
         probeEvents.append("custom-set-marked value=\(text.debugDescription) replacement=\(replacementRange.location),\(replacementRange.length)")
         probeEvents.append("custom-set-marked-input replacement=\(replacementRange.location),\(replacementRange.length) selected=\(self.selectedRange().location),\(self.selectedRange().length) selectedInMarked=\(selectedRange.location),\(selectedRange.length) markedRange=\(markedRange().location),\(markedRange().length)")
+        if selectedRange.location == NSNotFound || selectedRange.location < 0 || NSMaxRange(selectedRange) > text.utf16.count {
+            markedSelectionUTF16 = NSRange(location:text.utf16.count,length:0)
+            probeEvents.append("custom-marked-selection-fallback end=\(text.utf16.count) input=\(selectedRange.location),\(selectedRange.length)")
+        } else {
+            markedSelectionUTF16 = selectedRange
+        }
         if text.isEmpty { cancelComposition(); return }
         if composition == nil {
             let r = replacementRange.location == NSNotFound ? selectedVisualRange() : replacementRange
@@ -644,7 +660,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     func unmarkText() { probeEvents.append("custom-unmark"); cancelComposition() }
     private func cancelComposition() {
         if let comp=composition { probeEvents.append("custom-cancel-marked \(comp.canonicalStart)-\(comp.canonicalEnd)") }
-        composition=nil; markedText=""; needsDisplay=true
+        composition=nil; markedText=""; markedSelectionUTF16=NSRange(location:0,length:0); needsDisplay=true
     }
     func selectedRange()->NSRange{selectedVisualRange()}
     func markedRange()->NSRange{
@@ -712,7 +728,8 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         var local: NSRect
         if hasMarkedText(), range.location == activeUTF16 {
             local = caretRect(forCharacterIndex:range.location)
-            local.size.width = max(8,CGFloat(max(1,markedText.utf16.count))*8)
+            local.origin.x += CGFloat(markedSelectionUTF16.location)*8
+            local.size.width = max(8,CGFloat(max(1,markedSelectionUTF16.length))*8)
         } else {
             local = localRect(forCharacterRange:range)
         }
@@ -992,6 +1009,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         coreTransactionCount = 0
         composition = nil
         markedText = ""
+        markedSelectionUTF16 = NSRange(location:0,length:0)
         pendingTypingInsertion = nil
         anchorUTF16 = 0; activeUTF16 = 0; direction = "none"
         anchorCanonical = nil; activeCanonical = nil
@@ -1033,6 +1051,11 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         probeEvents.append("custom-fixture-reset")
         return true
     }
+    func probeMarkedSelectionEvidence()->String{
+        let rect = firstRect(forCharacterRange:NSRange(location:activeUTF16,length:0),actualRange:nil)
+        return "markedSelection=\(markedSelectionUTF16.location),\(markedSelectionUTF16.length) firstRectX=\(Int(rect.minX)) width=\(Int(rect.width))"
+    }
+
     func probeState()->CustomProbeState{CustomProbeState(canonical:core.serialize(),visual:visualText,anchor:anchorUTF16,active:activeUTF16,direction:direction,transactions:coreTransactionCount,marked:markedText)}
     func probeAccessibilityEvidence()->String{
         let selected = accessibilitySelectedText() ?? ""

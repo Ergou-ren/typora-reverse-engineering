@@ -18,6 +18,7 @@ ime-cross-hidden-begin-reject-event=custom-fixture-reset
 ime-cross-hidden-begin-reject-event=custom-applied-damage mode:no-content-change utf16:0-67
 ime-cross-hidden-begin-reject-event=custom-set-marked value="x" replacement=30,3
 ime-cross-hidden-begin-reject-event=custom-set-marked-input replacement=30,3 selected=30,3 selectedInMarked=30,3 markedRange=9223372036854775807,0
+ime-cross-hidden-begin-reject-event=custom-marked-selection-fallback end=1 input=30,3
 ime-cross-hidden-begin-reject-event=custom-begin-marked-rejected:Rust core FFI failure -5
 full-strong-selection-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=31 active=35 direction=forward transactions=0 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text" geometry=caretRect=84,52,2,16 selectionRects=[52,52,32,16] markedAt=35 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 full-strong-copy="bold" probe-copy="bold" pasteboard=types=public.utf8-plain-text+NSStringPboardType+net.daringfireball.markdown plain="bold" markdown="**bold**" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text"
@@ -239,6 +240,7 @@ undo-native-ime-commit-event=custom-undo-register action=edit inverse=86-87:"" u
 undo-native-ime-commit-event=custom-applied-damage mode:no-content-change utf16:0-67
 undo-native-ime-commit-event=custom-set-marked value="zh" replacement=9223372036854775807,0
 undo-native-ime-commit-event=custom-set-marked-input replacement=9223372036854775807,0 selected=67,0 selectedInMarked=67,0 markedRange=9223372036854775807,0
+undo-native-ime-commit-event=custom-marked-selection-fallback end=2 input=67,0
 undo-native-ime-commit-event=custom-begin-marked 87-87 visual=67,0 range-class=selection-not-found
 undo-native-ime-commit-event=custom-insert value="中"
 undo-native-ime-commit-event=custom-insert-input replacement=67,2 selected=67,0 markedRange=67,2
@@ -270,6 +272,7 @@ strong-start-boundary-caret-event=custom-applied-damage mode:narrow utf16:31-35
 strong-start-boundary-marked-state visual="# Title\n\nParagraph text.\nhello **bold**\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=33 active=33 direction=none transactions=36 marked="z" accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\nlink and code\n中文 😄 text" geometry=caretRect=68,52,2,16 selectionRects=none markedAt=33 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 strong-start-boundary-marked-event=custom-set-marked value="z" replacement=9223372036854775807,0
 strong-start-boundary-marked-event=custom-set-marked-input replacement=9223372036854775807,0 selected=33,0 selectedInMarked=33,0 markedRange=9223372036854775807,0
+strong-start-boundary-marked-event=custom-marked-selection-fallback end=1 input=33,0
 strong-start-boundary-marked-event=custom-begin-marked 33-33 visual=33,0 range-class=selection-not-found
 strong-start-boundary-commit-state visual="# Title\n\nParagraph text.\nhello **中bold**\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **中bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=34 active=34 direction=none transactions=37 marked="" accessibility="# Title\n\nParagraph text.\nhello **中bold**\n- item\nlink and code\n中文 😄 text" geometry=caretRect=81,52,2,16 selectionRects=none markedAt=34 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 strong-start-boundary-commit-event=custom-insert value="中"
@@ -291,6 +294,7 @@ strong-end-boundary-caret-event=custom-applied-damage mode:narrow utf16:31-35
 strong-end-boundary-marked-state visual="# Title\n\nParagraph text.\nhello **bold**\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=39 active=39 direction=none transactions=38 marked="z" accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\nlink and code\n中文 😄 text" geometry=caretRect=116,52,2,16 selectionRects=none markedAt=39 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 strong-end-boundary-marked-event=custom-set-marked value="z" replacement=9223372036854775807,0
 strong-end-boundary-marked-event=custom-set-marked-input replacement=9223372036854775807,0 selected=39,0 selectedInMarked=39,0 markedRange=9223372036854775807,0
+strong-end-boundary-marked-event=custom-marked-selection-fallback end=1 input=39,0
 strong-end-boundary-marked-event=custom-begin-marked 39-39 visual=39,0 range-class=selection-not-found
 strong-end-boundary-commit-state visual="# Title\n\nParagraph text.\nhello bold中\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**中\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=36 active=36 direction=none transactions=39 marked="" accessibility="# Title\n\nParagraph text.\nhello bold中\n- item\nlink and code\n中文 😄 text" geometry=caretRect=97,52,2,16 selectionRects=none markedAt=36 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 strong-end-boundary-commit-event=custom-insert value="中"
@@ -327,9 +331,11 @@ inside-strong-event=custom-applied-damage mode:no-content-change utf16:0-71
 marked-state visual="# Title\n\nParagraph text.\nhello **bold**\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=34 active=34 direction=none transactions=42 marked="zh" accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\nlink and code\n中文 😄 text" geometry=caretRect=76,52,2,16 selectionRects=none markedAt=34 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 marked-event=custom-set-marked value="z" replacement=9223372036854775807,0
 marked-event=custom-set-marked-input replacement=9223372036854775807,0 selected=34,0 selectedInMarked=34,0 markedRange=9223372036854775807,0
+marked-event=custom-marked-selection-fallback end=1 input=34,0
 marked-event=custom-begin-marked 34-34 visual=34,0 range-class=selection-not-found
 marked-event=custom-set-marked value="zh" replacement=34,1
 marked-event=custom-set-marked-input replacement=34,1 selected=34,0 selectedInMarked=34,0 markedRange=34,1
+marked-event=custom-marked-selection-fallback end=2 input=34,0
 marked-event=custom-update-marked class=virtual-marked marked-length=2
 commit-state visual="# Title\n\nParagraph text.\nhello **b中old**\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **b中old**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=35 active=35 direction=none transactions=43 marked="" accessibility="# Title\n\nParagraph text.\nhello **b中old**\n- item\nlink and code\n中文 😄 text" geometry=caretRect=89,52,2,16 selectionRects=none markedAt=35 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 commit-event=custom-insert value="中"
@@ -342,9 +348,11 @@ commit-event=custom-undo-register action=ime-commit inverse=34-37:"" undoCaret=3
 cancel-post-input-state visual="# Title\n\nParagraph text.\nhello **b中1old**\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=36 active=36 direction=none transactions=44 marked="" accessibility="# Title\n\nParagraph text.\nhello **b中1old**\n- item\nlink and code\n中文 😄 text" geometry=caretRect=97,52,2,16 selectionRects=none markedAt=36 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 cancel-post-input-event=custom-set-marked value="x" replacement=9223372036854775807,0
 cancel-post-input-event=custom-set-marked-input replacement=9223372036854775807,0 selected=35,0 selectedInMarked=35,0 markedRange=9223372036854775807,0
+cancel-post-input-event=custom-marked-selection-fallback end=1 input=35,0
 cancel-post-input-event=custom-begin-marked 37-37 visual=35,0 range-class=selection-not-found
 cancel-post-input-event=custom-set-marked value="" replacement=35,1
 cancel-post-input-event=custom-set-marked-input replacement=35,1 selected=35,0 selectedInMarked=35,0 markedRange=35,1
+cancel-post-input-event=custom-marked-selection-fallback end=0 input=35,0
 cancel-post-input-event=custom-cancel-marked 37-37
 cancel-post-input-event=custom-insert value="1"
 cancel-post-input-event=custom-insert-input replacement=9223372036854775807,0 selected=35,0 markedRange=9223372036854775807,0
@@ -355,6 +363,7 @@ cancel-post-input-event=custom-undo-register action=typing-insertion inverse=37-
 unsupported-replacement-reject-state visual="# Title\n\nParagraph text.\nhello **b中1old**\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=36 active=36 direction=none transactions=44 marked="" accessibility="# Title\n\nParagraph text.\nhello **b中1old**\n- item\nlink and code\n中文 😄 text" geometry=caretRect=97,52,2,16 selectionRects=none markedAt=36 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 unsupported-replacement-reject-event=custom-set-marked value="x" replacement=9223372036854775807,0
 unsupported-replacement-reject-event=custom-set-marked-input replacement=9223372036854775807,0 selected=36,0 selectedInMarked=36,0 markedRange=9223372036854775807,0
+unsupported-replacement-reject-event=custom-marked-selection-fallback end=1 input=36,0
 unsupported-replacement-reject-event=custom-begin-marked 38-38 visual=36,0 range-class=selection-not-found
 unsupported-replacement-reject-event=custom-insert value="中"
 unsupported-replacement-reject-event=custom-insert-input replacement=0,1 selected=36,0 markedRange=36,1
@@ -367,9 +376,11 @@ ime-notfound-update-event=custom-fixture-reset
 ime-notfound-update-event=custom-applied-damage mode:no-content-change utf16:0-67
 ime-notfound-update-event=custom-set-marked value="n" replacement=9223372036854775807,0
 ime-notfound-update-event=custom-set-marked-input replacement=9223372036854775807,0 selected=67,0 selectedInMarked=67,0 markedRange=9223372036854775807,0
+ime-notfound-update-event=custom-marked-selection-fallback end=1 input=67,0
 ime-notfound-update-event=custom-begin-marked 87-87 visual=67,0 range-class=selection-not-found
 ime-notfound-update-event=custom-set-marked value="ni" replacement=9223372036854775807,0
 ime-notfound-update-event=custom-set-marked-input replacement=9223372036854775807,0 selected=67,0 selectedInMarked=67,0 markedRange=67,1
+ime-notfound-update-event=custom-marked-selection-fallback end=2 input=67,0
 ime-notfound-update-event=custom-update-marked class=not-found marked-length=2
 ime-notfound-commit-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text你" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text你" anchor=68 active=68 direction=none transactions=1 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text你" geometry=caretRect=109,100,2,16 selectionRects=none markedAt=68 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 ime-notfound-commit-event=custom-insert value="你"
@@ -385,9 +396,11 @@ ime-virtual-update-event=custom-fixture-reset
 ime-virtual-update-event=custom-applied-damage mode:no-content-change utf16:0-67
 ime-virtual-update-event=custom-set-marked value="n" replacement=9223372036854775807,0
 ime-virtual-update-event=custom-set-marked-input replacement=9223372036854775807,0 selected=67,0 selectedInMarked=67,0 markedRange=9223372036854775807,0
+ime-virtual-update-event=custom-marked-selection-fallback end=1 input=67,0
 ime-virtual-update-event=custom-begin-marked 87-87 visual=67,0 range-class=selection-not-found
 ime-virtual-update-event=custom-set-marked value="ni" replacement=67,1
 ime-virtual-update-event=custom-set-marked-input replacement=67,1 selected=67,0 selectedInMarked=67,0 markedRange=67,1
+ime-virtual-update-event=custom-marked-selection-fallback end=2 input=67,0
 ime-virtual-update-event=custom-update-marked class=virtual-marked marked-length=2
 ime-virtual-commit-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text你" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text你" anchor=68 active=68 direction=none transactions=1 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text你" geometry=caretRect=109,100,2,16 selectionRects=none markedAt=68 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 ime-virtual-commit-event=custom-insert value="你"
@@ -402,6 +415,7 @@ ime-document-replacement-start-state visual="# Title\n\nParagraph text.\nhello b
 ime-document-replacement-start-event=custom-fixture-reset
 ime-document-replacement-start-event=custom-set-marked value="xx" replacement=66,1
 ime-document-replacement-start-event=custom-set-marked-input replacement=66,1 selected=66,1 selectedInMarked=66,1 markedRange=9223372036854775807,0
+ime-document-replacement-start-event=custom-marked-selection-fallback end=2 input=66,1
 ime-document-replacement-start-event=custom-begin-marked 86-87 visual=66,1 range-class=document-storage
 ime-document-replacement-commit-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 texy" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 texy" anchor=67 active=67 direction=none transactions=1 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 texy" geometry=caretRect=97,100,2,16 selectionRects=none markedAt=67 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 ime-document-replacement-commit-event=custom-insert value="y"
@@ -417,9 +431,11 @@ ime-outside-update-reject-event=custom-fixture-reset
 ime-outside-update-reject-event=custom-applied-damage mode:no-content-change utf16:0-67
 ime-outside-update-reject-event=custom-set-marked value="n" replacement=9223372036854775807,0
 ime-outside-update-reject-event=custom-set-marked-input replacement=9223372036854775807,0 selected=67,0 selectedInMarked=67,0 markedRange=9223372036854775807,0
+ime-outside-update-reject-event=custom-marked-selection-fallback end=1 input=67,0
 ime-outside-update-reject-event=custom-begin-marked 87-87 visual=67,0 range-class=selection-not-found
 ime-outside-update-reject-event=custom-set-marked value="bad" replacement=0,1
 ime-outside-update-reject-event=custom-set-marked-input replacement=0,1 selected=67,0 selectedInMarked=67,0 markedRange=67,1
+ime-outside-update-reject-event=custom-marked-selection-fallback end=3 input=67,0
 ime-outside-update-reject-event=custom-update-marked-rejected class=unsupported-outside-composition range=0,1
 ime-outside-commit-after-reject-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text你" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text你" anchor=68 active=68 direction=none transactions=1 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text你" geometry=caretRect=109,100,2,16 selectionRects=none markedAt=68 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 ime-outside-commit-after-reject-event=custom-insert value="你"
@@ -438,9 +454,11 @@ emoji-adjacent-caret-event=custom-applied-damage mode:no-content-change utf16:0-
 emoji-adjacent-marked-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=62 active=62 direction=none transactions=2 marked="zh" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text" geometry=caretRect=56,100,2,16 selectionRects=none markedAt=62 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 emoji-adjacent-marked-event=custom-set-marked value="z" replacement=9223372036854775807,0
 emoji-adjacent-marked-event=custom-set-marked-input replacement=9223372036854775807,0 selected=62,0 selectedInMarked=62,0 markedRange=9223372036854775807,0
+emoji-adjacent-marked-event=custom-marked-selection-fallback end=1 input=62,0
 emoji-adjacent-marked-event=custom-begin-marked 82-82 visual=62,0 range-class=selection-not-found
 emoji-adjacent-marked-event=custom-set-marked value="zh" replacement=62,1
 emoji-adjacent-marked-event=custom-set-marked-input replacement=62,1 selected=62,0 selectedInMarked=62,0 markedRange=62,1
+emoji-adjacent-marked-event=custom-marked-selection-fallback end=2 input=62,0
 emoji-adjacent-marked-event=custom-update-marked class=virtual-marked marked-length=2
 emoji-adjacent-commit-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄中 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄中 text" anchor=63 active=63 direction=none transactions=3 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄中 text" geometry=caretRect=69,100,2,16 selectionRects=none markedAt=63 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 emoji-adjacent-commit-event=custom-insert value="中"
@@ -488,9 +506,11 @@ paste-combining-event=custom-undo-register action=typing-insertion inverse=88-91
 combining-adjacent-marked-state visual="# Title\n\nParagraphext.\nhello bold\n- item\nlink and code\n中文 😄中 texté" canonical="# Title\n\nParagraphext.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄中 texté" anchor=68 active=68 direction=none transactions=9 marked="zh" accessibility="# Title\n\nParagraphext.\nhello bold\n- item\nlink and code\n中文 😄中 texté" geometry=caretRect=117,100,2,16 selectionRects=none markedAt=68 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 combining-adjacent-marked-event=custom-set-marked value="z" replacement=9223372036854775807,0
 combining-adjacent-marked-event=custom-set-marked-input replacement=9223372036854775807,0 selected=68,0 selectedInMarked=68,0 markedRange=9223372036854775807,0
+combining-adjacent-marked-event=custom-marked-selection-fallback end=1 input=68,0
 combining-adjacent-marked-event=custom-begin-marked 91-91 visual=68,0 range-class=selection-not-found
 combining-adjacent-marked-event=custom-set-marked value="zh" replacement=68,1
 combining-adjacent-marked-event=custom-set-marked-input replacement=68,1 selected=68,0 selectedInMarked=68,0 markedRange=68,1
+combining-adjacent-marked-event=custom-marked-selection-fallback end=2 input=68,0
 combining-adjacent-marked-event=custom-update-marked class=virtual-marked marked-length=2
 combining-adjacent-commit-state visual="# Title\n\nParagraphext.\nhello bold\n- item\nlink and code\n中文 😄中 texté中" canonical="# Title\n\nParagraphext.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄中 texté中" anchor=69 active=69 direction=none transactions=10 marked="" accessibility="# Title\n\nParagraphext.\nhello bold\n- item\nlink and code\n中文 😄中 texté中" geometry=caretRect=130,100,2,16 selectionRects=none markedAt=69 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 combining-adjacent-commit-event=custom-insert value="中"
@@ -535,6 +555,7 @@ scroll-middle-marked-event=custom-mouse-down point=24.0,184.0 index=100
 scroll-middle-marked-event=custom-applied-damage mode:no-content-change utf16:0-316
 scroll-middle-marked-event=custom-set-marked value="z" replacement=9223372036854775807,0
 scroll-middle-marked-event=custom-set-marked-input replacement=9223372036854775807,0 selected=100,0 selectedInMarked=100,0 markedRange=9223372036854775807,0
+scroll-middle-marked-event=custom-marked-selection-fallback end=1 input=100,0
 scroll-middle-marked-event=custom-begin-marked 125-125 visual=100,0 range-class=selection-not-found
 scroll-middle-ime-commit-state visual="# Title\n\nParagraphext.\nhello bold\n- item\nlink and code\n中文 😄中 texté中\nline 1\nline 2\nline 3\nline 4\nli中ne 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32" canonical="# Title\n\nParagraphext.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄中 texté中\nline 1\nline 2\nline 3\nline 4\nli中ne 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32" anchor=101 active=101 direction=none transactions=14 marked="" accessibility="# Title\n\nParagraphext.\nhello bold\n- item\nlink and code\n中文 😄中 texté中\nline 1\nline 2\nline 3\nline 4\nli中ne 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32" geometry=caretRect=32,180,2,16 selectionRects=none markedAt=101 scrollOrigin=0,160 viewport=758,498 document=720,632 container=712
 scroll-middle-ime-commit-event=custom-insert value="中"
@@ -800,6 +821,21 @@ isolated-ime-range-classification-baseline-reset ok=true canonicalMatches=true v
 SCENARIO isolated-ime-range-classification
 ASSERT-PASS ime-virtual-update-marked-state
 ASSERT-PASS ime-virtual-commit-canonical
+isolated-ime-composition-caret-selection-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
+SCENARIO isolated-ime-composition-caret-selection
+ime-composition-ascii-caret markedSelection=2,0 firstRectX=244 width=8
+ASSERT-PASS ime-composition-ascii-caret-preserved
+ime-composition-nonempty markedSelection=1,2 firstRectX=236 width=16
+ASSERT-PASS ime-composition-selection-no-transaction
+ASSERT-PASS ime-composition-nonempty-selection-preserved
+ASSERT-PASS ime-composition-commit-exactly-one-transaction
+ASSERT-PASS ime-composition-commit-clears-selection
+isolated-ime-composition-unicode-cancel-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
+SCENARIO isolated-ime-composition-unicode-cancel
+ime-composition-unicode markedSelection=3,0 firstRectX=252 width=7
+ASSERT-PASS ime-composition-unicode-caret-preserved
+ASSERT-PASS ime-composition-cancel-clears-selection
+ASSERT-PASS ime-composition-invalid-selection-fallback-end
 SCENARIO isolated-multi-document-controller
 menu-validation multi-open-a action=openDocument: enabled=true
 menu-action multi-open-a action=openDocument: delivered=true
