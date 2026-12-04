@@ -47,24 +47,37 @@ Grapheme-cluster movement is a platform/adapter concern unless a command is expl
 
 ## Block scanner
 
-The first vertical slice scans a narrow block set:
+The scanner now distinguishes **leaf/line blocks** from **structural container metadata**:
+
+- `Block` remains a leaf-oriented projection unit. Most non-code leaves are still line-like rather than complete CommonMark block AST nodes; this is intentional in the current slice because canonical newline bytes and per-line marker ownership must round-trip exactly.
+- `ContainerBlock` records structural unordered-list and blockquote nesting as zero-based depth plus canonical byte/line extents. It is metadata for ownership and future selection/editing commands, not a replacement leaf payload.
+- nested unordered lists are recognized by two-space indentation steps (`-`, `  -`, `    -` in the supported subset), while nested quotes are recognized by repeated `>` prefixes (`>`, `> >`). Mixed list-inside-quote and quote-inside-list parsing remains backlog.
+- list and quote marker/prefix bytes are projected as visible `BlockMarker` spans. Content starts after those markers, so ordinary caret placement at content boundaries does not implicitly own or delete a structural marker.
+
+The implemented block set is:
 
 - paragraph lines;
 - ATX headings;
-- unordered list items;
-- quote lines;
+- unordered list item lines, including the supported nested indentation subset;
+- quote lines, including repeated-angle nested prefixes and simple lazy continuation;
 - fenced code blocks;
 - indented code blocks, including blank-line continuation and whitespace-only blank continuation.
 
-Block scanning is ownership-aware. In particular, math-shaped lines inside fenced or established indented code are literal content lines, not display math. The scanner is line-oriented because Markdown block ownership is line-oriented and because canonical newline bytes must round-trip. CRLF is recognized structurally as a line ending while preserving exact `\r\n` bytes; lone carriage-return normalization is not yet specified.
+Block scanning is ownership-aware. In particular, math-shaped lines inside fenced or established indented code are literal content lines, not display math. CRLF is recognized structurally as a line ending while preserving exact `\r\n` bytes; lone carriage-return normalization is not yet specified.
 
-The scanner intentionally does not yet implement nested containers, tables, math blocks, YAML, reference definitions, or full CommonMark. Those behaviors remain specified by the Web reference implementation and should be ported only after the native editing spike validates the architecture.
+### Fenced code subset
+
+Opening fences allow zero to three leading spaces and at least three backticks or tildes. The opening indentation plus marker run is a visible `BlockMarker`; the info string is projected as ordinary visible metadata text and is not inline-formatted. A closing fence may use zero to three leading spaces, must use the same marker, must be at least as long as the opening run, and may contain only trailing spaces/tabs. Shorter closing runs or closing runs followed by non-whitespace text are literal content. If no closing fence appears before EOF, the fence consumes the remaining document. Whitespace-only lines inside fences remain literal and byte-exact.
+
+### ATX subset
+
+ATX headings allow zero to three leading spaces. One to six `#` characters form a heading when followed by whitespace or end-of-line, so empty headings are valid. Four or more leading spaces do not form a heading. A supported closing sequence is a trailing run of `#` preceded by whitespace and followed only by whitespace; the separating whitespace plus closing/trailing bytes are owned as a visible `BlockMarker`. This is a documented subset, not complete CommonMark edge handling.
 
 ## Inline tokenizer and projection
 
-Inline tokenization is separate from block scanning. The first slice recognizes plain text and non-nested strong spans using `**open**` / `**close**` delimiter bytes. It is not a full inline Markdown parser.
+Inline tokenization is separate from block scanning. The current slice recognizes non-nested strong spans using `**open**` / `**close**` and non-nested emphasis spans using `_open_` / `_close_`. Underscore delimiters bounded by ASCII alphanumeric characters on both sides are treated conservatively as literal text, so ordinary snake-case identifiers do not become emphasis. Nested emphasis/strong parsing, links, images, escapes, entities, and full delimiter-run semantics remain backlog.
 
-The projection is renderer-independent and, for the narrow implemented slice, source-covering: ordinary text, strong delimiter/content roles, block marker/prefix bytes, blank bytes, and line endings carry explicit canonical UTF-8 byte ranges plus projected visual UTF-8 ranges or hidden state. End offsets are exclusive. A strong delimiter can be idle-hidden and caret-expanded: the core projection marks delimiter syntax spans as hidden when idle, while a caret-dependent projection can expand them. The core also exposes canonical↔visual byte mapping and structural hidden-strong ownership expansion for deletion. Native renderers choose how to display or measure those spans; the core does not create DOM nodes, attributed strings, or platform text objects. The exact phase-14 contract and current affinity limitations are documented in `docs/native-projection-architecture.md`.
+The projection is renderer-independent and, for the implemented slice, source-covering: ordinary text, strong/emphasis delimiter/content roles, block marker/prefix bytes, blank bytes, and line endings carry explicit canonical UTF-8 byte ranges plus projected visual UTF-8 ranges or hidden state. End offsets are exclusive. Strong and emphasis delimiters can be idle-hidden and caret-expanded. Full visible-content selection expands canonical deletion ownership to both hidden delimiters; partial visible selection clamps inside content; selections crossing from outside into or out of hidden content are rejected with `HiddenSyntaxOwnership`. The same ownership rule is shared by strong and emphasis. Native renderers choose how to display or measure those spans; the core does not create DOM nodes, attributed strings, or platform text objects. The exact phase-14 contract and current affinity limitations are documented in `docs/native-projection-architecture.md`.
 
 ## Edit commands and undo
 

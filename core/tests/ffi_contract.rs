@@ -361,3 +361,33 @@ fn ffi_projected_text_and_offset_mapping_cover_hidden_syntax() {
         typora_core_document_free(document);
     }
 }
+
+#[test]
+fn ffi_projection_role_codes_include_stable_emphasis_values() {
+    unsafe {
+        let source = "a _em_";
+        let document = typora_core_document_new(source.as_ptr(), source.len());
+        assert!(!document.is_null());
+        let span_count = typora_core_document_projection_span_count(document, -1);
+        let mut spans = [CoreSyntaxSpan {
+            canonical_start: 0,
+            canonical_end: 0,
+            visual_start: 0,
+            visual_end: 0,
+            role: 0,
+            visibility: 0,
+            block_index: 0,
+        }; 32];
+        assert_eq!(
+            typora_core_document_projection_write(document, -1, spans.as_mut_ptr(), spans.len()),
+            span_count as i32
+        );
+        let roles: Vec<i32> = spans[..span_count]
+            .iter()
+            .filter(|span| (7..=9).contains(&span.role))
+            .map(|span| span.role)
+            .collect();
+        assert_eq!(roles, vec![7, 8, 9]);
+        typora_core_document_free(document);
+    }
+}

@@ -173,6 +173,10 @@ fn projection_spans_cover_canonical_source_exactly() {
         "indented-code-whitespace-blank.md",
         "math-shaped-fenced-code.md",
         "crlf-roundtrip.md",
+        "nested-list-quote.md",
+        "fenced-code-edges.md",
+        "atx-edges.md",
+        "inline-emphasis.md",
     ] {
         let document = assert_roundtrip(name);
         let projection = project_document(&document);
@@ -317,7 +321,7 @@ fn insert_delete_replace_spec_cases_and_inverse_undo() {
         assert_eq!(document.source(), source, "inverse undo failed: {line}");
         executed += 1;
     }
-    assert_eq!(executed, 4);
+    assert_eq!(executed, 8);
 }
 
 #[test]
@@ -326,4 +330,205 @@ fn utf8_boundary_is_enforced() {
     let error = apply_edit(&mut document, &Edit::insert(1, "x")).unwrap_err();
     assert!(error.to_string().contains("UTF-8 boundary"));
     assert_eq!(document.source(), "你好");
+}
+
+#[test]
+fn nested_list_and_quote_have_structural_depth_and_container_extents() {
+    let document = assert_roundtrip("nested-list-quote.md");
+    let leaf_depths: Vec<(BlockKind, usize)> = document
+        .blocks()
+        .iter()
+        .map(|block| (block.kind.clone(), block.depth))
+        .collect();
+    assert_eq!(
+        leaf_depths,
+        vec![
+            (BlockKind::UnorderedListItem, 0),
+            (BlockKind::UnorderedListItem, 1),
+            (BlockKind::UnorderedListItem, 2),
+            (BlockKind::Quote, 0),
+            (BlockKind::Quote, 1),
+            (BlockKind::Quote, 1),
+        ]
+    );
+    assert!(document.containers().iter().any(|container| {
+        container.kind == typora_core::ContainerKind::UnorderedList
+            && container.depth == 1
+            && container.line_start == 1
+            && container.line_end == 2
+    }));
+    assert!(document.containers().iter().any(|container| {
+        container.kind == typora_core::ContainerKind::Quote
+            && container.depth == 1
+            && container.line_start == 5
+            && container.line_end == 6
+    }));
+}
+
+#[test]
+fn nested_list_marker_after_blank_is_not_swallowed_by_indented_code() {
+    let document = parse_document("- parent\n\n  - child\n");
+    assert_eq!(document.blocks().len(), 2);
+    assert_eq!(document.blocks()[1].kind, BlockKind::UnorderedListItem);
+    assert_eq!(document.blocks()[1].depth, 1);
+}
+
+#[test]
+fn nested_list_quote_markers_are_visible_and_inline_projection_still_applies() {
+    let document = assert_roundtrip("nested-list-quote.md");
+    let projection = project_document(&document);
+    assert!(projection.visual_text.contains("  - child bold"));
+    assert!(projection.visual_text.contains("    - grandchild em"));
+    assert!(projection.visual_text.contains("> > nested quote"));
+    assert!(projection.spans.iter().any(|span| {
+        span.role == ProjectionRole::BlockMarker
+            && &document.source()[span.canonical_start..span.canonical_end] == "  - "
+    }));
+    assert!(projection.spans.iter().any(|span| {
+        span.role == ProjectionRole::EmphasisContent
+            && &document.source()[span.canonical_start..span.canonical_end] == "em"
+    }));
+    assert!(projection.spans.iter().any(|span| {
+        span.role == ProjectionRole::StrongContent
+            && &document.source()[span.canonical_start..span.canonical_end] == "quote"
+    }));
+}
+
+#[test]
+fn fenced_code_closing_length_info_and_eof_are_explicit() {
+    let document = assert_roundtrip("fenced-code-edges.md");
+    assert_eq!(document.blocks().len(), 2);
+    assert_eq!(
+        document.blocks()[0].kind,
+        BlockKind::FencedCode { marker: '`' }
+    );
+    assert_eq!(document.blocks()[0].line_end, 3);
+    assert_eq!(
+        document.blocks()[1].kind,
+        BlockKind::FencedCode { marker: '~' }
+    );
+    assert_eq!(document.blocks()[1].line_end, 5);
+
+    let projection = project_document(&document);
+    let markers: Vec<&str> = projection
+        .spans
+        .iter()
+        .filter(|span| span.role == ProjectionRole::BlockMarker)
+        .map(|span| &document.source()[span.canonical_start..span.canonical_end])
+        .collect();
+    assert!(markers.contains(&"```"));
+    assert!(markers.contains(&"````"));
+    assert!(markers.contains(&"~~~"));
+    assert!(projection.visual_text.contains("rust info"));
+    assert!(projection.visual_text.contains("   \n"));
+    assert!(!projection.spans.iter().any(|span| matches!(
+        span.role,
+        ProjectionRole::StrongOpen | ProjectionRole::StrongContent | ProjectionRole::StrongClose
+    )));
+}
+
+#[test]
+fn atx_edge_subset_covers_empty_spaced_closing_and_four_space_rejection() {
+    let document = assert_roundtrip("atx-edges.md");
+    let kinds: Vec<BlockKind> = document
+        .blocks()
+        .iter()
+        .map(|block| block.kind.clone())
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![
+            BlockKind::AtxHeading { level: 1 },
+            BlockKind::AtxHeading { level: 2 },
+            BlockKind::AtxHeading { level: 3 },
+            BlockKind::AtxHeading { level: 2 },
+            BlockKind::Paragraph,
+        ]
+    );
+    let projection = project_document(&document);
+    let closing_line_marker = projection.spans.iter().any(|span| {
+        span.role == ProjectionRole::BlockMarker
+            && &document.source()[span.canonical_start..span.canonical_end] == " ##"
+    });
+    assert!(
+        closing_line_marker,
+        "closing sequence plus separating space is owned as marker"
+    );
+}
+
+#[test]
+fn emphasis_projection_is_idle_hidden_caret_expanded_and_snake_case_is_literal() {
+    let document = assert_roundtrip("inline-emphasis.md");
+    let idle = project_document(&document);
+    assert!(idle.visual_text.contains("before em after"));
+    assert!(idle.visual_text.contains("snake_case_name"));
+    let emphasis: Vec<_> = idle
+        .spans
+        .iter()
+        .filter(|span| {
+            matches!(
+                span.role,
+                ProjectionRole::EmphasisOpen
+                    | ProjectionRole::EmphasisContent
+                    | ProjectionRole::EmphasisClose
+            )
+        })
+        .collect();
+    assert_eq!(
+        emphasis.len(),
+        9,
+        "three emphasis constructs, none in snake_case"
+    );
+    assert!(emphasis.iter().any(|span| {
+        span.role == ProjectionRole::EmphasisOpen
+            && span.visibility == ProjectionVisibility::HiddenWhenIdle
+    }));
+
+    let em_canonical = document.source().find("_em_").unwrap() + 2;
+    let expanded = project_document_at_caret(&document, em_canonical);
+    assert!(expanded.visual_text.contains("before _em_ after"));
+}
+
+#[test]
+fn emphasis_hidden_ownership_matches_strong_deletion_rules() {
+    let document = parse_document("hello _em_ after");
+    let idle = project_document(&document);
+    assert_eq!(idle.visual_text, "hello em after");
+    let full = typora_core::canonical_range_for_visual_range(&idle, 6, 8).unwrap();
+    assert_eq!(full, (6, 10));
+    let partial = typora_core::canonical_range_for_visual_range(&idle, 7, 8).unwrap();
+    assert_eq!(partial, (8, 9));
+    assert_eq!(
+        typora_core::canonical_range_for_visual_range(&idle, 5, 7),
+        Err(typora_core::ProjectionMapError::HiddenSyntaxOwnership)
+    );
+}
+
+#[test]
+fn shorter_or_dirty_closing_fence_does_not_close_open_fence() {
+    let source = "```\nalpha\n``\n``` trailing\nbeta";
+    let document = parse_document(source);
+    assert_eq!(document.blocks().len(), 1);
+    assert_eq!(document.blocks()[0].line_end, 4);
+    let projection = project_document(&document);
+    assert!(projection.visual_text.contains("``\n``` trailing"));
+}
+
+#[test]
+fn realistic_block_boundary_and_marker_edits_rescan_without_losing_inverse() {
+    let mut document = parse_document("- one\n- two\n");
+    let newline = document.source().find('\n').unwrap();
+    let transaction =
+        apply_edit(&mut document, &Edit::replace(newline - 1, newline + 2, "X")).unwrap();
+    assert_eq!(document.source(), "- onX two\n");
+    apply_edit(&mut document, &transaction.inverse).unwrap();
+    assert_eq!(document.source(), "- one\n- two\n");
+
+    let mut marker_document = parse_document("  - nested\n");
+    let transaction = apply_edit(&mut marker_document, &Edit::delete(0, 2)).unwrap();
+    assert_eq!(marker_document.source(), "- nested\n");
+    assert_eq!(marker_document.blocks()[0].depth, 0);
+    apply_edit(&mut marker_document, &transaction.inverse).unwrap();
+    assert_eq!(marker_document.source(), "  - nested\n");
+    assert_eq!(marker_document.blocks()[0].depth, 1);
 }

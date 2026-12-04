@@ -10,9 +10,32 @@ pub enum BlockKind {
     IndentedCode,
 }
 
+/// Structural container kinds tracked separately from leaf/line-like blocks.
+/// Containers describe ownership/extent; blocks describe the leaf payload lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContainerKind {
+    UnorderedList,
+    Quote,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContainerBlock {
+    pub kind: ContainerKind,
+    /// Zero-based nesting depth within this container family.
+    pub depth: usize,
+    /// Inclusive canonical UTF-8 byte offset.
+    pub start: usize,
+    /// Exclusive canonical UTF-8 byte offset.
+    pub end: usize,
+    pub line_start: usize,
+    pub line_end: usize,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block {
     pub kind: BlockKind,
+    /// Zero-based structural depth for list/quote leaves; zero for other blocks.
+    pub depth: usize,
     /// Inclusive canonical UTF-8 byte offset.
     pub start: usize,
     /// Exclusive canonical UTF-8 byte offset.
@@ -27,6 +50,8 @@ pub struct Block {
 pub struct Document {
     source: String,
     blocks: Vec<Block>,
+    containers: Vec<ContainerBlock>,
+    scan_lines: Vec<ScanLine>,
 }
 
 impl Document {
@@ -36,6 +61,10 @@ impl Document {
 
     pub fn blocks(&self) -> &[Block] {
         &self.blocks
+    }
+
+    pub fn containers(&self) -> &[ContainerBlock] {
+        &self.containers
     }
 }
 
@@ -89,57 +118,302 @@ fn is_indented_code_text(text: &str) -> bool {
     (text.starts_with("    ") || text.starts_with('\t')) && !text.trim().is_empty()
 }
 
-fn fence_marker(text: &str) -> Option<char> {
-    let leading_spaces = text.bytes().take_while(|byte| *byte == b' ').count();
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ScanLine {
+    /// Sorted, non-overlapping absolute canonical byte ranges owned as visible block markers.
+    marker_ranges: Vec<(usize, usize)>,
+    block_index: Option<usize>,
+    inline_code: bool,
+}
+
+impl ScanLine {
+    fn empty() -> Self {
+        Self {
+            marker_ranges: Vec::new(),
+            block_index: None,
+            inline_code: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FenceOpen {
+    marker: char,
+    marker_len: usize,
+    prefix_len: usize,
+}
+
+fn fence_open(text: &str) -> Option<FenceOpen> {
+    let bytes = text.as_bytes();
+    let leading_spaces = bytes.iter().take_while(|byte| **byte == b' ').count();
+    if leading_spaces > 3 || leading_spaces >= bytes.len() {
+        return None;
+    }
+    let marker = match bytes[leading_spaces] {
+        b'`' => '`',
+        b'~' => '~',
+        _ => return None,
+    };
+    let mut marker_len = 0;
+    while bytes.get(leading_spaces + marker_len) == Some(&(marker as u8)) {
+        marker_len += 1;
+    }
+    if marker_len < 3 {
+        return None;
+    }
+    let info = &text[leading_spaces + marker_len..];
+    if marker == '`' && info.contains('`') {
+        return None;
+    }
+    Some(FenceOpen {
+        marker,
+        marker_len,
+        prefix_len: leading_spaces + marker_len,
+    })
+}
+
+fn fence_close(text: &str, marker: char, required_len: usize) -> bool {
+    let bytes = text.as_bytes();
+    let leading_spaces = bytes.iter().take_while(|byte| **byte == b' ').count();
+    if leading_spaces > 3 {
+        return false;
+    }
+    let mut marker_len = 0;
+    while bytes.get(leading_spaces + marker_len) == Some(&(marker as u8)) {
+        marker_len += 1;
+    }
+    marker_len >= required_len
+        && bytes[leading_spaces + marker_len..]
+            .iter()
+            .all(|byte| *byte == b' ' || *byte == b'\t')
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct AtxParts {
+    level: usize,
+    open_len: usize,
+    closing_start: Option<usize>,
+}
+
+fn atx_heading_parts(text: &str) -> Option<AtxParts> {
+    let bytes = text.as_bytes();
+    let leading_spaces = bytes.iter().take_while(|byte| **byte == b' ').count();
     if leading_spaces > 3 {
         return None;
     }
-    let trimmed = text.trim_start();
-    if trimmed.starts_with("```") {
-        Some('`')
-    } else if trimmed.starts_with("~~~") {
-        Some('~')
+    let mut level = 0;
+    while bytes.get(leading_spaces + level) == Some(&b'#') {
+        level += 1;
+    }
+    if !(1..=6).contains(&level) {
+        return None;
+    }
+    let after_hashes = leading_spaces + level;
+    let has_separator = bytes
+        .get(after_hashes)
+        .map(|byte| *byte == b' ' || *byte == b'\t')
+        .unwrap_or(false);
+    if after_hashes < bytes.len() && !has_separator {
+        return None;
+    }
+    let open_len = after_hashes + usize::from(has_separator);
+
+    let mut trailing_ws = 0;
+    while trailing_ws < bytes.len() && matches!(bytes[bytes.len() - 1 - trailing_ws], b' ' | b'\t')
+    {
+        trailing_ws += 1;
+    }
+    let body_end = bytes.len() - trailing_ws;
+    let mut closing_hashes = 0;
+    while closing_hashes < body_end && bytes[body_end - 1 - closing_hashes] == b'#' {
+        closing_hashes += 1;
+    }
+    let closing_start = if closing_hashes > 0 {
+        let hash_start = body_end - closing_hashes;
+        if hash_start > open_len && matches!(bytes[hash_start - 1], b' ' | b'\t') {
+            Some(hash_start - 1)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    Some(AtxParts {
+        level,
+        open_len,
+        closing_start,
+    })
+}
+
+fn list_marker(text: &str) -> Option<(usize, usize)> {
+    let bytes = text.as_bytes();
+    let spaces = bytes.iter().take_while(|byte| **byte == b' ').count();
+    if spaces >= bytes.len() {
+        return None;
+    }
+    if !matches!(bytes[spaces], b'-' | b'+' | b'*') {
+        return None;
+    }
+    if !matches!(bytes.get(spaces + 1), Some(b' ' | b'\t')) {
+        return None;
+    }
+    Some((spaces / 2, spaces + 2))
+}
+
+type QuotePrefix = (usize, Vec<(usize, usize)>, usize);
+
+fn quote_prefix(text: &str) -> Option<QuotePrefix> {
+    let bytes = text.as_bytes();
+    let mut pos = bytes.iter().take_while(|byte| **byte == b' ').count();
+    if pos > 3 {
+        return None;
+    }
+    let mut ranges = Vec::new();
+    while bytes.get(pos) == Some(&b'>') {
+        let start = pos;
+        pos += 1;
+        if matches!(bytes.get(pos), Some(b' ' | b'\t')) {
+            pos += 1;
+        }
+        ranges.push((start, pos));
+    }
+    if ranges.is_empty() {
+        None
+    } else if let Some(first) = ranges.first_mut() {
+        first.0 = 0;
+        Some((ranges.len() - 1, ranges, pos))
     } else {
         None
     }
 }
 
-fn scan_blocks(source: &str) -> Vec<Block> {
+fn container_chain(kind: ContainerKind, depth: usize) -> Vec<(ContainerKind, usize)> {
+    (0..=depth).map(|level| (kind, level)).collect()
+}
+
+fn update_containers(
+    active: &mut Vec<ContainerBlock>,
+    finished: &mut Vec<ContainerBlock>,
+    desired: &[(ContainerKind, usize)],
+    line: Line,
+    line_index: usize,
+) {
+    let mut common = 0;
+    while common < active.len()
+        && common < desired.len()
+        && active[common].kind == desired[common].0
+        && active[common].depth == desired[common].1
+    {
+        common += 1;
+    }
+    while active.len() > common {
+        finished.push(active.pop().expect("active container"));
+    }
+    for (kind, depth) in desired.iter().skip(common) {
+        active.push(ContainerBlock {
+            kind: *kind,
+            depth: *depth,
+            start: line.start,
+            end: line.end,
+            line_start: line_index,
+            line_end: line_index,
+        });
+    }
+    for container in active.iter_mut() {
+        container.end = line.end;
+        container.line_end = line_index;
+    }
+}
+
+fn finish_containers(active: &mut Vec<ContainerBlock>, finished: &mut Vec<ContainerBlock>) {
+    while let Some(container) = active.pop() {
+        finished.push(container);
+    }
+}
+
+struct ScanOutput {
+    blocks: Vec<Block>,
+    containers: Vec<ContainerBlock>,
+    scan_lines: Vec<ScanLine>,
+}
+
+fn scan_document(source: &str) -> ScanOutput {
     let source_lines = lines(source);
+    let mut scan_lines = vec![ScanLine::empty(); source_lines.len()];
     let mut blocks = Vec::new();
+    let mut containers = Vec::new();
+    let mut active_containers = Vec::new();
     let mut index = 0;
+    let mut previous_list_depth = None;
+    let mut previous_quote_depth = None;
 
     while index < source_lines.len() {
         let line = source_lines[index];
         let text = line.text(source);
         if is_blank(text) {
+            update_containers(&mut active_containers, &mut containers, &[], line, index);
+            previous_quote_depth = None;
             index += 1;
             continue;
         }
 
-        if let Some(marker) = fence_marker(text) {
+        if let Some(open) = fence_open(text) {
             let start_line = index;
             let mut end_line = index;
+            let mut closed = false;
             index += 1;
             while index < source_lines.len() {
                 end_line = index;
-                let closes = fence_marker(source_lines[index].text(source)) == Some(marker);
-                index += 1;
-                if closes {
+                if fence_close(
+                    source_lines[index].text(source),
+                    open.marker,
+                    open.marker_len,
+                ) {
+                    closed = true;
+                    index += 1;
                     break;
                 }
+                index += 1;
+            }
+            let block_index = blocks.len();
+            for line_index in start_line..=end_line {
+                scan_lines[line_index].block_index = Some(block_index);
+                scan_lines[line_index].inline_code = true;
+                update_containers(
+                    &mut active_containers,
+                    &mut containers,
+                    &[],
+                    source_lines[line_index],
+                    line_index,
+                );
+            }
+            scan_lines[start_line]
+                .marker_ranges
+                .push((line.start, line.start + open.prefix_len));
+            if closed {
+                let closing = source_lines[end_line];
+                scan_lines[end_line]
+                    .marker_ranges
+                    .push((closing.start, closing.content_end));
             }
             blocks.push(Block {
-                kind: BlockKind::FencedCode { marker },
+                kind: BlockKind::FencedCode {
+                    marker: open.marker,
+                },
+                depth: 0,
                 start: line.start,
                 end: source_lines[end_line].end,
                 line_start: start_line,
                 line_end: end_line,
             });
+            previous_list_depth = None;
+            previous_quote_depth = None;
             continue;
         }
 
         let starts_indented_code = is_indented_code_text(text)
+            && list_marker(text).is_none()
             && (index == 0 || is_blank(source_lines[index - 1].text(source)));
         if starts_indented_code {
             let start_line = index;
@@ -171,27 +445,104 @@ fn scan_blocks(source: &str) -> Vec<Block> {
                     break;
                 }
             }
+            let block_index = blocks.len();
+            for line_index in start_line..=end_line {
+                scan_lines[line_index].block_index = Some(block_index);
+                scan_lines[line_index].inline_code = true;
+                let scanned = source_lines[line_index];
+                let scanned_text = scanned.text(source);
+                let indent = if scanned_text.starts_with("    ") {
+                    4
+                } else if scanned_text.starts_with('\t') {
+                    1
+                } else {
+                    0
+                };
+                if indent > 0 {
+                    scan_lines[line_index]
+                        .marker_ranges
+                        .push((scanned.start, scanned.start + indent));
+                }
+                update_containers(
+                    &mut active_containers,
+                    &mut containers,
+                    &[],
+                    scanned,
+                    line_index,
+                );
+            }
             blocks.push(Block {
                 kind: BlockKind::IndentedCode,
+                depth: 0,
                 start: line.start,
                 end: source_lines[end_line].end,
                 line_start: start_line,
                 line_end: end_line,
             });
+            previous_list_depth = None;
+            previous_quote_depth = None;
             continue;
         }
 
-        let kind = if let Some(heading) = atx_heading_level(text) {
-            BlockKind::AtxHeading { level: heading }
-        } else if unordered_list_item(text) {
-            BlockKind::UnorderedListItem
-        } else if text.trim_start().starts_with('>') {
-            BlockKind::Quote
-        } else {
-            BlockKind::Paragraph
-        };
+        let mut kind = BlockKind::Paragraph;
+        let mut depth = 0;
+        let mut desired_containers = Vec::new();
+        let mut marker_ranges = Vec::new();
+
+        if let Some(parts) = atx_heading_parts(text) {
+            kind = BlockKind::AtxHeading { level: parts.level };
+            marker_ranges.push((line.start, line.start + parts.open_len));
+            if let Some(closing_start) = parts.closing_start {
+                marker_ranges.push((line.start + closing_start, line.content_end));
+            }
+        } else if let Some((list_depth, prefix_len)) = list_marker(text) {
+            kind = BlockKind::UnorderedListItem;
+            depth = list_depth;
+            desired_containers = container_chain(ContainerKind::UnorderedList, list_depth);
+            marker_ranges.push((line.start, line.start + prefix_len));
+            previous_list_depth = Some(list_depth);
+            previous_quote_depth = None;
+        } else if let Some((quote_depth, ranges, _content_start)) = quote_prefix(text) {
+            kind = BlockKind::Quote;
+            depth = quote_depth;
+            desired_containers = container_chain(ContainerKind::Quote, quote_depth);
+            for (start, end) in ranges {
+                marker_ranges.push((line.start + start, line.start + end));
+            }
+            previous_quote_depth = Some(quote_depth);
+            previous_list_depth = None;
+        } else if let Some(quote_depth) = previous_quote_depth {
+            kind = BlockKind::Quote;
+            depth = quote_depth;
+            desired_containers = container_chain(ContainerKind::Quote, quote_depth);
+        } else if let Some(list_depth) = previous_list_depth {
+            let spaces = text.bytes().take_while(|byte| *byte == b' ').count();
+            let required = (list_depth + 1) * 2;
+            if spaces >= required {
+                kind = BlockKind::UnorderedListItem;
+                depth = list_depth;
+                desired_containers = container_chain(ContainerKind::UnorderedList, list_depth);
+                marker_ranges.push((line.start, line.start + required));
+            }
+        }
+
+        if matches!(kind, BlockKind::Paragraph) {
+            previous_list_depth = None;
+            previous_quote_depth = None;
+        }
+        update_containers(
+            &mut active_containers,
+            &mut containers,
+            &desired_containers,
+            line,
+            index,
+        );
+        let block_index = blocks.len();
+        scan_lines[index].block_index = Some(block_index);
+        scan_lines[index].marker_ranges = marker_ranges;
         blocks.push(Block {
             kind,
+            depth,
             start: line.start,
             end: line.end,
             line_start: index,
@@ -199,40 +550,22 @@ fn scan_blocks(source: &str) -> Vec<Block> {
         });
         index += 1;
     }
+    finish_containers(&mut active_containers, &mut containers);
 
-    blocks
-}
-
-fn atx_heading_level(text: &str) -> Option<usize> {
-    let bytes = text.as_bytes();
-    let mut level = 0;
-    while level < bytes.len() && bytes[level] == b'#' {
-        level += 1;
+    ScanOutput {
+        blocks,
+        containers,
+        scan_lines,
     }
-    if (1..=6).contains(&level)
-        && bytes
-            .get(level)
-            .map(|byte| *byte == b' ' || *byte == b'\t')
-            .unwrap_or(false)
-    {
-        Some(level)
-    } else {
-        None
-    }
-}
-
-fn unordered_list_item(text: &str) -> bool {
-    let trimmed = text.trim_start();
-    let bytes = trimmed.as_bytes();
-    bytes.len() >= 2
-        && matches!(bytes[0], b'-' | b'+' | b'*')
-        && (bytes[1] == b' ' || bytes[1] == b'\t')
 }
 
 pub fn parse_document(source: &str) -> Document {
+    let scanned = scan_document(source);
     Document {
         source: source.to_string(),
-        blocks: scan_blocks(source),
+        blocks: scanned.blocks,
+        containers: scanned.containers,
+        scan_lines: scanned.scan_lines,
     }
 }
 
@@ -352,6 +685,9 @@ pub enum ProjectionRole {
     BlockMarker,
     Blank,
     LineEnding,
+    EmphasisOpen,
+    EmphasisContent,
+    EmphasisClose,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -381,15 +717,23 @@ pub struct Projection {
     pub visual_text: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InlineFamily {
+    Strong,
+    Emphasis,
+}
+
 #[derive(Clone, Copy, Debug)]
-struct StrongSpan {
+struct InlineSpan {
+    family: InlineFamily,
     open_start: usize,
     content_start: usize,
     content_end: usize,
     close_end: usize,
+    open_len: usize,
 }
 
-fn strong_spans(text: &str, base: usize) -> Vec<StrongSpan> {
+fn strong_spans(text: &str, base: usize) -> Vec<InlineSpan> {
     let bytes = text.as_bytes();
     let mut spans = Vec::new();
     let mut index = 0;
@@ -410,11 +754,13 @@ fn strong_spans(text: &str, base: usize) -> Vec<StrongSpan> {
         }
         if let Some(close_start) = found {
             if close_start > content_start {
-                spans.push(StrongSpan {
+                spans.push(InlineSpan {
+                    family: InlineFamily::Strong,
                     open_start: base + index,
                     content_start: base + content_start,
                     content_end: base + close_start,
                     close_end: base + close_start + 2,
+                    open_len: 2,
                 });
             }
             index = close_start + 2;
@@ -425,104 +771,72 @@ fn strong_spans(text: &str, base: usize) -> Vec<StrongSpan> {
     spans
 }
 
-#[derive(Clone, Debug)]
-struct LineProjectionContext {
-    block_index: Option<usize>,
-    kind: Option<BlockKind>,
-    is_first_line: bool,
-    is_last_line: bool,
+fn ascii_alphanumeric(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric()
 }
 
-fn line_projection_contexts(document: &Document, line_count: usize) -> Vec<LineProjectionContext> {
-    let mut contexts = vec![
-        LineProjectionContext {
-            block_index: None,
-            kind: None,
-            is_first_line: false,
-            is_last_line: false,
-        };
-        line_count
-    ];
-    for (block_index, block) in document.blocks.iter().enumerate() {
-        for line_index in block.line_start..=block.line_end {
-            if let Some(context) = contexts.get_mut(line_index) {
-                context.block_index = Some(block_index);
-                context.kind = Some(block.kind.clone());
-                context.is_first_line = line_index == block.line_start;
-                context.is_last_line = line_index == block.line_end;
+fn emphasis_spans(text: &str, base: usize) -> Vec<InlineSpan> {
+    let bytes = text.as_bytes();
+    let mut spans = Vec::new();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] != b'_' {
+            index += 1;
+            continue;
+        }
+        let valid_open = index == 0 || !ascii_alphanumeric(bytes[index - 1]);
+        if !valid_open {
+            index += 1;
+            continue;
+        }
+        let content_start = index + 1;
+        let mut close = content_start;
+        let mut found = None;
+        while close < bytes.len() {
+            if bytes[close] == b'_' {
+                let valid_close = close + 1 == bytes.len() || !ascii_alphanumeric(bytes[close + 1]);
+                if valid_close {
+                    found = Some(close);
+                    break;
+                }
             }
+            close += 1;
+        }
+        if let Some(close_start) = found {
+            if close_start > content_start {
+                spans.push(InlineSpan {
+                    family: InlineFamily::Emphasis,
+                    open_start: base + index,
+                    content_start: base + content_start,
+                    content_end: base + close_start,
+                    close_end: base + close_start + 1,
+                    open_len: 1,
+                });
+            }
+            index = close_start + 1;
+        } else {
+            break;
         }
     }
-    contexts
+    spans
 }
 
-fn marker_prefix_len(source: &str, line: Line, context: &LineProjectionContext) -> usize {
-    let text = line.text(source);
-    match context.kind {
-        Some(BlockKind::AtxHeading { level }) => {
-            let mut end = level.min(text.len());
-            if text
-                .as_bytes()
-                .get(end)
-                .map(|byte| *byte == b' ' || *byte == b'\t')
-                .unwrap_or(false)
-            {
-                end += 1;
-            }
-            end
+fn inline_spans(text: &str, base: usize) -> Vec<InlineSpan> {
+    let mut spans = strong_spans(text, base);
+    spans.extend(emphasis_spans(text, base));
+    spans.sort_by_key(|span| span.open_start);
+    let mut result: Vec<InlineSpan> = Vec::new();
+    for span in spans {
+        if result
+            .last()
+            .map(|previous| span.open_start < previous.close_end)
+            .unwrap_or(false)
+        {
+            continue;
         }
-        Some(BlockKind::UnorderedListItem) => {
-            let bytes = text.as_bytes();
-            let mut end = bytes.iter().take_while(|byte| **byte == b' ').count();
-            if end < bytes.len() {
-                end += 1;
-                if bytes
-                    .get(end)
-                    .map(|byte| *byte == b' ' || *byte == b'\t')
-                    .unwrap_or(false)
-                {
-                    end += 1;
-                }
-            }
-            end.min(text.len())
-        }
-        Some(BlockKind::Quote) => {
-            let bytes = text.as_bytes();
-            let mut end = bytes.iter().take_while(|byte| **byte == b' ').count();
-            if bytes.get(end) == Some(&b'>') {
-                end += 1;
-                if bytes
-                    .get(end)
-                    .map(|byte| *byte == b' ' || *byte == b'\t')
-                    .unwrap_or(false)
-                {
-                    end += 1;
-                }
-            }
-            end.min(text.len())
-        }
-        Some(BlockKind::FencedCode { marker }) => {
-            if context.is_first_line
-                || (context.is_last_line
-                    && !context.is_first_line
-                    && fence_marker(text) == Some(marker))
-            {
-                text.len()
-            } else {
-                0
-            }
-        }
-        Some(BlockKind::IndentedCode) => {
-            if text.starts_with("    ") {
-                4
-            } else if text.starts_with('\t') {
-                1
-            } else {
-                0
-            }
-        }
-        _ => 0,
+        result.push(span);
     }
+    result
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -553,7 +867,22 @@ fn push_raw_span(
     }
 }
 
-fn push_text_with_strong_spans(
+fn inline_roles(span: InlineSpan) -> (ProjectionRole, ProjectionRole, ProjectionRole) {
+    match span.family {
+        InlineFamily::Strong => (
+            ProjectionRole::StrongOpen,
+            ProjectionRole::StrongContent,
+            ProjectionRole::StrongClose,
+        ),
+        InlineFamily::Emphasis => (
+            ProjectionRole::EmphasisOpen,
+            ProjectionRole::EmphasisContent,
+            ProjectionRole::EmphasisClose,
+        ),
+    }
+}
+
+fn push_text_with_inline_spans(
     spans: &mut Vec<RawProjectionSpan>,
     source: &str,
     start: usize,
@@ -562,48 +891,49 @@ fn push_text_with_strong_spans(
     caret: Option<usize>,
 ) {
     let mut cursor = start;
-    for strong in strong_spans(&source[start..end], start) {
+    for inline in inline_spans(&source[start..end], start) {
         let inside = caret
-            .map(|offset| offset >= strong.open_start && offset <= strong.close_end)
+            .map(|offset| offset >= inline.open_start && offset <= inline.close_end)
             .unwrap_or(false);
         let visibility = if inside {
             ProjectionVisibility::ExpandedAtCaret
         } else {
             ProjectionVisibility::HiddenWhenIdle
         };
+        let (open_role, content_role, close_role) = inline_roles(inline);
         push_raw_span(
             spans,
             cursor,
-            strong.open_start,
+            inline.open_start,
             ProjectionRole::Text,
             ProjectionVisibility::Visible,
             block_index,
         );
         push_raw_span(
             spans,
-            strong.open_start,
-            strong.open_start + 2,
-            ProjectionRole::StrongOpen,
+            inline.open_start,
+            inline.open_start + inline.open_len,
+            open_role,
             visibility,
             block_index,
         );
         push_raw_span(
             spans,
-            strong.content_start,
-            strong.content_end,
-            ProjectionRole::StrongContent,
+            inline.content_start,
+            inline.content_end,
+            content_role,
             ProjectionVisibility::Visible,
             block_index,
         );
         push_raw_span(
             spans,
-            strong.content_end,
-            strong.close_end,
-            ProjectionRole::StrongClose,
+            inline.content_end,
+            inline.close_end,
+            close_role,
             visibility,
             block_index,
         );
-        cursor = strong.close_end;
+        cursor = inline.close_end;
     }
     push_raw_span(
         spans,
@@ -617,22 +947,21 @@ fn push_text_with_strong_spans(
 
 fn raw_source_covering_spans(document: &Document, caret: Option<usize>) -> Vec<RawProjectionSpan> {
     let source_lines = lines(&document.source);
-    let contexts = line_projection_contexts(document, source_lines.len());
     let mut spans = Vec::new();
 
     for (line_index, line) in source_lines.iter().copied().enumerate() {
-        let context = &contexts[line_index];
-        let block_index = context.block_index.unwrap_or(usize::MAX);
+        let scan = document
+            .scan_lines
+            .get(line_index)
+            .cloned()
+            .unwrap_or_else(ScanLine::empty);
+        let block_index = scan.block_index.unwrap_or(usize::MAX);
         let text = line.text(&document.source);
         let content_start = line.start;
         let content_end = line.content_end;
         let blank = is_blank(text);
-        let inline_code = matches!(
-            context.kind,
-            Some(BlockKind::FencedCode { .. }) | Some(BlockKind::IndentedCode)
-        );
 
-        if blank && context.block_index.is_none() {
+        if blank && scan.block_index.is_none() {
             push_raw_span(
                 &mut spans,
                 content_start,
@@ -642,31 +971,55 @@ fn raw_source_covering_spans(document: &Document, caret: Option<usize>) -> Vec<R
                 block_index,
             );
         } else {
-            let prefix_len =
-                marker_prefix_len(&document.source, line, context).min(content_end - content_start);
-            let prefix_end = content_start + prefix_len;
-            push_raw_span(
-                &mut spans,
-                content_start,
-                prefix_end,
-                ProjectionRole::BlockMarker,
-                ProjectionVisibility::Visible,
-                block_index,
-            );
-            if inline_code {
+            let mut cursor = content_start;
+            let mut markers = scan.marker_ranges;
+            markers.sort_by_key(|range| range.0);
+            for (marker_start, marker_end) in markers {
+                let marker_start = marker_start.max(cursor).min(content_end);
+                let marker_end = marker_end.max(marker_start).min(content_end);
+                if scan.inline_code {
+                    push_raw_span(
+                        &mut spans,
+                        cursor,
+                        marker_start,
+                        ProjectionRole::Text,
+                        ProjectionVisibility::Visible,
+                        block_index,
+                    );
+                } else {
+                    push_text_with_inline_spans(
+                        &mut spans,
+                        &document.source,
+                        cursor,
+                        marker_start,
+                        block_index,
+                        caret,
+                    );
+                }
                 push_raw_span(
                     &mut spans,
-                    prefix_end,
+                    marker_start,
+                    marker_end,
+                    ProjectionRole::BlockMarker,
+                    ProjectionVisibility::Visible,
+                    block_index,
+                );
+                cursor = marker_end;
+            }
+            if scan.inline_code {
+                push_raw_span(
+                    &mut spans,
+                    cursor,
                     content_end,
                     ProjectionRole::Text,
                     ProjectionVisibility::Visible,
                     block_index,
                 );
             } else {
-                push_text_with_strong_spans(
+                push_text_with_inline_spans(
                     &mut spans,
                     &document.source,
-                    prefix_end,
+                    cursor,
                     content_end,
                     block_index,
                     caret,
@@ -809,9 +1162,13 @@ pub fn canonical_range_for_visual_range(
         let open = &projection.spans[index];
         let content = &projection.spans[index + 1];
         let close = &projection.spans[index + 2];
-        let hidden_strong = open.role == ProjectionRole::StrongOpen
+        let hidden_inline_delimiters = (open.role == ProjectionRole::StrongOpen
             && content.role == ProjectionRole::StrongContent
-            && close.role == ProjectionRole::StrongClose
+            && close.role == ProjectionRole::StrongClose)
+            || (open.role == ProjectionRole::EmphasisOpen
+                && content.role == ProjectionRole::EmphasisContent
+                && close.role == ProjectionRole::EmphasisClose);
+        let hidden_strong = hidden_inline_delimiters
             && open.visibility == ProjectionVisibility::HiddenWhenIdle
             && close.visibility == ProjectionVisibility::HiddenWhenIdle;
         if hidden_strong {
@@ -856,7 +1213,8 @@ pub fn apply_command(document: &mut Document, edit: &Edit) -> Result<EditTransac
 //   is sufficient; count-query/write pairs avoid allocation-size guessing.
 // - Document handles are not thread-safe or reentrant; the caller must serialize access to each handle.
 // - Projection role codes are stable ABI values: 0 text, 1 strong-open, 2 strong-content, 3 strong-close,
-//   4 block-marker, 5 blank, 6 line-ending. Visibility codes: 0 visible, 1 hidden-when-idle, 2 expanded-at-caret.
+//   4 block-marker, 5 blank, 6 line-ending, 7 emphasis-open, 8 emphasis-content, 9 emphasis-close.
+//   Visibility codes: 0 visible, 1 hidden-when-idle, 2 expanded-at-caret.
 // - Serialization/edit functions return 1 on success or a nonpositive error. Projection write returns a
 //   nonnegative written count on success or a negative error. Error codes: 0 invalid arguments/null pointers;
 //   -1 invalid UTF-8 input; -2 invalid edit range; -3 non-boundary UTF-8 edit offset; -4 output capacity too small;
@@ -1086,6 +1444,9 @@ fn projection_role_code(role: ProjectionRole) -> i32 {
         ProjectionRole::BlockMarker => 4,
         ProjectionRole::Blank => 5,
         ProjectionRole::LineEnding => 6,
+        ProjectionRole::EmphasisOpen => 7,
+        ProjectionRole::EmphasisContent => 8,
+        ProjectionRole::EmphasisClose => 9,
     }
 }
 

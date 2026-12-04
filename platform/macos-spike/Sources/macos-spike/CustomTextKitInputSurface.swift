@@ -115,7 +115,11 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         for span in core.projectionSpans(caretUTF8Offset: caretUTF8) where span.visual_end > span.visual_start {
             guard let r = try? utf16Range(forUTF8Range: span.visual_start,end: span.visual_end,in: visual) else { continue }
             if span.role == 2 { storage.addAttributes([.font:NSFont.monospacedSystemFont(ofSize:13,weight:.bold)],range:r) }
-            if (span.role == 1 || span.role == 3) && span.visibility == 2 { storage.addAttributes([.foregroundColor:NSColor.systemOrange],range:r) }
+            if span.role == 8 {
+                let italic = NSFontManager.shared.convert(NSFont.systemFont(ofSize:13),toHaveTrait:.italicFontMask)
+                storage.addAttributes([.font:italic],range:r)
+            }
+            if (span.role == 1 || span.role == 3 || span.role == 7 || span.role == 9) && span.visibility == 2 { storage.addAttributes([.foregroundColor:NSColor.systemOrange],range:r) }
         }
         storage.endEditing()
         visualText = visual

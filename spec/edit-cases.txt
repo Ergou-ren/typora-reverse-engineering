@@ -3,3 +3,7 @@ insert|abc|1|1|X|aXbc
 delete|abc|1|2||ac
 replace|abc|1|2|X|aXc
 unicode-insert|你好吗|3|3|好|你好好吗
+marker-partial-delete|- item|0|1|| item
+marker-space-delete|- item|1|2||-item
+inline-open-partial|**bold**|0|1||*bold**
+inline-close-partial|**bold**|6|7||**bold*
