@@ -39,6 +39,14 @@ const cases = {
   cross_link_code_precedence: '`**[label](dest)**` and **[label](dest)**\n',
   cross_link_unicode_adjacent: '中文**[标签](dest)**中文\n',
   cross_link_destination_delimiters_opaque: '[label](**x**)\n',
+  softbreak_strong: '**a\nb**\n',
+  softbreak_link_label: '[a\nb](dest)\n',
+  softbreak_inline_code: '`a\nb`\n',
+  softbreak_unicode_strong: '中文**粗\n体**中文\n',
+  hardbreak_strong: '**a  \nb**\n',
+  softbreak_blank_boundary: '**a\n\nb**\n',
+  softbreak_multiple_lines: '**a\nb\nc**\n',
+
 
 };
 

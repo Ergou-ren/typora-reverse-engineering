@@ -1434,6 +1434,120 @@ fn unified_direct_link_delimiter_token_stream_matches_cross_boundary_oracle() {
 }
 
 #[test]
+fn document_level_softbreak_inline_constructs_and_inverse_matrix() {
+    let source = "**a\nb**";
+    let document = parse_document(source);
+    let projection = typora_core::project_document_explicit_shadow(&document, None);
+    assert_eq!(projection.visual_text, "a\nb");
+    assert_eq!(projection.inline_constructs.len(), 1);
+    let strong = &projection.inline_constructs[0];
+    assert_eq!(strong.family, typora_core::ResolvedInlineFamily::Strong);
+    assert_eq!((strong.open_start, strong.close_end), (0, 7));
+    assert_eq!((strong.content_start, strong.content_end), (2, 5));
+    assert!(projection.spans.iter().any(|span| {
+        span.role == ProjectionRole::LineEnding
+            && span.canonical_start == 3
+            && span.canonical_end == 4
+    }));
+    assert!(projection
+        .inline_constructs
+        .iter()
+        .all(|construct| construct.content_visual_end <= projection.visual_text.len()));
+    assert!(projection
+        .spans
+        .windows(2)
+        .all(|pair| pair[0].canonical_end == pair[1].canonical_start));
+    assert_eq!(projection.spans.first().unwrap().canonical_start, 0);
+    assert_eq!(projection.spans.last().unwrap().canonical_end, source.len());
+
+    let trailing = parse_document("**a\nb**\n");
+    let trailing_projection = typora_core::project_document_explicit_shadow(&trailing, None);
+    assert!(trailing_projection
+        .spans
+        .windows(2)
+        .all(|pair| pair[0].canonical_end == pair[1].canonical_start));
+    assert_eq!(
+        trailing_projection.spans.last().unwrap().canonical_end,
+        trailing.source().len()
+    );
+
+    let three_line = parse_document("**a\nb\nc**");
+    let three_projection = typora_core::project_document_explicit_shadow(&three_line, None);
+    assert_eq!(three_projection.visual_text, "a\nb\nc");
+    assert_eq!(three_projection.inline_constructs.len(), 1);
+    assert_eq!(
+        three_projection
+            .spans
+            .iter()
+            .filter(|span| span.role == ProjectionRole::LineEnding)
+            .count(),
+        2
+    );
+
+    let owned = typora_core::document_shadow_selection_ownership(
+        &projection,
+        strong.content_visual_start,
+        strong.content_visual_end,
+    )
+    .unwrap();
+    assert_eq!((owned.0, owned.1), (strong.open_start, strong.close_end));
+    let mut edited = parse_document(source);
+    let transaction = apply_edit(&mut edited, &Edit::delete(owned.0, owned.1)).unwrap();
+    assert_eq!(edited.source(), "");
+    apply_edit(&mut edited, &transaction.inverse).unwrap();
+    assert_eq!(edited.source(), source);
+}
+
+#[test]
+fn document_level_softbreak_link_code_unicode_and_boundaries() {
+    for (source, expected_visual, expected_families) in [
+        ("[a\nb](dest)", "a\nb", vec![]),
+        (
+            "`a\nb`",
+            "a\nb",
+            vec![typora_core::ResolvedInlineFamily::InlineCode],
+        ),
+        (
+            "中文**粗\n体**中文",
+            "中文粗\n体中文",
+            vec![typora_core::ResolvedInlineFamily::Strong],
+        ),
+        (
+            "**a  \nb**",
+            "a  \nb",
+            vec![typora_core::ResolvedInlineFamily::Strong],
+        ),
+        ("**a\n\nb**", "**a\n\nb**", vec![]),
+        ("> **a\n> b**", "> **a\n> b**", vec![]),
+    ] {
+        let document = parse_document(source);
+        let projection = typora_core::project_document_explicit_shadow(&document, None);
+        assert_eq!(
+            projection.visual_text, expected_visual,
+            "visual mismatch for {source:?}"
+        );
+        let families: Vec<_> = projection
+            .inline_constructs
+            .iter()
+            .map(|construct| construct.family)
+            .collect();
+        assert_eq!(
+            families, expected_families,
+            "construct mismatch for {source:?}"
+        );
+    }
+
+    let crlf = parse_document("**a\r\nb**");
+    let projection = typora_core::project_document_explicit_shadow(&crlf, None);
+    assert_eq!(projection.visual_text, "a\r\nb");
+    assert!(projection.spans.iter().any(|span| {
+        span.role == ProjectionRole::LineEnding
+            && span.canonical_start == 3
+            && span.canonical_end == 5
+    }));
+}
+
+#[test]
 fn document_level_unified_cross_link_sidecar_and_inverse_matrix() {
     let source = "x **[label](dest)** z";
     let document = parse_document(source);

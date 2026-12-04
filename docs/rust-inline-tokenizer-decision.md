@@ -386,3 +386,48 @@ The document-aware explicit shadow uses the unified projection for each scanner-
 4. nonzero sidecar records remain harness-only; production FFI activation is not connected;
 5. Swift does not consume nonzero sidecar metadata yet;
 6. reference links/images remain out of scope.
+
+## Phase 66 softbreak-aware inline segmentation shadow
+
+The explicit document shadow now has a narrow paragraph continuation contract. The scanner additively annotates root-level `Paragraph` lines that continue an immediately preceding root paragraph. This metadata does not change legacy scanning or production projection.
+
+### Paragraph inline-range contract
+
+- A contiguous root paragraph continuation group is presented to the unified inline resolver as one canonical byte range.
+- Interior softbreak bytes (`\n` or `\r\n`) are part of the inline input so delimiter flanking, inline-code matching, and link-label parsing can cross them.
+- The final line ending of the group is not included in inline input; it continues to be emitted by document projection as a `LineEnding` span.
+- Interior line-ending bytes are split back out as visible `LineEnding` roles after unified projection, so hidden delimiter ownership cannot swallow them.
+- Hardbreak trailing spaces remain ordinary visible inline content; only the newline bytes receive `LineEnding` ownership in this narrow projection model.
+- Blank lines and structural block starts terminate groups.
+- Container-marked continuation lines (quotes/lists) are not grouped in this slice because their marker bytes make the inline input non-contiguous; they remain line-local and therefore cross-line constructs inside containers stay literal. This is an explicit remaining activation blocker.
+- Grouped shadow spans currently use the group-start line's internal block index; this is shadow-only metadata and not production behavior.
+
+### Matrix/evidence
+
+`spec/inline-reference-oracle.txt` now includes micromark reference evidence for softbreak strong, link labels, inline code, Unicode CJK strong, hardbreak strong, and blank-line termination. `core/src/bin/inline_softbreak_report.rs` writes `evidence/inline-softbreak-report.md`; `experiments/check_inline_softbreak.sh` verifies reproducibility.
+
+Covered rows:
+
+- `**a\nb**` → strong across softbreak;
+- `[a\nb](dest)` → link label across softbreak;
+- `` `a\nb` `` → inline code across softbreak;
+- `中文**粗\n体**中文` → Unicode CJK strong across softbreak;
+- `**a  \nb**` → strong across hardbreak whitespace/newline;
+- `**a\r\nb**` → CRLF newline split as one `LineEnding` range;
+- `**a\nb\nc**` → one construct spanning multiple consecutive softbreaks;
+- `**a\n\nb**` → blank-line boundary, no cross-paragraph construct;
+- `> **a\n> b**` → container continuation remains line-local in this narrow slice.
+
+Document comparator now reports **48 exact / 19 differs**. The additional differences are reference-correct multiline missing-structure fixes: legacy line-local segmentation left delimiters/link/code syntax visible, while explicit shadow now hides the valid construct syntax and emits sidecar records. Blank-boundary and container rows remain exact because they intentionally do not cross.
+
+Ownership/inverse tests cover full visible content selection across a softbreak, canonical hidden delimiter expansion, global visual coordinates, CRLF line-ending roles, and byte-exact inverse restoration.
+
+### Remaining activation blockers after phase 66
+
+1. container paragraph continuation with non-contiguous marker bytes is not grouped;
+2. hardbreak semantics are ownership-level only; no distinct hardbreak rendering role exists yet;
+3. delimiter/link filtering is still narrow and not the full CommonMark delimiter-stack algorithm;
+4. escapes/entities remain unresolved;
+5. nonzero sidecar remains harness-only; production FFI activation is not connected;
+6. Swift does not consume nonzero sidecar metadata yet;
+7. reference links/images remain out of scope.

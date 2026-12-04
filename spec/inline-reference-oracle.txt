@@ -203,3 +203,35 @@
   paragraph
     link:url="**x**"
       text:"label"
+## softbreak_strong
+  paragraph
+    strong
+      text:"a\nb"
+## softbreak_link_label
+  paragraph
+    link:url="dest"
+      text:"a\nb"
+## softbreak_inline_code
+  paragraph
+    inlineCode:"a\nb"
+## softbreak_unicode_strong
+  paragraph
+    text:"中文"
+    strong
+      text:"粗\n体"
+    text:"中文"
+## hardbreak_strong
+  paragraph
+    strong
+      text:"a"
+      break
+      text:"b"
+## softbreak_blank_boundary
+  paragraph
+    text:"**a"
+  paragraph
+    text:"b**"
+## softbreak_multiple_lines
+  paragraph
+    strong
+      text:"a\nb\nc"

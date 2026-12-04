@@ -131,6 +131,7 @@ struct ScanLine {
     marker_ranges: Vec<(usize, usize)>,
     block_index: Option<usize>,
     inline_code: bool,
+    paragraph_continuation: bool,
 }
 
 impl ScanLine {
@@ -139,6 +140,7 @@ impl ScanLine {
             marker_ranges: Vec::new(),
             block_index: None,
             inline_code: false,
+            paragraph_continuation: false,
         }
     }
 }
@@ -675,6 +677,7 @@ fn scan_document(source: &str) -> ScanOutput {
     while index < source_lines.len() {
         let line = source_lines[index];
         let text = line.text(source);
+        let continued_root_paragraph = paragraph_open;
         if index == 0 && yaml_delimiter(text) {
             let start_line = index;
             let mut end_line = index;
@@ -1065,6 +1068,9 @@ fn scan_document(source: &str) -> ScanOutput {
         let block_index = blocks.len();
         scan_lines[index].block_index = Some(block_index);
         scan_lines[index].marker_ranges = marker_ranges;
+        scan_lines[index].paragraph_continuation = continued_root_paragraph
+            && matches!(kind, BlockKind::Paragraph)
+            && desired_containers.is_empty();
         blocks.push(Block {
             kind,
             depth,
@@ -2940,10 +2946,44 @@ fn push_explicit_delimited_inline_spans(
         });
     }
     for span in fragment.spans {
+        let global_start = start + span.canonical_start;
+        let global_end = start + span.canonical_end;
+        let mut cursor = global_start;
+        for index in global_start..global_end {
+            if source.as_bytes()[index] != b'\n' {
+                continue;
+            }
+            let newline_start = if index > global_start && source.as_bytes()[index - 1] == b'\r' {
+                index - 1
+            } else {
+                index
+            };
+            let newline_end = index + 1;
+            if newline_start < cursor {
+                continue;
+            }
+            push_raw_span(
+                spans,
+                cursor,
+                newline_start,
+                span.role,
+                span.visibility,
+                block_index,
+            );
+            push_raw_span(
+                spans,
+                newline_start,
+                newline_end,
+                ProjectionRole::LineEnding,
+                ProjectionVisibility::Visible,
+                block_index,
+            );
+            cursor = newline_end;
+        }
         push_raw_span(
             spans,
-            start + span.canonical_start,
-            start + span.canonical_end,
+            cursor,
+            global_end,
             span.role,
             span.visibility,
             block_index,
@@ -2997,6 +3037,63 @@ fn raw_source_covering_spans_mode(
         let content_start = line.start;
         let content_end = line.content_end;
         let blank = is_blank(text);
+        let root_paragraph = scan
+            .block_index
+            .and_then(|index| document.blocks.get(index))
+            .map(|block| matches!(block.kind, BlockKind::Paragraph) && block.depth == 0)
+            .unwrap_or(false);
+
+        if mode == DocumentInlineMode::ExplicitShadow && root_paragraph && !scan.inline_code {
+            if scan.paragraph_continuation {
+                let next_continues = document
+                    .scan_lines
+                    .get(line_index + 1)
+                    .map(|next_scan| next_scan.paragraph_continuation)
+                    .unwrap_or(false);
+                if !next_continues {
+                    push_raw_span(
+                        &mut spans,
+                        line.content_end,
+                        line.end,
+                        ProjectionRole::LineEnding,
+                        ProjectionVisibility::Visible,
+                        block_index,
+                    );
+                }
+                continue;
+            }
+
+            let mut group_end_line = line_index;
+            while document
+                .scan_lines
+                .get(group_end_line + 1)
+                .map(|next| next.paragraph_continuation)
+                .unwrap_or(false)
+            {
+                group_end_line += 1;
+            }
+            let group_end = source_lines[group_end_line].content_end;
+            push_text_with_explicit_shadow_spans(
+                &mut spans,
+                &mut inline_constructs,
+                &document.source,
+                line.start,
+                group_end,
+                block_index,
+                caret,
+            );
+            if group_end_line == line_index {
+                push_raw_span(
+                    &mut spans,
+                    line.content_end,
+                    line.end,
+                    ProjectionRole::LineEnding,
+                    ProjectionVisibility::Visible,
+                    block_index,
+                );
+            }
+            continue;
+        }
 
         if blank && scan.block_index.is_none() {
             push_raw_span(

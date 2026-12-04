@@ -45,6 +45,14 @@ Compares final legacy document projection with explicit-shadow document projecti
 | link-label/simple | <code>`**[label](dest)**` and **[label](dest)**</code> | visual legacy="**[label](dest)** and **label**" shadow="**[label](dest)** and label"<br>hidden legacy=[(0, 1), (18, 19), (26, 27), (32, 33), (33, 34), (34, 38), (38, 39)] shadow=[(0, 1), (18, 19), (24, 26), (26, 27), (32, 33), (33, 34), (34, 38), (38, 39), (39, 41)] |
 | link-label/simple | <code>中文**[标签](dest)**中文</code> | exact |
 | link-label/simple | <code>[label](**x**)</code> | exact |
+| link-label/simple | <code>**a\nb**</code> | visual legacy="**a\nb**" shadow="a\nb"<br>hidden legacy=[] shadow=[(0, 2), (5, 7)] |
+| link-label/simple | <code>[a\nb](dest)</code> | visual legacy="[a\nb](dest)" shadow="a\nb"<br>hidden legacy=[] shadow=[(0, 1), (4, 5), (5, 6), (6, 10), (10, 11)] |
+| link-label/simple | <code>`a\nb`</code> | visual legacy="`a\nb`" shadow="a\nb"<br>hidden legacy=[] shadow=[(0, 1), (4, 5)] |
+| link-label/simple | <code>中文**粗\n体**中文</code> | visual legacy="中文**粗\n体**中文" shadow="中文粗\n体中文"<br>hidden legacy=[] shadow=[(6, 8), (15, 17)] |
+| link-label/simple | <code>**a  \nb**</code> | visual legacy="**a  \nb**" shadow="a  \nb"<br>hidden legacy=[] shadow=[(0, 2), (7, 9)] |
+| link-label/simple | <code>**a\nb\nc**</code> | visual legacy="**a\nb\nc**" shadow="a\nb\nc"<br>hidden legacy=[] shadow=[(0, 2), (7, 9)] |
+| link-label/simple | <code>**a\n\nb**</code> | exact |
+| link-label/simple | <code>&gt; **a\n&gt; b**</code> | exact |
 | link-label/simple | <code>[[x](y)](z)</code> | exact |
 | link-label/simple | <code>[a [x](y)](z)</code> | exact |
 | link-label/simple | <code>[label `code`](dest)</code> | exact |
@@ -64,4 +72,4 @@ Compares final legacy document projection with explicit-shadow document projecti
 | intentional/unicode | <code>😀**!**😀</code> | exact |
 | intentional/unicode | <code>x**!**x</code> | visual legacy="x!x" shadow="x**!**x"<br>hidden legacy=[(1, 3), (4, 6)] shadow=[] |
 
-summary: exact=46, differs=13
+summary: exact=48, differs=19

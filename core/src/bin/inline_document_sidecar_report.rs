@@ -196,6 +196,7 @@ fn main() {
         "# h\n\n**strong *em* strong**\n",
         "x [a **b** `c` _d_](dest) z",
         "x **[label](dest)** z",
+        "**a\nb**",
         "中文***粗体***中文",
         "***both***",
     ] {
