@@ -574,6 +574,27 @@ try {
   await page.waitForTimeout(250)
   await record('paste-inside-indented-code-blank-continuation-is-one-undo-unit', (state) => state.source === indentedBlankInitial && state.codeBlocks === 1, await hybridState())
 
+  const indentedWhitespaceInitial = '    code\n   \n    more'
+  await loadFixture('indented-code-whitespace-blank-grouping.md', indentedWhitespaceInitial)
+  await record('indented-code-whitespace-blank-chunks-form-one-block', (state) => state.source === indentedWhitespaceInitial && state.codeBlocks === 1 && state.mathBlocks === 0 && state.blocks === 1, await hybridState({ blocks: await page.evaluate(() => window.__markdownHybridView?.state.doc.childCount) }))
+  await setCaretAfterText('more')
+  await pasteClipboard('x\n$$\ny')
+  await record('paste-inside-indented-code-whitespace-blank-continuation-stays-literal', (state) => state.source === '    code\n   \n    morex\n    $$\n    y' && state.codeBlocks === 1 && state.mathBlocks === 0, await hybridState())
+  await loadFixture('indented-code-whitespace-blank-grouping-undo.md', indentedWhitespaceInitial)
+  await setCaretAfterText('more')
+  await pasteClipboard('x\n$$\ny')
+  await page.keyboard.press(`${modKey}+Z`)
+  await page.waitForTimeout(250)
+  await record('paste-inside-indented-code-whitespace-blank-continuation-is-one-undo-unit', (state) => state.source === indentedWhitespaceInitial && state.codeBlocks === 1, await hybridState())
+
+  const indentedTabWhitespaceInitial = '    code\n\t\n    more'
+  await loadFixture('indented-code-tab-whitespace-blank-grouping.md', indentedTabWhitespaceInitial)
+  await record('indented-code-tab-whitespace-blank-chunks-form-one-block', (state) => state.source === indentedTabWhitespaceInitial && state.codeBlocks === 1 && state.blocks === 1, await hybridState({ blocks: await page.evaluate(() => window.__markdownHybridView?.state.doc.childCount) }))
+
+  const whitespaceParagraphInitial = 'para\n   \nnext'
+  await loadFixture('paragraph-whitespace-blank-separator.md', whitespaceParagraphInitial)
+  await record('paragraph-whitespace-blank-separator-does-not-create-text-block', (state) => state.source === whitespaceParagraphInitial && state.blocks === 2, await hybridState({ blocks: await page.evaluate(() => window.__markdownHybridView?.state.doc.childCount) }))
+
   await loadFixture('paste-leading-space-math-closer.md', '$$\nabc\n$$')
   await setCaretAfterText('abc')
   await pasteClipboard('x\n  $$\ny')

@@ -1089,6 +1089,23 @@ try {
   results.push({ id: 'paste-inside-indented-code-blank-continuation-stays-literal', mathBlocks: await count('.token-spike-math-block'), ...(await snapshot()) })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('    code\n   \n    more'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  results.push({ id: 'indented-code-whitespace-blank-chunks-form-one-block', mathBlocks: await count('.token-spike-math-block'), blocks: await page.evaluate(() => window.__tokenSpikeView?.state.doc.childCount), ...(await snapshot()) })
+  await selectAfterText('more')
+  await page.evaluate(() => navigator.clipboard.writeText('x\n$$\ny'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-inside-indented-code-whitespace-blank-continuation-stays-literal', mathBlocks: await count('.token-spike-math-block'), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('para\n   \nnext'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  results.push({ id: 'paragraph-whitespace-blank-separator-does-not-create-text-block', blocks: await page.evaluate(() => window.__tokenSpikeView?.state.doc.childCount), ...(await snapshot()) })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('$$\nabc\n$$'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(450)
@@ -1295,6 +1312,21 @@ try {
     serialized: '    code\n\n    morex\n    $$\n    y',
     codeBlocks: 1,
     mathBlocks: 0,
+  })
+  assertSnapshot('indented-code-whitespace-blank-chunks-form-one-block', {
+    serialized: '    code\n   \n    more',
+    codeBlocks: 1,
+    mathBlocks: 0,
+    blocks: 1,
+  })
+  assertSnapshot('paste-inside-indented-code-whitespace-blank-continuation-stays-literal', {
+    serialized: '    code\n   \n    morex\n    $$\n    y',
+    codeBlocks: 1,
+    mathBlocks: 0,
+  })
+  assertSnapshot('paragraph-whitespace-blank-separator-does-not-create-text-block', {
+    serialized: 'para\n   \nnext',
+    blocks: 2,
   })
   assertSnapshot('paste-leading-space-math-closer-is-protected', {
     serialized: '$$\nabcx\n  \\$$\ny\n$$',

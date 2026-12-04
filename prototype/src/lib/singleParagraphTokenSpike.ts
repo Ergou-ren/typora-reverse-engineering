@@ -546,10 +546,32 @@ function isTransientStrikeTemplateFence(line: string) {
   return /^~{4}[\t ]*$/.test(line)
 }
 
+function listContinuationWhitespaceIndexes(blocks: Array<{ source: string; suffix: string; start: number }>) {
+  const indexes = new Set<number>()
+  let inListContext = false
+  blocks.forEach((lineBlock, index) => {
+    const whitespaceOnly = lineBlock.source.length > 0 && /^[ \t]+$/.test(lineBlock.source)
+    const leadingSpaces = lineBlock.source.match(/^ */)?.[0].length ?? 0
+    if (whitespaceOnly) {
+      if (inListContext && leadingSpaces >= 2) indexes.add(index)
+      return
+    }
+    if (!lineBlock.source.trim()) return
+    if (isSpikeListKind(parseSpikeBlockSource(lineBlock.source).kind)) {
+      inListContext = true
+      return
+    }
+    if (inListContext && leadingSpaces >= 2) return
+    inListContext = false
+  })
+  return indexes
+}
+
 function splitSpikeLineBlocks(markdown: string, transientTemplateLineStart = -1) {
   if (!markdown) return [{ source: '', suffix: '', start: 0 }]
 
   const blocks: Array<{ source: string; suffix: string; start: number }> = []
+  const rawContainerLines: boolean[] = []
   let position = 0
   let lineIndex = 0
   let inFence: ReturnType<typeof fenceMarkerInfo> = null
@@ -579,11 +601,14 @@ function splitSpikeLineBlocks(markdown: string, transientTemplateLineStart = -1)
       else if (!inFence && fence) nextInFence = fence
     }
 
+    const rawContainerLine = Boolean(inFence || inMath || inYaml)
     const preserveBlankLines = (nextInFence || nextInMath || nextInYaml) && lineEnd !== -1 && suffixEnd < markdown.length
     if (preserveBlankLines) {
       blocks.push({ source, suffix: newlineCount ? '\n' : '', start: position })
+      rawContainerLines.push(rawContainerLine)
       for (let index = 1; index < newlineCount; index += 1) {
         blocks.push({ source: '', suffix: '\n', start: newlineEnd + index })
+        rawContainerLines.push(true)
       }
     } else {
       blocks.push({
@@ -591,6 +616,7 @@ function splitSpikeLineBlocks(markdown: string, transientTemplateLineStart = -1)
         suffix: lineEnd === -1 ? '' : markdown.slice(lineEnd, suffixEnd),
         start: position,
       })
+      rawContainerLines.push(rawContainerLine)
     }
 
     position = suffixEnd
@@ -600,8 +626,27 @@ function splitSpikeLineBlocks(markdown: string, transientTemplateLineStart = -1)
     lineIndex += 1
   }
 
-  if (markdown.endsWith('\n')) blocks.push({ source: '', suffix: '', start: markdown.length })
-  return blocks.length ? blocks : [{ source: '', suffix: '', start: 0 }]
+  if (markdown.endsWith('\n')) {
+    blocks.push({ source: '', suffix: '', start: markdown.length })
+    rawContainerLines.push(false)
+  }
+
+  const htmlLines = htmlBlockLineIndexesFromSources(blocks.map((lineBlock) => lineBlock.source))
+  const listContinuationWhitespace = listContinuationWhitespaceIndexes(blocks)
+  const foldedBlocks: Array<{ source: string; suffix: string; start: number }> = []
+  blocks.forEach((lineBlock, index) => {
+    const whitespaceOnlyBlank = lineBlock.source.length > 0 && /^[ \t]+$/.test(lineBlock.source)
+    if (whitespaceOnlyBlank && foldedBlocks.length && !rawContainerLines[index] && !htmlLines.has(index) && !listContinuationWhitespace.has(index)) {
+      foldedBlocks[foldedBlocks.length - 1].suffix += lineBlock.source + lineBlock.suffix
+      return
+    }
+    foldedBlocks.push({ ...lineBlock })
+  })
+  return foldedBlocks.length ? foldedBlocks : [{ source: '', suffix: '', start: 0 }]
+}
+
+function suffixContainsBlankLine(suffix: string) {
+  return /\n[ \t]*\n/.test(suffix)
 }
 
 function continuationIndent(node: ProseMirrorNode) {
@@ -964,7 +1009,7 @@ export function spikeDocumentFromMarkdown(markdown: string, options: { transient
   blocks.forEach((lineBlock, index) => {
     if (!/^(?: {4}|\t)/.test(lineBlock.source) || !lineBlock.source.trim()) return
     const previous = index > 0 ? blocks[index - 1] : null
-    const startsCodeBlock = index === 0 || previous?.suffix.includes('\n\n') || indentedCodeIndexes.has(index - 1)
+    const startsCodeBlock = index === 0 || (previous ? suffixContainsBlankLine(previous.suffix) : false) || indentedCodeIndexes.has(index - 1)
     if (startsCodeBlock) indentedCodeIndexes.add(index)
   })
   const rawContainerLines = new Set<number>()
@@ -1400,7 +1445,7 @@ function maskIndentedCodeForInlineFingerprint(markdown: string) {
   const masked = [...lines]
   let inIndentedCode = false
   lines.forEach((line, index) => {
-    const startsCode = /^(?: {4}|\t)/.test(line) && Boolean(line.trim()) && (index === 0 || lines[index - 1] === '' || inIndentedCode)
+    const startsCode = /^(?: {4}|\t)/.test(line) && Boolean(line.trim()) && (index === 0 || isMarkdownBlankLineText(lines[index - 1]) || inIndentedCode)
     inIndentedCode = startsCode
     if (startsCode) masked[index] = ' '.repeat(line.length)
   })
@@ -2305,6 +2350,10 @@ function tableCellRanges(line: string): TableCellRange[] {
   return ranges
 }
 
+function isMarkdownBlankLineText(text: string) {
+  return /^[ \t]*$/.test(text)
+}
+
 function tableContextAt(source: string, sourceOffset: number) {
   const lines = canonicalLines(source)
   const lineIndex = lines.findIndex((line) => sourceOffset >= line.start && sourceOffset <= line.end)
@@ -2347,7 +2396,7 @@ function isOffsetInsideCodeFence(source: string, sourceOffset: number) {
       && !openFence
       && !inYaml
       && !inMath
-      && (lineIndex === 0 || lines[lineIndex - 1].text === '' || inIndentedCode)
+      && (lineIndex === 0 || isMarkdownBlankLineText(lines[lineIndex - 1].text) || inIndentedCode)
     const lineFence = isRegisteredTransientStrikeTemplateLine(line.text, line.start) ? null : containerFenceMarkerInfo(line.text)
     if (sourceOffset >= line.start && sourceOffset <= line.end) {
       const mathFenceLine = /^\s*\$\$\s*$/.test(line.text)
@@ -2501,7 +2550,7 @@ function rawContainerPasteKindAt(source: string, sourceOffset: number) {
       && !openFence
       && !inYaml
       && !inMath
-      && (lineIndex === 0 || lines[lineIndex - 1].text === '' || inIndentedCode)
+      && (lineIndex === 0 || isMarkdownBlankLineText(lines[lineIndex - 1].text) || inIndentedCode)
     if (sourceOffset >= line.start && sourceOffset <= line.end) {
       if (inHtml || openFence || startsIndentedCode || inIndentedCode) return null
       if (inYaml) return 'yaml'
@@ -2809,7 +2858,7 @@ function enclosingMathBlockAt(source: string, sourceOffset: number) {
       && !openFence
       && !inYaml
       && !inMath
-      && (lineIndex === 0 || lines[lineIndex - 1].text === '' || inIndentedCode)
+      && (lineIndex === 0 || isMarkdownBlankLineText(lines[lineIndex - 1].text) || inIndentedCode)
     if (inMath) {
       if (/^\s*\$\$\s*$/.test(line.text)) {
         if (sourceOffset > lines[mathOpeningIndex].end && sourceOffset < line.start) {

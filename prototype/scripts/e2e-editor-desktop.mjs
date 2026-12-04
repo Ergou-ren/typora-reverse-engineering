@@ -1642,6 +1642,33 @@ try {
   await page.waitForTimeout(220)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), indentedBlankInitial, 'paste inside indented blank-line continuation is one undo unit')
 
+  const indentedWhitespaceInitial = '    code\n   \n    more'
+  await load(indentedWhitespaceInitial)
+  await page.waitForTimeout(700)
+  const indentedWhitespaceState = await page.evaluate(() => ({
+    source: window.__markdownHybridView?.getMarkdown(),
+    codeBlocks: document.querySelectorAll('.token-spike-code-block').length,
+    mathBlocks: document.querySelectorAll('.token-spike-math-block').length,
+    blocks: window.__markdownHybridView?.state.doc.childCount,
+  }))
+  if (indentedWhitespaceState.source !== indentedWhitespaceInitial || indentedWhitespaceState.codeBlocks !== 1 || indentedWhitespaceState.mathBlocks !== 0 || indentedWhitespaceState.blocks !== 1) throw new Error(`indented whitespace blank chunks did not form one code block: ${JSON.stringify(indentedWhitespaceState)}`)
+  console.log(`desktop editor: indented whitespace blank chunks form one code block: ${JSON.stringify(indentedWhitespaceState)}`)
+  await setCaretAfterText('more')
+  await pasteText('x\n$$\ny')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '    code\n   \n    morex\n    $$\n    y', 'paste inside indented whitespace blank continuation stays literal')
+  await page.keyboard.press('Meta+Z')
+  await page.waitForTimeout(220)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), indentedWhitespaceInitial, 'paste inside indented whitespace blank continuation is one undo unit')
+
+  await load('para\n   \nnext')
+  await page.waitForTimeout(700)
+  const whitespaceParagraphState = await page.evaluate(() => ({
+    source: window.__markdownHybridView?.getMarkdown(),
+    blocks: window.__markdownHybridView?.state.doc.childCount,
+  }))
+  if (whitespaceParagraphState.source !== 'para\n   \nnext' || whitespaceParagraphState.blocks !== 2) throw new Error(`whitespace paragraph separator created wrong structure: ${JSON.stringify(whitespaceParagraphState)}`)
+  console.log(`desktop editor: whitespace paragraph separator does not create text block: ${JSON.stringify(whitespaceParagraphState)}`)
+
   await load('$$\nabc\n$$')
   await setCaretAfterText('abc')
   await pasteText('x\n$$  \ny')
