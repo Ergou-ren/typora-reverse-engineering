@@ -16,6 +16,8 @@ extern "C" {
  *   must be freed exactly once with typora_core_document_free.
  * - CoreByteBuffer outputs are owned by the caller and must be freed exactly once with
  *   typora_core_byte_buffer_free.
+ * - Canonical and visual span ends are exclusive UTF-8 byte offsets. Visual offsets refer to the
+ *   projected visual text for the same caret state, not to canonical source.
  * - Serialization/edit functions return 1 on success or a nonpositive error. Projection write returns
  *   a nonnegative written count on success or a negative error. Error codes: 0 invalid argument;
  *   -1 invalid UTF-8; -2 invalid edit range; -3 non-boundary UTF-8 edit offset; -4 output capacity too small.
@@ -28,8 +30,10 @@ typedef struct {
 } CoreByteBuffer;
 
 typedef struct {
-    size_t start;
-    size_t end;
+    size_t canonical_start;
+    size_t canonical_end;
+    size_t visual_start;
+    size_t visual_end;
     int32_t role;
     int32_t visibility;
     size_t block_index;
@@ -66,6 +70,27 @@ int32_t typora_core_document_delete(
     size_t *inverse_start,
     size_t *inverse_end,
     CoreByteBuffer *inverse_replacement
+);
+int32_t typora_core_document_projected_text(const void *document, intptr_t caret_offset, CoreByteBuffer *out);
+int32_t typora_core_document_visual_offset_for_canonical(
+    const void *document,
+    intptr_t caret_offset,
+    size_t canonical_offset,
+    size_t *out
+);
+int32_t typora_core_document_canonical_offset_for_visual(
+    const void *document,
+    intptr_t caret_offset,
+    size_t visual_offset,
+    size_t *out
+);
+int32_t typora_core_document_canonical_range_for_visual(
+    const void *document,
+    intptr_t caret_offset,
+    size_t visual_start,
+    size_t visual_end,
+    size_t *out_start,
+    size_t *out_end
 );
 size_t typora_core_document_projection_span_count(const void *document, intptr_t caret_offset);
 int32_t typora_core_document_projection_write(

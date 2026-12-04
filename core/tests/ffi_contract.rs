@@ -1,9 +1,12 @@
 use typora_core::{
-    typora_core_byte_buffer_free, typora_core_document_apply_edit, typora_core_document_delete,
+    typora_core_byte_buffer_free, typora_core_document_apply_edit,
+    typora_core_document_canonical_offset_for_visual,
+    typora_core_document_canonical_range_for_visual, typora_core_document_delete,
     typora_core_document_free, typora_core_document_insert, typora_core_document_new,
-    typora_core_document_parse, typora_core_document_projection_span_count,
-    typora_core_document_projection_write, typora_core_document_serialize, CoreByteBuffer,
-    CoreSyntaxSpan,
+    typora_core_document_parse, typora_core_document_projected_text,
+    typora_core_document_projection_span_count, typora_core_document_projection_write,
+    typora_core_document_serialize, typora_core_document_visual_offset_for_canonical,
+    CoreByteBuffer, CoreSyntaxSpan,
 };
 
 unsafe fn serialized(document: *const typora_core::Document) -> String {
@@ -96,22 +99,32 @@ fn ffi_projection_reports_idle_hidden_and_caret_expanded_strong_spans() {
         let source = "hello **bold**";
         let document = typora_core_document_new(source.as_ptr(), source.len());
         assert!(!document.is_null());
-        assert_eq!(typora_core_document_projection_span_count(document, -1), 3);
+        let span_count = typora_core_document_projection_span_count(document, -1);
+        assert!(span_count >= 3);
 
         let mut spans = [CoreSyntaxSpan {
-            start: 0,
-            end: 0,
+            canonical_start: 0,
+            canonical_end: 0,
+            visual_start: 0,
+            visual_end: 0,
             role: 0,
             visibility: 0,
             block_index: 0,
-        }; 3];
+        }; 32];
         assert_eq!(
             typora_core_document_projection_write(document, -1, spans.as_mut_ptr(), spans.len()),
-            3
+            span_count as i32
         );
-        assert_eq!((spans[0].role, spans[0].visibility), (1, 1));
-        assert_eq!((spans[1].role, spans[1].visibility), (2, 0));
-        assert_eq!((spans[2].role, spans[2].visibility), (3, 1));
+        let strong: Vec<_> = spans[..span_count]
+            .iter()
+            .filter(|span| (1..=3).contains(&span.role))
+            .collect();
+        assert_eq!(strong.len(), 3);
+        assert_eq!((strong[0].role, strong[0].visibility), (1, 1));
+        assert_eq!((strong[1].role, strong[1].visibility), (2, 0));
+        assert_eq!((strong[2].role, strong[2].visibility), (3, 1));
+        assert!(strong[0].visual_start == strong[0].visual_end);
+        assert!(strong[1].visual_end > strong[1].visual_start);
 
         let caret = source.find("bold").unwrap() + 1;
         assert_eq!(
@@ -121,10 +134,14 @@ fn ffi_projection_reports_idle_hidden_and_caret_expanded_strong_spans() {
                 spans.as_mut_ptr(),
                 spans.len()
             ),
-            3
+            span_count as i32
         );
-        assert_eq!(spans[0].visibility, 2);
-        assert_eq!(spans[2].visibility, 2);
+        let expanded: Vec<_> = spans[..span_count]
+            .iter()
+            .filter(|span| (1..=3).contains(&span.role))
+            .collect();
+        assert_eq!(expanded[0].visibility, 2);
+        assert_eq!(expanded[2].visibility, 2);
 
         assert_eq!(
             typora_core_document_projection_write(document, -1, spans.as_mut_ptr(), 2),
@@ -245,6 +262,91 @@ fn ffi_insert_delete_replace_and_parse_aliases_are_exercised() {
         );
         typora_core_byte_buffer_free(inverse_buffer);
         assert_eq!(serialized(document), "abc");
+        typora_core_document_free(document);
+    }
+}
+
+#[test]
+fn ffi_projected_text_and_offset_mapping_cover_hidden_syntax() {
+    unsafe {
+        let source = "hello **bold** 中😄";
+        let document = typora_core_document_new(source.as_ptr(), source.len());
+        assert!(!document.is_null());
+        let mut visual_buffer = CoreByteBuffer {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+            capacity: 0,
+        };
+        assert_eq!(
+            typora_core_document_projected_text(document, -1, &mut visual_buffer),
+            1
+        );
+        let visual_bytes =
+            std::slice::from_raw_parts(visual_buffer.ptr, visual_buffer.len).to_vec();
+        let visual = String::from_utf8(visual_bytes).unwrap();
+        typora_core_byte_buffer_free(visual_buffer);
+        assert_eq!(visual, "hello bold 中😄");
+
+        let mut canonical = usize::MAX;
+        assert_eq!(
+            typora_core_document_canonical_offset_for_visual(document, -1, 6, &mut canonical),
+            1
+        );
+        assert_eq!(canonical, 8);
+        let mut visual_offset = usize::MAX;
+        assert_eq!(
+            typora_core_document_visual_offset_for_canonical(document, -1, 8, &mut visual_offset),
+            1
+        );
+        assert_eq!(visual_offset, 6);
+
+        let visual_end = visual.len();
+        assert_eq!(
+            typora_core_document_canonical_offset_for_visual(
+                document,
+                -1,
+                visual_end,
+                &mut canonical
+            ),
+            1
+        );
+        let mut roundtrip_visual = usize::MAX;
+        assert_eq!(
+            typora_core_document_visual_offset_for_canonical(
+                document,
+                -1,
+                canonical,
+                &mut roundtrip_visual,
+            ),
+            1
+        );
+        assert_eq!(roundtrip_visual, visual_end);
+
+        let mut range_start = usize::MAX;
+        let mut range_end = usize::MAX;
+        assert_eq!(
+            typora_core_document_canonical_range_for_visual(
+                document,
+                -1,
+                6,
+                10,
+                &mut range_start,
+                &mut range_end,
+            ),
+            1
+        );
+        assert_eq!((range_start, range_end), (6, 14));
+
+        let inside_visual_unicode = visual.find('😄').unwrap() + 1;
+        assert_eq!(
+            typora_core_document_canonical_offset_for_visual(
+                document,
+                -1,
+                inside_visual_unicode,
+                &mut canonical,
+            ),
+            -3
+        );
         typora_core_document_free(document);
     }
 }

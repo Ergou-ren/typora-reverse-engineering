@@ -1,19 +1,15 @@
-macOS AppKit spike GUI evidence, 2026-12-04
+# macOS native spike GUI evidence
 
-Automated command-line evidence:
-- `./.build/debug/macos-spike --self-test`: PASS
-- FFI canonical roundtrip: PASS
-- UTF-16/AppKit ↔ UTF-8/core conversion with ASCII, CJK, and emoji: PASS
-- Core insert/delete/replace operations and inverse undo transactions: PASS
-- Strong projection idle-hidden/caret-expanded span query: PASS
+Phase 14 evidence is automated through the spike's `--ui-probe` mode; see `projection-ui-probe.log` in this directory for the complete authoritative output.
 
-GUI/accessibility evidence:
-- App launched as `./.build/debug/macos-spike` with one window titled `Rust core/AppKit native editor spike`.
-- Accessibility tree showed canonical source `# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text`, status `canonical UTF-8 bytes: 63, undo transactions: 0`.
-- Keyboard insertion of `X` at document end changed accessibility source to `...textX`, status to `canonical UTF-8 bytes: 64, undo transactions: 1`.
-- Pressing `Undo core transaction` restored exact source and status `canonical UTF-8 bytes: 63, undo transactions: 0`.
-- `idle-hidden-strong-delimiters.jpg` shows the visual projection with `**` delimiters not visibly rendered in `hello bold`.
-- `caret-expanded-strong-delimiters.jpg` shows orange `**` delimiters after clicking inside the strong content.
+Key probe facts:
 
-GUI limitations observed:
-- Synthetic Unicode typing and Cmd+V paste were not reliable in the automation environment because the spike has no full application menu/IME integration; non-ASCII conversion and Unicode insertion are therefore validated in the command-line integration test instead.
+- Idle visual text storage and `accessibilityValue()` are `# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text`; idle copy has the same text and does not contain `**`.
+- With the caret inside strong content, visual/accessibility text expands to `hello **bold**`; syntax expansion is intentional and inspectable.
+- Programmatic `insertText("X")` and `deleteBackward` route through canonical core transactions: canonical temporarily contains `textX`, then exact source is restored.
+- Programmatic `setMarkedText("zhong")` remains a visual marked-text overlay and is not committed to canonical Markdown.
+- Programmatic commit `insertText("中")` produces canonical `中文 😄 text中` while preserving canonical `hello **bold**` elsewhere.
+- Core inverse undo removes the committed `中` and restores both canonical source and visual projection exactly.
+- Selecting all for copy necessarily moves the active selection endpoint outside the strong construct, so the copy probe reprojects idle and copies `hello bold`; this selection-affinity behavior is documented in `docs/native-projection-architecture.md`.
+
+The phase 13 transparent/near-zero delimiter screenshots are superseded by the phase 14 projected-storage probe. The retained `.jpg` files are historical visual references only; the log above is the authoritative ownership evidence for phase 14.

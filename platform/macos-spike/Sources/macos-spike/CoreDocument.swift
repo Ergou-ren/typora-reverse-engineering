@@ -80,11 +80,60 @@ final class CoreDocument {
         return CoreEditInverse(start: inverseStart, end: inverseEnd, replacement: inverseText)
     }
 
+
+    func canonicalRange(forVisualStart visualStart: Int, visualEnd: Int, caretUTF8Offset: Int?) throws -> (start: Int, end: Int) {
+        var start = 0
+        var end = 0
+        let status = typora_core_document_canonical_range_for_visual(
+            pointer,
+            caretUTF8Offset ?? -1,
+            visualStart,
+            visualEnd,
+            &start,
+            &end
+        )
+        guard status == 1 else { throw CoreDocumentError.ffiFailure(status) }
+        return (start, end)
+    }
+
+    func projectedText(caretUTF8Offset: Int?) -> String {
+        var output = CoreByteBuffer(ptr: nil, len: 0, capacity: 0)
+        let status = typora_core_document_projected_text(pointer, caretUTF8Offset ?? -1, &output)
+        precondition(status == 1, "projected text failed")
+        defer { typora_core_byte_buffer_free(output) }
+        guard let ptr = output.ptr, output.len > 0 else { return "" }
+        return String(decoding: UnsafeBufferPointer(start: ptr, count: output.len), as: UTF8.self)
+    }
+
+    func visualOffset(forCanonicalOffset canonicalOffset: Int, caretUTF8Offset: Int?) throws -> Int {
+        var output = 0
+        let status = typora_core_document_visual_offset_for_canonical(
+            pointer,
+            caretUTF8Offset ?? -1,
+            canonicalOffset,
+            &output
+        )
+        guard status == 1 else { throw CoreDocumentError.ffiFailure(status) }
+        return output
+    }
+
+    func canonicalOffset(forVisualOffset visualOffset: Int, caretUTF8Offset: Int?) throws -> Int {
+        var output = 0
+        let status = typora_core_document_canonical_offset_for_visual(
+            pointer,
+            caretUTF8Offset ?? -1,
+            visualOffset,
+            &output
+        )
+        guard status == 1 else { throw CoreDocumentError.ffiFailure(status) }
+        return output
+    }
+
     func projectionSpans(caretUTF8Offset: Int?) -> [CoreSyntaxSpan] {
         let caret = caretUTF8Offset ?? -1
         let count = typora_core_document_projection_span_count(pointer, caret)
         guard count > 0 else { return [] }
-        var spans = Array(repeating: CoreSyntaxSpan(start: 0, end: 0, role: 0, visibility: 0, block_index: 0), count: count)
+        var spans = Array(repeating: CoreSyntaxSpan(canonical_start: 0, canonical_end: 0, visual_start: 0, visual_end: 0, role: 0, visibility: 0, block_index: 0), count: count)
         let written = typora_core_document_projection_write(pointer, caret, &spans, count)
         precondition(written >= 0, "projection write failed")
         return Array(spans.prefix(Int(written)))

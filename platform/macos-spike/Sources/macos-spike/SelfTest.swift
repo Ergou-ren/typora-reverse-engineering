@@ -49,6 +49,46 @@ func runIntegrationSelfTest() throws {
     _ = try core.applyEdit(start: replaceInverse.start, end: replaceInverse.end, replacement: replaceInverse.replacement)
     try expect(core.serialize() == spikeInitialDocument, "replace inverse did not restore source")
 
+    let idleVisual = core.projectedText(caretUTF8Offset: nil)
+    try expect(!idleVisual.contains("**"), "idle projected visual text leaks strong delimiters")
+    try expect(idleVisual.contains("hello bold"), "idle projected visual text missing strong content")
+
+    let mappingCore = try CoreDocument(source: "hello **bold** 中😄")
+    try expect(mappingCore.projectedText(caretUTF8Offset: nil) == "hello bold 中😄", "projected visual text mismatch")
+    let canonicalBoldStart = try mappingCore.canonicalOffset(forVisualOffset: 6, caretUTF8Offset: nil)
+    try expect(canonicalBoldStart == 8, "visual→canonical hidden open delimiter mapping mismatch")
+    let visualBoldStart = try mappingCore.visualOffset(forCanonicalOffset: 8, caretUTF8Offset: nil)
+    try expect(visualBoldStart == 6, "canonical→visual hidden open delimiter mapping mismatch")
+
+    let visualBeforeEdit = mappingCore.projectedText(caretUTF8Offset: nil)
+    let visualEndUTF8 = try utf8Offset(forUTF16Offset: visualBeforeEdit.utf16.count, in: visualBeforeEdit)
+    let canonicalEnd = try mappingCore.canonicalOffset(forVisualOffset: visualEndUTF8, caretUTF8Offset: nil)
+    let mappedInsertInverse = try mappingCore.applyEdit(start: canonicalEnd, end: canonicalEnd, replacement: " 好")
+    try expect(mappingCore.serialize().hasSuffix(" 好"), "visual-mapped insertion did not update canonical source")
+    _ = try mappingCore.applyEdit(start: mappedInsertInverse.start, end: mappedInsertInverse.end, replacement: mappedInsertInverse.replacement)
+    try expect(mappingCore.serialize() == "hello **bold** 中😄", "visual-mapped inverse did not restore canonical source")
+    try expect(mappingCore.projectedText(caretUTF8Offset: nil) == "hello bold 中😄", "visual projection did not restore after inverse")
+
+    let visualForDelete = mappingCore.projectedText(caretUTF8Offset: nil)
+    let boldRange = visualForDelete.range(of: "bold")!
+    let boldVisualStartUTF16 = visualForDelete.utf16.distance(from: visualForDelete.utf16.startIndex, to: boldRange.lowerBound)
+    let boldVisualEndUTF16 = visualForDelete.utf16.distance(from: visualForDelete.utf16.startIndex, to: boldRange.upperBound)
+    let boldVisualStart = try utf8Offset(forUTF16Offset: boldVisualStartUTF16, in: visualForDelete)
+    let boldVisualEnd = try utf8Offset(forUTF16Offset: boldVisualEndUTF16, in: visualForDelete)
+    let deleteCanonicalRange = try mappingCore.canonicalRange(forVisualStart: boldVisualStart, visualEnd: boldVisualEnd, caretUTF8Offset: nil)
+    let deleteCanonicalStart = deleteCanonicalRange.start
+    let deleteCanonicalEnd = deleteCanonicalRange.end
+    let visualDeleteInverse = try mappingCore.applyEdit(start: deleteCanonicalStart, end: deleteCanonicalEnd, replacement: "")
+    try expect(deleteCanonicalStart == 6 && deleteCanonicalEnd == 14, "visual-mapped strong ownership expansion mismatch")
+    try expect(mappingCore.serialize() == "hello  中😄", "visual-mapped delete canonical mismatch")
+    _ = try mappingCore.applyEdit(start: visualDeleteInverse.start, end: visualDeleteInverse.end, replacement: visualDeleteInverse.replacement)
+    try expect(mappingCore.serialize() == "hello **bold** 中😄", "visual-mapped delete inverse mismatch")
+
+    let visualReplaceInverse = try mappingCore.applyEdit(start: deleteCanonicalStart, end: deleteCanonicalEnd, replacement: "strong")
+    try expect(mappingCore.serialize() == "hello strong 中😄", "visual-mapped replace canonical mismatch")
+    _ = try mappingCore.applyEdit(start: visualReplaceInverse.start, end: visualReplaceInverse.end, replacement: visualReplaceInverse.replacement)
+    try expect(mappingCore.serialize() == "hello **bold** 中😄", "visual-mapped replace inverse mismatch")
+
     let idleSpans = core.projectionSpans(caretUTF8Offset: nil)
     let openIdle = idleSpans.first { $0.role == 1 }
     let content = idleSpans.first { $0.role == 2 }
@@ -63,6 +103,8 @@ func runIntegrationSelfTest() throws {
     try expect(expandedSpans.first { $0.role == 1 }?.visibility == 2, "caret-expanded strong open delimiter missing")
     try expect(expandedSpans.first { $0.role == 3 }?.visibility == 2, "caret-expanded strong close delimiter missing")
 
+    try runCustomTextKitSurfaceProbe()
+
     print("macos-spike self-test: PASS")
-    print("ffi-roundtrip utf16-utf8 insert-delete-replace inverse projection-idle-expanded: PASS")
+    print("ffi-roundtrip utf16-utf8 insert-delete-replace inverse projection-idle-expanded custom-surface-marked-text: PASS")
 }

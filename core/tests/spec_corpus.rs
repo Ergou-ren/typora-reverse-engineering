@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 use typora_core::{
     apply_edit, parse_document, project_document, project_document_at_caret, serialize_document,
-    BlockKind, Edit, InlineRole, ProjectionVisibility,
+    BlockKind, Edit, ProjectionRole, ProjectionVisibility,
 };
 
 fn fixture(name: &str) -> String {
@@ -36,6 +36,22 @@ fn exact_roundtrip_and_whitespace_preservation() {
 }
 
 #[test]
+fn crlf_is_structural_line_ending_while_bytes_roundtrip() {
+    let document = assert_roundtrip("crlf-roundtrip.md");
+    assert_eq!(document.blocks().len(), 2);
+    assert!(document
+        .blocks()
+        .iter()
+        .all(|block| block.kind == BlockKind::Paragraph));
+    let projection = project_document(&document);
+    assert_eq!(projection.visual_text, "para\r\n\r\nnext\r\n");
+    assert!(projection.spans.iter().any(|span| {
+        span.role == ProjectionRole::LineEnding
+            && &document.source()[span.canonical_start..span.canonical_end] == "\r\n"
+    }));
+}
+
+#[test]
 fn indented_code_blank_line_continuation_variants_form_single_blocks() {
     for name in [
         "indented-code-empty-blank.md",
@@ -62,7 +78,12 @@ fn math_shaped_lines_inside_code_stay_literal() {
         assert_eq!(document.blocks()[0].kind, kind, "{name}");
         let projection = project_document(&document);
         assert!(
-            projection.blocks[0].inline_spans.is_empty(),
+            projection.spans.iter().all(|span| !matches!(
+                span.role,
+                ProjectionRole::StrongOpen
+                    | ProjectionRole::StrongContent
+                    | ProjectionRole::StrongClose
+            )),
             "{name} code content must stay literal"
         );
     }
@@ -91,16 +112,39 @@ fn strong_delimiter_projection_is_idle_hidden_and_caret_expanded() {
     let source = fixture("strong-delimiters.md");
     let document = assert_roundtrip("strong-delimiters.md");
     let idle = project_document(&document);
-    let spans = &idle.blocks[0].inline_spans;
+    let spans: Vec<_> = idle
+        .spans
+        .iter()
+        .filter(|span| {
+            matches!(
+                span.role,
+                ProjectionRole::StrongOpen
+                    | ProjectionRole::StrongContent
+                    | ProjectionRole::StrongClose
+            )
+        })
+        .collect();
     assert_eq!(spans.len(), 3);
-    assert_eq!(spans[0].role, InlineRole::StrongOpen);
+    assert_eq!(spans[0].role, ProjectionRole::StrongOpen);
     assert_eq!(spans[0].visibility, ProjectionVisibility::HiddenWhenIdle);
-    assert_eq!(spans[2].role, InlineRole::StrongClose);
+    assert_eq!(spans[2].role, ProjectionRole::StrongClose);
     assert_eq!(spans[2].visibility, ProjectionVisibility::HiddenWhenIdle);
+    assert_eq!(idle.visual_text.trim_end(), "before bold after");
 
     let caret_inside = source.find("bold").unwrap() + 1;
     let expanded = project_document_at_caret(&document, caret_inside);
-    let expanded_spans = &expanded.blocks[0].inline_spans;
+    let expanded_spans: Vec<_> = expanded
+        .spans
+        .iter()
+        .filter(|span| {
+            matches!(
+                span.role,
+                ProjectionRole::StrongOpen
+                    | ProjectionRole::StrongContent
+                    | ProjectionRole::StrongClose
+            )
+        })
+        .collect();
     assert_eq!(
         expanded_spans[0].visibility,
         ProjectionVisibility::ExpandedAtCaret
@@ -109,8 +153,102 @@ fn strong_delimiter_projection_is_idle_hidden_and_caret_expanded() {
         expanded_spans[2].visibility,
         ProjectionVisibility::ExpandedAtCaret
     );
-    assert_eq!(&source[spans[0].start..spans[0].end], "**");
-    assert_eq!(&source[spans[1].start..spans[1].end], "bold");
+    assert_eq!(expanded.visual_text.trim_end(), "before **bold** after");
+    assert_eq!(
+        &source[spans[0].canonical_start..spans[0].canonical_end],
+        "**"
+    );
+    assert_eq!(
+        &source[spans[1].canonical_start..spans[1].canonical_end],
+        "bold"
+    );
+}
+
+#[test]
+fn projection_spans_cover_canonical_source_exactly() {
+    for name in [
+        "basic-blocks.md",
+        "strong-delimiters.md",
+        "roundtrip-whitespace.md",
+        "indented-code-whitespace-blank.md",
+        "math-shaped-fenced-code.md",
+        "crlf-roundtrip.md",
+    ] {
+        let document = assert_roundtrip(name);
+        let projection = project_document(&document);
+        assert!(!projection.spans.is_empty(), "{name}");
+        assert_eq!(
+            projection.spans.first().unwrap().canonical_start,
+            0,
+            "{name}"
+        );
+        assert_eq!(
+            projection.spans.last().unwrap().canonical_end,
+            document.source().len(),
+            "{name}"
+        );
+        for pair in projection.spans.windows(2) {
+            assert_eq!(pair[0].canonical_end, pair[1].canonical_start, "{name}");
+            assert!(pair[0].canonical_start < pair[0].canonical_end, "{name}");
+            assert!(pair[0].visual_start <= pair[0].visual_end, "{name}");
+        }
+        let rebuilt: String = projection
+            .spans
+            .iter()
+            .filter(|span| span.visibility != ProjectionVisibility::HiddenWhenIdle)
+            .map(|span| &document.source()[span.canonical_start..span.canonical_end])
+            .collect();
+        assert_eq!(rebuilt, projection.visual_text, "{name}");
+    }
+}
+
+#[test]
+fn projection_offsets_map_hidden_strong_boundaries_deterministically() {
+    let document = parse_document("hello **bold**");
+    let idle = project_document(&document);
+    assert_eq!(idle.visual_text, "hello bold");
+    assert_eq!(
+        typora_core::canonical_offset_for_visual_offset(&idle, 6).unwrap(),
+        8,
+        "visual start of bold content maps after hidden opening delimiter"
+    );
+    assert_eq!(
+        typora_core::canonical_offset_for_visual_offset(&idle, 10).unwrap(),
+        12,
+        "visual end of bold content maps before hidden closing delimiter"
+    );
+    assert_eq!(
+        typora_core::visual_offset_for_canonical_offset(&idle, 8).unwrap(),
+        6
+    );
+    assert_eq!(
+        typora_core::visual_offset_for_canonical_offset(&idle, 12).unwrap(),
+        10
+    );
+
+    let expanded = project_document_at_caret(&document, 9);
+    assert_eq!(expanded.visual_text, "hello **bold**");
+    assert_eq!(
+        typora_core::canonical_offset_for_visual_offset(&expanded, 8).unwrap(),
+        8,
+        "expanded projection is byte-preserving at the same logical position"
+    );
+}
+
+#[test]
+fn visual_range_mapping_expands_full_idle_hidden_strong_ownership() {
+    let document = parse_document("hello **bold** after");
+    let idle = project_document(&document);
+    assert_eq!(idle.visual_text, "hello bold after");
+    let range = typora_core::canonical_range_for_visual_range(&idle, 6, 10).unwrap();
+    assert_eq!(range, (6, 14));
+
+    let partial = typora_core::canonical_range_for_visual_range(&idle, 7, 10).unwrap();
+    assert_ne!(
+        partial,
+        (6, 14),
+        "partial visual content selection must not own hidden delimiters"
+    );
 }
 
 #[test]

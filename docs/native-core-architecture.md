@@ -56,7 +56,7 @@ The first vertical slice scans a narrow block set:
 - fenced code blocks;
 - indented code blocks, including blank-line continuation and whitespace-only blank continuation.
 
-Block scanning is ownership-aware. In particular, math-shaped lines inside fenced or established indented code are literal content lines, not display math. The scanner is line-oriented because Markdown block ownership is line-oriented and because canonical newline bytes must round-trip.
+Block scanning is ownership-aware. In particular, math-shaped lines inside fenced or established indented code are literal content lines, not display math. The scanner is line-oriented because Markdown block ownership is line-oriented and because canonical newline bytes must round-trip. CRLF is recognized structurally as a line ending while preserving exact `\r\n` bytes; lone carriage-return normalization is not yet specified.
 
 The scanner intentionally does not yet implement nested containers, tables, math blocks, YAML, reference definitions, or full CommonMark. Those behaviors remain specified by the Web reference implementation and should be ported only after the native editing spike validates the architecture.
 
@@ -64,7 +64,7 @@ The scanner intentionally does not yet implement nested containers, tables, math
 
 Inline tokenization is separate from block scanning. The first slice recognizes plain text and non-nested strong spans using `**open**` / `**close**` delimiter bytes. It is not a full inline Markdown parser.
 
-The projection tree is renderer-independent. It describes source spans, inline roles, delimiter roles, and visibility semantics. A strong delimiter can be idle-hidden and caret-expanded: the core projection marks delimiter syntax spans as hidden when idle, while a caret intersection query can project them as expanded. Native renderers choose how to display or measure those spans; the core does not create DOM nodes, attributed strings, or platform text objects.
+The projection is renderer-independent and, for the narrow implemented slice, source-covering: ordinary text, strong delimiter/content roles, block marker/prefix bytes, blank bytes, and line endings carry explicit canonical UTF-8 byte ranges plus projected visual UTF-8 ranges or hidden state. End offsets are exclusive. A strong delimiter can be idle-hidden and caret-expanded: the core projection marks delimiter syntax spans as hidden when idle, while a caret-dependent projection can expand them. The core also exposes canonical↔visual byte mapping and structural hidden-strong ownership expansion for deletion. Native renderers choose how to display or measure those spans; the core does not create DOM nodes, attributed strings, or platform text objects. The exact phase-14 contract and current affinity limitations are documented in `docs/native-projection-architecture.md`.
 
 ## Edit commands and undo
 
@@ -85,7 +85,9 @@ Initial integration uses a small C ABI plus a handwritten Swift wrapper. The fir
 - opaque document handle creation/parsing/destruction;
 - canonical serialization using UTF-8 byte buffers with explicit lengths and ownership;
 - byte-range insert/delete/replace application returning inverse range/replacement data for minimal undo;
-- projection span count/write extraction in a stable C struct format.
+- caret-dependent projected visual text extraction;
+- source-covering projection span count/write extraction in a stable C struct format;
+- canonical↔visual byte mapping and visual-range canonical ownership expansion.
 
 The exact memory ownership, UTF-8, and error-code contract is documented in `platform/macos-spike/Sources/CTyporaCore/typora_core.h` and validated by `core/tests/ffi_contract.rs`. The C ABI keeps the first integration explicit and debuggable. UniFFI can be evaluated after the API stabilizes, especially if it reduces boilerplate for Swift and future platform adapters. FFI must pass bytes plus lengths, never NUL-only strings, because Markdown can contain arbitrary valid UTF-8 text. The first AppKit validation and its limitations are documented in `docs/macos-native-spike.md`.
 
@@ -99,4 +101,4 @@ The Rust core is not a line-by-line translation of the TypeScript implementation
 
 The first macOS Swift/AppKit spike now exists in `platform/macos-spike/` and validates the minimal path: Rust FFI document creation, one native text surface, UTF-16/UTF-8 offset conversion, core insert/replace transactions, inverse undo, and basic idle-hidden/caret-expanded strong delimiter projection. Its remaining text-layout and IME questions are documented in `docs/macos-native-spike.md`.
 
-The next stage should focus on true projected text layout rather than application features. No Terminal/Todo/Calendar/Remote modules or complete application UI should be built during that spike.
+The current stage should continue refining projected text layout and input ownership rather than application features. No Terminal/Todo/Calendar/Remote modules or complete application UI should be built during that work.

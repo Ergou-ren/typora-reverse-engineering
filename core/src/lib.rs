@@ -13,9 +13,13 @@ pub enum BlockKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block {
     pub kind: BlockKind,
+    /// Inclusive canonical UTF-8 byte offset.
     pub start: usize,
+    /// Exclusive canonical UTF-8 byte offset.
     pub end: usize,
+    /// Inclusive zero-based line index.
     pub line_start: usize,
+    /// Inclusive zero-based line index.
     pub line_end: usize,
 }
 
@@ -51,11 +55,17 @@ impl Line {
 fn lines(source: &str) -> Vec<Line> {
     let mut result = Vec::new();
     let mut start = 0;
-    for (index, byte) in source.bytes().enumerate() {
+    let bytes = source.as_bytes();
+    for (index, byte) in bytes.iter().copied().enumerate() {
         if byte == b'\n' {
+            let content_end = if index > start && bytes[index - 1] == b'\r' {
+                index - 1
+            } else {
+                index
+            };
             result.push(Line {
                 start,
-                content_end: index,
+                content_end,
                 end: index + 1,
             });
             start = index + 1;
@@ -334,11 +344,14 @@ pub fn apply_edit(document: &mut Document, edit: &Edit) -> Result<EditTransactio
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InlineRole {
+pub enum ProjectionRole {
     Text,
     StrongOpen,
     StrongContent,
     StrongClose,
+    BlockMarker,
+    Blank,
+    LineEnding,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -348,26 +361,24 @@ pub enum ProjectionVisibility {
     ExpandedAtCaret,
 }
 
+/// One source-covering projection span. Canonical and visual ends are exclusive byte offsets.
+/// Hidden spans have an empty visual range (`visual_start == visual_end`). `block_index` is
+/// `usize::MAX` for bytes that are not owned by a scanned block, such as inter-block blank lines.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InlineSpan {
-    pub start: usize,
-    pub end: usize,
-    pub role: InlineRole,
+pub struct ProjectionSpan {
+    pub canonical_start: usize,
+    pub canonical_end: usize,
+    pub visual_start: usize,
+    pub visual_end: usize,
+    pub role: ProjectionRole,
     pub visibility: ProjectionVisibility,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProjectedBlock {
     pub block_index: usize,
-    pub kind: BlockKind,
-    pub start: usize,
-    pub end: usize,
-    pub inline_spans: Vec<InlineSpan>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Projection {
-    pub blocks: Vec<ProjectedBlock>,
+    pub spans: Vec<ProjectionSpan>,
+    pub visual_text: String,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -414,20 +425,144 @@ fn strong_spans(text: &str, base: usize) -> Vec<StrongSpan> {
     spans
 }
 
-fn project_inline_spans(
-    document: &Document,
-    block: &Block,
-    caret: Option<usize>,
-) -> Vec<InlineSpan> {
-    if matches!(
-        block.kind,
-        BlockKind::FencedCode { .. } | BlockKind::IndentedCode
-    ) {
-        return Vec::new();
+#[derive(Clone, Debug)]
+struct LineProjectionContext {
+    block_index: Option<usize>,
+    kind: Option<BlockKind>,
+    is_first_line: bool,
+    is_last_line: bool,
+}
+
+fn line_projection_contexts(document: &Document, line_count: usize) -> Vec<LineProjectionContext> {
+    let mut contexts = vec![
+        LineProjectionContext {
+            block_index: None,
+            kind: None,
+            is_first_line: false,
+            is_last_line: false,
+        };
+        line_count
+    ];
+    for (block_index, block) in document.blocks.iter().enumerate() {
+        for line_index in block.line_start..=block.line_end {
+            if let Some(context) = contexts.get_mut(line_index) {
+                context.block_index = Some(block_index);
+                context.kind = Some(block.kind.clone());
+                context.is_first_line = line_index == block.line_start;
+                context.is_last_line = line_index == block.line_end;
+            }
+        }
     }
-    let text = &document.source[block.start..block.end];
-    let mut spans = Vec::new();
-    for strong in strong_spans(text, block.start) {
+    contexts
+}
+
+fn marker_prefix_len(source: &str, line: Line, context: &LineProjectionContext) -> usize {
+    let text = line.text(source);
+    match context.kind {
+        Some(BlockKind::AtxHeading { level }) => {
+            let mut end = level.min(text.len());
+            if text
+                .as_bytes()
+                .get(end)
+                .map(|byte| *byte == b' ' || *byte == b'\t')
+                .unwrap_or(false)
+            {
+                end += 1;
+            }
+            end
+        }
+        Some(BlockKind::UnorderedListItem) => {
+            let bytes = text.as_bytes();
+            let mut end = bytes.iter().take_while(|byte| **byte == b' ').count();
+            if end < bytes.len() {
+                end += 1;
+                if bytes
+                    .get(end)
+                    .map(|byte| *byte == b' ' || *byte == b'\t')
+                    .unwrap_or(false)
+                {
+                    end += 1;
+                }
+            }
+            end.min(text.len())
+        }
+        Some(BlockKind::Quote) => {
+            let bytes = text.as_bytes();
+            let mut end = bytes.iter().take_while(|byte| **byte == b' ').count();
+            if bytes.get(end) == Some(&b'>') {
+                end += 1;
+                if bytes
+                    .get(end)
+                    .map(|byte| *byte == b' ' || *byte == b'\t')
+                    .unwrap_or(false)
+                {
+                    end += 1;
+                }
+            }
+            end.min(text.len())
+        }
+        Some(BlockKind::FencedCode { marker }) => {
+            if context.is_first_line
+                || (context.is_last_line
+                    && !context.is_first_line
+                    && fence_marker(text) == Some(marker))
+            {
+                text.len()
+            } else {
+                0
+            }
+        }
+        Some(BlockKind::IndentedCode) => {
+            if text.starts_with("    ") {
+                4
+            } else if text.starts_with('\t') {
+                1
+            } else {
+                0
+            }
+        }
+        _ => 0,
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct RawProjectionSpan {
+    canonical_start: usize,
+    canonical_end: usize,
+    role: ProjectionRole,
+    visibility: ProjectionVisibility,
+    block_index: usize,
+}
+
+fn push_raw_span(
+    spans: &mut Vec<RawProjectionSpan>,
+    start: usize,
+    end: usize,
+    role: ProjectionRole,
+    visibility: ProjectionVisibility,
+    block_index: usize,
+) {
+    if start < end {
+        spans.push(RawProjectionSpan {
+            canonical_start: start,
+            canonical_end: end,
+            role,
+            visibility,
+            block_index,
+        });
+    }
+}
+
+fn push_text_with_strong_spans(
+    spans: &mut Vec<RawProjectionSpan>,
+    source: &str,
+    start: usize,
+    end: usize,
+    block_index: usize,
+    caret: Option<usize>,
+) {
+    let mut cursor = start;
+    for strong in strong_spans(&source[start..end], start) {
         let inside = caret
             .map(|offset| offset >= strong.open_start && offset <= strong.close_end)
             .unwrap_or(false);
@@ -436,26 +571,142 @@ fn project_inline_spans(
         } else {
             ProjectionVisibility::HiddenWhenIdle
         };
-        spans.push(InlineSpan {
-            start: strong.open_start,
-            end: strong.open_start + 2,
-            role: InlineRole::StrongOpen,
+        push_raw_span(
+            spans,
+            cursor,
+            strong.open_start,
+            ProjectionRole::Text,
+            ProjectionVisibility::Visible,
+            block_index,
+        );
+        push_raw_span(
+            spans,
+            strong.open_start,
+            strong.open_start + 2,
+            ProjectionRole::StrongOpen,
             visibility,
-        });
-        spans.push(InlineSpan {
-            start: strong.content_start,
-            end: strong.content_end,
-            role: InlineRole::StrongContent,
-            visibility: ProjectionVisibility::Visible,
-        });
-        spans.push(InlineSpan {
-            start: strong.content_end,
-            end: strong.close_end,
-            role: InlineRole::StrongClose,
+            block_index,
+        );
+        push_raw_span(
+            spans,
+            strong.content_start,
+            strong.content_end,
+            ProjectionRole::StrongContent,
+            ProjectionVisibility::Visible,
+            block_index,
+        );
+        push_raw_span(
+            spans,
+            strong.content_end,
+            strong.close_end,
+            ProjectionRole::StrongClose,
             visibility,
+            block_index,
+        );
+        cursor = strong.close_end;
+    }
+    push_raw_span(
+        spans,
+        cursor,
+        end,
+        ProjectionRole::Text,
+        ProjectionVisibility::Visible,
+        block_index,
+    );
+}
+
+fn raw_source_covering_spans(document: &Document, caret: Option<usize>) -> Vec<RawProjectionSpan> {
+    let source_lines = lines(&document.source);
+    let contexts = line_projection_contexts(document, source_lines.len());
+    let mut spans = Vec::new();
+
+    for (line_index, line) in source_lines.iter().copied().enumerate() {
+        let context = &contexts[line_index];
+        let block_index = context.block_index.unwrap_or(usize::MAX);
+        let text = line.text(&document.source);
+        let content_start = line.start;
+        let content_end = line.content_end;
+        let blank = is_blank(text);
+        let inline_code = matches!(
+            context.kind,
+            Some(BlockKind::FencedCode { .. }) | Some(BlockKind::IndentedCode)
+        );
+
+        if blank && context.block_index.is_none() {
+            push_raw_span(
+                &mut spans,
+                content_start,
+                content_end,
+                ProjectionRole::Blank,
+                ProjectionVisibility::Visible,
+                block_index,
+            );
+        } else {
+            let prefix_len =
+                marker_prefix_len(&document.source, line, context).min(content_end - content_start);
+            let prefix_end = content_start + prefix_len;
+            push_raw_span(
+                &mut spans,
+                content_start,
+                prefix_end,
+                ProjectionRole::BlockMarker,
+                ProjectionVisibility::Visible,
+                block_index,
+            );
+            if inline_code {
+                push_raw_span(
+                    &mut spans,
+                    prefix_end,
+                    content_end,
+                    ProjectionRole::Text,
+                    ProjectionVisibility::Visible,
+                    block_index,
+                );
+            } else {
+                push_text_with_strong_spans(
+                    &mut spans,
+                    &document.source,
+                    prefix_end,
+                    content_end,
+                    block_index,
+                    caret,
+                );
+            }
+        }
+
+        push_raw_span(
+            &mut spans,
+            line.content_end,
+            line.end,
+            ProjectionRole::LineEnding,
+            ProjectionVisibility::Visible,
+            block_index,
+        );
+    }
+
+    spans
+}
+
+fn materialize_projection(document: &Document, raw_spans: Vec<RawProjectionSpan>) -> Projection {
+    let mut spans = Vec::with_capacity(raw_spans.len());
+    let mut visual_text = String::new();
+    for raw in raw_spans {
+        let visual_start = visual_text.len();
+        if raw.visibility != ProjectionVisibility::HiddenWhenIdle {
+            visual_text.push_str(&document.source[raw.canonical_start..raw.canonical_end]);
+        }
+        let visual_end = visual_text.len();
+        spans.push(ProjectionSpan {
+            canonical_start: raw.canonical_start,
+            canonical_end: raw.canonical_end,
+            visual_start,
+            visual_end,
+            role: raw.role,
+            visibility: raw.visibility,
+            block_index: raw.block_index,
         });
     }
-    spans
+    Projection { spans, visual_text }
 }
 
 pub fn project_document(document: &Document) -> Projection {
@@ -467,20 +718,110 @@ pub fn project_document_at_caret(document: &Document, caret: usize) -> Projectio
 }
 
 fn project_document_with_caret(document: &Document, caret: Option<usize>) -> Projection {
-    Projection {
-        blocks: document
-            .blocks
-            .iter()
-            .enumerate()
-            .map(|(block_index, block)| ProjectedBlock {
-                block_index,
-                kind: block.kind.clone(),
-                start: block.start,
-                end: block.end,
-                inline_spans: project_inline_spans(document, block, caret),
-            })
-            .collect(),
+    materialize_projection(document, raw_source_covering_spans(document, caret))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProjectionMapError {
+    OutOfRange,
+    NotUtf8Boundary,
+}
+
+pub fn visual_offset_for_canonical_offset(
+    projection: &Projection,
+    canonical_offset: usize,
+) -> Result<usize, ProjectionMapError> {
+    let canonical_len = projection
+        .spans
+        .last()
+        .map(|span| span.canonical_end)
+        .unwrap_or(0);
+    if canonical_offset > canonical_len {
+        return Err(ProjectionMapError::OutOfRange);
     }
+    if canonical_offset == canonical_len {
+        return Ok(projection.visual_text.len());
+    }
+    for span in &projection.spans {
+        if canonical_offset >= span.canonical_start && canonical_offset < span.canonical_end {
+            if span.visibility == ProjectionVisibility::HiddenWhenIdle {
+                return Ok(span.visual_start);
+            }
+            return Ok(span.visual_start + canonical_offset - span.canonical_start);
+        }
+    }
+    Err(ProjectionMapError::OutOfRange)
+}
+
+pub fn canonical_offset_for_visual_offset(
+    projection: &Projection,
+    visual_offset: usize,
+) -> Result<usize, ProjectionMapError> {
+    if visual_offset > projection.visual_text.len() {
+        return Err(ProjectionMapError::OutOfRange);
+    }
+    if !projection.visual_text.is_char_boundary(visual_offset) {
+        return Err(ProjectionMapError::NotUtf8Boundary);
+    }
+    if projection.visual_text.is_empty() {
+        return Ok(0);
+    }
+
+    // At a visual boundary adjacent to hidden syntax, prefer the following visible span.
+    // This makes the start of visually strong text map after the hidden opening delimiter,
+    // while a following visible suffix maps after the hidden closing delimiter.
+    for span in &projection.spans {
+        if span.visual_start == visual_offset
+            && span.visual_end > span.visual_start
+            && span.visibility != ProjectionVisibility::HiddenWhenIdle
+        {
+            return Ok(span.canonical_start);
+        }
+    }
+    for span in &projection.spans {
+        if visual_offset > span.visual_start
+            && visual_offset <= span.visual_end
+            && span.visibility != ProjectionVisibility::HiddenWhenIdle
+        {
+            return Ok(span.canonical_start + visual_offset - span.visual_start);
+        }
+    }
+    Ok(0)
+}
+
+/// Maps a visual UTF-8 byte range to a canonical edit range. When an idle-hidden strong
+/// construct's entire visible content is covered by the visual selection, the canonical range is
+/// expanded to own both hidden delimiters so deletion cannot leave dangling `**` bytes behind.
+pub fn canonical_range_for_visual_range(
+    projection: &Projection,
+    visual_start: usize,
+    visual_end: usize,
+) -> Result<(usize, usize), ProjectionMapError> {
+    if visual_start > visual_end {
+        return Err(ProjectionMapError::OutOfRange);
+    }
+    let mut canonical_start = canonical_offset_for_visual_offset(projection, visual_start)?;
+    let mut canonical_end = canonical_offset_for_visual_offset(projection, visual_end)?;
+
+    let mut index = 0;
+    while index + 2 < projection.spans.len() {
+        let open = &projection.spans[index];
+        let content = &projection.spans[index + 1];
+        let close = &projection.spans[index + 2];
+        if open.role == ProjectionRole::StrongOpen
+            && content.role == ProjectionRole::StrongContent
+            && close.role == ProjectionRole::StrongClose
+            && open.visibility == ProjectionVisibility::HiddenWhenIdle
+            && close.visibility == ProjectionVisibility::HiddenWhenIdle
+            && visual_start <= content.visual_start
+            && visual_end >= content.visual_end
+        {
+            canonical_start = canonical_start.min(open.canonical_start);
+            canonical_end = canonical_end.max(close.canonical_end);
+        }
+        index += 1;
+    }
+    Ok((canonical_start, canonical_end))
 }
 
 pub fn apply_command(document: &mut Document, edit: &Edit) -> Result<EditTransaction, EditError> {
@@ -533,8 +874,10 @@ impl CoreByteBuffer {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CoreSyntaxSpan {
-    pub start: usize,
-    pub end: usize,
+    pub canonical_start: usize,
+    pub canonical_end: usize,
+    pub visual_start: usize,
+    pub visual_end: usize,
     pub role: i32,
     pub visibility: i32,
     pub block_index: usize,
@@ -713,30 +1056,40 @@ pub unsafe extern "C" fn typora_core_document_delete(
     )
 }
 
-fn projection_spans(document: &Document, caret: Option<usize>) -> Vec<CoreSyntaxSpan> {
-    let projection = project_document_with_caret(document, caret);
-    let mut spans = Vec::new();
-    for block in projection.blocks {
-        for span in block.inline_spans {
-            spans.push(CoreSyntaxSpan {
-                start: span.start,
-                end: span.end,
-                role: match span.role {
-                    InlineRole::Text => 0,
-                    InlineRole::StrongOpen => 1,
-                    InlineRole::StrongContent => 2,
-                    InlineRole::StrongClose => 3,
-                },
-                visibility: match span.visibility {
-                    ProjectionVisibility::Visible => 0,
-                    ProjectionVisibility::HiddenWhenIdle => 1,
-                    ProjectionVisibility::ExpandedAtCaret => 2,
-                },
-                block_index: block.block_index,
-            });
-        }
+fn projection_role_code(role: ProjectionRole) -> i32 {
+    match role {
+        ProjectionRole::Text => 0,
+        ProjectionRole::StrongOpen => 1,
+        ProjectionRole::StrongContent => 2,
+        ProjectionRole::StrongClose => 3,
+        ProjectionRole::BlockMarker => 4,
+        ProjectionRole::Blank => 5,
+        ProjectionRole::LineEnding => 6,
     }
-    spans
+}
+
+fn projection_visibility_code(visibility: ProjectionVisibility) -> i32 {
+    match visibility {
+        ProjectionVisibility::Visible => 0,
+        ProjectionVisibility::HiddenWhenIdle => 1,
+        ProjectionVisibility::ExpandedAtCaret => 2,
+    }
+}
+
+fn projection_spans(document: &Document, caret: Option<usize>) -> Vec<CoreSyntaxSpan> {
+    project_document_with_caret(document, caret)
+        .spans
+        .into_iter()
+        .map(|span| CoreSyntaxSpan {
+            canonical_start: span.canonical_start,
+            canonical_end: span.canonical_end,
+            visual_start: span.visual_start,
+            visual_end: span.visual_end,
+            role: projection_role_code(span.role),
+            visibility: projection_visibility_code(span.visibility),
+            block_index: span.block_index,
+        })
+        .collect()
 }
 
 fn caret_from_ffi(caret_offset: isize) -> Option<usize> {
@@ -744,6 +1097,109 @@ fn caret_from_ffi(caret_offset: isize) -> Option<usize> {
         None
     } else {
         Some(caret_offset as usize)
+    }
+}
+
+/// Returns the projected visual text for a caret state. The visual text is derived from
+/// canonical source and omits currently hidden syntax spans.
+///
+/// # Safety
+/// `document` must be a valid document pointer and `out` a valid writable out parameter.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_projected_text(
+    document: *const Document,
+    caret_offset: isize,
+    out: *mut CoreByteBuffer,
+) -> i32 {
+    if document.is_null() || out.is_null() {
+        return 0;
+    }
+    *out = CoreByteBuffer::empty();
+    let projection = project_document_with_caret(&*document, caret_from_ffi(caret_offset));
+    *out = core_bytes_from_slice(projection.visual_text.as_bytes());
+    1
+}
+
+fn projection_map_error_code(error: ProjectionMapError) -> i32 {
+    match error {
+        ProjectionMapError::OutOfRange => -2,
+        ProjectionMapError::NotUtf8Boundary => -3,
+    }
+}
+
+/// Maps a visual UTF-8 byte range to a canonical UTF-8 edit range, including structural
+/// ownership expansion for fully covered idle-hidden strong content.
+///
+/// # Safety
+/// `document` and output pointers must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_canonical_range_for_visual(
+    document: *const Document,
+    caret_offset: isize,
+    visual_start: usize,
+    visual_end: usize,
+    out_start: *mut usize,
+    out_end: *mut usize,
+) -> i32 {
+    if document.is_null() || out_start.is_null() || out_end.is_null() {
+        return 0;
+    }
+    let projection = project_document_with_caret(&*document, caret_from_ffi(caret_offset));
+    match canonical_range_for_visual_range(&projection, visual_start, visual_end) {
+        Ok((start, end)) => {
+            *out_start = start;
+            *out_end = end;
+            1
+        }
+        Err(error) => projection_map_error_code(error),
+    }
+}
+
+/// Maps a canonical UTF-8 byte offset to a projected visual UTF-8 byte offset.
+///
+/// # Safety
+/// `document` and `out` must be valid pointers.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_visual_offset_for_canonical(
+    document: *const Document,
+    caret_offset: isize,
+    canonical_offset: usize,
+    out: *mut usize,
+) -> i32 {
+    if document.is_null() || out.is_null() {
+        return 0;
+    }
+    let projection = project_document_with_caret(&*document, caret_from_ffi(caret_offset));
+    match visual_offset_for_canonical_offset(&projection, canonical_offset) {
+        Ok(offset) => {
+            *out = offset;
+            1
+        }
+        Err(error) => projection_map_error_code(error),
+    }
+}
+
+/// Maps a projected visual UTF-8 byte offset back to a canonical UTF-8 byte offset.
+///
+/// # Safety
+/// `document` and `out` must be valid pointers.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_canonical_offset_for_visual(
+    document: *const Document,
+    caret_offset: isize,
+    visual_offset: usize,
+    out: *mut usize,
+) -> i32 {
+    if document.is_null() || out.is_null() {
+        return 0;
+    }
+    let projection = project_document_with_caret(&*document, caret_from_ffi(caret_offset));
+    match canonical_offset_for_visual_offset(&projection, visual_offset) {
+        Ok(offset) => {
+            *out = offset;
+            1
+        }
+        Err(error) => projection_map_error_code(error),
     }
 }
 
