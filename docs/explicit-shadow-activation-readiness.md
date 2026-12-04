@@ -212,3 +212,11 @@ Representative crossing-input rows are no longer activation blockers: micromark 
 Real pasteboard paste and non-composition `insertText` currently use ordinary visual-range replacement, while IME commit uses a direct single replacement transaction. These paths have pre/post selection snapshots and undo grouping, but they do not thread selection provenance, literal/explicit structural intent, or the explicit shadow replacement transaction. IME cancel is a safe no-mutation path.
 
 Minimum activation gate: real pasteboard paste and input-method commit must thread operation flavor plus selection provenance into one explicit replacement transaction. Literal-visible semantics remains the default; explicit structural intent is required for hidden delimiter ownership. Missing provenance, intent, or coherent snapshots must fail closed into ordinary byte replacement rather than infer structural intent. Evidence matrix: `evidence/input-integration-audit-matrix.md`.
+
+## Phase90 update — real-input metadata wiring shadow slice
+
+Pasteboard paste, keyboard command-V paste, non-composition `insertText`, IME commit, and IME cancel now emit machine-visible operation flavor/provenance metadata and run shadow planner evaluation in parallel. Production editing semantics are unchanged: paste/insertText still use ordinary visual replacement, IME commit still uses its direct single replacement transaction, and IME cancel remains mutation-free.
+
+Branch evidence: ordinary paste and insertText rows choose conservative `ordinary-literal`; explicit structural evaluation remains rejected (`-107`/`-108`) for these real-input rows; default/unknown intent remains `-108`; IME composition's collapsed virtual range fails closed. Keyboard command-V provenance is observable, but it is input-source metadata only and never grants structural intent.
+
+Remaining hard blocker: real input still does not execute through the explicit segmented replacement transaction, and there is no trustworthy structural-intent signal. Hidden delimiter ownership must remain unavailable until an explicit mode/action exists.

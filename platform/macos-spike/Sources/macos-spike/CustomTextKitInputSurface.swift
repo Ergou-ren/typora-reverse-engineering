@@ -61,6 +61,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     private var pendingTypingInsertion: TypingUndoBox?
     private var coreTransactionCount = 0
     private var selectionProvenance = "programmatic-probe"
+    private var pendingPasteInputProvenance = "unknown-real-input"
     private(set) var probeEvents: [String] = []
     var probeLog: ((String) -> Void)?
     var probeOpenPanelPath: String?
@@ -378,6 +379,26 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         }
     }
 
+    private func shadowParallelReplacementAssessment(operationFlavor: String, inputProvenanceLabel: String, provenance: Int32, visualRange: NSRange) -> String {
+        guard visualRange.location != NSNotFound, visualRange.location >= 0, visualRange.length >= 0, NSMaxRange(visualRange) <= storage.length else {
+            let result = "flavor=\(operationFlavor) inputProvenance=\(inputProvenanceLabel) provenance=\(provenance) visualUTF8=invalid literal=-102 structural=-102 default=-108 conservative=fail-closed"
+            probeEvents.append("custom-real-input-shadow-eval \(result)")
+            return result
+        }
+        guard let start = try? utf8Offset(forUTF16Offset:visualRange.location,in:visualText), let end = try? utf8Offset(forUTF16Offset:NSMaxRange(visualRange),in:visualText) else {
+            let result = "flavor=\(operationFlavor) inputProvenance=\(inputProvenanceLabel) provenance=\(provenance) visualUTF8=conversion-failed literal=-102 structural=-102 default=-108 conservative=fail-closed"
+            probeEvents.append("custom-real-input-shadow-eval \(result)")
+            return result
+        }
+        let literal = core.segmentedShadowSelectionStatusIntent(visualStart:start,visualEnd:end,caretUTF8Offset:nil,provenance:provenance,intent:1)
+        let structural = core.segmentedShadowStructuralStatusIntent(visualStart:start,visualEnd:end,caretUTF8Offset:nil,provenance:provenance,intent:2)
+        let defaultStatus = core.segmentedShadowSelectionStatusIntent(visualStart:start,visualEnd:end,caretUTF8Offset:nil,provenance:provenance,intent:0)
+        let conservative = literal > 0 ? "ordinary-literal" : "fail-closed"
+        let result = "flavor=\(operationFlavor) inputProvenance=\(inputProvenanceLabel) provenance=\(provenance) visualUTF8=\(start)..\(end) literal=\(literal) structural=\(structural) default=\(defaultStatus) conservative=\(conservative)"
+        probeEvents.append("custom-real-input-shadow-eval \(result)")
+        return result
+    }
+
     @discardableResult private func editVisualRange(_ range: NSRange, replacement: String) -> Bool {
         do {
             let preSelection = captureSelectionSnapshot()
@@ -433,7 +454,12 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
             }
             if chars == "c" { copy(nil); return }
             if chars == "x" { cut(nil); return }
-            if chars == "v" { paste(nil); return }
+            if chars == "v" {
+                pendingPasteInputProvenance = "keyboard-command-v"
+                paste(nil)
+                pendingPasteInputProvenance = "unknown-real-input"
+                return
+            }
         }
         if event.modifierFlags.contains(.option) {
             switch event.keyCode {
@@ -627,6 +653,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
                 cancelComposition()
                 return
             }
+            _ = shadowParallelReplacementAssessment(operationFlavor:"ime-commit",inputProvenanceLabel:"nstextinputclient-untrusted",provenance:0,visualRange:NSRange(location:comp.visualStartUTF16,length:comp.initialVisualLengthUTF16))
             do {
                 let preSelection = captureSelectionSnapshot()
                 let inverse = try core.applyEdit(start:comp.canonicalStart,end:comp.canonicalEnd,replacement:text)
@@ -646,6 +673,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
                 probeEvents.append("custom-insert-explicit-range \(targetRange.location),\(targetRange.length)")
                 finalizePendingTypingInsertion()
             }
+            _ = shadowParallelReplacementAssessment(operationFlavor:"insert-text",inputProvenanceLabel:"nstextinputclient-untrusted",provenance:0,visualRange:targetRange)
             _ = editVisualRange(targetRange,replacement:text)
         }
     }
@@ -691,7 +719,11 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         }
         needsDisplay=true
     }
-    func unmarkText() { probeEvents.append("custom-unmark"); cancelComposition() }
+    func unmarkText() {
+        probeEvents.append("custom-unmark")
+        probeEvents.append("custom-real-input-operation flavor=ime-cancel inputProvenance=nstextinputclient-untrusted mutation=no")
+        cancelComposition()
+    }
     private func cancelComposition() {
         if let comp=composition { probeEvents.append("custom-cancel-marked \(comp.canonicalStart)-\(comp.canonicalEnd)") }
         composition=nil; markedText=""; markedSelectionUTF16=NSRange(location:0,length:0); needsDisplay=true
@@ -879,6 +911,9 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         let flavor = markdown != nil ? "canonical-markdown" : "plain-text"
         probeEvents.append("custom-paste flavor=\(flavor) value=\(text.debugDescription)")
         finalizePendingTypingInsertion()
+        let pasteProvenance = pendingPasteInputProvenance
+        _ = shadowParallelReplacementAssessment(operationFlavor:"paste-\(flavor)",inputProvenanceLabel:pasteProvenance,provenance:pasteProvenance == "keyboard-command-v" ? 2 : 0,visualRange:selectedVisualRange())
+        pendingPasteInputProvenance = "unknown-real-input"
         editVisualRange(selectedVisualRange(),replacement:text)
     }
     private func chooseOpenPanelPath()->String?{
@@ -1099,7 +1134,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     func probeInputIntegrationAudit() -> [String] {
         var rows: [String] = []
         func yesNo(_ value: Bool) -> String { value ? "yes" : "no" }
-        func eventSummary() -> (paste: Bool, pasteFlavor: Bool, insert: Bool, commit: Bool, cancel: Bool, ordinaryEdit: Bool, shadow: Bool, segmented: Bool) {
+        func eventSummary() -> (paste: Bool, pasteFlavor: Bool, insert: Bool, commit: Bool, cancel: Bool, ordinaryEdit: Bool, shadow: Bool, segmented: Bool, realInputEval: Bool, realInputOperation: Bool, evalLine: String, operationLine: String) {
             let events = drainProbeEvents()
             return (
                 events.contains { $0.contains("custom-paste ") },
@@ -1109,7 +1144,11 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
                 events.contains { $0.contains("custom-cancel-marked") },
                 events.contains { $0.contains("custom-edit ") },
                 events.contains { $0.contains("custom-segmented-replacement ") },
-                events.contains { $0.contains("custom-segmented-replacement flavor=") }
+                events.contains { $0.contains("custom-segmented-replacement flavor=") },
+                events.contains { $0.contains("custom-real-input-shadow-eval ") },
+                events.contains { $0.contains("custom-real-input-operation ") },
+                events.last { $0.contains("custom-real-input-shadow-eval ") } ?? "none",
+                events.last { $0.contains("custom-real-input-operation ") } ?? "none"
             )
         }
 
@@ -1122,7 +1161,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         paste(nil)
         let pasteEvents = eventSummary()
         let pasteTransactions = probeState().transactions - beforePasteTransactions
-        rows.append("pasteboard-paste path=ordinary-visual-edit clipboardBytes=yes canonicalFlavor=\(yesNo(canonicalFlavorPresent)) plainFlavor=\(yesNo(plainFlavorPresent)) flavorLogged=\(yesNo(pasteEvents.pasteFlavor)) ordinaryPath=\(yesNo(pasteEvents.ordinaryEdit)) shadowTransaction=\(yesNo(pasteEvents.segmented)) prePostSnapshots=\(yesNo(pasteTransactions > 0)) selectionIntent=no structuralIntent=no inputProvenance=no undoGrouping=ordinary-edit failClosed=mapping-only")
+        rows.append("pasteboard-paste path=ordinary-visual-edit clipboardBytes=yes canonicalFlavor=\(yesNo(canonicalFlavorPresent)) plainFlavor=\(yesNo(plainFlavorPresent)) flavorLogged=\(yesNo(pasteEvents.pasteFlavor)) ordinaryPath=\(yesNo(pasteEvents.ordinaryEdit)) shadowParallel=\(yesNo(pasteEvents.realInputEval)) eval={\(pasteEvents.evalLine)} shadowTransaction=\(yesNo(pasteEvents.segmented)) prePostSnapshots=\(yesNo(pasteTransactions > 0)) selectionIntent=no structuralIntent=no inputProvenance=unknown-real-input undoGrouping=ordinary-edit failClosed=mapping-only canonical=\(probeState().canonical)")
 
         _ = probeReset(source:"hello")
         probeSetSelection(anchor:0,active:1,backward:false)
@@ -1130,7 +1169,17 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         insertText("x",replacementRange:selectedVisualRange())
         let insertEvents = eventSummary()
         let insertTransactions = probeState().transactions - beforeInsertTransactions
-        rows.append("insert-text-noncomposition path=ordinary-visual-edit replacementRangeVisible=yes inputLogged=\(yesNo(insertEvents.insert)) ordinaryPath=\(yesNo(insertEvents.ordinaryEdit)) shadowTransaction=\(yesNo(insertEvents.segmented)) prePostSnapshots=\(yesNo(insertTransactions > 0)) selectionIntent=no structuralIntent=no inputProvenance=no undoGrouping=ordinary-edit failClosed=mapping-only")
+        rows.append("insert-text-noncomposition path=ordinary-visual-edit replacementRangeVisible=yes inputLogged=\(yesNo(insertEvents.insert)) ordinaryPath=\(yesNo(insertEvents.ordinaryEdit)) shadowParallel=\(yesNo(insertEvents.realInputEval)) eval={\(insertEvents.evalLine)} shadowTransaction=\(yesNo(insertEvents.segmented)) prePostSnapshots=\(yesNo(insertTransactions > 0)) selectionIntent=no structuralIntent=no inputProvenance=nstextinputclient-untrusted undoGrouping=ordinary-edit failClosed=mapping-only canonical=\(probeState().canonical)")
+
+        _ = probeReset(source:"hello")
+        probeSetSelection(anchor:0,active:1,backward:false)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("Z",forType:.string)
+        let beforeKeyboardPasteTransactions = probeState().transactions
+        probeKeyDown(keyCode:9,command:true,characters:"v")
+        let keyboardPasteEvents = eventSummary()
+        let keyboardPasteTransactions = probeState().transactions - beforeKeyboardPasteTransactions
+        rows.append("pasteboard-paste-keyboard-command path=ordinary-visual-edit flavorLogged=\(yesNo(keyboardPasteEvents.pasteFlavor)) ordinaryPath=\(yesNo(keyboardPasteEvents.ordinaryEdit)) shadowParallel=\(yesNo(keyboardPasteEvents.realInputEval)) eval={\(keyboardPasteEvents.evalLine)} shadowTransaction=\(yesNo(keyboardPasteEvents.segmented)) prePostSnapshots=\(yesNo(keyboardPasteTransactions > 0)) selectionIntent=no structuralIntent=no inputProvenance=keyboard-command-v undoGrouping=ordinary-edit failClosed=mapping-only canonical=\(probeState().canonical)")
 
         _ = probeReset(source:"hello")
         probeSetCaret(5)
@@ -1139,7 +1188,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         insertText("啊",replacementRange:NSRange(location:NSNotFound,length:0))
         let commitEvents = eventSummary()
         let commitTransactions = probeState().transactions - beforeCommitTransactions
-        rows.append("ime-commit path=direct-core-single-replacement commitLogged=\(yesNo(commitEvents.commit)) ordinaryPath=\(yesNo(commitEvents.ordinaryEdit)) shadowTransaction=\(yesNo(commitEvents.segmented)) prePostSnapshots=\(yesNo(commitTransactions > 0)) selectionIntent=no structuralIntent=no inputProvenance=no undoGrouping=ime-commit-single failClosed=unsupported-replacement-range")
+        rows.append("ime-commit path=direct-core-single-replacement commitLogged=\(yesNo(commitEvents.commit)) ordinaryPath=\(yesNo(commitEvents.ordinaryEdit)) shadowParallel=\(yesNo(commitEvents.realInputEval)) eval={\(commitEvents.evalLine)} shadowTransaction=\(yesNo(commitEvents.segmented)) prePostSnapshots=\(yesNo(commitTransactions > 0)) selectionIntent=no structuralIntent=no inputProvenance=nstextinputclient-untrusted undoGrouping=ime-commit-single failClosed=unsupported-replacement-range canonical=\(probeState().canonical)")
 
         _ = probeReset(source:"hello")
         probeSetCaret(5)
@@ -1148,7 +1197,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         unmarkText()
         let cancelEvents = eventSummary()
         let cancelTransactions = probeState().transactions - beforeCancelTransactions
-        rows.append("ime-cancel path=no-document-mutation cancelLogged=\(yesNo(cancelEvents.cancel)) documentMutation=\(yesNo(cancelTransactions > 0)) transactionRequired=no provenanceRequired=no failClosed=safe-cancel")
+        rows.append("ime-cancel path=no-document-mutation cancelLogged=\(yesNo(cancelEvents.cancel)) operationMetadata=\(yesNo(cancelEvents.realInputOperation)) operation={\(cancelEvents.operationLine)} documentMutation=\(yesNo(cancelTransactions > 0)) transactionRequired=no provenanceRequired=no failClosed=safe-cancel canonical=\(probeState().canonical)")
 
         _ = probeReset(source:"> **a\n> b**")
         probeSetSelection(anchor:4,active:5,backward:false)
@@ -1365,9 +1414,11 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return "provenance=\(p) literal=\(literal) explicit=\(explicit) default=\(unknown) structuralLiteral=\(structuralLiteral) structuralExplicit=\(structuralExplicit)"
     }
     func probeEventsContain(_ needle:String)->Bool{probeEvents.contains{$0.contains(needle)}}
-    func probeKeyDown(keyCode:UInt16,shift:Bool=false){
-        let flags:NSEvent.ModifierFlags = shift ? [.shift] : []
-        if let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:window?.windowNumber ?? 0,context:nil,characters:"",charactersIgnoringModifiers:"",isARepeat:false,keyCode:keyCode) {
+    func probeKeyDown(keyCode:UInt16,shift:Bool=false,command:Bool=false,characters:String=""){
+        var flags:NSEvent.ModifierFlags = []
+        if shift { flags.insert(.shift) }
+        if command { flags.insert(.command) }
+        if let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:window?.windowNumber ?? 0,context:nil,characters:characters,charactersIgnoringModifiers:characters,isARepeat:false,keyCode:keyCode) {
             keyDown(with:event)
         }
     }

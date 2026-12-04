@@ -1939,13 +1939,14 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("SCENARIO input-integration-audit-matrix",path:path)
         let integrationRows = surface.probeInputIntegrationAudit()
         for row in integrationRows { writeCustomLine("input-integration \(row)",path:path) }
-        assertProbe(integrationRows.count == 6,"input-integration-row-count")
-        assertProbe(integrationRows[0].contains("path=ordinary-visual-edit") && integrationRows[0].contains("shadowTransaction=no") && integrationRows[0].contains("canonicalFlavor=yes"),"input-integration-paste-gap")
-        assertProbe(integrationRows[1].contains("path=ordinary-visual-edit") && integrationRows[1].contains("inputProvenance=no"),"input-integration-insert-gap")
-        assertProbe(integrationRows[2].contains("path=direct-core-single-replacement") && integrationRows[2].contains("prePostSnapshots=yes"),"input-integration-ime-commit-gap")
-        assertProbe(integrationRows[3].contains("documentMutation=no"),"input-integration-ime-cancel")
-        assertProbe(integrationRows[4].contains("shadowTransaction=yes") && integrationRows[4].contains("structuralIntent=not-threaded-real-input"),"input-integration-shadow-gap")
-        assertProbe(integrationRows[5].contains("fail closed when provenance/intent/snapshot unavailable"),"input-integration-decision")
+        assertProbe(integrationRows.count == 7,"input-integration-row-count")
+        assertProbe(integrationRows[0].contains("path=ordinary-visual-edit") && integrationRows[0].contains("shadowTransaction=no") && integrationRows[0].contains("canonicalFlavor=yes") && integrationRows[0].contains("literal=1") && integrationRows[0].contains("conservative=ordinary-literal") && integrationRows[0].contains("canonical=**bold**"),"input-integration-paste-gap")
+        assertProbe(integrationRows[1].contains("path=ordinary-visual-edit") && integrationRows[1].contains("inputProvenance=nstextinputclient-untrusted") && integrationRows[1].contains("literal=1") && integrationRows[1].contains("canonical=xello"),"input-integration-insert-gap")
+        assertProbe(integrationRows[2].contains("inputProvenance=keyboard-command-v") && integrationRows[2].contains("canonical=Zello"),"input-integration-keyboard-paste-provenance")
+        assertProbe(integrationRows[3].contains("path=direct-core-single-replacement") && integrationRows[3].contains("prePostSnapshots=yes") && integrationRows[3].contains("conservative=fail-closed") && integrationRows[3].contains("canonical=hello啊"),"input-integration-ime-commit-gap")
+        assertProbe(integrationRows[4].contains("documentMutation=no"),"input-integration-ime-cancel")
+        assertProbe(integrationRows[5].contains("shadowTransaction=yes") && integrationRows[5].contains("structuralIntent=not-threaded-real-input"),"input-integration-shadow-gap")
+        assertProbe(integrationRows[6].contains("fail closed when provenance/intent/snapshot unavailable"),"input-integration-decision")
 
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
