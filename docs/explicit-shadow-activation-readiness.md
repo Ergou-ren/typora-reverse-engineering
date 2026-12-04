@@ -296,3 +296,7 @@ A runtime input boundary state machine now distinguishes `idle-ready`, `blocked-
 ## Phase106 update — explicit replacement transaction plumbing skeleton
 
 Paste, insertText, and IME commit now construct parallel explicit replacement transaction objects containing flavor/provenance, visual range, literal/structural statuses, lease state, input-boundary state, validation, and execution mode. Real paste falls back to literal ordinary execution; collapsed/untrusted input fails closed; IME cancel has no transaction. A valid structural lease can only be `structural-ready-unimplemented`, while stale leases and unsafe boundaries reject. Paste flavor never implies structural intent and production execution remains ordinary. Evidence matrix: `evidence/explicit-replacement-plumbing-matrix.md`.
+
+## Phase107 update — rendering implementation preflight
+
+The current rendering pipeline mutates legacy visual storage and attribution inside `applyNarrowVisual`, restores canonical selection afterward, updates layout height, and serves accessibility from current storage on demand. Measurement shows storage damage is only partly observable, attribution/layout invalidation lacks explicit hook events, and caret geometry/hit-testing invalidation hooks are missing. Atomic activation must prepare the full bundle, flush input, remap canonical selection, replace storage+attribution, switch mapping/epoch, and invalidate geometry/hit-testing/accessibility before observers run. Evidence matrix: `evidence/rendering-implementation-preflight-matrix.md`.

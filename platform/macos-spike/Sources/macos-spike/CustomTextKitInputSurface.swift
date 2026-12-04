@@ -2223,6 +2223,23 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return rows
     }
 
+    func probeRenderingImplementationPreflight(source: String, caretUTF8: Int?, label: String) -> String {
+        _ = probeReset(source:source)
+        if let caretUTF8 { probeSetCaret(caretUTF8) }
+        let events = drainProbeEvents()
+        let damageObserved = events.contains { $0.contains("custom-applied-damage") }
+        let legacyText = core.projectedText(caretUTF8Offset:caretUTF8)
+        let shadowText = core.shadowProjectedText(caretUTF8Offset:caretUTF8)
+        let legacySpans = core.projectionSpans(caretUTF8Offset:caretUTF8)
+        let shadowSpans = core.shadowProjectionSpans(caretUTF8Offset:caretUTF8)
+        let legacyStrong = legacySpans.filter { (1...3).contains($0.role) }.count
+        let shadowStrong = shadowSpans.filter { (1...3).contains($0.role) }.count
+        let accessibilityCoherent = (accessibilityValue() as? String) == storage.string
+        let selection = captureSelectionSnapshot(caretFallback:caretUTF8)
+        let remap = core.shadowMapCanonicalToVisual(canonical:selection.caretCanonical,caretUTF8Offset:caretUTF8)
+        return "row=\(label) legacyUTF8=\(legacyText.utf8.count) shadowUTF8=\(shadowText.utf8.count) visualDelta=\(legacyText.utf8.count - shadowText.utf8.count) legacySpans=\(legacySpans.count) shadowSpans=\(shadowSpans.count) legacyStrong=\(legacyStrong) shadowStrong=\(shadowStrong) storageDamageObservable=\(damageObserved) attributionObservable=partial-no-hook-event layoutObservable=partial-height-only caretGeometryObservable=missing hitTestingObservable=missing accessibilityObservable=\(accessibilityCoherent) selectionRemap=\(remap.status) orderingRisk=storage-attribution-before-epoch-and-missing-atomic-hooks utf16AdapterPoint=visual-byte-to-appkit-index accessibilityPoint=value-selectedRange-lineRanges execution=not-implemented"
+    }
+
     func probeShadowEnvelopeEvidence()->String{
         guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
         return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"
