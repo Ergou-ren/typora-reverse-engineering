@@ -596,3 +596,7 @@ A disposable host window/view hierarchy assembly now supports controlled externa
 ## Phase181 update — permission/trust and trigger dry run
 
 Permission/trust capture and a non-inquiry independent-trigger dry-run harness now exist. Matrix: `evidence/permission-trigger-dry-run-matrix.md`. The harness captures `AXIsProcessTrusted()` and performs discovery/identity only with inquiryCount zero; direct/unknown/outside/stale controls fail closed. No runtime inquiry loop was executed; conditional GO remains suspended.
+
+## Phase182 update — controlled runtime inquiry readiness audit
+
+Single-value controlled runtime inquiry execution remains no-go because the independent client process/API trigger, routing proof, permission workflow, cache/invalidation comparator, and async ordering comparator are missing. Audit: `evidence/controlled-runtime-inquiry-readiness-audit.md`. Conditional GO remains suspended.
