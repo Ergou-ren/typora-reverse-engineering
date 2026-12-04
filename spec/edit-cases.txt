@@ -1,0 +1,5 @@
+# kind|source|start|end|replacement|expected
+insert|abc|1|1|X|aXbc
+delete|abc|1|2||ac
+replace|abc|1|2|X|aXc
+unicode-insert|你好吗|3|3|好|你好好吗

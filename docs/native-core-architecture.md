@@ -1,0 +1,108 @@
+# Native shared editor core architecture
+
+## Direction
+
+The long-term product architecture is a platform-independent editing core with native platform adaptation layers. It is not a Qt application and not a browser/WebView shell. macOS is the first native target, but the core boundary is designed so Windows and Linux adapters can be added later without rewriting editing semantics.
+
+The current TypeScript/React/ProseMirror/Electron implementation is frozen as a behavioral reference. It remains useful as executable specification evidence for Markdown ownership, paste behavior, whitespace preservation, projection, and interaction invariants. Web-only ProseMirror, DOM, browser composition, and IME defects are not migrated. In particular, the reviewed phase-10 silent-drop fallback uncertainty is recorded as a Web reference limitation, not a native-core requirement. Native IME behavior will be specified through platform-native text-input APIs and behavioral tests.
+
+## Layers
+
+### Shared editor core (`core/`)
+
+The Rust crate in `core/` owns platform-independent editing semantics:
+
+- canonical Markdown source storage and byte-for-byte serialization;
+- line/block scanning and ownership decisions;
+- inline tokenization;
+- projection trees used by native renderers;
+- canonical edit commands;
+- selection/source-offset mapping primitives;
+- transaction and inverse-edit representation for undo.
+
+The crate must not depend on AppKit, UIKit, Win32, GTK, Qt, a browser DOM, or a JavaScript runtime. It should remain small enough to test with `cargo test` and reuse from multiple platform adapters.
+
+### Platform adaptation layer
+
+Each platform adapter converts native text-input events, selection coordinates, IME events, clipboard formats, and rendering layout into core operations. The adapter owns platform text rendering, native menus, accessibility, IME integration, file presentation, and windowing. It does not redefine Markdown ownership rules.
+
+For macOS, the intended adapter is Swift/AppKit. A Swift wrapper will expose editor-core operations in Swift-friendly types while keeping semantic decisions in Rust.
+
+### Native application
+
+The native app composes adapters, file persistence, workspace chrome, and future modules. It is explicitly out of scope for the initial Rust spike. The next implementation stage should be a minimal macOS text surface spike driven by the core, not a full app.
+
+## Canonical model and offsets
+
+The canonical document is the exact Markdown source string. Parsing and projection must preserve unaffected bytes exactly; serialization is byte-for-byte. Whitespace-only blank lines are semantic blank lines, but their bytes are not normalized away.
+
+Core offsets are UTF-8 byte offsets. This avoids hidden UTF-16 or grapheme-cluster ambiguity and matches Rust string indexing. Every edit endpoint must be a UTF-8 boundary. Platform adapters are responsible for conversion:
+
+- AppKit/`NSString` caret and selection offsets are converted from UTF-16 offsets to UTF-8 byte offsets before calling the core;
+- rendered glyph or grapheme hit-testing is mapped by the adapter to the nearest valid UTF-8 source byte boundary;
+- Windows UTF-16 text APIs and Linux toolkit text iterators receive equivalent adapter conversion;
+- core APIs never expose browser DOM positions.
+
+Grapheme-cluster movement is a platform/adapter concern unless a command is explicitly defined in source-byte terms. The core can later add grapheme-aware selection helpers behind a platform-independent interface, but it should not encode UTF-16 positions in document operations.
+
+## Block scanner
+
+The first vertical slice scans a narrow block set:
+
+- paragraph lines;
+- ATX headings;
+- unordered list items;
+- quote lines;
+- fenced code blocks;
+- indented code blocks, including blank-line continuation and whitespace-only blank continuation.
+
+Block scanning is ownership-aware. In particular, math-shaped lines inside fenced or established indented code are literal content lines, not display math. The scanner is line-oriented because Markdown block ownership is line-oriented and because canonical newline bytes must round-trip.
+
+The scanner intentionally does not yet implement nested containers, tables, math blocks, YAML, reference definitions, or full CommonMark. Those behaviors remain specified by the Web reference implementation and should be ported only after the native editing spike validates the architecture.
+
+## Inline tokenizer and projection
+
+Inline tokenization is separate from block scanning. The first slice recognizes plain text and non-nested strong spans using `**open**` / `**close**` delimiter bytes. It is not a full inline Markdown parser.
+
+The projection tree is renderer-independent. It describes source spans, inline roles, delimiter roles, and visibility semantics. A strong delimiter can be idle-hidden and caret-expanded: the core projection marks delimiter syntax spans as hidden when idle, while a caret intersection query can project them as expanded. Native renderers choose how to display or measure those spans; the core does not create DOM nodes, attributed strings, or platform text objects.
+
+## Edit commands and undo
+
+The core edit primitive is replacement of a UTF-8 byte range:
+
+- insert is replacement of an empty range;
+- delete is replacement with an empty string;
+- replace is replacement of a non-empty range.
+
+After each edit the document is rescanned and reprojected. This is deliberately simple and correct for the spike. Incremental reparsing can be introduced later behind the same API if profiling requires it.
+
+`apply_edit` returns a transaction containing the inverse replacement needed for undo. This is a minimal transaction/inverse representation, not yet a full undo manager. Grouping, coalescing, selection restoration, IME transaction boundaries, and redo ownership belong in a later adapter-aware history layer.
+
+## FFI direction
+
+Initial integration should use a small C ABI plus a handwritten Swift wrapper:
+
+- opaque document handle creation/destruction;
+- document replacement/access using UTF-8 byte buffers with explicit lengths;
+- edit application returning serialized transaction data or compact structured out-parameters;
+- projection extraction in a stable data format.
+
+The C ABI keeps the first integration explicit and debuggable. UniFFI can be evaluated after the API stabilizes, especially if it reduces boilerplate for Swift and future platform adapters. FFI must pass bytes plus lengths, never NUL-only strings, because Markdown can contain arbitrary valid UTF-8 text.
+
+## Relationship to the Web reference implementation
+
+The TypeScript implementation remains the richest source of behavioral specifications and regression evidence. Cases copied into `spec/` should be platform-independent: source input, command, expected canonical source, ownership, token/projection expectations, and undo expectations. They should not reference ProseMirror nodes, browser DOM classes, CDP input methods, Electron, or web-only focus behavior.
+
+The Rust core is not a line-by-line translation of the TypeScript implementation. The first spike is intentionally narrow: exact canonical roundtrip, scanner ownership for the selected block subset, minimal strong projection, byte-range edits, and inverse transactions. Full Markdown parity is a later staged migration driven by the specification corpus.
+
+## Immediate next stage
+
+The next stage should be a minimal macOS Swift/AppKit spike that:
+
+1. creates a document through the Rust FFI;
+2. displays a single native text surface;
+3. maps AppKit selection/UTF-16 offsets to core UTF-8 byte offsets;
+4. applies insert/delete/replace through core transactions;
+5. renders a basic idle-hidden/caret-expanded strong delimiter projection.
+
+No Terminal/Todo/Calendar/Remote modules or complete application UI should be built during that spike.
