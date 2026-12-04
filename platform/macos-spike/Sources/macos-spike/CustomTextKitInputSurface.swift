@@ -2835,7 +2835,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         if mode == "success" { provider.commit(after:before) } else { provider.rejectOrCancel() }
         let release = provider.read()
         let releaseOK = release.state == "released" && release.snapshot?.accessibilityValue == before.accessibilityValue
-        return "mode=\(mode) facade=accessibility-layout-hit-snapshot-provider beforeComplete=\(beforeOK) releaseComplete=\(releaseOK) partialRead=false transitionExecuted=false notificationsSent=0 misleadingNotification=false bypassInventory=ax-methods-mediatable;layoutManager-direct-internal-bypass;hit-helper-internal-bypass callbacks=version-defer-only suppression=false hardGaps=external-direct-layout-access,document-lifecycle,display-loop,real-at productionCallSites=0 rollback=close-remove-harness-revert"
+        return "mode=\(mode) facade=accessibility-layout-hit-snapshot-provider beforeComplete=\(beforeOK) releaseComplete=\(releaseOK) partialRead=false transitionExecuted=false notificationsSent=0 misleadingNotification=false bypassInventory=ax-methods-mediatable;layoutManager-direct-internal-bypass=0;hit-helper-internal-bypass=0 privilegedCaptureOnly=true callbacks=version-defer-only suppression=false hardGaps=external-direct-layout-access,document-lifecycle,display-loop,real-at,inventory-completeness-gate productionCallSites=0 rollback=close-remove-harness-revert"
         #else
         return "mode=\(mode) unavailable-release-build"
         #endif

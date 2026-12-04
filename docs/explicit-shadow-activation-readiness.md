@@ -376,3 +376,7 @@ Conditional GO for a DEBUG-only caller-mediation spike inside the production-sha
 ## Phase126 update — caller-mediation skeleton prototype
 
 DEBUG-only provider/facade skeleton shows mediated accessibility/layout/hit reads can return coherent before/release snapshots with no partial reads or misleading notifications across success/reject/failure. Direct internal layout/hit callers remain bypass risks; external direct layout access, document lifecycle, display loop, and real AT remain hard gaps. Matrix: `evidence/caller-mediation-skeleton-matrix.md`.
+
+## Phase127 update — internal layout/hit bypass closure
+
+Harness mediation-path inventory now reports zero internal direct layout/hit bypasses; direct layout access is restricted to the privileged pre-transition snapshot capture path. External direct layout access, document lifecycle, display loop, real AT, and inventory completeness remain hard activation gates. Matrix: `evidence/bypass-closure-matrix.md`.

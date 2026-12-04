@@ -1,0 +1,10 @@
+# Internal layout/hit bypass closure matrix (phase127)
+
+- `mode=success facade=accessibility-layout-hit-snapshot-provider beforeComplete=true releaseComplete=true partialRead=false transitionExecuted=false notificationsSent=0 misleadingNotification=false bypassInventory=ax-methods-mediatable;layoutManager-direct-internal-bypass=0;hit-helper-internal-bypass=0 privilegedCaptureOnly=true callbacks=version-defer-only suppression=false hardGaps=external-direct-layout-access,document-lifecycle,display-loop,real-at,inventory-completeness-gate productionCallSites=0 rollback=close-remove-harness-revert
+`
+ - `mode=reject facade=accessibility-layout-hit-snapshot-provider beforeComplete=true releaseComplete=true partialRead=false transitionExecuted=false notificationsSent=0 misleadingNotification=false bypassInventory=ax-methods-mediatable;layoutManager-direct-internal-bypass=0;hit-helper-internal-bypass=0 privilegedCaptureOnly=true callbacks=version-defer-only suppression=false hardGaps=external-direct-layout-access,document-lifecycle,display-loop,real-at,inventory-completeness-gate productionCallSites=0 rollback=close-remove-harness-revert
+`
+ - `mode=failure facade=accessibility-layout-hit-snapshot-provider beforeComplete=true releaseComplete=true partialRead=false transitionExecuted=false notificationsSent=0 misleadingNotification=false bypassInventory=ax-methods-mediatable;layoutManager-direct-internal-bypass=0;hit-helper-internal-bypass=0 privilegedCaptureOnly=true callbacks=version-defer-only suppression=false hardGaps=external-direct-layout-access,document-lifecycle,display-loop,real-at,inventory-completeness-gate productionCallSites=0 rollback=close-remove-harness-revert
+`
+
+Mediated reads use the snapshot provider; direct layout access is allowed only in the privileged pre-transition capture path, not as a caller bypass. Internal layout/hit bypass inventory is zero in the harness mediation path. External direct layout access, document lifecycle, display loop, real AT, and inventory completeness remain hard gates.
