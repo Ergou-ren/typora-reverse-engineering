@@ -2,7 +2,11 @@ import AppKit
 import Carbon
 
 if CommandLine.arguments.contains("--accessibility-helper-dry-run") {
-    print("helper-probe=1 pid=\(ProcessInfo.processInfo.processIdentifier) trusted=\(AXIsProcessTrusted()) inquiryCount=0 targetLookup=none")
+    var transportHash = "none"
+    if let index = CommandLine.arguments.firstIndex(of:"--probe-transport"), CommandLine.arguments.indices.contains(index + 1) {
+        transportHash = "present"
+    }
+    print("helper-probe=1 pid=\(ProcessInfo.processInfo.processIdentifier) trusted=\(AXIsProcessTrusted()) inquiryCount=0 targetLookup=none transport=\(transportHash)")
     exit(0)
 }
 

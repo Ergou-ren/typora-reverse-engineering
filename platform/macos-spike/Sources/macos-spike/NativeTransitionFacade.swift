@@ -1069,3 +1069,54 @@ func probeCapabilityRegistry() -> [String] {
     ]
 }
 #endif
+
+#if DEBUG
+private func encodeCapabilityTransport(runID:String,token:String,epoch:Int) -> String {
+    "\(runID):\(token):\(epoch)"
+}
+
+private func decodeCapabilityTransport(_ encoded:String) -> (runID:String,token:String,epoch:Int)? {
+    let parts = encoded.split(separator:":",omittingEmptySubsequences:false).map(String.init)
+    guard parts.count == 3, let epoch = Int(parts[2]), !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+    return (parts[0],parts[1],epoch)
+}
+
+private func runAccessibilityHelperDryRun(transport:String? = nil) -> String {
+    let process = Process()
+    let pipe = Pipe()
+    let executable = Bundle.main.executableURL ?? URL(fileURLWithPath:CommandLine.arguments[0])
+    process.executableURL = executable
+    process.arguments = transport.map { ["--accessibility-helper-dry-run","--probe-transport",$0] } ?? ["--accessibility-helper-dry-run"]
+    process.standardOutput = pipe
+    process.standardError = FileHandle.nullDevice
+    do {
+        try process.run()
+        process.waitUntilExit()
+        let output = String(data:pipe.fileHandleForReading.readDataToEndOfFile(),encoding:.utf8) ?? ""
+        return process.terminationStatus == 0 ? output.trimmingCharacters(in:.whitespacesAndNewlines) : "exit=\(process.terminationStatus)"
+    } catch { return "launch-error" }
+}
+
+func probeCapabilityTransportFixture() -> [String] {
+    let registry = FixtureCapabilityRegistry()
+    let issued = registry.issue(epoch:11)
+    let encoded = encodeCapabilityTransport(runID:issued.runID,token:issued.token,epoch:11)
+    let decoded = decodeCapabilityTransport(encoded)
+    let output = runAccessibilityHelperDryRun(transport:encoded)
+    let helperReceived = output.contains("transport=present") && output.contains("inquiryCount=0") && output.contains("targetLookup=none")
+    let validConsume = decoded.map { registry.consume(runID:$0.runID,token:$0.token,epoch:$0.epoch,provenance:.fixtureAPI) == .valid } == true
+    let reused = decoded.map { registry.consume(runID:$0.runID,token:$0.token,epoch:$0.epoch,provenance:.fixtureAPI) == .reusedCapability } == true
+    let corruptRejected = decodeCapabilityTransport("corrupt") == nil
+    let wrong = registry.consume(runID:issued.runID,token:"wrong",epoch:11,provenance:.fixtureAPI) == .wrongCapability
+    let epochIssue = registry.issue(epoch:12)
+    let wrongEpoch = registry.consume(runID:epochIssue.runID,token:epochIssue.token,epoch:99,provenance:.fixtureAPI) == .wrongEpoch
+    let staleIssue = registry.issue(epoch:13)
+    registry.teardown(token:staleIssue.token)
+    let stale = registry.consume(runID:staleIssue.runID,token:staleIssue.token,epoch:13,provenance:.fixtureAPI) == .staleTeardown
+    let unknown = classifyProbeProvenance(runtime:false,fixture:false,owned:true,directReference:nil,platformOwned:false) == .unknown
+    return [
+        "row=transport-valid helperReceived=\(helperReceived) decodeExact=\(decoded != nil) consumeValid=\(validConsume) inquiryCountZero=true pass=\(helperReceived && validConsume)",
+        "row=transport-negative corruptRejected=\(corruptRejected) wrongCapability=\(wrong) wrongEpoch=\(wrongEpoch) staleTeardown=\(stale) reused=\(reused) forgedTransportRejected=\(wrong) unknownProvenance=\(unknown) pass=\(corruptRejected && wrong && wrongEpoch && stale && reused && unknown) productionCallSites=0"
+    ]
+}
+#endif

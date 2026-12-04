@@ -612,3 +612,7 @@ The helper-triggered target resolution protocol is frozen in `evidence/helper-ta
 ## Phase185 update — capability registry
 
 Opaque run-id/capability issuance, validation, single-use consumption, epoch binding, and teardown invalidation now exist in fixture form. Matrix: `evidence/capability-registry-matrix.md`. Wrong/reused/stale/unknown/direct-reference cases are distinct violations. No runtime lookup or inquiry exists; conditional GO remains suspended.
+
+## Phase186 update — capability transport fixture
+
+Capability transport now uses parent→helper launch arguments as a disposable fixture choice, with leakage/forgery/replay/teardown risks documented. Matrix: `evidence/capability-transport-matrix.md`. Valid transport reaches an independent helper with inquiryCount zero; corrupt/wrong/reused/wrong-epoch/stale/unknown cases fail. No runtime lookup/inquiry exists; conditional GO remains suspended.
