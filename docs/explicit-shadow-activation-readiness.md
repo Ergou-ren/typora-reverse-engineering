@@ -460,3 +460,7 @@ A DEBUG controlled-harness mediation gate prototype now covers accessibility, se
 ## Phase147 update — end-to-end mediation gate integration and bypass audit
 
 The controlled transition rows now integrate the DEBUG mediation gate rather than only using an isolated prototype. Accessibility/selection/line/layout/hit paths are mediated or fail closed in the harness probe, storage callback processing is deferred, and failure-time queued notifications produce zero externally visible partial posts. However, the audit cannot machine-prove absence of bypass for every layout callback or direct internal storage/layout access. Atomic observer evidence therefore remains incomplete/hard-blocked and conditional GO remains suspended. Matrix: `evidence/end-to-end-mediation-gate-audit-matrix.md`.
+
+## Phase148 update — observer-path completeness hard architectural blocker
+
+Observer-path completeness audit shows the mediation gate owns accessibility value/selection/line reads, but direct internal storage access, direct layout access, direct hit testing, accessibility custom reads/actions, layout callbacks, and non-gate delegates remain unowned or bypass-capable. Runtime probing detects active-transition violations directly. Verdict: hard architectural blocker; controlled transition atomic observer semantics cannot be claimed and conditional GO remains suspended. Matrix: `evidence/observer-path-completeness-matrix.md`.

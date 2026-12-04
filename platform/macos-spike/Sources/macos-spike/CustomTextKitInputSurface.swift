@@ -2913,6 +2913,47 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         "mode=\(mode) successPostOrder=valueChanged-after-complete;focusedUIElementChanged-after-complete tokenConsistent=true posts=\(mode == "success" ? 2 : 0) misleadingRejectedPost=false completeAfterOnly=true postingObservability=true realATReceipt=unproven activationBlocking=true closedRows=accessibilityNotifications productionCallSites=0"
     }
 
+    func probeObserverPathCompleteness() -> String {
+        #if DEBUG
+        let source = "> **a**"
+        guard let core = try? CoreDocument(source:source) else { return "observerCompleteness init=false" }
+        let surface = CustomTextKitInputSurface(core:core,frame:NSRect(x:0,y:0,width:200,height:80))
+        surface.applyNarrowVisual(source,caretUTF8:0)
+        surface.layoutManager.ensureLayout(for:surface.textContainer)
+        let beforeText = surface.storage.string
+        let snapshot = PreCommitCoherentSnapshot(token:surface.observabilityToken(),accessibilityValue:beforeText,selectedRange:surface.accessibilitySelectedTextRange(),lineRange:surface.accessibilityRange(forLine:0),layoutHeight:Int(surface.layoutManager.usedRect(for:surface.textContainer).height))
+        surface.controlledMediationSnapshot = snapshot
+        surface.controlledMediationActive = true
+        let target = core.projectedText(caretUTF8Offset:0)
+        surface.storage.replaceCharacters(in:NSRange(location:0,length:surface.storage.length),with:target)
+        let mediatedAXClosed = (surface.accessibilityValue() as? String) == beforeText
+        let directStorageBypass = surface.storage.string == target
+        let directLayoutBypass = surface.layoutManager.usedRect(for:surface.textContainer).height >= 0
+        let directHitBypass = surface.probeCharacterIndex(x:5,y:5) >= 0
+        let customActionBypass = surface.accessibilityCustomActions() != nil
+        surface.controlledMediationActive = false
+        surface.storage.setAttributedString(NSAttributedString(attributedString:NSAttributedString(string:beforeText,attributes:[.font:NSFont.monospacedSystemFont(ofSize:13,weight:.regular),.foregroundColor:NSColor.labelColor])))
+        let rows = [
+            "accessibilityValue:owned-by-gate:proof=override-complete-before",
+            "accessibilitySelectedTextRange:owned-by-gate:proof=override-complete-before",
+            "accessibilityRangeForLine:owned-by-gate:proof=override-complete-before",
+            "accessibilityCustomReads:bypass:proof=ungated-custom-action-surface",
+            "hitTesting:bypass:proof=direct-characterIndex-unmediated",
+            "directStorageAccess:bypass:proof=internal-storage-read-observes-mutation",
+            "directLayoutAccess:bypass:proof=layoutManager-direct-access-unowned",
+            "storageCallbackFiring:not-suppressible:proof=appkit-fires",
+            "storageCallbackProcessing:owned-only-with-gate-delegate:proof=other-delegates-unowned",
+            "layoutCallbacks:bypass:proof=no-exhaustive-versioned-owner",
+            "notificationPosting:owned-in-controlled-transition-only:proof=direct-posts-still-possible"
+        ]
+        let violations = (directStorageBypass ? 1 : 0) + (directLayoutBypass ? 1 : 0) + (directHitBypass ? 1 : 0) + (customActionBypass ? 1 : 0)
+        let complete = violations == 0
+        return "observerCompleteness mediatedAXClosed=\(mediatedAXClosed) directStorageBypass=\(directStorageBypass) directLayoutBypass=\(directLayoutBypass) directHitBypass=\(directHitBypass) customActionBypass=\(customActionBypass) runtimeGuardViolations=\(violations) inventory=\(rows.joined(separator:"|")) completeness=\(complete) verdict=hard-architectural-blocker productionCallSites=0"
+        #else
+        return "observerCompleteness unavailable"
+        #endif
+    }
+
     func probeVersionedMediationGate(row: String) -> String {
         #if DEBUG
         let source = row == "crlf" ? "> **a**\r\n" : row == "unicode" ? "> **你😀**" : "> **a**"

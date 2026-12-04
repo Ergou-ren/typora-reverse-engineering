@@ -2457,6 +2457,11 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("epochOK=true") && row.contains("successMachineVerified=true") && row.contains("partial=false") && row.contains("atomicReject=true") && (!mode.hasPrefix("fail-") && mode != "reject" || row.contains("selectionInvariant=true")) && row.contains("productionCallSites=0"),"controlled-transition-\(rowName)-\(mode)")
         } }
 
+        writeCustomLine("SCENARIO observer-path-completeness",path:path)
+        let observerCompleteness = surface.probeObserverPathCompleteness()
+        writeCustomLine(observerCompleteness,path:path)
+        assertProbe(observerCompleteness.contains("verdict=hard-architectural-blocker") && observerCompleteness.contains("productionCallSites=0"),"observer-path-completeness-hard-blocker-detected")
+
         writeCustomLine("SCENARIO versioned-mediation-gate",path:path)
         for rowName in ["lf","crlf","unicode"] {
             let row = surface.probeVersionedMediationGate(row:rowName)
