@@ -710,6 +710,8 @@ ASSERT-PASS keyboard-option-hidden-undo-byte-exact
 isolated-document-lifecycle-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
 SCENARIO isolated-document-lifecycle
 document-load path=/tmp/typora-phase47-input.md dirty=false canonicalBytes=43 savedBytes=43 error=
+document-architecture owner=MarkdownDocument windowControllers=1
+ASSERT-PASS document-nsdocument-owner-window-controller
 ASSERT-PASS document-load-exact-canonical
 ASSERT-PASS document-load-clean
 ASSERT-PASS document-no-edit-save-byte-identical

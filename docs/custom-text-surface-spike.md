@@ -385,3 +385,8 @@ Open uses a real `NSOpenPanel` outside probes; the headless probe injects a dete
 Open is fail-safe for unsaved changes: if canonical bytes differ from last-saved bytes, it does not replace the document and records `custom-open-rejected-unsaved-changes`. No prompt/discard/save dialog exists yet. Opening a clean document is a document replacement that clears undo, composition, selection, and transaction state.
 
 Save validation is deterministic: enabled when the document is dirty or unbound, disabled when a bound document is clean. Save As is always enabled. Save writes through the phase-47 exact canonical atomic lifecycle. This remains a narrow spike, not `NSDocument`; missing pieces are real panel GUI automation, unsaved-changes dialog, multi-document/window architecture, autosave/versioning, file watching, conflict resolution, and formal product shell integration.
+
+
+## Phase 49 document architecture migration
+
+The document lifecycle owner moved from temporary surface state to `MarkdownDocument`, an `NSDocument` subclass. See `docs/macos-document-architecture.md` for the architecture decision and ownership boundary. The surface remains the editing/projection owner and only bridges responder menu actions to the document. Saving uses the `NSDocument` safe-write path; current canonical bytes remain `core.serialize()` rather than a duplicated document model.

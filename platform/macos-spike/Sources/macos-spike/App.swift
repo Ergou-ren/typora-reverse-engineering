@@ -484,6 +484,7 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
     var customUIProbePath: String?
     var customRealIMEProbePath: String?
     private var customSurface: CustomTextKitInputSurface?
+    private var customDocument: MarkdownDocument?
     private var customTimer: Timer?
     private var lastCustomFingerprint = ""
     private var realIMEProbeTimer: Timer?
@@ -579,20 +580,14 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
     private func startCustomSurfaceMode() {
         installCustomSurfaceMenu()
         do {
-            let core = try CoreDocument(source: spikeInitialDocument)
-            let surface = CustomTextKitInputSurface(core: core, frame: NSRect(x:0,y:0,width:720,height:430))
+            let document = MarkdownDocument()
+            try document.installInitialDocument(spikeInitialDocument)
+            document.makeWindowControllers()
+            guard let surface = document.editorSurface,let window = document.windowControllers.first?.window else { throw NSError(domain:"SpikeApp",code:1) }
+            customDocument = document
             customSurface = surface
-            let window = NSWindow(contentRect:NSRect(x:130,y:130,width:760,height:500),styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
-            window.title = "Custom TextKit input surface spike"
-            let scrollView = NSScrollView(frame:NSRect(x:0,y:0,width:760,height:500))
-            scrollView.hasVerticalScroller = true
-            scrollView.borderType = .lineBorder
-            scrollView.documentView = surface
-            window.contentView = scrollView
-            window.makeKeyAndOrderFront(nil)
             self.window = window
             NSApp.activate(ignoringOtherApps:true)
-            window.makeFirstResponder(surface)
             if let path=customUIProbePath {
                 try? FileManager.default.removeItem(atPath:path)
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.3) { [weak self] in
@@ -1435,6 +1430,8 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         var loadError = ""
         do { try surface.loadMarkdownDocument(from:lifecycleInput) } catch { loadError = String(describing:error) }
         writeCustomLine("document-load \(surface.probeDocumentEvidence()) error=\(loadError)",path:path)
+        writeCustomLine("document-architecture owner=\(surface.document == nil ? "none" : "MarkdownDocument") windowControllers=\(surface.document?.windowControllers.count ?? 0)",path:path)
+        assertProbe(surface.document != nil && (surface.document?.windowControllers.count ?? 0) == 1,"document-nsdocument-owner-window-controller")
         assertProbe(loadError.isEmpty && surface.probeState().canonical == lifecycleSource,"document-load-exact-canonical")
         assertProbe(surface.probeDocumentEvidence().contains("dirty=false"),"document-load-clean")
         var saveError = ""
@@ -1456,11 +1453,13 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         try? FileManager.default.removeItem(atPath:readonlyDirectory)
         try? FileManager.default.createDirectory(atPath:readonlyDirectory,withIntermediateDirectories:true)
         try? Data("original".utf8).write(to:URL(fileURLWithPath:readonlyTarget))
+        try? FileManager.default.setAttributes([.posixPermissions:0o444],ofItemAtPath:readonlyTarget)
         try? FileManager.default.setAttributes([.posixPermissions:0o555],ofItemAtPath:readonlyDirectory)
         var failureCaught = false
         do { try surface.saveMarkdownDocument(to:readonlyTarget) } catch { failureCaught = true }
         let afterFailure = (try? Data(contentsOf:URL(fileURLWithPath:readonlyTarget))) ?? Data()
         try? FileManager.default.setAttributes([.posixPermissions:0o755],ofItemAtPath:readonlyDirectory)
+        try? FileManager.default.setAttributes([.posixPermissions:0o644],ofItemAtPath:readonlyTarget)
         try? FileManager.default.removeItem(atPath:readonlyDirectory)
         writeCustomLine("document-save-failure caught=\(failureCaught)",path:path)
         assertProbe(failureCaught && afterFailure == Data("original".utf8),"document-save-failure-preserves-target")

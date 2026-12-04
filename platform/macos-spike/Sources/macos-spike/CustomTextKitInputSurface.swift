@@ -27,8 +27,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     }
 
     private var core: CoreDocument
-    private var documentURL: URL?
-    private var savedCanonical: String
+    weak var document: MarkdownDocument?
     private let storage = NSTextStorage()
     private let layoutManager = NSLayoutManager()
     private let textContainer = NSTextContainer(size: NSSize(width: 712, height: CGFloat.greatestFiniteMagnitude))
@@ -66,7 +65,6 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
 
     init(core: CoreDocument, frame frameRect: NSRect) {
         self.core = core
-        self.savedCanonical = core.serialize()
         super.init(frame: frameRect)
         surfaceUndoManager.groupsByEvent = false
         surfaceUndoManager.beforeUndoRedo = { [weak self] in self?.finalizePendingTypingInsertion() }
@@ -840,12 +838,12 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     private func chooseSavePanelPath()->String?{
         if let probeSavePanelPath { return probeSavePanelPath }
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = documentURL?.lastPathComponent ?? "Untitled.md"
+        panel.nameFieldStringValue = document?.fileURL?.lastPathComponent ?? "Untitled.md"
         return panel.runModal() == .OK ? panel.url?.path : nil
     }
 
     @objc func openDocument(_ sender:Any?) {
-        guard core.serialize() == savedCanonical else {
+        guard document?.isDocumentEdited != true else {
             probeEvents.append("custom-open-rejected-unsaved-changes")
             return
         }
@@ -860,7 +858,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
 
     @objc func saveDocument(_ sender:Any?) {
         do {
-            if documentURL != nil { try saveMarkdownDocument() }
+            if document?.fileURL != nil { try saveMarkdownDocument() }
             else if let path = chooseSavePanelPath() { try saveMarkdownDocument(to:path) }
             else { probeEvents.append("custom-save-cancelled"); return }
             probeEvents.append("custom-menu-save")
@@ -887,7 +885,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         if item.action == #selector(undo(_:)) { return surfaceUndoManager.canUndo }
         if item.action == #selector(redo(_:)) { return surfaceUndoManager.canRedo }
         if item.action == #selector(openDocument(_:)) { return true }
-        if item.action == #selector(saveDocument(_:)) { return core.serialize() != savedCanonical || documentURL == nil }
+        if item.action == #selector(saveDocument(_:)) { return document?.isDocumentEdited == true || document?.fileURL == nil }
         if item.action == #selector(saveDocumentAs(_:)) { return true }
         return true
     }
@@ -980,10 +978,8 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         let rects = sel.length > 0 ? selectionRects(forCharacterRange:sel).map{"[\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width)),\(Int($0.height))]"}.joined(separator:";") : "none"
         return "caretRect=\(Int(caret.minX)),\(Int(caret.minY)),\(Int(caret.width)),\(Int(caret.height)) selectionRects=\(rects) markedAt=\(activeUTF16) \(probeViewportEvidence())"
     }
-    private func installDocument(_ fresh:CoreDocument,savedCanonical:String,url:URL?) {
+    func installDocumentCore(_ fresh:CoreDocument) {
         core = fresh
-        documentURL = url
-        self.savedCanonical = savedCanonical
         NSPasteboard.general.clearContents()
         surfaceUndoManager.removeAllActions()
         coreTransactionCount = 0
@@ -999,42 +995,33 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     }
 
     func loadMarkdownDocument(from path:String) throws {
-        let url = URL(fileURLWithPath:path)
-        let data = try Data(contentsOf:url)
-        guard let source = String(data:data,encoding:.utf8) else {
-            throw NSError(domain:"MarkdownDocumentLifecycle",code:1,userInfo:[NSLocalizedDescriptionKey:"input is not valid UTF-8"])
-        }
-        guard let fresh = try? CoreDocument(source:source) else {
-            throw NSError(domain:"MarkdownDocumentLifecycle",code:2,userInfo:[NSLocalizedDescriptionKey:"rust core rejected document"])
-        }
-        installDocument(fresh,savedCanonical:source,url:url)
+        guard let document else { throw NSError(domain:"MarkdownDocumentLifecycle",code:10,userInfo:[NSLocalizedDescriptionKey:"surface is not attached to a document"]) }
+        try document.loadReplacingContents(from:path)
     }
 
     func newEmptyMarkdownDocument() throws {
-        guard let fresh = try? CoreDocument(source:"") else {
-            throw NSError(domain:"MarkdownDocumentLifecycle",code:3,userInfo:[NSLocalizedDescriptionKey:"rust core rejected empty document"])
-        }
-        installDocument(fresh,savedCanonical:"",url:nil)
+        guard let document else { throw NSError(domain:"MarkdownDocumentLifecycle",code:11,userInfo:[NSLocalizedDescriptionKey:"surface is not attached to a document"]) }
+        try document.newEmptyDocument()
     }
 
     func saveMarkdownDocument(to path:String? = nil) throws {
-        let target: URL
-        if let path { target = URL(fileURLWithPath:path) }
-        else if let documentURL { target = documentURL }
-        else { throw NSError(domain:"MarkdownDocumentLifecycle",code:4,userInfo:[NSLocalizedDescriptionKey:"save requires a path for an unbound document"]) }
-        let canonical = core.serialize()
-        try Data(canonical.utf8).write(to:target,options:.atomic)
-        documentURL = target
-        savedCanonical = canonical
+        guard let document else { throw NSError(domain:"MarkdownDocumentLifecycle",code:12,userInfo:[NSLocalizedDescriptionKey:"surface is not attached to a document"]) }
+        try document.saveExact(to:path)
     }
 
+    var canonicalText: String { core.serialize() }
+
     func probeDocumentEvidence()->String{
-        "path=\(documentURL?.path ?? "unbound") dirty=\(core.serialize() != savedCanonical) canonicalBytes=\(core.serialize().utf8.count) savedBytes=\(savedCanonical.utf8.count)"
+        let path = document?.fileURL?.path ?? "unbound"
+        let dirty = document?.isDocumentEdited == true
+        let savedBytes = document?.lastSavedCanonical.utf8.count ?? 0
+        return "path=\(path) dirty=\(dirty) canonicalBytes=\(core.serialize().utf8.count) savedBytes=\(savedBytes)"
     }
 
     func probeReset(source:String)->Bool{
         guard let fresh = try? CoreDocument(source:source) else { return false }
-        installDocument(fresh,savedCanonical:source,url:nil)
+        installDocumentCore(fresh)
+        document?.installFixtureBaseline(source)
         probeEvents.removeAll()
         probeEvents.append("custom-fixture-reset")
         return true
