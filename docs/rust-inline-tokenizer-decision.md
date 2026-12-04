@@ -465,3 +465,19 @@ The v3 record is fixed-size flattened `CoreSegmentedRange { construct_index, kin
 Width/endianness/alignment boundary: these are host-endian, native word-width (`size_t`), naturally aligned in-process C ABI records for the platform adapter. They are not a cross-endian, cross-architecture, persisted, or IPC-stable binary serialization. Any future persisted/IPC format needs explicit fixed-width integers and versioning rather than reusing this memory layout.
 
 Rust roundtrip evidence covers quote, nested quote, list continuation, lazy quote, and CRLF container matrix. Ownership ranges never overlap marker holes; undersized writes return `-4`; exact writes roundtrip the expected ranges. Swift decoding evidence is explicit in the macOS self-test: it decodes `> **a\n> b**` ownership ranges `2..6,8..11` and marker hole `6..8`, while production sidecar remains empty. The rest of the Swift surface ignores the new API without behavioral change.
+
+## Phase 70 unified shadow FFI package and selection-union contract
+
+The migration harness now exposes a unified explicit-shadow snapshot for one caret state: priority-role projection spans, nonzero `CoreInlineConstruct` envelope records, and ABI v3 flattened segmented ranges. These are parallel fixed-size arrays rather than a variable-length struct embedded in existing ABI records. `construct_index` in segmented records indexes the envelope array in resolver order. Canonical offsets are global UTF-8 document bytes; visual offsets in envelopes/spans are caret-state-specific global visual-text coordinates. The nonzero shadow APIs are migration harness surfaces only; production projection and production sidecar count remain unchanged/zero.
+
+Selection-union API contract for the shadow editing model:
+
+- Per-construct segmented records describe ownership capability and classification independent of a particular selection.
+- A visual-selection query maps the selection to a union of disjoint canonical ranges plus construct membership indices. Marker holes are subtracted; overlapping construct memberships are preserved separately rather than encoded in bytes.
+- Exact full visible logical-content selection owns hidden delimiters and interior softbreak bytes while preserving container markers as holes.
+- A selection fully inside logical content is ordinary text ownership and may have no construct membership expansion.
+- A selection crossing a construct boundary or otherwise crossing hidden ownership remains fail-closed; invalid visual ranges are invalid-input errors. These cases must not partially edit.
+- Disjoint deletion ranges are applied in descending canonical order so lower ranges remain valid. The inverse metadata is an ordered list of per-edit inverse transactions; undo applies those inverses in reverse edit order. `apply_segmented_delete` / `undo_segmented_delete` now encode that ordering in Rust harness form.
+- Gesture/mode provenance is still unresolved for activation: an exact-range visual selection is currently interpreted as construct-content ownership, while a future product may need to distinguish that from literal visible selection intent.
+
+Swift decodes envelope and segmented parallel arrays and validates that every segmented `construct_index` is in bounds for the envelope array. The unified matrix covers quote, nested quote, list continuation, lazy quote, CRLF, and Unicode content. Host-endian/native-width/non-persisted ABI limitations remain unchanged; this is not production activation.

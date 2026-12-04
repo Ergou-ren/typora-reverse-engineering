@@ -1717,6 +1717,28 @@ fn document_level_segmented_ownership_model_matrix() {
 }
 
 #[test]
+fn segmented_delete_transaction_orders_inverse_metadata() {
+    let source = "> **a\n> b**";
+    let document = parse_document(source);
+    let projection = typora_core::project_document_explicit_shadow(&document, None);
+    let construct = &projection.inline_constructs[0];
+    let model = typora_core::document_shadow_segmented_selection_ownership_model(
+        &projection,
+        construct.content_visual_start,
+        construct.content_visual_end,
+    )
+    .unwrap();
+    let mut edited = parse_document(source);
+    let transaction =
+        typora_core::apply_segmented_delete(&mut edited, &model.canonical_ranges).unwrap();
+    assert_eq!(edited.source(), "> > ");
+    assert_eq!(transaction.edits.len(), model.canonical_ranges.len());
+    typora_core::undo_segmented_delete(&mut edited, &transaction).unwrap();
+    assert_eq!(edited.source(), source);
+    assert!(typora_core::apply_segmented_delete(&mut edited, &[(2, 8), (4, 5)]).is_err());
+}
+
+#[test]
 fn document_level_unified_cross_link_sidecar_and_inverse_matrix() {
     let source = "x **[label](dest)** z";
     let document = parse_document(source);

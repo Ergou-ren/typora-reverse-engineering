@@ -154,6 +154,20 @@ int32_t typora_core_document_inline_construct_write(
     size_t capacity
 );
 
+size_t typora_core_document_inline_construct_shadow_count(const void *document, intptr_t caret_offset);
+int32_t typora_core_document_inline_construct_shadow_write(
+    const void *document,
+    intptr_t caret_offset,
+    CoreInlineConstruct *out,
+    size_t capacity
+);
+size_t typora_core_document_shadow_projection_span_count(const void *document, intptr_t caret_offset);
+int32_t typora_core_document_shadow_projection_write(
+    const void *document,
+    intptr_t caret_offset,
+    CoreSyntaxSpan *out,
+    size_t capacity
+);
 size_t typora_core_document_segmented_shadow_range_count(const void *document, intptr_t caret_offset);
 int32_t typora_core_document_segmented_shadow_range_write(
     const void *document,

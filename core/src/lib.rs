@@ -3658,6 +3658,44 @@ fn merge_canonical_ranges(mut ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)
     merged
 }
 
+/// Ordered multi-edit inverse metadata for disjoint segmented deletion.
+/// Edits are applied in descending canonical order; undo applies their
+/// inverses in reverse edit order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SegmentedDeleteTransaction {
+    pub edits: Vec<EditTransaction>,
+}
+
+pub fn apply_segmented_delete(
+    document: &mut Document,
+    ranges: &[(usize, usize)],
+) -> Result<SegmentedDeleteTransaction, EditError> {
+    let mut ordered = ranges.to_vec();
+    ordered.sort_unstable();
+    if let Some(pair) = ordered.windows(2).find(|pair| pair[0].1 > pair[1].0) {
+        return Err(EditError::InvalidRange {
+            start: pair[0].0,
+            end: pair[1].1,
+            len: document.source().len(),
+        });
+    }
+    let mut edits = Vec::new();
+    for (start, end) in ordered.iter().rev() {
+        edits.push(apply_edit(document, &Edit::delete(*start, *end))?);
+    }
+    Ok(SegmentedDeleteTransaction { edits })
+}
+
+pub fn undo_segmented_delete(
+    document: &mut Document,
+    transaction: &SegmentedDeleteTransaction,
+) -> Result<(), EditError> {
+    for edit in transaction.edits.iter().rev() {
+        apply_edit(document, &edit.inverse)?;
+    }
+    Ok(())
+}
+
 /// Canonical ownership segments for one inline construct in document-aware
 /// explicit shadow mode. Envelope fields in `InlineConstructMetadata` remain
 /// useful for caret/hit-testing, but these disjoint ranges are the editing
@@ -4429,6 +4467,14 @@ fn inline_constructs(document: &Document, caret: Option<usize>) -> Vec<CoreInlin
         .collect()
 }
 
+fn shadow_inline_constructs(document: &Document, caret: Option<usize>) -> Vec<CoreInlineConstruct> {
+    project_document_explicit_shadow(document, caret)
+        .inline_constructs
+        .iter()
+        .map(core_inline_construct)
+        .collect()
+}
+
 fn projection_spans(document: &Document, caret: Option<usize>) -> Vec<CoreSyntaxSpan> {
     project_document_with_caret(document, caret)
         .spans
@@ -4685,4 +4731,99 @@ pub unsafe extern "C" fn typora_core_document_segmented_shadow_range_write(
         std::ptr::copy_nonoverlapping(ranges.as_ptr(), out, ranges.len());
     }
     ranges.len() as i32
+}
+
+/// Returns nonzero explicit-shadow inline construct envelope records for the
+/// same caret-state migration snapshot. Production inline construct APIs remain
+/// legacy/zero until activation.
+///
+/// # Safety
+/// `document` must be a valid document pointer.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_inline_construct_shadow_count(
+    document: *const Document,
+    caret_offset: isize,
+) -> usize {
+    if document.is_null() {
+        return 0;
+    }
+    shadow_inline_constructs(&*document, caret_from_ffi(caret_offset)).len()
+}
+
+/// Writes explicit-shadow inline construct envelope records.
+///
+/// # Safety
+/// `out` must be writable for `capacity` CoreInlineConstruct values when capacity is nonzero.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_inline_construct_shadow_write(
+    document: *const Document,
+    caret_offset: isize,
+    out: *mut CoreInlineConstruct,
+    capacity: usize,
+) -> i32 {
+    if document.is_null() || (out.is_null() && capacity != 0) {
+        return 0;
+    }
+    let constructs = shadow_inline_constructs(&*document, caret_from_ffi(caret_offset));
+    if constructs.len() > capacity {
+        return -4;
+    }
+    if !constructs.is_empty() {
+        std::ptr::copy_nonoverlapping(constructs.as_ptr(), out, constructs.len());
+    }
+    constructs.len() as i32
+}
+
+/// Returns explicit-shadow priority-role projection span count for unified
+/// shadow snapshot decoding. Production projection APIs remain unchanged.
+///
+/// # Safety
+/// `document` must be a valid document pointer.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_shadow_projection_span_count(
+    document: *const Document,
+    caret_offset: isize,
+) -> usize {
+    if document.is_null() {
+        return 0;
+    }
+    project_document_explicit_shadow(&*document, caret_from_ffi(caret_offset))
+        .spans
+        .len()
+}
+
+/// Writes explicit-shadow priority-role projection spans.
+///
+/// # Safety
+/// `out` must be writable for `capacity` CoreSyntaxSpan values when capacity is nonzero.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_document_shadow_projection_write(
+    document: *const Document,
+    caret_offset: isize,
+    out: *mut CoreSyntaxSpan,
+    capacity: usize,
+) -> i32 {
+    if document.is_null() || (out.is_null() && capacity != 0) {
+        return 0;
+    }
+    let spans: Vec<_> = project_document_explicit_shadow(&*document, caret_from_ffi(caret_offset))
+        .spans
+        .into_iter()
+        .map(|span| CoreSyntaxSpan {
+            canonical_start: span.canonical_start,
+            canonical_end: span.canonical_end,
+            visual_start: span.visual_start,
+            visual_end: span.visual_end,
+            role: projection_role_code(span.role),
+            visibility: projection_visibility_code(span.visibility),
+            block_index: span.block_index,
+        })
+        .collect();
+    if spans.len() > capacity {
+        return -4;
+    }
+    if !spans.is_empty() {
+        std::ptr::copy_nonoverlapping(spans.as_ptr(), out, spans.len());
+    }
+    spans.len() as i32
 }

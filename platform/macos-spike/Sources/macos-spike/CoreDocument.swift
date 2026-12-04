@@ -147,6 +147,16 @@ final class CoreDocument {
         return Array(constructs.prefix(Int(written)))
     }
 
+    func shadowInlineConstructs(caretUTF8Offset: Int?) -> [CoreInlineConstruct] {
+        let caret = caretUTF8Offset ?? -1
+        let count = typora_core_document_inline_construct_shadow_count(pointer, caret)
+        guard count > 0 else { return [] }
+        var constructs = Array(repeating: CoreInlineConstruct(family: 0, open_start: 0, open_end: 0, content_start: 0, content_end: 0, close_start: 0, close_end: 0, open_visual_start: 0, open_visual_end: 0, content_visual_start: 0, content_visual_end: 0, close_visual_start: 0, close_visual_end: 0, expanded: 0), count: count)
+        let written = typora_core_document_inline_construct_shadow_write(pointer, caret, &constructs, count)
+        precondition(written >= 0, "shadow inline construct write failed")
+        return Array(constructs.prefix(Int(written)))
+    }
+
     func segmentedShadowRanges(caretUTF8Offset: Int?) -> [CoreSegmentedRange] {
         let caret = caretUTF8Offset ?? -1
         let count = typora_core_document_segmented_shadow_range_count(pointer, caret)

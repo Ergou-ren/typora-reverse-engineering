@@ -116,6 +116,11 @@ func runIntegrationSelfTest() throws {
     try expect(ownershipRanges.map { "\($0.0)..\($0.1)" } == ["2..6", "8..11"], "Swift segmented ownership decode mismatch")
     try expect(holeRanges.map { "\($0.0)..\($0.1)" } == ["6..8"], "Swift segmented marker-hole decode mismatch")
 
+    let shadowEnvelopes = segmentedContainer.shadowInlineConstructs(caretUTF8Offset: nil)
+    try expect(shadowEnvelopes.count == 1, "Swift shadow envelope count mismatch")
+    try expect(segmentedRanges.allSatisfy { $0.construct_index < shadowEnvelopes.count }, "Swift unified snapshot construct index inconsistency")
+    try expect(shadowEnvelopes[0].content_visual_end >= shadowEnvelopes[0].content_visual_start, "Swift shadow envelope visual range invalid")
+
     let idleSpans = core.projectionSpans(caretUTF8Offset: nil)
     let openIdle = idleSpans.first { $0.role == 1 }
     let content = idleSpans.first { $0.role == 2 }

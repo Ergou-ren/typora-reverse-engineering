@@ -11,8 +11,12 @@ use typora_core::{
     CORE_SEGMENTED_RANGE_CONTAINER_MARKER_HOLE, CORE_SEGMENTED_RANGE_OWNERSHIP,
 };
 use typora_core::{
+    typora_core_document_inline_construct_shadow_count,
+    typora_core_document_inline_construct_shadow_write,
     typora_core_document_segmented_shadow_range_count,
     typora_core_document_segmented_shadow_range_write,
+    typora_core_document_shadow_projection_span_count,
+    typora_core_document_shadow_projection_write,
 };
 
 unsafe fn serialized(document: *const typora_core::Document) -> String {
@@ -262,6 +266,113 @@ fn ffi_segmented_shadow_ranges_roundtrip_matrix() {
                         || ownership_range.canonical_start >= hole.canonical_end
                 }));
             }
+            typora_core_document_free(document);
+        }
+    }
+}
+
+#[test]
+fn ffi_unified_shadow_snapshot_roundtrip_matrix() {
+    unsafe {
+        for source in [
+            "> **a\n> b**",
+            "> > **a\n> > b**",
+            "- **a\n  b**",
+            "> **a\nb**",
+            "> **a\r\n> b**",
+            "> **中文\n> 粗体**",
+        ] {
+            let document = typora_core_document_new(source.as_ptr(), source.len());
+            assert!(!document.is_null());
+            assert_eq!(typora_core_document_inline_construct_count(document, -1), 0);
+
+            let construct_count = typora_core_document_inline_construct_shadow_count(document, -1);
+            assert!(
+                construct_count > 0,
+                "missing shadow constructs for {source:?}"
+            );
+            let mut constructs = vec![
+                CoreInlineConstruct {
+                    family: 0,
+                    open_start: 0,
+                    open_end: 0,
+                    content_start: 0,
+                    content_end: 0,
+                    close_start: 0,
+                    close_end: 0,
+                    open_visual_start: 0,
+                    open_visual_end: 0,
+                    content_visual_start: 0,
+                    content_visual_end: 0,
+                    close_visual_start: 0,
+                    close_visual_end: 0,
+                    expanded: 0,
+                };
+                construct_count
+            ];
+            assert_eq!(
+                typora_core_document_inline_construct_shadow_write(
+                    document,
+                    -1,
+                    constructs.as_mut_ptr(),
+                    construct_count,
+                ),
+                construct_count as i32
+            );
+
+            let span_count = typora_core_document_shadow_projection_span_count(document, -1);
+            let mut spans = vec![
+                CoreSyntaxSpan {
+                    canonical_start: 0,
+                    canonical_end: 0,
+                    visual_start: 0,
+                    visual_end: 0,
+                    role: 0,
+                    visibility: 0,
+                    block_index: 0,
+                };
+                span_count
+            ];
+            assert_eq!(
+                typora_core_document_shadow_projection_write(
+                    document,
+                    -1,
+                    spans.as_mut_ptr(),
+                    span_count,
+                ),
+                span_count as i32
+            );
+            assert!(spans
+                .windows(2)
+                .all(|pair| { pair[0].canonical_end == pair[1].canonical_start }));
+
+            let range_count = typora_core_document_segmented_shadow_range_count(document, -1);
+            let mut ranges = vec![
+                CoreSegmentedRange {
+                    construct_index: usize::MAX,
+                    kind: 0,
+                    canonical_start: 0,
+                    canonical_end: 0,
+                };
+                range_count
+            ];
+            assert_eq!(
+                typora_core_document_segmented_shadow_range_write(
+                    document,
+                    -1,
+                    ranges.as_mut_ptr(),
+                    range_count,
+                ),
+                range_count as i32
+            );
+            assert!(ranges
+                .iter()
+                .all(|range| range.construct_index < construct_count));
+            assert!(constructs.iter().all(|construct| {
+                construct.open_start < construct.open_end
+                    && construct.close_start < construct.close_end
+                    && construct.content_visual_end >= construct.content_visual_start
+            }));
             typora_core_document_free(document);
         }
     }
