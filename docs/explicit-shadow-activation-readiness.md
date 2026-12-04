@@ -524,3 +524,7 @@ Audit verdict: `FixtureReadFacade` proves fixture read semantics but is not yet 
 ## Phase163 update — VersionedReadFacade protocol/DI boundary
 
 `FixtureReadFacade` is now behind an injectable `VersionedReadFacade` protocol. Alternate violating implementations can be injected and are detected through actual dispatch. Matrix: `evidence/versioned-read-facade-di-matrix.md`. This is still fixture-only and does not complete shim prerequisites or restore conditional GO.
+
+## Phase164 update — fixture-only read shim delegation
+
+A fixture read shim now delegates accessibility/layout/hit reads exclusively through `VersionedReadFacade`, with exact active/post-commit outputs and delegation call recording. Violating facade injection remains detectable. Matrix: `evidence/fixture-read-shim-delegation-matrix.md`. Real caller interception and layout callback ownership remain open; conditional GO remains suspended.

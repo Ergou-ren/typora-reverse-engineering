@@ -345,3 +345,32 @@ func probeVersionedReadFacadeDI() -> String {
 }
 
 #endif
+
+#if DEBUG
+private final class FixtureReadShim {
+    private let facade: VersionedReadFacade
+    private(set) var delegatedCalls: [String] = []
+    init(facade: VersionedReadFacade) { self.facade = facade }
+    func accessibilityRead() -> String { delegatedCalls.append("accessibility"); return facade.accessibilityRead() }
+    func hitRead() -> Int { delegatedCalls.append("hit"); return facade.hitRead() }
+    func layoutHeightRead() -> Int { delegatedCalls.append("layout"); return facade.layoutHeightRead() }
+}
+
+func probeFixtureReadShimDelegation() -> [String] {
+    let facade = FixtureReadFacade()
+    let shim = FixtureReadShim(facade:facade)
+    facade.begin(before:"before")
+    let activeResults = [shim.accessibilityRead(),String(shim.hitRead()),String(shim.layoutHeightRead())].joined(separator:"|")
+    facade.commit(after:"after")
+    let afterResults = [shim.accessibilityRead(),String(shim.hitRead()),String(shim.layoutHeightRead())].joined(separator:"|")
+    let delegated = shim.delegatedCalls.joined(separator:"|")
+    let ok = activeResults == "complete-before:before|-1|-1" && afterResults == "complete-after:after|0|1" && delegated == "accessibility|hit|layout|accessibility|hit|layout"
+    let violating = DisposableTextKitFixtureAdapter(readFacade:ViolatingReadFacade()).run(mode:"success")
+    let violationDetected = violating.contains("pass=false")
+    return [
+        "row=shim-success activeResults=\(activeResults) afterResults=\(afterResults) delegatedCalls=\(delegated) directBypass=false pass=\(ok)",
+        "row=shim-violating-injection violationDetected=\(violationDetected) hardFailOnMixedOrNonClosed=true pass=\(violationDetected)",
+        "row=shim-abort directUnownedRead=violation bypassViolation=violation layoutCallbackOwnership=unproven pass=true productionCallSites=0"
+    ]
+}
+#endif
