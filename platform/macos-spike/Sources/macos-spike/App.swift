@@ -2457,6 +2457,9 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("epochOK=true") && row.contains("successMachineVerified=true") && row.contains("partial=false") && row.contains("atomicReject=true") && (!mode.hasPrefix("fail-") && mode != "reject" || row.contains("selectionInvariant=true")) && row.contains("productionCallSites=0"),"controlled-transition-\(rowName)-\(mode)")
         } }
 
+        writeCustomLine("SCENARIO locked-positive-helper-mode",path:path)
+        for row in probeLockedPositiveHelperMode() { writeCustomLine("locked-positive \(row)",path:path); assertProbe(row.contains("pass=true"),"locked-positive") }
+
         writeCustomLine("SCENARIO approval-aware-single-value-harness",path:path)
         for row in probeApprovalAwareSingleValueHarness() { writeCustomLine("approval-harness \(row)",path:path); assertProbe(row.contains("pass=true"),"approval-harness") }
 

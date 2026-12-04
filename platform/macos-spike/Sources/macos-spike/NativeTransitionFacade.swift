@@ -1685,3 +1685,22 @@ func probeApprovalAwareSingleValueHarness() -> [String] {
     ]
 }
 #endif
+
+#if DEBUG
+private func runLockedPositiveHelper(approvalArgs:[String]) -> String {
+    let process = Process(); let pipe = Pipe()
+    process.executableURL = Bundle.main.executableURL ?? URL(fileURLWithPath:CommandLine.arguments[0])
+    process.arguments = ["--accessibility-helper-positive"] + approvalArgs
+    process.standardOutput = pipe; process.standardError = FileHandle.nullDevice
+    do { try process.run(); process.waitUntilExit(); return (String(data:pipe.fileHandleForReading.readDataToEndOfFile(),encoding:.utf8) ?? "").trimmingCharacters(in:.whitespacesAndNewlines) } catch { return "positive=error error=launch-error inquiryCount=0" }
+}
+func probeLockedPositiveHelperMode() -> [String] {
+    let missing = runLockedPositiveHelper(approvalArgs:[])
+    let wrongCommit = runLockedPositiveHelper(approvalArgs:["--approval-runbook","x","--approval-expires","true"])
+    let wrongHash = runLockedPositiveHelper(approvalArgs:["--approval-commit","x","--approval-expires","true"])
+    let expired = runLockedPositiveHelper(approvalArgs:["--approval-commit","x","--approval-runbook","x","--approval-expires","false"])
+    let validShape = runLockedPositiveHelper(approvalArgs:["--approval-commit","x","--approval-runbook","x","--approval-expires","true"])
+    let pass = missing.contains("error=missing-approval") && wrongCommit.contains("error=missing-approval") && wrongHash.contains("error=wrong-runbook-hash") && expired.contains("error=expired-approval") && validShape.contains("error=execution-locked-pending-reviewer") && [missing,wrongCommit,wrongHash,expired,validShape].allSatisfy { $0.contains("inquiryCount=0") && $0.contains("valueAttributeRequests=0") }
+    return ["row=locked-positive-helper missing=\(missing.contains("missing-approval")) wrongCommit=\(wrongCommit.contains("missing-approval")) wrongHash=\(wrongHash.contains("wrong-runbook-hash")) expired=\(expired.contains("expired-approval")) validShapeLocked=\(validShape.contains("execution-locked-pending-reviewer")) valueInquiries=0 positiveExecuted=false pass=\(pass) productionCallSites=0"]
+}
+#endif

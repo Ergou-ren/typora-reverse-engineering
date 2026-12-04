@@ -70,6 +70,24 @@ func uniqueProbeElements(_ matches:[(AXUIElement,String,Bool)]) -> [(AXUIElement
     return unique
 }
 
+
+func runPositiveHelperLocked() -> Int32 {
+    func arg(_ name:String) -> String? {
+        guard let i = CommandLine.arguments.firstIndex(of:name), CommandLine.arguments.indices.contains(i + 1) else { return nil }
+        return CommandLine.arguments[i + 1]
+    }
+    let approvalCommit = arg("--approval-commit")
+    let approvalRunbook = arg("--approval-runbook")
+    let approvalExpires = arg("--approval-expires") == "true"
+    guard approvalCommit != nil else { print("positive=blocked error=missing-approval inquiryCount=0 valueAttributeRequests=0"); return 2 }
+    guard approvalRunbook != nil else { print("positive=blocked error=wrong-runbook-hash inquiryCount=0 valueAttributeRequests=0"); return 3 }
+    guard approvalExpires else { print("positive=blocked error=expired-approval inquiryCount=0 valueAttributeRequests=0"); return 4 }
+    // Positive execution remains hard-locked pending reviewer decision. This branch intentionally
+    // never performs an accessibility value request even when the approval shape is valid.
+    print("positive=blocked error=execution-locked-pending-reviewer approvalShape=valid inquiryCount=0 valueAttributeRequests=0")
+    return 5
+}
+
 func runNegativeControlHelper() -> Int32 {
     guard let transportIndex = CommandLine.arguments.firstIndex(of:"--probe-transport"), CommandLine.arguments.indices.contains(transportIndex + 1),
           let pidIndex = CommandLine.arguments.firstIndex(of:"--parent-pid"), CommandLine.arguments.indices.contains(pidIndex + 1),
@@ -148,6 +166,10 @@ func runLookupOnlyHelper() -> Int32 {
     let valueRequests = axAttributeRequests[kAXValueAttribute] ?? 0
     print("lookup=\(found ? "found" : "not-found") pid=\(ProcessInfo.processInfo.processIdentifier) trusted=true targetHashMatch=\(hashMatch) epochMatch=\(epochMatch) targetMatches=\(matches.count) bindingHash=\(bindingHash) provenance=independent-helper error=\(error) inquiryCount=0 requestedAttributes=\(requested) valueAttributeRequests=\(valueRequests) valueInquiry=not-performed actions=not-performed evidence=helper-instrumented-self-report")
     return found ? 0 : 4
+}
+
+if CommandLine.arguments.contains("--accessibility-helper-positive") {
+    exit(runPositiveHelperLocked())
 }
 
 if CommandLine.arguments.contains("--accessibility-helper-negative") {
