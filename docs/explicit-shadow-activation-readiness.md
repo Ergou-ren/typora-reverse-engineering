@@ -1,0 +1,148 @@
+# Explicit-shadow activation readiness audit
+
+Status: **no-go for production activation**. This document is a decision gate, not an implementation plan to execute immediately. It consolidates the explicit-shadow migration evidence through phase73 and identifies the precise blockers that must be resolved before any user-visible projection changes.
+
+## Scope boundary
+
+In scope:
+
+- narrow direct inline constructs: emphasis/strong, inline code, direct links;
+- document-aware explicit-shadow scanner/resolver migration;
+- softbreak and narrow quote/list container continuation segmentation;
+- ABI v3 segmented ownership records;
+- selection-union deletion and native UndoManager packaging evidence.
+
+Out of scope for this gate and still prohibited in the next implementation slice:
+
+- reference links/images;
+- entities/autolinks/inline math/footnotes/HTML;
+- table UI/widgets;
+- replacing the full parser or production projection.
+
+## Machine evidence index
+
+| Area | Committed evidence | Current claim supported |
+|---|---|---|
+| Legacy effective projection parity | `evidence/inline-effective-projection-report.md`, `experiments/check_inline_effective.sh` | Simple explicit-inline fixtures retain legacy projection parity; differences are classified rather than assumed correct. |
+| Explicit resolver oracle matrix | `evidence/inline-shadow-resolver-report.md`, `experiments/check_inline_shadow_resolver.sh` | Narrow strong/emphasis/code delimiter resolution, nesting, Unicode P+S flanking, and edge cases have executable evidence. |
+| Document-aware shadow comparator | `evidence/inline-document-shadow-report.md`, `experiments/check_inline_document_shadow.sh` | Document-level canonical/visual offsets are consistent for the narrow shadow grammar. |
+| Unified direct-link/delimiter token stream | `evidence/inline-unified-link-report.md`, `experiments/check_inline_unified_link.sh` | Brackets/parens/backslashes/code/delimiters enter one source-order token stream; cross-link delimiter rows are explicitly classified. |
+| Softbreak segmentation | `evidence/inline-softbreak-report.md`, `experiments/check_inline_softbreak.sh` | Paragraph continuation lines can form logical inline input while interior newline bytes remain explicit source-covering roles. |
+| Container segmentation | `evidence/inline-container-report.md`, `experiments/check_inline_container.sh` | Quote/list continuation markers can be excluded from logical inline text and emitted separately as structural marker holes. |
+| Segmented ownership model | `evidence/inline-segmented-ownership-report.md`, `experiments/check_inline_segmented_ownership.sh` | Disjoint canonical ranges, memberships, holes, and line-ending bytes can be represented and inverse-restored in harness form. |
+| ABI v3 serialization | `evidence/inline-abi-v3-report.md`, `experiments/check_inline_abi_v3.sh` | Additive fixed-size flattened records roundtrip without changing ABI v2 layouts or production zero sidecar behavior. |
+| Unified shadow FFI snapshot | `evidence/inline-unified-ffi-report.md`, `experiments/check_inline_unified_ffi.sh` | Spans, construct envelopes, and segmented ranges are consistent for the same caret state as parallel arrays. |
+| Selection-union FFI | `evidence/inline-selection-union-report.md`, `experiments/check_inline_selection_union.sh` | Visual-range input maps to disjoint canonical union plus memberships with invalid/crossing/capacity error contracts. |
+| AppKit conversion/deletion | `evidence/appkit-selection-union-matrix.md` | UTF-8/UTF-16 conversion, Unicode/CRLF rows, descending deletion, and reverse inverse restoration work in adapter harness form. |
+| UndoManager packaging | `evidence/appkit-segmented-undo-matrix.md` | A segmented deletion plus pre/post canonical-backed selection snapshots can be packaged as one native undo operation with byte-exact undo/redo in probe rows. |
+| Decision/history record | `docs/rust-inline-tokenizer-decision.md` | Per-phase contracts and boundaries are documented, including shadow-only status. |
+
+These checks prove harness correctness in the narrow matrix. They do **not** prove production readiness.
+
+## Hard blockers
+
+### P1 — container structural semantics after logical-content deletion is unresolved
+
+Machine evidence currently shows that full logical-content deletion in:
+
+```markdown
+> **a
+> b**
+```
+
+produces:
+
+```markdown
+> > 
+```
+
+This is byte-exactly undoable, but it is not necessarily the correct user-visible Markdown edit. Deleting the interior softbreak while preserving both continuation markers changes the structural meaning of the quote continuation: the second marker now appears on the same logical line region rather than marking a following line. The phase68 rule “exact full visible logical-content selection owns hidden delimiters and interior softbreak bytes; container markers are structural holes and are preserved” must therefore be treated as **provisional harness semantics only**, not a settled product rule.
+
+Activation is blocked until a structural-edit decision is implemented or explicitly accepted as a documented deviation with user-visible UX evidence.
+
+Candidate repair routes, none implemented in this phase:
+
+1. **Block-aware structural edit**: deletion operates on inline content plus owning block/container structure, so continuation lines are rewritten or merged as a block edit rather than independent canonical byte ranges.
+2. **Preserve the newline**: retain the interior softbreak byte even when deleting logical content, preserving line structure but possibly leaving an empty continuation line.
+3. **Delete or rewrite continuation markers**: include some marker bytes in the structural edit or normalize markers after deletion, while avoiding accidental ownership of unrelated structural bytes.
+4. **Documented intentional deviation**: accept the current byte-level result as a deliberate non-Typora behavior, but only after the rendered result, subsequent editing behavior, and user expectations are explicitly evaluated.
+
+No route is currently selected. A no-go remains until the route is chosen and machine/probe evidence covers undo/redo and subsequent parse behavior.
+
+### P1 — exact-range gesture/mode provenance is undefined
+
+The shadow FFI interprets an exact full visible logical-content range as construct-content ownership. That differs from a literal visible selection: a user may select exactly the visible characters without intending to own hidden delimiters. Activation needs a product contract explaining which gesture, mode, or selection expansion rule chooses each interpretation. Without it, deletion can surprise users by deleting hidden syntax that was not visibly selected.
+
+### P1 — production surface rendering and shadow visual coordinates are not unified
+
+The shadow harness projects hidden delimiters and logical container text differently from the current production custom surface. Adapter tests can convert coordinates and restore canonical bytes, but container rows do not prove correct user-visible rendering, hit-testing, caret placement, selection geometry, accessibility output, or damage projection under the shadow projection. Activating selection logic before rendering parity would produce inconsistent visual and editing behavior.
+
+### P1 — full CommonMark resolver oracle coverage is insufficient
+
+The explicit resolver is a narrow migration implementation, not a complete CommonMark emphasis/link resolver. Current evidence covers useful adversarial cases but not the full delimiter-run algorithm, all link precedence interactions, or a reference implementation corpus. Activation requires either substantially broader oracle parity or an explicit list of intentional divergences with user-visible acceptance.
+
+### P2 — unified snapshot is parallel arrays, not an atomic snapshot object
+
+ABI v3 exposes spans, envelopes, segmented ranges, and selection results as parallel count/write arrays. Swift consistency checks prove compatible rows in harness use, but there is no snapshot handle/version/generation guaranteeing all arrays came from one immutable caret-state snapshot. Concurrent edit/reprojection activation could race or mix generations unless an atomic snapshot contract is introduced.
+
+### P2 — UndoManager coverage is deletion-only
+
+Phase73 packages segmented deletion and ordered inverse restoration. It does not cover replacement, paste, drag-and-drop, multi-step composition, or structural rewrites. Typing coalescing and existing menu/responder behavior remain unregressed, but activation needs the same canonical-backed selection/inverse packaging contract for every mutation path that can touch hidden ownership.
+
+### P2 — selection restoration fallback is only partially characterized
+
+Canonical-backed anchor/active/direction restoration is proven in narrow probe rows. Fallback behavior exists, but the matrix does not yet cover all cases where hidden delimiters disappear, constructs split/merge, container structure changes, or canonical endpoints no longer have representable visual positions. Activation needs explicit fallback assertions for these cases.
+
+### P2 — link/direct-inline grammar remains intentionally narrow
+
+Reference links/images and broader inline constructs are out of scope, but even within the direct-link slice the activation contract must state unresolved precedence differences and unsupported syntax behavior. This is not necessarily a hard blocker for a narrow vertical slice if the projection fails closed and does not corrupt source, but it cannot be silently treated as complete Markdown support.
+
+## Readiness matrix by subsystem
+
+| Subsystem | Harness readiness | Production activation readiness | Blocking issue |
+|---|---:|---:|---|
+| Narrow delimiter lexer/resolver | High for matrix | Medium | Full CommonMark oracle gaps; precedence/divergence contract incomplete. |
+| Direct-link unified token stream | Medium | Low-medium | Narrow oracle; cross-boundary cases classified but not exhaustive. |
+| Softbreak segmentation | Medium-high in paragraphs | Medium | Interaction with containers is blocked by P1 structural semantics. |
+| Quote/list container segmentation | Medium as byte model | **No-go** | Structural deletion semantics unresolved; residual `> > ` demonstrates semantic hazard. |
+| Ownership segmentation model | High as representation | Medium | Model can represent disjoint ranges, but product ownership semantics are unsettled. |
+| ABI v3 serialization | High as additive harness | Medium | Parallel arrays lack atomic generation/snapshot handle. |
+| Selection-union FFI | High for narrow matrix | Low-medium | Gesture provenance and fail-closed UX need activation contract. |
+| AppKit coordinate conversion | Medium-high | Medium | Scalar-boundary conversion proven, but surface projection mismatch remains. |
+| UndoManager inverse packaging | Medium for deletion | Low-medium | Replacement/paste/structural operations uncovered; deletion semantics P1. |
+| Accessibility/selection geometry | Existing production coverage only | Low | No equivalent shadow-projection activation matrix. |
+| IME/document lifecycle | Existing production coverage stable | Medium | Must be rerun after projection switch; no evidence under shadow activation. |
+
+## Minimum activation vertical slice
+
+A first activation candidate should be deliberately smaller than the full shadow grammar:
+
+1. Root-level paragraphs only; no quote/list container continuation.
+2. Strong/emphasis/inline code only; direct links remain inert or shadow-only until link ownership UX is separately gated.
+3. No softbreak-crossing construct activation unless newline deletion semantics are explicitly tested.
+4. Exact full-content hidden-delimiter ownership enabled only after gesture/mode provenance is defined.
+5. Atomic snapshot/versioned FFI state.
+6. UndoManager inverse packaging for deletion, replacement, paste, and typing-boundary interactions.
+7. Full custom-surface probe matrix for caret, selection geometry, accessibility text/ranges, visual damage, IME, lifecycle, copy/paste, and undo/redo under the activated projection.
+8. Fail-closed parser behavior for unsupported constructs, preserving canonical bytes and never partial-editing hidden ownership.
+
+### Go/no-go checklist in user-visible risk order
+
+| Priority | Check | Current status |
+|---:|---|---|
+| 1 | Container structural edit semantics selected and proven | **No-go — hard blocker** |
+| 2 | Exact-range gesture/mode provenance contract selected | **No-go — hard blocker** |
+| 3 | Shadow projection renders and hit-tests identically to the coordinates used by selection/edit logic | **No-go — hard blocker** |
+| 4 | Canonical source byte preservation under every edit/undo/redo path | Harness pass; activation unproven |
+| 5 | Full narrow vertical-slice custom probe pass | Not run because activation not implemented |
+| 6 | Accessibility visual text and UTF-16 ranges match activated projection | Not proven |
+| 7 | IME marked text/cancellation/middle-commit behavior stable under activation | Production pass only |
+| 8 | Undo/redo replacement/paste/deletion/coalescing complete | Deletion only |
+| 9 | Atomic snapshot/version consistency across FFI arrays | Missing |
+| 10 | Broad reference oracle or documented divergence list | Incomplete |
+| 11 | Unsupported syntax fail-closed behavior explicit | Partially documented, not activation-proven |
+| 12 | Performance/memory impact acceptable for document-scale input | Not measured as activation gate |
+
+## Recommended next stage
+
+Phase75 should choose and prototype the **container structural deletion decision** in shadow form only. It should compare the candidate routes against byte-exact inverse, subsequent parse state, visible result, and selection restoration. The output should be a narrow implementation or explicit rejection of routes, not production activation.

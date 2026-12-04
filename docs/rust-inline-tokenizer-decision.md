@@ -507,3 +507,8 @@ The custom surface shadow probe now packages a disjoint segmented deletion as on
 The probe matrix covers quote, nested quote, list continuation, lazy quote, CRLF, and Unicode full logical-content deletion, plus partial ordinary inside-content deletion. Undo and redo are canonical byte-exact in every row. Container markers remain visible structural holes; interior softbreak deletion follows the phase68 decision. In the quote rows, a forward canonical-backed selection over the content character is restored after undo; partial deletion also restores the pre-edit forward selection. If endpoints cannot be represented after reprojection, the existing fallback remains a legal collapsed caret and is probe-logged.
 
 This remains a shadow integration gate. The deletion ranges come from the explicit-shadow selection union, but production projection and normal user-visible editing paths are unchanged. Typing undo coalescing, responder/menu undo paths, IME probes, document lifecycle probes, and all existing custom probe assertions continue to pass.
+
+
+## Phase 74 activation readiness decision gate
+
+The consolidated activation audit is in `docs/explicit-shadow-activation-readiness.md`. Its decision is **no-go for production activation**. In particular, the phase68 rule that exact logical-content deletion owns interior softbreak bytes while preserving container markers is provisional harness semantics only: the `> **a\n> b**` full deletion residual `> > ` demonstrates unresolved block-structure semantics and is a hard activation blocker. No new parser behavior was implemented in this audit phase.
