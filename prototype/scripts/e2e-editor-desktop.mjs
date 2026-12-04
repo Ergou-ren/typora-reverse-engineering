@@ -1625,6 +1625,23 @@ try {
   await pasteText('x\n$$\ny')
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '    code\n    $$\n    abcx\n    $$\n    y\n    $$', 'math-shaped paste inside indented code stays literal')
 
+  const indentedBlankInitial = '    code\n\n    more'
+  await load(indentedBlankInitial)
+  await page.waitForTimeout(700)
+  const indentedBlankState = await page.evaluate(() => ({
+    source: window.__markdownHybridView?.getMarkdown(),
+    codeBlocks: document.querySelectorAll('.token-spike-code-block').length,
+    mathBlocks: document.querySelectorAll('.token-spike-math-block').length,
+  }))
+  if (indentedBlankState.source !== indentedBlankInitial || indentedBlankState.codeBlocks !== 1 || indentedBlankState.mathBlocks !== 0) throw new Error(`indented blank-line chunks did not form one code block: ${JSON.stringify(indentedBlankState)}`)
+  console.log(`desktop editor: indented blank-line chunks form one code block: ${JSON.stringify(indentedBlankState)}`)
+  await setCaretAfterText('more')
+  await pasteText('x\n$$\ny')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '    code\n\n    morex\n    $$\n    y', 'paste inside indented blank-line continuation stays literal')
+  await page.keyboard.press('Meta+Z')
+  await page.waitForTimeout(220)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), indentedBlankInitial, 'paste inside indented blank-line continuation is one undo unit')
+
   await load('$$\nabc\n$$')
   await setCaretAfterText('abc')
   await pasteText('x\n$$  \ny')

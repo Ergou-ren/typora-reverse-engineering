@@ -554,6 +554,19 @@ try {
   await pasteClipboard('x\n$$\ny')
   await record('paste-math-shaped-lines-inside-indented-code-stay-literal', (state) => state.source === '    code\n    $$\n    abcx\n    $$\n    y\n    $$' && state.codeBlocks === 1 && state.mathBlocks === 0, await hybridState())
 
+  const indentedBlankInitial = '    code\n\n    more'
+  await loadFixture('indented-code-blank-line-grouping.md', indentedBlankInitial)
+  await record('indented-code-blank-line-chunks-form-one-block', (state) => state.source === indentedBlankInitial && state.codeBlocks === 1 && state.mathBlocks === 0, await hybridState())
+  await setCaretAfterText('more')
+  await pasteClipboard('x\n$$\ny')
+  await record('paste-inside-indented-code-blank-continuation-stays-literal', (state) => state.source === '    code\n\n    morex\n    $$\n    y' && state.codeBlocks === 1 && state.mathBlocks === 0, await hybridState())
+  await loadFixture('indented-code-blank-line-grouping-undo.md', indentedBlankInitial)
+  await setCaretAfterText('more')
+  await pasteClipboard('x\n$$\ny')
+  await page.keyboard.press(`${modKey}+Z`)
+  await page.waitForTimeout(250)
+  await record('paste-inside-indented-code-blank-continuation-is-one-undo-unit', (state) => state.source === indentedBlankInitial && state.codeBlocks === 1, await hybridState())
+
   await loadFixture('paste-leading-space-math-closer.md', '$$\nabc\n$$')
   await setCaretAfterText('abc')
   await pasteClipboard('x\n  $$\ny')

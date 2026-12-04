@@ -611,6 +611,10 @@ function continuationIndent(node: ProseMirrorNode) {
   return (node.attrs.indent ?? 0) || node.textContent.match(/^ +/)?.[0].length || 0
 }
 
+function isIndentedCodeLeaf(node: ProseMirrorNode) {
+  return node.attrs.kind === 'code-line' && (node.attrs.prefix === '    ' || node.attrs.prefix === '\t')
+}
+
 function hasUnclosedCodeFence(nodes: ProseMirrorNode[]) {
   let open = false
   for (const node of nodes) {
@@ -1298,7 +1302,9 @@ export function spikeDocumentFromMarkdown(markdown: string, options: { transient
       flushMath()
       flushYaml()
       flushTable()
-      if (pendingCodeLines.length && pendingCodeLines.at(-1)?.attrs.suffix !== '\n' && !hasUnclosedCodeFence(pendingCodeLines)) flushCode()
+      const previousCodeLine = pendingCodeLines.at(-1)
+      const continuesIndentedCode = Boolean(previousCodeLine && isIndentedCodeLeaf(node) && isIndentedCodeLeaf(previousCodeLine))
+      if (pendingCodeLines.length && previousCodeLine?.attrs.suffix !== '\n' && !hasUnclosedCodeFence(pendingCodeLines) && !continuesIndentedCode) flushCode()
       pendingCodeLines.push(node)
     } else if (isMathLine) {
       flushList()

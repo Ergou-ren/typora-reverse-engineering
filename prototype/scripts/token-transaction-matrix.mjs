@@ -1078,6 +1078,17 @@ try {
   results.push({ id: 'paste-math-shaped-lines-inside-indented-code-stay-literal', mathBlocks: await count('.token-spike-math-block'), ...(await snapshot()) })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('    code\n\n    more'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  results.push({ id: 'indented-code-blank-line-chunks-form-one-block', mathBlocks: await count('.token-spike-math-block'), ...(await snapshot()) })
+  await selectAfterText('more')
+  await page.evaluate(() => navigator.clipboard.writeText('x\n$$\ny'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-inside-indented-code-blank-continuation-stays-literal', mathBlocks: await count('.token-spike-math-block'), ...(await snapshot()) })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('$$\nabc\n$$'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(450)
@@ -1272,6 +1283,16 @@ try {
   })
   assertSnapshot('paste-math-shaped-lines-inside-indented-code-stay-literal', {
     serialized: '    code\n    $$\n    abcx\n    $$\n    y\n    $$',
+    codeBlocks: 1,
+    mathBlocks: 0,
+  })
+  assertSnapshot('indented-code-blank-line-chunks-form-one-block', {
+    serialized: '    code\n\n    more',
+    codeBlocks: 1,
+    mathBlocks: 0,
+  })
+  assertSnapshot('paste-inside-indented-code-blank-continuation-stays-literal', {
+    serialized: '    code\n\n    morex\n    $$\n    y',
     codeBlocks: 1,
     mathBlocks: 0,
   })
