@@ -185,6 +185,7 @@ fn projection_spans_cover_canonical_source_exactly() {
         "container-mixed.md",
         "container-ordered-list.md",
         "container-ordered-unordered-mixed.md",
+        "yaml-front-matter.md",
     ] {
         let document = assert_roundtrip(name);
         let projection = project_document(&document);
@@ -1263,4 +1264,111 @@ fn ordered_list_participates_in_minimal_quote_mixed_prefixes() {
     assert!(quote_in_list.containers().iter().any(|container| {
         container.kind == typora_core::ContainerKind::Quote && container.depth == 0
     }));
+}
+
+#[test]
+fn yaml_front_matter_is_document_start_raw_block_and_preserves_bytes() {
+    let document = assert_roundtrip("yaml-front-matter.md");
+    assert_eq!(document.blocks()[0].kind, BlockKind::YamlFrontMatter);
+    assert_eq!(document.blocks()[0].line_start, 0);
+    assert_eq!(document.blocks()[0].line_end, 4);
+    assert_eq!(
+        document.blocks()[1].kind,
+        BlockKind::AtxHeading { level: 1 }
+    );
+
+    let projection = project_document(&document);
+    assert_eq!(projection.visual_text, document.source());
+    assert!(projection.spans.iter().any(|span| {
+        span.role == ProjectionRole::BlockMarker
+            && &document.source()[span.canonical_start..span.canonical_end] == "---  "
+    }));
+    assert!(projection.spans.iter().any(|span| {
+        span.role == ProjectionRole::BlockMarker
+            && &document.source()[span.canonical_start..span.canonical_end] == "---\t"
+    }));
+    assert!(
+        projection.spans.iter().all(|span| !matches!(
+            span.role,
+            ProjectionRole::StrongOpen
+                | ProjectionRole::StrongContent
+                | ProjectionRole::StrongClose
+        )),
+        "front matter content must remain literal"
+    );
+}
+
+#[test]
+fn yaml_front_matter_requires_document_byte_zero() {
+    for source in [
+        "# Heading\n---\ntitle: no\n---\n",
+        "  ---\ntitle: no\n---\n",
+        "- item\n  ---\n",
+    ] {
+        let document = parse_document(source);
+        assert!(document
+            .blocks()
+            .iter()
+            .all(|block| block.kind != BlockKind::YamlFrontMatter));
+    }
+}
+
+#[test]
+fn yaml_front_matter_empty_unclosed_and_closing_variant_matrix() {
+    let empty = parse_document("---\n---\n# after\n");
+    assert_eq!(empty.blocks()[0].kind, BlockKind::YamlFrontMatter);
+    assert_eq!(empty.blocks()[0].line_end, 1);
+    assert_eq!(empty.blocks()[1].kind, BlockKind::AtxHeading { level: 1 });
+
+    let unclosed = parse_document("---\ntitle: x\n# not a heading\n");
+    assert_eq!(unclosed.blocks().len(), 1);
+    assert_eq!(unclosed.blocks()[0].kind, BlockKind::YamlFrontMatter);
+    assert_eq!(unclosed.blocks()[0].line_end, 2);
+
+    let dots_do_not_close = parse_document("---\na\n...\n---\n# after\n");
+    assert_eq!(
+        dots_do_not_close.blocks()[0].kind,
+        BlockKind::YamlFrontMatter
+    );
+    assert_eq!(dots_do_not_close.blocks()[0].line_end, 3);
+    assert_eq!(
+        dots_do_not_close.blocks()[1].kind,
+        BlockKind::AtxHeading { level: 1 }
+    );
+}
+
+#[test]
+fn yaml_front_matter_delimiter_edits_rescan_and_inverse_restores() {
+    let mut document = parse_document("---\ntitle: x\n---\n# after\n");
+    let opening_len = "---\n".len();
+    let transaction = apply_edit(&mut document, &Edit::delete(0, opening_len)).unwrap();
+    assert!(document
+        .blocks()
+        .iter()
+        .all(|block| block.kind != BlockKind::YamlFrontMatter));
+    apply_edit(&mut document, &transaction.inverse).unwrap();
+    assert_eq!(document.source(), "---\ntitle: x\n---\n# after\n");
+    assert_eq!(document.blocks()[0].kind, BlockKind::YamlFrontMatter);
+
+    let closing_start = document.source().find("---\n# after").unwrap();
+    let transaction = apply_edit(
+        &mut document,
+        &Edit::delete(closing_start, closing_start + 4),
+    )
+    .unwrap();
+    assert_eq!(document.blocks().len(), 1);
+    assert_eq!(document.blocks()[0].kind, BlockKind::YamlFrontMatter);
+    apply_edit(&mut document, &transaction.inverse).unwrap();
+    assert_eq!(document.source(), "---\ntitle: x\n---\n# after\n");
+}
+
+#[test]
+fn yaml_shaped_lines_inside_code_stay_literal() {
+    for source in ["```\n---\ntitle: x\n---\n```\n", "    ---\n    title: x\n"] {
+        let document = parse_document(source);
+        assert!(document
+            .blocks()
+            .iter()
+            .all(|block| block.kind != BlockKind::YamlFrontMatter));
+    }
 }

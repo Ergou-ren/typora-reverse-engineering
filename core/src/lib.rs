@@ -9,6 +9,7 @@ pub enum BlockKind {
     Quote,
     FencedCode { marker: char },
     MathBlock,
+    YamlFrontMatter,
     IndentedCode,
 }
 
@@ -199,6 +200,10 @@ fn math_delimiter(text: &str) -> bool {
         && bytes[leading_spaces + 2..]
             .iter()
             .all(|byte| *byte == b' ' || *byte == b'\t')
+}
+
+fn yaml_delimiter(text: &str) -> bool {
+    text.trim_end_matches([' ', '\t']) == "---"
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -539,6 +544,52 @@ fn scan_document(source: &str) -> ScanOutput {
     while index < source_lines.len() {
         let line = source_lines[index];
         let text = line.text(source);
+        if index == 0 && yaml_delimiter(text) {
+            let start_line = index;
+            let mut end_line = index;
+            let mut closed = false;
+            index += 1;
+            while index < source_lines.len() {
+                end_line = index;
+                if yaml_delimiter(source_lines[index].text(source)) {
+                    closed = true;
+                    index += 1;
+                    break;
+                }
+                index += 1;
+            }
+            let block_index = blocks.len();
+            for line_index in start_line..=end_line {
+                scan_lines[line_index].block_index = Some(block_index);
+                scan_lines[line_index].inline_code = true;
+                update_containers(
+                    &mut active_containers,
+                    &mut containers,
+                    &[],
+                    source_lines[line_index],
+                    line_index,
+                );
+            }
+            scan_lines[start_line]
+                .marker_ranges
+                .push((line.start, line.content_end));
+            if closed {
+                let closing = source_lines[end_line];
+                scan_lines[end_line]
+                    .marker_ranges
+                    .push((closing.start, closing.content_end));
+            }
+            blocks.push(Block {
+                kind: BlockKind::YamlFrontMatter,
+                depth: 0,
+                start: line.start,
+                end: source_lines[end_line].end,
+                line_start: start_line,
+                line_end: end_line,
+            });
+            container_state.clear_all();
+            continue;
+        }
         if is_blank(text) {
             container_state.quote_depth = None;
             let continuation_chain =

@@ -76,6 +76,11 @@ Opening fences allow zero to three leading spaces and at least three backticks o
 
 `$$` block math is supported as a narrow raw container: opening and closing delimiter lines may use zero to three leading spaces plus trailing whitespace, content lines are literal, whitespace-only content is byte-preserved, empty blocks are valid, and an unclosed opening delimiter consumes through EOF. Math content does not parse strong/emphasis/link/inline code. `$$`-shaped lines inside fenced or indented code remain literal. Because there is no math widget/layout layer yet, `$$` delimiter lines remain visible `BlockMarker` spans rather than hidden inline syntax; this keeps canonical/visual mapping deterministic and avoids inventing deletion ownership for a rendering model that does not exist. Inline `$...$` math is intentionally not implemented in this slice.
 
+
+### YAML front matter subset
+
+YAML front matter is recognized only when the first line at document byte zero is exactly `---` followed only by trailing spaces/tabs. Leading whitespace, non-start `---`, and YAML multi-document forms do not open front matter. A later line exactly `---` plus optional trailing spaces/tabs closes the block; `...` is intentionally not a closing delimiter in this narrow slice. Empty front matter is valid, while an unclosed opening delimiter consumes through EOF. Metadata content lines are raw literal visible text: inline Markdown, list/quote/code constructs, Unicode, and whitespace-only lines are byte-preserved without semantic parsing. Because there is no metadata UI or schema layer, opening/closing delimiter lines remain visible `BlockMarker` spans. This is scanner ownership only, not YAML parsing, validation, query, or rendered metadata presentation.
+
 ### ATX subset
 
 ATX headings allow zero to three leading spaces. One to six `#` characters form a heading when followed by whitespace or end-of-line, so empty headings are valid. Four or more leading spaces do not form a heading. A supported closing sequence is a trailing run of `#` preceded by whitespace and followed only by whitespace; the separating whitespace plus closing/trailing bytes are owned as a visible `BlockMarker`. This is a documented subset, not complete CommonMark edge handling.
