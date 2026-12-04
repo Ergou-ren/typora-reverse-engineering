@@ -1912,6 +1912,28 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("replacement-mixed result=\(mixedResult)",path:path)
         assertProbe(mixedResult == "replacement=no-construct","replacement-mixed-failclosed")
 
+        writeCustomLine("SCENARIO gesture-mode-provenance-matrix",path:path)
+        func runProvenanceRow(label:String,prepare:()->Void,expected:String,flavor:String = "replace") {
+            assertProbe(surface.probeReset(source:"> **a\n> b**"),"provenance-reset-\(label)")
+            prepare()
+            let evidence = surface.probeProvenanceEvidence()
+            _ = surface.probePerformSegmentedShadowReplacement(partial:false,replacement:"x",flavor:flavor)
+            let eventMatched = surface.probeEventsContain("custom-segmented-replacement flavor=\(flavor) selectionProvenance=\(expected)")
+            writeCustomLine("provenance \(label) evidence=\(evidence) expected=\(expected) eventMatched=\(eventMatched) flavor=\(flavor)",path:path)
+            assertProbe(evidence == "selection=\(expected)" && eventMatched,"provenance-label-\(label)")
+        }
+        runProvenanceRow(label:"programmatic",prepare:{ surface.probeSetSelection(anchor:4,active:5,backward:false) },expected:"programmatic-probe")
+        runProvenanceRow(label:"accessibility",prepare:{ surface.probeSetAccessibilitySelection(start:4,length:1) },expected:"accessibility-selection")
+        runProvenanceRow(label:"keyboard",prepare:{
+            surface.probeSetSelection(anchor:4,active:4,backward:false)
+            surface.probeKeyDown(keyCode:124,shift:true)
+        },expected:"keyboard-shift-selection")
+        runProvenanceRow(label:"mouse",prepare:{
+            surface.probeViewportMouseDown(x:36,y:8)
+            surface.probeViewportMouseDrag(x:44,y:8)
+        },expected:"mouse-drag-selection")
+        runProvenanceRow(label:"paste-flavor",prepare:{ surface.probeSetSelection(anchor:4,active:5,backward:false) },expected:"programmatic-probe",flavor:"paste")
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),

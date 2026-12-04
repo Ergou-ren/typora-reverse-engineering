@@ -186,3 +186,7 @@ Shadow-only snapshot leases now prototype atomic revision/caret-state consistenc
 ## Phase83 update — rendering parity audit
 
 Rendering parity audit confirms activation remains no-go. Plain Unicode baseline agrees, but container-crossing hidden syntax has a real production/shadow mismatch: shadow hides delimiters while the custom surface/accessibility still render and expose them. Expanded textual equality can be a false positive harness artifact. Activation requires semantic span-attribution parity plus geometry/hit-testing/accessibility gates, not merely equal projected bytes.
+
+## Phase84 update — gesture/mode provenance decision
+
+The provenance hard blocker is narrower but not resolved. Shadow harness labels now distinguish mouse drag, keyboard shift, accessibility selection, paste operation flavor, and programmatic probe input. Provisional decision: source-dependent behavior; literal visible semantics remains default, while exact construct-content semantics requires explicit structural intent or a future explicit mode. Activation requires this provenance/intent metadata to be part of the selection-union/planner input contract and wired through real input paths, not only probes.

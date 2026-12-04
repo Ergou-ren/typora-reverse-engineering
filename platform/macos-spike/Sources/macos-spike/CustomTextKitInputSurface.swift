@@ -60,6 +60,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     private let surfaceUndoManager = TypingUndoManager()
     private var pendingTypingInsertion: TypingUndoBox?
     private var coreTransactionCount = 0
+    private var selectionProvenance = "programmatic-probe"
     private(set) var probeEvents: [String] = []
     var probeLog: ((String) -> Void)?
     var probeOpenPanelPath: String?
@@ -422,6 +423,9 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
 
     override func keyDown(with event: NSEvent) {
         let shift = event.modifierFlags.contains(.shift)
+        if shift && [123,124,125,126,115,119].contains(event.keyCode) {
+            selectionProvenance = "keyboard-shift-selection"
+        }
         if event.modifierFlags.contains(.command), let chars = event.charactersIgnoringModifiers?.lowercased() {
             if chars == "z" {
                 if shift { redo() } else { undo() }
@@ -561,6 +565,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         finalizePendingTypingInsertion()
         let idx = characterIndex(for: point)
         probeEvents.append("custom-mouse-down point=\(point.x),\(point.y) index=\(idx)")
+        selectionProvenance = "mouse-drag-selection"
         anchorUTF16=idx; activeUTF16=idx; direction="none"
         rememberSelectionCanonical()
         let caret = canonicalCaret()
@@ -574,6 +579,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     private func mouseDraggedAtDocumentPoint(_ point:NSPoint) {
         finalizePendingTypingInsertion()
         activeUTF16=characterIndex(for:point)
+        selectionProvenance = "mouse-drag-selection"
         direction=activeUTF16<anchorUTF16 ? "backward-mouse" : "forward-mouse"
         rememberSelectionCanonical()
         probeEvents.append("custom-mouse-drag point=\(point.x),\(point.y) index=\(activeUTF16) direction=\(direction)")
@@ -802,6 +808,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     override func setAccessibilitySelectedTextRange(_ range: NSRange) {
         finalizePendingTypingInsertion()
         guard range.location != NSNotFound,range.location >= 0,range.length >= 0,NSMaxRange(range) <= storage.length else { return }
+        selectionProvenance = "accessibility-selection"
         anchorUTF16 = range.location
         activeUTF16 = NSMaxRange(range)
         direction = range.length == 0 ? "none" : "forward"
@@ -1049,7 +1056,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
                 undoSelection: preSelection,
                 redoSelection: postSelection
             )
-            probeEvents.append("custom-segmented-delete ranges=\(ranges.map { "\($0.start)..\($0.end)" }.joined(separator:",")) partial=\(partial) structural=\(plan.structural)")
+            probeEvents.append("custom-segmented-delete selectionProvenance=\(selectionProvenance) ranges=\(ranges.map { "\($0.start)..\($0.end)" }.joined(separator:",")) partial=\(partial) structural=\(plan.structural)")
             return "segmented-delete canonical=\(core.serialize()) ranges=\(ranges.count)"
         } catch {
             probeEvents.append("custom-segmented-delete-rejected:\(error)")
@@ -1081,7 +1088,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
                 undoSelection: preSelection,
                 redoSelection: postSelection
             )
-            probeEvents.append("custom-segmented-replacement flavor=\(flavor) ranges=\(ranges.map { "\($0.start)..\($0.end)" }.joined(separator:",")) replacement=\(replacement.debugDescription) structural=\(plan.structural)")
+            probeEvents.append("custom-segmented-replacement flavor=\(flavor) selectionProvenance=\(selectionProvenance) ranges=\(ranges.map { "\($0.start)..\($0.end)" }.joined(separator:",")) replacement=\(replacement.debugDescription) structural=\(plan.structural)")
             return "replacement canonical=\(core.serialize()) flavor=\(flavor)"
         } catch {
             probeEvents.append("custom-segmented-replacement-rejected:\(error)")
@@ -1106,6 +1113,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     }
     func probeSetSelection(anchor: Int, active: Int, backward: Bool) {
         finalizePendingTypingInsertion()
+        selectionProvenance = "programmatic-probe"
         anchorUTF16 = max(0,min(visualText.utf16.count,anchor))
         activeUTF16 = max(0,min(visualText.utf16.count,active))
         direction = backward ? "backward" : "forward"
@@ -1124,6 +1132,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     func probeDeleteBackward() { deleteSelectionOrBackward() }
     func probeDeleteForward() { deleteSelectionOrForward() }
     func probePaste(_ text:String) {
+        selectionProvenance = "paste-replacement"
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text,forType:.string)
         paste(nil)
@@ -1267,6 +1276,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         installDocumentCore(fresh)
         document?.installFixtureBaseline(source)
         probeEvents.removeAll()
+        selectionProvenance = "programmatic-probe"
         probeEvents.append("custom-fixture-reset")
         return true
     }
@@ -1276,6 +1286,14 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     }
 
     func probeState()->CustomProbeState{CustomProbeState(canonical:core.serialize(),visual:visualText,anchor:anchorUTF16,active:activeUTF16,direction:direction,transactions:coreTransactionCount,marked:markedText)}
+    func probeProvenanceEvidence()->String{"selection=\(selectionProvenance)"}
+    func probeEventsContain(_ needle:String)->Bool{probeEvents.contains{$0.contains(needle)}}
+    func probeKeyDown(keyCode:UInt16,shift:Bool=false){
+        let flags:NSEvent.ModifierFlags = shift ? [.shift] : []
+        if let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:window?.windowNumber ?? 0,context:nil,characters:"",charactersIgnoringModifiers:"",isARepeat:false,keyCode:keyCode) {
+            keyDown(with:event)
+        }
+    }
     func probeAccessibilityEvidence()->String{
         let selected = accessibilitySelectedText() ?? ""
         let selectedRange = accessibilitySelectedTextRange()

@@ -587,3 +587,15 @@ Machine audit evidence now compares shadow projected text/spans with custom surf
 Expanded rows can show textual equality as a harness artifact/false positive because production never hid the delimiters in the first place; byte equality is therefore insufficient as a parity gate. Storage/accessibility coordinates are internally consistent with the surface storage but inherit that semantic mismatch. Combining-mark repeated caret x positions are expected zero-width rendering behavior. Line-ending hit-test positions are boundary artifacts requiring an explicit activation oracle.
 
 Minimum rendering parity gate before activation: for each matrix fixture and caret state, the gate must compare semantic hidden/expanded span attribution as well as projected bytes, storage/accessibility text, UTF-8/UTF-16/scalar boundary mapping, caret rectangles, hit-testing, selection rectangles, and accessibility ranges. Text equality alone is not sufficient. No production projection switch was made.
+
+## Phase 84 gesture/mode provenance decision gate
+
+Input source taxonomy for the shadow harness is now explicit: mouse drag selection, keyboard shift selection, accessibility selection, paste/replacement operation flavor, and programmatic probe/harness selection. The custom probe records machine-observable selection provenance labels in segmented replacement/delete events. Paste is an operation flavor and must remain distinct from selection provenance.
+
+Route comparison:
+1. heuristic exact ownership: minimal UI friction, but dangerous because a literal visible selection can be silently reinterpreted as hidden delimiter ownership; rejected as default.
+2. explicit mode: safest semantic boundary, but requires product UX and mode state not yet designed; viable activation prerequisite.
+3. source-dependent behavior: mouse/keyboard/accessibility default to literal visible semantics; exact ownership requires explicit structural intent or future mode; probe/structural APIs may explicitly request exact semantics. This is the provisional preferred route.
+4. documented deviation: always literal or always exact would be simple but either loses Typora-like hidden ownership or risks destructive hidden-byte deletion; rejected as sole rule.
+
+Decision: adopt source-dependent behavior provisionally. Exact construct-content semantics must not override literal visible semantics merely because byte ranges coincide. Selection-union/structural planner input needs an explicit provenance/intent field before activation. Accessibility and keyboard selections remain literal unless a future explicit structural mode is active. Mouse drag is always literal by default. Paste/replacement needs separate operation provenance so paste bytes do not masquerade as structural intent. Production input paths and behavior remain unchanged.
