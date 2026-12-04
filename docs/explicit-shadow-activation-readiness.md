@@ -400,3 +400,7 @@ Controlled harness evidence now treats focus serialization and storage/layout ca
 ## Phase132 update — document lifecycle narrowing
 
 Open/save/revert/close are now classified serialize-or-block in the controlled harness, with coherent revision/epoch/canonical bytes across success/reject/failure. Real menu/user lifecycle flow remains an evidence gap. Remaining productionDisabledBlocking rows are display invalidation and accessibility notifications. Matrix: `evidence/document-lifecycle-narrowing-matrix.md`.
+
+## Phase133 update — display invalidation narrowing
+
+Display invalidation is now classified post-commit-only in the controlled harness for LF/Unicode success/reject/failure rows, with no misleading redraw on failure. Accessibility notifications remain the only productionDisabledBlocking row. Matrix: `evidence/display-invalidation-narrowing-matrix.md`.

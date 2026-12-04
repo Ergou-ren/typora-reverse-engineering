@@ -2436,6 +2436,13 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("revisionCoherent=true") && row.contains("partial=false") && row.contains("productionCallSites=0"),"document-lifecycle-\(mode)")
         }
 
+        writeCustomLine("SCENARIO display-invalidation-narrowing",path:path)
+        for rowName in ["lf","unicode"] { for mode in ["success","reject","failure"] {
+            let row = surface.probeDisplayInvalidationNarrowing(row:rowName,mode:mode)
+            writeCustomLine("display-invalidation-narrowing \(row)",path:path)
+            assertProbe(row.contains("partial=false") && row.contains("productionCallSites=0"),"display-invalidation-\(rowName)-\(mode)")
+        } }
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),

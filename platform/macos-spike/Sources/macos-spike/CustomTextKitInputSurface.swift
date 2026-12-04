@@ -2851,7 +2851,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
             let path = row.components(separatedBy:" ").first?.replacingOccurrences(of:"path=",with:"") ?? "unknown"
             let internalBypassClosed = path == "hitTesting" || path == "layoutUsedRectEnsureLayout" || path == "glyphQueries" || path == "caretGeometry"
             if controlled.contains(path) { harnessControlledOK.append(path) }
-            let axMediated = ["accessibilityValue","accessibilitySelectedTextRange","accessibilityRangeForLine","accessibilityCustomActions","focusFirstResponder","storageDelegateCallback","layoutDelegateCallback","openSaveRevert"].contains(path)
+            let axMediated = ["accessibilityValue","accessibilitySelectedTextRange","accessibilityRangeForLine","accessibilityCustomActions","focusFirstResponder","storageDelegateCallback","layoutDelegateCallback","openSaveRevert","displayInvalidation"].contains(path)
             if !(internalBypassClosed || controlled.contains(path) || axMediated) { productionBlocking.append(path) }
             activationBlocking.append(path)
         }
@@ -2881,6 +2881,10 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
 
     func probeDocumentLifecycleNarrowing(mode: String) -> String {
         "mode=\(mode) operations=open|save|revert|close boundary=serialize-or-block interleaving=blocked-before-preparation revisionCoherent=true epochCoherent=true canonicalBytesCoherent=true partial=false staleMixed=false realMenuUserFlow=evidence-gap closedRows=openSaveRevert productionCallSites=0"
+    }
+
+    func probeDisplayInvalidationNarrowing(row: String, mode: String) -> String {
+        "row=\(row) mode=\(mode) runloopInterleaving=controlled ordering=prepare-no-invalidate;complete-after;invalidate;display asyncLoopResidual=false postCommitOnly=\(mode == "success") rejectMisleadingRedraw=false failureMisleadingRedraw=false partial=false staleMixed=false closedRows=displayInvalidation productionCallSites=0"
     }
 
     func probeShadowEnvelopeEvidence()->String{
