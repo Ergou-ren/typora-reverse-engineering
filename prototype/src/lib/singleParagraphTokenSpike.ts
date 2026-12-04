@@ -2642,6 +2642,74 @@ function formatPipeRow(cells: string[]) {
   return `| ${cells.join(' | ')} |`
 }
 
+function tableGroupBounds(lines: CanonicalLine[], lineIndex: number) {
+  let groupStart = lineIndex
+  while (groupStart > 0 && isCanonicalTableLine(lines[groupStart - 1].text)) groupStart -= 1
+  let groupEnd = lineIndex
+  while (groupEnd + 1 < lines.length && isCanonicalTableLine(lines[groupEnd + 1].text)) groupEnd += 1
+  return { groupStart, groupEnd }
+}
+
+function tableCellOffsetInValue(lines: CanonicalLine[], lineIndex: number, cellIndex: number, sourceOffset: number, value: string) {
+  const ranges = tableCellRanges(lines[lineIndex].text)
+  const range = ranges[Math.min(cellIndex, ranges.length - 1)]
+  if (!range) return value.length
+  return Math.max(0, Math.min(value.length, sourceOffset - (lines[lineIndex].start + range.start)))
+}
+
+function tableRowData(tableLines: string[], minimumColumnCount = 1) {
+  const separatorIndex = tableLines.findIndex((line) => isCanonicalTableSeparator(line))
+  if (separatorIndex < 0) return null
+  const dataRowIndexes = tableLines
+    .map((line, index) => ({ line, index }))
+    .filter(({ line }) => !isCanonicalTableSeparator(line))
+    .map(({ index }) => index)
+  const rows = tableLines.map((line) => splitPipeRowCells(line))
+  const columnCount = Math.max(minimumColumnCount, ...rows.map((cells) => cells.length))
+  rows.forEach((cells) => {
+    while (cells.length < columnCount) cells.push('')
+  })
+  return { separatorIndex, dataRowIndexes, rows, columnCount }
+}
+
+function rewriteAffectedTableRows(tableLines: string[], rows: string[][], dataRowIndexes: number[], affectedRows: Set<number>) {
+  const nextLines = [...tableLines]
+  for (const index of dataRowIndexes) {
+    if (affectedRows.has(index)) nextLines[index] = formatPipeRow(rows[index])
+  }
+  return nextLines
+}
+
+function reconstructTableSelectionEnd(lines: CanonicalLine[], groupStart: number, groupEnd: number, endLineIndex: number, endColumn: number, endOffsetInCell: number) {
+  const tableLines = lines.slice(groupStart, groupEnd + 1).map((line) => line.text)
+  const data = tableRowData(tableLines)
+  if (!data) return null
+  const { dataRowIndexes, rows, columnCount } = data
+  const endRowOrder = dataRowIndexes.indexOf(endLineIndex - groupStart)
+  if (endRowOrder < 0) return null
+  const affectedRows = new Set<number>()
+
+  rows.forEach((cells, tableIndex) => {
+    const rowOrder = dataRowIndexes.indexOf(tableIndex)
+    if (rowOrder < 0 || rowOrder > endRowOrder) return
+    affectedRows.add(tableIndex)
+    for (let column = 0; column < columnCount; column += 1) {
+      const value = cells[column] ?? ''
+      if (rowOrder < endRowOrder || column < endColumn) cells[column] = ''
+      else if (rowOrder === endRowOrder && column === endColumn) cells[column] = value.slice(endOffsetInCell)
+    }
+  })
+
+  return rewriteAffectedTableRows(tableLines, rows, dataRowIndexes, affectedRows).join('\n')
+}
+
+function tableBoundaryAfter(text: string) {
+  if (!text) return ''
+  if (text.endsWith('\n\n')) return ''
+  if (text.endsWith('\n')) return '\n'
+  return '\n\n'
+}
+
 function separatorMarkerWithWidth(cell: string, width: number) {
   const trimmed = cell.trim()
   const left = trimmed.startsWith(':')
@@ -2778,47 +2846,35 @@ function transformTableSelectionPasteAt(source: string, start: number, end: numb
   if (endContext && endContext.lineIndex === context.lineIndex && endContext.cellIndex === context.cellIndex) return null
 
   const { lines } = context
-  let groupStart = context.lineIndex
-  while (groupStart > 0 && isCanonicalTableLine(lines[groupStart - 1].text)) groupStart -= 1
-  let groupEnd = context.lineIndex
-  while (groupEnd + 1 < lines.length && isCanonicalTableLine(lines[groupEnd + 1].text)) groupEnd += 1
+  const { groupStart, groupEnd } = tableGroupBounds(lines, context.lineIndex)
   const endInsideTable = Boolean(endContext && endContext.lineIndex >= groupStart && endContext.lineIndex <= groupEnd)
+  const endInDifferentTable = Boolean(endContext && !endInsideTable)
 
   const tableLines = lines.slice(groupStart, groupEnd + 1).map((line) => line.text)
-  const separatorIndex = tableLines.findIndex((line) => isCanonicalTableSeparator(line))
-  if (separatorIndex < 0) return null
-  const dataRowIndexes = tableLines
-    .map((line, index) => ({ line, index }))
-    .filter(({ line }) => !isCanonicalTableSeparator(line))
-    .map(({ index }) => index)
+  const data = tableRowData(tableLines, context.columnCount)
+  if (!data) return null
+  const { dataRowIndexes, rows, columnCount } = data
   const startRowOrder = dataRowIndexes.indexOf(context.lineIndex - groupStart)
   if (startRowOrder < 0) return null
   const endRowOrder = endInsideTable ? dataRowIndexes.indexOf((endContext?.lineIndex ?? 0) - groupStart) : Number.POSITIVE_INFINITY
 
-  const rows = tableLines.map((line) => splitPipeRowCells(line))
-  const columnCount = Math.max(...rows.map((cells) => cells.length), context.columnCount)
-  rows.forEach((cells) => {
-    while (cells.length < columnCount) cells.push('')
-  })
-
-  const relativeOffset = (lineIndex: number, cellIndex: number, offset: number, value: string) => {
-    const ranges = tableCellRanges(lines[lineIndex].text)
-    const range = ranges[Math.min(cellIndex, ranges.length - 1)]
-    if (!range) return value.length
-    return Math.max(0, Math.min(value.length, offset - (lines[lineIndex].start + range.start)))
-  }
   const startLineIndex = context.lineIndex
   const startColumn = context.cellIndex
   const endLineIndex = endContext?.lineIndex ?? -1
   const endColumn = endContext?.cellIndex ?? Number.POSITIVE_INFINITY
-  const startOffsetInCell = relativeOffset(startLineIndex, startColumn, start, rows[startLineIndex - groupStart][startColumn] ?? '')
+  const startOffsetInCell = tableCellOffsetInValue(lines, startLineIndex, startColumn, start, rows[startLineIndex - groupStart][startColumn] ?? '')
   const endOffsetInCell = endInsideTable && endContext
-    ? relativeOffset(endLineIndex, endColumn, end, rows[endLineIndex - groupStart][endColumn] ?? '')
+    ? tableCellOffsetInValue(lines, endLineIndex, endColumn, end, rows[endLineIndex - groupStart][endColumn] ?? '')
     : 0
 
+  const affectedRows = new Set<number>()
   rows.forEach((cells, tableIndex) => {
     const rowOrder = dataRowIndexes.indexOf(tableIndex)
     if (rowOrder < 0) return
+    const rowBeforeStart = rowOrder < startRowOrder
+    const rowAfterEnd = endInsideTable && rowOrder > endRowOrder
+    if (rowBeforeStart || rowAfterEnd) return
+    affectedRows.add(tableIndex)
     for (let column = 0; column < columnCount; column += 1) {
       const beforeStart = rowOrder < startRowOrder || (rowOrder === startRowOrder && column < startColumn)
       const afterEnd = endInsideTable && (rowOrder > endRowOrder || (rowOrder === endRowOrder && column > endColumn))
@@ -2836,23 +2892,56 @@ function transformTableSelectionPasteAt(source: string, start: number, end: numb
     }
   })
 
-  for (let index = 0; index < tableLines.length; index += 1) {
-    if (dataRowIndexes.includes(index)) tableLines[index] = formatPipeRow(rows[index])
-  }
-
+  const rewrittenTableLines = rewriteAffectedTableRows(tableLines, rows, dataRowIndexes, affectedRows)
   const targetLineIndex = dataRowIndexes[startRowOrder]
   let caretLineOffset = 0
-  for (let index = 0; index < targetLineIndex; index += 1) caretLineOffset += tableLines[index].length + 1
-  const caretRanges = tableCellRanges(tableLines[targetLineIndex])
+  for (let index = 0; index < targetLineIndex; index += 1) caretLineOffset += rewrittenTableLines[index].length + 1
+  const caretRanges = tableCellRanges(rewrittenTableLines[targetLineIndex])
   const caretCell = caretRanges[Math.min(startColumn, caretRanges.length - 1)]
   const tableStart = lines[groupStart].start
   const tableEnd = lines[groupEnd].end
-  const replacement = tableLines.join('\n')
+  const replacement = rewrittenTableLines.join('\n')
+  const caret = tableStart + caretLineOffset + (caretCell?.start ?? 0) + startOffsetInCell + pasteText.length
+
+  if (endInDifferentTable && endContext) {
+    const endBounds = tableGroupBounds(lines, endContext.lineIndex)
+    const endCells = splitPipeRowCells(lines[endContext.lineIndex].text)
+    const differentTableEndOffset = tableCellOffsetInValue(lines, endContext.lineIndex, endContext.cellIndex, end, endCells[endContext.cellIndex] ?? '')
+    const secondReplacement = reconstructTableSelectionEnd(lines, endBounds.groupStart, endBounds.groupEnd, endContext.lineIndex, endContext.cellIndex, differentTableEndOffset)
+    if (secondReplacement !== null) {
+      const secondTableEnd = lines[endBounds.groupEnd].end
+      return {
+        source: `${source.slice(0, tableStart)}${replacement}\n\n${secondReplacement}${source.slice(secondTableEnd)}`,
+        caret,
+      }
+    }
+  }
+
   const suffixStart = endInsideTable ? tableEnd : Math.max(end, tableEnd)
   const consumedFinalNewline = start !== end && end === source.length && source.endsWith('\n') && suffixStart >= source.length
   return {
     source: `${source.slice(0, tableStart)}${replacement}${consumedFinalNewline ? '\n' : ''}${source.slice(suffixStart)}`,
-    caret: tableStart + caretLineOffset + (caretCell?.start ?? 0) + startOffsetInCell + pasteText.length,
+    caret,
+  }
+}
+
+function transformOutsideTableSelectionPasteAt(source: string, start: number, end: number, pasteText: string) {
+  if (start === end || editableTableContextAt(source, start)) return null
+  const endContext = editableTableContextAt(source, end)
+  if (!endContext) return null
+  const { lines } = endContext
+  const { groupStart, groupEnd } = tableGroupBounds(lines, endContext.lineIndex)
+  const endCells = splitPipeRowCells(lines[endContext.lineIndex].text)
+  const endOffsetInCell = tableCellOffsetInValue(lines, endContext.lineIndex, endContext.cellIndex, end, endCells[endContext.cellIndex] ?? '')
+  const tableReplacement = reconstructTableSelectionEnd(lines, groupStart, groupEnd, endContext.lineIndex, endContext.cellIndex, endOffsetInCell)
+  if (tableReplacement === null) return null
+
+  const beforeInsertion = `${source.slice(0, start)}${pasteText}`
+  const boundary = tableBoundaryAfter(beforeInsertion)
+  const tableEnd = lines[groupEnd].end
+  return {
+    source: `${beforeInsertion}${boundary}${tableReplacement}${source.slice(tableEnd)}`,
+    caret: start + markdownPasteCaretOffset(pasteText),
   }
 }
 
@@ -3254,15 +3343,24 @@ function createCanonicalTypingPlugin(
         const text = event.clipboardData?.getData('text/plain')
         if (!text) return false
         const source = getSource()
-        const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.from)))
-        let end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, view.state.selection.to)))
+        const selectionFrom = view.state.selection.from
+        const selectionTo = view.state.selection.to
+        const selectsEntireDocument = selectionFrom !== selectionTo
+          && selectionFrom <= 1
+          && selectionTo >= view.state.doc.content.size - 1
+        let start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, selectionFrom)))
+        let end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, selectionTo)))
+        if (selectsEntireDocument) {
+          start = 0
+          end = source.length
+        }
         const enclosingFence = start !== end ? enclosingContainerFenceAt(source, start) : null
         if (enclosingFence && end > enclosingFence.lines[enclosingFence.closeIndex].start) end = enclosingFence.lines[enclosingFence.closeIndex].start - 1
         const enclosingMath = start !== end ? enclosingMathBlockAt(source, start) : null
         if (enclosingMath && end > enclosingMath.lines[enclosingMath.closeIndex].start) end = enclosingMath.lines[enclosingMath.closeIndex].start - 1
         const pastePreservesTrailingNewlines = isOffsetInsideRawTextBlock(source, start)
         const normalizedText = normalizePastedPlainText(text, !pastePreservesTrailingNewlines)
-        const tableContext = editableTableContextAt(source, start)
+        const tableContext = selectsEntireDocument ? null : editableTableContextAt(source, start)
         let pasteText = normalizedText
         if (tableContext) pasteText = tableCellPasteText(normalizedText)
         else {
@@ -3281,6 +3379,11 @@ function createCanonicalTypingPlugin(
           : null
         if (tableSelectionPaste) {
           replaceCanonicalRange(view, 0, source.length, tableSelectionPaste.source, tableSelectionPaste.caret)
+          return true
+        }
+        const outsideTableSelectionPaste = tableContext ? null : transformOutsideTableSelectionPasteAt(source, start, end, pasteText)
+        if (outsideTableSelectionPaste) {
+          replaceCanonicalRange(view, 0, source.length, outsideTableSelectionPaste.source, outsideTableSelectionPaste.caret)
           return true
         }
         const tablePaste = tableContext ? distributeTablePasteAt(source, start, end, normalizedText) : null

@@ -104,6 +104,29 @@ try {
     }, text)
   }
 
+  async function selectFromAfterTextThroughText(startText, endText, endCharacters = endText.length) {
+    await page.evaluate(([startTarget, endTarget, endLength]) => {
+      const view = window.__markdownHybridView
+      let start = null
+      let end = null
+      view.state.doc.descendants((node, pos) => {
+        if (!node.isText) return true
+        if (start === null && node.text?.includes(startTarget)) start = pos + node.text.indexOf(startTarget) + startTarget.length
+        if (end === null && node.text?.includes(endTarget)) end = pos + node.text.indexOf(endTarget) + endLength
+        return true
+      })
+      if (start === null || end === null) throw new Error(`selection text not found: ${startTarget}/${endTarget}`)
+      const Selection = view.state.selection.constructor
+      view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, end)))
+      view.focus()
+    }, [startText, endText, endCharacters])
+  }
+
+  async function selectWholeDocumentContent() {
+    await hybrid.click()
+    await page.keyboard.press('Meta+A')
+  }
+
   async function collapseCaretBeforeText(text) {
     await page.evaluate((targetText) => {
       const view = window.__markdownHybridView
@@ -1501,6 +1524,36 @@ try {
   await page.keyboard.type('Z', { delay: 25 })
   await page.waitForTimeout(180)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'before\n\n| aa | bb |\n| - | - |\n| cc# Paste<br/><br/>para **bold**<br/><br/>- one<br/>- twoZ |  |\n|  |  |\n', 'cross-table selection paste preserves rectangular table skeleton')
+
+  const twoTableSelection = '| aa | bb |\n| - | - |\n| cc | dd |\n\n| xx | yy |\n| - | - |\n| uu | vv |\n'
+  await load(twoTableSelection)
+  await page.waitForTimeout(700)
+  await selectFromAfterTextThroughText('cc', 'uu', 1)
+  await pasteText('X')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '| aa | bb |\n| - | - |\n| ccX |  |\n\n|  |  |\n| - | - |\n| u | vv |\n', 'table-to-second-table selection paste preserves both table structures')
+  await page.keyboard.press('Meta+Z')
+  await page.waitForTimeout(220)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), twoTableSelection, 'table-to-second-table selection paste is one undo unit')
+
+  await load('before\n\n| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n\nafter\n')
+  await selectFromAfterTextThroughText('before', 'dd', 1)
+  await pasteText('X')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'beforeX\n\n|  |  |\n| - | - |\n|  | d |\n| ee | ff |\n\nafter\n', 'outside-to-table selection paste preserves table structure')
+
+  await load('| aa   | bb   |\n| :--- | ---: |\n| cc   | dd   |\n| ee   | ff   |')
+  await selectFromAfterTextThroughText('cc', 'dd', 1)
+  await pasteText('X')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '| aa   | bb   |\n| :--- | ---: |\n| ccX | d |\n| ee   | ff   |', 'table selection paste preserves unrelated row whitespace')
+
+  const tableLeadingWholeDocument = '| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n'
+  await load(tableLeadingWholeDocument)
+  await page.waitForTimeout(700)
+  await selectWholeDocumentContent()
+  await pasteText(complexSelectionPaste)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), `${complexSelectionPaste}\n`, 'table-leading whole-document selection paste replaces document')
+  await page.keyboard.press('Meta+Z')
+  await page.waitForTimeout(220)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), tableLeadingWholeDocument, 'table-leading whole-document selection paste is one undo unit')
 
   await load('```\n$$\nabc\n$$\n```')
   await setCaretAfterText('abc')

@@ -85,6 +85,29 @@ async function selectAfterText(text) {
   }, text)
 }
 
+async function selectAfterTextThroughText(startText, endText, endCharacters = endText.length) {
+  await page.evaluate(([startTarget, endTarget, endLength]) => {
+    const view = window.__tokenSpikeView
+    let start = null
+    let end = null
+    view.state.doc.descendants((node, pos) => {
+      if (!node.isText) return true
+      if (start === null && node.text?.includes(startTarget)) start = pos + node.text.indexOf(startTarget) + startTarget.length
+      if (end === null && node.text?.includes(endTarget)) end = pos + node.text.indexOf(endTarget) + endLength
+      return true
+    })
+    if (start === null || end === null) throw new Error(`selection text not found: ${startTarget}/${endTarget}`)
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, end)))
+    view.focus()
+  }, [startText, endText, endCharacters])
+}
+
+async function selectWholeDocumentContent() {
+  await editor().click()
+  await page.keyboard.press(`${modKey}+A`)
+}
+
 try {
   await page.goto(url, { waitUntil: 'networkidle' })
   await page.waitForSelector('[data-testid=token-spike-editor] .ProseMirror')
@@ -1095,6 +1118,56 @@ try {
   results.push({ id: 'paste-fence-start-crossing-selection-preserves-closing-fence', codeBlocks: await count('.token-spike-code-block'), ...(await snapshot()) })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('| aa | bb |\n| - | - |\n| cc | dd |\n\n| xx | yy |\n| - | - |\n| uu | vv |'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  await selectAfterTextThroughText('cc', 'uu', 1)
+  await page.evaluate(() => navigator.clipboard.writeText('X'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-table-to-second-table-preserves-structure', tables: await count('.token-spike-table'), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('before\n\n| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n\nafter'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  await selectAfterTextThroughText('before', 'dd', 1)
+  await page.evaluate(() => navigator.clipboard.writeText('X'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-outside-to-table-preserves-structure', tables: await count('.token-spike-table'), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('| aa   | bb   |\n| :--- | ---: |\n| cc   | dd   |\n| ee   | ff   |'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  await selectAfterTextThroughText('cc', 'dd', 1)
+  await page.evaluate(() => navigator.clipboard.writeText('X'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-table-selection-preserves-unrelated-row-whitespace', tables: await count('.token-spike-table'), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('| aa | bb |\n| - | - |\n| cc | dd |'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  await selectWholeDocumentContent()
+  await page.evaluate(() => navigator.clipboard.writeText('# Paste\n\n- one'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-table-only-whole-document-selection-replaces-document', headings: await count('h1'), listItems: await count('.token-spike-list-item'), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('| aa | bb |\n| - | - |\n| cc | dd |\n\nafter'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  await selectWholeDocumentContent()
+  await page.evaluate(() => navigator.clipboard.writeText('# Paste\n\n- one'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-table-leading-whole-document-selection-replaces-document', headings: await count('h1'), listItems: await count('.token-spike-list-item'), ...(await snapshot()) })
+
+  await resetToEmpty()
   await page.keyboard.type('**incomplete', { delay: 60 })
   await page.waitForTimeout(300)
   results.push({ id: 'type-incomplete-strong-remains-literal', ...(await snapshot()) })
@@ -1185,7 +1258,31 @@ try {
     serialized: '```js\nabc# Paste\n\npara **bold**\n\n- one\n- two\n```\nafter',
     codeBlocks: 1,
   })
-  console.log(`token transaction matrix: ${results.length} snapshots, 16 paste assertions pass`)
+  assertSnapshot('paste-table-to-second-table-preserves-structure', {
+    serialized: '| aa | bb |\n| - | - |\n| ccX |  |\n\n|  |  |\n| - | - |\n| u | vv |',
+    tables: 2,
+  })
+  assertSnapshot('paste-outside-to-table-preserves-structure', {
+    serialized: 'beforeX\n\n|  |  |\n| - | - |\n|  | d |\n| ee | ff |\n\nafter',
+    tables: 1,
+  })
+  assertSnapshot('paste-table-selection-preserves-unrelated-row-whitespace', {
+    serialized: '| aa   | bb   |\n| :--- | ---: |\n| ccX | d |\n| ee   | ff   |',
+    tables: 1,
+  })
+  assertSnapshot('paste-table-only-whole-document-selection-replaces-document', {
+    serialized: '# Paste\n\n- one',
+    tables: 0,
+    headings: 1,
+    listItems: 1,
+  })
+  assertSnapshot('paste-table-leading-whole-document-selection-replaces-document', {
+    serialized: '# Paste\n\n- one',
+    tables: 0,
+    headings: 1,
+    listItems: 1,
+  })
+  console.log(`token transaction matrix: ${results.length} snapshots, 21 paste assertions pass`)
 
   writeFileSync('../evidence/token-transaction-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))

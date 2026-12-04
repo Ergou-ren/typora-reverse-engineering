@@ -104,12 +104,8 @@ async function selectFromAfterTextThroughText(startText, endText, endCharacters 
 }
 
 async function selectWholeDocumentContent() {
-  await page.evaluate(() => {
-    const view = window.__markdownHybridView
-    const Selection = view.state.selection.constructor
-    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, 1, view.state.doc.content.size - 1)))
-    view.focus()
-  })
+  await hybridEditor().click()
+  await page.keyboard.press(`${modKey}+A`)
 }
 
 async function selectTextSpan(startText, endText) {
@@ -639,6 +635,45 @@ try {
     selectionTable,
     async () => selectFromAfterTextToDocumentEnd('cc'),
     'before\n\n| aa | bb |\n| - | - |\n| cc# Paste<br/><br/>para **bold**<br/><br/>- one<br/>- twoZ |  |\n|  |  |\n',
+  )
+  const pastedComplexTableCellCaret = `${complexSelectionPaste.replace(/\n/g, '<br/>')}Z`
+  const twoTableSelection = '| aa | bb |\n| - | - |\n| cc | dd |\n\n| xx | yy |\n| - | - |\n| uu | vv |\n'
+  const expectedTwoTableSelectionPaste = `| aa | bb |\n| - | - |\n| cc${pastedComplexTableCellCaret} |  |\n\n|  |  |\n| - | - |\n| u | vv |\n`
+  await recordComplexSelectionPaste(
+    'table-to-second-table-selection',
+    twoTableSelection,
+    async () => selectFromAfterTextThroughText('cc', 'uu', 1),
+    expectedTwoTableSelectionPaste,
+  )
+  await recordComplexSelectionPaste(
+    'outside-to-table-selection',
+    'before\n\n| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n\nafter\n',
+    async () => selectFromAfterTextThroughText('before', 'dd', 1),
+    `before# Paste\n\npara **bold**\n\n- one\n- twoZ\n\n|  |  |\n| - | - |\n|  | d |\n| ee | ff |\n\nafter\n`,
+  )
+  await recordComplexSelectionPaste(
+    'table-across-paragraph-selection',
+    '| aa | bb |\n| - | - |\n| cc | dd |\n\nmiddle\n\n| xx | yy |\n| - | - |\n| uu | vv |\n',
+    async () => selectFromAfterTextThroughText('cc', 'uu', 1),
+    expectedTwoTableSelectionPaste,
+  )
+  await recordComplexSelectionPaste(
+    'table-selection-preserves-unrelated-row-whitespace',
+    '| aa   | bb   |\n| :--- | ---: |\n| cc   | dd   |\n| ee   | ff   |',
+    async () => selectFromAfterTextThroughText('cc', 'dd', 1),
+    `| aa   | bb   |\n| :--- | ---: |\n| cc${pastedComplexTableCellCaret} | d |\n| ee   | ff   |`,
+  )
+  await recordComplexSelectionPaste(
+    'table-only-whole-document-selection',
+    '| aa | bb |\n| - | - |\n| cc | dd |\n',
+    selectWholeDocumentContent,
+    `${pastedComplexCaret}\n`,
+  )
+  await recordComplexSelectionPaste(
+    'table-leading-whole-document-selection',
+    '| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n',
+    selectWholeDocumentContent,
+    `${pastedComplexCaret}\n`,
   )
   await recordComplexSelectionPaste(
     'whole-document-selection',
