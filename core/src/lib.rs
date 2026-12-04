@@ -10,6 +10,7 @@ pub enum BlockKind {
     FencedCode { marker: char },
     MathBlock,
     YamlFrontMatter,
+    Table,
     IndentedCode,
 }
 
@@ -526,6 +527,114 @@ fn mixed_container_prefix(text: &str) -> Option<MixedPrefix> {
     None
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TableRowScan {
+    leading_spaces: usize,
+    interior_start: usize,
+    interior_end: usize,
+    cell_count: usize,
+    pipes: Vec<usize>,
+}
+
+fn table_row_scan(text: &str) -> Option<TableRowScan> {
+    let bytes = text.as_bytes();
+    let leading_spaces = bytes.iter().take_while(|byte| **byte == b' ').count();
+    if leading_spaces > 3 || leading_spaces == bytes.len() {
+        return None;
+    }
+    let row_text = &text[leading_spaces..];
+    if row_text.contains("\\|") {
+        return None;
+    }
+    // GFM row splitting is lexical in this narrow slice: inline constructs do
+    // not mask pipe bytes. Rows with escaped pipes are rejected above because
+    // escape-aware cell ownership is outside the subset.
+    let pipes: Vec<usize> = bytes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, byte)| (*byte == b'|').then_some(index))
+        .collect();
+    if pipes.is_empty() {
+        return None;
+    }
+
+    let leading_outer = pipes.first() == Some(&leading_spaces);
+    let trailing_outer = pipes.last().is_some_and(|pipe| {
+        bytes[pipe + 1..]
+            .iter()
+            .all(|byte| matches!(byte, b' ' | b'\t'))
+    });
+    let interior_start = if leading_outer {
+        pipes[0] + 1
+    } else {
+        leading_spaces
+    };
+    let interior_end = if trailing_outer {
+        *pipes.last().expect("nonempty table pipes")
+    } else {
+        bytes.len()
+    };
+    if interior_start > interior_end {
+        return None;
+    }
+    let interior_pipes = pipes
+        .iter()
+        .filter(|pipe| **pipe >= interior_start && **pipe < interior_end)
+        .count();
+    Some(TableRowScan {
+        leading_spaces,
+        interior_start,
+        interior_end,
+        cell_count: interior_pipes + 1,
+        pipes,
+    })
+}
+
+fn table_cell_ranges<'a>(text: &'a str, row: &TableRowScan) -> Vec<&'a str> {
+    let mut ranges = Vec::new();
+    let mut start = row.interior_start;
+    for pipe in row
+        .pipes
+        .iter()
+        .copied()
+        .filter(|pipe| *pipe >= row.interior_start && *pipe < row.interior_end)
+    {
+        ranges.push(&text[start..pipe]);
+        start = pipe + 1;
+    }
+    ranges.push(&text[start..row.interior_end]);
+    ranges
+}
+
+fn table_delimiter_cell(cell: &str) -> bool {
+    let trimmed = cell.trim_matches([' ', '\t']);
+    let bytes = trimmed.as_bytes();
+    let mut start = 0;
+    let mut end = bytes.len();
+    if bytes.get(start) == Some(&b':') {
+        start += 1;
+    }
+    if end > start && bytes[end - 1] == b':' {
+        end -= 1;
+    }
+    end >= start + 3 && bytes[start..end].iter().all(|byte| *byte == b'-')
+}
+
+fn valid_table_delimiter_row(text: &str, row: &TableRowScan) -> bool {
+    let cells = table_cell_ranges(text, row);
+    cells.len() == row.cell_count && cells.iter().all(|cell| table_delimiter_cell(cell))
+}
+
+fn table_start(source_lines: &[Line], source: &str, index: usize) -> Option<usize> {
+    let header = source_lines.get(index)?;
+    let delimiter = source_lines.get(index + 1)?;
+    let header_scan = table_row_scan(header.text(source))?;
+    let delimiter_scan = table_row_scan(delimiter.text(source))?;
+    (header_scan.cell_count == delimiter_scan.cell_count
+        && valid_table_delimiter_row(delimiter.text(source), &delimiter_scan))
+    .then_some(header_scan.cell_count)
+}
+
 struct ScanOutput {
     blocks: Vec<Block>,
     containers: Vec<ContainerBlock>,
@@ -765,6 +874,54 @@ fn scan_document(source: &str) -> ScanOutput {
             }
             blocks.push(Block {
                 kind: BlockKind::MathBlock,
+                depth: 0,
+                start: line.start,
+                end: source_lines[end_line].end,
+                line_start: start_line,
+                line_end: end_line,
+            });
+            container_state.clear_all();
+            continue;
+        }
+
+        if let Some(cell_count) = table_start(&source_lines, source, index) {
+            let start_line = index;
+            let mut end_line = index + 1;
+            index += 2;
+            while index < source_lines.len() {
+                let row_text = source_lines[index].text(source);
+                let Some(row_scan) = table_row_scan(row_text) else {
+                    break;
+                };
+                if row_scan.cell_count != cell_count {
+                    break;
+                }
+                end_line = index;
+                index += 1;
+            }
+            let block_index = blocks.len();
+            for line_index in start_line..=end_line {
+                scan_lines[line_index].block_index = Some(block_index);
+                scan_lines[line_index].inline_code = true;
+                let scanned = source_lines[line_index];
+                if let Some(row_scan) = table_row_scan(scanned.text(source)) {
+                    scan_lines[line_index].marker_ranges.extend(
+                        row_scan
+                            .pipes
+                            .iter()
+                            .map(|pipe| (scanned.start + pipe, scanned.start + pipe + 1)),
+                    );
+                }
+                update_containers(
+                    &mut active_containers,
+                    &mut containers,
+                    &[],
+                    scanned,
+                    line_index,
+                );
+            }
+            blocks.push(Block {
+                kind: BlockKind::Table,
                 depth: 0,
                 start: line.start,
                 end: source_lines[end_line].end,

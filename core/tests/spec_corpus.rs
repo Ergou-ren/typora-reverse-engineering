@@ -186,6 +186,7 @@ fn projection_spans_cover_canonical_source_exactly() {
         "container-ordered-list.md",
         "container-ordered-unordered-mixed.md",
         "yaml-front-matter.md",
+        "table-gfm.md",
     ] {
         let document = assert_roundtrip(name);
         let projection = project_document(&document);
@@ -1371,4 +1372,137 @@ fn yaml_shaped_lines_inside_code_stay_literal() {
             .iter()
             .all(|block| block.kind != BlockKind::YamlFrontMatter));
     }
+}
+
+#[test]
+fn gfm_table_outer_pipes_scan_as_multiline_raw_owned_block() {
+    let document = assert_roundtrip("table-gfm.md");
+    assert_eq!(document.blocks()[0].kind, BlockKind::Table);
+    assert_eq!(document.blocks()[0].line_start, 0);
+    assert_eq!(document.blocks()[0].line_end, 3);
+    assert_eq!(document.blocks()[1].kind, BlockKind::Paragraph);
+
+    let projection = project_document(&document);
+    assert_eq!(projection.visual_text, document.source());
+    let pipe_markers: Vec<_> = projection
+        .spans
+        .iter()
+        .filter(|span| {
+            span.role == ProjectionRole::BlockMarker
+                && &document.source()[span.canonical_start..span.canonical_end] == "|"
+        })
+        .collect();
+    assert_eq!(pipe_markers.len(), 12);
+    assert!(
+        projection.spans.iter().all(|span| !matches!(
+            span.role,
+            ProjectionRole::StrongOpen
+                | ProjectionRole::StrongContent
+                | ProjectionRole::StrongClose
+                | ProjectionRole::InlineCodeOpen
+                | ProjectionRole::InlineCodeContent
+                | ProjectionRole::InlineCodeClose
+        )),
+        "scanner-only table cells intentionally remain literal"
+    );
+}
+
+#[test]
+fn gfm_table_bare_rows_no_body_and_alignment_variants() {
+    let bare = parse_document("a | b\n--- | ---\nc | d\n");
+    assert_eq!(bare.blocks()[0].kind, BlockKind::Table);
+    assert_eq!(bare.blocks()[0].line_end, 2);
+
+    let trailing_whitespace = parse_document("| a | b |  \n| --- | --- |\t\n| c | d |\n");
+    assert_eq!(trailing_whitespace.blocks()[0].kind, BlockKind::Table);
+    assert_eq!(trailing_whitespace.blocks()[0].line_end, 2);
+
+    let no_body = parse_document("a | b\n--- | ---\n");
+    assert_eq!(no_body.blocks().len(), 1);
+    assert_eq!(no_body.blocks()[0].kind, BlockKind::Table);
+
+    for delimiter in ["--- | ---", ":--- | ---:", ":---: | :---:"] {
+        let source = format!("a | b\n{delimiter}\n");
+        let document = parse_document(&source);
+        assert_eq!(document.blocks()[0].kind, BlockKind::Table, "{delimiter}");
+    }
+    let invalid = parse_document("a | b\n-- | ---\n");
+    assert!(invalid
+        .blocks()
+        .iter()
+        .all(|block| block.kind != BlockKind::Table));
+}
+
+#[test]
+fn gfm_table_irregular_and_rootless_rows_are_conservative() {
+    let irregular = parse_document("a | b\n--- | ---\nc | d | e\n");
+    assert_eq!(irregular.blocks()[0].kind, BlockKind::Table);
+    assert_eq!(irregular.blocks()[0].line_end, 1);
+    assert_eq!(irregular.blocks()[1].kind, BlockKind::Paragraph);
+
+    let rootless = parse_document("    a | b\n    --- | ---\n");
+    assert_eq!(rootless.blocks()[0].kind, BlockKind::IndentedCode);
+}
+
+#[test]
+fn gfm_table_inline_pipe_matrix_is_lexical_and_fail_safe() {
+    for source in [
+        "`a|b` | c\n--- | ---\nx | y\n",
+        "**a|b** | c\n--- | ---\nx | y\n",
+        "a \\| b | c\n--- | ---\n",
+    ] {
+        let document = parse_document(source);
+        assert!(
+            document
+                .blocks()
+                .iter()
+                .all(|block| block.kind != BlockKind::Table),
+            "{source:?}"
+        );
+    }
+
+    let unmatched = parse_document("unmatched **a|b\n--- | ---\n");
+    assert_eq!(unmatched.blocks()[0].kind, BlockKind::Table);
+    let projection = project_document(&unmatched);
+    assert_eq!(projection.visual_text, unmatched.source());
+}
+
+#[test]
+fn gfm_table_delimiter_edits_rescan_and_inverse_restores() {
+    let original = "| a | b |\n| --- | --- |\n| c | d |\n";
+    let mut document = parse_document(original);
+
+    let header_separator_pipe = document.source().find("a |").unwrap() + 2;
+    let transaction = apply_edit(
+        &mut document,
+        &Edit::delete(header_separator_pipe, header_separator_pipe + 1),
+    )
+    .unwrap();
+    assert!(document
+        .blocks()
+        .iter()
+        .all(|block| block.kind != BlockKind::Table));
+    apply_edit(&mut document, &transaction.inverse).unwrap();
+    assert_eq!(document.source(), original);
+    assert_eq!(document.blocks()[0].kind, BlockKind::Table);
+
+    let hyphen = document.source().find("---").unwrap();
+    let transaction = apply_edit(&mut document, &Edit::delete(hyphen, hyphen + 1)).unwrap();
+    assert!(document
+        .blocks()
+        .iter()
+        .all(|block| block.kind != BlockKind::Table));
+    apply_edit(&mut document, &transaction.inverse).unwrap();
+    assert_eq!(document.source(), original);
+
+    let body_start = document.source().find("| c | d |\n").unwrap();
+    let transaction = apply_edit(
+        &mut document,
+        &Edit::delete(body_start, body_start + "| c | d |\n".len()),
+    )
+    .unwrap();
+    assert_eq!(document.blocks()[0].kind, BlockKind::Table);
+    assert_eq!(document.blocks()[0].line_end, 1);
+    apply_edit(&mut document, &transaction.inverse).unwrap();
+    assert_eq!(document.source(), original);
 }
