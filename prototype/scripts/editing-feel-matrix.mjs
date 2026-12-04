@@ -669,6 +669,14 @@ try {
     async () => selectFromAfterTextThroughText('cc', 'dd', 1),
     `| aa   | bb   |\n| :--- | ---: |\n| cc${pastedComplexTableCellCaret} | d |\n| ee   | ff   |`,
   )
+  const boundaryTable = '| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n'
+  const boundaryPrefix = `| aa | bb |\n| - | - |\n| cc${pastedComplexTableCellCaret} |  |`
+  await recordComplexSelectionPaste('table-to-outside-mid-paragraph-selection', boundaryTable, async () => selectFromAfterTextThroughText('cc', 'after', 3), `${boundaryPrefix}\n\ner\n`)
+  await recordComplexSelectionPaste('table-to-outside-paragraph-end-selection', boundaryTable, async () => selectFromAfterTextThroughText('cc', 'after'), `${boundaryPrefix}\n\n`)
+  await recordComplexSelectionPaste('table-to-outside-following-block-selection', `${boundaryTable}\nlater\n`, async () => selectFromAfterTextThroughText('cc', 'later', 3), `${boundaryPrefix}\n\ner\n`)
+  await recordComplexSelectionPaste('cross-table-endpoint-header-selection', twoTableSelection, async () => selectFromAfterTextThroughText('cc', 'xx', 1), `| aa | bb |\n| - | - |\n| cc${pastedComplexTableCellCaret} |  |\n\n| x | yy |\n| - | - |\n| uu | vv |\n`)
+  await recordComplexSelectionPaste('cross-table-endpoint-cell-end-selection', twoTableSelection, async () => selectFromAfterTextThroughText('cc', 'uu'), `| aa | bb |\n| - | - |\n| cc${pastedComplexTableCellCaret} |  |\n\n|  |  |\n| - | - |\n|  | vv |\n`)
+
   await recordComplexSelectionPaste(
     'table-only-whole-document-selection',
     '| aa | bb |\n| - | - |\n| cc | dd |\n',

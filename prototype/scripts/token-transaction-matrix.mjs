@@ -1158,6 +1158,23 @@ try {
   await page.waitForTimeout(400)
   results.push({ id: 'paste-table-selection-preserves-unrelated-row-whitespace', tables: await count('.token-spike-table'), ...(await snapshot()) })
 
+  const boundaryTable = '| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n'
+  for (const [id, initial, endText, endChars, expected] of [
+    ['paste-table-to-outside-mid-paragraph-separates-suffix', boundaryTable, 'after', 3, '| aa | bb |\n| - | - |\n| ccX |  |\n\ner\n'],
+    ['paste-table-to-outside-paragraph-end-preserves-boundary', boundaryTable, 'after', 5, '| aa | bb |\n| - | - |\n| ccX |  |\n\n'],
+    ['paste-table-to-outside-following-block-separates-suffix', `${boundaryTable}\nlater\n`, 'later', 3, '| aa | bb |\n| - | - |\n| ccX |  |\n\ner\n'],
+  ]) {
+    await resetToEmpty()
+    await page.evaluate((text) => navigator.clipboard.writeText(text), initial)
+    await page.keyboard.press(`${modKey}+V`)
+    await page.waitForTimeout(450)
+    await selectAfterTextThroughText('cc', endText, endChars)
+    await page.evaluate(() => navigator.clipboard.writeText('X'))
+    await page.keyboard.press(`${modKey}+V`)
+    await page.waitForTimeout(400)
+    results.push({ id, tables: await count('.token-spike-table'), ...(await snapshot()) })
+  }
+
   await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('| aa | bb |\n| - | - |\n| cc | dd |'))
   await page.keyboard.press(`${modKey}+V`)
@@ -1291,6 +1308,9 @@ try {
     serialized: '| aa   | bb   |\n| :--- | ---: |\n| ccX | d |\n| ee   | ff   |',
     tables: 1,
   })
+  assertSnapshot('paste-table-to-outside-mid-paragraph-separates-suffix', { serialized: '| aa | bb |\n| - | - |\n| ccX |  |\n\ner', tables: 1 })
+  assertSnapshot('paste-table-to-outside-paragraph-end-preserves-boundary', { serialized: '| aa | bb |\n| - | - |\n| ccX |  |', tables: 1 })
+  assertSnapshot('paste-table-to-outside-following-block-separates-suffix', { serialized: '| aa | bb |\n| - | - |\n| ccX |  |\n\ner', tables: 1 })
   assertSnapshot('paste-table-only-whole-document-selection-replaces-document', {
     serialized: '# Paste\n\n- one',
     tables: 0,

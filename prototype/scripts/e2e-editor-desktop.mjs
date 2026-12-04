@@ -1535,6 +1535,15 @@ try {
   await page.waitForTimeout(220)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), twoTableSelection, 'table-to-second-table selection paste is one undo unit')
 
+  await load('| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n')
+  await page.waitForTimeout(700)
+  await selectFromAfterTextThroughText('cc', 'after', 3)
+  await pasteText('X')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '| aa | bb |\n| - | - |\n| ccX |  |\n\ner\n', 'table-to-outside mid-paragraph paste separates suffix from table')
+  await page.keyboard.press('Meta+Z')
+  await page.waitForTimeout(220)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n', 'table-to-outside mid-paragraph paste is one undo unit')
+
   await load('before\n\n| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n\nafter\n')
   await selectFromAfterTextThroughText('before', 'dd', 1)
   await pasteText('X')

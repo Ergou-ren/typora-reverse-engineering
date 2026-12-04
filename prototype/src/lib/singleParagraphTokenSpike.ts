@@ -2922,9 +2922,13 @@ function transformTableSelectionPasteAt(source: string, start: number, end: numb
   }
 
   const suffixStart = endInsideTable ? tableEnd : Math.max(end, tableEnd)
+  const suffix = source.slice(suffixStart)
+  const suffixBoundary = !endInsideTable && suffix
+    ? suffix.startsWith('\n\n') ? '' : suffix.startsWith('\n') ? '\n' : '\n\n'
+    : ''
   const consumedFinalNewline = start !== end && end === source.length && source.endsWith('\n') && suffixStart >= source.length
   return {
-    source: `${source.slice(0, tableStart)}${replacement}${consumedFinalNewline ? '\n' : ''}${source.slice(suffixStart)}`,
+    source: `${source.slice(0, tableStart)}${replacement}${consumedFinalNewline ? '\n' : ''}${suffixBoundary}${suffix}`,
     caret,
   }
 }
