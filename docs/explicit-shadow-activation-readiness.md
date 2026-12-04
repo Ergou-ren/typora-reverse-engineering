@@ -194,3 +194,7 @@ The provenance hard blocker is narrower but not resolved. Shadow harness labels 
 ## Phase85 update — provenance/intent FFI
 
 The provenance blocker is further narrowed: shadow-only FFI can now represent literal-visible versus explicit-structural intent and fails closed for default/unknown intent. Activation still requires real input paths to pass trustworthy provenance/intent and a product decision for explicit structural mode; production behavior remains unchanged.
+
+## Phase86 update — resolver oracle gap
+
+Activation remains blocked by resolver correctness gaps: partial strong close `**foo*` incorrectly resolves as emphasis and intraword underscore rows incorrectly form emphasis/strong. Rule-of-three nested rows and Unicode/astral rows have positive evidence; crossing rows need spec interpretation. Minimum activation coverage is now machine-indexed in `evidence/resolver-oracle-gap-matrix.md`.
