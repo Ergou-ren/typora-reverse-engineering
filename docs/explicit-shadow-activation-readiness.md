@@ -552,3 +552,7 @@ Facade-first fixture evidence has been synthesized across storage, callbacks, re
 ## Phase170 update — runtime seam gap triage and implementation order
 
 Runtime seam blockers have been triaged into non-bypassable architectural constraints, adapter-replaceable gaps, platform-experiment-required gaps, and unknowns. Triage/order doc: `evidence/runtime-seam-gap-triage.md`. The frozen order prioritizes inventory, fixture ownership, negative evidence, isolated disposable probes, then cross-seam interaction; production integration/activation remain no-go and conditional GO remains suspended.
+
+## Phase171 update — runtime-facing accessibility caller provenance
+
+Runtime-facing accessibility caller provenance has been inventoried from AppKit inquiry through adapter, caller, shim, facade, and privately owned TextKit objects. Matrix: `evidence/accessibility-caller-provenance-matrix.md`. Verdict: the existing fixture shim/caller chain cannot be adopted by AppKit as-is because it is not a runtime accessibility object in the hierarchy and runtime inquiry provenance is unmeasured; conditional GO remains suspended.
