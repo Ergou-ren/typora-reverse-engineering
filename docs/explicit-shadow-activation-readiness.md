@@ -488,3 +488,7 @@ A DEBUG fixture-only `NativeTransitionFacadeFixture` now implements explicit sta
 ## Phase154 update — NativeTransitionFacade contract tests
 
 Fixture-only contract tests now cover legal/illegal state transitions, lifecycle serialize-or-block behavior, input boundary fail-closed semantics, snapshot epoch consistency, lease staleness, and notification outcomes with explicit violation enums. Matrix: `evidence/native-transition-facade-contract-matrix.md`. This remains non-platform evidence; conditional GO remains suspended.
+
+## Phase155 update — facade-first TextKit interface mapping frozen
+
+AppKit/TextKit entry mapping is frozen in `docs/textkit-facade-interface-mapping.md`. Storage mutation, hit testing, accessibility custom actions, input composition, and notification publication must be facade-first adapter objects rather than wrappers around the old harness. Next implementation order is fixture adapter object skeletons before any disposable TextKit connection. No integration or conditional GO.
