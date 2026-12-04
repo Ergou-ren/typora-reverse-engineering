@@ -22,12 +22,16 @@ Compares final legacy projection visual text/hidden canonical ranges with the ne
 | unicode-idle | <code>中文_强调_中文</code> | none | visual legacy="中文强调中文" shadow="中文_强调_中文"<br>hidden-ranges legacy=[(6, 7), (13, 14)] shadow=[] | no constructs |
 | unicode-idle | <code>中文*强调*中文</code> | none | visual legacy="中文*强调*中文" shadow="中文强调中文"<br>hidden-ranges legacy=[] shadow=[(6, 7, "open:Emphasis#0"), (13, 14, "close:Emphasis#0")] | pair0 Emphasis visual6..12 => shadow=Ok((6, 14, [0])) legacy=Err(NotUtf8Boundary) |
 | unicode-idle | <code>“**粗体**” and “_强调_”</code> | none | exact | pair0 Strong visual3..9 => shadow=Ok((3, 13, [0])) legacy=Ok((3, 13))<br>pair1 Emphasis visual20..26 => shadow=Ok((24, 32, [1])) legacy=Ok((24, 32)) |
-| unicode-idle | <code>😀**bold**😀 and 😀_em_😀</code> | none | visual legacy="😀bold😀 and 😀em😀" shadow="😀bold😀 and 😀_em_😀"<br>hidden-ranges legacy=[(4, 6), (10, 12), (25, 26), (28, 29)] shadow=[(4, 6, "open:Strong#0"), (10, 12, "close:Strong#0")] | pair0 Strong visual4..8 => shadow=Ok((4, 12, [0])) legacy=Ok((4, 12)) |
+| unicode-idle | <code>😀**bold**😀 and 😀_em_😀</code> | none | exact | pair0 Strong visual4..8 => shadow=Ok((4, 12, [0])) legacy=Ok((4, 12))<br>pair1 Emphasis visual21..23 => shadow=Ok((25, 29, [1])) legacy=Ok((25, 29)) |
 | unicode-idle | <code>é**bold**x and é_em_x</code> | none | exact | pair0 Strong visual3..7 => shadow=Ok((3, 11, [0])) legacy=Ok((3, 11)) |
 | unicode-idle | <code>** bold**</code> | none | visual legacy="\u{a0}bold" shadow="**\u{a0}bold**"<br>hidden-ranges legacy=[(0, 2), (8, 10)] shadow=[] | no constructs |
 | unicode-idle | <code>** bold**</code> | none | visual legacy="\u{2003}bold" shadow="**\u{2003}bold**"<br>hidden-ranges legacy=[(0, 2), (9, 11)] shadow=[] | no constructs |
 | unicode-idle | <code>**​bold**</code> | none | exact | pair0 Strong visual0..7 => shadow=Ok((0, 11, [0])) legacy=Ok((0, 11)) |
 | unicode-idle | <code>中文***粗体***中文</code> | none | visual legacy="中文*粗体*中文" shadow="中文粗体中文"<br>hidden-ranges legacy=[(6, 8), (15, 17)] shadow=[(6, 7, "open:Emphasis#0"), (7, 9, "open:Strong#1"), (15, 17, "close:Strong#1"), (17, 18, "close:Emphasis#0")] | pair0 Emphasis visual6..12 => shadow=Ok((6, 18, [0, 1])) legacy=Err(NotUtf8Boundary)<br>pair1 Strong visual6..12 => shadow=Ok((6, 18, [0, 1])) legacy=Err(NotUtf8Boundary) |
+| unicode-idle | <code>©**!**©</code> | none | exact | pair0 Strong visual2..3 => shadow=Ok((2, 7, [0])) legacy=Ok((2, 7)) |
+| unicode-idle | <code>$**!**$</code> | none | exact | pair0 Strong visual1..2 => shadow=Ok((1, 6, [0])) legacy=Ok((1, 6)) |
+| unicode-idle | <code>😀**!**😀</code> | none | exact | pair0 Strong visual4..5 => shadow=Ok((4, 9, [0])) legacy=Ok((4, 9)) |
+| unicode-idle | <code>x**!**x</code> | none | visual legacy="x!x" shadow="x**!**x"<br>hidden-ranges legacy=[(1, 3), (4, 6)] shadow=[] | no constructs |
 
 ## Priority-role + ownership-sidecar representation matrix
 

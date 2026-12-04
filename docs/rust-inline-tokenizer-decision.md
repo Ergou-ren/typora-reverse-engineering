@@ -219,7 +219,7 @@ Swift `CoreDocument` can call the additive count/write sidecar API. Since migrat
 The explicit lexer now classifies delimiter-run context by complete UTF-8 scalars, not bytes:
 
 - whitespace uses Rust's Unicode `char::is_whitespace` (`White_Space`);
-- punctuation uses the `regex` crate's Unicode `\p{P}` general-category match;
+- punctuation uses the `regex` crate's Unicode `\p{P}` plus `\p{S}` general-category match;
 - before/after context is read with `chars().next_back()` / `chars().next()` at ASCII delimiter boundaries, so multi-byte scalars are never split;
 - `_` keeps the intraword open/close restrictions; `*` does not;
 - resolver rule-of-three behavior is unchanged.
@@ -234,7 +234,7 @@ This is narrow CommonMark-compatible flanking for the implemented `*`/`_` subset
 - CJK intraword underscore `中文_强调_中文` → literal;
 - CJK star `中文*强调*中文` → emphasis;
 - fullwidth quotes around strong/emphasis → both active;
-- emoji-adjacent strong active, emoji-adjacent intraword underscore literal;
+- emoji-adjacent strong active in micromark; emoji-adjacent intraword underscore literal in micromark (but spec-correct complete-scalar P+S classification makes it emphasis; see phase 64 correction);
 - combining-mark-adjacent strong active, underscore literal;
 - NBSP/em-space after an opening strong run → literal;
 - ZWSP after an opening strong run → strong because ZWSP is neither Unicode whitespace nor punctuation;
@@ -244,7 +244,7 @@ The machine test `unicode_delimiter_flanking_matches_reference_oracle_matrix` as
 
 ### Legacy diff interpretation
 
-`evidence/inline-shadow-resolver-report.md` now reports **106 exact / 9 differs**. The new Unicode differences are intentional legacy bug fixes or missing-structure evidence, not regressions:
+`evidence/inline-shadow-resolver-report.md` now reports **110 exact / 10 differs**. The new Unicode differences are intentional legacy bug fixes or missing-structure evidence, not regressions:
 
 - legacy incorrectly treats CJK/emoji intraword `_` as emphasis or fails equivalent star emphasis because byte/ASCII boundary logic does not understand Unicode scalars;
 - legacy incorrectly hides strong delimiters before NBSP/em-space because it has no whitespace flanking;
@@ -275,6 +275,63 @@ The document comparator matrix covers direct links, nested labels, labels contai
 
 `core/src/bin/inline_document_shadow_report.rs` writes `evidence/inline-document-shadow-report.md`; `experiments/check_inline_document_shadow.sh` verifies reproducibility. It compares final legacy document projection with explicit-shadow document projection at visual text and hidden canonical-range granularity across all Markdown spec fixtures plus link-label and adversarial/Unicode matrices.
 
-Current result: **36 exact / 9 differs**. All spec fixture documents and all direct-link/simple matrix rows are exact. The 9 differences are the already-classified nested/Unicode intentional missing-structure or legacy-bug-fix cases; no new document-segmentation or link-label regression appeared.
+Current result: **40 exact / 9 differs**. All spec fixture documents and all direct-link/simple matrix rows are exact. The 9 differences are the already-classified nested/Unicode intentional missing-structure or legacy-bug-fix cases; no new document-segmentation or link-label regression appeared.
 
-The document shadow projection does not yet emit inline-construct sidecar records; ABI ownership metadata remains fragment-level shadow-only. Emitting document-level sidecar metadata is an activation prerequisite.
+Before phase 64, the document shadow projection did not emit inline-construct sidecar records; document-level sidecar metadata was therefore an activation prerequisite.
+
+
+## Phase 64 Unicode P+S correction and document sidecar shadow
+
+### Unicode punctuation correction
+
+The phase 62 implementation initially used only Unicode general category `P`. That was incomplete for CommonMark delimiter flanking. CommonMark 0.31.2 defines a Unicode punctuation character as a character in the Unicode `P` (punctuation) or `S` (symbol) general categories. The implementation therefore now uses complete-scalar `P+S` classification.
+
+Discriminating oracle cases added to `spec/inline-reference-oracle.txt`:
+
+- `©**!**©` → strong in micromark;
+- `$**!**$` → strong in micromark;
+- `😀**!**😀` → literal in micromark;
+- `x**!**x` → literal control case.
+
+The first two rows confirm that BMP symbol context affects opener eligibility. The emoji row exposes a micromark implementation limitation rather than a spec rule: micromark's `unicodePunctuation` regex is `\p{P}|\p{S}`, but `regexCheck` tests `String.fromCharCode(code)`, so astral symbols represented by UTF-16 surrogate code units are not classified as `S`. Rust classifies complete Unicode scalar values and therefore treats emoji as `S` per the CommonMark definition. Consequently Rust intentionally diverges from micromark for astral-symbol rows such as `😀**!**😀` and `😀_em_😀`, while matching the spec-level definition.
+
+Performance assessment: punctuation classification uses one statically compiled regex and is evaluated only for the boundary scalar on each side of a delimiter run, not every text byte. Because the explicit path is still shadow-only, this is not a production hot-path regression. No unrelated Unicode table optimization was made.
+
+### Document-level sidecar representation
+
+`project_document_explicit_shadow` now emits `InlineConstructMetadata` in the same shape as the production-capable ABI:
+
+- canonical offsets are global document UTF-8 byte offsets;
+- visual offsets are global visual-text coordinates for the projection's current caret state;
+- nested construct content ranges may overlap in the sidecar;
+- priority-role spans remain source-covering and non-overlapping;
+- delimiter canonical ranges remain unique;
+- caret expansion changes visual offsets but not canonical construct ranges;
+- legacy production projection still emits zero sidecar records.
+
+The document shadow now includes a document-level ownership mapper. Tests cover:
+
+- nested strong/emphasis full visible-content ownership in idle state;
+- inner-only and outer+inner expansion;
+- partial content selection without hidden delimiter ownership;
+- crossing hidden ownership rejection;
+- expanded-state visible delimiter selection as exact canonical delimiter bytes;
+- caret movement changing expansion state and visual coordinates without changing canonical ownership;
+- inverse byte restoration after deleting owned nested ranges;
+- nested strong/emphasis/code constructs inside direct-link labels;
+- inverse byte restoration after deleting an owned construct inside a link label.
+
+### Harness evidence boundary
+
+`core/src/bin/inline_document_sidecar_report.rs` serializes explicit document-shadow metadata through the same conversion used for `CoreInlineConstruct` and writes `evidence/inline-document-sidecar-report.md`; `experiments/check_inline_document_sidecar.sh` verifies reproducibility. This is harness evidence that nonzero document shadow records are representation-complete.
+
+It is not production FFI evidence. Existing production FFI count/write APIs still use the legacy document projection and therefore return zero records. No claim is made that nonzero sidecar records pass through the production FFI path.
+
+### Remaining activation blockers
+
+1. softbreak-crossing inline constructs are still unsupported because scanner segmentation remains line-local;
+2. direct-link parsing is still split into pre-link/label/post-link fragments, so constructs crossing link boundaries such as `**[label](dest)**` cannot be represented correctly; bracket/link parsing and delimiter resolution must eventually share one token stream or the divergence must be explicit;
+3. resolver parity evidence is still primarily legacy/shadow comparator evidence, not a full CommonMark emphasis-algorithm oracle;
+4. sidecar nonzero records are harness-only until activation is separately gated;
+5. Swift does not consume nonzero sidecar metadata yet;
+6. reference links/images remain out of scope.

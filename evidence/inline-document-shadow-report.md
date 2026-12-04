@@ -46,8 +46,12 @@ Compares final legacy document projection with explicit-shadow document projecti
 | intentional/unicode | <code>中文**粗体**中文</code> | exact |
 | intentional/unicode | <code>中文_强调_中文</code> | visual legacy="中文强调中文" shadow="中文_强调_中文"<br>hidden legacy=[(6, 7), (13, 14)] shadow=[] |
 | intentional/unicode | <code>中文*强调*中文</code> | visual legacy="中文*强调*中文" shadow="中文强调中文"<br>hidden legacy=[] shadow=[(6, 7), (13, 14)] |
-| intentional/unicode | <code>😀**bold**😀 and 😀_em_😀</code> | visual legacy="😀bold😀 and 😀em😀" shadow="😀bold😀 and 😀_em_😀"<br>hidden legacy=[(4, 6), (10, 12), (25, 26), (28, 29)] shadow=[(4, 6), (10, 12)] |
+| intentional/unicode | <code>😀**bold**😀 and 😀_em_😀</code> | exact |
 | intentional/unicode | <code>** bold**</code> | visual legacy="\u{a0}bold" shadow="**\u{a0}bold**"<br>hidden legacy=[(0, 2), (8, 10)] shadow=[] |
 | intentional/unicode | <code>中文***粗体***中文</code> | visual legacy="中文*粗体*中文" shadow="中文粗体中文"<br>hidden legacy=[(6, 8), (15, 17)] shadow=[(6, 7), (7, 9), (15, 17), (17, 18)] |
+| intentional/unicode | <code>©**!**©</code> | exact |
+| intentional/unicode | <code>$**!**$</code> | exact |
+| intentional/unicode | <code>😀**!**😀</code> | exact |
+| intentional/unicode | <code>x**!**x</code> | visual legacy="x!x" shadow="x**!**x"<br>hidden legacy=[(1, 3), (4, 6)] shadow=[] |
 
-summary: exact=36, differs=9
+summary: exact=40, differs=9

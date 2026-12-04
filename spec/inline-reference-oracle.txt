@@ -125,3 +125,21 @@
       strong
         text:"粗体"
     text:"中文"
+## unicode_symbol_discriminating_copyright
+  paragraph
+    text:"©"
+    strong
+      text:"!"
+    text:"©"
+## unicode_symbol_discriminating_dollar
+  paragraph
+    text:"$"
+    strong
+      text:"!"
+    text:"$"
+## unicode_symbol_discriminating_emoji
+  paragraph
+    text:"😀**!**😀"
+## unicode_nonsymbol_discriminating_letter
+  paragraph
+    text:"x**!**x"

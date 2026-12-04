@@ -64,6 +64,10 @@ fn main() {
         "**\u{2003}bold**",
         "**\u{200b}bold**",
         "中文***粗体***中文",
+        "©**!**©",
+        "$**!**$",
+        "😀**!**😀",
+        "x**!**x",
     ] {
         rows.push(("adversarial".to_string(), source.to_string()));
     }

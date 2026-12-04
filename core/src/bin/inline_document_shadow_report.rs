@@ -84,6 +84,10 @@ fn main() {
         "😀**bold**😀 and 😀_em_😀",
         "**\u{00a0}bold**",
         "中文***粗体***中文",
+        "©**!**©",
+        "$**!**$",
+        "😀**!**😀",
+        "x**!**x",
     ] {
         emit("intentional/unicode", source);
     }

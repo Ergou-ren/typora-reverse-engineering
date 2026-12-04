@@ -1338,12 +1338,16 @@ fn unicode_delimiter_flanking_matches_reference_oracle_matrix() {
         ("中文_强调_中文", &[]),
         ("中文*强调*中文", &[Emphasis]),
         ("“**粗体**” and “_强调_”", &[Strong, Emphasis]),
-        ("😀**bold**😀 and 😀_em_😀", &[Strong]),
+        ("😀**bold**😀 and 😀_em_😀", &[Strong, Emphasis]),
         ("e\u{301}**bold**x and e\u{301}_em_x", &[Strong]),
         ("**\u{00a0}bold**", &[]),
         ("**\u{2003}bold**", &[]),
         ("**\u{200b}bold**", &[Strong]),
         ("中文***粗体***中文", &[Emphasis, Strong]),
+        ("©**!**©", &[Strong]),
+        ("$**!**$", &[Strong]),
+        ("😀**!**😀", &[Strong]),
+        ("x**!**x", &[]),
     ];
     for (source, expected) in cases {
         let actual: Vec<_> = typora_core::resolve_inline_pairs(source)
@@ -1412,6 +1416,228 @@ fn document_aware_explicit_shadow_keeps_global_offsets_and_marks_intentional_dif
         .all(|pair| pair[0].canonical_end == pair[1].canonical_start));
     assert_ne!(legacy.visual_text, shadow.visual_text);
     assert!(!typora_core::document_explicit_shadow_differences(&document, None).is_empty());
+}
+
+#[test]
+fn document_level_shadow_sidecar_uses_global_canonical_and_visual_offsets() {
+    let source = "# h
+
+**strong *em* strong**
+";
+    let base = source.find("**strong").unwrap();
+    let document = parse_document(source);
+    let projection = typora_core::project_document_explicit_shadow(&document, None);
+    assert_eq!(projection.inline_constructs.len(), 2);
+    let outer = &projection.inline_constructs[0];
+    let inner = &projection.inline_constructs[1];
+    assert_eq!((outer.open_start, outer.close_end), (base, base + 22));
+    assert_eq!((inner.open_start, inner.close_end), (base + 9, base + 13));
+    assert_eq!(
+        &projection.visual_text[outer.content_visual_start..outer.content_visual_end],
+        "strong em strong"
+    );
+    assert_eq!(
+        &projection.visual_text[inner.content_visual_start..inner.content_visual_end],
+        "em"
+    );
+    assert!(projection.inline_constructs.iter().all(|construct| {
+        construct.open_visual_end <= projection.visual_text.len()
+            && construct.close_visual_end <= projection.visual_text.len()
+    }));
+    assert!(!outer.expanded);
+    assert!(!inner.expanded);
+
+    let caret = base + 10;
+    let expanded = typora_core::project_document_explicit_shadow(&document, Some(caret));
+    assert!(expanded
+        .inline_constructs
+        .iter()
+        .all(|construct| construct.expanded));
+    let expanded_outer = &expanded.inline_constructs[0];
+    assert_eq!(
+        &expanded.visual_text
+            [expanded_outer.content_visual_start..expanded_outer.content_visual_end],
+        "strong *em* strong"
+    );
+}
+
+#[test]
+fn document_level_shadow_sidecar_covers_link_label_nested_constructs() {
+    let source = "x [a **b** `c` _d_](dest) z";
+    let document = parse_document(source);
+    let projection = typora_core::project_document_explicit_shadow(&document, None);
+    assert_eq!(projection.inline_constructs.len(), 3);
+    for (family, needle) in [
+        (typora_core::ResolvedInlineFamily::Strong, "**b**"),
+        (typora_core::ResolvedInlineFamily::InlineCode, "`c`"),
+        (typora_core::ResolvedInlineFamily::Emphasis, "_d_"),
+    ] {
+        let start = source.find(needle).unwrap();
+        assert!(
+            projection.inline_constructs.iter().any(|construct| {
+                construct.family == family
+                    && construct.open_start == start
+                    && construct.close_end == start + needle.len()
+            }),
+            "missing {family:?} sidecar for {needle}"
+        );
+    }
+}
+
+#[test]
+fn document_level_shadow_nested_ownership_and_inverse_matrix() {
+    let source = "# h
+
+**strong *em* strong**
+";
+    let document = parse_document(source);
+    let projection = typora_core::project_document_explicit_shadow(&document, None);
+    let outer = projection.inline_constructs[0].clone();
+    let inner = projection.inline_constructs[1].clone();
+
+    let full_outer = typora_core::document_shadow_selection_ownership(
+        &projection,
+        outer.content_visual_start,
+        outer.content_visual_end,
+    )
+    .unwrap();
+    assert_eq!(
+        (full_outer.0, full_outer.1),
+        (outer.open_start, outer.close_end)
+    );
+    assert_eq!(full_outer.2, vec![0, 1]);
+
+    let full_inner = typora_core::document_shadow_selection_ownership(
+        &projection,
+        inner.content_visual_start,
+        inner.content_visual_end,
+    )
+    .unwrap();
+    assert_eq!(
+        (full_inner.0, full_inner.1),
+        (inner.open_start, inner.close_end)
+    );
+    assert_eq!(full_inner.2, vec![1]);
+
+    let partial_inner = typora_core::document_shadow_selection_ownership(
+        &projection,
+        inner.content_visual_start,
+        inner.content_visual_start + 1,
+    )
+    .unwrap();
+    assert_eq!(partial_inner.0, inner.content_start);
+    assert_eq!(partial_inner.1, inner.content_start + 1);
+    assert!(partial_inner.2.is_empty());
+
+    assert_eq!(
+        typora_core::document_shadow_selection_ownership(
+            &projection,
+            inner.content_visual_start - 1,
+            inner.content_visual_start + 1,
+        ),
+        Err(typora_core::ShadowSelectionOwnershipError::CrossesHiddenOwnership)
+    );
+
+    let mut edited = parse_document(source);
+    let transaction = apply_edit(&mut edited, &Edit::delete(full_outer.0, full_outer.1)).unwrap();
+    assert!(!edited.source().contains("**strong"));
+    apply_edit(&mut edited, &transaction.inverse).unwrap();
+    assert_eq!(edited.source(), source);
+}
+
+#[test]
+fn document_level_shadow_expanded_state_ownership_matrix() {
+    let source = "# h
+
+**strong *em* strong**
+";
+    let base = source.find("**strong").unwrap();
+    let inner_caret = base + 10;
+    let document = parse_document(source);
+    let idle = typora_core::project_document_explicit_shadow(&document, None);
+    let expanded = typora_core::project_document_explicit_shadow(&document, Some(inner_caret));
+    let idle_inner = idle.inline_constructs[1].clone();
+    let expanded_inner = expanded.inline_constructs[1].clone();
+
+    assert!(idle_inner.content_visual_start < expanded_inner.content_visual_start);
+    let idle_owned = typora_core::document_shadow_selection_ownership(
+        &idle,
+        idle_inner.content_visual_start,
+        idle_inner.content_visual_end,
+    )
+    .unwrap();
+    let expanded_owned = typora_core::document_shadow_selection_ownership(
+        &expanded,
+        expanded_inner.content_visual_start,
+        expanded_inner.content_visual_end,
+    )
+    .unwrap();
+    assert_eq!(
+        (idle_owned.0, idle_owned.1),
+        (expanded_owned.0, expanded_owned.1)
+    );
+    assert_eq!(
+        (expanded_owned.0, expanded_owned.1),
+        (expanded_inner.open_start, expanded_inner.close_end)
+    );
+
+    let delimiter_owned = typora_core::document_shadow_selection_ownership(
+        &expanded,
+        expanded_inner.open_visual_start,
+        expanded_inner.open_visual_end,
+    )
+    .unwrap();
+    assert_eq!(
+        (delimiter_owned.0, delimiter_owned.1),
+        (expanded_inner.open_start, expanded_inner.open_end)
+    );
+    assert!(delimiter_owned.2.is_empty());
+
+    let outside_caret = typora_core::project_document_explicit_shadow(&document, Some(0));
+    assert!(outside_caret
+        .inline_constructs
+        .iter()
+        .all(|construct| !construct.expanded));
+    assert_eq!(
+        outside_caret.inline_constructs[1].content_visual_start,
+        idle_inner.content_visual_start
+    );
+
+    let mut edited = parse_document(source);
+    let transaction = apply_edit(
+        &mut edited,
+        &Edit::delete(expanded_owned.0, expanded_owned.1),
+    )
+    .unwrap();
+    assert!(!edited.source().contains("*em*"));
+    apply_edit(&mut edited, &transaction.inverse).unwrap();
+    assert_eq!(edited.source(), source);
+}
+
+#[test]
+fn document_level_shadow_link_label_ownership_and_inverse_matrix() {
+    let source = "x [a **b** `c`](dest) z";
+    let document = parse_document(source);
+    let projection = typora_core::project_document_explicit_shadow(&document, None);
+    let strong = projection
+        .inline_constructs
+        .iter()
+        .find(|construct| construct.family == typora_core::ResolvedInlineFamily::Strong)
+        .unwrap();
+    let owned = typora_core::document_shadow_selection_ownership(
+        &projection,
+        strong.content_visual_start,
+        strong.content_visual_end,
+    )
+    .unwrap();
+    assert_eq!((owned.0, owned.1), (strong.open_start, strong.close_end));
+    assert_eq!(&source[owned.0..owned.1], "**b**");
+
+    let mut edited = parse_document(source);
+    let transaction = apply_edit(&mut edited, &Edit::delete(owned.0, owned.1)).unwrap();
+    assert!(edited.source().contains("[a  `c`](dest)"));
+    apply_edit(&mut edited, &transaction.inverse).unwrap();
+    assert_eq!(edited.source(), source);
 }
 
 #[test]

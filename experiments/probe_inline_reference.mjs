@@ -24,6 +24,10 @@ const cases = {
   unicode_em_space_after_opener: '** bold**\n',
   unicode_zwsp_after_opener: '**​bold**\n',
   unicode_cjk_triple_rule_three: '中文***粗体***中文\n',
+  unicode_symbol_discriminating_copyright: '©**!**©\n',
+  unicode_symbol_discriminating_dollar: '$**!**$\n',
+  unicode_symbol_discriminating_emoji: '😀**!**😀\n',
+  unicode_nonsymbol_discriminating_letter: 'x**!**x\n',
 };
 
 function describe(node) {

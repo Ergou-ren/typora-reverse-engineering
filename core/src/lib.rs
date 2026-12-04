@@ -1307,7 +1307,9 @@ fn inline_unicode_punctuation(char: char) -> bool {
     static PUNCTUATION: OnceLock<Regex> = OnceLock::new();
     let mut buffer = [0_u8; 4];
     PUNCTUATION
-        .get_or_init(|| Regex::new(r"^\p{P}$").expect("valid Unicode punctuation regex"))
+        .get_or_init(|| {
+            Regex::new(r"^[\p{P}\p{S}]$").expect("valid Unicode punctuation/symbol regex")
+        })
         .is_match(char.encode_utf8(&mut buffer))
 }
 
@@ -2571,6 +2573,7 @@ fn push_text_with_inline_spans(
 
 fn push_explicit_delimited_inline_spans(
     spans: &mut Vec<RawProjectionSpan>,
+    constructs: &mut Vec<InlineConstructMetadata>,
     source: &str,
     start: usize,
     end: usize,
@@ -2581,8 +2584,26 @@ fn push_explicit_delimited_inline_spans(
         return;
     }
     let local_caret =
-        caret.and_then(|offset| (offset >= start && offset <= end).then_some(offset - start));
+        caret.and_then(|offset| (offset >= start && offset <= end).then(|| offset - start));
     let fragment = project_inline_shadow_as_projection(&source[start..end], local_caret);
+    for construct in &fragment.inline_constructs {
+        constructs.push(InlineConstructMetadata {
+            family: construct.family,
+            open_start: start + construct.open_start,
+            open_end: start + construct.open_end,
+            content_start: start + construct.content_start,
+            content_end: start + construct.content_end,
+            close_start: start + construct.close_start,
+            close_end: start + construct.close_end,
+            open_visual_start: 0,
+            open_visual_end: 0,
+            content_visual_start: 0,
+            content_visual_end: 0,
+            close_visual_start: 0,
+            close_visual_end: 0,
+            expanded: construct.expanded,
+        });
+    }
     for span in fragment.spans {
         push_raw_span(
             spans,
@@ -2602,6 +2623,7 @@ fn push_explicit_delimited_inline_spans(
 /// Unicode-aware resolver. Offsets remain global canonical byte offsets.
 fn push_text_with_explicit_shadow_spans(
     spans: &mut Vec<RawProjectionSpan>,
+    constructs: &mut Vec<InlineConstructMetadata>,
     source: &str,
     start: usize,
     end: usize,
@@ -2627,6 +2649,7 @@ fn push_text_with_explicit_shadow_spans(
     for link in links {
         push_explicit_delimited_inline_spans(
             spans,
+            constructs,
             source,
             cursor,
             link.open_start,
@@ -2651,6 +2674,7 @@ fn push_text_with_explicit_shadow_spans(
         );
         push_explicit_delimited_inline_spans(
             spans,
+            constructs,
             source,
             link.label_start,
             link.label_end,
@@ -2691,7 +2715,15 @@ fn push_text_with_explicit_shadow_spans(
         );
         cursor = link.close_end;
     }
-    push_explicit_delimited_inline_spans(spans, source, cursor, end, block_index, caret);
+    push_explicit_delimited_inline_spans(
+        spans,
+        constructs,
+        source,
+        cursor,
+        end,
+        block_index,
+        caret,
+    );
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2700,13 +2732,19 @@ enum DocumentInlineMode {
     ExplicitShadow,
 }
 
+struct RawProjectionOutput {
+    spans: Vec<RawProjectionSpan>,
+    inline_constructs: Vec<InlineConstructMetadata>,
+}
+
 fn raw_source_covering_spans_mode(
     document: &Document,
     caret: Option<usize>,
     mode: DocumentInlineMode,
-) -> Vec<RawProjectionSpan> {
+) -> RawProjectionOutput {
     let source_lines = lines(&document.source);
     let mut spans = Vec::new();
+    let mut inline_constructs = Vec::new();
 
     for (line_index, line) in source_lines.iter().copied().enumerate() {
         let scan = document
@@ -2757,6 +2795,7 @@ fn raw_source_covering_spans_mode(
                         ),
                         DocumentInlineMode::ExplicitShadow => push_text_with_explicit_shadow_spans(
                             &mut spans,
+                            &mut inline_constructs,
                             &document.source,
                             cursor,
                             marker_start,
@@ -2796,6 +2835,7 @@ fn raw_source_covering_spans_mode(
                     ),
                     DocumentInlineMode::ExplicitShadow => push_text_with_explicit_shadow_spans(
                         &mut spans,
+                        &mut inline_constructs,
                         &document.source,
                         cursor,
                         content_end,
@@ -2816,14 +2856,17 @@ fn raw_source_covering_spans_mode(
         );
     }
 
-    spans
+    RawProjectionOutput {
+        spans,
+        inline_constructs,
+    }
 }
 
 fn raw_source_covering_spans(document: &Document, caret: Option<usize>) -> Vec<RawProjectionSpan> {
-    raw_source_covering_spans_mode(document, caret, DocumentInlineMode::Legacy)
+    raw_source_covering_spans_mode(document, caret, DocumentInlineMode::Legacy).spans
 }
 
-fn raw_explicit_shadow_spans(document: &Document, caret: Option<usize>) -> Vec<RawProjectionSpan> {
+fn raw_explicit_shadow_output(document: &Document, caret: Option<usize>) -> RawProjectionOutput {
     raw_source_covering_spans_mode(document, caret, DocumentInlineMode::ExplicitShadow)
 }
 
@@ -2853,12 +2896,120 @@ fn materialize_projection(document: &Document, raw_spans: Vec<RawProjectionSpan>
     }
 }
 
+fn projection_visual_position(
+    spans: &[ProjectionSpan],
+    fallback: usize,
+    canonical: usize,
+) -> usize {
+    for span in spans {
+        if canonical == span.canonical_start {
+            return span.visual_start;
+        }
+        if span.visibility != ProjectionVisibility::HiddenWhenIdle
+            && canonical > span.canonical_start
+            && canonical < span.canonical_end
+        {
+            return span.visual_start + (canonical - span.canonical_start);
+        }
+        if canonical == span.canonical_end {
+            return span.visual_end;
+        }
+    }
+    fallback
+}
+
+fn materialize_explicit_shadow_projection(
+    document: &Document,
+    output: RawProjectionOutput,
+) -> Projection {
+    let mut projection = materialize_projection(document, output.spans);
+    projection.inline_constructs = output.inline_constructs;
+    let position_spans = projection.spans.clone();
+    let visual_len = projection.visual_text.len();
+    for construct in &mut projection.inline_constructs {
+        construct.open_visual_start =
+            projection_visual_position(&position_spans, visual_len, construct.open_start);
+        construct.open_visual_end =
+            projection_visual_position(&position_spans, visual_len, construct.open_end);
+        construct.content_visual_start =
+            projection_visual_position(&position_spans, visual_len, construct.content_start);
+        construct.content_visual_end =
+            projection_visual_position(&position_spans, visual_len, construct.content_end);
+        construct.close_visual_start =
+            projection_visual_position(&position_spans, visual_len, construct.close_start);
+        construct.close_visual_end =
+            projection_visual_position(&position_spans, visual_len, construct.close_end);
+    }
+    projection
+}
+
 /// Document-aware explicit-shadow projection. It uses the real block scanner's
 /// line/marker segmentation, but replaces only strong/emphasis/code segmentation
 /// with the explicit resolver while preserving the existing direct-link scanner.
 /// This is a comparator artifact, not production activation.
 pub fn project_document_explicit_shadow(document: &Document, caret: Option<usize>) -> Projection {
-    materialize_projection(document, raw_explicit_shadow_spans(document, caret))
+    materialize_explicit_shadow_projection(document, raw_explicit_shadow_output(document, caret))
+}
+
+/// Map a visual selection in a document-aware explicit-shadow projection to
+/// canonical hidden ownership using inline construct sidecar metadata. This is
+/// the document-level analogue of the fragment shadow ownership gate.
+pub fn document_shadow_selection_ownership(
+    projection: &Projection,
+    visual_start: usize,
+    visual_end: usize,
+) -> Result<(usize, usize, Vec<usize>), ShadowSelectionOwnershipError> {
+    if visual_start >= visual_end || visual_end > projection.visual_text.len() {
+        return Err(ShadowSelectionOwnershipError::InvalidVisualRange);
+    }
+    let mut owned = Vec::new();
+    for (index, construct) in projection.inline_constructs.iter().enumerate() {
+        let start = construct.content_visual_start;
+        let end = construct.content_visual_end;
+        let overlaps = visual_start < end && visual_end > start;
+        if !overlaps {
+            continue;
+        }
+        if visual_start <= start && visual_end >= end {
+            owned.push(index);
+            continue;
+        }
+        let crosses_in = visual_start < start && visual_end > start;
+        let crosses_out = visual_start < end && visual_end > end;
+        if crosses_in || crosses_out {
+            return Err(ShadowSelectionOwnershipError::CrossesHiddenOwnership);
+        }
+    }
+
+    let mut start_candidates = Vec::new();
+    let mut end_candidates = Vec::new();
+    for span in &projection.spans {
+        if span.visibility == ProjectionVisibility::HiddenWhenIdle
+            || span.visual_start == span.visual_end
+        {
+            continue;
+        }
+        if visual_start >= span.visual_start && visual_start <= span.visual_end {
+            start_candidates.push(span.canonical_start + (visual_start - span.visual_start));
+        }
+        if visual_end >= span.visual_start && visual_end <= span.visual_end {
+            end_candidates.push(span.canonical_start + (visual_end - span.visual_start));
+        }
+    }
+    let mut start = start_candidates
+        .into_iter()
+        .max()
+        .ok_or(ShadowSelectionOwnershipError::InvalidVisualRange)?;
+    let mut end = end_candidates
+        .into_iter()
+        .min()
+        .ok_or(ShadowSelectionOwnershipError::InvalidVisualRange)?;
+    for index in &owned {
+        let construct = &projection.inline_constructs[*index];
+        start = start.min(construct.open_start);
+        end = end.max(construct.close_end);
+    }
+    Ok((start, end, owned))
 }
 
 /// Compare final legacy document projection with document-aware explicit shadow
@@ -3401,7 +3552,8 @@ fn inline_family_code(family: ResolvedInlineFamily) -> i32 {
     }
 }
 
-fn core_inline_construct(construct: &InlineConstructMetadata) -> CoreInlineConstruct {
+#[doc(hidden)]
+pub fn core_inline_construct(construct: &InlineConstructMetadata) -> CoreInlineConstruct {
     CoreInlineConstruct {
         family: inline_family_code(construct.family),
         open_start: construct.open_start,
