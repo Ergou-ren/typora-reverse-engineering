@@ -324,3 +324,7 @@ A DEBUG-only `ProjectionTransitionCoordinator` skeleton now models prepare/valid
 ## Phase113 update — layout/accessibility version-gating feasibility
 
 `NSLayoutManager` completion callbacks are observable and can defer work by version token, but callback suppression is not proven. Synchronous layout and accessibility reads cannot truly defer; they require versioned pre-commit snapshots or post-commit-only access to avoid partial responses. Accessibility custom actions can be filtered by version, but real AT/user invocation remains unproven. Atomic execution therefore requires blocking external entry before mutation or serving coherent pre-commit snapshots, then invalidating and releasing after commit. Evidence matrix: `evidence/layout-accessibility-gating-matrix.md`.
+
+## Phase114 update — pre-commit coherent snapshot provider prototype
+
+A DEBUG-only versioned snapshot provider can capture accessibility value/selection/line ranges and layout height before mutation, serve that immutable before snapshot during preparation even after direct storage changes, and release either a complete after snapshot on success or the unchanged before snapshot on reject/failure. This prevents partial reads only for provider-mediated callers; real AppKit callers that bypass the provider and storage/layout callbacks remain integration constraints. Evidence matrix: `evidence/precommit-snapshot-matrix.md`.

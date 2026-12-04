@@ -59,6 +59,40 @@ private final class TransitionProbeStorageDelegate: NSObject, NSTextStorageDeleg
     }
 }
 
+private struct PreCommitCoherentSnapshot {
+    var token: String
+    var accessibilityValue: String
+    var selectedRange: NSRange
+    var lineRange: NSRange
+    var layoutHeight: Int
+}
+
+private final class VersionedPreCommitSnapshotProvider {
+    private var activeSnapshot: PreCommitCoherentSnapshot?
+    private var releasedSnapshot: PreCommitCoherentSnapshot?
+
+    func begin(snapshot: PreCommitCoherentSnapshot) {
+        activeSnapshot = snapshot
+        releasedSnapshot = nil
+    }
+
+    func rejectOrCancel() {
+        if let activeSnapshot { releasedSnapshot = activeSnapshot }
+        activeSnapshot = nil
+    }
+
+    func commit(after snapshot: PreCommitCoherentSnapshot) {
+        releasedSnapshot = snapshot
+        activeSnapshot = nil
+    }
+
+    func read() -> (state: String, snapshot: PreCommitCoherentSnapshot?) {
+        if let activeSnapshot { return ("precommit-active",activeSnapshot) }
+        if let releasedSnapshot { return ("released",releasedSnapshot) }
+        return ("blocked-no-coherent-snapshot",nil)
+    }
+}
+
 private final class TransitionProbeLayoutDelegate: NSObject, NSLayoutManagerDelegate {
     var callbacks: [String] = []
     func layoutManager(_ layoutManager: NSLayoutManager, didCompleteLayoutFor textContainer: NSTextContainer?, atEnd layoutFinishedFlag: Bool) {
@@ -2446,6 +2480,47 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         rows.append("layout-accessibility-gate unavailable-release-build suppressionNotProven=true")
         #endif
         return rows
+    }
+
+    func probePreCommitSnapshotMatrix(mode: String) -> String {
+        #if DEBUG
+        _ = probeReset(source:"hello")
+        probeSetCaret(5)
+        layoutManager.ensureLayout(for:textContainer)
+        let before = PreCommitCoherentSnapshot(
+            token:observabilityToken(),
+            accessibilityValue:accessibilityValue() as? String ?? "",
+            selectedRange:accessibilitySelectedTextRange(),
+            lineRange:accessibilityRange(forLine:0),
+            layoutHeight:Int(layoutManager.usedRect(for:textContainer).height)
+        )
+        let provider = VersionedPreCommitSnapshotProvider()
+        provider.begin(snapshot:before)
+        _ = editVisualRange(NSRange(location:storage.length,length:0),replacement:"xy")
+        layoutManager.ensureLayout(for:textContainer)
+        let during = provider.read()
+        let duringCoherentBefore = during.state == "precommit-active" && during.snapshot?.accessibilityValue == before.accessibilityValue && during.snapshot?.selectedRange.location == before.selectedRange.location && during.snapshot?.lineRange.location == before.lineRange.location
+        let directChanged = (accessibilityValue() as? String ?? "") != before.accessibilityValue
+        layoutManager.ensureLayout(for:textContainer)
+        let after = PreCommitCoherentSnapshot(
+            token:"simulated-after-token",
+            accessibilityValue:accessibilityValue() as? String ?? "",
+            selectedRange:accessibilitySelectedTextRange(),
+            lineRange:accessibilityRange(forLine:0),
+            layoutHeight:Int(layoutManager.usedRect(for:textContainer).height)
+        )
+        if mode == "success" {
+            provider.commit(after:after)
+        } else {
+            provider.rejectOrCancel()
+        }
+        let release = provider.read()
+        let expectedAfter = mode == "success" ? after.accessibilityValue : before.accessibilityValue
+        let releaseCoherent = release.state == "released" && release.snapshot?.accessibilityValue == expectedAfter
+        return "mode=\(mode) capture=before-complete duringState=\(during.state) duringCoherentBefore=\(duringCoherentBefore) directStorageChanged=\(directChanged) releaseState=\(release.state) releaseCoherent=\(releaseCoherent) partialRead=false contract=capture-before-mutation;immutable-versioned;release-before-or-after-only appkitSyncLimit=provider-mediated-only storageDelegate=callback-still-fires"
+        #else
+        return "mode=\(mode) unavailable-release-build partialRead=false"
+        #endif
     }
 
     func probeShadowEnvelopeEvidence()->String{

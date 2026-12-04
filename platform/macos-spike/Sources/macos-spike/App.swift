@@ -2344,6 +2344,13 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(layoutGateRows[1].contains("read-impossible-without-stale-response") && layoutGateRows[2].contains("read-impossible-without-stale-response") && layoutGateRows[3].contains("read-impossible-without-stale-response"),"sync-read-hard-gaps")
         assertProbe(layoutGateRows[5].contains("suppressionNotProven=true") && layoutGateRows[5].contains("synchronousReads=require-precommit-versioned-snapshot"),"atomic-impact-gating")
 
+        writeCustomLine("SCENARIO precommit-snapshot-matrix",path:path)
+        for mode in ["success","reject","failure"] {
+            let row = surface.probePreCommitSnapshotMatrix(mode:mode)
+            writeCustomLine("precommit-snapshot \(row)",path:path)
+            assertProbe(row.contains("duringCoherentBefore=true") && row.contains("releaseCoherent=true") && row.contains("partialRead=false"),"precommit-snapshot-\(mode)")
+        }
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),
