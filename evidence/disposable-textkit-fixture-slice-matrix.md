@@ -8,3 +8,7 @@ Exact slice only: disposable non-document TextKit stack behind fixture adapters,
 | abort | same active-read boundary | deferred processing observes restored before-state | queued notification discarded (`actualPosts=0`) | attributed storage exact rollback | pass |
 
 Platform seam findings: `NSTextStorageDelegate` firing is synchronous and unavoidable, but processing can be deferred in this disposable fixture. Layout/input/accessibility/display/undo/lifecycle are outside this exact slice and remain excluded rather than proven. No production document/window/surface or production caller is connected.
+
+## Dependency-injection hardening note
+
+The probe was tightened so the disposable `NSTextStorage` is private to `DisposableTextKitFixtureAdapter`, has no escaping accessor, and fixture mutation/read/rollback occur only inside adapter-owned methods. The probe caller receives only serialized results. This addresses the shared mutable direct-storage-reference concern inside the exact slice; broader platform observer closure remains unproven.
