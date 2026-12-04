@@ -508,3 +508,7 @@ Dependency/call-direction map, initialization order, disposable TextKit prerequi
 ## Phase159 update — exact disposable TextKit fixture slice
 
 A disposable non-document TextKit fixture now verifies the first facade-first slice for one ASCII transition: active mediated reads stay complete-before/fail-closed, storage callback processing defers, notifications flush only after commit or discard on abort, and abort rollback is exact. Matrix: `evidence/disposable-textkit-fixture-slice-matrix.md`. This remains outside production and does not restore conditional GO.
+
+## Phase160 update — disposable TextKit fixture audit
+
+Independent audit accepts the fixture's narrow storage ownership, callback deferral, and exact attributed rollback evidence, but rejects expansion readiness: active reads are test-side conditional values rather than a real read facade, notification evidence is counter-based rather than platform-visible, and layout callback ownership is unproven. Matrix: `evidence/disposable-textkit-fixture-audit-matrix.md`. Conditional GO remains suspended.
