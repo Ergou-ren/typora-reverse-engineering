@@ -956,6 +956,13 @@ export function spikeDocumentFromMarkdown(markdown: string, options: { transient
   const blocks = splitSpikeLineBlocks(markdown, transientTemplateLineStart)
   const tableLineIndexes = tableLineIndexesFromSources(blocks.map((lineBlock) => lineBlock.source))
   const htmlBlockLines = htmlBlockLineIndexesFromSources(blocks.map((lineBlock) => lineBlock.source))
+  const indentedCodeIndexes = new Set<number>()
+  blocks.forEach((lineBlock, index) => {
+    if (!/^(?: {4}|\t)/.test(lineBlock.source) || !lineBlock.source.trim()) return
+    const previous = index > 0 ? blocks[index - 1] : null
+    const startsCodeBlock = index === 0 || previous?.suffix.includes('\n\n') || indentedCodeIndexes.has(index - 1)
+    if (startsCodeBlock) indentedCodeIndexes.add(index)
+  })
   const rawContainerLines = new Set<number>()
   let scanFence: ReturnType<typeof fenceMarkerInfo> = null
   let scanMath = false
@@ -981,6 +988,10 @@ export function spikeDocumentFromMarkdown(markdown: string, options: { transient
     }
     if (lineIndex === 0 && lineBlock.source === '---') {
       scanYaml = true
+      rawContainerLines.add(lineIndex)
+      return
+    }
+    if (indentedCodeIndexes.has(lineIndex)) {
       rawContainerLines.add(lineIndex)
       return
     }
@@ -1072,13 +1083,6 @@ export function spikeDocumentFromMarkdown(markdown: string, options: { transient
       index = end
     }
   }
-  const indentedCodeIndexes = new Set<number>()
-  blocks.forEach((lineBlock, index) => {
-    if (rawContainerLines.has(index) || !/^(?: {4}|\t)/.test(lineBlock.source) || !lineBlock.source.trim()) return
-    const previous = index > 0 ? blocks[index - 1] : null
-    const startsCodeBlock = index === 0 || previous?.suffix.includes('\n\n') || indentedCodeIndexes.has(index - 1)
-    if (startsCodeBlock) indentedCodeIndexes.add(index)
-  })
   let inFence: ReturnType<typeof fenceMarkerInfo> = null
   let inMath = false
   let inYaml = false
@@ -1106,6 +1110,14 @@ export function spikeDocumentFromMarkdown(markdown: string, options: { transient
       return spikeSchema.nodes.paragraph.create(
         { kind: closing ? 'yaml-fence' : 'yaml-line', prefix: closing ? lineBlock.source : '', level: 0, suffix: lineBlock.suffix, marker: closing ? lineBlock.source : '' },
         !closing && lineBlock.source ? [spikeSchema.text(lineBlock.source)] : [],
+      )
+    }
+
+    if (indentedCodeIndexes.has(index) && !inFence && !inMath) {
+      const structuralPrefix = lineBlock.source.startsWith('\t') ? '\t' : '    '
+      return spikeSchema.nodes.paragraph.create(
+        { kind: 'code-line', prefix: structuralPrefix, level: 0, suffix: lineBlock.suffix, marker: '', indent: structuralPrefix.length },
+        lineBlock.source.slice(structuralPrefix.length) ? [spikeSchema.text(lineBlock.source.slice(structuralPrefix.length))] : [],
       )
     }
 
@@ -1150,14 +1162,6 @@ export function spikeDocumentFromMarkdown(markdown: string, options: { transient
       return spikeSchema.nodes.paragraph.create(
         { kind: 'code-fence', prefix: lineBlock.source, level: 0, suffix: lineBlock.suffix, marker: fence.rawMarker },
         [],
-      )
-    }
-
-    if (indentedCodeIndexes.has(index)) {
-      const structuralPrefix = lineBlock.source.startsWith('\t') ? '\t' : '    '
-      return spikeSchema.nodes.paragraph.create(
-        { kind: 'code-line', prefix: structuralPrefix, level: 0, suffix: lineBlock.suffix, marker: '', indent: structuralPrefix.length },
-        lineBlock.source.slice(structuralPrefix.length) ? [spikeSchema.text(lineBlock.source.slice(structuralPrefix.length))] : [],
       )
     }
 

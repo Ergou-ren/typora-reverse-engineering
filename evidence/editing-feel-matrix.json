@@ -1448,6 +1448,58 @@
     }
   },
   {
+    "id": "indented-code-math-shaped-lines-stay-code",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "    code\n    $$\n    abc\n    $$",
+      "text": "code$$abc$$",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 1,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
+    "id": "paste-math-shaped-lines-inside-indented-code-stay-literal",
+    "pass": true,
+    "expected": "predicate",
+    "actual": {
+      "source": "    code\n    $$\n    abcx\n    $$\n    y\n    $$",
+      "text": "code$$abcx$$y$$",
+      "headings": 0,
+      "listItems": 0,
+      "quotes": 0,
+      "strong": 0,
+      "links": 0,
+      "activeSyntax": 0,
+      "footnoteReferences": 0,
+      "emojis": 0,
+      "entities": 0,
+      "linkDefinitions": 0,
+      "subscripts": 0,
+      "superscripts": 0,
+      "codeBlocks": 1,
+      "mathBlocks": 0,
+      "tables": 0,
+      "virtualTableCells": 0,
+      "overflowTableCells": 0
+    }
+  },
+  {
     "id": "paste-leading-space-math-closer-is-protected",
     "pass": true,
     "expected": "predicate",

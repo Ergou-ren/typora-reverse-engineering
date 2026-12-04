@@ -1217,6 +1217,34 @@
     "code": 0
   },
   {
+    "id": "indented-code-math-shaped-lines-stay-code",
+    "mathBlocks": 0,
+    "serialized": "    code\n    $$\n    abc\n    $$",
+    "position": "19",
+    "listGroups": 0,
+    "tables": 0,
+    "codeBlocks": 1,
+    "syntaxNodes": 0,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
+    "id": "paste-math-shaped-lines-inside-indented-code-stay-literal",
+    "mathBlocks": 0,
+    "serialized": "    code\n    $$\n    abcx\n    $$\n    y\n    $$",
+    "position": "23",
+    "listGroups": 0,
+    "tables": 0,
+    "codeBlocks": 1,
+    "syntaxNodes": 0,
+    "strong": 0,
+    "emphasis": 0,
+    "links": 0,
+    "code": 0
+  },
+  {
     "id": "paste-leading-space-math-closer-is-protected",
     "mathBlocks": 1,
     "serialized": "$$\nabcx\n  \\$$\ny\n$$",

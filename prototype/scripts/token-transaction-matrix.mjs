@@ -1068,6 +1068,17 @@ try {
   results.push({ id: 'paste-math-shaped-lines-inside-html-stay-literal', mathBlocks: await count('.token-spike-math-block'), ...(await snapshot()) })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('    code\n    $$\n    abc\n    $$'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  results.push({ id: 'indented-code-math-shaped-lines-stay-code', mathBlocks: await count('.token-spike-math-block'), ...(await snapshot()) })
+  await selectAfterText('abc')
+  await page.evaluate(() => navigator.clipboard.writeText('x\n$$\ny'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-math-shaped-lines-inside-indented-code-stay-literal', mathBlocks: await count('.token-spike-math-block'), ...(await snapshot()) })
+
+  await resetToEmpty()
   await page.evaluate(() => navigator.clipboard.writeText('$$\nabc\n$$'))
   await page.keyboard.press(`${modKey}+V`)
   await page.waitForTimeout(450)
@@ -1236,6 +1247,16 @@ try {
   })
   assertSnapshot('paste-math-shaped-lines-inside-html-stay-literal', {
     serialized: '<pre>\n$$\nabcx\n$$\ny\n$$\n</pre>',
+    mathBlocks: 0,
+  })
+  assertSnapshot('indented-code-math-shaped-lines-stay-code', {
+    serialized: '    code\n    $$\n    abc\n    $$',
+    codeBlocks: 1,
+    mathBlocks: 0,
+  })
+  assertSnapshot('paste-math-shaped-lines-inside-indented-code-stay-literal', {
+    serialized: '    code\n    $$\n    abcx\n    $$\n    y\n    $$',
+    codeBlocks: 1,
     mathBlocks: 0,
   })
   assertSnapshot('paste-leading-space-math-closer-is-protected', {

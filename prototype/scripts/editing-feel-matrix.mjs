@@ -548,6 +548,12 @@ try {
   await pasteClipboard('x\n$$\ny')
   await record('paste-math-shaped-lines-inside-html-stay-literal', (state) => state.source === '<pre>\n$$\nabcx\n$$\ny\n$$\n</pre>' && state.mathBlocks === 0, await hybridState())
 
+  await loadFixture('indented-code-math-shaped.md', '    code\n    $$\n    abc\n    $$')
+  await record('indented-code-math-shaped-lines-stay-code', (state) => state.source === '    code\n    $$\n    abc\n    $$' && state.codeBlocks === 1 && state.mathBlocks === 0, await hybridState())
+  await setCaretAfterText('abc')
+  await pasteClipboard('x\n$$\ny')
+  await record('paste-math-shaped-lines-inside-indented-code-stay-literal', (state) => state.source === '    code\n    $$\n    abcx\n    $$\n    y\n    $$' && state.codeBlocks === 1 && state.mathBlocks === 0, await hybridState())
+
   await loadFixture('paste-leading-space-math-closer.md', '$$\nabc\n$$')
   await setCaretAfterText('abc')
   await pasteClipboard('x\n  $$\ny')

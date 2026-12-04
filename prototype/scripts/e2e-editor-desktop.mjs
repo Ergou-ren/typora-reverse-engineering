@@ -1582,6 +1582,18 @@ try {
   await pasteText('x\n$$\ny')
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '<pre>\n$$\nabcx\n$$\ny\n$$\n</pre>', 'math-shaped paste inside html stays literal')
 
+  await load('    code\n    $$\n    abc\n    $$')
+  const indentedMathState = await page.evaluate(() => ({
+    source: window.__markdownHybridView?.getMarkdown(),
+    codeBlocks: document.querySelectorAll('.token-spike-code-block').length,
+    mathBlocks: document.querySelectorAll('.token-spike-math-block').length,
+  }))
+  if (indentedMathState.codeBlocks !== 1 || indentedMathState.mathBlocks !== 0) throw new Error(`indented math-shaped lines did not stay code: ${JSON.stringify(indentedMathState)}`)
+  console.log(`desktop editor: indented math-shaped lines stay code: ${JSON.stringify(indentedMathState)}`)
+  await setCaretAfterText('abc')
+  await pasteText('x\n$$\ny')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '    code\n    $$\n    abcx\n    $$\n    y\n    $$', 'math-shaped paste inside indented code stays literal')
+
   await load('$$\nabc\n$$')
   await setCaretAfterText('abc')
   await pasteText('x\n$$  \ny')
