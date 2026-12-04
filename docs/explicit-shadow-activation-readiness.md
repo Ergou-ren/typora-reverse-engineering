@@ -496,3 +496,7 @@ AppKit/TextKit entry mapping is frozen in `docs/textkit-facade-interface-mapping
 ## Phase156 update — fixture-only adapter object model skeletons
 
 Fixture-only adapter object contracts now model transaction facade, read facade, accessibility mediator, input coordinator, notification publisher, lifecycle coordinator, and callback gate ownership. Cross-owner/unowned mutation/read/publish attempts are explicit violations. Matrix: `evidence/fixture-adapter-object-model-matrix.md`. No TextKit integration or conditional GO.
+
+## Phase157 update — cross-object fixture interaction tests
+
+Fixture-only adverse interleavings now cover commit/abort racing with callbacks, input/IME, lifecycle operations, notifications, lease epochs, and cross-owner direct access. Matrix: `evidence/cross-object-fixture-interaction-matrix.md`. These tests remain platform-independent ownership contracts and do not restore conditional GO.

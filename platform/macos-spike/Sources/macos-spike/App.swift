@@ -2457,6 +2457,12 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("epochOK=true") && row.contains("successMachineVerified=true") && row.contains("partial=false") && row.contains("atomicReject=true") && (!mode.hasPrefix("fail-") && mode != "reject" || row.contains("selectionInvariant=true")) && row.contains("productionCallSites=0"),"controlled-transition-\(rowName)-\(mode)")
         } }
 
+        writeCustomLine("SCENARIO cross-object-fixture-interactions",path:path)
+        for row in probeCrossObjectFixtureInteractions() {
+            writeCustomLine("cross-object-interaction \(row)",path:path)
+            assertProbe(row.contains("pass=true"),"cross-object-fixture-interaction")
+        }
+
         writeCustomLine("SCENARIO fixture-adapter-object-model",path:path)
         for row in probeFixtureAdapterObjectModel() {
             writeCustomLine("fixture-adapter-object-model \(row)",path:path)

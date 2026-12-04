@@ -210,3 +210,36 @@ func probeFixtureAdapterObjectModel() -> [String] {
     ]
 }
 #endif
+
+#if DEBUG
+func probeCrossObjectFixtureInteractions() -> [String] {
+    var rows: [String] = []
+
+    let abortRace = NativeTransitionFacadeFixture()
+    abortRace.begin(); abortRace.stageMutation(text:"after"); abortRace.requestNotification()
+    abortRace.fireCallback(processImmediately:false)
+    let ime = abortRace.inputBoundary("ime-pending",finalized:false)
+    let save = abortRace.lifecycle("save")
+    abortRace.abort()
+    let abortRead = abortRace.read()
+    rows.append("row=abort-race expected=callback-deferred|ime-fail-closed|save-blocked|post-discarded|before@0 actual=callbackViolations:\(abortRace.violations.contains(.callbackProcessingDuringActive))|\(ime)|\(save)|flushed:\(abortRace.flushedNotifications)|\(abortRead) state=\(abortRace.state.rawValue) violations=\(abortRace.violations.map{$0.rawValue}.joined(separator:"|")) pass=\(!abortRace.violations.contains(.callbackProcessingDuringActive) && ime.contains("fail-closed") && save.contains("blocked") && abortRace.flushedNotifications == 0 && abortRead.contains("before@0"))")
+
+    let commitRace = NativeTransitionFacadeFixture()
+    commitRace.begin(); commitRace.stageMutation(text:"after"); commitRace.requestNotification()
+    let typing = commitRace.inputBoundary("typing-finalized",finalized:true)
+    commitRace.commit()
+    let stale = commitRace.validateLease(epoch:0)
+    let valid = commitRace.validateLease(epoch:1)
+    rows.append("row=commit-race expected=typing-accepted|post-flushed|lease0-stale|lease1-valid|after@1 actual=\(typing)|flushed:\(commitRace.flushedNotifications)|\(stale)|\(valid)|\(commitRace.read()) state=\(commitRace.state.rawValue) violations=\(commitRace.violations.map{$0.rawValue}.joined(separator:"|")) pass=\(typing.contains("accepted") && commitRace.flushedNotifications == 1 && stale.contains("stale") && valid.contains("valid") && commitRace.read().contains("after@1"))")
+
+    var model = FixtureAdapterObjectModel()
+    let directStorage = model.storage.access(by:.unowned,operation:"racing-direct-mutate")
+    let directPost = model.notifications.access(by:.transactionFacade,operation:"racing-direct-post")
+    rows.append("row=cross-owner-race expected=storage-violation|notification-violation actual=\(directStorage)|\(directPost) violations=\(model.violationReport()) pass=\(directStorage == "violation" && directPost == "violation" && model.violationReport().contains("racing-direct"))")
+
+    let callbackViolation = NativeTransitionFacadeFixture()
+    callbackViolation.begin(); callbackViolation.fireCallback(processImmediately:true)
+    rows.append("row=callback-active-processing expected=violation-callbackProcessingDuringActive actual=\(callbackViolation.violations.map{$0.rawValue}.joined(separator:"|")) state=\(callbackViolation.state.rawValue) pass=\(callbackViolation.violations.contains(.callbackProcessingDuringActive))")
+    return rows
+}
+#endif
