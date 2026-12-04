@@ -363,3 +363,14 @@ Machine evidence covers ASCII word replacement, emoji replacement, cross-hidden 
 ## Phase 46 word movement contract
 
 Option-left/right use `NSString.enumerateSubstrings` word segmentation over visual projection text; shift extends selection, option-backspace/delete remove adjacent word segments through the same canonical ownership edit path. The behavior is deterministic for ASCII punctuation, Chinese, emoji, and mixed text, but intentionally platform-spike simple rather than full macOS parity. Hidden constructs are never partially edited: word deletion either maps to a safe visible range or uses existing full-construct ownership/fail-closed behavior. Movement breaks typing coalescing and creates no transaction; deletion is one inverse transaction with selection snapshots. Remaining gaps are exact macOS word granularity, option-forward-delete parity, services, wrapped-line behavior, and full command matrix.
+
+
+## Phase 47 Markdown document lifecycle contract
+
+The custom spike now has a narrow surface-owned document binding: canonical source in the Rust core, optional file URL, and last-saved canonical bytes. It is not yet an `NSDocument` or multi-window model. Loading reads exact file bytes, rejects invalid UTF-8, constructs a fresh Rust core from the decoded source, clears undo/composition/selection state, and never treats visual projection text as source. Empty documents are valid, unbound documents; saving an unbound document requires an explicit path.
+
+Saving writes `core.serialize()` as exact UTF-8 bytes using Foundation atomic writes (temporary file plus rename), with no line-ending or whitespace normalization. CRLF, LF, mixed endings, trailing spaces, blank lines, Unicode, emoji, and hidden Markdown syntax round-trip byte-exactly when they are valid UTF-8. A failed atomic save leaves the existing target unchanged and does not advance the saved-byte baseline.
+
+Dirty state is exact canonical comparison against last-saved bytes. Therefore editing makes the document dirty, saving makes it clean, and undoing back to the same canonical bytes makes it clean again; this simple spike does not track separate persistent dirty versions. Loading a document or resetting a fixture is a document replacement, not an undoable edit.
+
+Machine evidence covers load with trailing spaces/blank lines/Unicode/CRLF+LF mixed endings, no-edit byte-identical save, edit-save byte-exactness, dirty/clean transitions across edit/save/undo/redo, invalid UTF-8 rejection, zero-byte empty document save, and read-only-directory save failure preserving the original file. Remaining product integration gaps are real Open/Save menu wiring, multi-document/window management, file watching, conflict resolution, autosave/versioning, and formal UI.

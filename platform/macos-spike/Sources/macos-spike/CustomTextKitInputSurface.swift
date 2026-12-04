@@ -27,6 +27,8 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     }
 
     private var core: CoreDocument
+    private var documentURL: URL?
+    private var savedCanonical: String
     private let storage = NSTextStorage()
     private let layoutManager = NSLayoutManager()
     private let textContainer = NSTextContainer(size: NSSize(width: 712, height: CGFloat.greatestFiniteMagnitude))
@@ -62,6 +64,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
 
     init(core: CoreDocument, frame frameRect: NSRect) {
         self.core = core
+        self.savedCanonical = core.serialize()
         super.init(frame: frameRect)
         surfaceUndoManager.groupsByEvent = false
         surfaceUndoManager.beforeUndoRedo = { [weak self] in self?.finalizePendingTypingInsertion() }
@@ -922,9 +925,10 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         let rects = sel.length > 0 ? selectionRects(forCharacterRange:sel).map{"[\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width)),\(Int($0.height))]"}.joined(separator:";") : "none"
         return "caretRect=\(Int(caret.minX)),\(Int(caret.minY)),\(Int(caret.width)),\(Int(caret.height)) selectionRects=\(rects) markedAt=\(activeUTF16) \(probeViewportEvidence())"
     }
-    func probeReset(source:String)->Bool{
-        guard let fresh = try? CoreDocument(source:source) else { return false }
+    private func installDocument(_ fresh:CoreDocument,savedCanonical:String,url:URL?) {
         core = fresh
+        documentURL = url
+        self.savedCanonical = savedCanonical
         NSPasteboard.general.clearContents()
         surfaceUndoManager.removeAllActions()
         coreTransactionCount = 0
@@ -935,6 +939,47 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         anchorCanonical = nil; activeCanonical = nil
         render(caretUTF8:0)
         syncSelectionToCaret(0)
+        probeEvents.removeAll()
+        probeEvents.append("custom-document-installed")
+    }
+
+    func loadMarkdownDocument(from path:String) throws {
+        let url = URL(fileURLWithPath:path)
+        let data = try Data(contentsOf:url)
+        guard let source = String(data:data,encoding:.utf8) else {
+            throw NSError(domain:"MarkdownDocumentLifecycle",code:1,userInfo:[NSLocalizedDescriptionKey:"input is not valid UTF-8"])
+        }
+        guard let fresh = try? CoreDocument(source:source) else {
+            throw NSError(domain:"MarkdownDocumentLifecycle",code:2,userInfo:[NSLocalizedDescriptionKey:"rust core rejected document"])
+        }
+        installDocument(fresh,savedCanonical:source,url:url)
+    }
+
+    func newEmptyMarkdownDocument() throws {
+        guard let fresh = try? CoreDocument(source:"") else {
+            throw NSError(domain:"MarkdownDocumentLifecycle",code:3,userInfo:[NSLocalizedDescriptionKey:"rust core rejected empty document"])
+        }
+        installDocument(fresh,savedCanonical:"",url:nil)
+    }
+
+    func saveMarkdownDocument(to path:String? = nil) throws {
+        let target: URL
+        if let path { target = URL(fileURLWithPath:path) }
+        else if let documentURL { target = documentURL }
+        else { throw NSError(domain:"MarkdownDocumentLifecycle",code:4,userInfo:[NSLocalizedDescriptionKey:"save requires a path for an unbound document"]) }
+        let canonical = core.serialize()
+        try Data(canonical.utf8).write(to:target,options:.atomic)
+        documentURL = target
+        savedCanonical = canonical
+    }
+
+    func probeDocumentEvidence()->String{
+        "path=\(documentURL?.path ?? "unbound") dirty=\(core.serialize() != savedCanonical) canonicalBytes=\(core.serialize().utf8.count) savedBytes=\(savedCanonical.utf8.count)"
+    }
+
+    func probeReset(source:String)->Bool{
+        guard let fresh = try? CoreDocument(source:source) else { return false }
+        installDocument(fresh,savedCanonical:source,url:nil)
         probeEvents.removeAll()
         probeEvents.append("custom-fixture-reset")
         return true

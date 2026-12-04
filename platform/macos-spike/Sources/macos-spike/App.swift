@@ -1395,6 +1395,60 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(surface.probeState().canonical == spikeInitialDocument,"keyboard-option-hidden-undo-byte-exact")
         }
 
+        resetScenario("isolated-document-lifecycle")
+        let lifecycleInput = "/tmp/typora-phase47-input.md"
+        let lifecycleOutput = "/tmp/typora-phase47-output.md"
+        let lifecycleEditedOutput = "/tmp/typora-phase47-edited.md"
+        let lifecycleEmptyOutput = "/tmp/typora-phase47-empty.md"
+        for file in [lifecycleInput,lifecycleOutput,lifecycleEditedOutput,lifecycleEmptyOutput] { try? FileManager.default.removeItem(atPath:file) }
+        let lifecycleSource = "# Title  \r\n\r\nhello **bold**\n中文 😄  \n\n"
+        try? Data(lifecycleSource.utf8).write(to:URL(fileURLWithPath:lifecycleInput))
+        var loadError = ""
+        do { try surface.loadMarkdownDocument(from:lifecycleInput) } catch { loadError = String(describing:error) }
+        writeCustomLine("document-load \(surface.probeDocumentEvidence()) error=\(loadError)",path:path)
+        assertProbe(loadError.isEmpty && surface.probeState().canonical == lifecycleSource,"document-load-exact-canonical")
+        assertProbe(surface.probeDocumentEvidence().contains("dirty=false"),"document-load-clean")
+        var saveError = ""
+        do { try surface.saveMarkdownDocument(to:lifecycleOutput) } catch { saveError = String(describing:error) }
+        let roundtripBytes = (try? Data(contentsOf:URL(fileURLWithPath:lifecycleOutput))) ?? Data()
+        assertProbe(saveError.isEmpty && roundtripBytes == Data(lifecycleSource.utf8),"document-no-edit-save-byte-identical")
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        surface.insertText("Z",replacementRange:NSRange(location:NSNotFound,length:0))
+        assertProbe(surface.probeDocumentEvidence().contains("dirty=true"),"document-edit-dirty")
+        surface.undo()
+        assertProbe(surface.probeDocumentEvidence().contains("dirty=false"),"document-undo-to-saved-clean")
+        surface.redo()
+        assertProbe(surface.probeDocumentEvidence().contains("dirty=true"),"document-redo-dirty")
+        do { try surface.saveMarkdownDocument(to:lifecycleEditedOutput) } catch { saveError = String(describing:error) }
+        let editedBytes = (try? Data(contentsOf:URL(fileURLWithPath:lifecycleEditedOutput))) ?? Data()
+        assertProbe(editedBytes == Data((lifecycleSource + "Z").utf8),"document-edit-save-byte-exact")
+        let readonlyDirectory = "/tmp/typora-phase47-readonly"
+        let readonlyTarget = readonlyDirectory + "/locked.md"
+        try? FileManager.default.removeItem(atPath:readonlyDirectory)
+        try? FileManager.default.createDirectory(atPath:readonlyDirectory,withIntermediateDirectories:true)
+        try? Data("original".utf8).write(to:URL(fileURLWithPath:readonlyTarget))
+        try? FileManager.default.setAttributes([.posixPermissions:0o555],ofItemAtPath:readonlyDirectory)
+        var failureCaught = false
+        do { try surface.saveMarkdownDocument(to:readonlyTarget) } catch { failureCaught = true }
+        let afterFailure = (try? Data(contentsOf:URL(fileURLWithPath:readonlyTarget))) ?? Data()
+        try? FileManager.default.setAttributes([.posixPermissions:0o755],ofItemAtPath:readonlyDirectory)
+        try? FileManager.default.removeItem(atPath:readonlyDirectory)
+        writeCustomLine("document-save-failure caught=\(failureCaught)",path:path)
+        assertProbe(failureCaught && afterFailure == Data("original".utf8),"document-save-failure-preserves-target")
+        let invalidUTF8Path = "/tmp/typora-phase47-invalid.md"
+        try? Data([0xff,0xfe]).write(to:URL(fileURLWithPath:invalidUTF8Path))
+        var invalidUTF8Rejected = false
+        do { try surface.loadMarkdownDocument(from:invalidUTF8Path) } catch { invalidUTF8Rejected = true }
+        assertProbe(invalidUTF8Rejected,"document-invalid-utf8-rejected")
+        try? FileManager.default.removeItem(atPath:invalidUTF8Path)
+
+        do {
+            try surface.newEmptyMarkdownDocument()
+            try surface.saveMarkdownDocument(to:lifecycleEmptyOutput)
+        } catch { }
+        let emptyBytes = (try? Data(contentsOf:URL(fileURLWithPath:lifecycleEmptyOutput))) ?? Data([1])
+        assertProbe(emptyBytes.count == 0,"document-empty-save-zero-bytes")
+
         resetScenario("isolated-accessibility-hidden-contract")
         let accessibilityValue = (surface.accessibilityValue() as? String) ?? ""
         assertProbe(!accessibilityValue.contains("**") && !accessibilityValue.contains("(dest)") && !accessibilityValue.contains("`"),"accessibility-idle-hidden-nonleak")

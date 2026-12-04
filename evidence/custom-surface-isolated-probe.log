@@ -707,6 +707,20 @@ isolated-keyboard-word-hidden-strong-baseline-reset ok=true canonicalMatches=tru
 SCENARIO isolated-keyboard-word-hidden-strong
 ASSERT-PASS keyboard-option-backspace-full-strong-atomic
 ASSERT-PASS keyboard-option-hidden-undo-byte-exact
+isolated-document-lifecycle-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
+SCENARIO isolated-document-lifecycle
+document-load path=/tmp/typora-phase47-input.md dirty=false canonicalBytes=43 savedBytes=43 error=
+ASSERT-PASS document-load-exact-canonical
+ASSERT-PASS document-load-clean
+ASSERT-PASS document-no-edit-save-byte-identical
+ASSERT-PASS document-edit-dirty
+ASSERT-PASS document-undo-to-saved-clean
+ASSERT-PASS document-redo-dirty
+ASSERT-PASS document-edit-save-byte-exact
+document-save-failure caught=true
+ASSERT-PASS document-save-failure-preserves-target
+ASSERT-PASS document-invalid-utf8-rejected
+ASSERT-PASS document-empty-save-zero-bytes
 isolated-accessibility-hidden-contract-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
 SCENARIO isolated-accessibility-hidden-contract
 ASSERT-PASS accessibility-idle-hidden-nonleak
