@@ -732,3 +732,7 @@ Phase212 artifact audit: `evidence/single-value-artifact-audit-phase213.md`. Ver
 ## Phase214 update — complete artifact export
 
 Complete redacted artifact export now includes target event lines/event evidence, helper output, cache/async artifacts, comparator verdicts, negative controls, teardown, payload hashes, chain hashes, and bundleHash. Matrix: `evidence/artifact-completeness-matrix.md`; approval package updated. Valid-shape dry-run remains zero-inquiry; conditional GO remains suspended.
+
+## Phase215 update — final artifact-complete execution hard-fail
+
+Exactly one approved value inquiry executed, but unified artifact verdict is hard-fail because same-bundle negative controls were evaluated before primary teardown and truthfully recorded duplicate-target failures. Result: `evidence/single-value-execution-result-phase215.md`. No repeat execution; conditional GO remains suspended.
