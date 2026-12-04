@@ -1,0 +1,6 @@
+{
+  "edit-destination": {
+    "source": "[x][id]\n\n[id]: /url",
+    "html": "<p><a href='/new' target='_blank'>x</a></p>\n\n"
+  }
+}

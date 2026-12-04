@@ -1,0 +1,22 @@
+{
+  "image-external": {
+    "source": "![alt][img]\n\n[img]: https://example.com/i.png \"IT\"",
+    "html": "![alt][img]"
+  },
+  "image-shortcut": {
+    "source": "![img]\n\n[img]: https://example.com/i.png",
+    "html": "<p>![img]</p>\n\n"
+  },
+  "angle-no-space": {
+    "source": "[x][id]\n\n[id]: <https://example.com/a> \"T\"",
+    "html": "<p><a href='https://example.com/a' target='_blank' title='T'>x</a></p>\n\n"
+  },
+  "angle-image": {
+    "source": "![x][id]\n\n[id]: <https://example.com/a.png> \"T\"",
+    "html": "![x][id]"
+  },
+  "multiline-title": {
+    "source": "[x][id]\n\n[id]: /url\n  \"T\"",
+    "html": "<p><a href='/url' target='_blank'>x</a></p>\n\n<p>  &quot;T&quot;</p>\n"
+  }
+}

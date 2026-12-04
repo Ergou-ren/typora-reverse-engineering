@@ -121,6 +121,7 @@ async function hybridState(extra = {}) {
     footnoteReferences: await hybridEditor().locator('.token-spike-footnote-reference').count(),
     emojis: await hybridEditor().locator('.token-spike-emoji').count(),
     entities: await hybridEditor().locator('.token-spike-entity').count(),
+    linkDefinitions: await hybridEditor().locator('.token-spike-link-definition').count(),
     subscripts: await hybridEditor().locator('sub').count(),
     superscripts: await hybridEditor().locator('sup').count(),
     codeBlocks: await hybridEditor().locator('.token-spike-code-block').count(),
@@ -2088,6 +2089,15 @@ try {
   })
   await record('named-and-numeric-entities-render-decoded-and-round-trip', (state) => state.source === 'A &amp; &copy; &#169; &#x1F600; B' && state.entities === 4 && JSON.stringify(state.entityTexts) === JSON.stringify(['&', '©', '©', '😀']), validEntityState)
 
+  await loadFixture('entities-active-source.md', 'A &copy; B')
+  await hybridEditor().locator('.token-spike-entity').first().click({ force: true })
+  await page.waitForTimeout(250)
+  const activeEntityState = await hybridState({
+    entityFontSize: await hybridEditor().locator('.token-spike-entity').first().evaluate((element) => getComputedStyle(element).fontSize),
+    entityPseudo: await hybridEditor().locator('.token-spike-entity').first().evaluate((element) => getComputedStyle(element, '::before').content),
+  })
+  await record('entities-active-selection-reveals-source-name', (state) => state.activeSyntax >= 2 && state.entityFontSize !== '0px' && state.entityPseudo === 'none', activeEntityState)
+
   for (const [name, source] of [
     ['invalid', 'A &notanentity; B'],
     ['escaped', 'A \\&amp; B'],
@@ -2108,6 +2118,60 @@ try {
     })
     await record(`entities-destination-${name}-stays-literal`, (state) => state.source === source && state.links === 1 && state.hrefs[0] === 'a?b&amp;c' && (name === 'reference-link' || state.linkTitles[0] === 't&copy;'), destinationState)
   }
+
+  for (const [name, source, expectation] of [
+    ['full-title', '[x][id]\n\n[id]: https://example.com "Title"', (state) => state.links === 1 && state.hrefs[0] === 'https://example.com' && state.linkTitles[0] === 'Title' && state.definitionTexts[0] === '[id]: https://example.com "Title"'],
+    ['collapsed', '[y][]\n\n[y]: /y.png', (state) => state.links === 1 && state.hrefs[0] === '/y.png'],
+    ['shortcut-literal', '[z]\n\n[z]: /z', (state) => state.links === 0 && state.definitionTexts[0] === '[z]: /z'],
+    ['case-space', '[label][Docs   Guide]\n\n[docs guide]: /docs', (state) => state.links === 1 && state.hrefs[0] === '/docs'],
+    ['unresolved-literal', '[x][missing]\n\n[id]: /url', (state) => state.links === 0],
+    ['image-literal', '![alt][img]\n\n[img]: https://example.com/i.png "IT"', (state) => state.links === 0 && state.images === 0],
+    ['angle-no-space', '[x][id]\n\n[id]: <https://example.com/a> "T"', (state) => state.links === 1 && state.hrefs[0] === 'https://example.com/a' && state.linkTitles[0] === 'T'],
+    ['angle-space-literal', '[x][id]\n\n[id]: <https://example.com/a b> "T"', (state) => state.links === 0],
+    ['paren-title', '[x][id]\n\n[id]: /url (T)', (state) => state.links === 1 && state.linkTitles[0] === 'T'],
+    ['multiline-title-not-consumed', '[x][id]\n\n[id]: /url\n  "T"', (state) => state.links === 1 && !state.linkTitles[0]],
+    ['duplicate-first-wins', '[x][id]\n\n[id]: /first\n[id]: /second', (state) => state.links === 1 && state.hrefs[0] === '/first'],
+    ['fenced-definition-ignored', '[x][id]\n\n```\n[id]: /fake\n```', (state) => state.links === 0],
+    ['yaml-definition-ignored', '---\n[id]: /fake\n---\n\n[x][id]', (state) => state.links === 0],
+    ['math-definition-ignored', '$$\n[id]: /fake\n$$\n\n[x][id]', (state) => state.links === 0],
+    ['html-definition-ignored', '<script>\n[id]: /fake\n</script>\n\n[x][id]', (state) => state.links === 0],
+  ]) {
+    await loadFixture(`reference-link-${name}.md`, source)
+    const referenceState = await hybridState({
+      hrefs: await hybridEditor().locator('a').evaluateAll((elements) => elements.map((element) => element.getAttribute('href'))),
+      linkTitles: await hybridEditor().locator('a').evaluateAll((elements) => elements.map((element) => element.getAttribute('title'))),
+      images: await hybridEditor().locator('.token-spike-image').count(),
+      definitionTexts: await hybridEditor().locator('.token-spike-link-definition').evaluateAll((elements) => elements.map((element) => element.textContent)),
+    })
+    await record(`reference-link-${name}`, (state) => state.source === source && expectation(state), referenceState)
+  }
+
+  for (const [name, typed, expectation] of [
+    ['typed-full', ' [x][id]', (state) => state.links === 1 && state.hrefs[0] === '/url' && state.linkTitles[0] === 'T'],
+    ['typed-collapsed', ' [id][]', (state) => state.links === 1 && state.hrefs[0] === '/url'],
+    ['typed-shortcut-literal', ' [id]', (state) => state.links === 0],
+  ]) {
+    await loadFixture(`reference-link-${name}.md`, 'seed\n\n[id]: /url "T"')
+    await hybridEditor().locator('.token-spike-paragraph').first().click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(typed, { delay: 35 })
+    await page.waitForTimeout(350)
+    const typedState = await hybridState({
+      hrefs: await hybridEditor().locator('a').evaluateAll((elements) => elements.map((element) => element.getAttribute('href'))),
+      linkTitles: await hybridEditor().locator('a').evaluateAll((elements) => elements.map((element) => element.getAttribute('title'))),
+    })
+    await record(`reference-link-${name}`, (state) => state.source.startsWith(`seed${typed}`) && expectation(state), typedState)
+  }
+
+  await loadFixture('reference-link-edit-destination.md', '[x][id]\n\n[id]: /url')
+  await clickHybridEnd()
+  for (let index = 0; index < 3; index += 1) await page.keyboard.press('Backspace')
+  await page.keyboard.type('new', { delay: 35 })
+  await page.waitForTimeout(350)
+  const editedReferenceState = await hybridState({
+    hrefs: await hybridEditor().locator('a').evaluateAll((elements) => elements.map((element) => element.getAttribute('href'))),
+  })
+  await record('reference-link-editing-definition-updates-link', (state) => state.source === '[x][id]\n\n[id]: /new' && state.links === 1 && state.hrefs[0] === '/new', editedReferenceState)
 
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))

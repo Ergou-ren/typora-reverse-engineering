@@ -814,6 +814,16 @@ button.primary:hover {
   font-size: 1rem;
 }
 
+.token-spike-entity:has(.entity-source-active),
+.entity-source-active .token-spike-entity {
+  font-size: inherit;
+}
+
+.token-spike-entity:has(.entity-source-active)::before,
+.entity-source-active .token-spike-entity::before {
+  content: none;
+}
+
 .token-spike-footnote-reference {
   padding: 0 0.12em;
   color: #6265a8;
@@ -1643,6 +1653,5 @@ button.primary:hover {
   color: #98917f;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.72em;
-  opacity: 0.58;
-  user-select: none;
+  opacity: 0.82;
 }

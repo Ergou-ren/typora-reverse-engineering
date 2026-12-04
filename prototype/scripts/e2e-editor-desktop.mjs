@@ -1288,6 +1288,10 @@ try {
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'A &amp; &#x1F600; B', 'entities round-trip canonical source')
   assertEqual(await hybrid.locator('.token-spike-entity').count(), 2, 'entities render as entity marks')
   assertEqual(await hybrid.locator('.token-spike-entity').first().getAttribute('data-entity'), '&', 'entity exposes decoded ampersand')
+  await hybrid.locator('.token-spike-entity').first().click({ force: true })
+  await page.waitForTimeout(250)
+  assertEqual(await hybrid.locator('.token-spike-entity').first().evaluate((element) => getComputedStyle(element).fontSize) !== '0px', true, 'active entity reveals source text')
+  assertEqual(await hybrid.locator('.token-spike-entity').first().evaluate((element) => getComputedStyle(element, '::before').content), 'none', 'active entity hides decoded pseudo glyph')
   await load('`A &amp; B`')
   assertEqual(await hybrid.locator('.token-spike-entity').count(), 0, 'code span entity stays literal')
 
@@ -1303,6 +1307,21 @@ try {
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+1' : 'Control+1')
   await page.waitForTimeout(250)
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '$$\nx\n$$', 'heading shortcut does not mutate math block')
+
+  await load('[x][id]\n\n[id]: https://example.com "Title"')
+  assertEqual(await hybrid.locator('a').count(), 1, 'reference link renders as link')
+  assertEqual(await hybrid.locator('a').first().getAttribute('href'), 'https://example.com', 'reference link exposes destination')
+  assertEqual(await hybrid.locator('a').first().getAttribute('title'), 'Title', 'reference link exposes definition title')
+  assertEqual(await hybrid.locator('.token-spike-link-definition').first().textContent(), '[id]: https://example.com "Title"', 'reference definition stays visible and editable')
+  await load('[z]\n\n[z]: /z')
+  assertEqual(await hybrid.locator('a').count(), 0, 'shortcut reference stays literal')
+  assertEqual(await hybrid.locator('.token-spike-link-definition').count(), 1, 'shortcut definition remains visible')
+  await load('[x][id]\n\n[id]: /url')
+  await setCaretAfterText('/url')
+  for (let index = 0; index < 3; index += 1) await page.keyboard.press('Backspace')
+  await page.keyboard.type('new', { delay: 30 })
+  await page.waitForTimeout(250)
+  assertEqual(await hybrid.locator('a').first().getAttribute('href'), '/new', 'editing reference definition updates link destination')
 
   console.log('desktop editor e2e: PASS')
 } finally {

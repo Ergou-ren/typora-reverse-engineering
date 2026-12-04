@@ -1,0 +1,46 @@
+{
+  "full-title": {
+    "source": "[x][id]\n\n[id]: https://example.com \"Title\"",
+    "html": "<p><a href='https://example.com' target='_blank' title='Title'>x</a></p>\n\n"
+  },
+  "collapsed": {
+    "source": "[y][]\n\n[y]: /y.png",
+    "html": "<p><a href='/y.png' target='_blank'>y</a></p>\n\n"
+  },
+  "shortcut": {
+    "source": "[z]\n\n[z]: /z",
+    "html": "<p>[z]</p>\n\n"
+  },
+  "case-space": {
+    "source": "[label][Docs   Guide]\n\n[docs guide]: /docs",
+    "html": "<p><a href='/docs' target='_blank'>label</a></p>\n\n"
+  },
+  "unresolved": {
+    "source": "[x][missing]\n\n[id]: /url",
+    "html": "<p>[x][missing]</p>\n\n"
+  },
+  "image": {
+    "source": "![alt][img]\n\n[img]: /i.png \"IT\"",
+    "html": "![alt][img]"
+  },
+  "angle-single": {
+    "source": "[x][id]\n\n[id]: <https://example.com/a b> 'T'",
+    "html": "<p>[x][id]</p>\n<p>[id]: &lt;<a href='https://example.com/a' target='_blank' class='url'>https://example.com/a</a> b&gt; &#39;T&#39;</p>\n"
+  },
+  "paren-title": {
+    "source": "[x][id]\n\n[id]: /url (T)",
+    "html": "<p><a href='/url' target='_blank' title='T'>x</a></p>\n\n"
+  },
+  "typed-full": {
+    "source": "seed [x][id]\n\n[id]: /url \"T\"",
+    "html": "<p>seed <a href='/url' target='_blank' title='T'>x</a></p>\n\n"
+  },
+  "typed-collapsed": {
+    "source": "seed [id][]\n\n[id]: /url \"T\"",
+    "html": "<p>seed <a href='/url' target='_blank' title='T'>id</a></p>\n\n"
+  },
+  "typed-shortcut": {
+    "source": "seed [id]\n\n[id]: /url \"T\"",
+    "html": "<p>seed [id]</p>\n\n"
+  }
+}

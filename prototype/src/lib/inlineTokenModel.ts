@@ -31,6 +31,12 @@ const emojiGlyphs: Record<string, string> = {
   warning: '⚠️',
 }
 
+export type InlineReferenceTarget = string | { destination: string, title?: string }
+
+function referenceTargetParts(target: InlineReferenceTarget) {
+  return typeof target === 'string' ? { destination: target, title: undefined as string | undefined } : target
+}
+
 export interface InlineTokenization {
   units: InlineUnit[]
   constructs: InlineConstructInfo[]
@@ -130,7 +136,7 @@ function htmlOpaqueRanges(source: string) {
   return ranges
 }
 
-export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceDestinations: ReadonlyMap<string, string> = new Map()): InlineTokenization {
+export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceDestinations: ReadonlyMap<string, InlineReferenceTarget> = new Map()): InlineTokenization {
   const constructs: InlineConstructInfo[] = []
   let nextConstructId = 1
 
@@ -701,7 +707,7 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
         }
       }
 
-      if (source[index] === '[') {
+      if (source[index] === '[' && !(source[index - 1] === '!' && !isEscaped(index - 1))) {
         const labelEnd = findBefore(source, '][', index + 1, end)
         if (labelEnd > index + 1) {
           const referenceEnd = findBefore(source, ']', labelEnd + 2, end)
@@ -709,9 +715,10 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
             const explicitReference = source.slice(labelEnd + 2, referenceEnd)
             const reference = explicitReference || source.slice(index + 1, labelEnd)
             const normalized = reference.trim().replace(/\s+/g, ' ').toLowerCase()
-            const destination = referenceDestinations.get(normalized)
-            if (destination) {
-              const ids = createConstruct('link', inheritedIds, destination)
+            const target = referenceDestinations.get(normalized)
+            if (target) {
+              const referenceTarget = referenceTargetParts(target)
+              const ids = createConstruct('link', inheritedIds, referenceTarget.destination, false, referenceTarget.title)
               pushSyntax(output, '[', ids, 'open')
               output.push(...parseRange(index + 1, labelEnd, ids))
               pushSyntax(output, '][', ids, 'syntax')
@@ -720,59 +727,6 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
               index = referenceEnd + 1
               continue
             }
-          }
-        }
-
-        const shortcutEnd = findBefore(source, ']', index + 1, end)
-        if (shortcutEnd > index + 1 && source[shortcutEnd + 1] !== '(' && source[shortcutEnd + 1] !== '[') {
-          const reference = source.slice(index + 1, shortcutEnd)
-          const normalized = reference.trim().replace(/\s+/g, ' ').toLowerCase()
-          const destination = referenceDestinations.get(normalized)
-          if (destination) {
-            const ids = createConstruct('link', inheritedIds, destination)
-            pushSyntax(output, '[', ids, 'open')
-            output.push(...parseRange(index + 1, shortcutEnd, ids))
-            pushSyntax(output, ']', ids, 'close')
-            index = shortcutEnd + 1
-            continue
-          }
-        }
-      }
-
-      if (source.startsWith('![', index)) {
-        const referenceLabelEnd = findBefore(source, '][', index + 2, end)
-        if (referenceLabelEnd > index + 2) {
-          const referenceEnd = findBefore(source, ']', referenceLabelEnd + 2, end)
-          if (referenceEnd >= referenceLabelEnd + 2) {
-            const explicitReference = source.slice(referenceLabelEnd + 2, referenceEnd)
-            const reference = explicitReference || source.slice(index + 2, referenceLabelEnd)
-            const normalized = reference.trim().replace(/\s+/g, ' ').toLowerCase()
-            const destination = referenceDestinations.get(normalized)
-            if (destination) {
-              const ids = createConstruct('image', inheritedIds, destination)
-              pushSyntax(output, '![', ids, 'open')
-              output.push(...parseRange(index + 2, referenceLabelEnd, ids))
-              pushSyntax(output, '][', ids, 'syntax')
-              if (explicitReference) pushSyntax(output, explicitReference, ids, 'destination')
-              pushSyntax(output, ']', ids, 'close')
-              index = referenceEnd + 1
-              continue
-            }
-          }
-        }
-
-        const shortcutEnd = findBefore(source, ']', index + 2, end)
-        if (shortcutEnd > index + 2 && source[shortcutEnd + 1] !== '(' && source[shortcutEnd + 1] !== '[') {
-          const reference = source.slice(index + 2, shortcutEnd)
-          const normalized = reference.trim().replace(/\s+/g, ' ').toLowerCase()
-          const destination = referenceDestinations.get(normalized)
-          if (destination) {
-            const ids = createConstruct('image', inheritedIds, destination)
-            pushSyntax(output, '![', ids, 'open')
-            output.push(...parseRange(index + 2, shortcutEnd, ids))
-            pushSyntax(output, ']', ids, 'close')
-            index = shortcutEnd + 1
-            continue
           }
         }
       }
@@ -953,7 +907,7 @@ export class InlineTokenModel {
   readonly units: InlineUnit[]
   readonly constructs: InlineConstructInfo[]
 
-  constructor(source: string, idPrefix = '', referenceDestinations?: ReadonlyMap<string, string>) {
+  constructor(source: string, idPrefix = '', referenceDestinations?: ReadonlyMap<string, InlineReferenceTarget>) {
     const tokenized = tokenizeInlineMarkdown(source, idPrefix, referenceDestinations)
     this.units = tokenized.units
     this.constructs = tokenized.constructs

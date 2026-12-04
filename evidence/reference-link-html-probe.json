@@ -1,0 +1,6 @@
+{
+  "html-definition": {
+    "source": "<script>\n[id]: /fake\n</script>\n\n[x][id]",
+    "html": "<script>\n[id]: /fake\n</script>\n<p>[x][id]</p>\n"
+  }
+}

@@ -545,16 +545,16 @@ describe('InlineTokenModel', () => {
     expect(model.serializeSource()).toBe('see [label][Docs   Guide] now')
   })
 
-  it('resolves collapsed and shortcut reference links', () => {
-    const references = new Map([['docs guide', 'docs/guide.md'], ['home', '/']])
+  it('resolves collapsed reference links but leaves Typora-unsupported shortcut references literal', () => {
+    const references = new Map([['docs guide', { destination: 'docs/guide.md', title: 'Guide' }], ['home', { destination: '/' }]])
     const collapsed = new InlineTokenModel('see [Docs Guide][]', '', references)
     const shortcut = new InlineTokenModel('go [Home] now', '', references)
 
-    expect(collapsed.constructs).toEqual([expect.objectContaining({ type: 'link', destination: 'docs/guide.md' })])
+    expect(collapsed.constructs).toEqual([expect.objectContaining({ type: 'link', destination: 'docs/guide.md', title: 'Guide' })])
     expect(collapsed.renderCollapsed()).toBe('see Docs Guide')
     expect(collapsed.serializeSource()).toBe('see [Docs Guide][]')
-    expect(shortcut.constructs).toEqual([expect.objectContaining({ type: 'link', destination: '/' })])
-    expect(shortcut.renderCollapsed()).toBe('go Home now')
+    expect(shortcut.constructs).toEqual([])
+    expect(shortcut.renderCollapsed()).toBe('go [Home] now')
   })
 
   it('leaves unresolved reference links as literal text', () => {
@@ -564,19 +564,15 @@ describe('InlineTokenModel', () => {
     expect(model.renderCollapsed()).toBe('see [label][missing]')
   })
 
-  it('resolves full collapsed and shortcut reference-style images', () => {
+  it('leaves Typora-unsupported reference-style images literal', () => {
     const references = new Map([['pixel', 'assets/pixel.png'], ['logo', 'assets/logo.png'], ['icon', 'assets/icon.png']])
-    const full = new InlineTokenModel('![alt][Pixel]', '', references)
-    const collapsed = new InlineTokenModel('![Logo][]', '', references)
-    const shortcut = new InlineTokenModel('![Icon]', '', references)
 
-    expect(full.constructs).toEqual([expect.objectContaining({ type: 'image', destination: 'assets/pixel.png' })])
-    expect(full.renderCollapsed()).toBe('alt')
-    expect(full.serializeSource()).toBe('![alt][Pixel]')
-    expect(collapsed.constructs).toEqual([expect.objectContaining({ type: 'image', destination: 'assets/logo.png' })])
-    expect(collapsed.serializeSource()).toBe('![Logo][]')
-    expect(shortcut.constructs).toEqual([expect.objectContaining({ type: 'image', destination: 'assets/icon.png' })])
-    expect(shortcut.serializeSource()).toBe('![Icon]')
+    for (const source of ['![alt][Pixel]', '![Logo][]', '![Icon]']) {
+      const model = new InlineTokenModel(source, '', references)
+      expect(model.constructs).toEqual([])
+      expect(model.renderCollapsed()).toBe(source)
+      expect(model.serializeSource()).toBe(source)
+    }
   })
 
   it('models image alt text as visible content and image target as hidden metadata', () => {

@@ -4,7 +4,7 @@ import { Decoration, DecorationSet, EditorView } from '@milkdown/kit/prose/view'
 import { keymap } from '@milkdown/kit/prose/keymap'
 import { baseKeymap } from '@milkdown/kit/prose/commands'
 import { closeHistory, history, redo, undo } from '@milkdown/kit/prose/history'
-import { InlineTokenModel, type InlineUnit } from './inlineTokenModel'
+import { InlineTokenModel, type InlineReferenceTarget, type InlineUnit } from './inlineTokenModel'
 
 type ImageResolutionState = 'resolved' | 'missing' | 'unresolved' | 'external'
 
@@ -354,12 +354,12 @@ function inlineNodesFromModelUnits(model: InlineTokenModel, units: InlineUnit[])
   return inlineNodes
 }
 
-function inlineNodesFromMarkdown(markdown: string, idPrefix: string, referenceDestinations?: ReadonlyMap<string, string>) {
+function inlineNodesFromMarkdown(markdown: string, idPrefix: string, referenceDestinations?: ReadonlyMap<string, InlineReferenceTarget>) {
   const model = new InlineTokenModel(markdown, idPrefix, referenceDestinations)
   return inlineNodesFromModelUnits(model, model.units)
 }
 
-export function inlineNodeGroupsFromSoftMarkdownLines(lines: string[], idPrefix: string, referenceDestinations?: ReadonlyMap<string, string>) {
+export function inlineNodeGroupsFromSoftMarkdownLines(lines: string[], idPrefix: string, referenceDestinations?: ReadonlyMap<string, InlineReferenceTarget>) {
   const model = new InlineTokenModel(lines.join('\n'), idPrefix, referenceDestinations)
   const unitGroups: InlineUnit[][] = lines.map(() => [])
   let lineIndex = 0
@@ -373,7 +373,7 @@ export function inlineNodeGroupsFromSoftMarkdownLines(lines: string[], idPrefix:
   return unitGroups.map((units) => inlineNodesFromModelUnits(model, units))
 }
 
-function tableCellNodesFromRow(source: string, lineSuffix: string, idPrefix: string, referenceDestinations?: ReadonlyMap<string, string>) {
+function tableCellNodesFromRow(source: string, lineSuffix: string, idPrefix: string, referenceDestinations?: ReadonlyMap<string, InlineReferenceTarget>) {
   const pipeIndexes: number[] = []
   for (let index = 0; index < source.length; index += 1) {
     if (source[index] === '|' && source[index - 1] !== '\\') pipeIndexes.push(index)
@@ -412,11 +412,11 @@ function tableCellNodesFromRow(source: string, lineSuffix: string, idPrefix: str
   return cells
 }
 
-function tableRowNodeFromSource(source: string, lineSuffix: string, idPrefix: string, referenceDestinations?: ReadonlyMap<string, string>) {
+function tableRowNodeFromSource(source: string, lineSuffix: string, idPrefix: string, referenceDestinations?: ReadonlyMap<string, InlineReferenceTarget>) {
   return spikeSchema.nodes.tableRow.create({ suffix: lineSuffix }, tableCellNodesFromRow(source, lineSuffix, idPrefix, referenceDestinations))
 }
 
-function inlineNodesFromTableRow(source: string, idPrefix: string, referenceDestinations?: ReadonlyMap<string, string>) {
+function inlineNodesFromTableRow(source: string, idPrefix: string, referenceDestinations?: ReadonlyMap<string, InlineReferenceTarget>) {
   const nodes: ProseMirrorNode[] = []
   let segment = ''
   let cellIndex = 0
@@ -468,7 +468,7 @@ function parseSpikeBlockSource(source: string) {
 
   const linkDefinition = /^ {0,3}\[(?!\^)[^\]]+\]:[\t ]*\S/.exec(source)
   if (linkDefinition) {
-    return { kind: 'link-definition', prefix: source, level: 0, indent: 0, content: '' }
+    return { kind: 'link-definition', prefix: '', level: 0, indent: 0, content: source }
   }
 
   const quote = /^( *)((?:>[\t ]?)+)([^\n]*)$/.exec(source)
@@ -635,12 +635,12 @@ function hasUnclosedYamlFence(nodes: ProseMirrorNode[]) {
   return open
 }
 
-function listContinuationNode(node: ProseMirrorNode, index: number, referenceDestinations?: ReadonlyMap<string, string>) {
+function listContinuationNode(node: ProseMirrorNode, index: number, referenceDestinations?: ReadonlyMap<string, InlineReferenceTarget>) {
   if (node.attrs.kind !== 'paragraph') return node
   return continuationNodeFromParagraph(node, index, referenceDestinations)
 }
 
-function continuationNodeFromParagraph(node: ProseMirrorNode, index: number, referenceDestinations?: ReadonlyMap<string, string>) {
+function continuationNodeFromParagraph(node: ProseMirrorNode, index: number, referenceDestinations?: ReadonlyMap<string, InlineReferenceTarget>) {
   const raw = node.textContent
   const spaces = raw.match(/^ +/)?.[0] ?? ''
   if ((node.attrs.indent ?? 0) > 0) {
@@ -661,7 +661,7 @@ interface ListStructureEntry {
   indent: number
 }
 
-function buildListItemsAtLevel(entries: ListStructureEntry[], start: number, indent: number, referenceDestinations?: ReadonlyMap<string, string>): [ProseMirrorNode[], number] {
+function buildListItemsAtLevel(entries: ListStructureEntry[], start: number, indent: number, referenceDestinations?: ReadonlyMap<string, InlineReferenceTarget>): [ProseMirrorNode[], number] {
   const itemNodes: ProseMirrorNode[] = []
   let index = start
 
@@ -709,7 +709,7 @@ function buildListItemsAtLevel(entries: ListStructureEntry[], start: number, ind
   return [itemNodes, index]
 }
 
-function buildListForest(nodes: ProseMirrorNode[], referenceDestinations?: ReadonlyMap<string, string>) {
+function buildListForest(nodes: ProseMirrorNode[], referenceDestinations?: ReadonlyMap<string, InlineReferenceTarget>) {
   let openFenceIndent: number | null = null
   const entries = nodes.map((node) => {
     let indent = continuationIndent(node)
@@ -746,12 +746,84 @@ function buildListForest(nodes: ProseMirrorNode[], referenceDestinations?: Reado
   return itemNodes
 }
 
+function parseReferenceDefinitionTarget(source: string) {
+  let rest = source.trim()
+  if (!rest) return null
+  let destination = ''
+  if (rest.startsWith('<')) {
+    const close = rest.indexOf('>')
+    if (close <= 1) return null
+    destination = rest.slice(1, close)
+    if (/\s/.test(destination) || /[\n<>]/.test(destination)) return null
+    rest = rest.slice(close + 1).trim()
+  } else {
+    const match = /^\S+/.exec(rest)
+    if (!match) return null
+    destination = match[0]
+    rest = rest.slice(destination.length).trim()
+  }
+  if (!rest) return { destination, title: undefined as string | undefined }
+  const opener = rest[0]
+  let closer = ''
+  if (opener === '"' || opener === "'") closer = opener
+  else if (opener === '(') closer = ')'
+  else return null
+  let end = -1
+  for (let index = 1; index < rest.length; index += 1) {
+    if (rest[index] === '\\') {
+      index += 1
+      continue
+    }
+    if (rest[index] === closer) {
+      end = index
+      break
+    }
+  }
+  if (end < 0 || rest.slice(end + 1).trim()) return null
+  const title = rest.slice(1, end).replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g, '$1')
+  return { destination, title }
+}
+
 function referenceDestinationsFromMarkdown(markdown: string) {
-  const destinations = new Map<string, string>()
-  for (const line of markdown.split('\n')) {
-    const match = /^ {0,3}\[(?!\^)([^\]]+)\]:[\t ]*(?:<([^<>]+)>|(\S+))/.exec(line)
+  const destinations = new Map<string, { destination: string, title?: string }>()
+  let openFence: ReturnType<typeof fenceMarkerInfo> = null
+  let inYaml = false
+  let inMath = false
+  const sourceLines = markdown.split('\n')
+  const htmlLines = htmlBlockLineIndexesFromSources(sourceLines)
+  for (const [lineIndex, line] of sourceLines.entries()) {
+    if (htmlLines.has(lineIndex)) continue
+    if (inYaml) {
+      if (lineIndex > 0 && (line === '---' || line === '...')) inYaml = false
+      continue
+    }
+    if (inMath) {
+      if (/^\s*\$\$\s*$/.test(line)) inMath = false
+      continue
+    }
+    const fence = fenceMarkerInfo(line)
+    if (openFence) {
+      if (closesFenceMarker(fence, openFence)) openFence = null
+      continue
+    }
+    if (lineIndex === 0 && line === '---') {
+      inYaml = true
+      continue
+    }
+    if (fence) {
+      openFence = fence
+      continue
+    }
+    if (/^\s*\$\$\s*$/.test(line)) {
+      inMath = true
+      continue
+    }
+    const match = /^ {0,3}\[(?!\^)([^\]]+)\]:[\t ]*(\S.*)$/.exec(line)
     if (!match) continue
-    destinations.set(match[1].trim().replace(/\s+/g, ' ').toLowerCase(), match[2] ?? match[3])
+    const target = parseReferenceDefinitionTarget(match[2])
+    if (!target) continue
+    const label = match[1].trim().replace(/\s+/g, ' ').toLowerCase()
+    if (!destinations.has(label)) destinations.set(label, target)
   }
   return destinations
 }
@@ -1140,7 +1212,9 @@ export function spikeDocumentFromMarkdown(markdown: string, options: { transient
       },
       block.kind === 'table-separator'
         ? inlineNodesFromTableRow(block.content, `p${index}-`, referenceDestinations)
-        : softInlineNodes.has(index)
+        : block.kind === 'link-definition'
+          ? block.content ? [spikeSchema.text(block.content)] : []
+          : softInlineNodes.has(index)
           ? softInlineNodes.get(index)
           : inlineNodesFromMarkdown(block.content, `p${index}-`, referenceDestinations),
     )
@@ -3426,6 +3500,9 @@ const activeSyntaxPlugin = new Plugin({
       state.doc.descendants((node, pos) => {
         if (node.type.name === 'mdSyntax' && node.attrs.constructIds.length > 0 && node.attrs.constructIds.every((id: string) => active.has(id))) {
           decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: 'md-syntax-active' }))
+        }
+        if (node.isText && node.marks.some((mark) => mark.type.name === 'entity' && active.has(mark.attrs.constructId))) {
+          decorations.push(Decoration.inline(pos, pos + node.nodeSize, { class: 'entity-source-active' }))
         }
         return true
       })
