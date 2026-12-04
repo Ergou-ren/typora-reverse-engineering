@@ -500,3 +500,7 @@ Fixture-only adapter object contracts now model transaction facade, read facade,
 ## Phase157 update — cross-object fixture interaction tests
 
 Fixture-only adverse interleavings now cover commit/abort racing with callbacks, input/IME, lifecycle operations, notifications, lease epochs, and cross-owner direct access. Matrix: `evidence/cross-object-fixture-interaction-matrix.md`. These tests remain platform-independent ownership contracts and do not restore conditional GO.
+
+## Phase158 update — facade-first implementation dependency map
+
+Dependency/call-direction map, initialization order, disposable TextKit prerequisites, high-risk seams, first minimal fixture slice, and evidence reuse/redo boundaries are frozen in `docs/facade-first-implementation-dependency-map.md`. No platform connection or conditional GO.
