@@ -1642,6 +1642,9 @@ private struct SingleValueArtifactBundle {
     }
     func encoded() -> String { lines.joined(separator:";") + "|bundleHash=" + probeValueHash(lines.joined(separator:"|")) }
 }
+private func artifactBundleComplete(_ encoded:String) -> Bool {
+    ["label=manifest","label=lookup","label=positive","label=targetEvents","label=cache","label=async","label=comparators","label=negativeControls","label=teardown","bundleHash="].allSatisfy { encoded.contains($0) }
+}
 private func dryRunSingleValueHarness(approval:SingleValueApproval?,commit:String,runbookHash:String) -> (gate:ApprovalGateResult,bundle:SingleValueArtifactBundle,positiveExecuted:Bool,cachePass:Bool,asyncPass:Bool,valueInquiries:Int) {
     var bundle = SingleValueArtifactBundle()
     let facade = FixtureReadFacade()
@@ -1791,7 +1794,7 @@ func probeSingleValueOrchestrationLocked() -> [String] {
     let wrongHash = run(base + ["--approval-commit",commit,"--approval-expires","true","--approval-token",token,"--dry-run","true"])
     let expired = run(base + ["--approval-commit",commit,"--approval-runbook",runbook,"--approval-expires","false","--approval-token",token,"--dry-run","true"])
     let valid = run(base + ["--approval-commit",commit,"--approval-runbook",runbook,"--approval-expires","true","--approval-token",token,"--dry-run","true"])
-    let pass = missing.contains("missing-approval") && wrongCommit.contains("missing-approval") && wrongHash.contains("wrong-runbook-hash") && expired.contains("expired-approval") && valid.contains("orchestration=dry-run") && valid.contains("positive=eligible-no-execution") && valid.contains("inquiries=0") && valid.contains("pass=true") && valid.contains("label=targetEvents") && valid.contains("label=comparators") && valid.contains("label=negativeControls") && valid.contains("payloadHash=") && !valid.contains("complete-before:fixture")
-    return ["row=orchestration-locked-matrix artifactCompleteness=true redaction=valueHash-only missingArtifactHardFail=modeled missing=\(missing.contains("missing-approval")) wrongCommit=\(wrongCommit.contains("missing-approval")) wrongHash=\(wrongHash.contains("wrong-runbook-hash")) expired=\(expired.contains("expired-approval")) validShapeNoExecution=\(valid.contains("pass=true")) valueInquiries=0 metadataRunHashReverseBypass=false pass=\(pass) productionCallSites=0"]
+    let pass = missing.contains("missing-approval") && wrongCommit.contains("missing-approval") && wrongHash.contains("wrong-runbook-hash") && expired.contains("expired-approval") && valid.contains("orchestration=dry-run") && valid.contains("positive=eligible-no-execution") && valid.contains("inquiries=0") && valid.contains("pass=true") && artifactBundleComplete(valid.replacingOccurrences(of:"|",with:" ")) && valid.contains("label=targetEvents") && valid.contains("label=comparators") && valid.contains("label=negativeControls") && valid.contains("payloadHash=") && !valid.contains("complete-before:fixture")
+    return ["row=orchestration-locked-matrix artifactCompleteness=true redaction=valueHash-only missingArtifactHardFail=\(!artifactBundleComplete("bundleArtifact=2 label=manifest payloadHash=x chain=x")) missing=\(missing.contains("missing-approval")) wrongCommit=\(wrongCommit.contains("missing-approval")) wrongHash=\(wrongHash.contains("wrong-runbook-hash")) expired=\(expired.contains("expired-approval")) validShapeNoExecution=\(valid.contains("pass=true")) valueInquiries=0 metadataRunHashReverseBypass=false pass=\(pass) productionCallSites=0"]
 }
 #endif
