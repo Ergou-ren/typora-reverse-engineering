@@ -472,3 +472,7 @@ Decision: pursue route A only — rebuild the DEBUG controlled harness around a 
 ## Phase150 update — minimal ControlledTransitionFacade slice
 
 A DEBUG-only `ControlledTransitionFacade` now owns the probed storage, attribution, selection, layout, hit, accessibility, callback-processing, and notification-queue operation slice. LF/CRLF/Unicode rows pass without mixed mediated reads or partial failure posts. However, this is explicitly not exhaustive architectural closure: legacy direct storage/layout/hit/custom accessibility paths and unowned callback/delegate routes still exist. Atomicity remains hard-blocked and conditional GO remains suspended. Matrix: `evidence/controlled-transition-facade-ownership-matrix.md`.
+
+## Phase151 update — facade hardening audit / stop recommendation
+
+Audit of legacy direct access shows exhaustive facade hardening would require rewriting the controlled harness's editing/rendering implementation around a facade-first design. Direct storage/layout/hit/custom accessibility paths, arbitrary delegates/layout callbacks, and wrapper-external notification posting cannot be exhaustively closed by incremental wrappers or runtime guards. Verdict: hard architectural blocker remains; stop the atomic-transition spike route in the current harness. Matrix: `evidence/facade-architectural-hardening-matrix.md`.
