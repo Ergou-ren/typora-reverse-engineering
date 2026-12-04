@@ -1268,6 +1268,84 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return "consumed-one-shot"
     }
 
+    func probeStructuralIntentLeaseFFIMatrix() -> [String] {
+        var rows: [String] = []
+        func withRange(_ body: ((start: Int, end: Int)) -> Void) {
+            guard let range = segmentedProbeVisualRange(partial:false) else { rows.append("lease-error=no-construct"); return }
+            body((range.start,range.end))
+        }
+
+        _ = probeReset(source:"> **a\n> b**")
+        withRange { range in
+            let collapsed = core.acquireShadowIntentLease(visualStart:range.start,visualEnd:range.start,caretUTF8Offset:nil,provenance:4,entry:5) == nil
+            let unknown = core.acquireShadowIntentLease(visualStart:range.start,visualEnd:range.end,caretUTF8Offset:nil,provenance:4,entry:0) == nil
+            rows.append("lease-arm-rejections collapsedNull=\(collapsed) unknownEntryNull=\(unknown)")
+        }
+
+        _ = probeReset(source:"> **a\n> b**")
+        withRange { range in
+            guard let lease = core.acquireShadowIntentLease(visualStart:range.start,visualEnd:range.end,caretUTF8Offset:nil,provenance:4,entry:5) else {
+                rows.append("lease-programmatic acquire=failed")
+                return
+            }
+            let valid = core.validateShadowIntentLease(lease,visualStart:range.start,visualEnd:range.end)
+            let moved = core.validateShadowIntentLease(lease,visualStart:range.start + 1,visualEnd:range.end)
+            let consumed = core.consumeShadowIntentLeaseSelectionStatus(lease,visualStart:range.start,visualEnd:range.end)
+            let repeatStatus = core.consumeShadowIntentLeaseStructuralStatus(lease,visualStart:range.start,visualEnd:range.end)
+            let validateAfter = core.validateShadowIntentLease(lease,visualStart:range.start,visualEnd:range.end)
+            rows.append("lease-programmatic valid=\(valid) selectionMoved=\(moved) consumeSelection=\(consumed) repeatStructural=\(repeatStatus) validateAfter=\(validateAfter)")
+            core.releaseShadowIntentLease(lease)
+        }
+
+        for (label,entry) in [("keyboard",Int32(1)),("accessibility",Int32(2))] {
+            _ = probeReset(source:"> **a\n> b**")
+            withRange { range in
+                guard let lease = core.acquireShadowIntentLease(visualStart:range.start,visualEnd:range.end,caretUTF8Offset:nil,provenance:4,entry:entry) else {
+                    rows.append("lease-\(label) acquire=failed")
+                    return
+                }
+                let structural = core.consumeShadowIntentLeaseStructuralStatus(lease,visualStart:range.start,visualEnd:range.end)
+                let repeatStatus = core.consumeShadowIntentLeaseStructuralStatus(lease,visualStart:range.start,visualEnd:range.end)
+                rows.append("lease-\(label) structuralConsume=\(structural) repeat=\(repeatStatus)")
+                core.releaseShadowIntentLease(lease)
+            }
+        }
+
+        _ = probeReset(source:"> **a\n> b**")
+        withRange { range in
+            guard let lease = core.acquireShadowIntentLease(visualStart:range.start,visualEnd:range.end,caretUTF8Offset:nil,provenance:4,entry:5) else { return }
+            _ = editVisualRange(NSRange(location:0,length:0),replacement:"x")
+            let stale = core.validateShadowIntentLease(lease,visualStart:range.start,visualEnd:range.end)
+            rows.append("lease-document-edit invalidate=\(stale)")
+            core.releaseShadowIntentLease(lease)
+        }
+
+        _ = probeReset(source:"> **a\n> b**\nplain")
+        _ = editVisualRange(NSRange(location:storage.length,length:0),replacement:"x")
+        withRange { range in
+            guard let lease = core.acquireShadowIntentLease(visualStart:range.start,visualEnd:range.end,caretUTF8Offset:nil,provenance:4,entry:5) else { return }
+            undo()
+            let undoStale = core.validateShadowIntentLease(lease,visualStart:range.start,visualEnd:range.end)
+            rows.append("lease-undo invalidate=\(undoStale)")
+            core.releaseShadowIntentLease(lease)
+        }
+        withRange { range in
+            guard let lease = core.acquireShadowIntentLease(visualStart:range.start,visualEnd:range.end,caretUTF8Offset:nil,provenance:4,entry:5) else { return }
+            redo()
+            let redoStale = core.validateShadowIntentLease(lease,visualStart:range.start,visualEnd:range.end)
+            rows.append("lease-redo invalidate=\(redoStale)")
+            core.releaseShadowIntentLease(lease)
+        }
+
+        _ = probeReset(source:"> **a\n> b**")
+        withRange { range in
+            let legacy = core.segmentedShadowStructuralDeleteStatus(visualStart:range.start,visualEnd:range.end,caretUTF8Offset:nil)
+            let detailed = core.segmentedShadowStructuralDeleteStatusV2(visualStart:range.start,visualEnd:range.end,caretUTF8Offset:nil)
+            rows.append("lease-legacy-compat legacy=\(legacy) detailed=\(detailed) productionPath=unchanged snapshotRelation=independent-no-double-ownership")
+        }
+        return rows
+    }
+
     func probeUndoEvidence()->String{"undoManager=custom-surface canUndo=\(surfaceUndoManager.canUndo) canRedo=\(surfaceUndoManager.canRedo) groupsByEvent=\(surfaceUndoManager.groupsByEvent)"}
 
     func probeSetCaret(_ location: Int) {

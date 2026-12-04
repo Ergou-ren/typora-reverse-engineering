@@ -272,6 +272,26 @@ final class CoreDocument {
         typora_core_document_segmented_shadow_structural_status_intent(pointer, caretUTF8Offset ?? -1, visualStart, visualEnd, provenance, intent)
     }
 
+    func acquireShadowIntentLease(visualStart: Int, visualEnd: Int, caretUTF8Offset: Int?, provenance: Int32, entry: Int32) -> UnsafeMutableRawPointer? {
+        typora_core_shadow_intent_lease_acquire(pointer, caretUTF8Offset ?? -1, visualStart, visualEnd, provenance, entry)
+    }
+
+    func releaseShadowIntentLease(_ lease: UnsafeMutableRawPointer?) {
+        typora_core_shadow_intent_lease_release(lease)
+    }
+
+    func validateShadowIntentLease(_ lease: UnsafeMutableRawPointer?, visualStart: Int, visualEnd: Int) -> Int32 {
+        typora_core_shadow_intent_lease_validate(pointer, lease, visualStart, visualEnd)
+    }
+
+    func consumeShadowIntentLeaseStructuralStatus(_ lease: UnsafeMutableRawPointer?, visualStart: Int, visualEnd: Int) -> Int32 {
+        typora_core_shadow_intent_lease_structural_status_consume(pointer, lease, visualStart, visualEnd)
+    }
+
+    func consumeShadowIntentLeaseSelectionStatus(_ lease: UnsafeMutableRawPointer?, visualStart: Int, visualEnd: Int) -> Int32 {
+        typora_core_shadow_intent_lease_selection_status_consume(pointer, lease, visualStart, visualEnd)
+    }
+
     func segmentedShadowSelectionStatusV2(visualStart: Int, visualEnd: Int, caretUTF8Offset: Int?) -> Int32 {
         typora_core_document_segmented_shadow_selection_status_v2(pointer, caretUTF8Offset ?? -1, visualStart, visualEnd)
     }

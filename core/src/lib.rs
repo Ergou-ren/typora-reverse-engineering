@@ -4353,6 +4353,8 @@ pub const CORE_SHADOW_ERROR_MIXED_NESTED_CONTAINERS: i32 = -109;
 /// Reserved for a future atomic snapshot/version ABI. Parallel-array shadow
 /// snapshots are currently non-atomic and never emit this status.
 pub const CORE_SHADOW_ERROR_STALE_SNAPSHOT_VERSION: i32 = -110;
+pub const CORE_SHADOW_ERROR_CONSUMED_INTENT_LEASE: i32 = -111;
+pub const CORE_SHADOW_ERROR_INVALID_INTENT_LEASE: i32 = -112;
 
 pub const CORE_SHADOW_PROVENANCE_UNKNOWN: i32 = 0;
 pub const CORE_SHADOW_PROVENANCE_MOUSE: i32 = 1;
@@ -4362,6 +4364,11 @@ pub const CORE_SHADOW_PROVENANCE_PROGRAMMATIC: i32 = 4;
 pub const CORE_SHADOW_INTENT_DEFAULT: i32 = 0;
 pub const CORE_SHADOW_INTENT_LITERAL_VISIBLE: i32 = 1;
 pub const CORE_SHADOW_INTENT_EXPLICIT_STRUCTURAL: i32 = 2;
+pub const CORE_SHADOW_INTENT_ENTRY_KEYBOARD_ONE_SHOT: i32 = 1;
+pub const CORE_SHADOW_INTENT_ENTRY_ACCESSIBILITY_ACTION: i32 = 2;
+pub const CORE_SHADOW_INTENT_ENTRY_CONTEXT_MENU: i32 = 3;
+pub const CORE_SHADOW_INTENT_ENTRY_COMMAND_PALETTE: i32 = 4;
+pub const CORE_SHADOW_INTENT_ENTRY_PROGRAMMATIC_API: i32 = 5;
 
 /// Flattened ABI v3 segmented-ownership range record. `construct_index`
 /// identifies membership in the same order as the inline-construct sidecar;
@@ -5401,6 +5408,250 @@ pub unsafe extern "C" fn typora_core_document_segmented_shadow_structural_status
         Ok(records) => records.len() as i32,
         Err(error) => error,
     }
+}
+
+/// Opaque one-shot explicit structural intent lease. It records document identity,
+/// revision, caret state, exact visual range, input provenance, and an explicit
+/// entry action. Ordinary selection provenance cannot create a lease; the host
+/// must pass one of the explicit entry constants. The lease is shadow-only,
+/// non-persisted, not thread-safe, and must be released exactly once before the
+/// document is freed. It stores document identity for validation only and does
+/// not own or borrow document data.
+pub struct CoreShadowIntentLease {
+    document_identity: usize,
+    revision: u64,
+    caret: Option<usize>,
+    visual_start: usize,
+    visual_end: usize,
+    provenance: i32,
+    entry: i32,
+    consumed: bool,
+}
+
+fn valid_shadow_intent_entry(entry: i32) -> bool {
+    (CORE_SHADOW_INTENT_ENTRY_KEYBOARD_ONE_SHOT..=CORE_SHADOW_INTENT_ENTRY_PROGRAMMATIC_API)
+        .contains(&entry)
+}
+
+/// Acquires a one-shot explicit structural intent lease. Returns null for a
+/// collapsed range, invalid provenance, unknown entry, or null document.
+/// # Safety
+/// `document` must be valid. The returned lease must be released exactly once.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_shadow_intent_lease_acquire(
+    document: *const Document,
+    caret_offset: isize,
+    visual_start: usize,
+    visual_end: usize,
+    provenance: i32,
+    entry: i32,
+) -> *mut CoreShadowIntentLease {
+    if document.is_null()
+        || visual_start >= visual_end
+        || !valid_shadow_provenance(provenance)
+        || !valid_shadow_intent_entry(entry)
+    {
+        return std::ptr::null_mut();
+    }
+    Box::into_raw(Box::new(CoreShadowIntentLease {
+        document_identity: document as usize,
+        revision: (*document).revision,
+        caret: caret_from_ffi(caret_offset),
+        visual_start,
+        visual_end,
+        provenance,
+        entry,
+        consumed: false,
+    }))
+}
+
+/// Releases a structural intent lease. Use after release is a client contract violation.
+/// # Safety
+/// `lease` must be a live pointer returned by acquire and not previously released.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_shadow_intent_lease_release(
+    lease: *mut CoreShadowIntentLease,
+) {
+    if !lease.is_null() {
+        drop(Box::from_raw(lease));
+    }
+}
+
+unsafe fn validate_shadow_intent_lease(
+    document: *const Document,
+    lease: *mut CoreShadowIntentLease,
+    visual_start: usize,
+    visual_end: usize,
+) -> Result<Option<usize>, i32> {
+    if document.is_null() || lease.is_null() {
+        return Err(CORE_SHADOW_ERROR_INVALID_INTENT_LEASE);
+    }
+    let lease_ref = &*lease;
+    if lease_ref.consumed {
+        return Err(CORE_SHADOW_ERROR_CONSUMED_INTENT_LEASE);
+    }
+    if lease_ref.document_identity != document as usize
+        || lease_ref.revision != (*document).revision
+        || lease_ref.visual_start != visual_start
+        || lease_ref.visual_end != visual_end
+        || !valid_shadow_provenance(lease_ref.provenance)
+        || !valid_shadow_intent_entry(lease_ref.entry)
+    {
+        return Err(CORE_SHADOW_ERROR_INVALID_INTENT_LEASE);
+    }
+    Ok(lease_ref.caret)
+}
+
+/// Validates a live structural intent lease without consuming it. Returns 1,
+/// `-111` for an already consumed lease, or `-112` for stale/mismatched input.
+/// # Safety
+/// Document/lease lifetime and single-threaded lease contract must be upheld.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_shadow_intent_lease_validate(
+    document: *const Document,
+    lease: *mut CoreShadowIntentLease,
+    visual_start: usize,
+    visual_end: usize,
+) -> i32 {
+    validate_shadow_intent_lease(document, lease, visual_start, visual_end)
+        .map_or_else(|error| error, |_| 1)
+}
+
+unsafe fn consume_shadow_intent_lease(
+    document: *const Document,
+    lease: *mut CoreShadowIntentLease,
+    visual_start: usize,
+    visual_end: usize,
+) -> Result<Option<usize>, i32> {
+    let caret = validate_shadow_intent_lease(document, lease, visual_start, visual_end)?;
+    (*lease).consumed = true;
+    Ok(caret)
+}
+
+macro_rules! intent_lease_query {
+    ($document:ident, $lease:ident, $visual_start:ident, $visual_end:ident, $planner:expr, $error_mapper:expr) => {{
+        if $document.is_null() {
+            return 0;
+        }
+        let caret = match consume_shadow_intent_lease($document, $lease, $visual_start, $visual_end)
+        {
+            Ok(caret) => caret,
+            Err(error) => return error,
+        };
+        match $planner(&*$document, caret, $visual_start, $visual_end) {
+            Ok(records) => records,
+            Err(error) => return $error_mapper(error),
+        }
+    }};
+}
+
+/// Consumes a valid structural intent lease and returns the explicit structural
+/// planner status. The lease is consumed even when the planner rejects the shape.
+/// # Safety
+/// Document/lease lifetime and single-threaded lease contract must be upheld.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_shadow_intent_lease_structural_status_consume(
+    document: *const Document,
+    lease: *mut CoreShadowIntentLease,
+    visual_start: usize,
+    visual_end: usize,
+) -> i32 {
+    let records = intent_lease_query!(
+        document,
+        lease,
+        visual_start,
+        visual_end,
+        core_segmented_structural_delete_ranges,
+        |error| error
+    );
+    records.len() as i32
+}
+
+/// Consumes a valid lease and writes explicit structural planner ranges. Capacity
+/// failure returns `-104` before writing; the lease is still consumed.
+/// # Safety
+/// `out` must be writable for capacity records; lease contract must be upheld.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_shadow_intent_lease_structural_write_consume(
+    document: *const Document,
+    lease: *mut CoreShadowIntentLease,
+    visual_start: usize,
+    visual_end: usize,
+    out: *mut CoreSegmentedRange,
+    capacity: usize,
+) -> i32 {
+    if out.is_null() && capacity != 0 {
+        return 0;
+    }
+    let records = intent_lease_query!(
+        document,
+        lease,
+        visual_start,
+        visual_end,
+        core_segmented_structural_delete_ranges,
+        |error| error
+    );
+    if records.len() > capacity {
+        return CORE_SHADOW_ERROR_CAPACITY;
+    }
+    if !records.is_empty() {
+        std::ptr::copy_nonoverlapping(records.as_ptr(), out, records.len());
+    }
+    records.len() as i32
+}
+
+/// Consumes a valid lease and returns the explicit structural selection-union status.
+/// # Safety
+/// Document/lease lifetime and single-threaded lease contract must be upheld.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_shadow_intent_lease_selection_status_consume(
+    document: *const Document,
+    lease: *mut CoreShadowIntentLease,
+    visual_start: usize,
+    visual_end: usize,
+) -> i32 {
+    let records = intent_lease_query!(
+        document,
+        lease,
+        visual_start,
+        visual_end,
+        core_segmented_selection_ranges,
+        segmented_selection_detailed_error
+    );
+    records.len() as i32
+}
+
+/// Consumes a valid lease and writes explicit structural selection-union ranges.
+/// Capacity failure returns `-104` before writing; the lease is still consumed.
+/// # Safety
+/// `out` must be writable for capacity records; lease contract must be upheld.
+#[no_mangle]
+pub unsafe extern "C" fn typora_core_shadow_intent_lease_selection_write_consume(
+    document: *const Document,
+    lease: *mut CoreShadowIntentLease,
+    visual_start: usize,
+    visual_end: usize,
+    out: *mut CoreSegmentedRange,
+    capacity: usize,
+) -> i32 {
+    if out.is_null() && capacity != 0 {
+        return 0;
+    }
+    let records = intent_lease_query!(
+        document,
+        lease,
+        visual_start,
+        visual_end,
+        core_segmented_selection_ranges,
+        segmented_selection_detailed_error
+    );
+    if records.len() > capacity {
+        return CORE_SHADOW_ERROR_CAPACITY;
+    }
+    if !records.is_empty() {
+        std::ptr::copy_nonoverlapping(records.as_ptr(), out, records.len());
+    }
+    records.len() as i32
 }
 
 /// Opaque explicit-shadow snapshot lease. The snapshot borrows the document and

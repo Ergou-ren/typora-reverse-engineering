@@ -46,6 +46,8 @@ extern "C" {
 #define CORE_SHADOW_ERROR_NO_CONSTRUCT_OR_UNSUPPORTED (-108)
 #define CORE_SHADOW_ERROR_MIXED_NESTED_CONTAINERS (-109)
 #define CORE_SHADOW_ERROR_STALE_SNAPSHOT_VERSION (-110)
+#define CORE_SHADOW_ERROR_CONSUMED_INTENT_LEASE (-111)
+#define CORE_SHADOW_ERROR_INVALID_INTENT_LEASE (-112)
 #define CORE_SHADOW_PROVENANCE_UNKNOWN 0
 #define CORE_SHADOW_PROVENANCE_MOUSE 1
 #define CORE_SHADOW_PROVENANCE_KEYBOARD 2
@@ -54,6 +56,11 @@ extern "C" {
 #define CORE_SHADOW_INTENT_DEFAULT 0
 #define CORE_SHADOW_INTENT_LITERAL_VISIBLE 1
 #define CORE_SHADOW_INTENT_EXPLICIT_STRUCTURAL 2
+#define CORE_SHADOW_INTENT_ENTRY_KEYBOARD_ONE_SHOT 1
+#define CORE_SHADOW_INTENT_ENTRY_ACCESSIBILITY_ACTION 2
+#define CORE_SHADOW_INTENT_ENTRY_CONTEXT_MENU 3
+#define CORE_SHADOW_INTENT_ENTRY_COMMAND_PALETTE 4
+#define CORE_SHADOW_INTENT_ENTRY_PROGRAMMATIC_API 5
 
 
 typedef struct {
@@ -271,6 +278,56 @@ int32_t typora_core_document_segmented_shadow_selection_write_intent(
 int32_t typora_core_document_segmented_shadow_structural_status_intent(
     const void *document, intptr_t caret_offset, size_t visual_start, size_t visual_end,
     int32_t provenance, int32_t intent
+);
+
+/* Shadow-only one-shot explicit structural intent lease. The opaque handle records
+ * document identity/revision/caret/exact visual range/provenance/entry action, but does
+ * not own or borrow document data and is independent from snapshot leases. Ordinary
+ * selection provenance cannot create a lease; callers must use an explicit entry
+ * constant. Consume APIs are single-use and consume even when the planner rejects.
+ */
+void *typora_core_shadow_intent_lease_acquire(
+    const void *document,
+    intptr_t caret_offset,
+    size_t visual_start,
+    size_t visual_end,
+    int32_t provenance,
+    int32_t entry
+);
+void typora_core_shadow_intent_lease_release(void *lease);
+int32_t typora_core_shadow_intent_lease_validate(
+    const void *document,
+    void *lease,
+    size_t visual_start,
+    size_t visual_end
+);
+int32_t typora_core_shadow_intent_lease_structural_status_consume(
+    const void *document,
+    void *lease,
+    size_t visual_start,
+    size_t visual_end
+);
+int32_t typora_core_shadow_intent_lease_structural_write_consume(
+    const void *document,
+    void *lease,
+    size_t visual_start,
+    size_t visual_end,
+    CoreSegmentedRange *out,
+    size_t capacity
+);
+int32_t typora_core_shadow_intent_lease_selection_status_consume(
+    const void *document,
+    void *lease,
+    size_t visual_start,
+    size_t visual_end
+);
+int32_t typora_core_shadow_intent_lease_selection_write_consume(
+    const void *document,
+    void *lease,
+    size_t visual_start,
+    size_t visual_end,
+    CoreSegmentedRange *out,
+    size_t capacity
 );
 
 /* Shadow-only snapshot lease prototype. The returned opaque handle borrows the document,

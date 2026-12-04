@@ -1977,6 +1977,19 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("structural-lifecycle collapsedArm=\(collapsedArm) unknownArm=\(unknownArm)",path:path)
         assertProbe(collapsedArm == "arm-rejected=collapsed-selection" && unknownArm == "arm-rejected=unknown-entry","structural-failclosed-arms")
 
+        writeCustomLine("SCENARIO structural-intent-lease-ffi-matrix",path:path)
+        let leaseRows = surface.probeStructuralIntentLeaseFFIMatrix()
+        for row in leaseRows { writeCustomLine("intent-lease \(row)",path:path) }
+        assertProbe(leaseRows.count == 8,"intent-lease-row-count")
+        assertProbe(leaseRows[0].contains("collapsedNull=true") && leaseRows[0].contains("unknownEntryNull=true"),"intent-lease-arm-rejections")
+        assertProbe(leaseRows[1].contains("valid=1") && leaseRows[1].contains("selectionMoved=-112") && leaseRows[1].contains("repeatStructural=-111") && leaseRows[1].contains("validateAfter=-111"),"intent-lease-consume-once")
+        assertProbe(leaseRows[2].contains("structuralConsume=") && leaseRows[2].contains("repeat=-111"),"intent-lease-keyboard")
+        assertProbe(leaseRows[3].contains("structuralConsume=") && leaseRows[3].contains("repeat=-111"),"intent-lease-accessibility")
+        assertProbe(leaseRows[4].contains("invalidate=-112"),"intent-lease-edit-invalidation")
+        assertProbe(leaseRows[5].contains("invalidate=-112"),"intent-lease-undo-invalidation")
+        assertProbe(leaseRows[6].contains("invalidate=-112"),"intent-lease-redo-invalidation")
+        assertProbe(leaseRows[7].contains("legacy=") && leaseRows[7].contains("detailed=") && leaseRows[7].contains("snapshotRelation=independent-no-double-ownership"),"intent-lease-legacy-compat")
+
         writeCustomLine("SCENARIO input-integration-audit-matrix",path:path)
         let integrationRows = surface.probeInputIntegrationAudit()
         for row in integrationRows { writeCustomLine("input-integration \(row)",path:path) }

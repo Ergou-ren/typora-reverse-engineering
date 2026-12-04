@@ -33,6 +33,15 @@ use typora_core::{
     typora_core_document_shadow_projection_write,
 };
 use typora_core::{
+    typora_core_shadow_intent_lease_acquire, typora_core_shadow_intent_lease_release,
+    typora_core_shadow_intent_lease_selection_status_consume,
+    typora_core_shadow_intent_lease_structural_status_consume,
+    typora_core_shadow_intent_lease_structural_write_consume,
+    typora_core_shadow_intent_lease_validate, CORE_SHADOW_ERROR_CONSUMED_INTENT_LEASE,
+    CORE_SHADOW_ERROR_INVALID_INTENT_LEASE, CORE_SHADOW_INTENT_ENTRY_ACCESSIBILITY_ACTION,
+    CORE_SHADOW_INTENT_ENTRY_KEYBOARD_ONE_SHOT, CORE_SHADOW_INTENT_ENTRY_PROGRAMMATIC_API,
+};
+use typora_core::{
     typora_core_shadow_snapshot_acquire, typora_core_shadow_snapshot_inline_construct_count,
     typora_core_shadow_snapshot_projection_span_count, typora_core_shadow_snapshot_release,
     typora_core_shadow_snapshot_segmented_range_count,
@@ -1334,6 +1343,160 @@ fn ffi_shadow_provenance_intent_branch_matrix() {
                 CORE_SHADOW_ERROR_NO_CONSTRUCT_OR_UNSUPPORTED
             );
         }
+        typora_core_document_free(document);
+    }
+}
+
+#[test]
+fn ffi_shadow_structural_intent_lease_enforcement_matrix() {
+    unsafe {
+        let source = "> **a\n> b**";
+        let document = typora_core_document_new(source.as_ptr(), source.len());
+        assert!(!document.is_null());
+        let envelope = shadow_envelope(document, -1);
+        let start = envelope.content_visual_start;
+        let end = envelope.content_visual_end;
+
+        assert!(typora_core_shadow_intent_lease_acquire(
+            document,
+            -1,
+            start,
+            start,
+            CORE_SHADOW_PROVENANCE_PROGRAMMATIC,
+            CORE_SHADOW_INTENT_ENTRY_PROGRAMMATIC_API,
+        )
+        .is_null());
+        assert!(typora_core_shadow_intent_lease_acquire(
+            document,
+            -1,
+            start,
+            end,
+            CORE_SHADOW_PROVENANCE_PROGRAMMATIC,
+            0
+        )
+        .is_null());
+
+        let lease = typora_core_shadow_intent_lease_acquire(
+            document,
+            -1,
+            start,
+            end,
+            CORE_SHADOW_PROVENANCE_PROGRAMMATIC,
+            CORE_SHADOW_INTENT_ENTRY_PROGRAMMATIC_API,
+        );
+        assert!(!lease.is_null());
+        assert_eq!(
+            typora_core_shadow_intent_lease_validate(document, lease, start, end),
+            1
+        );
+        assert_eq!(
+            typora_core_shadow_intent_lease_validate(document, lease, start + 1, end),
+            CORE_SHADOW_ERROR_INVALID_INTENT_LEASE
+        );
+        assert!(
+            typora_core_shadow_intent_lease_selection_status_consume(document, lease, start, end)
+                > 0
+        );
+        assert_eq!(
+            typora_core_shadow_intent_lease_validate(document, lease, start, end),
+            CORE_SHADOW_ERROR_CONSUMED_INTENT_LEASE
+        );
+        assert_eq!(
+            typora_core_shadow_intent_lease_structural_status_consume(document, lease, start, end),
+            CORE_SHADOW_ERROR_CONSUMED_INTENT_LEASE
+        );
+        typora_core_shadow_intent_lease_release(lease);
+
+        for entry in [
+            CORE_SHADOW_INTENT_ENTRY_KEYBOARD_ONE_SHOT,
+            CORE_SHADOW_INTENT_ENTRY_ACCESSIBILITY_ACTION,
+        ] {
+            let lease = typora_core_shadow_intent_lease_acquire(
+                document,
+                -1,
+                start,
+                end,
+                CORE_SHADOW_PROVENANCE_PROGRAMMATIC,
+                entry,
+            );
+            assert!(!lease.is_null());
+            assert!(
+                typora_core_shadow_intent_lease_structural_status_consume(
+                    document, lease, start, end
+                ) > 0
+            );
+            assert_eq!(
+                typora_core_shadow_intent_lease_structural_status_consume(
+                    document, lease, start, end
+                ),
+                CORE_SHADOW_ERROR_CONSUMED_INTENT_LEASE
+            );
+            typora_core_shadow_intent_lease_release(lease);
+        }
+
+        let capacity_lease = typora_core_shadow_intent_lease_acquire(
+            document,
+            -1,
+            start,
+            end,
+            CORE_SHADOW_PROVENANCE_PROGRAMMATIC,
+            CORE_SHADOW_INTENT_ENTRY_PROGRAMMATIC_API,
+        );
+        let mut sentinel = CoreSegmentedRange {
+            construct_index: 77,
+            kind: 77,
+            canonical_start: 77,
+            canonical_end: 77,
+        };
+        assert_eq!(
+            typora_core_shadow_intent_lease_structural_write_consume(
+                document,
+                capacity_lease,
+                start,
+                end,
+                &mut sentinel,
+                0,
+            ),
+            CORE_SHADOW_ERROR_CAPACITY
+        );
+        assert_eq!(sentinel.construct_index, 77);
+        typora_core_shadow_intent_lease_release(capacity_lease);
+
+        let stale_lease = typora_core_shadow_intent_lease_acquire(
+            document,
+            -1,
+            start,
+            end,
+            CORE_SHADOW_PROVENANCE_PROGRAMMATIC,
+            CORE_SHADOW_INTENT_ENTRY_PROGRAMMATIC_API,
+        );
+        let replacement = "x";
+        let mut inverse_start = 0usize;
+        let mut inverse_end = 0usize;
+        let mut inverse = CoreByteBuffer {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+            capacity: 0,
+        };
+        assert_eq!(
+            typora_core_document_apply_edit(
+                document,
+                2,
+                3,
+                replacement.as_ptr(),
+                replacement.len(),
+                &mut inverse_start,
+                &mut inverse_end,
+                &mut inverse,
+            ),
+            1
+        );
+        typora_core_byte_buffer_free(inverse);
+        assert_eq!(
+            typora_core_shadow_intent_lease_validate(document, stale_lease, start, end),
+            CORE_SHADOW_ERROR_INVALID_INTENT_LEASE
+        );
+        typora_core_shadow_intent_lease_release(stale_lease);
         typora_core_document_free(document);
     }
 }
