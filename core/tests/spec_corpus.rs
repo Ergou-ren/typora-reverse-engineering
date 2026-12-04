@@ -179,6 +179,7 @@ fn projection_spans_cover_canonical_source_exactly() {
         "inline-emphasis.md",
         "link-inline.md",
         "inline-code.md",
+        "math-block.md",
     ] {
         let document = assert_roundtrip(name);
         let projection = project_document(&document);
@@ -816,4 +817,87 @@ fn inline_code_boundary_edit_rescans_and_inverse_restores() {
         .any(|span| span.role == ProjectionRole::InlineCodeOpen));
     apply_edit(&mut document, &transaction.inverse).unwrap();
     assert_eq!(document.source(), "a `code` z");
+}
+
+#[test]
+fn nested_bracket_inner_link_behavior_is_reference_compatible_and_fixed() {
+    for (source, expected_visual) in [("[[x](y)](z)", "[x](z)"), ("[a [x](y)](z)", "[a x](z)")] {
+        let document = parse_document(source);
+        let projection = project_document(&document);
+        assert_eq!(projection.visual_text, expected_visual);
+        assert_eq!(
+            projection
+                .spans
+                .iter()
+                .filter(|span| span.role == ProjectionRole::LinkOpen)
+                .count(),
+            1,
+            "exactly the inner link is projected for {source}"
+        );
+        let label_visual_start = projection.visual_text.find('x').unwrap();
+        let range = typora_core::canonical_range_for_visual_range(
+            &projection,
+            label_visual_start,
+            label_visual_start + 1,
+        )
+        .unwrap();
+        let inner_open = source.find("[x]").unwrap();
+        assert_eq!(range, (inner_open, inner_open + "[x](y)".len()));
+    }
+}
+
+#[test]
+fn math_block_projection_is_literal_with_visible_delimiter_ownership() {
+    let document = assert_roundtrip("math-block.md");
+    assert_eq!(document.blocks().len(), 2);
+    assert_eq!(document.blocks()[0].kind, BlockKind::MathBlock);
+    assert_eq!(document.blocks()[0].line_end, 3);
+    assert_eq!(document.blocks()[1].kind, BlockKind::MathBlock);
+    assert_eq!(document.blocks()[1].line_end, 5);
+    let projection = project_document(&document);
+    assert!(projection
+        .visual_text
+        .contains("$$\nx **literal**\n   \n$$"));
+    assert!(projection.visual_text.contains("x **literal**"));
+    assert!(!projection.spans.iter().any(|span| matches!(
+        span.role,
+        ProjectionRole::StrongOpen | ProjectionRole::InlineCodeOpen | ProjectionRole::LinkOpen
+    )));
+    let delimiter_count = projection
+        .spans
+        .iter()
+        .filter(|span| {
+            span.role == ProjectionRole::BlockMarker
+                && &document.source()[span.canonical_start..span.canonical_end] == "$$"
+        })
+        .count();
+    assert_eq!(
+        delimiter_count, 3,
+        "two closing/opening delimiters plus unclosed opening"
+    );
+}
+
+#[test]
+fn empty_and_eof_math_blocks_are_explicit_and_boundary_edits_invert() {
+    let empty = parse_document("$$\n$$\n");
+    assert_eq!(empty.blocks()[0].kind, BlockKind::MathBlock);
+    assert_eq!(empty.blocks()[0].line_end, 1);
+
+    let mut document = parse_document("$$\nx\n$$\n");
+    let transaction = apply_edit(&mut document, &Edit::delete(0, 2)).unwrap();
+    assert_eq!(document.source(), "\nx\n$$\n");
+    assert_ne!(document.blocks()[0].kind, BlockKind::MathBlock);
+    apply_edit(&mut document, &transaction.inverse).unwrap();
+    assert_eq!(document.source(), "$$\nx\n$$\n");
+    assert_eq!(document.blocks()[0].kind, BlockKind::MathBlock);
+}
+
+#[test]
+fn math_delimiters_inside_fenced_code_remain_literal() {
+    let document = parse_document("```\n$$\nx\n$$\n```\n");
+    assert_eq!(document.blocks().len(), 1);
+    assert_eq!(
+        document.blocks()[0].kind,
+        BlockKind::FencedCode { marker: '`' }
+    );
 }

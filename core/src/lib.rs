@@ -7,6 +7,7 @@ pub enum BlockKind {
     UnorderedListItem,
     Quote,
     FencedCode { marker: char },
+    MathBlock,
     IndentedCode,
 }
 
@@ -184,6 +185,16 @@ fn fence_close(text: &str, marker: char, required_len: usize) -> bool {
     }
     marker_len >= required_len
         && bytes[leading_spaces + marker_len..]
+            .iter()
+            .all(|byte| *byte == b' ' || *byte == b'\t')
+}
+
+fn math_delimiter(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let leading_spaces = bytes.iter().take_while(|byte| **byte == b' ').count();
+    leading_spaces <= 3
+        && bytes[leading_spaces..].starts_with(b"$$")
+        && bytes[leading_spaces + 2..]
             .iter()
             .all(|byte| *byte == b' ' || *byte == b'\t')
 }
@@ -478,6 +489,55 @@ fn scan_document(source: &str) -> ScanOutput {
             }
             blocks.push(Block {
                 kind: BlockKind::IndentedCode,
+                depth: 0,
+                start: line.start,
+                end: source_lines[end_line].end,
+                line_start: start_line,
+                line_end: end_line,
+            });
+            previous_list_depth = None;
+            list_indent_stack.clear();
+            previous_quote_depth = None;
+            continue;
+        }
+
+        if math_delimiter(text) {
+            let start_line = index;
+            let mut end_line = index;
+            let mut closed = false;
+            index += 1;
+            while index < source_lines.len() {
+                end_line = index;
+                if math_delimiter(source_lines[index].text(source)) {
+                    closed = true;
+                    index += 1;
+                    break;
+                }
+                index += 1;
+            }
+            let block_index = blocks.len();
+            for line_index in start_line..=end_line {
+                scan_lines[line_index].block_index = Some(block_index);
+                scan_lines[line_index].inline_code = true;
+                update_containers(
+                    &mut active_containers,
+                    &mut containers,
+                    &[],
+                    source_lines[line_index],
+                    line_index,
+                );
+            }
+            scan_lines[start_line]
+                .marker_ranges
+                .push((line.start, line.content_end));
+            if closed {
+                let closing = source_lines[end_line];
+                scan_lines[end_line]
+                    .marker_ranges
+                    .push((closing.start, closing.content_end));
+            }
+            blocks.push(Block {
+                kind: BlockKind::MathBlock,
                 depth: 0,
                 start: line.start,
                 end: source_lines[end_line].end,
