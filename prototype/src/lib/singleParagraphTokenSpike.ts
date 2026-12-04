@@ -1001,7 +1001,7 @@ export function spikeDocumentFromMarkdown(markdown: string, options: { transient
     if (rawContainerLines.has(index) || htmlBlockLines.has(index)) return false
     if (parseSpikeBlockSource(lineBlock.source).kind !== 'paragraph') return false
     const nextLine = blocks[index + 1]
-    if (nextLine && lineBlock.suffix === '\n' && /^ {0,3}(={2,}|-{2,})[\t ]*$/.test(nextLine.source)) return false
+    if (nextLine && lineBlock.suffix === '\n' && activeSetextUnderlineAt(blocks, index + 1)) return false
     return true
   }
   for (let index = 0; index < blocks.length; index += 1) {
@@ -1173,7 +1173,7 @@ export function spikeDocumentFromMarkdown(markdown: string, options: { transient
     }
     const previousLine = index > 0 ? blocks[index - 1] : null
     const nextLine = index + 1 < blocks.length ? blocks[index + 1] : null
-    const isUnderline = /^ {0,3}(={2,}|-{2,})[\t ]*$/.test(lineBlock.source)
+    const isUnderline = activeSetextUnderlineAt(blocks, index)
     const previousIsPlain = previousLine
       && previousLine.suffix === '\n'
       && parseSpikeBlockSource(previousLine.source).kind === 'paragraph'
@@ -1187,7 +1187,7 @@ export function spikeDocumentFromMarkdown(markdown: string, options: { transient
 
     const nextIsUnderline = nextLine
       && lineBlock.suffix === '\n'
-      && /^ {0,3}(={2,}|-{2,})[\t ]*$/.test(nextLine.source)
+      && activeSetextUnderlineAt(blocks, index + 1)
     if (block.kind === 'paragraph' && lineBlock.source.trim().length > 0 && nextIsUnderline) {
       return spikeSchema.nodes.paragraph.create(
         { kind: 'heading', prefix: '', level: nextLine.source.trimStart().startsWith('=') ? 1 : 2, suffix: lineBlock.suffix, marker: '', indent: 0 },
@@ -1410,6 +1410,26 @@ export function documentIndentedCodeFingerprint(doc: ProseMirrorNode) {
   doc.descendants((node) => {
     if (node.type.name === 'paragraph' && node.attrs.kind === 'code-line' && (node.attrs.prefix === '    ' || node.attrs.prefix === '\t')) {
       signatures.push(`${node.attrs.prefix}:${node.attrs.suffix ?? ''}`)
+    }
+    return true
+  })
+  return signatures.join('|')
+}
+
+function documentBlockShapeFingerprint(doc: ProseMirrorNode) {
+  const signatures: string[] = []
+  doc.descendants((node) => {
+    if (!node.isText && node.type.name !== 'mdSyntax') {
+      signatures.push([
+        node.type.name,
+        node.attrs.kind ?? '',
+        node.attrs.prefix ?? '',
+        node.attrs.level ?? '',
+        node.attrs.marker ?? '',
+        node.attrs.indent ?? '',
+        node.attrs.suffix ?? '',
+        node.childCount,
+      ].join(':'))
     }
     return true
   })
@@ -1854,6 +1874,33 @@ function mergeableStrikethroughRange(source: string, start: number, end: number)
   }
 }
 
+
+function lineLeadingIndent(text: string) {
+  return text.match(/^ */)?.[0].length ?? 0
+}
+
+function isIndentedListContinuationAt(lines: Array<{ text?: string, source?: string }>, lineIndex: number) {
+  const current = lines[lineIndex]
+  const text = current?.text ?? current?.source ?? ''
+  const indent = lineLeadingIndent(text)
+  if (!indent) return false
+  for (let index = lineIndex - 1; index >= 0; index -= 1) {
+    const previous = lines[index]
+    const previousText = previous?.text ?? previous?.source ?? ''
+    if (!previousText.trim()) return false
+    const block = parseSpikeBlockSource(previousText)
+    if (isSpikeListKind(block.kind)) return indent >= block.indent + 2
+    if (lineLeadingIndent(previousText) === 0) return false
+  }
+  return false
+}
+
+function activeSetextUnderlineAt(lines: Array<{ text?: string, source?: string }>, lineIndex: number) {
+  const line = lines[lineIndex]
+  const text = line?.text ?? line?.source ?? ''
+  return /^ {0,3}(={2,}|-{2,})[\t ]*$/.test(text) && !isIndentedListContinuationAt(lines, lineIndex)
+}
+
 function setextUnderlineInfo(text: string) {
   const match = /^( {0,3})(={2,}|-{2,})([\t ]*)$/.exec(text)
   if (!match) return null
@@ -1863,11 +1910,11 @@ function setextUnderlineInfo(text: string) {
 function setextHeadingPairAt(lines: CanonicalLine[], lineIndex: number) {
   const line = lines[lineIndex]
   if (!line) return null
-  const asContent = lineIndex + 1 < lines.length ? setextUnderlineInfo(lines[lineIndex + 1].text) : null
+  const asContent = lineIndex + 1 < lines.length && activeSetextUnderlineAt(lines, lineIndex + 1) ? setextUnderlineInfo(lines[lineIndex + 1].text) : null
   if (asContent && line.end + 1 === lines[lineIndex + 1].start && parseSpikeBlockSource(line.text).kind === 'paragraph' && line.text.trim()) {
     return { contentIndex: lineIndex, underlineIndex: lineIndex + 1, level: asContent.level }
   }
-  const asUnderline = setextUnderlineInfo(line.text)
+  const asUnderline = activeSetextUnderlineAt(lines, lineIndex) ? setextUnderlineInfo(line.text) : null
   if (asUnderline && lineIndex > 0) {
     const contentLine = lines[lineIndex - 1]
     if (contentLine.end + 1 === line.start && parseSpikeBlockSource(contentLine.text).kind === 'paragraph' && contentLine.text.trim()) {
@@ -1882,7 +1929,7 @@ function headingShortcutReplacement(source: string, start: number, end: number, 
   const lines = canonicalLines(source)
   const lineIndex = canonicalLineIndexAt(lines, start)
   const line = lines[lineIndex]
-  if (!line || start < line.start || start > line.end || isOffsetInsideRawTextBlock(source, Math.min(line.end, line.start + 1))) return null
+  if (!line || start < line.start || start > line.end || isIndentedListContinuationAt(lines, lineIndex) || isOffsetInsideRawTextBlock(source, Math.min(line.end, line.start + 1))) return null
 
   const setextPair = setextHeadingPairAt(lines, lineIndex)
   if (setextPair) {
@@ -2583,6 +2630,7 @@ function createCanonicalTypingPlugin(
   setSource: (source: string) => void,
   parseDocument: (source: string) => ProseMirrorNode = spikeDocumentFromMarkdown,
   markTransientStrikeTemplate: (source: string, offset: number) => void = () => {},
+  setCompositionActive: (active: boolean) => void = () => {},
 ) {
   let lastCanonicalReplaceBeforeSource = ''
   let preserveTransientTemplateForNextEdit = false
@@ -2665,9 +2713,39 @@ function createCanonicalTypingPlugin(
     })
   }
 
+  const refreshAfterComposition = (view: EditorView) => {
+    window.setTimeout(() => {
+      if (view.isDestroyed || view.composing) return
+      const source = getSource()
+      const reparsed = parseDocument(source)
+      if (tokenizedStructureFingerprint(source) === documentStructureFingerprint(view.state.doc)
+        && documentIndentedCodeFingerprint(reparsed) === documentIndentedCodeFingerprint(view.state.doc)
+        && documentBlockShapeFingerprint(reparsed) === documentBlockShapeFingerprint(view.state.doc)) return
+      const caret = sourceOffsetFromPosition(view.state.doc, view.state.selection.from)
+      const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, reparsed.content)
+      tr.setMeta('canonical-input', true)
+      tr.setMeta('ime-composition-refresh', true)
+      const position = positionFromSourceOffset(tr.doc, caret)
+      tr.setSelection(TextSelection.create(tr.doc, Math.max(1, Math.min(position, tr.doc.content.size - 1))))
+      view.dispatch(tr)
+    }, 0)
+  }
+
   return new Plugin({
     props: {
+      handleDOMEvents: {
+        compositionstart() {
+          setCompositionActive(true)
+          return false
+        },
+        compositionend(view) {
+          setCompositionActive(false)
+          refreshAfterComposition(view)
+          return false
+        },
+      },
       handleTextInput(view, from, to, text) {
+        if (view.composing) return false
         const source = getSource()
         const start = Math.max(0, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, from)))
         const end = Math.max(start, Math.min(source.length, sourceOffsetFromPosition(view.state.doc, to)))
@@ -3471,8 +3549,9 @@ function createCanonicalTypingPlugin(
   })
 }
 
-const createRetokenizeParagraphPlugin = (parseDocument: (source: string) => ProseMirrorNode) => new Plugin({
+const createRetokenizeParagraphPlugin = (parseDocument: (source: string) => ProseMirrorNode, isComposing: () => boolean = () => false) => new Plugin({
   appendTransaction(transactions, _oldState, newState) {
+    if (isComposing()) return null
     if (!transactions.some((tr) => tr.docChanged)) return null
     if (transactions.some((tr) => tr.getMeta('retokenize-paragraph'))) return null
 
@@ -3551,6 +3630,7 @@ export function createSpikeEditor(
 ) {
   clearTransientStrikeTemplates()
   let canonicalSource = markdown
+  let compositionActive = false
   const parseDocument = (source: string) => spikeDocumentFromMarkdown(source)
   const state = EditorState.create({
     schema: spikeSchema,
@@ -3561,11 +3641,12 @@ export function createSpikeEditor(
         (source) => { canonicalSource = source },
         parseDocument,
         (source, offset) => { registerTransientStrikeTemplate(source, offset) },
+        (active) => { compositionActive = active },
       ),
       history(),
       keymap({ 'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo }),
       keymap(baseKeymap),
-      createRetokenizeParagraphPlugin(parseDocument),
+      createRetokenizeParagraphPlugin(parseDocument, () => compositionActive),
       activeSyntaxPlugin,
     ],
   })

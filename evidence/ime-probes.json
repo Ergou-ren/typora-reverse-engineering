@@ -1,0 +1,41 @@
+{
+  "composition-preview": {
+    "axStaticDuringComposition": [
+      "ni hao"
+    ],
+    "source": "你好"
+  },
+  "list-composition": {
+    "axStaticDuringComposition": [
+      "ni hao"
+    ],
+    "source": "- 你好"
+  },
+  "autopair-composition": {
+    "axStaticDuringComposition": [
+      "[ni hao]"
+    ],
+    "source": "[你好]"
+  },
+  "caret-after-commit": {
+    "source": "你好x"
+  },
+  "undo-after-commit": {
+    "source": ""
+  },
+  "punctuation-fullwidth-left-paren": {
+    "source": "（"
+  },
+  "punctuation-fullwidth-right-paren": {
+    "source": "）"
+  },
+  "punctuation-black-lenticular-left": {
+    "source": "【"
+  },
+  "punctuation-black-lenticular-right": {
+    "source": "】"
+  },
+  "punctuation-corner-left": {
+    "source": "「"
+  }
+}

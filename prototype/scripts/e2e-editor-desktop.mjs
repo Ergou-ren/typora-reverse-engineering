@@ -60,6 +60,7 @@ try {
   const page = browser.contexts()[0]?.pages()[0]
   if (!page) throw new Error('Electron page was not exposed over CDP')
   const hybrid = page.locator('.editor-column [data-testid=token-hybrid-editor] .ProseMirror')
+  const cdp = await page.context().newCDPSession(page)
   await hybrid.waitFor({ timeout: 15_000 })
 
   async function load(markdown) {
@@ -1322,6 +1323,43 @@ try {
   await page.keyboard.type('new', { delay: 30 })
   await page.waitForTimeout(250)
   assertEqual(await hybrid.locator('a').first().getAttribute('href'), '/new', 'editing reference definition updates link destination')
+
+  await load('- item\n  abc\n  ===\n')
+  assertEqual(await hybrid.locator('h1,h2').count(), 0, 'indented list setext does not become top-level heading')
+  await setCaretAfterText('abc')
+  await page.keyboard.press('Meta+3')
+  await page.waitForTimeout(250)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '- item\n  abc\n  ===\n', 'heading shortcut preserves indented list setext source')
+
+  await load('')
+  await hybrid.click()
+  await cdp.send('Input.imeSetComposition', { text: '- ', selectionStart: 2, selectionEnd: 2 })
+  await page.waitForTimeout(220)
+  assertEqual(await hybrid.locator('.token-spike-list-item').count(), 0, 'IME composition does not convert list block')
+  await cdp.send('Input.insertText', { text: '- ' })
+  await page.waitForTimeout(450)
+  assertEqual(await hybrid.locator('.token-spike-list-item').count(), 1, 'IME committed list block converts after composition')
+
+  await load('abc')
+  await hybrid.click()
+  await page.keyboard.press('End')
+  await page.waitForTimeout(700)
+  await cdp.send('Input.imeSetComposition', { text: 'nihao', selectionStart: 5, selectionEnd: 5 })
+  await page.waitForTimeout(180)
+  await cdp.send('Input.insertText', { text: '你好' })
+  await page.waitForTimeout(400)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'abc你好', 'IME committed Chinese text preserves order')
+  await page.keyboard.press('Meta+Z')
+  await page.waitForTimeout(220)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'abc', 'IME committed Chinese text undo removes whole composition')
+
+  await load('')
+  await hybrid.click()
+  await cdp.send('Input.imeSetComposition', { text: '（', selectionStart: 1, selectionEnd: 1 })
+  await page.waitForTimeout(180)
+  await cdp.send('Input.insertText', { text: '（' })
+  await page.waitForTimeout(350)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '（', 'committed fullwidth parenthesis does not autopair')
 
   console.log('desktop editor e2e: PASS')
 } finally {

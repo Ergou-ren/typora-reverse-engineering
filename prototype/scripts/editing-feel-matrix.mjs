@@ -9,6 +9,7 @@ const url = server.resolvedUrls.local[0]
 const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true })
 const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] })
 const page = await context.newPage()
+const cdp = await context.newCDPSession(page)
 page.on('dialog', (dialog) => void dialog.accept())
 const results = []
 const hybridEditor = () => page.locator('.editor-column [data-testid=token-hybrid-editor] .ProseMirror')
@@ -148,6 +149,16 @@ async function typeAndInspect(id, initial, typed, expected) {
   await page.keyboard.type(typed, { delay: 35 })
   await page.waitForTimeout(350)
   await record(id, expected, await hybridState())
+}
+
+async function composeText(preedit, committed = preedit) {
+  await cdp.send('Input.imeSetComposition', { text: preedit, selectionStart: preedit.length, selectionEnd: preedit.length })
+  await page.waitForTimeout(220)
+}
+
+async function commitComposition(committed) {
+  await cdp.send('Input.insertText', { text: committed })
+  await page.waitForTimeout(450)
 }
 
 try {
@@ -2172,6 +2183,70 @@ try {
     hrefs: await hybridEditor().locator('a').evaluateAll((elements) => elements.map((element) => element.getAttribute('href'))),
   })
   await record('reference-link-editing-definition-updates-link', (state) => state.source === '[x][id]\n\n[id]: /new' && state.links === 1 && state.hrefs[0] === '/new', editedReferenceState)
+
+  await loadFixture('ime-composition-autopair.md', '')
+  await clickHybridEnd()
+  await composeText('[')
+  await record('ime-composition-does-not-autopair-bracket', (state) => state.source === '[' && state.text === '[', await hybridState())
+  await commitComposition('[')
+  await record('ime-committed-bracket-stays-literal', (state) => state.source === '[' && state.text === '[', await hybridState())
+
+  await loadFixture('ime-composition-inline.md', '')
+  await clickHybridEnd()
+  await composeText('**a**')
+  const composingInlineState = await hybridState()
+  await record('ime-composition-does-not-retokenize-inline-structure', (state) => state.source === '**a**' && state.strong === 0, composingInlineState)
+  await commitComposition('**a**')
+  await record('ime-committed-inline-structure-retokenizes-once', (state) => state.source === '**a**' && state.strong === 1, await hybridState())
+  await page.keyboard.press(`${modKey}+Z`)
+  await page.waitForTimeout(250)
+  await record('ime-committed-inline-structure-undo-restores-original', (state) => state.source === '', await hybridState())
+
+  for (const [name, preedit, countKey] of [
+    ['list', '- ', 'listItems'],
+    ['heading', '# ', 'headings'],
+    ['quote', '> ', 'quotes'],
+  ]) {
+    await loadFixture(`ime-composition-${name}-block.md`, '')
+    await clickHybridEnd()
+    await composeText(preedit)
+    await record(`ime-composition-does-not-convert-${name}-block`, (state) => state.source === preedit && state[countKey] === 0, await hybridState())
+    await commitComposition(preedit)
+    await record(`ime-committed-${name}-block-converts-after-composition`, (state) => state.source === preedit && state[countKey] === 1, await hybridState())
+  }
+
+  await loadFixture('ime-plain-commit.md', 'abc')
+  await clickHybridEnd()
+  await composeText('nihao', '你好')
+  await commitComposition('你好')
+  const committedChineseState = await hybridState()
+  await record('ime-plain-commit-preserves-source-and-caret-order', (state) => state.source === 'abc你好', committedChineseState)
+  await page.keyboard.press(`${modKey}+Z`)
+  await page.waitForTimeout(250)
+  await record('ime-plain-commit-undo-removes-whole-composition', (state) => state.source === 'abc', await hybridState())
+
+  for (const punctuation of ['（', '【', '「']) {
+    await loadFixture(`ime-punctuation-${punctuation}.md`, '')
+    await clickHybridEnd()
+    await composeText(punctuation)
+    await commitComposition(punctuation)
+    await record(`ime-committed-${punctuation}-does-not-autopair`, (state) => state.source === punctuation, await hybridState())
+  }
+
+  await loadFixture('ime-table-cell.md', '| a | b |\n| - | - |\n')
+  await setCaretAfterText('a')
+  await composeText('你')
+  const composingTableState = await hybridState()
+  await record('ime-composition-inside-table-preserves-table', (state) => state.tables === 1 && state.source.includes('a你'), composingTableState)
+  await commitComposition('你')
+  await record('ime-committed-text-inside-table-preserves-table', (state) => state.tables === 1 && state.source === '| a你 | b |\n| - | - |\n', await hybridState())
+
+  await loadFixture('setext-list-continuation.md', '- item\n  abc\n  ===\n')
+  await record('setext-indented-list-continuation-stays-in-list', (state) => state.source === '- item\n  abc\n  ===\n' && state.headings === 0 && state.listItems === 1, await hybridState())
+  await setCaretAfterText('abc')
+  await page.keyboard.press(`${modKey}+3`)
+  await page.waitForTimeout(250)
+  await record('heading-shortcut-preserves-indented-list-setext', (state) => state.source === '- item\n  abc\n  ===\n' && state.headings === 0 && state.listItems === 1, await hybridState())
 
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))

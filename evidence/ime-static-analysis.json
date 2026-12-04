@@ -1,0 +1,12 @@
+{
+  "source": "Typora TypeMark main editor static behavioral inspection (macOS bundled app)",
+  "observations": {
+    "compositionstart": "marks the editor as IME-composing and prepares the current node; normal cursor refocus is suppressed while composing",
+    "composition-input": "composition input types are handled as in-place composition text rather than ordinary Markdown typing transformations; multi-line composition replacement is prevented",
+    "compositionend": "the focused block is queued for reparsing/brushing shortly after composition end and an undo snapshot is added",
+    "inference": "Markdown structure is not meant to be rebuilt during preedit; structural conversion and canonical reparse happen after the committed composition is visible"
+  },
+  "limitations": [
+    "Static bundle evidence only; proprietary implementation was not copied. Dynamic probes in ime-probes.json cover real Pinyin composition, commit caret, undo grouping, autopair interaction, and Chinese punctuation."
+  ]
+}
