@@ -1019,6 +1019,45 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(surface.probeState().canonical == undoBaseline,"ordinary-insert-undo-byte-exact")
         surface.redo()
         assertProbe(surface.probeState().canonical == inserted,"ordinary-insert-redo-byte-exact")
+        resetScenario("isolated-typing-coalescing")
+        let typingBaseline = surface.probeState().canonical
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        for character in ["a","b","c"] { surface.insertText(character,replacementRange:surface.selectedRange()) }
+        let typedABC = surface.probeState().canonical
+        surface.undo()
+        assertProbe(surface.probeState().canonical == typingBaseline,"typing-abc-single-undo-byte-exact")
+        surface.redo()
+        assertProbe(surface.probeState().canonical == typedABC,"typing-abc-single-redo-byte-exact")
+
+        resetScenario("isolated-typing-unicode-coalescing")
+        let unicodeBaseline = surface.probeState().canonical
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        surface.insertText("中",replacementRange:surface.selectedRange())
+        surface.insertText("😄",replacementRange:surface.selectedRange())
+        let typedUnicode = surface.probeState().canonical
+        surface.undo()
+        assertProbe(surface.probeState().canonical == unicodeBaseline,"typing-unicode-single-undo-byte-exact")
+        surface.redo()
+        assertProbe(surface.probeState().canonical == typedUnicode,"typing-unicode-single-redo-byte-exact")
+
+        resetScenario("isolated-typing-boundaries")
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        surface.insertText("x",replacementRange:surface.selectedRange())
+        surface.insertText(" ",replacementRange:surface.selectedRange())
+        surface.insertText("y",replacementRange:surface.selectedRange())
+        surface.undo()
+        assertProbe(surface.probeState().canonical.hasSuffix("x "),"typing-whitespace-breaks-unit")
+        surface.undo()
+        assertProbe(surface.probeState().canonical.hasSuffix("x"),"typing-whitespace-itself-separate-unit")
+
+        resetScenario("isolated-paste-not-coalesced")
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        surface.insertText("a",replacementRange:surface.selectedRange())
+        surface.probeSetPlainPasteboard("b")
+        surface.paste(nil)
+        surface.undo()
+        assertProbe(surface.probeState().canonical.hasSuffix("a"),"paste-single-character-not-coalesced")
+
         resetScenario("isolated-accessibility-hidden-contract")
         let accessibilityValue = (surface.accessibilityValue() as? String) ?? ""
         assertProbe(!accessibilityValue.contains("**") && !accessibilityValue.contains("(dest)") && !accessibilityValue.contains("`"),"accessibility-idle-hidden-nonleak")

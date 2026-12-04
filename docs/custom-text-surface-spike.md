@@ -209,7 +209,7 @@ Keyboard integration is narrow but real product-path wiring: Cmd-Z invokes `undo
 
 Automated evidence covers ordinary insert undo/redo, selection delete undo/redo, full visible strong deletion owning hidden delimiters undo/redo, cut/paste undo/redo, and IME commit undo/redo as a single `ime-commit` transaction. Cross-hidden rejected edits still create no undo entry. The probe synthesizes Cmd-Z/Cmd-Shift-Z key events and records `custom-undo-register`/`custom-undo-apply` inverse/redo byte ranges plus canonical state and caret positions.
 
-Known undo gaps: no typing coalescing, so every character is its own undo transaction; no persistent undo history; no selection restoration beyond caret-at-edit-boundary; menu validation/polish is minimal; complex IME replacement ranges remain rejected; accessibility integration is still absent.
+Known undo gaps: no persistent undo history; no selection restoration beyond caret-at-edit-boundary; menu validation/polish is minimal; complex IME replacement ranges remain rejected; accessibility integration is still absent.
 
 
 ## Phase 32 ranged accessibility contract
@@ -271,3 +271,10 @@ The isolated matrix currently asserts full strong/link/inline-code canonical cli
 Negative validation was performed by temporarily inverting the inline-code payload assertion; the probe wrote `ASSERT-FAIL inline-code-canonical-payload` and exited `1`. The inversion was reverted and the final probe passes.
 
 Remaining evidence gaps: older cumulative log sections remain for detailed geometry/input history and are not the authoritative regression matrix; a future cleanup may split them into per-scenario files.
+
+
+## Phase 35 typing undo coalescing contract
+
+Continuous composition-free forward adjacent single-character ordinary insertions coalesce into one pending typing inverse. Whitespace, newline, deletion, paste/cut, selection replacement, IME composition/commit, caret movement, undo/redo, and non-adjacent insertion break the unit. Paste, cut, delete, and IME commits are never merged. The pending inverse is flushed deterministically before any non-typing edit, composition start, undo/redo, or fixture reset; undo/redo still use native `UndoManager` plus Rust inverse transactions as the single source of truth.
+
+Isolated assertions cover `abc` and `中😄` each undoing/redoing as one byte-exact unit, whitespace forming boundary units, and single-character paste not coalescing with prior typing. Evidence: `evidence/custom-surface-isolated-probe.log`.

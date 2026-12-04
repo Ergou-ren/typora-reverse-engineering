@@ -134,28 +134,28 @@ undo-native-insert-state visual="# Title\n\nParagraph text.\nhello bold\n- item\
 undo-native-insert-event=custom-visual-damage utf8:31 before-end:39 after-end:35
 undo-native-insert-event=custom-applied-damage mode:narrow utf16:31-39
 undo-native-insert-event=custom-insert value="U"
-undo-native-insert-event=custom-undo-register action=edit inverse=87-88:""
 undo-native-insert-event=custom-edit 87-87 replacement="U" inverse=87-88:""
 undo-native-insert-event=custom-visual-damage utf8:73 before-end:73 after-end:74
 undo-native-insert-event=custom-applied-damage mode:narrow utf16:67-67
 native-undo-key source=Cmd-Z
 undo-native-insert-undo-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=67 active=67 direction=none transactions=16 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text" geometry=caretRect=97,100,2,16 selectionRects=none markedAt=67 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
-undo-native-insert-undo-event=custom-undo-apply action=edit inverse=87-88:"" redo=87-87:"U"
+undo-native-insert-undo-event=custom-undo-register action=typing-insertion inverse=87-88:""
+undo-native-insert-undo-event=custom-undo-apply action=typing-insertion inverse=87-88:"" redo=87-87:"U"
 undo-native-insert-undo-event=custom-visual-damage utf8:73 before-end:74 after-end:73
 undo-native-insert-undo-event=custom-applied-damage mode:narrow utf16:67-68
-undo-native-insert-undo-event=custom-undo-register action=edit inverse=87-87:"U"
+undo-native-insert-undo-event=custom-undo-register action=typing-insertion inverse=87-87:"U"
 native-undo-key source=Cmd-Shift-Z
 undo-native-insert-redo-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 textU" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 textU" anchor=68 active=68 direction=none transactions=17 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 textU" geometry=caretRect=105,100,2,16 selectionRects=none markedAt=68 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
-undo-native-insert-redo-event=custom-undo-apply action=edit inverse=87-87:"U" redo=87-88:""
+undo-native-insert-redo-event=custom-undo-apply action=typing-insertion inverse=87-87:"U" redo=87-88:""
 undo-native-insert-redo-event=custom-visual-damage utf8:73 before-end:73 after-end:74
 undo-native-insert-redo-event=custom-applied-damage mode:narrow utf16:67-67
-undo-native-insert-redo-event=custom-undo-register action=edit inverse=87-88:""
+undo-native-insert-redo-event=custom-undo-register action=typing-insertion inverse=87-88:""
 native-undo-key source=Cmd-Z
 undo-native-selection-delete-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 tex" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 tex" anchor=66 active=66 direction=none transactions=19 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 tex" geometry=caretRect=88,100,2,16 selectionRects=none markedAt=66 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
-undo-native-selection-delete-event=custom-undo-apply action=edit inverse=87-88:"" redo=87-87:"U"
+undo-native-selection-delete-event=custom-undo-apply action=typing-insertion inverse=87-88:"" redo=87-87:"U"
 undo-native-selection-delete-event=custom-visual-damage utf8:73 before-end:74 after-end:73
 undo-native-selection-delete-event=custom-applied-damage mode:narrow utf16:67-68
-undo-native-selection-delete-event=custom-undo-register action=edit inverse=87-87:"U"
+undo-native-selection-delete-event=custom-undo-register action=typing-insertion inverse=87-87:"U"
 undo-native-selection-delete-event=custom-undo-register action=edit inverse=86-86:"t"
 undo-native-selection-delete-event=custom-edit 86-87 replacement="" inverse=86-86:"t"
 undo-native-selection-delete-event=custom-visual-damage utf8:72 before-end:73 after-end:72
@@ -207,29 +207,29 @@ undo-native-cut-event=custom-visual-damage utf8:31 before-end:77 after-end:72
 undo-native-cut-event=custom-applied-damage mode:narrow utf16:31-71
 undo-native-cut-paste-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=67 active=67 direction=none transactions=28 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text" geometry=caretRect=97,100,2,16 selectionRects=none markedAt=67 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 undo-native-cut-paste-event=custom-paste flavor=canonical-markdown value="t"
-undo-native-cut-paste-event=custom-undo-register action=edit inverse=86-87:""
 undo-native-cut-paste-event=custom-edit 86-86 replacement="t" inverse=86-87:""
 undo-native-cut-paste-event=custom-visual-damage utf8:72 before-end:72 after-end:73
 undo-native-cut-paste-event=custom-applied-damage mode:narrow utf16:66-66
 native-undo-key source=Cmd-Z
 undo-native-cut-paste-undo-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 tex" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 tex" anchor=66 active=66 direction=none transactions=29 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 tex" geometry=caretRect=88,100,2,16 selectionRects=none markedAt=66 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
-undo-native-cut-paste-undo-event=custom-undo-apply action=edit inverse=86-87:"" redo=86-86:"t"
+undo-native-cut-paste-undo-event=custom-undo-register action=typing-insertion inverse=86-87:""
+undo-native-cut-paste-undo-event=custom-undo-apply action=typing-insertion inverse=86-87:"" redo=86-86:"t"
 undo-native-cut-paste-undo-event=custom-visual-damage utf8:72 before-end:73 after-end:72
 undo-native-cut-paste-undo-event=custom-applied-damage mode:narrow utf16:66-67
-undo-native-cut-paste-undo-event=custom-undo-register action=edit inverse=86-86:"t"
+undo-native-cut-paste-undo-event=custom-undo-register action=typing-insertion inverse=86-86:"t"
 native-undo-key source=Cmd-Shift-Z
 undo-native-cut-paste-redo-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=67 active=67 direction=none transactions=30 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text" geometry=caretRect=97,100,2,16 selectionRects=none markedAt=67 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
-undo-native-cut-paste-redo-event=custom-undo-apply action=edit inverse=86-86:"t" redo=86-87:""
+undo-native-cut-paste-redo-event=custom-undo-apply action=typing-insertion inverse=86-86:"t" redo=86-87:""
 undo-native-cut-paste-redo-event=custom-visual-damage utf8:72 before-end:72 after-end:73
 undo-native-cut-paste-redo-event=custom-applied-damage mode:narrow utf16:66-66
-undo-native-cut-paste-redo-event=custom-undo-register action=edit inverse=86-87:""
+undo-native-cut-paste-redo-event=custom-undo-register action=typing-insertion inverse=86-87:""
 native-undo-key source=Cmd-Z
 native-undo-key source=Cmd-Z
 undo-native-ime-commit-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text中" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text中" anchor=68 active=68 direction=none transactions=33 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text中" geometry=caretRect=109,100,2,16 selectionRects=none markedAt=68 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
-undo-native-ime-commit-event=custom-undo-apply action=edit inverse=86-87:"" redo=86-86:"t"
+undo-native-ime-commit-event=custom-undo-apply action=typing-insertion inverse=86-87:"" redo=86-86:"t"
 undo-native-ime-commit-event=custom-visual-damage utf8:72 before-end:73 after-end:72
 undo-native-ime-commit-event=custom-applied-damage mode:narrow utf16:66-67
-undo-native-ime-commit-event=custom-undo-register action=edit inverse=86-86:"t"
+undo-native-ime-commit-event=custom-undo-register action=typing-insertion inverse=86-86:"t"
 undo-native-ime-commit-event=custom-undo-apply action=edit inverse=86-86:"t" redo=86-87:""
 undo-native-ime-commit-event=custom-visual-damage utf8:72 before-end:72 after-end:73
 undo-native-ime-commit-event=custom-applied-damage mode:narrow utf16:66-66
@@ -302,15 +302,15 @@ insert-event=custom-applied-damage mode:narrow utf16:31-39
 insert-event=custom-visual-damage utf8:52 before-end:56 after-end:58
 insert-event=custom-applied-damage mode:narrow utf16:52-56
 insert-event=custom-insert value="X"
-insert-event=custom-undo-register action=edit inverse=66-67:""
 insert-event=custom-edit 66-66 replacement="X" inverse=66-67:""
 insert-event=custom-visual-damage utf8:54 before-end:54 after-end:55
 insert-event=custom-applied-damage mode:narrow utf16:54-54
 undo-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and `code`\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=54 active=54 direction=none transactions=42 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and `code`\n中文 😄 text" geometry=caretRect=92,84,2,16 selectionRects=none markedAt=54 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
-undo-event=custom-undo-apply action=edit inverse=66-67:"" redo=66-66:"X"
+undo-event=custom-undo-register action=typing-insertion inverse=66-67:""
+undo-event=custom-undo-apply action=typing-insertion inverse=66-67:"" redo=66-66:"X"
 undo-event=custom-visual-damage utf8:54 before-end:55 after-end:54
 undo-event=custom-applied-damage mode:narrow utf16:54-55
-undo-event=custom-undo-register action=edit inverse=66-66:"X"
+undo-event=custom-undo-register action=typing-insertion inverse=66-66:"X"
 inside-strong-state visual="# Title\n\nParagraph text.\nhello **bold**\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=34 active=34 direction=none transactions=42 marked="" accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\nlink and code\n中文 😄 text" geometry=caretRect=76,52,2,16 selectionRects=none markedAt=34 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 inside-strong-event=custom-visual-damage utf8:31 before-end:58 after-end:60
 inside-strong-event=custom-applied-damage mode:narrow utf16:31-58
@@ -333,12 +333,12 @@ cancel-post-input-event=custom-begin-marked 37-37 visual=35,0 range-class=docume
 cancel-post-input-event=custom-set-marked value="" replacement=35,1
 cancel-post-input-event=custom-cancel-marked 37-37
 cancel-post-input-event=custom-insert value="1"
-cancel-post-input-event=custom-undo-register action=edit inverse=37-38:""
 cancel-post-input-event=custom-edit 37-37 replacement="1" inverse=37-38:""
 cancel-post-input-event=custom-visual-damage utf8:37 before-end:37 after-end:38
 cancel-post-input-event=custom-applied-damage mode:narrow utf16:35-35
 unsupported-replacement-reject-state visual="# Title\n\nParagraph text.\nhello **b中1old**\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=36 active=36 direction=none transactions=44 marked="" accessibility="# Title\n\nParagraph text.\nhello **b中1old**\n- item\nlink and code\n中文 😄 text" geometry=caretRect=97,52,2,16 selectionRects=none markedAt=36 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 unsupported-replacement-reject-event=custom-set-marked value="x" replacement=36,0
+unsupported-replacement-reject-event=custom-undo-register action=typing-insertion inverse=37-38:""
 unsupported-replacement-reject-event=custom-begin-marked 38-38 visual=36,0 range-class=document-storage
 unsupported-replacement-reject-event=custom-insert value="中"
 unsupported-replacement-reject-event=custom-commit-range-class=unsupported-outside-composition range=0,1 accepted=false
@@ -450,12 +450,12 @@ paste-combining-event=custom-applied-damage mode:narrow utf16:58-58
 paste-combining-event=custom-undo-register action=edit inverse=76-80:""
 paste-combining-event=custom-applied-damage mode:no-content-change utf16:0-66
 paste-combining-event=custom-paste flavor=plain-text value="é"
-paste-combining-event=custom-undo-register action=edit inverse=88-91:""
 paste-combining-event=custom-edit 88-88 replacement="é" inverse=88-91:""
 paste-combining-event=custom-visual-damage utf8:74 before-end:74 after-end:77
 paste-combining-event=custom-applied-damage mode:narrow utf16:66-66
 combining-adjacent-marked-state visual="# Title\n\nParagraphext.\nhello bold\n- item\nlink and code\n中文 😄中 texté" canonical="# Title\n\nParagraphext.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄中 texté" anchor=68 active=68 direction=none transactions=9 marked="zh" accessibility="# Title\n\nParagraphext.\nhello bold\n- item\nlink and code\n中文 😄中 texté" geometry=caretRect=117,100,2,16 selectionRects=none markedAt=68 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
 combining-adjacent-marked-event=custom-set-marked value="z" replacement=68,0
+combining-adjacent-marked-event=custom-undo-register action=typing-insertion inverse=88-91:""
 combining-adjacent-marked-event=custom-begin-marked 91-91 visual=68,0 range-class=document-storage
 combining-adjacent-marked-event=custom-set-marked value="zh" replacement=68,1
 combining-adjacent-marked-event=custom-update-marked class=virtual-marked marked-length=2
@@ -538,6 +538,21 @@ isolated-undo-redo-byte-exact-baseline-reset ok=true canonicalMatches=true visua
 SCENARIO isolated-undo-redo-byte-exact
 ASSERT-PASS ordinary-insert-undo-byte-exact
 ASSERT-PASS ordinary-insert-redo-byte-exact
+isolated-typing-coalescing-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
+SCENARIO isolated-typing-coalescing
+ASSERT-PASS typing-abc-single-undo-byte-exact
+ASSERT-PASS typing-abc-single-redo-byte-exact
+isolated-typing-unicode-coalescing-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
+SCENARIO isolated-typing-unicode-coalescing
+ASSERT-PASS typing-unicode-single-undo-byte-exact
+ASSERT-PASS typing-unicode-single-redo-byte-exact
+isolated-typing-boundaries-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
+SCENARIO isolated-typing-boundaries
+ASSERT-PASS typing-whitespace-breaks-unit
+ASSERT-PASS typing-whitespace-itself-separate-unit
+isolated-paste-not-coalesced-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
+SCENARIO isolated-paste-not-coalesced
+ASSERT-PASS paste-single-character-not-coalesced
 isolated-accessibility-hidden-contract-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
 SCENARIO isolated-accessibility-hidden-contract
 ASSERT-PASS accessibility-idle-hidden-nonleak
