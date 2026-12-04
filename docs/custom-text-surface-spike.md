@@ -278,3 +278,8 @@ Remaining evidence gaps: older cumulative log sections remain for detailed geome
 Continuous composition-free forward adjacent single-character ordinary insertions coalesce into one pending typing inverse. Whitespace, newline, deletion, paste/cut, selection replacement, IME composition/commit, caret movement, undo/redo, and non-adjacent insertion break the unit. Paste, cut, delete, and IME commits are never merged. The pending inverse is flushed deterministically before any non-typing edit, composition start, undo/redo, or fixture reset; undo/redo still use native `UndoManager` plus Rust inverse transactions as the single source of truth.
 
 Isolated assertions cover `abc` and `中😄` each undoing/redoing as one byte-exact unit, whitespace forming boundary units, and single-character paste not coalescing with prior typing. Evidence: `evidence/custom-surface-isolated-probe.log`.
+
+
+## Phase 36 accessibility settability and external evidence
+
+`selectedText` and `selectedTextRange` are advertised writable through AppKit-style settability methods; insertion/line attributes remain read-only. Accessibility replacement posts `valueChanged` only after the canonical edit succeeds. System Events external attempt is recorded in `evidence/custom-surface-external-accessibility-attempt.log`: the process was visible, but `text area 1` was not exposed in the process AX hierarchy, so external attribute validation remains blocked/unproven; no VoiceOver certification is claimed.

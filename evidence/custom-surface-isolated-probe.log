@@ -556,6 +556,8 @@ ASSERT-PASS paste-single-character-not-coalesced
 isolated-accessibility-hidden-contract-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
 SCENARIO isolated-accessibility-hidden-contract
 ASSERT-PASS accessibility-idle-hidden-nonleak
+ASSERT-PASS accessibility-settability-advertised
+ASSERT-PASS accessibility-cross-hidden-reject-no-mutation
 isolated-ime-range-classification-baseline-reset ok=true canonicalMatches=true visualHasIdleHidden=true
 SCENARIO isolated-ime-range-classification
 ASSERT-PASS ime-virtual-update-marked-state

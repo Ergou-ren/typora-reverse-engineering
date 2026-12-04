@@ -1061,6 +1061,16 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         resetScenario("isolated-accessibility-hidden-contract")
         let accessibilityValue = (surface.accessibilityValue() as? String) ?? ""
         assertProbe(!accessibilityValue.contains("**") && !accessibilityValue.contains("(dest)") && !accessibilityValue.contains("`"),"accessibility-idle-hidden-nonleak")
+        assertProbe(surface.probeSettabilityEvidence() == "selectedTextSettable=true selectedTextRangeSettable=true","accessibility-settability-advertised")
+        if let boldRange = surface.probeState().visual.range(of:"bold") {
+            let visual = surface.probeState().visual
+            let start = visual.utf16.distance(from:visual.utf16.startIndex,to:boldRange.lowerBound)
+            surface.probeSetCaret(0)
+            surface.probeSetAccessibilitySelection(start:max(0,start-1),length:3)
+            let rejectedBaseline = surface.probeState().canonical
+            surface.probeAccessibilityReplaceSelection("X")
+            assertProbe(surface.probeState().canonical == rejectedBaseline,"accessibility-cross-hidden-reject-no-mutation")
+        }
         resetScenario("isolated-ime-range-classification")
         surface.probeSetCaret(surface.probeVisualUTF16Length())
         surface.setMarkedText("n",selectedRange:surface.selectedRange(),replacementRange:NSRange(location:NSNotFound,length:0))

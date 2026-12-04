@@ -229,7 +229,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         }
     }
 
-    private func editVisualRange(_ range: NSRange, replacement: String) {
+    @discardableResult private func editVisualRange(_ range: NSRange, replacement: String) -> Bool {
         do {
             let canonical = try canonicalRange(forVisualRange: range)
             let inverse = try core.applyEdit(start: canonical.start,end: canonical.end,replacement: replacement)
@@ -238,7 +238,8 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
             let caret = canonical.start + replacement.utf8.count
             render(caretUTF8: caret)
             syncSelectionToCaret(caret)
-        } catch { probeEvents.append("custom-edit-rejected:\(error)") }
+        } catch { probeEvents.append("custom-edit-rejected:\(error)"); return false }
+        return true
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -511,6 +512,8 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         return (storage.string as NSString).substring(with:range)
     }
     override func accessibilitySelectedTextRange() -> NSRange { selectedVisualRange() }
+    func accessibilityIsSelectedTextSettable() -> Bool { true }
+    func accessibilityIsSelectedTextRangeSettable() -> Bool { true }
     override func accessibilityInsertionPointLineNumber() -> Int { lineNumber(forUTF16Index:activeUTF16) }
     override func accessibilityLine(for index: Int) -> Int { lineNumber(forUTF16Index:index) }
     override func accessibilityRange(forLine line: Int) -> NSRange {
@@ -541,10 +544,11 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         NSAccessibility.post(element:self,notification:.selectedTextChanged)
     }
     func accessibilitySetSelectedText(_ string: String) {
-        editVisualRange(selectedVisualRange(),replacement:string)
+        guard editVisualRange(selectedVisualRange(),replacement:string) else { return }
         probeEvents.append("custom-accessibility-notification valueChanged")
         NSAccessibility.post(element:self,notification:.valueChanged)
     }
+    func probeSettabilityEvidence()->String{"selectedTextSettable=\(accessibilityIsSelectedTextSettable()) selectedTextRangeSettable=\(accessibilityIsSelectedTextRangeSettable())"}
     private func visualLineRanges() -> [NSRange] {
         let text = storage.string as NSString
         var ranges: [NSRange] = []
