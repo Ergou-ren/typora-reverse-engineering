@@ -34,6 +34,8 @@ Key artifacts:
 - [Inline delimiter deletion behavior rules](docs/delimiter-deletion-rules.md)
 - [Milkdown schema migration investigation](docs/milkdown-schema-migration-investigation.md)
 - [Token editor transaction matrix](docs/token-transaction-matrix.md)
+- [Workbench UI design specification](docs/workbench-ui-design.md)
+- [Workbench shell HTML prototype](design/workbench-shell.html)
 - [Runnable P0 prototype](prototype/)
 - [Controlled Markdown fixtures](fixtures/)
 - [macOS controlled experiment harness](experiments/)
