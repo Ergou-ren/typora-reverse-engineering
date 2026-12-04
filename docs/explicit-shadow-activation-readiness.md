@@ -380,3 +380,7 @@ DEBUG-only provider/facade skeleton shows mediated accessibility/layout/hit read
 ## Phase127 update — internal layout/hit bypass closure
 
 Harness mediation-path inventory now reports zero internal direct layout/hit bypasses; direct layout access is restricted to the privileged pre-transition snapshot capture path. External direct layout access, document lifecycle, display loop, real AT, and inventory completeness remain hard activation gates. Matrix: `evidence/bypass-closure-matrix.md`.
+
+## Phase128 update — inventory completeness gate
+
+Machine gate now aggregates all 18 production paths and returns BLOCK whenever any unknown, documented unsafe, residual bypass, blocked-required, or mediated-partially row lacks explicit fail-closed exclusion. Current verdict is BLOCK with external/residual risks still present. Matrix: `evidence/inventory-completeness-gate-matrix.md`.

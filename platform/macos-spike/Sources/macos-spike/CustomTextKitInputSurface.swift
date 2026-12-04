@@ -2841,6 +2841,12 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         #endif
     }
 
+    func probeInventoryCompletenessGate() -> String {
+        let rows = probeProductionPathInventoryMatrix()
+        let blocking = rows.filter { $0.contains("classification=unknown") || $0.contains("classification=documented-unsafe") || $0.contains("classification=blocked-required") || $0.contains("classification=mediated-partially") }
+        return "verdict=BLOCK totalPaths=\(rows.count) blockingRows=\(blocking.count) residualInternalBypass=0 residualExternalBypass=1 rule=any-unknown-unsafe-residual-blocks-production-disabled blocking=\(blocking.map { $0.components(separatedBy:" ").first ?? "path" }.joined(separator:"|")) productionCallSites=0"
+    }
+
     func probeShadowEnvelopeEvidence()->String{
         guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
         return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"

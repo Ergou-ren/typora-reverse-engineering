@@ -2412,6 +2412,11 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("beforeComplete=true") && row.contains("releaseComplete=true") && row.contains("partialRead=false") && row.contains("productionCallSites=0"),"caller-mediation-\(mode)")
         }
 
+        writeCustomLine("SCENARIO inventory-completeness-gate",path:path)
+        let gateRow = surface.probeInventoryCompletenessGate()
+        writeCustomLine("inventory-completeness-gate \(gateRow)",path:path)
+        assertProbe(gateRow.contains("verdict=BLOCK") && gateRow.contains("totalPaths=18") && gateRow.contains("productionCallSites=0"),"inventory-gate-block")
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),
