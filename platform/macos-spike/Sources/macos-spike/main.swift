@@ -190,6 +190,15 @@ func runLookupOnlyHelper() -> Int32 {
     return found ? 0 : 4
 }
 
+#if DEBUG
+if CommandLine.arguments.contains("--single-value-orchestrated") {
+    let orchestrationApplication = NSApplication.shared
+    orchestrationApplication.setActivationPolicy(.accessory)
+    orchestrationApplication.finishLaunching()
+    exit(runSingleValueOrchestrationEntrypoint(args:Array(CommandLine.arguments.dropFirst())))
+}
+#endif
+
 if CommandLine.arguments.contains("--accessibility-helper-positive") {
     exit(runPositiveHelperLocked())
 }

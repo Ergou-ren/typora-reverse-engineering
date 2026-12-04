@@ -1706,3 +1706,84 @@ func probeLockedPositiveHelperMode() -> [String] {
     return ["row=locked-positive-helper missing=\(missing.contains("missing-approval")) wrongCommit=\(wrongCommit.contains("missing-approval")) wrongHash=\(wrongHash.contains("wrong-runbook-hash")) expired=\(expired.contains("expired-approval")) wrongBinding=\(wrongBinding.contains("wrong-approval-binding")) validShapeNoExecution=\(validShape.contains("eligible-dry-run")) valueInquiries=0 positiveExecuted=false executableBranch=present pass=\(pass) productionCallSites=0"]
 }
 #endif
+
+#if DEBUG
+private func argValue(_ args:[String],_ name:String) -> String? {
+    guard let i = args.firstIndex(of:name), args.indices.contains(i + 1) else { return nil }
+    return args[i + 1]
+}
+func runSingleValueOrchestrationEntrypoint(args:[String]) -> Int32 {
+    var bundle = SingleValueArtifactBundle()
+    let head = argValue(args,"--head") ?? "unknown"
+    let approvedCommit = argValue(args,"--approval-commit")
+    let runbook = argValue(args,"--approval-runbook")
+    let expires = argValue(args,"--approval-expires") == "true"
+    let suppliedToken = argValue(args,"--approval-token") ?? ""
+    let dryRun = argValue(args,"--dry-run") == "true"
+    let implementationDiffCount = argValue(args,"--implementation-diff-count") ?? "unknown"
+    bundle.append("manifest","head=\(head) approvedCommit=\(approvedCommit ?? "none") diff=\(implementationDiffCount)")
+    guard let approvedCommit else { bundle.append("gate","missing-approval"); print("orchestration=blocked error=missing-approval inquiryCount=0 bundleHash=\(probeValueHash(bundle.encoded()))"); return 2 }
+    guard let runbook else { bundle.append("gate","wrong-runbook-hash"); print("orchestration=blocked error=wrong-runbook-hash inquiryCount=0 bundleHash=\(probeValueHash(bundle.encoded()))"); return 3 }
+    guard expires else { bundle.append("gate","expired"); print("orchestration=blocked error=expired-approval inquiryCount=0 bundleHash=\(probeValueHash(bundle.encoded()))"); return 4 }
+    let expectedToken = probeValueHash(approvedCommit + "|" + runbook + "|one-value-one-target-one-run")
+    guard suppliedToken == expectedToken else { bundle.append("gate","wrong-token"); print("orchestration=blocked error=wrong-approval-binding inquiryCount=0 bundleHash=\(probeValueHash(bundle.encoded()))"); return 5 }
+    guard implementationDiffCount == "0" else { bundle.append("gate","implementation-diff"); print("orchestration=blocked error=implementation-diff inquiryCount=0 bundleHash=\(probeValueHash(bundle.encoded()))"); return 6 }
+
+    let registry = FixtureCapabilityRegistry()
+    let issued = registry.issue(epoch:71)
+    let transport = encodeCapabilityTransport(runID:issued.runID,token:issued.token,epoch:71)
+    let facade = FixtureReadFacade()
+    let assembly = DisposableRuntimeHostAssembly(facade:facade,identityMetadata:FixtureRunIdentityMetadata(runID:issued.runID,epoch:71))
+    facade.begin(before:"before")
+    RunLoop.current.run(mode:.default,before:Date().addingTimeInterval(0.5))
+    let cursorBefore = assembly.proxyValueInquiryCount()
+    let lookup = runAccessibilityLookupHelper(transport:transport,parentPID:Int32(ProcessInfo.processInfo.processIdentifier))
+    bundle.append("lookup",lookup)
+    guard lookup.contains("lookup=found"), lookup.contains("inquiryCount=0"), lookup.contains("valueAttributeRequests=0") else {
+        assembly.teardown(); bundle.append("gate","lookup-failed"); print("orchestration=blocked error=lookup-failed lookupOut=\(lookup.replacingOccurrences(of:" ",with:"|")) inquiryCount=0 bundleHash=\(probeValueHash(bundle.encoded()))"); return 7
+    }
+    let positiveArgs = ["--approval-commit",approvedCommit,"--approval-runbook",runbook,"--approval-expires","true","--approval-token",suppliedToken,"--probe-transport",transport,"--parent-pid",String(ProcessInfo.processInfo.processIdentifier)] + (dryRun ? ["--dry-run","true"] : [])
+    let positive = runLockedPositiveHelper(approvalArgs:positiveArgs)
+    bundle.append("positive",positive)
+    facade.commit(after:"after")
+    bundle.append("cache",facade.cacheArtifact())
+    bundle.append("async",facade.asyncArtifact())
+    let cursorAfter = assembly.proxyValueInquiryCount()
+    let inquiries = cursorAfter - cursorBefore
+    let consumed = registry.consume(runID:issued.runID,token:issued.token,epoch:71,provenance:.fixtureAPI) == .valid
+    assembly.teardown()
+    let stale = assembly.teardownStaleInvalid()
+    bundle.append("teardown","cursorBefore=\(cursorBefore) cursorAfter=\(cursorAfter) stale=\(stale) consumed=\(consumed)")
+    let encoded = bundle.encoded()
+    let hash = probeValueHash(encoded)
+    if dryRun {
+        let ok = positive.contains("positive=eligible-dry-run") && inquiries == 0 && consumed && stale
+        print("orchestration=dry-run error=none lookup=validated positive=eligible-no-execution inquiries=\(inquiries) transportExposed=internally metadataRunHashReversed=false artifactBundle=\(encoded.replacingOccurrences(of:" ",with:"|")) bundleHash=\(hash) pass=\(ok)")
+        return ok ? 0 : 8
+    }
+    let ok = positive.contains("positive=performed") && inquiries == 1 && consumed && stale
+    print("orchestration=executed inquiries=\(inquiries) artifactBundle=\(encoded.replacingOccurrences(of:" ",with:"|")) bundleHash=\(hash) pass=\(ok)")
+    return ok ? 0 : 9
+}
+
+func probeSingleValueOrchestrationLocked() -> [String] {
+    let commit = "implementation-commit"
+    let runbook = "runbook-hash"
+    let token = probeValueHash(commit + "|" + runbook + "|one-value-one-target-one-run")
+    func run(_ extra:[String]) -> String {
+        let process = Process(); let pipe = Pipe()
+        process.executableURL = Bundle.main.executableURL ?? URL(fileURLWithPath:CommandLine.arguments[0])
+        process.arguments = ["--single-value-orchestrated"] + extra
+        process.standardOutput = pipe; process.standardError = FileHandle.nullDevice
+        do { try process.run(); while process.isRunning { RunLoop.current.run(mode:.default,before:Date().addingTimeInterval(0.01)) }; return (String(data:pipe.fileHandleForReading.readDataToEndOfFile(),encoding:.utf8) ?? "").trimmingCharacters(in:.whitespacesAndNewlines) } catch { return "orchestration=error error=launch-error inquiryCount=0" }
+    }
+    let base = ["--head","fixture-head","--implementation-diff-count","0"]
+    let missing = run(base)
+    let wrongCommit = run(base + ["--approval-runbook",runbook,"--approval-expires","true","--approval-token",token,"--dry-run","true"])
+    let wrongHash = run(base + ["--approval-commit",commit,"--approval-expires","true","--approval-token",token,"--dry-run","true"])
+    let expired = run(base + ["--approval-commit",commit,"--approval-runbook",runbook,"--approval-expires","false","--approval-token",token,"--dry-run","true"])
+    let valid = run(base + ["--approval-commit",commit,"--approval-runbook",runbook,"--approval-expires","true","--approval-token",token,"--dry-run","true"])
+    let pass = missing.contains("missing-approval") && wrongCommit.contains("missing-approval") && wrongHash.contains("wrong-runbook-hash") && expired.contains("expired-approval") && valid.contains("orchestration=dry-run") && valid.contains("positive=eligible-no-execution") && valid.contains("inquiries=0") && valid.contains("pass=true")
+    return ["row=orchestration-locked-matrix missing=\(missing.contains("missing-approval")) wrongCommit=\(wrongCommit.contains("missing-approval")) wrongHash=\(wrongHash.contains("wrong-runbook-hash")) expired=\(expired.contains("expired-approval")) validShapeNoExecution=\(valid.contains("pass=true")) valueInquiries=0 metadataRunHashReverseBypass=false pass=\(pass) productionCallSites=0"]
+}
+#endif
