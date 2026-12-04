@@ -696,3 +696,7 @@ Re-audit verdict: no-go for execution and no actual approval request yet. Audit:
 ## Phase205 update — approval-aware harness dry-run
 
 Approval-aware single-value harness skeleton and immutable artifact bundle/hash chaining now exist. Matrix: `evidence/approval-aware-single-value-harness-matrix.md`. Dry-run validates approval failures and cache/async wiring with zero positive inquiries. Positive inquiry remains no-go pending explicit reviewer approval; conditional GO remains suspended.
+
+## Phase206 update — approval package only
+
+Reviewer approval package generated at `evidence/approval-request.md`. No positive helper mode or inquiry exists; reviewer decision is pending. Conditional GO remains suspended.
