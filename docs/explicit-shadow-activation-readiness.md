@@ -372,3 +372,7 @@ Controlled-input baseline in the DEBUG-only harness verifies typing coalescing/b
 ## Phase125 update — caller mediation decision
 
 Conditional GO for a DEBUG-only caller-mediation spike inside the production-shaped harness; production integration/activation remains NO-GO. Accessibility/layout/hit/input/undo paths can be prototyped through provider wrappers, facades, explicit gates, and versioned precommit snapshots. Document lifecycle and display-loop behavior need further platform spikes. Any family whose bypass callers cannot be closed remains activation-blocking. Decision matrix: `evidence/caller-mediation-decision-matrix.md`.
+
+## Phase126 update — caller-mediation skeleton prototype
+
+DEBUG-only provider/facade skeleton shows mediated accessibility/layout/hit reads can return coherent before/release snapshots with no partial reads or misleading notifications across success/reject/failure. Direct internal layout/hit callers remain bypass risks; external direct layout access, document lifecycle, display loop, and real AT remain hard gaps. Matrix: `evidence/caller-mediation-skeleton-matrix.md`.

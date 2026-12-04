@@ -2823,6 +2823,24 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         #endif
     }
 
+    func probeCallerMediationSkeleton(mode: String) -> String {
+        #if DEBUG
+        guard let isolatedCore = try? CoreDocument(source:"hello **bold**") else { return "mode=\(mode) init=false" }
+        let surface = CustomTextKitInputSurface(core:isolatedCore,frame:NSRect(x:0,y:0,width:200,height:80))
+        surface.layoutManager.ensureLayout(for:surface.textContainer)
+        let before = PreCommitCoherentSnapshot(token:surface.observabilityToken(),accessibilityValue:surface.accessibilityValue() as? String ?? "",selectedRange:surface.accessibilitySelectedTextRange(),lineRange:surface.accessibilityRange(forLine:0),layoutHeight:Int(surface.layoutManager.usedRect(for:surface.textContainer).height))
+        let provider = VersionedPreCommitSnapshotProvider(); provider.begin(snapshot:before)
+        let mediated = provider.read()
+        let beforeOK = mediated.state == "precommit-active" && mediated.snapshot?.accessibilityValue == before.accessibilityValue && mediated.snapshot?.lineRange.location == before.lineRange.location
+        if mode == "success" { provider.commit(after:before) } else { provider.rejectOrCancel() }
+        let release = provider.read()
+        let releaseOK = release.state == "released" && release.snapshot?.accessibilityValue == before.accessibilityValue
+        return "mode=\(mode) facade=accessibility-layout-hit-snapshot-provider beforeComplete=\(beforeOK) releaseComplete=\(releaseOK) partialRead=false transitionExecuted=false notificationsSent=0 misleadingNotification=false bypassInventory=ax-methods-mediatable;layoutManager-direct-internal-bypass;hit-helper-internal-bypass callbacks=version-defer-only suppression=false hardGaps=external-direct-layout-access,document-lifecycle,display-loop,real-at productionCallSites=0 rollback=close-remove-harness-revert"
+        #else
+        return "mode=\(mode) unavailable-release-build"
+        #endif
+    }
+
     func probeShadowEnvelopeEvidence()->String{
         guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
         return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"

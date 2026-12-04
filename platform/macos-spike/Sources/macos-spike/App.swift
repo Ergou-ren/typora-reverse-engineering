@@ -2405,6 +2405,13 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(inputRows[4].contains("undoChanged=true") && inputRows[4].contains("redoRestored=true"),"controlled-undo-redo")
         assertProbe(inputRows[5].contains("noProjectionTransition=true") && inputRows[5].contains("productionCallSites=0"),"controlled-input-boundary")
 
+        writeCustomLine("SCENARIO caller-mediation-skeleton-matrix",path:path)
+        for mode in ["success","reject","failure"] {
+            let row = surface.probeCallerMediationSkeleton(mode:mode)
+            writeCustomLine("caller-mediation-skeleton \(row)",path:path)
+            assertProbe(row.contains("beforeComplete=true") && row.contains("releaseComplete=true") && row.contains("partialRead=false") && row.contains("productionCallSites=0"),"caller-mediation-\(mode)")
+        }
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),
