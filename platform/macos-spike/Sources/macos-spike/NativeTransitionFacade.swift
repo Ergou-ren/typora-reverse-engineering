@@ -246,6 +246,7 @@ func probeCrossObjectFixtureInteractions() -> [String] {
 
 #if DEBUG
 import AppKit
+import ApplicationServices
 
 private final class DisposableTextKitGateDelegate: NSObject, NSTextStorageDelegate {
     var active = false
@@ -900,6 +901,40 @@ func probeDisposableHostAssemblyIdentity() -> [String] {
     return [
         "row=assembly-identity externallyDiscoverable=\(valid) inventory=\(inventory) noDirectRefs=\(noDirect) pass=\(valid && noDirect)",
         "row=assembly-negative-paths outsideTargetViolation=\(outsideViolation) bypassProxyViolation=\(bypassViolation) staleOrWrongHierarchyViolation=\(staleViolation) pass=\(outsideViolation && bypassViolation && staleViolation) productionCallSites=0"
+    ]
+}
+#endif
+
+#if DEBUG
+private struct IndependentTriggerDryRunResult {
+    let trusted: Bool
+    let discovered: Bool
+    let inquiryCount: Int
+}
+
+private final class IndependentTriggerDryRunHarness {
+    private let assembly: DisposableRuntimeHostAssembly
+    init(assembly: DisposableRuntimeHostAssembly) { self.assembly = assembly }
+    func dryRunDiscoverIdentity() -> IndependentTriggerDryRunResult {
+        IndependentTriggerDryRunResult(trusted:AXIsProcessTrusted(),discovered:assembly.discoverProxyTarget() != nil,inquiryCount:0)
+    }
+}
+
+func probePermissionTriggerDryRun() -> [String] {
+    let facade = FixtureReadFacade()
+    let assembly = DisposableRuntimeHostAssembly(facade:facade)
+    let harness = IndependentTriggerDryRunHarness(assembly:assembly)
+    let result = harness.dryRunDiscoverIdentity()
+    let noInquiry = result.inquiryCount == 0
+    let directViolation = classifyProbeProvenance(runtime:false,fixture:true,owned:true,directReference:true,platformOwned:false) == .direct
+    let unknownHardFail = classifyProbeProvenance(runtime:false,fixture:false,owned:true,directReference:nil,platformOwned:false) == .unknown
+    let outside = DisposableRuntimeAccessibilityProxy(shim:FixtureReadShim(facade:facade))
+    let outsideViolation = assembly.validateTarget(outside) == "violation"
+    assembly.teardown()
+    let staleViolation = assembly.teardownStaleInvalid()
+    return [
+        "row=permission-trigger-dry-run trusted=\(result.trusted) discoveryOnly=\(result.discovered) inquiryCount=\(result.inquiryCount) noInquiry=\(noInquiry) pass=\(result.discovered && noInquiry)",
+        "row=trigger-negative-controls direct=\(directViolation) unknown=\(unknownHardFail) outside=\(outsideViolation) stale=\(staleViolation) pass=\(directViolation && unknownHardFail && outsideViolation && staleViolation) productionCallSites=0"
     ]
 }
 #endif

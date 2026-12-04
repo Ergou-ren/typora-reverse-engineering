@@ -592,3 +592,7 @@ Independent runtime-facing trigger and negative-control requirements are frozen 
 ## Phase180 update — disposable host assembly identity harness
 
 A disposable host window/view hierarchy assembly now supports controlled external-style discovery of the proxy target without executing a real runtime inquiry. Matrix: `evidence/disposable-host-assembly-matrix.md`. Negative paths cover outside-host targets, bypass proxy/direct reads, stale teardown, and wrong hierarchy. Independent runtime trigger and routing proof remain missing; conditional GO remains suspended.
+
+## Phase181 update — permission/trust and trigger dry run
+
+Permission/trust capture and a non-inquiry independent-trigger dry-run harness now exist. Matrix: `evidence/permission-trigger-dry-run-matrix.md`. The harness captures `AXIsProcessTrusted()` and performs discovery/identity only with inquiryCount zero; direct/unknown/outside/stale controls fail closed. No runtime inquiry loop was executed; conditional GO remains suspended.
