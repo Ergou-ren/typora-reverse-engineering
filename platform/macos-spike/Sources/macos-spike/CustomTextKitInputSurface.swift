@@ -75,6 +75,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     private var pendingPasteInputProvenance = "unknown-real-input"
     private var activeStructuralIntentFFILease: UnsafeMutableRawPointer?
     private var activeStructuralIntentFFIRange: (start: Int, end: Int)?
+    private var structuralAccessibilityAction: NSAccessibilityCustomAction?
     private(set) var probeEvents: [String] = []
     var probeLog: ((String) -> Void)?
     var probeOpenPanelPath: String?
@@ -1261,6 +1262,35 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
 
     private func performKeyboardStructuralIntentEntry() -> String {
         acquireStructuralIntentLeaseFromCurrentSelection(entry:1,provenance:2,label:"keyboard-one-shot")
+    }
+
+    override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
+        guard let action = structuralAccessibilityAction else { return super.accessibilityCustomActions() }
+        return [action]
+    }
+
+    private func ensureStructuralAccessibilityAction() -> NSAccessibilityCustomAction {
+        if let action = structuralAccessibilityAction { return action }
+        let action = NSAccessibilityCustomAction(name:"Structural Edit Intent") { [weak self] in
+            guard let self else { return false }
+            let result = self.acquireStructuralIntentLeaseFromCurrentSelection(entry:2,provenance:3,label:"accessibility-action")
+            self.probeEvents.append("custom-structural-accessibility-action-invoked result=\(result)")
+            return result.hasPrefix("acquired")
+        }
+        structuralAccessibilityAction = action
+        return action
+    }
+
+    func probeStructuralAccessibilityActionEvidence() -> String {
+        let action = ensureStructuralAccessibilityAction()
+        let exposed = accessibilityCustomActions()?.contains(where: { $0.name == action.name }) == true
+        return "actionName=\(action.name) exposed=\(exposed) api=NSAccessibilityCustomAction invocation=perform-action-object evidenceClass=real-action-object-not-user-gesture"
+    }
+
+    func probePerformStructuralAccessibilityAction() -> String {
+        let action = ensureStructuralAccessibilityAction()
+        let result = action.handler?() ?? false
+        return "handlerInvoke=\(result) \(probeStructuralEntryLeasePresence()) invocationEvidence=action-handler-direct-not-accessibility-user-path"
     }
 
     func probeAccessibilityStructuralIntentEntry() -> String {

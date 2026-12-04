@@ -236,3 +236,7 @@ Machine evidence covers collapsed/unknown arm rejection, selection movement mism
 ## Phase93 update — entry acquisition shadow wiring
 
 Probe entry wiring now covers keyboard command-option-S and an accessibility-entry method. Both acquire real opaque FFI intent leases and consume them through the structural planner exactly once; repeat consume returns `-111`. Collapsed selections and ordinary mouse/keyboard movement/paste/IME input do not acquire leases. Accessibility evidence is harness-entry only, not a real OS accessibility user gesture; real accessibility automation remains an evidence gap. Production editing is unchanged.
+
+## Phase94 update — accessibility real action gate
+
+`NSAccessibilityCustomAction` exposure is feasible and its handler can acquire/consume a real FFI lease, but direct handler invocation is not assistive-technology invocation evidence. No public API was found to synthesize the user/AT action in automation, so real accessibility user-path verification remains a hard evidence blocker; manual or AT-driven verification is required before activation.

@@ -2052,6 +2052,17 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(leaseRows[6].contains("invalidate=-112"),"intent-lease-redo-invalidation")
         assertProbe(leaseRows[7].contains("legacy=") && leaseRows[7].contains("detailed=") && leaseRows[7].contains("snapshotRelation=independent-no-double-ownership"),"intent-lease-legacy-compat")
 
+        writeCustomLine("SCENARIO accessibility-real-action-gate",path:path)
+        assertProbe(surface.probeReset(source:"> **a\n> b**"),"ax-action-reset")
+        surface.probeSetCaret(4)
+        surface.probeSetSelection(anchor:4,active:9,backward:false)
+        let axRealEvidence = surface.probeStructuralAccessibilityActionEvidence()
+        let axRealInvoke = surface.probePerformStructuralAccessibilityAction()
+        let axRealConsume = surface.probeConsumeEntryStructuralIntentLease()
+        writeCustomLine("ax-real-gate \(axRealEvidence) invoke={\(axRealInvoke)} consume=\(axRealConsume) hardGap=no-public-api-to-synthesize-assistive-user-invocation",path:path)
+        assertProbe(axRealEvidence.contains("exposed=true") && axRealInvoke.contains("handlerInvoke=true") && axRealConsume == "consume=1","ax-action-object-handler")
+        assertProbe(surface.probeAccessibilityEvidence().contains("role="),"ax-existing-behavior-intact")
+
         writeCustomLine("SCENARIO input-integration-audit-matrix",path:path)
         let integrationRows = surface.probeInputIntegrationAudit()
         for row in integrationRows { writeCustomLine("input-integration \(row)",path:path) }
