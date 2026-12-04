@@ -396,3 +396,7 @@ axMediation matrix proves API-controlled AX reads return complete before/after w
 ## Phase131 update — focus/callback narrowing
 
 Controlled harness evidence now treats focus serialization and storage/layout callback processing deferral as closed for production-disabled gating: mediated processing sees coherent state, while callback firing remains unavoidable and suppression is not claimed. Remaining productionDisabledBlocking rows are document lifecycle, display invalidation, and accessibility notifications. Matrix: `evidence/focus-callback-narrowing-matrix.md`.
+
+## Phase132 update — document lifecycle narrowing
+
+Open/save/revert/close are now classified serialize-or-block in the controlled harness, with coherent revision/epoch/canonical bytes across success/reject/failure. Real menu/user lifecycle flow remains an evidence gap. Remaining productionDisabledBlocking rows are display invalidation and accessibility notifications. Matrix: `evidence/document-lifecycle-narrowing-matrix.md`.

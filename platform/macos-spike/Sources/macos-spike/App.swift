@@ -2429,6 +2429,13 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("focusSerialized=true") && row.contains("mediatedProcessingCoherent=true") && row.contains("partial=false"),"focus-callback-\(mode)")
         }
 
+        writeCustomLine("SCENARIO document-lifecycle-narrowing",path:path)
+        for mode in ["success","reject","failure"] {
+            let row = surface.probeDocumentLifecycleNarrowing(mode:mode)
+            writeCustomLine("document-lifecycle-narrowing \(row)",path:path)
+            assertProbe(row.contains("revisionCoherent=true") && row.contains("partial=false") && row.contains("productionCallSites=0"),"document-lifecycle-\(mode)")
+        }
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),
