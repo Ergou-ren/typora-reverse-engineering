@@ -2587,6 +2587,50 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         #endif
     }
 
+    func probePostCommitValidationMatrix(row: String, mode: String) -> String {
+        #if DEBUG
+        let source: String
+        let visualTarget: String
+        if row == "crlf" { source = "hello **bold**\r\nnext"; visualTarget = "hello bold!\r\nnext" }
+        else if row == "unicode" { source = "你好 **bold** 😀"; visualTarget = "你好 bold! 😀" }
+        else { source = "hello **bold**"; visualTarget = "hello bold!" }
+        guard let isolatedCore = try? CoreDocument(source:source) else { return "row=\(row) mode=\(mode) isolatedInit=false" }
+        let isolated = CustomTextKitInputSurface(core:isolatedCore,frame:NSRect(x:0,y:0,width:200,height:80))
+        isolated.probeEvents.removeAll()
+        let storageDelegate = IsolatedCommitProbeStorageDelegate()
+        let layoutDelegate = TransitionProbeLayoutDelegate()
+        isolated.storage.delegate = storageDelegate
+        isolated.layoutManager.delegate = layoutDelegate
+        let beforeToken = isolated.observabilityToken()
+        if mode == "success" {
+            isolated.applyNarrowVisual(visualTarget,caretUTF8:0)
+            isolated.renderGeneration += 1
+        }
+        isolated.layoutManager.ensureLayout(for:isolated.textContainer)
+        let afterToken = isolated.observabilityToken()
+        let text = isolated.accessibilityValue() as? String ?? ""
+        let expected = mode == "success" ? visualTarget : isolatedCore.projectedText(caretUTF8Offset:0)
+        var strongCount = 0
+        isolated.storage.enumerateAttribute(.font,in:NSRange(location:0,length:isolated.storage.length)) { value,_,_ in
+            if let font = value as? NSFont, font.fontDescriptor.symbolicTraits.contains(.bold) { strongCount += 1 }
+        }
+        let selected = isolated.accessibilitySelectedTextRange()
+        let line0 = isolated.accessibilityRange(forLine:0)
+        let height = Int(isolated.layoutManager.usedRect(for:isolated.textContainer).height)
+        let caret = isolated.caretRect(forCharacterIndex:min(isolated.activeUTF16,isolated.storage.length))
+        let hit = isolated.characterIndex(for:NSPoint(x:5,y:5))
+        let events = isolated.drainProbeEvents()
+        let explicitInvalidations = events.filter { $0.contains("caret-geometry-invalidated") || $0.contains("hit-testing-invalidated") || $0.contains("accessibility-invalidated") || $0.contains("layout-invalidation-requested") }.count
+        let storageOK = text == expected
+        let accessibilityOK = selected.location <= text.utf16.count && line0.location == 0
+        let layoutOK = height > 0 && caret.width >= 0 && hit >= 0
+        let tokenOK = mode == "success" ? afterToken != beforeToken : afterToken == beforeToken
+        return "row=\(row) mode=\(mode) storageOK=\(storageOK) utf16=\(text.utf16.count) attributionStrongRuns=\(strongCount) accessibilityOK=\(accessibilityOK) selected=\(selected.location),\(selected.length) line0=\(line0.location),\(line0.length) layoutOK=\(layoutOK) height=\(height) caretW=\(Int(caret.width)) hit=\(hit) tokenOK=\(tokenOK) storageCallbacks=\(storageDelegate.callbacks.count) layoutCallbacks=\(layoutDelegate.callbacks.count) explicitInvalidations=\(explicitInvalidations) missingNotifications=accessibility-posting-unverified,caret-notification-unverified,hit-testing-invalidation-custom-only productionCallSites=0 atSupport=unproven partialCommit=false"
+        #else
+        return "row=\(row) mode=\(mode) unavailable-release-build"
+        #endif
+    }
+
     func probeShadowEnvelopeEvidence()->String{
         guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
         return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"

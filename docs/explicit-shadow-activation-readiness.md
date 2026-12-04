@@ -336,3 +336,7 @@ Re-evaluation decision: conditional GO for a disabled isolated-instance real com
 ## Phase116 update — isolated-instance real commit execution spike
 
 A DEBUG-only spike created a separate isolated surface/document and executed a real storage/attribution transition. The unavoidable storage/layout callbacks fired, but provider-mediated reads during mutation returned the coherent pre-commit snapshot; reject/failure paths had no partial commit and released the unchanged before snapshot. Production call sites remain 0 and rollback is destruction of the isolated instance. This does not prove global observer suppression, real AT support, or production rendering parity. Evidence matrix: `evidence/isolated-real-commit-matrix.md`.
+
+## Phase117 update — post-commit validation and notification coverage
+
+Post-commit isolated validation shows success transitions coherent across visual storage, attribution runs, accessibility value/selection/line ranges, layout height/geometry, caret/hit-testing, and version token transition for LF, CRLF, and Unicode rows. Storage/layout callbacks are observable, and custom invalidation hooks cover caret geometry, hit-testing, accessibility, and layout. Remaining notification gaps are real accessibility posting, caret notification verification, and platform-native hit-testing invalidation coverage. This remains isolated-instance evidence only; production integration/activation remains no-go. Evidence matrix: `evidence/post-commit-validation-matrix.md`.

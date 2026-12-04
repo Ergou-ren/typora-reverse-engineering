@@ -2358,6 +2358,15 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("isolatedInstance=true") && row.contains("productionCallSites=0") && row.contains("unchangedOnFailure=true") && row.contains("releaseCoherent=true") && row.contains("partialProviderRead=false"),"isolated-real-commit-\(mode)")
         }
 
+        writeCustomLine("SCENARIO post-commit-validation-matrix",path:path)
+        for rowName in ["lf","crlf","unicode"] {
+            for mode in ["success","reject","failure"] {
+                let row = surface.probePostCommitValidationMatrix(row:rowName,mode:mode)
+                writeCustomLine("post-commit-validation \(row)",path:path)
+                assertProbe(row.contains("storageOK=true") && row.contains("accessibilityOK=true") && row.contains("layoutOK=true") && row.contains("tokenOK=true") && row.contains("productionCallSites=0"),"post-commit-\(rowName)-\(mode)")
+            }
+        }
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),
