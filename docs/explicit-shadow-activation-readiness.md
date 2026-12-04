@@ -444,3 +444,7 @@ Controlled transition success rows now machine compare every projection span's s
 ## Phase143 update — selection invariance and grapheme boundaries
 
 Reject/failure rows now machine compare exact selection state before and after preparation for caret, forward, backward, and expanded representative shapes across LF/CRLF/Unicode. Unicode boundary probes scan every UTF8 and UTF16 offset in both directions for astral, combining-sequence, CRLF, and mixed CJK/astral rows, proving only grapheme/legal boundaries convert and interiors fail closed. These close the selection-invariance and boundary-conversion evidence slices only. Conditional GO remains suspended because side-effect-begin failure injection/rollback and controlled-transition-specific observer mediation remain open. Matrix: `evidence/selection-grapheme-boundary-matrix.md`.
+
+## Phase144 update — begun-side-effect atomic rollback boundary
+
+Failure injection now includes real begun side effects for storage text mutation, attribution mutation, and selection mutation. Each begins before injection and is rolled back with exact machine comparison of attributed storage, text, projection spans, selection tuple, epoch, lease statuses, and zero notifications. Notification/post-commit begun side effects remain unproven because a posted accessibility notification cannot be rolled back and mediation around such a post is not yet evidenced. Conditional GO remains suspended. Matrix: `evidence/begun-side-effect-atomicity-matrix.md`.
