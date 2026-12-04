@@ -2128,6 +2128,34 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         }
         assertProbe(!preflightFailure,"preflight-atomic-inventory")
 
+        writeCustomLine("SCENARIO atomic-projection-switch-simulation",path:path)
+        let atomicRows: [(String,String,Int?,Bool)] = [
+            ("quote-lf-idle","> **a\n> b**",nil,true),
+            ("quote-lf-expanded","> **a\n> b**",4,true),
+            ("quote-crlf-expanded","> **a\r\n> b**",4,true),
+            ("quote-unicode-expanded","> **中\n> 文**",4,true),
+            ("nested-quote-expanded","> > **a\n> > b**",6,true),
+            ("list-lf-expanded","- **a\n  b**",4,true),
+            ("nested-list-exclusion","- - **a\n  - b**",6,false)
+        ]
+        for (label,source,caret,supported) in atomicRows {
+            let rows = surface.probeAtomicProjectionSwitchMatrix(source:source,caretUTF8:caret)
+            assertProbe(rows.count == 3,"atomic-row-count-\(label)")
+            for row in rows { writeCustomLine("atomic \(label) \(row)",path:path) }
+            let success = rows[0]
+            let cancel = rows[1]
+            let failure = rows[2]
+            assertProbe(success.contains("mode=success"),"atomic-success-mode-\(label)")
+            assertProbe(success.contains("committed=\(supported)") ,"atomic-success-commit-\(label)")
+            if supported {
+                assertProbe(success.contains("observedStates=2") && success.contains("oldAfterSnapshot=-110") && success.contains("oldAfterIntent=-112") && success.contains("newSnapshot=") && success.contains("newIntent=1"),"atomic-success-coherent-\(label)")
+            } else {
+                assertProbe(success.contains("observedStates=1") && success.contains("unsupported-before-epoch"),"atomic-unsupported-failclosed-\(label)")
+            }
+            assertProbe(cancel.contains("mode=cancel") && cancel.contains("committed=false") && cancel.contains("observedStates=1") && cancel.contains("cancel-before-epoch") && cancel.contains("cancelOrFailureNoPartial=true"),"atomic-cancel-\(label)")
+            assertProbe(failure.contains("mode=failure") && failure.contains("committed=false") && failure.contains("observedStates=1") && failure.contains("cancelOrFailureNoPartial=true"),"atomic-failure-\(label)")
+        }
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),

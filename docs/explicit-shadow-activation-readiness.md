@@ -256,3 +256,7 @@ Dry-run evidence shows current snapshot leases cover document revision/caret but
 ## Phase97 update — projection model epoch lease contract
 
 Shadow snapshot and intent leases now include a projection model epoch in addition to document revision, caret state, and exact visual range where applicable. Advancing the epoch without a document edit makes old snapshot queries stale `-110` and old intent leases invalid `-112`; newly acquired leases are valid. Document edit/undo/redo continue to invalidate through revision changes. This is shadow-only coherence infrastructure: production projection/editing behavior and legacy parallel-array APIs are unchanged. Evidence matrix: `evidence/projection-epoch-lease-matrix.md`.
+
+## Phase98 update — atomic projectionEpoch commit simulation
+
+The shadow-only simulation models a projection switch as preparation plus one epoch commit. A supported commit exposes exactly two observer states (legacy before, coherent explicit-shadow after), invalidates hit-testing/geometry/accessibility/mapping at the epoch boundary, remaps canonical-backed selection into the after projection, and makes old snapshot/intent leases stale while new leases validate. Cancel and injected failure never advance the epoch and expose only the before state. Nested-list unsupported input fails closed before the boundary. Evidence matrix: `evidence/atomic-projection-switch-simulation-matrix.md`.

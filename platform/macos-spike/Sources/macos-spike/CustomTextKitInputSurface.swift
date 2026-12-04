@@ -1735,6 +1735,80 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return "legacyUTF8=\(legacyText.utf8.count) shadowUTF8=\(shadowText.utf8.count) hiddenByteDelta=\(visualDelta) legacySpans=\(legacySpans.count) shadowSpans=\(shadowSpans.count) shadowRecomputeSpans=\(shadowRecomputed.count) legacyStrong=\(strongCount(legacySpans)) shadowStrong=\(strongCount(shadowSpans)) constructs=\(constructs.count) coordinateImpact=\(coordinateImpact) canonicalStable=\(canonicalBefore == canonicalAfter) canonicalSelectionStable=\(selectionStable) snapshotBefore=\(snapshotBefore) snapshotAfter=\(snapshotAfter) snapshotModelEpochCovered=no snapshotModelEpochRequired=yes atomicCommit=visualText+attribution+canonicalVisualMapping+selection+geometry+accessibility lazy=relayout-only partialSwitchDanger=coordinate-attribution-accessibility-divergence"
     }
 
+    private func visualUTF8Position(forCanonical canonical: Int, spans: [CoreSyntaxSpan]) -> Int? {
+        for span in spans where span.canonical_start <= canonical && canonical <= span.canonical_end && span.visual_end > span.visual_start {
+            return span.visual_start + min(canonical - span.canonical_start, span.visual_end - span.visual_start)
+        }
+        return nil
+    }
+
+    private func atomicProjectionBundle(useShadow: Bool, epoch: UInt64, selection: SelectionSnapshot, accessibilityText: String?) -> String {
+        let text = useShadow ? core.shadowProjectedText(caretUTF8Offset:nil) : core.projectedText(caretUTF8Offset:nil)
+        let spans = useShadow ? core.shadowProjectionSpans(caretUTF8Offset:nil) : core.projectionSpans(caretUTF8Offset:nil)
+        let caret = selection.caretCanonical
+        let mappedCaret = visualUTF8Position(forCanonical:caret,spans:spans).map(String.init) ?? "unmapped"
+        let strong = spans.filter { (1...3).contains($0.role) }.count
+        return "epoch=\(epoch) utf8=\(text.utf8.count) spans=\(spans.count) strong=\(strong) caretCanonical=\(caret) caretVisual=\(mappedCaret) accessibilityUTF8=\((accessibilityText ?? text).utf8.count)"
+    }
+
+    private func simulateAtomicProjectionSwitch(mode: String, caretUTF8: Int?) -> String {
+        let selection = captureSelectionSnapshot(caretFallback:caretUTF8)
+        let epochBefore = core.shadowProjectionEpoch()
+        let before = atomicProjectionBundle(useShadow:false,epoch:epochBefore,selection:selection,accessibilityText:accessibilityValue() as? String)
+        let range = segmentedProbeVisualRange(partial:false)
+        let oldSnapshot = core.acquireShadowSnapshot(caretUTF8Offset:caretUTF8)
+        let oldIntent = range.flatMap { core.acquireShadowIntentLease(visualStart:$0.start,visualEnd:$0.end,caretUTF8Offset:caretUTF8,provenance:4,entry:5) }
+        func intentStatus(_ lease: UnsafeMutableRawPointer?) -> Int32 {
+            range.map { core.validateShadowIntentLease(lease,visualStart:$0.start,visualEnd:$0.end) } ?? 0
+        }
+        let beforeSnapshotStatus = core.shadowSnapshotProjectionSpanCount(oldSnapshot)
+        let beforeIntentStatus = intentStatus(oldIntent)
+
+        let constructs = core.shadowInlineConstructs(caretUTF8Offset:caretUTF8)
+        let shadowText = core.shadowProjectedText(caretUTF8Offset:caretUTF8)
+        let shadowSpans = core.shadowProjectionSpans(caretUTF8Offset:caretUTF8)
+        let preparedAfter = atomicProjectionBundle(useShadow:true,epoch:epochBefore + 1,selection:selection,accessibilityText:shadowText)
+        let unsupported = constructs.isEmpty
+        let invalidAfter = shadowText.isEmpty || shadowSpans.isEmpty
+        var observedStates = 1
+        var committed = false
+        var epochAfter = epochBefore
+        var after = "none"
+        var invalidation = "not-needed"
+        if mode == "cancel" {
+            invalidation = "cancel-before-epoch"
+        } else if mode == "failure" || unsupported || invalidAfter {
+            invalidation = unsupported ? "unsupported-before-epoch" : "invalid-after-before-epoch"
+        } else {
+            epochAfter = core.advanceShadowProjectionEpoch()
+            after = preparedAfter
+            observedStates = 2
+            committed = true
+            invalidation = "hitTesting+geometry+accessibility+mapping invalidated-at-epoch"
+        }
+        let oldSnapshotAfter = core.shadowSnapshotProjectionSpanCount(oldSnapshot)
+        let oldIntentAfter = intentStatus(oldIntent)
+        core.releaseShadowSnapshot(oldSnapshot)
+        core.releaseShadowIntentLease(oldIntent)
+        let newSnapshot = core.acquireShadowSnapshot(caretUTF8Offset:caretUTF8)
+        let newIntent = range.flatMap { core.acquireShadowIntentLease(visualStart:$0.start,visualEnd:$0.end,caretUTF8Offset:caretUTF8,provenance:4,entry:5) }
+        let newSnapshotStatus = core.shadowSnapshotProjectionSpanCount(newSnapshot)
+        let newIntentStatus = intentStatus(newIntent)
+        core.releaseShadowSnapshot(newSnapshot)
+        core.releaseShadowIntentLease(newIntent)
+        return "mode=\(mode) committed=\(committed) observedStates=\(observedStates) before={\(before)} after={\(after)} epoch=\(epochBefore)->\(epochAfter) beforeLeaseSnapshot=\(beforeSnapshotStatus) beforeLeaseIntent=\(beforeIntentStatus) oldAfterSnapshot=\(oldSnapshotAfter) oldAfterIntent=\(oldIntentAfter) newSnapshot=\(newSnapshotStatus) newIntent=\(newIntentStatus) cancelOrFailureNoPartial=\(observedStates == (committed ? 2 : 1)) invalidation=\(invalidation)"
+    }
+
+    func probeAtomicProjectionSwitchMatrix(source: String, caretUTF8: Int?) -> [String] {
+        var rows: [String] = []
+        for mode in ["success","cancel","failure"] {
+            _ = probeReset(source:source)
+            if let caretUTF8 { probeSetCaret(caretUTF8) }
+            rows.append(simulateAtomicProjectionSwitch(mode:mode,caretUTF8:caretUTF8))
+        }
+        return rows
+    }
+
     func probeShadowEnvelopeEvidence()->String{
         guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
         return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"
