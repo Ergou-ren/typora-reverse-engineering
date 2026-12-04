@@ -236,3 +236,25 @@ Implemented narrow attributes/actions:
 Automated evidence covers idle hidden syntax non-leakage, emoji UTF-16 substring/line mapping, invalid range fail-safe behavior, accessibility selection mutation, and full visible strong replacement owning hidden delimiters (`custom-edit 31-39`, inverse restoring `**bold**`). Notifications are posted through `NSAccessibility.post`, but this spike does not certify external VoiceOver delivery.
 
 Remaining accessibility blockers: no full VoiceOver manual certification, custom rotors, complex text attribute parity, spelling/services, accessibility-driven structural editing commands, or canonical accessibility offsets.
+
+
+## Phase 33 complex IME replacement-range contract
+
+Additional evidence files:
+
+- Programmatic range matrix: `evidence/custom-surface-ime-range-probe.log`
+- Real Pinyin attempt: `evidence/custom-surface-real-ime-range-probe.log`
+
+The surface renders marked text as an overlay rather than inserting it into `NSTextStorage`. Consequently input-method range coordinates are not plain storage truth. Composition state records the initial canonical replacement byte range, initial visual UTF-16 document range, visual insertion position, and current overlay length. Three range families are distinguished:
+
+| Range family | Meaning | Behavior |
+|---|---|---|
+| document-storage range | Existing visual storage coordinates before composition | Valid for composition start and for commit when it exactly matches the initial replacement range |
+| selection/`NSNotFound` | Input method delegates replacement targeting | Composition start uses current visual selection; update/commit target the current composition |
+| virtual marked-text range | `visualStartUTF16 .. visualStartUTF16 + markedText.utf16.count` | Valid for composition update/commit even though overlay bytes are not in storage |
+
+`setMarkedText` accepts `NSNotFound`, exact virtual marked ranges, exact initial document ranges, and ranges fully inside the virtual composition (spliced into the overlay). Ranges crossing outside composition are rejected without mutating marked text. Composition start across hidden syntax ownership fails closed with FFI `-5` and creates no composition. `insertText` accepts `NSNotFound`, exact virtual marked range, or exact initial document range; mismatches reject explicitly, cancel composition, and perform no canonical mutation. Every accepted commit remains exactly one Rust inverse/undo transaction.
+
+Programmatic evidence covers ASCII composition, document replacement of an existing character, virtual-range update/commit, outside-range rejection, hidden strong boundary rejection, emoji-adjacent composition, and undo/redo. Real macOS Pinyin was rerun with `--use-pinyin` and GUI keystrokes: observed `ni` composition and candidate commit both used `NSNotFound` replacement ranges, so input-method-generated complex replacement ranges remain unobserved even though the programmatic virtual/initial matrix is now covered.
+
+Remaining IME blockers: no full input-method protocol certification, reconversion, exact candidate typography, or observed non-`NSNotFound` real input-method stream.

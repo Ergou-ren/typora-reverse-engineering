@@ -13,7 +13,12 @@ struct CustomProbeState {
 }
 
 final class CustomTextKitInputSurface: NSView, NSTextInputClient {
-    private struct CompositionState { let canonicalStart: Int; let canonicalEnd: Int }
+    private struct CompositionState {
+        let canonicalStart: Int
+        let canonicalEnd: Int
+        let visualStartUTF16: Int
+        let initialVisualLengthUTF16: Int
+    }
 
     let core: CoreDocument
     private let storage = NSTextStorage()
@@ -305,13 +310,40 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         if activeUTF16 == anchorUTF16 { direction = "none" }
     }
 
+    private func initialDocumentRange(for composition: CompositionState) -> NSRange {
+        NSRange(location:composition.visualStartUTF16,length:composition.initialVisualLengthUTF16)
+    }
+    private func virtualMarkedRange(for composition: CompositionState) -> NSRange {
+        NSRange(location:composition.visualStartUTF16,length:markedText.utf16.count)
+    }
+    private func sameRange(_ lhs:NSRange,_ rhs:NSRange)->Bool{lhs.location == rhs.location && lhs.length == rhs.length}
+    private func classifyMarkedReplacementRange(_ range:NSRange,composition:CompositionState)->String{
+        if range.location == NSNotFound { return "not-found" }
+        let virtual = virtualMarkedRange(for:composition)
+        let initial = initialDocumentRange(for:composition)
+        if sameRange(range,virtual) { return "virtual-marked" }
+        if sameRange(range,initial) { return "initial-document" }
+        if range.location >= virtual.location && NSMaxRange(range) <= NSMaxRange(virtual) { return "inside-virtual-marked" }
+        return "unsupported-outside-composition"
+    }
+    private func replacingMarkedText(range:NSRange,replacement:String,composition:CompositionState)->String?{
+        let virtual = virtualMarkedRange(for:composition)
+        let local = NSRange(location:range.location - virtual.location,length:range.length)
+        guard local.location >= 0,NSMaxRange(local) <= markedText.utf16.count else { return nil }
+        let mutable = NSMutableString(string:markedText)
+        mutable.replaceCharacters(in:local,with:replacement)
+        return mutable as String
+    }
+
     func insertText(_ string: Any, replacementRange: NSRange) {
         let text = (string as? NSAttributedString)?.string ?? (string as? String) ?? String(describing:string)
         probeEvents.append("custom-insert value=\(text.debugDescription)")
         if let comp = composition {
-            let expected = markedRange()
-            if replacementRange.location != NSNotFound && (replacementRange.location != expected.location || replacementRange.length != expected.length) {
-                probeEvents.append("custom-commit-rejected-unsupported-replacement \(replacementRange.location),\(replacementRange.length) expected=\(expected.location),\(expected.length)")
+            let classification = classifyMarkedReplacementRange(replacementRange,composition:comp)
+            let accepted = replacementRange.location == NSNotFound || classification == "virtual-marked" || classification == "initial-document"
+            probeEvents.append("custom-commit-range-class=\(classification) range=\(replacementRange.location),\(replacementRange.length) accepted=\(accepted)")
+            guard accepted else {
+                probeEvents.append("custom-commit-rejected-unsupported-replacement \(replacementRange.location),\(replacementRange.length)")
                 cancelComposition()
                 return
             }
@@ -332,14 +364,33 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         if text.isEmpty { cancelComposition(); return }
         if composition == nil {
             let r = replacementRange.location == NSNotFound ? selectedVisualRange() : replacementRange
-            if let c = try? canonicalRange(forVisualRange:r) { composition=CompositionState(canonicalStart:c.start,canonicalEnd:c.end); probeEvents.append("custom-begin-marked \(c.start)-\(c.end)") }
-        } else if replacementRange.location != NSNotFound {
-            let expected = markedRange()
-            if replacementRange.location != expected.location || replacementRange.length != expected.length {
-                probeEvents.append("custom-marked-replacement-unsupported \(replacementRange.location),\(replacementRange.length) expected=\(expected.location),\(expected.length)")
+            guard r.location != NSNotFound,r.location >= 0,r.length >= 0,NSMaxRange(r) <= storage.length else {
+                probeEvents.append("custom-begin-marked-rejected-invalid-storage-range \(r.location),\(r.length)")
+                return
             }
+            do {
+                let c = try canonicalRange(forVisualRange:r)
+                composition=CompositionState(canonicalStart:c.start,canonicalEnd:c.end,visualStartUTF16:r.location,initialVisualLengthUTF16:r.length)
+                probeEvents.append("custom-begin-marked \(c.start)-\(c.end) visual=\(r.location),\(r.length) range-class=\(replacementRange.location == NSNotFound ? "selection-not-found" : "document-storage")")
+                markedText=text; needsDisplay=true
+            } catch {
+                probeEvents.append("custom-begin-marked-rejected:\(error)")
+            }
+            return
         }
-        markedText=text; needsDisplay=true
+        guard let comp = composition else { return }
+        let classification = classifyMarkedReplacementRange(replacementRange,composition:comp)
+        if replacementRange.location == NSNotFound || classification == "virtual-marked" || classification == "initial-document" {
+            markedText=text
+            probeEvents.append("custom-update-marked class=\(classification) marked-length=\(markedText.utf16.count)")
+        } else if classification == "inside-virtual-marked", let updated = replacingMarkedText(range:replacementRange,replacement:text,composition:comp) {
+            markedText=updated
+            probeEvents.append("custom-update-marked class=\(classification) marked-length=\(markedText.utf16.count)")
+        } else {
+            probeEvents.append("custom-update-marked-rejected class=\(classification) range=\(replacementRange.location),\(replacementRange.length)")
+            return
+        }
+        needsDisplay=true
     }
     func unmarkText() { probeEvents.append("custom-unmark"); cancelComposition() }
     private func cancelComposition() {
@@ -347,7 +398,10 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         composition=nil; markedText=""; needsDisplay=true
     }
     func selectedRange()->NSRange{selectedVisualRange()}
-    func markedRange()->NSRange{markedText.isEmpty ? NSRange(location:NSNotFound,length:0) : NSRange(location:activeUTF16,length:markedText.utf16.count)}
+    func markedRange()->NSRange{
+        guard let comp = composition,!markedText.isEmpty else { return NSRange(location:NSNotFound,length:0) }
+        return virtualMarkedRange(for:comp)
+    }
     func hasMarkedText()->Bool{!markedText.isEmpty}
     func attributedSubstring(forProposedRange range:NSRange,actualRange:NSRangePointer?)->NSAttributedString?{storage.attributedSubstring(from:NSIntersectionRange(range,NSRange(location:0,length:storage.length)))}
     func validAttributesForMarkedText()->[NSAttributedString.Key]{[.font,.foregroundColor,.underlineStyle]}
