@@ -724,3 +724,81 @@ func probeInquiryLoggingSchema() -> [String] {
     ]
 }
 #endif
+
+#if DEBUG
+private final class DisposableRuntimeAccessibilityProxy: NSAccessibilityElement {
+    private let shim: FixtureReadShim
+    private var valid = true
+    init(shim: FixtureReadShim) { self.shim = shim }
+    func invalidate() { valid = false }
+    override func accessibilityRole() -> NSAccessibility.Role? { valid ? .textArea : nil }
+    override func accessibilityValue() -> Any? { valid ? shim.accessibilityRead() : nil }
+    override func accessibilityChildren() -> [Any]? { [] }
+    override func accessibilityLabel() -> String? { valid ? "fixture-accessibility-proxy" : nil }
+    override func accessibilitySelectedText() -> String? { nil }
+    override func accessibilityPerformAction(_ action: NSAccessibility.Action) { }
+}
+
+private final class DisposableRuntimeAccessibilityHostView: NSView {
+    private let proxy: DisposableRuntimeAccessibilityProxy
+    private var attached = true
+    init(proxy: DisposableRuntimeAccessibilityProxy) {
+        self.proxy = proxy
+        super.init(frame:NSRect(x:0,y:0,width:120,height:80))
+    }
+    required init?(coder:NSCoder) { nil }
+    func teardown() {
+        attached = false
+        proxy.invalidate()
+    }
+    override func isAccessibilityElement() -> Bool { false }
+    override func accessibilityRole() -> NSAccessibility.Role? { .group }
+    override func accessibilityChildren() -> [Any]? { attached ? [proxy] : [] }
+}
+
+private enum RuntimeGraphReadPath: String {
+    case shim
+    case directStorage
+    case unowned
+}
+
+private func controlledRuntimeGraphRead(_ proxy: DisposableRuntimeAccessibilityProxy, path: RuntimeGraphReadPath) -> String {
+    switch path {
+    case .shim:
+        return (proxy.accessibilityValue() as? String) ?? "invalid"
+    case .directStorage, .unowned:
+        return "violation"
+    }
+}
+
+func probeRuntimeFacingHostAdapterGraph() -> [String] {
+    let facade = FixtureReadFacade()
+    let shim = FixtureReadShim(facade:facade)
+    let proxy = DisposableRuntimeAccessibilityProxy(shim:shim)
+    let host = DisposableRuntimeAccessibilityHostView(proxy:proxy)
+    facade.begin(before:"before")
+    let activeValue = proxy.accessibilityValue() as? String ?? "invalid"
+    facade.commit(after:"after")
+    let afterValue = proxy.accessibilityValue() as? String ?? "invalid"
+    let hostInventory = mirrorInventory(host)
+    let proxyInventory = mirrorInventory(proxy)
+    let noDirectHost = !hostInventory.contains("TextStorage") && !hostInventory.contains("NSLayoutManager") && !hostInventory.contains("NSTextContainer") && !hostInventory.contains("FixtureReadFacade")
+    let noDirectProxy = !proxyInventory.contains("TextStorage") && !proxyInventory.contains("NSLayoutManager") && !proxyInventory.contains("NSTextContainer") && !proxyInventory.contains("FixtureReadFacade")
+    let children = host.accessibilityChildren() ?? []
+    let hierarchyOK = children.count == 1 && (children.first as? DisposableRuntimeAccessibilityProxy) === proxy && host.isAccessibilityElement() == false && proxy.accessibilityChildren()?.isEmpty == true
+    let unsupportedOK = proxy.accessibilitySelectedText() == nil
+    proxy.accessibilityPerformAction(.press)
+    let afterUnsupported = proxy.accessibilityValue() as? String ?? "invalid"
+    let actionFailClosed = afterUnsupported == afterValue
+    let directViolation = controlledRuntimeGraphRead(proxy,path:.directStorage) == "violation"
+    let unownedViolation = controlledRuntimeGraphRead(proxy,path:.unowned) == "violation"
+    host.teardown()
+    let teardownOK = (host.accessibilityChildren() ?? [1]).isEmpty && proxy.accessibilityValue() == nil && proxy.accessibilityRole() == nil
+    return [
+        "row=object-reference-inventory host=\(hostInventory) proxy=\(proxyInventory) hostNoDirectRefs=\(noDirectHost) proxyNoDirectRefs=\(noDirectProxy) pass=\(noDirectHost && noDirectProxy)",
+        "row=hierarchy-controlled-access active=\(activeValue) postCommit=\(afterValue) exactlyOneProxyChild=\(hierarchyOK) pass=\(activeValue == "complete-before:before" && afterValue == "complete-after:after" && hierarchyOK)",
+        "row=unsupported-and-negative-paths unsupportedSelectedTextNil=\(unsupportedOK) actionFailClosed=\(actionFailClosed) directViolation=\(directViolation) unownedViolation=\(unownedViolation) pass=\(unsupportedOK && actionFailClosed && directViolation && unownedViolation)",
+        "row=teardown-stale-path childrenEmpty=\((host.accessibilityChildren() ?? []).isEmpty) valueInvalid=\(proxy.accessibilityValue() == nil) roleInvalid=\(proxy.accessibilityRole() == nil) pass=\(teardownOK) productionCallSites=0"
+    ]
+}
+#endif

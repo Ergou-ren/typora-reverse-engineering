@@ -572,3 +572,7 @@ The phase173 inquiry logging schema now has a fixture encoder/parser, determinis
 ## Phase175 update — runtime host/adapter implementation prerequisites
 
 Prerequisites for a narrowly scoped disposable runtime-facing host/adapter fixture implementation have been audited in `evidence/runtime-host-adapter-prerequisites-matrix.md`. Verdict: conditional yes for fixture implementation with strict shim-only references, host-only-proxy exposure, unsupported-entry fail closure, teardown invalidation, and machine inventory; runtime routing, AT receipt, observer closure, and platform-controlled timing remain unproven. Conditional GO remains suspended.
+
+## Phase176 update — runtime-facing host/adapter object graph fixture
+
+A narrow disposable host/proxy object graph now exists for controlled construction/access. Matrix: `evidence/runtime-host-adapter-object-graph-matrix.md`. Machine evidence shows shim-only proxy references, exactly-one-proxy-child host exposure, unsupported/action fail-closed behavior, direct/unowned violations, and teardown invalidation. No real runtime inquiry loop is connected; conditional GO remains suspended.

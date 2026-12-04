@@ -2457,6 +2457,12 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("epochOK=true") && row.contains("successMachineVerified=true") && row.contains("partial=false") && row.contains("atomicReject=true") && (!mode.hasPrefix("fail-") && mode != "reject" || row.contains("selectionInvariant=true")) && row.contains("productionCallSites=0"),"controlled-transition-\(rowName)-\(mode)")
         } }
 
+        writeCustomLine("SCENARIO runtime-host-adapter-graph",path:path)
+        for row in probeRuntimeFacingHostAdapterGraph() {
+            writeCustomLine("runtime-host-adapter \(row)",path:path)
+            assertProbe(row.contains("pass=true"),"runtime-host-adapter")
+        }
+
         writeCustomLine("SCENARIO inquiry-logging-schema",path:path)
         for row in probeInquiryLoggingSchema() {
             writeCustomLine("inquiry-logging \(row)",path:path)
