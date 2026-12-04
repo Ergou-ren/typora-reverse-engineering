@@ -28,13 +28,15 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
     private var direction = "none"
     private var composition: CompositionState?
     private var markedText = ""
-    private var undoStack: [CoreEditInverse] = []
+    private let surfaceUndoManager = UndoManager()
+    private var coreTransactionCount = 0
     private(set) var probeEvents: [String] = []
     var probeLog: ((String) -> Void)?
 
     init(core: CoreDocument, frame frameRect: NSRect) {
         self.core = core
         super.init(frame: frameRect)
+        surfaceUndoManager.groupsByEvent = false
         textContainer.lineFragmentPadding = 0
         layoutManager.addTextContainer(textContainer)
         storage.addLayoutManager(layoutManager)
@@ -165,11 +167,42 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         anchorCanonical = canonical; activeCanonical = canonical
     }
 
+    override var undoManager: UndoManager? { surfaceUndoManager }
+
+    private func registerCoreUndoInverse(_ inverse: CoreEditInverse, action: String) {
+        probeEvents.append("custom-undo-register action=\(action) inverse=\(inverse.start)-\(inverse.end):\(inverse.replacement.debugDescription)")
+        let explicitGroup = !surfaceUndoManager.isUndoing && !surfaceUndoManager.isRedoing
+        if explicitGroup { surfaceUndoManager.beginUndoGrouping() }
+        surfaceUndoManager.registerUndo(withTarget:self) { target in
+            target.applyCoreInverseTransaction(inverse,action:action)
+        }
+        if explicitGroup { surfaceUndoManager.endUndoGrouping() }
+    }
+
+    private func applyCoreInverseTransaction(_ inverse: CoreEditInverse, action: String) {
+        do {
+            let redoInverse = try core.applyEdit(start:inverse.start,end:inverse.end,replacement:inverse.replacement)
+            coreTransactionCount += 1
+            probeEvents.append("custom-undo-apply action=\(action) inverse=\(inverse.start)-\(inverse.end):\(inverse.replacement.debugDescription) redo=\(redoInverse.start)-\(redoInverse.end):\(redoInverse.replacement.debugDescription)")
+            let caret = inverse.start + inverse.replacement.utf8.count
+            render(caretUTF8:caret)
+            syncSelectionToCaret(caret)
+            registerCoreUndoInverse(redoInverse,action:action)
+        } catch {
+            probeEvents.append("custom-undo-rejected:\(error)")
+        }
+    }
+
+    private func recordCoreTransaction(_ inverse: CoreEditInverse, action: String) {
+        coreTransactionCount += 1
+        registerCoreUndoInverse(inverse,action:action)
+    }
+
     private func editVisualRange(_ range: NSRange, replacement: String) {
         do {
             let canonical = try canonicalRange(forVisualRange: range)
             let inverse = try core.applyEdit(start: canonical.start,end: canonical.end,replacement: replacement)
-            undoStack.append(inverse)
+            recordCoreTransaction(inverse,action:"edit")
             probeEvents.append("custom-edit \(canonical.start)-\(canonical.end) replacement=\(replacement.debugDescription) inverse=\(inverse.start)-\(inverse.end):\(inverse.replacement.debugDescription)")
             let caret = canonical.start + replacement.utf8.count
             render(caretUTF8: caret)
@@ -199,6 +232,10 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
     override func keyDown(with event: NSEvent) {
         let shift = event.modifierFlags.contains(.shift)
         if event.modifierFlags.contains(.command), let chars = event.charactersIgnoringModifiers?.lowercased() {
+            if chars == "z" {
+                if shift { surfaceUndoManager.redo() } else { surfaceUndoManager.undo() }
+                return
+            }
             if chars == "c" { copy(nil); return }
             if chars == "x" { cut(nil); return }
             if chars == "v" { paste(nil); return }
@@ -280,7 +317,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
             }
             do {
                 let inverse = try core.applyEdit(start:comp.canonicalStart,end:comp.canonicalEnd,replacement:text)
-                undoStack.append(inverse)
+                recordCoreTransaction(inverse,action:"ime-commit")
                 probeEvents.append("custom-commit-marked \(comp.canonicalStart)-\(comp.canonicalEnd) replacement=\(text.debugDescription)")
                 composition=nil; markedText=""
                 let caret=comp.canonicalStart+text.utf8.count; render(caretUTF8:caret); syncSelectionToCaret(caret)
@@ -418,7 +455,9 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         probeEvents.append("custom-paste flavor=\(flavor) value=\(text.debugDescription)")
         editVisualRange(selectedVisualRange(),replacement:text)
     }
-    func undo(){guard let inv=undoStack.popLast() else{return}; _=try?core.applyEdit(start:inv.start,end:inv.end,replacement:inv.replacement); render(caretUTF8:inv.start); syncSelectionToCaret(inv.start)}
+    func undo(){surfaceUndoManager.undo()}
+    func redo(){surfaceUndoManager.redo()}
+    func probeUndoEvidence()->String{"undoManager=custom-surface canUndo=\(surfaceUndoManager.canUndo) canRedo=\(surfaceUndoManager.canRedo) groupsByEvent=\(surfaceUndoManager.groupsByEvent)"}
     func probeSetCaret(_ location: Int) {
         anchorUTF16 = max(0,min(visualText.utf16.count,location)); activeUTF16 = anchorUTF16; direction = "none"
         rememberSelectionCanonical()
@@ -503,7 +542,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient {
         let rects = sel.length > 0 ? selectionRects(forCharacterRange:sel).map{"[\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width)),\(Int($0.height))]"}.joined(separator:";") : "none"
         return "caretRect=\(Int(caret.minX)),\(Int(caret.minY)),\(Int(caret.width)),\(Int(caret.height)) selectionRects=\(rects) markedAt=\(activeUTF16) \(probeViewportEvidence())"
     }
-    func probeState()->CustomProbeState{CustomProbeState(canonical:core.serialize(),visual:visualText,anchor:anchorUTF16,active:activeUTF16,direction:direction,transactions:undoStack.count,marked:markedText)}
+    func probeState()->CustomProbeState{CustomProbeState(canonical:core.serialize(),visual:visualText,anchor:anchorUTF16,active:activeUTF16,direction:direction,transactions:coreTransactionCount,marked:markedText)}
     func drainProbeEvents()->[String]{let e=probeEvents;probeEvents.removeAll();return e}
 }
 

@@ -601,6 +601,12 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
     }
     private func runCustomAutomatedProbe(surface:CustomTextKitInputSurface,path:String){
         writeCustomState("initial",surface:surface,path:path)
+        func invokeNativeUndoKey(redo:Bool) {
+            let flags: NSEvent.ModifierFlags = redo ? [.command,.shift] : [.command]
+            guard let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:surface.window?.windowNumber ?? 0,context:nil,characters:redo ? "Z" : "z",charactersIgnoringModifiers:"z",isARepeat:false,keyCode:6) else { return }
+            writeCustomLine("native-undo-key source=\(redo ? "Cmd-Shift-Z" : "Cmd-Z")",path:path)
+            surface.keyDown(with:event)
+        }
         func utf16Location(of needle:String,upperBound:Bool=false)->Int?{
             let visual = surface.probeState().visual
             guard let range = visual.range(of:needle) else { return nil }
@@ -711,6 +717,62 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             writeCustomState("full-strong-cut-paste-undo",surface:surface,path:path)
         }
         surface.probeClearPasteboard()
+        writeCustomLine("undo-architecture \(surface.probeUndoEvidence())",path:path)
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        surface.insertText("U",replacementRange:surface.selectedRange())
+        writeCustomState("undo-native-insert",surface:surface,path:path)
+        invokeNativeUndoKey(redo:false)
+        writeCustomState("undo-native-insert-undo",surface:surface,path:path)
+        invokeNativeUndoKey(redo:true)
+        writeCustomState("undo-native-insert-redo",surface:surface,path:path)
+        invokeNativeUndoKey(redo:false)
+
+        let endForDelete = surface.probeVisualUTF16Length()
+        surface.probeSetSelection(anchor:endForDelete-1,active:endForDelete,backward:false)
+        surface.probeDeleteSelection()
+        writeCustomState("undo-native-selection-delete",surface:surface,path:path)
+        invokeNativeUndoKey(redo:false)
+        writeCustomState("undo-native-selection-delete-undo",surface:surface,path:path)
+        invokeNativeUndoKey(redo:true)
+        writeCustomState("undo-native-selection-delete-redo",surface:surface,path:path)
+        invokeNativeUndoKey(redo:false)
+
+        if let boldRange = surface.probeState().visual.range(of:"bold") {
+            let visual = surface.probeState().visual
+            let boldStart = visual.utf16.distance(from:visual.utf16.startIndex,to:boldRange.lowerBound)
+            surface.probeSetSelection(anchor:boldStart,active:boldStart+4,backward:false)
+            surface.probeDeleteSelection()
+            writeCustomState("undo-hidden-full-strong-delete",surface:surface,path:path)
+            invokeNativeUndoKey(redo:false)
+            writeCustomState("undo-hidden-full-strong-delete-undo",surface:surface,path:path)
+            invokeNativeUndoKey(redo:true)
+            writeCustomState("undo-hidden-full-strong-delete-redo",surface:surface,path:path)
+            invokeNativeUndoKey(redo:false)
+        }
+
+        let endForCut = surface.probeVisualUTF16Length()
+        surface.probeSetSelection(anchor:endForCut-1,active:endForCut,backward:false)
+        surface.probeCutSelection()
+        writeCustomState("undo-native-cut",surface:surface,path:path)
+        surface.paste(nil)
+        writeCustomState("undo-native-cut-paste",surface:surface,path:path)
+        invokeNativeUndoKey(redo:false)
+        writeCustomState("undo-native-cut-paste-undo",surface:surface,path:path)
+        invokeNativeUndoKey(redo:true)
+        writeCustomState("undo-native-cut-paste-redo",surface:surface,path:path)
+        invokeNativeUndoKey(redo:false)
+        invokeNativeUndoKey(redo:false)
+
+        surface.probeSetCaret(surface.probeVisualUTF16Length())
+        surface.setMarkedText("zh",selectedRange:surface.selectedRange(),replacementRange:surface.selectedRange())
+        surface.insertText("中",replacementRange:surface.markedRange())
+        writeCustomState("undo-native-ime-commit",surface:surface,path:path)
+        invokeNativeUndoKey(redo:false)
+        writeCustomState("undo-native-ime-undo",surface:surface,path:path)
+        invokeNativeUndoKey(redo:true)
+        writeCustomState("undo-native-ime-redo",surface:surface,path:path)
+        invokeNativeUndoKey(redo:false)
+
         for boundary in ["start","end"] {
             guard let boldStart = utf16Location(of:"bold"), let boldEnd = utf16Location(of:"bold",upperBound:true) else { continue }
             surface.probeSetCaret(boundary == "start" ? boldStart : boldEnd)

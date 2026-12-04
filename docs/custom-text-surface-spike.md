@@ -125,7 +125,7 @@ This is not approval to broaden Markdown parsing or build product UI. The next p
 
 ## Next-phase blockers
 
-1. System undo integration and accessibility ranged attributes/actions.
+1. Accessibility ranged attributes/actions.
 2. Complex input-method replacement-range semantics; unexpected ranges currently reject explicitly rather than silently corrupting.
 3. Word/line deletion granularity, command-modified movement, selection menus, and complete keyboard parity.
 4. More realistic caret/selection/inline-marked rendering.
@@ -195,3 +195,18 @@ Paste prefers `net.daringfireball.markdown` when present and falls back determin
 Hidden ownership is enforced before writing either flavor: full visible strong content copies plain `bold` plus canonical `**bold**`; full visible inline-code content copies plain `code` plus canonical `` `code` ``; a visible link label copies plain `link` plus canonical `[link](dest)`; partial selections clamp without delimiter leakage; unsafe cross-hidden copy is rejected with FFI `-5` and writes no new payload. Cut uses the same copy payload and then performs exactly one delete transaction/inverse. Paste of that payload is exactly one insert transaction/inverse, and the automated probe verifies cut→paste→double-undo roundtrip.
 
 Remaining clipboard gaps: system undo integration, rich HTML/RTF paste, drag-and-drop/services, table-aware TSV/CSV or grid paste, image/file paste, pasteboard datatype negotiation beyond this two-flavor contract, and product-level handling of untrusted external Markdown flavor payloads.
+
+
+## Phase 31 native undo integration
+
+Additional evidence file:
+
+- Automated undo matrix: `evidence/custom-surface-undo-probe.log`
+
+The custom surface now uses a native `UndoManager` exposed through the responder `undoManager` contract. The custom surface does not keep a parallel inverse stack: ordinary insert/delete/paste/cut and IME commit each register the Rust core inverse exactly once with `groupsByEvent = false` and an explicit undo group. Applying an inverse performs exactly one core edit, registers the returned inverse back with the same undo manager while AppKit is undoing/redoing, and therefore provides byte-exact redo without a second transaction representation.
+
+Keyboard integration is narrow but real product-path wiring: Cmd-Z invokes `undoManager.undo()` and Cmd-Shift-Z invokes `undoManager.redo()` in the custom surface key handling path. Programmatic probe restoration calls the same surface `undo()`/`redo()` methods rather than applying inverses directly. Caret restoration targets the canonical byte boundary after the applied inverse (the end of restored inserted bytes, or the start of a removed range),.
+
+Automated evidence covers ordinary insert undo/redo, selection delete undo/redo, full visible strong deletion owning hidden delimiters undo/redo, cut/paste undo/redo, and IME commit undo/redo as a single `ime-commit` transaction. Cross-hidden rejected edits still create no undo entry. The probe synthesizes Cmd-Z/Cmd-Shift-Z key events and records `custom-undo-register`/`custom-undo-apply` inverse/redo byte ranges plus canonical state and caret positions.
+
+Known undo gaps: no typing coalescing, so every character is its own undo transaction; no persistent undo history; no selection restoration beyond caret-at-edit-boundary; menu validation/polish is minimal; complex IME replacement ranges remain rejected; accessibility integration is still absent.
