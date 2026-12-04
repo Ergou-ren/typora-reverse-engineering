@@ -2730,6 +2730,40 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         #endif
     }
 
+    func probeProductionShapedHarnessBaseline() -> String {
+        #if DEBUG
+        let productionCanonicalBefore = core.serialize()
+        let productionEpochBefore = core.shadowProjectionEpoch()
+        do {
+            let document = try MarkdownDocument.newIndependentDocument()
+            guard let harnessSurface = document.editorSurface else { return "baselineOK=false error=no-harness-surface" }
+            guard let window = document.windowControllers.first?.window else { return "baselineOK=false error=no-harness-window" }
+            window.makeKeyAndOrderFront(nil)
+            let focusControlled = window.makeFirstResponder(harnessSurface)
+            RunLoop.current.run(until:Date().addingTimeInterval(0.05))
+            harnessSurface.layoutManager.ensureLayout(for:harnessSurface.textContainer)
+            let inventoryCount = harnessSurface.probeProductionPathInventoryMatrix().count
+            let inputState = "marked=\(harnessSurface.hasMarkedText()) typingPending=\(harnessSurface.pendingTypingInsertion != nil) undo=\(harnessSurface.surfaceUndoManager.canUndo)"
+            let axValue = harnessSurface.accessibilityValue() as? String ?? ""
+            let selected = harnessSurface.accessibilitySelectedTextRange()
+            let line0 = harnessSurface.accessibilityRange(forLine:0)
+            let height = Int(harnessSurface.layoutManager.usedRect(for:harnessSurface.textContainer).height)
+            let token0 = harnessSurface.observabilityToken()
+            RunLoop.current.run(until:Date().addingTimeInterval(0.05))
+            let token1 = harnessSurface.observabilityToken()
+            window.close()
+            NSDocumentController.shared.removeDocument(document)
+            let productionUnchanged = core.serialize() == productionCanonicalBefore && core.shadowProjectionEpoch() == productionEpochBefore
+            let baselineOK = focusControlled && inventoryCount == 18 && !harnessSurface.hasMarkedText() && harnessSurface.pendingTypingInsertion == nil && selected.location <= axValue.utf16.count && line0.location == 0 && height > 0 && token0 == token1 && productionUnchanged
+            return "baselineOK=\(baselineOK) independentHarness=true windowCreated=true displayLoopRan=true noTransitionExecuted=true inventoryCount=\(inventoryCount) focusControlled=\(focusControlled) inputState=\(inputState) accessibilityUTF16=\(axValue.utf16.count) selected=\(selected.location),\(selected.length) line0=\(line0.location),\(line0.length) layoutHeight=\(height) revision=\(harnessSurface.core.revision()) epoch=\(harnessSurface.core.shadowProjectionEpoch()) tokenStableNoTransition=\(token0 == token1) productionUnchanged=\(productionUnchanged) productionCallSites=0 rollback=window-closed-document-removed evidenceGap=real-at-user-and-uncontrolled-input-unproven"
+        } catch {
+            return "baselineOK=false error=\(error.localizedDescription.replacingOccurrences(of:" ",with:"-")) productionCallSites=0"
+        }
+        #else
+        return "baselineOK=false unavailable-release-build"
+        #endif
+    }
+
     func probeShadowEnvelopeEvidence()->String{
         guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
         return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"

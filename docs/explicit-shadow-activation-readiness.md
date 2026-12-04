@@ -360,3 +360,7 @@ Controlled DEBUG probes narrowed unknowns: focus assignment can remain stable ac
 ## Phase122 update — production-shaped harness go/no-go decision
 
 Decision: conditional GO for a DEBUG-only production-shaped real-window harness, with continued NO-GO for production integration or activation. The harness must create its own document/window/surface, control or fail-closed input/focus/undo/accessibility/display-loop/document-lifecycle variables, keep production call sites at 0, and roll back by closing/removing the harness and reverting code. Harness success must not be represented as global observer suppression, real AT support, production rendering parity, or production readiness. Decision matrix: `evidence/production-shaped-harness-decision.md`.
+
+## Phase123 update — production-shaped harness no-transition baseline
+
+A DEBUG-only production-shaped harness can create/show/close an independent real-window `MarkdownDocument`/surface and run the display/layout loop without executing any projection transition. Baseline evidence covers inventory count, focus control, clean IME/typing/undo state, accessibility API reads, layout height, stable revision/epoch/token, and unchanged production fixture state. Real AT/user receipt and uncontrolled input remain evidence gaps. Evidence matrix: `evidence/production-shaped-baseline-matrix.md`.

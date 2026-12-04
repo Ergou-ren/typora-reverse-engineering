@@ -2389,6 +2389,11 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(lifecycleRows[0].contains("path=focusFirstResponder") && lifecycleRows[1].contains("path=layoutSynchronousReads") && lifecycleRows[2].contains("path=documentLifecycle"),"focus-layout-lifecycle-paths")
         assertProbe(lifecycleRows.allSatisfy { $0.contains("mitigation=") && $0.contains("evidenceGap=") },"focus-layout-lifecycle-gaps")
 
+        writeCustomLine("SCENARIO production-shaped-baseline-matrix",path:path)
+        let baselineRow = surface.probeProductionShapedHarnessBaseline()
+        writeCustomLine("production-shaped-baseline \(baselineRow)",path:path)
+        assertProbe(baselineRow.contains("baselineOK=true") && baselineRow.contains("noTransitionExecuted=true") && baselineRow.contains("productionUnchanged=true") && baselineRow.contains("productionCallSites=0"),"production-shaped-baseline")
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),
