@@ -256,6 +256,10 @@ export const spikeSchema = new Schema({
       attrs: { constructId: { default: null } },
       toDOM: () => ['sup', 0],
     },
+    entity: {
+      attrs: { constructId: { default: null }, entity: { default: '' } },
+      toDOM: (mark) => ['span', { class: 'token-spike-entity', 'data-entity': mark.attrs.entity }, 0],
+    },
     footnoteReference: {
       attrs: { constructId: { default: null } },
       toDOM: () => ['sup', { class: 'token-spike-footnote-reference' }, 0],
@@ -307,6 +311,7 @@ function marksForUnit(model: InlineTokenModel, unitConstructIds: string[]) {
       attrs.label = construct.destination ?? ''
       attrs.emoji = emojiGlyphs[construct.destination ?? ''] ?? ''
     }
+    if (construct?.type === 'entity') attrs.entity = construct.destination ?? ''
     marks.push(markType.create(attrs))
   }
   return marks

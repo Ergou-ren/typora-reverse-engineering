@@ -1284,6 +1284,13 @@ try {
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '## abc', 'Mod+2 converts paragraph to heading')
   assertEqual(await hybrid.locator('h2').count(), 1, 'Mod+2 heading renders as h2')
 
+  await load('A &amp; &#x1F600; B')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'A &amp; &#x1F600; B', 'entities round-trip canonical source')
+  assertEqual(await hybrid.locator('.token-spike-entity').count(), 2, 'entities render as entity marks')
+  assertEqual(await hybrid.locator('.token-spike-entity').first().getAttribute('data-entity'), '&', 'entity exposes decoded ampersand')
+  await load('`A &amp; B`')
+  assertEqual(await hybrid.locator('.token-spike-entity').count(), 0, 'code span entity stays literal')
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})

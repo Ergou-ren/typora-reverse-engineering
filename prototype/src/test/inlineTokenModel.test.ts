@@ -469,6 +469,21 @@ describe('InlineTokenModel', () => {
     expect(model.renderCollapsed()).toBe('\\a plain')
   })
 
+  it('models named and numeric entities while preserving canonical source', () => {
+    const model = new InlineTokenModel('A &amp; &#169; &#x1F600; B')
+
+    expect(model.constructs.filter((construct) => construct.type === 'entity').map((construct) => construct.destination)).toEqual(['&', '©', '😀'])
+    expect(model.serializeSource()).toBe('A &amp; &#169; &#x1F600; B')
+  })
+
+  it('leaves invalid escaped and code-span entities literal', () => {
+    for (const source of ['A &notanentity; B', 'A \\&amp; B', '`A &amp; B`']) {
+      const model = new InlineTokenModel(source)
+      expect(model.constructs.filter((construct) => construct.type === 'entity')).toHaveLength(0)
+      expect(model.serializeSource()).toBe(source)
+    }
+  })
+
   it('models bare HTTP autolinks without hidden delimiters and strips trailing punctuation', () => {
     const model = new InlineTokenModel('see https://example.com/a?x=1, next')
 

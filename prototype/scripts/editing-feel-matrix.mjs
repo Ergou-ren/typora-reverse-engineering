@@ -120,6 +120,7 @@ async function hybridState(extra = {}) {
     activeSyntax: await hybridEditor().locator('.md-syntax-active').count(),
     footnoteReferences: await hybridEditor().locator('.token-spike-footnote-reference').count(),
     emojis: await hybridEditor().locator('.token-spike-emoji').count(),
+    entities: await hybridEditor().locator('.token-spike-entity').count(),
     subscripts: await hybridEditor().locator('sub').count(),
     superscripts: await hybridEditor().locator('sup').count(),
     codeBlocks: await hybridEditor().locator('.token-spike-code-block').count(),
@@ -2043,6 +2044,34 @@ try {
     await page.keyboard.press(`${modKey}+${key}`)
     await page.waitForTimeout(280)
     await record(`heading-shortcut-${name}`, (state) => state.source === expected, await hybridState())
+  }
+
+  await loadFixture('entities-valid.md', 'A &amp; &copy; &#169; &#x1F600; B')
+  const validEntityState = await hybridState({
+    entityTexts: await hybridEditor().locator('.token-spike-entity').evaluateAll((elements) => elements.map((element) => element.getAttribute('data-entity'))),
+    pseudoContents: await hybridEditor().locator('.token-spike-entity').evaluateAll((elements) => elements.map((element) => getComputedStyle(element, '::before').content)),
+  })
+  await record('named-and-numeric-entities-render-decoded-and-round-trip', (state) => state.source === 'A &amp; &copy; &#169; &#x1F600; B' && state.entities === 4 && JSON.stringify(state.entityTexts) === JSON.stringify(['&', '©', '©', '😀']), validEntityState)
+
+  for (const [name, source] of [
+    ['invalid', 'A &notanentity; B'],
+    ['escaped', 'A \\&amp; B'],
+    ['code-span', '`A &amp; B`'],
+  ]) {
+    await loadFixture(`entities-${name}.md`, source)
+    await record(`entities-${name}-stay-literal`, (state) => state.source === source && state.entities === 0, await hybridState())
+  }
+
+  for (const [name, source] of [
+    ['inline-link', '[x](a?b&amp;c "t&copy;")'],
+    ['reference-link', '[x][id]\n\n[id]: a?b&amp;c "t&copy;"'],
+  ]) {
+    await loadFixture(`entities-destination-${name}.md`, source)
+    const destinationState = await hybridState({
+      hrefs: await hybridEditor().locator('a').evaluateAll((elements) => elements.map((element) => element.getAttribute('href'))),
+      linkTitles: await hybridEditor().locator('a').evaluateAll((elements) => elements.map((element) => element.getAttribute('title'))),
+    })
+    await record(`entities-destination-${name}-stays-literal`, (state) => state.source === source && state.links === 1 && state.hrefs[0] === 'a?b&amp;c' && (name === 'reference-link' || state.linkTitles[0] === 't&copy;'), destinationState)
   }
 
   writeFileSync('../evidence/editing-feel-matrix.json', JSON.stringify(results, null, 2))

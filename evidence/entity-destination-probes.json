@@ -1,0 +1,14 @@
+{
+  "link": {
+    "source": "[x](a?b&amp;c \"t&copy;\")",
+    "html": "<a href='a?b&amp;amp;c' title='t&amp;copy;'>x</a>"
+  },
+  "image": {
+    "source": "![x](a&amp;b.png \"t&copy;\")",
+    "html": "<img src=\"a&amp;amp;b.png\" alt=\"x\" title=\"t&amp;copy;\">"
+  },
+  "reference": {
+    "source": "[x][id]\n\n[id]: a?b&amp;c \"t&copy;\"",
+    "html": "<p><a href='a?b&amp;amp;c' target='_blank' title='t&amp;copy;'>x</a></p>\n\n"
+  }
+}

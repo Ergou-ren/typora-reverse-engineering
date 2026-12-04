@@ -1,3 +1,5 @@
+import { decodeHTMLStrict } from 'entities'
+
 export type InlineUnitRole = 'content' | 'open' | 'close' | 'label' | 'destination' | 'syntax' | 'html-break' | 'html-break-end'
 
 export interface InlineUnit {
@@ -10,7 +12,7 @@ export interface InlineUnit {
 
 export interface InlineConstructInfo {
   id: string
-  type: 'strong' | 'emphasis' | 'inlineCode' | 'mathInline' | 'link' | 'image' | 'strikethrough' | 'highlight' | 'underline' | 'footnoteReference' | 'emoji' | 'subscript' | 'superscript' | 'escape' | 'htmlBreak'
+  type: 'strong' | 'emphasis' | 'inlineCode' | 'mathInline' | 'link' | 'image' | 'strikethrough' | 'highlight' | 'underline' | 'footnoteReference' | 'emoji' | 'entity' | 'subscript' | 'superscript' | 'escape' | 'htmlBreak'
   destination?: string
   title?: string
   htmlOpaque?: boolean
@@ -526,6 +528,22 @@ export function tokenizeInlineMarkdown(source: string, idPrefix = '', referenceD
             pushSyntax(output, ':', ids, 'open')
             pushVisibleText(output, label, ids)
             pushSyntax(output, ':', ids, 'close')
+            index = close + 1
+            continue
+          }
+        }
+      }
+
+      if (source[index] === '&') {
+        const close = findBefore(source, ';', index + 1, Math.min(end, index + 40))
+        if (close > index + 1) {
+          const rawEntity = source.slice(index, close + 1)
+          const decoded = decodeHTMLStrict(rawEntity)
+          if (decoded !== rawEntity) {
+            const ids = createConstruct('entity', inheritedIds, decoded)
+            pushSyntax(output, '&', ids, 'open')
+            pushVisibleText(output, source.slice(index + 1, close), ids)
+            pushSyntax(output, ';', ids, 'close')
             index = close + 1
             continue
           }

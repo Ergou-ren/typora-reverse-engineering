@@ -1,0 +1,26 @@
+{
+  "amp": {
+    "source": "A &amp; B",
+    "html": "A &amp; B"
+  },
+  "copy": {
+    "source": "A &copy; B",
+    "html": "A &copy; B"
+  },
+  "numeric": {
+    "source": "A &#169; &#x1F600; B",
+    "html": "A &#169; &#x1F600; B"
+  },
+  "invalid": {
+    "source": "A &notanentity; B",
+    "html": "A &notanentity; B"
+  },
+  "escaped": {
+    "source": "A \\&amp; B",
+    "html": "A &amp;amp; B"
+  },
+  "code": {
+    "source": "`A &amp; B`",
+    "html": "<code>A &amp;amp; B</code>"
+  }
+}

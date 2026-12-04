@@ -804,6 +804,16 @@ button.primary:hover {
   font-size: 1rem;
 }
 
+.token-hybrid-editor .token-spike-entity {
+  font-size: 0;
+  white-space: nowrap;
+}
+
+.token-spike-entity::before {
+  content: attr(data-entity);
+  font-size: 1rem;
+}
+
 .token-spike-footnote-reference {
   padding: 0 0.12em;
   color: #6265a8;

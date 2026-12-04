@@ -239,3 +239,7 @@ Precise Typora caret probes in `evidence/autopair-escaped-closer-precise-probes.
 ## Implementation milestone — heading level shortcuts
 
 Typora probes in `evidence/heading-shortcut-probes.json` show that Cmd+1/2 converts the current plain paragraph to the corresponding ATX heading, changes an existing heading level, and repeating the same level is idempotent rather than toggling it off. The clone now implements Mod/Ctrl+1–6 for ordinary top-level paragraph/heading lines while excluding raw blocks and other structural blocks. Current matrix baseline: **253/253 pass**.
+
+## Implementation milestone — inline HTML entities
+
+Typora HTML-copy probes in `evidence/entity-probes.json` show that named, decimal, and hexadecimal entities in ordinary inline text render with entity semantics while canonical Markdown source is preserved: `&amp;`, `&copy;`, `&#169;`, and `&#x1F600;` are not treated as plain literal ampersand text. Invalid entities, backslash-escaped entities, and entities inside inline code remain literal. The clone now tokenizes valid entities as canonical inline constructs, renders their decoded glyph while inactive, preserves exact source text, and excludes invalid/escaped/code-span forms. Typora HTML-copy probes in `evidence/entity-destination-probes.json` also show that entities inside inline/reference link destinations and titles remain literal rather than being decoded into URL or title metadata; executable coverage now pins that boundary as well. Current matrix baseline: **259/259 pass**.
