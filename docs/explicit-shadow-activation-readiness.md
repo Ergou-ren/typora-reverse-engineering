@@ -672,3 +672,7 @@ A runtime-facing negative inquiry harness now uses the independent helper for un
 ## Phase199 update — runtime outside/bypass negative controls
 
 Runtime-facing outside-host and hierarchy/path bypass negative controls now hard-fail through the independent accessibility-client path. Matrix: `evidence/runtime-outside-bypass-negative-matrix.md`. Direct object references are platform-inexpressible cross-process; hierarchy/path bypass equivalents are used rather than fixture direct-API masquerading. Positive value inquiry remains no-go; conditional GO remains suspended.
+
+## Phase200 update — OS-level observation design
+
+OS-level independent observation design is frozen: `evidence/os-level-independent-observation-harness-design.md`. No supported generally available macOS mechanism was identified that proves exact accessibility attribute mediation/delivery ordering for this fixture; unified logs/signposts remain self-report and Endpoint Security/DTrace are wrong-layer or impractical. Positive inquiry remains no-go; conditional GO remains suspended.
