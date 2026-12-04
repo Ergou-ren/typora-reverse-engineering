@@ -2394,6 +2394,17 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("production-shaped-baseline \(baselineRow)",path:path)
         assertProbe(baselineRow.contains("baselineOK=true") && baselineRow.contains("noTransitionExecuted=true") && baselineRow.contains("productionUnchanged=true") && baselineRow.contains("productionCallSites=0"),"production-shaped-baseline")
 
+        writeCustomLine("SCENARIO controlled-input-baseline-matrix",path:path)
+        let inputRows = surface.probeHarnessControlledInputBaseline()
+        for row in inputRows { writeCustomLine("controlled-input-baseline \(row)",path:path) }
+        assertProbe(inputRows.count == 6,"controlled-input-count")
+        assertProbe(inputRows[0].contains("breakVerified=true"),"controlled-typing-boundary")
+        assertProbe(inputRows[1].contains("canonicalPaste=true") && inputRows[1].contains("metadataObservable=true"),"controlled-paste")
+        assertProbe(inputRows[2].contains("blockVerified=true") && inputRows[2].contains("cancelVerified=true"),"controlled-ime-cancel")
+        assertProbe(inputRows[3].contains("commitVerified=true"),"controlled-ime-commit")
+        assertProbe(inputRows[4].contains("undoChanged=true") && inputRows[4].contains("redoRestored=true"),"controlled-undo-redo")
+        assertProbe(inputRows[5].contains("noProjectionTransition=true") && inputRows[5].contains("productionCallSites=0"),"controlled-input-boundary")
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),

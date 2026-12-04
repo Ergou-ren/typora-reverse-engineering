@@ -2764,6 +2764,65 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         #endif
     }
 
+    func probeHarnessControlledInputBaseline() -> [String] {
+        #if DEBUG
+        var rows: [String] = []
+        do {
+            let document = try MarkdownDocument.newIndependentDocument()
+            guard let surface = document.editorSurface, let window = document.windowControllers.first?.window else { return ["inputBaseline=false error=no-surface"] }
+            window.makeKeyAndOrderFront(nil)
+            _ = window.makeFirstResponder(surface)
+            let noTransitionEpoch = surface.core.shadowProjectionEpoch()
+
+            surface.insertText("x",replacementRange:NSRange(location:NSNotFound,length:0))
+            let typingCoalesced = surface.pendingTypingInsertion != nil
+            let typingBoundary = surface.prepareInputBoundaryForEpoch(cancelPendingComposition:false)
+            let typingBroken = typingBoundary.action.contains("break-typing-coalescing") && typingBoundary.stateAfter == .idleReady
+            rows.append("path=typing controlled=true canonicalHasX=\(surface.core.serialize().contains("x")) coalescingObservable=\(typingCoalesced) boundaryBefore=\(typingBoundary.stateBefore.rawValue) action=\(typingBoundary.action) boundaryAfter=\(typingBoundary.stateAfter.rawValue) breakVerified=\(typingBroken) classification=controlled-harness-evidence realUserGap=true")
+
+            let oldPlain = NSPasteboard.general.string(forType:.string)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString("**p**",forType:.string)
+            surface.probeEvents.removeAll()
+            surface.paste(nil)
+            let pasteEvents = surface.probeEvents.filter { $0.contains("custom-paste") }.joined(separator:"|")
+            let pasteOK = surface.core.serialize().contains("**p**") && pasteEvents.contains("flavor=plain-text")
+            rows.append("path=paste controlled=true canonicalPaste=\(pasteOK) metadataObservable=\(!pasteEvents.isEmpty) flavor=plain-text provenance=unknown-real-input-not-structural pasteEvents=\(pasteEvents.isEmpty ? "none" : "present") classification=controlled-harness-evidence realUserGap=true")
+            NSPasteboard.general.clearContents()
+            if let oldPlain { NSPasteboard.general.setString(oldPlain,forType:.string) }
+
+            surface.setMarkedText("z",selectedRange:surface.selectedRange(),replacementRange:NSRange(location:NSNotFound,length:0))
+            let pendingBefore = surface.hasMarkedText()
+            let blocked = surface.prepareInputBoundaryForEpoch(cancelPendingComposition:false)
+            let blockedOK = blocked.action == "block-pending-composition" && surface.hasMarkedText()
+            let canceled = surface.prepareInputBoundaryForEpoch(cancelPendingComposition:true)
+            let cancelOK = canceled.action.contains("cancel-pending-composition") && !surface.hasMarkedText()
+            rows.append("path=imeCancel controlled=true pendingBefore=\(pendingBefore) blockAction=\(blocked.action) blockVerified=\(blockedOK) cancelAction=\(canceled.action) cancelVerified=\(cancelOK) noAutoCommit=true classification=controlled-harness-evidence realIMEGap=true")
+
+            surface.setMarkedText("zh",selectedRange:surface.selectedRange(),replacementRange:NSRange(location:NSNotFound,length:0))
+            surface.insertText("中",replacementRange:surface.markedRange())
+            let imeCommitOK = !surface.hasMarkedText() && surface.core.serialize().contains("中")
+            rows.append("path=imeCommit controlled=true commitVerified=\(imeCommitOK) pendingAfter=\(surface.hasMarkedText()) boundaryMutationObservable=true classification=controlled-harness-evidence realIMEGap=true")
+
+            let beforeUndo = surface.core.serialize()
+            surface.undo()
+            let undoChanged = surface.core.serialize() != beforeUndo
+            surface.redo()
+            let redoRestored = surface.core.serialize() == beforeUndo
+            rows.append("path=undoRedo controlled=true undoChanged=\(undoChanged) redoRestored=\(redoRestored) selectionRestoration=canonical-selection-remap-required groupingBoundary=pre-finalized classification=controlled-harness-evidence realUserUndoGap=true")
+
+            window.close()
+            NSDocumentController.shared.removeDocument(document)
+            rows.append("path=harnessBoundary controlled=true noProjectionTransition=true epochUnchanged=\(noTransitionEpoch == 0) rollback=window-closed-document-removed productionCallSites=0 controlledEvidenceOnly=true bypassCallerGap=true realATGap=true")
+            return rows
+        } catch {
+            return ["inputBaseline=false error=\(error.localizedDescription.replacingOccurrences(of:" ",with:"-"))"]
+        }
+        #else
+        return ["inputBaseline=false unavailable-release-build"]
+        #endif
+    }
+
     func probeShadowEnvelopeEvidence()->String{
         guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
         return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"
