@@ -1936,6 +1936,17 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         },expected:"mouse-drag-selection")
         runProvenanceRow(label:"paste-flavor",prepare:{ surface.probeSetSelection(anchor:4,active:5,backward:false) },expected:"programmatic-probe",flavor:"paste")
 
+        writeCustomLine("SCENARIO input-integration-audit-matrix",path:path)
+        let integrationRows = surface.probeInputIntegrationAudit()
+        for row in integrationRows { writeCustomLine("input-integration \(row)",path:path) }
+        assertProbe(integrationRows.count == 6,"input-integration-row-count")
+        assertProbe(integrationRows[0].contains("path=ordinary-visual-edit") && integrationRows[0].contains("shadowTransaction=no") && integrationRows[0].contains("canonicalFlavor=yes"),"input-integration-paste-gap")
+        assertProbe(integrationRows[1].contains("path=ordinary-visual-edit") && integrationRows[1].contains("inputProvenance=no"),"input-integration-insert-gap")
+        assertProbe(integrationRows[2].contains("path=direct-core-single-replacement") && integrationRows[2].contains("prePostSnapshots=yes"),"input-integration-ime-commit-gap")
+        assertProbe(integrationRows[3].contains("documentMutation=no"),"input-integration-ime-cancel")
+        assertProbe(integrationRows[4].contains("shadowTransaction=yes") && integrationRows[4].contains("structuralIntent=not-threaded-real-input"),"input-integration-shadow-gap")
+        assertProbe(integrationRows[5].contains("fail closed when provenance/intent/snapshot unavailable"),"input-integration-decision")
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),

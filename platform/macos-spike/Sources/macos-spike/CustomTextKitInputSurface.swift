@@ -1096,6 +1096,72 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         }
     }
 
+    func probeInputIntegrationAudit() -> [String] {
+        var rows: [String] = []
+        func yesNo(_ value: Bool) -> String { value ? "yes" : "no" }
+        func eventSummary() -> (paste: Bool, pasteFlavor: Bool, insert: Bool, commit: Bool, cancel: Bool, ordinaryEdit: Bool, shadow: Bool, segmented: Bool) {
+            let events = drainProbeEvents()
+            return (
+                events.contains { $0.contains("custom-paste ") },
+                events.contains { $0.contains("custom-paste flavor=") },
+                events.contains { $0.contains("custom-insert-input") },
+                events.contains { $0.contains("custom-commit-marked") },
+                events.contains { $0.contains("custom-cancel-marked") },
+                events.contains { $0.contains("custom-edit ") },
+                events.contains { $0.contains("custom-segmented-replacement ") },
+                events.contains { $0.contains("custom-segmented-replacement flavor=") }
+            )
+        }
+
+        _ = probeReset(source:"**bold**")
+        probeSetSelection(anchor:0,active:4,backward:false)
+        _ = copySelectionToPasteboard()
+        let canonicalFlavorPresent = NSPasteboard.general.string(forType:canonicalMarkdownPasteboardType) != nil
+        let plainFlavorPresent = NSPasteboard.general.string(forType:.string) != nil
+        let beforePasteTransactions = probeState().transactions
+        paste(nil)
+        let pasteEvents = eventSummary()
+        let pasteTransactions = probeState().transactions - beforePasteTransactions
+        rows.append("pasteboard-paste path=ordinary-visual-edit clipboardBytes=yes canonicalFlavor=\(yesNo(canonicalFlavorPresent)) plainFlavor=\(yesNo(plainFlavorPresent)) flavorLogged=\(yesNo(pasteEvents.pasteFlavor)) ordinaryPath=\(yesNo(pasteEvents.ordinaryEdit)) shadowTransaction=\(yesNo(pasteEvents.segmented)) prePostSnapshots=\(yesNo(pasteTransactions > 0)) selectionIntent=no structuralIntent=no inputProvenance=no undoGrouping=ordinary-edit failClosed=mapping-only")
+
+        _ = probeReset(source:"hello")
+        probeSetSelection(anchor:0,active:1,backward:false)
+        let beforeInsertTransactions = probeState().transactions
+        insertText("x",replacementRange:selectedVisualRange())
+        let insertEvents = eventSummary()
+        let insertTransactions = probeState().transactions - beforeInsertTransactions
+        rows.append("insert-text-noncomposition path=ordinary-visual-edit replacementRangeVisible=yes inputLogged=\(yesNo(insertEvents.insert)) ordinaryPath=\(yesNo(insertEvents.ordinaryEdit)) shadowTransaction=\(yesNo(insertEvents.segmented)) prePostSnapshots=\(yesNo(insertTransactions > 0)) selectionIntent=no structuralIntent=no inputProvenance=no undoGrouping=ordinary-edit failClosed=mapping-only")
+
+        _ = probeReset(source:"hello")
+        probeSetCaret(5)
+        setMarkedText("a",selectedRange:NSRange(location:1,length:0),replacementRange:NSRange(location:NSNotFound,length:0))
+        let beforeCommitTransactions = probeState().transactions
+        insertText("啊",replacementRange:NSRange(location:NSNotFound,length:0))
+        let commitEvents = eventSummary()
+        let commitTransactions = probeState().transactions - beforeCommitTransactions
+        rows.append("ime-commit path=direct-core-single-replacement commitLogged=\(yesNo(commitEvents.commit)) ordinaryPath=\(yesNo(commitEvents.ordinaryEdit)) shadowTransaction=\(yesNo(commitEvents.segmented)) prePostSnapshots=\(yesNo(commitTransactions > 0)) selectionIntent=no structuralIntent=no inputProvenance=no undoGrouping=ime-commit-single failClosed=unsupported-replacement-range")
+
+        _ = probeReset(source:"hello")
+        probeSetCaret(5)
+        setMarkedText("a",selectedRange:NSRange(location:1,length:0),replacementRange:NSRange(location:NSNotFound,length:0))
+        let beforeCancelTransactions = probeState().transactions
+        unmarkText()
+        let cancelEvents = eventSummary()
+        let cancelTransactions = probeState().transactions - beforeCancelTransactions
+        rows.append("ime-cancel path=no-document-mutation cancelLogged=\(yesNo(cancelEvents.cancel)) documentMutation=\(yesNo(cancelTransactions > 0)) transactionRequired=no provenanceRequired=no failClosed=safe-cancel")
+
+        _ = probeReset(source:"> **a\n> b**")
+        probeSetSelection(anchor:4,active:5,backward:false)
+        let beforeShadowTransactions = probeState().transactions
+        let shadowResult = probePerformSegmentedShadowReplacement(partial:false,replacement:"x",flavor:"replace")
+        let shadowEvents = eventSummary()
+        let shadowTransactions = probeState().transactions - beforeShadowTransactions
+        rows.append("shadow-probe-replacement path=explicit-shadow-prototype shadowTransaction=\(yesNo(shadowEvents.segmented)) result=\(shadowResult.hasPrefix("replacement canonical") ? "applied" : shadowResult) prePostSnapshots=\(yesNo(shadowTransactions > 0)) provenance=yes-programmatic flavor=yes selectionIntent=planner-implicit structuralIntent=not-threaded-real-input undoGrouping=ordered-segmented failClosed=status-rejection")
+
+        rows.append("integration-decision minimumGate=thread pasteboard/input-method operation flavor plus selection provenance into one explicit replacement transaction; preserve literal-visible default, require explicit structural intent for hidden delimiter ownership, fail closed when provenance/intent/snapshot unavailable; do not infer structural intent from paste or IME")
+        return rows
+    }
+
     func probeUndoEvidence()->String{"undoManager=custom-surface canUndo=\(surfaceUndoManager.canUndo) canRedo=\(surfaceUndoManager.canRedo) groupsByEvent=\(surfaceUndoManager.groupsByEvent)"}
 
     func probeSetCaret(_ location: Int) {

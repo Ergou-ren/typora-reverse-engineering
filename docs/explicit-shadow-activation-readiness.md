@@ -206,3 +206,9 @@ The phase86 partial-run and intraword underscore findings are corrected: both ar
 ## Phase88 update — crossing delimiter interpretation
 
 Representative crossing-input rows are no longer activation blockers: micromark 4.0.3/CommonMark 0.31.2 reference outputs are nested emphasis trees, and the resolver emits exact matching byte ranges. Priority-role plus sidecar can represent these because overlaps are nested memberships with uniquely owned delimiter bytes. Remaining resolver risk is untested broader delimiter-algorithm/pathological coverage, which must be fail-closed or documented until oracle coverage expands.
+
+## Phase89 update — pasteboard/IME replacement integration audit
+
+Real pasteboard paste and non-composition `insertText` currently use ordinary visual-range replacement, while IME commit uses a direct single replacement transaction. These paths have pre/post selection snapshots and undo grouping, but they do not thread selection provenance, literal/explicit structural intent, or the explicit shadow replacement transaction. IME cancel is a safe no-mutation path.
+
+Minimum activation gate: real pasteboard paste and input-method commit must thread operation flavor plus selection provenance into one explicit replacement transaction. Literal-visible semantics remains the default; explicit structural intent is required for hidden delimiter ownership. Missing provenance, intent, or coherent snapshots must fail closed into ordinary byte replacement rather than infer structural intent. Evidence matrix: `evidence/input-integration-audit-matrix.md`.
