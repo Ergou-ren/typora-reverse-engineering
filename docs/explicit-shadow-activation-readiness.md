@@ -636,3 +636,7 @@ The helper can now perform a real accessibility-client lookup limited to disposa
 ## Phase191 update — lookup-only anti-false-positive audit
 
 Lookup-only evidence audit is recorded in `evidence/lookup-only-anti-false-positive-audit.md`. Verdict: candidate target lookup evidence is conditionally acceptable for fixture purposes, but self-reported no-inquiry fields, weak capability corroboration, missing duplicate detection, and missing real runtime negative controls prevent opening single-value inquiry execution. Comparator prerequisites and stop conditions are frozen. Conditional GO remains suspended.
+
+## Phase192 update — strengthened lookup anti-false-positive controls
+
+Lookup now includes recursive duplicate detection, capability/runHash/epoch binding validation, explicit AX error taxonomy, helper attribute-request instrumentation, and target-side zero-value-entry verification. Matrix: `evidence/strengthened-lookup-anti-false-positive-matrix.md`. Evidence is instrumented but not independent OS-level proof; runtime value inquiry remains no-go and conditional GO remains suspended.

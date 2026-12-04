@@ -759,6 +759,9 @@ private final class DisposableRuntimeAccessibilityProxy: NSAccessibilityElement 
         self.identityMetadata = identityMetadata
     }
     func invalidate() { valid = false }
+    func valueInquiryCount() -> Int {
+        eventLog.compactMap(parseProbeEvent).filter { $0["entry"] == "value" }.count
+    }
     private func record(entry: String,result: String) {
         inquiryDepth += 1
         let reentrant = inquiryDepth > 1
@@ -899,6 +902,7 @@ private final class DisposableRuntimeHostAssembly {
     func teardownStaleInvalid() -> Bool {
         discoverProxyTarget() == nil && proxy.accessibilityValue() == nil && proxy.accessibilityRole() == nil
     }
+    func proxyValueInquiryCount() -> Int { proxy.valueInquiryCount() }
     var hostInventory: String { mirrorInventory(host) }
     var assemblyValid: Bool { window.contentView?.subviews.contains(host) == true && discoverProxyTarget() === proxy }
 }
@@ -1220,8 +1224,11 @@ func probeLookupOnlyHelperSlice() -> [String] {
     let independent = helperPID != nil && helperPID != Int(ProcessInfo.processInfo.processIdentifier)
     let found = output.contains("lookup=found")
     let metadataCorroborated = output.contains("targetHashMatch=true") && output.contains("epochMatch=true") && output.contains("provenance=independent-helper")
-    let noInquiry = output.contains("inquiryCount=0") && output.contains("valueInquiry=not-performed") && output.contains("actions=not-performed")
-    let consume = (independent && found && metadataCorroborated && noInquiry) ? registry.consume(runID:issued.runID,token:issued.token,epoch:31,provenance:.fixtureAPI) : .wrongCapability
+    let noInquiry = output.contains("inquiryCount=0") && output.contains("valueAttributeRequests=0") && output.contains("actions=not-performed") && assembly.proxyValueInquiryCount() == 0
+    let targetValueRequestsAfterLookup = assembly.proxyValueInquiryCount()
+    let expectedBinding = probeValueHash(issued.token + "|" + probeValueHash("fixture-accessibility-probe:" + issued.runID) + "|31")
+    let bindingMatches = output.contains("bindingHash=\(expectedBinding)")
+    let consume = (independent && found && metadataCorroborated && noInquiry && bindingMatches) ? registry.consume(runID:issued.runID,token:issued.token,epoch:31,provenance:.fixtureAPI) : .wrongCapability
     let validConsume = consume == .valid
     let reused = registry.consume(runID:issued.runID,token:issued.token,epoch:31,provenance:.fixtureAPI) == .reusedCapability
 
@@ -1234,9 +1241,18 @@ func probeLookupOnlyHelperSlice() -> [String] {
     assembly.teardown()
     let staleViolation = assembly.teardownStaleInvalid()
     let permissionMapping = classifyPermissionWorkflow(trustedOutput:false) == .untrustedOrDenied && classifyPermissionWorkflow(trustedOutput:nil) == .unknown
+    let duplicateIssue = registry.issue(epoch:33)
+    let duplicateTransport = encodeCapabilityTransport(runID:duplicateIssue.runID,token:duplicateIssue.token,epoch:33)
+    let duplicateMetadata = FixtureRunIdentityMetadata(runID:duplicateIssue.runID,epoch:33)
+    let duplicateA = DisposableRuntimeHostAssembly(facade:facade,identityMetadata:duplicateMetadata)
+    let duplicateB = DisposableRuntimeHostAssembly(facade:facade,identityMetadata:duplicateMetadata)
+    RunLoop.current.run(mode:.default,before:Date().addingTimeInterval(0.1))
+    let duplicateOutput = runAccessibilityLookupHelper(transport:duplicateTransport,parentPID:Int32(ProcessInfo.processInfo.processIdentifier))
+    let duplicateDetected = duplicateOutput.contains("error=duplicate-target") && duplicateOutput.contains("targetMatches=2")
+    duplicateA.teardown(); duplicateB.teardown()
     return [
-        "row=lookup-only-valid output=\(output.replacingOccurrences(of:" ",with:"|")) independent=\(independent) found=\(found) metadataCorroborated=\(metadataCorroborated) noInquiry=\(noInquiry) consumeValid=\(validConsume) pass=\(independent && found && metadataCorroborated && noInquiry && validConsume)",
-        "row=lookup-only-negative wrongCapability=\(wrongCapability) wrongEpoch=\(wrongEpoch) reused=\(reused) outside=\(outsideViolation) stale=\(staleViolation) unknown=\(unknown) permissionMappings=\(permissionMapping) forgedRejected=\(wrongCapability) attemptedValueAction=absent pass=\(wrongCapability && wrongEpoch && reused && outsideViolation && staleViolation && unknown && permissionMapping) productionCallSites=0"
+        "row=lookup-only-valid output=\(output.replacingOccurrences(of:" ",with:"|")) independent=\(independent) found=\(found) metadataCorroborated=\(metadataCorroborated) bindingMatches=\(bindingMatches) targetValueRequests=\(targetValueRequestsAfterLookup) noInquiry=\(noInquiry) consumeValid=\(validConsume) pass=\(independent && found && metadataCorroborated && bindingMatches && noInquiry && validConsume)",
+        "row=lookup-only-negative wrongCapability=\(wrongCapability) wrongEpoch=\(wrongEpoch) reused=\(reused) outside=\(outsideViolation) stale=\(staleViolation) duplicateDetected=\(duplicateDetected) unknown=\(unknown) permissionMappings=\(permissionMapping) forgedRejected=\(wrongCapability) attemptedValueAction=absent pass=\(wrongCapability && wrongEpoch && reused && outsideViolation && staleViolation && duplicateDetected && unknown && permissionMapping) productionCallSites=0"
     ]
 }
 #endif

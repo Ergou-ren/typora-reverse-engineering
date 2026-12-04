@@ -10,27 +10,36 @@ func helperValueHash(_ value: String) -> String {
     return String(hash,radix:16)
 }
 
+var axAttributeRequests: [String:Int] = [:]
+
+func noteAXAttributeRequest(_ attribute: String) {
+    axAttributeRequests[attribute,default:0] += 1
+}
+
 func axChildren(of element: AXUIElement) -> [AXUIElement] {
+    noteAXAttributeRequest(kAXChildrenAttribute)
     var value: CFTypeRef?
     guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) == .success else { return [] }
     return value as? [AXUIElement] ?? []
 }
 
 func axString(_ element: AXUIElement, _ attribute: String) -> String? {
+    noteAXAttributeRequest(attribute)
     var value: CFTypeRef?
     guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
     return value as? String
 }
 
-func findAccessibilityIdentifier(_ element: AXUIElement, depth: Int = 0) -> String? {
-    if depth > 8 { return nil }
+func collectAccessibilityIdentifiers(_ element: AXUIElement, depth: Int = 0) -> [String] {
+    if depth > 8 { return [] }
+    var matches: [String] = []
     if let identifier = axString(element,kAXIdentifierAttribute), identifier.hasPrefix("probe=fixture-accessibility-probe") {
-        return identifier
+        matches.append(identifier)
     }
     for child in axChildren(of:element) {
-        if let found = findAccessibilityIdentifier(child,depth:depth + 1) { return found }
+        matches.append(contentsOf:collectAccessibilityIdentifiers(child,depth:depth + 1))
     }
-    return nil
+    return matches
 }
 
 func runLookupOnlyHelper() -> Int32 {
@@ -52,12 +61,23 @@ func runLookupOnlyHelper() -> Int32 {
         return 3
     }
     let app = AXUIElementCreateApplication(pid_t(parentPID))
-    let identifier = findAccessibilityIdentifier(app)
+    let matches = collectAccessibilityIdentifiers(app)
     let expected = "probe=fixture-accessibility-probe|runHash=\(expectedHash)|epoch=\(epoch)"
-    let found = identifier == expected
+    let exactMatches = matches.filter { $0 == expected }
+    let identifier = exactMatches.first ?? matches.first
+    let found = exactMatches.count == 1 && matches.count == 1
     let hashMatch = identifier?.contains("runHash=\(expectedHash)") == true
     let epochMatch = identifier?.contains("epoch=\(epoch)") == true
-    print("lookup=\(found ? "found" : "not-found") pid=\(ProcessInfo.processInfo.processIdentifier) trusted=true targetHashMatch=\(hashMatch) epochMatch=\(epochMatch) provenance=independent-helper error=\(identifier == nil ? "no-target" : found ? "none" : "metadata-mismatch") inquiryCount=0 valueInquiry=not-performed actions=not-performed")
+    let error: String
+    if matches.count > 1 { error = "duplicate-target" }
+    else if matches.isEmpty { error = "no-target" }
+    else if !hashMatch { error = "invalid-target" }
+    else if !epochMatch { error = "wrong-epoch" }
+    else { error = "none" }
+    let bindingHash = helperValueHash(parts[1] + "|" + expectedHash + "|" + String(epoch))
+    let requested = axAttributeRequests.keys.sorted().joined(separator:"|")
+    let valueRequests = axAttributeRequests[kAXValueAttribute] ?? 0
+    print("lookup=\(found ? "found" : "not-found") pid=\(ProcessInfo.processInfo.processIdentifier) trusted=true targetHashMatch=\(hashMatch) epochMatch=\(epochMatch) targetMatches=\(matches.count) bindingHash=\(bindingHash) provenance=independent-helper error=\(error) inquiryCount=0 requestedAttributes=\(requested) valueAttributeRequests=\(valueRequests) valueInquiry=not-performed actions=not-performed evidence=helper-instrumented-self-report")
     return found ? 0 : 4
 }
 
