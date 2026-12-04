@@ -1,8 +1,10 @@
 use std::fs;
 use std::path::Path;
 use typora_core::{
-    apply_edit, parse_document, project_document, project_document_at_caret, serialize_document,
-    BlockKind, Edit, ProjectionRole, ProjectionVisibility,
+    apply_edit, container_structural_delete_ranges, parse_document, project_document,
+    project_document_at_caret, project_document_explicit_shadow, serialize_document, BlockKind,
+    ContainerStructuralDeleteError, ContainerStructuralDeleteRoute, Edit, ProjectionRole,
+    ProjectionVisibility,
 };
 
 fn fixture(name: &str) -> String {
@@ -2664,4 +2666,100 @@ fn ordered_interruption_marker_edit_rescans_and_inverse_restores() {
     apply_edit(&mut document, &transaction.inverse).unwrap();
     assert_eq!(document.source(), "paragraph\n2. item\n");
     assert_eq!(document.blocks()[1].kind, BlockKind::Paragraph);
+}
+
+fn full_segmented_model(
+    source: &str,
+) -> (
+    typora_core::Document,
+    typora_core::SegmentedSelectionOwnership,
+) {
+    let document = parse_document(source);
+    let projection = project_document_explicit_shadow(&document, None);
+    let construct = projection.inline_constructs.first().unwrap();
+    let model = typora_core::document_shadow_segmented_selection_ownership_model(
+        &projection,
+        construct.content_visual_start,
+        construct.content_visual_end,
+    )
+    .unwrap();
+    (document, model)
+}
+
+#[test]
+fn container_structural_deletion_route_matrix_compares_parse_semantics() {
+    for (source, expected) in [
+        ("> **a\n> b**", "> "),
+        ("> > **a\n> > b**", "> > "),
+        ("- **a\n  b**", "- "),
+        ("> **a\nb**", "> "),
+        ("> **a\r\n> b**", "> "),
+        ("> **中文\n> 粗体**", "> "),
+    ] {
+        let (document, model) = full_segmented_model(source);
+        let segmented = model.constructs.first().unwrap();
+        let ranges = container_structural_delete_ranges(
+            &document,
+            &model.canonical_ranges,
+            &segmented.container_marker_holes,
+            &segmented.line_ending_ranges,
+            ContainerStructuralDeleteRoute::BlockAwareStructuralEdit,
+        )
+        .unwrap();
+        let mut edited = parse_document(source);
+        let transaction = typora_core::apply_segmented_delete(&mut edited, &ranges).unwrap();
+        assert_eq!(
+            edited.source(),
+            expected,
+            "block-aware residual for {source:?}"
+        );
+        typora_core::undo_segmented_delete(&mut edited, &transaction).unwrap();
+        assert_eq!(edited.source(), source);
+    }
+
+    let (document, model) = full_segmented_model("> **a\n> b**");
+    let segmented = model.constructs.first().unwrap();
+    let deviation_ranges = container_structural_delete_ranges(
+        &document,
+        &model.canonical_ranges,
+        &segmented.container_marker_holes,
+        &segmented.line_ending_ranges,
+        ContainerStructuralDeleteRoute::DocumentedDeviation,
+    )
+    .unwrap();
+    let mut deviation = parse_document("> **a\n> b**");
+    typora_core::apply_segmented_delete(&mut deviation, &deviation_ranges).unwrap();
+    assert_eq!(deviation.source(), "> > ");
+    assert_eq!(deviation.blocks()[0].depth, 1);
+
+    let preserve_ranges = container_structural_delete_ranges(
+        &document,
+        &model.canonical_ranges,
+        &segmented.container_marker_holes,
+        &segmented.line_ending_ranges,
+        ContainerStructuralDeleteRoute::PreserveNewline,
+    )
+    .unwrap();
+    let mut preserved = parse_document("> **a\n> b**");
+    typora_core::apply_segmented_delete(&mut preserved, &preserve_ranges).unwrap();
+    assert_eq!(preserved.source(), "> \n> ");
+    assert_eq!(preserved.blocks().len(), 2);
+    assert!(preserved.blocks().iter().all(|block| block.depth == 0));
+}
+
+#[test]
+fn block_aware_structural_delete_fails_closed_for_non_spanning_construct() {
+    let (document, model) = full_segmented_model("> **a** tail");
+    let segmented = model.constructs.first().unwrap();
+    let result = container_structural_delete_ranges(
+        &document,
+        &model.canonical_ranges,
+        &segmented.container_marker_holes,
+        &segmented.line_ending_ranges,
+        ContainerStructuralDeleteRoute::BlockAwareStructuralEdit,
+    );
+    assert_eq!(
+        result,
+        Err(ContainerStructuralDeleteError::NonSpanningConstruct)
+    );
 }

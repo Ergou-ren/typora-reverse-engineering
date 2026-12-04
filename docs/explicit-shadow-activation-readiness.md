@@ -146,3 +146,9 @@ A first activation candidate should be deliberately smaller than the full shadow
 ## Recommended next stage
 
 Phase75 should choose and prototype the **container structural deletion decision** in shadow form only. It should compare the candidate routes against byte-exact inverse, subsequent parse state, visible result, and selection restoration. The output should be a narrow implementation or explicit rejection of routes, not production activation.
+
+## Phase75 update — container structural deletion prototype
+
+The P1 container deletion semantics now have a provisional shadow prototype decision: **block-aware structural edit**. The executable route matrix is `evidence/inline-structural-deletion-report.md`. It shows that the old byte-level deviation preserves bytes inverse-exactly but can change quote depth (`> **a\n> b**` residual `> > ` parses as deeper quote structure), while block-aware deletion collapses the narrow full-content fixtures to one empty structural container item with the original depth.
+
+This reduces but does not remove the activation blocker. The prototype is narrow and fail-closed: it requires the construct to span the deepest container leaf payload and does not yet cover partial selections, trailing sibling content, mixed nested containers, replacement/paste, or production rendering/undo integration. Activation remains no-go until those semantics are implemented and probed in the real shadow surface path.

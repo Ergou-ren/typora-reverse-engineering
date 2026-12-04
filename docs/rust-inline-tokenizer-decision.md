@@ -512,3 +512,11 @@ This remains a shadow integration gate. The deletion ranges come from the explic
 ## Phase 74 activation readiness decision gate
 
 The consolidated activation audit is in `docs/explicit-shadow-activation-readiness.md`. Its decision is **no-go for production activation**. In particular, the phase68 rule that exact logical-content deletion owns interior softbreak bytes while preserving container markers is provisional harness semantics only: the `> **a\n> b**` full deletion residual `> > ` demonstrates unresolved block-structure semantics and is a hard activation blocker. No new parser behavior was implemented in this audit phase.
+
+## Phase 75 container structural deletion prototype decision
+
+The shadow-only route comparison is in `evidence/inline-structural-deletion-report.md`. Four routes were compared across quote, nested quote, list continuation, lazy quote, CRLF, and Unicode quote rows: documented deviation, preserve newline, delete/rewrite continuation marker, and block-aware structural edit. Byte-exact inverse restoration is necessary but not sufficient; the matrix also compares subsequent parse state and marker semantics.
+
+The provisional prototype decision is **block-aware structural edit**. It uses the deepest scanner container spanning the construct and is deliberately fail-closed unless the construct spans that container leaf payload. In the narrow matrix it collapses full logical-content deletion to one empty structural container item (`> `, `> > `, or `- ` according to the original structure) rather than the structurally misleading `> > ` simple-quote residual. `preserve newline` is the conservative fallback if block-aware structural rewriting cannot yet represent a container safely. The documented-deviation route is rejected for quote continuations because preserving marker bytes while deleting the newline can change quote depth.
+
+This is still not production activation. The decision covers only narrow full-logical-content deletion fixtures and does not settle partial selection, trailing sibling content, nested mixed containers, replacement/paste, or user-visible rendering behavior.

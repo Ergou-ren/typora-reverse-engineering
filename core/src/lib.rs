@@ -3696,6 +3696,70 @@ pub fn undo_segmented_delete(
     Ok(())
 }
 
+/// Shadow-only prototype routes for container-crossing full logical-content deletion.
+/// These routes are migration harness semantics, not production editing behavior.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContainerStructuralDeleteRoute {
+    DocumentedDeviation,
+    PreserveNewline,
+    RewriteContinuationMarker,
+    BlockAwareStructuralEdit,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContainerStructuralDeleteError {
+    EmptyOwnership,
+    NoOwningContainer,
+    NonSpanningConstruct,
+}
+
+/// Calculate deletion ranges for the narrow container structural deletion prototype.
+/// The block-aware route deliberately fails closed unless the construct spans the
+/// deepest containing structural container payload exactly.
+pub fn container_structural_delete_ranges(
+    document: &Document,
+    base_ranges: &[(usize, usize)],
+    marker_holes: &[(usize, usize)],
+    line_endings: &[(usize, usize)],
+    route: ContainerStructuralDeleteRoute,
+) -> Result<Vec<(usize, usize)>, ContainerStructuralDeleteError> {
+    let first = base_ranges
+        .iter()
+        .map(|range| range.0)
+        .min()
+        .ok_or(ContainerStructuralDeleteError::EmptyOwnership)?;
+    let last = base_ranges
+        .iter()
+        .map(|range| range.1)
+        .max()
+        .ok_or(ContainerStructuralDeleteError::EmptyOwnership)?;
+    match route {
+        ContainerStructuralDeleteRoute::DocumentedDeviation => Ok(base_ranges.to_vec()),
+        ContainerStructuralDeleteRoute::PreserveNewline => {
+            let mut ranges = base_ranges.to_vec();
+            for (cut_start, cut_end) in line_endings.iter().copied() {
+                ranges = subtract_one_canonical_range(&ranges, cut_start, cut_end);
+            }
+            Ok(merge_canonical_ranges(ranges))
+        }
+        ContainerStructuralDeleteRoute::RewriteContinuationMarker => {
+            Ok(merge_canonical_ranges([base_ranges, marker_holes].concat()))
+        }
+        ContainerStructuralDeleteRoute::BlockAwareStructuralEdit => {
+            let container = document
+                .containers()
+                .iter()
+                .filter(|container| container.start <= first && last <= container.end)
+                .max_by_key(|container| container.depth)
+                .ok_or(ContainerStructuralDeleteError::NoOwningContainer)?;
+            if last != container.end {
+                return Err(ContainerStructuralDeleteError::NonSpanningConstruct);
+            }
+            Ok(vec![(first, container.end)])
+        }
+    }
+}
+
 /// Canonical ownership segments for one inline construct in document-aware
 /// explicit shadow mode. Envelope fields in `InlineConstructMetadata` remain
 /// useful for caret/hit-testing, but these disjoint ranges are the editing
