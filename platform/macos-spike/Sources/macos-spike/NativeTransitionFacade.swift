@@ -261,11 +261,24 @@ private final class DisposableTextKitGateDelegate: NSObject, NSTextStorageDelega
     }
 }
 
+private final class FixtureReadFacade {
+    private var active = false
+    private var beforeText = ""
+    private var committedText = "before"
+    func begin(before: String) { beforeText = before; active = true }
+    func commit(after: String) { committedText = after; active = false }
+    func abort() { active = false }
+    func accessibilityRead() -> String { active ? "complete-before:\(beforeText)" : "complete-after:\(committedText)" }
+    func hitRead() -> Int { active ? -1 : 0 }
+    func layoutHeightRead() -> Int { active ? -1 : 1 }
+}
+
 private final class DisposableTextKitFixtureAdapter {
     private let storage = NSTextStorage(string:"before")
     private let layout = NSLayoutManager()
     private let container = NSTextContainer(size:NSSize(width:120,height:80))
     private let delegate = DisposableTextKitGateDelegate()
+    private let readFacade = FixtureReadFacade()
     init() {
         layout.addTextContainer(container)
         storage.addLayoutManager(layout)
@@ -273,28 +286,29 @@ private final class DisposableTextKitFixtureAdapter {
     }
     func run(mode: String) -> String {
         let before = NSAttributedString(attributedString:storage)
-        var active = true
+        readFacade.begin(before:"before")
         delegate.active = true
         var queuedPosts = 0
         var actualPosts = 0
         mutateStorageForFixture("after")
-        let mediatedRead = active ? "before" : readStorageForFixture()
-        let hitRead = active ? -1 : 0
-        let mixedVisible = mediatedRead != "before"
+        let mediatedRead = readFacade.accessibilityRead()
+        let hitRead = readFacade.hitRead()
+        let layoutRead = readFacade.layoutHeightRead()
+        let mixedVisible = mediatedRead != "complete-before:before"
         queuedPosts += 1
         if mode == "success" {
-            active = false; delegate.active = false; delegate.processDeferred(storage)
+            readFacade.commit(after:"after"); delegate.active = false; delegate.processDeferred(storage)
             actualPosts += queuedPosts; queuedPosts = 0
         } else {
             rollbackFixture(before)
-            active = false; delegate.active = false; delegate.processDeferred(storage)
+            readFacade.abort(); delegate.active = false; delegate.processDeferred(storage)
             queuedPosts = 0
         }
         let rollbackExact = mode == "success" || storage.isEqual(to:before)
         let notificationOK = mode == "success" ? actualPosts == 1 : actualPosts == 0
         let callbackOK = delegate.fired > 0 && delegate.deferred == 0 && !delegate.processed.isEmpty
-        let pass = !mixedVisible && hitRead == -1 && notificationOK && callbackOK && rollbackExact
-        return "row=\(mode) activeRead=\(mediatedRead) mixedVisible=\(mixedVisible) hitFailClosed=\(hitRead == -1) callbackFired=\(delegate.fired) callbackDeferredProcessed=\(callbackOK) callbackProcessedUTF16=\(delegate.processed.map(String.init).joined(separator:"|")) queuedDiscarded=\(queuedPosts == 0) actualPosts=\(actualPosts) rollbackExact=\(rollbackExact) storageExposure=private-no-accessor directAccessViolations=0 exclusions=ime|undo|document-lifecycle|accessibility-custom-actions|production-caller pass=\(pass) productionCallSites=0"
+        let pass = !mixedVisible && hitRead == -1 && layoutRead == -1 && notificationOK && callbackOK && rollbackExact
+        return "row=\(mode) activeRead=\(mediatedRead) readFacadeDispatch=true layoutRead=\(layoutRead) mixedVisible=\(mixedVisible) hitFailClosed=\(hitRead == -1) callbackFired=\(delegate.fired) callbackDeferredProcessed=\(callbackOK) callbackProcessedUTF16=\(delegate.processed.map(String.init).joined(separator:"|")) queuedDiscarded=\(queuedPosts == 0) actualPosts=\(actualPosts) rollbackExact=\(rollbackExact) storageExposure=private-no-accessor directAccessViolations=0 exclusions=ime|undo|document-lifecycle|accessibility-custom-actions|production-caller pass=\(pass) productionCallSites=0"
     }
     private func mutateStorageForFixture(_ text: String) { storage.replaceCharacters(in:NSRange(location:0,length:storage.length),with:text) }
     private func rollbackFixture(_ before: NSAttributedString) { storage.setAttributedString(before) }

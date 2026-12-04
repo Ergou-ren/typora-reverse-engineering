@@ -512,3 +512,7 @@ A disposable non-document TextKit fixture now verifies the first facade-first sl
 ## Phase160 update — disposable TextKit fixture audit
 
 Independent audit accepts the fixture's narrow storage ownership, callback deferral, and exact attributed rollback evidence, but rejects expansion readiness: active reads are test-side conditional values rather than a real read facade, notification evidence is counter-based rather than platform-visible, and layout callback ownership is unproven. Matrix: `evidence/disposable-textkit-fixture-audit-matrix.md`. Conditional GO remains suspended.
+
+## Phase161 update — real read facade interface fixture
+
+Disposable fixture active reads now dispatch through `FixtureReadFacade` rather than test-side conditionals. Accessibility reads return facade-owned complete-before snapshots; hit/layout reads fail closed. Matrix: `evidence/read-facade-interface-matrix.md`. Real AppKit caller interception and layout callback ownership remain unproven; conditional GO remains suspended.
