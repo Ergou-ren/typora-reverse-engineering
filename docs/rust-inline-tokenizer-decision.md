@@ -615,3 +615,11 @@ Audit result: basic emphasis/strong, unclosed literal, rule-of-three nested rows
 Phase86's two suspected correctness bugs were oracle false positives, not resolver bugs. CommonMark residual delimiter semantics for `**foo*` are literal leading `*` plus emphasis using the second opener byte and final closer byte; the resolver already emits exactly that pair (`open 1..2`, `close 5..6`). Intraword underscore characters do not themselves open/close inside words, but outer delimiters in `_foo_bar_` and `__foo_bar__` may validly pair; the resolver already emits emphasis/strong respectively. CJK/Unicode boundary rows `_中文_` and `_中a文_` also pass.
 
 The resolver implementation therefore did not change. The oracle matrix and regression tests were corrected/expanded to prevent silently “fixing” correct behavior into non-CommonMark behavior. Crossing rows still need spec interpretation; full openers-bottom remains out of scope.
+
+## Phase 88 crossing delimiter spec interpretation audit
+
+Representative crossing-input rows were checked against micromark 4.0.3 reference HTML implementing the CommonMark 0.31.2 emphasis delimiter algorithm. Rows: `*foo **bar* baz**`, `**foo *bar** baz*`, `*foo **bar*`, `**foo* bar**`, and `*a **b* c**`. Although the delimiter runs visually cross in source, the reference output is a properly nested emphasis tree in every row.
+
+The current simplified resolver emits exact open/close byte ranges matching the expected nested trees for all five rows. Therefore these rows are `correct tree`, not fail-closed cases. Priority-role projection plus inline sidecar can represent them because delimiter bytes remain uniquely owned and overlapping content is nested membership rather than non-tree crossing. No non-tree crossing representation is required for the narrow activation slice.
+
+Decision: broader untested crossing/pathological shapes still must not be silently accepted as activation-ready; they require wider delimiter-algorithm oracle coverage, deterministic fail-closed behavior, or documented deviation. Full openers-bottom rewrite remains out of scope. Production behavior is unchanged.

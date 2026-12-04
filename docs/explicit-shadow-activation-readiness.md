@@ -202,3 +202,7 @@ Activation remains blocked by resolver correctness gaps: partial strong close `*
 ## Phase87 update — resolver false positives corrected
 
 The phase86 partial-run and intraword underscore findings are corrected: both are CommonMark-correct residual/outer-pair behavior, now locked by regression tests and oracle evidence. Remaining resolver activation gaps are crossing-row spec interpretation and broader oracle coverage, not those two rows.
+
+## Phase88 update — crossing delimiter interpretation
+
+Representative crossing-input rows are no longer activation blockers: micromark 4.0.3/CommonMark 0.31.2 reference outputs are nested emphasis trees, and the resolver emits exact matching byte ranges. Priority-role plus sidecar can represent these because overlaps are nested memberships with uniquely owned delimiter bytes. Remaining resolver risk is untested broader delimiter-algorithm/pathological coverage, which must be fail-closed or documented until oracle coverage expands.
