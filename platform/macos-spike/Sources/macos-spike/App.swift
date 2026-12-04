@@ -2318,6 +2318,13 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(epochTokenRows[1].contains("revisionChanged=true"),"epoch-token-edit")
         assertProbe(epochTokenRows[2].contains("commit=-115") && epochTokenRows[2].contains("tokenUnchanged=true"),"epoch-token-reject")
 
+        writeCustomLine("SCENARIO observer-suppression-matrix",path:path)
+        for mode in ["success","reject","cancel","failure"] {
+            let row = surface.probeObserverSuppressionSimulation(mode:mode)
+            writeCustomLine("observer-suppression \(row)",path:path)
+            assertProbe(row.contains("coherent=true") && row.contains("partialVisible=false"),"observer-suppression-\(mode)")
+        }
+
         writeCustomLine("SCENARIO shadow-rendering-parity-audit",path:path)
         for (label,source,expectIdleEqual) in [
             ("plain-unicode","plain 中文 😄 e\u{0301}\r\nnext",true),

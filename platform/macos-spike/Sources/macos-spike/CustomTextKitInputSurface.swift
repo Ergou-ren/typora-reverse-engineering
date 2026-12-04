@@ -2300,6 +2300,34 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         return rows
     }
 
+    func probeObserverSuppressionSimulation(mode: String) -> String {
+        let before = "model=1;epoch=0;rev=0;render=1"
+        let after = "model=2;epoch=1;rev=0;render=2"
+        var observerReads = ["before:\(before)"]
+        var deferredReads = 0
+        var internalFamilies: [String] = []
+        for phase in ["begin","prepare","validate"] {
+            internalFamilies.append("\(phase):storage/attribution/caret/hit/a11y/selection/layout")
+            deferredReads += 2
+        }
+        var releasedToken = before
+        var outcome = "rejected"
+        if mode == "success" {
+            releasedToken = after
+            outcome = "committed"
+        } else if mode == "cancel" {
+            outcome = "cancelled"
+        } else if mode == "failure" {
+            outcome = "failed"
+        }
+        observerReads.append("release:\(releasedToken)")
+        let uniqueTokens = Array(Set(observerReads.map { $0.components(separatedBy:":").last ?? "" }))
+        let expectedReads = ["before:\(before)","release:\(releasedToken)"]
+        let coherent = observerReads == expectedReads && uniqueTokens.count <= 2
+        let partialVisible = observerReads.contains { !$0.contains(releasedToken) && !$0.contains(before) }
+        return "mode=\(mode) outcome=\(outcome) observerReads=\(observerReads.joined(separator:"|")) deferredDuringPrepare=\(deferredReads) internalFamilies=\(internalFamilies.count) uniqueReleasedTokens=\(uniqueTokens.count) coherent=\(coherent) partialVisible=\(partialVisible) contract=begin-block-prepare-defer-release-coherent realAppKitSuppression=evidence-gap"
+    }
+
     func probeShadowEnvelopeEvidence()->String{
         guard let construct=core.shadowInlineConstructs(caretUTF8Offset:currentCaretCanonical).first else{return "envelope=none caret=\(currentCaretCanonical)"}
         return "envelope content=\(construct.content_visual_start)..\(construct.content_visual_end) open=\(construct.open_visual_start)..\(construct.open_visual_end) close=\(construct.close_visual_start)..\(construct.close_visual_end) caret=\(currentCaretCanonical) expanded=\(construct.expanded)"

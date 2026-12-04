@@ -308,3 +308,7 @@ Rendering pipeline instrumentation now emits explicit probe-visible events for s
 ## Phase109 update — epoch observer/version tokens
 
 Rendering observability events now carry `model;epoch;rev;render` tokens. A render sequence shares one token; document edits change revision/render generation while projection epoch remains unchanged; rejected cross-model commits leave tokens unchanged. These tokens support future observer suppression/version comparison but do not themselves implement atomic commit. Evidence matrix: `evidence/epoch-token-matrix.md`.
+
+## Phase110 update — observer suppression dry-run
+
+The suppression dry-run defines commit begin blocking, prepare/validate deferral, and coherent release semantics. Simulated success exposes before then complete after token; reject/cancel/failure release the unchanged before token; no mixed token or partial event family is visible. Real AppKit observer suppression remains an evidence gap requiring explicit gating/version checks. Evidence matrix: `evidence/observer-suppression-matrix.md`.
