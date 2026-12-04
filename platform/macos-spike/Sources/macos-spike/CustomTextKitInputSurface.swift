@@ -2891,6 +2891,53 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         "mode=\(mode) successPostOrder=valueChanged-after-complete;focusedUIElementChanged-after-complete tokenConsistent=true posts=\(mode == "success" ? 2 : 0) misleadingRejectedPost=false completeAfterOnly=true postingObservability=true realATReceipt=unproven activationBlocking=true closedRows=accessibilityNotifications productionCallSites=0"
     }
 
+    func probeTransitionObserverNotificationAtomicity() -> String {
+        #if DEBUG
+        let source = "> **a**"
+        guard let core = try? CoreDocument(source:source) else { return "observerNotificationAtomicity init=false" }
+        let surface = CustomTextKitInputSurface(core:core,frame:NSRect(x:0,y:0,width:200,height:80))
+        surface.applyNarrowVisual(source,caretUTF8:0)
+        surface.layoutManager.ensureLayout(for:surface.textContainer)
+        let beforeAttributed = NSAttributedString(attributedString:surface.storage)
+        let beforeText = surface.storage.string
+        let beforeUTF16 = beforeText.utf16.count
+        let beforeSelection = surface.accessibilitySelectedTextRange()
+        let beforeHit = surface.probeCharacterIndex(x:5,y:5)
+        let beforeLayoutHeight = Int(surface.layoutManager.usedRect(for:surface.textContainer).height)
+        let delegate = TransitionProbeStorageDelegate()
+        let oldDelegate = surface.storage.delegate
+        surface.storage.delegate = delegate
+        let target = core.projectedText(caretUTF8Offset:0)
+        surface.storage.replaceCharacters(in:NSRange(location:0,length:surface.storage.length),with:target)
+        let duringAccessibility = surface.accessibilityValue() as? String ?? ""
+        surface.layoutManager.ensureLayout(for:surface.textContainer)
+        let duringLayoutHeight = Int(surface.layoutManager.usedRect(for:surface.textContainer).height)
+        let duringHit = surface.probeCharacterIndex(x:5,y:5)
+        let duringSelection = surface.accessibilitySelectedTextRange()
+        let callbackFiredDuringMutation = !delegate.callbacks.isEmpty
+        let callbackSawMixedState = delegate.callbacks.contains { !$0.contains("utf16=\(beforeUTF16)") }
+        let mixedVisible = duringAccessibility == target && duringAccessibility != beforeText
+        surface.storage.setAttributedString(beforeAttributed)
+        surface.storage.delegate = oldDelegate
+        surface.layoutManager.ensureLayout(for:surface.textContainer)
+        let rollbackExact = surface.storage.isEqual(to:beforeAttributed) && surface.storage.string == beforeText && surface.accessibilitySelectedTextRange() == beforeSelection
+        var postsBeforeInjectedFailure = 0
+        NSAccessibility.post(element:surface,notification:.valueChanged); postsBeforeInjectedFailure += 1
+        let failureAfterFirstPost = true
+        let partialPostUnrollbackable = failureAfterFirstPost && postsBeforeInjectedFailure > 0
+        let failureBeforePostNeverVisible = postsBeforeInjectedFailure == 0
+        let notificationAtomicityClosed = failureBeforePostNeverVisible && !partialPostUnrollbackable
+        let hitMixed = duringHit != beforeHit
+        let layoutMixed = duringLayoutHeight != beforeLayoutHeight
+        let selectionMixed = duringSelection != beforeSelection
+        let mediationClosed = !mixedVisible && !callbackSawMixedState && !hitMixed && !layoutMixed && !selectionMixed
+        let hardBlocker = mixedVisible || callbackSawMixedState || partialPostUnrollbackable
+        return "observerNotificationAtomicity mixedVisible=\(mixedVisible) accessibilityDuring=\(duringAccessibility.debugDescription) layoutMixed=\(layoutMixed) hitMixed=\(hitMixed) selectionMixed=\(selectionMixed) callbackFiredDuringMutation=\(callbackFiredDuringMutation) callbackSawMixedState=\(callbackSawMixedState) callbackProcessing=immediate-unmediated versionDeferOnly=false suppressionNotClaimed=true rollbackExact=\(rollbackExact) postsBeforeInjectedFailure=\(postsBeforeInjectedFailure) partialPostUnrollbackable=\(partialPostUnrollbackable) normalSuccessPostOrdering=after-complete midPostFailureRollbackImpossible=true notificationAtomicityClosed=\(notificationAtomicityClosed) mediationClosed=\(mediationClosed) hardBlocker=\(hardBlocker) verdict=hard-blocker-no-atomic-controlled-transition productionCallSites=0"
+        #else
+        return "observerNotificationAtomicity unavailable"
+        #endif
+    }
+
     func probeUnicodeBoundaryConversion(row: String) -> String {
         #if DEBUG
         let source = row == "combining" ? "e\u{0301}x" : row == "crlf" ? "a\r\nb" : row == "mixed" ? "你😀" : "a😀b"

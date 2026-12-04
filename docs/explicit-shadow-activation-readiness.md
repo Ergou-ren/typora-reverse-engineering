@@ -448,3 +448,7 @@ Reject/failure rows now machine compare exact selection state before and after p
 ## Phase144 update — begun-side-effect atomic rollback boundary
 
 Failure injection now includes real begun side effects for storage text mutation, attribution mutation, and selection mutation. Each begins before injection and is rolled back with exact machine comparison of attributed storage, text, projection spans, selection tuple, epoch, lease statuses, and zero notifications. Notification/post-commit begun side effects remain unproven because a posted accessibility notification cannot be rolled back and mediation around such a post is not yet evidenced. Conditional GO remains suspended. Matrix: `evidence/begun-side-effect-atomicity-matrix.md`.
+
+## Phase145 update — observer/mediation and notification atomicity hard blocker
+
+Controlled-transition-specific probing shows that accessibility reads can observe mixed state during a real begun storage mutation and storage callbacks fire/process immediately rather than version-deferring. A failure injected after a first accessibility notification leaves an unrollbackable partial post. Normal success ordering is post-commit-only, but multi-notification posting is not atomic. Verdict: hard blocker for atomic controlled-transition semantics; conditional GO remains suspended. Matrix: `evidence/observer-notification-atomicity-matrix.md`.

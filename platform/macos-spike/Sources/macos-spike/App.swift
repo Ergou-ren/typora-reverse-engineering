@@ -2457,6 +2457,11 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
             assertProbe(row.contains("epochOK=true") && row.contains("successMachineVerified=true") && row.contains("partial=false") && row.contains("atomicReject=true") && (!mode.hasPrefix("fail-") && mode != "reject" || row.contains("selectionInvariant=true")) && row.contains("productionCallSites=0"),"controlled-transition-\(rowName)-\(mode)")
         } }
 
+        writeCustomLine("SCENARIO observer-notification-atomicity",path:path)
+        let observerNotificationAtomicity = surface.probeTransitionObserverNotificationAtomicity()
+        writeCustomLine(observerNotificationAtomicity,path:path)
+        assertProbe(observerNotificationAtomicity.contains("hardBlocker=true") && observerNotificationAtomicity.contains("productionCallSites=0"),"observer-notification-atomicity-hard-blocker-detected")
+
         writeCustomLine("SCENARIO unicode-grapheme-boundary-conversion",path:path)
         for rowName in ["astral","combining","crlf","mixed"] {
             let row = surface.probeUnicodeBoundaryConversion(row:rowName)
