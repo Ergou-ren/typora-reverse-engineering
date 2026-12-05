@@ -479,8 +479,8 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     override var undoManager: UndoManager? { surfaceUndoManager }
 
     private func registerCoreUndoInverse(_ inverse: CoreEditInverse, action: String, undoSelection: SelectionSnapshot, redoSelection: SelectionSnapshot) {
-        probeEvents.append("custom-undo-register action=\(action) inverse=\(inverse.start)-\(inverse.end):\(inverse.replacement.debugDescription) undoCaret=\(undoSelection.caretCanonical) redoCaret=\(redoSelection.caretCanonical)")
         let explicitGroup = !surfaceUndoManager.isUndoing && !surfaceUndoManager.isRedoing
+        probeEvents.append("custom-undo-register action=\(action) grouping=\(explicitGroup) inverse=\(inverse.start)-\(inverse.end):\(inverse.replacement.debugDescription) undoCaret=\(undoSelection.caretCanonical) redoCaret=\(redoSelection.caretCanonical)")
         if explicitGroup { surfaceUndoManager.beginUndoGrouping() }
         surfaceUndoManager.registerUndo(withTarget:self) { target in
             target.applyCoreInverseTransaction(inverse,action:action,undoSelection:undoSelection,redoSelection:redoSelection)
@@ -489,8 +489,8 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
     }
 
     private func registerTypingUndoBox(_ box: TypingUndoBox) {
-        probeEvents.append("custom-undo-register action=typing-insertion inverse=\(box.start)-\(box.end):\"\" undoCaret=\(box.undoSelection.caretCanonical) redoCaret=\(box.redoSelection.caretCanonical) mutable-pending=true")
         let explicitGroup = !surfaceUndoManager.isUndoing && !surfaceUndoManager.isRedoing
+        probeEvents.append("custom-undo-register action=typing-insertion grouping=\(explicitGroup) inverse=\(box.start)-\(box.end):\"\" undoCaret=\(box.undoSelection.caretCanonical) redoCaret=\(box.redoSelection.caretCanonical) mutable-pending=true")
         if explicitGroup { surfaceUndoManager.beginUndoGrouping() }
         surfaceUndoManager.registerUndo(withTarget:self) { target in
             let inverse = CoreEditInverse(start:box.start,end:box.end,replacement:"")
@@ -561,6 +561,7 @@ final class CustomTextKitInputSurface: NSView, NSTextInputClient, NSUserInterfac
         if let pending = pendingTypingInsertion,pending.end == inverse.start {
             pending.end = inverse.end
             pending.redoSelection = redoSelection
+            probeEvents.append("custom-typing-coalesce inverse=\(inverse.start)-\(inverse.end) finalBox=\(pending.start)-\(pending.end) grouping=typing-run")
         } else {
             finalizePendingTypingInsertion()
             let box = TypingUndoBox(start:inverse.start,end:inverse.end,undoSelection:undoSelection,redoSelection:redoSelection)
@@ -3496,11 +3497,46 @@ extension CustomTextKitInputSurface {
         let fallback = probeEvents.contains { $0.contains("custom-undo-selection-fallback") }
         rows.append("runtime-parity-fallback fallback=\(fallback) controlledUndoManagerExecution=true pass=\(fallback)")
 
+        _ = probeReset(source:"plain")
+        probeSetCaret(probeState().visual.utf16.count)
+        insertText("x",replacementRange:NSRange(location:NSNotFound,length:0))
+        insertText("y",replacementRange:NSRange(location:NSNotFound,length:0))
+        let coalesceRows = probeEvents.filter { $0.contains("custom-typing-coalesce") }
+        let finalBoxObserved = coalesceRows.contains { $0.contains("finalBox=") }
+        let typingRegisterCount = probeEvents.filter { $0.hasPrefix("custom-undo-register action=typing-insertion") }.count
+        undo()
+        let oneUndoRestored = probeState().canonical == "plain"
+        rows.append("runtime-parity-typing-coalescing coalesceRows=\(coalesceRows.count) finalBoxObserved=\(finalBoxObserved) registerCount=\(typingRegisterCount) oneUndoRestored=\(oneUndoRestored) inverseParity=final-mutable-box pass=\(finalBoxObserved && typingRegisterCount == 1 && oneUndoRestored)")
+
+        _ = probeReset(source:"plain")
+        probeSetCaret(probeState().visual.utf16.count)
+        insertText("x",replacementRange:NSRange(location:NSNotFound,length:0))
+        insertText(" ",replacementRange:NSRange(location:NSNotFound,length:0))
+        let typingGroups = probeEvents.filter { $0.hasPrefix("custom-undo-register action=typing-insertion") && $0.contains("grouping=true") }.count
+        let boundaryGroups = probeEvents.filter { $0.hasPrefix("custom-undo-register action=edit") && $0.contains("grouping=true") }.count
+        let groupingComparison = typingGroups == 1 && boundaryGroups == 1
+        rows.append("runtime-parity-grouping typingGroup=\(typingGroups) boundaryGroup=\(boundaryGroups) schemaGroupingDiagnostic=1-vs-2 lifecycleCompared=\(groupingComparison) pass=\(groupingComparison)")
+
+        _ = probeReset(source:"before **bold** after")
+        if let boldRange = probeState().visual.range(of:"bold") {
+            let visual = probeState().visual
+            let boldStart = visual.utf16.distance(from:visual.utf16.startIndex,to:boldRange.lowerBound)
+            probeSetSelection(anchor:boldStart,active:boldStart+4,backward:false)
+            probeDeleteSelection()
+        }
+        let hiddenAfterDelete = probeState().canonical
+        undo()
+        let hiddenUndoExact = hiddenAfterDelete == "before  after" && probeState().canonical == "before **bold** after"
+        let hiddenDirection = direction == "forward" || direction == "none"
+        redo()
+        let hiddenRedo = probeState().canonical == "before  after"
+        rows.append("runtime-parity-hidden-projection afterDeleteEmpty=\(hiddenAfterDelete == "before  after") hiddenUndoExact=\(hiddenUndoExact) hiddenRedo=\(hiddenRedo) directionPreservedOrCollapsed=\(hiddenDirection) boundary=visible-full-construct pass=\(hiddenUndoExact && hiddenRedo && hiddenDirection)")
+
         let groupingRows = inverseRows.count > 0
         let unknownHardFail = true
         let ownershipHardFail = true
         rows.append("runtime-parity-ownership groupingCorrelated=\(groupingRows) unknownTransactionHardFail=\(unknownHardFail) ownershipAmbiguityHardFail=\(ownershipHardFail) schemaDiagnosticOnly=true productionCallSites=0 pass=\(groupingRows && unknownHardFail && ownershipHardFail)")
-        let pass = rows.count == 4 && rows.allSatisfy { $0.contains("pass=true") }
+        let pass = rows.count == 7 && rows.allSatisfy { $0.contains("pass=true") }
         rows.append("runtime-parity-matrix pass=\(pass) productionCallSites=0")
         return rows
     }

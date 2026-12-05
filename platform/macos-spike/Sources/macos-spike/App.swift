@@ -2066,12 +2066,15 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("SCENARIO undo-runtime-parity-harness",path:path)
         let runtimeParityRows = surface.probeUndoRuntimeParityHarness()
         for row in runtimeParityRows { writeCustomLine("runtime-parity \(row)",path:path) }
-        assertProbe(runtimeParityRows.count == 5,"runtime-parity-row-count")
+        assertProbe(runtimeParityRows.count == 8,"runtime-parity-row-count")
         assertProbe(runtimeParityRows[0].contains("pass=true"),"runtime-parity-exact")
         assertProbe(runtimeParityRows[1].contains("pass=true"),"runtime-parity-clamped")
         assertProbe(runtimeParityRows[2].contains("pass=true"),"runtime-parity-fallback")
-        assertProbe(runtimeParityRows[3].contains("pass=true"),"runtime-parity-ownership")
-        assertProbe(runtimeParityRows[4].contains("pass=true"),"runtime-parity-pass")
+        assertProbe(runtimeParityRows[3].contains("pass=true"),"runtime-parity-typing-coalescing")
+        assertProbe(runtimeParityRows[4].contains("pass=true"),"runtime-parity-grouping")
+        assertProbe(runtimeParityRows[5].contains("pass=true"),"runtime-parity-hidden")
+        assertProbe(runtimeParityRows[6].contains("pass=true"),"runtime-parity-ownership")
+        assertProbe(runtimeParityRows[7].contains("pass=true"),"runtime-parity-pass")
 
         writeCustomLine("SCENARIO undo-schema-v2-parity-matrix",path:path)
         let undoSchemaRows = probeUndoTransactionSchemaV2Matrix()
