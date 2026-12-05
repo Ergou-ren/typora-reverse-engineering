@@ -174,7 +174,7 @@ src/perf/            性能测量工具
 - [ ] 新增依赖时写明用途和许可证
 - [ ] 需要时更新了文档（README、AGENTS.md、本规约、路线图）
 
-持续集成在 `.github/workflows/ci.yml`：Linux 作业在每次推送 main 和每个合并请求时运行上述全部检查；macOS 作业不自动运行（私有仓库分钟数昂贵），需要时在 Actions 页面手动 "Run workflow"。
+持续集成在 `.github/workflows/ci.yml`：Linux 作业在每次推送 main 和每个合并请求时运行上述全部检查；macOS 和 Windows 作业为手动触发（Actions 页面 “Run workflow”），Windows 作业在 checkout 前关闭 core.autocrlf 以避免 CRLF 干扰格式检查。
 
 ## 10. 文档规约
 
