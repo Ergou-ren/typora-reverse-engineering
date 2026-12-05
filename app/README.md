@@ -76,7 +76,9 @@ automated reliably — verify manually.
   status updates (word count, dirty flag) are throttled to ~150ms through a
   small external store.
 - The hybrid ViewPlugin only computes decorations for `view.visibleRanges`.
-- Dev-only: open a file at startup with `WORKBENCH_OPEN=/path/to/file.md` or
+- Dev-only: open a file at startup with `WORKBENCH_OPEN=/path/to/file.md`
+  (works in `tauri dev` too — e.g. `WORKBENCH_OPEN="$PWD/fixtures/blocks.md" npm run tauri dev`
+  opens the block-element fixture) or
   `--open /path/to/file.md`; `WORKBENCH_BENCH=1` runs a 200-keystroke typing
   benchmark after open (`[perf] typing p50/p95/max`); `WORKBENCH_MODE=source`
   starts in source mode; `WORKBENCH_DEBUG_CMDS=1` shows the `[cmd]` invocation

@@ -2,7 +2,7 @@
 // document ranges to process, returns the delimiter ranges to hide, the
 // content ranges to style, line classes, and widget descriptors. No DOM,
 // no CM6 view — testable in Node.
-import type { EditorState } from '@codemirror/state'
+import type { EditorState, Text } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
 import type { SyntaxNode } from '@lezer/common'
 import { resolveImageSrc, type ImageSrc } from './images'
@@ -402,4 +402,18 @@ export function computeHybridDecorations(
   }
 
   return { hidden, marks, lines, widgets }
+}
+
+/**
+ * Compute the document change that toggles the task marker starting at `pos`
+ * (the `[` of `[ ]` / `[x]` / `[X]`). Returns null when the three characters
+ * at `pos` are not a task marker — callers must bail in that case.
+ */
+export function toggleTaskAt(
+  doc: Text,
+  pos: number,
+): { from: number; to: number; insert: string } | null {
+  const marker = doc.sliceString(pos, pos + 3)
+  if (!/^\[[ xX]\]$/.test(marker)) return null
+  return { from: pos + 1, to: pos + 2, insert: marker[1] === ' ' ? 'x' : ' ' }
 }

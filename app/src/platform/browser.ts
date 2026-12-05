@@ -16,6 +16,11 @@ This is a **clean-room** Markdown editor skeleton. It hides *inline syntax* whil
 
 1. Open a file with Cmd-O
 2. Save it back with Cmd-S
+
+## Tasks
+
+- [ ] an unchecked task — click the box to toggle it
+- [x] a checked task
 `
 
 function detectOS(): PlatformOS {

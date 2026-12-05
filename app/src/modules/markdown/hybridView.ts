@@ -9,7 +9,7 @@ import {
   type ViewUpdate,
 } from '@codemirror/view'
 import { RangeSetBuilder } from '@codemirror/state'
-import { computeHybridDecorations, type WidgetDescriptor } from './hybrid'
+import { computeHybridDecorations, toggleTaskAt, type WidgetDescriptor } from './hybrid'
 import { docPathField } from './docState'
 import { platform } from '../../platform'
 import type { EditorState } from '@codemirror/state'
@@ -30,12 +30,12 @@ class BulletWidget extends WidgetType {
 }
 
 class CheckboxWidget extends WidgetType {
-  constructor(
-    readonly checked: boolean,
-    readonly pos: number,
-  ) {
+  constructor(readonly checked: boolean) {
     super()
   }
+  // `eq` compares only `checked` on purpose: the DOM is reused across
+  // position-shifting edits above the checkbox, so the click handler must
+  // never capture a position — it re-resolves it via `view.posAtDOM` instead.
   eq(other: CheckboxWidget): boolean {
     return other instanceof CheckboxWidget && other.checked === this.checked
   }
@@ -45,18 +45,12 @@ class CheckboxWidget extends WidgetType {
     box.className = 'wb-checkbox'
     box.checked = this.checked
     box.tabIndex = -1
-    const pos = this.pos
     box.addEventListener('mousedown', (e) => {
       e.preventDefault() // don't move the caret
-      // Toggle the single character inside [ ] / [x]: the marker is 3 chars,
-      // the state char is the middle one.
-      const at = pos + 1
-      const cur = view.state.doc.sliceString(at, at + 1)
-      const next = cur === ' ' ? 'x' : ' '
-      view.dispatch({
-        changes: { from: at, to: at + 1, insert: next },
-        userEvent: 'input.toggle',
-      })
+      const pos = view.posAtDOM(box)
+      const change = toggleTaskAt(view.state.doc, pos)
+      if (!change) return
+      view.dispatch({ changes: change, userEvent: 'input.toggle' })
     })
     return box
   }
@@ -136,7 +130,7 @@ function widgetFor(d: WidgetDescriptor): WidgetType {
     case 'bullet':
       return new BulletWidget()
     case 'checkbox':
-      return new CheckboxWidget(d.data.checked, d.from)
+      return new CheckboxWidget(d.data.checked)
     case 'image':
       return imageWidget(d)
   }

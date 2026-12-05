@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { EditorState, EditorSelection, type SelectionRange } from '@codemirror/state'
+import { EditorState, EditorSelection, Text, type SelectionRange } from '@codemirror/state'
 import { markdown } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
-import { computeHybridDecorations } from './hybrid'
+import { computeHybridDecorations, toggleTaskAt } from './hybrid'
 
 function setup(doc: string, caret: number) {
   const selRanges: SelectionRange[] = [EditorSelection.cursor(caret)]
@@ -160,5 +160,29 @@ describe('tables', () => {
     const doc = '| a | b |\n|---|---|\n| 1 | 2 |\n\nafter'
     const result = compute(setup(doc, doc.length))
     expect(lineClasses(result, 0).join(' ')).toContain('wb-table-raw')
+  })
+})
+
+describe('toggleTaskAt', () => {
+  it('unchecked [ ] toggles to x at pos+1', () => {
+    const doc = Text.of(['- [ ] task'])
+    const pos = 2
+    expect(toggleTaskAt(doc, pos)).toEqual({ from: pos + 1, to: pos + 2, insert: 'x' })
+  })
+  it('[x] toggles to space', () => {
+    const doc = Text.of(['- [x] task'])
+    const pos = 2
+    expect(toggleTaskAt(doc, pos)).toEqual({ from: pos + 1, to: pos + 2, insert: ' ' })
+  })
+  it('[X] toggles to space', () => {
+    const doc = Text.of(['- [X] task'])
+    const pos = 2
+    expect(toggleTaskAt(doc, pos)).toEqual({ from: pos + 1, to: pos + 2, insert: ' ' })
+  })
+  it('non-marker returns null', () => {
+    expect(toggleTaskAt(Text.of(['- [y] nope']), 2)).toBeNull()
+    expect(toggleTaskAt(Text.of(['- [] nope']), 2)).toBeNull()
+    expect(toggleTaskAt(Text.of(['plain text']), 0)).toBeNull()
+    expect(toggleTaskAt(Text.of(['[ ']), 0)).toBeNull()
   })
 })
