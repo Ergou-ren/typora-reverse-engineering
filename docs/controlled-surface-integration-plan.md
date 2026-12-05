@@ -1,5 +1,7 @@
 # Controlled surface integration plan (phase226)
 
+> **已被取代（2026-12-05）**：本文档属于"macOS 原生 + Rust 共享核心"路线，该路线已被 [ADR 0001](adr/0001-desktop-stack-and-product-direction.md) 取代，仅作为历史记录保留。
+
 Scope: controlled harness only. This plan is not production readiness and does not activate production integration.
 
 ## Remaining seams and dependency order

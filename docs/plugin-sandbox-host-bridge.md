@@ -1,5 +1,7 @@
 # Plugin sandbox and host bridge baseline
 
+> **实现已冻结（2026-12-05）**：本文档描述的是 `prototype/` 中的 Electron 实现，该原型已冻结为行为参考。新应用的技术栈见 [ADR 0001](adr/0001-desktop-stack-and-product-direction.md)。
+
 Date: 2026-12-03
 Status: architecture baseline; not implemented as a hard security boundary yet
 

@@ -1,5 +1,7 @@
 # Adapter boundary protocol v1 (frozen controlled-harness contract)
 
+> **已被取代（2026-12-05）**：本文档属于"macOS 原生 + Rust 共享核心"路线，该路线已被 [ADR 0001](adr/0001-desktop-stack-and-product-direction.md) 取代，仅作为历史记录保留。
+
 Scope: controlled harness only; not production integration/activation.
 
 Protocol objects: projection snapshot lease, structural intent lease, pending input/IME lease, undo/redo mutation seam, projection epoch, callback invalidation events, boundary-owned drain, deterministic teardown close-all, typed errors.

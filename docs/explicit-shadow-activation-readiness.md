@@ -1,5 +1,7 @@
 # Explicit-shadow activation readiness audit
 
+> **已被取代（2026-12-05）**：本文档属于"macOS 原生 + Rust 共享核心"路线，该路线已被 [ADR 0001](adr/0001-desktop-stack-and-product-direction.md) 取代，仅作为历史记录保留。
+
 Status: **no-go for production activation**. This document is a decision gate, not an implementation plan to execute immediately. It consolidates the explicit-shadow migration evidence through phase73 and identifies the precise blockers that must be resolved before any user-visible projection changes.
 
 ## Scope boundary

@@ -1,5 +1,7 @@
 # Adapter-library extraction and isolated real-window executable design (phase236)
 
+> **已被取代（2026-12-05）**：本文档属于"macOS 原生 + Rust 共享核心"路线，该路线已被 [ADR 0001](adr/0001-desktop-stack-and-product-direction.md) 取代，仅作为历史记录保留。
+
 Status: design freeze only. No production integration, activation, app seam, accessibility/observer/AT claim, or controlled detection matrix is added. `productionCallSites=0`.
 
 ## 1. Adapter-library extraction boundary

@@ -4,12 +4,28 @@ Clean-room reverse-engineering research, behavior specifications, and controlled
 
 This repository records externally observable behavior, interoperability requirements, and controlled experiments. It is not a distribution of Typora and must not contain copied proprietary implementation, themes, icons, text assets, license logic, or activation bypass material.
 
+## Current direction (2026-12-05)
+
+The product is a writing-first workbench for technical writers, built with **Tauri 2 + Rust backend + React + CodeMirror 6**, macOS first. The earlier "native macOS + Rust shared core" route is superseded. See [ADR 0001: product direction and desktop stack](docs/adr/0001-desktop-stack-and-product-direction.md) for the decision, performance budget, and the status of every existing asset.
+
+Contributors: read the [development guide](docs/development-guide.md) and the [roadmap](docs/roadmap.md) before starting work.
+
+- `app/` — the new application (v0.1 in progress).
+- `prototype/` — frozen Electron/Milkdown behavior reference.
+- `core/`, `platform/macos-spike/` — archived native-route experiments.
+- Behavior specifications (R03–R10), `spec/`, `fixtures/`, and `evidence/` remain the acceptance reference for the new editor.
+
+The milestone and findings below are kept as research history. Implementation recommendations in them that conflict with ADR 0001 (for example the ProseMirror source-preserving document tree) are superseded; the observed Typora behavior is still valid.
+
 ## Current milestone
 
 Completed **R03: hybrid/source mode synchronization behavior**, **R04: input-time transformation rules**, **R05: caret/selection behavior rules**, **R06: undo/redo consistency rules**, **R09: table editing behavior**, **R10: image insertion/resource paths**, the first-pass clean-room document model design, a runnable **P0 structured-editor architecture prototype**, canonical block identity tracking, the first R03 round-trip regression matrix, the first custom input-transformation batch, the first active inline-delimiter expansion layer, a tested inline-token position-model proof of concept, a browser-verified single-paragraph `mdSyntax` integration spike, controlled inline-delimiter deletion rules, a Milkdown schema-migration architecture decision, and the first token-editor transaction matrix.
 
 Key artifacts:
 
+- [ADR 0001: product direction and desktop stack](docs/adr/0001-desktop-stack-and-product-direction.md)
+- [Development guide (开发规约)](docs/development-guide.md)
+- [Roadmap (路线图)](docs/roadmap.md)
 - [Clean-room feature and UI behavior specification](docs/clean-room-spec.md)
 - [Global reverse-engineering roadmap](docs/reverse-engineering-roadmap.md)
 - [R03 mode synchronization matrix](docs/r03-mode-sync-matrix.md)
@@ -77,7 +93,12 @@ Key artifacts:
 docs/       behavior specifications, roadmap, evidence-backed matrices
 experiments/ controlled macOS/Typora probe scripts
 fixtures/    controlled Markdown inputs used by probes
-prototype/   clean-room P0 structured Markdown editor architecture probe
+app/         new Tauri 2 + React + CodeMirror 6 application (v0.1)
+prototype/   frozen Electron/Milkdown behavior reference
+core/        archived Rust Markdown core (native route, superseded)
+platform/    archived Swift/AppKit spike (native route, superseded)
+spec/        platform-independent behavior cases
+design/      UI design prototypes
 evidence/    screenshots and other retained evidence artifacts
 ```
 

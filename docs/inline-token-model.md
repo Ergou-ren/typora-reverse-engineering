@@ -1,5 +1,7 @@
 # Inline token document model proof of concept
 
+> **实现方案已被取代（2026-12-05）**：本文档描述的是 `prototype/` 中基于 ProseMirror/Milkdown 的实现。新编辑器改用 CodeMirror 6 单一原文模型（见 [ADR 0001](adr/0001-desktop-stack-and-product-direction.md)），本文记录的 Typora 行为结论仍然有效。
+
 Date: 2026-12-02
 Status: standalone proof of concept implemented and tested; not yet integrated into the Milkdown editor document tree
 
