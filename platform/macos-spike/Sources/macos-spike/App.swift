@@ -2063,6 +2063,16 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(axRealEvidence.contains("exposed=true") && axRealInvoke.contains("handlerInvoke=true") && axRealConsume == "consume=1","ax-action-object-handler")
         assertProbe(surface.probeAccessibilityEvidence().contains("role="),"ax-existing-behavior-intact")
 
+        writeCustomLine("SCENARIO undo-runtime-parity-harness",path:path)
+        let runtimeParityRows = surface.probeUndoRuntimeParityHarness()
+        for row in runtimeParityRows { writeCustomLine("runtime-parity \(row)",path:path) }
+        assertProbe(runtimeParityRows.count == 5,"runtime-parity-row-count")
+        assertProbe(runtimeParityRows[0].contains("pass=true"),"runtime-parity-exact")
+        assertProbe(runtimeParityRows[1].contains("pass=true"),"runtime-parity-clamped")
+        assertProbe(runtimeParityRows[2].contains("pass=true"),"runtime-parity-fallback")
+        assertProbe(runtimeParityRows[3].contains("pass=true"),"runtime-parity-ownership")
+        assertProbe(runtimeParityRows[4].contains("pass=true"),"runtime-parity-pass")
+
         writeCustomLine("SCENARIO undo-schema-v2-parity-matrix",path:path)
         let undoSchemaRows = probeUndoTransactionSchemaV2Matrix()
         for row in undoSchemaRows { writeCustomLine("undo-schema-v2 \(row)",path:path) }

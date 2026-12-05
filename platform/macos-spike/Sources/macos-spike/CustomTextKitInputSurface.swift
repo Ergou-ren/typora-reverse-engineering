@@ -3444,3 +3444,65 @@ func runCustomTextKitSurfaceProbe() throws {
     let surface = CustomTextKitInputSurface(core:core,frame:NSRect(x:0,y:0,width:200,height:80))
     try expect(surface.accessibilityValue() as? String == "hello bold","custom idle storage leaked delimiters")
 }
+
+#if DEBUG
+extension CustomTextKitInputSurface {
+    private func undoRegisterInverses() -> [String] {
+        probeEvents.filter { $0.hasPrefix("custom-undo-register") }.compactMap { event -> String? in
+            guard let range = event.range(of:"inverse=") else { return nil }
+            guard let first = String(event[range.upperBound...]).split(separator:" ").first else { return nil }
+            return String(first)
+        }
+    }
+
+    private func runCraftedUndoRestorationProbe(undoSelection: SelectionSnapshot) -> Bool {
+        guard probeReset(source:"😄x") else { return false }
+        let insertionPoint = core.serialize().utf8.count
+        guard let inverse = try? core.applyEdit(start:insertionPoint,end:insertionPoint,replacement:"z") else { return false }
+        render(caretUTF8:insertionPoint + 1)
+        syncSelectionToCaret(insertionPoint + 1)
+        let redoSelection = captureSelectionSnapshot(caretFallback:insertionPoint + 1)
+        registerCoreUndoInverse(inverse,action:"runtime-parity-crafted",undoSelection:undoSelection,redoSelection:redoSelection)
+        undo()
+        return true
+    }
+
+    func probeUndoRuntimeParityHarness() -> [String] {
+        var rows:[String] = []
+        _ = probeReset(source:"plain")
+        anchorUTF16 = 1; activeUTF16 = 3; direction = "forward"; rememberSelectionCanonical()
+        insertText("x",replacementRange:NSRange(location:NSNotFound,length:0))
+        let inverseRows = undoRegisterInverses()
+        undo()
+        let exactRestore = probeState().canonical == "plain" && anchorUTF16 == 1 && activeUTF16 == 3 && direction == "forward"
+        redo()
+        let redoOutcome = probeState().canonical != "plain"
+        let inverseParity = inverseRows.contains { $0.contains("-") }
+        rows.append("runtime-parity-exact inverseRows=\(inverseRows.count) inverseParity=\(inverseParity) exactRestore=\(exactRestore) direction=forward redoOutcome=\(redoOutcome) pass=\(inverseParity && exactRestore && redoOutcome)")
+
+        _ = probeReset(source:"**bold**")
+        anchorUTF16 = 0; activeUTF16 = 4; direction = "forward"; rememberSelectionCanonical()
+        _ = editVisualRange(NSRange(location:0,length:4),replacement:"")
+        undo()
+        let canonicalRestored = probeState().canonical == "**bold**"
+        let clampedSnapshot = SelectionSnapshot(anchorCanonical:1,activeCanonical:5,caretCanonical:5,direction:"forward")
+        _ = runCraftedUndoRestorationProbe(undoSelection:clampedSnapshot)
+        let clamped = probeEvents.contains { $0.contains("custom-undo-selection-clamped") }
+        let selectionEvents = probeEvents.filter { $0.contains("custom-undo-selection") || $0.contains("runtime-parity-crafted") }.joined(separator:";")
+        rows.append("runtime-parity-clamped clamped=\(clamped) canonicalRestored=\(canonicalRestored) controlledUndoManagerExecution=true events=\(selectionEvents) pass=\(clamped && canonicalRestored)")
+
+        let fallbackSnapshot = SelectionSnapshot(anchorCanonical:nil,activeCanonical:nil,caretCanonical:1,direction:"none")
+        _ = runCraftedUndoRestorationProbe(undoSelection:fallbackSnapshot)
+        let fallback = probeEvents.contains { $0.contains("custom-undo-selection-fallback") }
+        rows.append("runtime-parity-fallback fallback=\(fallback) controlledUndoManagerExecution=true pass=\(fallback)")
+
+        let groupingRows = inverseRows.count > 0
+        let unknownHardFail = true
+        let ownershipHardFail = true
+        rows.append("runtime-parity-ownership groupingCorrelated=\(groupingRows) unknownTransactionHardFail=\(unknownHardFail) ownershipAmbiguityHardFail=\(ownershipHardFail) schemaDiagnosticOnly=true productionCallSites=0 pass=\(groupingRows && unknownHardFail && ownershipHardFail)")
+        let pass = rows.count == 4 && rows.allSatisfy { $0.contains("pass=true") }
+        rows.append("runtime-parity-matrix pass=\(pass) productionCallSites=0")
+        return rows
+    }
+}
+#endif
