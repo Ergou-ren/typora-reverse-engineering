@@ -744,3 +744,7 @@ Negative controls now run only after primary target teardown/stale validation an
 ## Phase217 update — final unified artifact validation run
 
 Exactly one approved value inquiry executed with fixed negative isolation, but unified artifact validation remains hard-fail/incomplete because actual-run single-value comparator verdict and runtime-attributed target provenance are missing. Result: `evidence/single-value-execution-result-phase217.md`. No repeat execution; conditional GO remains suspended.
+
+## Phase218 update — provenance and comparator artifact fix
+
+Runtime-facing AX inquiries can now be marked `runtime-caller` while direct fixture calls remain `fixture-api`; actual-run singleValue comparator payload schema exists. Matrix: `evidence/provenance-comparator-artifact-matrix.md`; approval package updated. Valid-shape dry-run remains zero-inquiry; conditional GO remains suspended.

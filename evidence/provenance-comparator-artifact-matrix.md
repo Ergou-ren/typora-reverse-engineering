@@ -1,0 +1,5 @@
+# Provenance attribution + single-value comparator artifact matrix (phase218)
+
+No positive inquiry was executed. Runtime-facing negative unsupported inquiry/action paths now classify target events as `runtime-caller` using AX runtime stack evidence, while direct fixture invocation remains `fixture-api`; unknown provenance remains hard-fail. Machine matrix passes runtimeCaller accepted, fixtureApi rejected, missing artifact hard-fail, extra inquiry hard-fail, unknown provenance hard-fail, and runtime negative regression.
+
+Implemented `singleValue` verdict payload schema for actual execution bundles: exactly one helper value request, exactly one target value event, runtime-caller provenance, preparing transition state, non-reentrant, no direct ref, valid result/response hash. Future actual execution can emit `singleValue=pass` or hard-fail reasons rather than `not-applicable-dry-run`. Valid approval-shape dry-run remains `valueInquiries=0`. Evidence remains cross-process corroboration plus fixture comparator evidence, never OS-level/AT/observer/production proof. Conditional GO remains suspended.
