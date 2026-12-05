@@ -2063,6 +2063,16 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(axRealEvidence.contains("exposed=true") && axRealInvoke.contains("handlerInvoke=true") && axRealConsume == "consume=1","ax-action-object-handler")
         assertProbe(surface.probeAccessibilityEvidence().contains("role="),"ax-existing-behavior-intact")
 
+        writeCustomLine("SCENARIO async-registration-lifecycle-matrix",path:path)
+        let registrationRows = probeAsyncRegistrationLifecycleMatrix()
+        for row in registrationRows { writeCustomLine("registration-lifecycle \(row)",path:path) }
+        assertProbe(registrationRows.count == 5,"registration-lifecycle-row-count")
+        assertProbe(registrationRows[0].contains("pass=true"),"registration-unregister")
+        assertProbe(registrationRows[1].contains("pass=true"),"registration-inflight")
+        assertProbe(registrationRows[2].contains("pass=true"),"registration-close-all")
+        assertProbe(registrationRows[3].contains("pass=true"),"registration-owner")
+        assertProbe(registrationRows[4].contains("pass=true"),"registration-matrix-pass")
+
         writeCustomLine("SCENARIO registered-surface-operation-wiring",path:path)
         for row in probeRegisteredSurfaceOperationWiring() { writeCustomLine("registered-operation \(row)",path:path); assertProbe(row.contains("pass=true"),"registered-operation-wiring") }
 

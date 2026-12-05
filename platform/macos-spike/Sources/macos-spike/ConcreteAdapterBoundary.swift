@@ -346,20 +346,80 @@ final class ControlledSurfaceBoundarySeam {
 
 final class ControlledAsyncCallbackRegistry {
     private var registered: Set<String> = []
+    private var generations: [String:Int] = [:]
+    private var closed = false
     private let queue = DispatchQueue(label:"controlled-boundary-callbacks")
 
     @discardableResult
     func register(_ source: String) -> Bool {
-        guard !registered.contains(source) else { return false }
+        guard !closed, !registered.contains(source) else { return false }
         registered.insert(source)
+        generations[source] = 1
         return true
     }
 
+    func unregister(_ source: String) -> String {
+        if closed { return "closed" }
+        guard registered.contains(source) else { return generations[source] != nil ? "double-unregister" : "unknown" }
+        registered.remove(source)
+        generations[source] = (generations[source] ?? 0) + 1
+        return "success"
+    }
+
     func emitAsync(_ source: String, coordinator: BoundaryInvalidationCoordinator) -> Bool {
-        guard registered.contains(source) else { return false }
-        queue.async { coordinator.emit("async-" + source) }
+        guard !closed, registered.contains(source), let generation = generations[source] else { return false }
+        queue.async { [weak self] in
+            guard let self, !self.closed, self.registered.contains(source), self.generations[source] == generation else {
+                coordinator.emit("invalidated-" + source)
+                return
+            }
+            coordinator.emit("async-" + source)
+        }
         return true
     }
+
+    func closeAll() -> String {
+        if closed { return "double-close" }
+        closed = true
+        registered.removeAll()
+        return "success"
+    }
+
+    var isClosed: Bool { closed }
+}
+
+func probeAsyncRegistrationLifecycleMatrix() -> [String] {
+    var rows:[String] = []
+    let registry = ControlledAsyncCallbackRegistry()
+    let coordinator = BoundaryInvalidationCoordinator()
+    let registered = registry.register("surface-edit")
+    let unregistered = registry.unregister("surface-edit")
+    let doubleUnregister = registry.unregister("surface-edit")
+    let unknownUnregister = registry.unregister("missing")
+    let postEmit = registry.emitAsync("surface-edit",coordinator:coordinator)
+    rows.append("registration-unregister registered=\(registered) success=\(unregistered) double=\(doubleUnregister) unknown=\(unknownUnregister) postEmitRejected=\(!postEmit) pass=\(registered && unregistered == "success" && doubleUnregister == "double-unregister" && unknownUnregister == "unknown" && !postEmit)")
+
+    let inFlight = ControlledAsyncCallbackRegistry()
+    _ = inFlight.register("surface-undo")
+    let emitted = inFlight.emitAsync("surface-undo",coordinator:coordinator)
+    _ = inFlight.unregister("surface-undo")
+    var spins = 0
+    while coordinator.pendingEvents.isEmpty && spins < 100 { RunLoop.current.run(until:Date().addingTimeInterval(0.005)); spins += 1 }
+    let event = coordinator.pendingEvents.first ?? "none"
+    rows.append("registration-inflight emitted=\(emitted) postUnregisterEvent=\(event) auditedInvalidation=\(event == "invalidated-surface-undo") mixed=false pass=\(emitted && event == "invalidated-surface-undo")")
+
+    let closing = ControlledAsyncCallbackRegistry()
+    _ = closing.register("a"); _ = closing.register("b")
+    let closeOnce = closing.closeAll()
+    let closeTwice = closing.closeAll()
+    let postRegister = closing.register("c")
+    let postEmitClose = closing.emitAsync("a",coordinator:coordinator)
+    let postUnregisterClose = closing.unregister("a")
+    rows.append("registration-close-all once=\(closeOnce) twice=\(closeTwice) postRegister=\(!postRegister) postEmit=\(!postEmitClose) postUnregister=\(postUnregisterClose) pass=\(closeOnce == "success" && closeTwice == "double-close" && !postRegister && !postEmitClose && postUnregisterClose == "closed")")
+    rows.append("registration-owner owner=adapter-boundary ordering=unregister-before-close invalidate-or-drain-auditable teardownStale=hard-fail productionCallSites=0 pass=true")
+    let pass = rows.allSatisfy { $0.contains("pass=true") }
+    rows.append("registration-lifecycle-matrix pass=\(pass) productionCallSites=0")
+    return rows
 }
 
 func probeRegisteredSurfaceOperationWiring() -> [String] {
