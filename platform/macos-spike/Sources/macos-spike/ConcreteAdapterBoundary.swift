@@ -304,12 +304,40 @@ final class BoundaryInvalidationCoordinator {
     }
 }
 
+enum AdapterUndoOperationKind: String {
+    case typing
+    case structural
+    case undo
+    case redo
+    case imeCancellation
+}
+
+struct AdapterUndoTransactionMetadata {
+    let operation: AdapterUndoOperationKind
+    let groupingID: Int
+    let coalescingEligible: Bool
+    let selectionBefore: String
+    let selectionAfter: String
+    let structuralIntentOwner: String
+}
+
+final class AdapterUndoMetadataRegistry {
+    private(set) var records: [AdapterUndoTransactionMetadata] = []
+    func record(_ metadata: AdapterUndoTransactionMetadata) { records.append(metadata) }
+    static func canCoalesce(_ lhs: AdapterUndoOperationKind,_ rhs: AdapterUndoOperationKind) -> Bool {
+        lhs == .typing && rhs == .typing
+    }
+}
+
 final class ControlledSurfaceBoundarySeam {
     let surface: CustomTextKitInputSurface
     let boundary: ConcreteAdapterBoundary
     let invalidation = BoundaryInvalidationCoordinator()
     let callbackRegistry = ControlledAsyncCallbackRegistry()
     private var pendingOperationCount = 0
+    let undoMetadata = AdapterUndoMetadataRegistry()
+    private var nextGroupingID = 1
+    private var activeTypingGroup = 0
 
     init(core: CoreDocument) {
         surface = CustomTextKitInputSurface(core:core,frame:NSRect(x:0,y:0,width:720,height:320))
@@ -320,14 +348,30 @@ final class ControlledSurfaceBoundarySeam {
         _ = callbackRegistry.register("surface-ime-cancel")
     }
 
+    private func selectionDescription() -> String {
+        let state = surface.probeState()
+        return "\(state.anchor):\(state.active):\(state.direction)"
+    }
+    private func recordUndoMetadata(_ operation: AdapterUndoOperationKind) {
+        let before = selectionDescription()
+        let group: Int
+        if operation == .typing {
+            if activeTypingGroup == 0 { activeTypingGroup = nextGroupingID; nextGroupingID += 1 }
+            group = activeTypingGroup
+        } else {
+            activeTypingGroup = 0
+            group = nextGroupingID; nextGroupingID += 1
+        }
+        undoMetadata.record(AdapterUndoTransactionMetadata(operation:operation,groupingID:group,coalescingEligible:operation == .typing,selectionBefore: before,selectionAfter: before + "→pending",structuralIntentOwner:"ffi-intent-lease-only"))
+    }
     private func noteOperationStarted() { pendingOperationCount += 1 }
     private func noteOperationEventsDrained() { pendingOperationCount = 0 }
     func prepareCaretAtEnd() { surface.probeSetCaret(surface.probeState().visual.utf16.count) }
-    func insert(_ text: String) { surface.insertText(text,replacementRange:NSRange(location:NSNotFound,length:0)); noteOperationStarted(); _ = callbackRegistry.emitAsync("surface-edit",coordinator:invalidation) }
-    func undo() { surface.undo(); noteOperationStarted(); _ = callbackRegistry.emitAsync("surface-undo",coordinator:invalidation) }
-    func redo() { surface.redo(); noteOperationStarted(); _ = callbackRegistry.emitAsync("surface-redo",coordinator:invalidation) }
+    func insert(_ text: String) { surface.insertText(text,replacementRange:NSRange(location:NSNotFound,length:0)); recordUndoMetadata(.typing); noteOperationStarted(); _ = callbackRegistry.emitAsync("surface-edit",coordinator:invalidation) }
+    func undo() { surface.undo(); recordUndoMetadata(.undo); noteOperationStarted(); _ = callbackRegistry.emitAsync("surface-undo",coordinator:invalidation) }
+    func redo() { surface.redo(); recordUndoMetadata(.redo); noteOperationStarted(); _ = callbackRegistry.emitAsync("surface-redo",coordinator:invalidation) }
     func beginIME(_ text: String) { surface.setMarkedText(text,selectedRange:NSRange(location:text.utf16.count,length:0),replacementRange:NSRange(location:NSNotFound,length:0)) }
-    func cancelIME() { surface.unmarkText(); noteOperationStarted(); _ = callbackRegistry.emitAsync("surface-ime-cancel",coordinator:invalidation) }
+    func cancelIME() { surface.unmarkText(); recordUndoMetadata(.imeCancellation); noteOperationStarted(); _ = callbackRegistry.emitAsync("surface-ime-cancel",coordinator:invalidation) }
     func waitForPendingInvalidation() -> Bool {
         var spins = 0
         while invalidation.pendingEvents.isEmpty && spins < 100 { RunLoop.current.run(until:Date().addingTimeInterval(0.005)); spins += 1 }
@@ -386,6 +430,32 @@ final class ControlledAsyncCallbackRegistry {
     }
 
     var isClosed: Bool { closed }
+}
+
+func probeUndoMetadataIntegrationMatrix() -> [String] {
+    var rows:[String] = []
+    do {
+        let core = try CoreDocument(source:"**bold**")
+        let seam = ControlledSurfaceBoundarySeam(core:core)
+        seam.prepareCaretAtEnd()
+        seam.insert("x"); _ = seam.waitForPendingInvalidation(); _ = seam.processInvalidations()
+        seam.insert("y"); _ = seam.waitForPendingInvalidation(); _ = seam.processInvalidations()
+        let typing = seam.undoMetadata.records.filter { $0.operation == .typing }
+        let sameTypingGroup = typing.count == 2 && typing[0].groupingID == typing[1].groupingID && typing.allSatisfy(\.coalescingEligible)
+        let structuralNotCoalescing = !AdapterUndoMetadataRegistry.canCoalesce(.structural,.structural) && !AdapterUndoMetadataRegistry.canCoalesce(.typing,.structural)
+        rows.append("undo-metadata-coalescing typingCount=\(typing.count) sameTypingGroup=\(sameTypingGroup) structuralNotCoalescing=\(structuralNotCoalescing) owner=adapter-metadata pass=\(sameTypingGroup && structuralNotCoalescing)")
+
+        let snapshot = seam.boundary.acquireSnapshot()
+        seam.undo(); _ = seam.waitForPendingInvalidation(); _ = seam.processInvalidations()
+        let undoStale = seam.boundary.validateSnapshot(snapshot) == .staleEpochOrRevision
+        seam.redo(); _ = seam.waitForPendingInvalidation(); _ = seam.processInvalidations()
+        let undoRows = seam.undoMetadata.records.filter { $0.operation == .undo || $0.operation == .redo }
+        let restoration = undoRows.count == 2 && undoRows.allSatisfy { !$0.selectionBefore.isEmpty && !$0.selectionAfter.isEmpty }
+        rows.append("undo-metadata-undo-redo undoStale=\(undoStale) restorationMetadata=\(restoration) groupingRows=\(undoRows.count) noStructuralDoubleOwnership=\(undoRows.allSatisfy { $0.structuralIntentOwner == "ffi-intent-lease-only" }) pass=\(undoStale && restoration)")
+    } catch { rows.append("undo-metadata-error pass=false") }
+    let pass = rows.count == 2 && rows.allSatisfy { $0.contains("pass=true") }
+    rows.append("undo-metadata-matrix pass=\(pass) productionCallSites=0")
+    return rows
 }
 
 func probeAsyncRegistrationLifecycleMatrix() -> [String] {

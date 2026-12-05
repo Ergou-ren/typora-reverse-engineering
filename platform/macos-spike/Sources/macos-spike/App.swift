@@ -2063,6 +2063,14 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(axRealEvidence.contains("exposed=true") && axRealInvoke.contains("handlerInvoke=true") && axRealConsume == "consume=1","ax-action-object-handler")
         assertProbe(surface.probeAccessibilityEvidence().contains("role="),"ax-existing-behavior-intact")
 
+        writeCustomLine("SCENARIO undo-metadata-integration-matrix",path:path)
+        let undoMetadataRows = probeUndoMetadataIntegrationMatrix()
+        for row in undoMetadataRows { writeCustomLine("undo-metadata \(row)",path:path) }
+        assertProbe(undoMetadataRows.count == 3,"undo-metadata-row-count")
+        assertProbe(undoMetadataRows[0].contains("pass=true"),"undo-metadata-coalescing")
+        assertProbe(undoMetadataRows[1].contains("pass=true"),"undo-metadata-undo-redo")
+        assertProbe(undoMetadataRows[2].contains("pass=true"),"undo-metadata-pass")
+
         writeCustomLine("SCENARIO async-registration-lifecycle-matrix",path:path)
         let registrationRows = probeAsyncRegistrationLifecycleMatrix()
         for row in registrationRows { writeCustomLine("registration-lifecycle \(row)",path:path) }
