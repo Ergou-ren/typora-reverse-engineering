@@ -1,0 +1,29 @@
+import type { Platform } from './types'
+
+const moduleLoad = performance.now()
+
+export const SAMPLE_DOC = `# Welcome to Workbench
+
+This is a **clean-room** Markdown editor skeleton. It hides *inline syntax* while you read, and reveals it when your caret steps inside — try clicking inside the **bold** words in this sentence.
+
+## Things to try
+
+- Press \`Cmd-/\` to toggle source mode
+- A [link with a title](https://example.com "Example") and ~~strikethrough~~
+- Inline \`code\` spans render without their backticks
+
+> The document you are editing *is* the Markdown source. There is no second model to keep in sync.
+
+1. Open a file with Cmd-O
+2. Save it back with Cmd-S
+`
+
+export const browserPlatform: Platform = {
+  kind: 'browser',
+  readTextFile: async () => SAMPLE_DOC,
+  writeTextFile: async () => {},
+  openMarkdownDialog: async () => null,
+  saveMarkdownDialog: async () => null,
+  startupElapsedMs: async () => performance.now() - moduleLoad,
+  devConfig: async () => ({ openPath: null, bench: false, mode: null }),
+}
