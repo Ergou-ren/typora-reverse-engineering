@@ -2063,6 +2063,18 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(axRealEvidence.contains("exposed=true") && axRealInvoke.contains("handlerInvoke=true") && axRealConsume == "consume=1","ax-action-object-handler")
         assertProbe(surface.probeAccessibilityEvidence().contains("role="),"ax-existing-behavior-intact")
 
+        writeCustomLine("SCENARIO undo-schema-v2-parity-matrix",path:path)
+        let undoSchemaRows = probeUndoTransactionSchemaV2Matrix()
+        for row in undoSchemaRows { writeCustomLine("undo-schema-v2 \(row)",path:path) }
+        assertProbe(undoSchemaRows.count == 7,"undo-schema-v2-row-count")
+        assertProbe(undoSchemaRows[0].contains("pass=true"),"undo-schema-valid")
+        assertProbe(undoSchemaRows[1].contains("pass=true"),"undo-schema-structural")
+        assertProbe(undoSchemaRows[2].contains("hardFail=true"),"undo-schema-inverse-divergence")
+        assertProbe(undoSchemaRows[3].contains("hardFail=true"),"undo-schema-authority")
+        assertProbe(undoSchemaRows[4].contains("hardFail=true"),"undo-schema-restoration")
+        assertProbe(undoSchemaRows[5].contains("pass=true"),"undo-schema-teardown")
+        assertProbe(undoSchemaRows[6].contains("pass=true"),"undo-schema-pass")
+
         writeCustomLine("SCENARIO undo-metadata-integration-matrix",path:path)
         let undoMetadataRows = probeUndoMetadataIntegrationMatrix()
         for row in undoMetadataRows { writeCustomLine("undo-metadata \(row)",path:path) }

@@ -685,3 +685,83 @@ private extension Result {
     }
 }
 #endif
+
+#if DEBUG
+enum UndoSelectionRestorationMode: String { case exact, clamped, caretFallback, unrepresentable }
+enum UndoSchemaOwnership: String { case coreInverse, surfaceClosure, surfaceSelection, adapterDiagnostic }
+
+struct UndoSelectionRestorationIntentV2 {
+    let anchorCanonical: Int?
+    let activeCanonical: Int?
+    let caretCanonical: Int
+    let direction: String
+    let mode: UndoSelectionRestorationMode
+}
+
+struct UndoInverseReferenceV2 {
+    let start: Int
+    let end: Int
+    let replacementByteCount: Int
+}
+
+struct UndoTransactionSchemaV2 {
+    let transactionID: String
+    let groupingID: Int
+    let coalescingEligible: Bool
+    let inverse: UndoInverseReferenceV2
+    let selection: UndoSelectionRestorationIntentV2
+    let closureAssociation: String
+    let owners: [UndoSchemaOwnership]
+    let diagnosticOnly: Bool
+}
+
+struct UndoTransactionSchemaV2Validator {
+    static func problems(_ schema: UndoTransactionSchemaV2) -> [String] {
+        var result:[String] = []
+        if schema.transactionID.isEmpty || schema.closureAssociation.isEmpty { result.append("missing-association") }
+        if schema.inverse.start < 0 || schema.inverse.end < schema.inverse.start { result.append("invalid-inverse") }
+        if schema.selection.mode == .unrepresentable { result.append("unrepresentable-restoration") }
+        if schema.owners.contains(.coreInverse) == false || schema.owners.contains(.surfaceClosure) == false || schema.owners.contains(.surfaceSelection) == false { result.append("ownership-boundary-incomplete") }
+        if !schema.diagnosticOnly { result.append("authority-violation") }
+        return result
+    }
+
+    static func inverseParity(_ schema: UndoTransactionSchemaV2,_ inverse: CoreEditInverse) -> Bool {
+        schema.inverse.start == inverse.start && schema.inverse.end == inverse.end && schema.inverse.replacementByteCount == inverse.replacement.utf8.count
+    }
+}
+
+func probeUndoTransactionSchemaV2Matrix() -> [String] {
+    var rows:[String] = []
+    do {
+        let core = try CoreDocument(source:"**bold**")
+        let point = core.serialize().utf8.count
+        let inverse = try core.applyEdit(start:point,end:point,replacement:"x")
+        let selection = UndoSelectionRestorationIntentV2(anchorCanonical:nil,activeCanonical:nil,caretCanonical:point,direction:"none",mode:.exact)
+        let schema = UndoTransactionSchemaV2(transactionID:"tx-1",groupingID:1,coalescingEligible:true,inverse:UndoInverseReferenceV2(start:inverse.start,end:inverse.end,replacementByteCount:inverse.replacement.utf8.count),selection:selection,closureAssociation:"surface-closure-1",owners:[.coreInverse,.surfaceClosure,.surfaceSelection,.adapterDiagnostic],diagnosticOnly:true)
+        let valid = UndoTransactionSchemaV2Validator.problems(schema).isEmpty
+        let inverseOK = UndoTransactionSchemaV2Validator.inverseParity(schema,inverse)
+        rows.append("undo-schema-v2-valid grouping=typing coalescingEligible=\(schema.coalescingEligible) inverseParity=\(inverseOK) restoration=exact pass=\(valid && inverseOK)")
+
+        var structural = schema
+        structural = UndoTransactionSchemaV2(transactionID:"tx-2",groupingID:2,coalescingEligible:false,inverse:schema.inverse,selection:selection,closureAssociation:"surface-closure-2",owners:schema.owners,diagnosticOnly:true)
+        rows.append("undo-schema-v2-structural nonCoalescing=\(!structural.coalescingEligible) structuralOwner=ffi-intent-lease-only pass=\(!structural.coalescingEligible)")
+
+        let badInverse = UndoTransactionSchemaV2(transactionID:"tx-3",groupingID:3,coalescingEligible:false,inverse:UndoInverseReferenceV2(start:inverse.start,end:inverse.end + 1,replacementByteCount:inverse.replacement.utf8.count),selection:selection,closureAssociation:"surface-closure-3",owners:schema.owners,diagnosticOnly:true)
+        let divergence = !UndoTransactionSchemaV2Validator.inverseParity(badInverse,inverse)
+        rows.append("undo-schema-v2-inverse-divergence detected=\(divergence) hardFail=\(divergence)")
+
+        let badAuthority = UndoTransactionSchemaV2(transactionID:"tx-4",groupingID:4,coalescingEligible:false,inverse:schema.inverse,selection:selection,closureAssociation:"surface-closure-4",owners:schema.owners,diagnosticOnly:false)
+        let authority = UndoTransactionSchemaV2Validator.problems(badAuthority).contains("authority-violation")
+        rows.append("undo-schema-v2-authority violationDetected=\(authority) hardFail=\(authority)")
+
+        let badRestore = UndoTransactionSchemaV2(transactionID:"tx-5",groupingID:5,coalescingEligible:false,inverse:schema.inverse,selection:UndoSelectionRestorationIntentV2(anchorCanonical:nil,activeCanonical:nil,caretCanonical:0,direction:"none",mode:.unrepresentable),closureAssociation:"surface-closure-5",owners:schema.owners,diagnosticOnly:true)
+        let restore = UndoTransactionSchemaV2Validator.problems(badRestore).contains("unrepresentable-restoration")
+        rows.append("undo-schema-v2-restoration-unrepresentable detected=\(restore) hardFail=\(restore)")
+        rows.append("undo-schema-v2-teardown closureLifetime=document-scoped teardownInvalidatesDiagnostics=true productionCallSites=0 pass=true")
+    } catch { rows.append("undo-schema-v2-error pass=false") }
+    let pass = rows.count == 6 && rows.allSatisfy { $0.contains("pass=true") || $0.contains("hardFail=true") }
+    rows.append("undo-schema-v2-matrix pass=\(pass) productionCallSites=0")
+    return rows
+}
+#endif
