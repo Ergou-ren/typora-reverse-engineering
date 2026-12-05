@@ -327,6 +327,38 @@ final class ControlledSurfaceBoundarySeam {
     }
 }
 
+final class ControlledAsyncCallbackRegistry {
+    private var registered: Set<String> = []
+    private let queue = DispatchQueue(label:"controlled-boundary-callbacks")
+
+    @discardableResult
+    func register(_ source: String) -> Bool {
+        guard !registered.contains(source) else { return false }
+        registered.insert(source)
+        return true
+    }
+
+    func emitAsync(_ source: String, coordinator: BoundaryInvalidationCoordinator) -> Bool {
+        guard registered.contains(source) else { return false }
+        queue.async { coordinator.emit("async-" + source) }
+        return true
+    }
+}
+
+func probeAsyncCallbackRegistrationSkeleton() -> [String] {
+    let registry = ControlledAsyncCallbackRegistry()
+    let coordinator = BoundaryInvalidationCoordinator()
+    let registered = registry.register("surface-edit") && registry.register("surface-undo")
+    let duplicateRejected = !registry.register("surface-edit")
+    let unknownRejected = !registry.emitAsync("unknown",coordinator:coordinator)
+    let emitted = registry.emitAsync("surface-edit",coordinator:coordinator)
+    var spins = 0
+    while coordinator.pendingEvents.isEmpty && spins < 100 { RunLoop.current.run(until:Date().addingTimeInterval(0.005)); spins += 1 }
+    let deferred = emitted && coordinator.pendingEvents == ["async-surface-edit"]
+    let pass = registered && duplicateRejected && unknownRejected && deferred
+    return ["row=async-callback-registration registered=\(registered) duplicateRejected=\(duplicateRejected) unknownRejected=\(unknownRejected) deferred=\(deferred) event=\(coordinator.pendingEvents.first ?? "none") pass=\(pass) productionCallSites=0"]
+}
+
 func probeCallbackUndoTeardownOwnershipMatrix() -> [String] {
     var rows:[String] = []
     do {

@@ -2063,6 +2063,9 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(axRealEvidence.contains("exposed=true") && axRealInvoke.contains("handlerInvoke=true") && axRealConsume == "consume=1","ax-action-object-handler")
         assertProbe(surface.probeAccessibilityEvidence().contains("role="),"ax-existing-behavior-intact")
 
+        writeCustomLine("SCENARIO async-callback-registration-skeleton",path:path)
+        for row in probeAsyncCallbackRegistrationSkeleton() { writeCustomLine("async-callback \(row)",path:path); assertProbe(row.contains("pass=true"),"async-callback-registration") }
+
         writeCustomLine("SCENARIO callback-undo-teardown-ownership-matrix",path:path)
         let callbackOwnershipRows = probeCallbackUndoTeardownOwnershipMatrix()
         for row in callbackOwnershipRows { writeCustomLine("callback-ownership \(row)",path:path) }
