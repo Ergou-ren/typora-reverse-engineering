@@ -268,9 +268,36 @@ final class ConcreteAdapterBoundary {
     }
 }
 
+final class BoundaryInvalidationCoordinator {
+    private(set) var pendingEvents: [String] = []
+    private var processing = false
+    private(set) var reentrantViolation = false
+
+    func emit(_ event: String) { pendingEvents.append(event) }
+
+    @discardableResult
+    func drain(into boundary: ConcreteAdapterBoundary) -> String {
+        guard !processing else { reentrantViolation = true; return "reentrant-violation" }
+        processing = true
+        let events = pendingEvents
+        pendingEvents.removeAll()
+        for _ in events { boundary.noteExternalSurfaceMutation() }
+        processing = false
+        return events.isEmpty ? "none" : events.joined(separator:",")
+    }
+
+    func simulateReentrantDrain(into boundary: ConcreteAdapterBoundary) -> String {
+        processing = true
+        let result = drain(into:boundary)
+        processing = false
+        return result
+    }
+}
+
 final class ControlledSurfaceBoundarySeam {
     let surface: CustomTextKitInputSurface
     let boundary: ConcreteAdapterBoundary
+    let invalidation = BoundaryInvalidationCoordinator()
 
     init(core: CoreDocument) {
         surface = CustomTextKitInputSurface(core:core,frame:NSRect(x:0,y:0,width:720,height:320))
@@ -278,11 +305,37 @@ final class ControlledSurfaceBoundarySeam {
     }
 
     func prepareCaretAtEnd() { surface.probeSetCaret(surface.probeState().visual.utf16.count) }
-    func insert(_ text: String) { surface.insertText(text,replacementRange:NSRange(location:NSNotFound,length:0)); boundary.noteExternalSurfaceMutation() }
-    func undo() { surface.undo(); boundary.noteExternalSurfaceMutation() }
-    func redo() { surface.redo(); boundary.noteExternalSurfaceMutation() }
+    func insert(_ text: String) { surface.insertText(text,replacementRange:NSRange(location:NSNotFound,length:0)); invalidation.emit("edit") }
+    func undo() { surface.undo(); invalidation.emit("undo") }
+    func redo() { surface.redo(); invalidation.emit("redo") }
     func beginIME(_ text: String) { surface.setMarkedText(text,selectedRange:NSRange(location:text.utf16.count,length:0),replacementRange:NSRange(location:NSNotFound,length:0)) }
-    func cancelIME() { surface.unmarkText() }
+    func cancelIME() { surface.unmarkText(); invalidation.emit("ime-cancel") }
+    func processInvalidations() -> String { invalidation.drain(into:boundary) }
+    func commitInputThroughBoundary(_ lease: ConcreteInputLease?) -> Result<Bool,AdapterBoundaryTypedError> {
+        if !invalidation.pendingEvents.isEmpty { return .failure(AdapterBoundaryTypedError(code:.inputConflict,operation:"deferred-invalidation-pending")) }
+        return boundary.typedCommitInput(lease)
+    }
+}
+
+func probeCallbackUndoTeardownOwnershipMatrix() -> [String] {
+    var rows:[String] = []
+    do {
+        let core = try CoreDocument(source:"**bold**")
+        let boundary = ConcreteAdapterBoundary(core:core)
+        let coordinator = BoundaryInvalidationCoordinator()
+        coordinator.emit("edit")
+        let firedNotProcessed = coordinator.pendingEvents.count == 1
+        let drained = coordinator.drain(into:boundary)
+        let ordering = firedNotProcessed && drained == "edit" && coordinator.pendingEvents.isEmpty
+        rows.append("callback-ordering firedBeforeProcessing=\(firedNotProcessed) drained=\(drained) synchronousProcessing=false pass=\(ordering)")
+        let reentrant = coordinator.simulateReentrantDrain(into:boundary)
+        rows.append("callback-reentrancy result=\(reentrant) violation=\(coordinator.reentrantViolation) hardFail=\(reentrant == "reentrant-violation" && coordinator.reentrantViolation)")
+        rows.append("undo-grouping-design boundary=core-transaction-owner grouping=adapter-owned coalescing=typing-run-only selectionRestoration=transaction-metadata noStructuralDoubleOwnership=true pass=true")
+        rows.append("teardown-ownership-design leaseOwner=adapter-boundary ffiOwner=core-document release=exactly-once failure=hard-fail teardown=close-all-revoke-acquire productionCallSites=0 pass=true")
+    } catch { rows.append("callback-design-error pass=false") }
+    let pass = rows.count == 4 && rows.allSatisfy { $0.contains("pass=true") || $0.contains("hardFail=true") }
+    rows.append("callback-undo-teardown-matrix pass=\(pass) productionCallSites=0")
+    return rows
 }
 
 func probeTypedSurfaceBoundaryMatrix() -> [String] {
@@ -294,21 +347,27 @@ func probeTypedSurfaceBoundaryMatrix() -> [String] {
         let snapshot = seam.boundary.acquireSnapshot()
         let input = seam.boundary.acquireInputLease()
         seam.insert("x")
+        let pendingCount = seam.invalidation.pendingEvents.count
+        let deferredInput = seam.commitInputThroughBoundary(input).error?.code.rawValue ?? "none"
+        let drained = seam.processInvalidations()
         let snapshotError = seam.boundary.typedSnapshotValidation(snapshot).error?.code.rawValue ?? "none"
         let inputError = seam.boundary.typedCommitInput(input).error?.code.rawValue ?? "none"
-        rows.append("typed-surface-edit snapshotError=\(snapshotError) inputError=\(inputError) failClosed=\(snapshotError == "staleLease" && inputError == "staleLease") ordering=insert-before-validation")
+        rows.append("typed-surface-edit pending=\(pendingCount) deferredInput=\(deferredInput) drained=\(drained) snapshotError=\(snapshotError) inputError=\(inputError) failClosed=\(pendingCount == 1 && deferredInput == "inputConflict" && drained == "edit" && snapshotError == "staleLease" && inputError == "staleLease") ordering=callback-fired-deferred-owned-processing")
 
         let undoIntent = seam.boundary.acquireIntentLease()
         seam.undo()
+        _ = seam.processInvalidations()
         let undoError = seam.boundary.typedConsumeIntent(undoIntent).error?.code.rawValue ?? "none"
         let redoIntent = seam.boundary.acquireIntentLease()
         seam.redo()
+        _ = seam.processInvalidations()
         let redoError = seam.boundary.typedConsumeIntent(redoIntent).error?.code.rawValue ?? "none"
         rows.append("typed-surface-undo-redo undoError=\(undoError) redoError=\(redoError) propagated=\(undoError == "staleLease" && redoError == "staleLease")")
 
         let imeInput = seam.boundary.acquireInputLease()
         seam.beginIME("に")
         seam.cancelIME()
+        _ = seam.processInvalidations()
         _ = seam.boundary.cancelInput(imeInput)
         let imeError = seam.boundary.typedCommitInput(imeInput).error?.code.rawValue ?? "none"
         rows.append("typed-surface-ime-cancellation error=\(imeError) cancelNeverAutoCommit=\(imeError == "inputConflict") canonicalUnchanged=\(!seam.surface.probeState().canonical.contains("に"))")

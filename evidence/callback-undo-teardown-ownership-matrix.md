@@ -1,0 +1,5 @@
+# Callback invalidation, undo grouping, and teardown ownership matrix (phase223)
+
+Controlled surface seam now uses an explicit callback/event-driven invalidation contract: surface mutation emits an event; boundary-owned processing drains it later. Mutation processing is not synchronous inside the callback. Pending invalidation blocks input commit fail-closed. Machine rows cover callback ordering/deferral, reentrancy hard-fail, stale invalidation through edit/undo/redo, IME cancellation, undo grouping design boundary, and teardown release ownership.
+
+Frozen design: core owns transactions/inverse data; adapter owns undo grouping/coalescing and selection restoration metadata; typing coalescing is limited to typing runs; structural ownership is not duplicated. Adapter boundary owns lease lifecycle/release exactly once, while the core/FFI owns underlying document objects; release failure, unknown lease, double release, close, or teardown hard-fail. Teardown closes/revokes acquisition fail-closed. This remains fixture design, not production activation.

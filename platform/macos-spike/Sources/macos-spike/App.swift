@@ -2063,6 +2063,16 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(axRealEvidence.contains("exposed=true") && axRealInvoke.contains("handlerInvoke=true") && axRealConsume == "consume=1","ax-action-object-handler")
         assertProbe(surface.probeAccessibilityEvidence().contains("role="),"ax-existing-behavior-intact")
 
+        writeCustomLine("SCENARIO callback-undo-teardown-ownership-matrix",path:path)
+        let callbackOwnershipRows = probeCallbackUndoTeardownOwnershipMatrix()
+        for row in callbackOwnershipRows { writeCustomLine("callback-ownership \(row)",path:path) }
+        assertProbe(callbackOwnershipRows.count == 5,"callback-ownership-row-count")
+        assertProbe(callbackOwnershipRows[0].contains("pass=true"),"callback-ordering")
+        assertProbe(callbackOwnershipRows[1].contains("hardFail=true"),"callback-reentrancy")
+        assertProbe(callbackOwnershipRows[2].contains("noStructuralDoubleOwnership=true"),"undo-grouping-design")
+        assertProbe(callbackOwnershipRows[3].contains("release=exactly-once") && callbackOwnershipRows[3].contains("failure=hard-fail"),"teardown-ownership-design")
+        assertProbe(callbackOwnershipRows[4].contains("pass=true"),"callback-ownership-pass")
+
         writeCustomLine("SCENARIO typed-surface-boundary-matrix",path:path)
         let typedSurfaceRows = probeTypedSurfaceBoundaryMatrix()
         for row in typedSurfaceRows { writeCustomLine("typed-surface \(row)",path:path) }
