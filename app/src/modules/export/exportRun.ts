@@ -1,0 +1,95 @@
+// App wiring for export: real deps (lazy katex/mermaid, platform image
+// loading), the save dialog, and the three export commands. The heavy
+// pieces load lazily on first export — startup cost is unaffected.
+import type { EditorView } from '@codemirror/view'
+import { platform } from '../../platform'
+import { prepareHighlight } from './highlight'
+import { runPipeline, type ExportMode, type ExportDeps } from './pipeline'
+import { buildExportDocument, exportTitle } from './exportDocument'
+import { buildExportCss } from './exportCss'
+
+async function makeRenderMath(): Promise<(tex: string, displayMode: boolean) => string> {
+  const katex = (await import('katex')).default
+  return (tex, displayMode) =>
+    katex.renderToString(tex, {
+      displayMode,
+      throwOnError: false,
+      // Literal value of --code-invalid in tokens.css: inline styles in the
+      // exported file should not depend on our variables resolving early.
+      errorColor: '#b03428',
+    })
+}
+
+async function makeDeps(source: string, docPath: string | null): Promise<ExportDeps> {
+  const [highlight, renderMath, { renderMermaid }] = await Promise.all([
+    prepareHighlight(source),
+    makeRenderMath(),
+    import('../markdown/mermaidrender'),
+  ])
+  return {
+    highlight,
+    renderMath,
+    docPath,
+    localImageUrl: (path) => platform.localImageUrl(path),
+    fetchBytes: async (url) => {
+      try {
+        const res = await fetch(url)
+        if (!res.ok) return null
+        const bytes = new Uint8Array(await res.arrayBuffer())
+        const mime = res.headers.get('content-type')?.split(';')[0] || 'image/png'
+        return { bytes, mime }
+      } catch {
+        return null
+      }
+    },
+    renderMermaid,
+  }
+}
+
+function fileStemOf(path: string | null): string | null {
+  if (!path) return null
+  const base = path.split('/').pop() ?? path
+  const dot = base.lastIndexOf('.')
+  return dot > 0 ? base.slice(0, dot) : base
+}
+
+export interface ExportOutcome {
+  ok: boolean
+  message?: string
+}
+
+/** Full export flow: build the document, ask for a path, write it. Returns
+ * a status message on success. */
+export async function exportToHtml(
+  view: EditorView,
+  docPath: string | null,
+  mode: ExportMode,
+): Promise<ExportOutcome> {
+  const source = view.state.doc.toString()
+  const deps = await makeDeps(source, docPath)
+  const result = await runPipeline(source, mode, deps)
+  const title = exportTitle(result.title, result.body, fileStemOf(docPath))
+  const css = await buildExportCss(result.usesMath)
+  const document_ = buildExportDocument({ body: result.body, title, css })
+
+  const stem = fileStemOf(docPath) ?? 'Untitled'
+  const path = await platform.saveExportDialog(`${stem}.html`, 'html', docPath)
+  if (!path) return { ok: false }
+  await platform.writeTextFile(path, document_)
+  const warnings = result.warnings.length ? ` (${result.warnings.join('; ')})` : ''
+  return { ok: true, message: `Exported to ${path.split('/').pop()}${warnings}` }
+}
+
+/** Builds the print-ready HTML string for PDF export (same pipeline, pdf
+ * image mode). */
+export async function buildPdfHtml(
+  view: EditorView,
+  docPath: string | null,
+): Promise<{ html: string; warnings: string[] }> {
+  const source = view.state.doc.toString()
+  const deps = await makeDeps(source, docPath)
+  const result = await runPipeline(source, 'pdf', deps)
+  const title = exportTitle(result.title, result.body, fileStemOf(docPath))
+  const css = await buildExportCss(result.usesMath)
+  return { html: buildExportDocument({ body: result.body, title, css }), warnings: result.warnings }
+}

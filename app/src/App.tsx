@@ -315,6 +315,38 @@ registerCommand({
     return true
   },
 })
+// Export commands lazy-import the whole export pipeline (katex, language
+// packs, mermaid) on first use so startup cost is unaffected.
+function registerExportCommand(id: string, title: string, mode: 'html' | 'embedded' | 'pdf'): void {
+  registerCommand({
+    id,
+    title,
+    scope: 'global',
+    run: () => {
+      void (async () => {
+        const view = ctl.view
+        if (!view) return
+        try {
+          if (mode === 'pdf') {
+            const { printPdf } = await import('./modules/export/exportPrint')
+            await printPdf(view, ctl.filePath)
+          } else {
+            const { exportToHtml } = await import('./modules/export/exportRun')
+            const outcome = await exportToHtml(view, ctl.filePath, mode)
+            if (outcome.ok && outcome.message) ctl.showError(outcome.message)
+          }
+        } catch (e) {
+          ctl.showError(`Export: ${e instanceof Error ? e.message : String(e)}`)
+        }
+      })()
+      return true
+    },
+  })
+}
+registerExportCommand('file.exportHtml', 'Export as HTML…', 'html')
+registerExportCommand('file.exportHtmlEmbedded', 'Export as HTML with Embedded Images…', 'embedded')
+registerExportCommand('file.exportPdf', 'Export as PDF…', 'pdf')
+
 registerCommand({
   id: 'keybindings.openFile',
   title: 'Open Keybindings File',

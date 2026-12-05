@@ -1,0 +1,212 @@
+/* Export document styles (ADR 0006 §2.3): reproduces the hybrid-mode
+ * reading experience. Variables come from tokens.css (prepended verbatim
+ * by exportCss.ts so they cannot drift). */
+html {
+  background: var(--paper);
+}
+body {
+  margin: 0;
+  padding: 48px 24px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.wb-export {
+  max-width: 720px;
+  margin: 0 auto;
+  font-family: var(--doc-font);
+  font-size: 17px;
+  line-height: 1.65;
+  overflow-wrap: break-word;
+}
+.wb-export h1,
+.wb-export h2,
+.wb-export h3,
+.wb-export h4,
+.wb-export h5,
+.wb-export h6 {
+  font-weight: 700;
+  line-height: 1.3;
+  margin: 1.4em 0 0.5em;
+}
+.wb-export h1 {
+  font-size: 1.9em;
+}
+.wb-export h2 {
+  font-size: 1.5em;
+}
+.wb-export h3 {
+  font-size: 1.25em;
+}
+.wb-export h4 {
+  font-size: 1.1em;
+}
+.wb-export h1:first-child,
+.wb-export h2:first-child,
+.wb-export h3:first-child {
+  margin-top: 0;
+}
+.wb-export p {
+  margin: 0.7em 0;
+}
+.wb-export a {
+  color: var(--accent);
+  text-decoration: none;
+}
+.wb-export a:hover {
+  text-decoration: underline;
+}
+.wb-export code {
+  font-family: var(--mono-font);
+  font-size: 0.88em;
+  background: var(--code-bg);
+  border-radius: 3px;
+  padding: 0.1em 0.3em;
+}
+.wb-export pre {
+  background: var(--code-bg);
+  border-radius: 6px;
+  padding: 12px 16px;
+  overflow-x: auto;
+  font-size: 0.85em;
+  line-height: 1.5;
+  margin: 1em 0;
+  page-break-inside: avoid;
+}
+.wb-export pre code {
+  background: none;
+  padding: 0;
+  font-size: 1em;
+}
+.wb-export pre.mermaid {
+  background: none;
+  padding: 0;
+  text-align: center;
+}
+.wb-export pre.mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+.wb-export svg {
+  max-width: 100%;
+  height: auto;
+}
+.wb-export blockquote {
+  margin: 1em 0;
+  padding: 2px 0 2px 16px;
+  border-left: 3px solid var(--rule);
+  color: var(--ink-soft);
+}
+.wb-export ul,
+.wb-export ol {
+  margin: 0.7em 0;
+  padding-left: 1.6em;
+}
+.wb-export li {
+  margin: 0.25em 0;
+}
+.wb-export li > input[type='checkbox'] {
+  margin: 0 0.4em 0 -1.2em;
+  vertical-align: middle;
+  accent-color: var(--accent);
+}
+.wb-export hr {
+  border: none;
+  border-top: 1px solid var(--rule);
+  margin: 2em 0;
+}
+.wb-export img {
+  max-width: 100%;
+  height: auto;
+  page-break-inside: avoid;
+}
+.wb-export table {
+  border-collapse: collapse;
+  margin: 1em 0;
+  max-width: 100%;
+}
+.wb-export th,
+.wb-export td {
+  border: 1px solid var(--rule);
+  padding: 6px 12px;
+  text-align: left;
+}
+.wb-export th {
+  background: var(--paper-raised);
+  font-weight: 700;
+}
+.wb-export tr {
+  page-break-inside: avoid;
+}
+.wb-export .math.display {
+  margin: 1em 0;
+  text-align: center;
+  page-break-inside: avoid;
+}
+.wb-export .katex-error {
+  color: var(--code-invalid);
+}
+/* Syntax highlighting — mirrors the editor's warm-palette highlight style. */
+.tok-keyword {
+  color: var(--code-keyword);
+}
+.tok-string,
+.tok-string2,
+.tok-specialString {
+  color: var(--code-string);
+}
+.tok-comment,
+.tok-lineComment,
+.tok-blockComment {
+  color: var(--code-comment);
+  font-style: italic;
+}
+.tok-number,
+.tok-integer,
+.tok-float,
+.tok-bool,
+.tok-atom,
+.tok-null {
+  color: var(--code-number);
+}
+.tok-function {
+  color: var(--accent);
+}
+.tok-typeName,
+.tok-className,
+.tok-namespace {
+  color: var(--code-type);
+}
+.tok-operator,
+.tok-meta,
+.tok-annotation {
+  color: var(--ink-soft);
+}
+.tok-invalid {
+  color: var(--code-invalid);
+}
+/* Print rules: margins and break control for PDF export via system print. */
+@page {
+  margin: 18mm 16mm;
+}
+@media print {
+  body {
+    padding: 0;
+    background: white;
+  }
+  .wb-export {
+    max-width: none;
+  }
+  .wb-export pre,
+  .wb-export tr,
+  .wb-export img,
+  .wb-export .math.display,
+  .wb-export table {
+    page-break-inside: avoid;
+  }
+  .wb-export h1,
+  .wb-export h2,
+  .wb-export h3,
+  .wb-export h4 {
+    page-break-after: avoid;
+  }
+}

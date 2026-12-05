@@ -19,6 +19,8 @@ export const tauriPlatform: Platform = {
   openMarkdownDialog: () => invoke<string | null>('open_markdown_dialog'),
   saveMarkdownDialog: (suggestedName) =>
     invoke<string | null>('save_markdown_dialog', { suggestedName }),
+  saveExportDialog: (suggestedName, extension, docPath) =>
+    invoke<string | null>('save_export_dialog', { suggestedName, extension, docPath }),
   startupElapsedMs: () => invoke<number>('startup_elapsed_ms'),
   devConfig: async () => {
     const c = await invoke<RustDevConfig>('dev_config')

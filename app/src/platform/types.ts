@@ -25,6 +25,13 @@ export interface Platform {
   openMarkdownDialog(): Promise<string | null>
   /** Opens a native save picker; returns the chosen path or null. */
   saveMarkdownDialog(suggestedName: string): Promise<string | null>
+  /** Opens a native save picker for exports; docPath sets the default
+   * directory to the document's folder when given. */
+  saveExportDialog(
+    suggestedName: string,
+    extension: string,
+    docPath: string | null,
+  ): Promise<string | null>
   /** Milliseconds elapsed since the process started (Tauri) or module load (browser). */
   startupElapsedMs(): Promise<number>
   /** Dev-only config: startup file, typing benchmark, initial mode. */

@@ -1,0 +1,152 @@
+// Export pipeline orchestration (ADR 0006 §2.3): markdown source → a single
+// self-contained HTML document string. Deps are injected so the pipeline is
+// testable in Node; app wiring happens in exportRun.ts.
+import { renderHtml } from './renderHtml'
+import { unescapeHtml } from './exportDocument'
+import { resolveImageSrc } from '../markdown/images'
+
+export type ExportMode = 'html' | 'embedded' | 'pdf'
+
+export interface ExportDeps {
+  /** renderHtml hooks */
+  highlight: (code: string, lang: string) => string | null
+  renderMath: (tex: string, displayMode: boolean) => string
+  /** document path for resolving relative images; null when untitled */
+  docPath: string | null
+  /** builds a URL the webview can load for a local absolute path */
+  localImageUrl: (path: string) => string | null
+  /** fetches a URL and returns its bytes + mime; used for embedded images */
+  fetchBytes: (url: string) => Promise<{ bytes: Uint8Array; mime: string } | null>
+  /** mermaid renderer: source → svg or error */
+  renderMermaid: (src: string) => Promise<{ ok: boolean; svg?: string; error?: string }>
+}
+
+export interface PipelineResult {
+  body: string
+  usesMath: boolean
+  usesMermaid: boolean
+  title: string | null
+  /** human-readable warnings, e.g. images that failed to embed */
+  warnings: string[]
+}
+
+function escapeHtmlText(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+export function bytesToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  const CHUNK = 8192
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK))
+  }
+  return btoa(binary)
+}
+
+function isRemoteHttps(dest: string): boolean {
+  return /^https:\/\//i.test(dest.trim())
+}
+
+/**
+ * Renders markdown to the body HTML with images and mermaid resolved per
+ * mode:
+ * - html: destinations stay as written (relative paths work when the file
+ *   is saved next to the document)
+ * - embedded: local images become data: URIs; https: stays; failures keep
+ *   the original destination and produce warnings
+ * - pdf: local images use the wbimg: URL so they render in the webview
+ */
+export async function runPipeline(
+  source: string,
+  mode: ExportMode,
+  deps: ExportDeps,
+): Promise<PipelineResult> {
+  const warnings: string[] = []
+
+  // Embedded mode is two-pass: collect destinations, fetch them, re-render
+  // with the data URIs. The renderHtml hook is synchronous; fetching isn't.
+  let embeddedMap: Map<string, string> | null = null
+  if (mode === 'embedded') {
+    const dests: string[] = []
+    renderHtml(source, {
+      highlight: deps.highlight,
+      renderMath: deps.renderMath,
+      resolveImage: (dest) => {
+        dests.push(dest)
+        return dest
+      },
+    })
+    embeddedMap = new Map()
+    const unique = [...new Set(dests)]
+    await Promise.all(
+      unique.map(async (dest) => {
+        if (isRemoteHttps(dest)) return // left as written
+        const resolved = resolveImageSrc(dest, deps.docPath)
+        if (resolved.kind !== 'local') return
+        const url = deps.localImageUrl(resolved.path)
+        if (!url) return
+        const got = await deps.fetchBytes(url)
+        if (!got) {
+          warnings.push(`could not embed image: ${dest}`)
+          return
+        }
+        embeddedMap!.set(dest, `data:${got.mime};base64,${bytesToBase64(got.bytes)}`)
+      }),
+    )
+  }
+
+  const resolveImage = (dest: string): string => {
+    if (mode === 'html') return dest
+    if (mode === 'embedded') {
+      if (isRemoteHttps(dest)) return dest
+      return embeddedMap!.get(dest) ?? dest
+    }
+    // pdf: local images through the webview-loadable URL
+    if (isRemoteHttps(dest)) return dest
+    const resolved = resolveImageSrc(dest, deps.docPath)
+    if (resolved.kind === 'local') {
+      const url = deps.localImageUrl(resolved.path)
+      if (url) return url
+    }
+    return dest
+  }
+
+  const rendered = renderHtml(source, {
+    highlight: deps.highlight,
+    renderMath: deps.renderMath,
+    resolveImage,
+  })
+
+  // Mermaid post-process: replace placeholder pres with rendered SVG.
+  let body = rendered.body
+  if (rendered.usesMermaid) {
+    // Position-based splice: identical mermaid blocks must not cross-replace.
+    const re = /<pre class="mermaid">([\s\S]*?)<\/pre>/g
+    const matches = [...body.matchAll(re)]
+    const pieces: string[] = []
+    let pos = 0
+    for (const m of matches) {
+      const src = unescapeHtml(m[1])
+      const result = await deps.renderMermaid(src)
+      let replacement: string
+      if (result.ok && result.svg) {
+        replacement = `<pre class="mermaid">${result.svg}</pre>`
+      } else {
+        const err = escapeHtmlText(result.error ?? 'unknown error')
+        replacement = `<pre class="mermaid">${m[1]}</pre>\n<pre class="mermaid-error">${err}</pre>`
+      }
+      pieces.push(body.slice(pos, m.index), replacement)
+      pos = m.index! + m[0].length
+    }
+    pieces.push(body.slice(pos))
+    body = pieces.join('')
+  }
+
+  return {
+    body,
+    usesMath: rendered.usesMath,
+    usesMermaid: rendered.usesMermaid,
+    title: rendered.title,
+    warnings,
+  }
+}

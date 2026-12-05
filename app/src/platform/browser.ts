@@ -37,6 +37,7 @@ export const browserPlatform: Platform = {
   writeTextFile: async () => {},
   openMarkdownDialog: async () => null,
   saveMarkdownDialog: async () => null,
+  saveExportDialog: async () => null,
   startupElapsedMs: async () => performance.now() - moduleLoad,
   devConfig: async () => ({ openPath: null, bench: false, mode: null, debugCommands: false }),
   readKeybindings: async () => ({ path: '(memory)', text: null }),

@@ -42,6 +42,10 @@ export function buildMenuSpec(): MenuSpec {
           item('file.open', 'Open…'),
           item('file.save', 'Save'),
           item('file.saveAs', 'Save As…'),
+          { kind: 'separator' },
+          item('file.exportHtml', 'Export as HTML…'),
+          item('file.exportHtmlEmbedded', 'Export as HTML with Embedded Images…'),
+          item('file.exportPdf', 'Export as PDF…'),
         ],
       },
       {
