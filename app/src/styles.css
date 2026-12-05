@@ -356,3 +356,93 @@ body {
   font-size: 16px;
   color: var(--ink-soft);
 }
+
+/* Block math: rendered replacement + live preview under revealed source. */
+.wb-blockmath {
+  display: block;
+  padding: 10px 14px;
+  margin: 4px 0;
+  text-align: center;
+  overflow-x: auto;
+  cursor: default;
+  border-radius: 6px;
+  background: var(--paper-raised);
+}
+
+.wb-blockmath-preview {
+  border: 1px dashed var(--rule);
+  background: transparent;
+}
+
+.wb-blockmath .wb-math-raw,
+.wb-inlinemath .wb-math-raw {
+  font-family: var(--mono-font);
+  font-size: 0.86em;
+  color: var(--ink-soft);
+}
+
+.wb-inlinemath {
+  cursor: default;
+}
+
+.wb-math-delim {
+  color: var(--ink-faint);
+}
+
+/* Front matter: quiet monospace box; delimiter lines collapse to rules. */
+.wb-frontmatter {
+  font-family: var(--mono-font);
+  font-size: 0.82em;
+  color: var(--ink-soft);
+  background: var(--paper-raised);
+}
+
+.wb-frontmatter-delim {
+  background-image: linear-gradient(
+    to bottom,
+    transparent calc(50% - 0.5px),
+    var(--rule) calc(50% - 0.5px),
+    var(--rule) calc(50% + 0.5px),
+    transparent calc(50% + 0.5px)
+  );
+}
+
+/* Fence chrome: opening line becomes a thin header bar with the language
+   right-aligned; the closing line becomes a thin rule. */
+.wb-fence-header {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 1.1em;
+  background-image: linear-gradient(
+    to bottom,
+    transparent calc(100% - 1px),
+    var(--rule) calc(100% - 1px)
+  );
+}
+
+.wb-fence-header-lang {
+  margin-left: auto;
+  font-size: 0.68rem;
+  color: var(--ink-faint);
+  letter-spacing: 0.04em;
+  padding-left: 8px;
+  background: var(--paper);
+}
+
+.wb-fence-close {
+  background-image: linear-gradient(
+    to bottom,
+    transparent calc(50% - 0.5px),
+    var(--rule) calc(50% - 0.5px),
+    var(--rule) calc(50% + 0.5px),
+    transparent calc(50% + 0.5px)
+  );
+  height: 0.9em;
+}
+
+/* KaTeX error rendering uses the palette's invalid-token color, not the
+   library default red. */
+.katex-error {
+  color: var(--code-invalid) !important;
+}

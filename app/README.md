@@ -237,10 +237,20 @@ Block constructs render structurally in hybrid mode; any selection touching
 a block marker's line reveals its raw source (same rule as headings):
 
 - Fenced/indented code: monospace lines on `--code-bg` with rounded first/
-  last lines; fence lines stay visible (muted, smaller) — hiding them needs
-  block widgets (v0.2). No inline processing inside code.
+  last lines. Untouched fence lines collapse into thin chrome — the opening
+  fence becomes a header bar with the language name right-aligned, the
+  closing fence a thin rule; touching the line with the caret reveals the
+  raw fence source. No inline processing inside code.
 - Quotes: left border, depth tint up to 3 levels; `>` markers hidden when
   the line isn't touched.
+- Math: inline `$…$` renders as KaTeX in place (raw source when touched);
+  `$$` blocks render through the block-widget layer (ADR 0008) — untouched
+  blocks are replaced by the rendered formula, touching one reveals the raw
+  source with a live preview underneath. KaTeX lazy-loads on first use
+  (separate chunk); until then raw TeX shows styled as code.
+- YAML front matter renders as a quiet monospace box; the `---`/`...`
+  delimiter lines collapse into thin rules unless the caret line touches
+  them.
 - Lists: bullet markers become `•` widgets, ordered markers stay as muted
   text. Task markers become real checkboxes when the line isn't touched —
   clicking one toggles `[ ]`/`[x]` in the source (undoable, caret doesn't

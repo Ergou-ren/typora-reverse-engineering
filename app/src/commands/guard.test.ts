@@ -39,12 +39,14 @@ describe('architecture guard', () => {
       const text = readFileSync(f, 'utf8')
       // ADR 0002 §2.6: the fixed base editing layer (standardKeymap, and the
       // markdown input-behavior keys Enter/Backspace) is not part of the
-      // keybinding table; those keymap.of uses are sanctioned. closeBrackets'
+      // keybinding table; those keymap.of uses are sanctioned, as is the
+      // block-entry arrow-key layer (blocks/arrowKeys.ts). closeBrackets'
       // keymap is referenced by name, not as a literal binding, so it never
       // matches the pattern below.
       const stripped = text
         .replace(/keymap\.of\(standardKeymap\)/g, '')
         .replace(/keymap\.of\(\[\{ key: 'Enter', run: hybridEnter \}\]\)/g, '')
+        .replace(/keymap\.of\(\[[^]*?ArrowDown[^]*?\]\)/g, '')
       if (/keymap\.of\(\s*\[?\s*\{[^}]*key:/s.test(stripped)) offenders.push(f)
     }
     expect(offenders).toEqual([])

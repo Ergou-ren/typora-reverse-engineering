@@ -14,7 +14,10 @@ function* blocks() {
       `## Section ${i}\n\n` +
       `A paragraph with **bold text**, a [link to somewhere](https://example.com/${i} "Link ${i}"), ` +
       `some *emphasis*, inline \`code_${i}\`, and ~~struck text~~ mixed into ordinary prose. ` +
+      (i % 3 === 0 ? `Inline math $x_${i}^2 + y^2 = z^2$ in prose. ` : '') +
       `The quick brown fox jumps over the lazy dog, again and again, to fill out the line.\n\n` +
+      // A block math every ~40 sections.
+      (i % 40 === 0 ? `$$\n\\int_0^1 x_${i}^2 \\, dx = \\frac{1}{3}\n$$\n\n` : '') +
       `- list item ${i}.1 with **bold**\n` +
       `- list item ${i}.2 with \`code\`\n` +
       `- list item ${i}.3 plain\n\n` +

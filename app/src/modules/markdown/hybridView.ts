@@ -11,6 +11,8 @@ import {
 import { RangeSetBuilder } from '@codemirror/state'
 import { computeHybridDecorations, toggleTaskAt, type WidgetDescriptor } from './hybrid'
 import { docPathField } from './docState'
+import { blockReplacedRanges } from './blocks/field'
+import { renderMathInto, katexLoaded } from './mathrender'
 import { platform } from '../../platform'
 import type { EditorState } from '@codemirror/state'
 
@@ -125,6 +127,52 @@ function imageWidget(d: Extract<WidgetDescriptor, { kind: 'image' }>): ImageWidg
   return new ImageWidget(alt, null, src.reason, block)
 }
 
+class InlineMathWidget extends WidgetType {
+  constructor(
+    readonly tex: string,
+    readonly rendered: boolean,
+  ) {
+    super()
+  }
+  eq(other: InlineMathWidget): boolean {
+    return (
+      other instanceof InlineMathWidget &&
+      other.tex === this.tex &&
+      other.rendered === this.rendered
+    )
+  }
+  toDOM(view: EditorView): HTMLElement {
+    const span = document.createElement('span')
+    span.className = 'wb-inlinemath'
+    renderMathInto(span, this.tex, false, () => view.requestMeasure())
+    return span
+  }
+  ignoreEvent(): boolean {
+    return true
+  }
+}
+
+class FenceHeaderWidget extends WidgetType {
+  constructor(readonly lang: string) {
+    super()
+  }
+  eq(other: FenceHeaderWidget): boolean {
+    return other instanceof FenceHeaderWidget && other.lang === this.lang
+  }
+  toDOM(): HTMLElement {
+    const span = document.createElement('span')
+    span.className = 'wb-fence-header'
+    const label = document.createElement('span')
+    label.className = 'wb-fence-header-lang'
+    label.textContent = this.lang
+    span.appendChild(label)
+    return span
+  }
+  ignoreEvent(): boolean {
+    return true
+  }
+}
+
 function widgetFor(d: WidgetDescriptor): WidgetType {
   switch (d.kind) {
     case 'bullet':
@@ -133,6 +181,10 @@ function widgetFor(d: WidgetDescriptor): WidgetType {
       return new CheckboxWidget(d.data.checked)
     case 'image':
       return imageWidget(d)
+    case 'inlineMath':
+      return new InlineMathWidget(d.data.tex, katexLoaded())
+    case 'fenceHeader':
+      return new FenceHeaderWidget(d.data.lang)
   }
 }
 
@@ -141,7 +193,13 @@ function buildDecorations(
   ranges: readonly { from: number; to: number }[],
 ): DecorationSet {
   const docPath = state.field(docPathField, false) ?? null
-  const { hidden, marks, lines, widgets } = computeHybridDecorations(state, ranges, { docPath })
+  const winFrom = Math.min(...ranges.map((r) => r.from))
+  const winTo = Math.max(...ranges.map((r) => r.to))
+  const skipRanges = blockReplacedRanges(state, { from: winFrom, to: winTo })
+  const { hidden, marks, lines, widgets } = computeHybridDecorations(state, ranges, {
+    docPath,
+    skipRanges,
+  })
   const all: { from: number; to: number; deco: Decoration }[] = []
   for (const h of hidden) {
     if (h.from < h.to) all.push({ from: h.from, to: h.to, deco: Decoration.replace({}) })

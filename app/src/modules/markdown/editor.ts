@@ -7,6 +7,10 @@ import { search } from '@codemirror/search'
 import { createSearchPanel } from './find'
 import { imageImportExtension, type ImageImportOptions } from './imageImport'
 import { GFM } from '@lezer/markdown'
+import { workbenchSyntaxExtensions } from './syntax'
+import { blockLayerExtension, mathRenderReadyEffect } from './blocks'
+import { blockArrowKeys } from './blocks/arrowKeys'
+import { onKatexReady } from './mathrender'
 import { syntaxHighlighting, HighlightStyle } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
@@ -18,6 +22,7 @@ import { runCommand, cmdLog, activeScopes, menuOwnedKeys } from '../../commands'
 
 export const hybridCompartment = new Compartment()
 export const keymapCompartment = new Compartment()
+export const historyCompartment = new Compartment()
 
 export type EditorMode = 'hybrid' | 'source'
 
@@ -81,7 +86,7 @@ const sourceTheme = EditorView.theme({
 
 export function modeExtension(mode: EditorMode): Extension {
   return mode === 'hybrid'
-    ? [markdownEnterExtension(), hybridModeView(), hybridTheme]
+    ? [markdownEnterExtension(), hybridModeView(), hybridTheme, blockLayerExtension()]
     : [sourceTheme, highlightActiveLine()]
 }
 
@@ -117,17 +122,18 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
     doc: opts.doc,
     extensions: [
       EditorState.allowMultipleSelections.of(true),
-      history(),
+      historyCompartment.of(history()),
       keymapCompartment.of(generatedKeymapExtension(opts.initialTable)),
       keymap.of(standardKeymap),
       closeBrackets(),
       keymap.of(closeBracketsKeymap),
       EditorState.languageData.of(() => [{ closeBrackets: { brackets: ['(', '[', '{'] } }]),
       docPathField,
-      markdown({ extensions: [GFM], codeLanguages: languages }),
+      markdown({ extensions: [GFM, ...workbenchSyntaxExtensions], codeLanguages: languages }),
       syntaxHighlighting(workbenchHighlight),
       search({ top: true, createPanel: createSearchPanel }),
       ...(opts.imageImport ? [imageImportExtension(opts.imageImport)] : []),
+      blockArrowKeys(),
       hybridCompartment.of(modeExtension(mode)),
       EditorView.lineWrapping,
       EditorView.updateListener.of((u) => {
@@ -135,7 +141,12 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
       }),
     ],
   })
-  return new EditorView({ state, parent: opts.parent })
+  const view = new EditorView({ state, parent: opts.parent })
+  // KaTeX lazy-loads on first math node; when it arrives, rebuild decorations.
+  onKatexReady(() => {
+    view.dispatch({ effects: mathRenderReadyEffect.of(undefined) })
+  })
+  return view
 }
 
 export function toggleMode(view: EditorView, current: EditorMode): EditorMode {

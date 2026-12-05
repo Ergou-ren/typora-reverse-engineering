@@ -1,10 +1,12 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type { EditorView } from '@codemirror/view'
-import { Text } from '@codemirror/state'
+import { Transaction, Text } from '@codemirror/state'
+import { history } from '@codemirror/commands'
 import {
   createMarkdownEditor,
   toggleMode,
   reconfigureKeymap,
+  historyCompartment,
   type EditorMode,
 } from './modules/markdown/editor'
 import { markdownCommands } from './modules/markdown/commands'
@@ -146,8 +148,15 @@ function setDocument(text: string, path: string | null, savedText?: string): voi
   if (!view) return
   view.dispatch({
     changes: { from: 0, to: view.state.doc.length, insert: text },
-    effects: setDocPath.of(path),
+    // Document loads and recovery restores are not undoable — undoing the
+    // load itself would blank the editor underneath the user.
+    annotations: Transaction.addToHistory.of(false),
+    // The history still holds the PREVIOUS document's edits; drop them by
+    // resetting the history extension (reconfigured back below), otherwise
+    // undo would apply stale changes mapped onto the new document.
+    effects: [setDocPath.of(path), historyCompartment.reconfigure([])],
   })
+  view.dispatch({ effects: historyCompartment.reconfigure(history()) })
   // A recovered document is dirty by construction: its "saved" version is
   // whatever is on disk right now, not the snapshot text.
   ctl.savedDoc = savedText !== undefined ? view.state.toText(savedText) : view.state.doc
@@ -368,7 +377,16 @@ export default function App() {
     let unsubscribeMenu: (() => void) | null = null
     let unsubscribeClose: (() => void) | null = null
     let unsubscribeBlur: (() => void) | null = null
-    const onWindowError = (e: ErrorEvent) => ctl.showError(`uncaught: ${e.message}`)
+    const onWindowError = (e: ErrorEvent) => {
+      ctl.showError(`uncaught: ${e.message}`)
+      // Stack frames go to the server log via stderr in debug builds — the
+      // status bar only has room for the message.
+      if (e.error instanceof Error && e.error.stack) {
+        // Debug only: full stack into the status line so automation can read
+        // it — console output is unreachable inside the webview.
+        ctl.showError(`uncaught: ${e.message} :: ${e.error.stack.slice(0, 600)}`)
+      }
+    }
     const onUnhandledRejection = (e: PromiseRejectionEvent) =>
       ctl.showError(`rejection: ${e.reason instanceof Error ? e.reason.message : String(e.reason)}`)
 

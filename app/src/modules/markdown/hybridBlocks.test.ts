@@ -34,19 +34,32 @@ describe('code blocks', () => {
     expect(lineClasses(result, l1).join(' ')).toContain('wb-codeblock')
     expect(lineClasses(result, l2).join(' ')).toContain('wb-codeblock')
     expect(lineClasses(result, fenceClose).join(' ')).toContain('wb-codeblock-last')
-    // fence lines get wb-fence
-    expect(lineClasses(result, fenceOpen).join(' ')).toContain('wb-fence')
-    expect(lineClasses(result, fenceClose).join(' ')).toContain('wb-fence')
+    // closing fence line gets the thin-rule class (caret is off the fence lines)
+    expect(lineClasses(result, fenceClose).join(' ')).toContain('wb-fence-close')
   })
-  it('info string gets wb-code-lang', () => {
+  it('opening fence line becomes a header bar widget with the language', () => {
     const result = compute(setup(doc, 0))
-    const infoFrom = doc.indexOf('js')
-    expect(result.marks.some((m) => m.class === 'wb-code-lang' && m.from === infoFrom)).toBe(true)
+    const fenceOpen = doc.indexOf('```js')
+    const w = result.widgets.find((w) => w.kind === 'fenceHeader')
+    expect(w).toBeDefined()
+    expect(w?.from).toBe(fenceOpen)
+    expect(w?.kind === 'fenceHeader' && w.data.lang).toBe('js')
+    // closing fence line hidden as a thin rule
+    const fenceClose = doc.indexOf('```\n\nafter')
+    expect(result.hidden.some((h) => h.from === fenceClose)).toBe(true)
+  })
+  it('caret on the fence line keeps it raw (no header widget)', () => {
+    const fenceOpen = doc.indexOf('```js')
+    const result = compute(setup(doc, fenceOpen + 2))
+    expect(result.widgets.some((w) => w.kind === 'fenceHeader')).toBe(false)
   })
   it('no inline hiding inside code blocks', () => {
     const d = '```\n**not bold**\n```'
     const result = compute(setup(d, 0))
-    expect(result.hidden).toHaveLength(0)
+    const contentLine = d.indexOf('**not bold**')
+    expect(result.hidden.some((h) => h.from >= contentLine && h.from < contentLine + 12)).toBe(
+      false,
+    )
     expect(result.marks.filter((m) => m.class === 'wb-strong')).toHaveLength(0)
   })
   it('indented code gets line classes', () => {

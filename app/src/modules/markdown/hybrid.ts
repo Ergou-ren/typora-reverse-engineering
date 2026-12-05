@@ -6,6 +6,7 @@ import type { EditorState, Text } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
 import type { SyntaxNode } from '@lezer/common'
 import { resolveImageSrc, type ImageSrc } from './images'
+import { eligibleRanges, anyIntersects, intersectsInclusive, type SelRange } from './eligibility'
 
 export interface HiddenRange {
   from: number
@@ -25,6 +26,8 @@ export interface LineClass {
 
 export type WidgetDescriptor =
   | { from: number; to: number; kind: 'bullet' }
+  | { from: number; to: number; kind: 'inlineMath'; data: { tex: string } }
+  | { from: number; to: number; kind: 'fenceHeader'; data: { lang: string } }
   | { from: number; to: number; kind: 'checkbox'; data: { checked: boolean } }
   | {
       from: number
@@ -42,24 +45,14 @@ export interface HybridDecorations {
 
 export interface HybridOptions {
   docPath: string | null
-}
-
-interface SelRange {
-  from: number
-  to: number
-}
-
-function intersectsInclusive(a: SelRange, b: SelRange): boolean {
-  return a.from <= b.to && b.from <= a.to
-}
-
-function anyIntersects(ranges: readonly SelRange[], node: SelRange): boolean {
-  return ranges.some((r) => intersectsInclusive(r, node))
+  /** Ranges replaced by the block layer — no inline decorations inside. */
+  skipRanges?: readonly SelRange[]
 }
 
 const HEADING_RE = /^ATXHeading([1-6])$/
 const SETEXT_RE = /^SetextHeading([12])$/
-const INLINE_RE = /^(StrongEmphasis|Emphasis|InlineCode|Strikethrough|Link|ATXHeading[1-6])$/
+const INLINE_RE =
+  /^(StrongEmphasis|Emphasis|InlineCode|Strikethrough|Link|ATXHeading[1-6]|InlineMath)$/
 
 /**
  * Computes hybrid-mode decorations for the given document ranges.
@@ -83,13 +76,7 @@ export function computeHybridDecorations(
   // is empty, OR it sits on one line without covering that whole line.
   // Ineligible ranges (select-all, full-line triple-click, multi-line)
   // reveal nothing.
-  const sel: readonly SelRange[] = state.selection.ranges.filter((r) => {
-    if (r.from === r.to) return true
-    const lf = state.doc.lineAt(r.from)
-    const lt = state.doc.lineAt(r.to)
-    if (lf.number !== lt.number) return false
-    return !(r.from <= lf.from && r.to >= lf.to)
-  })
+  const sel: readonly SelRange[] = eligibleRanges(state)
   const tree = syntaxTree(state)
 
   function lineTouched(pos: number): boolean {
@@ -122,16 +109,23 @@ export function computeHybridDecorations(
       if (l.from === lastLine.from) cls += ' wb-codeblock-last'
       pushLine(l.from, cls)
     }
-    // Fence lines muted + smaller; info string styled.
-    if (firstLine.from !== lastLine.from) {
-      pushLine(firstLine.from, 'wb-fence')
-      pushLine(lastLine.from, 'wb-fence')
-    } else {
-      pushLine(firstLine.from, 'wb-fence')
-    }
+    // Fence lines become thin chrome unless the caret line touches them
+    // (same reveal rule as other block markers): the opening fence line is
+    // replaced by a header bar showing the language, the closing fence line
+    // by a thin rule. Untouched fence lines show raw source.
     const info = n.getChild('CodeInfo')
-    if (info) {
-      marks.push({ from: info.from, to: info.to, class: 'wb-code-lang' })
+    const lang = info ? state.doc.sliceString(info.from, info.to) : ''
+    if (!lineTouched(firstLine.from)) {
+      widgets.push({
+        from: firstLine.from,
+        to: firstLine.to,
+        kind: 'fenceHeader',
+        data: { lang },
+      })
+    }
+    if (lastLine.from !== firstLine.from && !lineTouched(lastLine.from)) {
+      hidden.push({ from: lastLine.from, to: lastLine.to })
+      pushLine(lastLine.from, 'wb-fence-close')
     }
   }
 
@@ -278,6 +272,37 @@ export function computeHybridDecorations(
     return false
   }
 
+  const skip = opts.skipRanges ?? []
+  function inSkip(from: number, to: number): boolean {
+    return skip.some((s) => s.from <= from && to <= s.to)
+  }
+
+  function handleFrontMatter(n: SyntaxNode): void {
+    const blockLines = blockLineRange(n)
+    for (const l of blockLines) pushLine(l.from, 'wb-frontmatter')
+    // Delimiter lines become thin rules unless the caret line touches them.
+    const fmarks = n.getChildren('FrontMatterMark')
+    for (const m of fmarks) {
+      const l = state.doc.lineAt(m.from)
+      pushLine(l.from, 'wb-frontmatter-delim')
+      if (!lineTouched(m.from)) {
+        hidden.push({ from: l.from, to: l.to })
+      }
+    }
+  }
+
+  function handleInlineMath(n: SyntaxNode): void {
+    if (anyIntersects(sel, n)) {
+      // Revealed: raw source; the $ marks dim like other delimiters.
+      for (const m of n.getChildren('InlineMathMark')) {
+        marks.push({ from: m.from, to: m.to, class: 'wb-math-delim' })
+      }
+      return
+    }
+    const tex = state.doc.sliceString(n.from + 1, n.to - 1)
+    widgets.push({ from: n.from, to: n.to, kind: 'inlineMath', data: { tex } })
+  }
+
   for (const range of ranges) {
     tree.iterate({
       from: range.from,
@@ -285,9 +310,16 @@ export function computeHybridDecorations(
       enter(node) {
         const name = node.name
 
+        // Nothing inside a block-layer replacement gets inline decorations.
+        if (skip.length > 0 && inSkip(node.from, node.to)) return false
+
         // Block-level handling first.
         if (name === 'FencedCode') {
           handleFencedCode(node.node)
+          return false
+        }
+        if (name === 'FrontMatter') {
+          handleFrontMatter(node.node)
           return false
         }
         if (name === 'CodeBlock') {
@@ -359,6 +391,8 @@ export function computeHybridDecorations(
               for (const m of sMarks) hidden.push({ from: m.from, to: m.to })
             }
           }
+        } else if (n.name === 'InlineMath') {
+          handleInlineMath(n)
         } else if (n.name === 'Link') {
           const linkMarks = n.getChildren('LinkMark')
           // Inline links: [label](dest "title") — LinkMark sequence [, ], (, )
