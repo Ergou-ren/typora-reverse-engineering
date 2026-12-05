@@ -1,14 +1,19 @@
 import { invoke } from '@tauri-apps/api/core'
-import type { Platform, DevConfig } from './types'
+import { listen } from '@tauri-apps/api/event'
+import type { Platform, DevConfig, MenuSpec, PlatformOS } from './types'
 
 interface RustDevConfig {
   open_path: string | null
   bench: boolean
   mode: string | null
+  debug_commands: boolean
 }
+
+const os: PlatformOS = 'mac' // macOS-first product; tauri builds are per-OS
 
 export const tauriPlatform: Platform = {
   kind: 'tauri',
+  os,
   readTextFile: (path) => invoke<string>('read_text_file', { path }),
   writeTextFile: (path, text) => invoke<void>('write_text_file', { path, text }),
   openMarkdownDialog: () => invoke<string | null>('open_markdown_dialog'),
@@ -21,7 +26,28 @@ export const tauriPlatform: Platform = {
       openPath: c.open_path,
       bench: c.bench,
       mode: c.mode === 'source' || c.mode === 'hybrid' ? c.mode : null,
+      debugCommands: c.debug_commands,
     }
     return cfg
+  },
+  readKeybindings: async () => {
+    const r = await invoke<{ path: string; text: string | null }>('read_keybindings')
+    return r
+  },
+  openKeybindingsFile: () => invoke<string>('open_keybindings_file'),
+  setMenu: (spec: MenuSpec) => invoke<void>('set_menu', { spec }),
+  onMenuCommand: (cb) => {
+    let active = true
+    let unlisten: (() => void) | null = null
+    void listen<string>('menu-command', (event) => {
+      if (active) cb(event.payload)
+    }).then((u) => {
+      if (active) unlisten = u
+      else u()
+    })
+    return () => {
+      active = false
+      unlisten?.()
+    }
   },
 }

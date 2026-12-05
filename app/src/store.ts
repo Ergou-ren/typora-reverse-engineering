@@ -10,6 +10,9 @@ export interface StatusState {
   openBytes: number | null
   bench: string | null
   error: string | null
+  kbWarnings: number
+  kbWarningText: string | null
+  cmdLog: string | null
 }
 
 type Listener = () => void
@@ -24,6 +27,9 @@ let state: StatusState = {
   openBytes: null,
   bench: null,
   error: null,
+  kbWarnings: 0,
+  kbWarningText: null,
+  cmdLog: null,
 }
 
 const listeners = new Set<Listener>()

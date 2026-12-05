@@ -1,0 +1,76 @@
+// Builds the native menu spec from the command registry + binding table, and
+// tracks which CM keys are owned by menu accelerators (the webview layers
+// skip those so menu accelerators are the sole key path — exactly-once).
+import { getCommand, currentTable, toAccelerator, setMenuOwnedKeys } from './commands'
+import { platform } from './platform'
+import type { MenuItemSpec, MenuSpec } from './platform/types'
+
+function commandItem(owned: Set<string>, commandId: string, titleOverride?: string): MenuItemSpec {
+  const cmd = getCommand(commandId)
+  const title = titleOverride ?? cmd?.title ?? commandId
+  let accelerator: string | null = null
+  const entry = currentTable().find((e) => e.command === commandId)
+  if (entry) {
+    accelerator = toAccelerator(entry.key)
+    if (accelerator) owned.add(entry.key)
+  }
+  return { kind: 'command', id: commandId, title, accelerator }
+}
+
+export function buildMenuSpec(): MenuSpec {
+  // Keys are only menu-owned when a native menu actually exists — in the
+  // browser fallback the menu is a no-op and the webview must handle everything.
+  const owned = new Set<string>()
+  const item = (id: string, title?: string) => commandItem(owned, id, title)
+  const spec: MenuSpec = {
+    submenus: [
+      {
+        title: 'Workbench',
+        items: [
+          { kind: 'predefined', name: 'about' },
+          { kind: 'separator' },
+          { kind: 'predefined', name: 'hide' },
+          { kind: 'predefined', name: 'hide_others' },
+          { kind: 'predefined', name: 'show_all' },
+          { kind: 'separator' },
+          { kind: 'predefined', name: 'quit' },
+        ],
+      },
+      {
+        title: 'File',
+        items: [item('file.open', 'Open…'), item('file.save', 'Save'), item('file.saveAs', 'Save As…')],
+      },
+      {
+        title: 'Edit',
+        items: [
+          item('editor.undo'),
+          item('editor.redo'),
+          { kind: 'separator' },
+          { kind: 'predefined', name: 'cut' },
+          { kind: 'predefined', name: 'copy' },
+          { kind: 'predefined', name: 'paste' },
+          { kind: 'predefined', name: 'select_all' },
+        ],
+      },
+      {
+        title: 'View',
+        items: [
+          item('editor.toggleSourceMode'),
+          { kind: 'separator' },
+          item('keybindings.openFile', 'Open Keybindings File'),
+          item('keybindings.reload', 'Reload Keybindings'),
+        ],
+      },
+      {
+        title: 'Window',
+        items: [
+          { kind: 'predefined', name: 'minimize' },
+          { kind: 'predefined', name: 'fullscreen' },
+          { kind: 'predefined', name: 'close_window' },
+        ],
+      },
+    ],
+  }
+  if (platform.kind === 'tauri') setMenuOwnedKeys(owned)
+  return spec
+}

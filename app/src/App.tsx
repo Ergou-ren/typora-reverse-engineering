@@ -1,12 +1,33 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type { EditorView } from '@codemirror/view'
 import { Text } from '@codemirror/state'
-import { createMarkdownEditor, toggleMode, type EditorMode } from './modules/markdown/editor'
+import {
+  createMarkdownEditor,
+  toggleMode,
+  reconfigureKeymap,
+  type EditorMode,
+} from './modules/markdown/editor'
+import { markdownCommands } from './modules/markdown/commands'
 import { countWords } from './modules/markdown/wordcount'
 import { platform } from './platform'
 import { browserPlatform, SAMPLE_DOC } from './platform/browser'
 import { getStatus, setStatus, subscribeStatus } from './store'
 import { nextPaint, logPerf } from './perf'
+import {
+  initCommandsSync,
+  loadUserKeybindings,
+  setDebugCommands,
+  registerCommand,
+  registerModule,
+  runCommand,
+  activeScopes,
+  currentTable,
+  subscribeTable,
+  reloadKeybindings,
+  currentKeybindingsPath,
+  cmdLog,
+} from './commands'
+import { buildMenuSpec } from './menu'
 
 function baseName(path: string): string {
   return path.split('/').pop() ?? path
@@ -15,36 +36,161 @@ function baseName(path: string): string {
 const IDLE_DEBOUNCE_MS = 300
 const ERROR_CLEAR_MS = 5000
 
+// v0.1 is a single-window single-editor app: the controller state lives at
+// module scope so commands registered once can reach it.
+interface Controller {
+  view: EditorView | null
+  mode: EditorMode
+  filePath: string | null
+  savedDoc: Text
+  showError: (msg: string) => void
+  scheduleIdleWork: () => void
+}
+const ctl: Controller = {
+  view: null,
+  mode: 'hybrid',
+  filePath: null,
+  savedDoc: Text.empty,
+  showError: (msg) => console.error(msg),
+  scheduleIdleWork: () => {},
+}
+
+function setDocument(text: string, path: string | null): void {
+  const view = ctl.view
+  if (!view) return
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: text },
+  })
+  ctl.savedDoc = view.state.doc
+  ctl.filePath = path
+  setStatus({ dirty: false, fileName: path ? baseName(path) : null })
+  ctl.scheduleIdleWork()
+}
+
+async function openPath(path: string): Promise<void> {
+  const t0 = performance.now()
+  try {
+    const text = await platform.readTextFile(path)
+    setDocument(text, path)
+    const bytes = new Blob([text]).size
+    await nextPaint()
+    const ms = Math.round(performance.now() - t0)
+    logPerf('open', `${bytes}B`, `${ms}ms`)
+    setStatus({ openMs: ms, openBytes: bytes })
+  } catch (e) {
+    ctl.showError(`Open failed: ${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
+async function openDialog(): Promise<void> {
+  try {
+    const path = await platform.openMarkdownDialog()
+    if (path) await openPath(path)
+  } catch (e) {
+    ctl.showError(`Open failed: ${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
+async function saveTo(path: string): Promise<boolean> {
+  const view = ctl.view
+  if (!view) return false
+  try {
+    const text = view.state.doc.toString()
+    await platform.writeTextFile(path, text)
+    ctl.filePath = path
+    ctl.savedDoc = view.state.doc
+    setStatus({ dirty: false, fileName: baseName(path) })
+    // Editing the keybindings file itself: reload on save.
+    if (path === currentKeybindingsPath()) void reloadKeybindings()
+    return true
+  } catch (e) {
+    ctl.showError(`Save failed: ${e instanceof Error ? e.message : String(e)}`)
+    return false
+  }
+}
+
+async function save(): Promise<void> {
+  if (!ctl.filePath) {
+    await saveAs()
+    return
+  }
+  await saveTo(ctl.filePath)
+}
+
+async function saveAs(): Promise<void> {
+  let path: string | null = null
+  try {
+    path = await platform.saveMarkdownDialog(ctl.filePath ? baseName(ctl.filePath) : 'untitled.md')
+  } catch (e) {
+    ctl.showError(`Save failed: ${e instanceof Error ? e.message : String(e)}`)
+    return
+  }
+  if (path) await saveTo(path)
+}
+
+function onToggleMode(): void {
+  if (!ctl.view) return
+  ctl.mode = toggleMode(ctl.view, ctl.mode)
+  setStatus({ mode: ctl.mode })
+}
+
+// ---- command registrations (once per module load) ----
+
+registerCommand({ id: 'file.open', title: 'Open', scope: 'global', run: () => { void openDialog(); return true } })
+registerCommand({ id: 'file.save', title: 'Save', scope: 'global', run: () => { void save(); return true } })
+registerCommand({ id: 'file.saveAs', title: 'Save As', scope: 'global', run: () => { void saveAs(); return true } })
+registerCommand({
+  id: 'keybindings.openFile',
+  title: 'Open Keybindings File',
+  scope: 'global',
+  run: () => {
+    void (async () => {
+      try {
+        const path = await platform.openKeybindingsFile()
+        await openPath(path)
+      } catch (e) {
+        ctl.showError(`Keybindings: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    })()
+    return true
+  },
+})
+registerCommand({
+  id: 'keybindings.reload',
+  title: 'Reload Keybindings',
+  scope: 'global',
+  run: () => { void reloadKeybindings(); return true },
+})
+
+const md = markdownCommands({ getMode: () => ctl.mode, onToggleMode })
+registerModule(md.commands, md.bindings)
+
 export default function App() {
   const hostRef = useRef<HTMLDivElement>(null)
-  const viewRef = useRef<EditorView | null>(null)
-  const modeRef = useRef<EditorMode>('hybrid')
-  const fileRef = useRef<string | null>(null)
-  const savedDocRef = useRef<Text>(Text.empty)
   const status = useSyncExternalStore(subscribeStatus, getStatus)
 
   useEffect(() => {
     if (!hostRef.current) return
     let destroyed = false
-    let view: EditorView | null = null
     let errorTimer: ReturnType<typeof setTimeout> | null = null
     let idleTimer: ReturnType<typeof setTimeout> | null = null
-    let keyListener: ((e: KeyboardEvent) => void) | null = null
+    let uninstallDispatcher: (() => void) | null = null
+    let unsubscribeTable: (() => void) | null = null
+    let unsubscribeMenu: (() => void) | null = null
 
-    const showError = (msg: string) => {
+    ctl.showError = (msg: string) => {
       setStatus({ error: msg })
       if (errorTimer) clearTimeout(errorTimer)
       errorTimer = setTimeout(() => setStatus({ error: null }), ERROR_CLEAR_MS)
     }
 
-    // Trailing debounce: runs after typing pauses. Reads the *current* doc.
-    const scheduleIdleWork = () => {
+    ctl.scheduleIdleWork = () => {
       if (idleTimer) clearTimeout(idleTimer)
       idleTimer = setTimeout(() => {
         idleTimer = null
-        const v = viewRef.current
+        const v = ctl.view
         if (!v) return
-        const dirty = !v.state.doc.eq(savedDocRef.current)
+        const dirty = !v.state.doc.eq(ctl.savedDoc)
         const words = countWords(v.state.doc)
         setStatus({ dirty, words })
       }, IDLE_DEBOUNCE_MS)
@@ -53,104 +199,51 @@ export default function App() {
     const onDocChanged = () => {
       // Cheap path only: never stringify the document here.
       setStatus({ dirty: true })
-      scheduleIdleWork()
+      ctl.scheduleIdleWork()
     }
 
-    const onToggleMode = () => {
-      if (!viewRef.current) return
-      modeRef.current = toggleMode(viewRef.current, modeRef.current)
-      setStatus({ mode: modeRef.current })
-    }
+    // Commands system init is synchronous (core+module defaults, no IPC) so
+    // the editor is created in the first tick. The user keybindings file and
+    // the native menu install happen in the background / after first paint.
+    uninstallDispatcher = initCommandsSync(() => ({ editor: ctl.view }))
 
     void (async () => {
       const dev = await platform.devConfig()
       if (destroyed || !hostRef.current) return
-      if (dev.mode) modeRef.current = dev.mode
+      if (dev.mode) ctl.mode = dev.mode
+      setDebugCommands(dev.debugCommands)
 
-      view = createMarkdownEditor({
+      const view = createMarkdownEditor({
         parent: hostRef.current,
         doc: '',
-        initialMode: modeRef.current,
-        onToggleMode,
+        initialMode: ctl.mode,
+        initialTable: currentTable(),
         onDocChanged,
       })
-      viewRef.current = view
-      setStatus({ mode: modeRef.current })
+      ctl.view = view
+      setStatus({ mode: ctl.mode })
 
-      const setDocument = (text: string, path: string | null) => {
-        if (!view) return
-        view.dispatch({
-          changes: { from: 0, to: view.state.doc.length, insert: text },
-        })
-        savedDocRef.current = view.state.doc
-        fileRef.current = path
-        setStatus({
-          dirty: false,
-          fileName: path ? baseName(path) : null,
-        })
-        scheduleIdleWork()
+      // Menu is installed only after first paint; before that, table changes
+      // just reconfigure the editor keymap.
+      let menuReady = false
+      const installMenu = () => {
+        void platform.setMenu(buildMenuSpec()).catch((e) => console.warn('[menu]', e))
       }
-
-      const openPath = async (path: string) => {
-        const t0 = performance.now()
-        try {
-          const text = await platform.readTextFile(path)
-          setDocument(text, path)
-          const bytes = new Blob([text]).size
-          await nextPaint()
-          const ms = Math.round(performance.now() - t0)
-          logPerf('open', `${bytes}B`, `${ms}ms`)
-          setStatus({ openMs: ms, openBytes: bytes })
-        } catch (e) {
-          showError(`Open failed: ${e instanceof Error ? e.message : String(e)}`)
-        }
+      const rebuild = () => {
+        reconfigureKeymap(view, currentTable())
+        if (menuReady) installMenu()
       }
+      unsubscribeTable = subscribeTable(rebuild)
+      rebuild()
 
-      const openDialog = async () => {
-        try {
-          const path = await platform.openMarkdownDialog()
-          if (path) await openPath(path)
-        } catch (e) {
-          showError(`Open failed: ${e instanceof Error ? e.message : String(e)}`)
-        }
-      }
+      unsubscribeMenu = platform.onMenuCommand((id) => {
+        if (runCommand(id, { editor: ctl.view }, activeScopes())) cmdLog(id, 'menu')
+      })
 
-      const save = async () => {
-        if (!view) return
-        let path = fileRef.current
-        if (!path) {
-          try {
-            path = await platform.saveMarkdownDialog('untitled.md')
-          } catch (e) {
-            showError(`Save failed: ${e instanceof Error ? e.message : String(e)}`)
-            return
-          }
-          if (!path) return
-        }
-        try {
-          const text = view.state.doc.toString()
-          await platform.writeTextFile(path, text)
-          fileRef.current = path
-          savedDocRef.current = view.state.doc
-          setStatus({ dirty: false, fileName: baseName(path) })
-        } catch (e) {
-          showError(`Save failed: ${e instanceof Error ? e.message : String(e)}`)
-        }
-      }
+      // User keybindings load in the background; when they resolve the table
+      // changes and rebuild() reconfigures keymap + menu.
+      void loadUserKeybindings()
 
-      keyListener = (e: KeyboardEvent) => {
-        if (!(e.metaKey || e.ctrlKey)) return
-        if (e.key === 'o') {
-          e.preventDefault()
-          void openDialog()
-        } else if (e.key === 's') {
-          e.preventDefault()
-          void save()
-        }
-      }
-      window.addEventListener('keydown', keyListener)
-
-      // Initial document: dev override path, else the sample doc.
       if (dev.openPath) {
         await openPath(dev.openPath)
       } else {
@@ -160,16 +253,18 @@ export default function App() {
       // Startup-to-editable: initial doc dispatched and first paint done.
       await nextPaint()
       if (!destroyed) {
-        view?.focus()
+        view.focus()
         const ms = Math.round(await platform.startupElapsedMs())
         logPerf('startup-to-editable', `${ms}ms`)
         setStatus({ startupMs: ms })
+        menuReady = true
+        installMenu()
       }
 
       // Typing benchmark: 200 single-char inserts, one per frame, measuring
       // only the synchronous dispatch duration.
-      if (dev.bench && view) {
-        const v = view
+      if (dev.bench && ctl.view) {
+        const v = ctl.view
         const mid = Math.floor(v.state.doc.length / 2)
         v.dispatch({ selection: { anchor: mid } })
         const times: number[] = []
@@ -196,16 +291,17 @@ export default function App() {
         logPerf('typing', `p50 ${p50}ms`, `p95 ${p95}ms`, `max ${max}ms`)
         setStatus({ bench: `typing p50 ${p50} p95 ${p95} max ${max}ms` })
       }
-
     })()
 
     return () => {
       destroyed = true
       if (errorTimer) clearTimeout(errorTimer)
       if (idleTimer) clearTimeout(idleTimer)
-      if (keyListener) window.removeEventListener('keydown', keyListener)
-      view?.destroy()
-      viewRef.current = null
+      unsubscribeMenu?.()
+      unsubscribeTable?.()
+      uninstallDispatcher?.()
+      ctl.view?.destroy()
+      ctl.view = null
     }
   }, [])
 
@@ -222,8 +318,14 @@ export default function App() {
           {status.dirty && <span className="wb-dirty-dot"> ●</span>}
         </span>
         <span>{status.words} words</span>
+        {status.kbWarnings > 0 && (
+          <span className="wb-error" title={status.kbWarningText ?? undefined}>
+            Keybindings: {status.kbWarnings} warning{status.kbWarnings === 1 ? '' : 's'}
+          </span>
+        )}
         {status.error && <span className="wb-error">{status.error}</span>}
         <span className="spacer" />
+        {status.cmdLog && <span className="wb-perf">{status.cmdLog}</span>}
         {status.bench && <span className="wb-perf">{status.bench}</span>}
         {status.openMs !== null && (
           <span className="wb-perf">

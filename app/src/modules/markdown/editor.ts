@@ -1,13 +1,16 @@
-import { EditorState, Compartment, type Extension } from '@codemirror/state'
-import { EditorView, keymap, highlightActiveLine } from '@codemirror/view'
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { EditorState, Compartment, Prec, type Extension } from '@codemirror/state'
+import { EditorView, keymap, highlightActiveLine, type KeyBinding } from '@codemirror/view'
+import { history, standardKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
 import { syntaxHighlighting, HighlightStyle } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { hybridModeView } from './hybridView'
+import { bindingsForScopes, type BindingTable } from '../../commands/keymap'
+import { runCommand, cmdLog, activeScopes, menuOwnedKeys } from '../../commands'
 
 export const hybridCompartment = new Compartment()
+export const keymapCompartment = new Compartment()
 
 export type EditorMode = 'hybrid' | 'source'
 
@@ -57,11 +60,28 @@ export function modeExtension(mode: EditorMode): Extension {
     : [sourceTheme, highlightActiveLine()]
 }
 
+/** Builds the generated CM keymap from the binding table. Keys in the table
+ * are already in CM's canonical modifier form, so they can be used as-is. */
+export function generatedKeymapExtension(table: BindingTable): Extension {
+  const entries = bindingsForScopes(table, activeScopes())
+  const bindings: KeyBinding[] = entries.map((e) => ({
+    key: e.key,
+    run: (view) => {
+      if (menuOwnedKeys().has(e.key)) return false // native menu owns this key
+      const handled = runCommand(e.command, { editor: view }, activeScopes())
+      if (handled) cmdLog(e.command, 'editor')
+      return !!handled
+    },
+  }))
+  if (bindings.length === 0) return []
+  return Prec.highest(keymap.of(bindings))
+}
+
 export interface CreateEditorOptions {
   parent: HTMLElement
   doc: string
   initialMode?: EditorMode
-  onToggleMode: () => void
+  initialTable: BindingTable
   onDocChanged: () => void
 }
 
@@ -72,17 +92,8 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
     extensions: [
       EditorState.allowMultipleSelections.of(true),
       history(),
-      keymap.of([
-        {
-          key: 'Mod-/',
-          run: () => {
-            opts.onToggleMode()
-            return true
-          },
-        },
-        ...defaultKeymap,
-        ...historyKeymap,
-      ]),
+      keymapCompartment.of(generatedKeymapExtension(opts.initialTable)),
+      keymap.of(standardKeymap),
       markdown({ extensions: [GFM] }),
       syntaxHighlighting(workbenchHighlight),
       hybridCompartment.of(modeExtension(mode)),
@@ -101,4 +112,10 @@ export function toggleMode(view: EditorView, current: EditorMode): EditorMode {
     effects: hybridCompartment.reconfigure(modeExtension(next)),
   })
   return next
+}
+
+export function reconfigureKeymap(view: EditorView, table: BindingTable): void {
+  view.dispatch({
+    effects: keymapCompartment.reconfigure(generatedKeymapExtension(table)),
+  })
 }

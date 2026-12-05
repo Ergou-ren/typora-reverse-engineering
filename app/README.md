@@ -79,7 +79,8 @@ automated reliably — verify manually.
 - Dev-only: open a file at startup with `WORKBENCH_OPEN=/path/to/file.md` or
   `--open /path/to/file.md`; `WORKBENCH_BENCH=1` runs a 200-keystroke typing
   benchmark after open (`[perf] typing p50/p95/max`); `WORKBENCH_MODE=source`
-  starts in source mode.
+  starts in source mode; `WORKBENCH_DEBUG_CMDS=1` shows the `[cmd]` invocation
+  log in the status bar (it always goes to `console.debug` regardless).
 - Keystroke path: no per-keystroke `toString()` anywhere. Dirty tracking
   compares CM6 `Text` by identity/equality in a trailing 300 ms debounce;
   word count is a chunk-wise scan over `doc.iter()` in the same debounce
@@ -89,6 +90,71 @@ automated reliably — verify manually.
   'unsafe-inline'; img-src 'self' asset: data:; connect-src ipc:
   http://ipc.localhost` (`'unsafe-inline'` only for styles because CM6
   injects style attributes at runtime).
+
+## Commands, keybindings, and menu
+
+All keyboard behavior goes through the command system in `src/commands/`
+(see `../docs/adr/0002-commands-and-keybindings.md`):
+
+- Commands are registered in a central registry with a scope (`global` or
+  `module:markdown`). The dispatcher in `commands/dispatcher.ts` is the only
+  window-level `keydown` listener in the app; inside the editor, a generated
+  CM keymap (rebuilt whenever the binding table changes, in a `Compartment`
+  at `Prec.highest`) dispatches the same commands.
+- Precedence: user keybindings file > module defaults > core defaults.
+  Invalid entries are skipped with a warning shown in the status bar
+  (`Keybindings: N warnings`, hover for the list) — startup never blocks.
+- Command ids: `file.open` (⌘O), `file.save` (⌘S), `file.saveAs` (⇧⌘S),
+  `keybindings.openFile`, `keybindings.reload`, `editor.toggleSourceMode`
+  (⌘/), `editor.undo` (⌘Z), `editor.redo` (⇧⌘Z), `editor.indentMore` (⌘]),
+  `editor.indentLess` (⌘[), `editor.moveLineUp/Down` (⌥↑/⌥↓),
+  `editor.copyLineUp/Down` (⇧⌥↑/⇧⌥↓), `editor.deleteLine` (⇧⌘K),
+  `editor.insertBlankLine` (⌘⏎), `editor.simplifySelection` (⎋).
+- Reserved on macOS (never bindable): ⌘Q, ⌘H, ⌘M, ⌘Tab, ⌘`.
+
+### User keybindings file
+
+`~/Library/Application Support/dev.workbench.app/keybindings.json` — JSONC
+(comments and trailing commas allowed):
+
+```jsonc
+{
+  "version": 1,
+  "bindings": [
+    // rebind save:
+    { "key": "Mod-Shift-y", "command": "file.save" },
+    // remove the default Cmd+S:
+    { "key": "Mod-s", "command": "file.save", "unbind": true },
+  ]
+}
+```
+
+Keys are CM-style: modifiers `Shift-Meta-Ctrl-Alt` in any order plus `Mod`
+(⌘ on macOS, Ctrl elsewhere), lowercase letters, named keys (`ArrowUp`,
+`Enter`, `Escape`, `Space`, `Tab`, `F1`–`F12`, …). `scope` defaults to the
+command's own scope. `keybindings.openFile` (View menu) creates the file with
+a commented template and opens it; saving that file in the editor reloads
+keybindings automatically. `keybindings.reload` reloads explicitly.
+
+### Native menu
+
+The frontend builds a menu spec from the registry + binding table and Rust
+installs it with Tauri's menu APIs (`set_menu` command): Workbench app menu,
+File, Edit, View, Window. Menu clicks emit `menu-command` to the frontend.
+**Exactly-once:** keys that are menu accelerators are skipped by the webview
+layers (editor keymap and dispatcher) — the native menu is the sole key path
+for them. Dev logging: every invocation logs `[cmd] <id> via
+<menu|editor|dispatcher> ×N` and shows it in the status bar.
+
+### Testing notes: synthetic keystrokes and IME
+
+This machine's active input source may be a Chinese IME, and macOS sends
+synthetic keystrokes (System Events / osascript) *through the active input
+method* — typed characters arrive in the webview as uncommitted composition
+(marked) text, which also swallows following Cmd-key shortcuts. For reliable
+keyboard automation, switch the input source to ABC/U.S. before sending keys,
+or set text via `pbcopy` + ⌘V instead of typing. Real typing and Chinese IME
+input have been verified manually by the owner.
 
 Memory measurement is out of scope for v0.1: the WebKit web content process
 runs out-of-process on macOS, so meaningful numbers need a separate probe

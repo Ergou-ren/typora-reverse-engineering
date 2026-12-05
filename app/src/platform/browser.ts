@@ -1,4 +1,4 @@
-import type { Platform } from './types'
+import type { Platform, PlatformOS } from './types'
 
 const moduleLoad = performance.now()
 
@@ -18,12 +18,24 @@ This is a **clean-room** Markdown editor skeleton. It hides *inline syntax* whil
 2. Save it back with Cmd-S
 `
 
+function detectOS(): PlatformOS {
+  const ua = navigator.userAgent
+  if (/mac/i.test(ua)) return 'mac'
+  if (/win/i.test(ua)) return 'windows'
+  return 'linux'
+}
+
 export const browserPlatform: Platform = {
   kind: 'browser',
+  os: detectOS(),
   readTextFile: async () => SAMPLE_DOC,
   writeTextFile: async () => {},
   openMarkdownDialog: async () => null,
   saveMarkdownDialog: async () => null,
   startupElapsedMs: async () => performance.now() - moduleLoad,
-  devConfig: async () => ({ openPath: null, bench: false, mode: null }),
+  devConfig: async () => ({ openPath: null, bench: false, mode: null, debugCommands: false }),
+  readKeybindings: async () => ({ path: '(memory)', text: null }),
+  openKeybindingsFile: async () => '(memory)',
+  setMenu: async () => {},
+  onMenuCommand: () => () => {},
 }

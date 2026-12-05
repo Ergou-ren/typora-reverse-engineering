@@ -1,0 +1,42 @@
+// Guard test: the dispatcher must stay the ONLY window keydown listener, and
+// literal CM keymaps must not appear outside the commands system.
+import { describe, it, expect } from 'vitest'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const entry of readdirSync(dir)) {
+    if (entry === 'node_modules' || entry.startsWith('.')) continue
+    const full = join(dir, entry)
+    if (statSync(full).isDirectory()) walk(full, out)
+    else if (/\.(ts|tsx)$/.test(entry) && !/\.test\.tsx?$/.test(entry)) out.push(full)
+  }
+  return out
+}
+
+const srcDir = join(__dirname, '..')
+const files = walk(srcDir)
+
+describe('architecture guard', () => {
+  it('no window keydown listeners outside commands/dispatcher.ts', () => {
+    const offenders: string[] = []
+    for (const f of files) {
+      if (f.endsWith(join('commands', 'dispatcher.ts'))) continue
+      const text = readFileSync(f, 'utf8')
+      if (/addEventListener\(\s*['"]keydown['"]/.test(text)) offenders.push(f)
+    }
+    expect(offenders).toEqual([])
+  })
+
+  it('no literal key bindings in keymap.of outside the commands system', () => {
+    const offenders: string[] = []
+    for (const f of files) {
+      if (f.includes(join('commands') + '/')) continue
+      const text = readFileSync(f, 'utf8')
+      // the standardKeymap base line in editor.ts is the one allowed keymap.of
+      const stripped = text.replace(/keymap\.of\(standardKeymap\)/g, '')
+      if (/keymap\.of\(\s*\[?\s*\{[^}]*key:/s.test(stripped)) offenders.push(f)
+    }
+    expect(offenders).toEqual([])
+  })
+})
