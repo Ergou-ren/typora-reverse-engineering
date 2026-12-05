@@ -198,9 +198,10 @@ final class VerticalSliceSurfaceView: NSView {
             return .nonLiteralInput
         case .success(let canonical):
             let intent: VerticalSliceInputIntent = deleteBackward ? .deleteBackward(canonicalUTF8:canonical) : .insertLiteral(canonicalUTF8:canonical,text:text)
+            lastInputIntent = deleteBackward ? "delete-backward-position-aware" : "insert-literal-position-aware bytes=\(text.utf8.count)"
             machineEvents.append("intent positionAware=true canonicalUTF8=\(canonical) visualCaret=\(caretUTF16)")
             switch adapter.applyIntent(intent) {
-            case .success(let next): snapshot = next; caretUTF16 += deleteBackward ? -1 : text.utf16.count; lastRenderedRange = "0-\(next.projectedText.utf16.count)"; needsDisplay = true; return nil
+            case .success(let next): snapshot = next; caretUTF16 += deleteBackward ? -1 : text.utf16.count; machineEvents.append("caretAfterEdit diagnostic-only-not-correctness visualCaret=\(caretUTF16)"); lastRenderedRange = "0-\(next.projectedText.utf16.count)"; needsDisplay = true; return nil
             case .failure(let error): return error
             }
         }
@@ -209,7 +210,7 @@ final class VerticalSliceSurfaceView: NSView {
     func performLiteralInput(_ text: String) -> VerticalSliceError? {
         lastInputIntent = "insert-literal bytes=\(text.utf8.count)"
         inputChannel = "direct-test-method"
-        machineEvents.append("input channel=direct-test-method intent=insert-literal bytes=\(text.utf8.count) appendOnly=true")
+        machineEvents.append("input channel=direct-test-method intent=insert-literal bytes=\(text.utf8.count) positionAwareNarrow=true")
         switch adapter.insertLiteral(text) {
         case .success(let next):
             snapshot = next
@@ -246,19 +247,19 @@ final class VerticalSliceSurfaceView: NSView {
         if event.keyCode == 51 {
             lastError = performIntentAtCaret("",deleteBackward:true)
             inputChannel = lastKeyDownChannel
-            machineEvents.append("input channel=\(lastKeyDownChannel) intent=delete-last-literal appendOnly=true")
+            machineEvents.append("input channel=\(lastKeyDownChannel) intent=delete-last-literal positionAwareNarrow=true")
             return
         }
         guard let characters = event.charactersIgnoringModifiers, characters.count == 1, let scalar = characters.unicodeScalars.first, scalar.value >= 32, scalar != "\u{7f}" else {
             lastInputIntent = "unsupported-nonliteral keyCode=\(event.keyCode)"
             lastError = .nonLiteralInput
             inputChannel = lastKeyDownChannel
-            machineEvents.append("input channel=\(lastKeyDownChannel) intent=unsupported-nonliteral appendOnly=true")
+            machineEvents.append("input channel=\(lastKeyDownChannel) intent=unsupported-nonliteral positionAwareNarrow=true")
             return
         }
         lastError = performIntentAtCaret(characters)
         inputChannel = lastKeyDownChannel
-        machineEvents.append("input channel=\(lastKeyDownChannel) intent=insert-literal bytes=\(characters.utf8.count) appendOnly=true")
+        machineEvents.append("input channel=\(lastKeyDownChannel) intent=insert-literal bytes=\(characters.utf8.count) positionAwareNarrow=true")
     }
 
     func pasteUnsupportedForProbe(_ sender: Any?) {
