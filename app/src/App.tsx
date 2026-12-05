@@ -30,6 +30,7 @@ import {
   cmdLog,
 } from './commands'
 import { buildMenuSpec } from './menu'
+import { createRecoveryScheduler } from './modules/recovery/scheduler'
 
 function baseName(path: string): string {
   return path.split('/').pop() ?? path
@@ -57,6 +58,73 @@ const ctl: Controller = {
   scheduleIdleWork: () => {},
 }
 
+// ---- recovery (ADR 0003) ----
+// Snapshot operations are serialized through one promise chain so session
+// end/begin and flushes can never interleave. Failures are logged, never
+// fatal: recovery is a best-effort safety net.
+let recSessionId: string | null = null
+let recSnapshotExists = false
+let recLastSnapshot: Text | null = null
+let recChain: Promise<unknown> = Promise.resolve()
+
+function recEnqueue(op: () => Promise<unknown>): void {
+  recChain = recChain
+    .then(op)
+    .catch((e) => console.warn('[recovery]', e instanceof Error ? e.message : e))
+}
+
+function recBeginSessionCycle(): void {
+  recSnapshotExists = false
+  recLastSnapshot = null
+  recEnqueue(async () => {
+    // Read and clear the id inside the serialized chain: sessions begun by
+    // an earlier enqueue are invisible outside it, and capturing early
+    // would leak them.
+    const oldId = recSessionId
+    recSessionId = null
+    if (oldId) await platform.endRecoverySession(oldId)
+    recSessionId = await platform.beginRecoverySession()
+  })
+}
+
+function recMarkClean(): void {
+  recSnapshotExists = false
+  recLastSnapshot = null
+}
+
+async function flushRecovery(): Promise<void> {
+  const view = ctl.view
+  const id = recSessionId
+  if (!view || !id) return
+  const doc = view.state.doc
+  if (doc.eq(ctl.savedDoc)) {
+    // Clean again (saved, or undone back to the saved version).
+    if (recSnapshotExists) {
+      recMarkClean()
+      await platform.deleteRecovery(id)
+    }
+    return
+  }
+  // Text object identity / structural equality: nothing new to snapshot.
+  if (recLastSnapshot !== null && (recLastSnapshot === doc || recLastSnapshot.eq(doc))) return
+  const text = doc.toString()
+  await platform.writeRecovery(id, text, ctl.filePath)
+  recLastSnapshot = doc
+  recSnapshotExists = true
+}
+
+// Reassigned inside the component effect once the scheduler exists.
+let recSchedulerReset: () => void = () => {}
+
+async function recEndSessionForLeave(): Promise<void> {
+  recEnqueue(async () => {
+    const id = recSessionId
+    if (id) await platform.endRecoverySession(id)
+  })
+  // The process is about to die: wait for the chain so the files are gone.
+  await recChain
+}
+
 function docTitle(): string {
   return ctl.filePath ? baseName(ctl.filePath) : 'Untitled'
 }
@@ -73,17 +141,23 @@ function statusDirtyFlag(): boolean {
   return !view.state.doc.eq(ctl.savedDoc)
 }
 
-function setDocument(text: string, path: string | null): void {
+function setDocument(text: string, path: string | null, savedText?: string): void {
   const view = ctl.view
   if (!view) return
   view.dispatch({
     changes: { from: 0, to: view.state.doc.length, insert: text },
     effects: setDocPath.of(path),
   })
-  ctl.savedDoc = view.state.doc
+  // A recovered document is dirty by construction: its "saved" version is
+  // whatever is on disk right now, not the snapshot text.
+  ctl.savedDoc = savedText !== undefined ? view.state.toText(savedText) : view.state.doc
   ctl.filePath = path
-  pushDocumentState(false)
+  pushDocumentState(savedText !== undefined ? undefined : false)
   ctl.scheduleIdleWork()
+  // New document, new session: the old document is clean at this point or
+  // the user just chose what to do with it.
+  recBeginSessionCycle()
+  recSchedulerReset()
 }
 
 async function openPath(path: string): Promise<void> {
@@ -121,6 +195,14 @@ async function saveTo(path: string): Promise<boolean> {
     ctl.savedDoc = view.state.doc
     if (isNewPath) view.dispatch({ effects: setDocPath.of(path) })
     pushDocumentState(false)
+    // Unconditional: a snapshot write may still be in flight (the flag is
+    // set only when it completes) — the delete must land after it in the
+    // chain, and delete is a no-op when no files exist.
+    recEnqueue(async () => {
+      recMarkClean()
+      const id = recSessionId
+      if (id) await platform.deleteRecovery(id)
+    })
     // Editing the keybindings file itself: reload on save.
     if (path === currentKeybindingsPath()) void reloadKeybindings()
     return true
@@ -169,6 +251,7 @@ async function confirmLeave(kind: 'close' | 'quit'): Promise<void> {
   // Compute dirty fresh — do not rely on the debounced flag.
   const dirty = !view.state.doc.eq(ctl.savedDoc)
   if (!dirty) {
+    await recEndSessionForLeave()
     await platform.finishLeave(kind)
     return
   }
@@ -180,7 +263,12 @@ async function confirmLeave(kind: 'close' | 'quit'): Promise<void> {
       const saved = await save()
       action = decideLeave(dirty, choice, saved)
     }
-    if (action === 'leave') await platform.finishLeave(kind)
+    if (action === 'leave') {
+      // Covers both "Don't Save" and a successful save-then-leave: either
+      // way nothing remains to recover.
+      await recEndSessionForLeave()
+      await platform.finishLeave(kind)
+    }
     // 'abort': window stays open
   } catch (e) {
     ctl.showError(`Close: ${e instanceof Error ? e.message : String(e)}`)
@@ -279,6 +367,7 @@ export default function App() {
     let unsubscribeTable: (() => void) | null = null
     let unsubscribeMenu: (() => void) | null = null
     let unsubscribeClose: (() => void) | null = null
+    let unsubscribeBlur: (() => void) | null = null
 
     ctl.showError = (msg: string) => {
       setStatus({ error: msg })
@@ -299,11 +388,21 @@ export default function App() {
       }, IDLE_DEBOUNCE_MS)
     }
 
+    const scheduler = createRecoveryScheduler({
+      now: () => performance.now(),
+      setTimer: (cb, ms) => setTimeout(cb, ms),
+      clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+      flush: () => recEnqueue(flushRecovery),
+    })
+    recSchedulerReset = () => scheduler.reset()
+    unsubscribeBlur = platform.onWindowBlur(() => scheduler.flushNow())
+
     const onDocChanged = () => {
       // Cheap path only: never stringify the document here.
       setStatus({ dirty: true })
       void platform.setDocumentState(docTitle(), true).catch(() => {})
       ctl.scheduleIdleWork()
+      scheduler.noteChange()
     }
 
     // Commands system init is synchronous (core+module defaults, no IPC) so
@@ -326,6 +425,7 @@ export default function App() {
       })
       ctl.view = view
       setStatus({ mode: ctl.mode })
+      recBeginSessionCycle()
 
       // Menu is installed only after first paint; before that, table changes
       // just reconfigure the editor keymap.
@@ -369,6 +469,48 @@ export default function App() {
         installMenu()
       }
 
+      // Orphaned snapshots (ADR 0003 §2.4): ask newest-first; recovering one
+      // stops the loop, the rest wait for the next launch.
+      try {
+        const orphans = await platform.listOrphanedRecovery()
+        for (const orphan of orphans) {
+          if (destroyed) break
+          if (orphan.id === recSessionId) continue // never our own live session
+          const when = new Date(orphan.savedAt).toLocaleString()
+          const choice = await platform.confirmRecovery(orphan.title, when, orphan.diskChanged)
+          if (choice === 'recover') {
+            const snap = await platform.readRecovery(orphan.id)
+            let diskText = ''
+            if (snap.path) {
+              try {
+                diskText = await platform.readTextFile(snap.path)
+              } catch {
+                diskText = '' // missing or unreadable: everything is "unsaved"
+              }
+            }
+            setDocument(snap.text, snap.path, diskText)
+            // Crash-safety ordering: snapshot under the NEW session first,
+            // then retire the orphan.
+            recEnqueue(async () => {
+              const id = recSessionId
+              if (id) {
+                await platform.writeRecovery(id, snap.text, snap.path)
+                recSnapshotExists = true
+                recLastSnapshot = ctl.view?.state.doc ?? null
+              }
+              await platform.endRecoverySession(orphan.id)
+            })
+            break
+          }
+          if (choice === 'discard') {
+            recEnqueue(() => platform.endRecoverySession(orphan.id))
+          }
+          // 'later': keep the files, ask again next launch — continue either way.
+        }
+      } catch (e) {
+        console.warn('[recovery] startup scan', e instanceof Error ? e.message : e)
+      }
+
       // Typing benchmark: 200 single-char inserts, one per frame, measuring
       // only the synchronous dispatch duration.
       if (dev.bench && ctl.view) {
@@ -397,7 +539,38 @@ export default function App() {
         const p95 = times[Math.floor(times.length * 0.95)].toFixed(1)
         const max = times[times.length - 1].toFixed(1)
         logPerf('typing', `p50 ${p50}ms`, `p95 ${p95}ms`, `max ${max}ms`)
-        setStatus({ bench: `typing p50 ${p50} p95 ${p95} max ${max}ms` })
+        // Snapshot main-thread cost (ADR 0003 §2.7): stringifying the
+        // document plus the invoke round-trip of one real recovery write.
+        const s0 = performance.now()
+        const snapText = v.state.doc.toString()
+        const s1 = performance.now()
+        const sid = recSessionId
+        let sendMs = '0'
+        let rtMs = '0'
+        if (sid) {
+          // The synchronous part of the invoke call (encode + serialize +
+          // send) is what blocks the main thread; the promise resolution
+          // waits on the Rust-side disk write, which is off-thread.
+          const w0 = performance.now()
+          const writePromise = platform.writeRecovery(sid, snapText, ctl.filePath)
+          sendMs = (performance.now() - w0).toFixed(1)
+          await writePromise
+          rtMs = (performance.now() - w0).toFixed(1)
+          await platform.deleteRecovery(sid)
+          recSnapshotExists = false
+          recLastSnapshot = null
+        }
+        const strMs = (s1 - s0).toFixed(1)
+        const mainMs = (s1 - s0 + parseFloat(sendMs)).toFixed(1)
+        logPerf(
+          'recovery-snapshot',
+          `main-thread ${mainMs}ms`,
+          `(toString ${strMs} + send ${sendMs})`,
+          `roundtrip ${rtMs}ms`,
+        )
+        setStatus({
+          bench: `typing p50 ${p50} p95 ${p95} max ${max}ms · snap main ${mainMs} (str ${strMs} + send ${sendMs}) rt ${rtMs}ms`,
+        })
       }
     })()
 
@@ -407,6 +580,7 @@ export default function App() {
       if (idleTimer) clearTimeout(idleTimer)
       unsubscribeMenu?.()
       unsubscribeClose?.()
+      unsubscribeBlur?.()
       unsubscribeTable?.()
       uninstallDispatcher?.()
       ctl.view?.destroy()

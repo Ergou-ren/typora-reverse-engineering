@@ -192,6 +192,32 @@ runs out-of-process on macOS, so meaningful numbers need a separate probe
 (e.g. `footprint` on the right process). Revisit in a later round.
 
 
+## Unsaved-content recovery (ADR 0003)
+
+Edits that haven't been saved are snapshotted to
+`~/Library/Application Support/dev.workbench.app/recovery/` so a crash,
+force-quit, Dock quit, logout or power loss can't destroy them:
+
+- Each document session writes `<id>.md` (full text) + `<id>.json` (meta:
+  original path, snapshot time, fingerprint of the disk version the edits
+  are based on) + holds `<id>.lock` for the session's lifetime. Everything
+  is `0600` inside a `0700` directory; writes are atomic (`.md` before
+  `.json`, so meta existing implies a complete body).
+- Snapshots are written off the keystroke path: after 2s of idle, at most
+  every 10s during continuous typing, and immediately when the window loses
+  focus. Unchanged content (compared as `Text` objects, never stringified)
+  is skipped. Large snapshots travel to Rust as a raw IPC body rather than
+  JSON (10MB JSON invoke cost ~110ms vs ~7ms encode + few ms send).
+- Snapshots are deleted on save, on undo-back-to-saved, on "Don't Save",
+  and on clean close/quit.
+- At startup, orphans (lock free ⇒ owning process is gone) are asked about
+  newest-first: **Recover** loads the snapshot dirty without touching the
+  original file (the path is re-granted so ⌘S can write it; the snapshot is
+  first re-written under the new session, then the orphan is retired);
+  **Discard** deletes it; **Later** asks again next launch. If the file
+  changed on disk since the snapshot, the dialog warns that saving would
+  overwrite those changes.
+
 ## Document lifecycle
 
 - The native window title is the file name (or `Untitled`); the same name is

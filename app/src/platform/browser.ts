@@ -48,4 +48,12 @@ export const browserPlatform: Platform = {
   confirmUnsaved: async () => 'cancel',
   finishLeave: async () => {},
   onCloseRequested: () => () => {},
+  beginRecoverySession: async () => 'browser-session',
+  endRecoverySession: async () => {},
+  writeRecovery: async () => {},
+  deleteRecovery: async () => {},
+  listOrphanedRecovery: async () => [],
+  readRecovery: async () => ({ text: '', path: null }),
+  confirmRecovery: async () => 'later' as const,
+  onWindowBlur: () => () => {},
 }

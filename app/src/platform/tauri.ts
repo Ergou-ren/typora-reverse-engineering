@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { Platform, DevConfig, MenuSpec, PlatformOS } from './types'
+import type { Platform, DevConfig, MenuSpec, PlatformOS, OrphanedRecovery } from './types'
 
 interface RustDevConfig {
   open_path: string | null
@@ -46,6 +46,38 @@ export const tauriPlatform: Platform = {
     let unlisten: (() => void) | null = null
     void listen<string>('close-requested', (event) => {
       if (active && (event.payload === 'close' || event.payload === 'quit')) cb(event.payload)
+    }).then((u) => {
+      if (active) unlisten = u
+      else u()
+    })
+    return () => {
+      active = false
+      unlisten?.()
+    }
+  },
+  beginRecoverySession: () => invoke<string>('recovery_begin_session'),
+  endRecoverySession: (id) => invoke<void>('recovery_end_session', { id }),
+  writeRecovery: (id, text, path) => {
+    // Raw body + header metadata: JSON-encoding a multi-MB document string
+    // costs 100ms+ of IPC time; octet-stream avoids it (ADR 0003 §2.7).
+    const headers: Record<string, string> = { 'x-recovery-id': id }
+    if (path) headers['x-recovery-path'] = encodeURIComponent(path)
+    return invoke<void>('recovery_write', new TextEncoder().encode(text), { headers })
+  },
+  deleteRecovery: (id) => invoke<void>('recovery_delete', { id }),
+  listOrphanedRecovery: () => invoke<OrphanedRecovery[]>('recovery_list_orphaned'),
+  readRecovery: (id) => invoke<{ text: string; path: string | null }>('recovery_read', { id }),
+  confirmRecovery: async (title, savedAtText, diskChanged) =>
+    invoke<'recover' | 'discard' | 'later'>('confirm_recovery', {
+      title,
+      savedAtText,
+      diskChanged,
+    }),
+  onWindowBlur: (cb) => {
+    let active = true
+    let unlisten: (() => void) | null = null
+    void listen('tauri://blur', () => {
+      if (active) cb()
     }).then((u) => {
       if (active) unlisten = u
       else u()

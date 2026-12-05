@@ -47,4 +47,33 @@ export interface Platform {
   finishLeave(kind: 'close' | 'quit'): Promise<void>
   /** Subscribes to close/quit interception events. */
   onCloseRequested(cb: (kind: 'close' | 'quit') => void): () => void
+  /** Begins a recovery session; returns its id (ADR 0003). */
+  beginRecoverySession(): Promise<string>
+  /** Ends a session: deletes snapshot+meta+lock and releases the lock. */
+  endRecoverySession(id: string): Promise<void>
+  /** Writes a dirty-document snapshot for the session. */
+  writeRecovery(id: string, text: string, path: string | null): Promise<void>
+  /** Deletes snapshot+meta but keeps the session lock (document is clean). */
+  deleteRecovery(id: string): Promise<void>
+  /** Lists orphaned snapshots, newest first. */
+  listOrphanedRecovery(): Promise<OrphanedRecovery[]>
+  /** Reads a snapshot; grants the original path so it can be saved. */
+  readRecovery(id: string): Promise<{ text: string; path: string | null }>
+  /** Shows the orphaned-snapshot dialog; resolves to the user's choice. */
+  confirmRecovery(
+    title: string,
+    savedAtText: string,
+    diskChanged: boolean,
+  ): Promise<'recover' | 'discard' | 'later'>
+  /** Subscribes to the window losing focus (recovery blur flush). */
+  onWindowBlur(cb: () => void): () => void
+}
+
+export interface OrphanedRecovery {
+  id: string
+  path: string | null
+  title: string
+  savedAt: number
+  diskChanged: boolean
+  diskMissing: boolean
 }

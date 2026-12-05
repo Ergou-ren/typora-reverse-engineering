@@ -1,3 +1,5 @@
+mod recovery;
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -28,7 +30,7 @@ impl Grants {
         }
     }
 
-    fn grant(&self, path: &Path) {
+    pub(crate) fn grant(&self, path: &Path) {
         let canon = canonicalize_lossy(path);
         self.paths.lock().unwrap().insert(canon);
     }
@@ -41,7 +43,7 @@ impl Grants {
 
 /// Canonicalize a path if it exists; for not-yet-existing files canonicalize
 /// the parent directory and re-attach the file name.
-fn canonicalize_lossy(path: &Path) -> PathBuf {
+pub(crate) fn canonicalize_lossy(path: &Path) -> PathBuf {
     if let Ok(c) = path.canonicalize() {
         return c;
     }
@@ -53,7 +55,7 @@ fn canonicalize_lossy(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
-fn check_grant(grants: &Grants, path: &str) -> Result<PathBuf, String> {
+pub(crate) fn check_grant(grants: &Grants, path: &str) -> Result<PathBuf, String> {
     let p = PathBuf::from(path);
     if grants.is_granted(&p) {
         Ok(p)
@@ -65,31 +67,87 @@ fn check_grant(grants: &Grants, path: &str) -> Result<PathBuf, String> {
 }
 
 #[tauri::command]
-async fn read_text_file(grants: State<'_, Grants>, path: String) -> Result<String, String> {
+async fn read_text_file(
+    grants: State<'_, Grants>,
+    recovery: State<'_, recovery::RecoveryState>,
+    path: String,
+) -> Result<String, String> {
     let p = check_grant(&grants, &path)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        std::fs::read_to_string(&p).map_err(|e| format!("read {}: {e}", p.display()))
+    let (text, mtime_ms) = tauri::async_runtime::spawn_blocking(move || {
+        let text = std::fs::read_to_string(&p).map_err(|e| format!("read {}: {e}", p.display()))?;
+        let mtime_ms = std::fs::metadata(&p)
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        Ok::<(String, u64), String>((text, mtime_ms))
     })
     .await
-    .map_err(|e| format!("read task: {e}"))?
+    .map_err(|e| format!("read task: {e}"))??;
+    // Fingerprint hashing must not delay the open reply: hash a copy of the
+    // bytes in a detached task. A snapshot written before it lands simply
+    // records base: null.
+    let fp_arc = recovery.fingerprints_arc();
+    let canon = canonicalize_lossy(Path::new(&path));
+    let copy = text.clone();
+    tauri::async_runtime::spawn(async move {
+        tauri::async_runtime::spawn_blocking(move || {
+            let fp = recovery::fingerprint_bytes(copy.as_bytes(), mtime_ms);
+            fp_arc.lock().unwrap().insert(canon, fp);
+        })
+        .await
+        .ok();
+    });
+    Ok(text)
 }
 
 #[tauri::command]
 async fn write_text_file(
     grants: State<'_, Grants>,
+    recovery: State<'_, recovery::RecoveryState>,
     path: String,
     text: String,
 ) -> Result<(), String> {
     let p = check_grant(&grants, &path)?;
-    tauri::async_runtime::spawn_blocking(move || atomic_write(&p, &text))
+    // The closure returns the text so the hash task can share it without a copy.
+    let (text, mtime_ms) = tauri::async_runtime::spawn_blocking(move || {
+        atomic_write(&p, &text)?;
+        let mtime_ms = std::fs::metadata(&p)
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        Ok::<(String, u64), String>((text, mtime_ms))
+    })
+    .await
+    .map_err(|e| format!("write task: {e}"))??;
+    // Hash a copy off the reply path, same as read_text_file.
+    let fp_arc = recovery.fingerprints_arc();
+    let canon = canonicalize_lossy(Path::new(&path));
+    let copy = text;
+    tauri::async_runtime::spawn(async move {
+        tauri::async_runtime::spawn_blocking(move || {
+            let fp = recovery::fingerprint_bytes(copy.as_bytes(), mtime_ms);
+            fp_arc.lock().unwrap().insert(canon, fp);
+        })
         .await
-        .map_err(|e| format!("write task: {e}"))?
+        .ok();
+    });
+    Ok(())
 }
 
-/// Atomic write: unique temp file in the same directory, permissions copied
-/// from the existing target, fsync, then rename. Symlinks in the target path
-/// are resolved first so we replace the real file.
+/// Atomic write: unique temp file in the same directory, fsync, then rename.
+/// Symlinks in the target path are resolved first so we replace the real
+/// file. When `mode` is given, the temp file is chmod'ed to it *before* any
+/// data is written (recovery snapshots must never be world-readable);
+/// otherwise the existing target's permissions are carried over.
 fn atomic_write(target: &Path, text: &str) -> Result<(), String> {
+    atomic_write_bytes(target, text.as_bytes(), None)
+}
+
+fn atomic_write_bytes(target: &Path, data: &[u8], mode: Option<u32>) -> Result<(), String> {
     let target = if target.exists() {
         target
             .canonicalize()
@@ -112,13 +170,15 @@ fn atomic_write(target: &Path, text: &str) -> Result<(), String> {
         use std::io::Write;
         let mut f =
             std::fs::File::create(&tmp).map_err(|e| format!("create {}: {e}", tmp.display()))?;
-        // Carry over the existing file's permissions.
-        if target.exists() {
+        if let Some(m) = mode {
+            set_mode(&f, m);
+        } else if target.exists() {
+            // Carry over the existing file's permissions.
             if let Ok(meta) = std::fs::metadata(&target) {
                 let _ = f.set_permissions(meta.permissions());
             }
         }
-        f.write_all(text.as_bytes())
+        f.write_all(data)
             .map_err(|e| format!("write {}: {e}", tmp.display()))?;
         f.sync_all()
             .map_err(|e| format!("sync {}: {e}", tmp.display()))?;
@@ -131,6 +191,15 @@ fn atomic_write(target: &Path, text: &str) -> Result<(), String> {
     }
     write_result
 }
+
+#[cfg(unix)]
+fn set_mode(f: &std::fs::File, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = f.set_permissions(std::fs::Permissions::from_mode(mode));
+}
+
+#[cfg(not(unix))]
+fn set_mode(_f: &std::fs::File, _mode: u32) {}
 
 #[tauri::command]
 fn startup_elapsed_ms() -> u64 {
@@ -413,6 +482,20 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Grants::new())
         .manage(AllowExit(AtomicBool::new(false)))
+        .setup(|app| {
+            use tauri::Manager;
+            let dir = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| std::env::temp_dir().join("workbench-noappdir"))
+                .join("recovery");
+            // Recovery must never prevent startup: it is a safety net, not
+            // a hard dependency. If the directory can't be created the state
+            // is still managed; every command then errors, which the
+            // frontend logs as a warning.
+            app.manage(recovery::RecoveryState::new(dir));
+            Ok(())
+        })
         .register_asynchronous_uri_scheme_protocol("wbimg", |_ctx, request, responder| {
             wbimg_handler(request, responder);
         })
@@ -428,7 +511,14 @@ pub fn run() {
             set_menu,
             set_document_state,
             confirm_unsaved,
-            finish_leave
+            finish_leave,
+            recovery::recovery_begin_session,
+            recovery::recovery_end_session,
+            recovery::recovery_write,
+            recovery::recovery_delete,
+            recovery::recovery_list_orphaned,
+            recovery::recovery_read,
+            recovery::confirm_recovery
         ])
         .on_menu_event(|app, event| {
             use tauri::Emitter;
@@ -706,7 +796,7 @@ fn mime_for_extension(ext: &str) -> &'static str {
     }
 }
 
-fn percent_decode(s: &str) -> Option<String> {
+pub(crate) fn percent_decode(s: &str) -> Option<String> {
     let bytes = s.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
     let mut i = 0;
