@@ -1,19 +1,20 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createServer } from 'vite'
 import electronPath from 'electron'
 import { chromium } from 'playwright-core'
+import { HARNESS_READY_TIMEOUT } from './browser-harness-utils.mjs'
 
 const workspace = mkdtempSync(path.join(os.tmpdir(), 'workbench-editor-e2e-'))
 let userDataDir = null
 let electronStarted = false
 process.on('exit', () => {
   if (electronStarted) return
-  rmSync(workspace, { recursive: true, force: true })
-  if (userDataDir) rmSync(userDataDir, { recursive: true, force: true })
+  rmSync(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  if (userDataDir) rmSync(userDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 })
 userDataDir = mkdtempSync(path.join(os.tmpdir(), 'workbench-editor-profile-'))
 const markdownPath = path.join(workspace, 'editor.md')
@@ -23,7 +24,7 @@ await server.listen()
 const url = server.resolvedUrls?.local?.[0]
 if (!url) throw new Error('Vite did not expose a local URL')
 const electron = spawn(electronPath, ['.', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`, markdownPath], {
-  env: { ...process.env, VITE_DEV_SERVER_URL: url },
+  env: { ...process.env, VITE_DEV_SERVER_URL: url, ELECTRON_ENABLE_LOGGING: 'true' },
   stdio: ['ignore', 'pipe', 'pipe'],
 })
 electronStarted = true
@@ -32,8 +33,29 @@ let electronLog = ''
 electron.stdout.on('data', (data) => { electronLog += data.toString() })
 electron.stderr.on('data', (data) => { electronLog += data.toString() })
 
+function profileDiagnostics() {
+  if (!userDataDir || !existsSync(userDataDir)) return 'profile directory missing'
+  const rows = []
+  const walk = (dir, depth) => {
+    if (rows.length >= 40 || depth > 2) return
+    for (const entry of readdirSync(dir)) {
+      if (rows.length >= 40) return
+      const full = path.join(dir, entry)
+      const rel = path.relative(userDataDir, full)
+      try {
+        const stat = statSync(full)
+        rows.push(`${rel}${stat.isDirectory() ? '/' : ` (${stat.size} bytes)`}`)
+        if (stat.isDirectory()) walk(full, depth + 1)
+      } catch {}
+    }
+  }
+  walk(userDataDir, 0)
+  return rows.length ? rows.join('\n') : 'profile directory empty'
+}
+
 async function waitForDebuggingEndpoint() {
-  const deadline = Date.now() + 15_000
+  const timeout = 30_000
+  const deadline = Date.now() + timeout
   const portFile = path.join(userDataDir, 'DevToolsActivePort')
   while (Date.now() < deadline) {
     try {
@@ -45,7 +67,7 @@ async function waitForDebuggingEndpoint() {
     } catch {}
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
-  throw new Error(`Electron debugging endpoint did not start\n${electronLog}`)
+  throw new Error(`Electron debugging endpoint did not start after ${timeout}ms\nelectron exitCode=${electron.exitCode} signal=${electron.signalCode} killed=${electron.killed}\nprofile=${userDataDir}\n${profileDiagnostics()}\nelectron log:\n${electronLog || '(empty)'}`)
 }
 
 function assertEqual(actual, expected, label) {
@@ -61,7 +83,7 @@ try {
   if (!page) throw new Error('Electron page was not exposed over CDP')
   const hybrid = page.locator('.editor-column [data-testid=token-hybrid-editor] .ProseMirror')
   const cdp = await page.context().newCDPSession(page)
-  await hybrid.waitFor({ timeout: 15_000 })
+  await hybrid.waitFor({ timeout: HARNESS_READY_TIMEOUT })
 
   async function load(markdown) {
     await page.getByRole('button', { name: 'source' }).click()
@@ -88,6 +110,43 @@ try {
       view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, target)))
       view.focus()
     }, text)
+  }
+
+  async function selectFromAfterTextToDocumentEnd(text) {
+    await page.evaluate((targetText) => {
+      const view = window.__markdownHybridView
+      let start = null
+      view.state.doc.descendants((node, pos) => {
+        if (start === null && node.isText && node.text?.includes(targetText)) start = pos + node.text.indexOf(targetText) + targetText.length
+        return true
+      })
+      const Selection = view.state.selection.constructor
+      view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, view.state.doc.content.size - 1)))
+      view.focus()
+    }, text)
+  }
+
+  async function selectFromAfterTextThroughText(startText, endText, endCharacters = endText.length) {
+    await page.evaluate(([startTarget, endTarget, endLength]) => {
+      const view = window.__markdownHybridView
+      let start = null
+      let end = null
+      view.state.doc.descendants((node, pos) => {
+        if (!node.isText) return true
+        if (start === null && node.text?.includes(startTarget)) start = pos + node.text.indexOf(startTarget) + startTarget.length
+        if (end === null && node.text?.includes(endTarget)) end = pos + node.text.indexOf(endTarget) + endLength
+        return true
+      })
+      if (start === null || end === null) throw new Error(`selection text not found: ${startTarget}/${endTarget}`)
+      const Selection = view.state.selection.constructor
+      view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, end)))
+      view.focus()
+    }, [startText, endText, endCharacters])
+  }
+
+  async function selectWholeDocumentContent() {
+    await hybrid.click()
+    await page.keyboard.press('Meta+A')
   }
 
   async function collapseCaretBeforeText(text) {
@@ -1429,6 +1488,198 @@ try {
   await pasteText('# Title\n\npara\n\n```js\ncode\n```\n')
   assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '````js\nabc# Title\n\npara\n\n```js\ncode\n```\n\n````\n', 'Markdown paste in code fence stays literal and expands outer fence')
 
+  await load('> ```js\n> abc\n> ```')
+  await setCaretAfterText('abc')
+  await pasteText('x\n```\ny')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '> ````js\n> abcx\n> ```\n> y\n> ````', 'quoted fence paste expands outer fence')
+
+  await load('$$\nabc\n$$')
+  await setCaretAfterText('abc')
+  await pasteText('x\n$$\ny')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '$$\nabcx\n\\$$\ny\n$$', 'math paste escapes closing delimiter')
+
+  await load('---\ntitle: value\n---\nbody')
+  await setCaretAfterText('value')
+  await pasteText('x\n---\ny')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '---\ntitle: valuex\n\u200b---\ny\n---\nbody', 'YAML paste protects dash closing delimiter')
+
+  const markdownTablePaste = '| x | y |\n| - | - |\n| u | v |'
+  await load('| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await hybrid.locator('.token-spike-table-row').nth(1).locator('.token-spike-table-cell').nth(0).click()
+  await page.keyboard.press('End')
+  await pasteText(markdownTablePaste)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '| aa | bb |\n| - | - |\n| cc x | y |\n| ee | ff |', 'Markdown table paste distributes first row across existing cells')
+  await page.keyboard.type('X', { delay: 25 })
+  await page.waitForTimeout(180)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '| aa | bb |\n| - | - |\n| cc x | yX |\n| ee | ff |', 'Markdown table paste caret lands in last pasted cell')
+
+  await load('| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await page.waitForTimeout(700)
+  await hybrid.locator('.token-spike-table-row').nth(1).locator('.token-spike-table-cell').nth(0).click()
+  await page.keyboard.press('End')
+  await pasteText(markdownTablePaste)
+  await page.keyboard.press('Meta+Z')
+  await page.waitForTimeout(220)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |', 'Markdown table paste is one undo unit')
+
+  const complexSelectionPaste = '# Paste\n\npara **bold**\n\n- one\n- two'
+  await load('abc\n\ndef\n\nghi\n')
+  await hybrid.click()
+  await page.keyboard.press('Meta+A')
+  await pasteText(complexSelectionPaste)
+  await page.keyboard.type('Z', { delay: 25 })
+  await page.waitForTimeout(180)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '# Paste\n\npara **bold**\n\n- one\n- twoZ\n', 'whole-document selection paste replaces document and keeps caret at paste end')
+
+  await load('abc\n\ndef\n\nghi\n')
+  await page.waitForTimeout(700)
+  await hybrid.click()
+  await page.keyboard.press('Meta+A')
+  await pasteText(complexSelectionPaste)
+  await page.keyboard.press('Meta+Z')
+  await page.waitForTimeout(220)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'abc\n\ndef\n\nghi\n', 'whole-document selection paste is one undo unit')
+
+  await load('before\n\n| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n\nafter\n')
+  await selectFromAfterTextToDocumentEnd('cc')
+  await pasteText(complexSelectionPaste)
+  await page.keyboard.type('Z', { delay: 25 })
+  await page.waitForTimeout(180)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'before\n\n| aa | bb |\n| - | - |\n| cc# Paste<br/><br/>para **bold**<br/><br/>- one<br/>- twoZ |  |\n|  |  |\n', 'cross-table selection paste preserves rectangular table skeleton')
+
+  const twoTableSelection = '| aa | bb |\n| - | - |\n| cc | dd |\n\n| xx | yy |\n| - | - |\n| uu | vv |\n'
+  await load(twoTableSelection)
+  await page.waitForTimeout(700)
+  await selectFromAfterTextThroughText('cc', 'uu', 1)
+  await pasteText('X')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '| aa | bb |\n| - | - |\n| ccX |  |\n\n|  |  |\n| - | - |\n| u | vv |\n', 'table-to-second-table selection paste preserves both table structures')
+  await page.keyboard.press('Meta+Z')
+  await page.waitForTimeout(220)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), twoTableSelection, 'table-to-second-table selection paste is one undo unit')
+
+  await load('| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n')
+  await page.waitForTimeout(700)
+  await selectFromAfterTextThroughText('cc', 'after', 3)
+  await pasteText('X')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '| aa | bb |\n| - | - |\n| ccX |  |\n\ner\n', 'table-to-outside mid-paragraph paste separates suffix from table')
+  await page.keyboard.press('Meta+Z')
+  await page.waitForTimeout(220)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n', 'table-to-outside mid-paragraph paste is one undo unit')
+
+  await load('before\n\n| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n\nafter\n')
+  await selectFromAfterTextThroughText('before', 'dd', 1)
+  await pasteText('X')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), 'beforeX\n\n|  |  |\n| - | - |\n|  | d |\n| ee | ff |\n\nafter\n', 'outside-to-table selection paste preserves table structure')
+
+  await load('| aa   | bb   |\n| :--- | ---: |\n| cc   | dd   |\n| ee   | ff   |')
+  await selectFromAfterTextThroughText('cc', 'dd', 1)
+  await pasteText('X')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '| aa   | bb   |\n| :--- | ---: |\n| ccX | d |\n| ee   | ff   |', 'table selection paste preserves unrelated row whitespace')
+
+  const tableLeadingWholeDocument = '| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n'
+  await load(tableLeadingWholeDocument)
+  await page.waitForTimeout(700)
+  await selectWholeDocumentContent()
+  await pasteText(complexSelectionPaste)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), `${complexSelectionPaste}\n`, 'table-leading whole-document selection paste replaces document')
+  await page.keyboard.press('Meta+Z')
+  await page.waitForTimeout(220)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), tableLeadingWholeDocument, 'table-leading whole-document selection paste is one undo unit')
+
+  await load('```\n$$\nabc\n$$\n```')
+  await setCaretAfterText('abc')
+  await pasteText('x\n$$\ny')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '```\n$$\nabcx\n$$\ny\n$$\n```', 'math-shaped paste inside fence stays literal')
+
+  await load('$$\nabc\n$$')
+  await setCaretAfterText('abc')
+  await pasteText('x\n  $$\ny')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '$$\nabcx\n  \\$$\ny\n$$', 'whitespace math closing paste is protected')
+
+  await load('| aa | bb | zz |\n| - | - | - |\n| cc | dd | ee |')
+  await hybrid.locator('.token-spike-table-row').nth(1).locator('.token-spike-table-cell').nth(0).click()
+  await page.keyboard.press('End')
+  await pasteText('| a \\| b | y |\n| - | - |\n| u | v |')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '| aa | bb | zz |\n| - | - | - |\n| cc a \\| b | y |  |', 'escaped pipe table paste keeps cell boundary')
+
+  await load('$$\nabc\n$$\nafter\n')
+  await selectFromAfterTextToDocumentEnd('abc')
+  await pasteText('# Paste\n\npara **bold**\n\n- one\n- two')
+  await page.keyboard.type('Z')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '$$\nabc# Paste\n\npara **bold**\n\n- one\n- twoZ\n$$\nafter\n', 'math-start cross-container selection paste preserves closing delimiter')
+
+  await load('<pre>\n$$\nabc\n$$\n</pre>')
+  await setCaretAfterText('abc')
+  await pasteText('x\n$$\ny')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '<pre>\n$$\nabcx\n$$\ny\n$$\n</pre>', 'math-shaped paste inside html stays literal')
+
+  await load('    code\n    $$\n    abc\n    $$')
+  const indentedMathState = await page.evaluate(() => ({
+    source: window.__markdownHybridView?.getMarkdown(),
+    codeBlocks: document.querySelectorAll('.token-spike-code-block').length,
+    mathBlocks: document.querySelectorAll('.token-spike-math-block').length,
+  }))
+  if (indentedMathState.codeBlocks !== 1 || indentedMathState.mathBlocks !== 0) throw new Error(`indented math-shaped lines did not stay code: ${JSON.stringify(indentedMathState)}`)
+  console.log(`desktop editor: indented math-shaped lines stay code: ${JSON.stringify(indentedMathState)}`)
+  await setCaretAfterText('abc')
+  await pasteText('x\n$$\ny')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '    code\n    $$\n    abcx\n    $$\n    y\n    $$', 'math-shaped paste inside indented code stays literal')
+
+  const indentedBlankInitial = '    code\n\n    more'
+  await load(indentedBlankInitial)
+  await page.waitForTimeout(700)
+  const indentedBlankState = await page.evaluate(() => ({
+    source: window.__markdownHybridView?.getMarkdown(),
+    codeBlocks: document.querySelectorAll('.token-spike-code-block').length,
+    mathBlocks: document.querySelectorAll('.token-spike-math-block').length,
+  }))
+  if (indentedBlankState.source !== indentedBlankInitial || indentedBlankState.codeBlocks !== 1 || indentedBlankState.mathBlocks !== 0) throw new Error(`indented blank-line chunks did not form one code block: ${JSON.stringify(indentedBlankState)}`)
+  console.log(`desktop editor: indented blank-line chunks form one code block: ${JSON.stringify(indentedBlankState)}`)
+  await setCaretAfterText('more')
+  await pasteText('x\n$$\ny')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '    code\n\n    morex\n    $$\n    y', 'paste inside indented blank-line continuation stays literal')
+  await page.keyboard.press('Meta+Z')
+  await page.waitForTimeout(220)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), indentedBlankInitial, 'paste inside indented blank-line continuation is one undo unit')
+
+  const indentedWhitespaceInitial = '    code\n   \n    more'
+  await load(indentedWhitespaceInitial)
+  await page.waitForTimeout(700)
+  const indentedWhitespaceState = await page.evaluate(() => ({
+    source: window.__markdownHybridView?.getMarkdown(),
+    codeBlocks: document.querySelectorAll('.token-spike-code-block').length,
+    mathBlocks: document.querySelectorAll('.token-spike-math-block').length,
+    blocks: window.__markdownHybridView?.state.doc.childCount,
+  }))
+  if (indentedWhitespaceState.source !== indentedWhitespaceInitial || indentedWhitespaceState.codeBlocks !== 1 || indentedWhitespaceState.mathBlocks !== 0 || indentedWhitespaceState.blocks !== 1) throw new Error(`indented whitespace blank chunks did not form one code block: ${JSON.stringify(indentedWhitespaceState)}`)
+  console.log(`desktop editor: indented whitespace blank chunks form one code block: ${JSON.stringify(indentedWhitespaceState)}`)
+  await setCaretAfterText('more')
+  await pasteText('x\n$$\ny')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '    code\n   \n    morex\n    $$\n    y', 'paste inside indented whitespace blank continuation stays literal')
+  await page.keyboard.press('Meta+Z')
+  await page.waitForTimeout(220)
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), indentedWhitespaceInitial, 'paste inside indented whitespace blank continuation is one undo unit')
+
+  await load('para\n   \nnext')
+  await page.waitForTimeout(700)
+  const whitespaceParagraphState = await page.evaluate(() => ({
+    source: window.__markdownHybridView?.getMarkdown(),
+    blocks: window.__markdownHybridView?.state.doc.childCount,
+  }))
+  if (whitespaceParagraphState.source !== 'para\n   \nnext' || whitespaceParagraphState.blocks !== 2) throw new Error(`whitespace paragraph separator created wrong structure: ${JSON.stringify(whitespaceParagraphState)}`)
+  console.log(`desktop editor: whitespace paragraph separator does not create text block: ${JSON.stringify(whitespaceParagraphState)}`)
+
+  await load('$$\nabc\n$$')
+  await setCaretAfterText('abc')
+  await pasteText('x\n$$  \ny')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '$$\nabcx\n\\$$  \ny\n$$', 'trailing-whitespace math closing paste is protected')
+
+  await load('```js\nabc\n```\nafter\n')
+  await selectFromAfterTextToDocumentEnd('abc')
+  await pasteText('# Paste\n\npara **bold**\n\n- one\n- two')
+  await page.keyboard.type('Z')
+  assertEqual(await page.evaluate(() => window.__markdownHybridView?.getMarkdown()), '```js\nabc# Paste\n\npara **bold**\n\n- one\n- twoZ\n```\nafter\n', 'fence-start cross-container selection paste preserves closing fence')
+
   console.log('desktop editor e2e: PASS')
 } finally {
   if (browser) await browser.close().catch(() => {})
@@ -1436,8 +1687,8 @@ try {
   const exited = await Promise.race([electronExit, new Promise((resolve) => setTimeout(() => resolve(false), 2000))])
   await server.close()
   if (exited || electron.exitCode !== null) {
-    rmSync(workspace, { recursive: true, force: true })
-    rmSync(userDataDir, { recursive: true, force: true })
+    rmSync(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    rmSync(userDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   } else {
     process.exitCode = 1
     console.error(`Electron did not exit before cleanup; leaving temporary directories in place: ${workspace}, ${userDataDir}`)

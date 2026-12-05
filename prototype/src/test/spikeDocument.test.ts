@@ -251,6 +251,111 @@ describe('spike document block structure', () => {
     expect(serializeSpikeDocument(spikeDocumentFromMarkdown(markdown))).toBe(markdown)
   })
 
+  it('groups blank-line-separated indented chunks into one code block', () => {
+    const markdown = '    code\n\n    $$\n    abc\n    $$'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(blockSummary(markdown)).toEqual([
+      { type: 'codeBlock', kinds: ['code-line', 'code-line', 'code-line', 'code-line'] },
+    ])
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+    expect(doc.childCount).toBe(1)
+  })
+
+  it('groups indented code across whitespace-only blank separator lines', () => {
+    for (const separator of ['   ', '    ', '\t']) {
+      const markdown = `    code\n${separator}\n    more`
+      const doc = spikeDocumentFromMarkdown(markdown)
+
+      expect(blockSummary(markdown)).toEqual([
+        { type: 'codeBlock', kinds: ['code-line', 'code-line'] },
+      ])
+      expect(serializeSpikeDocument(doc)).toBe(markdown)
+      expect(doc.childCount).toBe(1)
+    }
+  })
+
+  it('keeps math-shaped indented continuation literal after a whitespace-only separator', () => {
+    const markdown = '    code\n   \n    $$\n    abc\n    $$'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(blockSummary(markdown)).toEqual([
+      { type: 'codeBlock', kinds: ['code-line', 'code-line', 'code-line', 'code-line'] },
+    ])
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+    expect(doc.childCount).toBe(1)
+  })
+
+  it('does not create a text block for whitespace-only paragraph separators', () => {
+    const markdown = 'para\n   \nnext'
+    const doc = spikeDocumentFromMarkdown(markdown)
+
+    expect(blockSummary(markdown)).toEqual([
+      { type: 'paragraph', kinds: ['paragraph'] },
+      { type: 'paragraph', kinds: ['paragraph'] },
+    ])
+    expect(serializeSpikeDocument(doc)).toBe(markdown)
+  })
+
+  it('keeps whitespace-only lines literal inside fenced code', () => {
+    const markdown = '```\n   \n```'
+
+    expect(blockSummary(markdown)).toEqual([
+      { type: 'codeBlock', kinds: ['code-fence', 'code-line', 'code-fence'] },
+    ])
+    expect(serializeSpikeDocument(spikeDocumentFromMarkdown(markdown))).toBe(markdown)
+  })
+
+  it('keeps whitespace-only lines literal inside math yaml and html raw containers', () => {
+    const cases = [
+      { markdown: '$$\n   \n$$', expected: [{ type: 'mathBlock', kinds: ['math-fence', 'math-line', 'math-fence'] }] },
+      { markdown: '---\n   \n---', expected: [{ type: 'yamlBlock', kinds: ['yaml-fence', 'yaml-line', 'yaml-fence'] }] },
+      { markdown: '<pre>\n   \n</pre>', expected: [
+        { type: 'paragraph', kinds: ['html-line'] },
+        { type: 'paragraph', kinds: ['html-line'] },
+        { type: 'paragraph', kinds: ['html-line'] },
+      ] },
+    ]
+
+    for (const { markdown, expected } of cases) {
+      expect(blockSummary(markdown)).toEqual(expected)
+      expect(serializeSpikeDocument(spikeDocumentFromMarkdown(markdown))).toBe(markdown)
+    }
+  })
+
+  it('treats whitespace-only lines as separators near tables lists and quotes', () => {
+    const cases = [
+      { markdown: '| a |\n| - |\n   \nnext', expected: [
+        { type: 'table', kinds: ['tableRow', 'table-separator'] },
+        { type: 'paragraph', kinds: ['paragraph'] },
+      ] },
+      { markdown: '- item\n   \nnext', expected: [
+        { type: 'list', kinds: ['listItem'] },
+        { type: 'paragraph', kinds: ['paragraph'] },
+      ] },
+      { markdown: '> quote\n   \nnext', expected: [
+        { type: 'paragraph', kinds: ['quote'] },
+        { type: 'paragraph', kinds: ['paragraph'] },
+      ] },
+    ]
+
+    for (const { markdown, expected } of cases) {
+      expect(blockSummary(markdown)).toEqual(expected)
+      expect(serializeSpikeDocument(spikeDocumentFromMarkdown(markdown))).toBe(markdown)
+    }
+  })
+
+  it('exits indented code grouping at an unindented block boundary', () => {
+    const markdown = '    code\n\nplain\n\n    more'
+
+    expect(blockSummary(markdown)).toEqual([
+      { type: 'codeBlock', kinds: ['code-line'] },
+      { type: 'paragraph', kinds: ['paragraph'] },
+      { type: 'codeBlock', kinds: ['code-line'] },
+    ])
+    expect(serializeSpikeDocument(spikeDocumentFromMarkdown(markdown))).toBe(markdown)
+  })
+
   it('parses top-level tab-indented lines as literal code content', () => {
     const markdown = 'before\n\n\tcode<br>line\n\tafter **literal**\n\nafter'
     expect(blockSummary(markdown)).toEqual([

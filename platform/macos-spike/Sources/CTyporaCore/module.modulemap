@@ -1,0 +1,4 @@
+module CTyporaCore {
+    header "typora_core.h"
+    export *
+}

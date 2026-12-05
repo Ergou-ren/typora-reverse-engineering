@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { createServer } from 'vite'
 import { chromium } from 'playwright-core'
+import { gotoHarnessPage } from './browser-harness-utils.mjs'
 
 const modKey = process.platform === 'darwin' ? 'Meta' : 'Control'
 const server = await createServer({ server: { host: '127.0.0.1', strictPort: false } })
@@ -55,9 +56,61 @@ async function setCaretInLeaf(leafIndex, contentOffset) {
   }, [leafIndex, contentOffset])
 }
 
+async function selectAfterTextToDocumentEnd(text) {
+  await page.evaluate((targetText) => {
+    const view = window.__tokenSpikeView
+    let start = null
+    view.state.doc.descendants((node, pos) => {
+      if (start === null && node.isText && node.text?.includes(targetText)) start = pos + node.text.indexOf(targetText) + targetText.length
+      return true
+    })
+    if (start === null) throw new Error(`text not found: ${targetText}`)
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, view.state.doc.content.size - 1)))
+    view.focus()
+  }, text)
+}
+
+async function selectAfterText(text) {
+  await page.evaluate((targetText) => {
+    const view = window.__tokenSpikeView
+    let target = null
+    view.state.doc.descendants((node, pos) => {
+      if (target === null && node.isText && node.text?.includes(targetText)) target = pos + node.text.indexOf(targetText) + targetText.length
+      return true
+    })
+    if (target === null) throw new Error(`text not found: ${targetText}`)
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, target)))
+    view.focus()
+  }, text)
+}
+
+async function selectAfterTextThroughText(startText, endText, endCharacters = endText.length) {
+  await page.evaluate(([startTarget, endTarget, endLength]) => {
+    const view = window.__tokenSpikeView
+    let start = null
+    let end = null
+    view.state.doc.descendants((node, pos) => {
+      if (!node.isText) return true
+      if (start === null && node.text?.includes(startTarget)) start = pos + node.text.indexOf(startTarget) + startTarget.length
+      if (end === null && node.text?.includes(endTarget)) end = pos + node.text.indexOf(endTarget) + endLength
+      return true
+    })
+    if (start === null || end === null) throw new Error(`selection text not found: ${startTarget}/${endTarget}`)
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, end)))
+    view.focus()
+  }, [startText, endText, endCharacters])
+}
+
+async function selectWholeDocumentContent() {
+  await editor().click()
+  await page.keyboard.press(`${modKey}+A`)
+}
+
 try {
-  await page.goto(url, { waitUntil: 'networkidle' })
-  await page.waitForSelector('[data-testid=token-spike-editor] .ProseMirror')
+  await gotoHarnessPage(page, url, '[data-testid=token-spike-editor] .ProseMirror')
   await page.waitForTimeout(400)
 
   await resetToEmpty()
@@ -157,8 +210,7 @@ try {
   await page.waitForTimeout(400)
   results.push({ id: 'paste-nested-emphasis-in-strong', ...(await snapshot()) })
 
-  await page.goto(url, { waitUntil: 'networkidle' })
-  await page.waitForSelector('[data-testid=token-spike-editor] .ProseMirror')
+  await gotoHarnessPage(page, url, '[data-testid=token-spike-editor] .ProseMirror')
   await page.waitForTimeout(300)
   await editor().click()
   for (let index = 0; index < 35; index += 1) await page.keyboard.press('ArrowLeft')
@@ -197,6 +249,37 @@ try {
     listItems: await count('.token-spike-list-item'),
     ...(await snapshot()),
   })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('abc def ghi'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(500)
+  await page.evaluate(() => {
+    const view = window.__tokenSpikeView
+    let start = null
+    view.state.doc.descendants((node, pos) => {
+      if (start === null && node.isText && node.text?.includes('abc')) start = pos + node.text.indexOf('abc')
+      return true
+    })
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, start + 3)))
+    view.focus()
+  })
+  await page.evaluate(() => navigator.clipboard.writeText('# Paste\n\npara **bold**\n\n- one\n- two'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(500)
+  results.push({ id: 'paste-replaces-inline-selection-with-markdown', headings: await count('h1'), listItems: await count('.token-spike-list-item'), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('abc def ghi'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(700)
+  await editor().click()
+  await page.keyboard.press(`${modKey}+A`)
+  await page.evaluate(() => navigator.clipboard.writeText('# Paste\n\npara **bold**\n\n- one\n- two'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(500)
+  results.push({ id: 'paste-replaces-whole-document-selection', headings: await count('h1'), listItems: await count('.token-spike-list-item'), ...(await snapshot()) })
 
   await page.evaluate(() => {
     const view = window.__tokenSpikeView
@@ -964,9 +1047,335 @@ try {
   })
 
   await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('```\n$$\nabc\n$$\n```'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  await selectAfterText('abc')
+  await page.evaluate(() => navigator.clipboard.writeText('x\n$$\ny'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-math-shaped-lines-inside-fence-stay-literal', mathBlocks: await count('.token-spike-math-block'), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('<pre>\n$$\nabc\n$$\n</pre>'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  await selectAfterText('abc')
+  await page.evaluate(() => navigator.clipboard.writeText('x\n$$\ny'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-math-shaped-lines-inside-html-stay-literal', mathBlocks: await count('.token-spike-math-block'), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('    code\n    $$\n    abc\n    $$'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  results.push({ id: 'indented-code-math-shaped-lines-stay-code', mathBlocks: await count('.token-spike-math-block'), ...(await snapshot()) })
+  await selectAfterText('abc')
+  await page.evaluate(() => navigator.clipboard.writeText('x\n$$\ny'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-math-shaped-lines-inside-indented-code-stay-literal', mathBlocks: await count('.token-spike-math-block'), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('    code\n\n    more'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  results.push({ id: 'indented-code-blank-line-chunks-form-one-block', mathBlocks: await count('.token-spike-math-block'), ...(await snapshot()) })
+  await selectAfterText('more')
+  await page.evaluate(() => navigator.clipboard.writeText('x\n$$\ny'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-inside-indented-code-blank-continuation-stays-literal', mathBlocks: await count('.token-spike-math-block'), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('    code\n   \n    more'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  results.push({ id: 'indented-code-whitespace-blank-chunks-form-one-block', mathBlocks: await count('.token-spike-math-block'), blocks: await page.evaluate(() => window.__tokenSpikeView?.state.doc.childCount), ...(await snapshot()) })
+  await selectAfterText('more')
+  await page.evaluate(() => navigator.clipboard.writeText('x\n$$\ny'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-inside-indented-code-whitespace-blank-continuation-stays-literal', mathBlocks: await count('.token-spike-math-block'), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('para\n   \nnext'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  results.push({ id: 'paragraph-whitespace-blank-separator-does-not-create-text-block', blocks: await page.evaluate(() => window.__tokenSpikeView?.state.doc.childCount), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('$$\nabc\n$$'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  await selectAfterText('abc')
+  await page.evaluate(() => navigator.clipboard.writeText('x\n  $$\ny'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-leading-space-math-closer-is-protected', mathBlocks: await count('.token-spike-math-block'), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('$$\nabc\n$$\nafter\n'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  await selectAfterTextToDocumentEnd('abc')
+  await page.evaluate(() => navigator.clipboard.writeText('# Paste\n\npara **bold**\n\n- one\n- two'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-math-start-crossing-selection-preserves-closing-delimiter', mathBlocks: await count('.token-spike-math-block'), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('$$\nabc\n$$'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  await selectAfterText('abc')
+  await page.evaluate(() => navigator.clipboard.writeText('x\n$$  \ny'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-trailing-space-math-closer-is-protected', mathBlocks: await count('.token-spike-math-block'), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('| aa | bb | zz |\n| - | - | - |\n| cc | dd | ee |'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  await selectAfterText('cc')
+  await page.evaluate(() => navigator.clipboard.writeText('| a \\| b | y |\n| - | - |\n| u | v |'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-table-escaped-pipe-stays-in-owning-cell', tables: await count('.token-spike-table'), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('```js\nabc\n```\nafter\n'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  await selectAfterTextToDocumentEnd('abc')
+  await page.evaluate(() => navigator.clipboard.writeText('# Paste\n\npara **bold**\n\n- one\n- two'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-fence-start-crossing-selection-preserves-closing-fence', codeBlocks: await count('.token-spike-code-block'), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('| aa | bb |\n| - | - |\n| cc | dd |\n\n| xx | yy |\n| - | - |\n| uu | vv |'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  await selectAfterTextThroughText('cc', 'uu', 1)
+  await page.evaluate(() => navigator.clipboard.writeText('X'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-table-to-second-table-preserves-structure', tables: await count('.token-spike-table'), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('before\n\n| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n\nafter'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  await selectAfterTextThroughText('before', 'dd', 1)
+  await page.evaluate(() => navigator.clipboard.writeText('X'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-outside-to-table-preserves-structure', tables: await count('.token-spike-table'), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('| aa   | bb   |\n| :--- | ---: |\n| cc   | dd   |\n| ee   | ff   |'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  await selectAfterTextThroughText('cc', 'dd', 1)
+  await page.evaluate(() => navigator.clipboard.writeText('X'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-table-selection-preserves-unrelated-row-whitespace', tables: await count('.token-spike-table'), ...(await snapshot()) })
+
+  const boundaryTable = '| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n'
+  for (const [id, initial, endText, endChars, expected] of [
+    ['paste-table-to-outside-mid-paragraph-separates-suffix', boundaryTable, 'after', 3, '| aa | bb |\n| - | - |\n| ccX |  |\n\ner\n'],
+    ['paste-table-to-outside-paragraph-end-preserves-boundary', boundaryTable, 'after', 5, '| aa | bb |\n| - | - |\n| ccX |  |\n\n'],
+    ['paste-table-to-outside-following-block-separates-suffix', `${boundaryTable}\nlater\n`, 'later', 3, '| aa | bb |\n| - | - |\n| ccX |  |\n\ner\n'],
+  ]) {
+    await resetToEmpty()
+    await page.evaluate((text) => navigator.clipboard.writeText(text), initial)
+    await page.keyboard.press(`${modKey}+V`)
+    await page.waitForTimeout(450)
+    await selectAfterTextThroughText('cc', endText, endChars)
+    await page.evaluate(() => navigator.clipboard.writeText('X'))
+    await page.keyboard.press(`${modKey}+V`)
+    await page.waitForTimeout(400)
+    results.push({ id, tables: await count('.token-spike-table'), ...(await snapshot()) })
+  }
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('| aa | bb |\n| - | - |\n| cc | dd |'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  await selectWholeDocumentContent()
+  await page.evaluate(() => navigator.clipboard.writeText('# Paste\n\n- one'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-table-only-whole-document-selection-replaces-document', headings: await count('h1'), listItems: await count('.token-spike-list-item'), ...(await snapshot()) })
+
+  await resetToEmpty()
+  await page.evaluate(() => navigator.clipboard.writeText('| aa | bb |\n| - | - |\n| cc | dd |\n\nafter'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(450)
+  await selectWholeDocumentContent()
+  await page.evaluate(() => navigator.clipboard.writeText('# Paste\n\n- one'))
+  await page.keyboard.press(`${modKey}+V`)
+  await page.waitForTimeout(400)
+  results.push({ id: 'paste-table-leading-whole-document-selection-replaces-document', headings: await count('h1'), listItems: await count('.token-spike-list-item'), ...(await snapshot()) })
+
+  await resetToEmpty()
   await page.keyboard.type('**incomplete', { delay: 60 })
   await page.waitForTimeout(300)
   results.push({ id: 'type-incomplete-strong-remains-literal', ...(await snapshot()) })
+
+  const assertSnapshot = (id, expected) => {
+    const actual = results.find((result) => result.id === id)
+    if (!actual) throw new Error(`missing snapshot assertion target: ${id}`)
+    const mismatches = Object.entries(expected)
+      .filter(([key, value]) => JSON.stringify(actual[key]) !== JSON.stringify(value))
+      .map(([key, value]) => `${key}: expected ${JSON.stringify(value)}, got ${JSON.stringify(actual[key])}`)
+    if (mismatches.length) throw new Error(`${id} assertion failed — ${mismatches.join('; ')}`)
+  }
+
+  assertSnapshot('paste-mixed-inline-markdown', {
+    serialized: 'pre **bold** [x](u) post',
+    strong: 1,
+    links: 1,
+  })
+  assertSnapshot('undo-paste-once-after-history-gap', {
+    serialized: '',
+    strong: 0,
+    links: 0,
+  })
+  assertSnapshot('paste-multi-paragraph-inline-markdown', {
+    serialized: 'aa **bb**\n\nsecond [x](u)',
+    strong: 1,
+    links: 1,
+  })
+  assertSnapshot('paste-structural-blocks', {
+    serialized: '# Title **bold**\n\n> quote [x](u)\n\n- item `code`',
+    headings: 1,
+    quotes: 1,
+    listItems: 1,
+    links: 1,
+  })
+  assertSnapshot('paste-display-math-block', {
+    serialized: 'before\n\n$$\n\\int_0^1 x\\,dx\n$$\n\nafter',
+    mathBlocks: 1,
+  })
+  assertSnapshot('paste-fenced-code-block-lines', {
+    serialized: '```ts\nconst x = "**not strong**"\n// [not link](u)\n```\n\nafter',
+    codeFences: 2,
+    codeLines: 2,
+    links: 0,
+  })
+  assertSnapshot('paste-reference-link-and-definition', {
+    serialized: 'see [label][Docs Guide] now\n\n[docs guide]: https://example.com/docs',
+    links: 1,
+    definitions: 1,
+  })
+  assertSnapshot('paste-replaces-inline-selection-with-markdown', {
+    serialized: '# Paste\n\npara **bold**\n\n- one\n- two def ghi',
+    headings: 1,
+    listItems: 2,
+    strong: 1,
+  })
+  assertSnapshot('paste-replaces-whole-document-selection', {
+    serialized: '# Paste\n\npara **bold**\n\n- one\n- two',
+    headings: 1,
+    listItems: 2,
+    strong: 1,
+  })
+  assertSnapshot('paste-math-shaped-lines-inside-fence-stay-literal', {
+    serialized: '```\n$$\nabcx\n$$\ny\n$$\n```',
+    mathBlocks: 0,
+  })
+  assertSnapshot('paste-math-shaped-lines-inside-html-stay-literal', {
+    serialized: '<pre>\n$$\nabcx\n$$\ny\n$$\n</pre>',
+    mathBlocks: 0,
+  })
+  assertSnapshot('indented-code-math-shaped-lines-stay-code', {
+    serialized: '    code\n    $$\n    abc\n    $$',
+    codeBlocks: 1,
+    mathBlocks: 0,
+  })
+  assertSnapshot('paste-math-shaped-lines-inside-indented-code-stay-literal', {
+    serialized: '    code\n    $$\n    abcx\n    $$\n    y\n    $$',
+    codeBlocks: 1,
+    mathBlocks: 0,
+  })
+  assertSnapshot('indented-code-blank-line-chunks-form-one-block', {
+    serialized: '    code\n\n    more',
+    codeBlocks: 1,
+    mathBlocks: 0,
+  })
+  assertSnapshot('paste-inside-indented-code-blank-continuation-stays-literal', {
+    serialized: '    code\n\n    morex\n    $$\n    y',
+    codeBlocks: 1,
+    mathBlocks: 0,
+  })
+  assertSnapshot('indented-code-whitespace-blank-chunks-form-one-block', {
+    serialized: '    code\n   \n    more',
+    codeBlocks: 1,
+    mathBlocks: 0,
+    blocks: 1,
+  })
+  assertSnapshot('paste-inside-indented-code-whitespace-blank-continuation-stays-literal', {
+    serialized: '    code\n   \n    morex\n    $$\n    y',
+    codeBlocks: 1,
+    mathBlocks: 0,
+  })
+  assertSnapshot('paragraph-whitespace-blank-separator-does-not-create-text-block', {
+    serialized: 'para\n   \nnext',
+    blocks: 2,
+  })
+  assertSnapshot('paste-leading-space-math-closer-is-protected', {
+    serialized: '$$\nabcx\n  \\$$\ny\n$$',
+    mathBlocks: 1,
+  })
+  assertSnapshot('paste-math-start-crossing-selection-preserves-closing-delimiter', {
+    serialized: '$$\nabc# Paste\n\npara **bold**\n\n- one\n- two\n$$\nafter',
+    mathBlocks: 1,
+  })
+  assertSnapshot('paste-trailing-space-math-closer-is-protected', {
+    serialized: '$$\nabcx\n\\$$  \ny\n$$',
+    mathBlocks: 1,
+  })
+  assertSnapshot('paste-table-escaped-pipe-stays-in-owning-cell', {
+    serialized: '| aa | bb | zz |\n| - | - | - |\n| cc a \\| b | y |  |',
+    tables: 1,
+  })
+  assertSnapshot('paste-fence-start-crossing-selection-preserves-closing-fence', {
+    serialized: '```js\nabc# Paste\n\npara **bold**\n\n- one\n- two\n```\nafter',
+    codeBlocks: 1,
+  })
+  assertSnapshot('paste-table-to-second-table-preserves-structure', {
+    serialized: '| aa | bb |\n| - | - |\n| ccX |  |\n\n|  |  |\n| - | - |\n| u | vv |',
+    tables: 2,
+  })
+  assertSnapshot('paste-outside-to-table-preserves-structure', {
+    serialized: 'beforeX\n\n|  |  |\n| - | - |\n|  | d |\n| ee | ff |\n\nafter',
+    tables: 1,
+  })
+  assertSnapshot('paste-table-selection-preserves-unrelated-row-whitespace', {
+    serialized: '| aa   | bb   |\n| :--- | ---: |\n| ccX | d |\n| ee   | ff   |',
+    tables: 1,
+  })
+  assertSnapshot('paste-table-to-outside-mid-paragraph-separates-suffix', { serialized: '| aa | bb |\n| - | - |\n| ccX |  |\n\ner', tables: 1 })
+  assertSnapshot('paste-table-to-outside-paragraph-end-preserves-boundary', { serialized: '| aa | bb |\n| - | - |\n| ccX |  |', tables: 1 })
+  assertSnapshot('paste-table-to-outside-following-block-separates-suffix', { serialized: '| aa | bb |\n| - | - |\n| ccX |  |\n\ner', tables: 1 })
+  assertSnapshot('paste-table-only-whole-document-selection-replaces-document', {
+    serialized: '# Paste\n\n- one',
+    tables: 0,
+    headings: 1,
+    listItems: 1,
+  })
+  assertSnapshot('paste-table-leading-whole-document-selection-replaces-document', {
+    serialized: '# Paste\n\n- one',
+    tables: 0,
+    headings: 1,
+    listItems: 1,
+  })
+  console.log(`token transaction matrix: ${results.length} snapshots, 21 paste assertions pass`)
 
   writeFileSync('../evidence/token-transaction-matrix.json', JSON.stringify(results, null, 2))
   console.log(JSON.stringify(results, null, 2))

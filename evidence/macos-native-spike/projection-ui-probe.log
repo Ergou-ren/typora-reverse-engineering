@@ -1,0 +1,104 @@
+initial-visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text"
+initial-accessibility="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text"
+initial-copy="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text"
+expanded-visual="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text"
+expanded-accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text"
+expanded-copy="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text"
+ascii-insert-visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 textX"
+ascii-insert-canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 textX"
+ascii-delete-visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text"
+ascii-delete-canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text"
+marked-visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 textzhong"
+committed-visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text中"
+committed-canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text中"
+status="canonical UTF-8 bytes: 66, visual UTF-16 chars: 54, undo transactions: 3"
+event=visual-damage utf8:0 before-end:0 after-end:59
+event=applied-visual-damage mode:narrow canonical-caret:0 utf8:0-0->59 utf16:0-0->53
+event=applied-visual-damage mode:no-content-change canonical-caret:63
+event=applied-visual-damage mode:no-content-change canonical-caret:0
+event=visual-damage utf8:31 before-end:35 after-end:39
+event=applied-visual-damage mode:narrow canonical-caret:34 utf8:31-35->39 utf16:31-35->39
+event=visual-damage utf8:31 before-end:39 after-end:35
+event=applied-visual-damage mode:narrow canonical-caret:63 utf8:31-39->35 utf16:31-39->35
+event=visual-damage utf8:31 before-end:35 after-end:39
+event=applied-visual-damage mode:narrow canonical-caret:36 utf8:31-35->39 utf16:31-35->39
+event=visual-damage utf8:31 before-end:39 after-end:35
+event=applied-visual-damage mode:narrow canonical-caret:63 utf8:31-39->35 utf16:31-39->35
+event=surface-insert-text value="X" replacement=53,0 marked=53,0
+event=edit 63-63 replacement="X" inverse=63-64:""
+event=visual-damage utf8:59 before-end:59 after-end:60
+event=applied-visual-damage mode:narrow canonical-caret:64 utf8:59-59->60 utf16:53-53->54
+event=edit 63-64 replacement="" inverse=63-63:"X"
+event=visual-damage utf8:59 before-end:60 after-end:59
+event=applied-visual-damage mode:narrow canonical-caret:63 utf8:59-60->59 utf16:53-54->53
+event=surface-set-marked value="z" selected=53,0 replacement=53,0 marked=53,0
+event=begin-marked 63-63
+event=surface-set-marked value="zh" selected=54,0 replacement=53,1 marked=53,1
+event=surface-set-marked value="zhong" selected=55,0 replacement=53,2 marked=53,2
+event=surface-insert-text value="中" replacement=58,0 marked=53,5
+event=commit-marked 63-63 replacement="中" inverse=63-66:""
+event=visual-damage utf8:59 before-end:59 after-end:62
+event=applied-visual-damage mode:full-storage-diverged canonical-caret:66 utf16:0-59
+undo-visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text"
+undo-canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text"
+undo-event=undo-apply 63-66:""
+undo-event=visual-damage utf8:59 before-end:62 after-end:59
+undo-event=applied-visual-damage mode:narrow canonical-caret:63 utf8:59-62->59 utf16:53-54->53
+undo-status="canonical UTF-8 bytes: 63, visual UTF-16 chars: 53, undo transactions: 2"
+cancel-marked-visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 textcancel"
+cancel-visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text"
+cancel-canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text"
+post-cancel-input-visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 textZ"
+post-cancel-input-canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 textZ"
+post-cancel-transactions=3
+middle-commit-visual="# Title\n\nPaXagraph text.\nhello bold\n- item\n中文 😄 text"
+middle-commit-canonical="# Title\n\nPaXagraph text.\nhello **bold**\n- item\n中文 😄 text"
+strong-commit-visual="# Title\n\nPaXagraph text.\nhello **b中ld**\n- item\n中文 😄 text"
+strong-commit-canonical="# Title\n\nPaXagraph text.\nhello **b中ld**\n- item\n中文 😄 text"
+unicode-adjacent-commit-visual="# Title\n\nPaXagraph text.\nhello b中ld\n- item\n中文 😄好 text"
+unicode-adjacent-commit-canonical="# Title\n\nPaXagraph text.\nhello **b中ld**\n- item\n中文 😄好 text"
+backward-selection-direction=backward
+forward-selection-direction=forward
+final-visual="# Title\n\nPaXagraph text.\nhello b中ld\n- item\n中文 😄好 text"
+final-canonical="# Title\n\nPaXagraph text.\nhello **b中ld**\n- item\n中文 😄好 text"
+late-event=surface-set-marked value="cancel" selected=53,0 replacement=53,0 marked=53,0
+late-event=begin-marked 63-63
+late-event=surface-unmark marked=53,6
+late-event=cancel-marked 63-63
+late-event=applied-visual-damage mode:no-content-change canonical-caret:63
+late-event=surface-insert-text value="Z" replacement=53,0 marked=53,0
+late-event=edit 63-63 replacement="Z" inverse=63-64:""
+late-event=visual-damage utf8:59 before-end:59 after-end:60
+late-event=applied-visual-damage mode:narrow canonical-caret:64 utf8:59-59->60 utf16:53-53->54
+late-event=undo-apply 63-64:""
+late-event=visual-damage utf8:59 before-end:60 after-end:59
+late-event=applied-visual-damage mode:narrow canonical-caret:63 utf8:59-60->59 utf16:53-54->53
+late-event=applied-visual-damage mode:no-content-change canonical-caret:12
+late-event=surface-set-marked value="x" selected=11,1 replacement=11,1 marked=53,0
+late-event=begin-marked 11-12
+late-event=surface-insert-text value="X" replacement=11,1 marked=11,1
+late-event=commit-marked 11-12 replacement="X" inverse=11-12:"r"
+late-event=visual-damage utf8:11 before-end:12 after-end:12
+late-event=applied-visual-damage mode:full-storage-diverged canonical-caret:12 utf16:0-53
+late-event=visual-damage utf8:31 before-end:35 after-end:39
+late-event=applied-visual-damage mode:narrow canonical-caret:34 utf8:31-35->39 utf16:31-35->39
+late-event=applied-visual-damage mode:no-content-change canonical-caret:35
+late-event=surface-set-marked value="z" selected=34,1 replacement=34,1 marked=57,0
+late-event=begin-marked 34-35
+late-event=surface-insert-text value="中" replacement=34,1 marked=34,1
+late-event=commit-marked 34-35 replacement="中" inverse=34-37:"o"
+late-event=visual-damage utf8:34 before-end:35 after-end:37
+late-event=applied-visual-damage mode:full-storage-diverged canonical-caret:37 utf16:0-57
+late-event=visual-damage utf8:31 before-end:41 after-end:37
+late-event=applied-visual-damage mode:narrow canonical-caret:60 utf8:31-41->37 utf16:31-39->35
+late-event=surface-set-marked value="h" selected=48,0 replacement=48,0 marked=53,0
+late-event=begin-marked 60-60
+late-event=surface-insert-text value="好" replacement=48,0 marked=48,1
+late-event=commit-marked 60-60 replacement="好" inverse=60-63:""
+late-event=visual-damage utf8:56 before-end:56 after-end:59
+late-event=applied-visual-damage mode:full-storage-diverged canonical-caret:63 utf16:0-55
+late-event=applied-visual-damage mode:no-content-change canonical-caret:20
+late-event=applied-visual-damage mode:no-content-change canonical-caret:18
+late-event=applied-visual-damage mode:no-content-change canonical-caret:18
+late-event=applied-visual-damage mode:no-content-change canonical-caret:20
+ui-probe=DONE

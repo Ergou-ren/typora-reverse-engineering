@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { createServer } from 'vite'
 import { chromium } from 'playwright-core'
+import { gotoHarnessPage } from './browser-harness-utils.mjs'
 
 const modKey = process.platform === 'darwin' ? 'Meta' : 'Control'
 const server = await createServer({ server: { host: '127.0.0.1', strictPort: false } })
@@ -70,13 +71,42 @@ async function collapseCaretAtPosition(position) {
   }, position)
 }
 
-async function selectWholeDocumentContent() {
-  await page.evaluate(() => {
+async function selectFromAfterTextToDocumentEnd(text) {
+  await page.evaluate((targetText) => {
     const view = window.__markdownHybridView
+    let start = null
+    view.state.doc.descendants((node, pos) => {
+      if (start === null && node.isText && node.text?.includes(targetText)) start = pos + node.text.indexOf(targetText) + targetText.length
+      return true
+    })
+    if (start === null) throw new Error(`selection start text not found: ${targetText}`)
     const Selection = view.state.selection.constructor
-    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, 1, view.state.doc.content.size - 1)))
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, view.state.doc.content.size - 1)))
     view.focus()
-  })
+  }, text)
+}
+
+async function selectFromAfterTextThroughText(startText, endText, endCharacters = endText.length) {
+  await page.evaluate(([startTarget, endTarget, endLength]) => {
+    const view = window.__markdownHybridView
+    let start = null
+    let end = null
+    view.state.doc.descendants((node, pos) => {
+      if (!node.isText) return true
+      if (start === null && node.text?.includes(startTarget)) start = pos + node.text.indexOf(startTarget) + startTarget.length
+      if (end === null && node.text?.includes(endTarget)) end = pos + node.text.indexOf(endTarget) + endLength
+      return true
+    })
+    if (start === null || end === null) throw new Error(`selection text not found: ${startTarget}/${endTarget}`)
+    const Selection = view.state.selection.constructor
+    view.dispatch(view.state.tr.setSelection(Selection.create(view.state.doc, start, end)))
+    view.focus()
+  }, [startText, endText, endCharacters])
+}
+
+async function selectWholeDocumentContent() {
+  await hybridEditor().click()
+  await page.keyboard.press(`${modKey}+A`)
 }
 
 async function selectTextSpan(startText, endText) {
@@ -98,6 +128,8 @@ async function selectTextSpan(startText, endText) {
 }
 
 async function readSourceText() {
+  const composingSource = await page.evaluate(() => window.__markdownHybridView?.composing ? window.__markdownHybridView.getMarkdown() : null)
+  if (composingSource !== null) return composingSource
   await page.getByRole('button', { name: 'source' }).click()
   await page.waitForSelector('.source-editor .cm-editor', { timeout: 5_000 })
   const text = await page.evaluate(() =>
@@ -151,19 +183,23 @@ async function typeAndInspect(id, initial, typed, expected) {
   await record(id, expected, await hybridState())
 }
 
-async function composeText(preedit, committed = preedit) {
+async function composeText(preedit) {
   await cdp.send('Input.imeSetComposition', { text: preedit, selectionStart: preedit.length, selectionEnd: preedit.length })
-  await page.waitForTimeout(220)
+  await page.waitForFunction((text) => {
+    const view = window.__markdownHybridView
+    return Boolean(view?.composing && view.getMarkdown().includes(text))
+  }, preedit, { timeout: 5_000 })
 }
 
 async function commitComposition(committed) {
   await cdp.send('Input.insertText', { text: committed })
-  await page.waitForTimeout(450)
+  await page.waitForFunction(() => !window.__markdownHybridView?.composing, undefined, { timeout: 5_000 })
+  // compositionend schedules the canonical refresh in a zero timeout; yield once so commit assertions observe it.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)))
 }
 
 try {
-  await page.goto(url, { waitUntil: 'networkidle' })
-  await page.waitForSelector('.editor-column [data-testid=token-hybrid-editor] .ProseMirror', { timeout: 10_000 })
+  await gotoHarnessPage(page, url, '.editor-column [data-testid=token-hybrid-editor] .ProseMirror')
   await page.waitForTimeout(500)
 
   await typeAndInspect('heading-remains-literal-before-enter', '', '# text', (state) => state.source === '# text' && state.headings === 0)
@@ -375,7 +411,7 @@ try {
   await hybridEditor().locator('.token-spike-table-row').nth(1).locator('.token-spike-table-cell').nth(1).click()
   await page.keyboard.press('End')
   await pasteClipboard(largeMarkdownPaste)
-  await record('paste-markdown-containing-table-into-cell-keeps-first-line', (state) => state.source === '| a | b |\n| - | - |\n| c | d# Title |', await hybridState())
+  await record('paste-markdown-containing-table-into-cell-preserves-all-lines', (state) => state.source === '| a | b |\n| - | - |\n| c | d# Title<br/><br/>para **bold** [x](u)<br/><br/>- one<br/>- two<br/><br/>> quote<br/><br/>\\| a \\| b \\|<br/>\\| - \\| - \\|<br/>\\| c \\| d \\|<br/><br/>```js<br/>code<br/>``` |', await hybridState())
 
   const expectedFencePaste = '````js\nabc# Title\n\npara **bold** [x](u)\n\n- one\n- two\n\n> quote\n\n| a | b |\n| - | - |\n| c | d |\n\n```js\ncode\n```\n\n````\n'
   await loadFixture('paste-large-code.md', '```js\nabc\n```\n')
@@ -385,6 +421,321 @@ try {
   await page.keyboard.press('ArrowLeft')
   await pasteClipboard(largeMarkdownPaste)
   await record('paste-markdown-inside-code-stays-literal-and-expands-fence', (state) => state.source === expectedFencePaste && state.codeBlocks === 1, await hybridState())
+
+  await loadFixture('paste-quoted-fence-closer.md', '> ```js\n> abc\n> ```')
+  await setCaretAfterText('abc')
+  await pasteClipboard('x\n```\ny')
+  await record('paste-closing-fence-inside-quoted-code-expands-fence', (state) => state.source === '> ````js\n> abcx\n> ```\n> y\n> ````', await hybridState())
+
+  await loadFixture('paste-nested-list-fence-closer.md', '- item\n\n  ```js\n  abc\n  ```')
+  await setCaretAfterText('abc')
+  await pasteClipboard('x\n```\ny')
+  await record('paste-closing-fence-inside-nested-list-code-expands-fence', (state) => state.source === '- item\n\n  ````js\n  abcx\n  ```\n  y\n  ````', await hybridState())
+
+  await loadFixture('paste-math-closer.md', '$$\nabc\n$$')
+  await setCaretAfterText('abc')
+  await pasteClipboard('x\n$$\ny')
+  await record('paste-closing-delimiter-inside-math-is-escaped', (state) => state.source === '$$\nabcx\n\\$$\ny\n$$' && state.mathBlocks === 1, await hybridState())
+
+  await loadFixture('paste-yaml-dash-closer.md', '---\ntitle: value\n---\nbody')
+  await setCaretAfterText('value')
+  await pasteClipboard('x\n---\ny')
+  const yamlDashPasteState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    yamlBlocks: await hybridEditor().locator('.token-spike-yaml-block').count(),
+  }
+  await record('paste-dash-closer-inside-yaml-is-protected', (state) => state.source === '---\ntitle: valuex\n\u200b---\ny\n---\nbody' && state.yamlBlocks === 1, yamlDashPasteState)
+
+  await loadFixture('paste-yaml-dot-closer.md', '---\ntitle: value\n...\nbody')
+  await setCaretAfterText('value')
+  await pasteClipboard('x\n...\ny')
+  const yamlDotPasteState = {
+    source: await page.evaluate(() => window.__markdownHybridView?.getMarkdown()),
+    yamlBlocks: await hybridEditor().locator('.token-spike-yaml-block').count(),
+  }
+  await record('paste-dot-closer-inside-yaml-is-protected', (state) => state.source === '---\ntitle: valuex\n\u200b...\ny\n...\nbody' && state.yamlBlocks === 1, yamlDotPasteState)
+
+  const markdownTablePaste = '| x | y |\n| - | - |\n| u | v |'
+  const clickTableCell = async (row, column) => {
+    await hybridEditor().locator('.token-spike-table-row').nth(row).locator('.token-spike-table-cell').nth(column).click()
+    await page.keyboard.press('End')
+  }
+
+  await loadFixture('paste-table-grid-existing-cell.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await clickTableCell(1, 0)
+  await pasteClipboard(markdownTablePaste)
+  await record('paste-markdown-table-distributes-first-row-across-existing-cells', (state) => state.source === '| aa | bb |\n| - | - |\n| cc x | y |\n| ee | ff |', await hybridState())
+
+  await loadFixture('paste-table-grid-preserves-unaffected-whitespace.md', '| aa   | bb   |\n| :--- | ---: |\n| cc   | dd   |\n| ee   | ff   |')
+  await clickTableCell(1, 0)
+  await pasteClipboard(markdownTablePaste)
+  await record('paste-markdown-table-preserves-unaffected-table-whitespace', (state) => state.source === '| aa   | bb   |\n| :--- | ---: |\n| cc x | y |\n| ee   | ff   |', await hybridState())
+
+  await loadFixture('paste-table-grid-first-cell-selection.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await selectTextSpan('cc', 'cc')
+  await pasteClipboard(markdownTablePaste)
+  await record('paste-markdown-table-first-cell-selection-distributes-grid', (state) => state.source === '| aa | bb |\n| - | - |\n| x | y |\n| ee | ff |', await hybridState())
+
+  await loadFixture('paste-table-grid-second-row-selection.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await selectTextSpan('ee', 'ee')
+  await pasteClipboard(markdownTablePaste)
+  await record('paste-markdown-table-second-row-selection-distributes-without-row-expansion', (state) => state.source === '| aa | bb |\n| - | - |\n| cc | dd |\n| x | y |', await hybridState())
+
+  await loadFixture('paste-table-grid-wide-column-selection.md', '| aa | bb | zz |\n| - | - | - |\n| cc | dd | ee |\n| ff | gg | hh |')
+  await selectTextSpan('gg', 'gg')
+  await pasteClipboard(markdownTablePaste)
+  await record('paste-markdown-table-wide-column-selection-distributes-without-column-expansion', (state) => state.source === '| aa | bb | zz |\n| - | - | - |\n| cc | dd | ee |\n| ff | x | y |', await hybridState())
+
+  await loadFixture('paste-table-grid-empty-cell.md', '| aa | bb |\n| - | - |\n| cc |  |')
+  await clickTableCell(1, 1)
+  await pasteClipboard(markdownTablePaste)
+  await record('paste-markdown-table-empty-cell-receives-first-cell', (state) => state.source === '| aa | bb |\n| - | - |\n| cc | x |', await hybridState())
+
+  await loadFixture('paste-table-grid-row-overflow.md', '| aa | bb |\n| - | - |\n| cc | dd |')
+  await clickTableCell(1, 0)
+  await pasteClipboard(markdownTablePaste)
+  await record('paste-markdown-table-row-overflow-does-not-expand-rows', (state) => state.source === '| aa | bb |\n| - | - |\n| cc x | y |', await hybridState())
+
+  await loadFixture('paste-table-grid-column-overflow.md', '| aa | bb |\n| - | - |\n| cc | dd |')
+  await clickTableCell(1, 1)
+  await pasteClipboard(markdownTablePaste)
+  await record('paste-markdown-table-column-overflow-does-not-expand-columns', (state) => state.source === '| aa | bb |\n| - | - |\n| cc | dd x |', await hybridState())
+
+  await loadFixture('paste-table-grid-caret.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await clickTableCell(1, 0)
+  await pasteClipboard(markdownTablePaste)
+  await page.keyboard.type('X', { delay: 35 })
+  await page.waitForTimeout(250)
+  await record('paste-markdown-table-caret-lands-in-last-pasted-cell', (state) => state.source === '| aa | bb |\n| - | - |\n| cc x | yX |\n| ee | ff |', await hybridState())
+
+  await loadFixture('paste-table-grid-undo.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await clickTableCell(1, 0)
+  await pasteClipboard(markdownTablePaste)
+  await page.keyboard.press(`${modKey}+Z`)
+  await page.waitForTimeout(250)
+  await record('paste-markdown-table-is-one-undo-unit', (state) => state.source === '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |', await hybridState())
+
+  await loadFixture('paste-table-mismatched-separator.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await clickTableCell(1, 0)
+  await pasteClipboard('| x | y |\n| - |\n| u | v |')
+  await record('paste-table-mismatched-separator-distributes-first-row', (state) => state.source === '| aa | bb |\n| - | - |\n| cc x | y |\n| ee | ff |', await hybridState())
+
+  await loadFixture('paste-table-equals-separator.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await clickTableCell(1, 0)
+  await pasteClipboard('| x | y |\n| == | == |\n| u | v |')
+  await record('paste-table-equals-separator-distributes-first-row', (state) => state.source === '| aa | bb |\n| - | - |\n| cc x | y |\n| ee | ff |', await hybridState())
+
+  await loadFixture('paste-table-inconsistent-columns.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await clickTableCell(1, 0)
+  await pasteClipboard('| x | y | z |\n| - | - |\n| u | v |')
+  await record('paste-table-inconsistent-columns-drops-overflow', (state) => state.source === '| aa | bb |\n| - | - |\n| cc x | y |\n| ee | ff |', await hybridState())
+
+  await loadFixture('paste-table-header-separator-only.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await clickTableCell(1, 0)
+  await pasteClipboard('| x | y |\n| - | - |')
+  await record('paste-table-header-separator-only-distributes-header', (state) => state.source === '| aa | bb |\n| - | - |\n| cc x | y |\n| ee | ff |', await hybridState())
+
+  await loadFixture('paste-table-like-without-leading-pipes.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await clickTableCell(1, 0)
+  await pasteClipboard('x | y\n- | -\nu | v')
+  await record('paste-table-like-without-leading-pipes-preserves-lines-literally', (state) => state.source === '| aa | bb |\n| - | - |\n| ccx \\| y<br/>- \\| -<br/>u \\| v | dd |\n| ee | ff |', await hybridState())
+
+  await loadFixture('paste-table-then-paragraph.md', '| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |')
+  await clickTableCell(1, 0)
+  await pasteClipboard('| x | y |\n| - | - |\n| u | v |\n\nafter para')
+  await record('paste-table-then-paragraph-does-not-truncate-markdown', (state) => state.source === '| aa | bb |\n| - | - |\n| cc\\| x \\| y \\|<br/>\\| - \\| - \\|<br/>\\| u \\| v \\|<br/><br/>after para | dd |\n| ee | ff |', await hybridState())
+
+  await loadFixture('paste-math-shaped-inside-fence.md', '```\n$$\nabc\n$$\n```')
+  await setCaretAfterText('abc')
+  await pasteClipboard('x\n$$\ny')
+  await record('paste-math-shaped-lines-inside-fence-stay-literal', (state) => state.source === '```\n$$\nabcx\n$$\ny\n$$\n```' && state.mathBlocks === 0, await hybridState())
+
+  await loadFixture('paste-math-shaped-inside-html.md', '<pre>\n$$\nabc\n$$\n</pre>')
+  await setCaretAfterText('abc')
+  await pasteClipboard('x\n$$\ny')
+  await record('paste-math-shaped-lines-inside-html-stay-literal', (state) => state.source === '<pre>\n$$\nabcx\n$$\ny\n$$\n</pre>' && state.mathBlocks === 0, await hybridState())
+
+  await loadFixture('indented-code-math-shaped.md', '    code\n    $$\n    abc\n    $$')
+  await record('indented-code-math-shaped-lines-stay-code', (state) => state.source === '    code\n    $$\n    abc\n    $$' && state.codeBlocks === 1 && state.mathBlocks === 0, await hybridState())
+  await setCaretAfterText('abc')
+  await pasteClipboard('x\n$$\ny')
+  await record('paste-math-shaped-lines-inside-indented-code-stay-literal', (state) => state.source === '    code\n    $$\n    abcx\n    $$\n    y\n    $$' && state.codeBlocks === 1 && state.mathBlocks === 0, await hybridState())
+
+  const indentedBlankInitial = '    code\n\n    more'
+  await loadFixture('indented-code-blank-line-grouping.md', indentedBlankInitial)
+  await record('indented-code-blank-line-chunks-form-one-block', (state) => state.source === indentedBlankInitial && state.codeBlocks === 1 && state.mathBlocks === 0, await hybridState())
+  await setCaretAfterText('more')
+  await pasteClipboard('x\n$$\ny')
+  await record('paste-inside-indented-code-blank-continuation-stays-literal', (state) => state.source === '    code\n\n    morex\n    $$\n    y' && state.codeBlocks === 1 && state.mathBlocks === 0, await hybridState())
+  await loadFixture('indented-code-blank-line-grouping-undo.md', indentedBlankInitial)
+  await setCaretAfterText('more')
+  await pasteClipboard('x\n$$\ny')
+  await page.keyboard.press(`${modKey}+Z`)
+  await page.waitForTimeout(250)
+  await record('paste-inside-indented-code-blank-continuation-is-one-undo-unit', (state) => state.source === indentedBlankInitial && state.codeBlocks === 1, await hybridState())
+
+  const indentedWhitespaceInitial = '    code\n   \n    more'
+  await loadFixture('indented-code-whitespace-blank-grouping.md', indentedWhitespaceInitial)
+  await record('indented-code-whitespace-blank-chunks-form-one-block', (state) => state.source === indentedWhitespaceInitial && state.codeBlocks === 1 && state.mathBlocks === 0 && state.blocks === 1, await hybridState({ blocks: await page.evaluate(() => window.__markdownHybridView?.state.doc.childCount) }))
+  await setCaretAfterText('more')
+  await pasteClipboard('x\n$$\ny')
+  await record('paste-inside-indented-code-whitespace-blank-continuation-stays-literal', (state) => state.source === '    code\n   \n    morex\n    $$\n    y' && state.codeBlocks === 1 && state.mathBlocks === 0, await hybridState())
+  await loadFixture('indented-code-whitespace-blank-grouping-undo.md', indentedWhitespaceInitial)
+  await setCaretAfterText('more')
+  await pasteClipboard('x\n$$\ny')
+  await page.keyboard.press(`${modKey}+Z`)
+  await page.waitForTimeout(250)
+  await record('paste-inside-indented-code-whitespace-blank-continuation-is-one-undo-unit', (state) => state.source === indentedWhitespaceInitial && state.codeBlocks === 1, await hybridState())
+
+  const indentedTabWhitespaceInitial = '    code\n\t\n    more'
+  await loadFixture('indented-code-tab-whitespace-blank-grouping.md', indentedTabWhitespaceInitial)
+  await record('indented-code-tab-whitespace-blank-chunks-form-one-block', (state) => state.source === indentedTabWhitespaceInitial && state.codeBlocks === 1 && state.blocks === 1, await hybridState({ blocks: await page.evaluate(() => window.__markdownHybridView?.state.doc.childCount) }))
+
+  const whitespaceParagraphInitial = 'para\n   \nnext'
+  await loadFixture('paragraph-whitespace-blank-separator.md', whitespaceParagraphInitial)
+  await record('paragraph-whitespace-blank-separator-does-not-create-text-block', (state) => state.source === whitespaceParagraphInitial && state.blocks === 2, await hybridState({ blocks: await page.evaluate(() => window.__markdownHybridView?.state.doc.childCount) }))
+
+  await loadFixture('paste-leading-space-math-closer.md', '$$\nabc\n$$')
+  await setCaretAfterText('abc')
+  await pasteClipboard('x\n  $$\ny')
+  await record('paste-leading-space-math-closer-is-protected', (state) => state.source === '$$\nabcx\n  \\$$\ny\n$$' && state.mathBlocks === 1, await hybridState())
+
+  await loadFixture('paste-trailing-space-math-closer.md', '$$\nabc\n$$')
+  await setCaretAfterText('abc')
+  await pasteClipboard('x\n$$  \ny')
+  await record('paste-trailing-space-math-closer-is-protected', (state) => state.source === '$$\nabcx\n\\$$  \ny\n$$' && state.mathBlocks === 1, await hybridState())
+
+  await loadFixture('paste-table-escaped-pipe.md', '| aa | bb | zz |\n| - | - | - |\n| cc | dd | ee |')
+  await clickTableCell(1, 0)
+  await pasteClipboard('| a \\| b | y |\n| - | - |\n| u | v |')
+  await record('paste-table-escaped-pipe-stays-in-first-pasted-cell', (state) => state.source === '| aa | bb | zz |\n| - | - | - |\n| cc a \\| b | y |  |', await hybridState())
+
+  const complexSelectionPaste = '# Paste\n\npara **bold**\n\n- one\n- two'
+  const pastedComplexCaret = '# Paste\n\npara **bold**\n\n- one\n- twoZ'
+  const recordComplexSelectionPaste = async (id, initial, setupSelection, expectedCaret) => {
+    await loadFixture(`paste-${id}-caret.md`, initial)
+    await setupSelection()
+    await pasteClipboard(complexSelectionPaste)
+    await page.keyboard.type('Z', { delay: 35 })
+    await page.waitForTimeout(250)
+    await record(`paste-${id}-caret`, (state) => state.source === expectedCaret, await hybridState())
+    await loadFixture(`paste-${id}-undo.md`, initial)
+    await page.waitForTimeout(100)
+    await setupSelection()
+    await pasteClipboard(complexSelectionPaste)
+    await page.keyboard.press(`${modKey}+Z`)
+    await page.waitForTimeout(250)
+    await record(`paste-${id}-single-undo`, (state) => state.source === initial, await hybridState())
+  }
+
+  await recordComplexSelectionPaste(
+    'inline-selection',
+    'abc def ghi',
+    async () => selectTextSpan('abc', 'abc'),
+    `${pastedComplexCaret} def ghi`,
+  )
+  await recordComplexSelectionPaste(
+    'cross-paragraph-selection',
+    'abc\n\ndef\n\nghi\n',
+    async () => selectFromAfterTextToDocumentEnd('abc'),
+    `abc${pastedComplexCaret}\n`,
+  )
+  await recordComplexSelectionPaste(
+    'cross-raw-block-selection',
+    '- item\n\n> quote\n\n```js\ncode\n```\n\n$$\nx\n$$\nafter\n',
+    async () => selectFromAfterTextToDocumentEnd('item'),
+    '- item\n\n- # Paste\n\n  para **bold**\n\n  - one\n  - twoZ\n',
+  )
+  await recordComplexSelectionPaste(
+    'cross-yaml-boundary-selection',
+    '---\ntitle: b\n---\n\n- item\n\n```js\ncode\n```\nafter\n',
+    async () => selectFromAfterTextToDocumentEnd('b'),
+    `---\ntitle: b${pastedComplexCaret}\n---\n`,
+  )
+  await recordComplexSelectionPaste(
+    'fence-start-crossing-selection',
+    '```js\nabc\n```\nafter\n',
+    async () => selectFromAfterTextToDocumentEnd('abc'),
+    '```js\nabc# Paste\n\npara **bold**\n\n- one\n- twoZ\n```\nafter\n',
+  )
+  await recordComplexSelectionPaste(
+    'math-start-crossing-selection',
+    '$$\nabc\n$$\nafter\n',
+    async () => selectFromAfterTextToDocumentEnd('abc'),
+    '$$\nabc# Paste\n\npara **bold**\n\n- one\n- twoZ\n$$\nafter\n',
+  )
+  const selectionTable = 'before\n\n| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n\nafter\n'
+  await recordComplexSelectionPaste(
+    'table-cell-selection',
+    selectionTable,
+    async () => selectTextSpan('cc', 'cc'),
+    'before\n\n| aa | bb |\n| - | - |\n| # Paste<br/><br/>para **bold**<br/><br/>- one<br/>- twoZ | dd |\n| ee | ff |\n\nafter\n',
+  )
+  await recordComplexSelectionPaste(
+    'cross-table-cell-selection',
+    selectionTable,
+    async () => selectFromAfterTextThroughText('cc', 'dd', 1),
+    'before\n\n| aa | bb |\n| - | - |\n| cc# Paste<br/><br/>para **bold**<br/><br/>- one<br/>- twoZ | d |\n| ee | ff |\n\nafter\n',
+  )
+  await recordComplexSelectionPaste(
+    'cross-table-boundary-selection',
+    selectionTable,
+    async () => selectFromAfterTextToDocumentEnd('cc'),
+    'before\n\n| aa | bb |\n| - | - |\n| cc# Paste<br/><br/>para **bold**<br/><br/>- one<br/>- twoZ |  |\n|  |  |\n',
+  )
+  const pastedComplexTableCellCaret = `${complexSelectionPaste.replace(/\n/g, '<br/>')}Z`
+  const twoTableSelection = '| aa | bb |\n| - | - |\n| cc | dd |\n\n| xx | yy |\n| - | - |\n| uu | vv |\n'
+  const expectedTwoTableSelectionPaste = `| aa | bb |\n| - | - |\n| cc${pastedComplexTableCellCaret} |  |\n\n|  |  |\n| - | - |\n| u | vv |\n`
+  await recordComplexSelectionPaste(
+    'table-to-second-table-selection',
+    twoTableSelection,
+    async () => selectFromAfterTextThroughText('cc', 'uu', 1),
+    expectedTwoTableSelectionPaste,
+  )
+  await recordComplexSelectionPaste(
+    'outside-to-table-selection',
+    'before\n\n| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n\nafter\n',
+    async () => selectFromAfterTextThroughText('before', 'dd', 1),
+    `before# Paste\n\npara **bold**\n\n- one\n- twoZ\n\n|  |  |\n| - | - |\n|  | d |\n| ee | ff |\n\nafter\n`,
+  )
+  await recordComplexSelectionPaste(
+    'table-across-paragraph-selection',
+    '| aa | bb |\n| - | - |\n| cc | dd |\n\nmiddle\n\n| xx | yy |\n| - | - |\n| uu | vv |\n',
+    async () => selectFromAfterTextThroughText('cc', 'uu', 1),
+    expectedTwoTableSelectionPaste,
+  )
+  await recordComplexSelectionPaste(
+    'table-selection-preserves-unrelated-row-whitespace',
+    '| aa   | bb   |\n| :--- | ---: |\n| cc   | dd   |\n| ee   | ff   |',
+    async () => selectFromAfterTextThroughText('cc', 'dd', 1),
+    `| aa   | bb   |\n| :--- | ---: |\n| cc${pastedComplexTableCellCaret} | d |\n| ee   | ff   |`,
+  )
+  const boundaryTable = '| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n'
+  const boundaryPrefix = `| aa | bb |\n| - | - |\n| cc${pastedComplexTableCellCaret} |  |`
+  await recordComplexSelectionPaste('table-to-outside-mid-paragraph-selection', boundaryTable, async () => selectFromAfterTextThroughText('cc', 'after', 3), `${boundaryPrefix}\n\ner\n`)
+  await recordComplexSelectionPaste('table-to-outside-paragraph-end-selection', boundaryTable, async () => selectFromAfterTextThroughText('cc', 'after'), `${boundaryPrefix}\n\n`)
+  await recordComplexSelectionPaste('table-to-outside-following-block-selection', `${boundaryTable}\nlater\n`, async () => selectFromAfterTextThroughText('cc', 'later', 3), `${boundaryPrefix}\n\ner\n`)
+  await recordComplexSelectionPaste('cross-table-endpoint-header-selection', twoTableSelection, async () => selectFromAfterTextThroughText('cc', 'xx', 1), `| aa | bb |\n| - | - |\n| cc${pastedComplexTableCellCaret} |  |\n\n| x | yy |\n| - | - |\n| uu | vv |\n`)
+  await recordComplexSelectionPaste('cross-table-endpoint-cell-end-selection', twoTableSelection, async () => selectFromAfterTextThroughText('cc', 'uu'), `| aa | bb |\n| - | - |\n| cc${pastedComplexTableCellCaret} |  |\n\n|  |  |\n| - | - |\n|  | vv |\n`)
+
+  await recordComplexSelectionPaste(
+    'table-only-whole-document-selection',
+    '| aa | bb |\n| - | - |\n| cc | dd |\n',
+    selectWholeDocumentContent,
+    `${pastedComplexCaret}\n`,
+  )
+  await recordComplexSelectionPaste(
+    'table-leading-whole-document-selection',
+    '| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n',
+    selectWholeDocumentContent,
+    `${pastedComplexCaret}\n`,
+  )
+  await recordComplexSelectionPaste(
+    'whole-document-selection',
+    'abc\n\ndef\n\nghi\n',
+    selectWholeDocumentContent,
+    `${pastedComplexCaret}\n`,
+  )
 
   await loadFixture('paste-large-caret.md', 'abc')
   await clickHybridEnd()
@@ -2327,7 +2678,7 @@ try {
 
   await loadFixture('ime-plain-commit.md', 'abc')
   await clickHybridEnd()
-  await composeText('nihao', '你好')
+  await composeText('nihao')
   await commitComposition('你好')
   const committedChineseState = await hybridState()
   await record('ime-plain-commit-preserves-source-and-caret-order', (state) => state.source === 'abc你好', committedChineseState)

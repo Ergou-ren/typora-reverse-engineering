@@ -1,0 +1,140 @@
+{
+  "metadata": {
+    "probe": "phase6-raw-container-ownership-evidence",
+    "typoraVersion": "1.14.18 (build 7793)",
+    "platform": "macOS arm64",
+    "notes": [
+      "Accessibility static-text geometry is used instead of keyboard find because rendered math and raw HTML text are not reliably focused by keyboard search.",
+      "Typeset MathJax decomposes math text into glyph-level accessibility nodes; the caret probe can focus the math content, but cross-boundary selection serialization exposes MathJax internals and is not reliable enough to establish Typora containment semantics."
+    ]
+  },
+  "math-caret-accessibility-focus": {
+    "initial": "$$\nabc\n$$\nafter\n",
+    "clipboard": "Q",
+    "caret": {
+      "method": "accessibility-click-after-math-text",
+      "point": [
+        825,
+        349.5
+      ],
+      "abcNode": {
+        "value": "c",
+        "pos": [
+          817,
+          341
+        ],
+        "size": [
+          8,
+          17
+        ]
+      }
+    },
+    "source": "$$\nabcQ\n$$\nafter\n"
+  },
+  "math-start-accessibility-caret": {
+    "initial": "$$\nabc\n$$\nafter\n",
+    "clipboard": "X",
+    "mode": "caret",
+    "selection": {
+      "method": "accessibility-click-after-math-text-then-shift-click-after-following-paragraph",
+      "startPoint": [
+        825,
+        349.5
+      ],
+      "endPoint": [
+        546,
+        395.5
+      ],
+      "abcNode": {
+        "value": "c",
+        "pos": [
+          817,
+          341
+        ],
+        "size": [
+          8,
+          17
+        ]
+      },
+      "afterNode": {
+        "value": "after",
+        "pos": [
+          510,
+          384
+        ],
+        "size": [
+          36,
+          23
+        ]
+      }
+    },
+    "source": "$$\nZMath\n\t\t\t\t\n\t\t\t\t\t\n\t\t\t\t\n\t\t\t\t\n\t\t\t\t\t\t\n\t\t\t\t\n\t\t\t\n\t\t\n\t\t\t\n\t\t\t\t$$\n\t\t\t\t\t\n\t\t\t\t\n\t\t\t\t\n\t\t\t\t abc\n\t\t\t\t$$\n\t\t\t\t\t\n\t\t\t\t\n\t\t\t\t\n\t\t\t\t\tX\n$$\nafter\n"
+  },
+  "math-start-accessibility-undo": {
+    "initial": "$$\nabc\n$$\nafter\n",
+    "clipboard": "X",
+    "mode": "undo",
+    "selection": {
+      "method": "accessibility-click-after-math-text-then-shift-click-after-following-paragraph",
+      "startPoint": [
+        825,
+        349.5
+      ],
+      "endPoint": [
+        546,
+        395.5
+      ],
+      "abcNode": {
+        "value": "c",
+        "pos": [
+          817,
+          341
+        ],
+        "size": [
+          8,
+          17
+        ]
+      },
+      "afterNode": {
+        "value": "after",
+        "pos": [
+          510,
+          384
+        ],
+        "size": [
+          36,
+          23
+        ]
+      }
+    },
+    "source": "$$\nabc\n$$\nafter\n"
+  },
+  "html-math-shaped-accessibility-caret": {
+    "initial": "<pre>\n$$\nabc\n$$\n</pre>\n",
+    "clipboard": "x\n$$\ny",
+    "caret": {
+      "method": "accessibility-click-interior-of-pre-static-text",
+      "point": [
+        530,
+        369.0
+      ],
+      "node": {
+        "value": "$$\nabc\n$$\n",
+        "pos": [
+          510,
+          335
+        ],
+        "size": [
+          29,
+          68
+        ]
+      }
+    },
+    "source": "<pre>\n$$\nabc\n$$x\n$$\ny\n</pre>\n"
+  },
+  "interpretation": {
+    "math-start-containment": "clone-invariant-unresolved-typora-probe",
+    "math-caret-focus": "typora-backed-accessibility-caret-probe",
+    "html-raw-block-literal-paste": "typora-backed-for-literal-ownership; exact-caret-placement-unresolved"
+  }
+}

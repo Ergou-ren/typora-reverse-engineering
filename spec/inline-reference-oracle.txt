@@ -1,0 +1,265 @@
+## strong_basic
+  paragraph
+    strong
+      text:"bold"
+## nested_delimiters
+  paragraph
+    strong
+      text:"strong "
+      emphasis
+        text:"em"
+      text:" strong"
+    text:" and "
+    emphasis
+      text:"em "
+      strong
+        text:"strong"
+      text:" em"
+## delimiter_run_edges
+  paragraph
+    text:"snake_case_word and **unclosed and "
+    strong
+      text:"both"
+## inline_code_precedence
+  paragraph
+    inlineCode:"[label](dest)"
+    text:" and "
+    inlineCode:"**literal**"
+## inline_link
+  paragraph
+    link:url="dest"
+      text:"label"
+    text:" and "
+    link:url="a b"
+      text:"angle"
+## nested_link_label
+  paragraph
+    link:url="dest"
+      text:"a "
+      strong
+        text:"b"
+      text:" "
+      inlineCode:"c"
+## image_inline
+  paragraph
+    image:url="img.png"
+## reference_full
+  paragraph
+    linkReference:id="ref":ref=full
+      text:"label"
+  definition:url="https://example.com":id="ref"
+## reference_collapsed
+  paragraph
+    linkReference:id="label":ref=collapsed
+      text:"label"
+  definition:url="https://example.com":id="label"
+## reference_shortcut
+  paragraph
+    linkReference:id="label":ref=shortcut
+      text:"label"
+  definition:url="https://example.com":id="label"
+## reference_missing
+  paragraph
+    text:"[label][missing]"
+## reference_inside_code
+  paragraph
+    inlineCode:"[label][ref]"
+  definition:url="https://example.com":id="ref"
+## reference_nested_label
+  paragraph
+    linkReference:id="ref":ref=full
+      text:"a "
+      strong
+        text:"b"
+  definition:url="https://example.com":id="ref"
+## unicode_cjk_strong
+  paragraph
+    text:"中文"
+    strong
+      text:"粗体"
+    text:"中文"
+## unicode_cjk_underscore
+  paragraph
+    text:"中文_强调_中文"
+## unicode_cjk_star
+  paragraph
+    text:"中文"
+    emphasis
+      text:"强调"
+    text:"中文"
+## unicode_fullwidth_punctuation
+  paragraph
+    text:"“"
+    strong
+      text:"粗体"
+    text:"” and “"
+    emphasis
+      text:"强调"
+    text:"”"
+## unicode_emoji_adjacent
+  paragraph
+    text:"😀"
+    strong
+      text:"bold"
+    text:"😀 and 😀_em_😀"
+## unicode_combining_mark
+  paragraph
+    text:"é"
+    strong
+      text:"bold"
+    text:"x and é_em_x"
+## unicode_nbsp_after_opener
+  paragraph
+    text:"** bold**"
+## unicode_em_space_after_opener
+  paragraph
+    text:"** bold**"
+## unicode_zwsp_after_opener
+  paragraph
+    strong
+      text:"​bold"
+## unicode_cjk_triple_rule_three
+  paragraph
+    text:"中文"
+    emphasis
+      strong
+        text:"粗体"
+    text:"中文"
+## unicode_symbol_discriminating_copyright
+  paragraph
+    text:"©"
+    strong
+      text:"!"
+    text:"©"
+## unicode_symbol_discriminating_dollar
+  paragraph
+    text:"$"
+    strong
+      text:"!"
+    text:"$"
+## unicode_symbol_discriminating_emoji
+  paragraph
+    text:"😀**!**😀"
+## unicode_nonsymbol_discriminating_letter
+  paragraph
+    text:"x**!**x"
+## cross_link_strong_wraps_link
+  paragraph
+    strong
+      link:url="dest"
+        text:"label"
+## cross_link_emphasis_wraps_inner_strong_label
+  paragraph
+    emphasis
+      link:url="dest"
+        text:"label "
+        strong
+          text:"bold"
+## cross_link_strong_inside_label
+  paragraph
+    link:url="dest"
+      text:"label "
+      strong
+        text:"bold"
+## cross_link_strong_wraps_text_and_link
+  paragraph
+    strong
+      text:"before "
+      link:url="dest"
+        text:"label"
+      text:" after"
+## cross_link_starts_outside_ends_inside_label
+  paragraph
+    text:"**before "
+    link:url="dest"
+      text:"label**"
+## cross_link_starts_inside_ends_after_link
+  paragraph
+    link:url="dest"
+      text:"**label"
+    text:" after**"
+## cross_link_unmatched_bracket
+  paragraph
+    strong
+      text:"[label](dest"
+## cross_link_unmatched_paren
+  paragraph
+    strong
+      text:"[label](dest after"
+## cross_link_code_precedence
+  paragraph
+    inlineCode:"**[label](dest)**"
+    text:" and "
+    strong
+      link:url="dest"
+        text:"label"
+## cross_link_unicode_adjacent
+  paragraph
+    text:"中文**"
+    link:url="dest"
+      text:"标签"
+    text:"**中文"
+## cross_link_destination_delimiters_opaque
+  paragraph
+    link:url="**x**"
+      text:"label"
+## softbreak_strong
+  paragraph
+    strong
+      text:"a\nb"
+## softbreak_link_label
+  paragraph
+    link:url="dest"
+      text:"a\nb"
+## softbreak_inline_code
+  paragraph
+    inlineCode:"a\nb"
+## softbreak_unicode_strong
+  paragraph
+    text:"中文"
+    strong
+      text:"粗\n体"
+    text:"中文"
+## hardbreak_strong
+  paragraph
+    strong
+      text:"a"
+      break
+      text:"b"
+## softbreak_blank_boundary
+  paragraph
+    text:"**a"
+  paragraph
+    text:"b**"
+## softbreak_multiple_lines
+  paragraph
+    strong
+      text:"a\nb\nc"
+## container_quote_cross
+  blockquote
+    paragraph
+      strong
+        text:"a\nb"
+## container_nested_quote_cross
+  blockquote
+    blockquote
+      paragraph
+        strong
+          text:"a\nb"
+## container_list_cross
+  list
+    listItem
+      paragraph
+        strong
+          text:"a\nb"
+## container_lazy_quote_cross
+  blockquote
+    paragraph
+      strong
+        text:"a\nb"
+## container_blank_boundary
+  blockquote
+    paragraph
+      text:"**a"
+    paragraph
+      text:"b**"

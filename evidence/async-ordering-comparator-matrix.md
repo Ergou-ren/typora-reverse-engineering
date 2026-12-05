@@ -1,0 +1,3 @@
+# Async ordering comparator fixture matrix (phase196)
+
+Fixture comparator only; no runtime inquiry execution or real AppKit async proof. Machine rows cover success, benign duplicates, noncritical display-focus absence/irregularity, recoverable out-of-order delivery, mixed visible state, unknown ordering, reentrant violation, wrong/ambiguous thread, and noncritical non-main display events. Comparator tolerates async irregularities only when mixed state is absent and `(seq,epoch,transitionState)` ordering is unambiguous. Pass does not prove real AppKit async behavior, AT receipt, observer closure, production readiness, or atomic behavior. Conditional GO remains suspended.

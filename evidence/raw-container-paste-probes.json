@@ -1,0 +1,27 @@
+{
+  "quoted-fence": {
+    "initial": "> ```js\n> abc\n> ```\n",
+    "clipboard": "x\n```\ny",
+    "source": "> ````js\n> abcx\n> ```\n> y\n> ````\n"
+  },
+  "nested-list-fence": {
+    "initial": "- item\n\n  ```js\n  abc\n  ```\n",
+    "clipboard": "x\n```\ny",
+    "source": "- item\n\n  ````js\n  abcx\n  ```\n  y\n  ````\n"
+  },
+  "math": {
+    "initial": "$$\nabc\n$$\n",
+    "clipboard": "x\n$$\ny",
+    "source": "$$\nabcx\n\\$$\ny\n$$\n"
+  },
+  "yaml-dash": {
+    "initial": "---\ntitle: value\n---\nbody\n",
+    "clipboard": "x\n---\ny",
+    "source": "---\ntitle: valuex\n​---\ny\n---\nbody\n"
+  },
+  "yaml-dot": {
+    "initial": "---\ntitle: value\n...\nbody\n",
+    "clipboard": "x\n...\ny",
+    "source": "---\ntitle: valuex\n...\ny\n...\nbody\n"
+  }
+}

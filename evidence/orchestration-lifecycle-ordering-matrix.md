@@ -1,0 +1,3 @@
+# Orchestration lifecycle ordering matrix (phase216)
+
+No positive inquiry was executed. Negative controls now run only after primary target artifact capture, capability consumption, teardown, and stale-invalidation checks. Each negative row uses isolated run identity/windows, so unrelated primary targets cannot inflate duplicate-target counts. Machine matrix passes ordering fixed, negative isolation, no duplicate contamination, teardown stale validation, missing-artifact hard-fail, valid-shape dry-run/no-execution, and negative-control regression. Valid approval shape remains `valueInquiries=0`. Conditional GO remains suspended.

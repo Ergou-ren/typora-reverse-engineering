@@ -1,0 +1,3 @@
+# Undo transaction schema v2 parity matrix (phase231)
+
+Schema v2 frozen in `docs/undo-transaction-schema-v2.md`. Machine matrix passes typing grouping/coalescing representation, structural non-coalescing, Rust inverse parity, selection restoration representation, inverse divergence hard-fail, authority violation hard-fail, unrepresentable restoration hard-fail, and teardown diagnostic invalidation. Schema remains structured diagnostic/contract only; surface NSUndoManager closures remain executable truth and Rust core remains inverse owner. Controlled parity implementation can proceed only as comparison/audit, not source-of-truth migration. productionCallSites=0.

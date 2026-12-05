@@ -1,0 +1,312 @@
+{
+  "metadata": {
+    "probe": "phase7-table-boundary-paste",
+    "typoraVersion": "1.14.18 (build 7793)",
+    "platform": "macOS arm64",
+    "clipboard": "X",
+    "notes": [
+      "Range selection uses accessibility static-text geometry: click the start boundary, then Shift-click the endpoint.",
+      "Boundary probes use accessibility static-text geometry; endpoints are recorded in the JSON. Typora pads rewritten skeleton cells, while the clone intentionally uses compact canonical rows."
+    ]
+  },
+  "table-to-outside-mid-paragraph-caret": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n",
+    "clipboard": "X",
+    "mode": "caret",
+    "selection": {
+      "method": "accessibility-static-text-click-then-shift-click",
+      "start": {
+        "text": "cc",
+        "fraction": 1.0,
+        "point": [
+          540,
+          392
+        ]
+      },
+      "end": {
+        "text": "after",
+        "fraction": 0.6,
+        "point": [
+          531,
+          443
+        ]
+      }
+    },
+    "source": "| aa | bb |\n| - | - |\n| ccXZ |      |\n\ner\n"
+  },
+  "table-to-outside-mid-paragraph-undo": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n",
+    "clipboard": "X",
+    "mode": "undo",
+    "selection": {
+      "method": "accessibility-static-text-click-then-shift-click",
+      "start": {
+        "text": "cc",
+        "fraction": 1.0,
+        "point": [
+          540,
+          392
+        ]
+      },
+      "end": {
+        "text": "after",
+        "fraction": 0.6,
+        "point": [
+          531,
+          443
+        ]
+      }
+    },
+    "source": "| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n"
+  },
+  "table-to-outside-paragraph-end-caret": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n",
+    "clipboard": "X",
+    "mode": "caret",
+    "selection": {
+      "method": "accessibility-static-text-click-then-shift-click",
+      "start": {
+        "text": "cc",
+        "fraction": 1.0,
+        "point": [
+          540,
+          392
+        ]
+      },
+      "end": {
+        "text": "after",
+        "fraction": 1.0,
+        "point": [
+          546,
+          443
+        ]
+      }
+    },
+    "source": "| aa | bb |\n| - | - |\n| ccXZ |      |\n\n"
+  },
+  "table-to-outside-paragraph-end-undo": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n",
+    "clipboard": "X",
+    "mode": "undo",
+    "selection": {
+      "method": "accessibility-static-text-click-then-shift-click",
+      "start": {
+        "text": "cc",
+        "fraction": 1.0,
+        "point": [
+          540,
+          392
+        ]
+      },
+      "end": {
+        "text": "after",
+        "fraction": 1.0,
+        "point": [
+          546,
+          443
+        ]
+      }
+    },
+    "source": "| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n"
+  },
+  "table-to-outside-following-block-caret": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n\nlater\n",
+    "clipboard": "X",
+    "mode": "caret",
+    "selection": {
+      "method": "accessibility-static-text-click-then-shift-click",
+      "start": {
+        "text": "cc",
+        "fraction": 1.0,
+        "point": [
+          540,
+          392
+        ]
+      },
+      "end": {
+        "text": "later",
+        "fraction": 0.5,
+        "point": [
+          527,
+          481
+        ]
+      }
+    },
+    "source": "| aa | bb |\n| - | - |\n| ccXZ |      |\n\ner\n"
+  },
+  "table-to-outside-following-block-undo": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n\nlater\n",
+    "clipboard": "X",
+    "mode": "undo",
+    "selection": {
+      "method": "accessibility-static-text-click-then-shift-click",
+      "start": {
+        "text": "cc",
+        "fraction": 1.0,
+        "point": [
+          540,
+          392
+        ]
+      },
+      "end": {
+        "text": "later",
+        "fraction": 0.5,
+        "point": [
+          527,
+          481
+        ]
+      }
+    },
+    "source": "| aa | bb |\n| - | - |\n| cc | dd |\n\nafter\n\nlater\n"
+  },
+  "cross-table-endpoint-header-caret": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n\n| xx | yy |\n| - | - |\n| uu | vv |\n",
+    "clipboard": "X",
+    "mode": "caret",
+    "selection": {
+      "method": "accessibility-static-text-click-then-shift-click",
+      "start": {
+        "text": "cc",
+        "fraction": 1.0,
+        "point": [
+          540,
+          392
+        ]
+      },
+      "end": {
+        "text": "xx",
+        "fraction": 0.5,
+        "point": [
+          533,
+          450
+        ]
+      }
+    },
+    "source": "| aa | bb |\n| - | - |\n| ccXZ |      |\n\n| x | yy |\n| - | - |\n| uu | vv |\n"
+  },
+  "cross-table-endpoint-header-undo": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n\n| xx | yy |\n| - | - |\n| uu | vv |\n",
+    "clipboard": "X",
+    "mode": "undo",
+    "selection": {
+      "method": "accessibility-static-text-click-then-shift-click",
+      "start": {
+        "text": "cc",
+        "fraction": 1.0,
+        "point": [
+          540,
+          392
+        ]
+      },
+      "end": {
+        "text": "xx",
+        "fraction": 0.5,
+        "point": [
+          533,
+          450
+        ]
+      }
+    },
+    "source": "| aa | bb |\n| - | - |\n| cc | dd |\n\n| xx | yy |\n| - | - |\n| uu | vv |\n"
+  },
+  "cross-table-endpoint-cell-end-caret": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n\n| xx | yy |\n| - | - |\n| uu | vv |\n",
+    "clipboard": "X",
+    "mode": "caret",
+    "selection": {
+      "method": "accessibility-static-text-click-then-shift-click",
+      "start": {
+        "text": "cc",
+        "fraction": 1.0,
+        "point": [
+          540,
+          392
+        ]
+      },
+      "end": {
+        "text": "uu",
+        "fraction": 1.0,
+        "point": [
+          544,
+          488
+        ]
+      }
+    },
+    "source": "| aa | bb |\n| - | - |\n| ccXZ |      |\n\n|      |      |\n| - | - |\n|      | vv |\n"
+  },
+  "cross-table-endpoint-cell-end-undo": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n\n| xx | yy |\n| - | - |\n| uu | vv |\n",
+    "clipboard": "X",
+    "mode": "undo",
+    "selection": {
+      "method": "accessibility-static-text-click-then-shift-click",
+      "start": {
+        "text": "cc",
+        "fraction": 1.0,
+        "point": [
+          540,
+          392
+        ]
+      },
+      "end": {
+        "text": "uu",
+        "fraction": 1.0,
+        "point": [
+          544,
+          488
+        ]
+      }
+    },
+    "source": "| aa | bb |\n| - | - |\n| cc | dd |\n\n| xx | yy |\n| - | - |\n| uu | vv |\n"
+  },
+  "cross-table-endpoint-data-mid-cell-caret": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n\n| xx | yy |\n| - | - |\n| uu | vv |\n",
+    "clipboard": "X",
+    "mode": "caret",
+    "selection": {
+      "method": "accessibility-static-text-click-then-shift-click",
+      "start": {
+        "text": "cc",
+        "fraction": 1.0,
+        "point": [
+          540,
+          392
+        ]
+      },
+      "end": {
+        "text": "uu",
+        "fraction": 0.5,
+        "point": [
+          534,
+          488
+        ]
+      }
+    },
+    "source": "| aa | bb |\n| - | - |\n| ccXZ |      |\n\n|      |      |\n| - | - |\n| u    | vv |\n"
+  },
+  "cross-table-endpoint-data-mid-cell-undo": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n\n| xx | yy |\n| - | - |\n| uu | vv |\n",
+    "clipboard": "X",
+    "mode": "undo",
+    "selection": {
+      "method": "accessibility-static-text-click-then-shift-click",
+      "start": {
+        "text": "cc",
+        "fraction": 1.0,
+        "point": [
+          540,
+          392
+        ]
+      },
+      "end": {
+        "text": "uu",
+        "fraction": 0.5,
+        "point": [
+          534,
+          488
+        ]
+      }
+    },
+    "source": "| aa | bb |\n| - | - |\n| cc | dd |\n\n| xx | yy |\n| - | - |\n| uu | vv |\n"
+  }
+}

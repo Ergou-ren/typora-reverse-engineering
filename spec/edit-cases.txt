@@ -1,0 +1,14 @@
+# kind|source|start|end|replacement|expected
+insert|abc|1|1|X|aXbc
+delete|abc|1|2||ac
+replace|abc|1|2|X|aXc
+unicode-insert|你好吗|3|3|好|你好好吗
+marker-partial-delete|- item|0|1|| item
+marker-space-delete|- item|1|2||-item
+inline-open-partial|**bold**|0|1||*bold**
+inline-close-partial|**bold**|6|7||**bold*
+link-open-delete|a [label](dest) z|2|3||a label](dest) z
+link-close-bracket-delete|a [label](dest) z|8|9||a [label(dest) z
+link-destination-delete|a [label](dest) z|10|14||a [label]() z
+inline-code-open-delete|a `code` z|2|3||a code` z
+inline-code-close-delete|a `code` z|7|8||a `code z

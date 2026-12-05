@@ -1,0 +1,27 @@
+custom-real-ime-listener=ready
+state-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=0 active=0 direction=none transactions=0 marked="ni hao" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text" geometry=caretRect=4,4,2,16 selectionRects=none markedAt=0 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
+state-event=custom-visual-damage utf8:0 before-end:0 after-end:73
+state-event=custom-applied-damage mode:narrow utf16:0-0
+state-event=custom-set-marked value="n" replacement=9223372036854775807,0
+state-event=custom-set-marked-input replacement=9223372036854775807,0 selected=0,0 selectedInMarked=1,0 markedRange=9223372036854775807,0
+state-event=custom-begin-marked 0-0 visual=0,0 range-class=selection-not-found
+state-event=custom-set-marked value="ni" replacement=9223372036854775807,0
+state-event=custom-set-marked-input replacement=9223372036854775807,0 selected=0,0 selectedInMarked=2,0 markedRange=0,1
+state-event=custom-update-marked class=not-found marked-length=2
+state-event=custom-set-marked value="ni h" replacement=9223372036854775807,0
+state-event=custom-set-marked-input replacement=9223372036854775807,0 selected=0,0 selectedInMarked=4,0 markedRange=0,2
+state-event=custom-update-marked class=not-found marked-length=4
+state-event=custom-set-marked value="ni ha" replacement=9223372036854775807,0
+state-event=custom-set-marked-input replacement=9223372036854775807,0 selected=0,0 selectedInMarked=5,0 markedRange=0,4
+state-event=custom-update-marked class=not-found marked-length=5
+state-event=custom-set-marked value="ni hao" replacement=9223372036854775807,0
+state-event=custom-set-marked-input replacement=9223372036854775807,0 selected=0,0 selectedInMarked=6,0 markedRange=0,5
+state-event=custom-update-marked class=not-found marked-length=6
+state-state visual="👋# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text" canonical="👋# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=2 active=2 direction=none transactions=1 marked="" accessibility="👋# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text" geometry=caretRect=23,4,2,16 selectionRects=none markedAt=2 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
+state-event=custom-insert value="👋"
+state-event=custom-insert-input replacement=9223372036854775807,0 selected=0,0 markedRange=0,6
+state-event=custom-commit-range-class=not-found range=9223372036854775807,0 accepted=true
+state-event=custom-commit-marked 0-0 replacement="👋"
+state-event=custom-visual-damage utf8:0 before-end:0 after-end:4
+state-event=custom-applied-damage mode:narrow utf16:0-0
+state-event=custom-undo-register action=ime-commit inverse=0-4:"" undoCaret=0 redoCaret=4

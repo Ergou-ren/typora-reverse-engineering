@@ -1,0 +1,3 @@
+# Complete artifact export matrix (phase214)
+
+No positive inquiry was executed. Bundle format is now `bundleArtifact=2`: each label carries redacted raw payload plus payloadHash and chain hash, ending in bundleHash. Required labels are manifest, lookup, positive, targetEvents, cache, async, comparators, negativeControls, teardown. Machine matrix passes artifact completeness, missing-artifact rejection, hash chaining, valid-shape dry-run/no-execution, and negative-control regression. Redaction uses value hashes/response hashes; canonical text is not exported. Valid approval shape still has `valueInquiries=0`. Conditional GO remains suspended.

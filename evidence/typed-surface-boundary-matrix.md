@@ -1,0 +1,5 @@
+# Typed boundary errors + controlled surface seam matrix (phase222)
+
+Controlled-harness adapter boundary wrappers now expose typed error codes: `unknownLease`, `staleLease`, `doubleConsume`, `doubleRelease`, `epochMismatch`, `closed`, `teardown`, `inputConflict`, and `invalidState`. Runtime matrix covers success, stale snapshot/input through controlled surface edit, undo/redo propagation, IME cancellation with cancel-never-auto-commit, double consume/release, unknown lease hard-fail, epoch mismatch, teardown fail-closed, and the complete typed-error catalog. Surface seam integration uses the controlled `CustomTextKitInputSurface` fixture only; it does not activate or alter production editing.
+
+The seam remains facade-first and does not hold storage, layout, or container internals. `productionCallSites=0`; production behavior unchanged. This does not prove production adapter correctness, real AppKit accessibility/cache/observer behavior, AT receipt, activation readiness, or atomic behavior.

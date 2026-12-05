@@ -1,0 +1,53 @@
+custom-real-ime-listener=ready
+state-state visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=0 active=0 direction=none transactions=0 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" geometry=caretRect=4,4,2,16 selectionRects=none markedAt=0
+state-event=custom-visual-damage utf8:0 before-end:0 after-end:59
+state-event=custom-applied-damage mode:narrow utf16:0-0
+state-state visual="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=33 active=33 direction=none transactions=0 marked="" accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" geometry=caretRect=68,52,2,16 selectionRects=none markedAt=33
+state-event=custom-mouse-down point=57.0,59.0 index=31
+state-event=custom-visual-damage utf8:31 before-end:35 after-end:39
+state-event=custom-applied-damage mode:narrow utf16:31-35
+state-state visual="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" anchor=33 active=33 direction=none transactions=0 marked="zh" accessibility="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" geometry=caretRect=68,52,2,16 selectionRects=none markedAt=33
+state-event=custom-set-marked value="z" replacement=9223372036854775807,0
+state-event=custom-begin-marked 33-33
+state-event=custom-set-marked value="zh" replacement=9223372036854775807,0
+state-state visual="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text" anchor=34 active=34 direction=none transactions=1 marked="" accessibility="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text" geometry=caretRect=81,52,2,16 selectionRects=none markedAt=34
+state-event=custom-insert value="中"
+state-event=custom-commit-marked 33-33 replacement="中"
+state-event=custom-visual-damage utf8:33 before-end:33 after-end:36
+state-event=custom-applied-damage mode:narrow utf16:33-33
+state-state visual="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text" anchor=54 active=54 direction=none transactions=1 marked="" accessibility="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text" geometry=caretRect=97,84,2,16 selectionRects=none markedAt=54
+state-event=custom-visual-damage utf8:31 before-end:42 after-end:38
+state-event=custom-applied-damage mode:narrow utf16:31-40
+state-state visual="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text" anchor=54 active=54 direction=none transactions=1 marked="zh" accessibility="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text" geometry=caretRect=97,84,2,16 selectionRects=none markedAt=54
+state-event=custom-set-marked value="z" replacement=9223372036854775807,0
+state-event=custom-begin-marked 66-66
+state-event=custom-set-marked value="zh" replacement=9223372036854775807,0
+state-state visual="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text" anchor=54 active=54 direction=none transactions=1 marked="" accessibility="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text" geometry=caretRect=97,84,2,16 selectionRects=none markedAt=54
+state-event=custom-set-marked value="" replacement=9223372036854775807,0
+state-event=custom-cancel-marked 66-66
+state-state visual="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text1" canonical="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text1" anchor=55 active=55 direction=none transactions=2 marked="" accessibility="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text1" geometry=caretRect=105,84,2,16 selectionRects=none markedAt=55
+state-event=custom-insert value="1"
+state-event=custom-edit 66-66 replacement="1" inverse=66-67:""
+state-event=custom-visual-damage utf8:62 before-end:62 after-end:63
+state-event=custom-applied-damage mode:narrow utf16:54-54
+state-state visual="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text1" canonical="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text1" anchor=11 active=42 direction=forward-mouse transactions=2 marked="" accessibility="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text1" geometry=caretRect=44,68,2,16 selectionRects=[20,36,104,16];[4,52,93,16];[4,68,40,16] markedAt=42
+state-event=custom-mouse-down point=26.0,47.0 index=11
+state-event=custom-applied-damage mode:no-content-change utf16:0-55
+state-event=custom-mouse-drag point=28.0,49.0 index=11 direction=forward-mouse
+state-event=custom-mouse-drag point=30.0,51.0 index=12 direction=forward-mouse
+state-event=custom-mouse-drag point=32.0,53.0 index=28 direction=forward-mouse
+state-event=custom-mouse-drag point=35.0,56.0 index=28 direction=forward-mouse
+state-event=custom-mouse-drag point=37.0,58.0 index=29 direction=forward-mouse
+state-event=custom-mouse-drag point=42.0,63.0 index=29 direction=forward-mouse
+state-event=custom-mouse-drag point=44.0,65.0 index=29 direction=forward-mouse
+state-event=custom-mouse-drag point=48.0,69.0 index=42 direction=forward-mouse
+state-event=custom-mouse-drag point=50.0,71.0 index=42 direction=forward-mouse
+state-state visual="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text1" canonical="# Title\n\nParagraph text.\nhello **中bold**\n- item\n中文 😄 text1" anchor=11 active=51 direction=forward-mouse transactions=2 marked="" accessibility="# Title\n\nParagraph text.\nhello 中bold\n- item\n中文 😄 text1" geometry=caretRect=72,84,2,16 selectionRects=[20,36,104,16];[4,52,93,16];[4,68,48,16];[4,84,68,16] markedAt=51
+state-event=custom-mouse-drag point=54.0,75.0 index=43 direction=forward-mouse
+state-event=custom-mouse-drag point=56.0,77.0 index=43 direction=forward-mouse
+state-event=custom-mouse-drag point=60.0,81.0 index=43 direction=forward-mouse
+state-event=custom-mouse-drag point=62.0,83.0 index=43 direction=forward-mouse
+state-event=custom-mouse-drag point=66.0,87.0 index=50 direction=forward-mouse
+state-event=custom-mouse-drag point=68.0,89.0 index=50 direction=forward-mouse
+state-event=custom-mouse-drag point=73.0,94.0 index=51 direction=forward-mouse
+state-event=custom-mouse-drag point=73.0,94.0 index=51 direction=forward-mouse

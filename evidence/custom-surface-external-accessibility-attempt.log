@@ -1,0 +1,7 @@
+role=AXTextArea value=# Title
+
+Paragraph text.
+hello bold
+- item
+link and code
+中文 😄 textnumchars=67selrange=10

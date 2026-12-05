@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { createServer } from 'vite'
 import { chromium } from 'playwright-core'
+import { gotoHarnessPage } from './browser-harness-utils.mjs'
 
 const chromePath =
   process.env.CHROME_PATH ??
@@ -24,8 +25,7 @@ try {
     if (message.type() === 'error') browserErrors.push(message.text())
   })
 
-  await page.goto(url, { waitUntil: 'networkidle' })
-  await page.waitForSelector('.editor-column .ProseMirror', { timeout: 10_000 })
+  await gotoHarnessPage(page, url, '.editor-column .ProseMirror')
 
   assert(
     await page.locator('.module-strip button', { hasText: 'Markdown' }).count() === 1 &&
@@ -68,8 +68,8 @@ try {
     await page.locator('.todo-list li').first().getAttribute('class') === 'done',
     'todo module adds and completes a task',
   )
-  await page.reload({ waitUntil: 'networkidle' })
-  await page.waitForSelector('.module-strip', { timeout: 10_000 })
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await page.waitForSelector('.todo-module', { timeout: 10_000 })
   assert(
     await page.locator('.todo-module').isVisible(),
     'workspace shell restores the active module across reload',
@@ -118,8 +118,10 @@ try {
       await page.locator('.todo-module').isVisible(),
     'workspace splits into two visible module panes',
   )
-  await page.reload({ waitUntil: 'networkidle' })
-  await page.waitForSelector('.workspace-pane', { timeout: 10_000 })
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await page.waitForFunction(() => document.querySelectorAll('.workspace-pane').length === 2, undefined, { timeout: 10_000 })
+  await page.waitForSelector('.editor-column', { timeout: 10_000 })
+  await page.waitForSelector('.todo-module', { timeout: 10_000 })
   assert(
     await page.locator('.workspace-pane').count() === 2 &&
       await page.locator('.editor-column').isVisible() &&
@@ -204,8 +206,7 @@ try {
     )
   }
 
-  await page.goto(url, { waitUntil: 'networkidle' })
-  await page.waitForSelector('.editor-column .ProseMirror', { timeout: 10_000 })
+  await gotoHarnessPage(page, url, '.editor-column .ProseMirror')
   await page.waitForTimeout(700)
   await page.locator('.editor-column .ProseMirror p').first().click()
   await page.keyboard.type('X')
@@ -587,8 +588,7 @@ function readFixture(name) {
 }
 
 async function loadFixtureInFreshPage(page, url, name, markdown) {
-  await page.goto(url, { waitUntil: 'networkidle' })
-  await page.waitForSelector('.editor-column .ProseMirror', { timeout: 10_000 })
+  await gotoHarnessPage(page, url, '.editor-column .ProseMirror')
   await page.waitForTimeout(500)
   await page.locator('input[type=file]').setInputFiles({
     name,

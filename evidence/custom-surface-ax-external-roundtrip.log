@@ -1,0 +1,29 @@
+# External AX actions
+role=AXTextArea
+chars=Optional(67)
+setrange=0
+selrange=Optional(<AXValue 0x100c450d0> {value = location:31 length:4 type = kAXValueCFRangeType})
+seltext-before=bold
+settext=0
+seltext-after=
+value-after=# Title
+
+Paragraph text.
+hello A
+- item
+link and code
+中文 😄 text
+chars-after=Optional(64)
+
+# Direct surface observation
+custom-real-ime-listener=ready
+state-state visual="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=0 active=0 direction=none transactions=0 marked="" accessibility="# Title\n\nParagraph text.\nhello bold\n- item\nlink and code\n中文 😄 text" geometry=caretRect=4,4,2,16 selectionRects=none markedAt=0 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
+state-event=custom-visual-damage utf8:0 before-end:0 after-end:73
+state-event=custom-applied-damage mode:narrow utf16:0-0
+state-state visual="# Title\n\nParagraph text.\nhello A\n- item\nlink and code\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello A\n- item\n[link](dest) and `code`\n中文 😄 text" anchor=32 active=32 direction=none transactions=1 marked="" accessibility="# Title\n\nParagraph text.\nhello A\n- item\nlink and code\n中文 😄 text" geometry=caretRect=60,52,2,16 selectionRects=none markedAt=32 scrollOrigin=0,0 viewport=758,498 document=720,430 container=712
+state-event=custom-accessibility-notification selectedTextChanged
+state-event=custom-edit 31-39 replacement="A" inverse=31-32:"**bold**"
+state-event=custom-visual-damage utf8:31 before-end:35 after-end:32
+state-event=custom-applied-damage mode:narrow utf16:31-35
+state-event=custom-undo-register action=edit inverse=31-32:"**bold**" undoCaret=39 redoCaret=32
+state-event=custom-accessibility-notification valueChanged

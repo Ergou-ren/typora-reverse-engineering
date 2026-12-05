@@ -1,0 +1,14 @@
+{
+  "cross-table-cell-caret": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "mode": "caret",
+    "source": "| aa | bb |\n| - | - |\n| cc# Paste<br/><br/>para **bold**<br/><br/>- one<br/>- twoZ | d    |\n| ee | ff |\n"
+  },
+  "cross-table-cell-undo": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n",
+    "clipboard": "# Paste\n\npara **bold**\n\n- one\n- two",
+    "mode": "undo",
+    "source": "| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n"
+  }
+}

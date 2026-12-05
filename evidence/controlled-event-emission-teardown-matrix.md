@@ -1,0 +1,3 @@
+# Controlled event emission + deterministic teardown matrix (phase224)
+
+Controlled surface edit/undo/redo/IME operations emit invalidation events through the seam; boundary-owned drain/deferral prevents synchronous mixed state and pending invalidation blocks input commit fail-closed. Machine rows pass for ordering/deferral, reentrancy violation, stale invalidation, and real controlled emissions. Deterministic teardown now closes all outstanding snapshot/intent leases exactly once before blocking further acquisition; double/unknown/stale release remains hard-fail. `closeAll=true`; productionCallSites=0. Non-production fixture only.

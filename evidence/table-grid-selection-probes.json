@@ -1,0 +1,20 @@
+{
+  "first-cell-selection": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n",
+    "clipboard": "| x | y |\n| - | - |\n| u | v |",
+    "selectedText": "cc",
+    "source": "| aa | bb |\n| - | - |\n| x | y |\n| ee | ff |\n"
+  },
+  "second-row-first-cell-selection": {
+    "initial": "| aa | bb |\n| - | - |\n| cc | dd |\n| ee | ff |\n",
+    "clipboard": "| x | y |\n| - | - |\n| u | v |",
+    "selectedText": "ee",
+    "source": "| aa | bb |\n| - | - |\n| cc | dd |\n| x | y |\n"
+  },
+  "wide-second-row-second-cell-selection": {
+    "initial": "| aa | bb | zz |\n| - | - | - |\n| cc | dd | ee |\n| ff | gg | hh |\n",
+    "clipboard": "| x | y |\n| - | - |\n| u | v |",
+    "selectedText": "gg",
+    "source": "| aa | bb | zz |\n| - | - | - |\n| cc | dd | ee |\n| ff | x | y |\n"
+  }
+}

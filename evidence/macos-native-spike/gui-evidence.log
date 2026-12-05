@@ -1,0 +1,30 @@
+# macOS native spike GUI evidence
+
+Phase 14 evidence is automated through the spike's `--ui-probe` mode; see `projection-ui-probe.log` in this directory for the complete authoritative output.
+
+Key probe facts:
+
+- Idle visual text storage and `accessibilityValue()` are `# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text`; idle copy has the same text and does not contain `**`.
+- With the caret inside strong content, visual/accessibility text expands to `hello **bold**`; syntax expansion is intentional and inspectable.
+- Programmatic `insertText("X")` and `deleteBackward` route through canonical core transactions: canonical temporarily contains `textX`, then exact source is restored.
+- Programmatic `setMarkedText("zhong")` remains a visual marked-text overlay and is not committed to canonical Markdown.
+- Programmatic commit `insertText("中")` produces canonical `中文 😄 text中` while preserving canonical `hello **bold**` elsewhere.
+- Core inverse undo removes the committed `中` and restores both canonical source and visual projection exactly.
+- Selecting all for copy necessarily moves the active selection endpoint outside the strong construct, so the copy probe reprojects idle and copies `hello bold`; this selection-affinity behavior is documented in `docs/native-projection-architecture.md`.
+
+Phase 15 additions in the same probe:
+
+- multi-stage marked text `z`/`zh`/`zhong` produces no canonical transaction until one final commit;
+- cancellation clears visual marked text without polluting canonical source;
+- composition commit in the middle of `Paragraph`, inside strong content, and immediately after CJK/emoji text all map to the intended canonical ranges;
+- transaction event lines show ordinary edit/delete, one commit per composition, inverse undo, and visual-damage UTF-8 bounds;
+- backward/forward selection-direction heuristic probe outputs `backward` then `forward`.
+
+The phase 13 transparent/near-zero delimiter screenshots are superseded by the projected-storage probe. The retained `.jpg` files are historical visual references only; `projection-ui-probe.log` is the authoritative ownership evidence for phases 14–15.
+
+Phase 16 additions:
+
+- `real-ime-probe.log` is real system Pinyin (`com.apple.inputmethod.SCIM.ITABC`) keyboard evidence, not direct programmatic setMarkedText simulation. It records multi-stage composition, commit inside strong content, Escape cancellation, post-cancellation ordinary digit insertion as a Rust transaction, keyboard backward/forward direction, transaction counts, canonical/visual state, and applied damage modes.
+- `real-ime-candidate.png` shows the native Pinyin candidate window over the spike surface.
+- `mouse-direction-probe.log` records the negative mouse-direction result: NSTextView modal mouse tracking did not expose useful mouseDragged callbacks, so drag direction fell back to heuristic. This is decision evidence against treating NSTextView as final architecture.
+- `projection-ui-probe.log` now includes applied narrow textStorage damage, no-content-change caret updates, cancellation then ordinary input regression, and programmatic non-end/strong/unicode composition matrix.

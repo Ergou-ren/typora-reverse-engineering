@@ -19,6 +19,7 @@
     "test:terminal-desktop": "node scripts/e2e-terminal-desktop.mjs",
     "test:image-desktop": "node scripts/e2e-image-desktop.mjs",
     "test:editing-feel": "node scripts/editing-feel-matrix.mjs",
+    "test:ime-composition": "node scripts/ime-composition-probe.mjs",
     "test:editor-desktop": "node scripts/e2e-editor-desktop.mjs"
   },
   "dependencies": {

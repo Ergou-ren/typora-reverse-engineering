@@ -1,0 +1,56 @@
+real-ime-listener=ready
+state visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" selected=0,0 marked=53,0 direction=none/programmatic-heuristic transactions=0
+event=visual-damage utf8:0 before-end:0 after-end:59
+event=applied-visual-damage mode:narrow canonical-caret:0 utf8:0-0->59 utf16:0-0->53
+state visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" selected=53,0 marked=53,0 direction=none/programmatic-heuristic transactions=0
+event=applied-visual-damage mode:no-content-change canonical-caret:63
+state visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 textz" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" selected=54,0 marked=53,1 direction=none/programmatic-heuristic transactions=0
+event=surface-set-marked value="z" selected=1,0 replacement=9223372036854775807,0 marked=53,0
+event=begin-marked 63-63
+state visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 textzh" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text" selected=55,0 marked=53,2 direction=none/programmatic-heuristic transactions=0
+event=surface-set-marked value="zh" selected=2,0 replacement=9223372036854775807,0 marked=53,1
+state visual="# Title\n\nParagraph text.\nhello bold\n- item\n中文 😄 text中" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text中" selected=54,0 marked=54,0 direction=none/programmatic-heuristic transactions=1
+event=surface-insert-text value="中" replacement=9223372036854775807,0 marked=53,2
+event=commit-marked 63-63 replacement="中" inverse=63-66:""
+event=visual-damage utf8:59 before-end:59 after-end:62
+event=applied-visual-damage mode:full-storage-diverged canonical-caret:66 utf16:0-54
+state visual="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text中" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text中" selected=34,0 marked=58,0 direction=none/programmatic-heuristic transactions=1
+event=visual-damage utf8:31 before-end:35 after-end:39
+event=applied-visual-damage mode:narrow canonical-caret:34 utf8:31-35->39 utf16:31-35->39
+state visual="# Title\n\nParagraph text.\nhello **bzold**\n- item\n中文 😄 text中" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text中" selected=35,0 marked=34,1 direction=none/programmatic-heuristic transactions=1
+event=surface-set-marked value="z" selected=1,0 replacement=9223372036854775807,0 marked=58,0
+event=begin-marked 34-34
+state visual="# Title\n\nParagraph text.\nhello **bzhold**\n- item\n中文 😄 text中" canonical="# Title\n\nParagraph text.\nhello **bold**\n- item\n中文 😄 text中" selected=36,0 marked=34,2 direction=none/programmatic-heuristic transactions=1
+event=surface-set-marked value="zh" selected=2,0 replacement=9223372036854775807,0 marked=34,1
+state visual="# Title\n\nParagraph text.\nhello **b中old**\n- item\n中文 😄 text中" canonical="# Title\n\nParagraph text.\nhello **b中old**\n- item\n中文 😄 text中" selected=35,0 marked=59,0 direction=none/programmatic-heuristic transactions=2
+event=surface-insert-text value="中" replacement=9223372036854775807,0 marked=34,2
+event=commit-marked 34-34 replacement="中" inverse=34-37:""
+event=visual-damage utf8:34 before-end:34 after-end:37
+event=applied-visual-damage mode:full-storage-diverged canonical-caret:37 utf16:0-59
+state visual="# Title\n\nParagraph text.\nhello **b中zold**\n- item\n中文 😄 text中" canonical="# Title\n\nParagraph text.\nhello **b中old**\n- item\n中文 😄 text中" selected=36,0 marked=35,1 direction=none/programmatic-heuristic transactions=2
+event=surface-set-marked value="z" selected=1,0 replacement=9223372036854775807,0 marked=59,0
+event=begin-marked 37-37
+state visual="# Title\n\nParagraph text.\nhello **b中zhold**\n- item\n中文 😄 text中" canonical="# Title\n\nParagraph text.\nhello **b中old**\n- item\n中文 😄 text中" selected=37,0 marked=35,2 direction=none/programmatic-heuristic transactions=2
+event=surface-set-marked value="zh" selected=2,0 replacement=9223372036854775807,0 marked=35,1
+state visual="# Title\n\nParagraph text.\nhello **b中old**\n- item\n中文 😄 text中" canonical="# Title\n\nParagraph text.\nhello **b中old**\n- item\n中文 😄 text中" selected=35,0 marked=59,0 direction=none/programmatic-heuristic transactions=2
+event=surface-set-marked value="" selected=0,0 replacement=9223372036854775807,0 marked=35,2
+event=cancel-marked 37-37
+event=applied-visual-damage mode:no-content-change canonical-caret:37
+state visual="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n中文 😄 text中" canonical="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n中文 😄 text中" selected=36,0 marked=60,0 direction=none/programmatic-heuristic transactions=3
+event=surface-insert-text value="1" replacement=9223372036854775807,0 marked=59,0
+event=edit 37-37 replacement="1" inverse=37-38:""
+event=visual-damage utf8:37 before-end:37 after-end:38
+event=applied-visual-damage mode:narrow canonical-caret:38 utf8:37-37->38 utf16:35-35->36
+state visual="# Title\n\nParagraph text.\nhello b中1old\n- item\n中文 😄 text中" canonical="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n中文 😄 text中" selected=56,0 marked=56,0 direction=none/programmatic-heuristic transactions=3
+event=visual-damage utf8:31 before-end:43 after-end:39
+event=applied-visual-damage mode:narrow canonical-caret:70 utf8:31-43->39 utf16:31-41->37
+state visual="# Title\n\nParagraph text.\nhello b中1old\n- item\n中文 😄 text中" canonical="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n中文 😄 text中" selected=55,1 marked=56,0 direction=backward/keyboard transactions=3
+event=applied-visual-damage mode:no-content-change canonical-caret:67
+state visual="# Title\n\nParagraph text.\nhello b中1old\n- item\n中文 😄 text中" canonical="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n中文 😄 text中" selected=56,0 marked=56,0 direction=none/keyboard transactions=3
+event=applied-visual-damage mode:no-content-change canonical-caret:70
+state visual="# Title\n\nParagraph text.\nhello b中1old\n- item\n中文 😄 text中" canonical="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n中文 😄 text中" selected=55,0 marked=56,0 direction=none/keyboard transactions=3
+event=applied-visual-damage mode:no-content-change canonical-caret:67
+state visual="# Title\n\nParagraph text.\nhello b中1old\n- item\n中文 😄 text中" canonical="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n中文 😄 text中" selected=55,1 marked=56,0 direction=forward/keyboard transactions=3
+event=applied-visual-damage mode:no-content-change canonical-caret:70
+state visual="# Title\n\nParagraph text.\nhello b中1old\n- item\n中文 😄 text中" canonical="# Title\n\nParagraph text.\nhello **b中1old**\n- item\n中文 😄 text中" selected=10,6 marked=56,0 direction=forward/programmatic-heuristic transactions=3
+event=applied-visual-damage mode:no-content-change canonical-caret:16

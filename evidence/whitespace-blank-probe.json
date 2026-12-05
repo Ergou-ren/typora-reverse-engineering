@@ -1,0 +1,517 @@
+{
+  "metadata": {
+    "probe": "phase11-whitespace-only-blank-separators",
+    "semantics": "CommonMark blank lines may contain spaces or tabs. remark-parse reference results show indented chunks separated by whitespace-only blank lines as one code value; clone preserves exact whitespace bytes rather than normalizing them."
+  },
+  "results": [
+    {
+      "id": "indented-code-three-space-blank-separator",
+      "markdown": "    code\n   \n    more",
+      "expectedTopLevel": [
+        "codeBlock"
+      ],
+      "expectedKinds": [
+        [
+          "code-line",
+          "code-line"
+        ]
+      ],
+      "note": "0-3 spaces on a whitespace-only line still form a blank separator inside indented code.",
+      "reference": [
+        {
+          "type": "code",
+          "value": "code\n\nmore"
+        }
+      ],
+      "clone": {
+        "blocks": [
+          {
+            "type": "codeBlock",
+            "kinds": [
+              "code-line",
+              "code-line"
+            ]
+          }
+        ],
+        "serialized": "    code\n   \n    more",
+        "roundtrip": true,
+        "childCount": 1
+      },
+      "pass": true
+    },
+    {
+      "id": "indented-code-four-space-blank-separator",
+      "markdown": "    code\n    \n    more",
+      "expectedTopLevel": [
+        "codeBlock"
+      ],
+      "expectedKinds": [
+        [
+          "code-line",
+          "code-line"
+        ]
+      ],
+      "note": "Four-space whitespace-only separator is treated as blank continuation whitespace, not a text row.",
+      "reference": [
+        {
+          "type": "code",
+          "value": "code\n\nmore"
+        }
+      ],
+      "clone": {
+        "blocks": [
+          {
+            "type": "codeBlock",
+            "kinds": [
+              "code-line",
+              "code-line"
+            ]
+          }
+        ],
+        "serialized": "    code\n    \n    more",
+        "roundtrip": true,
+        "childCount": 1
+      },
+      "pass": true
+    },
+    {
+      "id": "indented-code-tab-blank-separator",
+      "markdown": "    code\n\t\n    more",
+      "expectedTopLevel": [
+        "codeBlock"
+      ],
+      "expectedKinds": [
+        [
+          "code-line",
+          "code-line"
+        ]
+      ],
+      "note": "Tab-only whitespace separator remains byte-preserving blank continuation whitespace.",
+      "reference": [
+        {
+          "type": "code",
+          "value": "code\n\nmore"
+        }
+      ],
+      "clone": {
+        "blocks": [
+          {
+            "type": "codeBlock",
+            "kinds": [
+              "code-line",
+              "code-line"
+            ]
+          }
+        ],
+        "serialized": "    code\n\t\n    more",
+        "roundtrip": true,
+        "childCount": 1
+      },
+      "pass": true
+    },
+    {
+      "id": "indented-code-whitespace-separator-keeps-math-shaped-lines-literal",
+      "markdown": "    code\n   \n    $$\n    abc\n    $$",
+      "expectedTopLevel": [
+        "codeBlock"
+      ],
+      "expectedKinds": [
+        [
+          "code-line",
+          "code-line",
+          "code-line",
+          "code-line"
+        ]
+      ],
+      "note": "Math-shaped lines remain literal inside the grouped indented code block.",
+      "reference": [
+        {
+          "type": "code",
+          "value": "code\n\n$$\nabc\n$$"
+        }
+      ],
+      "clone": {
+        "blocks": [
+          {
+            "type": "codeBlock",
+            "kinds": [
+              "code-line",
+              "code-line",
+              "code-line",
+              "code-line"
+            ]
+          }
+        ],
+        "serialized": "    code\n   \n    $$\n    abc\n    $$",
+        "roundtrip": true,
+        "childCount": 1
+      },
+      "pass": true
+    },
+    {
+      "id": "ordinary-paragraph-whitespace-separator",
+      "markdown": "para\n   \nnext",
+      "expectedTopLevel": [
+        "paragraph",
+        "paragraph"
+      ],
+      "note": "Whitespace-only line separates two paragraphs without becoming a third text block.",
+      "reference": [
+        {
+          "type": "paragraph"
+        },
+        {
+          "type": "paragraph"
+        }
+      ],
+      "clone": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "kind": "paragraph",
+            "kinds": [
+              "text"
+            ]
+          },
+          {
+            "type": "paragraph",
+            "kind": "paragraph",
+            "kinds": [
+              "text"
+            ]
+          }
+        ],
+        "serialized": "para\n   \nnext",
+        "roundtrip": true,
+        "childCount": 2
+      },
+      "pass": true
+    },
+    {
+      "id": "paragraph-whitespace-separator-before-indented-code",
+      "markdown": "para\n   \n    code",
+      "expectedTopLevel": [
+        "paragraph",
+        "codeBlock"
+      ],
+      "note": "A whitespace-only blank line allows indented code to start after a paragraph boundary.",
+      "reference": [
+        {
+          "type": "paragraph"
+        },
+        {
+          "type": "code",
+          "value": "code"
+        }
+      ],
+      "clone": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "kind": "paragraph",
+            "kinds": [
+              "text"
+            ]
+          },
+          {
+            "type": "codeBlock",
+            "kinds": [
+              "code-line"
+            ]
+          }
+        ],
+        "serialized": "para\n   \n    code",
+        "roundtrip": true,
+        "childCount": 2
+      },
+      "pass": true
+    },
+    {
+      "id": "fenced-code-whitespace-line-stays-literal",
+      "markdown": "```\n   \n```",
+      "expectedTopLevel": [
+        "codeBlock"
+      ],
+      "expectedKinds": [
+        [
+          "code-fence",
+          "code-line",
+          "code-fence"
+        ]
+      ],
+      "note": "Whitespace-only lines are literal content inside fenced code.",
+      "reference": [
+        {
+          "type": "code",
+          "value": "   "
+        }
+      ],
+      "clone": {
+        "blocks": [
+          {
+            "type": "codeBlock",
+            "kinds": [
+              "code-fence",
+              "code-line",
+              "code-fence"
+            ]
+          }
+        ],
+        "serialized": "```\n   \n```",
+        "roundtrip": true,
+        "childCount": 1
+      },
+      "pass": true
+    },
+    {
+      "id": "math-whitespace-line-stays-literal",
+      "markdown": "$$\n   \n$$",
+      "expectedTopLevel": [
+        "mathBlock"
+      ],
+      "expectedKinds": [
+        [
+          "math-fence",
+          "math-line",
+          "math-fence"
+        ]
+      ],
+      "note": "Whitespace-only lines are literal content inside display math.",
+      "reference": [
+        {
+          "type": "paragraph"
+        },
+        {
+          "type": "paragraph"
+        }
+      ],
+      "clone": {
+        "blocks": [
+          {
+            "type": "mathBlock",
+            "kinds": [
+              "math-fence",
+              "math-line",
+              "math-fence"
+            ]
+          }
+        ],
+        "serialized": "$$\n   \n$$",
+        "roundtrip": true,
+        "childCount": 1
+      },
+      "pass": true
+    },
+    {
+      "id": "yaml-whitespace-line-stays-literal",
+      "markdown": "---\n   \n---",
+      "expectedTopLevel": [
+        "yamlBlock"
+      ],
+      "expectedKinds": [
+        [
+          "yaml-fence",
+          "yaml-line",
+          "yaml-fence"
+        ]
+      ],
+      "note": "Whitespace-only lines are literal content inside YAML front matter.",
+      "reference": [
+        {
+          "type": "thematicBreak"
+        },
+        {
+          "type": "thematicBreak"
+        }
+      ],
+      "clone": {
+        "blocks": [
+          {
+            "type": "yamlBlock",
+            "kinds": [
+              "yaml-fence",
+              "yaml-line",
+              "yaml-fence"
+            ]
+          }
+        ],
+        "serialized": "---\n   \n---",
+        "roundtrip": true,
+        "childCount": 1
+      },
+      "pass": true
+    },
+    {
+      "id": "html-whitespace-line-stays-literal",
+      "markdown": "<pre>\n   \n</pre>",
+      "expectedTopLevel": [
+        "paragraph",
+        "paragraph",
+        "paragraph"
+      ],
+      "expectedKinds": [
+        [
+          "text"
+        ],
+        [
+          "text"
+        ],
+        [
+          "text"
+        ]
+      ],
+      "note": "Whitespace-only lines remain editable literal lines inside HTML raw blocks.",
+      "reference": [
+        {
+          "type": "html",
+          "value": "<pre>\n   \n</pre>"
+        }
+      ],
+      "clone": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "kind": "html-line",
+            "kinds": [
+              "text"
+            ]
+          },
+          {
+            "type": "paragraph",
+            "kind": "html-line",
+            "kinds": [
+              "text"
+            ]
+          },
+          {
+            "type": "paragraph",
+            "kind": "html-line",
+            "kinds": [
+              "text"
+            ]
+          }
+        ],
+        "serialized": "<pre>\n   \n</pre>",
+        "roundtrip": true,
+        "childCount": 3
+      },
+      "pass": true
+    },
+    {
+      "id": "table-whitespace-separator-ends-table",
+      "markdown": "| a |\n| - |\n   \nnext",
+      "expectedTopLevel": [
+        "table",
+        "paragraph"
+      ],
+      "note": "Whitespace-only blank line ends a table without becoming a row or text block.",
+      "reference": [
+        {
+          "type": "paragraph"
+        },
+        {
+          "type": "paragraph"
+        }
+      ],
+      "clone": {
+        "blocks": [
+          {
+            "type": "table",
+            "kinds": [
+              "tableRow",
+              "table-separator"
+            ]
+          },
+          {
+            "type": "paragraph",
+            "kind": "paragraph",
+            "kinds": [
+              "text"
+            ]
+          }
+        ],
+        "serialized": "| a |\n| - |\n   \nnext",
+        "roundtrip": true,
+        "childCount": 2
+      },
+      "pass": true
+    },
+    {
+      "id": "list-whitespace-separator-ends-item",
+      "markdown": "- item\n   \nnext",
+      "expectedTopLevel": [
+        "list",
+        "paragraph"
+      ],
+      "note": "Whitespace-only blank line separates a list from the following paragraph.",
+      "reference": [
+        {
+          "type": "list"
+        },
+        {
+          "type": "paragraph"
+        }
+      ],
+      "clone": {
+        "blocks": [
+          {
+            "type": "list",
+            "kinds": [
+              "listItem"
+            ]
+          },
+          {
+            "type": "paragraph",
+            "kind": "paragraph",
+            "kinds": [
+              "text"
+            ]
+          }
+        ],
+        "serialized": "- item\n   \nnext",
+        "roundtrip": true,
+        "childCount": 2
+      },
+      "pass": true
+    },
+    {
+      "id": "quote-whitespace-separator-ends-quote",
+      "markdown": "> quote\n   \nnext",
+      "expectedTopLevel": [
+        "paragraph",
+        "paragraph"
+      ],
+      "note": "Whitespace-only blank line separates quote and paragraph blocks without a false text block.",
+      "reference": [
+        {
+          "type": "blockquote"
+        },
+        {
+          "type": "paragraph"
+        }
+      ],
+      "clone": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "kind": "quote",
+            "kinds": [
+              "text"
+            ]
+          },
+          {
+            "type": "paragraph",
+            "kind": "paragraph",
+            "kinds": [
+              "text"
+            ]
+          }
+        ],
+        "serialized": "> quote\n   \nnext",
+        "roundtrip": true,
+        "childCount": 2
+      },
+      "pass": true
+    }
+  ]
+}
