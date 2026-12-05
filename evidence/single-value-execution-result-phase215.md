@@ -2,7 +2,7 @@
 
 ## Verdict
 
-**Hard-fail as a complete artifact package; exactly one value inquiry occurred and was not repeated.** The inquiry itself reached the target once (, cursor ), but the same-bundle negative-control evidence is invalid because those controls were executed while the primary target was still alive. This caused duplicate-target failures inside the embedded negative-control rows. Per the strict stop conditions, duplicate/negative-control inconsistency hard-fails the artifact package. Because reviewer stated this was the final approval, no repeat execution was or may be performed to repair the artifact.
+**Hard-fail as a complete artifact package; exactly one value inquiry occurred and was not repeated.** The inquiry itself reached the target once (`inquiries=1`, cursor `0→1`), but the same-bundle negative-control evidence is invalid because those controls were executed while the primary target was still alive. This caused duplicate-target failures inside the embedded negative-control rows. Per the strict stop conditions, duplicate/negative-control inconsistency hard-fails the artifact package. Because reviewer stated this was the final approval, no repeat execution was or may be performed to repair the artifact.
 
 ## Machine preflight
 
