@@ -1,8 +1,11 @@
 // Pure hybrid-mode decoration computation: given an EditorState and a set of
-// document ranges to process, returns the delimiter ranges to hide and the
-// content ranges to style. No DOM, no CM6 view — testable in Node.
+// document ranges to process, returns the delimiter ranges to hide, the
+// content ranges to style, line classes, and widget descriptors. No DOM,
+// no CM6 view — testable in Node.
 import type { EditorState } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
+import type { SyntaxNode } from '@lezer/common'
+import { resolveImageSrc, type ImageSrc } from './images'
 
 export interface HiddenRange {
   from: number
@@ -15,9 +18,30 @@ export interface MarkRange {
   class: string
 }
 
+export interface LineClass {
+  from: number
+  class: string
+}
+
+export type WidgetDescriptor =
+  | { from: number; to: number; kind: 'bullet' }
+  | { from: number; to: number; kind: 'checkbox'; data: { checked: boolean } }
+  | {
+      from: number
+      to: number
+      kind: 'image'
+      data: { alt: string; src: ImageSrc; rawDest: string; block: boolean }
+    }
+
 export interface HybridDecorations {
   hidden: HiddenRange[]
   marks: MarkRange[]
+  lines: LineClass[]
+  widgets: WidgetDescriptor[]
+}
+
+export interface HybridOptions {
+  docPath: string | null
 }
 
 interface SelRange {
@@ -34,13 +58,14 @@ function anyIntersects(ranges: readonly SelRange[], node: SelRange): boolean {
 }
 
 const HEADING_RE = /^ATXHeading([1-6])$/
-const HANDLED_RE = /^(StrongEmphasis|Emphasis|InlineCode|Strikethrough|Link|ATXHeading[1-6])$/
+const SETEXT_RE = /^SetextHeading([12])$/
+const INLINE_RE = /^(StrongEmphasis|Emphasis|InlineCode|Strikethrough|Link|ATXHeading[1-6])$/
 
 /**
  * Computes hybrid-mode decorations for the given document ranges.
- * Reveal rule: a construct is expanded iff any selection range intersects it,
- * boundaries inclusive. Heading marks are revealed when any selection range
- * touches the heading's line.
+ * Inline reveal rule: a construct is expanded iff any selection range
+ * intersects it, boundaries inclusive. Block-marker reveal rule: markers
+ * show their source when any selection range touches the marker's line.
  *
  * Each range is iterated with its own `tree.iterate({from,to})` so nodes
  * outside the viewport are never descended into.
@@ -48,19 +73,244 @@ const HANDLED_RE = /^(StrongEmphasis|Emphasis|InlineCode|Strikethrough|Link|ATXH
 export function computeHybridDecorations(
   state: EditorState,
   ranges: readonly SelRange[],
+  opts: HybridOptions = { docPath: null },
 ): HybridDecorations {
   const hidden: HiddenRange[] = []
   const marks: MarkRange[] = []
+  const lines: LineClass[] = []
+  const widgets: WidgetDescriptor[] = []
   const sel: readonly SelRange[] = state.selection.ranges
   const tree = syntaxTree(state)
+
+  function lineTouched(pos: number): boolean {
+    const line = state.doc.lineAt(pos)
+    return sel.some((r) => intersectsInclusive(r, { from: line.from, to: line.to }))
+  }
+
+  function pushLine(from: number, cls: string): void {
+    lines.push({ from, class: cls })
+  }
+
+  function blockLineRange(node: SelRange): { from: number; to: number }[] {
+    const first = state.doc.lineAt(node.from)
+    const last = state.doc.lineAt(Math.max(node.to - 1, node.from))
+    const out: { from: number; to: number }[] = []
+    for (let n = first.number; n <= last.number; n++) {
+      const l = state.doc.line(n)
+      out.push({ from: l.from, to: l.to })
+    }
+    return out
+  }
+
+  function handleFencedCode(n: SyntaxNode): void {
+    const blockLines = blockLineRange(n)
+    const firstLine = blockLines[0]
+    const lastLine = blockLines[blockLines.length - 1]
+    for (const l of blockLines) {
+      let cls = 'wb-codeblock'
+      if (l.from === firstLine.from) cls += ' wb-codeblock-first'
+      if (l.from === lastLine.from) cls += ' wb-codeblock-last'
+      pushLine(l.from, cls)
+    }
+    // Fence lines muted + smaller; info string styled.
+    if (firstLine.from !== lastLine.from) {
+      pushLine(firstLine.from, 'wb-fence')
+      pushLine(lastLine.from, 'wb-fence')
+    } else {
+      pushLine(firstLine.from, 'wb-fence')
+    }
+    const info = n.getChild('CodeInfo')
+    if (info) {
+      marks.push({ from: info.from, to: info.to, class: 'wb-code-lang' })
+    }
+  }
+
+  function handleIndentedCode(n: SyntaxNode): void {
+    const blockLines = blockLineRange(n)
+    const firstLine = blockLines[0]
+    const lastLine = blockLines[blockLines.length - 1]
+    for (const l of blockLines) {
+      let cls = 'wb-codeblock'
+      if (l.from === firstLine.from) cls += ' wb-codeblock-first'
+      if (l.from === lastLine.from) cls += ' wb-codeblock-last'
+      pushLine(l.from, cls)
+    }
+  }
+
+  function quoteDepth(n: SyntaxNode): number {
+    let depth = 0
+    let cur: SyntaxNode | null = n
+    while (cur) {
+      if (cur.name === 'Blockquote') depth += 1
+      cur = cur.parent
+    }
+    return depth
+  }
+
+  function handleQuoteMark(n: SyntaxNode): void {
+    if (lineTouched(n.from)) return
+    // Hide the `>` plus one following space.
+    let to = n.to
+    if (state.doc.sliceString(to, to + 1) === ' ') to += 1
+    hidden.push({ from: n.from, to })
+  }
+
+  function handleBlockquote(n: SyntaxNode): void {
+    const depth = quoteDepth(n)
+    const blockLines = blockLineRange(n)
+    let cls = 'wb-quote'
+    if (depth === 2) cls += ' wb-quote-d2'
+    else if (depth >= 3) cls += ' wb-quote-d3'
+    // Lines inside a nested quote are classed by the nested quote itself
+    // (deepest wins), so skip lines covered by a child Blockquote.
+    const nested: SyntaxNode[] = []
+    collectNestedQuotes(n, nested)
+    for (const l of blockLines) {
+      const inNested = nested.some((q) => q.from <= l.from && q.to >= l.to)
+      if (!inNested) pushLine(l.from, cls)
+    }
+  }
+
+  // Direct-child Blockquotes only (deeper nesting is handled by those
+  // children themselves).
+  function collectNestedQuotes(n: SyntaxNode, out: SyntaxNode[]): void {
+    for (let c = n.firstChild; c; c = c.nextSibling) {
+      if (c.name === 'Blockquote') {
+        out.push(c)
+      } else if (c.name !== 'Document') {
+        collectNestedQuotes(c, out)
+      }
+    }
+  }
+
+  function handleListMark(n: SyntaxNode): void {
+    const item = n.parent
+    const list = item?.parent
+    if (list?.name === 'OrderedList') {
+      // Ordered markers stay as text, muted.
+      marks.push({ from: n.from, to: n.to, class: 'wb-list-ordered' })
+      return
+    }
+    if (lineTouched(n.from)) return
+    widgets.push({ from: n.from, to: n.to, kind: 'bullet' })
+  }
+
+  function handleTaskMarker(n: SyntaxNode): void {
+    if (lineTouched(n.from)) return
+    const text = state.doc.sliceString(n.from, n.to)
+    const checked = text.includes('x') || text.includes('X')
+    widgets.push({ from: n.from, to: n.to, kind: 'checkbox', data: { checked } })
+  }
+
+  function handleHorizontalRule(n: SyntaxNode): void {
+    const line = state.doc.lineAt(n.from)
+    if (lineTouched(n.from)) return
+    hidden.push({ from: line.from, to: line.to })
+    pushLine(line.from, 'wb-hr')
+  }
+
+  function handleSetext(n: SyntaxNode, level: string): void {
+    // Style the text line like an ATX heading; the underline stays visible
+    // but muted. HeaderMark is the underline run.
+    const headerMark = n.getChild('HeaderMark')
+    const textTo = headerMark ? headerMark.from : n.to
+    // Trim trailing newline before the underline.
+    let end = textTo
+    while (end > n.from && /[\n\r ]/.test(state.doc.sliceString(end - 1, end))) end -= 1
+    if (n.from < end) {
+      marks.push({ from: n.from, to: end, class: `wb-h${level}` })
+    }
+    if (headerMark) {
+      marks.push({ from: headerMark.from, to: headerMark.to, class: 'wb-setext-underline' })
+    }
+  }
+
+  function handleImage(n: SyntaxNode): void {
+    if (anyIntersects(sel, n)) return // revealed: raw source only
+    const urlNode = n.getChild('URL')
+    if (!urlNode) return
+    const rawDest = state.doc.sliceString(urlNode.from, urlNode.to)
+    // Alt text: between the first ![ mark and the closing ] mark.
+    const linkMarks = n.getChildren('LinkMark')
+    let alt = ''
+    if (linkMarks.length >= 2) {
+      alt = state.doc.sliceString(linkMarks[0].to, linkMarks[1].from)
+    }
+    // Block display when the image is alone on its line.
+    const line = state.doc.lineAt(n.from)
+    const before = state.doc.sliceString(line.from, n.from).trim()
+    const after = state.doc.sliceString(n.to, line.to).trim()
+    const block = before === '' && after === ''
+    widgets.push({
+      from: n.from,
+      to: n.to,
+      kind: 'image',
+      data: {
+        alt,
+        src: resolveImageSrc(rawDest, opts.docPath),
+        rawDest,
+        block,
+      },
+    })
+  }
+
+  function handleTable(n: SyntaxNode): void {
+    for (const l of blockLineRange(n)) pushLine(l.from, 'wb-table-raw')
+  }
+
+  // Node types that suppress inline hybrid processing inside them.
+  function insideCode(n: SyntaxNode): boolean {
+    let cur: SyntaxNode | null = n.parent
+    while (cur) {
+      if (cur.name === 'FencedCode' || cur.name === 'CodeBlock') return true
+      cur = cur.parent
+    }
+    return false
+  }
 
   for (const range of ranges) {
     tree.iterate({
       from: range.from,
       to: range.to,
       enter(node) {
-        if (!HANDLED_RE.test(node.name)) return
+        const name = node.name
+
+        // Block-level handling first.
+        if (name === 'FencedCode') {
+          handleFencedCode(node.node)
+          return false
+        }
+        if (name === 'CodeBlock') {
+          handleIndentedCode(node.node)
+          return false
+        }
+        if (name === 'Blockquote') {
+          handleBlockquote(node.node)
+        } else if (name === 'QuoteMark') {
+          handleQuoteMark(node.node)
+          return
+        } else if (name === 'ListMark') {
+          handleListMark(node.node)
+          return
+        } else if (name === 'TaskMarker') {
+          handleTaskMarker(node.node)
+          return
+        } else if (name === 'HorizontalRule') {
+          handleHorizontalRule(node.node)
+          return
+        } else if (name === 'Image') {
+          handleImage(node.node)
+          return false
+        } else if (name === 'Table') {
+          handleTable(node.node)
+        } else {
+          const sm = SETEXT_RE.exec(name)
+          if (sm) handleSetext(node.node, sm[1])
+        }
+
+        if (!INLINE_RE.test(name)) return
         const n = node.node
+        if (insideCode(n)) return
 
         if (n.name === 'StrongEmphasis' || n.name === 'Emphasis') {
           const cls = n.name === 'StrongEmphasis' ? 'wb-strong' : 'wb-em'
@@ -141,11 +391,7 @@ export function computeHybridDecorations(
               marks.push({ from: contentFrom, to: n.to, class: `wb-h${level}` })
             }
             if (headerMark) {
-              const line = state.doc.lineAt(n.from)
-              const touchesLine = sel.some((r) =>
-                intersectsInclusive(r, { from: line.from, to: line.to }),
-              )
-              if (!touchesLine) {
+              if (!lineTouched(n.from)) {
                 hidden.push({ from: headerMark.from, to: contentFrom })
               }
             }
@@ -155,5 +401,5 @@ export function computeHybridDecorations(
     })
   }
 
-  return { hidden, marks }
+  return { hidden, marks, lines, widgets }
 }

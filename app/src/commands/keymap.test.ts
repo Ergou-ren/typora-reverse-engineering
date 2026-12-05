@@ -236,3 +236,30 @@ describe('bindingsForScopes', () => {
     expect(result.map((e) => e.command)).toEqual(['c2', 'c1'])
   })
 })
+
+describe('core defaults may use reserved keys', () => {
+  it('core Mod-q binding is kept; user Mod-q binding is skipped with a warning', () => {
+    const commandIds = new Set(['app.quit'])
+    const commandScopes = new Map([['app.quit', 'global' as const]])
+    const { table, warnings } = mergeBindings({
+      core: [{ key: 'Mod-q', command: 'app.quit' }],
+      modules: [],
+      user: [],
+      os: 'mac',
+      commandIds,
+      commandScopes,
+    })
+    expect(table.some((e) => e.command === 'app.quit')).toBe(true)
+    const res2 = mergeBindings({
+      core: [],
+      modules: [],
+      user: [{ key: 'Mod-q', command: 'app.quit' }],
+      os: 'mac',
+      commandIds,
+      commandScopes,
+    })
+    expect(res2.table.some((e) => e.command === 'app.quit')).toBe(false)
+    expect(res2.warnings.some((w) => w.includes('reserved'))).toBe(true)
+    expect(warnings).toHaveLength(0)
+  })
+})

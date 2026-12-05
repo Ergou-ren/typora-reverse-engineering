@@ -3,16 +3,148 @@
 import {
   Decoration,
   ViewPlugin,
+  WidgetType,
   type DecorationSet,
   type EditorView,
   type ViewUpdate,
 } from '@codemirror/view'
 import { RangeSetBuilder } from '@codemirror/state'
-import { computeHybridDecorations } from './hybrid'
+import { computeHybridDecorations, type WidgetDescriptor } from './hybrid'
+import { docPathField } from './docState'
+import { platform } from '../../platform'
 import type { EditorState } from '@codemirror/state'
 
+class BulletWidget extends WidgetType {
+  eq(other: BulletWidget): boolean {
+    return other instanceof BulletWidget
+  }
+  toDOM(): HTMLElement {
+    const span = document.createElement('span')
+    span.className = 'wb-bullet'
+    span.textContent = '•'
+    return span
+  }
+  ignoreEvent(): boolean {
+    return true
+  }
+}
+
+class CheckboxWidget extends WidgetType {
+  constructor(
+    readonly checked: boolean,
+    readonly pos: number,
+  ) {
+    super()
+  }
+  eq(other: CheckboxWidget): boolean {
+    return other instanceof CheckboxWidget && other.checked === this.checked
+  }
+  toDOM(view: EditorView): HTMLElement {
+    const box = document.createElement('input')
+    box.type = 'checkbox'
+    box.className = 'wb-checkbox'
+    box.checked = this.checked
+    box.tabIndex = -1
+    const pos = this.pos
+    box.addEventListener('mousedown', (e) => {
+      e.preventDefault() // don't move the caret
+      // Toggle the single character inside [ ] / [x]: the marker is 3 chars,
+      // the state char is the middle one.
+      const at = pos + 1
+      const cur = view.state.doc.sliceString(at, at + 1)
+      const next = cur === ' ' ? 'x' : ' '
+      view.dispatch({
+        changes: { from: at, to: at + 1, insert: next },
+        userEvent: 'input.toggle',
+      })
+    })
+    return box
+  }
+  // mousedown must be ignored by CM itself (our own DOM listener still
+  // fires): otherwise CM also positions the caret into the line, which
+  // reveals the raw marker and defeats the toggle.
+  ignoreEvent(event: Event): boolean {
+    return event.type === 'mousedown'
+  }
+}
+
+class ImageWidget extends WidgetType {
+  constructor(
+    readonly alt: string,
+    readonly url: string | null,
+    readonly unresolved: string | null,
+    readonly block: boolean,
+  ) {
+    super()
+  }
+  eq(other: ImageWidget): boolean {
+    return (
+      other instanceof ImageWidget &&
+      other.alt === this.alt &&
+      other.url === this.url &&
+      other.unresolved === this.unresolved &&
+      other.block === this.block
+    )
+  }
+  toDOM(view: EditorView): HTMLElement {
+    if (this.url === null) {
+      const span = document.createElement('span')
+      span.className = 'wb-image-broken'
+      span.textContent = `🖻 ${this.alt || 'image'}${this.unresolved ? ` — ${this.unresolved}` : ''}`
+      return span
+    }
+    // The wrapper always contains both the img and the error placeholder;
+    // the error handler only toggles display styles. Never insert or remove
+    // nodes here — CM6 observes childList mutations inside the widget and
+    // would re-read them as document edits, corrupting the source.
+    const wrap = document.createElement(this.block ? 'div' : 'span')
+    wrap.className = this.block ? 'wb-image-wrap wb-image-block' : 'wb-image-wrap'
+    const img = document.createElement('img')
+    img.className = 'wb-image'
+    img.alt = this.alt
+    img.loading = 'lazy'
+    img.src = this.url
+    const fallback = document.createElement('span')
+    fallback.className = 'wb-image-broken'
+    fallback.textContent = `🖻 ${this.alt || 'image'}`
+    fallback.style.display = 'none'
+    img.addEventListener('load', () => view.requestMeasure())
+    img.addEventListener('error', () => {
+      img.style.display = 'none'
+      fallback.style.display = ''
+    })
+    wrap.appendChild(img)
+    wrap.appendChild(fallback)
+    return wrap
+  }
+  ignoreEvent(): boolean {
+    return true
+  }
+}
+
+function imageWidget(d: Extract<WidgetDescriptor, { kind: 'image' }>): ImageWidget {
+  const { alt, src, block } = d.data
+  if (src.kind === 'remote') return new ImageWidget(alt, src.url, null, block)
+  if (src.kind === 'local') {
+    return new ImageWidget(alt, platform.localImageUrl(src.path), null, block)
+  }
+  return new ImageWidget(alt, null, src.reason, block)
+}
+
+function widgetFor(d: WidgetDescriptor): WidgetType {
+  switch (d.kind) {
+    case 'bullet':
+      return new BulletWidget()
+    case 'checkbox':
+      return new CheckboxWidget(d.data.checked, d.from)
+    case 'image':
+      return imageWidget(d)
+  }
+}
+
 function buildDecorations(state: EditorState, ranges: readonly { from: number; to: number }[]): DecorationSet {
-  const { hidden, marks } = computeHybridDecorations(state, ranges)
+  const docPath = state.field(docPathField, false) ?? null
+  const { hidden, marks, lines, widgets } = computeHybridDecorations(state, ranges, { docPath })
   const all: { from: number; to: number; deco: Decoration }[] = []
   for (const h of hidden) {
     if (h.from < h.to) all.push({ from: h.from, to: h.to, deco: Decoration.replace({}) })
@@ -20,8 +152,25 @@ function buildDecorations(state: EditorState, ranges: readonly { from: number; t
   for (const m of marks) {
     if (m.from < m.to) all.push({ from: m.from, to: m.to, deco: Decoration.mark({ class: m.class }) })
   }
-  // RangeSetBuilder ordering: start ascending, then longer first.
-  all.sort((a, b) => a.from - b.from || b.to - a.to)
+  for (const l of lines) {
+    all.push({ from: l.from, to: l.from, deco: Decoration.line({ class: l.class }) })
+  }
+  for (const w of widgets) {
+    if (w.from < w.to) {
+      all.push({ from: w.from, to: w.to, deco: Decoration.replace({ widget: widgetFor(w) }) })
+    }
+  }
+  // RangeSetBuilder ordering: ascending `from`, then ascending startSide —
+  // line decorations (points, very negative startSide) come before
+  // replace/mark decorations at the same position.
+  const side = (d: Decoration): number =>
+    (d as unknown as { startSide: number }).startSide
+  all.sort((a, b) => {
+    if (a.from !== b.from) return a.from - b.from
+    const sd = side(a.deco) - side(b.deco)
+    if (sd !== 0) return sd
+    return b.to - a.to
+  })
   const builder = new RangeSetBuilder<Decoration>()
   for (const r of all) builder.add(r.from, r.to, r.deco)
   return builder.finish()

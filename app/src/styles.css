@@ -127,9 +127,6 @@ body {
   flex: 1;
 }
 
-.wb-dirty-dot {
-  color: var(--accent);
-}
 
 .wb-perf {
   color: var(--ink-faint);
@@ -138,4 +135,128 @@ body {
 
 .wb-error {
   color: var(--accent);
+}
+
+/* ---- title strip document name ---- */
+.wb-titlestrip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.wb-titlestrip-name {
+  font-family: var(--chrome-font);
+  font-size: 13px;
+  color: var(--ink-soft);
+  pointer-events: none;
+  padding-left: 120px; /* balance the traffic lights so the name is centered */
+  padding-right: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-titlestrip-edited {
+  color: var(--ink-faint);
+}
+
+/* ---- hybrid block decorations ---- */
+.wb-codeblock {
+  font-family: var(--mono-font);
+  font-size: 0.85em;
+  background: var(--code-bg);
+  padding-left: 12px;
+  padding-right: 12px;
+  line-height: 1.55;
+}
+
+.wb-codeblock-first {
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
+  padding-top: 4px;
+}
+
+.wb-codeblock-last {
+  border-bottom-left-radius: 6px;
+  border-bottom-right-radius: 6px;
+  padding-bottom: 4px;
+}
+
+.wb-fence {
+  color: var(--ink-faint);
+  font-size: 0.78em;
+}
+
+.wb-code-lang {
+  color: var(--ink-faint);
+  font-style: italic;
+}
+
+.wb-quote {
+  border-left: 3px solid var(--rule);
+  padding-left: 12px;
+  color: var(--ink-soft);
+}
+
+.wb-quote-d2 {
+  border-left-color: var(--ink-faint);
+}
+
+.wb-quote-d3 {
+  border-left-color: var(--accent-soft);
+}
+
+.wb-bullet {
+  color: var(--ink-faint);
+  padding-right: 0.28em;
+}
+
+.wb-list-ordered {
+  color: var(--ink-soft);
+}
+
+.wb-checkbox {
+  margin: 0 0.4em 0 0.15em;
+  vertical-align: -0.12em;
+  accent-color: var(--accent);
+  width: 0.95em;
+  height: 0.95em;
+}
+
+.wb-hr {
+  /* The rule text is hidden; draw the rule on the line itself. */
+  background-image: linear-gradient(to bottom, transparent calc(50% - 0.5px), var(--rule) calc(50% - 0.5px), var(--rule) calc(50% + 0.5px), transparent calc(50% + 0.5px));
+  height: 1.2em;
+}
+
+.wb-setext-underline {
+  color: var(--ink-faint);
+}
+
+.wb-image {
+  max-width: 100%;
+  border-radius: 4px;
+}
+
+
+.wb-image-broken {
+  display: inline-block;
+  font-family: var(--chrome-font);
+  font-size: 0.82em;
+  color: var(--ink-faint);
+  background: var(--code-bg);
+  border: 1px dashed var(--rule);
+  border-radius: 4px;
+  padding: 0.35em 0.8em;
+}
+
+.wb-table-raw {
+  font-family: var(--mono-font);
+  font-size: 0.85em;
+}
+
+.wb-image-block .wb-image {
+  display: block;
+  margin: 0.4em 0;
 }

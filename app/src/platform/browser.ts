@@ -38,4 +38,9 @@ export const browserPlatform: Platform = {
   openKeybindingsFile: async () => '(memory)',
   setMenu: async () => {},
   onMenuCommand: () => () => {},
+  localImageUrl: () => null,
+  setDocumentState: async () => {},
+  confirmUnsaved: async () => 'cancel',
+  finishLeave: async () => {},
+  onCloseRequested: () => () => {},
 }

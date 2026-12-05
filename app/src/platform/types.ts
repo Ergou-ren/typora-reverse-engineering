@@ -37,4 +37,14 @@ export interface Platform {
   setMenu(spec: MenuSpec): Promise<void>
   /** Subscribes to menu item clicks; callback receives the command id. */
   onMenuCommand(cb: (id: string) => void): () => void
+  /** Builds a wbimg: URL for a local absolute image path; null when unsupported. */
+  localImageUrl(path: string): string | null
+  /** Sets the native window title and document-edited indicator. */
+  setDocumentState(title: string, edited: boolean): Promise<void>
+  /** Shows the unsaved-changes dialog; resolves to the user's choice. */
+  confirmUnsaved(fileName: string): Promise<'save' | 'discard' | 'cancel'>
+  /** After user confirmation: actually close the window or quit the app. */
+  finishLeave(kind: 'close' | 'quit'): Promise<void>
+  /** Subscribes to close/quit interception events. */
+  onCloseRequested(cb: (kind: 'close' | 'quit') => void): () => void
 }

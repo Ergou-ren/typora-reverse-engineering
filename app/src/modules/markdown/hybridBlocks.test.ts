@@ -1,0 +1,164 @@
+import { describe, it, expect } from 'vitest'
+import { EditorState, EditorSelection, type SelectionRange } from '@codemirror/state'
+import { markdown } from '@codemirror/lang-markdown'
+import { GFM } from '@lezer/markdown'
+import { computeHybridDecorations } from './hybrid'
+
+function setup(doc: string, caret: number) {
+  const selRanges: SelectionRange[] = [EditorSelection.cursor(caret)]
+  return EditorState.create({
+    doc,
+    selection: EditorSelection.create(selRanges),
+    extensions: [EditorState.allowMultipleSelections.of(true), markdown({ extensions: [GFM] })],
+  })
+}
+
+function compute(state: EditorState, docPath: string | null = '/docs/note.md') {
+  return computeHybridDecorations(state, [{ from: 0, to: state.doc.length }], { docPath })
+}
+
+function lineClasses(result: ReturnType<typeof compute>, pos: number): string[] {
+  return result.lines.filter((l) => l.from === pos).map((l) => l.class)
+}
+
+describe('code blocks', () => {
+  const doc = 'text\n\n```js\nline1\nline2\n```\n\nafter'
+  //            01234 5 6789012 ...
+  it('every line gets wb-codeblock, first/last classes on boundaries', () => {
+    const fenceOpen = doc.indexOf('```js')
+    const l1 = doc.indexOf('line1')
+    const l2 = doc.indexOf('line2')
+    const fenceClose = doc.indexOf('```\n\nafter')
+    const result = compute(setup(doc, 0))
+    expect(lineClasses(result, fenceOpen).join(' ')).toContain('wb-codeblock-first')
+    expect(lineClasses(result, l1).join(' ')).toContain('wb-codeblock')
+    expect(lineClasses(result, l2).join(' ')).toContain('wb-codeblock')
+    expect(lineClasses(result, fenceClose).join(' ')).toContain('wb-codeblock-last')
+    // fence lines get wb-fence
+    expect(lineClasses(result, fenceOpen).join(' ')).toContain('wb-fence')
+    expect(lineClasses(result, fenceClose).join(' ')).toContain('wb-fence')
+  })
+  it('info string gets wb-code-lang', () => {
+    const result = compute(setup(doc, 0))
+    const infoFrom = doc.indexOf('js')
+    expect(result.marks.some((m) => m.class === 'wb-code-lang' && m.from === infoFrom)).toBe(true)
+  })
+  it('no inline hiding inside code blocks', () => {
+    const d = '```\n**not bold**\n```'
+    const result = compute(setup(d, 0))
+    expect(result.hidden).toHaveLength(0)
+    expect(result.marks.filter((m) => m.class === 'wb-strong')).toHaveLength(0)
+  })
+  it('indented code gets line classes', () => {
+    const d = 'para\n\n    indented\n    more'
+    const result = compute(setup(d, 0))
+    const codeStart = d.indexOf('    indented')
+    expect(lineClasses(result, codeStart).join(' ')).toContain('wb-codeblock')
+  })
+})
+
+describe('blockquotes', () => {
+  const doc = '> quote line\n> more\n\nplain'
+  it('quote lines get wb-quote, quote mark hidden when line untouched', () => {
+    const result = compute(setup(doc, doc.length)) // caret on 'plain'
+    expect(lineClasses(result, 0).join(' ')).toContain('wb-quote')
+    expect(result.hidden.some((h) => h.from === 0 && h.to === 2)).toBe(true) // '> '
+  })
+  it('quote mark raw when line touched', () => {
+    const result = compute(setup(doc, 3)) // caret inside first quote line
+    expect(result.hidden.some((h) => h.from === 0)).toBe(false)
+  })
+  it('nested quote depth class', () => {
+    const d = '> outer\n>> inner'
+    const result = compute(setup(d, d.length + 20 > d.length ? 0 : 0))
+    const innerLine = d.indexOf('>> inner')
+    expect(lineClasses(result, innerLine).join(' ')).toContain('wb-quote-d2')
+  })
+})
+
+describe('lists', () => {
+  const doc = '- bullet\n1. ordered\n- [ ] open\n- [x] done'
+  it('bullet becomes widget off-line, raw on-line', () => {
+    const off = compute(setup(doc, doc.length))
+    expect(off.widgets.some((w) => w.kind === 'bullet' && w.from === 0)).toBe(true)
+    const on = compute(setup(doc, 2))
+    expect(on.widgets.some((w) => w.kind === 'bullet' && w.from === 0)).toBe(false)
+  })
+  it('ordered marker not replaced, styled muted', () => {
+    const result = compute(setup(doc, 0))
+    const orderedPos = doc.indexOf('1.')
+    expect(result.widgets.some((w) => w.from === orderedPos)).toBe(false)
+    expect(result.marks.some((m) => m.class === 'wb-list-ordered' && m.from === orderedPos)).toBe(true)
+  })
+  it('task markers become checkbox descriptors with correct state', () => {
+    const result = compute(setup(doc, 0))
+    const openPos = doc.indexOf('[ ]')
+    const donePos = doc.indexOf('[x]')
+    const open = result.widgets.find((w) => w.kind === 'checkbox' && w.from === openPos)
+    const done = result.widgets.find((w) => w.kind === 'checkbox' && w.from === donePos)
+    expect(open?.kind === 'checkbox' && open.data.checked).toBe(false)
+    expect(done?.kind === 'checkbox' && done.data.checked).toBe(true)
+  })
+  it('task marker raw when line touched', () => {
+    const openPos = doc.indexOf('[ ]')
+    const result = compute(setup(doc, openPos + 1))
+    expect(result.widgets.some((w) => w.kind === 'checkbox' && w.from === openPos)).toBe(false)
+  })
+})
+
+describe('horizontal rules and setext', () => {
+  it('hr hidden + line class off-line, raw on-line', () => {
+    const doc = 'before\n\n---\n\nafter'
+    const hrPos = doc.indexOf('---')
+    const off = compute(setup(doc, 0))
+    expect(off.hidden.some((h) => h.from <= hrPos && h.to >= hrPos + 3)).toBe(true)
+    expect(lineClasses(off, hrPos).join(' ')).toContain('wb-hr')
+    const on = compute(setup(doc, hrPos + 1))
+    expect(on.hidden.some((h) => h.from <= hrPos && h.to >= hrPos + 3)).toBe(false)
+  })
+  it('setext heading text styled, underline muted', () => {
+    const doc = 'title\n====='
+    const result = compute(setup(doc, 0))
+    expect(result.marks.some((m) => m.class === 'wb-h1' && m.from === 0 && m.to === 5)).toBe(true)
+    const underline = doc.indexOf('=====')
+    expect(result.marks.some((m) => m.class === 'wb-setext-underline' && m.from === underline)).toBe(true)
+    // setext underline must NOT become an hr
+    expect(result.lines.filter((l) => l.class.includes('wb-hr'))).toHaveLength(0)
+  })
+})
+
+describe('images', () => {
+  const doc = 'text\n\n![alt](assets/red.png)\n\nmore'
+  it('off-construct: image widget descriptor with resolved src', () => {
+    const result = compute(setup(doc, doc.length))
+    const img = result.widgets.find((w) => w.kind === 'image')
+    expect(img).toBeDefined()
+    if (img?.kind === 'image') {
+      expect(img.data.alt).toBe('alt')
+      expect(img.data.src).toEqual({ kind: 'local', path: '/docs/assets/red.png' })
+      expect(img.data.block).toBe(true)
+    }
+  })
+  it('caret inside (inclusive boundary) shows raw', () => {
+    const imgFrom = doc.indexOf('![')
+    const imgEnd = doc.indexOf(')') + 1
+    for (const pos of [imgFrom, imgFrom + 3, imgEnd]) {
+      const result = compute(setup(doc, pos))
+      expect(result.widgets.some((w) => w.kind === 'image')).toBe(false)
+    }
+  })
+  it('inline image is not block', () => {
+    const d = 'a ![i](x.png) b'
+    const result = compute(setup(d, d.length))
+    const img = result.widgets.find((w) => w.kind === 'image')
+    expect(img?.kind === 'image' && img.data.block).toBe(false)
+  })
+})
+
+describe('tables', () => {
+  it('table lines get wb-table-raw', () => {
+    const doc = '| a | b |\n|---|---|\n| 1 | 2 |\n\nafter'
+    const result = compute(setup(doc, doc.length))
+    expect(lineClasses(result, 0).join(' ')).toContain('wb-table-raw')
+  })
+})

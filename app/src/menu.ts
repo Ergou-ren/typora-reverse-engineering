@@ -33,7 +33,7 @@ export function buildMenuSpec(): MenuSpec {
           { kind: 'predefined', name: 'hide_others' },
           { kind: 'predefined', name: 'show_all' },
           { kind: 'separator' },
-          { kind: 'predefined', name: 'quit' },
+          item('app.quit', 'Quit Workbench'),
         ],
       },
       {
@@ -66,7 +66,8 @@ export function buildMenuSpec(): MenuSpec {
         items: [
           { kind: 'predefined', name: 'minimize' },
           { kind: 'predefined', name: 'fullscreen' },
-          { kind: 'predefined', name: 'close_window' },
+          { kind: 'separator' },
+          item('window.close', 'Close Window'),
         ],
       },
     ],

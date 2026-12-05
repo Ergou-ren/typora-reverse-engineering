@@ -36,6 +36,25 @@ export const tauriPlatform: Platform = {
   },
   openKeybindingsFile: () => invoke<string>('open_keybindings_file'),
   setMenu: (spec: MenuSpec) => invoke<void>('set_menu', { spec }),
+  localImageUrl: (path) => `wbimg://localhost/${encodeURIComponent(path)}`,
+  setDocumentState: (title, edited) => invoke<void>('set_document_state', { title, edited }),
+  confirmUnsaved: async (fileName) =>
+    invoke<'save' | 'discard' | 'cancel'>('confirm_unsaved', { fileName }),
+  finishLeave: (kind) => invoke<void>('finish_leave', { kind }),
+  onCloseRequested: (cb) => {
+    let active = true
+    let unlisten: (() => void) | null = null
+    void listen<string>('close-requested', (event) => {
+      if (active && (event.payload === 'close' || event.payload === 'quit')) cb(event.payload)
+    }).then((u) => {
+      if (active) unlisten = u
+      else u()
+    })
+    return () => {
+      active = false
+      unlisten?.()
+    }
+  },
   onMenuCommand: (cb) => {
     let active = true
     let unlisten: (() => void) | null = null

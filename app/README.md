@@ -105,7 +105,8 @@ All keyboard behavior goes through the command system in `src/commands/`
   Invalid entries are skipped with a warning shown in the status bar
   (`Keybindings: N warnings`, hover for the list) — startup never blocks.
 - Command ids: `file.open` (⌘O), `file.save` (⌘S), `file.saveAs` (⇧⌘S),
-  `keybindings.openFile`, `keybindings.reload`, `editor.toggleSourceMode`
+  `keybindings.openFile`, `keybindings.reload`, `window.close` (⌘W),
+  `app.quit`, `editor.toggleSourceMode`
   (⌘/), `editor.undo` (⌘Z), `editor.redo` (⇧⌘Z), `editor.indentMore` (⌘]),
   `editor.indentLess` (⌘[), `editor.moveLineUp/Down` (⌥↑/⌥↓),
   `editor.copyLineUp/Down` (⇧⌥↑/⇧⌥↓), `editor.deleteLine` (⇧⌘K),
@@ -159,6 +160,61 @@ input have been verified manually by the owner.
 Memory measurement is out of scope for v0.1: the WebKit web content process
 runs out-of-process on macOS, so meaningful numbers need a separate probe
 (e.g. `footprint` on the right process). Revisit in a later round.
+
+
+## Document lifecycle
+
+- The native window title is the file name (or `Untitled`); the same name is
+  shown centered in the drag strip, followed by a muted `— Edited` while
+  dirty. On macOS the close button shows the edited dot via
+  `NSWindow.setDocumentEdited:`.
+- Closing the window (⌘W / red button) or quitting (⌘Q) with unsaved changes
+  is intercepted: a native dialog offers Save / Don't Save / Cancel. Save
+  runs the normal save flow (save-as for untitled); a failed or cancelled
+  save aborts the close. Don't Save closes without writing. Clean documents
+  close immediately. Re-entrant close requests while the dialog is open are
+  ignored.
+
+## Hybrid block rendering
+
+Block constructs render structurally in hybrid mode; any selection touching
+a block marker's line reveals its raw source (same rule as headings):
+
+- Fenced/indented code: monospace lines on `--code-bg` with rounded first/
+  last lines; fence lines stay visible (muted, smaller) — hiding them needs
+  block widgets (v0.2). No inline processing inside code.
+- Quotes: left border, depth tint up to 3 levels; `>` markers hidden when
+  the line isn't touched.
+- Lists: bullet markers become `•` widgets, ordered markers stay as muted
+  text. Task markers become real checkboxes when the line isn't touched —
+  clicking one toggles `[ ]`/`[x]` in the source (undoable, caret doesn't
+  move).
+- Horizontal rules: the dashes collapse into a drawn rule when untouched.
+  Setext headings are styled like ATX headings (never confused with HRs).
+- Tables: raw monospace lines so pipes align (real table editing is v0.2).
+
+### Images
+
+`![alt](dest)` renders as an inline/block image when the caret is outside
+the construct (inclusive boundaries reveal the raw source). Resolution
+(`src/modules/markdown/images.ts`, pure + tested):
+
+- `<angle bracketed>` destinations are unwrapped; percent-encoding decoded.
+- `https://` loads remotely. **`http://` is never loaded** (unresolved
+  placeholder), and other URL schemes are rejected.
+- `file://` and absolute POSIX paths resolve locally; relative paths resolve
+  against the document's directory — untitled documents can't resolve them
+  (placeholder).
+- Local files are served by the custom `wbimg:` URI scheme implemented in
+  Rust: only absolute paths whose **canonicalized** target has an image
+  extension (png/jpg/jpeg/gif/webp/avif/bmp/svg/ico, case-insensitive) are
+  served, with correct `Content-Type` and `X-Content-Type-Options: nosniff`.
+  The canonicalization check defeats symlink tricks (a `evil.png` symlink to
+  a `.txt` is rejected). Any path on disk is allowed — the extension
+  allowlist + `<img>`-only usage is the security boundary.
+- Known gaps vs R10I-06: raw unbracketed spaces in destinations are not
+  images per CommonMark (the parser doesn't produce an `Image` node);
+  reference-style images and HTML `<img>` tags are out of scope for v0.1.
 
 ## Generated fixtures
 

@@ -43,3 +43,45 @@ for (const mb of [1, 10]) {
   writeFileSync(file, text)
   console.log(`${file}: ${(Buffer.byteLength(text) / 1024 / 1024).toFixed(2)} MiB`)
 }
+
+// Blocks-heavy fixture: mostly block constructs (quotes, lists, tasks, code,
+// images, rules) so block-decoration keystroke cost is measurable.
+function* heavyBlocks() {
+  let i = 0
+  while (true) {
+    i++
+    yield `> quote line one in block ${i}\n` +
+      `> quote line two with a little more text\n` +
+      `>> nested quote depth two line\n\n` +
+      `- bullet item ${i}a\n` +
+      `- bullet item ${i}b\n` +
+      `- [ ] open task ${i}\n` +
+      `- [x] done task ${i}\n` +
+      `1. ordered ${i}\n\n` +
+      '```js\n' +
+      `const value${i} = ${i} * 10\nconsole.log(value${i})\n` +
+      '\n`phantom`\n'.slice(0, 0) +
+      '```\n\n' +
+      `![image ${i}](assets/red.png)\n\n` +
+      '---\n\n'
+  }
+}
+
+function generateHeavy(targetBytes) {
+  const parts = ['# Blocks-Heavy Fixture\n\n']
+  let size = parts[0].length
+  const gen = heavyBlocks()
+  while (size < targetBytes) {
+    const b = gen.next().value
+    parts.push(b)
+    size += b.length
+  }
+  return parts.join('')
+}
+
+{
+  const text = generateHeavy(10 * 1024 * 1024)
+  const file = join(outDir, 'blocks-heavy-10mb.md')
+  writeFileSync(file, text)
+  console.log(`${file}: ${(Buffer.byteLength(text) / 1024 / 1024).toFixed(2)} MiB`)
+}

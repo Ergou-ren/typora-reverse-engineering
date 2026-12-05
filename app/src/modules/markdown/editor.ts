@@ -6,6 +6,7 @@ import { GFM } from '@lezer/markdown'
 import { syntaxHighlighting, HighlightStyle } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { hybridModeView } from './hybridView'
+import { docPathField } from './docState'
 import { bindingsForScopes, type BindingTable } from '../../commands/keymap'
 import { runCommand, cmdLog, activeScopes, menuOwnedKeys } from '../../commands'
 
@@ -94,6 +95,7 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
       history(),
       keymapCompartment.of(generatedKeymapExtension(opts.initialTable)),
       keymap.of(standardKeymap),
+      docPathField,
       markdown({ extensions: [GFM] }),
       syntaxHighlighting(workbenchHighlight),
       hybridCompartment.of(modeExtension(mode)),

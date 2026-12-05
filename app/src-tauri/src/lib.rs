@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
-use tauri::State;
+use tauri::{Manager, State};
 
 static START: OnceLock<Instant> = OnceLock::new();
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -409,9 +409,13 @@ fn set_menu(app: tauri::AppHandle, spec: MenuSpec) -> Result<(), String> {
 
 pub fn run() {
     START.set(Instant::now()).ok();
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Grants::new())
+        .manage(AllowExit(AtomicBool::new(false)))
+        .register_asynchronous_uri_scheme_protocol("wbimg", |_ctx, request, responder| {
+            wbimg_handler(request, responder);
+        })
         .invoke_handler(tauri::generate_handler![
             read_text_file,
             write_text_file,
@@ -421,14 +425,39 @@ pub fn run() {
             save_markdown_dialog,
             read_keybindings,
             open_keybindings_file,
-            set_menu
+            set_menu,
+            set_document_state,
+            confirm_unsaved,
+            finish_leave
         ])
         .on_menu_event(|app, event| {
             use tauri::Emitter;
             let _ = app.emit("menu-command", event.id().0.clone());
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Workbench");
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let allow = window.state::<AllowExit>();
+                if allow.0.load(Ordering::SeqCst) {
+                    return;
+                }
+                api.prevent_close();
+                use tauri::Emitter;
+                let _ = window.emit("close-requested", "close");
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building Workbench");
+    app.run(|app, event| {
+        if let tauri::RunEvent::ExitRequested { api, .. } = event {
+            let allow = app.state::<AllowExit>();
+            if allow.0.load(Ordering::SeqCst) {
+                return;
+            }
+            api.prevent_exit();
+            use tauri::Emitter;
+            let _ = app.emit("close-requested", "quit");
+        }
+    });
 }
 
 #[cfg(test)]
@@ -518,4 +547,241 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "hello");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn wbimg_allows_image_extension() {
+        let dir = tmpdir();
+        let file = dir.join("ok.png");
+        std::fs::write(&file, b"\x89PNG").unwrap();
+        let (canon, mime) = validate_image_path(file.to_str().unwrap()).unwrap();
+        assert_eq!(mime, "image/png");
+        assert!(canon.ends_with("ok.png"));
+        let upper = dir.join("UP.PNG");
+        std::fs::write(&upper, b"x").unwrap();
+        assert!(validate_image_path(upper.to_str().unwrap()).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn wbimg_rejects_non_image_extension() {
+        let dir = tmpdir();
+        let file = dir.join("notes.txt");
+        std::fs::write(&file, "x").unwrap();
+        assert!(validate_image_path(file.to_str().unwrap()).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn wbimg_rejects_png_symlink_to_txt() {
+        let dir = tmpdir();
+        let real = dir.join("secret.txt");
+        std::fs::write(&real, "x").unwrap();
+        let link = dir.join("evil.png");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(validate_image_path(link.to_str().unwrap()).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn wbimg_missing_file_rejected() {
+        let dir = tmpdir();
+        let missing = dir.join("nope.png");
+        assert!(validate_image_path(missing.to_str().unwrap()).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn percent_decode_roundtrip() {
+        assert_eq!(
+            percent_decode("my%20image%2Fpath.png"),
+            Some("my image/path.png".to_string())
+        );
+        assert_eq!(percent_decode("plain.png"), Some("plain.png".to_string()));
+        assert_eq!(percent_decode("bad%2"), None);
+    }
+}
+
+// ---- document lifecycle ----
+
+use std::sync::atomic::AtomicBool;
+
+/// Set when the user has confirmed leaving; close/quit interception is
+/// bypassed while this is true.
+pub struct AllowExit(pub AtomicBool);
+
+/// Sets the native window title and (macOS) the document-edited dot on the
+/// close button.
+#[tauri::command]
+async fn set_document_state(
+    app: tauri::AppHandle,
+    window: tauri::Window,
+    title: String,
+    edited: bool,
+) -> Result<(), String> {
+    window
+        .set_title(&title)
+        .map_err(|e| format!("set title: {e}"))?;
+    #[cfg(target_os = "macos")]
+    {
+        let ns_window = window.ns_window().map_err(|e| format!("ns_window: {e}"))? as usize;
+        app.run_on_main_thread(move || unsafe {
+            let ptr = ns_window as *mut objc2::runtime::AnyObject;
+            if !ptr.is_null() {
+                let _: () = objc2::msg_send![&*ptr, setDocumentEdited: edited];
+            }
+        })
+        .map_err(|e| format!("main thread: {e}"))?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = edited;
+    Ok(())
+}
+
+#[tauri::command]
+async fn confirm_unsaved(window: tauri::Window, file_name: String) -> Result<String, String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
+    let (tx, rx) = std::sync::mpsc::channel();
+    window
+        .dialog()
+        .message(format!(
+            "Do you want to save the changes you made to \u{201c}{file_name}\u{201d}?\n\nYour changes will be lost if you don't save them."
+        ))
+        .parent(&window)
+        .buttons(MessageDialogButtons::YesNoCancelCustom(
+            "Save".to_string(),
+            "Don't Save".to_string(),
+            "Cancel".to_string(),
+        ))
+        .show_with_result(move |result| {
+            let _ = tx.send(result);
+        });
+    let result = tauri::async_runtime::spawn_blocking(move || rx.recv())
+        .await
+        .map_err(|e| format!("dialog task: {e}"))?
+        .map_err(|_| "dialog closed unexpectedly".to_string())?;
+    let choice = match result {
+        MessageDialogResult::Yes => "save",
+        MessageDialogResult::No => "discard",
+        MessageDialogResult::Custom(s) if s == "Save" => "save",
+        MessageDialogResult::Custom(s) if s == "Don't Save" => "discard",
+        _ => "cancel",
+    };
+    Ok(choice.to_string())
+}
+
+#[tauri::command]
+async fn finish_leave(
+    app: tauri::AppHandle,
+    window: tauri::Window,
+    allow_exit: State<'_, AllowExit>,
+    kind: String,
+) -> Result<(), String> {
+    allow_exit.0.store(true, Ordering::SeqCst);
+    if kind == "quit" {
+        app.exit(0);
+    } else {
+        window.close().map_err(|e| format!("close: {e}"))?;
+    }
+    Ok(())
+}
+
+// ---- wbimg: local image serving ----
+
+const IMAGE_EXTENSIONS: &[&str] = &[
+    "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "svg", "ico",
+];
+
+fn mime_for_extension(ext: &str) -> &'static str {
+    match ext {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
+        "svg" => "image/svg+xml",
+        "ico" => "image/vnd.microsoft.icon",
+        _ => "application/octet-stream",
+    }
+}
+
+fn percent_decode(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return None;
+            }
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok()?;
+            let v = u8::from_str_radix(hex, 16).ok()?;
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// Validates an image path for the wbimg scheme: must be absolute, must
+/// canonicalize (rejects symlink tricks since the check runs on the canonical
+/// path), and the canonical path's extension must be an image type.
+/// Returns (canonical path, mime type).
+fn validate_image_path(path: &str) -> Result<(PathBuf, &'static str), String> {
+    let p = PathBuf::from(path);
+    if !p.is_absolute() {
+        return Err("not an absolute path".to_string());
+    }
+    let canon = p.canonicalize().map_err(|e| format!("canonicalize: {e}"))?;
+    if !canon.is_file() {
+        return Err("not a file".to_string());
+    }
+    let ext = canon
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !IMAGE_EXTENSIONS.contains(&ext.as_str()) {
+        return Err(format!("extension not allowed: {ext}"));
+    }
+    Ok((canon, mime_for_extension(&ext)))
+}
+
+fn wbimg_handler(request: tauri::http::Request<Vec<u8>>, responder: tauri::UriSchemeResponder) {
+    // URL shape: wbimg://localhost/<percent-encoded absolute path>
+    let raw_path = request.uri().path().to_string();
+    std::thread::spawn(move || {
+        let response = (|| -> Result<tauri::http::Response<Vec<u8>>, (u16, String)> {
+            let decoded = percent_decode(raw_path.trim_start_matches('/'))
+                .ok_or((400u16, "bad percent encoding".to_string()))?;
+            // The frontend encodes the absolute path; if the leading slash
+            // was consumed by the URL itself, re-add it.
+            let path = if decoded.starts_with('/') {
+                decoded
+            } else {
+                format!("/{decoded}")
+            };
+            let (canon, mime) = validate_image_path(&path).map_err(|e| (404u16, e))?;
+            let data = std::fs::read(&canon).map_err(|e| (404u16, format!("read: {e}")))?;
+            tauri::http::Response::builder()
+                .header("Content-Type", mime)
+                .header("X-Content-Type-Options", "nosniff")
+                .body(data)
+                .map_err(|e| (500u16, format!("response: {e}")))
+        })();
+        match response {
+            Ok(r) => responder.respond(r),
+            Err((status, msg)) => responder.respond(
+                tauri::http::Response::builder()
+                    .status(status)
+                    .header("Content-Type", "text/plain")
+                    .body(msg.into_bytes())
+                    .unwrap(),
+            ),
+        }
+    });
 }

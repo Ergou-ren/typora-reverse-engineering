@@ -156,7 +156,9 @@ export function mergeBindings(input: MergeInput): MergeResult {
       )
       return null
     }
-    if (isReserved(key, os)) {
+    // Reserved system keys block user rebinding only — core/module defaults
+    // may legitimately use them (e.g. app.quit on Mod-q).
+    if (tier === 'user' && isReserved(key, os)) {
       warnings.push(`${tier} binding "${b.key}" for "${b.command}": reserved system key — skipped`)
       return null
     }

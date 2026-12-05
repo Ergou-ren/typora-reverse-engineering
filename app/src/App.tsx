@@ -9,8 +9,10 @@ import {
 } from './modules/markdown/editor'
 import { markdownCommands } from './modules/markdown/commands'
 import { countWords } from './modules/markdown/wordcount'
+import { setDocPath } from './modules/markdown/docState'
+import { decideLeave, type LeaveAction } from './lifecycle'
 import { platform } from './platform'
-import { browserPlatform, SAMPLE_DOC } from './platform/browser'
+import { SAMPLE_DOC } from './platform/browser'
 import { getStatus, setStatus, subscribeStatus } from './store'
 import { nextPaint, logPerf } from './perf'
 import {
@@ -55,15 +57,32 @@ const ctl: Controller = {
   scheduleIdleWork: () => {},
 }
 
+function docTitle(): string {
+  return ctl.filePath ? baseName(ctl.filePath) : 'Untitled'
+}
+
+function pushDocumentState(dirtyOverride?: boolean): void {
+  const edited = dirtyOverride ?? statusDirtyFlag()
+  setStatus({ fileName: ctl.filePath ? baseName(ctl.filePath) : null, dirty: edited })
+  void platform.setDocumentState(docTitle(), edited).catch(() => {})
+}
+
+function statusDirtyFlag(): boolean {
+  const view = ctl.view
+  if (!view) return false
+  return !view.state.doc.eq(ctl.savedDoc)
+}
+
 function setDocument(text: string, path: string | null): void {
   const view = ctl.view
   if (!view) return
   view.dispatch({
     changes: { from: 0, to: view.state.doc.length, insert: text },
+    effects: setDocPath.of(path),
   })
   ctl.savedDoc = view.state.doc
   ctl.filePath = path
-  setStatus({ dirty: false, fileName: path ? baseName(path) : null })
+  pushDocumentState(false)
   ctl.scheduleIdleWork()
 }
 
@@ -97,9 +116,11 @@ async function saveTo(path: string): Promise<boolean> {
   try {
     const text = view.state.doc.toString()
     await platform.writeTextFile(path, text)
+    const isNewPath = ctl.filePath !== path
     ctl.filePath = path
     ctl.savedDoc = view.state.doc
-    setStatus({ dirty: false, fileName: baseName(path) })
+    if (isNewPath) view.dispatch({ effects: setDocPath.of(path) })
+    pushDocumentState(false)
     // Editing the keybindings file itself: reload on save.
     if (path === currentKeybindingsPath()) void reloadKeybindings()
     return true
@@ -109,29 +130,63 @@ async function saveTo(path: string): Promise<boolean> {
   }
 }
 
-async function save(): Promise<void> {
+async function save(): Promise<boolean> {
   if (!ctl.filePath) {
-    await saveAs()
-    return
+    return saveAs()
   }
-  await saveTo(ctl.filePath)
+  return saveTo(ctl.filePath)
 }
 
-async function saveAs(): Promise<void> {
+async function saveAs(): Promise<boolean> {
   let path: string | null = null
   try {
     path = await platform.saveMarkdownDialog(ctl.filePath ? baseName(ctl.filePath) : 'untitled.md')
   } catch (e) {
     ctl.showError(`Save failed: ${e instanceof Error ? e.message : String(e)}`)
-    return
+    return false
   }
-  if (path) await saveTo(path)
+  if (path) return saveTo(path)
+  return false
 }
 
 function onToggleMode(): void {
   if (!ctl.view) return
   ctl.mode = toggleMode(ctl.view, ctl.mode)
   setStatus({ mode: ctl.mode })
+}
+
+// ---- close / quit protection ----
+
+let leaveInProgress = false
+
+async function confirmLeave(kind: 'close' | 'quit'): Promise<void> {
+  if (leaveInProgress) return // re-entrancy guard: dialog already open
+  const view = ctl.view
+  if (!view) {
+    await platform.finishLeave(kind)
+    return
+  }
+  // Compute dirty fresh — do not rely on the debounced flag.
+  const dirty = !view.state.doc.eq(ctl.savedDoc)
+  if (!dirty) {
+    await platform.finishLeave(kind)
+    return
+  }
+  leaveInProgress = true
+  try {
+    const choice = await platform.confirmUnsaved(docTitle())
+    let action: LeaveAction = decideLeave(dirty, choice, null)
+    if (action === 'save-then-leave') {
+      const saved = await save()
+      action = decideLeave(dirty, choice, saved)
+    }
+    if (action === 'leave') await platform.finishLeave(kind)
+    // 'abort': window stays open
+  } catch (e) {
+    ctl.showError(`Close: ${e instanceof Error ? e.message : String(e)}`)
+  } finally {
+    leaveInProgress = false
+  }
 }
 
 // ---- command registrations (once per module load) ----
@@ -162,6 +217,19 @@ registerCommand({
   run: () => { void reloadKeybindings(); return true },
 })
 
+registerCommand({
+  id: 'window.close',
+  title: 'Close Window',
+  scope: 'global',
+  run: () => { void confirmLeave('close'); return true },
+})
+registerCommand({
+  id: 'app.quit',
+  title: 'Quit Workbench',
+  scope: 'global',
+  run: () => { void confirmLeave('quit'); return true },
+})
+
 const md = markdownCommands({ getMode: () => ctl.mode, onToggleMode })
 registerModule(md.commands, md.bindings)
 
@@ -177,6 +245,7 @@ export default function App() {
     let uninstallDispatcher: (() => void) | null = null
     let unsubscribeTable: (() => void) | null = null
     let unsubscribeMenu: (() => void) | null = null
+    let unsubscribeClose: (() => void) | null = null
 
     ctl.showError = (msg: string) => {
       setStatus({ error: msg })
@@ -193,12 +262,14 @@ export default function App() {
         const dirty = !v.state.doc.eq(ctl.savedDoc)
         const words = countWords(v.state.doc)
         setStatus({ dirty, words })
+        void platform.setDocumentState(docTitle(), dirty).catch(() => {})
       }, IDLE_DEBOUNCE_MS)
     }
 
     const onDocChanged = () => {
       // Cheap path only: never stringify the document here.
       setStatus({ dirty: true })
+      void platform.setDocumentState(docTitle(), true).catch(() => {})
       ctl.scheduleIdleWork()
     }
 
@@ -238,6 +309,10 @@ export default function App() {
 
       unsubscribeMenu = platform.onMenuCommand((id) => {
         if (runCommand(id, { editor: ctl.view }, activeScopes())) cmdLog(id, 'menu')
+      })
+
+      unsubscribeClose = platform.onCloseRequested((kind) => {
+        void confirmLeave(kind)
       })
 
       // User keybindings load in the background; when they resolve the table
@@ -298,6 +373,7 @@ export default function App() {
       if (errorTimer) clearTimeout(errorTimer)
       if (idleTimer) clearTimeout(idleTimer)
       unsubscribeMenu?.()
+      unsubscribeClose?.()
       unsubscribeTable?.()
       uninstallDispatcher?.()
       ctl.view?.destroy()
@@ -307,16 +383,17 @@ export default function App() {
 
   return (
     <div className="wb-app">
-      <div className="wb-titlestrip" data-tauri-drag-region />
+      <div className="wb-titlestrip" data-tauri-drag-region>
+        <span className="wb-titlestrip-name">
+          {status.fileName ?? 'Untitled'}
+          {status.dirty && <span className="wb-titlestrip-edited"> — Edited</span>}
+        </span>
+      </div>
       <div className="wb-editor-scroll">
         <div className="wb-editor-column" ref={hostRef} />
       </div>
       <div className="wb-statusbar">
         <span>{status.mode === 'hybrid' ? 'Hybrid' : 'Source'}</span>
-        <span>
-          {status.fileName ?? (platform === browserPlatform ? 'sample (in-memory)' : 'untitled')}
-          {status.dirty && <span className="wb-dirty-dot"> ●</span>}
-        </span>
         <span>{status.words} words</span>
         {status.kbWarnings > 0 && (
           <span className="wb-error" title={status.kbWarningText ?? undefined}>
