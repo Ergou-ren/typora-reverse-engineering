@@ -69,6 +69,7 @@ final class ConcreteAdapterBoundary {
     private var inputs: Set<ObjectIdentifier> = []
     private var mutationSerial: UInt64 = 0
     private var tornDown = false
+    private var teardownReleaseCallbacks: [() -> Void] = []
 
     init(core: CoreDocument) { self.core = core }
 
@@ -78,6 +79,7 @@ final class ConcreteAdapterBoundary {
         guard !tornDown, let raw = core.acquireShadowSnapshot(caretUTF8Offset:caretUTF8Offset) else { return nil }
         let lease = ConcreteSnapshotLease(raw:raw)
         snapshots.insert(ObjectIdentifier(lease))
+        teardownReleaseCallbacks.append { [weak self, weak lease] in if let lease { _ = self?.releaseSnapshot(lease) } }
         return lease
     }
 
@@ -111,6 +113,7 @@ final class ConcreteAdapterBoundary {
               let raw = core.acquireShadowIntentLease(visualStart:range.start,visualEnd:range.end,caretUTF8Offset:nil,provenance:4,entry:5) else { return nil }
         let lease = ConcreteIntentLease(raw:raw,visualStart:range.start,visualEnd:range.end)
         intents.insert(ObjectIdentifier(lease))
+        teardownReleaseCallbacks.append { [weak self, weak lease] in if let lease { _ = self?.releaseIntent(lease) } }
         return lease
     }
 
@@ -264,7 +267,14 @@ final class ConcreteAdapterBoundary {
     }
 
     func teardown() {
+        let callbacks = teardownReleaseCallbacks
+        teardownReleaseCallbacks.removeAll()
+        for callback in callbacks { callback() }
         tornDown = true
+    }
+
+    func teardownReleasedAll(snapshot: ConcreteSnapshotLease?,intent: ConcreteIntentLease?) -> Bool {
+        tornDown && (snapshot?.released != false) && (intent?.released != false)
     }
 }
 
@@ -331,7 +341,8 @@ func probeCallbackUndoTeardownOwnershipMatrix() -> [String] {
         let reentrant = coordinator.simulateReentrantDrain(into:boundary)
         rows.append("callback-reentrancy result=\(reentrant) violation=\(coordinator.reentrantViolation) hardFail=\(reentrant == "reentrant-violation" && coordinator.reentrantViolation)")
         rows.append("undo-grouping-design boundary=core-transaction-owner grouping=adapter-owned coalescing=typing-run-only selectionRestoration=transaction-metadata noStructuralDoubleOwnership=true pass=true")
-        rows.append("teardown-ownership-design leaseOwner=adapter-boundary ffiOwner=core-document release=exactly-once failure=hard-fail teardown=close-all-revoke-acquire productionCallSites=0 pass=true")
+        let ts = boundary.acquireSnapshot(); let ti = boundary.acquireIntentLease(); boundary.teardown(); let closeAll = boundary.teardownReleasedAll(snapshot:ts,intent:ti)
+        rows.append("teardown-ownership-design leaseOwner=adapter-boundary ffiOwner=core-document release=exactly-once failure=hard-fail teardown=close-all-revoke-acquire closeAll=\(closeAll) productionCallSites=0 pass=\(closeAll)")
     } catch { rows.append("callback-design-error pass=false") }
     let pass = rows.count == 4 && rows.allSatisfy { $0.contains("pass=true") || $0.contains("hardFail=true") }
     rows.append("callback-undo-teardown-matrix pass=\(pass) productionCallSites=0")
