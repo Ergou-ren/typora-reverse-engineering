@@ -33,8 +33,14 @@ describe('architecture guard', () => {
     for (const f of files) {
       if (f.includes(join('commands') + '/')) continue
       const text = readFileSync(f, 'utf8')
-      // the standardKeymap base line in editor.ts is the one allowed keymap.of
-      const stripped = text.replace(/keymap\.of\(standardKeymap\)/g, '')
+      // ADR 0002 §2.6: the fixed base editing layer (standardKeymap, and the
+      // markdown input-behavior keys Enter/Backspace) is not part of the
+      // keybinding table; those keymap.of uses are sanctioned. closeBrackets'
+      // keymap is referenced by name, not as a literal binding, so it never
+      // matches the pattern below.
+      const stripped = text
+        .replace(/keymap\.of\(standardKeymap\)/g, '')
+        .replace(/keymap\.of\(\[\{ key: 'Enter', run: hybridEnter \}\]\)/g, '')
       if (/keymap\.of\(\s*\[?\s*\{[^}]*key:/s.test(stripped)) offenders.push(f)
     }
     expect(offenders).toEqual([])

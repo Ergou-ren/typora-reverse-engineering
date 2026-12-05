@@ -129,3 +129,51 @@ describe('computeHybridDecorations', () => {
     expect(hasHidden(idle, 6, 8)).toBe(true)
   })
 })
+
+describe('selection reveal eligibility (R05RT-18/19)', () => {
+  //               01234567890123456789
+  const doc = 'aa **bb** cc\n- item'
+
+  it('select-all reveals nothing: bold delimiters stay hidden, bullet stays a widget', () => {
+    const state = setup(doc, [{ from: 0, to: doc.length }])
+    const result = compute(state)
+    expect(hasHidden(result, 3, 5)).toBe(true)
+    expect(hasHidden(result, 7, 9)).toBe(true)
+    expect(result.widgets.some((w) => w.kind === 'bullet')).toBe(true)
+  })
+
+  it('full-line selection reveals nothing', () => {
+    // line 1 spans [0, 12]; covering it exactly is ineligible
+    const state = setup(doc, [{ from: 0, to: 12 }])
+    const result = compute(state)
+    expect(hasHidden(result, 3, 5)).toBe(true)
+    expect(result.widgets.some((w) => w.kind === 'bullet')).toBe(true)
+  })
+
+  it('partial selection inside bold still reveals (inclusive rule)', () => {
+    const state = setup(doc, [{ from: 5, to: 7 }])
+    const result = compute(state)
+    expect(hasHidden(result, 3, 5)).toBe(false)
+    expect(hasHidden(result, 7, 9)).toBe(false)
+  })
+
+  it('partial same-line selection not covering the whole line is eligible', () => {
+    // touches the bold construct but does not cover line 1
+    const state = setup(doc, [{ from: 2, to: 6 }])
+    const result = compute(state)
+    expect(hasHidden(result, 3, 5)).toBe(false)
+  })
+
+  it('two-line partial selection reveals nothing', () => {
+    const state = setup(doc, [{ from: 2, to: 15 }])
+    const result = compute(state)
+    expect(hasHidden(result, 3, 5)).toBe(true)
+    expect(result.widgets.some((w) => w.kind === 'bullet')).toBe(true)
+  })
+
+  it('empty caret anywhere stays eligible (regression guard)', () => {
+    const state = setup(doc, [{ from: 6 }])
+    const result = compute(state)
+    expect(hasHidden(result, 3, 5)).toBe(false)
+  })
+})

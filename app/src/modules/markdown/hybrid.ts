@@ -79,7 +79,17 @@ export function computeHybridDecorations(
   const marks: MarkRange[] = []
   const lines: LineClass[] = []
   const widgets: WidgetDescriptor[] = []
-  const sel: readonly SelRange[] = state.selection.ranges
+  // Selection-reveal eligibility (R05RT-18/19): a range is eligible iff it
+  // is empty, OR it sits on one line without covering that whole line.
+  // Ineligible ranges (select-all, full-line triple-click, multi-line)
+  // reveal nothing.
+  const sel: readonly SelRange[] = state.selection.ranges.filter((r) => {
+    if (r.from === r.to) return true
+    const lf = state.doc.lineAt(r.from)
+    const lt = state.doc.lineAt(r.to)
+    if (lf.number !== lt.number) return false
+    return !(r.from <= lf.from && r.to >= lf.to)
+  })
   const tree = syntaxTree(state)
 
   function lineTouched(pos: number): boolean {

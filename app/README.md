@@ -55,15 +55,42 @@ hides inline delimiters with `Decoration.replace({})` and styles content with
 `Decoration.mark`. Source mode reconfigures the same compartment to empty, so
 selection and undo history survive toggling (`Mod-/`).
 
-Reveal rule: a construct is expanded iff any selection range intersects it,
-**boundaries inclusive** — so the caret can step into delimiters with arrow
-keys (no `atomicRanges`). Heading marks are revealed when any selection range
-touches the heading's line.
+Reveal rule: a construct is expanded iff any *eligible* selection range
+intersects it, **boundaries inclusive** — so the caret can step into
+delimiters with arrow keys (no `atomicRanges`). Heading and block markers are
+revealed when an eligible range touches their line. **Eligibility:** a range
+is eligible iff it is empty, or it sits on a single line without covering
+that whole line. Select-all, full-line and multi-line selections are
+ineligible and reveal nothing — the document stays rendered (R05RT-18/19).
 
 **IME guard:** while `view.composing` is true, decorations are mapped through
 changes rather than rebuilt; they rebuild once composition ends. Rebuilding
 mid-composition breaks CJK input. Note: real CJK IME typing cannot be
 automated reliably — verify manually.
+
+## Input behavior
+
+**Enter in hybrid mode** (`hybridEnter`, bound at highest precedence ahead of
+`markdownKeymap`):
+
+- In a paragraph or heading (ATX/setext), Enter starts a new paragraph —
+  it inserts a blank line, splitting mid-text if needed (`ab|c` → `ab` +
+  blank line + `c`), like Typora.
+- In lists, quotes, code blocks, tables and HTML blocks Enter is *not*
+  intercepted: CodeMirror's `insertNewlineContinueMarkup` runs instead —
+  bullets/tasks/quotes continue (`- a|` → `- a\n- |`, ordered numbers
+  increment), and Enter on an empty list marker exits the list.
+- Fence auto-close: typing a fence line like ` ```py ` and pressing Enter at
+  line end inserts a blank line plus the closing fence, caret on the middle
+  line. Known limitation: a bare fence typed *above* an existing fenced block
+  pairs with that block's closer in the parse, so no auto-close fires.
+- Shift-Enter stays a plain newline (standard keymap).
+
+**Auto-pair:** only `(`, `[`, `{` pair in both modes (quotes, `*` and `` ` ``
+do not); typing the closing character skips over an auto-inserted one, and
+Backspace inside an empty pair deletes both. Delimiter deletion otherwise
+removes one character at a time, matching the R05 evidence (locked in as
+`deletion.test.ts` cases).
 
 ## Performance instrumentation
 

@@ -5,7 +5,9 @@ import { markdown } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
 import { syntaxHighlighting, HighlightStyle } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
+import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { hybridModeView } from './hybridView'
+import { markdownEnterExtension } from './enter'
 import { docPathField } from './docState'
 import { bindingsForScopes, type BindingTable } from '../../commands/keymap'
 import { runCommand, cmdLog, activeScopes, menuOwnedKeys } from '../../commands'
@@ -57,7 +59,7 @@ const sourceTheme = EditorView.theme({
 
 export function modeExtension(mode: EditorMode): Extension {
   return mode === 'hybrid'
-    ? [hybridModeView(), hybridTheme]
+    ? [markdownEnterExtension(), hybridModeView(), hybridTheme]
     : [sourceTheme, highlightActiveLine()]
 }
 
@@ -95,6 +97,11 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
       history(),
       keymapCompartment.of(generatedKeymapExtension(opts.initialTable)),
       keymap.of(standardKeymap),
+      closeBrackets(),
+      keymap.of(closeBracketsKeymap),
+      EditorState.languageData.of(() => [
+        { closeBrackets: { brackets: ['(', '[', '{'] } },
+      ]),
       docPathField,
       markdown({ extensions: [GFM] }),
       syntaxHighlighting(workbenchHighlight),
