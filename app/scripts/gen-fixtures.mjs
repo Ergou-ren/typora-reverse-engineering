@@ -20,6 +20,12 @@ function* blocks() {
       (i % 40 === 0 ? `$$\n\\int_0^1 x_${i}^2 \\, dx = \\frac{1}{3}\n$$\n\n` : '') +
       // A mermaid diagram every ~200 sections.
       (i % 200 === 0 ? '```mermaid\nflowchart LR\n  A' + i + ' --> B' + i + '\n```\n\n' : '') +
+      // A 4x6 table every ~60 sections.
+      (i % 60 === 0
+        ? '| h1 | h2 | h3 | h4 | h5 | h6 |\n| --- | --- | --- | --- | --- | --- |\n' +
+          '| a | b | c | d | e | f |\n'.repeat(4) +
+          '\n'
+        : '') +
       `- list item ${i}.1 with **bold**\n` +
       `- list item ${i}.2 with \`code\`\n` +
       `- list item ${i}.3 plain\n\n` +

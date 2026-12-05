@@ -36,6 +36,18 @@ export interface BlockRenderer {
   render(state: EditorState, block: Block): WidgetType
   /** Live-preview widget appended after the block while revealed, or null. */
   preview?(state: EditorState, block: Block): WidgetType | null
+  /**
+   * Per-kind reveal policy override. Default: any eligible selection range
+   * touching [from, to] inclusively reveals. Tables override this — an
+   * empty caret never reveals; only a non-empty range inside does.
+   */
+  reveal?(sel: readonly { from: number; to: number; empty?: boolean }[], block: Block): boolean
+  /**
+   * Keyboard entry hook: when an arrow motion would cross the replaced
+   * block, the entry keymap calls this instead of placing the caret at the
+   * block edge. Tables use it to focus a grid cell. Return true when handled.
+   */
+  enter?(view: unknown, block: Block, direction: 'down' | 'up' | 'left' | 'right'): boolean
 }
 
 const renderers = new Map<string, BlockRenderer>()

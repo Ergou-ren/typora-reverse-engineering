@@ -23,6 +23,8 @@ export interface BlockLayerState {
 }
 
 function revealed(sel: readonly SelRange[], block: Block): boolean {
+  const renderer = rendererForKind(block.kind)
+  if (renderer?.reveal) return renderer.reveal(sel, block)
   return anyIntersects(sel, { from: block.from, to: block.to })
 }
 
@@ -210,6 +212,17 @@ export function blockReplacedRanges(
     if (!revealed(sel, b)) out.push({ from: b.lineFrom, to: b.lineTo })
   }
   return out
+}
+
+/**
+ * The unrevealed (replaced) blocks themselves, sorted — for the arrow-entry
+ * keymap, which needs the block object to reach renderer enter hooks.
+ */
+export function replacedBlockList(state: EditorState): Block[] {
+  const layer = state.field(blockField, false)
+  if (!layer) return []
+  const sel = eligibleRanges(state)
+  return layer.blocks.filter((b) => !revealed(sel, b))
 }
 
 /** True when a full subtree at `pos` is inside a replaced block. */

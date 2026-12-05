@@ -251,6 +251,15 @@ a block marker's line reveals its raw source (same rule as headings):
 - YAML front matter renders as a quiet monospace box; the `---`/`...`
   delimiter lines collapse into thin rules unless the caret line touches
   them.
+- Tables (phase 1): GFM tables are replaced by an editable grid on the
+  block layer (ADR 0008 §2.4). Cells are contenteditable and writes go back
+  as minimal cell edits — only the edited cell's source range changes, the
+  rest of the table stays byte-identical (no reformatting). Tab/Shift-Tab
+  move across cells (Tab in the last cell appends a row), Enter/arrows move
+  or exit, Escape exits below. An empty caret never reveals a table; a
+  non-empty selection inside (e.g. a find match) shows raw source. Cells
+  show raw Markdown text in phase 1 — inline rendering inside cells is
+  phase 2.
 - Mermaid: a fence with info string exactly `mermaid` becomes a diagram
   block on the same block-widget layer — untouched fences are replaced by
   the rendered SVG (theme derived from the palette tokens), touching one

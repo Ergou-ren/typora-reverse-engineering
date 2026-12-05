@@ -7,7 +7,8 @@
 // selections keep the default behavior.
 import { EditorSelection, Prec } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
-import { blockReplacedRanges } from './field'
+import { replacedBlockList } from './field'
+import { rendererForKind } from './registry'
 
 function singleCaret(view: EditorView): number | null {
   const sel = view.state.selection
@@ -22,18 +23,38 @@ function placeCaret(view: EditorView, pos: number): boolean {
   return true
 }
 
+function enterOrPlace(
+  view: EditorView,
+  block: {
+    kind: string
+    lineFrom: number
+    lineTo: number
+    from: number
+    to: number
+    data: Record<string, unknown>
+  },
+  direction: 'down' | 'up' | 'left' | 'right',
+): boolean {
+  const hook = rendererForKind(block.kind)?.enter
+  if (hook && hook(view, block as never, direction)) return true
+  return placeCaret(
+    view,
+    direction === 'down' || direction === 'right' ? block.lineFrom : block.lineTo,
+  )
+}
+
 function verticalEntry(view: EditorView, forward: boolean): boolean {
   const pos = singleCaret(view)
   if (pos === null) return false
-  const replaced = blockReplacedRanges(view.state)
+  const replaced = replacedBlockList(view.state)
   if (replaced.length === 0) return false
   const target = view.moveVertically(view.state.selection.main, forward)
   for (const b of replaced) {
-    if (forward && b.from > pos && b.from <= target.head) {
-      return placeCaret(view, b.from)
+    if (forward && b.lineFrom > pos && b.lineFrom <= target.head) {
+      return enterOrPlace(view, b, 'down')
     }
-    if (!forward && b.to < pos && b.to >= target.head) {
-      return placeCaret(view, b.to)
+    if (!forward && b.lineTo < pos && b.lineTo >= target.head) {
+      return enterOrPlace(view, b, 'up')
     }
   }
   return false
@@ -42,16 +63,16 @@ function verticalEntry(view: EditorView, forward: boolean): boolean {
 function horizontalEntry(view: EditorView, forward: boolean): boolean {
   const pos = singleCaret(view)
   if (pos === null) return false
-  const replaced = blockReplacedRanges(view.state)
+  const replaced = replacedBlockList(view.state)
   for (const b of replaced) {
     // Caret at the line end right before the block: right-arrow would jump
     // over it — step onto the block start instead.
-    if (forward && pos < b.from && b.from - pos <= 1) {
-      return placeCaret(view, b.from)
+    if (forward && pos < b.lineFrom && b.lineFrom - pos <= 1) {
+      return enterOrPlace(view, b, 'right')
     }
     // Caret at the line start right after the block.
-    if (!forward && pos > b.to && pos - b.to <= 1) {
-      return placeCaret(view, b.to)
+    if (!forward && pos > b.lineTo && pos - b.lineTo <= 1) {
+      return enterOrPlace(view, b, 'left')
     }
   }
   return false

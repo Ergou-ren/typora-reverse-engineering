@@ -2,6 +2,7 @@
 // block kinds and exports the field extension.
 import './blockMath'
 import './mermaid'
+import './table'
 export {
   blockLayerExtension,
   blockField,
