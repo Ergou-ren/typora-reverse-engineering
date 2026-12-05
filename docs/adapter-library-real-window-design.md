@@ -112,3 +112,7 @@ Hard-fail or explicit diagnostic failure is required for closed adapter use, sta
 - IME integration is intentionally absent;
 - no multi-document/multi-window lifecycle exists;
 - no production integration seam may be created yet.
+
+## Phase237 implementation note
+
+The isolated real-window skeleton is implemented in `VerticalSlicePrototype.swift` and exercised by the debug custom probe. It uses append-at-end narrow literal editing only, not position-aware editing. Machine-readable diagnostics distinguish `event-loop-keydown` from `direct-test-method`, record unsupported non-literal input, and are captured in the deterministic custom-probe log. The adapter remains a thin prototype seam and does not implement protocol-v1 lease lifecycle semantics.

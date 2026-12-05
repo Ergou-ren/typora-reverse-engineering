@@ -105,6 +105,8 @@ final class VerticalSliceSurfaceView: NSView {
     private var snapshot: VerticalSliceProjectionSnapshot?
     private(set) var lastRenderedRange = "none"
     private(set) var lastInputIntent = "none"
+    private(set) var inputChannel = "none"
+    private var machineEvents: [String] = []
     private(set) var undoSeam = "omitted"
 
     init(adapter: VerticalSliceAdapter) {
@@ -127,6 +129,8 @@ final class VerticalSliceSurfaceView: NSView {
 
     func performLiteralInput(_ text: String) -> VerticalSliceError? {
         lastInputIntent = "insert-literal bytes=\(text.utf8.count)"
+        inputChannel = "direct-test-method"
+        machineEvents.append("input channel=direct-test-method intent=insert-literal bytes=\(text.utf8.count) appendOnly=true")
         switch adapter.insertLiteral(text) {
         case .success(let next):
             snapshot = next
@@ -151,6 +155,46 @@ final class VerticalSliceSurfaceView: NSView {
         }
     }
 
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        guard inputEnabled else {
+            lastInputIntent = "input-disabled"
+            return
+        }
+        if event.keyCode == 51 {
+            lastError = performDeleteLiteral()
+            inputChannel = "event-loop-keydown"
+            machineEvents.append("input channel=event-loop-keydown intent=delete-last-literal appendOnly=true")
+            return
+        }
+        guard let characters = event.charactersIgnoringModifiers, characters.count == 1, let scalar = characters.unicodeScalars.first, scalar.value >= 32, scalar != "\u{7f}" else {
+            lastInputIntent = "unsupported-nonliteral keyCode=\(event.keyCode)"
+            lastError = .nonLiteralInput
+            inputChannel = "event-loop-keydown"
+            machineEvents.append("input channel=event-loop-keydown intent=unsupported-nonliteral appendOnly=true")
+            return
+        }
+        lastError = performLiteralInput(characters)
+        inputChannel = "event-loop-keydown"
+        machineEvents.append("input channel=event-loop-keydown intent=insert-literal bytes=\(characters.utf8.count) appendOnly=true")
+    }
+
+    func pasteUnsupportedForProbe(_ sender: Any?) {
+        lastInputIntent = "paste-unsupported"
+        lastError = .nonLiteralInput
+    }
+
+    var inputEnabled = true
+    private(set) var lastError: VerticalSliceError?
+
+    func invalidateForClose() {
+        inputEnabled = false
+        snapshot = nil
+        lastRenderedRange = "invalidated"
+        needsDisplay = true
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         NSColor.textBackgroundColor.setFill()
         dirtyRect.fill()
@@ -162,9 +206,54 @@ final class VerticalSliceSurfaceView: NSView {
         text.draw(in:NSRect(x:8,y:8,width:bounds.width - 16,height:bounds.height - 16),withAttributes:attributes)
     }
 
+    var machineEventDiagnostics: String { machineEvents.joined(separator:"|") }
+
     var structuredDiagnostics: String {
-        guard let snapshot else { return "slice state=no-snapshot" }
-        return "slice target=isolated-prototype moduleBoundary=prototype-executable adapterLibraryShape=internal futureAppSeam=none canonicalLength=\(snapshot.canonicalLength) canonicalHash=\(snapshot.canonicalHash) snapshotIdentity=\(snapshot.identity) epoch=\(snapshot.epoch) inputIntent=\(lastInputIntent) renderedRange=\(lastRenderedRange) undoSeam=\(undoSeam) productionCallSites=0"
+        guard let snapshot else { return "slice state=no-snapshot undoSeam=omitted selection=unsupported caret=diagnostic-only inputError=\(lastError?.rawValue ?? "none") inputChannel=\(inputChannel) editingPath=append-at-end-narrow leaseLifecycle=thin-prototype-not-protocol-v1 productionCallSites=0" }
+        return "slice target=isolated-prototype moduleBoundary=prototype-executable adapterLibraryShape=internal futureAppSeam=none canonicalLength=\(snapshot.canonicalLength) canonicalHash=\(snapshot.canonicalHash) snapshotIdentity=\(snapshot.identity) epoch=\(snapshot.epoch) inputIntent=\(lastInputIntent) renderedRange=\(lastRenderedRange) undoSeam=\(undoSeam) selection=unsupported caret=diagnostic-only inputError=\(lastError?.rawValue ?? "none") leaseLifecycle=thin-prototype-not-protocol-v1 productionCallSites=0"
     }
 }
+
+
+final class VerticalSliceWindowController: NSObject, NSWindowDelegate {
+    let window: NSWindow
+    let surface: VerticalSliceSurfaceView
+    private let adapter: VerticalSliceAdapter
+    private(set) var closeLifecycle = "open"
+
+    init(adapter: VerticalSliceAdapter) {
+        self.adapter = adapter
+        surface = VerticalSliceSurfaceView(adapter:adapter)
+        window = NSWindow(contentRect:NSRect(x:180,y:160,width:420,height:180),styleMask:[.titled,.closable],backing:.buffered,defer:false)
+        super.init()
+        window.title = "Isolated vertical slice prototype"
+        window.contentView = surface
+        window.delegate = self
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(surface)
+    }
+
+    func synthesizeKey(_ character: String, keyCode: UInt16 = 0) {
+        guard let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,characters:character,charactersIgnoringModifiers:character,isARepeat:false,keyCode:keyCode) else { return }
+        surface.keyDown(with:event)
+    }
+
+    func closeForProbe() {
+        closeLifecycle = "input-disabled"
+        surface.invalidateForClose()
+        closeLifecycle = adapter.close() == nil ? "input-disabled>surface-invalidated>adapter-closed" : "input-disabled>surface-invalidated>adapter-close-error"
+        window.close()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if closeLifecycle == "open" {
+            closeLifecycle = "external-close-not-probe-ordered"
+        }
+    }
+
+    var finalDiagnostics: String {
+        "realWindow entry=isolated-prototype closeLifecycle=\(closeLifecycle) machineEvents=\(surface.machineEventDiagnostics) \(surface.structuredDiagnostics) \(adapter.diagnostics)"
+    }
+}
+
 #endif
