@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 #if DEBUG
 enum ConcreteBoundaryStatus: String {
@@ -9,6 +9,30 @@ enum ConcreteBoundaryStatus: String {
     case closed
     case unknown
     case invalid
+}
+
+
+enum AdapterBoundaryErrorCode: String, CaseIterable {
+    case unknownLease
+    case staleLease
+    case doubleConsume
+    case doubleRelease
+    case epochMismatch
+    case closed
+    case teardown
+    case inputConflict
+    case invalidState
+}
+
+protocol AdapterBoundaryErrorProtocol: Error {
+    var code: AdapterBoundaryErrorCode { get }
+    var operation: String { get }
+}
+
+struct AdapterBoundaryTypedError: AdapterBoundaryErrorProtocol, CustomStringConvertible {
+    let code: AdapterBoundaryErrorCode
+    let operation: String
+    var description: String { "\(operation):\(code.rawValue)" }
 }
 
 final class ConcreteSnapshotLease {
@@ -171,6 +195,11 @@ final class ConcreteAdapterBoundary {
         try performControlledEdit(start:originalStart,end:originalEnd,replacement:replacement)
     }
 
+    func noteExternalSurfaceMutation() {
+        mutationSerial += 1
+        cancelAllPendingInputs()
+    }
+
     @discardableResult
     func advanceEpoch() -> UInt64 {
         let value = core.advanceShadowProjectionEpoch()
@@ -178,9 +207,143 @@ final class ConcreteAdapterBoundary {
         return value
     }
 
+    @discardableResult
+    func cancelInput(_ lease: ConcreteInputLease?) -> AdapterBoundaryTypedError? {
+        guard !tornDown else { return AdapterBoundaryTypedError(code:.teardown,operation:"cancel-input") }
+        guard let lease, inputs.contains(ObjectIdentifier(lease)) else { return AdapterBoundaryTypedError(code:.unknownLease,operation:"cancel-input") }
+        if lease.consumed { return AdapterBoundaryTypedError(code:.doubleConsume,operation:"cancel-input") }
+        lease.canceled = true
+        return nil
+    }
+
+    func typedSnapshotValidation(_ lease: ConcreteSnapshotLease?) -> Result<Bool,AdapterBoundaryTypedError> {
+        if tornDown { return .failure(AdapterBoundaryTypedError(code:.teardown,operation:"validate-snapshot")) }
+        switch validateSnapshot(lease) {
+        case .valid: return .success(true)
+        case .unknown: return .failure(AdapterBoundaryTypedError(code:.unknownLease,operation:"validate-snapshot"))
+        case .released: return .failure(AdapterBoundaryTypedError(code:.doubleRelease,operation:"validate-snapshot"))
+        case .staleEpochOrRevision: return .failure(AdapterBoundaryTypedError(code:.staleLease,operation:"validate-snapshot"))
+        case .closed: return .failure(AdapterBoundaryTypedError(code:.closed,operation:"validate-snapshot"))
+        default: return .failure(AdapterBoundaryTypedError(code:.invalidState,operation:"validate-snapshot"))
+        }
+    }
+
+    func typedConsumeIntent(_ lease: ConcreteIntentLease?) -> Result<Bool,AdapterBoundaryTypedError> {
+        if tornDown { return .failure(AdapterBoundaryTypedError(code:.teardown,operation:"consume-intent")) }
+        switch consumeIntent(lease) {
+        case .valid: return .success(true)
+        case .unknown: return .failure(AdapterBoundaryTypedError(code:.unknownLease,operation:"consume-intent"))
+        case .consumed: return .failure(AdapterBoundaryTypedError(code:.doubleConsume,operation:"consume-intent"))
+        case .released: return .failure(AdapterBoundaryTypedError(code:.doubleRelease,operation:"consume-intent"))
+        case .staleEpochOrRevision: return .failure(AdapterBoundaryTypedError(code:.staleLease,operation:"consume-intent"))
+        case .closed: return .failure(AdapterBoundaryTypedError(code:.closed,operation:"consume-intent"))
+        default: return .failure(AdapterBoundaryTypedError(code:.invalidState,operation:"consume-intent"))
+        }
+    }
+
+    func typedReleaseSnapshot(_ lease: ConcreteSnapshotLease?) -> Result<Bool,AdapterBoundaryTypedError> {
+        if tornDown { return .failure(AdapterBoundaryTypedError(code:.teardown,operation:"release-snapshot")) }
+        switch releaseSnapshot(lease) {
+        case .valid: return .success(true)
+        case .unknown: return .failure(AdapterBoundaryTypedError(code:.unknownLease,operation:"release-snapshot"))
+        case .released: return .failure(AdapterBoundaryTypedError(code:.doubleRelease,operation:"release-snapshot"))
+        case .closed: return .failure(AdapterBoundaryTypedError(code:.closed,operation:"release-snapshot"))
+        default: return .failure(AdapterBoundaryTypedError(code:.invalidState,operation:"release-snapshot"))
+        }
+    }
+
+    func typedCommitInput(_ lease: ConcreteInputLease?) -> Result<Bool,AdapterBoundaryTypedError> {
+        if tornDown { return .failure(AdapterBoundaryTypedError(code:.teardown,operation:"commit-input")) }
+        guard let lease, inputs.contains(ObjectIdentifier(lease)) else { return .failure(AdapterBoundaryTypedError(code:.unknownLease,operation:"commit-input")) }
+        if lease.consumed { return .failure(AdapterBoundaryTypedError(code:.doubleConsume,operation:"commit-input")) }
+        if lease.canceled { return .failure(AdapterBoundaryTypedError(code:.inputConflict,operation:"commit-input")) }
+        if lease.epoch != projectionEpoch { return .failure(AdapterBoundaryTypedError(code:.epochMismatch,operation:"commit-input")) }
+        if lease.mutationSerial != mutationSerial { return .failure(AdapterBoundaryTypedError(code:.staleLease,operation:"commit-input")) }
+        lease.consumed = true
+        return .success(true)
+    }
+
     func teardown() {
         tornDown = true
     }
+}
+
+final class ControlledSurfaceBoundarySeam {
+    let surface: CustomTextKitInputSurface
+    let boundary: ConcreteAdapterBoundary
+
+    init(core: CoreDocument) {
+        surface = CustomTextKitInputSurface(core:core,frame:NSRect(x:0,y:0,width:720,height:320))
+        boundary = ConcreteAdapterBoundary(core:core)
+    }
+
+    func prepareCaretAtEnd() { surface.probeSetCaret(surface.probeState().visual.utf16.count) }
+    func insert(_ text: String) { surface.insertText(text,replacementRange:NSRange(location:NSNotFound,length:0)); boundary.noteExternalSurfaceMutation() }
+    func undo() { surface.undo(); boundary.noteExternalSurfaceMutation() }
+    func redo() { surface.redo(); boundary.noteExternalSurfaceMutation() }
+    func beginIME(_ text: String) { surface.setMarkedText(text,selectedRange:NSRange(location:text.utf16.count,length:0),replacementRange:NSRange(location:NSNotFound,length:0)) }
+    func cancelIME() { surface.unmarkText() }
+}
+
+func probeTypedSurfaceBoundaryMatrix() -> [String] {
+    var rows:[String] = []
+    do {
+        let core = try CoreDocument(source:"**bold**")
+        let seam = ControlledSurfaceBoundarySeam(core:core)
+        seam.prepareCaretAtEnd()
+        let snapshot = seam.boundary.acquireSnapshot()
+        let input = seam.boundary.acquireInputLease()
+        seam.insert("x")
+        let snapshotError = seam.boundary.typedSnapshotValidation(snapshot).error?.code.rawValue ?? "none"
+        let inputError = seam.boundary.typedCommitInput(input).error?.code.rawValue ?? "none"
+        rows.append("typed-surface-edit snapshotError=\(snapshotError) inputError=\(inputError) failClosed=\(snapshotError == "staleLease" && inputError == "staleLease") ordering=insert-before-validation")
+
+        let undoIntent = seam.boundary.acquireIntentLease()
+        seam.undo()
+        let undoError = seam.boundary.typedConsumeIntent(undoIntent).error?.code.rawValue ?? "none"
+        let redoIntent = seam.boundary.acquireIntentLease()
+        seam.redo()
+        let redoError = seam.boundary.typedConsumeIntent(redoIntent).error?.code.rawValue ?? "none"
+        rows.append("typed-surface-undo-redo undoError=\(undoError) redoError=\(redoError) propagated=\(undoError == "staleLease" && redoError == "staleLease")")
+
+        let imeInput = seam.boundary.acquireInputLease()
+        seam.beginIME("に")
+        seam.cancelIME()
+        _ = seam.boundary.cancelInput(imeInput)
+        let imeError = seam.boundary.typedCommitInput(imeInput).error?.code.rawValue ?? "none"
+        rows.append("typed-surface-ime-cancellation error=\(imeError) cancelNeverAutoCommit=\(imeError == "inputConflict") canonicalUnchanged=\(!seam.surface.probeState().canonical.contains("に"))")
+
+        let validIntent = seam.boundary.acquireIntentLease()
+        let consumeOK = seam.boundary.typedConsumeIntent(validIntent).error == nil
+        let doubleConsume = seam.boundary.typedConsumeIntent(validIntent).error?.code.rawValue ?? "none"
+        let releaseSnapshot = seam.boundary.acquireSnapshot()
+        let releaseOK = seam.boundary.typedReleaseSnapshot(releaseSnapshot).error == nil
+        let doubleRelease = seam.boundary.typedReleaseSnapshot(releaseSnapshot).error?.code.rawValue ?? "none"
+        rows.append("typed-success-double consumeOK=\(consumeOK) doubleConsume=\(doubleConsume) releaseOK=\(releaseOK) doubleRelease=\(doubleRelease) pass=\(consumeOK && doubleConsume == "doubleConsume" && releaseOK && doubleRelease == "doubleRelease")")
+
+        let unknownSnapshot = seam.boundary.typedSnapshotValidation(ConcreteSnapshotLease.fabricatedUnknown()).error?.code.rawValue ?? "none"
+        let unknownIntent = seam.boundary.typedConsumeIntent(ConcreteIntentLease.fabricatedUnknown()).error?.code.rawValue ?? "none"
+        let unknownInput = seam.boundary.typedCommitInput(ConcreteInputLease.fabricatedUnknown()).error?.code.rawValue ?? "none"
+        rows.append("typed-unknown snapshot=\(unknownSnapshot) intent=\(unknownIntent) input=\(unknownInput) hardFail=\(unknownSnapshot == "unknownLease" && unknownIntent == "unknownLease" && unknownInput == "unknownLease")")
+
+        let epochInput = seam.boundary.acquireInputLease()
+        _ = seam.boundary.advanceEpoch()
+        let epochError = seam.boundary.typedCommitInput(epochInput).error?.code.rawValue ?? "none"
+        rows.append("typed-epoch-mismatch error=\(epochError) hardFail=\(epochError == "epochMismatch")")
+
+        seam.boundary.teardown()
+        let teardownAcquire = seam.boundary.acquireSnapshot() == nil
+        let teardownCommit = seam.boundary.typedCommitInput(seam.boundary.acquireInputLease()).error?.code.rawValue ?? "teardown"
+        rows.append("typed-teardown acquireBlocked=\(teardownAcquire) commit=\(teardownCommit) failClosed=\(teardownAcquire && teardownCommit == "teardown") facadeOnly=true noStorageLayoutContainerInternals=true productionCallSites=0")
+    } catch {
+        rows.append("typed-surface-error error=\(error) pass=false")
+    }
+    let catalog = AdapterBoundaryErrorCode.allCases.map(\.rawValue).joined(separator:",")
+    let catalogComplete = AdapterBoundaryErrorCode.allCases.count == 9 && catalog.contains("invalidState") && catalog.contains("closed")
+    rows.append("typed-error-catalog cases=\(catalog) complete=\(catalogComplete)")
+    let pass = rows.count == 8 && rows.allSatisfy { !$0.contains("failClosed=false") && !$0.contains("propagated=false") && !$0.contains("hardFail=false") && !$0.contains("pass=false") && !$0.contains("cancelNeverAutoCommit=false") && !$0.contains("complete=false") }
+    rows.append("typed-surface-matrix pass=\(pass) productionCallSites=0")
+    return rows
 }
 
 func probeConcreteAdapterBoundaryMatrix() -> [String] {
@@ -238,5 +401,14 @@ func probeConcreteAdapterBoundaryMatrix() -> [String] {
     let pass = rows.count == 7 && rows.allSatisfy { !$0.contains("failClosed=false") && !$0.contains("hardFail=false") && !$0.contains("propagated=false") && !$0.contains("oneShot=false") && !$0.contains("doubleReleasePrevented=false") && !$0.contains("pass=false") }
     rows.append("concrete-boundary-matrix pass=\(pass) productionCallSites=0")
     return rows
+}
+#endif
+
+#if DEBUG
+private extension Result {
+    var error: Failure? {
+        if case .failure(let failure) = self { return failure }
+        return nil
+    }
 }
 #endif

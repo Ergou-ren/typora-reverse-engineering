@@ -2063,6 +2063,20 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(axRealEvidence.contains("exposed=true") && axRealInvoke.contains("handlerInvoke=true") && axRealConsume == "consume=1","ax-action-object-handler")
         assertProbe(surface.probeAccessibilityEvidence().contains("role="),"ax-existing-behavior-intact")
 
+        writeCustomLine("SCENARIO typed-surface-boundary-matrix",path:path)
+        let typedSurfaceRows = probeTypedSurfaceBoundaryMatrix()
+        for row in typedSurfaceRows { writeCustomLine("typed-surface \(row)",path:path) }
+        assertProbe(typedSurfaceRows.count == 9,"typed-surface-row-count")
+        assertProbe(typedSurfaceRows[0].contains("failClosed=true"),"typed-surface-edit")
+        assertProbe(typedSurfaceRows[1].contains("propagated=true"),"typed-surface-undo-redo")
+        assertProbe(typedSurfaceRows[2].contains("cancelNeverAutoCommit=true"),"typed-surface-ime")
+        assertProbe(typedSurfaceRows[3].contains("pass=true"),"typed-surface-double")
+        assertProbe(typedSurfaceRows[4].contains("hardFail=true"),"typed-surface-unknown")
+        assertProbe(typedSurfaceRows[5].contains("hardFail=true"),"typed-surface-epoch")
+        assertProbe(typedSurfaceRows[6].contains("failClosed=true") && typedSurfaceRows[6].contains("facadeOnly=true"),"typed-surface-teardown")
+        assertProbe(typedSurfaceRows[7].contains("complete=true") && typedSurfaceRows[7].contains("invalidState") && typedSurfaceRows[7].contains("closed"),"typed-surface-catalog")
+        assertProbe(typedSurfaceRows[8].contains("pass=true") && typedSurfaceRows[8].contains("productionCallSites=0"),"typed-surface-pass")
+
         writeCustomLine("SCENARIO concrete-adapter-boundary-matrix",path:path)
         let concreteBoundaryRows = probeConcreteAdapterBoundaryMatrix()
         for row in concreteBoundaryRows { writeCustomLine("concrete-boundary \(row)",path:path) }

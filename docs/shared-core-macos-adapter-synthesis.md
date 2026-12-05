@@ -50,4 +50,4 @@ Exact implementation plan:
 
 ## Next-stage recommendation
 
-Harden the controlled concrete wrappers into a narrower reviewed protocol: typed errors instead of status strings, real input/IME seam integration, undo grouping semantics, deterministic teardown release ownership, and fixture tests that exercise actual surface edit/undo/redo paths without production activation. Do not integrate into the production editing path until independently reviewed.
+Harden the controlled concrete wrappers into a narrower reviewed protocol: real input/IME callback-driven seam integration rather than manual seam invalidation, undo grouping/coalescing semantics, deterministic teardown release ownership, and fixture tests that exercise more surface ordering combinations without production activation. Do not integrate into the production editing path until independently reviewed.
