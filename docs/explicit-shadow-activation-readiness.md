@@ -736,3 +736,7 @@ Complete redacted artifact export now includes target event lines/event evidence
 ## Phase215 update — final artifact-complete execution hard-fail
 
 Exactly one approved value inquiry executed, but unified artifact verdict is hard-fail because same-bundle negative controls were evaluated before primary teardown and truthfully recorded duplicate-target failures. Result: `evidence/single-value-execution-result-phase215.md`. No repeat execution; conditional GO remains suspended.
+
+## Phase216 update — orchestration lifecycle ordering fix
+
+Negative controls now run only after primary target teardown/stale validation and use isolated identities, eliminating duplicate-target contamination. Matrix: `evidence/orchestration-lifecycle-ordering-matrix.md`; approval package updated. Valid-shape dry-run remains zero-inquiry; conditional GO remains suspended.
