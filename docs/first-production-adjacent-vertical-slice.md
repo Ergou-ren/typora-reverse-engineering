@@ -94,3 +94,7 @@ A narrower Rust-only or document-only test would repeat existing controlled evid
 ## 8. Explicit non-goals
 
 The first slice does not attempt complete Markdown editing parity, structural replacement execution, table UI, mixed tree planning, reference links/images, entities/autolinks/math/footnotes/HTML, accessibility support, observer-closure proof, production undo correctness, or activation. It validates architecture plumbing only.
+
+## Phase235 implementation status
+
+The isolated executable skeleton is implemented in `platform/macos-spike/Sources/macos-spike/VerticalSlicePrototype.swift` and exercised only inside the debug `--custom-ui-probe` isolated probe. Target/module boundary is frozen: the surface and adapter shapes live in the prototype executable, not a reusable production library and not any future app integration seam. The executable path loads Rust canonical Markdown, acquires adapter-owned projection snapshots, renders projected text in a custom `NSView`, sends ordinary literal insertion/deletion intents through the adapter, emits structured diagnostics, detects stale snapshots after epoch advance, fails closed for composition input, and closes teardown exactly once. Undo is explicitly omitted. Non-literal input and IME composition are unsupported/fail-closed rather than partially committed. `productionCallSites=0`.

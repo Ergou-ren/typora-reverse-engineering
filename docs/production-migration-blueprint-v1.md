@@ -87,3 +87,7 @@ No singleton mutable document state is acceptable for multi-window use.
 ## 7. Explicit non-goals
 
 This blueprint does not solve accessibility observer closure, real assistive-technology receipt, OS-level AppKit async/cache behavior, production atomicity, full Markdown parity, table UI, reference links/images, entities/autolinks/math/footnotes/HTML, or mixed tree planning. It must not be read as production readiness or activation approval.
+
+## Phase235 target/module boundary note
+
+The first executable skeleton remains inside the isolated prototype executable target. `VerticalSliceAdapter` is adapter-library-shaped but is not yet extracted as a reusable library; no future app integration seam or production editor path references it. Extraction can happen only after the isolated executable channel has been reviewed.

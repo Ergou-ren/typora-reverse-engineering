@@ -2063,6 +2063,32 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(axRealEvidence.contains("exposed=true") && axRealInvoke.contains("handlerInvoke=true") && axRealConsume == "consume=1","ax-action-object-handler")
         assertProbe(surface.probeAccessibilityEvidence().contains("role="),"ax-existing-behavior-intact")
 
+        writeCustomLine("SCENARIO isolated-vertical-slice-prototype",path:path)
+        if let verticalAdapter = try? VerticalSliceAdapter(source:"plain **bold**") {
+            let verticalSurface = VerticalSliceSurfaceView(adapter:verticalAdapter)
+            let initialDiagnostics = verticalSurface.structuredDiagnostics
+            let insertError = verticalSurface.performLiteralInput("x")
+            let afterInsert = verticalSurface.structuredDiagnostics
+            let staleSnapshotResult: String
+            if case .success(let initialSnapshot) = verticalAdapter.acquireSnapshot() {
+                _ = verticalSurface.performLiteralInput("y")
+                switch verticalAdapter.validateSnapshot(initialSnapshot) {
+                case .failure(let error): staleSnapshotResult = error.rawValue
+                case .success: staleSnapshotResult = "unexpected-valid"
+                }
+            } else { staleSnapshotResult = "missing-initial-snapshot" }
+            let compositionError = verticalAdapter.cancelComposition().rawValue
+            let closeError = verticalAdapter.close().map { $0.rawValue } ?? "success"
+            writeCustomLine("vertical-slice initial \(initialDiagnostics)",path:path)
+            writeCustomLine("vertical-slice afterInsert error=\(insertError?.rawValue ?? "none") \(afterInsert)",path:path)
+            writeCustomLine("vertical-slice lifecycle staleSnapshot=\(staleSnapshotResult) composition=\(compositionError) close=\(closeError) \(verticalAdapter.diagnostics)",path:path)
+            assertProbe(insertError == nil && afterInsert.contains("epoch=") && !afterInsert.contains("epoch=0"),"vertical-slice-input-path")
+            assertProbe(staleSnapshotResult == "staleSnapshot","vertical-slice-stale-snapshot")
+            assertProbe(compositionError == "compositionUnsupported" && closeError == "success","vertical-slice-fail-closed-close")
+        } else {
+            assertProbe(false,"vertical-slice-init")
+        }
+
         writeCustomLine("SCENARIO undo-runtime-parity-harness",path:path)
         let runtimeParityRows = surface.probeUndoRuntimeParityHarness()
         for row in runtimeParityRows { writeCustomLine("runtime-parity \(row)",path:path) }
