@@ -1,6 +1,7 @@
 // Block layer entry point: importing this module registers all built-in
 // block kinds and exports the field extension.
 import './blockMath'
+import './mermaid'
 export {
   blockLayerExtension,
   blockField,

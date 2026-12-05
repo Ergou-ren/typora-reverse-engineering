@@ -1,0 +1,177 @@
+// Lazy Mermaid rendering with a bounded cache. The library loads on first
+// use (dynamic import — separate Vite chunk); until then a quiet placeholder
+// is shown. Unlike KaTeX, mermaid.render is inherently async, so widgets
+// swap SVG into their DOM after insertion and call requestMeasure — the
+// sanctioned pattern for async widgets (ADR 0008). Parse errors never throw:
+// they render the message in --code-invalid. Mermaid 12 removes its temp
+// render element itself in the success path but leaks `#d<id>` elements into
+// document.body on parse errors — we sweep those after every render.
+const CACHE_LIMIT = 100
+const cache = new Map<string, string>() // src → svg
+
+interface MermaidApi {
+  initialize(config: Record<string, unknown>): void
+  render(id: string, src: string): Promise<{ svg: string }>
+  parse(src: string): Promise<unknown>
+}
+
+let mermaidPromise: Promise<MermaidApi> | null = null
+let readyFired = false
+const readyCallbacks: (() => void)[] = []
+
+function palette(): Record<string, string> {
+  const cs = getComputedStyle(document.documentElement)
+  const v = (name: string) => cs.getPropertyValue(name).trim()
+  return {
+    ink: v('--ink') || '#3a332c',
+    inkSoft: v('--ink-soft') || '#6b6257',
+    inkFaint: v('--ink-faint') || '#a39a8b',
+    paper: v('--paper') || '#f6f1e8',
+    paperRaised: v('--paper-raised') || '#fdfaf3',
+    accent: v('--accent') || '#b3562e',
+    rule: v('--rule') || '#ddd5c4',
+    chromeFont: v('--chrome-font') || 'system-ui',
+  }
+}
+
+function loadMermaid(): Promise<MermaidApi> {
+  if (mermaidPromise) return mermaidPromise
+  const p = import('mermaid').then((m) => m.default as unknown as MermaidApi)
+  mermaidPromise = p
+  p.then((api) => {
+    const pal = palette()
+    api.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      theme: 'base',
+      themeVariables: {
+        fontFamily: pal.chromeFont,
+        primaryColor: pal.paperRaised,
+        primaryTextColor: pal.ink,
+        primaryBorderColor: pal.inkFaint,
+        lineColor: pal.inkSoft,
+        secondaryColor: pal.paper,
+        tertiaryColor: pal.paper,
+        textColor: pal.ink,
+        mainBkg: pal.paperRaised,
+        nodeBorder: pal.inkFaint,
+        clusterBkg: pal.paper,
+        edgeLabelBackground: pal.paperRaised,
+        actorBkg: pal.paperRaised,
+        actorBorder: pal.inkFaint,
+        actorTextColor: pal.ink,
+        actorLineColor: pal.inkSoft,
+        signalColor: pal.inkSoft,
+        signalTextColor: pal.ink,
+        labelBoxBkgColor: pal.paperRaised,
+        labelBoxBorderColor: pal.inkFaint,
+        labelTextColor: pal.ink,
+        loopTextColor: pal.ink,
+        noteBkgColor: pal.paper,
+        noteBorderColor: pal.rule,
+        noteTextColor: pal.ink,
+        activationBkgColor: pal.paper,
+        sequenceNumberColor: pal.paperRaised,
+        classText: pal.ink,
+      },
+    })
+    if (!readyFired) {
+      readyFired = true
+      for (const cb of readyCallbacks.splice(0)) cb()
+    }
+  })
+  return p
+}
+
+/** Registers a one-shot callback fired when mermaid first becomes ready. */
+export function onMermaidReady(cb: () => void): void {
+  if (readyFired) cb()
+  else readyCallbacks.push(cb)
+}
+
+export function mermaidLoaded(): boolean {
+  return readyFired
+}
+
+/** Test-visible cache lookup. */
+export function cachedMermaidSvg(src: string): string | undefined {
+  return cache.get(src)
+}
+
+function cachePut(src: string, svg: string): void {
+  if (cache.size >= CACHE_LIMIT) {
+    const first = cache.keys().next()
+    if (!first.done) cache.delete(first.value)
+  }
+  cache.set(src, svg)
+}
+
+/** Mermaid parse errors leak temp `#d<id>` nodes into body — remove them.
+ * Safe because the app never attaches bare divs as direct body children. */
+function sweepStrays(): void {
+  for (const el of Array.from(document.body.children)) {
+    if (el instanceof HTMLDivElement && /^d[\w-]+$/.test(el.id)) el.remove()
+  }
+}
+
+export interface MermaidRenderResult {
+  ok: boolean
+  svg?: string
+  error?: string
+}
+
+let renderCounter = 0
+
+// Renders are serialized: concurrent mermaid.render calls share the body
+// temp-element namespace, and sweeping one render's strays would yank the
+// temp div of another still in flight (observed as 'x.firstChild' null).
+let queue: Promise<unknown> = Promise.resolve()
+
+/**
+ * Renders mermaid source, resolving with the SVG or the error message.
+ * Never rejects. Cached by source text (bounded FIFO).
+ */
+export async function renderMermaid(src: string): Promise<MermaidRenderResult> {
+  const hit = cache.get(src)
+  if (hit !== undefined) return { ok: true, svg: hit }
+  const run = queue.then(async (): Promise<MermaidRenderResult> => {
+    const hit2 = cache.get(src)
+    if (hit2 !== undefined) return { ok: true, svg: hit2 }
+    try {
+      const api = await loadMermaid()
+      const id = `wbmm${++renderCounter}`
+      const { svg } = await api.render(id, src)
+      cachePut(src, svg)
+      return { ok: true, svg }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    } finally {
+      sweepStrays()
+    }
+  })
+  queue = run.catch(() => undefined)
+  return run
+}
+
+/**
+ * Pure debounce: returns a wrapped function that delays invocation until
+ * `ms` after the last call. `flush` runs a pending invocation immediately.
+ */
+export function debounce<A extends unknown[]>(
+  fn: (...args: A) => void,
+  ms: number,
+): { (...args: A): void; cancel(): void } {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const wrapped = (...args: A) => {
+    if (timer !== null) clearTimeout(timer)
+    timer = setTimeout(() => {
+      timer = null
+      fn(...args)
+    }, ms)
+  }
+  wrapped.cancel = () => {
+    if (timer !== null) clearTimeout(timer)
+    timer = null
+  }
+  return wrapped
+}

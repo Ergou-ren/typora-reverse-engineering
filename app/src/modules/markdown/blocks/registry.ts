@@ -22,6 +22,12 @@ export interface BlockRenderer {
   kind: string
   /** Syntax node name matched at top level (direct child of Document). */
   nodeName: string
+  /**
+   * Additional predicate for node names shared with non-block constructs
+   * (e.g. FencedCode — only info string `mermaid` becomes a block). When
+   * absent every node with this name matches.
+   */
+  match?(state: EditorState, from: number, to: number): boolean
   /** Extract renderer data from the node's source text. */
   extract(state: EditorState, from: number, to: number): Record<string, unknown>
   /** Where the caret lands when the rendered widget is clicked. */

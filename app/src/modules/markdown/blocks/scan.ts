@@ -69,6 +69,7 @@ export function scanSpans(
         if (!renderer) return true // descend no further needed at top level
         const from = node.from
         const to = node.to
+        if (renderer.match && !renderer.match(state, from, to)) return true
         const firstLine = state.doc.lineAt(from)
         const lastLine = state.doc.lineAt(Math.max(to - 1, from))
         found.push({

@@ -251,6 +251,15 @@ a block marker's line reveals its raw source (same rule as headings):
 - YAML front matter renders as a quiet monospace box; the `---`/`...`
   delimiter lines collapse into thin rules unless the caret line touches
   them.
+- Mermaid: a fence with info string exactly `mermaid` becomes a diagram
+  block on the same block-widget layer — untouched fences are replaced by
+  the rendered SVG (theme derived from the palette tokens), touching one
+  reveals the raw fence source with a debounced (~300ms) live preview
+  underneath that keeps showing the previous successful render until the
+  new one is ready. Parse errors show the message in `--code-invalid` and
+  never throw. Mermaid lazy-loads on first diagram (separate chunk); the
+  library is async by nature, so widgets swap SVG into their DOM and call
+  `requestMeasure()` when ready.
 - Lists: bullet markers become `•` widgets, ordered markers stay as muted
   text. Task markers become real checkboxes when the line isn't touched —
   clicking one toggles `[ ]`/`[x]` in the source (undoable, caret doesn't
