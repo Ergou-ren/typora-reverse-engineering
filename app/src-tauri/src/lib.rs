@@ -300,6 +300,44 @@ async fn save_markdown_dialog(
     Ok(None)
 }
 
+/// Save dialog for exports (HTML/PDF): like save_markdown_dialog but with a
+/// filter for the target extension and the default directory set to the
+/// current document's directory when one is provided.
+#[tauri::command]
+async fn save_export_dialog(
+    app: tauri::AppHandle,
+    grants: State<'_, Grants>,
+    suggested_name: String,
+    extension: String,
+    doc_path: Option<String>,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut builder = app
+        .dialog()
+        .file()
+        .add_filter(extension.to_uppercase(), &[extension.as_str()])
+        .set_file_name(&suggested_name);
+    if let Some(doc) = &doc_path {
+        if let Some(dir) = std::path::Path::new(doc).parent() {
+            builder = builder.set_directory(dir);
+        }
+    }
+    builder.save_file(move |result| {
+        let _ = tx.send(result);
+    });
+    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv())
+        .await
+        .map_err(|e| format!("dialog task: {e}"))?
+        .map_err(|_| "dialog closed unexpectedly".to_string())?;
+    let path = picked.and_then(|f| f.into_path().ok());
+    if let Some(p) = &path {
+        grants.grant(p);
+        return Ok(Some(p.to_string_lossy().to_string()));
+    }
+    Ok(None)
+}
+
 fn keybindings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     use tauri::Manager;
     let dir = app
@@ -507,6 +545,7 @@ pub fn run() {
             dev_config,
             open_markdown_dialog,
             save_markdown_dialog,
+            save_export_dialog,
             read_keybindings,
             open_keybindings_file,
             set_menu,
