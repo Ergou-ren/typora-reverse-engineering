@@ -1,0 +1,883 @@
+// Export renderer core (ADR 0006 §2.1): syntax tree → HTML, pure functions,
+// no DOM, no @codemirror/view. Uses the exact parser configuration of the
+// editor via sharedMarkdownExtensions so the two can never drift.
+import { parser } from '@lezer/markdown'
+import type { SyntaxNode, Tree } from '@lezer/common'
+import { decodeHTML } from 'entities'
+import { sharedMarkdownExtensions } from '../markdown/parserConfig'
+
+export interface RenderOptions {
+  renderMath?: (tex: string, displayMode: boolean) => string
+  resolveImage?: (dest: string) => string
+  highlight?: (code: string, lang: string) => string | null
+}
+
+export interface RenderResult {
+  body: string
+  title: string | null
+  usesMath: boolean
+  usesMermaid: boolean
+}
+
+const exportParser = parser.configure(sharedMarkdownExtensions)
+
+function escapeText(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+function escapeAttr(s: string): string {
+  return escapeText(s).replace(/"/g, '&quot;')
+}
+
+/** Escape text for use in a URL attribute: entities decoded, then percent-
+ * encode characters not allowed in URLs, then html-escape. */
+function escapeUrl(s: string): string {
+  let out = ''
+  for (const ch of decodeHTML(s)) {
+    const cp = ch.codePointAt(0)!
+    if (ch === '&') out += '&amp;'
+    else if (ch === '<') out += '&lt;'
+    else if (ch === '>') out += '&gt;'
+    else if (
+      cp <= 0x20 ||
+      cp === 0x7f ||
+      ch === '"' ||
+      ch === '\\' ||
+      ch === '[' ||
+      ch === ']' ||
+      ch === '\u0060'
+    ) {
+      out += '%' + cp.toString(16).toUpperCase().padStart(2, '0')
+    } else if (cp > 0x7f) {
+      for (const b of new TextEncoder().encode(ch)) {
+        out += '%' + b.toString(16).toUpperCase().padStart(2, '0')
+      }
+    } else out += ch
+  }
+  return out
+}
+
+/** CommonMark label normalization: Unicode case fold + collapse whitespace. */
+const CASE_FOLD_MULTI: Record<string, string> = {
+  ß: 'ss',
+  ẞ: 'ss',
+  ﬀ: 'ff',
+  ﬁ: 'fi',
+  ﬂ: 'fl',
+  ﬃ: 'ffi',
+  ﬄ: 'ffl',
+  ﬅ: 'st',
+  ﬆ: 'st',
+}
+
+export function normalizeLabel(label: string): string {
+  const folded = label.replace(/[ßẞﬀﬁﬂﬃﬄﬅﬆ]/g, (c) => CASE_FOLD_MULTI[c])
+  return folded.trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
+interface Def {
+  dest: string
+  title: string | null
+}
+
+const MARKS = new Set([
+  'HeaderMark',
+  'EmphasisMark',
+  'CodeMark',
+  'LinkMark',
+  'ListMark',
+  'QuoteMark',
+  'StrikethroughMark',
+  'TaskMarker',
+  'TableDelimiter',
+  'ProcessingInstructionMark',
+  'CommentMark',
+  'InlineMathMark',
+  'BlockMathMark',
+  'FrontMatterMark',
+])
+
+/** Strip one level of backslash escapes in link labels/destinations. */
+function unescapeBackslash(s: string): string {
+  return s.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g, '$1')
+}
+
+function decodePunctuation(s: string): string {
+  return decodeHTML(unescapeBackslash(s))
+}
+
+interface Ctx {
+  src: string
+  defs: Map<string, Def>
+  opts: RenderOptions
+  usesMath: boolean
+  usesMermaid: boolean
+}
+
+function text(node: SyntaxNode, ctx: Ctx): string {
+  return ctx.src.slice(node.from, node.to)
+}
+
+function child(node: SyntaxNode, name: string): SyntaxNode | null {
+  for (let c = node.firstChild; c; c = c.nextSibling) if (c.name === name) return c
+  return null
+}
+
+function children(node: SyntaxNode, name?: string): SyntaxNode[] {
+  const out: SyntaxNode[] = []
+  for (let c = node.firstChild; c; c = c.nextSibling) {
+    if (!name || c.name === name) out.push(c)
+  }
+  return out
+}
+
+/** Is there a blank (whitespace-only) line in the source range? */
+function hasBlankLine(ctx: Ctx, from: number, to: number): boolean {
+  const seg = ctx.src.slice(from, to)
+  if (!seg.includes('\n')) return false
+  const lines = seg.split('\n')
+  const blankish = (l: string) => /^(\s*>)*\s*$/.test(l)
+  // First and last entries are partial lines; a blank middle line is decisive.
+  for (let i = 1; i < lines.length - 1; i++) {
+    if (blankish(lines[i])) return true
+  }
+  // The ends count only if the boundary itself is at a line edge; be lenient
+  // — the container markers make exactness rare to matter here.
+  if (lines.length > 1 && blankish(lines[0]) && from > 0 && ctx.src[from - 1] === '\n') return true
+  if (
+    lines.length > 1 &&
+    blankish(lines[lines.length - 1]) &&
+    to < ctx.src.length &&
+    ctx.src[to] === '\n'
+  )
+    return true
+  return false
+}
+
+function listIsLoose(list: SyntaxNode, ctx: Ctx): boolean {
+  const items = children(list, 'ListItem')
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]
+    const blocks = children(item).filter((c) => c.name !== 'ListMark' && c.name !== 'QuoteMark')
+    for (let j = 0; j + 1 < blocks.length; j++) {
+      if (hasBlankLine(ctx, blocks[j].to, blocks[j + 1].from)) return true
+    }
+    // Blank line before the end of a non-final item is covered by the
+    // inter-item gap; trailing blanks at the very end of the list don't count.
+    if (i + 1 < items.length && hasBlankLine(ctx, item.to, items[i + 1].from)) return true
+  }
+  return false
+}
+
+// ---------- inline rendering ----------
+
+/** A text gap that begins at a line start (in source, or right after a
+ * container quote mark) has its leading whitespace stripped — continuation
+ * line indentation is not content. */
+function gapText(ctx: Ctx, from: number, to: number, afterQuoteMark: boolean): string {
+  let s = ctx.src.slice(from, to)
+  if (afterQuoteMark) s = s.replace(/^ /, '')
+  else if (from === 0 || ctx.src[from - 1] === '\n') s = s.replace(/^[ \t]+/, '')
+  return renderTextGap(s)
+}
+
+function renderInlineChildren(node: SyntaxNode, ctx: Ctx, out: string[]): void {
+  let pos = node.from
+  let afterQuote = false
+  for (let c = node.firstChild; c; c = c.nextSibling) {
+    if (c.from > pos) out.push(gapText(ctx, pos, c.from, afterQuote))
+    if (!MARKS.has(c.name)) renderInline(c, ctx, out)
+    afterQuote = c.name === 'QuoteMark'
+    pos = Math.max(pos, c.to)
+  }
+  if (node.to > pos) out.push(gapText(ctx, pos, node.to, afterQuote))
+}
+
+/** Plain text in between inline nodes. Entities and escapes inside gaps are
+ * not possible (they are nodes), so this is a plain escape — except soft line
+ * breaks, which stay newlines with trailing spaces stripped. */
+function renderTextGap(s: string): string {
+  // Trailing spaces before soft line breaks are not output; leading
+  // whitespace of continuation lines is stripped (CommonMark paragraph rule).
+  return escapeText(s.replace(/[ \t]+(?=\n)/g, '').replace(/\n[ \t]+/g, '\n'))
+}
+
+/** Plain-text rendering of an inline node (for image alt text). Parsed
+ * links/images contribute only their visible text; bracket marks that form
+ * no construct stay literal. */
+function plainWalk(n: SyntaxNode, ctx: Ctx): string {
+  if (MARKS.has(n.name)) return ''
+  if (n.name === 'Link' || n.name === 'Image') {
+    const kids = children(n)
+    const open = kids.find((k) => k.name === 'LinkMark')
+    let closeIdx = -1
+    for (let i = kids.indexOf(open!) + 1; i < kids.length; i++) {
+      if (kids[i].name === 'LinkMark' && text(kids[i], ctx) === ']') {
+        closeIdx = i
+        break
+      }
+    }
+    return plainRange(ctx, n, open ? open.to : n.from, closeIdx >= 0 ? kids[closeIdx].from : n.to)
+  }
+  if (n.name === 'Autolink') {
+    const u = child(n, 'URL')
+    return u ? decodeHTML(text(u, ctx)) : text(n, ctx).slice(1, -1)
+  }
+  if (!n.firstChild) {
+    if (n.name === 'Entity') return decodeHTML(text(n, ctx))
+    if (n.name === 'Escape') return text(n, ctx).slice(1)
+    if (n.name === 'HardBreak') return '\n'
+    if (n.name === 'InlineCode') {
+      const marks = children(n, 'CodeMark')
+      const from = marks.length ? marks[0].to : n.from
+      const to = marks.length > 1 ? marks[marks.length - 1].from : n.to
+      return ctx.src.slice(from, to).replace(/\r?\n/g, ' ')
+    }
+    return text(n, ctx)
+  }
+  return plainRange(ctx, n, n.from, n.to)
+}
+
+function plainRange(ctx: Ctx, node: SyntaxNode, from: number, to: number): string {
+  let out = ''
+  let pos = from
+  for (let c = node.firstChild; c; c = c.nextSibling) {
+    if (c.to <= from || c.from >= to) continue
+    if (c.from > pos) out += ctx.src.slice(pos, c.from)
+    out += plainWalk(c, ctx)
+    pos = Math.max(pos, c.to)
+  }
+  if (to > pos) out += ctx.src.slice(pos, to)
+  return out
+}
+
+function plainTextChildren(node: SyntaxNode, ctx: Ctx): string {
+  return plainWalk(node, ctx)
+}
+
+function renderLinkOpen(dest: string, title: string | null): string {
+  let s = '<a href="' + escapeUrl(dest) + '"'
+  if (title !== null) s += ' title="' + escapeAttr(decodePunctuation(title)) + '"'
+  return s + '>'
+}
+
+function parseLinkDestination(raw: string): string {
+  let d = raw
+  if (d.startsWith('<') && d.endsWith('>')) d = d.slice(1, -1)
+  return decodePunctuation(d)
+}
+
+function parseLinkTitle(raw: string): string {
+  // Strip the surrounding quotes/parens.
+  if (raw.length >= 2) return raw.slice(1, -1)
+  return raw
+}
+
+function renderLink(node: SyntaxNode, ctx: Ctx, out: string[]): void {
+  const kids = children(node)
+  // Content runs between the first '[' LinkMark and the ']' LinkMark.
+  const open = kids.find((k) => k.name === 'LinkMark' && text(k, ctx) === '[')
+  const afterOpen = open ? kids.indexOf(open) : -1
+  let closeIdx = -1
+  for (let i = afterOpen + 1; i < kids.length; i++) {
+    if (kids[i].name === 'LinkMark' && text(kids[i], ctx) === ']') {
+      closeIdx = i
+      break
+    }
+  }
+  const linkTextFrom = open ? open.to : node.from
+  const linkTextTo = closeIdx >= 0 ? kids[closeIdx].from : node.to
+
+  const urlNode = child(node, 'URL')
+  const titleNode = child(node, 'LinkTitle')
+  const labelNode = child(node, 'LinkLabel')
+  const hasParens = kids.some(
+    (k, i) => i > closeIdx && closeIdx >= 0 && k.name === 'LinkMark' && text(k, ctx) === '(',
+  )
+
+  let dest: string | null = null
+  let title: string | null = null
+  let labelForLookup: string | null = null
+
+  if (urlNode || hasParens) {
+    dest = urlNode ? parseLinkDestination(text(urlNode, ctx)) : ''
+    if (titleNode) title = parseLinkTitle(text(titleNode, ctx))
+  } else {
+    // Reference link: full [t][l], collapsed [t][], or shortcut [t].
+    if (labelNode) {
+      const inner = text(labelNode, ctx).slice(1, -1)
+      labelForLookup = inner.length > 0 ? inner : ctx.src.slice(linkTextFrom, linkTextTo)
+    } else {
+      labelForLookup = ctx.src.slice(linkTextFrom, linkTextTo)
+    }
+    const def = ctx.defs.get(normalizeLabel(labelForLookup))
+    if (def) {
+      dest = def.dest
+      title = def.title
+    }
+  }
+
+  if (dest !== null) {
+    out.push(renderLinkOpen(dest, title))
+    renderInlineRange(ctx, out, node, linkTextFrom, linkTextTo)
+    out.push('</a>')
+  } else {
+    // Undefined reference: render literally — brackets as text, inner
+    // inlines still parse (CommonMark fallback; lezer parses as link
+    // regardless, ADR 0006 §2.1).
+    renderUndefinedLink(node, ctx, out, kids, linkTextFrom, linkTextTo, closeIdx)
+  }
+}
+
+function renderUndefinedLink(
+  node: SyntaxNode,
+  ctx: Ctx,
+  out: string[],
+  kids: SyntaxNode[],
+  linkTextFrom: number,
+  linkTextTo: number,
+  closeIdx: number,
+): void {
+  out.push('[')
+  renderInlineRange(ctx, out, node, linkTextFrom, linkTextTo)
+  out.push(']')
+  // Whatever followed the ']' — a label or empty — is literal text.
+  if (closeIdx >= 0) {
+    const rest = kids
+      .slice(closeIdx + 1)
+      .filter((k) => k.name !== 'LinkMark' || text(k, ctx) !== ']')
+    if (rest.length > 0) {
+      const from = rest[0].from
+      const to = rest[rest.length - 1].to
+      // The label portion reverts to ordinary inline text: backslash escapes
+      // and entities are decoded as in normal parsing.
+      out.push(renderTextGap(decodeHTML(unescapeBackslash(ctx.src.slice(from, to)))))
+    }
+  }
+}
+
+/** Render the inline content of `node` restricted to [from, to). */
+function renderInlineRange(
+  ctx: Ctx,
+  out: string[],
+  node: SyntaxNode,
+  from: number,
+  to: number,
+): void {
+  let pos = from
+  let afterQuote = false
+  for (let c = node.firstChild; c; c = c.nextSibling) {
+    if (c.to <= from || c.from >= to) {
+      if (c.name === 'QuoteMark') afterQuote = true
+      continue
+    }
+    if (c.from > pos) out.push(gapText(ctx, pos, c.from, afterQuote))
+    if (!MARKS.has(c.name)) renderInline(c, ctx, out)
+    afterQuote = c.name === 'QuoteMark'
+    pos = Math.max(pos, c.to)
+  }
+  if (to > pos) out.push(gapText(ctx, pos, to, afterQuote))
+}
+
+function renderImage(node: SyntaxNode, ctx: Ctx, out: string[]): void {
+  const kids = children(node)
+  const urlNode = child(node, 'URL')
+  const titleNode = child(node, 'LinkTitle')
+  // Alt text: between the opening '![' (2-wide LinkMark) and ']'.
+  const open = kids.find((k) => k.name === 'LinkMark')
+  let closeIdx = -1
+  for (let i = kids.indexOf(open!) + 1; i < kids.length; i++) {
+    if (kids[i].name === 'LinkMark' && text(kids[i], ctx) === ']') {
+      closeIdx = i
+      break
+    }
+  }
+  const altFrom = open ? open.to : node.from
+  const altTo = closeIdx >= 0 ? kids[closeIdx].from : node.to
+  let alt = ''
+  {
+    let pos = altFrom
+    for (let c = node.firstChild; c; c = c.nextSibling) {
+      if (c.to <= altFrom || c.from >= altTo) continue
+      if (c.from > pos) alt += ctx.src.slice(pos, c.from)
+      if (!MARKS.has(c.name)) alt += plainTextChildren(c, ctx)
+      pos = Math.max(pos, c.to)
+    }
+    if (altTo > pos) alt += ctx.src.slice(pos, altTo)
+  }
+  const resolve = ctx.opts.resolveImage ?? ((d: string) => d)
+  let dest = ''
+  let title: string | null = null
+  if (urlNode) {
+    dest = parseLinkDestination(text(urlNode, ctx))
+    if (titleNode) title = parseLinkTitle(text(titleNode, ctx))
+  } else {
+    const labelNode = child(node, 'LinkLabel')
+    let label: string
+    if (labelNode) {
+      const inner = text(labelNode, ctx).slice(1, -1)
+      label = inner.length > 0 ? inner : ctx.src.slice(altFrom, altTo)
+    } else {
+      label = ctx.src.slice(altFrom, altTo)
+    }
+    const def = ctx.defs.get(normalizeLabel(label))
+    if (def) {
+      dest = def.dest
+      title = def.title
+    } else {
+      // Undefined reference — literal.
+      out.push(renderTextGap(text(node, ctx)))
+      return
+    }
+  }
+  let s = '<img src="' + escapeUrl(resolve(dest)) + '" alt="' + escapeAttr(alt) + '"'
+  if (title !== null) s += ' title="' + escapeAttr(decodePunctuation(title)) + '"'
+  out.push(s + ' />')
+}
+
+function renderInline(node: SyntaxNode, ctx: Ctx, out: string[]): void {
+  switch (node.name) {
+    case 'Emphasis':
+      out.push('<em>')
+      renderInlineChildren(node, ctx, out)
+      out.push('</em>')
+      return
+    case 'StrongEmphasis':
+      out.push('<strong>')
+      renderInlineChildren(node, ctx, out)
+      out.push('</strong>')
+      return
+    case 'Strikethrough':
+      out.push('<del>')
+      renderInlineChildren(node, ctx, out)
+      out.push('</del>')
+      return
+    case 'InlineCode': {
+      // Code span normalization: line endings → spaces; if the content both
+      // starts and ends with a space (and isn't all spaces), strip one.
+      const marks = children(node, 'CodeMark')
+      const from = marks.length ? marks[0].to : node.from
+      const to = marks.length > 1 ? marks[marks.length - 1].from : node.to
+      let code = ctx.src.slice(from, to).replace(/\r?\n/g, ' ')
+      // Inside table cells the pipe escape is cell-level (GFM): the
+      // backslash never reaches the code span.
+      for (let a = node.parent; a; a = a.parent) {
+        if (a.name === 'TableCell') {
+          code = code.replace(/\\\|/g, '|')
+          break
+        }
+        if (a.name === 'Table' || a.name === 'Document') break
+      }
+      if (
+        code.length > 1 &&
+        (code.startsWith(' ') || code.startsWith('\n')) &&
+        (code.endsWith(' ') || code.endsWith('\n')) &&
+        !/^\s*$/.test(code)
+      ) {
+        code = code.slice(1, -1)
+      }
+      out.push('<code>' + escapeText(code) + '</code>')
+      return
+    }
+    case 'Link':
+      renderLink(node, ctx, out)
+      return
+    case 'Image':
+      renderImage(node, ctx, out)
+      return
+    case 'Autolink': {
+      const url = child(node, 'URL')
+      const raw = url ? text(url, ctx) : text(node, ctx).slice(1, -1)
+      const isEmail = !/^[a-zA-Z][a-zA-Z0-9+.-]{1,31}:/.test(raw) && raw.includes('@')
+      const href = isEmail ? 'mailto:' + raw : raw
+      out.push('<a href="' + escapeUrl(href) + '">' + escapeText(decodeHTML(raw)) + '</a>')
+      return
+    }
+    case 'URL': {
+      // Extended autolink (GFM): bare www./http(s) link or email address.
+      const raw = text(node, ctx)
+      let href = raw
+      if (raw.startsWith('www.')) href = 'http://' + raw
+      else if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw) && raw.includes('@')) href = 'mailto:' + raw
+      out.push('<a href="' + escapeUrl(href) + '">' + escapeText(decodeHTML(raw)) + '</a>')
+      return
+    }
+    case 'HardBreak':
+      out.push('<br />\n')
+      return
+    case 'Entity':
+      out.push(escapeText(decodeHTML(text(node, ctx))))
+      return
+    case 'Escape': {
+      const raw = text(node, ctx)
+      out.push(escapeText(raw.slice(1)))
+      return
+    }
+    case 'HTMLTag':
+    case 'Comment':
+    case 'ProcessingInstruction':
+      // Inline raw HTML passes through verbatim (CommonMark semantics).
+      out.push(text(node, ctx))
+      return
+    case 'InlineMath': {
+      const marks = children(node, 'InlineMathMark')
+      const from = marks.length ? marks[0].to : node.from + 1
+      const to = marks.length > 1 ? marks[marks.length - 1].from : node.to - 1
+      const tex = ctx.src.slice(from, to)
+      ctx.usesMath = true
+      if (ctx.opts.renderMath) out.push(ctx.opts.renderMath(tex, false))
+      else out.push('<span class="math inline">' + escapeText(tex) + '</span>')
+      return
+    }
+    default:
+      // Unknown inline: recurse to not lose content.
+      renderInlineChildren(node, ctx, out)
+  }
+}
+
+// ---------- block rendering ----------
+
+function renderBlocks(container: SyntaxNode, ctx: Ctx, out: string[]): void {
+  for (let c = container.firstChild; c; c = c.nextSibling) {
+    renderBlock(c, ctx, out)
+  }
+}
+
+function renderTable(table: SyntaxNode, ctx: Ctx, out: string[]): void {
+  const header = child(table, 'TableHeader')
+  const rows = children(table, 'TableRow')
+  // Delimiter row: bare TableDelimiter child covering the whole line.
+  const aligns: (string | null)[] = []
+  for (const c of children(table)) {
+    if (c.name === 'TableDelimiter' && c.firstChild) {
+      for (const d of children(c)) {
+        if (d.name !== 'TableDelimiter') continue
+      }
+    }
+  }
+  // Parse alignments from the raw delimiter line (between header and first
+  // row): simpler and exact.
+  let delimFrom = -1
+  let delimTo = -1
+  for (const c of children(table)) {
+    if (c.name === 'TableDelimiter' && !c.firstChild) {
+      delimFrom = c.from
+      delimTo = c.to
+    }
+  }
+  if (delimFrom >= 0) {
+    const line = ctx.src.slice(delimFrom, delimTo).trim()
+    const cells = line.replace(/^\|/, '').replace(/\|$/, '').split('|')
+    for (const cell of cells) {
+      const t = cell.trim()
+      if (t.startsWith(':') && t.endsWith(':') && t.length > 2) aligns.push('center')
+      else if (t.startsWith(':')) aligns.push('left')
+      else if (t.endsWith(':')) aligns.push('right')
+      else aligns.push(null)
+    }
+  }
+  const alignAttr = (i: number) => (aligns[i] ? ` style="text-align: ${aligns[i]}"` : '')
+  out.push('<table>\n<thead>\n<tr>\n')
+  if (header) {
+    const cells = children(header, 'TableCell')
+    cells.forEach((cell, i) => {
+      out.push('<th' + alignAttr(i) + '>')
+      renderInlineChildren(cell, ctx, out)
+      out.push('</th>\n')
+    })
+  }
+  out.push('</tr>\n</thead>\n')
+  if (rows.length > 0) {
+    out.push('<tbody>\n')
+    const colCount = header ? children(header, 'TableCell').length : 0
+    for (const row of rows) {
+      out.push('<tr>\n')
+      const cells = children(row, 'TableCell').slice(0, colCount)
+      while (cells.length < colCount) cells.push(null as unknown as SyntaxNode)
+      cells.forEach((cell, i) => {
+        out.push('<td' + alignAttr(i) + '>')
+        if (cell) renderInlineChildren(cell, ctx, out)
+        out.push('</td>\n')
+      })
+      out.push('</tr>\n')
+    }
+    out.push('</tbody>\n')
+  }
+  out.push('</table>\n')
+}
+
+function taskMarkerOf(item: SyntaxNode, ctx: Ctx): boolean | null {
+  // Returns checked state for task list items, null for normal items.
+  for (let c = item.firstChild; c; c = c.nextSibling) {
+    if (c.name === 'Task') {
+      const marker = child(c, 'TaskMarker')
+      if (marker) return /x/i.test(text(marker, ctx))
+    }
+    if (c.name === 'Paragraph' || c.name === 'BulletList' || c.name === 'OrderedList') break
+  }
+  return null
+}
+
+function renderListItem(item: SyntaxNode, ctx: Ctx, out: string[], loose: boolean): void {
+  const task = taskMarkerOf(item, ctx)
+  const taskNode = child(item, 'Task')
+  const blocks = children(item).filter(
+    (c) =>
+      c.name !== 'ListMark' &&
+      c.name !== 'QuoteMark' &&
+      c.name !== 'Task' &&
+      c.name !== 'TaskMarker',
+  )
+  out.push('<li>')
+  if (task !== null) {
+    out.push('<input type="checkbox" disabled=""' + (task ? ' checked=""' : '') + ' />')
+    if (taskNode) renderInlineChildren(taskNode, ctx, out)
+    if (!loose && blocks.length > 0) out.push('\n')
+  }
+  let first = true
+  for (const b of blocks) {
+    if (!loose && b.name === 'Paragraph') {
+      // Tight list: unwrap paragraph content.
+      if (!first) out.push('\n')
+      renderInlineChildren(b, ctx, out)
+    } else {
+      if (!first) out.push('\n')
+      renderBlock(b, ctx, out)
+    }
+    first = false
+  }
+  out.push('</li>\n')
+}
+
+/** Raw passthrough text of an HTML-ish block: leading indent of the first
+ * line is included (up to 3 spaces), container quote marks stripped along
+ * with one following space, trailing newline removed (caller re-adds). */
+function rawBlockText(node: SyntaxNode, ctx: Ctx): string {
+  let from = node.from
+  const lineStart = ctx.src.lastIndexOf('\n', from - 1) + 1
+  const prefix = ctx.src.slice(lineStart, from)
+  if (/^[ ]{1,3}$/.test(prefix)) from = lineStart
+  const marks: { from: number; to: number }[] = []
+  const collect = (n: SyntaxNode) => {
+    for (let c = n.firstChild; c; c = c.nextSibling) {
+      if (c.name === 'QuoteMark') marks.push({ from: c.from, to: c.to })
+      collect(c)
+    }
+  }
+  collect(node)
+  let out = ''
+  let pos = from
+  const sortedEnd = node.to
+  const events = marks
+    .filter((m) => m.from >= from && m.to <= sortedEnd)
+    .sort((a, b) => a.from - b.from)
+  for (const m of events) {
+    if (m.from < pos) continue
+    out += ctx.src.slice(pos, m.from)
+    pos = m.to
+    if (ctx.src[pos] === ' ') pos++
+  }
+  out += ctx.src.slice(pos, node.to)
+  return out.replace(/\n$/, '')
+}
+
+function renderBlock(node: SyntaxNode, ctx: Ctx, out: string[]): void {
+  switch (node.name) {
+    case 'Paragraph': {
+      const inner: string[] = []
+      renderInlineChildren(node, ctx, inner)
+      out.push('<p>' + inner.join('').replace(/[ \t\n]+$/, '') + '</p>\n')
+      return
+    }
+    case 'ATXHeading1':
+    case 'ATXHeading2':
+    case 'ATXHeading3':
+    case 'ATXHeading4':
+    case 'ATXHeading5':
+    case 'ATXHeading6': {
+      const level = node.name.slice(-1)
+      out.push('<h' + level + '>')
+      // Content excludes marks; trim the whitespace right after the opening
+      // mark and before the closing sequence.
+      const inner: string[] = []
+      renderInlineChildren(node, ctx, inner)
+      let html = inner.join('')
+      html = html.replace(/^\s+/, '').replace(/\s+$/, '')
+      out.push(html)
+      out.push('</h' + level + '>\n')
+      return
+    }
+    case 'SetextHeading1':
+    case 'SetextHeading2': {
+      const level = node.name.slice(-1)
+      const inner: string[] = []
+      renderInlineChildren(node, ctx, inner)
+      out.push('<h' + level + '>' + inner.join('').replace(/\s+$/, '') + '</h' + level + '>\n')
+      return
+    }
+    case 'HorizontalRule':
+      out.push('<hr />\n')
+      return
+    case 'Blockquote':
+      out.push('<blockquote>\n')
+      renderBlocks(node, ctx, out)
+      out.push('</blockquote>\n')
+      return
+    case 'BulletList':
+    case 'OrderedList': {
+      const loose = listIsLoose(node, ctx)
+      const ordered = node.name === 'OrderedList'
+      if (ordered) {
+        const firstItem = child(node, 'ListItem')
+        const mark = firstItem ? child(firstItem, 'ListMark') : null
+        const digits = mark ? /^(\d+)/.exec(text(mark, ctx)) : null
+        if (digits && Number(digits[1]) !== 1) out.push(`<ol start="${Number(digits[1])}">\n`)
+        else out.push('<ol>\n')
+      } else {
+        out.push('<ul>\n')
+      }
+      for (const item of children(node, 'ListItem')) {
+        renderListItem(item, ctx, out, loose)
+      }
+      out.push(ordered ? '</ol>\n' : '</ul>\n')
+      return
+    }
+    case 'FencedCode': {
+      const infoNode = child(node, 'CodeInfo')
+      const textNode = child(node, 'CodeText')
+      let code = textNode ? text(textNode, ctx) : ''
+      // Content lines are stripped of up to N spaces, where N is the opening
+      // fence's indentation.
+      const lineStart = ctx.src.lastIndexOf('\n', node.from - 1) + 1
+      const indent = node.from - lineStart
+      if (indent > 0 && code) {
+        code = code
+          .split('\n')
+          .map((l) => {
+            let i = 0
+            while (i < indent && i < l.length && l[i] === ' ') i++
+            return l.slice(i)
+          })
+          .join('\n')
+      }
+      if (code && !code.endsWith('\n')) code += '\n'
+      const info = infoNode ? decodePunctuation(text(infoNode, ctx).trim()) : ''
+      const lang = info.split(/\s+/)[0] ?? ''
+      if (lang.toLowerCase() === 'mermaid') {
+        ctx.usesMermaid = true
+        out.push('<pre class="mermaid">' + escapeText(code) + '</pre>\n')
+        return
+      }
+      const highlighted = lang && ctx.opts.highlight ? ctx.opts.highlight(code, lang) : null
+      if (highlighted) {
+        out.push(highlighted + '\n')
+        return
+      }
+      out.push('<pre><code')
+      if (lang) out.push(' class="language-' + escapeAttr(lang) + '"')
+      out.push('>' + escapeText(code) + '</code></pre>\n')
+      return
+    }
+    case 'IndentedCode':
+    case 'CodeBlock': {
+      const texts = children(node, 'CodeText')
+      let code = texts.map((c) => text(c, ctx)).join('')
+      if (!texts.length) code = text(node, ctx)
+      if (code && !code.endsWith('\n')) code += '\n'
+      out.push('<pre><code>' + escapeText(code) + '</code></pre>\n')
+      return
+    }
+    case 'HTMLBlock':
+    case 'CommentBlock':
+    case 'ProcessingInstructionBlock': {
+      out.push(rawBlockText(node, ctx) + '\n')
+      return
+    }
+    case 'LinkReference':
+      // Definitions produce no output.
+      return
+    case 'Table':
+      renderTable(node, ctx, out)
+      return
+    case 'FrontMatter':
+      // Omitted from output; title extracted separately.
+      return
+    case 'BlockMath': {
+      const content = child(node, 'BlockMathContent')
+      const tex = content ? text(content, ctx).replace(/\n$/, '') : ''
+      ctx.usesMath = true
+      if (ctx.opts.renderMath) out.push(ctx.opts.renderMath(tex, true) + '\n')
+      else out.push('<div class="math display">' + escapeText(tex) + '</div>\n')
+      return
+    }
+    case 'Task':
+      // Handled inside ListItem.
+      return
+    default:
+      // Unknown container: recurse.
+      if (node.firstChild) renderBlocks(node, ctx, out)
+  }
+}
+
+function collectDefinitions(tree: Tree, ctx: Ctx): void {
+  tree.iterate({
+    enter(node) {
+      if (node.name === 'LinkReference') {
+        const n = node.node
+        const labelNode = child(n, 'LinkLabel')
+        const urlNode = child(n, 'URL')
+        const titleNode = child(n, 'LinkTitle')
+        if (labelNode && urlNode) {
+          const label = normalizeLabel(text(labelNode, ctx).slice(1, -1))
+          if (!ctx.defs.has(label)) {
+            ctx.defs.set(label, {
+              dest: parseLinkDestination(text(urlNode, ctx)),
+              title: titleNode ? parseLinkTitle(text(titleNode, ctx)) : null,
+            })
+          }
+        }
+        return false
+      }
+      return true
+    },
+  })
+}
+
+function extractFrontMatterTitle(tree: Tree, src: string): string | null {
+  let title: string | null = null
+  tree.iterate({
+    enter(node) {
+      if (node.name === 'FrontMatter') {
+        const n = node.node
+        const content = child(n, 'FrontMatterContent')
+        if (content) {
+          const raw = src.slice(content.from, content.to)
+          const m = /^title:\s*(.+?)\s*$/m.exec(raw)
+          if (m) {
+            let v = m[1]
+            if (
+              v.length >= 2 &&
+              ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'")))
+            ) {
+              v = v.slice(1, -1)
+            }
+            title = v
+          }
+        }
+        return false
+      }
+      return true
+    },
+  })
+  return title
+}
+
+export function renderHtml(source: string, opts: RenderOptions = {}): RenderResult {
+  const tree = exportParser.parse(source)
+  const ctx: Ctx = { src: source, defs: new Map(), opts, usesMath: false, usesMermaid: false }
+  collectDefinitions(tree, ctx)
+  const title = extractFrontMatterTitle(tree, source)
+  const out: string[] = []
+  renderBlocks(tree.topNode, ctx, out)
+  return { body: out.join(''), title, usesMath: ctx.usesMath, usesMermaid: ctx.usesMermaid }
+}

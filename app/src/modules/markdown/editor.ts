@@ -6,8 +6,7 @@ import { languages } from '@codemirror/language-data'
 import { search } from '@codemirror/search'
 import { createSearchPanel } from './find'
 import { imageImportExtension, type ImageImportOptions } from './imageImport'
-import { GFM } from '@lezer/markdown'
-import { workbenchSyntaxExtensions } from './syntax'
+import { sharedMarkdownExtensions } from './parserConfig'
 import { blockLayerExtension, mathRenderReadyEffect } from './blocks'
 import { blockArrowKeys } from './blocks/arrowKeys'
 import { onKatexReady } from './mathrender'
@@ -129,7 +128,7 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
       keymap.of(closeBracketsKeymap),
       EditorState.languageData.of(() => [{ closeBrackets: { brackets: ['(', '[', '{'] } }]),
       docPathField,
-      markdown({ extensions: [GFM, ...workbenchSyntaxExtensions], codeLanguages: languages }),
+      markdown({ extensions: sharedMarkdownExtensions, codeLanguages: languages }),
       syntaxHighlighting(workbenchHighlight),
       search({ top: true, createPanel: createSearchPanel }),
       ...(opts.imageImport ? [imageImportExtension(opts.imageImport)] : []),

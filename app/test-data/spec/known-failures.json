@@ -1,0 +1,98 @@
+[
+  {
+    "example": 5,
+    "section": "Tabs",
+    "reason": "lezer limitation: tabs in indented code are not expanded to tab-stop columns, so leading content whitespace differs"
+  },
+  {
+    "example": 6,
+    "section": "Tabs",
+    "reason": "lezer limitation: tabs in indented code are not expanded to tab-stop columns, so leading content whitespace differs"
+  },
+  {
+    "example": 7,
+    "section": "Tabs",
+    "reason": "lezer limitation: tabs in indented code are not expanded to tab-stop columns, so leading content whitespace differs"
+  },
+  {
+    "example": 28,
+    "section": "Entity and numeric character references",
+    "reason": "lezer limitation: numeric character references longer than the CommonMark maximum (7 decimal / 6 hex digits) still parse as Entity nodes"
+  },
+  {
+    "example": 96,
+    "section": "Setext headings",
+    "reason": "deliberate dialect difference: a document whose first line is exactly --- is front matter in our dialect (ADR 0006 §2.2), so the opening --- is not a thematic break"
+  },
+  {
+    "example": 98,
+    "section": "Setext headings",
+    "reason": "deliberate dialect difference: a document whose first line is exactly --- is front matter in our dialect (ADR 0006 §2.2), so the opening --- is not a thematic break"
+  },
+  {
+    "example": 112,
+    "section": "Indented code blocks",
+    "reason": "lezer limitation: whitespace-only lines inside indented code lose their trailing spaces beyond the indent"
+  },
+  {
+    "example": 300,
+    "section": "List items",
+    "reason": "loose/tight edge: mixed heading + paragraph content in a tight list item renders with different whitespace structure than cmark"
+  },
+  {
+    "example": 318,
+    "section": "Lists",
+    "reason": "lezer limitation: trailing blank lines at the end of fenced code inside a list item are not all preserved"
+  },
+  {
+    "example": 512,
+    "section": "Links",
+    "reason": "lezer limitation: link text containing nested balanced brackets does not parse as a link"
+  },
+  {
+    "example": 523,
+    "section": "Links",
+    "reason": "lezer limitation: emphasis overlapping an unformed link bracket does not parse as emphasis"
+  },
+  {
+    "example": 528,
+    "section": "Links",
+    "reason": "lezer limitation: link text containing nested balanced brackets does not parse as a link"
+  },
+  {
+    "example": 569,
+    "section": "Links",
+    "reason": "parser-interaction limitation: when [foo][bar] is undefined, CommonMark re-parses so [bar][baz] can form a link; lezer fixes the link structure without checking definitions (renderer-side undefinition can't reparse)"
+  },
+  {
+    "example": 571,
+    "section": "Links",
+    "reason": "parser-interaction limitation: when [foo][bar] is undefined, CommonMark re-parses so [bar][baz] can form a link; lezer fixes the link structure without checking definitions (renderer-side undefinition can't reparse)"
+  },
+  {
+    "example": 602,
+    "section": "Autolinks",
+    "reason": "deliberate dialect difference: GFM extended autolinks are always active in our dialect, so the bare URL inside the brackets linkifies"
+  },
+  {
+    "example": 608,
+    "section": "Autolinks",
+    "reason": "deliberate dialect difference: GFM extended autolinks are always active in our dialect, so the bare URL inside the brackets linkifies"
+  },
+  {
+    "example": 611,
+    "section": "Autolinks",
+    "reason": "deliberate dialect difference: GFM extended autolinks are always active in our dialect, so bare URLs linkify"
+  },
+  {
+    "example": 612,
+    "section": "Autolinks",
+    "reason": "deliberate dialect difference: GFM extended autolinks are always active in our dialect, so bare email addresses linkify"
+  },
+  {
+    "example": 628,
+    "section": "Autolinks (extension)",
+    "reason": "lezer limitation: the extended autolink extension does not recognize the ftp:// scheme",
+    "suite": "gfm"
+  }
+]
