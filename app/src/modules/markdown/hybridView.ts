@@ -136,7 +136,10 @@ function widgetFor(d: WidgetDescriptor): WidgetType {
   }
 }
 
-function buildDecorations(state: EditorState, ranges: readonly { from: number; to: number }[]): DecorationSet {
+function buildDecorations(
+  state: EditorState,
+  ranges: readonly { from: number; to: number }[],
+): DecorationSet {
   const docPath = state.field(docPathField, false) ?? null
   const { hidden, marks, lines, widgets } = computeHybridDecorations(state, ranges, { docPath })
   const all: { from: number; to: number; deco: Decoration }[] = []
@@ -144,7 +147,8 @@ function buildDecorations(state: EditorState, ranges: readonly { from: number; t
     if (h.from < h.to) all.push({ from: h.from, to: h.to, deco: Decoration.replace({}) })
   }
   for (const m of marks) {
-    if (m.from < m.to) all.push({ from: m.from, to: m.to, deco: Decoration.mark({ class: m.class }) })
+    if (m.from < m.to)
+      all.push({ from: m.from, to: m.to, deco: Decoration.mark({ class: m.class }) })
   }
   for (const l of lines) {
     all.push({ from: l.from, to: l.from, deco: Decoration.line({ class: l.class }) })
@@ -157,8 +161,7 @@ function buildDecorations(state: EditorState, ranges: readonly { from: number; t
   // RangeSetBuilder ordering: ascending `from`, then ascending startSide —
   // line decorations (points, very negative startSide) come before
   // replace/mark decorations at the same position.
-  const side = (d: Decoration): number =>
-    (d as unknown as { startSide: number }).startSide
+  const side = (d: Decoration): number => (d as unknown as { startSide: number }).startSide
   all.sort((a, b) => {
     if (a.from !== b.from) return a.from - b.from
     const sd = side(a.deco) - side(b.deco)

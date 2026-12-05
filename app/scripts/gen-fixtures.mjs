@@ -10,7 +10,8 @@ function* blocks() {
   let i = 0
   while (true) {
     i++
-    yield `## Section ${i}\n\n` +
+    yield (
+      `## Section ${i}\n\n` +
       `A paragraph with **bold text**, a [link to somewhere](https://example.com/${i} "Link ${i}"), ` +
       `some *emphasis*, inline \`code_${i}\`, and ~~struck text~~ mixed into ordinary prose. ` +
       `The quick brown fox jumps over the lazy dog, again and again, to fill out the line.\n\n` +
@@ -22,6 +23,7 @@ function* blocks() {
       '```\n\n' +
       `Another paragraph in section ${i}. Words words words words words words words ` +
       `words words words words words words words words words words words words.\n\n`
+    )
   }
 }
 
@@ -50,7 +52,8 @@ function* heavyBlocks() {
   let i = 0
   while (true) {
     i++
-    yield `> quote line one in block ${i}\n` +
+    yield (
+      `> quote line one in block ${i}\n` +
       `> quote line two with a little more text\n` +
       `>> nested quote depth two line\n\n` +
       `- bullet item ${i}a\n` +
@@ -64,6 +67,7 @@ function* heavyBlocks() {
       '```\n\n' +
       `![image ${i}](assets/red.png)\n\n` +
       '---\n\n'
+    )
   }
 }
 

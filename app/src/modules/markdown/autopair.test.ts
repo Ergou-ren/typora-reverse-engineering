@@ -73,7 +73,12 @@ describe('auto-pair (insertBracket)', () => {
   it('Backspace in (|) deletes both characters', () => {
     const state = mk('()', 1)
     let next = state
-    const handled = deleteBracketPair({ state, dispatch: (tr) => { next = tr.state } })
+    const handled = deleteBracketPair({
+      state,
+      dispatch: (tr) => {
+        next = tr.state
+      },
+    })
     expect(handled).toBe(true)
     expect(next.doc.toString()).toBe('')
   })
@@ -81,12 +86,22 @@ describe('auto-pair (insertBracket)', () => {
   it('Backspace in (a|) falls through to single-char deletion', () => {
     const state = mk('(a)', 2)
     let next = state
-    deleteBracketPair({ state, dispatch: (tr) => { next = tr.state } })
+    deleteBracketPair({
+      state,
+      dispatch: (tr) => {
+        next = tr.state
+      },
+    })
     // not an empty pair: deleteBracketPair must not fire
     expect(next.doc.toString()).toBe('(a)')
     let next2 = state
     const backward = deleteCharBackward as unknown as StateCommand
-    backward({ state, dispatch: (tr) => { next2 = tr.state } })
+    backward({
+      state,
+      dispatch: (tr) => {
+        next2 = tr.state
+      },
+    })
     expect(next2.doc.toString()).toBe('()')
   })
 })

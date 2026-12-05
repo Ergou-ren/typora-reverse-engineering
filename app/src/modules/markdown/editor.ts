@@ -34,8 +34,7 @@ const workbenchHighlight = HighlightStyle.define([
   { tag: tags.contentSeparator, color: 'var(--ink-faint)' },
 ])
 
-const docFont =
-  '"Charter", "Iowan Old Style", Georgia, "PingFang SC", serif'
+const docFont = '"Charter", "Iowan Old Style", Georgia, "PingFang SC", serif'
 const monoFont = '"SF Mono", Menlo, "PingFang SC", monospace'
 
 const hybridTheme = EditorView.theme({
@@ -99,9 +98,7 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
       keymap.of(standardKeymap),
       closeBrackets(),
       keymap.of(closeBracketsKeymap),
-      EditorState.languageData.of(() => [
-        { closeBrackets: { brackets: ['(', '[', '{'] } },
-      ]),
+      EditorState.languageData.of(() => [{ closeBrackets: { brackets: ['(', '[', '{'] } }]),
       docPathField,
       markdown({ extensions: [GFM] }),
       syntaxHighlighting(workbenchHighlight),

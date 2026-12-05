@@ -61,7 +61,10 @@ function buildUserBindings(text: string | null): { bindings: Binding[]; warnings
   try {
     const parsed = parseJsonc(text) as KeybindingsFile
     if (!parsed || !Array.isArray(parsed.bindings)) {
-      return { bindings: [], warnings: ['keybindings.json: missing "bindings" array — using defaults'] }
+      return {
+        bindings: [],
+        warnings: ['keybindings.json: missing "bindings" array — using defaults'],
+      }
     }
     return { bindings: parsed.bindings, warnings: [] }
   } catch (e) {

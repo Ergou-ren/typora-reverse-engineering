@@ -191,9 +191,33 @@ async function confirmLeave(kind: 'close' | 'quit'): Promise<void> {
 
 // ---- command registrations (once per module load) ----
 
-registerCommand({ id: 'file.open', title: 'Open', scope: 'global', run: () => { void openDialog(); return true } })
-registerCommand({ id: 'file.save', title: 'Save', scope: 'global', run: () => { void save(); return true } })
-registerCommand({ id: 'file.saveAs', title: 'Save As', scope: 'global', run: () => { void saveAs(); return true } })
+registerCommand({
+  id: 'file.open',
+  title: 'Open',
+  scope: 'global',
+  run: () => {
+    void openDialog()
+    return true
+  },
+})
+registerCommand({
+  id: 'file.save',
+  title: 'Save',
+  scope: 'global',
+  run: () => {
+    void save()
+    return true
+  },
+})
+registerCommand({
+  id: 'file.saveAs',
+  title: 'Save As',
+  scope: 'global',
+  run: () => {
+    void saveAs()
+    return true
+  },
+})
 registerCommand({
   id: 'keybindings.openFile',
   title: 'Open Keybindings File',
@@ -214,20 +238,29 @@ registerCommand({
   id: 'keybindings.reload',
   title: 'Reload Keybindings',
   scope: 'global',
-  run: () => { void reloadKeybindings(); return true },
+  run: () => {
+    void reloadKeybindings()
+    return true
+  },
 })
 
 registerCommand({
   id: 'window.close',
   title: 'Close Window',
   scope: 'global',
-  run: () => { void confirmLeave('close'); return true },
+  run: () => {
+    void confirmLeave('close')
+    return true
+  },
 })
 registerCommand({
   id: 'app.quit',
   title: 'Quit Workbench',
   scope: 'global',
-  run: () => { void confirmLeave('quit'); return true },
+  run: () => {
+    void confirmLeave('quit')
+    return true
+  },
 })
 
 const md = markdownCommands({ getMode: () => ctl.mode, onToggleMode })

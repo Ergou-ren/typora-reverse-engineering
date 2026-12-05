@@ -35,10 +35,10 @@ function cmCommand(
   }
 }
 
-export function markdownCommands(opts: {
-  getMode: () => EditorMode
-  onToggleMode: () => void
-}): { commands: Command[]; bindings: Binding[] } {
+export function markdownCommands(opts: { getMode: () => EditorMode; onToggleMode: () => void }): {
+  commands: Command[]
+  bindings: Binding[]
+} {
   const commands: Command[] = [
     {
       id: 'editor.toggleSourceMode',

@@ -31,10 +31,7 @@ const PARA_BLOCKS = new Set([
   'SetextHeading2',
 ])
 
-type EnterPlan =
-  | { kind: 'paragraph' }
-  | { kind: 'fence'; fence: string }
-  | { kind: 'unhandled' }
+type EnterPlan = { kind: 'paragraph' } | { kind: 'fence'; fence: string } | { kind: 'unhandled' }
 
 function planForRange(
   state: Parameters<StateCommand>[0]['state'],

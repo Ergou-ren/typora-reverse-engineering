@@ -16,7 +16,10 @@ describe('resolveImageSrc', () => {
     expect(resolveImageSrc('/tmp/abs.png', DOC)).toEqual({ kind: 'local', path: '/tmp/abs.png' })
   })
   it('unwraps file:// URLs', () => {
-    expect(resolveImageSrc('file:///tmp/abs.png', DOC)).toEqual({ kind: 'local', path: '/tmp/abs.png' })
+    expect(resolveImageSrc('file:///tmp/abs.png', DOC)).toEqual({
+      kind: 'local',
+      path: '/tmp/abs.png',
+    })
   })
   it('decodes percent-encoded paths', () => {
     expect(resolveImageSrc('my%20image.png', DOC)).toEqual({

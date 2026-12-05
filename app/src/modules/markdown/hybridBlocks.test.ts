@@ -88,7 +88,9 @@ describe('lists', () => {
     const result = compute(setup(doc, 0))
     const orderedPos = doc.indexOf('1.')
     expect(result.widgets.some((w) => w.from === orderedPos)).toBe(false)
-    expect(result.marks.some((m) => m.class === 'wb-list-ordered' && m.from === orderedPos)).toBe(true)
+    expect(result.marks.some((m) => m.class === 'wb-list-ordered' && m.from === orderedPos)).toBe(
+      true,
+    )
   })
   it('task markers become checkbox descriptors with correct state', () => {
     const result = compute(setup(doc, 0))
@@ -121,7 +123,9 @@ describe('horizontal rules and setext', () => {
     const result = compute(setup(doc, 0))
     expect(result.marks.some((m) => m.class === 'wb-h1' && m.from === 0 && m.to === 5)).toBe(true)
     const underline = doc.indexOf('=====')
-    expect(result.marks.some((m) => m.class === 'wb-setext-underline' && m.from === underline)).toBe(true)
+    expect(
+      result.marks.some((m) => m.class === 'wb-setext-underline' && m.from === underline),
+    ).toBe(true)
     // setext underline must NOT become an hr
     expect(result.lines.filter((l) => l.class.includes('wb-hr'))).toHaveLength(0)
   })

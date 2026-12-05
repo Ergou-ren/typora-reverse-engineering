@@ -1,14 +1,20 @@
 import { describe, it, expect } from 'vitest'
-import { EditorState, EditorSelection, type SelectionRange, type StateCommand } from '@codemirror/state'
+import {
+  EditorState,
+  EditorSelection,
+  type SelectionRange,
+  type StateCommand,
+} from '@codemirror/state'
 import { markdown, insertNewlineContinueMarkup } from '@codemirror/lang-markdown'
 import { insertNewlineAndIndent } from '@codemirror/commands'
 import { GFM } from '@lezer/markdown'
 import { hybridEnter } from './enter'
 
 function mk(doc: string, sel?: EditorSelection | SelectionRange) {
-  const selection = sel instanceof EditorSelection
-    ? sel
-    : EditorSelection.create([sel ?? EditorSelection.cursor(doc.length)])
+  const selection =
+    sel instanceof EditorSelection
+      ? sel
+      : EditorSelection.create([sel ?? EditorSelection.cursor(doc.length)])
   return EditorState.create({
     doc,
     selection,
@@ -18,8 +24,18 @@ function mk(doc: string, sel?: EditorSelection | SelectionRange) {
 
 function run(cmd: StateCommand, state: EditorState) {
   let next = state
-  const handled = cmd({ state, dispatch: (tr) => { next = tr.state } })
-  return { handled, doc: next.doc.toString(), head: next.selection.main.head, ranges: next.selection.ranges.map((r) => [r.from, r.to]) }
+  const handled = cmd({
+    state,
+    dispatch: (tr) => {
+      next = tr.state
+    },
+  })
+  return {
+    handled,
+    doc: next.doc.toString(),
+    head: next.selection.main.head,
+    ranges: next.selection.ranges.map((r) => [r.from, r.to]),
+  }
 }
 
 describe('hybridEnter', () => {
@@ -93,14 +109,17 @@ describe('hybridEnter', () => {
   })
 
   it('multiple cursors in two paragraphs', () => {
-    const state = mk('aaa\n\nbbb', EditorSelection.create([
-      EditorSelection.cursor(3),
-      EditorSelection.cursor(8),
-    ]))
+    const state = mk(
+      'aaa\n\nbbb',
+      EditorSelection.create([EditorSelection.cursor(3), EditorSelection.cursor(8)]),
+    )
     const r = run(hybridEnter, state)
     expect(r.handled).toBe(true)
     expect(r.doc).toBe('aaa\n\n\n\nbbb\n\n')
-    expect(r.ranges).toEqual([[5, 5], [12, 12]])
+    expect(r.ranges).toEqual([
+      [5, 5],
+      [12, 12],
+    ])
   })
 
   it('replaces a non-empty selection first', () => {

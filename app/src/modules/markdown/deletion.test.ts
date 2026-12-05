@@ -23,7 +23,9 @@ interface Case {
   result: string
 }
 
-const casesPath = fileURLToPath(new URL('../../../../evidence/r05-delimiter-deletion-results.json', import.meta.url))
+const casesPath = fileURLToPath(
+  new URL('../../../../evidence/r05-delimiter-deletion-results.json', import.meta.url),
+)
 const cases = JSON.parse(readFileSync(casesPath, 'utf8')) as Case[]
 
 function mk(doc: string, pos: number) {
@@ -40,15 +42,19 @@ function mk(doc: string, pos: number) {
 
 function run(cmd: StateCommand, state: EditorState) {
   let next = state
-  cmd({ state, dispatch: (tr) => { next = tr.state } })
+  cmd({
+    state,
+    dispatch: (tr) => {
+      next = tr.state
+    },
+  })
   return next
 }
 
 const backward = deleteCharBackward as unknown as StateCommand
 const forward = deleteCharForward as unknown as StateCommand
 
-const backspaceChain: StateCommand = (target) =>
-  deleteBracketPair(target) || backward(target)
+const backspaceChain: StateCommand = (target) => deleteBracketPair(target) || backward(target)
 
 describe('R05 delimiter deletion (evidence-locked)', () => {
   for (const c of cases) {

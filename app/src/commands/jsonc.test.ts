@@ -17,7 +17,9 @@ describe('parseJsonc', () => {
     expect(parseJsonc('{"a": "not /* a comment */"}')).toEqual({ a: 'not /* a comment */' })
   })
   it('handles escaped quotes in strings', () => {
-    expect(parseJsonc('{"a": "quo\\"ted // still string"}')).toEqual({ a: 'quo"ted // still string' })
+    expect(parseJsonc('{"a": "quo\\"ted // still string"}')).toEqual({
+      a: 'quo"ted // still string',
+    })
   })
   it('strips trailing commas', () => {
     expect(parseJsonc('{"a": 1,}')).toEqual({ a: 1 })

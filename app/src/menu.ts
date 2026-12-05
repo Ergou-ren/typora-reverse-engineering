@@ -38,7 +38,11 @@ export function buildMenuSpec(): MenuSpec {
       },
       {
         title: 'File',
-        items: [item('file.open', 'Open…'), item('file.save', 'Save'), item('file.saveAs', 'Save As…')],
+        items: [
+          item('file.open', 'Open…'),
+          item('file.save', 'Save'),
+          item('file.saveAs', 'Save As…'),
+        ],
       },
       {
         title: 'Edit',
