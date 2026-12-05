@@ -5,6 +5,7 @@ import { markdown } from '@codemirror/lang-markdown'
 import { languages } from '@codemirror/language-data'
 import { search } from '@codemirror/search'
 import { createSearchPanel } from './find'
+import { imageImportExtension, type ImageImportOptions } from './imageImport'
 import { GFM } from '@lezer/markdown'
 import { syntaxHighlighting, HighlightStyle } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
@@ -107,6 +108,7 @@ export interface CreateEditorOptions {
   initialMode?: EditorMode
   initialTable: BindingTable
   onDocChanged: () => void
+  imageImport?: ImageImportOptions
 }
 
 export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
@@ -125,6 +127,7 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
       markdown({ extensions: [GFM], codeLanguages: languages }),
       syntaxHighlighting(workbenchHighlight),
       search({ top: true, createPanel: createSearchPanel }),
+      ...(opts.imageImport ? [imageImportExtension(opts.imageImport)] : []),
       hybridCompartment.of(modeExtension(mode)),
       EditorView.lineWrapping,
       EditorView.updateListener.of((u) => {

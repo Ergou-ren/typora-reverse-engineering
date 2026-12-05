@@ -53,6 +53,14 @@ export interface Platform {
   endRecoverySession(id: string): Promise<void>
   /** Writes a dirty-document snapshot for the session. */
   writeRecovery(id: string, text: string, path: string | null): Promise<void>
+  /** Copies image bytes into the document's assets/ folder; returns the
+   * relative `assets/<name>` path. `fileName` null ⇒ pasted data. */
+  importImage(
+    docPath: string,
+    bytes: Uint8Array,
+    fileName: string | null,
+    mime: string,
+  ): Promise<string>
   /** Deletes snapshot+meta but keeps the session lock (document is clean). */
   deleteRecovery(id: string): Promise<void>
   /** Lists orphaned snapshots, newest first. */

@@ -1,3 +1,4 @@
+mod import_image;
 mod recovery;
 
 use serde::{Deserialize, Serialize};
@@ -515,6 +516,7 @@ pub fn run() {
             recovery::recovery_begin_session,
             recovery::recovery_end_session,
             recovery::recovery_write,
+            import_image::import_image,
             recovery::recovery_delete,
             recovery::recovery_list_orphaned,
             recovery::recovery_read,

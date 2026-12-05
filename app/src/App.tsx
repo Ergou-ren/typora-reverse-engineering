@@ -425,6 +425,19 @@ export default function App() {
         initialMode: ctl.mode,
         initialTable: currentTable(),
         onDocChanged,
+        imageImport: {
+          // Untitled documents must be saved first — the save anchors the
+          // assets/ folder location. Cancel ⇒ null ⇒ nothing inserted.
+          ensureDocPath: async () => {
+            if (ctl.filePath) return ctl.filePath
+            const ok = await saveAs()
+            return ok ? ctl.filePath : null
+          },
+          importImage: (docPath, bytes, fileName, mime) =>
+            platform.importImage(docPath, bytes, fileName, mime),
+          showError: (msg) => ctl.showError(msg),
+          showStatus: (msg) => ctl.showError(msg),
+        },
       })
       ctl.view = view
       setStatus({ mode: ctl.mode })

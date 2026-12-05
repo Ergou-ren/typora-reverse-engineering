@@ -295,3 +295,22 @@ Fenced code blocks with a known info string (` ```python `, ` ```js `…) are
 highlighted in both modes. Language grammars are lazy-loaded chunks
 (`@codemirror/language-data`), so the main bundle stays small; fences without a
 language or with an unknown one render as plain text.
+
+## Image paste and drop
+
+Pasting image data or dropping image files copies the image into an `assets/`
+folder next to the document and inserts a relative Markdown reference. Rules:
+
+- Clipboard content with both text and an image snapshot (Word/Excel copies)
+  pastes as **text** — images only when there is no text.
+- Files are copied, never moved — the original stays where it was.
+- Name collisions: identical bytes reuse the existing file; different bytes
+  get a numeric suffix (`name-2.png`, `name-3.png`…). Pasted images are named
+  `image-<timestamp>.png`.
+- Untitled documents must be saved first — a Save As dialog appears before
+  anything is inserted; cancelling inserts nothing.
+- Multiple images insert as separate paragraphs in one transaction, so one
+  undo removes all snippets. Undo does **not** delete the copied files — they
+  stay in `assets/` (they cost nothing and re-doing the paste reuses them).
+- Non-image file drops are rejected with a status message; text drags are
+  untouched.

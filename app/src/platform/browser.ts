@@ -55,5 +55,7 @@ export const browserPlatform: Platform = {
   listOrphanedRecovery: async () => [],
   readRecovery: async () => ({ text: '', path: null }),
   confirmRecovery: async () => 'later' as const,
+  importImage: () =>
+    Promise.reject(new Error('image import is not available in the browser fallback')),
   onWindowBlur: () => () => {},
 }

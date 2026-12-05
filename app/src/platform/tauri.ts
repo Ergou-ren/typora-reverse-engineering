@@ -64,6 +64,14 @@ export const tauriPlatform: Platform = {
     if (path) headers['x-recovery-path'] = encodeURIComponent(path)
     return invoke<void>('recovery_write', new TextEncoder().encode(text), { headers })
   },
+  importImage: (docPath, bytes, fileName, mime) => {
+    const headers: Record<string, string> = {
+      'x-doc-path': encodeURIComponent(docPath),
+      'x-mime': mime,
+    }
+    if (fileName) headers['x-file-name'] = encodeURIComponent(fileName)
+    return invoke<string>('import_image', bytes, { headers })
+  },
   deleteRecovery: (id) => invoke<void>('recovery_delete', { id }),
   listOrphanedRecovery: () => invoke<OrphanedRecovery[]>('recovery_list_orphaned'),
   readRecovery: (id) => invoke<{ text: string; path: string | null }>('recovery_read', { id }),
