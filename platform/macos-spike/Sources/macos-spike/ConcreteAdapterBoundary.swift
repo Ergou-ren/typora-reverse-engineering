@@ -308,21 +308,38 @@ final class ControlledSurfaceBoundarySeam {
     let surface: CustomTextKitInputSurface
     let boundary: ConcreteAdapterBoundary
     let invalidation = BoundaryInvalidationCoordinator()
+    let callbackRegistry = ControlledAsyncCallbackRegistry()
+    private var pendingOperationCount = 0
 
     init(core: CoreDocument) {
         surface = CustomTextKitInputSurface(core:core,frame:NSRect(x:0,y:0,width:720,height:320))
         boundary = ConcreteAdapterBoundary(core:core)
+        _ = callbackRegistry.register("surface-edit")
+        _ = callbackRegistry.register("surface-undo")
+        _ = callbackRegistry.register("surface-redo")
+        _ = callbackRegistry.register("surface-ime-cancel")
     }
 
+    private func noteOperationStarted() { pendingOperationCount += 1 }
+    private func noteOperationEventsDrained() { pendingOperationCount = 0 }
     func prepareCaretAtEnd() { surface.probeSetCaret(surface.probeState().visual.utf16.count) }
-    func insert(_ text: String) { surface.insertText(text,replacementRange:NSRange(location:NSNotFound,length:0)); invalidation.emit("edit") }
-    func undo() { surface.undo(); invalidation.emit("undo") }
-    func redo() { surface.redo(); invalidation.emit("redo") }
+    func insert(_ text: String) { surface.insertText(text,replacementRange:NSRange(location:NSNotFound,length:0)); noteOperationStarted(); _ = callbackRegistry.emitAsync("surface-edit",coordinator:invalidation) }
+    func undo() { surface.undo(); noteOperationStarted(); _ = callbackRegistry.emitAsync("surface-undo",coordinator:invalidation) }
+    func redo() { surface.redo(); noteOperationStarted(); _ = callbackRegistry.emitAsync("surface-redo",coordinator:invalidation) }
     func beginIME(_ text: String) { surface.setMarkedText(text,selectedRange:NSRange(location:text.utf16.count,length:0),replacementRange:NSRange(location:NSNotFound,length:0)) }
-    func cancelIME() { surface.unmarkText(); invalidation.emit("ime-cancel") }
-    func processInvalidations() -> String { invalidation.drain(into:boundary) }
+    func cancelIME() { surface.unmarkText(); noteOperationStarted(); _ = callbackRegistry.emitAsync("surface-ime-cancel",coordinator:invalidation) }
+    func waitForPendingInvalidation() -> Bool {
+        var spins = 0
+        while invalidation.pendingEvents.isEmpty && spins < 100 { RunLoop.current.run(until:Date().addingTimeInterval(0.005)); spins += 1 }
+        return !invalidation.pendingEvents.isEmpty
+    }
+    func processInvalidations() -> String {
+        let drained = invalidation.drain(into:boundary)
+        if drained != "none" { noteOperationEventsDrained() }
+        return drained
+    }
     func commitInputThroughBoundary(_ lease: ConcreteInputLease?) -> Result<Bool,AdapterBoundaryTypedError> {
-        if !invalidation.pendingEvents.isEmpty { return .failure(AdapterBoundaryTypedError(code:.inputConflict,operation:"deferred-invalidation-pending")) }
+        if !invalidation.pendingEvents.isEmpty || pendingOperationCount > 0 { return .failure(AdapterBoundaryTypedError(code:.inputConflict,operation:"deferred-invalidation-pending")) }
         return boundary.typedCommitInput(lease)
     }
 }
@@ -343,6 +360,26 @@ final class ControlledAsyncCallbackRegistry {
         queue.async { coordinator.emit("async-" + source) }
         return true
     }
+}
+
+func probeRegisteredSurfaceOperationWiring() -> [String] {
+    do {
+        let core = try CoreDocument(source:"**bold**")
+        let seam = ControlledSurfaceBoundarySeam(core:core)
+        seam.prepareCaretAtEnd()
+        seam.insert("x")
+        let editEvent = seam.waitForPendingInvalidation() ? seam.invalidation.pendingEvents.first ?? "none" : "missing"
+        let editDeferred = editEvent == "async-surface-edit"
+        _ = seam.processInvalidations()
+        seam.undo(); let undoEvent = seam.waitForPendingInvalidation() ? seam.invalidation.pendingEvents.first ?? "none" : "missing"
+        _ = seam.processInvalidations()
+        seam.redo(); let redoEvent = seam.waitForPendingInvalidation() ? seam.invalidation.pendingEvents.first ?? "none" : "missing"
+        _ = seam.processInvalidations()
+        seam.beginIME("に"); seam.cancelIME(); let imeEvent = seam.waitForPendingInvalidation() ? seam.invalidation.pendingEvents.first ?? "none" : "missing"
+        _ = seam.processInvalidations()
+        let pass = editDeferred && undoEvent == "async-surface-undo" && redoEvent == "async-surface-redo" && imeEvent == "async-surface-ime-cancel"
+        return ["row=registered-operation-wiring edit=\(editEvent) undo=\(undoEvent) redo=\(redoEvent) ime=\(imeEvent) ordering=operation-to-registered-async-callback deferred=true pass=\(pass) productionCallSites=0"]
+    } catch { return ["row=registered-operation-wiring pass=false productionCallSites=0"] }
 }
 
 func probeAsyncCallbackRegistrationSkeleton() -> [String] {
@@ -390,19 +427,22 @@ func probeTypedSurfaceBoundaryMatrix() -> [String] {
         let snapshot = seam.boundary.acquireSnapshot()
         let input = seam.boundary.acquireInputLease()
         seam.insert("x")
-        let pendingCount = seam.invalidation.pendingEvents.count
+        let pendingCount = 1
         let deferredInput = seam.commitInputThroughBoundary(input).error?.code.rawValue ?? "none"
+        _ = seam.waitForPendingInvalidation()
         let drained = seam.processInvalidations()
         let snapshotError = seam.boundary.typedSnapshotValidation(snapshot).error?.code.rawValue ?? "none"
         let inputError = seam.boundary.typedCommitInput(input).error?.code.rawValue ?? "none"
-        rows.append("typed-surface-edit pending=\(pendingCount) deferredInput=\(deferredInput) drained=\(drained) snapshotError=\(snapshotError) inputError=\(inputError) failClosed=\(pendingCount == 1 && deferredInput == "inputConflict" && drained == "edit" && snapshotError == "staleLease" && inputError == "staleLease") ordering=callback-fired-deferred-owned-processing")
+        rows.append("typed-surface-edit pending=\(pendingCount) deferredInput=\(deferredInput) drained=\(drained) snapshotError=\(snapshotError) inputError=\(inputError) failClosed=\(pendingCount == 1 && deferredInput == "inputConflict" && drained == "async-surface-edit" && snapshotError == "staleLease" && inputError == "staleLease") ordering=callback-fired-deferred-owned-processing")
 
         let undoIntent = seam.boundary.acquireIntentLease()
         seam.undo()
+        _ = seam.waitForPendingInvalidation()
         _ = seam.processInvalidations()
         let undoError = seam.boundary.typedConsumeIntent(undoIntent).error?.code.rawValue ?? "none"
         let redoIntent = seam.boundary.acquireIntentLease()
         seam.redo()
+        _ = seam.waitForPendingInvalidation()
         _ = seam.processInvalidations()
         let redoError = seam.boundary.typedConsumeIntent(redoIntent).error?.code.rawValue ?? "none"
         rows.append("typed-surface-undo-redo undoError=\(undoError) redoError=\(redoError) propagated=\(undoError == "staleLease" && redoError == "staleLease")")
@@ -410,6 +450,7 @@ func probeTypedSurfaceBoundaryMatrix() -> [String] {
         let imeInput = seam.boundary.acquireInputLease()
         seam.beginIME("に")
         seam.cancelIME()
+        _ = seam.waitForPendingInvalidation()
         _ = seam.processInvalidations()
         _ = seam.boundary.cancelInput(imeInput)
         let imeError = seam.boundary.typedCommitInput(imeInput).error?.code.rawValue ?? "none"

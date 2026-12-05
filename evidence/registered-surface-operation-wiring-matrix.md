@@ -1,0 +1,3 @@
+# Registered surface operation wiring matrix (phase227)
+
+Controlled edit/undo/redo/IME operations now emit through explicit registered async callbacks (`async-surface-edit`, `async-surface-undo`, `async-surface-redo`, `async-surface-ime-cancel`) rather than direct fixture event injection. Boundary-owned drain/deferral remains explicit; operation-in-flight or queued invalidation blocks input commit fail-closed; reentrant drain remains hard-fail. Machine rows cover operation→callback emission, ordering/deferral, duplicate/unknown registration rejection, pending input conflict, undo/redo/IME paths, and teardown close-all. `productionCallSites=0`; production behavior unchanged. Async unregister/close ownership and real UndoManager metadata remain explicit blockers.
