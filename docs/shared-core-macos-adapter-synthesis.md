@@ -46,8 +46,8 @@ Exact implementation plan:
 
 ## Phase220 skeleton
 
-`AdapterBoundaryContracts.swift` adds a non-production executable fixture for epoch lease invalidation, one-shot input consumption, fail-closed teardown, and unknown-lease hard-fail. The custom probe matrix proves the skeleton semantics without touching production call sites or executing accessibility positive inquiry. It is a protocol fixture, not a replacement adapter.
+`AdapterBoundaryContracts.swift` adds a non-production executable fixture for epoch lease invalidation, one-shot input consumption, fail-closed teardown, and unknown-lease hard-fail. Phase221 adds `ConcreteAdapterBoundary.swift`, which wraps controlled `CoreDocument`/FFI snapshot and intent leases with acquire/validate/consume/release ownership and mutation propagation across edit/undo/redo/input cancellation. The custom probe matrix proves the skeleton semantics without touching production call sites or executing accessibility positive inquiry. These are protocol fixtures, not replacement adapters.
 
 ## Next-stage recommendation
 
-Implement the real Swift adapter object protocol around existing `CoreDocument` FFI in a controlled harness: concrete snapshot/lease wrappers, explicit close/release ownership, epoch propagation through edit/undo/redo, input cancellation across epoch advance, and fixture tests. Do not integrate it into the production editing path until independently reviewed.
+Harden the controlled concrete wrappers into a narrower reviewed protocol: typed errors instead of status strings, real input/IME seam integration, undo grouping semantics, deterministic teardown release ownership, and fixture tests that exercise actual surface edit/undo/redo paths without production activation. Do not integrate into the production editing path until independently reviewed.

@@ -2063,6 +2063,19 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(axRealEvidence.contains("exposed=true") && axRealInvoke.contains("handlerInvoke=true") && axRealConsume == "consume=1","ax-action-object-handler")
         assertProbe(surface.probeAccessibilityEvidence().contains("role="),"ax-existing-behavior-intact")
 
+        writeCustomLine("SCENARIO concrete-adapter-boundary-matrix",path:path)
+        let concreteBoundaryRows = probeConcreteAdapterBoundaryMatrix()
+        for row in concreteBoundaryRows { writeCustomLine("concrete-boundary \(row)",path:path) }
+        assertProbe(concreteBoundaryRows.count == 8,"concrete-boundary-row-count")
+        assertProbe(concreteBoundaryRows[0].contains("oneShot=true"),"concrete-boundary-success")
+        assertProbe(concreteBoundaryRows[1].contains("failClosed=true"),"concrete-boundary-edit")
+        assertProbe(concreteBoundaryRows[2].contains("propagated=true"),"concrete-boundary-undo-redo")
+        assertProbe(concreteBoundaryRows[3].contains("hardFail=true"),"concrete-boundary-epoch")
+        assertProbe(concreteBoundaryRows[4].contains("hardFail=true"),"concrete-boundary-unknown")
+        assertProbe(concreteBoundaryRows[5].contains("doubleReleasePrevented=true"),"concrete-boundary-release")
+        assertProbe(concreteBoundaryRows[6].contains("failClosed=true") && concreteBoundaryRows[6].contains("facadeOnly=true"),"concrete-boundary-teardown")
+        assertProbe(concreteBoundaryRows[7].contains("pass=true") && concreteBoundaryRows[7].contains("productionCallSites=0"),"concrete-boundary-pass")
+
         writeCustomLine("SCENARIO adapter-boundary-contract-matrix",path:path)
         let boundaryRows = probeAdapterBoundaryContractMatrix()
         for row in boundaryRows { writeCustomLine("adapter-boundary \(row)",path:path) }
