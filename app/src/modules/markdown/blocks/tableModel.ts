@@ -36,6 +36,9 @@ export interface TableModel {
   from: number
   to: number
   header: TableRow
+  /** Delimiter row parsed like a data row — positions enable alignment
+   * rewrites. */
+  delimiter: TableRow
   align: Align[]
   rows: TableRow[]
   columnCount: number
@@ -164,7 +167,15 @@ export function parseTable(doc: Text, from: number, to: number): TableModel | nu
     }
     rows.push(row)
   }
-  return { from, to, header, align, rows, columnCount }
+  return {
+    from,
+    to,
+    header,
+    delimiter: parseRow(lines[1].text, lines[1].from, lines[1].to),
+    align,
+    rows,
+    columnCount,
+  }
 }
 
 function sanitizeCellText(text: string): string {
@@ -206,4 +217,365 @@ export function addRowChange(model: TableModel, afterRow: number): ChangeSpec {
   const lineEnd = r ? r.lineTo : model.header.lineTo
   const rowText = '|' + '  |'.repeat(model.columnCount)
   return { from: lineEnd, to: lineEnd, insert: '\n' + rowText }
+}
+
+// ---------- phase 2 structural transforms ----------
+// All transforms return a ChangeSpec. Except formatTable/insertTable they
+// are minimal: untouched cells keep their exact bytes wherever the
+// structure allows — insertion points and line boundaries only.
+
+function rowOf(model: TableModel, row: number): TableRow | null {
+  return row === 0 ? model.header : (model.rows[row - 1] ?? null)
+}
+
+function emptyRowText(cols: number): string {
+  return '|' + '  |'.repeat(cols)
+}
+
+/** Insert an empty body row above/below `row` (0 = header). */
+export function insertRowChange(
+  model: TableModel,
+  row: number,
+  where: 'above' | 'below',
+): ChangeSpec {
+  const r = rowOf(model, row)
+  if (!r) return []
+  const text = emptyRowText(model.columnCount)
+  if (where === 'below') {
+    // Below the header means below the delimiter row — the first body
+    // row position.
+    const anchor = row === 0 ? model.delimiter.lineTo : r.lineTo
+    return { from: anchor, to: anchor, insert: '\n' + text }
+  }
+  // Above the header is not meaningful — above row 0 inserts above the
+  // first body row instead? No: rows are header(0) + body(1..); inserting
+  // above the header is not allowed, caller guards. Insert a fresh line
+  // before this row's line start.
+  return { from: r.lineFrom, to: r.lineFrom, insert: text + '\n' }
+}
+
+/** Delete a row (1-based body row or 0 = header — header deletion is a
+ * no-op). */
+export function deleteRowChange(model: TableModel, row: number): ChangeSpec {
+  if (row === 0) return []
+  const r = rowOf(model, row)
+  if (!r) return []
+  // Remove the line plus one newline: prefer the following line break,
+  // fall back to the preceding one for the last line of the table.
+  if (r.lineTo < model.to) {
+    return { from: r.lineFrom, to: Math.min(r.lineTo + 1, model.to) }
+  }
+  // Last line: take the preceding newline with it.
+  const prevEnd = row > 1 ? rowOf(model, row - 1)!.lineTo : model.header.lineTo
+  if (prevEnd < r.lineFrom) return { from: prevEnd, to: r.lineTo }
+  return { from: r.lineFrom, to: r.lineTo }
+}
+
+interface PipeInfo {
+  /** Pipe positions in the line (unescaped), ascending. */
+  pipes: number[]
+  leadingPipe: boolean
+  trailingPipe: boolean
+}
+
+function pipeInfo(line: string): PipeInfo {
+  const pipes: number[] = []
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === '|' && !isEscaped(line, i)) pipes.push(i)
+  }
+  const trimmed = line.trimEnd()
+  return {
+    pipes,
+    leadingPipe: pipes.length > 0 && line.slice(0, pipes[0]).trim() === '',
+    trailingPipe: pipes.length > 0 && trimmed.length > 0 && trimmed[trimmed.length - 1] === '|',
+  }
+}
+
+interface ColEdit {
+  /** The raw segment [from, to) within the line for each column index, or
+   * null when the row is missing that cell. */
+  segs: ({ from: number; to: number } | null)[]
+  pipes: number[]
+  leadingPipe: boolean
+  trailingPipe: boolean
+}
+
+/** Per-line column geometry, padded to columnCount with nulls for missing
+ * cells. Positions are line-relative. */
+function columnGeometry(line: string, columnCount: number): ColEdit {
+  const { segs, trailingPipe, leadingPipe } = splitRow(line)
+  const info = pipeInfo(line)
+  const padded: ({ from: number; to: number } | null)[] = []
+  for (let i = 0; i < columnCount; i++) {
+    const s = segs[i]
+    padded.push(s ? { from: s.rawFrom, to: s.rawTo } : null)
+  }
+  return { segs: padded, pipes: info.pipes, leadingPipe, trailingPipe }
+}
+
+/**
+ * Insert a column left/right of `col`. Existing cells are never touched:
+ * the new empty cell is inserted at the pipe boundary nearest to where the
+ * column starts, appending to rows that are missing it. The delimiter row
+ * gains a plain ` --- ` cell.
+ */
+export function insertColumnChange(
+  model: TableModel,
+  col: number,
+  where: 'left' | 'right',
+  doc: Text,
+): ChangeSpec {
+  const targetCol = where === 'left' ? col : col + 1
+  if (targetCol < 0 || targetCol > model.columnCount) return []
+  const changes: { from: number; to: number; insert: string }[] = []
+  const lineSpecs: {
+    line: number
+    rowLine: { from: number; to: number; text: string }
+    isDelimiter: boolean
+  }[] = []
+  // Collect every line of the table with its source.
+  let lineNum = doc.lineAt(model.from).number
+  const endLine = doc.lineAt(Math.max(model.to - 1, model.from)).number
+  for (let n = lineNum; n <= endLine; n++) {
+    const l = doc.line(n)
+    lineSpecs.push({
+      line: n,
+      rowLine: { from: l.from, to: l.to, text: l.text },
+      isDelimiter: n === lineNum + 1,
+    })
+  }
+  void lineNum
+  for (const spec of lineSpecs) {
+    const line = spec.rowLine.text
+    const geo = columnGeometry(line, model.columnCount)
+    const cellText = spec.isDelimiter ? ' --- ' : '  '
+    // Determine insertion point inside the line.
+    if (targetCol >= model.columnCount || geo.segs[model.columnCount - 1] === null) {
+      // New last column, or this row is missing cells — append at the row end.
+      const insertPos = spec.rowLine.from + line.trimEnd().length
+      if (geo.trailingPipe) {
+        changes.push({ from: insertPos, to: insertPos, insert: cellText.trimEnd() + ' |' })
+      } else {
+        changes.push({
+          from: insertPos,
+          to: insertPos,
+          insert: ' |' + cellText.trimEnd() + ' |'.replace(/^./, ''),
+        })
+      }
+      continue
+    }
+    // Insertion before cell targetCol: at the pipe that opens it.
+    const seg = geo.segs[targetCol]
+    if (!seg) {
+      const insertPos = spec.rowLine.from + line.trimEnd().length
+      changes.push({ from: insertPos, to: insertPos, insert: '| ' + ' ' + '|' })
+      continue
+    }
+    // Insert right after the pipe that opens the cell: the insertion is
+    // the new cell's padding plus its closing pipe, and the existing
+    // cell keeps every byte it had.
+    const pipeBefore = geo.pipes.filter((p) => p < seg.from).pop()
+    const at = spec.rowLine.from + (pipeBefore !== undefined ? pipeBefore + 1 : seg.from)
+    const pad = spec.isDelimiter ? ' --- |' : '  |'
+    changes.push({ from: at, to: at, insert: pad })
+  }
+  return changes
+}
+
+/** Delete column `col`; no-op when it is the last remaining column. */
+export function deleteColumnChange(model: TableModel, col: number, doc: Text): ChangeSpec {
+  if (model.columnCount <= 1) return []
+  if (col < 0 || col >= model.columnCount) return []
+  const changes: { from: number; to: number }[] = []
+  const startLine = doc.lineAt(model.from).number
+  const endLine = doc.lineAt(Math.max(model.to - 1, model.from)).number
+  for (let n = startLine; n <= endLine; n++) {
+    const l = doc.line(n)
+    const line = l.text
+    const geo = columnGeometry(line, model.columnCount)
+    const seg = geo.segs[col]
+    if (!seg) continue // row already lacks this cell
+    // Delete the segment plus one adjacent pipe: prefer the pipe before it
+    // when the cell is not the first; otherwise the pipe after.
+    const beforePipes = geo.pipes.filter((p) => p < seg.from)
+    const afterPipes = geo.pipes.filter((p) => p >= seg.to)
+    if (beforePipes.length > 0 && (col > 0 || !geo.leadingPipe || afterPipes.length === 0)) {
+      const pipe = beforePipes[beforePipes.length - 1]
+      changes.push({ from: l.from + pipe, to: l.from + seg.to })
+    } else if (afterPipes.length > 0) {
+      const pipe = afterPipes[0]
+      changes.push({ from: l.from + seg.from, to: l.from + pipe + 1 })
+    } else {
+      changes.push({ from: l.from + seg.from, to: l.from + seg.to })
+    }
+  }
+  return changes
+}
+
+/** Move a body row up/down one position. Row indices: 0 = header (cannot
+ * move), body rows are 1..n. */
+export function moveRowChange(
+  model: TableModel,
+  row: number,
+  dir: 'up' | 'down',
+  doc: Text,
+): ChangeSpec {
+  if (row < 1) return []
+  const a = rowOf(model, row)
+  if (!a) return []
+  const swapIdx = dir === 'up' ? row - 1 : row + 1
+  if (swapIdx < 1 || swapIdx > model.rows.length) return []
+  const b = rowOf(model, swapIdx)
+  if (!b) return []
+  const lineA = doc.sliceString(a.lineFrom, a.lineTo)
+  const lineB = doc.sliceString(b.lineFrom, b.lineTo)
+  if (dir === 'up') {
+    // b is above a: rewrite [b.lineFrom, a.lineTo] as a-line + \n + b-line.
+    return { from: b.lineFrom, to: a.lineTo, insert: lineA + '\n' + lineB }
+  }
+  return { from: a.lineFrom, to: b.lineTo, insert: lineB + '\n' + lineA }
+}
+
+/** Move a column left/right. Pipe positions stay untouched — only the raw
+ * cell segment contents permute, so structural bytes are preserved exactly. */
+export function moveColumnChange(
+  model: TableModel,
+  col: number,
+  dir: 'left' | 'right',
+  doc: Text,
+): ChangeSpec {
+  const other = dir === 'left' ? col - 1 : col + 1
+  if (col < 0 || col >= model.columnCount || other < 0 || other >= model.columnCount) return []
+  const changes: { from: number; to: number; insert: string }[] = []
+  const startLine = doc.lineAt(model.from).number
+  const endLine = doc.lineAt(Math.max(model.to - 1, model.from)).number
+  for (let n = startLine; n <= endLine; n++) {
+    const l = doc.line(n)
+    const geo = columnGeometry(l.text, model.columnCount)
+    const segA = geo.segs[col]
+    const segB = geo.segs[other]
+    if (!segA || !segB) continue // irregular row: leave untouched
+    const textA = l.text.slice(segA.from, segA.to)
+    const textB = l.text.slice(segB.from, segB.to)
+    // Two replaces per line (applied back-to-front by CM).
+    changes.push({ from: l.from + segA.from, to: l.from + segA.to, insert: textB })
+    changes.push({ from: l.from + segB.from, to: l.from + segB.to, insert: textA })
+  }
+  return changes
+}
+
+const ALIGN_MARK: Record<Align, string> = {
+  left: ':--',
+  center: ':-:',
+  right: '--:',
+  none: '---',
+}
+
+/** Set the alignment of column `col` — rewrites only that delimiter-row
+ * cell's trimmed content. */
+export function setAlignChange(model: TableModel, col: number, align: Align): ChangeSpec {
+  if (col < 0 || col >= model.columnCount) return []
+  const cell = model.delimiter.cells[col]
+  if (!cell) return []
+  const mark = ALIGN_MARK[align]
+  if (cell.contentFrom === cell.contentTo) {
+    return { from: cell.rawFrom, to: cell.rawTo, insert: ` ${mark} ` }
+  }
+  return { from: cell.contentFrom, to: cell.contentTo, insert: mark }
+}
+
+// ---------- format table ----------
+
+/** Display width: CJK/fullwidth count 2, combining marks 0. */
+export function displayWidth(s: string): number {
+  let w = 0
+  for (const ch of s) {
+    const cp = ch.codePointAt(0)!
+    if (cp === 0xfe0f) continue // variation selector
+    if (
+      (cp >= 0x0300 && cp <= 0x036f) ||
+      (cp >= 0x1ab0 && cp <= 0x1aff) ||
+      (cp >= 0x1dc0 && cp <= 0x1dff) ||
+      (cp >= 0x20d0 && cp <= 0x20ff) ||
+      (cp >= 0xfe20 && cp <= 0xfe2f)
+    ) {
+      continue
+    }
+    if (
+      cp >= 0x1100 &&
+      (cp <= 0x115f ||
+        cp === 0x2329 ||
+        cp === 0x232a ||
+        (cp >= 0x2e80 && cp <= 0xa4cf && cp !== 0x303f) ||
+        (cp >= 0xac00 && cp <= 0xd7a3) ||
+        (cp >= 0xf900 && cp <= 0xfaff) ||
+        (cp >= 0xfe30 && cp <= 0xfe6f) ||
+        (cp >= 0xff00 && cp <= 0xff60) ||
+        (cp >= 0xffe0 && cp <= 0xffe6) ||
+        (cp >= 0x20000 && cp <= 0x3fffd))
+    ) {
+      w += 2
+    } else {
+      w += 1
+    }
+  }
+  return w
+}
+
+function padDisplay(s: string, width: number): string {
+  const pad = width - displayWidth(s)
+  return pad > 0 ? s + ' '.repeat(pad) : s
+}
+
+/**
+ * Re-pad the whole table so pipes line up. Explicit user action — a full
+ * rewrite of the table range is fine. Escaped pipes in cell text are
+ * preserved: the display text of each cell is re-escaped on write.
+ */
+export function formatTableChange(model: TableModel, doc: Text): ChangeSpec {
+  const cols = model.columnCount
+  // Gather trimmed raw text per cell (missing cells count as empty).
+  const cellText = (row: TableRow, c: number): string => {
+    const cell = row.cells[c]
+    if (!cell || cell.missing) return ''
+    return doc.sliceString(cell.contentFrom, cell.contentTo)
+  }
+  const widths: number[] = []
+  for (let c = 0; c < cols; c++) {
+    let w = 3 // minimum: delimiter needs 3 dashes
+    w = Math.max(w, displayWidth(cellText(model.header, c)))
+    for (const row of model.rows) w = Math.max(w, displayWidth(cellText(row, c)))
+    widths.push(w)
+  }
+  const fmtRow = (row: TableRow): string => {
+    const cells: string[] = []
+    for (let c = 0; c < cols; c++) {
+      cells.push(' ' + padDisplay(cellText(row, c), widths[c]) + ' ')
+    }
+    return '|' + cells.join('|') + '|'
+  }
+  const fmtDelim = (): string => {
+    const cells: string[] = []
+    for (let c = 0; c < cols; c++) {
+      const w = widths[c]
+      const a = model.align[c] ?? 'none'
+      let inner: string
+      if (a === 'center') inner = ':' + '-'.repeat(Math.max(w - 2, 1)) + ':'
+      else if (a === 'left') inner = ':' + '-'.repeat(Math.max(w - 1, 2))
+      else if (a === 'right') inner = '-'.repeat(Math.max(w - 1, 2)) + ':'
+      else inner = '-'.repeat(w)
+      cells.push(' ' + padDisplay(inner, w) + ' ')
+    }
+    return '|' + cells.join('|') + '|'
+  }
+  const lines: string[] = [fmtRow(model.header), fmtDelim()]
+  for (const row of model.rows) lines.push(fmtRow(row))
+  return { from: model.from, to: model.to, insert: lines.join('\n') }
+}
+
+/** A fresh 3-column table (header + 2 body rows) inserted at `pos`,
+ * surrounded by blank lines as needed. Pure string computation — the
+ * caller supplies surrounding context. */
+export function insertTableText(): string {
+  return '|  |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |'
 }

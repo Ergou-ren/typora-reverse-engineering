@@ -47,6 +47,9 @@ cd src-tauri && cargo check && cargo fmt --check && cargo clippy
 
 Lockfiles (`package-lock.json`, `src-tauri/Cargo.lock`) are committed; every
 dependency is pinned to an exact version published at least 7 days before use.
+DOMPurify (used to sanitize document-derived HTML before it enters the
+app's privileged webview DOM) is dual-licensed "MPL-2.0 OR Apache-2.0"; this
+project uses it under the Apache-2.0 option.
 
 ## Editor model
 
@@ -251,15 +254,22 @@ a block marker's line reveals its raw source (same rule as headings):
 - YAML front matter renders as a quiet monospace box; the `---`/`...`
   delimiter lines collapse into thin rules unless the caret line touches
   them.
-- Tables (phase 1): GFM tables are replaced by an editable grid on the
-  block layer (ADR 0008 §2.4). Cells are contenteditable and writes go back
-  as minimal cell edits — only the edited cell's source range changes, the
-  rest of the table stays byte-identical (no reformatting). Tab/Shift-Tab
-  move across cells (Tab in the last cell appends a row), Enter/arrows move
-  or exit, Escape exits below. An empty caret never reveals a table; a
-  non-empty selection inside (e.g. a find match) shows raw source. Cells
-  show raw Markdown text in phase 1 — inline rendering inside cells is
-  phase 2.
+- Tables: GFM tables are replaced by an editable grid on the block layer
+  (ADR 0008 §2.4). Cells are contenteditable and writes go back as minimal
+  cell edits — only the edited cell's source range changes, the rest of the
+  table stays byte-identical (no reformatting on edit). Tab/Shift-Tab move
+  across cells (Tab in the last cell appends a row), Enter/arrows move or
+  exit, Escape exits below. An empty caret never reveals a table; a
+  non-empty selection inside (e.g. a find match) shows raw source.
+  Phase 2: unfocused cells show rendered inline content (bold/emphasis,
+  code spans, links, math when KaTeX is loaded — sanitized before entering
+  the DOM; links don't navigate, clicking focuses the cell) and focus
+  switches back to the raw Markdown text. Structural commands live under
+  the Table menu: insert/delete/move rows and columns, per-column
+  alignment, Format Table (display-width-aware re-padding: CJK counts 2,
+  combining marks 0), and Insert Table. Mod-Enter in a cell inserts a row
+  below, Alt-Up/Down move the row (delegating the line commands);
+  Ctrl-Mod-ArrowLeft/Right move columns.
 - Mermaid: a fence with info string exactly `mermaid` becomes a diagram
   block on the same block-widget layer — untouched fences are replaced by
   the rendered SVG (theme derived from the palette tokens), touching one
@@ -275,7 +285,6 @@ a block marker's line reveals its raw source (same rule as headings):
   move).
 - Horizontal rules: the dashes collapse into a drawn rule when untouched.
   Setext headings are styled like ATX headings (never confused with HRs).
-- Tables: raw monospace lines so pipes align (real table editing is v0.2).
 
 ### Images
 

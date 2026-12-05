@@ -10,6 +10,10 @@ export interface RenderOptions {
   renderMath?: (tex: string, displayMode: boolean) => string
   resolveImage?: (dest: string) => string
   highlight?: (code: string, lang: string) => string | null
+  /** 'pass' (default): raw HTML passes through per CommonMark. 'escape':
+   * raw HTML renders as escaped text — for contexts where the output is
+   * displayed but must not carry markup. */
+  rawHtml?: 'pass' | 'escape'
 }
 
 export interface RenderResult {
@@ -517,7 +521,8 @@ function renderInline(node: SyntaxNode, ctx: Ctx, out: string[]): void {
     case 'Comment':
     case 'ProcessingInstruction':
       // Inline raw HTML passes through verbatim (CommonMark semantics).
-      out.push(text(node, ctx))
+      if ((ctx.opts.rawHtml ?? 'pass') === 'escape') out.push(escapeText(text(node, ctx)))
+      else out.push(text(node, ctx))
       return
     case 'InlineMath': {
       const marks = children(node, 'InlineMathMark')
@@ -790,7 +795,9 @@ function renderBlock(node: SyntaxNode, ctx: Ctx, out: string[]): void {
     case 'HTMLBlock':
     case 'CommentBlock':
     case 'ProcessingInstructionBlock': {
-      out.push(rawBlockText(node, ctx) + '\n')
+      const raw = rawBlockText(node, ctx)
+      if ((ctx.opts.rawHtml ?? 'pass') === 'escape') out.push('<p>' + escapeText(raw) + '</p>\n')
+      else out.push(raw + '\n')
       return
     }
     case 'LinkReference':

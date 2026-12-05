@@ -291,6 +291,7 @@ function findCommand(id: string, title: string, fn: (view: EditorView) => boolea
     id,
     title,
     scope: SCOPE,
+    widgetSafe: true,
     run(ctx) {
       if (!ctx.editor) return false
       return fn(ctx.editor)

@@ -58,6 +58,10 @@ export async function printPdf(view: EditorView, docPath: string | null): Promis
     '}\n'
   const article = document.createElement('article')
   article.className = 'wb-export'
+  // The pipeline already sanitized the document-derived body (before the
+  // mermaid splice, so trusted diagram SVGs keep their <style>); do not
+  // sanitize again here or the diagrams would lose their styling. CSP is
+  // the second line of defense.
   article.innerHTML = body
   root.append(style, article)
 

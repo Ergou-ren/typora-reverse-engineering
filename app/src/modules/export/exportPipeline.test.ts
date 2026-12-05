@@ -176,3 +176,28 @@ describe('export css', () => {
     expect(css).not.toContain('@font-face')
   })
 })
+
+describe('sanitize ordering (PDF path)', () => {
+  it('mermaid svg keeps its style while document styles are stripped', async () => {
+    const src = '# t\n\n<style>evil{}</style>\n\n```mermaid\ngraph TD; A-->B\n```\n'
+    const d = deps({
+      sanitizeBody: (html) =>
+        // mimic the real sanitizer's style stripping for this test
+        html.replace(/<style>[\s\S]*?<\/style>/g, ''),
+      renderMermaid: async () => ({
+        ok: true,
+        svg: '<svg><style>.node{fill:red}</style><rect/></svg>',
+      }),
+    })
+    const result = await runPipeline(src, 'pdf', d)
+    // document style stripped by the sanitize pass…
+    expect(result.body).not.toContain('evil')
+    // …but the trusted mermaid svg spliced afterwards keeps its style
+    expect(result.body).toContain('.node{fill:red}')
+    expect(result.body).toContain('<rect/>')
+  })
+  it('without sanitizeBody the body passes through raw (html export)', async () => {
+    const result = await runPipeline('<style>x{}</style>\n', 'html', deps())
+    expect(result.body).toContain('<style>')
+  })
+})

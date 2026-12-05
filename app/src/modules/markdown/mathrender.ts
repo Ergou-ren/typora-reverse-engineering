@@ -88,3 +88,10 @@ export function renderMathInto(
   el.classList.add('wb-math-raw')
   void loadKatex()
 }
+
+/** Synchronous renderToString when KaTeX is already loaded; null otherwise.
+ * Used by table-cell rendering, which re-renders on every blur anyway. */
+export function mathToString(tex: string, displayMode: boolean): string | null {
+  if (!katexModule) return null
+  return renderHtml(katexModule, tex, displayMode)
+}

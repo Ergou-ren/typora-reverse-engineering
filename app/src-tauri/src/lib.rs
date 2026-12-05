@@ -306,6 +306,7 @@ async fn save_markdown_dialog(
 #[tauri::command]
 async fn save_export_dialog(
     app: tauri::AppHandle,
+    window: tauri::Window,
     grants: State<'_, Grants>,
     suggested_name: String,
     extension: String,
@@ -317,7 +318,8 @@ async fn save_export_dialog(
         .dialog()
         .file()
         .add_filter(extension.to_uppercase(), &[extension.as_str()])
-        .set_file_name(&suggested_name);
+        .set_file_name(&suggested_name)
+        .set_parent(&window);
     if let Some(doc) = &doc_path {
         if let Some(dir) = std::path::Path::new(doc).parent() {
             builder = builder.set_directory(dir);

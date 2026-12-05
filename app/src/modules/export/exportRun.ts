@@ -6,6 +6,7 @@ import { platform } from '../../platform'
 import { prepareHighlight } from './highlight'
 import { runPipeline, type ExportMode, type ExportDeps } from './pipeline'
 import { buildExportDocument, exportTitle } from './exportDocument'
+import { sanitizeForAppDom } from './sanitize'
 import { buildExportCss } from './exportCss'
 
 async function makeRenderMath(): Promise<(tex: string, displayMode: boolean) => string> {
@@ -88,6 +89,9 @@ export async function buildPdfHtml(
 ): Promise<{ html: string; warnings: string[] }> {
   const source = view.state.doc.toString()
   const deps = await makeDeps(source, docPath)
+  // The body enters the privileged app DOM: sanitize before the mermaid
+  // splice so diagrams keep their (trusted) <style> elements.
+  deps.sanitizeBody = sanitizeForAppDom
   const result = await runPipeline(source, 'pdf', deps)
   const title = exportTitle(result.title, result.body, fileStemOf(docPath))
   const css = await buildExportCss(result.usesMath)

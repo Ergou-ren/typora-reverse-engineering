@@ -31,6 +31,8 @@ import {
   currentKeybindingsPath,
   cmdLog,
 } from './commands'
+import { getCommand } from './commands/registry'
+import { focusedTableCell } from './modules/markdown/blocks/table'
 import { buildMenuSpec } from './menu'
 import { createRecoveryScheduler } from './modules/recovery/scheduler'
 
@@ -512,6 +514,19 @@ export default function App() {
       window.addEventListener('unhandledrejection', onUnhandledRejection)
 
       unsubscribeMenu = platform.onMenuCommand((id) => {
+        // Refuse-with-no-op: a module command that isn't widget-safe acts on
+        // CM's selection, which sits at the block boundary while a widget
+        // cell is focused — running it would edit the wrong text.
+        const cmd = getCommand(id)
+        if (
+          cmd &&
+          cmd.scope !== 'global' &&
+          !cmd.widgetSafe &&
+          ctl.view &&
+          focusedTableCell(ctl.view.dom)
+        ) {
+          return
+        }
         if (runCommand(id, { editor: ctl.view }, activeScopes())) cmdLog(id, 'menu')
       })
 

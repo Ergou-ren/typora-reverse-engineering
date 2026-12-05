@@ -17,6 +17,13 @@ export interface ExportDeps {
   localImageUrl: (path: string) => string | null
   /** fetches a URL and returns its bytes + mime; used for embedded images */
   fetchBytes: (url: string) => Promise<{ bytes: Uint8Array; mime: string } | null>
+  /** Sanitizer applied to the rendered body BEFORE the mermaid splice —
+   * PDF export only: the body enters the privileged app DOM, so untrusted
+   * document HTML is sanitized while placeholders are still in place, and
+   * the trusted mermaid SVGs (securityLevel strict, may contain <style>)
+   * are spliced in afterwards. HTML file export passes nothing: raw HTML
+   * pass-through is CommonMark semantics there. */
+  sanitizeBody?: (html: string) => string
   /** mermaid renderer: source → svg or error */
   renderMermaid: (src: string) => Promise<{ ok: boolean; svg?: string; error?: string }>
 }
@@ -117,8 +124,9 @@ export async function runPipeline(
     resolveImage,
   })
 
+  // Sanitize before the mermaid splice (PDF path — see ExportDeps).
+  let body = deps.sanitizeBody ? deps.sanitizeBody(rendered.body) : rendered.body
   // Mermaid post-process: replace placeholder pres with rendered SVG.
-  let body = rendered.body
   if (rendered.usesMermaid) {
     // Position-based splice: identical mermaid blocks must not cross-replace.
     const re = /<pre class="mermaid">([\s\S]*?)<\/pre>/g

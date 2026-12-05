@@ -85,6 +85,7 @@ function commitCell(el: HTMLElement, live: Live): void {
   const text = el.textContent ?? ''
   const model = live.model
   const cur = rowOf(model, row)?.cells[col]
+  el.dataset.rawText = text
   if (!cur || cur.text === text) return
   live.view.dispatch({
     changes: cellEdit(model, row, col, text),
@@ -208,6 +209,49 @@ function handleCellKey(el: HTMLElement, e: KeyboardEvent, live: Live): boolean {
   return false
 }
 
+// The renderer is lazy-loaded (dynamic import) on first table render so
+// renderHtml/entities/DOMPurify stay out of the startup chunk; cells show
+// raw text until it arrives, then unfocused cells re-render.
+type CellRenderer = (text: string) => string
+let cellRenderer: CellRenderer | null = null
+let cellRendererLoading = false
+
+function ensureCellRenderer(view: EditorView): void {
+  if (cellRenderer || cellRendererLoading) return
+  cellRendererLoading = true
+  void import('./cellRender').then((mod) => {
+    cellRenderer = mod.renderCellHtml
+    // Re-render every unfocused cell now that real rendering exists.
+    for (const el of Array.from(view.dom.querySelectorAll<HTMLElement>('.wb-table-cell'))) {
+      if (document.activeElement !== el) syncCellDisplay(el)
+    }
+  })
+}
+
+function cellIsFocused(el: HTMLElement): boolean {
+  return document.activeElement === el
+}
+
+/** Shows the cell in its unfocused (rendered) or focused (raw) form. Until
+ * the lazy renderer arrives, unfocused cells show raw text (phase-1 style). */
+function syncCellDisplay(el: HTMLElement): void {
+  const raw = el.dataset.rawText ?? ''
+  if (cellIsFocused(el)) {
+    if (!el.dataset.rawShown) {
+      el.textContent = raw
+      el.dataset.rawShown = '1'
+    }
+    return
+  }
+  delete el.dataset.rawShown
+  if (!cellRenderer) {
+    if ((el.textContent ?? '') !== raw) el.textContent = raw
+    return
+  }
+  const html = cellRenderer(raw)
+  if (el.innerHTML !== html) el.innerHTML = html
+}
+
 function attachCellHandlers(el: HTMLElement, live: Live): void {
   let composing = false
   el.addEventListener('compositionstart', () => {
@@ -241,6 +285,26 @@ function attachCellHandlers(el: HTMLElement, live: Live): void {
       e.stopPropagation()
     }
   })
+  // Rendered ↔ raw switching: focus shows the raw Markdown text (caret at
+  // the end), blur commits and re-renders.
+  el.addEventListener('focusin', () => {
+    if (!el.dataset.rawShown) {
+      el.textContent = el.dataset.rawText ?? ''
+      el.dataset.rawShown = '1'
+      const sel = window.getSelection()
+      if (sel && el.firstChild) {
+        sel.collapse(el.firstChild, (el.textContent ?? '').length)
+      }
+    }
+  })
+  el.addEventListener('focusout', () => {
+    commitCell(el, live)
+    syncCellDisplay(el)
+  })
+  // Links in the rendered view must not navigate — clicking focuses.
+  el.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).closest('a')) e.preventDefault()
+  })
 }
 
 class TableWidget extends WidgetType {
@@ -262,6 +326,7 @@ class TableWidget extends WidgetType {
   }
 
   toDOM(view: EditorView): HTMLElement {
+    ensureCellRenderer(view)
     const live: Live = { model: this.model, view }
     const wrap = document.createElement('div') as LiveElement
     wrap.className = 'wb-table'
@@ -281,7 +346,8 @@ class TableWidget extends WidgetType {
         el.dataset.row = String(row)
         el.dataset.col = String(c)
         const cell = rowOf(model, row)?.cells[c]
-        el.textContent = cell && !cell.missing ? cell.text : ''
+        el.dataset.rawText = cell && !cell.missing ? cell.text : ''
+        syncCellDisplay(el)
         attachCellHandlers(el, live)
         tr.appendChild(el)
       }
@@ -312,15 +378,18 @@ class TableWidget extends WidgetType {
       const cell = allRows[Number(el.dataset.row)]?.cells[Number(el.dataset.col)]
       if (!cell) return
       const want = cell.missing ? '' : cell.text
-      if ((el.textContent ?? '') !== want) {
+      if ((el.dataset.rawText ?? '') !== want) {
         const focused = document.activeElement === el
         const offset = focused ? (window.getSelection()?.anchorOffset ?? 0) : 0
-        el.textContent = want
+        el.dataset.rawText = want
         if (focused) {
+          el.textContent = want
           const sel = window.getSelection()
           if (sel && el.firstChild) {
             sel.collapse(el.firstChild, Math.min(offset, want.length))
           }
+        } else {
+          syncCellDisplay(el)
         }
       }
     })
@@ -361,6 +430,7 @@ registerBlockRenderer({
         from: block.from,
         to: block.to,
         header: row,
+        delimiter: row,
         align: [],
         rows: [],
         columnCount: 0,
@@ -385,3 +455,46 @@ registerBlockRenderer({
     return focusCell(grid, model.rows.length, 0, true)
   },
 })
+
+/** Finds the focused table cell inside the editor, if any. The live box on
+ * the wrapper carries the current model + view. */
+export function focusedTableCell(editorDom: HTMLElement): {
+  live: Live
+  row: number
+  col: number
+  el: HTMLElement
+} | null {
+  const active = document.activeElement
+  if (!(active instanceof HTMLElement)) return null
+  if (!editorDom.contains(active)) return null
+  if (!active.classList.contains('wb-table-cell')) return null
+  const wrap = active.closest('.wb-table') as LiveElement | null
+  if (!wrap?._wbLive) return null
+  return {
+    live: wrap._wbLive,
+    row: Number(active.dataset.row),
+    col: Number(active.dataset.col),
+    el: active,
+  }
+}
+
+/** Re-focuses the logically corresponding cell after a structural edit —
+ * the grid DOM may have been recreated, so look it up fresh. */
+export function refocusCell(
+  view: EditorView,
+  from: number,
+  to: number,
+  row: number,
+  col: number,
+): void {
+  const attempt = (retried: boolean) => {
+    view.requestMeasure({
+      read: () => findGrid(view, from, to),
+      write: (grid) => {
+        if (grid) focusCell(grid, row, col)
+        else if (!retried) requestAnimationFrame(() => attempt(true))
+      },
+    })
+  }
+  attempt(false)
+}

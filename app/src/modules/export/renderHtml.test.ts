@@ -111,3 +111,19 @@ describe('normalizeHtml', () => {
     expect(normalizeHtml('<p>a</p>')).not.toBe(normalizeHtml('<p>b</p>'))
   })
 })
+
+describe('rawHtml option', () => {
+  it('pass is the default — html passes through', () => {
+    expect(renderHtml('<div>\nx\n</div>\n').body).toContain('<div>')
+  })
+  it('escape renders html blocks as text', () => {
+    const out = renderHtml('<div>\nx\n</div>\n', { rawHtml: 'escape' }).body
+    expect(out).toContain('&lt;div&gt;')
+    expect(out).not.toContain('<div>')
+  })
+  it('escape renders inline html as text', () => {
+    const out = renderHtml('a <b>c</b> d\n', { rawHtml: 'escape' }).body
+    expect(out).toContain('&lt;b&gt;c&lt;/b&gt;')
+    expect(out).not.toContain('<b>')
+  })
+})

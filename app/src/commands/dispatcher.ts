@@ -2,7 +2,7 @@
 // is outside the editor (the CM keymap handles editor focus).
 import { keyName } from 'w3c-keyname'
 import type { BindingTable } from './keymap'
-import { runCommand } from './registry'
+import { runCommand, getCommand } from './registry'
 import type { CommandContext, Scope } from './types'
 import { menuOwnedKeys } from './index'
 
@@ -24,6 +24,18 @@ export function eventToKey(event: KeyboardEvent): string | null {
   return [...mods, base].join('-')
 }
 
+/** True when the event target sits inside a nested editable element within
+ * a CM editor — i.e. widget content CM itself ignores (table cells). The
+ * editor's own `.cm-content` is the outer editable and doesn't count. */
+export function targetInNestedEditable(target: Node): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  const editor = target.closest('.cm-editor')
+  if (!editor) return false
+  const editable = target.closest('[contenteditable="true"], [contenteditable="plaintext-only"]')
+  if (!editable) return false
+  return !editable.classList.contains('cm-content')
+}
+
 export interface DispatcherOptions {
   getTable: () => BindingTable
   getActiveScopes: () => readonly Scope[]
@@ -40,11 +52,20 @@ export function installDispatcher(opts: DispatcherOptions): () => void {
     if (menuOwnedKeys().has(key)) return // native menu is the sole key path
     const table = opts.getTable()
     const scopes = opts.getActiveScopes()
-    // global bindings only — module scopes belong to focused modules and are
-    // handled by the editor keymap when the editor has focus.
-    const rank = new Map<Scope, number>()
-    scopes.forEach((s, i) => rank.set(s, i))
-    const candidates = table.filter((e) => e.key === key && e.scope === 'global')
+    // When the key events lands inside a widget's nested editable in the
+    // editor (e.g. a table cell), CM ignores the event entirely — the
+    // editor keymap never sees it — so the dispatcher is the only key path
+    // and must consider module scopes too. In the plain editor text flow
+    // the CM keymap owns module keys and we stick to global bindings.
+    const inNested = event.target instanceof Node && targetInNestedEditable(event.target)
+    const candidates = table.filter((e) => {
+      if (e.key !== key) return false
+      if (e.scope === 'global') return true
+      if (!inNested) return false
+      // Widget focus: only widget-safe module commands — anything acting on
+      // CM's selection would hit the block boundary, not the user's intent.
+      return getCommand(e.command)?.widgetSafe === true
+    })
     for (const entry of candidates) {
       const handled = runCommand(entry.command, opts.getContext(), scopes)
       if (handled) {

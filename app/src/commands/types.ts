@@ -10,6 +10,12 @@ export interface Command {
   id: string
   title: string
   scope: Scope
+  /** True when the command is safe to run while focus is inside a block
+   * widget (e.g. a table cell): it must not act on CM's selection, which
+   * sits at the block boundary during widget editing. Module-scope commands
+   * without this flag never run from widget focus — neither through keys
+   * (the dispatcher) nor through the menu. */
+  widgetSafe?: boolean
   run(ctx: CommandContext): boolean | Promise<boolean>
 }
 

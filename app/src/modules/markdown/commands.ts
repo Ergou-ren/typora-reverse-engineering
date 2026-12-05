@@ -17,6 +17,7 @@ import type { Command, Binding } from '../../commands/types'
 import type { EditorMode } from './editor'
 import { platform } from '../../platform'
 import { findCommands } from './find'
+import { tableCommands, tableBindings, delegateToTable, tableCellFocused } from './tableCommands'
 
 const SCOPE = 'module:markdown' as const
 
@@ -54,14 +55,47 @@ export function markdownCommands(opts: { getMode: () => EditorMode; onToggleMode
     cmCommand('editor.redo', 'Redo', redo as never),
     cmCommand('editor.indentMore', 'Indent More', indentMore as never),
     cmCommand('editor.indentLess', 'Indent Less', indentLess as never),
-    cmCommand('editor.moveLineUp', 'Move Line Up', moveLineUp as never),
-    cmCommand('editor.moveLineDown', 'Move Line Down', moveLineDown as never),
+    {
+      id: 'editor.moveLineUp',
+      title: 'Move Line Up',
+      scope: SCOPE,
+      widgetSafe: true,
+      run(ctx) {
+        // Inside a focused table cell this is a row move (R09 Option+Arrow).
+        if (tableCellFocused(ctx)) return delegateToTable('moveRowUp', ctx)
+        if (!ctx.editor) return false
+        return (moveLineUp as never as (t: unknown) => boolean)(ctx.editor)
+      },
+    },
+    {
+      id: 'editor.moveLineDown',
+      title: 'Move Line Down',
+      scope: SCOPE,
+      widgetSafe: true,
+      run(ctx) {
+        if (tableCellFocused(ctx)) return delegateToTable('moveRowDown', ctx)
+        if (!ctx.editor) return false
+        return (moveLineDown as never as (t: unknown) => boolean)(ctx.editor)
+      },
+    },
     cmCommand('editor.copyLineUp', 'Copy Line Up', copyLineUp as never),
     cmCommand('editor.copyLineDown', 'Copy Line Down', copyLineDown as never),
     cmCommand('editor.deleteLine', 'Delete Line', deleteLine as never),
-    cmCommand('editor.insertBlankLine', 'Insert Blank Line', insertBlankLine as never),
+    {
+      id: 'editor.insertBlankLine',
+      title: 'Insert Blank Line',
+      scope: SCOPE,
+      widgetSafe: true,
+      run(ctx) {
+        // Mod-Enter inside a focused cell inserts a table row below.
+        if (tableCellFocused(ctx)) return delegateToTable('insertRowBelow', ctx)
+        if (!ctx.editor) return false
+        return (insertBlankLine as never as (t: unknown) => boolean)(ctx.editor)
+      },
+    },
     cmCommand('editor.simplifySelection', 'Simplify Selection', simplifySelection as never),
     ...findCommands().commands,
+    ...tableCommands(),
   ]
 
   const bindings: Binding[] = [
@@ -78,6 +112,7 @@ export function markdownCommands(opts: { getMode: () => EditorMode; onToggleMode
     { key: 'Mod-Enter', command: 'editor.insertBlankLine' },
     { key: 'Escape', command: 'editor.simplifySelection' },
     ...findCommands().bindings,
+    ...tableBindings(),
   ]
   // Mod-y redo is a windows/linux convention; on macOS ⌘Y is not a redo key.
   if (platform.os !== 'mac') {
