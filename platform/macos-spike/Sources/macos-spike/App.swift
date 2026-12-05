@@ -2092,13 +2092,14 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         writeCustomLine("SCENARIO isolated-real-window-skeleton",path:path)
         if let realAdapter = try? VerticalSliceAdapter(source:"real") {
             let controller = VerticalSliceWindowController(adapter:realAdapter)
+            controller.surface.setCaretForProbe(4)
             controller.synthesizeKey("x",keyCode:7)
             controller.synthesizeKey("",keyCode:51)
             controller.synthesizeKey("\n",keyCode:36)
             controller.closeForProbe()
             let realLine = controller.finalDiagnostics
             writeCustomLine("real-window \(realLine)",path:path)
-            assertProbe(realLine.contains("channel=event-loop-keydown") && realLine.contains("input-disabled>surface-invalidated>adapter-closed") && realLine.contains("selection=unsupported") && realLine.contains("undoSeam=omitted") && realLine.contains("productionCallSites=0"),"real-window-channel")
+            assertProbe(realLine.contains("canonicalUTF8=4") && realLine.contains("channel=direct-keydown-invocation") && realLine.contains("input-disabled>surface-invalidated>adapter-closed") && realLine.contains("selection=unsupported") && realLine.contains("undoSeam=omitted") && realLine.contains("productionCallSites=0"),"real-window-channel")
         } else { assertProbe(false,"real-window-init") }
 
         writeCustomLine("SCENARIO undo-runtime-parity-harness",path:path)

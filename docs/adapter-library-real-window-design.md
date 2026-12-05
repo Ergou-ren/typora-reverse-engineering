@@ -116,3 +116,7 @@ Hard-fail or explicit diagnostic failure is required for closed adapter use, sta
 ## Phase237 implementation note
 
 The isolated real-window skeleton is implemented in `VerticalSlicePrototype.swift` and exercised by the debug custom probe. It uses append-at-end narrow literal editing only, not position-aware editing. Machine-readable diagnostics distinguish `event-loop-keydown` from `direct-test-method`, record unsupported non-literal input, and are captured in the deterministic custom-probe log. The adapter remains a thin prototype seam and does not implement protocol-v1 lease lifecycle semantics.
+
+## Phase238 correction and mapping skeleton
+
+Review correction applied: probe input is honest `direct-keydown-invocation`, not evidence of AppKit event-loop dispatch. Provenance is emitted once at the outer invocation path; inner helpers only emit neutral intent/mapping diagnostics. External close now performs deterministic teardown. Phase238 adds `VerticalSliceInputIntent` (`insertLiteral`/`deleteBackward`/`deleteForward`/`unsupported`) and `VerticalSliceCaretMapper` with typed failures for non-scalar boundary, hidden-syntax boundary, outside projection, and unsupported selection. Narrow caret cases use real visual UTF16→visual UTF8→canonical UTF8 mapping; range selection remains unsupported/fail-closed. This remains a thin prototype seam, not protocol-v1 lease lifecycle.

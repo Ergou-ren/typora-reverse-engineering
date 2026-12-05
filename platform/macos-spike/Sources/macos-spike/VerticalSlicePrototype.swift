@@ -21,8 +21,33 @@ struct VerticalSliceProjectionSnapshot {
     let canonicalHash: String
 }
 
+enum VerticalSliceInputIntent {
+    case insertLiteral(canonicalUTF8:Int,text:String)
+    case deleteBackward(canonicalUTF8:Int)
+    case deleteForward(canonicalUTF8:Int)
+    case unsupported(String)
+}
+
+enum VerticalSliceMappingError: String, Error {
+    case nonScalarBoundary
+    case hiddenSyntaxBoundary
+    case outsideProjection
+    case selectionUnsupported
+}
+
+struct VerticalSliceCaretMapper {
+    let core: CoreDocument
+    func canonicalCaret(visualUTF16 caret:Int, projectedText:String) -> Result<Int,VerticalSliceMappingError> {
+        guard caret >= 0,caret <= projectedText.utf16.count else { return .failure(.outsideProjection) }
+        guard let visualUTF8 = CoreDocument.visualUTF8Offset(forUTF16Offset:caret,in:projectedText) else { return .failure(.nonScalarBoundary) }
+        guard let canonical = try? core.canonicalOffset(forVisualOffset:visualUTF8,caretUTF8Offset:nil) else { return .failure(.hiddenSyntaxBoundary) }
+        return .success(canonical)
+    }
+}
+
 final class VerticalSliceAdapter {
-    private let core: CoreDocument
+    let core: CoreDocument
+    var coreForMapping: CoreDocument { core }
     private var epoch = 0
     private var snapshotIdentity = 0
     private var closed = false
@@ -84,6 +109,33 @@ final class VerticalSliceAdapter {
         return acquireSnapshot()
     }
 
+    func applyIntent(_ intent: VerticalSliceInputIntent) -> Result<VerticalSliceProjectionSnapshot,VerticalSliceError> {
+        guard !closed else { return .failure(.closed) }
+        switch intent {
+        case .insertLiteral(let position,let text):
+            guard !text.isEmpty,!text.contains("\n"),!text.contains("\r"),!text.contains("\t"),text.unicodeScalars.allSatisfy({ $0.value >= 32 }) else { return .failure(.nonLiteralInput) }
+            let length = core.serialize().utf8.count
+            guard position >= 0,position <= length,(try? core.applyEdit(start:position,end:position,replacement:text)) != nil else { return .failure(.nonLiteralInput) }
+        case .deleteBackward(let position):
+            let canonical = core.serialize()
+            guard position > 0,position <= canonical.utf8.count else { return .failure(.nonLiteralInput) }
+            let prefix = String(decoding: Array(canonical.utf8.prefix(position)),as:UTF8.self)
+            guard let last = prefix.last else { return .failure(.nonLiteralInput) }
+            let start = position - String(last).utf8.count
+            guard (try? core.applyEdit(start:start,end:position,replacement:"")) != nil else { return .failure(.nonLiteralInput) }
+        case .deleteForward(let position):
+            let canonical = core.serialize()
+            guard position >= 0,position < canonical.utf8.count else { return .failure(.nonLiteralInput) }
+            let suffix = String(decoding: Array(canonical.utf8.suffix(from:canonical.utf8.index(canonical.utf8.startIndex,offsetBy:position))),as:UTF8.self)
+            guard let first = suffix.first else { return .failure(.nonLiteralInput) }
+            guard (try? core.applyEdit(start:position,end:position + String(first).utf8.count,replacement:"")) != nil else { return .failure(.nonLiteralInput) }
+        case .unsupported:
+            return .failure(.nonLiteralInput)
+        }
+        epoch += 1
+        return acquireSnapshot()
+    }
+
     func cancelComposition() -> VerticalSliceError {
         .compositionUnsupported
     }
@@ -102,6 +154,7 @@ final class VerticalSliceAdapter {
 
 final class VerticalSliceSurfaceView: NSView {
     private let adapter: VerticalSliceAdapter
+    private var caretUTF16 = 0
     private var snapshot: VerticalSliceProjectionSnapshot?
     private(set) var lastRenderedRange = "none"
     private(set) var lastInputIntent = "none"
@@ -125,6 +178,29 @@ final class VerticalSliceSurfaceView: NSView {
         lastRenderedRange = "0-\(next.projectedText.utf16.count)"
         needsDisplay = true
         return true
+    }
+
+    func setCaretForProbe(_ utf16:Int) { caretUTF16 = utf16 }
+
+    private func currentCanonicalCaret() -> Result<Int,VerticalSliceMappingError> {
+        guard let snapshot else { return .failure(.outsideProjection) }
+        return VerticalSliceCaretMapper(core:adapter.coreForMapping).canonicalCaret(visualUTF16:caretUTF16,projectedText:snapshot.projectedText)
+    }
+
+    func performIntentAtCaret(_ text:String,deleteBackward:Bool = false) -> VerticalSliceError? {
+        switch currentCanonicalCaret() {
+        case .failure(let mapping):
+            lastInputIntent = "mapping-failure \(mapping.rawValue)"
+            machineEvents.append("mapping typedFailure=\(mapping.rawValue) visualCaret=\(caretUTF16)")
+            return .nonLiteralInput
+        case .success(let canonical):
+            let intent: VerticalSliceInputIntent = deleteBackward ? .deleteBackward(canonicalUTF8:canonical) : .insertLiteral(canonicalUTF8:canonical,text:text)
+            machineEvents.append("intent positionAware=true canonicalUTF8=\(canonical) visualCaret=\(caretUTF16)")
+            switch adapter.applyIntent(intent) {
+            case .success(let next): snapshot = next; caretUTF16 += deleteBackward ? -1 : text.utf16.count; lastRenderedRange = "0-\(next.projectedText.utf16.count)"; needsDisplay = true; return nil
+            case .failure(let error): return error
+            }
+        }
     }
 
     func performLiteralInput(_ text: String) -> VerticalSliceError? {
@@ -163,21 +239,21 @@ final class VerticalSliceSurfaceView: NSView {
             return
         }
         if event.keyCode == 51 {
-            lastError = performDeleteLiteral()
-            inputChannel = "event-loop-keydown"
-            machineEvents.append("input channel=event-loop-keydown intent=delete-last-literal appendOnly=true")
+            lastError = performIntentAtCaret("",deleteBackward:true)
+            inputChannel = "direct-keydown-invocation"
+            machineEvents.append("input channel=direct-keydown-invocation intent=delete-last-literal appendOnly=true")
             return
         }
         guard let characters = event.charactersIgnoringModifiers, characters.count == 1, let scalar = characters.unicodeScalars.first, scalar.value >= 32, scalar != "\u{7f}" else {
             lastInputIntent = "unsupported-nonliteral keyCode=\(event.keyCode)"
             lastError = .nonLiteralInput
-            inputChannel = "event-loop-keydown"
-            machineEvents.append("input channel=event-loop-keydown intent=unsupported-nonliteral appendOnly=true")
+            inputChannel = "direct-keydown-invocation"
+            machineEvents.append("input channel=direct-keydown-invocation intent=unsupported-nonliteral appendOnly=true")
             return
         }
-        lastError = performLiteralInput(characters)
-        inputChannel = "event-loop-keydown"
-        machineEvents.append("input channel=event-loop-keydown intent=insert-literal bytes=\(characters.utf8.count) appendOnly=true")
+        lastError = performIntentAtCaret(characters)
+        inputChannel = "direct-keydown-invocation"
+        machineEvents.append("input channel=direct-keydown-invocation intent=insert-literal bytes=\(characters.utf8.count) appendOnly=true")
     }
 
     func pasteUnsupportedForProbe(_ sender: Any?) {
@@ -209,7 +285,7 @@ final class VerticalSliceSurfaceView: NSView {
     var machineEventDiagnostics: String { machineEvents.joined(separator:"|") }
 
     var structuredDiagnostics: String {
-        guard let snapshot else { return "slice state=no-snapshot undoSeam=omitted selection=unsupported caret=diagnostic-only inputError=\(lastError?.rawValue ?? "none") inputChannel=\(inputChannel) editingPath=append-at-end-narrow leaseLifecycle=thin-prototype-not-protocol-v1 productionCallSites=0" }
+        guard let snapshot else { return "slice state=no-snapshot undoSeam=omitted selection=unsupported caret=diagnostic-only inputError=\(lastError?.rawValue ?? "none") inputChannel=\(inputChannel) editingPath=position-aware-narrow-caret leaseLifecycle=thin-prototype-not-protocol-v1 productionCallSites=0" }
         return "slice target=isolated-prototype moduleBoundary=prototype-executable adapterLibraryShape=internal futureAppSeam=none canonicalLength=\(snapshot.canonicalLength) canonicalHash=\(snapshot.canonicalHash) snapshotIdentity=\(snapshot.identity) epoch=\(snapshot.epoch) inputIntent=\(lastInputIntent) renderedRange=\(lastRenderedRange) undoSeam=\(undoSeam) selection=unsupported caret=diagnostic-only inputError=\(lastError?.rawValue ?? "none") leaseLifecycle=thin-prototype-not-protocol-v1 productionCallSites=0"
     }
 }
@@ -247,7 +323,9 @@ final class VerticalSliceWindowController: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         if closeLifecycle == "open" {
-            closeLifecycle = "external-close-not-probe-ordered"
+            surface.invalidateForClose()
+            _ = adapter.close()
+            closeLifecycle = "external-close-deterministic-teardown"
         }
     }
 
