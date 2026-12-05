@@ -120,3 +120,8 @@ The isolated real-window skeleton is implemented in `VerticalSlicePrototype.swif
 ## Phase238 correction and mapping skeleton
 
 Review correction applied: probe input is honest `direct-keydown-invocation`, not evidence of AppKit event-loop dispatch. Provenance is emitted once at the outer invocation path; inner helpers only emit neutral intent/mapping diagnostics. External close now performs deterministic teardown. Phase238 adds `VerticalSliceInputIntent` (`insertLiteral`/`deleteBackward`/`deleteForward`/`unsupported`) and `VerticalSliceCaretMapper` with typed failures for non-scalar boundary, hidden-syntax boundary, outside projection, and unsupported selection. Narrow caret cases use real visual UTF16→visual UTF8→canonical UTF8 mapping; range selection remains unsupported/fail-closed. This remains a thin prototype seam, not protocol-v1 lease lifecycle.
+
+
+## Phase239 dispatch evidence
+
+`NSApp.sendEvent` is now proven in the isolated probe: first responder is the surface, the surface receives keyDown, provenance is `appkit-sendEvent`, and typed failure is none. `NSApp.postEvent` plus runloop drain is machine-recorded as not delivered in this probe environment (`typedFailure=not-delivered`), so it is not claimed as successful. Direct keyDown remains a separate comparison channel (`direct-keydown-invocation`).

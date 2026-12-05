@@ -2093,6 +2093,12 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         if let realAdapter = try? VerticalSliceAdapter(source:"real") {
             let controller = VerticalSliceWindowController(adapter:realAdapter)
             controller.surface.setCaretForProbe(4)
+            let sendProof = controller.dispatchKeyViaSendEvent("z",keyCode:6)
+            let postProof = controller.dispatchKeyViaPostEvent("q",keyCode:12)
+            writeCustomLine("real-window-dispatch \(sendProof)",path:path)
+            writeCustomLine("real-window-dispatch \(postProof)",path:path)
+            assertProbe(sendProof.contains("surfaceReceived=true") && sendProof.contains("typedFailure=none"),"real-window-sendevent-dispatch")
+            assertProbe(postProof.contains("runloopDrain=true") && postProof.contains("typedFailure="),"real-window-postevent-typed-evidence")
             controller.synthesizeKey("x",keyCode:7)
             controller.synthesizeKey("",keyCode:51)
             controller.synthesizeKey("\n",keyCode:36)

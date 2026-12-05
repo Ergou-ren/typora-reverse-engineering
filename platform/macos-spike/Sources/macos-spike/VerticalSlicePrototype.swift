@@ -159,6 +159,9 @@ final class VerticalSliceSurfaceView: NSView {
     private(set) var lastRenderedRange = "none"
     private(set) var lastInputIntent = "none"
     private(set) var inputChannel = "none"
+    var inputChannelOverride: String?
+    private(set) var lastKeyDownChannel = "none"
+    private(set) var keyDownReceiveCount = 0
     private var machineEvents: [String] = []
     private(set) var undoSeam = "omitted"
 
@@ -234,26 +237,28 @@ final class VerticalSliceSurfaceView: NSView {
     override var acceptsFirstResponder: Bool { true }
 
     override func keyDown(with event: NSEvent) {
+        lastKeyDownChannel = inputChannelOverride ?? "direct-keydown-invocation"
+        keyDownReceiveCount += 1
         guard inputEnabled else {
             lastInputIntent = "input-disabled"
             return
         }
         if event.keyCode == 51 {
             lastError = performIntentAtCaret("",deleteBackward:true)
-            inputChannel = "direct-keydown-invocation"
-            machineEvents.append("input channel=direct-keydown-invocation intent=delete-last-literal appendOnly=true")
+            inputChannel = lastKeyDownChannel
+            machineEvents.append("input channel=\(lastKeyDownChannel) intent=delete-last-literal appendOnly=true")
             return
         }
         guard let characters = event.charactersIgnoringModifiers, characters.count == 1, let scalar = characters.unicodeScalars.first, scalar.value >= 32, scalar != "\u{7f}" else {
             lastInputIntent = "unsupported-nonliteral keyCode=\(event.keyCode)"
             lastError = .nonLiteralInput
-            inputChannel = "direct-keydown-invocation"
-            machineEvents.append("input channel=direct-keydown-invocation intent=unsupported-nonliteral appendOnly=true")
+            inputChannel = lastKeyDownChannel
+            machineEvents.append("input channel=\(lastKeyDownChannel) intent=unsupported-nonliteral appendOnly=true")
             return
         }
         lastError = performIntentAtCaret(characters)
-        inputChannel = "direct-keydown-invocation"
-        machineEvents.append("input channel=direct-keydown-invocation intent=insert-literal bytes=\(characters.utf8.count) appendOnly=true")
+        inputChannel = lastKeyDownChannel
+        machineEvents.append("input channel=\(lastKeyDownChannel) intent=insert-literal bytes=\(characters.utf8.count) appendOnly=true")
     }
 
     func pasteUnsupportedForProbe(_ sender: Any?) {
@@ -312,6 +317,29 @@ final class VerticalSliceWindowController: NSObject, NSWindowDelegate {
     func synthesizeKey(_ character: String, keyCode: UInt16 = 0) {
         guard let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,characters:character,charactersIgnoringModifiers:character,isARepeat:false,keyCode:keyCode) else { return }
         surface.keyDown(with:event)
+    }
+
+    func dispatchKeyViaSendEvent(_ character:String,keyCode:UInt16) -> String {
+        guard let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,characters:character,charactersIgnoringModifiers:character,isARepeat:false,keyCode:keyCode) else { return "sendEvent typedFailure=event-create-failed" }
+        let receiveCountBefore = surface.keyDownReceiveCount
+        surface.inputChannelOverride = "appkit-sendEvent"
+        NSApp.sendEvent(event)
+        surface.inputChannelOverride = nil
+        let firstResponder = window.firstResponder === surface ? "surface" : String(describing:type(of:window.firstResponder))
+        let received = surface.keyDownReceiveCount > receiveCountBefore && surface.lastKeyDownChannel == "appkit-sendEvent"
+        return "sendEvent firstResponder=\(firstResponder) surfaceReceived=\(received) channel=\(surface.lastKeyDownChannel) typedFailure=\(received ? "none" : "not-delivered")"
+    }
+
+    func dispatchKeyViaPostEvent(_ character:String,keyCode:UInt16) -> String {
+        guard let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,characters:character,charactersIgnoringModifiers:character,isARepeat:false,keyCode:keyCode) else { return "postEvent typedFailure=event-create-failed" }
+        let receiveCountBefore = surface.keyDownReceiveCount
+        surface.inputChannelOverride = "appkit-postEvent-runloop"
+        NSApp.postEvent(event,atStart:false)
+        RunLoop.current.run(until:Date().addingTimeInterval(0.2))
+        surface.inputChannelOverride = nil
+        let firstResponder = window.firstResponder === surface ? "surface" : String(describing:type(of:window.firstResponder))
+        let received = surface.keyDownReceiveCount > receiveCountBefore && surface.lastKeyDownChannel == "appkit-postEvent-runloop"
+        return "postEvent runloopDrain=true firstResponder=\(firstResponder) surfaceReceived=\(received) channel=\(surface.lastKeyDownChannel) typedFailure=\(received ? "none" : "not-delivered")"
     }
 
     func closeForProbe() {
