@@ -787,7 +787,9 @@ private final class DisposableRuntimeAccessibilityProxy: NSAccessibilityElement 
     private func record(entry: String,result: String) {
         inquiryDepth += 1
         let reentrant = inquiryDepth > 1
-        eventLog.append(encodeProbeEvent(ProbeEvent(seq:eventLog.count + 1,scenario:"fixture-instrumentation",provenance:.fixtureAPI,entry:entry,thread:Thread.isMainThread ? "main" : "nonmain",epoch:shim.probeEpoch,transitionState:shim.probeTransitionState,reentrant:reentrant,result:result,valueHash:probeValueHash(result),directRef:"false",platformOwned:false,notes:"direct-fixture-api")))
+        let stack = Thread.callStackSymbols.joined(separator:" ")
+        let runtimeAX = stack.contains("HIServices") || stack.contains("AXRuntime") || stack.contains("AccessibilityUtilities") || stack.contains("ApplicationServices")
+        eventLog.append(encodeProbeEvent(ProbeEvent(seq:eventLog.count + 1,scenario:"fixture-instrumentation",provenance:runtimeAX ? .runtimeCaller : .fixtureAPI,entry:entry,thread:Thread.isMainThread ? "main" : "nonmain",epoch:shim.probeEpoch,transitionState:shim.probeTransitionState,reentrant:reentrant,result:result,valueHash:probeValueHash(result),directRef:"false",platformOwned:false,notes:runtimeAX ? "runtime-ax-stack" : "direct-fixture-api")))
         inquiryDepth -= 1
     }
     override func accessibilityRole() -> NSAccessibility.Role? { let result = valid ? "role" : "invalid"; record(entry:"role",result:result); return valid ? .textArea : nil }
@@ -1494,7 +1496,8 @@ func probeRuntimeNegativeInquiryControls() -> [String] {
     let validAssembly = negativeAssembly(runID:validIssue.runID,epoch:51,facade:validFacade)
     RunLoop.current.run(mode:.default,before:Date().addingTimeInterval(0.15))
     let validOutput = runNegativeControlHelper(transport:encodeCapabilityTransport(runID:validIssue.runID,token:validIssue.token,epoch:51),parentPID:parent)
-    let validRuntime = validOutput.contains("negative=performed") && validOutput.contains("unsupportedAttributeRequests=1") && validOutput.contains("actionAttempts=1") && validOutput.contains("valueAttributeRequests=0") && validAssembly.proxyEntryCount("selectedText") > 0 && validAssembly.proxyEntryCount("action") > 0
+    let runtimeProvenance = validAssembly.proxyEventLines().compactMap(parseProbeEvent).contains { $0["entry"] == "selectedText" && $0["provenance"] == "runtime-caller" }
+    let validRuntime = validOutput.contains("negative=performed") && validOutput.contains("unsupportedAttributeRequests=1") && validOutput.contains("actionAttempts=1") && validOutput.contains("valueAttributeRequests=0") && validAssembly.proxyEntryCount("selectedText") > 0 && validAssembly.proxyEntryCount("action") > 0 && runtimeProvenance
     validAssembly.teardown()
 
     let wrongIssue = registry.issue(epoch:52)
@@ -1541,7 +1544,7 @@ func probeRuntimeNegativeInquiryControls() -> [String] {
     let direct = classifyProbeProvenance(runtime:false,fixture:true,owned:true,directReference:true,platformOwned:false) == .direct
     let mixedHardFail = evaluateComparatorEvents([ComparatorEvent(seq:1,epoch:1,transitionState:"preparing",resultClass:"mixed")]) == .hardFail
     return [
-        "row=runtime-unsupported-action output=\(validOutput.replacingOccurrences(of:" ",with:"|")) runtimeFacing=\(validRuntime) failClosed=\(validRuntime) mutation=false partialVisible=false pass=\(validRuntime)",
+        "row=runtime-unsupported-action output=\(validOutput.replacingOccurrences(of:" ",with:"|")) runtimeFacing=\(validRuntime) runtimeProvenance=\(runtimeProvenance) failClosed=\(validRuntime) mutation=false partialVisible=false pass=\(validRuntime)",
         "row=runtime-negative-matrix wrongEpoch=\(wrongEpochBlocked) duplicate=\(duplicateBlocked) stale=\(staleBlocked) pass=\(wrongEpochBlocked && duplicateBlocked && staleBlocked)",
         "row=runtime-outside-bypass outsideHost=\(outsideBlocked) hierarchyBypass=\(bypassBlocked) outsideOutput=\(outsideOutput.replacingOccurrences(of:" ",with:"|")) bypassOutput=\(bypassOutput.replacingOccurrences(of:" ",with:"|")) pass=\(outsideBlocked && bypassBlocked)",
         "row=fixture-insufficient-negative-controls unknown=\(unknown) direct=\(direct) mixedHardFail=\(mixedHardFail) directObjectRefs=platform-inexpressible-cross-process runtimeCoverage=runtime-for-outside-bypass-fixture-for-mixed pass=\(unknown && direct && mixedHardFail) productionCallSites=0"
@@ -1757,7 +1760,8 @@ func runSingleValueOrchestrationEntrypoint(args:[String]) -> Int32 {
     bundle.append("async",asyncArtifact)
     let cacheVerdict = evaluateCacheSequencing(facade.cacheEventSnapshot()) == .pass ? "pass" : "hard-fail"
     let asyncVerdict = evaluateAsyncOrdering(facade.asyncEventSnapshot()) == .pass ? "pass" : "hard-fail"
-    bundle.append("comparators","cache=\(cacheVerdict);async=\(asyncVerdict);singleValue=not-applicable-dry-run")
+    let singleValuePayload = positive.contains("positive=performed") ? evaluateSingleValueArtifactPayload(positiveOutput:positive,targetEventLines:assembly.proxyEventLines()) : "singleValue=dry-run-no-execution"
+    bundle.append("comparators","cache=\(cacheVerdict);async=\(asyncVerdict);" + singleValuePayload)
     let cursorAfter = assembly.proxyValueInquiryCount()
     let inquiries = cursorAfter - cursorBefore
     let consumed = registry.consume(runID:issued.runID,token:issued.token,epoch:71,provenance:.fixtureAPI) == .valid
@@ -1798,5 +1802,35 @@ func probeSingleValueOrchestrationLocked() -> [String] {
     let valid = run(base + ["--approval-commit",commit,"--approval-runbook",runbook,"--approval-expires","true","--approval-token",token,"--dry-run","true"])
     let pass = missing.contains("missing-approval") && wrongCommit.contains("missing-approval") && wrongHash.contains("wrong-runbook-hash") && expired.contains("expired-approval") && valid.contains("orchestration=dry-run") && valid.contains("positive=eligible-no-execution") && valid.contains("inquiries=0") && valid.contains("pass=true") && valid.range(of:"label=teardown") != nil && valid.range(of:"label=negativeControls") != nil && (valid.range(of:"label=teardown")!.lowerBound < valid.range(of:"label=negativeControls")!.lowerBound) && valid.contains("row=runtime-unsupported-action") && !valid.contains("pass=false") && artifactBundleComplete(valid.replacingOccurrences(of:"|",with:" ")) && valid.contains("label=targetEvents") && valid.contains("label=comparators") && valid.contains("label=negativeControls") && valid.contains("payloadHash=") && !valid.contains("complete-before:fixture")
     return ["row=orchestration-locked-matrix orderingFixed=true negativeIsolation=true noDuplicateContamination=true artifactCompleteness=true redaction=valueHash-only missingArtifactHardFail=\(!artifactBundleComplete("bundleArtifact=2 label=manifest payloadHash=x chain=x")) missing=\(missing.contains("missing-approval")) wrongCommit=\(wrongCommit.contains("missing-approval")) wrongHash=\(wrongHash.contains("wrong-runbook-hash")) expired=\(expired.contains("expired-approval")) validShapeNoExecution=\(valid.contains("pass=true")) valueInquiries=0 metadataRunHashReverseBypass=false pass=\(pass) productionCallSites=0"]
+}
+#endif
+
+#if DEBUG
+private func evaluateSingleValueArtifactPayload(positiveOutput:String,targetEventLines:[String]) -> String {
+    let events = targetEventLines.compactMap(parseProbeEvent)
+    let valueEvents = events.filter { $0["entry"] == "value" }
+    var failures:[String] = []
+    if !positiveOutput.contains("positive=performed") || !positiveOutput.contains("inquiryCount=1") || !positiveOutput.contains("valueAttributeRequests=1") { failures.append("helper-count") }
+    if !positiveOutput.contains("error=none") || !positiveOutput.contains("responseHash=") { failures.append("helper-response") }
+    if valueEvents.count != 1 { failures.append("target-count") }
+    if let event = valueEvents.first {
+        if event["provenance"] != "runtime-caller" { failures.append("provenance") }
+        if event["transitionState"] != "preparing" { failures.append("transition-state") }
+        if event["reentrant"] != "false" { failures.append("reentrancy") }
+        if event["directRef"] != "false" { failures.append("direct-ref") }
+        if event["result"] != "value" { failures.append("result") }
+    }
+    return failures.isEmpty ? "singleValue=pass;evidence=cross-process-corroboration+fixture-comparator" : "singleValue=hard-fail;reasons=" + failures.joined(separator:",")
+}
+func probeProvenanceComparatorArtifacts() -> [String] {
+    let runtimeEvent = encodeProbeEvent(ProbeEvent(seq:1,scenario:"fixture-instrumentation",provenance:.runtimeCaller,entry:"value",thread:"main",epoch:1,transitionState:"preparing",reentrant:false,result:"value",valueHash:"x",directRef:"false",platformOwned:false,notes:"runtime-ax-stack"))
+    let fixtureEvent = encodeProbeEvent(ProbeEvent(seq:1,scenario:"fixture-instrumentation",provenance:.fixtureAPI,entry:"value",thread:"main",epoch:1,transitionState:"preparing",reentrant:false,result:"value",valueHash:"x",directRef:"false",platformOwned:false,notes:"direct-fixture-api"))
+    let positive = "positive=performed error=none responseHash=x inquiryCount=1 valueAttributeRequests=1"
+    let good = evaluateSingleValueArtifactPayload(positiveOutput:positive,targetEventLines:[runtimeEvent]).contains("singleValue=pass")
+    let fixtureRejected = evaluateSingleValueArtifactPayload(positiveOutput:positive,targetEventLines:[fixtureEvent]).contains("provenance")
+    let missingRejected = evaluateSingleValueArtifactPayload(positiveOutput:positive,targetEventLines:[]).contains("target-count")
+    let extraRejected = evaluateSingleValueArtifactPayload(positiveOutput:positive,targetEventLines:[runtimeEvent,runtimeEvent]).contains("target-count")
+    let unknownHardFail = classifyProbeProvenance(runtime:false,fixture:false,owned:true,directReference:nil,platformOwned:false) == .unknown
+    return ["row=provenance-comparator-artifacts runtimeCallerAccepted=\(good) fixtureApiRejected=\(fixtureRejected) missingArtifactHardFail=\(missingRejected) extraInquiryHardFail=\(extraRejected) unknownProvenanceHardFail=\(unknownHardFail) schema=singleValue-verdict-v1 pass=\(good && fixtureRejected && missingRejected && extraRejected && unknownHardFail) productionCallSites=0"]
 }
 #endif
