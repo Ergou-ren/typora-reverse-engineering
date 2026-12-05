@@ -152,7 +152,7 @@ src/perf/            性能测量工具
 
 ## 8. 代码风格
 
-- **TypeScript**：开启严格模式；不加分号，用单引号，两个空格缩进，和现有代码保持一致（格式化工具引入之前，靠人工保持）；组件文件用 `PascalCase.tsx`，其他文件用 `camelCase.ts`。
+- **TypeScript**：开启严格模式；不加分号，用单引号，两个空格缩进；组件文件用 `PascalCase.tsx`，其他文件用 `camelCase.ts`。格式由 Prettier 强制（`npm run format` / `npm run format:check`，配置在 `app/.prettierrc.json`）；引入格式化的那次全量重排提交记录在 `.git-blame-ignore-revs` 里，不污染 blame。
 - **Rust**：`cargo fmt` 加 `cargo clippy` 零警告。
 - **注释**：只解释"为什么"，不复述代码在做什么。
 - **代码写紧凑**：不为可能永远不会出现的情况做抽象，也不过度处理错误。
@@ -166,13 +166,15 @@ src/perf/            性能测量工具
 
 ### 合并请求的检查清单
 
-- [ ] `npm run lint`、`npm test`、`npm run build` 通过
-- [ ] `cargo clippy --all-targets` 零警告，`cargo test` 通过
+- [ ] `npm run lint`、`npm run format:check`、`npm test`、`npm run build` 通过
+- [ ] `cargo fmt --check` 通过，`cargo clippy --all-targets` 零警告，`cargo test` 通过
 - [ ] 新增的逻辑有测试
 - [ ] 改动高频路径时附上性能数字
 - [ ] 改动编辑行为时完成第 6 节的手动检查，并注明规格依据
 - [ ] 新增依赖时写明用途和许可证
 - [ ] 需要时更新了文档（README、AGENTS.md、本规约、路线图）
+
+持续集成在 `.github/workflows/ci.yml`：Linux 作业在每次推送 main 和每个合并请求时运行上述全部检查；macOS 作业不自动运行（私有仓库分钟数昂贵），需要时在 Actions 页面手动 "Run workflow"。
 
 ## 10. 文档规约
 

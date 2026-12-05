@@ -16,10 +16,11 @@ Never copy Typora code, themes, icons, text assets, license or activation logic.
 cd app
 npm install
 npm run lint            # oxlint
+npm run format:check    # prettier (write: npm run format)
 npm test                # vitest
 npm run build           # tsc + vite
 npm run tauri build -- --debug
-cd src-tauri && cargo clippy && cargo test
+cd src-tauri && cargo fmt --check && cargo clippy && cargo test
 ```
 
 - Business code imports system capabilities only from `src/platform/`, never `@tauri-apps/*` directly.

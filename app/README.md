@@ -32,6 +32,7 @@ npm install
 npm run dev        # vite dev server (browser fallback platform, sample doc)
 npm test           # vitest: hybrid decoration unit tests
 npm run lint       # oxlint
+npm run format     # prettier --write (check: npm run format:check)
 npm run build      # tsc + vite build
 npm run tauri dev  # dev app (requires Xcode Command Line Tools)
 npm run tauri build -- --debug   # debug .app bundle
@@ -41,7 +42,7 @@ npm run gen-fixtures             # regenerate fixtures-perf/{1mb,10mb}.md
 Rust side:
 
 ```sh
-cd src-tauri && cargo check && cargo clippy
+cd src-tauri && cargo check && cargo fmt --check && cargo clippy
 ```
 
 Lockfiles (`package-lock.json`, `src-tauri/Cargo.lock`) are committed; every

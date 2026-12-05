@@ -1,0 +1,8 @@
+dist
+node_modules
+fixtures
+fixtures-perf
+src-tauri
+package-lock.json
+*.md
+.verify

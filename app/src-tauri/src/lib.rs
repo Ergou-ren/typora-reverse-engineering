@@ -634,7 +634,7 @@ async fn set_document_state(
         .map_err(|e| format!("main thread: {e}"))?;
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = edited;
+    let _ = (edited, &app);
     Ok(())
 }
 
