@@ -23,7 +23,11 @@ describe('architecture guard', () => {
     for (const f of files) {
       if (f.endsWith(join('commands', 'dispatcher.ts'))) continue
       const text = readFileSync(f, 'utf8')
-      if (/addEventListener\(\s*['"]keydown['"]/.test(text)) offenders.push(f)
+      // Window/document-level listeners only. Element-scoped keydown
+      // listeners (e.g. the search panel's Enter/Escape handling on its own
+      // inputs) are local widget keyboard UX, not keybinding paths, and do
+      // not compete with the dispatcher.
+      if (/(window|document)\.addEventListener\(\s*['"]keydown['"]/.test(text)) offenders.push(f)
     }
     expect(offenders).toEqual([])
   })

@@ -54,6 +54,11 @@ export function buildMenuSpec(): MenuSpec {
           { kind: 'predefined', name: 'copy' },
           { kind: 'predefined', name: 'paste' },
           { kind: 'predefined', name: 'select_all' },
+          { kind: 'separator' },
+          item('find.open', 'Find…'),
+          item('find.replace', 'Find and Replace…'),
+          item('find.next', 'Find Next'),
+          item('find.previous', 'Find Previous'),
         ],
       },
       {

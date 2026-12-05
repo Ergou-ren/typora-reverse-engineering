@@ -16,6 +16,7 @@ import {
 import type { Command, Binding } from '../../commands/types'
 import type { EditorMode } from './editor'
 import { platform } from '../../platform'
+import { findCommands } from './find'
 
 const SCOPE = 'module:markdown' as const
 
@@ -60,6 +61,7 @@ export function markdownCommands(opts: { getMode: () => EditorMode; onToggleMode
     cmCommand('editor.deleteLine', 'Delete Line', deleteLine as never),
     cmCommand('editor.insertBlankLine', 'Insert Blank Line', insertBlankLine as never),
     cmCommand('editor.simplifySelection', 'Simplify Selection', simplifySelection as never),
+    ...findCommands().commands,
   ]
 
   const bindings: Binding[] = [
@@ -75,6 +77,7 @@ export function markdownCommands(opts: { getMode: () => EditorMode; onToggleMode
     { key: 'Shift-Mod-k', command: 'editor.deleteLine' },
     { key: 'Mod-Enter', command: 'editor.insertBlankLine' },
     { key: 'Escape', command: 'editor.simplifySelection' },
+    ...findCommands().bindings,
   ]
   // Mod-y redo is a windows/linux convention; on macOS ⌘Y is not a redo key.
   if (platform.os !== 'mac') {

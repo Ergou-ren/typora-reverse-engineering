@@ -276,3 +276,22 @@ the construct (inclusive boundaries reveal the raw source). Resolution
 
 `fixtures-perf/*.md` are generated (`npm run gen-fixtures`) and gitignored.
 Verification artifacts in `.verify/` are also gitignored.
+
+## Find and replace
+
+⌘F opens the find panel, ⌥⌘F opens it with the replace row; ⌘G / ⇧⌘G jump to the
+next/previous match (also in the Edit menu). The panel supports case-sensitive,
+regular-expression and whole-word toggles, live match counts (debounced, capped
+at 1000+), Replace and Replace All. Enter jumps to the next match, Shift-Enter to
+the previous, Escape closes the panel and returns focus to the editor. Opening
+with a single-line selection prefills the query with the selected text.
+
+Search matches the Markdown source text — including hidden delimiters — so a
+match landing inside a hidden construct reveals it via the normal selection rule.
+
+## Syntax highlighting
+
+Fenced code blocks with a known info string (` ```python `, ` ```js `…) are
+highlighted in both modes. Language grammars are lazy-loaded chunks
+(`@codemirror/language-data`), so the main bundle stays small; fences without a
+language or with an unknown one render as plain text.

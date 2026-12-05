@@ -2,6 +2,9 @@ import { EditorState, Compartment, Prec, type Extension } from '@codemirror/stat
 import { EditorView, keymap, highlightActiveLine, type KeyBinding } from '@codemirror/view'
 import { history, standardKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
+import { languages } from '@codemirror/language-data'
+import { search } from '@codemirror/search'
+import { createSearchPanel } from './find'
 import { GFM } from '@lezer/markdown'
 import { syntaxHighlighting, HighlightStyle } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
@@ -32,6 +35,25 @@ const workbenchHighlight = HighlightStyle.define([
   { tag: tags.processingInstruction, color: 'var(--ink-faint)' },
   { tag: tags.punctuation, color: 'var(--ink-faint)' },
   { tag: tags.contentSeparator, color: 'var(--ink-faint)' },
+  // Code tokens — warm palette, readable on the code-block wash in hybrid
+  // mode and on paper in source mode.
+  { tag: tags.keyword, color: 'var(--code-keyword)' },
+  { tag: [tags.string, tags.special(tags.string)], color: 'var(--code-string)' },
+  {
+    tag: [tags.comment, tags.blockComment, tags.lineComment],
+    color: 'var(--code-comment)',
+    fontStyle: 'italic',
+  },
+  { tag: [tags.number, tags.integer, tags.float], color: 'var(--code-number)' },
+  {
+    tag: [tags.function(tags.variableName), tags.function(tags.propertyName)],
+    color: 'var(--accent)',
+  },
+  { tag: [tags.typeName, tags.className, tags.namespace], color: 'var(--code-type)' },
+  { tag: tags.operator, color: 'var(--ink-soft)' },
+  { tag: [tags.meta, tags.annotation], color: 'var(--ink-soft)' },
+  { tag: [tags.bool, tags.atom, tags.null], color: 'var(--code-number)' },
+  { tag: tags.invalid, color: 'var(--code-invalid)' },
 ])
 
 const docFont = '"Charter", "Iowan Old Style", Georgia, "PingFang SC", serif'
@@ -100,8 +122,9 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
       keymap.of(closeBracketsKeymap),
       EditorState.languageData.of(() => [{ closeBrackets: { brackets: ['(', '[', '{'] } }]),
       docPathField,
-      markdown({ extensions: [GFM] }),
+      markdown({ extensions: [GFM], codeLanguages: languages }),
       syntaxHighlighting(workbenchHighlight),
+      search({ top: true, createPanel: createSearchPanel }),
       hybridCompartment.of(modeExtension(mode)),
       EditorView.lineWrapping,
       EditorView.updateListener.of((u) => {

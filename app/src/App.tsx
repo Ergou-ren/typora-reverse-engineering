@@ -368,6 +368,9 @@ export default function App() {
     let unsubscribeMenu: (() => void) | null = null
     let unsubscribeClose: (() => void) | null = null
     let unsubscribeBlur: (() => void) | null = null
+    const onWindowError = (e: ErrorEvent) => ctl.showError(`uncaught: ${e.message}`)
+    const onUnhandledRejection = (e: PromiseRejectionEvent) =>
+      ctl.showError(`rejection: ${e.reason instanceof Error ? e.reason.message : String(e.reason)}`)
 
     ctl.showError = (msg: string) => {
       setStatus({ error: msg })
@@ -439,6 +442,11 @@ export default function App() {
       }
       unsubscribeTable = subscribeTable(rebuild)
       rebuild()
+
+      // Surface uncaught errors in the status bar — without this they die
+      // silently in the webview console.
+      window.addEventListener('error', onWindowError)
+      window.addEventListener('unhandledrejection', onUnhandledRejection)
 
       unsubscribeMenu = platform.onMenuCommand((id) => {
         if (runCommand(id, { editor: ctl.view }, activeScopes())) cmdLog(id, 'menu')
@@ -581,6 +589,8 @@ export default function App() {
       unsubscribeMenu?.()
       unsubscribeClose?.()
       unsubscribeBlur?.()
+      window.removeEventListener('error', onWindowError)
+      window.removeEventListener('unhandledrejection', onUnhandledRejection)
       unsubscribeTable?.()
       uninstallDispatcher?.()
       ctl.view?.destroy()
