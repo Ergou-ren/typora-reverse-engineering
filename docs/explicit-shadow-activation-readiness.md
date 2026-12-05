@@ -740,3 +740,7 @@ Exactly one approved value inquiry executed, but unified artifact verdict is har
 ## Phase216 update — orchestration lifecycle ordering fix
 
 Negative controls now run only after primary target teardown/stale validation and use isolated identities, eliminating duplicate-target contamination. Matrix: `evidence/orchestration-lifecycle-ordering-matrix.md`; approval package updated. Valid-shape dry-run remains zero-inquiry; conditional GO remains suspended.
+
+## Phase217 update — final unified artifact validation run
+
+Exactly one approved value inquiry executed with fixed negative isolation, but unified artifact validation remains hard-fail/incomplete because actual-run single-value comparator verdict and runtime-attributed target provenance are missing. Result: `evidence/single-value-execution-result-phase217.md`. No repeat execution; conditional GO remains suspended.
