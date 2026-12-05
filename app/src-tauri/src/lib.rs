@@ -593,13 +593,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // Symlink creation needs extra privileges on Windows; the behavior under
+    // test is the Unix write-through-symlink case.
+    #[cfg(unix)]
     #[test]
     fn atomic_write_through_symlink_writes_target() {
         let dir = tmpdir();
         let real = dir.join("real.md");
         let link = dir.join("link.md");
         std::fs::write(&real, "old").unwrap();
-        #[cfg(unix)]
         std::os::unix::fs::symlink(&real, &link).unwrap();
         atomic_write(&link, "new").unwrap();
         assert_eq!(std::fs::read_to_string(&real).unwrap(), "new");
