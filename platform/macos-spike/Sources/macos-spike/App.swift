@@ -2063,6 +2063,15 @@ final class SpikeAppDelegate: NSObject, NSApplicationDelegate {
         assertProbe(axRealEvidence.contains("exposed=true") && axRealInvoke.contains("handlerInvoke=true") && axRealConsume == "consume=1","ax-action-object-handler")
         assertProbe(surface.probeAccessibilityEvidence().contains("role="),"ax-existing-behavior-intact")
 
+        writeCustomLine("SCENARIO adapter-boundary-contract-matrix",path:path)
+        let boundaryRows = probeAdapterBoundaryContractMatrix()
+        for row in boundaryRows { writeCustomLine("adapter-boundary \(row)",path:path) }
+        assertProbe(boundaryRows.count == 4,"adapter-boundary-row-count")
+        assertProbe(boundaryRows[0].contains("initialValid=true") && boundaryRows[0].contains("staleAfterAdvance=true") && boundaryRows[0].contains("staleInputConsume=staleEpoch"),"adapter-boundary-epoch")
+        assertProbe(boundaryRows[1].contains("oneShot=true"),"adapter-boundary-input-one-shot")
+        assertProbe(boundaryRows[2].contains("teardownAcquireBlocked=true") && boundaryRows[2].contains("teardownFailClosed=true"),"adapter-boundary-lifecycle")
+        assertProbe(boundaryRows[3].contains("unknownHardFail=true") && boundaryRows[3].contains("pass=true") && boundaryRows[3].contains("productionCallSites=0"),"adapter-boundary-negative")
+
         writeCustomLine("SCENARIO projection-epoch-lease-matrix",path:path)
         let epochRows = surface.probeProjectionEpochLeaseMatrix()
         for row in epochRows { writeCustomLine("projection-epoch \(row)",path:path) }

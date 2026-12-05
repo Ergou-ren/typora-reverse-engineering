@@ -136,3 +136,7 @@ The Rust core is not a line-by-line translation of the TypeScript implementation
 The first macOS Swift/AppKit spike now exists in `platform/macos-spike/` and validates the minimal path: Rust FFI document creation, one native text surface, UTF-16/UTF-8 offset conversion, core insert/replace transactions, inverse undo, and basic idle-hidden/caret-expanded strong delimiter projection. Its remaining text-layout and IME questions are documented in `docs/macos-native-spike.md`.
 
 The current stage should continue refining projected text layout and input ownership rather than application features. No Terminal/Todo/Calendar/Remote modules or complete application UI should be built during that work.
+
+### Shared-core/macOS adapter transition invariant
+
+Phases176–219 are synthesized in `docs/shared-core-macos-adapter-synthesis.md`. The next mainline slice is a lease-oriented shared-core ↔ macOS adapter boundary covering projection epoch snapshots, input/IME pending intent, undo transaction intent, and document lifecycle ownership. The contract fixture in `AdapterBoundaryContracts.swift` is deliberately non-production: leases fail closed on stale epoch, repeated consumption, unknown identity, close, or teardown. This does not activate production integration and does not claim real AppKit accessibility/cache/observer behavior.
