@@ -274,15 +274,16 @@ mod tests {
         g
     }
 
+    // Built with serde_json so Windows backslashes are escaped correctly.
     fn session_json(root: &str, cards: &[(&str, &str)]) -> String {
-        let cards_json: Vec<String> = cards
-            .iter()
-            .map(|(r, p)| format!(r#""{r}": {{ "path": "{p}", "mode": "hybrid" }}"#))
-            .collect();
-        format!(
-            r#"{{ "version": 1, "workspaceRoot": "{root}", "cards": {{ {} }} }}"#,
-            cards_json.join(", ")
-        )
+        let mut map = serde_json::Map::new();
+        for (r, p) in cards {
+            map.insert(
+                r.to_string(),
+                serde_json::json!({ "path": p, "mode": "hybrid" }),
+            );
+        }
+        serde_json::json!({ "version": 1, "workspaceRoot": root, "cards": map }).to_string()
     }
 
     #[test]
