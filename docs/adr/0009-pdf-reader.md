@@ -1,7 +1,7 @@
 # ADR 0009：PDF 阅读器与批注
 
 日期：2026-12-06  
-状态：草案，待项目负责人确认  
+状态：已接受  
 相关：[ADR 0004](0004-modules-and-cards.md)（卡片接口、阅读器类别、休眠）；[ADR 0005](0005-metadata-storage.md)（批注和阅读位置的存储）；[UI 设计规格](../workbench-ui-design.md) 第 11.1、11.5 节；[路线图](../roadmap.md) v0.4
 
 ## 1. 背景

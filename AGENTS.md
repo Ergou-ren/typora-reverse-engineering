@@ -42,6 +42,6 @@ cd src-tauri && cargo fmt --check && cargo clippy && cargo test
 ## Dependencies
 
 - Prefer versions published at least 7 days ago; pin exact versions; commit `app/package-lock.json` and `app/src-tauri/Cargo.lock`.
-- Permissive licenses only (MIT, Apache-2.0, BSD, ISC, CC0-1.0). No source-available or paid-for-production libraries.
+- Permissive licenses only (MIT, Apache-2.0, BSD, ISC, CC0-1.0, public domain). No source-available or paid-for-production libraries.
   Approved exception: `elkjs` (EPL-2.0, transitive via `mermaid`, lazy-loaded); see `docs/development-guide.md` §7. Any new exception needs owner approval.
 - npm 12 runs with git dependencies disabled. Do not change npm security settings to work around install failures.
