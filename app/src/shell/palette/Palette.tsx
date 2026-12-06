@@ -34,7 +34,7 @@ function buildItems(props: PaletteProps): PaletteItem[] {
       id: `shelf:${cardId}`,
       group: 'shelf',
       title: card.title(),
-      detail: card.filePath ?? undefined,
+      detail: card.path() ?? undefined,
       keywords: [],
       action: { kind: 'swapIn', cardId },
     })

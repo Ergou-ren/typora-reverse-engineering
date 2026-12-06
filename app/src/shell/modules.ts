@@ -33,6 +33,7 @@ export interface ModuleDescriptor {
 }
 
 const modules = new Map<string, ModuleDescriptor>()
+const inFlightLoads = new Map<string, Promise<ModuleDefinition>>()
 
 export function registerModule(descriptor: ModuleDescriptor): void {
   modules.set(descriptor.id, descriptor)
@@ -45,15 +46,46 @@ function* loadedKinds(): Generator<CardKindDefinition> {
   }
 }
 
-/** Card kind for a file path, by extension. Only already-loaded modules are
- * consulted — lazy modules must be resolved through loadModuleForPath. */
-export function cardKindForPath(path: string): CardKindDefinition | null {
+function extensionOf(path: string): string | null {
   const base = path.split('/').pop() ?? path
   const dot = base.lastIndexOf('.')
   if (dot <= 0) return null
-  const ext = base.slice(dot + 1).toLowerCase()
+  return base.slice(dot + 1).toLowerCase()
+}
+
+async function ensureLoaded(m: ModuleDescriptor): Promise<ModuleDefinition | undefined> {
+  if (m.definition) return m.definition
+  if (!m.load) return undefined
+  let pending = inFlightLoads.get(m.id)
+  if (!pending) {
+    pending = m.load()
+    inFlightLoads.set(m.id, pending)
+  }
+  try {
+    const def = await pending
+    m.definition = def
+    m.load = undefined // load once
+    return def
+  } finally {
+    inFlightLoads.delete(m.id)
+  }
+}
+
+/** Looks up an already-loaded card kind by its kind name (e.g. 'markdown'). */
+export function cardKindByName(kind: string): CardKindDefinition | null {
+  for (const k of loadedKinds()) {
+    if (k.kind === kind) return k
+  }
+  return null
+}
+
+/** Card kind for a file path, by extension. Only already-loaded modules are
+ * consulted — lazy modules must be resolved through loadModuleForPath. */
+export function cardKindForPath(path: string): CardKindDefinition | null {
+  const ext = extensionOf(path)
+  if (!ext) return null
   for (const kind of loadedKinds()) {
-    if (kind.fileExtensions?.includes(ext)) return kind
+    if (kind.fileExtensions?.some((e) => e.toLowerCase() === ext)) return kind
   }
   return null
 }
@@ -63,15 +95,33 @@ export function cardKindForPath(path: string): CardKindDefinition | null {
 export async function loadModuleForPath(path: string): Promise<CardKindDefinition | null> {
   const direct = cardKindForPath(path)
   if (direct) return direct
-  const base = path.split('/').pop() ?? path
-  const dot = base.lastIndexOf('.')
-  if (dot <= 0) return null
-  const ext = base.slice(dot + 1).toLowerCase()
+  const ext = extensionOf(path)
+  if (!ext) return null
   for (const m of modules.values()) {
-    if (!m.load || !m.fileExtensions?.includes(ext)) continue
-    m.definition = await m.load()
-    m.load = undefined // load once
+    if (!m.load || !m.fileExtensions?.some((e) => e.toLowerCase() === ext)) continue
+    await ensureLoaded(m)
     return cardKindForPath(path)
+  }
+  return null
+}
+
+/** Resolves a card kind by name, lazily loading the owning module (via its
+ * file path or matching module id) if needed. */
+export async function loadModuleForKind(
+  kind: string,
+  path?: string,
+): Promise<CardKindDefinition | null> {
+  const direct = cardKindByName(kind)
+  if (direct) return direct
+  if (path) {
+    await loadModuleForPath(path)
+    const afterPath = cardKindByName(kind)
+    if (afterPath) return afterPath
+  }
+  const byId = modules.get(kind)
+  if (byId?.load) {
+    await ensureLoaded(byId)
+    return cardKindByName(kind)
   }
   return null
 }
@@ -80,7 +130,10 @@ export async function loadModuleForPath(path: string): Promise<CardKindDefinitio
 export function listSupportedExtensions(): string[] {
   const out = new Set<string>()
   for (const m of modules.values()) {
-    for (const ext of m.fileExtensions ?? []) out.add(ext)
+    for (const ext of m.fileExtensions ?? []) out.add(ext.toLowerCase())
+    for (const kind of m.definition?.cardKinds ?? []) {
+      for (const ext of kind.fileExtensions ?? []) out.add(ext.toLowerCase())
+    }
   }
   return Array.from(out)
 }
@@ -88,4 +141,5 @@ export function listSupportedExtensions(): string[] {
 /** Test hook: drop all registrations. */
 export function resetModulesForTests(): void {
   modules.clear()
+  inFlightLoads.clear()
 }

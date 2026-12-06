@@ -2,6 +2,7 @@
 // structural changes (open/close/focus/collapse/swap/ratio/sidebar/
 // workspace/mode) — scroll/selection are read at save time, never tracked.
 import type { CardManager } from '../cardManager'
+import { isMarkdownCard } from '../markdownGuard'
 import type { Platform } from '../../platform/types'
 import type { Session } from './model'
 import { getUi, subscribeUi } from '../uiStore'
@@ -15,25 +16,34 @@ export function captureSession(
   const ui = getUi()
   const cards: Session['cards'] = {}
   for (const card of manager.cards) {
-    if (!card.filePath) continue // untitled cards are covered by recovery
+    const path = card.path()
+    if (!path) continue // untitled cards are covered by recovery
     const ref = manager.cardId(card)
-    let scrollTopLine = 1
-    try {
-      // The card's scroll container is the host's .wb-editor-scroll wrapper,
-      // not CM's own scrollDOM (the editor column grows inside it).
-      const scroller = card.view.dom.closest('.wb-editor-scroll')
-      if (scroller) {
-        const block = card.view.lineBlockAtHeight(scroller.scrollTop + 12)
-        scrollTopLine = card.view.state.doc.lineAt(block.from).number
+    if (isMarkdownCard(card)) {
+      let scrollTopLine = 1
+      try {
+        // The card's scroll container is the host's .wb-editor-scroll wrapper,
+        // not CM's own scrollDOM (the editor column grows inside it).
+        const scroller = card.view.dom.closest('.wb-editor-scroll')
+        if (scroller) {
+          const block = card.view.lineBlockAtHeight(scroller.scrollTop + 12)
+          scrollTopLine = card.view.state.doc.lineAt(block.from).number
+        }
+      } catch {
+        /* best effort */
       }
-    } catch {
-      /* best effort */
-    }
-    cards[ref] = {
-      path: card.filePath,
-      mode: card.mode,
-      scrollTopLine,
-      selectionHead: card.view.state.selection.main.head,
+      cards[ref] = {
+        kind: card.kind,
+        path,
+        mode: card.mode,
+        scrollTopLine,
+        selectionHead: card.view.state.selection.main.head,
+      }
+    } else {
+      cards[ref] = {
+        kind: card.kind,
+        path,
+      }
     }
   }
   return {

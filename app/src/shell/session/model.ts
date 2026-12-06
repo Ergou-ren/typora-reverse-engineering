@@ -4,12 +4,13 @@
 import type { StageNode } from '../stage/splitTree'
 
 export interface SessionCardState {
+  kind: string
   path: string
-  mode: 'hybrid' | 'source'
-  /** 1-based line at the top of the viewport when saved. */
-  scrollTopLine: number
-  /** Document offset of the selection head when saved. */
-  selectionHead: number
+  mode?: 'hybrid' | 'source'
+  /** 1-based line at the top of the viewport when saved (markdown cards). */
+  scrollTopLine?: number
+  /** Document offset of the selection head when saved (markdown cards). */
+  selectionHead?: number
 }
 
 export interface SessionWindow {
@@ -48,13 +49,23 @@ export function parseSession(text: string): Session | null {
   if (typeof s.cards !== 'object' || s.cards === null) return null
   const cards: Record<string, SessionCardState> = {}
   for (const [ref, c] of Object.entries(s.cards as Record<string, unknown>)) {
+    if (!c || typeof c !== 'object') continue
     const card = c as Record<string, unknown>
     if (typeof card.path !== 'string') continue
-    cards[ref] = {
-      path: card.path,
-      mode: card.mode === 'source' ? 'source' : 'hybrid',
-      scrollTopLine: typeof card.scrollTopLine === 'number' ? card.scrollTopLine : 1,
-      selectionHead: typeof card.selectionHead === 'number' ? card.selectionHead : 0,
+    const kind = typeof card.kind === 'string' && card.kind.length > 0 ? card.kind : 'markdown'
+    if (kind === 'markdown') {
+      cards[ref] = {
+        kind,
+        path: card.path,
+        mode: card.mode === 'source' ? 'source' : 'hybrid',
+        scrollTopLine: typeof card.scrollTopLine === 'number' ? card.scrollTopLine : 1,
+        selectionHead: typeof card.selectionHead === 'number' ? card.selectionHead : 0,
+      }
+    } else {
+      cards[ref] = {
+        kind,
+        path: card.path,
+      }
     }
   }
   const sidebar = (s.sidebar ?? {}) as Record<string, unknown>

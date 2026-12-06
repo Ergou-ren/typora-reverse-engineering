@@ -39,8 +39,9 @@ import { listSupportedExtensions } from './shell/modules'
 import { Palette } from './shell/palette/Palette'
 import { parseSession } from './shell/session/model'
 import { startSessionSaver } from './shell/session/save'
-import { currentTable, formatKey } from './commands'
-import type { MarkdownCard } from './modules/markdown/card'
+import { currentTable, formatKey, type Scope } from './commands'
+import type { CardInstance } from './shell/types'
+import { isMarkdownCard } from './shell/markdownGuard'
 
 // The markdown module is needed at startup — statically registered.
 registerShellModule({
@@ -53,12 +54,18 @@ registerShellModule({
 // invocation time, so registration can happen once at module load.
 let managerRef: CardManager | null = null
 let saverRef: ReturnType<typeof startSessionSaver> | null = null
-function focusedCard(): MarkdownCard | null {
+function focusedCard(): CardInstance | null {
   return managerRef?.focused ?? null
 }
 const md = markdownCommands({
-  getMode: () => focusedCard()?.mode ?? 'hybrid',
-  onToggleMode: () => focusedCard()?.toggleMode(),
+  getMode: () => {
+    const c = focusedCard()
+    return isMarkdownCard(c) ? c.mode : 'hybrid'
+  },
+  onToggleMode: () => {
+    const c = focusedCard()
+    if (isMarkdownCard(c)) c.toggleMode()
+  },
 })
 registerModule(md.commands, md.bindings)
 
@@ -86,6 +93,7 @@ export default function App() {
     let unsubscribeClose: (() => void) | null = null
     let unsubscribeBlur: (() => void) | null = null
     let unsubscribeManager: (() => void) | null = null
+    let unsubscribeCardEvents: (() => void) | null = null
     let unsubscribeLocale: (() => void) | null = null
 
     const showErrorTimed = (msg: string) => showToast(msg, 5000)
@@ -132,6 +140,7 @@ export default function App() {
     let lastNativeDirty: boolean | null = null
     const pushCardState = () => {
       const card = manager.focused
+      setFocusedCardScope(card ? (`card:${card.kind}` as Scope) : null)
       const anyDirty = manager.anyDirty()
       if (!card) {
         setStatus({ fileName: null, dirty: false, words: 0 })
@@ -143,10 +152,10 @@ export default function App() {
         return
       }
       setStatus({
-        fileName: card.filePath ? card.title() : null,
-        dirty: card.dirtyCached,
-        words: card.wordCount,
-        mode: card.mode,
+        fileName: card.path() ? card.title() : null,
+        dirty: card.dirty(),
+        words: isMarkdownCard(card) ? card.wordCount : 0,
+        mode: isMarkdownCard(card) ? card.mode : 'hybrid',
       })
       if (lastNativeTitle !== card.title() || lastNativeDirty !== anyDirty) {
         lastNativeTitle = card.title()
@@ -155,14 +164,13 @@ export default function App() {
       }
     }
     unsubscribeManager = manager.onChange(pushCardState)
-    manager.onCardEvent(pushCardState)
-    setFocusedCardScope('card:markdown')
+    unsubscribeCardEvents = manager.onCardEvent(pushCardState)
 
     registerShellCommands({
       manager: () => manager,
       showError: showErrorTimed,
       runBench: () => {
-        if (manager.focused) {
+        if (isMarkdownCard(manager.focused)) {
           stats.reset()
           void runTypingBench(manager.focused)
         }
@@ -186,7 +194,7 @@ export default function App() {
     })
 
     uninstallDispatcher = initCommandsSync(() => ({
-      editor: manager.focused?.view ?? null,
+      editor: isMarkdownCard(manager.focused) ? manager.focused.view : null,
       card: manager.focused,
     }))
 
@@ -216,7 +224,7 @@ export default function App() {
       // Session restore (ADR 0004 §2.8): skipped entirely when dev
       // overrides are set. The focused card loads before first paint; the
       // rest stream in behind it.
-      let restoredCard: import('./modules/markdown/card').MarkdownCard | null = null
+      let restoredCard: CardInstance | null = null
       const devOverride = Boolean(dev.openPath || dev.workspace)
       if (!devOverride) {
         try {
@@ -279,7 +287,7 @@ export default function App() {
 
       unsubscribeMenu = platform.onMenuCommand((id) => {
         const cmd = getCommand(id)
-        const view = manager.focused?.view
+        const view = isMarkdownCard(manager.focused) ? manager.focused.view : null
         if (
           cmd &&
           cmd.scope !== 'global' &&
@@ -289,13 +297,7 @@ export default function App() {
         ) {
           return
         }
-        if (
-          runCommand(
-            id,
-            { editor: manager.focused?.view ?? null, card: manager.focused },
-            activeScopes(),
-          )
-        )
+        if (runCommand(id, { editor: view, card: manager.focused }, activeScopes()))
           cmdLog(id, 'menu')
       })
 
@@ -304,7 +306,9 @@ export default function App() {
       })
 
       unsubscribeBlur = platform.onWindowBlur(() => {
-        for (const c of manager.cards) c.flushRecoveryNow()
+        for (const c of manager.cards) {
+          if (isMarkdownCard(c)) c.flushRecoveryNow()
+        }
       })
 
       void loadUserKeybindings()
@@ -319,7 +323,7 @@ export default function App() {
 
       await manager.recoverOrphans(() => destroyed)
 
-      if (dev.bench && manager.focused) {
+      if (dev.bench && isMarkdownCard(manager.focused)) {
         stats.reset()
         const statsTimer = setInterval(() => {
           setStatus({ bench: stats.line() })
@@ -342,6 +346,7 @@ export default function App() {
       unsubscribeTable?.()
       uninstallDispatcher?.()
       unsubscribeManager?.()
+      unsubscribeCardEvents?.()
       unsubscribeLocale?.()
       saverRef?.dispose()
       saverRef = null
@@ -352,7 +357,7 @@ export default function App() {
   }, [])
 
   const focused = shell?.manager.focused ?? null
-  const focusedPath = focused?.filePath ?? null
+  const focusedPath = focused?.path() ?? null
   return (
     <div className="wb-app">
       <div className="wb-titlestrip" data-tauri-drag-region>
@@ -360,9 +365,7 @@ export default function App() {
         <span className="wb-titlestrip-name">
           {focused?.title() ?? t('card.untitled')}
           {focusedPath && <span className="wb-titlestrip-path"> — {focusedPath}</span>}
-          {focused?.dirtyCached && (
-            <span className="wb-titlestrip-edited"> — {t('card.edited')}</span>
-          )}
+          {focused?.dirty() && <span className="wb-titlestrip-edited"> — {t('card.edited')}</span>}
         </span>
       </div>
       <div className="wb-body">
@@ -392,9 +395,10 @@ export default function App() {
             paletteFocusReturn.current?.focus?.()
           }}
           runCommand={(id) => {
+            const focusedNow = shell.manager.focused
             void runCommand(
               id,
-              { editor: shell.manager.focused?.view ?? null, card: shell.manager.focused },
+              { editor: isMarkdownCard(focusedNow) ? focusedNow.view : null, card: focusedNow },
               activeScopes(),
             )
           }}

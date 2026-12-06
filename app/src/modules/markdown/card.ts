@@ -3,7 +3,7 @@
 // path, saved version, mode, idle work, and its own recovery session
 // (ADR 0003's session granularity is per-card). Shell-visible state changes
 // are emitted as CardEvents; the card never touches shell state directly.
-import { t } from '../../i18n'
+import { t, tn, onLocaleChange } from '../../i18n'
 import { stats } from '../../perf/stats'
 import type { EditorView } from '@codemirror/view'
 import { Transaction, Text } from '@codemirror/state'
@@ -49,12 +49,15 @@ function ensureTableSubscription(): void {
 }
 
 export class MarkdownCard implements CardInstance {
+  readonly kind = 'markdown'
   view: EditorView
   filePath: string | null = null
   savedDoc: Text = Text.empty
   mode: EditorMode
+  lastLoadedBytes = 0
 
   private ctx: CardContext
+  private scrollEl: HTMLElement | null = null
   private listeners = new Set<(e: CardEvent) => void>()
   private idleTimer: ReturnType<typeof setTimeout> | null = null
   private disposed = false
@@ -113,19 +116,78 @@ export class MarkdownCard implements CardInstance {
   // ---- CardInstance ----
 
   mount(container: HTMLElement): void {
-    container.appendChild(this.view.dom)
+    if (!this.scrollEl) {
+      const scroll = document.createElement('div')
+      scroll.className = 'wb-editor-scroll'
+      const column = document.createElement('div')
+      column.className = 'wb-editor-column'
+      column.appendChild(this.view.dom)
+      scroll.appendChild(column)
+      this.scrollEl = scroll
+    }
+    container.appendChild(this.scrollEl)
   }
 
   unmount(): void {
-    this.view.dom.remove()
+    this.scrollEl?.remove()
   }
 
   focus(): void {
     this.view.focus()
   }
 
+  path(): string | null {
+    return this.filePath
+  }
+
   title(): string {
     return this.filePath ? baseName(this.filePath) : t('card.untitled')
+  }
+
+  mountBottomBar(el: HTMLElement): () => void {
+    const hybridBtn = document.createElement('button')
+    hybridBtn.type = 'button'
+    hybridBtn.addEventListener('click', () => {
+      if (this.mode !== 'hybrid') this.toggleMode()
+    })
+
+    const sourceBtn = document.createElement('button')
+    sourceBtn.type = 'button'
+    sourceBtn.addEventListener('click', () => {
+      if (this.mode !== 'source') this.toggleMode()
+    })
+
+    const wordsEl = document.createElement('span')
+    wordsEl.className = 'wb-card-words'
+
+    const spacer = document.createElement('span')
+    spacer.className = 'wb-card-titlespace'
+
+    const saveEl = document.createElement('span')
+    saveEl.className = 'wb-card-savestate'
+
+    const sync = () => {
+      hybridBtn.className = `wb-modebtn ${this.mode === 'hybrid' ? 'active' : ''}`
+      hybridBtn.textContent = t('card.modeHybrid')
+      sourceBtn.className = `wb-modebtn ${this.mode === 'source' ? 'active' : ''}`
+      sourceBtn.textContent = t('card.modeSource')
+      wordsEl.textContent = tn('unit.words', this.wordCount)
+      saveEl.textContent = this.dirtyCached ? t('card.unsaved') : t('card.saved')
+    }
+
+    sync()
+    el.replaceChildren(hybridBtn, sourceBtn, wordsEl, spacer, saveEl)
+
+    const unsubCard = this.onChange((e) => {
+      if (e.type === 'mode' || e.type === 'words' || e.type === 'dirty') sync()
+    })
+    const unsubLocale = onLocaleChange(sync)
+
+    return () => {
+      unsubCard()
+      unsubLocale()
+      el.replaceChildren()
+    }
   }
 
   /** Exact dirty state — computes doc.eq. For prompts and decisions, never
@@ -145,6 +207,8 @@ export class MarkdownCard implements CardInstance {
     if (this.idleTimer) clearTimeout(this.idleTimer)
     liveViews.delete(this.view)
     this.view.destroy()
+    this.scrollEl?.remove()
+    this.scrollEl = null
     this.listeners.clear()
     // End the recovery session; nothing remains to recover for this card.
     this.recEnqueue(async () => {
@@ -215,6 +279,7 @@ export class MarkdownCard implements CardInstance {
     this.view.dispatch({ effects: historyCompartment.reconfigure(history()) })
     const pathChanged = this.filePath !== path
     this.filePath = path
+    this.lastLoadedBytes = new Blob([text]).size
     this.savedDoc =
       savedText !== undefined ? this.view.state.toText(savedText) : this.view.state.doc
     this.scheduleIdleWork()

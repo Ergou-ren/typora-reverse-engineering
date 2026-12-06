@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { platform } from '../../platform'
 import { flashAt } from '../../modules/markdown/searchFlash'
 import type { CardManager } from '../cardManager'
+import { isMarkdownCard } from '../markdownGuard'
 import { getUi, subscribeUi } from '../uiStore'
 import { useSyncExternalStore } from 'react'
 import {
@@ -92,7 +93,8 @@ export function SearchPanel(props: { manager: CardManager }) {
       setDiskResults([])
       setDone(null)
       const excludePaths = props.manager.cards
-        .map((c) => c.filePath)
+        .filter(isMarkdownCard)
+        .map((c) => c.path())
         .filter((p): p is string => !!p)
       void platform.searchWorkspace(id, root, trimmed, opts, excludePaths).catch(() => {})
     }, 200)
@@ -105,8 +107,9 @@ export function SearchPanel(props: { manager: CardManager }) {
     const out: FileResult[] = []
     if (!query.trim()) return out
     for (const card of props.manager.cards) {
-      if (!card.filePath) continue
-      const r = searchText(card.filePath, card.view.state.doc.toString(), query, opts)
+      const path = card.path()
+      if (!path || !isMarkdownCard(card)) continue
+      const r = searchText(path, card.view.state.doc.toString(), query, opts)
       if (r) out.push(r)
     }
     return out
@@ -119,13 +122,18 @@ export function SearchPanel(props: { manager: CardManager }) {
     void (async () => {
       const card = await props.manager.open(path, { mode: 'split' })
       if (!card) return
-      const doc = card.view.state.doc
-      const line = doc.line(Math.min(lineNumber, doc.lines))
-      const pos = line.from + range.start
-      const end = Math.min(line.from + range.end, line.to)
-      card.view.dispatch({ selection: { anchor: pos, head: end }, scrollIntoView: true })
-      card.focus()
-      flashAt(card.view, pos, end)
+      if (isMarkdownCard(card)) {
+        const doc = card.view.state.doc
+        const line = doc.line(Math.min(lineNumber, doc.lines))
+        const pos = line.from + range.start
+        const end = Math.min(line.from + range.end, line.to)
+        card.view.dispatch({ selection: { anchor: pos, head: end }, scrollIntoView: true })
+        card.focus()
+        flashAt(card.view, pos, end)
+      } else {
+        card.locate?.({ line: lineNumber })
+        card.focus()
+      }
     })()
   }
 

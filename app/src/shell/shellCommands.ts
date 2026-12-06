@@ -6,7 +6,8 @@ import { t } from '../i18n'
 import { platform } from '../platform'
 import type { CardManager } from './cardManager'
 import { shelfSwitcherApi } from './shelf/switcherApi'
-import type { MarkdownCard } from '../modules/markdown/card'
+import type { CardInstance } from './types'
+import { isMarkdownCard } from './markdownGuard'
 
 export interface ShellCommandHooks {
   manager: () => CardManager
@@ -19,7 +20,7 @@ export interface ShellCommandHooks {
 }
 
 export function registerShellCommands(hooks: ShellCommandHooks): void {
-  const focused = (): MarkdownCard | null => hooks.manager().focused
+  const focused = (): CardInstance | null => hooks.manager().focused
 
   registerCommand({
     id: 'file.open',
@@ -48,7 +49,7 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
     keywords: ['baocun', 'save'],
     scope: 'global',
     run: () => {
-      void focused()?.save()
+      void focused()?.save?.()
       return true
     },
   })
@@ -60,7 +61,8 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
     keywords: ['lingcun', 'saveas'],
     scope: 'global',
     run: () => {
-      void focused()?.saveAs()
+      const card = focused()
+      if (isMarkdownCard(card)) void card.saveAs()
       return true
     },
   })
@@ -81,14 +83,14 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
       run: () => {
         void (async () => {
           const card = focused()
-          if (!card) return
+          if (!isMarkdownCard(card)) return
           try {
             if (mode === 'pdf') {
               const { printPdf } = await import('../modules/export/exportPrint')
-              await printPdf(card.view, card.filePath)
+              await printPdf(card.view, card.path())
             } else {
               const { exportToHtml } = await import('../modules/export/exportRun')
-              const outcome = await exportToHtml(card.view, card.filePath, mode)
+              const outcome = await exportToHtml(card.view, card.path(), mode)
               if (outcome.ok && outcome.message) hooks.showError(outcome.message)
             }
           } catch (e) {

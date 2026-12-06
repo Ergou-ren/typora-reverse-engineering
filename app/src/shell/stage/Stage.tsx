@@ -2,10 +2,10 @@
 // card chrome (34px title bar, 28px document bottom bar), the empty state,
 // card open/close/FLIP motion (§9.2: transform/opacity only, interruptible,
 // reduced-motion aware), and the toast overlay.
-import { t, tn } from '../../i18n'
+import { t } from '../../i18n'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { CardManager } from '../cardManager'
-import type { MarkdownCard } from '../../modules/markdown/card'
+import type { CardInstance } from '../types'
 import type { StageNode, SplitNode } from './splitTree'
 import { subscribeUi, getUi } from '../uiStore'
 import { stats } from '../../perf/stats'
@@ -28,7 +28,7 @@ function reducedMotion(): boolean {
 
 /** One leaf: chrome + the card's own content host. React never re-renders
  * the content host's internals — the card owns everything inside it. */
-function CardFrameInner(props: { manager: CardManager; card: MarkdownCard; focused: boolean }) {
+function CardFrameInner(props: { manager: CardManager; card: CardInstance; focused: boolean }) {
   const ui = useSyncExternalStore(subscribeUi, getUi)
   const { manager, card, focused } = props
   const id = manager.cardId(card)
@@ -54,7 +54,7 @@ function CardFrameInner(props: { manager: CardManager; card: MarkdownCard; focus
 
 function CardFrame(props: {
   manager: CardManager
-  card: MarkdownCard
+  card: CardInstance
   focused: boolean
   noticeKind: 'changed' | 'deleted' | null
   noticeText: string
@@ -64,9 +64,11 @@ function CardFrame(props: {
   stats.frameRenders++
   const { card, focused, manager } = props
   const contentRef = useRef<HTMLDivElement>(null)
+  const bottomBarRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
   const [hover, setHover] = useState(false)
   const [, force] = useState(0)
+  const hasBottomBar = typeof card.mountBottomBar === 'function'
 
   // Mount the card exactly once per frame instance; unmount on removal.
   useEffect(() => {
@@ -76,10 +78,12 @@ function CardFrame(props: {
     // stage<->shelf moves). appendChild moves it atomically.
     const host = manager.hostFor(card)
     if (host && host.parentElement !== el) el.appendChild(host)
-    const unsub = card.onChange(() => force((n) => n + 1))
+    const unsub = card.onChange((e) => {
+      if (e.type === 'title' || e.type === 'dirty') force((n) => n + 1)
+    })
     // open animation: scale 0.94 + fade in, 300ms
     const frame = frameRef.current
-    if (frame && !reducedMotion()) {
+    if (frame && typeof frame.animate === 'function' && !reducedMotion()) {
       frame.animate(
         [
           { opacity: 0, transform: 'scale(0.94)' },
@@ -96,7 +100,13 @@ function CardFrame(props: {
     }
   }, [card, manager])
 
-  const dirty = card.dirtyCached
+  useEffect(() => {
+    const el = bottomBarRef.current
+    if (!el || !card.mountBottomBar) return
+    return card.mountBottomBar(el)
+  }, [card])
+
+  const dirty = card.dirty()
   return (
     <div
       ref={frameRef}
@@ -150,23 +160,7 @@ function CardFrame(props: {
         </div>
       )}
       <div className="wb-card-content" ref={contentRef} />
-      <div className="wb-card-bottombar">
-        <button
-          className={`wb-modebtn ${card.mode === 'hybrid' ? 'active' : ''}`}
-          onClick={() => card.mode !== 'hybrid' && card.toggleMode()}
-        >
-          {t('card.modeHybrid')}
-        </button>
-        <button
-          className={`wb-modebtn ${card.mode === 'source' ? 'active' : ''}`}
-          onClick={() => card.mode !== 'source' && card.toggleMode()}
-        >
-          {t('card.modeSource')}
-        </button>
-        <span className="wb-card-words">{tn('unit.words', card.wordCount)}</span>
-        <span className="wb-card-titlespace" />
-        <span className="wb-card-savestate">{dirty ? t('card.unsaved') : t('card.saved')}</span>
-      </div>
+      {hasBottomBar && <div className="wb-card-bottombar" ref={bottomBarRef} />}
     </div>
   )
 }
@@ -281,6 +275,7 @@ export function Stage(props: { manager: CardManager }) {
       const dx = old.left - rect.left
       const dy = old.top - rect.top
       if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue
+      if (typeof frame.animate !== 'function') continue
       const anim = frame.animate(
         [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0px, 0px)' }],
         { duration: 340, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },

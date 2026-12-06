@@ -18,7 +18,7 @@ import { hybridModeView } from './hybridView'
 import { markdownEnterExtension } from './enter'
 import { docPathField } from './docState'
 import { bindingsForScopes, type BindingTable } from '../../commands/keymap'
-import { runCommand, cmdLog, activeScopes, menuOwnedKeys } from '../../commands'
+import { runCommand, cmdLog, menuOwnedKeys, type Scope } from '../../commands'
 import { cardForView } from '../../shell/cardViews'
 
 export const hybridCompartment = new Compartment()
@@ -91,10 +91,12 @@ export function modeExtension(mode: EditorMode): Extension {
     : [sourceTheme, highlightActiveLine()]
 }
 
+const MARKDOWN_SCOPES: readonly Scope[] = ['card:markdown', 'module:markdown', 'global']
+
 /** Builds the generated CM keymap from the binding table. Keys in the table
  * are already in CM's canonical modifier form, so they can be used as-is. */
 export function generatedKeymapExtension(table: BindingTable): Extension {
-  const entries = bindingsForScopes(table, activeScopes())
+  const entries = bindingsForScopes(table, MARKDOWN_SCOPES)
   const bindings: KeyBinding[] = entries.map((e) => ({
     key: e.key,
     run: (view) => {
@@ -102,7 +104,7 @@ export function generatedKeymapExtension(table: BindingTable): Extension {
       const handled = runCommand(
         e.command,
         { editor: view, card: cardForView(view) },
-        activeScopes(),
+        MARKDOWN_SCOPES,
       )
       if (handled) cmdLog(e.command, 'editor')
       return !!handled

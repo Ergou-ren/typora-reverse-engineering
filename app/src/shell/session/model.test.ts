@@ -35,13 +35,36 @@ function sessionJson(overrides: object = {}): string {
 }
 
 describe('parseSession', () => {
-  it('parses a valid session', () => {
+  it('parses a valid legacy session without kind as markdown', () => {
     const s = parseSession(sessionJson())
     expect(s?.workspaceRoot).toBe('/ws')
     expect(s?.focused).toBe('c2')
+    expect(s?.cards.c1.kind).toBe('markdown')
+    expect(s?.cards.c2.kind).toBe('markdown')
     expect(s?.cards.c1.mode).toBe('hybrid')
     expect(s?.cards.c2.mode).toBe('source')
     expect(s?.cards.c1.scrollTopLine).toBe(5)
+  })
+  it('preserves explicit non-markdown card kinds', () => {
+    const s = parseSession(
+      sessionJson({
+        cards: {
+          c1: { kind: 'markdown', path: '/ws/a.md', mode: 'source', scrollTopLine: 3 },
+          c2: { kind: 'fake', path: '/ws/demo.fake' },
+        },
+      }),
+    )
+    expect(s?.cards.c1).toEqual({
+      kind: 'markdown',
+      path: '/ws/a.md',
+      mode: 'source',
+      scrollTopLine: 3,
+      selectionHead: 0,
+    })
+    expect(s?.cards.c2).toEqual({
+      kind: 'fake',
+      path: '/ws/demo.fake',
+    })
   })
   it('rejects wrong version', () => {
     expect(parseSession(sessionJson({ version: 2 }))).toBeNull()

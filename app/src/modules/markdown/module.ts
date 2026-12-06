@@ -11,7 +11,15 @@ export function markdownModuleDefinition(): ModuleDefinition {
         kind: 'markdown',
         category: 'text',
         fileExtensions: ['md', 'markdown'],
-        create: async (ctx, input) => new MarkdownCard(ctx, input),
+        create: async (ctx, input) => {
+          const text =
+            input.text !== undefined
+              ? input.text
+              : input.path
+                ? await ctx.platform.readTextFile(input.path)
+                : ''
+          return new MarkdownCard(ctx, { ...input, text })
+        },
       },
     ],
   }
