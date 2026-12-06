@@ -8,8 +8,10 @@ export interface UiState {
   workspaceRoot: string | null
   /** Bumped on every tree mutation so the panel re-renders. */
   treeVersion: number
-  /** External-change notice for the focused card, or null. */
-  notice: { kind: NoticeKind } | null
+  /** External-change notice, or null. */
+  notice: { kind: NoticeKind; cardId: string | null } | null
+  /** Transient toast at the bottom center of the stage. */
+  toast: string | null
   /** Status-bar transient message mirror is in the status store; this only
    * covers sidebar/workspace concerns. */
 }
@@ -20,6 +22,15 @@ let state: UiState = {
   workspaceRoot: null,
   treeVersion: 0,
   notice: null,
+  toast: null,
+}
+
+let toastTimer: ReturnType<typeof setTimeout> | null = null
+/** Transient stage toast (errors, "Reloaded from disk", exports). */
+export function showToast(msg: string, ms = 4000): void {
+  if (toastTimer) clearTimeout(toastTimer)
+  setUi({ toast: msg })
+  toastTimer = setTimeout(() => setUi({ toast: null }), ms)
 }
 
 const listeners = new Set<() => void>()

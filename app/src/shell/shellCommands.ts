@@ -129,11 +129,11 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   })
 
   registerCommand({
-    id: 'window.close',
-    title: 'Close Window',
+    id: 'card.close',
+    title: 'Close Card',
     scope: 'global',
     run: () => {
-      void hooks.manager().confirmLeave('close')
+      void hooks.manager().closeFocusedOrWindow()
       return true
     },
   })

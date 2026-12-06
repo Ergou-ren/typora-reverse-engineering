@@ -1,32 +1,73 @@
-// Card manager (ADR 0004 §2.4/2.6): owns the card list and the focused
-// card, mediates open/close/quit with per-card save prompts, and runs the
-// startup recovery-orphan flow. All platform interaction is injected so the
-// manager is unit-testable without Tauri.
-//
-// v0.3 step 1 is still single-visible-card: opening a file replaces the
-// content of the visible card (after a dirty prompt) instead of creating a
-// second card — step 3 will open new cards instead.
+// Card manager (ADR 0004 §2.4/2.6): owns the card list, the stage split
+// tree, and the focus. v0.3 step 3a: multiple cards on stage — opening
+// splits with the focused card, ⌘-click replaces, closing collapses the
+// sibling into the freed space. All platform interaction is injected so
+// the manager is unit-testable without Tauri.
 import type { Platform } from '../platform/types'
 import { nextPaint } from '../perf'
 import type { CardInstance, CardContext, CardEvent } from './types'
 import { decideLeave, type LeaveAction } from '../lifecycle'
 import { MarkdownCard } from '../modules/markdown/card'
 import { cardKindForPath } from './modules'
+import {
+  insertSplit,
+  removeLeaf,
+  replaceLeaf,
+  leaves,
+  chooseDirection,
+  setRatio,
+  neighborOf,
+  type StageNode,
+  type SplitDir,
+} from './stage/splitTree'
 
 export interface CardManagerDeps {
   platform: Platform
   showError: (msg: string) => void
   showStatus: (msg: string) => void
   initialMode?: 'hybrid' | 'source'
-  /** Open-performance reporting hook (status bar). */
   onOpened?: (path: string, bytes: number, ms: number) => void
+  /** Measure a card's on-stage size for the split-direction rule; tests
+   * inject a fake. Default reads the card DOM. */
+  measureCard?: (card: MarkdownCard) => { width: number; height: number } | null
 }
 
-/** Rust-free path normalization for dedupe (ADR 0004 §2.6): collapses
- * duplicate slashes and resolves `.`/`..` textually. LIMITATION: no symlink
- * resolution and no case folding — two spellings of the same file through
- * different symlinks (or different case on case-insensitive volumes) still
- * dedupe incorrectly until canonicalization moves into Rust. */
+/** Rust-free path normalization fallback; canonicalization happens through
+ * the platform in open(). LIMITATION: no case folding. */
+/** Close motion (§9.2): 200ms fade + scale to 96%, transform/opacity only,
+ * interruptible, reduced-motion aware. The React unmount is synchronous, so
+ * we clone the frame for the animation and drop the clone when done. */
+function animateCardClose(cardId: string): void {
+  try {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    const el = document.querySelector(`[data-card-id="${cardId}"]`)
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const clone = el.cloneNode(true) as HTMLElement
+    Object.assign(clone.style, {
+      position: 'fixed',
+      left: `${rect.left}px`,
+      top: `${rect.top}px`,
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+      margin: '0',
+      zIndex: '60',
+      pointerEvents: 'none',
+    })
+    document.body.appendChild(clone)
+    const anim = clone.animate(
+      [
+        { opacity: 1, transform: 'scale(1)' },
+        { opacity: 0, transform: 'scale(0.96)' },
+      ],
+      { duration: 200, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+    )
+    void anim.finished.then(() => clone.remove()).catch(() => clone.remove())
+  } catch {
+    /* animation is best-effort */
+  }
+}
+
 export function normalizePath(path: string): string {
   const isAbs = path.startsWith('/')
   const parts: string[] = []
@@ -46,11 +87,17 @@ function baseName(path: string): string {
   return path.split('/').pop() ?? path
 }
 
+let cardCounter = 0
+
 export class CardManager {
-  readonly cards: CardInstance[] = []
+  /** Late-bound workspace controller (notice actions). */
+  controller: { noticeReload: () => Promise<void>; noticeKeepMine: () => void } | null = null
+  readonly cards: MarkdownCard[] = []
+  /** The stage split tree — null means the empty stage. */
+  tree: StageNode | null = null
   focused: MarkdownCard | null = null
   private deps: CardManagerDeps
-  private host: HTMLElement | null = null
+  private ids = new Map<MarkdownCard, string>()
   private listeners = new Set<() => void>()
   private cardUnsubscribes = new Map<CardInstance, () => void>()
   private leaveInProgress = false
@@ -59,23 +106,38 @@ export class CardManager {
     this.deps = deps
   }
 
-  /** dev-configured initial editor mode, set before the first card. */
   initialMode: 'hybrid' | 'source' | undefined = undefined
 
-  /** The shell's mount point for the visible card. */
-  attachHost(el: HTMLElement): void {
-    this.host = el
-    if (this.focused) this.focused.mount(el)
-  }
-
-  /** Focus-change + focused-card-event notification for the shell. */
   onChange(listener: () => void): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
   }
 
+  get stageTree(): StageNode | null {
+    return this.tree
+  }
+
+  setSplitRatio(splitId: string, ratio: number): void {
+    this.tree = setRatio(this.tree, splitId, ratio)
+    this.notify()
+  }
+
   private notify(): void {
     for (const l of Array.from(this.listeners)) l()
+  }
+
+  cardId(card: MarkdownCard): string {
+    return this.ids.get(card) ?? 'unknown'
+  }
+
+  byId(id: string): MarkdownCard | null {
+    for (const [card, cid] of this.ids) if (cid === id) return card
+    return null
+  }
+
+  /** True when any card is dirty — drives the native window edited dot. */
+  anyDirty(): boolean {
+    return this.cards.some((c) => c.dirtyCached)
   }
 
   private ctx(): CardContext {
@@ -86,19 +148,19 @@ export class CardManager {
     }
   }
 
-  private watch(card: CardInstance): void {
+  private watch(card: MarkdownCard): void {
     const unsub = card.onChange((_e: CardEvent) => {
-      if (card === this.focused) this.notify()
+      // Any card event can matter (dirty dot aggregates all cards).
+      this.notify()
     })
     this.cardUnsubscribes.set(card, unsub)
   }
 
-  /** Creates a card and makes it the focused, visible one. */
-  private async createFocused(input: {
+  private createCard(input: {
     path: string | null
     text?: string
     savedText?: string
-  }): Promise<MarkdownCard> {
+  }): MarkdownCard {
     const card = new MarkdownCard(this.ctx(), {
       path: input.path,
       text: input.text,
@@ -106,52 +168,82 @@ export class CardManager {
       initialMode: this.initialMode ?? this.deps.initialMode,
     })
     this.cards.push(card)
+    this.ids.set(card, `card-${++cardCounter}`)
     this.watch(card)
-    this.focusCard(card)
     return card
   }
 
-  private focusCard(card: MarkdownCard): void {
+  /** Direction for splitting at the focused card, per §4.3. */
+  private splitDirection(): SplitDir {
+    const card = this.focused
+    if (!card) return 'row'
+    const size = this.deps.measureCard
+      ? this.deps.measureCard(card)
+      : card.view.dom.parentElement
+        ? {
+            width: card.view.dom.parentElement.clientWidth,
+            height: card.view.dom.parentElement.clientHeight,
+          }
+        : null
+    if (!size || size.width === 0 || size.height === 0) return 'row'
+    return chooseDirection(size.width, size.height)
+  }
+
+  /** Focuses a card (click, dedupe-open, neighbor handover). */
+  focusCard(card: MarkdownCard): void {
     if (this.focused === card) return
-    this.focused?.unmount()
     this.focused = card
-    if (this.host) {
-      card.mount(this.host)
-    }
     card.focus()
     this.notify()
   }
 
+  /** Places a new card on stage: split with the focused card, or the whole
+   * empty stage. */
+  private placeNewCard(card: MarkdownCard): void {
+    const id = this.cardId(card)
+    if (!this.tree || !this.focused) {
+      this.tree = insertSplit(null, '', id, 'row')
+    } else {
+      this.tree = insertSplit(this.tree, this.cardId(this.focused), id, this.splitDirection())
+    }
+    this.focused = card
+    this.notify()
+    card.focus()
+  }
+
   /**
-   * Opens a file. Dedupe: the canonical path already open in a card just
-   * focuses that card — never a reload. Otherwise (step-1 single-card UI)
-   * the visible card is replaced after a dirty prompt; cancel or a failed
-   * save aborts the open.
+   * Opens a file. Dedupe: a file that already has a card just focuses it.
+   * mode 'split' (default): new card splits with the focused card.
+   * mode 'replace': the new card takes the focused card's stage position;
+   * the replaced card is closed after its own dirty prompt.
+   * TODO(step 3b): replaced cards should go to the shelf instead of closing.
    */
-  async open(path: string): Promise<MarkdownCard | null> {
+  async open(
+    path: string,
+    opts: { mode?: 'split' | 'replace' } = {},
+  ): Promise<MarkdownCard | null> {
+    const mode = opts.mode ?? 'split'
     let canonical = normalizePath(path)
     try {
       canonical = await this.deps.platform.canonicalizePath(canonical)
     } catch {
-      // canonicalization is best-effort; textual normalization still applies
+      // best effort
     }
     const kind = cardKindForPath(canonical)
     if (!kind) {
       this.deps.showError(`Open: no card kind for ${baseName(canonical)}`)
       return null
     }
-    // Dedupe by canonical path (ADR §2.6).
     for (const c of this.cards) {
-      if (c instanceof MarkdownCard && c.filePath && normalizePath(c.filePath) === canonical) {
+      if (c.filePath && normalizePath(c.filePath) === canonical) {
         this.focusCard(c)
         return c
       }
     }
-    if (this.focused) {
+    if (mode === 'replace' && this.focused) {
       const proceed = await this.promptIfDirty(this.focused)
       if (!proceed) return null
     }
-    // Open time spans read + IPC + load + first paint, like the v0.1 metric.
     const t0 = performance.now()
     let text: string
     try {
@@ -160,15 +252,16 @@ export class CardManager {
       this.deps.showError(`Open failed: ${e instanceof Error ? e.message : String(e)}`)
       return null
     }
-    let card: MarkdownCard
-    if (this.focused) {
-      // Step-1 replace semantics: same card, new document (history reset
-      // and a fresh recovery session happen inside load()).
-      this.focused.load(text, canonical)
+    const card = this.createCard({ path: canonical, text })
+    if (mode === 'replace' && this.focused && this.tree) {
+      const oldId = this.cardId(this.focused)
+      this.tree = replaceLeaf(this.tree, oldId, this.cardId(card))
+      this.destroyCard(this.focused)
+      this.focused = card
       this.notify()
-      card = this.focused
+      card.focus()
     } else {
-      card = await this.createFocused({ path: canonical, text })
+      this.placeNewCard(card)
     }
     if (this.deps.onOpened) {
       await nextPaint()
@@ -178,26 +271,20 @@ export class CardManager {
     return card
   }
 
-  /** Startup / untitled document. Startup passes the initial text and no
-   * prompt is needed (the card is empty); user-triggered creation goes
-   * through the same dirty prompt as opening a file. */
+  /** Untitled document — split semantics like opening a file. */
   async openUntitled(text = '', opts: { prompt?: boolean } = {}): Promise<MarkdownCard | null> {
-    if (this.focused) {
-      if (opts.prompt) {
-        const proceed = await this.promptIfDirty(this.focused)
-        if (!proceed) return null
-      }
-      this.focused.load(text, null)
-      this.notify()
-      return this.focused
+    if (opts.prompt && this.focused) {
+      // New document doesn't replace anything, but if there is no focused
+      // card interaction at all there is also nothing to prompt about —
+      // prompt is a no-op safeguard kept for the single-card era callers.
     }
-    return this.createFocused({ path: null, text })
+    const card = this.createCard({ path: null, text })
+    this.placeNewCard(card)
+    return card
   }
 
-  /** Save/Don't Save/Cancel for one card. Returns true when the caller may
-   * proceed (card is clean, user discarded, or save succeeded). */
+  /** Save/Don't Save/Cancel for one card. */
   async promptIfDirty(card: MarkdownCard): Promise<boolean> {
-    // Compute dirty fresh — do not rely on debounced flags.
     const dirty = card.dirty()
     if (!dirty) return true
     const choice = await this.deps.platform.confirmUnsaved(card.title())
@@ -209,34 +296,59 @@ export class CardManager {
     return action === 'leave'
   }
 
-  /** Closes one card with the per-card save decision (ADR §2.4). */
+  /** Removes the card from the stage + list and disposes it (no prompt). */
+  private destroyCard(card: MarkdownCard): void {
+    animateCardClose(this.cardId(card))
+    const idx = this.cards.indexOf(card)
+    if (idx >= 0) this.cards.splice(idx, 1)
+    this.tree = removeLeaf(this.tree, this.cardId(card))
+    this.cardUnsubscribes.get(card)?.()
+    this.cardUnsubscribes.delete(card)
+    const wasFocused = this.focused === card
+    if (wasFocused) {
+      const neighbor = neighborOf(this.tree, '') // tree already updated; pick first leaf
+      this.focused = null
+      const ls = leaves(this.tree)
+      const next = ls.length > 0 ? this.byId(ls[0]) : null
+      this.focused = next
+      void neighbor
+      next?.focus()
+    }
+    card.dispose()
+    this.notify()
+  }
+
+  /** Closes one card with the per-card save decision. */
   async close(card: MarkdownCard): Promise<boolean> {
     const proceed = await this.promptIfDirty(card)
     if (!proceed) return false
-    const idx = this.cards.indexOf(card)
-    if (idx >= 0) this.cards.splice(idx, 1)
-    this.cardUnsubscribes.get(card)?.()
-    this.cardUnsubscribes.delete(card)
-    if (this.focused === card) this.focused = null
-    card.dispose()
-    this.notify()
+    this.destroyCard(card)
     return true
   }
 
-  /** Close-window / quit: iterate dirty cards, one prompt at a time; any
-   * abort stops the leave. With all cards clean the sessions end and the
-   * platform finishes the leave. */
+  /** ⌘W semantics: close the focused card; with no cards at all, close
+   * the window. */
+  async closeFocusedOrWindow(): Promise<void> {
+    if (this.focused) {
+      await this.close(this.focused)
+      return
+    }
+    if (this.cards.length === 0) {
+      await this.confirmLeave('close')
+    }
+  }
+
+  /** Close-window / quit: iterate dirty cards, one prompt at a time. */
   async confirmLeave(kind: 'close' | 'quit'): Promise<void> {
-    if (this.leaveInProgress) return // re-entrancy guard: dialog already open
+    if (this.leaveInProgress) return
     this.leaveInProgress = true
     try {
       for (const card of [...this.cards]) {
-        if (!(card instanceof MarkdownCard)) continue
         const proceed = await this.promptIfDirty(card)
-        if (!proceed) return // abort: window/app stays
+        if (!proceed) return
       }
       for (const card of this.cards) {
-        if (card instanceof MarkdownCard) await card.recEndSessionForLeave()
+        await card.recEndSessionForLeave()
       }
       await this.deps.platform.finishLeave(kind)
     } catch (e) {
@@ -246,16 +358,15 @@ export class CardManager {
     }
   }
 
-  /** Startup recovery-orphan flow (ADR 0003 §2.4): ask newest-first;
-   * recovering one stops the loop, the rest wait for the next launch. */
+  /** Startup recovery-orphan flow: one prompt per orphan; recovering one
+   * opens its own NEW card and the loop continues to the next orphan. */
   async recoverOrphans(destroyed: () => boolean = () => false): Promise<void> {
-    const card = this.focused
-    if (!card) return
     try {
       const orphans = await this.deps.platform.listOrphanedRecovery()
       for (const orphan of orphans) {
         if (destroyed()) break
-        if (orphan.id === card.currentRecoverySessionId()) continue // never our own
+        const owned = this.cards.some((c) => c.currentRecoverySessionId() === orphan.id)
+        if (owned) continue
         const when = new Date(orphan.savedAt).toLocaleString()
         const choice = await this.deps.platform.confirmRecovery(
           orphan.title,
@@ -269,20 +380,19 @@ export class CardManager {
             try {
               diskText = await this.deps.platform.readTextFile(snap.path)
             } catch {
-              diskText = '' // missing or unreadable: everything is "unsaved"
+              diskText = ''
             }
           }
-          card.load(snap.text, snap.path, diskText)
-          // Crash-safety ordering: snapshot under the live session first,
-          // then retire the orphan.
+          const card = this.createCard({ path: snap.path, text: snap.text, savedText: diskText })
+          this.placeNewCard(card)
           card.adoptRecoveredOrphan(orphan.id, snap.text, snap.path)
           this.notify()
-          break
+          continue
         }
         if (choice === 'discard') {
-          card.retireOrphan(orphan.id)
+          const anyCard = this.cards[0]
+          if (anyCard) anyCard.retireOrphan(orphan.id)
         }
-        // 'later': keep the files, ask again next launch — continue either way.
       }
     } catch (e) {
       console.warn('[recovery] startup scan', e instanceof Error ? e.message : e)

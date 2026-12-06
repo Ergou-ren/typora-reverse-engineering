@@ -24,6 +24,14 @@ function fakePlatform(overrides: Partial<Platform> = {}): Platform & {
     files,
     unsavedChoices,
     finished,
+    canonicalizePath: async (p: string) => p,
+    listDir: async () => [],
+    watchWorkspace: async () => {},
+    watchFile: async () => {},
+    unwatchFile: async () => {},
+    checkDiskChange: async () => 'unchanged' as const,
+    openFolderDialog: async () => null,
+    onFsChanged: () => () => {},
     readTextFile: async (p: string) => {
       const t = files.get(p)
       if (t === undefined) throw new Error('not found')
@@ -121,161 +129,163 @@ describe('shell module registry', () => {
   })
 })
 
-describe('open', () => {
-  it('clean card: opening another file replaces without prompting', async () => {
-    const platform = fakePlatform()
-    const m = makeManager(platform)
-    m.attachHost(document.createElement('div'))
-    const card = await m.openUntitled('untitled')
+describe('cardManager multi-card flows', () => {
+  function dirty(card: {
+    view: { dispatch: (t: object) => void; state: { doc: { length: number } } }
+  }) {
+    card.view.dispatch({
+      changes: { from: card.view.state.doc.length, insert: 'x' },
+    })
+  }
+
+  it('opening a second file splits the stage and focuses the new card', async () => {
+    const p = fakePlatform()
+    const m = makeManager(p)
     await m.open('/docs/a.md')
-    expect(m.focused).toBe(card) // same card instance — replaced
-    expect(card!.filePath).toBe('/docs/a.md')
-    expect(card!.view.state.doc.toString()).toBe('aaa')
-    expect(platform.unsavedChoices.length).toBe(0)
-    card!.dispose()
+    const b = (await m.open('/docs/b.md'))!
+    expect(m.cards.length).toBe(2)
+    expect(m.focused).toBe(b)
+    expect(m.stageTree!.type).toBe('split')
   })
-  it('opening the same file again just focuses — no reload', async () => {
-    const platform = fakePlatform()
-    const m = makeManager(platform)
-    m.attachHost(document.createElement('div'))
-    const card = await m.open('/docs/a.md')
-    card!.view.dispatch({ changes: { from: 0, insert: 'edited ' } })
-    const again = await m.open('/docs//a.md') // normalize-dedupe
-    expect(again).toBe(card)
-    expect(card!.view.state.doc.toString()).toBe('edited aaa') // not reloaded
-    card!.dispose()
-  })
-  it('dirty + cancel aborts the open', async () => {
-    const platform = fakePlatform({ confirmUnsaved: async () => 'cancel' })
-    const m = makeManager(platform)
-    m.attachHost(document.createElement('div'))
-    const card = await m.open('/docs/a.md')
-    card!.view.dispatch({ changes: { from: 0, insert: 'x' } })
-    const result = await m.open('/docs/b.md')
-    expect(result).toBeNull()
-    expect(card!.view.state.doc.toString()).toBe('xaaa')
-    card!.dispose()
-  })
-  it('dirty + discard replaces the document', async () => {
-    const platform = fakePlatform({ confirmUnsaved: async () => 'discard' })
-    const m = makeManager(platform)
-    m.attachHost(document.createElement('div'))
-    const card = await m.open('/docs/a.md')
-    card!.view.dispatch({ changes: { from: 0, insert: 'x' } })
-    const result = await m.open('/docs/b.md')
-    expect(result).toBe(card)
-    expect(card!.view.state.doc.toString()).toBe('bbb')
-    card!.dispose()
-  })
-  it('dirty + save saves first, then replaces', async () => {
-    const platform = fakePlatform({
-      confirmUnsaved: async () => 'save',
-    })
-    const m = makeManager(platform)
-    m.attachHost(document.createElement('div'))
-    const card = await m.open('/docs/a.md')
-    card!.view.dispatch({ changes: { from: 0, insert: 'x' } })
+
+  it('dedupe: opening an already-open file focuses the existing card', async () => {
+    const p = fakePlatform()
+    const m = makeManager(p)
+    const a = (await m.open('/docs/a.md'))!
     await m.open('/docs/b.md')
-    expect(platform.files.get('/docs/a.md')).toBe('xaaa') // save wrote the edits
-    expect(card!.view.state.doc.toString()).toBe('bbb')
-    card!.dispose()
+    const again = await m.open('/docs/a.md')
+    expect(again).toBe(a)
+    expect(m.cards.length).toBe(2)
+    expect(m.focused).toBe(a)
   })
-  it('dirty + save failing aborts the open', async () => {
-    const platform = fakePlatform({
-      confirmUnsaved: async () => 'save',
-    })
-    const m = makeManager(platform)
-    m.attachHost(document.createElement('div'))
-    const card = await m.open('/docs/a.md')
-    card!.view.dispatch({ changes: { from: 0, insert: 'x' } })
-    // Save now fails — the open must abort and the document stay.
-    platform.writeTextFile = async () => {
-      throw new Error('disk full')
-    }
-    const result = await m.open('/docs/b.md')
-    expect(result).toBeNull()
-    expect(card!.view.state.doc.toString()).toBe('xaaa')
-    card!.dispose()
-  })
-})
 
-describe('confirmLeave', () => {
-  it('clean cards: no prompt, finishes immediately', async () => {
-    const platform = fakePlatform()
-    const m = makeManager(platform)
-    m.attachHost(document.createElement('div'))
-    const card = await m.openUntitled('')
+  it('replace mode swaps the focused card in place', async () => {
+    const p = fakePlatform()
+    const m = makeManager(p)
+    await m.open('/docs/a.md')
+    const u = (await m.openUntitled('untitled'))!
+    m.focusCard(u)
+    p.files.set('/docs/c.md', 'ccc')
+    const cc = (await m.open('/docs/c.md', { mode: 'replace' }))!
+    expect(m.cards.includes(u)).toBe(false)
+    expect(m.focused).toBe(cc)
+  })
+
+  it('replace of a dirty card prompts; cancel aborts the open', async () => {
+    const p = fakePlatform()
+    const m = makeManager(p)
+    const a = (await m.open('/docs/a.md'))!
+    dirty(a)
+    p.unsavedChoices.push('cancel')
+    const r = await m.open('/docs/b.md', { mode: 'replace' })
+    expect(r).toBeNull()
+    expect(m.cards).toContain(a)
+    p.unsavedChoices.push('discard')
+    const b = (await m.open('/docs/b.md', { mode: 'replace' }))!
+    expect(m.cards).not.toContain(a)
+    expect(m.focused).toBe(b)
+  })
+
+  it('closing the focused card collapses the sibling into the space', async () => {
+    const p = fakePlatform()
+    const m = makeManager(p)
+    const a = (await m.open('/docs/a.md'))!
+    const b = (await m.open('/docs/b.md'))!
+    expect(m.stageTree!.type).toBe('split')
+    await m.close(b)
+    expect(m.cards.length).toBe(1)
+    expect(m.stageTree).toEqual({ type: 'leaf', cardId: m.cardId(a) })
+    expect(m.focused).toBe(a)
+  })
+
+  it('closing a dirty card prompts; cancel keeps it', async () => {
+    const p = fakePlatform()
+    const m = makeManager(p)
+    const a = (await m.open('/docs/a.md'))!
+    const b = (await m.open('/docs/b.md'))!
+    dirty(b)
+    p.unsavedChoices.push('cancel')
+    expect(await m.close(b)).toBe(false)
+    expect(m.cards).toContain(b)
+    p.unsavedChoices.push('discard')
+    expect(await m.close(b)).toBe(true)
+    expect(m.cards).toEqual([a])
+  })
+
+  it('closeFocusedOrWindow: no cards left closes the window', async () => {
+    const p = fakePlatform()
+    const m = makeManager(p)
+    const a = (await m.open('/docs/a.md'))!
+    await m.close(a)
+    expect(m.cards.length).toBe(0)
+    await m.closeFocusedOrWindow()
+    expect(p.finished).toEqual(['close'])
+  })
+
+  it('quit iterates dirty cards one prompt at a time; cancel stops', async () => {
+    const p = fakePlatform()
+    const m = makeManager(p)
+    const a = (await m.open('/docs/a.md'))!
+    const b = (await m.open('/docs/b.md'))!
+    dirty(a)
+    dirty(b)
+    p.unsavedChoices.push('discard', 'cancel')
     await m.confirmLeave('quit')
-    expect(platform.finished).toEqual(['quit'])
-    card!.dispose()
+    expect(p.finished).toEqual([])
+    p.unsavedChoices.push('discard', 'discard')
+    await m.confirmLeave('quit')
+    expect(p.finished).toEqual(['quit'])
   })
-  it('dirty + cancel aborts: finishLeave never called', async () => {
-    const platform = fakePlatform({ confirmUnsaved: async () => 'cancel' })
-    const m = makeManager(platform)
-    m.attachHost(document.createElement('div'))
-    const card = await m.openUntitled('')
-    card!.view.dispatch({ changes: { from: 0, insert: 'x' } })
-    await m.confirmLeave('close')
-    expect(platform.finished).toEqual([])
-    card!.dispose()
-  })
-  it('dirty + discard finishes the leave', async () => {
-    const platform = fakePlatform({ confirmUnsaved: async () => 'discard' })
-    const m = makeManager(platform)
-    m.attachHost(document.createElement('div'))
-    const card = await m.openUntitled('')
-    card!.view.dispatch({ changes: { from: 0, insert: 'x' } })
-    await m.confirmLeave('close')
-    expect(platform.finished).toEqual(['close'])
-    card!.dispose()
-  })
-})
 
-describe('orphan recovery', () => {
-  it('recover loads the snapshot into the focused card with disk text as saved', async () => {
-    const platform = fakePlatform({
-      listOrphanedRecovery: async () => [
-        {
-          id: 'orphan-1',
-          path: '/docs/a.md',
-          title: 'a.md',
-          savedAt: 1000,
-          diskChanged: false,
-          diskMissing: false,
-        },
-      ],
-      confirmRecovery: async () => 'recover',
-      readRecovery: async () => ({ text: 'recovered text', path: '/docs/a.md' }),
-    })
-    const m = makeManager(platform)
-    m.attachHost(document.createElement('div'))
-    const card = await m.openUntitled('')
-    await m.recoverOrphans()
-    expect(card!.view.state.doc.toString()).toBe('recovered text')
-    expect(card!.filePath).toBe('/docs/a.md')
-    // saved version is the disk text — the recovered text is dirty
-    expect(card!.dirty()).toBe(true)
-    card!.dispose()
+  it('anyDirty reflects any dirty card', async () => {
+    const p = fakePlatform()
+    const m = makeManager(p)
+    const a = (await m.open('/docs/a.md'))!
+    await m.open('/docs/b.md')
+    expect(m.anyDirty()).toBe(false)
+    dirty(a)
+    expect(m.anyDirty()).toBe(true)
   })
-  it('discard retires the orphan without touching the document', async () => {
-    const platform = fakePlatform({
+
+  it('recovering orphans opens one new card per orphan', async () => {
+    const p = fakePlatform({
       listOrphanedRecovery: async () => [
         {
-          id: 'orphan-1',
-          path: '/docs/a.md',
-          title: 'a.md',
-          savedAt: 1000,
+          id: 'o1',
+          title: 'one.md',
+          savedAt: 1,
+          path: null,
+          diskChanged: false,
+          diskMissing: false,
+        },
+        {
+          id: 'o2',
+          title: 'two.md',
+          savedAt: 2,
+          path: null,
           diskChanged: false,
           diskMissing: false,
         },
       ],
-      confirmRecovery: async () => 'discard',
+      confirmRecovery: async () => 'recover' as const,
+      readRecovery: async (id: string) => ({ text: `recovered-${id}`, path: null }),
     })
-    const m = makeManager(platform)
-    m.attachHost(document.createElement('div'))
-    const card = await m.openUntitled('original')
+    const m = makeManager(p)
+    await m.openUntitled('start')
+    const before = m.cards.length
     await m.recoverOrphans()
-    expect(card!.view.state.doc.toString()).toBe('original')
-    card!.dispose()
+    expect(m.cards.length).toBe(before + 2)
+    const texts = m.cards.map((c) => c.view.state.doc.toString())
+    expect(texts).toContain('recovered-o1')
+    expect(texts).toContain('recovered-o2')
+  })
+
+  it('new documents split rather than replace', async () => {
+    const p = fakePlatform()
+    const m = makeManager(p)
+    await m.open('/docs/a.md')
+    await m.openUntitled('new')
+    expect(m.cards.length).toBe(2)
+    expect(m.stageTree!.type).toBe('split')
   })
 })

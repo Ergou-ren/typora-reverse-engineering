@@ -814,3 +814,273 @@ th.wb-table-cell {
   color: var(--ink-faint);
   font-size: 11px;
 }
+
+/* ---- v0.3 step 3a: stage, splits, card chrome, toast, empty state ---- */
+
+.wb-stage-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+}
+
+.wb-split {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.wb-split.row {
+  flex-direction: row;
+}
+.wb-split.column {
+  flex-direction: column;
+}
+.wb-split-a,
+.wb-split-b {
+  flex-grow: 0;
+  flex-shrink: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.wb-leaf {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  container-type: size;
+}
+
+.wb-gutter {
+  flex: 0 0 8px;
+  background: transparent;
+  transition: background 120ms;
+  z-index: 5;
+}
+.wb-gutter.row {
+  cursor: col-resize;
+}
+.wb-gutter.column {
+  cursor: row-resize;
+}
+.wb-gutter:hover,
+.wb-gutter:active {
+  background: var(--accent-dim, rgba(0, 0, 0, 0.12));
+}
+
+.wb-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface, #fff);
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--card-border, rgba(0, 0, 0, 0.08));
+}
+.wb-card.focused {
+  border-color: var(--card-focused-border, rgba(0, 0, 0, 0.22));
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.1);
+}
+
+.wb-card-titlebar {
+  flex: 0 0 34px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--text-secondary, #666);
+  border-bottom: 1px solid var(--card-border, rgba(0, 0, 0, 0.06));
+  user-select: none;
+}
+.wb-card.focused .wb-card-titlebar {
+  color: var(--text-primary, #222);
+}
+.wb-card-icon {
+  font-size: 12px;
+  opacity: 0.7;
+}
+.wb-card-title {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-card-dirtydot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent, #4a7ddb);
+  flex: 0 0 auto;
+}
+.wb-card-titlespace {
+  flex: 1;
+}
+.wb-card-close {
+  border: none;
+  background: transparent;
+  font-size: 14px;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--text-secondary, #666);
+  line-height: 1;
+  padding: 0;
+}
+.wb-card-close:hover {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.wb-card-content {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+}
+.wb-card-content .wb-editor-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.wb-card-content .wb-editor-column {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 12px 24px 40vh;
+}
+/* Narrow cards (§4.4 container queries). */
+@container (max-width: 520px) {
+  .wb-card-content .wb-editor-column {
+    padding-left: 10px;
+    padding-right: 10px;
+    font-size: 14px;
+  }
+  .wb-card-titlebar {
+    padding: 0 5px;
+  }
+}
+
+.wb-card-bottombar {
+  flex: 0 0 28px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  font-size: 11px;
+  color: var(--text-secondary, #888);
+  border-top: 1px solid var(--card-border, rgba(0, 0, 0, 0.06));
+  user-select: none;
+}
+.wb-modebtn {
+  border: none;
+  background: transparent;
+  font-size: 11px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--text-secondary, #888);
+}
+.wb-modebtn.active {
+  background: rgba(0, 0, 0, 0.08);
+  color: var(--text-primary, #222);
+}
+.wb-card-words {
+  margin-left: 4px;
+}
+.wb-card-savestate {
+  font-size: 11px;
+}
+
+.wb-noticebar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  font-size: 12px;
+  background: var(--notice-bg, #fdf3e0);
+  color: var(--notice-text, #7a5b13);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+}
+.wb-notice-text {
+  flex: 1;
+}
+.wb-notice-btn {
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  background: rgba(255, 255, 255, 0.6);
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.wb-toast {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(30, 30, 30, 0.92);
+  color: #f2f2f2;
+  font-size: 12px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  max-width: 70%;
+  z-index: 40;
+  pointer-events: none;
+  white-space: pre-wrap;
+}
+
+.wb-empty {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.wb-empty-box {
+  text-align: center;
+  color: var(--text-secondary, #999);
+}
+.wb-empty-hint {
+  font-size: 13px;
+  margin-bottom: 14px;
+}
+.wb-empty-actions button {
+  font-size: 13px;
+  padding: 6px 16px;
+  border-radius: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  background: var(--surface, #fff);
+  cursor: pointer;
+}
+
+.wb-perfline {
+  position: absolute;
+  bottom: 4px;
+  right: 8px;
+  font-size: 10px;
+  color: var(--text-secondary, #aaa);
+  z-index: 30;
+  pointer-events: none;
+  text-align: right;
+}
+.wb-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wb-card,
+  .wb-gutter {
+    transition: none !important;
+  }
+}

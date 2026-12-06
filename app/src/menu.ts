@@ -108,7 +108,7 @@ export function buildMenuSpec(): MenuSpec {
           { kind: 'predefined', name: 'minimize' },
           { kind: 'predefined', name: 'fullscreen' },
           { kind: 'separator' },
-          item('window.close', 'Close Window'),
+          item('card.close', 'Close Card'),
         ],
       },
     ],

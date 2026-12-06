@@ -32,23 +32,29 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
   const focusedPath = props.manager.focused?.filePath
     ? normalizePath(props.manager.focused.filePath)
     : null
+  const openPaths = new Set(
+    props.manager.cards.filter((c) => c.filePath).map((c) => normalizePath(c.filePath!)),
+  )
 
   return (
     <div className="wb-tree">
       {rows.map((row) => {
         const isFocused = !row.isDir && focusedPath === normalizePath(row.path)
+        const isOpen = !row.isDir && openPaths.has(normalizePath(row.path))
         return (
           <div
             key={row.path}
             className={`wb-treerow ${isFocused ? 'focused' : ''}`}
             style={{ paddingLeft: 10 + row.depth * 14 }}
-            onClick={() => {
+            onClick={(e) => {
               if (row.isDir) {
                 void props.controller.tree
                   .toggle(row.path)
                   .then(() => setUi({ treeVersion: getUi().treeVersion + 1 }))
               } else {
-                void props.manager.open(row.path)
+                void props.manager.open(row.path, {
+                  mode: e.metaKey || e.ctrlKey ? 'replace' : 'split',
+                })
               }
             }}
           >
@@ -60,7 +66,7 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
               <span className="wb-treecaret" />
             )}
             <span className="wb-treename">{row.name}</span>
-            {!row.isDir && isFocused && <span className="wb-treedot" />}
+            {isOpen && <span className="wb-treedot" />}
           </div>
         )
       })}

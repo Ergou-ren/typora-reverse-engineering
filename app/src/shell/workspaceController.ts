@@ -1,28 +1,26 @@
-// Workspace controller: owns the file-tree model, the workspace watch, the
-// per-open-file watches, and the external-change flow (reload / notice).
-// Created once by the shell with the card manager; everything injectable.
+// Workspace controller: file tree + workspace watch + per-card file watches
+// (every open card, refcounted Rust-side) + the external-change flow.
 import type { Platform } from '../platform/types'
 import type { CardManager } from './cardManager'
 import type { MarkdownCard } from '../modules/markdown/card'
 import { createTreeModel, type TreeModel } from './fileTree'
 import { decideExternalChange } from './externalChanges'
-import { getUi, setUi } from './uiStore'
+import { getUi, setUi, showToast } from './uiStore'
 import { normalizePath } from './cardManager'
 
 export interface WorkspaceControllerDeps {
   platform: Platform
   manager: CardManager
   showStatus: (msg: string) => void
-  /** Extensions the tree lists — from the module registry. */
   fileExtensions: () => string[]
 }
 
 export class WorkspaceController {
   readonly tree: TreeModel
   private deps: WorkspaceControllerDeps
-  private watchedPath: string | null = null
+  private watched = new Map<string, string>() // canonical path -> cardId
   private unsubs: (() => void)[] = []
-  private reloading = false
+  private reloading = new Set<string>()
 
   constructor(deps: WorkspaceControllerDeps) {
     this.deps = deps
@@ -30,22 +28,18 @@ export class WorkspaceController {
     this.unsubs.push(
       deps.platform.onFsChanged((paths, kinds) => void this.onFsChanged(paths, kinds)),
     )
-    // Card path changes (open/replace/save-as) move the document watch.
-    this.unsubs.push(deps.manager.onChange(() => void this.syncWatch()))
+    this.unsubs.push(deps.manager.onChange(() => void this.syncWatches()))
   }
 
   dispose(): void {
     for (const u of this.unsubs) u()
   }
 
-  /** Open Folder… flow: dialog grants the dir, the workspace watch and the
-   * tree reset follow. */
   async openFolder(): Promise<void> {
     let dir: string | null = null
     try {
       dir = await this.deps.platform.openFolderDialog()
     } catch (e) {
-      setUi({ notice: null })
       console.warn('[workspace] open folder', e)
       return
     }
@@ -58,7 +52,7 @@ export class WorkspaceController {
       try {
         dir = await this.deps.platform.canonicalizePath(dir)
       } catch {
-        // best effort
+        /* best effort */
       }
     }
     this.tree.reset(dir)
@@ -74,67 +68,77 @@ export class WorkspaceController {
     }
   }
 
-  private focused(): MarkdownCard | null {
-    return this.deps.manager.focused
+  /** Every open card's file gets its own (refcounted) watch; cards that
+   * went away get unwatched. */
+  private async syncWatches(): Promise<void> {
+    const want = new Map<string, string>()
+    for (const card of this.deps.manager.cards) {
+      if (!card.filePath) continue
+      try {
+        const canon = normalizePath(await this.deps.platform.canonicalizePath(card.filePath))
+        want.set(canon, this.deps.manager.cardId(card))
+      } catch {
+        want.set(normalizePath(card.filePath), this.deps.manager.cardId(card))
+      }
+    }
+    for (const [path] of this.watched) {
+      if (!want.has(path)) {
+        this.watched.delete(path)
+        try {
+          await this.deps.platform.unwatchFile(path)
+        } catch {
+          /* best effort */
+        }
+      }
+    }
+    for (const [path, cardId] of want) {
+      if (!this.watched.has(path)) {
+        this.watched.set(path, cardId)
+        try {
+          await this.deps.platform.watchFile(path)
+        } catch (e) {
+          console.warn('[workspace] watch file', e)
+        }
+      }
+    }
   }
 
-  /** Keeps exactly one document watch: the focused card's current path. */
-  private async syncWatch(): Promise<void> {
-    const path = this.focused()?.filePath ?? null
-    const canon = path ? normalizePath(path) : null
-    if (canon === this.watchedPath) return
-    const old = this.watchedPath
-    this.watchedPath = canon
-    if (old) {
-      try {
-        await this.deps.platform.unwatchFile(old)
-      } catch {
-        /* best effort */
-      }
+  private cardForPath(canon: string): MarkdownCard | null {
+    for (const card of this.deps.manager.cards) {
+      if (card.filePath && normalizePath(card.filePath) === canon) return card
     }
-    if (canon) {
-      try {
-        await this.deps.platform.watchFile(canon)
-      } catch (e) {
-        console.warn('[workspace] watch file', e)
-      }
-    }
-    // A document replace invalidates any notice about the old file.
-    setUi({ notice: null })
+    return null
   }
 
   private async onFsChanged(paths: string[], _kinds: string[]): Promise<void> {
-    // 1. Tree refresh (directories containing the changed paths).
     if (getUi().workspaceRoot) {
       await this.tree.refreshForChangedPaths(paths)
       setUi({ treeVersion: getUi().treeVersion + 1 })
     }
-    // 2. Open-document external change.
-    const card = this.focused()
-    const filePath = card?.filePath
-    if (!card || !filePath) return
-    const canon = normalizePath(filePath)
-    const hit = paths.some((p) => normalizePath(p) === canon)
-    if (!hit) return
-    let disk: 'unchanged' | 'changed' | 'deleted'
-    try {
-      disk = await this.deps.platform.checkDiskChange(canon)
-    } catch {
-      return
+    const unique = Array.from(new Set(paths.map(normalizePath)))
+    for (const canon of unique) {
+      const card = this.cardForPath(canon)
+      if (!card || !card.filePath) continue
+      let disk: 'unchanged' | 'changed' | 'deleted'
+      try {
+        disk = await this.deps.platform.checkDiskChange(canon)
+      } catch {
+        continue
+      }
+      const action = decideExternalChange(disk, card.dirty())
+      if (action.kind === 'none') continue
+      if (action.kind === 'reload') {
+        await this.reloadInPlace(card)
+        continue
+      }
+      setUi({ notice: { kind: action.notice, cardId: this.deps.manager.cardId(card) } })
     }
-    const action = decideExternalChange(disk, card.dirty())
-    if (action.kind === 'none') return
-    if (action.kind === 'reload') {
-      await this.reloadInPlace(card)
-      return
-    }
-    setUi({ notice: { kind: action.notice } })
   }
 
-  /** Reload keeping the caret line + scroll position approximately. */
   async reloadInPlace(card: MarkdownCard): Promise<void> {
-    if (this.reloading || !card.filePath) return
-    this.reloading = true
+    const id = this.deps.manager.cardId(card)
+    if (this.reloading.has(id) || !card.filePath) return
+    this.reloading.add(id)
     try {
       const caretLine = card.view.state.doc.lineAt(card.view.state.selection.main.head).number
       const text = await this.deps.platform.readTextFile(card.filePath)
@@ -143,24 +147,23 @@ export class WorkspaceController {
       const pos = card.view.state.doc.line(line).from
       card.view.dispatch({ selection: { anchor: pos } })
       card.locate({ line })
-      this.deps.showStatus('Reloaded from disk')
-      setUi({ notice: null })
+      showToast('Reloaded from disk')
+      if (getUi().notice?.cardId === id) setUi({ notice: null })
     } catch (e) {
       console.warn('[workspace] reload', e)
     } finally {
-      this.reloading = false
+      this.reloading.delete(id)
     }
   }
 
-  /** Notice-bar buttons. */
   async noticeReload(): Promise<void> {
-    const card = this.focused()
+    const n = getUi().notice
+    if (!n?.cardId) return
+    const card = this.deps.manager.byId(n.cardId)
     if (card) await this.reloadInPlace(card)
   }
 
   noticeKeepMine(): void {
-    // Nothing changes on disk; the next save overwrites through the normal
-    // save path (and its fingerprint makes our own write invisible).
     setUi({ notice: null })
   }
 

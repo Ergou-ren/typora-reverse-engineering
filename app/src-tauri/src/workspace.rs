@@ -162,7 +162,7 @@ pub struct WatcherState {
 struct WatcherInner {
     workspace: Option<notify::RecommendedWatcher>,
     workspace_dir: Option<PathBuf>,
-    files: std::collections::HashMap<PathBuf, notify::RecommendedWatcher>,
+    files: std::collections::HashMap<PathBuf, (notify::RecommendedWatcher, usize)>,
     debounce_tx: Option<std::sync::mpsc::Sender<(PathBuf, String)>>,
 }
 
@@ -303,8 +303,11 @@ pub async fn watch_file(
     let canon = normalize_components(&canonicalize_lossy(&p));
     ensure_debounce_pump(&app, &state);
     {
-        let guard = state.inner.lock().unwrap();
-        if guard.files.contains_key(&canon) {
+        let mut guard = state.inner.lock().unwrap();
+        // Refcounted: several cards can share one file (or one parent
+        // directory); closing one card must not unwatch another's file.
+        if let Some(entry) = guard.files.get_mut(&canon) {
+            entry.1 += 1;
             return Ok(());
         }
     }
@@ -320,7 +323,12 @@ pub async fn watch_file(
     watcher
         .watch(&dir, notify::RecursiveMode::NonRecursive)
         .map_err(|e| format!("watch {}: {e}", dir.display()))?;
-    state.inner.lock().unwrap().files.insert(canon, watcher);
+    state
+        .inner
+        .lock()
+        .unwrap()
+        .files
+        .insert(canon, (watcher, 1));
     Ok(())
 }
 
@@ -330,11 +338,15 @@ pub async fn unwatch_file(
     path: String,
 ) -> Result<(), String> {
     let canon = normalize_components(&canonicalize_lossy(Path::new(&path)));
-    // Dropping the watcher stops it. NOTE: because file watchers key on the
-    // parent directory, two open files in the same folder share one
-    // watcher in practice — acceptable for the single-card step; per-file
-    // refcounting arrives with multi-card in step 3.
-    state.inner.lock().unwrap().files.remove(&canon);
+    // Refcounted: only the last unwatch drops the watcher.
+    let mut guard = state.inner.lock().unwrap();
+    if let Some(entry) = guard.files.get_mut(&canon) {
+        if entry.1 > 1 {
+            entry.1 -= 1;
+        } else {
+            guard.files.remove(&canon);
+        }
+    }
     Ok(())
 }
 
