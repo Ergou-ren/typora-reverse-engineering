@@ -3,17 +3,18 @@
 // splits with the focused card, ⌘-click replaces, closing collapses the
 // sibling into the freed space. All platform interaction is injected so
 // the manager is unit-testable without Tauri.
+import { stats } from '../perf/stats'
 import type { Platform } from '../platform/types'
 import { nextPaint } from '../perf'
 import type { CardInstance, CardContext, CardEvent } from './types'
 import { decideLeave, type LeaveAction } from '../lifecycle'
 import { MarkdownCard } from '../modules/markdown/card'
 import { cardKindForPath } from './modules'
+import * as shelfModel from './shelf/shelfModel'
 import {
   insertSplit,
   removeLeaf,
   replaceLeaf,
-  leaves,
   chooseDirection,
   setRatio,
   neighborOf,
@@ -93,12 +94,24 @@ export class CardManager {
   /** Late-bound workspace controller (notice actions). */
   controller: { noticeReload: () => Promise<void>; noticeKeepMine: () => void } | null = null
   readonly cards: MarkdownCard[] = []
+  /** Shelf order, front first — card ids of stashed cards (§5). Stashed
+   * cards stay in `cards` (sessions/dirty/recovery keep running) but are
+   * not in the stage tree. */
+  shelf: string[] = []
+  /** Snapshot object URLs per card id (taken at collapse time). */
+  readonly snapshots = new Map<string, { url: string; width: number; height: number }>()
+  /** Persistent per-card host elements: the editor's DOM lives here
+   * uninterrupted across stage/shelf moves. */
+  private hosts = new Map<MarkdownCard, HTMLElement>()
+  /** Hidden container stashed cards live in (created lazily). */
+  private stashHost: HTMLElement | null = null
   /** The stage split tree — null means the empty stage. */
   tree: StageNode | null = null
   focused: MarkdownCard | null = null
   private deps: CardManagerDeps
   private ids = new Map<MarkdownCard, string>()
   private listeners = new Set<() => void>()
+  private cardEventListeners = new Set<() => void>()
   private cardUnsubscribes = new Map<CardInstance, () => void>()
   private leaveInProgress = false
 
@@ -108,9 +121,20 @@ export class CardManager {
 
   initialMode: 'hybrid' | 'source' | undefined = undefined
 
+  /** Structural/focus changes only: open, close, collapse, swap, replace,
+   * focus, ratio, shelf ops. Per the v0.3 perf rule, Stage/Shelf subscribe
+   * here — card content events (dirty/words/title) never reach them. */
   onChange(listener: () => void): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
+  }
+
+  /** Card-content events fanned out from individual cards: dirty/title/
+   * words/mode/path/structure. For aggregate UI (title strip, native dot,
+   * file-tree dots, watcher sync) — never for the stage layout. */
+  onCardEvent(listener: () => void): () => void {
+    this.cardEventListeners.add(listener)
+    return () => this.cardEventListeners.delete(listener)
   }
 
   get stageTree(): StageNode | null {
@@ -123,7 +147,10 @@ export class CardManager {
   }
 
   private notify(): void {
+    const __t0 = performance.now()
+    stats.notifyCount++
     for (const l of Array.from(this.listeners)) l()
+    stats.notifyMs += performance.now() - __t0
   }
 
   cardId(card: MarkdownCard): string {
@@ -150,8 +177,9 @@ export class CardManager {
 
   private watch(card: MarkdownCard): void {
     const unsub = card.onChange((_e: CardEvent) => {
-      // Any card event can matter (dirty dot aggregates all cards).
-      this.notify()
+      // Card-content events go to the narrow channel only — the stage
+      // layout must not re-render for a dirty flip or word count.
+      for (const l of Array.from(this.cardEventListeners)) l()
     })
     this.cardUnsubscribes.set(card, unsub)
   }
@@ -170,7 +198,50 @@ export class CardManager {
     this.cards.push(card)
     this.ids.set(card, `card-${++cardCounter}`)
     this.watch(card)
+    // Persistent host: scroll/column wrappers the editor lives in. The
+    // stage leaf or the hidden stash container adopts this host; it is
+    // never rebuilt, so CM state/scroll survive stage<->shelf moves.
+    const host = document.createElement('div')
+    host.className = 'wb-cardhost'
+    const scroll = document.createElement('div')
+    scroll.className = 'wb-editor-scroll'
+    const column = document.createElement('div')
+    column.className = 'wb-editor-column'
+    scroll.appendChild(column)
+    host.appendChild(scroll)
+    card.mount(column)
+    this.hosts.set(card, host)
     return card
+  }
+
+  /** The card's persistent host element (stage leaves and the stash
+   * container adopt it). */
+  hostFor(card: MarkdownCard): HTMLElement | undefined {
+    return this.hosts.get(card)
+  }
+
+  /** Hidden host container for stashed cards. Created on first use inside
+   * the provided parent (the stage root). */
+  ensureStashHost(parent: HTMLElement): HTMLElement {
+    if (!this.stashHost) {
+      const el = document.createElement('div')
+      el.className = 'wb-stashhost'
+      this.stashHost = el
+    }
+    if (this.stashHost.parentElement !== parent) parent.appendChild(this.stashHost)
+    return this.stashHost
+  }
+
+  /** Moves a stashed card's host into the hidden container. */
+  parkHost(card: MarkdownCard, stageRoot: HTMLElement | null): void {
+    const host = this.hosts.get(card)
+    if (!host) return
+    const stash = stageRoot ? this.ensureStashHost(stageRoot) : this.stashHost
+    if (stash && host.parentElement !== stash) stash.appendChild(host)
+  }
+
+  isStashed(card: MarkdownCard): boolean {
+    return this.shelf.includes(this.cardId(card))
   }
 
   /** Direction for splitting at the focused card, per §4.3. */
@@ -236,13 +307,14 @@ export class CardManager {
     }
     for (const c of this.cards) {
       if (c.filePath && normalizePath(c.filePath) === canonical) {
+        if (this.isStashed(c)) {
+          // §4.1: opening a file whose card is in the shelf swaps it in.
+          await this.swapIn(this.cardId(c))
+          return c
+        }
         this.focusCard(c)
         return c
       }
-    }
-    if (mode === 'replace' && this.focused) {
-      const proceed = await this.promptIfDirty(this.focused)
-      if (!proceed) return null
     }
     const t0 = performance.now()
     let text: string
@@ -254,9 +326,11 @@ export class CardManager {
     }
     const card = this.createCard({ path: canonical, text })
     if (mode === 'replace' && this.focused && this.tree) {
-      const oldId = this.cardId(this.focused)
+      const old = this.focused
+      const oldId = this.cardId(old)
       this.tree = replaceLeaf(this.tree, oldId, this.cardId(card))
-      this.destroyCard(this.focused)
+      // §4.2: the replaced card goes to the shelf front, keeping its state.
+      await this.stashCard(old)
       this.focused = card
       this.notify()
       card.focus()
@@ -283,6 +357,121 @@ export class CardManager {
     return card
   }
 
+  /** Collapse (§4.2): snapshot the card, move it to the shelf front, focus
+   * the neighbor. Snapshot failure never blocks collapsing. */
+  async collapse(card: MarkdownCard): Promise<void> {
+    if (this.isStashed(card)) return
+    const id = this.cardId(card)
+    // Snapshot first — best effort, before the host leaves the stage.
+    await this.captureSnapshot(card)
+    const neighborId = neighborOf(this.tree, id)
+    this.tree = removeLeaf(this.tree, id)
+    this.shelf = shelfModel.collapse(this.shelf, id)
+    const host = this.hosts.get(card)
+    if (host) {
+      // Park in the hidden stash host; it keeps layout/rendering state.
+      const stageRoot = document.querySelector('.wb-stage-inner')
+      this.parkHost(card, stageRoot instanceof HTMLElement ? stageRoot : null)
+    }
+    if (this.focused === card) {
+      const next = neighborId ? this.byId(neighborId) : null
+      this.focused = next ?? null
+      next?.focus()
+    }
+    this.notify()
+    this.onShelfPeek?.()
+  }
+
+  /** Optional hook the shelf UI sets to trigger the 1.4s peek. */
+  onShelfPeek: (() => void) | null = null
+
+  /** Stash without tree removal — used by replace, where the leaf was
+   * already replaced by the new card. */
+  private async stashCard(card: MarkdownCard): Promise<void> {
+    await this.captureSnapshot(card)
+    this.shelf = shelfModel.collapse(this.shelf, this.cardId(card))
+    const stageRoot = document.querySelector('.wb-stage-inner')
+    this.parkHost(card, stageRoot instanceof HTMLElement ? stageRoot : null)
+    this.onShelfPeek?.()
+  }
+
+  /** Captures the card's current frame as a PNG object URL (§5.3: static,
+   * at the card's actual size). Replaces any previous snapshot. */
+  async captureSnapshot(card: MarkdownCard): Promise<void> {
+    const id = this.cardId(card)
+    try {
+      const host = this.hosts.get(card)
+      const frame = host?.closest('[data-card-id]') as HTMLElement | null
+      const rect = (frame ?? host)?.getBoundingClientRect()
+      const stage = document.querySelector('.wb-stage-inner')?.getBoundingClientRect()
+      if (!rect || !stage || rect.width < 2 || rect.height < 2) throw new Error('no rect')
+      // snapshot_rect is webview-relative: the stage is the webview content
+      // below the titlebar, so add the stage origin.
+      const bytes = await this.deps.platform.snapshotRect(
+        rect.left,
+        rect.top,
+        rect.width,
+        rect.height,
+      )
+      if (!bytes || bytes.byteLength < 8) throw new Error('empty snapshot')
+      const old = this.snapshots.get(id)
+      if (old) URL.revokeObjectURL(old.url)
+      // Copy exact bytes: the IPC Uint8Array may be a view over a larger
+      // shared buffer — `.buffer` would corrupt the PNG with extra bytes.
+      const exact = bytes.slice()
+      const url = URL.createObjectURL(
+        new Blob([exact.buffer as ArrayBuffer], { type: 'image/png' }),
+      )
+      this.snapshots.set(id, {
+        url,
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+      })
+    } catch (e) {
+      console.warn('[shelf] snapshot failed, falling back to icon tile', e)
+      const old = this.snapshots.get(id)
+      if (old) {
+        URL.revokeObjectURL(old.url)
+        this.snapshots.delete(id)
+      }
+    }
+  }
+
+  /** Swap (§4.2): the shelf card takes the focused card's stage position;
+   * the swapped-out card takes the thumbnail's slot — shelf order stable. */
+  async swapIn(shelfCardId: string): Promise<void> {
+    const card = this.byId(shelfCardId)
+    if (!card || !this.shelf.includes(shelfCardId)) return
+    const current = this.focused
+    if (!current || !this.tree) {
+      // Empty stage: just place it.
+      this.shelf = shelfModel.remove(this.shelf, shelfCardId)
+      this.placeNewCard(card)
+      card.view.requestMeasure()
+      return
+    }
+    const currentId = this.cardId(current)
+    // Snapshot the outgoing card first for the shelf thumbnail.
+    await this.captureSnapshot(current)
+    this.tree = replaceLeaf(this.tree, currentId, shelfCardId)
+    this.shelf = shelfModel.swap(this.shelf, shelfCardId, currentId)
+    const stageRoot = document.querySelector('.wb-stage-inner')
+    this.parkHost(current, stageRoot instanceof HTMLElement ? stageRoot : null)
+    this.focused = card
+    this.notify()
+    // The host is re-adopted by the stage leaf on the next React render;
+    // requestMeasure once it is visible again.
+    requestAnimationFrame(() => card.view.requestMeasure())
+    card.focus()
+  }
+
+  /** Closes a shelf card with the same per-card prompt (§4.2). */
+  async closeShelfCard(cardId: string): Promise<boolean> {
+    const card = this.byId(cardId)
+    if (!card) return false
+    return this.close(card)
+  }
+
   /** Save/Don't Save/Cancel for one card. */
   async promptIfDirty(card: MarkdownCard): Promise<boolean> {
     const dirty = card.dirty()
@@ -296,22 +485,32 @@ export class CardManager {
     return action === 'leave'
   }
 
-  /** Removes the card from the stage + list and disposes it (no prompt). */
+  /** Removes the card from the stage + shelf + list and disposes it
+   * (no prompt). */
   private destroyCard(card: MarkdownCard): void {
     animateCardClose(this.cardId(card))
+    const id = this.cardId(card)
     const idx = this.cards.indexOf(card)
     if (idx >= 0) this.cards.splice(idx, 1)
-    this.tree = removeLeaf(this.tree, this.cardId(card))
+    const neighborId = neighborOf(this.tree, id)
+    this.tree = removeLeaf(this.tree, id)
+    this.shelf = shelfModel.remove(this.shelf, id)
+    const snap = this.snapshots.get(id)
+    if (snap) {
+      URL.revokeObjectURL(snap.url)
+      this.snapshots.delete(id)
+    }
+    const host = this.hosts.get(card)
+    if (host) {
+      host.remove()
+      this.hosts.delete(card)
+    }
     this.cardUnsubscribes.get(card)?.()
     this.cardUnsubscribes.delete(card)
     const wasFocused = this.focused === card
     if (wasFocused) {
-      const neighbor = neighborOf(this.tree, '') // tree already updated; pick first leaf
-      this.focused = null
-      const ls = leaves(this.tree)
-      const next = ls.length > 0 ? this.byId(ls[0]) : null
-      this.focused = next
-      void neighbor
+      const next = neighborId ? this.byId(neighborId) : null
+      this.focused = next ?? null
       next?.focus()
     }
     card.dispose()

@@ -29,6 +29,7 @@ export class WorkspaceController {
       deps.platform.onFsChanged((paths, kinds) => void this.onFsChanged(paths, kinds)),
     )
     this.unsubs.push(deps.manager.onChange(() => void this.syncWatches()))
+    this.unsubs.push(deps.manager.onCardEvent(() => void this.syncWatches()))
   }
 
   dispose(): void {

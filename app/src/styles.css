@@ -1084,3 +1084,225 @@ th.wb-table-cell {
     transition: none !important;
   }
 }
+
+/* ---- v0.3 step 3b: shelf (§5) ---- */
+
+.wb-cardhost {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  min-height: 0;
+}
+
+/* hidden host for stashed cards: keeps layout without showing */
+.wb-stashhost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 860px;
+  height: 600px;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: -1;
+  overflow: hidden;
+}
+
+.wb-card-collapse {
+  border: none;
+  background: transparent;
+  font-size: 13px;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--text-secondary, #666);
+  line-height: 1;
+  padding: 0;
+}
+.wb-card-collapse:hover {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+/* real cards hidden while snapshot layers animate (§9.2) */
+.wb-swapping [data-card-id] {
+  opacity: 0;
+}
+
+.wb-shelfedge {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 5px;
+  height: 56px;
+  border-radius: 3px 0 0 3px;
+  background: rgba(0, 0, 0, 0.18);
+  z-index: 45;
+}
+
+.wb-shelf {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  width: 84px;
+  transform: translateY(-50%) translateX(110%);
+  opacity: 0;
+  transition:
+    transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 280ms;
+  z-index: 46;
+  perspective: 360px;
+}
+.wb-shelf.revealed {
+  transform: translateY(-50%) translateX(0);
+  opacity: 1;
+}
+
+.wb-shelfslot {
+  position: absolute;
+  right: 11px;
+  width: 62px;
+  /* fixed hit slot: visuals move inside, the slot never does (§5.1) */
+}
+.wb-shelfthumb {
+  position: relative;
+  width: 62px;
+  height: 44px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--surface, #fff);
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+  transform-style: preserve-3d;
+  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.wb-shelfthumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  display: block;
+}
+.wb-shelfthumb.selected {
+  border-color: rgba(0, 0, 0, 0.3);
+}
+.wb-shelftile {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 8px;
+  color: var(--text-secondary, #888);
+  gap: 2px;
+}
+.wb-shelftile-title {
+  max-width: 56px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-shelfbadge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 16px;
+  height: 16px;
+  font-size: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.85);
+  border-radius: 0 0 6px 0;
+}
+.wb-shelfclose {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 16px;
+  height: 16px;
+  border: none;
+  background: rgba(255, 255, 255, 0.9);
+  border-radius: 0 0 0 6px;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+
+.wb-shelfpreview {
+  position: fixed;
+  right: 100px;
+  width: 360px;
+  background: var(--surface, #fff);
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 10px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
+  padding: 10px 12px;
+  z-index: 44;
+  pointer-events: none;
+  transition: top 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: wb-preview-in 160ms ease-out;
+}
+@keyframes wb-preview-in {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.wb-shelfpreview-head {
+  display: flex;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  align-items: center;
+}
+.wb-shelfpreview-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-shelfpreview-meta {
+  font-size: 11px;
+  color: var(--text-secondary, #888);
+  margin: 3px 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-shelfpreview-img {
+  width: 338px;
+  max-height: 240px;
+  object-fit: cover;
+  object-position: top left;
+  border-radius: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  display: block;
+}
+.wb-shelfpreview-tile {
+  height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary, #999);
+  font-size: 13px;
+  background: rgba(0, 0, 0, 0.03);
+}
+.wb-shelfpreview-hint {
+  font-size: 11px;
+  color: var(--text-secondary, #999);
+  margin-top: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wb-shelf,
+  .wb-shelfthumb,
+  .wb-shelfpreview {
+    transition: none !important;
+    animation: none !important;
+  }
+}

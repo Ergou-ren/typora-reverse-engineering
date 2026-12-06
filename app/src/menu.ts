@@ -96,6 +96,7 @@ export function buildMenuSpec(): MenuSpec {
         title: 'View',
         items: [
           item('editor.toggleSourceMode'),
+          item('card.collapse', 'Collapse Card'),
           item('view.toggleSidebar', 'Toggle Sidebar'),
           { kind: 'separator' },
           item('keybindings.openFile', 'Open Keybindings File'),

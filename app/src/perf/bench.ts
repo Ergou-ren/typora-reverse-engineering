@@ -6,6 +6,7 @@ import type { MarkdownCard } from '../modules/markdown/card'
 import { platform } from '../platform'
 import { logPerf } from './index'
 import { setStatus } from '../store'
+import { stats } from './stats'
 
 export async function runTypingBench(card: MarkdownCard): Promise<void> {
   const v = card.view
@@ -58,6 +59,6 @@ export async function runTypingBench(card: MarkdownCard): Promise<void> {
     `roundtrip ${rtMs}ms`,
   )
   setStatus({
-    bench: `typing p50 ${p50} p95 ${p95} max ${max}ms · snap main ${mainMs} (str ${strMs} + send ${sendMs}) rt ${rtMs}ms`,
+    bench: `typing p50 ${p50} p95 ${p95} max ${max}ms · snap main ${mainMs} (str ${strMs} + send ${sendMs}) rt ${rtMs}ms · ${stats.line()}`,
   })
 }

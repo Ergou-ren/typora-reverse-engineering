@@ -3,6 +3,7 @@
 // path, saved version, mode, idle work, and its own recovery session
 // (ADR 0003's session granularity is per-card). Shell-visible state changes
 // are emitted as CardEvents; the card never touches shell state directly.
+import { stats } from '../../perf/stats'
 import type { EditorView } from '@codemirror/view'
 import { Transaction, Text } from '@codemirror/state'
 import { history } from '@codemirror/commands'
@@ -188,6 +189,7 @@ export class MarkdownCard implements CardInstance {
   }
 
   private emit(type: CardEvent['type']): void {
+    stats.emitCount++
     for (const l of this.listeners) l({ type })
   }
 
@@ -282,7 +284,9 @@ export class MarkdownCard implements CardInstance {
       const words = countWords(this.view.state.doc)
       const changed = words !== this.wordCount
       this.wordCount = words
-      this.dirtyCached = !this.view.state.doc.eq(this.savedDoc)
+      const exactDirty = !this.view.state.doc.eq(this.savedDoc)
+      const dirtyChanged = exactDirty !== this.dirtyCached
+      this.dirtyCached = exactDirty
       // Outline extraction is idle work too — never per keystroke. Cheap
       // identity check on line count + first/last heading keeps the event
       // quiet for non-heading edits.
@@ -291,15 +295,20 @@ export class MarkdownCard implements CardInstance {
         this.headingsCache = headings
         this.emit('structure')
       }
-      this.emit('dirty')
+      if (dirtyChanged) this.emit('dirty')
       if (changed) this.emit('words')
     }, IDLE_DEBOUNCE_MS)
   }
 
   private onDocChanged(): void {
-    // Cheap path only: never stringify the document here.
-    this.dirtyCached = true
-    this.emit('dirty')
+    stats.keystrokes++
+    // Cheap path only: never stringify the document here. Emit dirty only
+    // on the clean→dirty transition; the exact recompute in idle work
+    // emits the dirty→clean transition (e.g. undo back to the saved state).
+    if (!this.dirtyCached) {
+      this.dirtyCached = true
+      this.emit('dirty')
+    }
     this.scheduleIdleWork()
     this.scheduler.noteChange()
   }

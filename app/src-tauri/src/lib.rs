@@ -1,5 +1,7 @@
 mod import_image;
 mod recovery;
+#[cfg(target_os = "macos")]
+mod snapshot;
 mod workspace;
 
 use serde::{Deserialize, Serialize};
@@ -650,7 +652,9 @@ pub fn run() {
             workspace::watch_workspace,
             workspace::watch_file,
             workspace::unwatch_file,
-            workspace::canonicalize_path
+            workspace::canonicalize_path,
+            #[cfg(target_os = "macos")]
+            snapshot::snapshot_rect
         ])
         .on_menu_event(|app, event| {
             use tauri::Emitter;

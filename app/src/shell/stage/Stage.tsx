@@ -7,6 +7,8 @@ import type { CardManager } from '../cardManager'
 import type { MarkdownCard } from '../../modules/markdown/card'
 import type { StageNode, SplitNode } from './splitTree'
 import { subscribeUi, getUi } from '../uiStore'
+import { stats } from '../../perf/stats'
+import { Shelf } from '../shelf/Shelf'
 
 const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
 
@@ -60,6 +62,8 @@ function CardFrame(props: {
   noticeText: string
   controller: { reload: () => void; keep: () => void } | null
 }) {
+  // oxlint-disable-next-line -- bench-only counter, not reactive state
+  stats.frameRenders++
   const { card, focused, manager } = props
   const contentRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
@@ -70,13 +74,10 @@ function CardFrame(props: {
   useEffect(() => {
     const el = contentRef.current
     if (!el) return
-    const scroll = document.createElement('div')
-    scroll.className = 'wb-editor-scroll'
-    const column = document.createElement('div')
-    column.className = 'wb-editor-column'
-    scroll.appendChild(column)
-    el.appendChild(scroll)
-    card.mount(column)
+    // Adopt the card's persistent host (the manager owns it; it survives
+    // stage<->shelf moves). appendChild moves it atomically.
+    const host = manager.hostFor(card)
+    if (host && host.parentElement !== el) el.appendChild(host)
     const unsub = card.onChange(() => force((n) => n + 1))
     // open animation: scale 0.94 + fade in, 300ms
     const frame = frameRef.current
@@ -91,9 +92,11 @@ function CardFrame(props: {
     }
     return () => {
       unsub()
-      card.unmount()
+      // Do NOT unmount the card or detach the host: the manager moves the
+      // host wholesale (stash, swap, or dispose). Detaching it here would
+      // race with the shelf parking.
     }
-  }, [card])
+  }, [card, manager])
 
   const dirty = card.dirtyCached
   return (
@@ -110,6 +113,18 @@ function CardFrame(props: {
         <span className="wb-card-title">{card.title()}</span>
         {dirty && <span className="wb-card-dirtydot" />}
         <span className="wb-card-titlespace" />
+        {(hover || focused) && (
+          <button
+            className="wb-card-collapse"
+            title="Collapse to shelf"
+            onClick={(e) => {
+              e.stopPropagation()
+              void manager.collapse(card)
+            }}
+          >
+            ⇥
+          </button>
+        )}
         {(hover || focused) && (
           <button
             className="wb-card-close"
@@ -227,6 +242,8 @@ function SplitContainer(props: {
 }
 
 export function Stage(props: { manager: CardManager }) {
+  // oxlint-disable-next-line -- bench-only counter, not reactive state
+  stats.stageRenders++
   useSyncExternalStore(subscribeUi, getUi)
   const { manager } = props
   const rootRef = useRef<HTMLDivElement>(null)
@@ -246,6 +263,8 @@ export function Stage(props: { manager: CardManager }) {
   // animate from their old spot with transforms, 340ms. Gutter drags are
   // continuous user input — no FLIP while dragging.
   useLayoutEffect(() => {
+    const __t0 = performance.now()
+    stats.flipCount++
     const root = rootRef.current
     if (!root || activeDrags > 0) return
     if (reducedMotion()) {
@@ -276,7 +295,10 @@ export function Stage(props: { manager: CardManager }) {
       }
     }
     prevRects.current = next
-  })
+    stats.flipMs += performance.now() - __t0
+    // Structural-only: the split-tree object identity changes exactly when
+    // cards open/close/swap or ratios move — never per keystroke.
+  }, [tree])
 
   return (
     <div className="wb-stage-inner" ref={rootRef}>
@@ -292,6 +314,7 @@ export function Stage(props: { manager: CardManager }) {
       ) : (
         <SplitView manager={manager} node={tree} onRatio={onRatio} />
       )}
+      <Shelf manager={manager} stageRef={rootRef} />
       {getUi().toast && <div className="wb-toast">{getUi().toast}</div>}
     </div>
   )

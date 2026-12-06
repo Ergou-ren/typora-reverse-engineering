@@ -4,12 +4,14 @@
 import { registerCommand } from '../commands/registry'
 import { platform } from '../platform'
 import type { CardManager } from './cardManager'
+import { shelfSwitcherApi } from './shelf/switcherApi'
 import type { MarkdownCard } from '../modules/markdown/card'
 
 export interface ShellCommandHooks {
   manager: () => CardManager
   showError: (msg: string) => void
   openFolder?: () => void
+  runBench?: () => void
   toggleSidebar?: () => void
 }
 
@@ -124,6 +126,47 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
     scope: 'global',
     run: () => {
       hooks.toggleSidebar?.()
+      return true
+    },
+  })
+
+  registerCommand({
+    id: 'card.collapse',
+    title: 'Collapse Card',
+    scope: 'global',
+    run: () => {
+      const m = hooks.manager()
+      if (m.focused) void m.collapse(m.focused)
+      return true
+    },
+  })
+
+  registerCommand({
+    id: 'dev.bench',
+    title: 'Dev: Run Typing Bench',
+    scope: 'global',
+    run: () => {
+      hooks.runBench?.()
+      return true
+    },
+  })
+
+  registerCommand({
+    id: 'shelf.next',
+    title: 'Shelf: Next Card',
+    scope: 'global',
+    run: () => {
+      shelfSwitcherApi.next(false)
+      return true
+    },
+  })
+
+  registerCommand({
+    id: 'shelf.previous',
+    title: 'Shelf: Previous Card',
+    scope: 'global',
+    run: () => {
+      shelfSwitcherApi.next(true)
       return true
     },
   })

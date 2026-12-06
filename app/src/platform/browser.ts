@@ -71,6 +71,9 @@ export const browserPlatform: Platform = {
   watchFile: async () => {},
   unwatchFile: async () => {},
   canonicalizePath: async (p) => p,
+  snapshotRect: async () => {
+    throw new Error('snapshots unsupported in browser')
+  },
   checkDiskChange: async () => 'unchanged' as const,
   onFsChanged: () => () => {},
 }

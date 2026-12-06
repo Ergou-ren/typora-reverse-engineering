@@ -5,6 +5,8 @@ export const coreDefaultBindings: Binding[] = [
   { key: 'Mod-s', command: 'file.save' },
   { key: 'Mod-Shift-s', command: 'file.saveAs' },
   { key: 'Mod-w', command: 'card.close' },
+  { key: 'Ctrl-Tab', command: 'shelf.next' },
+  { key: 'Ctrl-Shift-Tab', command: 'shelf.previous' },
   { key: 'Mod-q', command: 'app.quit' },
   { key: 'Mod-Shift-o', command: 'workspace.openFolder' },
   { key: 'Mod-\\', command: 'view.toggleSidebar' },

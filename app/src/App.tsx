@@ -2,6 +2,7 @@
 // The Stage owns card chrome and layout; cards own their document logic;
 // open/close decisions live in the card manager. Transient messages are
 // toasts at the bottom center of the stage — there is no global status bar.
+import { stats } from './perf/stats'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { markdownCommands } from './modules/markdown/commands'
 import { platform } from './platform'
@@ -113,12 +114,18 @@ export default function App() {
 
     // Title strip / native edited dot follow the cards' events. The native
     // dot is on when ANY card is dirty.
+    let lastNativeTitle: string | null = null
+    let lastNativeDirty: boolean | null = null
     const pushCardState = () => {
       const card = manager.focused
       const anyDirty = manager.anyDirty()
       if (!card) {
         setStatus({ fileName: null, dirty: false, words: 0 })
-        void platform.setDocumentState('Untitled', anyDirty).catch(() => {})
+        if (lastNativeTitle !== 'Untitled' || lastNativeDirty !== anyDirty) {
+          lastNativeTitle = 'Untitled'
+          lastNativeDirty = anyDirty
+          void platform.setDocumentState('Untitled', anyDirty).catch(() => {})
+        }
         return
       }
       setStatus({
@@ -127,14 +134,25 @@ export default function App() {
         words: card.wordCount,
         mode: card.mode,
       })
-      void platform.setDocumentState(card.title(), anyDirty).catch(() => {})
+      if (lastNativeTitle !== card.title() || lastNativeDirty !== anyDirty) {
+        lastNativeTitle = card.title()
+        lastNativeDirty = anyDirty
+        void platform.setDocumentState(card.title(), anyDirty).catch(() => {})
+      }
     }
     unsubscribeManager = manager.onChange(pushCardState)
+    manager.onCardEvent(pushCardState)
     setFocusedCardScope('card:markdown')
 
     registerShellCommands({
       manager: () => manager,
       showError: showErrorTimed,
+      runBench: () => {
+        if (manager.focused) {
+          stats.reset()
+          void runTypingBench(manager.focused)
+        }
+      },
       openFolder: () => void controller.openFolder(),
       toggleSidebar: () => setUi({ sidebarOpen: !getUi().sidebarOpen }),
     })
@@ -215,7 +233,15 @@ export default function App() {
       await manager.recoverOrphans(() => destroyed)
 
       if (dev.bench && manager.focused) {
-        await runTypingBench(manager.focused)
+        stats.reset()
+        const statsTimer = setInterval(() => {
+          setStatus({ bench: stats.line() })
+        }, 700)
+        try {
+          await runTypingBench(manager.focused)
+        } finally {
+          clearInterval(statsTimer)
+        }
       }
     })()
 

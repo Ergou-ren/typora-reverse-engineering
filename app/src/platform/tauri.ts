@@ -112,6 +112,12 @@ export const tauriPlatform: Platform = {
   watchFile: (path) => invoke<void>('watch_file', { path }),
   unwatchFile: (path) => invoke<void>('unwatch_file', { path }),
   canonicalizePath: (path) => invoke<string>('canonicalize_path', { path }),
+  snapshotRect: async (x, y, w, h) => {
+    const r = await invoke<Uint8Array | number[] | ArrayBuffer>('snapshot_rect', { x, y, w, h })
+    if (r instanceof Uint8Array) return r as Uint8Array<ArrayBuffer>
+    if (r instanceof ArrayBuffer) return new Uint8Array(r)
+    return new Uint8Array(r)
+  },
   checkDiskChange: (path) =>
     invoke<'unchanged' | 'changed' | 'deleted'>('check_disk_change', { path }),
   onFsChanged: (cb) => {

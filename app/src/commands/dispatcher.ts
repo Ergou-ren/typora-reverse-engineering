@@ -44,9 +44,28 @@ export interface DispatcherOptions {
   log?: (id: string, source: string) => void
 }
 
+/** Transient hold-state machines (the shelf ⌃Tab switcher) need key
+ * semantics the command table can't express ( Escape-while-active). The
+ * dispatcher stays the only window keydown listener — machines register an
+ * interceptor here instead of adding their own listener. Return true to
+ * consume the event. */
+type KeyInterceptor = (event: KeyboardEvent) => boolean
+const interceptors = new Set<KeyInterceptor>()
+
+export function registerKeyInterceptor(fn: KeyInterceptor): () => void {
+  interceptors.add(fn)
+  return () => interceptors.delete(fn)
+}
+
 export function installDispatcher(opts: DispatcherOptions): () => void {
   const listener = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing) return
+    for (const fn of Array.from(interceptors)) {
+      if (fn(event)) {
+        event.preventDefault()
+        return
+      }
+    }
     const key = eventToKey(event)
     if (!key) return
     if (menuOwnedKeys().has(key)) return // native menu is the sole key path
