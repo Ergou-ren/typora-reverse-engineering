@@ -435,7 +435,7 @@ mod tests {
         let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
         // folders first (case-insensitive), then files; txt/dotfiles/node_modules excluded
         assert_eq!(names, vec!["alpha", "Zeta", "A.markdown", "b.md"]);
-        assert!(rows[0].is_dir && rows[2].is_dir == false);
+        assert!(rows[0].is_dir && !rows[2].is_dir);
     }
 
     #[test]
