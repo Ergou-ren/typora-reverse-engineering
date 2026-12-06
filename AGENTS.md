@@ -32,6 +32,7 @@ cd src-tauri && cargo fmt --check && cargo clippy && cargo test
 ## Agent rules
 
 - Do not make ADR-level decisions; stop and present options to the owner.
+- Tasks are GitHub Issues (template in `.github/ISSUE_TEMPLATE/task.md`); one branch and one pull request per Issue, never push to `main`, never merge your own pull request. See `docs/development-guide.md` §11.
 - Work on roadmap tasks with explicit acceptance criteria; stop when done. Do not spawn open-ended "phases", gates, or evidence-matrix documents.
 - Spikes answer one question within a time box; record the decision in the ADR or roadmap.
 - Never weaken security settings (npm config, CSP, path grants) to make builds or tests pass.
