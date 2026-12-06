@@ -381,6 +381,23 @@ export class MarkdownCard implements CardInstance {
 
   /** Recovery-restore support for the shell's orphan flow: snapshot the
    * restored text under the live session, then retire the orphan. */
+  /** Session-restore recovery merge (ADR 0004 §2.8 + ADR 0003): applies a
+   * recovered orphan's text INTO this already-restored card — the document
+   * becomes the recovered text, the saved version stays the disk text, so
+   * the card is dirty exactly by the unsaved changes. No duplicate card. */
+  applyRecoveredText(orphanId: string, recoveredText: string, diskText: string): void {
+    this.view.dispatch({
+      changes: { from: 0, to: this.view.state.doc.length, insert: recoveredText },
+      annotations: Transaction.addToHistory.of(false),
+    })
+    this.savedDoc = this.view.state.toText(diskText)
+    this.scheduleIdleWork()
+    this.dirtyCached = true
+    this.emit('dirty')
+    this.emit('words')
+    this.adoptRecoveredOrphan(orphanId, recoveredText, this.filePath)
+  }
+
   adoptRecoveredOrphan(orphanId: string, text: string, path: string | null): void {
     this.recEnqueue(async () => {
       const id = this.recSessionId

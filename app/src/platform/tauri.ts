@@ -126,7 +126,23 @@ export const tauriPlatform: Platform = {
   listWorkspaceFiles: (root, extensions) =>
     invoke<WorkspaceFileEntry[]>('list_workspace_files', { root, extensions }),
   searchWorkspace: (requestId, root, query, opts, excludePaths) =>
-    invoke<void>('search_workspace', { requestId, root, query, options: opts, excludePaths, extensions: ['md', 'markdown', 'mdown', 'mkd'] }),
+    invoke<void>('search_workspace', {
+      requestId,
+      root,
+      query,
+      options: opts,
+      excludePaths,
+      extensions: ['md', 'markdown', 'mdown', 'mkd'],
+    }),
+  sessionSave: (json) => invoke<void>('session_save', { json }),
+  sessionLoad: () => invoke<string | null>('session_load'),
+  restoreWindowGeometry: async (x, y, w, h) => {
+    await invoke('clamp_window_geometry', { x, y, w, h })
+  },
+  windowGeometry: async () => {
+    const [x, y, w, h] = await invoke<[number, number, number, number]>('window_geometry')
+    return { x, y, w, h }
+  },
   onSearchResult: (cb) => {
     let unlisten: (() => void) | null = null
     void listen<SearchResultEvent>('search-result', (event) => cb(event.payload)).then((u) => {

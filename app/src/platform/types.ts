@@ -115,6 +115,14 @@ export interface Platform {
     opts: { caseSensitive: boolean; regex: boolean; wholeWord: boolean },
     excludePaths: string[],
   ): Promise<void>
+  /** Persists the session JSON (Rust drops ungranted paths). */
+  sessionSave(json: string): Promise<void>
+  /** Loads the session JSON; null when missing/corrupt/old-version. */
+  sessionLoad(): Promise<string | null>
+  /** Clamps window geometry to current monitors and applies it. */
+  restoreWindowGeometry(x: number, y: number, w: number, h: number): Promise<void>
+  /** Native window frame in logical points (webview screenX/Y is unreliable). */
+  windowGeometry(): Promise<{ x: number; y: number; w: number; h: number }>
   onSearchResult(cb: (payload: SearchResultEvent) => void): () => void
   onSearchDone(cb: (payload: SearchDoneEvent) => void): () => void
 }

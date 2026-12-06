@@ -33,6 +33,10 @@ function detectOS(): PlatformOS {
 const noopUnsub = (): (() => void) => () => {}
 export const browserPlatform: Platform = {
   listWorkspaceFiles: async () => [],
+  sessionSave: async () => {},
+  sessionLoad: async () => null,
+  restoreWindowGeometry: async () => {},
+  windowGeometry: async () => ({ x: 0, y: 0, w: 1280, h: 800 }),
   searchWorkspace: async () => {},
   onSearchResult: noopUnsub,
   onSearchDone: noopUnsub,

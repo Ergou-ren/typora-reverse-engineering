@@ -1,0 +1,135 @@
+// Session model (ADR 0004 §2.8): internal versioned JSON capturing the
+// stage split tree, shelf order, focus, per-card file/mode/scroll/selection,
+// sidebar state and window geometry. Pure — unit-tested without the shell.
+import type { StageNode } from '../stage/splitTree'
+
+export interface SessionCardState {
+  path: string
+  mode: 'hybrid' | 'source'
+  /** 1-based line at the top of the viewport when saved. */
+  scrollTopLine: number
+  /** Document offset of the selection head when saved. */
+  selectionHead: number
+}
+
+export interface SessionWindow {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface Session {
+  version: 1
+  workspaceRoot: string | null
+  sidebar: {
+    open: boolean
+    panel: 'home' | 'search'
+    homeTab: 'files' | 'outline'
+  }
+  stage: StageNode | null
+  shelf: string[]
+  focused: string | null
+  cards: Record<string, SessionCardState>
+  window?: SessionWindow
+}
+
+/** Validates parsed JSON against the session shape; null when unusable. */
+export function parseSession(text: string): Session | null {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (!raw || typeof raw !== 'object') return null
+  const s = raw as Record<string, unknown>
+  if (s.version !== 1) return null
+  if (typeof s.cards !== 'object' || s.cards === null) return null
+  const cards: Record<string, SessionCardState> = {}
+  for (const [ref, c] of Object.entries(s.cards as Record<string, unknown>)) {
+    const card = c as Record<string, unknown>
+    if (typeof card.path !== 'string') continue
+    cards[ref] = {
+      path: card.path,
+      mode: card.mode === 'source' ? 'source' : 'hybrid',
+      scrollTopLine: typeof card.scrollTopLine === 'number' ? card.scrollTopLine : 1,
+      selectionHead: typeof card.selectionHead === 'number' ? card.selectionHead : 0,
+    }
+  }
+  const sidebar = (s.sidebar ?? {}) as Record<string, unknown>
+  return {
+    version: 1,
+    workspaceRoot: typeof s.workspaceRoot === 'string' ? s.workspaceRoot : null,
+    sidebar: {
+      open: sidebar.open !== false,
+      panel: sidebar.panel === 'search' ? 'search' : 'home',
+      homeTab: sidebar.homeTab === 'outline' ? 'outline' : 'files',
+    },
+    stage: validateNode(s.stage) ?? null,
+    shelf: Array.isArray(s.shelf)
+      ? (s.shelf as unknown[]).filter((x): x is string => typeof x === 'string')
+      : [],
+    focused: typeof s.focused === 'string' ? s.focused : null,
+    cards,
+    window: validateWindow(s.window),
+  }
+}
+
+function validateNode(node: unknown): StageNode | null {
+  if (!node || typeof node !== 'object') return null
+  const n = node as Record<string, unknown>
+  if (n.type === 'leaf' && typeof n.cardId === 'string') {
+    return { type: 'leaf', cardId: n.cardId }
+  }
+  if (n.type === 'split' && typeof n.id === 'string' && (n.dir === 'row' || n.dir === 'column')) {
+    const a = validateNode(n.a)
+    const b = validateNode(n.b)
+    if (!a || !b) return null
+    return {
+      type: 'split',
+      id: n.id,
+      dir: n.dir,
+      ratio: typeof n.ratio === 'number' ? Math.min(0.8, Math.max(0.2, n.ratio)) : 0.5,
+      a,
+      b,
+    }
+  }
+  return null
+}
+
+function validateWindow(w: unknown): SessionWindow | undefined {
+  if (!w || typeof w !== 'object') return undefined
+  const r = w as Record<string, unknown>
+  if (['x', 'y', 'w', 'h'].every((k) => typeof r[k] === 'number')) {
+    return { x: r.x as number, y: r.y as number, w: r.w as number, h: r.h as number }
+  }
+  return undefined
+}
+
+/** Every card ref the tree references, in display order. */
+export function treeRefs(node: StageNode | null): string[] {
+  if (!node) return []
+  if (node.type === 'leaf') return [node.cardId]
+  return [...treeRefs(node.a), ...treeRefs(node.b)]
+}
+
+/**
+ * Rebuilds a tree with refs mapped through `map(ref) → newId | null`.
+ * Leaves whose ref maps to null are dropped; a split with one dropped child
+ * collapses to the other child (sibling takes the parent's space).
+ */
+export function remapTree(
+  node: StageNode | null,
+  map: (ref: string) => string | null,
+): StageNode | null {
+  if (!node) return null
+  if (node.type === 'leaf') {
+    const id = map(node.cardId)
+    return id ? { type: 'leaf', cardId: id } : null
+  }
+  const a = remapTree(node.a, map)
+  const b = remapTree(node.b, map)
+  if (a && b) return { ...node, a, b }
+  return a ?? b
+}

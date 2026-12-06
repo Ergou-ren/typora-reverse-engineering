@@ -1,6 +1,7 @@
 mod import_image;
 mod recovery;
 mod search;
+mod session;
 #[cfg(target_os = "macos")]
 mod snapshot;
 mod workspace;
@@ -44,6 +45,11 @@ impl Grants {
     pub(crate) fn grant(&self, path: &Path) {
         let canon = canonicalize_lossy(path);
         self.paths.lock().unwrap().insert(canon);
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn is_granted_pub(&self, path: &Path) -> bool {
+        self.is_granted(path)
     }
 
     /// Exact grant or inside a granted directory. canonicalize_strict
@@ -665,6 +671,10 @@ pub fn run() {
             workspace::canonicalize_path,
             search::list_workspace_files,
             search::search_workspace,
+            session::session_save,
+            session::session_load,
+            session::clamp_window_geometry,
+            session::window_geometry,
             #[cfg(target_os = "macos")]
             snapshot::snapshot_rect
         ])

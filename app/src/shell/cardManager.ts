@@ -28,6 +28,8 @@ export interface CardManagerDeps {
   showStatus: (msg: string) => void
   initialMode?: 'hybrid' | 'source'
   onOpened?: (path: string, bytes: number, ms: number) => void
+  /** Called synchronously before finishLeave so session state can flush. */
+  beforeFinishLeave?: () => void
   /** Measure a card's on-stage size for the split-direction rule; tests
    * inject a fake. Default reads the card DOM. */
   measureCard?: (card: MarkdownCard) => { width: number; height: number } | null
@@ -188,12 +190,13 @@ export class CardManager {
     path: string | null
     text?: string
     savedText?: string
+    initialMode?: 'hybrid' | 'source'
   }): MarkdownCard {
     const card = new MarkdownCard(this.ctx(), {
       path: input.path,
       text: input.text,
       savedText: input.savedText,
-      initialMode: this.initialMode ?? this.deps.initialMode,
+      initialMode: input.initialMode ?? this.initialMode ?? this.deps.initialMode,
     })
     this.cards.push(card)
     this.ids.set(card, `card-${++cardCounter}`)
@@ -549,12 +552,99 @@ export class CardManager {
       for (const card of this.cards) {
         await card.recEndSessionForLeave()
       }
+      try {
+        this.deps.beforeFinishLeave?.()
+      } catch {
+        /* session flush must never block leaving */
+      }
       await this.deps.platform.finishLeave(kind)
     } catch (e) {
       this.deps.showError(`Close: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       this.leaveInProgress = false
     }
+  }
+
+  /**
+   * Restores a session (ADR 0004 §2.8): loads the focused card first and
+   * publishes the layout immediately (missing cards fill in as their reads
+   * complete in the background), then focuses it. Files that no longer
+   * exist are dropped — their tree leaves collapse per the sibling rule.
+   * Returns the number of files that could not be restored (toast «N 个
+   * 文件无法恢复»). Shelf cards get no snapshot — the icon/title fallback
+   * tile shows until their next collapse.
+   */
+  async restoreSession(session: import('./session/model').Session): Promise<number> {
+    const { remapTree, treeRefs } = await import('./session/model')
+    const refs = [...new Set([...treeRefs(session.stage), ...session.shelf])].filter(
+      (r) => session.cards[r],
+    )
+    if (session.focused && refs.includes(session.focused)) {
+      refs.splice(refs.indexOf(session.focused), 1)
+      refs.unshift(session.focused)
+    }
+    const idMap = new Map<string, string>()
+    let missing = 0
+    const loadOne = async (ref: string): Promise<void> => {
+      const state = session.cards[ref]
+      let text: string
+      try {
+        text = await this.deps.platform.readTextFile(state.path)
+      } catch {
+        missing++
+        return
+      }
+      const card = this.createCard({ path: state.path, text, initialMode: state.mode })
+      idMap.set(ref, this.cardId(card))
+      const doc = card.view.state.doc
+      const head = Math.min(Math.max(0, state.selectionHead), doc.length)
+      card.view.dispatch({ selection: { anchor: head } })
+      // Scroll restoration must wait until the host is attached and laid
+      // out: scrolling a detached host is a no-op, and the adoption move
+      // itself resets scroll positions. Poll briefly, then let CM scroll.
+      const line = doc.line(Math.min(Math.max(1, state.scrollTopLine), doc.lines))
+      if (state.scrollTopLine > 1) {
+        let attempts = 0
+        const applyWhenAttached = async (): Promise<void> => {
+          attempts++
+          const host = this.hosts.get(card)
+          if (host && host.isConnected && host.clientHeight > 0) {
+            const { EditorView } = await import('@codemirror/view')
+            card.view.dispatch({
+              effects: EditorView.scrollIntoView(line.from, { y: 'start' }),
+            })
+            return
+          }
+          if (attempts < 30) setTimeout(() => void applyWhenAttached(), 100)
+        }
+        setTimeout(() => void applyWhenAttached(), 60)
+      }
+    }
+    // Focused card first — awaited so the first paint has real content.
+    if (refs.length) await loadOne(refs[0])
+    const remappedTree = remapTree(session.stage, (ref) => idMap.get(ref) ?? null)
+    this.tree = remappedTree
+    this.shelf = []
+    const focusedNewId = session.focused ? idMap.get(session.focused) : undefined
+    const firstCard = this.cards[0] ?? null
+    this.focused = focusedNewId
+      ? (this.cards.find((c) => this.cardId(c) === focusedNewId) ?? firstCard)
+      : firstCard
+    this.notify()
+    this.focused?.focus()
+    // The rest load in the background; the tree already references their
+    // final ids only when present — recompute as each completes.
+    void (async () => {
+      for (const ref of refs.slice(1)) {
+        await loadOne(ref)
+        this.tree = remapTree(session.stage, (r) => idMap.get(r) ?? null)
+        this.shelf = session.shelf
+          .map((r) => idMap.get(r))
+          .filter((x): x is string => typeof x === 'string')
+        this.notify()
+      }
+    })()
+    return missing
   }
 
   /** Startup recovery-orphan flow: one prompt per orphan; recovering one
@@ -581,6 +671,18 @@ export class CardManager {
             } catch {
               diskText = ''
             }
+          }
+          // Session-restore merge (§2.8): an orphan whose path matches a
+          // restored card applies INTO that card instead of a duplicate.
+          const existing = snap.path
+            ? this.cards.find(
+                (c) => c.filePath && normalizePath(c.filePath) === normalizePath(snap.path!),
+              )
+            : undefined
+          if (existing) {
+            existing.applyRecoveredText(orphan.id, snap.text, diskText)
+            this.notify()
+            continue
           }
           const card = this.createCard({ path: snap.path, text: snap.text, savedText: diskText })
           this.placeNewCard(card)

@@ -4,7 +4,7 @@
 //! filesystem command.
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use grep_regex::RegexMatcherBuilder;
 use grep_searcher::sinks::UTF8;

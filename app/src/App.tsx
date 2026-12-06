@@ -34,6 +34,8 @@ import { Stage } from './shell/stage/Stage'
 import { getUi, setUi, showToast } from './shell/uiStore'
 import { listSupportedExtensions } from './shell/modules'
 import { Palette } from './shell/palette/Palette'
+import { parseSession } from './shell/session/model'
+import { startSessionSaver } from './shell/session/save'
 import { currentTable, formatKey } from './commands'
 import type { MarkdownCard } from './modules/markdown/card'
 
@@ -47,6 +49,7 @@ registerShellModule({
 // Markdown module commands/bindings: the toggle reads the focused card at
 // invocation time, so registration can happen once at module load.
 let managerRef: CardManager | null = null
+let saverRef: ReturnType<typeof startSessionSaver> | null = null
 function focusedCard(): MarkdownCard | null {
   return managerRef?.focused ?? null
 }
@@ -101,6 +104,7 @@ export default function App() {
         logPerf('open', `${bytes}B`, `${ms}ms`)
         setStatus({ openMs: ms, openBytes: bytes })
       },
+      beforeFinishLeave: () => saverRef?.flush(),
     })
     managerRef = manager
 
@@ -188,11 +192,50 @@ export default function App() {
       setDebugPerf(dev.debugCommands || dev.bench)
       if (dev.mode) manager.initialMode = dev.mode
 
-      const card = dev.openPath
-        ? await manager.open(dev.openPath, { mode: 'split' })
-        : await manager.openUntitled(SAMPLE_DOC)
-      if (!card) return
+      // Session restore (ADR 0004 §2.8): skipped entirely when dev
+      // overrides are set. The focused card loads before first paint; the
+      // rest stream in behind it.
+      let restoredCard: import('./modules/markdown/card').MarkdownCard | null = null
+      const devOverride = Boolean(dev.openPath || dev.workspace)
+      if (!devOverride) {
+        try {
+          const text = await platform.sessionLoad()
+          const session = text ? parseSession(text) : null
+          if (session && (session.stage || session.shelf.length > 0)) {
+            if (session.window) {
+              void platform.restoreWindowGeometry(
+                session.window.x,
+                session.window.y,
+                session.window.w,
+                session.window.h,
+              )
+            }
+            setUi({
+              sidebarOpen: session.sidebar.open,
+              sidebarPanel: session.sidebar.panel,
+              homeTab: session.sidebar.homeTab,
+            })
+            if (session.workspaceRoot) void controller.setRoot(session.workspaceRoot)
+            const missing = await manager.restoreSession(session)
+            if (missing > 0) showToast(`${missing} 个文件无法恢复`)
+            restoredCard = manager.focused
+          }
+        } catch (e) {
+          console.warn('[session] restore', e)
+        }
+      }
+      let card = restoredCard
+      if (!card) {
+        card = dev.openPath
+          ? await manager.open(dev.openPath, { mode: 'split' })
+          : await manager.openUntitled(SAMPLE_DOC)
+        if (!card) return
+      }
       if (dev.workspace) void controller.setRoot(dev.workspace)
+
+      // Start the debounced session saver only after restore — saving
+      // during restore would write a half-populated layout.
+      saverRef = startSessionSaver(manager, platform)
 
       pushCardState()
 
@@ -274,6 +317,8 @@ export default function App() {
       unsubscribeTable?.()
       uninstallDispatcher?.()
       unsubscribeManager?.()
+      saverRef?.dispose()
+      saverRef = null
       controller.dispose()
       for (const c of manager.cards) c.dispose()
       managerRef = null
