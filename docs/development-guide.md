@@ -163,7 +163,7 @@ src/perf/            性能测量工具
 - **分支**：`main` 始终可以构建。新功能在 `feat/<简述>` 分支上开发，修复在 `fix/<简述>` 分支上，通过合并请求合入。
 - **提交信息**：英文祈使句，首字母大写，结尾不加句号，比如 `Add keymap registry`，和现有历史保持一致。正文说明"为什么"，涉及行为改动时注明规格条目，涉及高频路径时附上性能数字。
 - **一个提交只做一件事。** 不要把格式调整和功能改动混在一起。
-- **不要提交**：`node_modules/`、`dist/`、`src-tauri/target/`、`fixtures-perf/*.md`、`.verify/`。这些都已经写进 `.gitignore`。
+- **不要提交**：`node_modules/`、`dist/`、`src-tauri/target/`、`fixtures-perf/`、`.verify/`。这些都已经写进 `.gitignore`。
 
 ### 合并请求的检查清单
 
