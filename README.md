@@ -10,7 +10,14 @@ The product is a writing-first workbench for technical writers, built with **Tau
 
 Contributors: read the [development guide](docs/development-guide.md) and the [roadmap](docs/roadmap.md) before starting work.
 
-- `app/` — the new application (v0.1 in progress).
+- `app/` — the new application (v0.3: workspace, multi-card stage, shelf, search, preferences).
+
+  User-level files in the app config dir: `keybindings.json` is a
+  hand-edited contract ([ADR 0002](docs/adr/0002-commands-and-keybindings.md)); **`settings.json`
+  is not** — it is an internal versioned format written only by the app
+  (validation drops unknown keys and invalid values silently), and the
+  preferences window is its supported editor. Same for `session.json` in
+  the app data dir (ADR 0004 §2.8).
 - `prototype/` — frozen Electron/Milkdown behavior reference.
 - `core/`, `platform/macos-spike/` — archived native-route experiments.
 - Behavior specifications (R03–R10), `spec/`, `fixtures/`, and `evidence/` remain the acceptance reference for the new editor.
