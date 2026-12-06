@@ -2,6 +2,7 @@
 // The Stage owns card chrome and layout; cards own their document logic;
 // open/close decisions live in the card manager. Transient messages are
 // toasts at the bottom center of the stage — there is no global status bar.
+import { t, tn, overrideLocale, onLocaleChange } from './i18n'
 import { stats } from './perf/stats'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { markdownCommands } from './modules/markdown/commands'
@@ -66,6 +67,7 @@ export default function App() {
   } | null>(null)
   const [debugPerf, setDebugPerf] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [, localeRerender] = useState(0)
   const paletteFocusReturn = useRef<HTMLElement | null>(null)
   const status = useSyncExternalStore(subscribeStatus, getStatus)
   useSyncExternalStore(
@@ -82,6 +84,7 @@ export default function App() {
     let unsubscribeClose: (() => void) | null = null
     let unsubscribeBlur: (() => void) | null = null
     let unsubscribeManager: (() => void) | null = null
+    let unsubscribeLocale: (() => void) | null = null
 
     const showErrorTimed = (msg: string) => showToast(msg, 5000)
     const onWindowError = (e: ErrorEvent) => {
@@ -130,10 +133,10 @@ export default function App() {
       const anyDirty = manager.anyDirty()
       if (!card) {
         setStatus({ fileName: null, dirty: false, words: 0 })
-        if (lastNativeTitle !== 'Untitled' || lastNativeDirty !== anyDirty) {
-          lastNativeTitle = 'Untitled'
+        if (lastNativeTitle !== t('card.untitled') || lastNativeDirty !== anyDirty) {
+          lastNativeTitle = t('card.untitled')
           lastNativeDirty = anyDirty
-          void platform.setDocumentState('Untitled', anyDirty).catch(() => {})
+          void platform.setDocumentState(t('card.untitled'), anyDirty).catch(() => {})
         }
         return
       }
@@ -188,6 +191,7 @@ export default function App() {
     void (async () => {
       const dev = await platform.devConfig()
       if (destroyed) return
+      if (dev.lang) overrideLocale(dev.lang)
       setDebugCommands(dev.debugCommands)
       setDebugPerf(dev.debugCommands || dev.bench)
       if (dev.mode) manager.initialMode = dev.mode
@@ -217,7 +221,7 @@ export default function App() {
             })
             if (session.workspaceRoot) void controller.setRoot(session.workspaceRoot)
             const missing = await manager.restoreSession(session)
-            if (missing > 0) showToast(`${missing} 个文件无法恢复`)
+            if (missing > 0) showToast(tn('unit.filesNotRestored', missing))
             restoredCard = manager.focused
           }
         } catch (e) {
@@ -245,6 +249,10 @@ export default function App() {
       }
       unsubscribeTable = subscribeTable(() => {
         if (menuReady) installMenu()
+      })
+      unsubscribeLocale = onLocaleChange(() => {
+        if (menuReady) installMenu()
+        localeRerender((n) => n + 1)
       })
       installMenu()
       menuReady = true
@@ -317,6 +325,7 @@ export default function App() {
       unsubscribeTable?.()
       uninstallDispatcher?.()
       unsubscribeManager?.()
+      unsubscribeLocale?.()
       saverRef?.dispose()
       saverRef = null
       controller.dispose()
@@ -332,9 +341,11 @@ export default function App() {
       <div className="wb-titlestrip" data-tauri-drag-region>
         <span className="wb-titlestrip-leftspace" />
         <span className="wb-titlestrip-name">
-          {focused?.title() ?? 'Untitled'}
+          {focused?.title() ?? t('card.untitled')}
           {focusedPath && <span className="wb-titlestrip-path"> — {focusedPath}</span>}
-          {focused?.dirtyCached && <span className="wb-titlestrip-edited"> — Edited</span>}
+          {focused?.dirtyCached && (
+            <span className="wb-titlestrip-edited"> — {t('card.edited')}</span>
+          )}
         </span>
       </div>
       <div className="wb-body">

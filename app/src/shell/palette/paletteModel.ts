@@ -3,6 +3,7 @@
 // tested directly; Palette.tsx is a thin renderer.
 import { fuzzyFilter } from './fuzzy'
 import type { Command } from '../../commands/types'
+import { commandTitle } from '../../commands/registry'
 
 export type PaletteGroup = 'shelf' | 'files' | 'create' | 'panels' | 'view' | 'commands'
 
@@ -40,12 +41,12 @@ export const GROUP_ORDER: PaletteGroup[] = [
 ]
 
 export const GROUP_TITLES: Record<PaletteGroup, string> = {
-  shelf: '调度区',
-  files: '文件',
-  create: '新建',
-  panels: '面板',
-  view: '视图',
-  commands: '命令',
+  shelf: 'Shelf',
+  files: 'Files',
+  create: 'Create',
+  panels: 'Panels',
+  view: 'View',
+  commands: 'Commands',
 }
 
 /** Filters items by query and orders them: group order first, score within. */
@@ -97,7 +98,7 @@ export function commandItems(
     .map((c) => ({
       id: `cmd:${c.id}`,
       group: 'commands' as const,
-      title: c.title,
+      title: commandTitle(c),
       detail: shortcutFor(c.id) ?? undefined,
       keywords: c.keywords ?? [],
       action: { kind: 'command' as const, commandId: c.id },

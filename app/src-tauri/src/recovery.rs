@@ -408,28 +408,24 @@ pub fn recovery_read(
 #[tauri::command]
 pub async fn confirm_recovery(
     window: tauri::Window,
-    title: String,
-    saved_at_text: String,
-    disk_changed: bool,
+    message: String,
+    recover_label: String,
+    discard_label: String,
+    later_label: String,
 ) -> Result<String, String> {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
-    let mut message = format!(
-        "\u{201c}{title}\u{201d} has unsaved changes from {saved_at_text} that were not saved when Workbench last quit."
-    );
-    if disk_changed {
-        message.push_str(
-            "\n\nThe file was changed on disk since then. Saving the recovered version will overwrite those changes.",
-        );
-    }
+    let recover_cmp = recover_label.clone();
+    let discard_cmp = discard_label.clone();
+    let later_cmp = later_label.clone();
     let (tx, rx) = std::sync::mpsc::channel();
     window
         .dialog()
         .message(message)
         .parent(&window)
         .buttons(MessageDialogButtons::YesNoCancelCustom(
-            "Recover".to_string(),
-            "Discard".to_string(),
-            "Later".to_string(),
+            recover_label,
+            discard_label,
+            later_label,
         ))
         .show_with_result(move |result| {
             let _ = tx.send(result);
@@ -439,9 +435,9 @@ pub async fn confirm_recovery(
         .map_err(|e| format!("dialog task: {e}"))?
         .map_err(|_| "dialog closed unexpectedly".to_string())?;
     Ok(match result {
-        MessageDialogResult::Custom(s) if s == "Recover" => "recover".to_string(),
-        MessageDialogResult::Custom(s) if s == "Discard" => "discard".to_string(),
-        MessageDialogResult::Custom(s) if s == "Later" => "later".to_string(),
+        MessageDialogResult::Custom(s) if s == recover_cmp => "recover".to_string(),
+        MessageDialogResult::Custom(s) if s == discard_cmp => "discard".to_string(),
+        MessageDialogResult::Custom(s) if s == later_cmp => "later".to_string(),
         // Cancel-like outcomes (escape/close) mean: ask again next time.
         _ => "later".to_string(),
     })

@@ -1,6 +1,7 @@
 // Workspace search panel (§6.3): input + case/regex/word toggles, debounced
 // on-demand scanning. Open documents are searched over their in-memory text
 // and excluded from the Rust disk scan; results merge into one grouped list.
+import { t, tn } from '../../i18n'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { platform } from '../../platform'
 import { flashAt } from '../../modules/markdown/searchFlash'
@@ -128,11 +129,11 @@ export function SearchPanel(props: { manager: CardManager }) {
     })()
   }
 
-  const toggle = (key: keyof SearchOptions, label: string, active: boolean) => (
+  const toggle = (key: keyof SearchOptions, label: string, active: boolean, tip: string) => (
     <button
       key={key}
       className={`wb-searchtoggle ${active ? 'active' : ''}`}
-      title={label}
+      title={tip}
       onClick={() => setOpts((o) => ({ ...o, [key]: !o[key] }))}
     >
       {label}
@@ -145,21 +146,24 @@ export function SearchPanel(props: { manager: CardManager }) {
         <input
           ref={inputRef}
           className="wb-searchinput"
-          placeholder="在工作区中搜索…"
+          placeholder={t('search.placeholder')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
         <div className="wb-searchtoggles">
-          {toggle('caseSensitive', 'Aa', opts.caseSensitive)}
-          {toggle('regex', '.*', opts.regex)}
-          {toggle('wholeWord', '⌈w⌉', opts.wholeWord)}
+          {toggle('caseSensitive', 'Aa', opts.caseSensitive, t('search.matchCase'))}
+          {toggle('regex', '.*', opts.regex, t('search.regex'))}
+          {toggle('wholeWord', '⌈w⌉', opts.wholeWord, t('search.wholeWord'))}
         </div>
       </div>
-      {!root && <div className="wb-searchempty">打开一个文件夹以搜索工作区</div>}
+      {!root && <div className="wb-searchempty">{t('search.openFolderFirst')}</div>}
       {root && query.trim() && (
         <div className="wb-searchsummary">
-          {totals.files} 个文件 · {totals.matches} 处匹配
-          {done?.truncated && '（结果过多，已截断）'}
+          {t('search.summary', {
+            files: tn('unit.files', totals.files),
+            matches: tn('unit.matches', totals.matches),
+          })}
+          {done?.truncated && t('search.truncated')}
           {done?.error && <span className="wb-searcherror"> · {done.error}</span>}
         </div>
       )}
@@ -195,7 +199,9 @@ export function SearchPanel(props: { manager: CardManager }) {
               )
             })}
             {r.totalInFile > r.matches.length && (
-              <div className="wb-searchmore">还有 {r.totalInFile - r.matches.length} 处…</div>
+              <div className="wb-searchmore">
+                {tn('unit.moreMatches', r.totalInFile - r.matches.length)}
+              </div>
             )}
           </div>
         ))}

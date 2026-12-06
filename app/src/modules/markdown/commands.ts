@@ -25,10 +25,12 @@ function cmCommand(
   id: string,
   title: string,
   fn: (target: { state: never; dispatch: never }) => boolean,
+  titleKey?: import('../../i18n').Key,
 ): Command {
   return {
     id,
     title,
+    titleKey,
     scope: SCOPE,
     run(ctx) {
       if (!ctx.editor) return false
@@ -45,19 +47,21 @@ export function markdownCommands(opts: { getMode: () => EditorMode; onToggleMode
     {
       id: 'editor.toggleSourceMode',
       title: 'Toggle Source Mode',
+      titleKey: 'cmd.editor.toggleSourceMode' as const,
       scope: SCOPE,
       run: () => {
         opts.onToggleMode()
         return true
       },
     },
-    cmCommand('editor.undo', 'Undo', undo as never),
-    cmCommand('editor.redo', 'Redo', redo as never),
+    cmCommand('editor.undo', 'Undo', undo as never, 'cmd.editor.undo'),
+    cmCommand('editor.redo', 'Redo', redo as never, 'cmd.editor.redo'),
     cmCommand('editor.indentMore', 'Indent More', indentMore as never),
     cmCommand('editor.indentLess', 'Indent Less', indentLess as never),
     {
       id: 'editor.moveLineUp',
       title: 'Move Line Up',
+      titleKey: 'cmd.editor.moveLineUp' as const,
       scope: SCOPE,
       widgetSafe: true,
       run(ctx) {
@@ -70,6 +74,7 @@ export function markdownCommands(opts: { getMode: () => EditorMode; onToggleMode
     {
       id: 'editor.moveLineDown',
       title: 'Move Line Down',
+      titleKey: 'cmd.editor.moveLineDown' as const,
       scope: SCOPE,
       widgetSafe: true,
       run(ctx) {
@@ -84,6 +89,7 @@ export function markdownCommands(opts: { getMode: () => EditorMode; onToggleMode
     {
       id: 'editor.insertBlankLine',
       title: 'Insert Blank Line',
+      titleKey: 'cmd.editor.insertBlankLine' as const,
       scope: SCOPE,
       widgetSafe: true,
       run(ctx) {

@@ -5,13 +5,15 @@ export interface DevConfig {
   debugCommands: boolean
   /** Dev-only workspace folder (`WORKBENCH_WORKSPACE`). */
   workspace: string | null
+  /** Dev-only locale override (`WORKBENCH_LANG`). */
+  lang: string | null
 }
 
 export type PlatformOS = 'mac' | 'windows' | 'linux'
 
 export type MenuItemSpec =
   | { kind: 'command'; id: string; title: string; accelerator: string | null }
-  | { kind: 'predefined'; name: string }
+  | { kind: 'predefined'; name: string; title?: string }
   | { kind: 'separator' }
 
 export interface MenuSpec {
@@ -24,15 +26,16 @@ export interface Platform {
   readTextFile(path: string): Promise<string>
   writeTextFile(path: string, text: string): Promise<void>
   /** Opens a native file picker; returns the chosen path or null. */
-  openMarkdownDialog(): Promise<string | null>
+  openMarkdownDialog(title?: string): Promise<string | null>
   /** Opens a native save picker; returns the chosen path or null. */
-  saveMarkdownDialog(suggestedName: string): Promise<string | null>
+  saveMarkdownDialog(suggestedName: string, title?: string): Promise<string | null>
   /** Opens a native save picker for exports; docPath sets the default
    * directory to the document's folder when given. */
   saveExportDialog(
     suggestedName: string,
     extension: string,
     docPath: string | null,
+    title?: string,
   ): Promise<string | null>
   /** Milliseconds elapsed since the process started (Tauri) or module load (browser). */
   startupElapsedMs(): Promise<number>
@@ -51,7 +54,12 @@ export interface Platform {
   /** Sets the native window title and document-edited indicator. */
   setDocumentState(title: string, edited: boolean): Promise<void>
   /** Shows the unsaved-changes dialog; resolves to the user's choice. */
-  confirmUnsaved(fileName: string): Promise<'save' | 'discard' | 'cancel'>
+  confirmUnsaved(labels: {
+    message: string
+    save: string
+    dontSave: string
+    cancel: string
+  }): Promise<'save' | 'discard' | 'cancel'>
   /** After user confirmation: actually close the window or quit the app. */
   finishLeave(kind: 'close' | 'quit'): Promise<void>
   /** Subscribes to close/quit interception events. */
@@ -77,15 +85,16 @@ export interface Platform {
   /** Reads a snapshot; grants the original path so it can be saved. */
   readRecovery(id: string): Promise<{ text: string; path: string | null }>
   /** Shows the orphaned-snapshot dialog; resolves to the user's choice. */
-  confirmRecovery(
-    title: string,
-    savedAtText: string,
-    diskChanged: boolean,
-  ): Promise<'recover' | 'discard' | 'later'>
+  confirmRecovery(args: {
+    message: string
+    recover: string
+    discard: string
+    later: string
+  }): Promise<'recover' | 'discard' | 'later'>
   /** Subscribes to the window losing focus (recovery blur flush). */
   onWindowBlur(cb: () => void): () => void
   /** Opens a native folder picker; grants the directory. */
-  openFolderDialog(): Promise<string | null>
+  openFolderDialog(title?: string): Promise<string | null>
   /** Lists a granted directory: folders first, then case-insensitive name;
    * dotfiles and node_modules skipped, files filtered to `extensions`. */
   listDir(path: string, extensions: string[]): Promise<FsDirEntry[]>

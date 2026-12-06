@@ -1,5 +1,6 @@
 // Workspace controller: file tree + workspace watch + per-card file watches
 // (every open card, refcounted Rust-side) + the external-change flow.
+import { t } from '../i18n'
 import { loadWorkspaceFiles, scheduleWorkspaceFilesRefresh } from './workspaceFiles'
 import type { Platform } from '../platform/types'
 import type { CardManager } from './cardManager'
@@ -40,7 +41,7 @@ export class WorkspaceController {
   async openFolder(): Promise<void> {
     let dir: string | null = null
     try {
-      dir = await this.deps.platform.openFolderDialog()
+      dir = await this.deps.platform.openFolderDialog(t('dialog.openFolder'))
     } catch (e) {
       console.warn('[workspace] open folder', e)
       return
@@ -151,7 +152,7 @@ export class WorkspaceController {
       const pos = card.view.state.doc.line(line).from
       card.view.dispatch({ selection: { anchor: pos } })
       card.locate({ line })
-      showToast('Reloaded from disk')
+      showToast(t('toast.reloadedFromDisk'))
       if (getUi().notice?.cardId === id) setUi({ notice: null })
     } catch (e) {
       console.warn('[workspace] reload', e)

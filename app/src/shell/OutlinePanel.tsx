@@ -1,6 +1,7 @@
 // Outline tab: H1–H3 of the focused markdown card, indented by level,
 // following the scroll position, clicking scrolls smoothly and moves the
 // caret. Source mode / non-document ⇒ the spec's empty message.
+import { t } from '../i18n'
 import { useEffect, useState, useSyncExternalStore as useSES } from 'react'
 import type { CardManager } from './cardManager'
 import { subscribeUi, getUi } from './uiStore'
@@ -63,14 +64,14 @@ export function OutlinePanel(props: { manager: CardManager }) {
   }, [card])
 
   if (!card) {
-    return <div className="wb-outlineempty">当前卡片不是文档，没有大纲</div>
+    return <div className="wb-outlineempty">{t('outline.notDocument')}</div>
   }
   if (card.mode === 'source') {
-    return <div className="wb-outlineempty">源码模式下不显示大纲</div>
+    return <div className="wb-outlineempty">{t('outline.sourceMode')}</div>
   }
   const headings: StructureNode[] = card.structure()
   if (headings.length === 0) {
-    return <div className="wb-outlineempty">当前卡片不是文档，没有大纲</div>
+    return <div className="wb-outlineempty">{t('outline.notDocument')}</div>
   }
   const active = currentHeadingIndex(headings, currentLine)
 

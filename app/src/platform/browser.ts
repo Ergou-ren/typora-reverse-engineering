@@ -54,6 +54,7 @@ export const browserPlatform: Platform = {
     mode: null,
     debugCommands: false,
     workspace: null,
+    lang: null,
   }),
   readKeybindings: async () => ({ path: '(memory)', text: null }),
   openKeybindingsFile: async () => '(memory)',

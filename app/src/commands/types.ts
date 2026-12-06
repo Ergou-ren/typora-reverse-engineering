@@ -14,6 +14,9 @@ export interface CommandContext {
 export interface Command {
   id: string
   title: string
+  /** i18n key resolving to the localized title; `title` is the English
+   * fallback for commands without one (tests, internal helpers). */
+  titleKey?: import('../i18n').Key
   scope: Scope
   /** True when the command is safe to run while focus is inside a block
    * widget (e.g. a table cell): it must not act on CM's selection, which

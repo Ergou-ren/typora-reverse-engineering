@@ -4,6 +4,7 @@
 // inline layer's fence chrome applies) plus a debounced live preview after
 // the block. While typing, the preview keeps showing the previous
 // successful SVG until the new render is ready — no placeholder flicker.
+import { t } from '../../../i18n'
 import type { EditorState } from '@codemirror/state'
 import { WidgetType, type EditorView } from '@codemirror/view'
 import { syntaxTree } from '@codemirror/language'
@@ -113,7 +114,7 @@ class MermaidWidget extends WidgetType {
       } else {
         const ph = document.createElement('div')
         ph.className = 'wb-mermaid-pending'
-        ph.textContent = 'Rendering…'
+        ph.textContent = t('block.rendering')
         div.appendChild(ph)
       }
       const src = this.src
@@ -130,7 +131,7 @@ class MermaidWidget extends WidgetType {
             div.textContent = ''
             const err = document.createElement('div')
             err.className = 'wb-mermaid-error'
-            err.textContent = result.error ?? 'Mermaid render failed'
+            err.textContent = result.error ?? t('block.mermaidFailed')
             div.appendChild(err)
           }
           view.requestMeasure()

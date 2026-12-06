@@ -18,6 +18,7 @@ interface RustDevConfig {
   mode: string | null
   debug_commands: boolean
   workspace: string | null
+  lang: string | null
 }
 
 const os: PlatformOS = 'mac' // macOS-first product; tauri builds are per-OS
@@ -27,11 +28,17 @@ export const tauriPlatform: Platform = {
   os,
   readTextFile: (path) => invoke<string>('read_text_file', { path }),
   writeTextFile: (path, text) => invoke<void>('write_text_file', { path, text }),
-  openMarkdownDialog: () => invoke<string | null>('open_markdown_dialog'),
-  saveMarkdownDialog: (suggestedName) =>
-    invoke<string | null>('save_markdown_dialog', { suggestedName }),
-  saveExportDialog: (suggestedName, extension, docPath) =>
-    invoke<string | null>('save_export_dialog', { suggestedName, extension, docPath }),
+  openMarkdownDialog: (title) =>
+    invoke<string | null>('open_markdown_dialog', { title: title ?? null }),
+  saveMarkdownDialog: (suggestedName, title) =>
+    invoke<string | null>('save_markdown_dialog', { suggestedName, title: title ?? null }),
+  saveExportDialog: (suggestedName, extension, docPath, title) =>
+    invoke<string | null>('save_export_dialog', {
+      suggestedName,
+      extension,
+      docPath,
+      title: title ?? null,
+    }),
   startupElapsedMs: () => invoke<number>('startup_elapsed_ms'),
   devConfig: async () => {
     const c = await invoke<RustDevConfig>('dev_config')
@@ -41,6 +48,7 @@ export const tauriPlatform: Platform = {
       mode: c.mode === 'source' || c.mode === 'hybrid' ? c.mode : null,
       debugCommands: c.debug_commands,
       workspace: c.workspace,
+      lang: c.lang,
     }
     return cfg
   },
@@ -52,8 +60,13 @@ export const tauriPlatform: Platform = {
   setMenu: (spec: MenuSpec) => invoke<void>('set_menu', { spec }),
   localImageUrl: (path) => `wbimg://localhost/${encodeURIComponent(path)}`,
   setDocumentState: (title, edited) => invoke<void>('set_document_state', { title, edited }),
-  confirmUnsaved: async (fileName) =>
-    invoke<'save' | 'discard' | 'cancel'>('confirm_unsaved', { fileName }),
+  confirmUnsaved: async (labels) =>
+    invoke<'save' | 'discard' | 'cancel'>('confirm_unsaved', {
+      message: labels.message,
+      saveLabel: labels.save,
+      discardLabel: labels.dontSave,
+      cancelLabel: labels.cancel,
+    }),
   finishLeave: (kind) => invoke<void>('finish_leave', { kind }),
   onCloseRequested: (cb) => {
     let active = true
@@ -89,11 +102,12 @@ export const tauriPlatform: Platform = {
   deleteRecovery: (id) => invoke<void>('recovery_delete', { id }),
   listOrphanedRecovery: () => invoke<OrphanedRecovery[]>('recovery_list_orphaned'),
   readRecovery: (id) => invoke<{ text: string; path: string | null }>('recovery_read', { id }),
-  confirmRecovery: async (title, savedAtText, diskChanged) =>
+  confirmRecovery: async (args) =>
     invoke<'recover' | 'discard' | 'later'>('confirm_recovery', {
-      title,
-      savedAtText,
-      diskChanged,
+      message: args.message,
+      recoverLabel: args.recover,
+      discardLabel: args.discard,
+      laterLabel: args.later,
     }),
   onWindowBlur: (cb) => {
     let active = true
@@ -109,7 +123,8 @@ export const tauriPlatform: Platform = {
       unlisten?.()
     }
   },
-  openFolderDialog: () => invoke<string | null>('open_folder_dialog'),
+  openFolderDialog: (title) =>
+    invoke<string | null>('open_folder_dialog', { title: title ?? null }),
   listDir: (path, extensions) => invoke<FsDirEntry[]>('list_dir', { path, extensions }),
   watchWorkspace: (dir) => invoke<void>('watch_workspace', { dir }),
   watchFile: (path) => invoke<void>('watch_file', { path }),

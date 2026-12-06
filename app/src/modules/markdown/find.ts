@@ -1,6 +1,7 @@
 // Find & replace: custom panel over @codemirror/search. Commands are
 // registered through the module system (ADR 0002) — the upstream
 // searchKeymap is never installed literally.
+import { t } from '../../i18n'
 import {
   SearchQuery,
   setSearchQuery,
@@ -64,19 +65,19 @@ export function createSearchPanel(view: EditorView): Panel {
 
   const searchInput = document.createElement('input')
   searchInput.className = 'wb-search-input'
-  searchInput.placeholder = 'Find'
-  searchInput.setAttribute('aria-label', 'Find')
+  searchInput.placeholder = t('find.find')
+  searchInput.setAttribute('aria-label', t('find.find'))
 
   const count = document.createElement('span')
   count.className = 'wb-search-count'
 
   const prevBtn = document.createElement('button')
   prevBtn.textContent = '↑'
-  prevBtn.title = 'Previous match (Shift-Enter)'
+  prevBtn.title = t('find.prevMatch')
   prevBtn.className = 'wb-search-btn'
   const nextBtn = document.createElement('button')
   nextBtn.textContent = '↓'
-  nextBtn.title = 'Next match (Enter)'
+  nextBtn.title = t('find.nextMatch')
   nextBtn.className = 'wb-search-btn'
 
   const caseBox = document.createElement('input')
@@ -98,7 +99,7 @@ export function createSearchPanel(view: EditorView): Panel {
 
   const closeBtn = document.createElement('button')
   closeBtn.textContent = '×'
-  closeBtn.title = 'Close (Escape)'
+  closeBtn.title = t('find.close')
   closeBtn.className = 'wb-search-btn wb-search-close'
 
   const findRow = document.createElement('div')
@@ -108,16 +109,16 @@ export function createSearchPanel(view: EditorView): Panel {
     count,
     prevBtn,
     nextBtn,
-    mkToggle(caseBox, 'Aa', 'Match case'),
-    mkToggle(regexBox, '.*', 'Regular expression'),
-    mkToggle(wordBox, 'W', 'Whole word'),
+    mkToggle(caseBox, 'Aa', t('find.matchCase')),
+    mkToggle(regexBox, '.*', t('find.regex')),
+    mkToggle(wordBox, 'W', t('find.wholeWord')),
     closeBtn,
   )
 
   const replaceInput = document.createElement('input')
   replaceInput.className = 'wb-search-input'
-  replaceInput.placeholder = 'Replace'
-  replaceInput.setAttribute('aria-label', 'Replace')
+  replaceInput.placeholder = t('find.replace')
+  replaceInput.setAttribute('aria-label', t('find.replace'))
   for (const el of [searchInput, replaceInput]) {
     el.autocomplete = 'off'
     el.spellcheck = false
@@ -125,10 +126,10 @@ export function createSearchPanel(view: EditorView): Panel {
     el.setAttribute('autocapitalize', 'off')
   }
   const replaceBtn = document.createElement('button')
-  replaceBtn.textContent = 'Replace'
+  replaceBtn.textContent = t('find.replace')
   replaceBtn.className = 'wb-search-btn wb-search-action'
   const replaceAllBtn = document.createElement('button')
-  replaceAllBtn.textContent = 'All'
+  replaceAllBtn.textContent = t('find.replaceAll')
   replaceAllBtn.title = 'Replace all'
   replaceAllBtn.className = 'wb-search-btn wb-search-action'
   const replaceRow = document.createElement('div')
@@ -286,10 +287,16 @@ function openPanel(view: EditorView, withReplace: boolean): boolean {
   return openSearchPanel(view)
 }
 
-function findCommand(id: string, title: string, fn: (view: EditorView) => boolean): Command {
+function findCommand(
+  id: string,
+  title: string,
+  fn: (view: EditorView) => boolean,
+  titleKey?: import('../../i18n').Key,
+): Command {
   return {
     id,
     title,
+    titleKey,
     scope: SCOPE,
     widgetSafe: true,
     run(ctx) {
@@ -301,10 +308,10 @@ function findCommand(id: string, title: string, fn: (view: EditorView) => boolea
 
 export function findCommands(): { commands: Command[]; bindings: Binding[] } {
   const commands: Command[] = [
-    findCommand('find.open', 'Find…', (v) => openPanel(v, false)),
-    findCommand('find.replace', 'Find and Replace…', (v) => openPanel(v, true)),
-    findCommand('find.next', 'Find Next', (v) => findNext(v)),
-    findCommand('find.previous', 'Find Previous', (v) => findPrevious(v)),
+    findCommand('find.open', 'Find…', (v) => openPanel(v, false), 'cmd.find.open'),
+    findCommand('find.replace', 'Find and Replace…', (v) => openPanel(v, true), 'cmd.find.replace'),
+    findCommand('find.next', 'Find Next', (v) => findNext(v), 'cmd.find.next'),
+    findCommand('find.previous', 'Find Previous', (v) => findPrevious(v), 'cmd.find.previous'),
     findCommand('find.selectAllMatches', 'Select All Matches', (v) => selectMatches(v)),
   ]
   const bindings: Binding[] = [

@@ -3,6 +3,7 @@
 // splits with the focused card, ⌘-click replaces, closing collapses the
 // sibling into the freed space. All platform interaction is injected so
 // the manager is unit-testable without Tauri.
+import { t, intlLocale } from '../i18n'
 import { stats } from '../perf/stats'
 import type { Platform } from '../platform/types'
 import { nextPaint } from '../perf'
@@ -305,7 +306,7 @@ export class CardManager {
     }
     const kind = cardKindForPath(canonical)
     if (!kind) {
-      this.deps.showError(`Open: no card kind for ${baseName(canonical)}`)
+      this.deps.showError(t('error.noCardKind', { file: baseName(canonical) }))
       return null
     }
     for (const c of this.cards) {
@@ -324,7 +325,7 @@ export class CardManager {
     try {
       text = await this.deps.platform.readTextFile(canonical)
     } catch (e) {
-      this.deps.showError(`Open failed: ${e instanceof Error ? e.message : String(e)}`)
+      this.deps.showError(t('error.open', { error: e instanceof Error ? e.message : String(e) }))
       return null
     }
     const card = this.createCard({ path: canonical, text })
@@ -479,7 +480,12 @@ export class CardManager {
   async promptIfDirty(card: MarkdownCard): Promise<boolean> {
     const dirty = card.dirty()
     if (!dirty) return true
-    const choice = await this.deps.platform.confirmUnsaved(card.title())
+    const choice = await this.deps.platform.confirmUnsaved({
+      message: t('dialog.unsaved.message', { file: card.title() }),
+      save: t('dialog.unsaved.save'),
+      dontSave: t('dialog.unsaved.dontSave'),
+      cancel: t('dialog.unsaved.cancel'),
+    })
     let action: LeaveAction = decideLeave(dirty, choice, null)
     if (action === 'save-then-leave') {
       const saved = await card.save()
@@ -559,7 +565,7 @@ export class CardManager {
       }
       await this.deps.platform.finishLeave(kind)
     } catch (e) {
-      this.deps.showError(`Close: ${e instanceof Error ? e.message : String(e)}`)
+      this.deps.showError(t('error.close', { error: e instanceof Error ? e.message : String(e) }))
     } finally {
       this.leaveInProgress = false
     }
@@ -656,12 +662,15 @@ export class CardManager {
         if (destroyed()) break
         const owned = this.cards.some((c) => c.currentRecoverySessionId() === orphan.id)
         if (owned) continue
-        const when = new Date(orphan.savedAt).toLocaleString()
-        const choice = await this.deps.platform.confirmRecovery(
-          orphan.title,
-          when,
-          orphan.diskChanged,
-        )
+        const when = new Date(orphan.savedAt).toLocaleString(intlLocale())
+        let message = t('dialog.recovery.message', { title: orphan.title, time: when })
+        if (orphan.diskChanged) message += t('dialog.recovery.diskChanged')
+        const choice = await this.deps.platform.confirmRecovery({
+          message,
+          recover: t('dialog.recovery.recover'),
+          discard: t('dialog.recovery.discard'),
+          later: t('dialog.recovery.later'),
+        })
         if (choice === 'recover') {
           const snap = await this.deps.platform.readRecovery(orphan.id)
           let diskText = ''

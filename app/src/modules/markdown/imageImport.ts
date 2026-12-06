@@ -2,6 +2,7 @@
 // domEventHandlers extension. The extension never touches App internals —
 // the host wires platform access, doc-path resolution and error reporting
 // through the callbacks in ImageImportOptions.
+import { t } from '../../i18n'
 import { EditorView } from '@codemirror/view'
 import type { Extension } from '@codemirror/state'
 
@@ -90,7 +91,9 @@ export function imageImportExtension(opts: ImageImportOptions): Extension {
         const name = isPaste ? pastedImageName(new Date(), file.type) : file.name || null
         pending.push({ bytes, type: file.type, name })
       } catch (e) {
-        opts.showError(`image import failed: ${e instanceof Error ? e.message : String(e)}`)
+        opts.showError(
+          t('error.imageImport', { error: e instanceof Error ? e.message : String(e) }),
+        )
       }
     }
     if (pending.length === 0) return
@@ -100,14 +103,16 @@ export function imageImportExtension(opts: ImageImportOptions): Extension {
     for (const { bytes, type, name } of pending) {
       try {
         if (!name) {
-          opts.showError(`image import failed: unsupported image type ${type}`)
+          opts.showError(t('error.imageType', { type }))
           continue
         }
         const rel = await opts.importImage(docPath, bytes, name, type)
         const alt = isPaste ? '' : name ? altFromFileName(name) : ''
         snippets.push(imageMarkdown(rel, alt))
       } catch (e) {
-        opts.showError(`image import failed: ${e instanceof Error ? e.message : String(e)}`)
+        opts.showError(
+          t('error.imageImport', { error: e instanceof Error ? e.message : String(e) }),
+        )
       }
     }
     if (snippets.length === 0) return

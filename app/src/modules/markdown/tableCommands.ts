@@ -45,10 +45,12 @@ function structural(
   spec: (f: Focus) => ChangeSpec | null,
   /** Where the focus goes after the edit, given the pre-edit position. */
   focusTo: (f: Focus) => { row: number; col: number },
+  titleKey?: import('../../i18n').Key,
 ): Command {
   return {
     id,
     title,
+    titleKey,
     scope: SCOPE,
     widgetSafe: true,
     run(ctx) {
@@ -84,7 +86,7 @@ export function delegateToTable(
 }
 
 export function tableCommands(): Command[] {
-  const align = (a: Align, title: string): Command =>
+  const align = (a: Align, title: string, titleKey: import('../../i18n').Key): Command =>
     structural(
       'table.align' + title,
       'Align ' + title,
@@ -93,6 +95,7 @@ export function tableCommands(): Command[] {
         row: f.row,
         col: f.col,
       }),
+      titleKey,
     )
   return [
     structural(
@@ -103,16 +106,19 @@ export function tableCommands(): Command[] {
         row: f.row,
         col: f.col,
       }),
+      'cmd.table.insertRowAbove',
     ),
     structural(
       'table.insertRowBelow',
       'Insert Row Below',
       (f) => insertRowChange(f.model, f.row, 'below'),
       (f) => ({ row: f.row + 1, col: f.col }),
+      'cmd.table.insertRowBelow',
     ),
     {
       id: 'table.deleteRow',
       title: 'Delete Row',
+      titleKey: 'cmd.table.deleteRow',
       scope: SCOPE,
       widgetSafe: true,
       run(ctx) {
@@ -132,16 +138,19 @@ export function tableCommands(): Command[] {
       'Insert Column Left',
       (f) => insertColumnChange(f.model, f.col, 'left', f.view.state.doc),
       (f) => ({ row: f.row, col: f.col }),
+      'cmd.table.insertColumnLeft',
     ),
     structural(
       'table.insertColumnRight',
       'Insert Column Right',
       (f) => insertColumnChange(f.model, f.col, 'right', f.view.state.doc),
       (f) => ({ row: f.row, col: f.col + 1 }),
+      'cmd.table.insertColumnRight',
     ),
     {
       id: 'table.deleteColumn',
       title: 'Delete Column',
+      titleKey: 'cmd.table.deleteColumn',
       scope: SCOPE,
       widgetSafe: true,
       run(ctx) {
@@ -165,6 +174,7 @@ export function tableCommands(): Command[] {
         return moveRowChange(f.model, f.row, 'up', f.view.state.doc)
       },
       (f) => ({ row: f.row - 1, col: f.col }),
+      'cmd.table.moveRowUp',
     ),
     structural(
       'table.moveRowDown',
@@ -174,12 +184,14 @@ export function tableCommands(): Command[] {
         return moveRowChange(f.model, f.row, 'down', f.view.state.doc)
       },
       (f) => ({ row: f.row + 1, col: f.col }),
+      'cmd.table.moveRowDown',
     ),
     structural(
       'table.moveColumnLeft',
       'Move Column Left',
       (f) => (f.col < 1 ? null : moveColumnChange(f.model, f.col, 'left', f.view.state.doc)),
       (f) => ({ row: f.row, col: f.col - 1 }),
+      'cmd.table.moveColumnLeft',
     ),
     structural(
       'table.moveColumnRight',
@@ -189,14 +201,16 @@ export function tableCommands(): Command[] {
           ? null
           : moveColumnChange(f.model, f.col, 'right', f.view.state.doc),
       (f) => ({ row: f.row, col: f.col + 1 }),
+      'cmd.table.moveColumnRight',
     ),
-    align('left', 'Left'),
-    align('center', 'Center'),
-    align('right', 'Right'),
-    align('none', 'None'),
+    align('left', 'Left', 'cmd.table.alignLeft'),
+    align('center', 'Center', 'cmd.table.alignCenter'),
+    align('right', 'Right', 'cmd.table.alignRight'),
+    align('none', 'None', 'cmd.table.alignNone'),
     {
       id: 'table.format',
       title: 'Format Table',
+      titleKey: 'cmd.table.format',
       scope: SCOPE,
       widgetSafe: true,
       run(ctx) {
@@ -214,6 +228,7 @@ export function tableCommands(): Command[] {
     {
       id: 'table.insert',
       title: 'Insert Table',
+      titleKey: 'cmd.table.insert',
       scope: SCOPE,
       widgetSafe: true,
       run(ctx) {

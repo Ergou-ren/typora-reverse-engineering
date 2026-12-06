@@ -274,6 +274,7 @@ pub struct DevConfig {
     mode: Option<String>,
     debug_commands: bool,
     workspace: Option<String>,
+    lang: Option<String>,
 }
 
 /// Dev-only config: startup file (`WORKBENCH_OPEN` or `--open <path>`),
@@ -312,6 +313,9 @@ fn dev_config(grants: State<'_, Grants>) -> DevConfig {
             .filter(|m| !m.is_empty()),
         debug_commands: std::env::var("WORKBENCH_DEBUG_CMDS").as_deref() == Ok("1"),
         workspace,
+        lang: std::env::var("WORKBENCH_LANG")
+            .ok()
+            .filter(|l| !l.is_empty()),
     }
 }
 
@@ -319,15 +323,20 @@ fn dev_config(grants: State<'_, Grants>) -> DevConfig {
 async fn open_markdown_dialog(
     app: tauri::AppHandle,
     grants: State<'_, Grants>,
+    title: Option<String>,
 ) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     let (tx, rx) = std::sync::mpsc::channel();
-    app.dialog()
+    let mut builder = app
+        .dialog()
         .file()
-        .add_filter("Markdown", &["md", "markdown", "mdown", "txt"])
-        .pick_file(move |result| {
-            let _ = tx.send(result);
-        });
+        .add_filter("Markdown", &["md", "markdown", "mdown", "txt"]);
+    if let Some(t) = &title {
+        builder = builder.set_title(t);
+    }
+    builder.pick_file(move |result| {
+        let _ = tx.send(result);
+    });
     let picked = tauri::async_runtime::spawn_blocking(move || rx.recv())
         .await
         .map_err(|e| format!("dialog task: {e}"))?
@@ -345,16 +354,21 @@ async fn save_markdown_dialog(
     app: tauri::AppHandle,
     grants: State<'_, Grants>,
     suggested_name: String,
+    title: Option<String>,
 ) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     let (tx, rx) = std::sync::mpsc::channel();
-    app.dialog()
+    let mut builder = app
+        .dialog()
         .file()
         .add_filter("Markdown", &["md", "markdown"])
-        .set_file_name(&suggested_name)
-        .save_file(move |result| {
-            let _ = tx.send(result);
-        });
+        .set_file_name(&suggested_name);
+    if let Some(t) = &title {
+        builder = builder.set_title(t);
+    }
+    builder.save_file(move |result| {
+        let _ = tx.send(result);
+    });
     let picked = tauri::async_runtime::spawn_blocking(move || rx.recv())
         .await
         .map_err(|e| format!("dialog task: {e}"))?
@@ -378,6 +392,7 @@ async fn save_export_dialog(
     suggested_name: String,
     extension: String,
     doc_path: Option<String>,
+    title: Option<String>,
 ) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     let (tx, rx) = std::sync::mpsc::channel();
@@ -387,6 +402,9 @@ async fn save_export_dialog(
         .add_filter(extension.to_uppercase(), &[extension.as_str()])
         .set_file_name(&suggested_name)
         .set_parent(&window);
+    if let Some(t) = &title {
+        builder = builder.set_title(t);
+    }
     if let Some(doc) = &doc_path {
         if let Some(dir) = std::path::Path::new(doc).parent() {
             builder = builder.set_directory(dir);
@@ -414,15 +432,17 @@ async fn open_folder_dialog(
     app: tauri::AppHandle,
     window: tauri::Window,
     grants: State<'_, Grants>,
+    title: Option<String>,
 ) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     let (tx, rx) = std::sync::mpsc::channel();
-    app.dialog()
-        .file()
-        .set_parent(&window)
-        .pick_folder(move |result| {
-            let _ = tx.send(result);
-        });
+    let mut builder = app.dialog().file().set_parent(&window);
+    if let Some(t) = &title {
+        builder = builder.set_title(t);
+    }
+    builder.pick_folder(move |result| {
+        let _ = tx.send(result);
+    });
     let picked = tauri::async_runtime::spawn_blocking(move || rx.recv())
         .await
         .map_err(|e| format!("dialog task: {e}"))?
@@ -523,6 +543,7 @@ enum MenuItemSpec {
     },
     Predefined {
         name: String,
+        title: Option<String>,
     },
     Separator,
 }
@@ -541,26 +562,27 @@ struct MenuSpec {
 fn predefined_item(
     app: &tauri::AppHandle,
     name: &str,
+    title: Option<&str>,
 ) -> Result<tauri::menu::MenuItemKind<tauri::Wry>, String> {
     use tauri::menu::{MenuItemKind, PredefinedMenuItem};
     let item = match name {
-        "copy" => PredefinedMenuItem::copy(app, None),
-        "cut" => PredefinedMenuItem::cut(app, None),
-        "paste" => PredefinedMenuItem::paste(app, None),
-        "select_all" => PredefinedMenuItem::select_all(app, None),
-        "undo" => PredefinedMenuItem::undo(app, None),
-        "redo" => PredefinedMenuItem::redo(app, None),
-        "minimize" => PredefinedMenuItem::minimize(app, None),
-        "maximize" => PredefinedMenuItem::maximize(app, None),
-        "fullscreen" => PredefinedMenuItem::fullscreen(app, None),
-        "hide" => PredefinedMenuItem::hide(app, None),
-        "hide_others" => PredefinedMenuItem::hide_others(app, None),
-        "show_all" => PredefinedMenuItem::show_all(app, None),
-        "close_window" => PredefinedMenuItem::close_window(app, None),
-        "quit" => PredefinedMenuItem::quit(app, None),
-        "about" => PredefinedMenuItem::about(app, None, None),
-        "services" => PredefinedMenuItem::services(app, None),
-        "bring_all_to_front" => PredefinedMenuItem::bring_all_to_front(app, None),
+        "copy" => PredefinedMenuItem::copy(app, title),
+        "cut" => PredefinedMenuItem::cut(app, title),
+        "paste" => PredefinedMenuItem::paste(app, title),
+        "select_all" => PredefinedMenuItem::select_all(app, title),
+        "undo" => PredefinedMenuItem::undo(app, title),
+        "redo" => PredefinedMenuItem::redo(app, title),
+        "minimize" => PredefinedMenuItem::minimize(app, title),
+        "maximize" => PredefinedMenuItem::maximize(app, title),
+        "fullscreen" => PredefinedMenuItem::fullscreen(app, title),
+        "hide" => PredefinedMenuItem::hide(app, title),
+        "hide_others" => PredefinedMenuItem::hide_others(app, title),
+        "show_all" => PredefinedMenuItem::show_all(app, title),
+        "close_window" => PredefinedMenuItem::close_window(app, title),
+        "quit" => PredefinedMenuItem::quit(app, title),
+        "about" => PredefinedMenuItem::about(app, title, None),
+        "services" => PredefinedMenuItem::services(app, title),
+        "bring_all_to_front" => PredefinedMenuItem::bring_all_to_front(app, title),
         other => return Err(format!("unknown predefined menu item: {other}")),
     }
     .map_err(|e| format!("predefined item {name}: {e}"))?;
@@ -587,8 +609,8 @@ fn set_menu(app: tauri::AppHandle, spec: MenuSpec) -> Result<(), String> {
                         .append(&MenuItemKind::MenuItem(mi))
                         .map_err(|e| format!("append {id}: {e}"))?;
                 }
-                MenuItemSpec::Predefined { name } => {
-                    let kind = predefined_item(&app, name)?;
+                MenuItemSpec::Predefined { name, title } => {
+                    let kind = predefined_item(&app, name, title.as_deref())?;
                     submenu
                         .append(&kind)
                         .map_err(|e| format!("append {name}: {e}"))?;
@@ -947,19 +969,25 @@ async fn set_document_state(
 }
 
 #[tauri::command]
-async fn confirm_unsaved(window: tauri::Window, file_name: String) -> Result<String, String> {
+async fn confirm_unsaved(
+    window: tauri::Window,
+    message: String,
+    save_label: String,
+    discard_label: String,
+    cancel_label: String,
+) -> Result<String, String> {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
     let (tx, rx) = std::sync::mpsc::channel();
+    let save_cmp = save_label.clone();
+    let discard_cmp = discard_label.clone();
     window
         .dialog()
-        .message(format!(
-            "Do you want to save the changes you made to \u{201c}{file_name}\u{201d}?\n\nYour changes will be lost if you don't save them."
-        ))
+        .message(message)
         .parent(&window)
         .buttons(MessageDialogButtons::YesNoCancelCustom(
-            "Save".to_string(),
-            "Don't Save".to_string(),
-            "Cancel".to_string(),
+            save_label,
+            discard_label,
+            cancel_label,
         ))
         .show_with_result(move |result| {
             let _ = tx.send(result);
@@ -971,8 +999,8 @@ async fn confirm_unsaved(window: tauri::Window, file_name: String) -> Result<Str
     let choice = match result {
         MessageDialogResult::Yes => "save",
         MessageDialogResult::No => "discard",
-        MessageDialogResult::Custom(s) if s == "Save" => "save",
-        MessageDialogResult::Custom(s) if s == "Don't Save" => "discard",
+        MessageDialogResult::Custom(s) if s == save_cmp => "save",
+        MessageDialogResult::Custom(s) if s == discard_cmp => "discard",
         _ => "cancel",
     };
     Ok(choice.to_string())

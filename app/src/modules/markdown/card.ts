@@ -3,6 +3,7 @@
 // path, saved version, mode, idle work, and its own recovery session
 // (ADR 0003's session granularity is per-card). Shell-visible state changes
 // are emitted as CardEvents; the card never touches shell state directly.
+import { t } from '../../i18n'
 import { stats } from '../../perf/stats'
 import type { EditorView } from '@codemirror/view'
 import { Transaction, Text } from '@codemirror/state'
@@ -124,7 +125,7 @@ export class MarkdownCard implements CardInstance {
   }
 
   title(): string {
-    return this.filePath ? baseName(this.filePath) : 'Untitled'
+    return this.filePath ? baseName(this.filePath) : t('card.untitled')
   }
 
   /** Exact dirty state — computes doc.eq. For prompts and decisions, never
@@ -250,7 +251,7 @@ export class MarkdownCard implements CardInstance {
       if (isNewPath) this.emit('path')
       return true
     } catch (e) {
-      this.ctx.showError(`Save failed: ${e instanceof Error ? e.message : String(e)}`)
+      this.ctx.showError(t('error.save', { error: e instanceof Error ? e.message : String(e) }))
       return false
     }
   }
@@ -265,9 +266,10 @@ export class MarkdownCard implements CardInstance {
     try {
       path = await this.ctx.platform.saveMarkdownDialog(
         this.filePath ? baseName(this.filePath) : 'untitled.md',
+        t('dialog.saveAs'),
       )
     } catch (e) {
-      this.ctx.showError(`Save failed: ${e instanceof Error ? e.message : String(e)}`)
+      this.ctx.showError(t('error.save', { error: e instanceof Error ? e.message : String(e) }))
       return false
     }
     if (path) return this.saveTo(path)

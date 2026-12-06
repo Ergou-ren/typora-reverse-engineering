@@ -1,5 +1,6 @@
 // Icon rail + side panel per workbench-ui-design §3/§6.1–6.2. Only the Home
 // panel exists in v0.3 step 2 — search/sessions/bookmarks land later.
+import { t } from '../i18n'
 import { useSyncExternalStore } from 'react'
 import { getUi, setUi, subscribeUi } from './uiStore'
 import type { WorkspaceController } from './workspaceController'
@@ -17,7 +18,7 @@ export function Sidebar(props: { controller: WorkspaceController; manager: CardM
       <div className="wb-iconrail">
         <button
           className={`wb-railbtn ${ui.sidebarOpen && ui.sidebarPanel === 'home' ? 'active' : ''}`}
-          title="Home"
+          title={t('sidebar.home')}
           onClick={() =>
             ui.sidebarPanel === 'home'
               ? setUi({ sidebarOpen: !ui.sidebarOpen })
@@ -28,7 +29,7 @@ export function Sidebar(props: { controller: WorkspaceController; manager: CardM
         </button>
         <button
           className={`wb-railbtn ${ui.sidebarOpen && ui.sidebarPanel === 'search' ? 'active' : ''}`}
-          title="Search"
+          title={t('sidebar.search')}
           onClick={() =>
             ui.sidebarPanel === 'search'
               ? setUi({ sidebarOpen: !ui.sidebarOpen })
@@ -51,13 +52,13 @@ export function Sidebar(props: { controller: WorkspaceController; manager: CardM
                   className={ui.homeTab === 'files' ? 'active' : ''}
                   onClick={() => setUi({ homeTab: 'files' })}
                 >
-                  文件
+                  {t('sidebar.files')}
                 </button>
                 <button
                   className={ui.homeTab === 'outline' ? 'active' : ''}
                   onClick={() => setUi({ homeTab: 'outline' })}
                 >
-                  大纲
+                  {t('sidebar.outline')}
                 </button>
               </div>
               <div className="wb-panelbody">
@@ -69,11 +70,11 @@ export function Sidebar(props: { controller: WorkspaceController; manager: CardM
               </div>
               <div className="wb-panelbottom">
                 <span className="wb-wsname" title={ui.workspaceRoot ?? undefined}>
-                  {rootName ?? 'No folder'}
+                  {rootName ?? t('sidebar.noFolder')}
                 </span>
                 <button
                   className="wb-newdoc"
-                  title="New Markdown Document"
+                  title={t('sidebar.newDocument')}
                   onClick={() => void props.manager.openUntitled('', { prompt: true })}
                 >
                   +

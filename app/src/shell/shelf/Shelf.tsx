@@ -1,6 +1,7 @@
 // Shelf overlay (§5): floating right-edge thumbnails for stashed cards with
 // auto-hide edge hint, Dock-magnify hover, preview card, click-to-swap and
 // the ⌃Tab switcher. All geometry comes from the pure shelfModel.
+import { t } from '../../i18n'
 import { stats } from '../../perf/stats'
 import { useEffect, useRef, useState, useCallback } from 'react'
 import type { CardManager } from '../cardManager'
@@ -139,7 +140,7 @@ export function Shelf(props: {
   useEffect(() => {
     shelfSwitcherApi.next = (backwards: boolean) => {
       if (empty) {
-        showToast('调度区里没有卡片')
+        showToast(t('shelf.empty'))
         return
       }
       reveal()
@@ -297,7 +298,8 @@ export function Shelf(props: {
             <span className="wb-shelfpreview-title">{selectedCard.title()}</span>
           </div>
           <div className="wb-shelfpreview-meta">
-            文档 · {selectedCard.filePath ?? 'untitled'} · {(selected ?? 0) + 1} / {shelfIds.length}
+            {t('shelf.document')} · {selectedCard.filePath ?? 'untitled'} · {(selected ?? 0) + 1} /{' '}
+            {shelfIds.length}
           </div>
           {manager.snapshots.get(shelfIds[selected]) ? (
             <img
@@ -310,9 +312,7 @@ export function Shelf(props: {
             <div className="wb-shelfpreview-img wb-shelfpreview-tile">▤ {selectedCard.title()}</div>
           )}
           <div className="wb-shelfpreview-hint">
-            {switcher.active
-              ? '松开 ⌃ 互换 · 继续按 Tab 切换 · Esc 取消'
-              : `点击与「${focusedTitle}」互换位置`}
+            {switcher.active ? t('shelf.switchHint') : t('shelf.swapHint', { title: focusedTitle })}
           </div>
         </div>
       )}

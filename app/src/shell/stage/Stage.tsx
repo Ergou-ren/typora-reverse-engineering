@@ -2,6 +2,7 @@
 // card chrome (34px title bar, 28px document bottom bar), the empty state,
 // card open/close/FLIP motion (§9.2: transform/opacity only, interruptible,
 // reduced-motion aware), and the toast overlay.
+import { t, tn } from '../../i18n'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { CardManager } from '../cardManager'
 import type { MarkdownCard } from '../../modules/markdown/card'
@@ -32,10 +33,7 @@ function CardFrameInner(props: { manager: CardManager; card: MarkdownCard; focus
   const { manager, card, focused } = props
   const id = manager.cardId(card)
   const kind = ui.notice && ui.notice.cardId === id ? ui.notice.kind : null
-  const text =
-    kind === 'changed'
-      ? 'This file changed on disk.'
-      : 'This file was deleted on disk. Saving will recreate it.'
+  const text = kind === 'changed' ? t('notice.changed') : t('notice.deleted')
   const ctrl = kind
     ? {
         reload: () => void manager.controller?.noticeReload(),
@@ -116,7 +114,7 @@ function CardFrame(props: {
         {(hover || focused) && (
           <button
             className="wb-card-collapse"
-            title="Collapse to shelf"
+            title={t('card.collapseTip')}
             onClick={(e) => {
               e.stopPropagation()
               void manager.collapse(card)
@@ -128,7 +126,7 @@ function CardFrame(props: {
         {(hover || focused) && (
           <button
             className="wb-card-close"
-            title="Close"
+            title={t('card.closeTip')}
             onClick={(e) => {
               e.stopPropagation()
               void manager.close(card)
@@ -143,11 +141,11 @@ function CardFrame(props: {
           <span className="wb-notice-text">{props.noticeText}</span>
           {props.noticeKind === 'changed' && (
             <button className="wb-notice-btn" onClick={props.controller!.reload}>
-              Reload — discard my changes
+              {t('notice.reload')}
             </button>
           )}
           <button className="wb-notice-btn" onClick={props.controller!.keep}>
-            {props.noticeKind === 'changed' ? 'Keep mine' : 'Dismiss'}
+            {props.noticeKind === 'changed' ? t('notice.keepMine') : t('notice.dismiss')}
           </button>
         </div>
       )}
@@ -157,17 +155,17 @@ function CardFrame(props: {
           className={`wb-modebtn ${card.mode === 'hybrid' ? 'active' : ''}`}
           onClick={() => card.mode !== 'hybrid' && card.toggleMode()}
         >
-          实时预览
+          {t('card.modeHybrid')}
         </button>
         <button
           className={`wb-modebtn ${card.mode === 'source' ? 'active' : ''}`}
           onClick={() => card.mode !== 'source' && card.toggleMode()}
         >
-          源码
+          {t('card.modeSource')}
         </button>
-        <span className="wb-card-words">{card.wordCount} 字</span>
+        <span className="wb-card-words">{tn('unit.words', card.wordCount)}</span>
         <span className="wb-card-titlespace" />
-        <span className="wb-card-savestate">{dirty ? '未保存' : '已保存'}</span>
+        <span className="wb-card-savestate">{dirty ? t('card.unsaved') : t('card.saved')}</span>
       </div>
     </div>
   )
@@ -305,9 +303,9 @@ export function Stage(props: { manager: CardManager }) {
       {!tree ? (
         <div className="wb-empty">
           <div className="wb-empty-box">
-            <p className="wb-empty-hint">打开文件（⌘O）、点击调度区或按 ⌘K 打开命令面板</p>
+            <p className="wb-empty-hint">{t('stage.emptyHint')}</p>
             <div className="wb-empty-actions">
-              <button onClick={() => void manager.openUntitled()}>新建文档</button>
+              <button onClick={() => void manager.openUntitled()}>{t('stage.newDocument')}</button>
             </div>
           </div>
         </div>

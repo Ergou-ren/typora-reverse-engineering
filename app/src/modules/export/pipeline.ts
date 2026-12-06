@@ -1,6 +1,7 @@
 // Export pipeline orchestration (ADR 0006 §2.3): markdown source → a single
 // self-contained HTML document string. Deps are injected so the pipeline is
 // testable in Node; app wiring happens in exportRun.ts.
+import { t } from '../../i18n'
 import { renderHtml } from './renderHtml'
 import { unescapeHtml } from './exportDocument'
 import { resolveImageSrc } from '../markdown/images'
@@ -94,7 +95,7 @@ export async function runPipeline(
         if (!url) return
         const got = await deps.fetchBytes(url)
         if (!got) {
-          warnings.push(`could not embed image: ${dest}`)
+          warnings.push(t('export.warnEmbed', { file: dest }))
           return
         }
         embeddedMap!.set(dest, `data:${got.mime};base64,${bytesToBase64(got.bytes)}`)

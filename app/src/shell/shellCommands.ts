@@ -2,6 +2,7 @@
 // keybindings file, window close, app quit. Registered once at startup;
 // they operate on the focused card through the card manager.
 import { registerCommand } from '../commands/registry'
+import { t } from '../i18n'
 import { platform } from '../platform'
 import type { CardManager } from './cardManager'
 import { shelfSwitcherApi } from './shelf/switcherApi'
@@ -23,16 +24,17 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerCommand({
     id: 'file.open',
     title: 'Open',
+    titleKey: 'cmd.file.open',
     palette: true,
     keywords: ['dakai', 'open'],
     scope: 'global',
     run: () => {
       void (async () => {
         try {
-          const path = await platform.openMarkdownDialog()
+          const path = await platform.openMarkdownDialog(t('dialog.openFile'))
           if (path) await hooks.manager().open(path)
         } catch (e) {
-          hooks.showError(`Open failed: ${e instanceof Error ? e.message : String(e)}`)
+          hooks.showError(t('error.open', { error: e instanceof Error ? e.message : String(e) }))
         }
       })()
       return true
@@ -41,6 +43,7 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerCommand({
     id: 'file.save',
     title: 'Save',
+    titleKey: 'cmd.file.save',
     palette: true,
     keywords: ['baocun', 'save'],
     scope: 'global',
@@ -52,6 +55,7 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerCommand({
     id: 'file.saveAs',
     title: 'Save As',
+    titleKey: 'cmd.file.saveAs',
     palette: true,
     keywords: ['lingcun', 'saveas'],
     scope: 'global',
@@ -63,10 +67,16 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
 
   // Export commands lazy-import the whole export pipeline (katex, language
   // packs, mermaid) on first use so startup cost is unaffected.
-  const registerExport = (id: string, title: string, mode: 'html' | 'embedded' | 'pdf'): void => {
+  const registerExport = (
+    id: string,
+    title: string,
+    mode: 'html' | 'embedded' | 'pdf',
+    titleKey: import('../i18n').Key,
+  ): void => {
     registerCommand({
       id,
       title,
+      titleKey,
       scope: 'global',
       run: () => {
         void (async () => {
@@ -82,20 +92,28 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
               if (outcome.ok && outcome.message) hooks.showError(outcome.message)
             }
           } catch (e) {
-            hooks.showError(`Export: ${e instanceof Error ? e.message : String(e)}`)
+            hooks.showError(
+              t('error.export', { error: e instanceof Error ? e.message : String(e) }),
+            )
           }
         })()
         return true
       },
     })
   }
-  registerExport('file.exportHtml', 'Export as HTML…', 'html')
-  registerExport('file.exportHtmlEmbedded', 'Export as HTML with Embedded Images…', 'embedded')
-  registerExport('file.exportPdf', 'Export as PDF…', 'pdf')
+  registerExport('file.exportHtml', 'Export as HTML…', 'html', 'cmd.file.exportHtml')
+  registerExport(
+    'file.exportHtmlEmbedded',
+    'Export as HTML with Embedded Images…',
+    'embedded',
+    'cmd.file.exportHtmlEmbedded',
+  )
+  registerExport('file.exportPdf', 'Export as PDF…', 'pdf', 'cmd.file.exportPdf')
 
   registerCommand({
     id: 'keybindings.openFile',
     title: 'Open Keybindings File',
+    titleKey: 'cmd.keybindings.openFile',
     scope: 'global',
     run: () => {
       void (async () => {
@@ -103,7 +121,9 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
           const path = await platform.openKeybindingsFile()
           await hooks.manager().open(path)
         } catch (e) {
-          hooks.showError(`Keybindings: ${e instanceof Error ? e.message : String(e)}`)
+          hooks.showError(
+            t('error.keybindings', { error: e instanceof Error ? e.message : String(e) }),
+          )
         }
       })()
       return true
@@ -112,6 +132,7 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerCommand({
     id: 'keybindings.reload',
     title: 'Reload Keybindings',
+    titleKey: 'cmd.keybindings.reload',
     scope: 'global',
     run: () => {
       void import('../commands').then((m) => m.reloadKeybindings())
@@ -122,6 +143,7 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerCommand({
     id: 'workspace.openFolder',
     title: 'Open Folder…',
+    titleKey: 'cmd.workspace.openFolder',
     palette: true,
     keywords: ['dakai', 'folder', 'wenjianjia'],
     scope: 'global',
@@ -133,6 +155,7 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerCommand({
     id: 'view.toggleSidebar',
     title: 'Toggle Sidebar',
+    titleKey: 'cmd.view.toggleSidebar',
     palette: true,
     keywords: ['cebianlan', 'sidebar'],
     scope: 'global',
@@ -145,6 +168,7 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerCommand({
     id: 'card.collapse',
     title: 'Collapse Card',
+    titleKey: 'cmd.card.collapse',
     palette: true,
     keywords: ['zhedie', 'collapse', 'shouqi'],
     scope: 'global',
@@ -158,6 +182,7 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerCommand({
     id: 'dev.bench',
     title: 'Dev: Run Typing Bench',
+    titleKey: 'cmd.dev.bench',
     scope: 'global',
     run: () => {
       hooks.runBench?.()
@@ -168,6 +193,7 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerCommand({
     id: 'shelf.next',
     title: 'Shelf: Next Card',
+    titleKey: 'cmd.shelf.next',
     scope: 'global',
     run: () => {
       shelfSwitcherApi.next(false)
@@ -178,6 +204,7 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerCommand({
     id: 'shelf.previous',
     title: 'Shelf: Previous Card',
+    titleKey: 'cmd.shelf.previous',
     scope: 'global',
     run: () => {
       shelfSwitcherApi.next(true)
@@ -188,6 +215,7 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerCommand({
     id: 'palette.toggle',
     title: 'Command Palette',
+    titleKey: 'cmd.palette.toggle',
     palette: true,
     keywords: ['mingling', 'palette', 'minglingmianban'],
     scope: 'global',
@@ -200,6 +228,7 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerCommand({
     id: 'search.focus',
     title: 'Search in Workspace',
+    titleKey: 'cmd.search.focus',
     palette: true,
     keywords: ['sousuo', 'search', 'find', 'chazhao'],
     scope: 'global',
@@ -212,6 +241,7 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerCommand({
     id: 'card.close',
     title: 'Close Card',
+    titleKey: 'cmd.card.close',
     palette: true,
     keywords: ['guanbi', 'close'],
     scope: 'global',
@@ -223,6 +253,7 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerCommand({
     id: 'app.quit',
     title: 'Quit Workbench',
+    titleKey: 'cmd.app.quit',
     scope: 'global',
     run: () => {
       void hooks.manager().confirmLeave('quit')

@@ -1,6 +1,7 @@
 // App wiring for export: real deps (lazy katex/mermaid, platform image
 // loading), the save dialog, and the three export commands. The heavy
 // pieces load lazily on first export — startup cost is unaffected.
+import { t } from '../../i18n'
 import type { EditorView } from '@codemirror/view'
 import { platform } from '../../platform'
 import { prepareHighlight } from './highlight'
@@ -74,11 +75,16 @@ export async function exportToHtml(
   const document_ = buildExportDocument({ body: result.body, title, css })
 
   const stem = fileStemOf(docPath) ?? 'Untitled'
-  const path = await platform.saveExportDialog(`${stem}.html`, 'html', docPath)
+  const path = await platform.saveExportDialog(
+    `${stem}.html`,
+    'html',
+    docPath,
+    t('dialog.exportHtml'),
+  )
   if (!path) return { ok: false }
   await platform.writeTextFile(path, document_)
   const warnings = result.warnings.length ? ` (${result.warnings.join('; ')})` : ''
-  return { ok: true, message: `Exported to ${path.split('/').pop()}${warnings}` }
+  return { ok: true, message: t('export.done', { file: path.split('/').pop() ?? '', warnings }) }
 }
 
 /** Builds the print-ready HTML string for PDF export (same pipeline, pdf

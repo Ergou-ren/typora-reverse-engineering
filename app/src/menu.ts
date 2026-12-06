@@ -2,12 +2,14 @@
 // tracks which CM keys are owned by menu accelerators (the webview layers
 // skip those so menu accelerators are the sole key path — exactly-once).
 import { getCommand, currentTable, toAccelerator, setMenuOwnedKeys } from './commands'
+import { commandTitle } from './commands/registry'
+import { t } from './i18n'
 import { platform } from './platform'
 import type { MenuItemSpec, MenuSpec } from './platform/types'
 
 function commandItem(owned: Set<string>, commandId: string, titleOverride?: string): MenuItemSpec {
   const cmd = getCommand(commandId)
-  const title = titleOverride ?? cmd?.title ?? commandId
+  const title = titleOverride ?? (cmd ? commandTitle(cmd) : commandId)
   let accelerator: string | null = null
   const entry = currentTable().find((e) => e.command === commandId)
   if (entry) {
@@ -25,91 +27,91 @@ export function buildMenuSpec(): MenuSpec {
   const spec: MenuSpec = {
     submenus: [
       {
-        title: 'Workbench',
+        title: t('menu.app'),
         items: [
-          { kind: 'predefined', name: 'about' },
+          { kind: 'predefined', name: 'about', title: t('menu.about') },
           { kind: 'separator' },
-          { kind: 'predefined', name: 'hide' },
-          { kind: 'predefined', name: 'hide_others' },
-          { kind: 'predefined', name: 'show_all' },
+          { kind: 'predefined', name: 'hide', title: t('menu.hide') },
+          { kind: 'predefined', name: 'hide_others', title: t('menu.hideOthers') },
+          { kind: 'predefined', name: 'show_all', title: t('menu.showAll') },
           { kind: 'separator' },
-          item('app.quit', 'Quit Workbench'),
+          item('app.quit'),
         ],
       },
       {
-        title: 'File',
+        title: t('menu.file'),
         items: [
-          item('file.open', 'Open…'),
-          item('workspace.openFolder', 'Open Folder…'),
-          item('file.save', 'Save'),
-          item('file.saveAs', 'Save As…'),
+          item('file.open'),
+          item('workspace.openFolder'),
+          item('file.save'),
+          item('file.saveAs'),
           { kind: 'separator' },
-          item('file.exportHtml', 'Export as HTML…'),
-          item('file.exportHtmlEmbedded', 'Export as HTML with Embedded Images…'),
-          item('file.exportPdf', 'Export as PDF…'),
+          item('file.exportHtml'),
+          item('file.exportHtmlEmbedded'),
+          item('file.exportPdf'),
         ],
       },
       {
-        title: 'Edit',
+        title: t('menu.edit'),
         items: [
           item('editor.undo'),
           item('editor.redo'),
           { kind: 'separator' },
-          { kind: 'predefined', name: 'cut' },
-          { kind: 'predefined', name: 'copy' },
-          { kind: 'predefined', name: 'paste' },
-          { kind: 'predefined', name: 'select_all' },
+          { kind: 'predefined', name: 'cut', title: t('menu.cut') },
+          { kind: 'predefined', name: 'copy', title: t('menu.copy') },
+          { kind: 'predefined', name: 'paste', title: t('menu.paste') },
+          { kind: 'predefined', name: 'select_all', title: t('menu.selectAll') },
           { kind: 'separator' },
-          item('find.open', 'Find…'),
-          item('find.replace', 'Find and Replace…'),
-          item('find.next', 'Find Next'),
-          item('find.previous', 'Find Previous'),
+          item('find.open'),
+          item('find.replace'),
+          item('find.next'),
+          item('find.previous'),
         ],
       },
       {
-        title: 'Table',
+        title: t('menu.table'),
         items: [
-          item('table.insert', 'Insert Table'),
+          item('table.insert'),
           { kind: 'separator' },
-          item('table.insertRowAbove', 'Insert Row Above'),
-          item('table.insertRowBelow', 'Insert Row Below'),
-          item('table.deleteRow', 'Delete Row'),
+          item('table.insertRowAbove'),
+          item('table.insertRowBelow'),
+          item('table.deleteRow'),
           { kind: 'separator' },
-          item('table.insertColumnLeft', 'Insert Column Left'),
-          item('table.insertColumnRight', 'Insert Column Right'),
-          item('table.deleteColumn', 'Delete Column'),
+          item('table.insertColumnLeft'),
+          item('table.insertColumnRight'),
+          item('table.deleteColumn'),
           { kind: 'separator' },
-          item('table.moveRowUp', 'Move Row Up'),
-          item('table.moveRowDown', 'Move Row Down'),
-          item('table.moveColumnLeft', 'Move Column Left'),
-          item('table.moveColumnRight', 'Move Column Right'),
+          item('table.moveRowUp'),
+          item('table.moveRowDown'),
+          item('table.moveColumnLeft'),
+          item('table.moveColumnRight'),
           { kind: 'separator' },
-          item('table.alignLeft', 'Align Left'),
-          item('table.alignCenter', 'Align Center'),
-          item('table.alignRight', 'Align Right'),
-          item('table.alignNone', 'Clear Alignment'),
+          item('table.alignLeft'),
+          item('table.alignCenter'),
+          item('table.alignRight'),
+          item('table.alignNone'),
           { kind: 'separator' },
-          item('table.format', 'Format Table'),
+          item('table.format'),
         ],
       },
       {
-        title: 'View',
+        title: t('menu.view'),
         items: [
           item('editor.toggleSourceMode'),
-          item('card.collapse', 'Collapse Card'),
-          item('view.toggleSidebar', 'Toggle Sidebar'),
+          item('card.collapse'),
+          item('view.toggleSidebar'),
           { kind: 'separator' },
-          item('keybindings.openFile', 'Open Keybindings File'),
-          item('keybindings.reload', 'Reload Keybindings'),
+          item('keybindings.openFile'),
+          item('keybindings.reload'),
         ],
       },
       {
-        title: 'Window',
+        title: t('menu.window'),
         items: [
-          { kind: 'predefined', name: 'minimize' },
-          { kind: 'predefined', name: 'fullscreen' },
+          { kind: 'predefined', name: 'minimize', title: t('menu.minimize') },
+          { kind: 'predefined', name: 'fullscreen', title: t('menu.fullscreen') },
           { kind: 'separator' },
-          item('card.close', 'Close Card'),
+          item('card.close'),
         ],
       },
     ],

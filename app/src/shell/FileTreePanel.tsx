@@ -2,6 +2,7 @@
 // the card manager (step-1 replace semantics incl. the dirty prompt);
 // folders expand/collapse. Open files carry a dot; the focused file is
 // highlighted.
+import { t } from '../i18n'
 import { useSyncExternalStore } from 'react'
 import { getUi, setUi, subscribeUi } from './uiStore'
 import type { WorkspaceController } from './workspaceController'
@@ -22,7 +23,7 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
             runCommand('workspace.openFolder', { editor: null, card: null }, activeScopes())
           }}
         >
-          Open Folder…
+          {t('cmd.workspace.openFolder')}
         </button>
       </div>
     )

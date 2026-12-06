@@ -1,5 +1,6 @@
 // Command palette overlay (§7.1): warm panel ~13% from the top, 580px wide.
 // Esc / backdrop closes; focus returns to the previously focused element.
+import { t, type Key } from '../../i18n'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CardManager } from '../cardManager'
 import { getWorkspaceFiles } from '../workspaceFiles'
@@ -7,7 +8,6 @@ import {
   filterPaletteItems,
   fileItems,
   commandItems,
-  GROUP_TITLES,
   type PaletteItem,
   type PaletteAction,
 } from './paletteModel'
@@ -43,21 +43,21 @@ function buildItems(props: PaletteProps): PaletteItem[] {
   items.push({
     id: 'create:new',
     group: 'create',
-    title: 'New Markdown Document',
+    title: t('palette.newDocument'),
     keywords: ['xinjian', 'new', 'wendang'],
     action: { kind: 'command', commandId: '__palette.newDocument' },
   })
   items.push({
     id: 'panel:home',
     group: 'panels',
-    title: 'Home Panel',
+    title: t('palette.homePanel'),
     keywords: ['home', 'zhuye'],
     action: { kind: 'command', commandId: '__palette.panelHome' },
   })
   items.push({
     id: 'panel:search',
     group: 'panels',
-    title: 'Search Panel',
+    title: t('palette.searchPanel'),
     keywords: ['search', 'sousuo'],
     action: { kind: 'command', commandId: '__palette.panelSearch' },
   })
@@ -130,11 +130,11 @@ export function Palette(props: PaletteProps) {
       className="wb-palbackdrop"
       onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}
     >
-      <div className="wb-palette" role="dialog" aria-label="Command palette">
+      <div className="wb-palette" role="dialog" aria-label={t('palette.ariaLabel')}>
         <input
           ref={inputRef}
           className="wb-palinput"
-          placeholder="输入命令或文件名…"
+          placeholder={t('palette.placeholder')}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value)
@@ -143,9 +143,9 @@ export function Palette(props: PaletteProps) {
           onKeyDown={onKeyDown}
         />
         <div className="wb-pallist" ref={listRef}>
-          {items.length === 0 && <div className="wb-palempty">没有匹配项</div>}
+          {items.length === 0 && <div className="wb-palempty">{t('palette.empty')}</div>}
           {items.map((item, i) => {
-            const header = groupOfIndex[i] ? GROUP_TITLES[item.group] : null
+            const header = groupOfIndex[i] ? t(`palette.group.${item.group}` as Key) : null
             return (
               <div key={item.id}>
                 {header && <div className="wb-palgroup">{header}</div>}
