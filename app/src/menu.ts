@@ -40,6 +40,7 @@ export function buildMenuSpec(): MenuSpec {
         title: 'File',
         items: [
           item('file.open', 'Open…'),
+          item('workspace.openFolder', 'Open Folder…'),
           item('file.save', 'Save'),
           item('file.saveAs', 'Save As…'),
           { kind: 'separator' },
@@ -95,6 +96,7 @@ export function buildMenuSpec(): MenuSpec {
         title: 'View',
         items: [
           item('editor.toggleSourceMode'),
+          item('view.toggleSidebar', 'Toggle Sidebar'),
           { kind: 'separator' },
           item('keybindings.openFile', 'Open Keybindings File'),
           item('keybindings.reload', 'Reload Keybindings'),

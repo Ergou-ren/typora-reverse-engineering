@@ -76,6 +76,15 @@ export async function loadModuleForPath(path: string): Promise<CardKindDefinitio
   return null
 }
 
+/** All file extensions any registered module can open (for list_dir). */
+export function listSupportedExtensions(): string[] {
+  const out = new Set<string>()
+  for (const m of modules.values()) {
+    for (const ext of m.fileExtensions ?? []) out.add(ext)
+  }
+  return Array.from(out)
+}
+
 /** Test hook: drop all registrations. */
 export function resetModulesForTests(): void {
   modules.clear()

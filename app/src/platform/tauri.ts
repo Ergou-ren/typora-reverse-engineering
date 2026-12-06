@@ -1,12 +1,20 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { Platform, DevConfig, MenuSpec, PlatformOS, OrphanedRecovery } from './types'
+import type {
+  Platform,
+  DevConfig,
+  MenuSpec,
+  PlatformOS,
+  OrphanedRecovery,
+  FsDirEntry,
+} from './types'
 
 interface RustDevConfig {
   open_path: string | null
   bench: boolean
   mode: string | null
   debug_commands: boolean
+  workspace: string | null
 }
 
 const os: PlatformOS = 'mac' // macOS-first product; tauri builds are per-OS
@@ -29,6 +37,7 @@ export const tauriPlatform: Platform = {
       bench: c.bench,
       mode: c.mode === 'source' || c.mode === 'hybrid' ? c.mode : null,
       debugCommands: c.debug_commands,
+      workspace: c.workspace,
     }
     return cfg
   },
@@ -88,6 +97,28 @@ export const tauriPlatform: Platform = {
     let unlisten: (() => void) | null = null
     void listen('tauri://blur', () => {
       if (active) cb()
+    }).then((u) => {
+      if (active) unlisten = u
+      else u()
+    })
+    return () => {
+      active = false
+      unlisten?.()
+    }
+  },
+  openFolderDialog: () => invoke<string | null>('open_folder_dialog'),
+  listDir: (path, extensions) => invoke<FsDirEntry[]>('list_dir', { path, extensions }),
+  watchWorkspace: (dir) => invoke<void>('watch_workspace', { dir }),
+  watchFile: (path) => invoke<void>('watch_file', { path }),
+  unwatchFile: (path) => invoke<void>('unwatch_file', { path }),
+  canonicalizePath: (path) => invoke<string>('canonicalize_path', { path }),
+  checkDiskChange: (path) =>
+    invoke<'unchanged' | 'changed' | 'deleted'>('check_disk_change', { path }),
+  onFsChanged: (cb) => {
+    let active = true
+    let unlisten: (() => void) | null = null
+    void listen<{ paths: string[]; kinds: string[] }>('fs-changed', (event) => {
+      if (active) cb(event.payload.paths, event.payload.kinds)
     }).then((u) => {
       if (active) unlisten = u
       else u()

@@ -2,7 +2,7 @@
 // and status bar from the card manager's state, wires menu/close/blur and
 // the key dispatcher. All document logic lives in the cards; all open/close
 // decisions in the card manager.
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { markdownCommands } from './modules/markdown/commands'
 import { platform } from './platform'
 import { SAMPLE_DOC } from './platform/browser'
@@ -27,6 +27,10 @@ import { registerModule as registerShellModule } from './shell/modules'
 import { markdownModuleDefinition } from './modules/markdown/module'
 import { registerShellCommands } from './shell/shellCommands'
 import { runTypingBench } from './perf/bench'
+import { WorkspaceController } from './shell/workspaceController'
+import { Sidebar } from './shell/Sidebar'
+import { getUi, setUi, subscribeUi } from './shell/uiStore'
+import { listSupportedExtensions } from './shell/modules'
 import type { MarkdownCard } from './modules/markdown/card'
 
 const ERROR_CLEAR_MS = 5000
@@ -41,6 +45,7 @@ registerShellModule({
 // Markdown module commands/bindings: the toggle reads the focused card at
 // invocation time, so registration can happen once at module load.
 let managerRef: CardManager | null = null
+let controllerRef: WorkspaceController | null = null
 function focusedCard(): MarkdownCard | null {
   return managerRef?.focused ?? null
 }
@@ -52,7 +57,12 @@ registerModule(md.commands, md.bindings)
 
 export default function App() {
   const hostRef = useRef<HTMLDivElement>(null)
+  const [shell, setShell] = useState<{
+    manager: CardManager
+    controller: WorkspaceController
+  } | null>(null)
   const status = useSyncExternalStore(subscribeStatus, getStatus)
+  const ui = useSyncExternalStore(subscribeUi, getUi)
 
   useEffect(() => {
     if (!hostRef.current) return
@@ -96,6 +106,15 @@ export default function App() {
     managerRef = manager
     manager.attachHost(hostRef.current)
 
+    const controller = new WorkspaceController({
+      platform,
+      manager,
+      showStatus: showErrorTimed,
+      fileExtensions: listSupportedExtensions,
+    })
+    controllerRef = controller
+    setShell({ manager, controller })
+
     // Title strip / status bar follow the focused card's events.
     const pushCardState = () => {
       const card = manager.focused
@@ -115,7 +134,12 @@ export default function App() {
     unsubscribeManager = manager.onChange(pushCardState)
     setFocusedCardScope('card:markdown')
 
-    registerShellCommands({ manager: () => manager, showError: showErrorTimed })
+    registerShellCommands({
+      manager: () => manager,
+      showError: showErrorTimed,
+      openFolder: () => void controller.openFolder(),
+      toggleSidebar: () => setUi({ sidebarOpen: !getUi().sidebarOpen }),
+    })
 
     // Commands system init is synchronous (core+module defaults, no IPC) so
     // the editor is created in the first tick. The user keybindings file and
@@ -135,6 +159,7 @@ export default function App() {
         ? await manager.open(dev.openPath)
         : await manager.openUntitled(SAMPLE_DOC)
       if (!card) return
+      if (dev.workspace) void controller.setRoot(dev.workspace)
 
       pushCardState()
 
@@ -219,21 +244,49 @@ export default function App() {
       unsubscribeTable?.()
       uninstallDispatcher?.()
       unsubscribeManager?.()
+      controller.dispose()
+      controllerRef = null
       manager.focused?.dispose()
       managerRef = null
     }
   }, [])
 
+  const focusedPath = shell?.manager.focused?.filePath ?? null
   return (
     <div className="wb-app">
       <div className="wb-titlestrip" data-tauri-drag-region>
+        <span className="wb-titlestrip-leftspace" />
         <span className="wb-titlestrip-name">
           {status.fileName ?? 'Untitled'}
+          {focusedPath && <span className="wb-titlestrip-path"> — {focusedPath}</span>}
           {status.dirty && <span className="wb-titlestrip-edited"> — Edited</span>}
         </span>
       </div>
-      <div className="wb-editor-scroll">
-        <div className="wb-editor-column" ref={hostRef} />
+      <div className="wb-body">
+        {shell && <Sidebar controller={shell.controller} manager={shell.manager} />}
+        <div className="wb-stage">
+          {ui.notice && (
+            <div className="wb-noticebar">
+              {ui.notice.kind === 'changed' ? (
+                <>
+                  <span>This file changed on disk.</span>
+                  <button onClick={() => void controllerRef?.noticeReload()}>
+                    Reload — discard my changes
+                  </button>
+                  <button onClick={() => controllerRef?.noticeKeepMine()}>Keep mine</button>
+                </>
+              ) : (
+                <>
+                  <span>This file was deleted on disk. Saving will recreate it.</span>
+                  <button onClick={() => controllerRef?.noticeDismiss()}>Dismiss</button>
+                </>
+              )}
+            </div>
+          )}
+          <div className="wb-editor-scroll">
+            <div className="wb-editor-column" ref={hostRef} />
+          </div>
+        </div>
       </div>
       <div className="wb-statusbar">
         <span>{status.mode === 'hybrid' ? 'Hybrid' : 'Source'}</span>

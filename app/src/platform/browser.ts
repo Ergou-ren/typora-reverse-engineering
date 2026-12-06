@@ -39,7 +39,13 @@ export const browserPlatform: Platform = {
   saveMarkdownDialog: async () => null,
   saveExportDialog: async () => null,
   startupElapsedMs: async () => performance.now() - moduleLoad,
-  devConfig: async () => ({ openPath: null, bench: false, mode: null, debugCommands: false }),
+  devConfig: async () => ({
+    openPath: null,
+    bench: false,
+    mode: null,
+    debugCommands: false,
+    workspace: null,
+  }),
   readKeybindings: async () => ({ path: '(memory)', text: null }),
   openKeybindingsFile: async () => '(memory)',
   setMenu: async () => {},
@@ -59,4 +65,12 @@ export const browserPlatform: Platform = {
   importImage: () =>
     Promise.reject(new Error('image import is not available in the browser fallback')),
   onWindowBlur: () => () => {},
+  openFolderDialog: async () => null,
+  listDir: async () => [],
+  watchWorkspace: async () => {},
+  watchFile: async () => {},
+  unwatchFile: async () => {},
+  canonicalizePath: async (p) => p,
+  checkDiskChange: async () => 'unchanged' as const,
+  onFsChanged: () => () => {},
 }

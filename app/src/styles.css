@@ -23,9 +23,22 @@ body {
 
 /* Top strip: drag region with room for the overlay title bar traffic lights. */
 .wb-titlestrip {
-  height: 38px;
+  height: 40px;
   flex: none;
   -webkit-app-region: drag;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.wb-titlestrip-leftspace {
+  /* traffic lights overlay the left area */
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 300px;
+  height: 100%;
 }
 
 .wb-editor-scroll {
@@ -514,4 +527,290 @@ body {
 th.wb-table-cell {
   font-weight: 600;
   background: var(--paper-raised);
+}
+
+/* ---- window layout (workbench-ui-design §3) ---- */
+
+.wb-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.wb-iconrail {
+  width: 44px;
+  flex: none;
+  background: var(--sidebar);
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 6px;
+  gap: 4px;
+}
+
+.wb-railbtn {
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 17px;
+  cursor: pointer;
+  position: relative;
+}
+
+.wb-railbtn:hover {
+  background: var(--hover);
+}
+
+.wb-railbtn.active {
+  background: var(--accent-soft-panel);
+  color: var(--accent);
+}
+
+.wb-railbtn.active::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.wb-sidebar {
+  width: 256px;
+  flex: none;
+  background: var(--sidebar);
+  border-right: 1px solid var(--line);
+  overflow: hidden;
+  transition: width 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.wb-sidebar.collapsed {
+  width: 0;
+  border-right: none;
+}
+
+.wb-sidebar-inner {
+  width: 256px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.wb-hometabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 10px 6px;
+  flex: none;
+}
+
+.wb-hometabs button {
+  flex: 1;
+  border: none;
+  border-radius: 6px;
+  padding: 4px 0;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.wb-hometabs button.active {
+  background: var(--accent-soft-panel);
+  color: var(--accent);
+}
+
+.wb-panelbody {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.wb-panelbottom {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.wb-wsname {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-newdoc {
+  border: none;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 16px;
+  cursor: pointer;
+  border-radius: 5px;
+  width: 22px;
+  height: 22px;
+  line-height: 1;
+}
+
+.wb-newdoc:hover {
+  background: var(--hover);
+  color: var(--accent);
+}
+
+/* stage: remaining width, 8px margins per spec */
+.wb-stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  padding: 0 var(--gap) var(--gap);
+  position: relative;
+}
+
+.wb-stage .wb-editor-scroll {
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  margin-top: var(--gap);
+}
+
+/* file tree */
+
+.wb-tree {
+  padding: 2px 0 12px;
+}
+
+.wb-treerow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2.5px 8px 2.5px 0;
+  cursor: pointer;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+
+.wb-treerow:hover {
+  background: var(--hover);
+}
+
+.wb-treerow.focused {
+  background: var(--accent-soft-panel);
+  color: var(--ink);
+}
+
+.wb-treecaret {
+  width: 14px;
+  flex: none;
+  color: var(--ink-3);
+  font-size: 10px;
+  text-align: center;
+}
+
+.wb-treename {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wb-treedot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-left: auto;
+  flex: none;
+}
+
+.wb-treeempty,
+.wb-outlineempty {
+  padding: 18px 12px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.wb-openfolder {
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  border-radius: 7px;
+  padding: 5px 12px;
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 12.5px;
+}
+
+.wb-openfolder:hover {
+  box-shadow: var(--shadow);
+}
+
+/* outline */
+
+.wb-outline {
+  padding: 2px 0 12px;
+}
+
+.wb-outlinerow {
+  padding: 2.5px 8px 2.5px 0;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-2);
+}
+
+.wb-outlinerow:hover {
+  background: var(--hover);
+}
+
+.wb-outlinerow.current {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* in-card external-change notice bar (warm palette, thin, non-modal) */
+
+.wb-noticebar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: var(--gap);
+  padding: 5px 12px;
+  background: var(--accent-soft-panel);
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.wb-noticebar button {
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 12px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.wb-noticebar button:hover {
+  color: var(--accent);
+}
+
+.wb-titlestrip-path {
+  color: var(--ink-faint);
+  font-size: 11px;
 }

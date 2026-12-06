@@ -1,5 +1,6 @@
 mod import_image;
 mod recovery;
+mod workspace;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -36,14 +37,24 @@ impl Grants {
         self.paths.lock().unwrap().insert(canon);
     }
 
+    /// Exact grant or inside a granted directory. canonicalize_strict
+    /// resolves symlinks with kernel semantics for the existing prefix and
+    /// refuses unresolved `.`/`..` tails, so neither symlinks nor traversal
+    /// can escape a granted directory; unresolvable paths are not granted.
     fn is_granted(&self, path: &Path) -> bool {
-        let canon = canonicalize_lossy(path);
-        self.paths.lock().unwrap().contains(&canon)
+        let canon = match canonicalize_strict(path) {
+            Some(c) => c,
+            None => return false,
+        };
+        let guard = self.paths.lock().unwrap();
+        workspace::granted_contains_iter(guard.iter(), &canon)
     }
 }
 
 /// Canonicalize a path if it exists; for not-yet-existing files canonicalize
-/// the parent directory and re-attach the file name.
+/// the parent directory and re-attach the file name. Used for non-security
+/// purposes (fingerprint keys, event paths) after the grant check has run —
+/// the grant boundary itself uses canonicalize_strict.
 pub(crate) fn canonicalize_lossy(path: &Path) -> PathBuf {
     if let Ok(c) = path.canonicalize() {
         return c;
@@ -54,6 +65,37 @@ pub(crate) fn canonicalize_lossy(path: &Path) -> PathBuf {
         }
     }
     path.to_path_buf()
+}
+
+/// Canonicalization for the grant boundary. Finds the nearest existing
+/// ancestor (canonicalized with kernel symlink semantics — including any
+/// `..` the kernel can already resolve because everything up to that point
+/// exists) and re-appends the remaining components verbatim. Returns None
+/// when any remaining component is `.` or `..`: resolving it textually
+/// would be wrong if a not-yet-existing intermediate component later
+/// becomes a symlink, so such paths are treated as not granted.
+pub(crate) fn canonicalize_strict(path: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    if let Ok(c) = path.canonicalize() {
+        return Some(c);
+    }
+    for ancestor in path.ancestors().skip(1) {
+        if let Ok(canon) = ancestor.canonicalize() {
+            let prefix_len = ancestor.components().count();
+            let rest: Vec<Component> = path.components().skip(prefix_len).collect();
+            let mut out = canon;
+            for comp in rest {
+                match comp {
+                    Component::Normal(part) => out.push(part),
+                    // CurDir/ParentDir/RootDir/Prefix in the unresolved
+                    // tail: refuse to resolve them textually.
+                    _ => return None,
+                }
+            }
+            return Some(out);
+        }
+    }
+    None
 }
 
 pub(crate) fn check_grant(grants: &Grants, path: &str) -> Result<PathBuf, String> {
@@ -216,6 +258,7 @@ pub struct DevConfig {
     bench: bool,
     mode: Option<String>,
     debug_commands: bool,
+    workspace: Option<String>,
 }
 
 /// Dev-only config: startup file (`WORKBENCH_OPEN` or `--open <path>`),
@@ -238,6 +281,14 @@ fn dev_config(grants: State<'_, Grants>) -> DevConfig {
     if let Some(p) = &open_path {
         grants.grant(Path::new(p));
     }
+    // Dev-only workspace folder (`WORKBENCH_WORKSPACE`) — same grant
+    // semantics as the folder dialog, for automated GUI runs.
+    let workspace = std::env::var("WORKBENCH_WORKSPACE")
+        .ok()
+        .filter(|p| !p.is_empty());
+    if let Some(w) = &workspace {
+        grants.grant(Path::new(w));
+    }
     DevConfig {
         open_path,
         bench: std::env::var("WORKBENCH_BENCH").as_deref() == Ok("1"),
@@ -245,6 +296,7 @@ fn dev_config(grants: State<'_, Grants>) -> DevConfig {
             .ok()
             .filter(|m| !m.is_empty()),
         debug_commands: std::env::var("WORKBENCH_DEBUG_CMDS").as_deref() == Ok("1"),
+        workspace,
     }
 }
 
@@ -336,6 +388,35 @@ async fn save_export_dialog(
     if let Some(p) = &path {
         grants.grant(p);
         return Ok(Some(p.to_string_lossy().to_string()));
+    }
+    Ok(None)
+}
+
+/// Native folder picker (parented); grants the canonical directory so
+/// everything inside it becomes readable/listable.
+#[tauri::command]
+async fn open_folder_dialog(
+    app: tauri::AppHandle,
+    window: tauri::Window,
+    grants: State<'_, Grants>,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
+        .file()
+        .set_parent(&window)
+        .pick_folder(move |result| {
+            let _ = tx.send(result);
+        });
+    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv())
+        .await
+        .map_err(|e| format!("dialog task: {e}"))?
+        .map_err(|_| "dialog closed unexpectedly".to_string())?;
+    let path = picked.and_then(|f| f.into_path().ok());
+    if let Some(p) = &path {
+        grants.grant(p);
+        let canon = canonicalize_lossy(p);
+        return Ok(Some(canon.to_string_lossy().to_string()));
     }
     Ok(None)
 }
@@ -523,6 +604,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Grants::new())
         .manage(AllowExit(AtomicBool::new(false)))
+        .manage(workspace::WatcherState::new())
         .setup(|app| {
             use tauri::Manager;
             let dir = app
@@ -561,7 +643,14 @@ pub fn run() {
             recovery::recovery_delete,
             recovery::recovery_list_orphaned,
             recovery::recovery_read,
-            recovery::confirm_recovery
+            recovery::confirm_recovery,
+            open_folder_dialog,
+            workspace::list_dir,
+            workspace::check_disk_change,
+            workspace::watch_workspace,
+            workspace::watch_file,
+            workspace::unwatch_file,
+            workspace::canonicalize_path
         ])
         .on_menu_event(|app, event| {
             use tauri::Emitter;
@@ -617,6 +706,64 @@ mod tests {
         grants.grant(&file);
         assert!(check_grant(&grants, file.to_str().unwrap()).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn grant_containment_symlink_dotdot_escape_rejected() {
+        // ws/link -> outside; the not-yet-existing newdir/file tail LOOKS
+        // contained after textual normalization but the kernel resolves it
+        // through the symlink to /outside/newdir/file.
+        let grants = Grants::new();
+        let root = tmpdir();
+        let ws = root.join("ws");
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        grants.grant(&ws);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, ws.join("link")).unwrap();
+            let sneaky = ws.join("link/../newdir/file.md");
+            assert!(
+                check_grant(&grants, sneaky.to_str().unwrap()).is_err(),
+                "symlink + .. escape must not be granted"
+            );
+        }
+    }
+
+    #[test]
+    fn grant_containment_nonexistent_dotdot_rejected() {
+        // nonexist could later become a symlink — `..` after an unresolved
+        // component is never resolved textually.
+        let grants = Grants::new();
+        let root = tmpdir();
+        let ws = root.join("ws");
+        std::fs::create_dir_all(&ws).unwrap();
+        grants.grant(&ws);
+        let evil = ws.join("nonexist/../../etc/passwd");
+        assert!(check_grant(&grants, evil.to_str().unwrap()).is_err());
+    }
+
+    #[test]
+    fn grant_containment_new_file_inside_workspace_granted() {
+        let grants = Grants::new();
+        let root = tmpdir();
+        let ws = root.join("ws");
+        std::fs::create_dir_all(&ws).unwrap();
+        grants.grant(&ws);
+        let newfile = ws.join("brand-new.md");
+        assert!(check_grant(&grants, newfile.to_str().unwrap()).is_ok());
+    }
+
+    #[test]
+    fn grant_containment_nested_new_file_granted() {
+        let grants = Grants::new();
+        let root = tmpdir();
+        let ws = root.join("ws");
+        std::fs::create_dir_all(ws.join("a")).unwrap();
+        grants.grant(&ws);
+        let nested = ws.join("a/b/c.md");
+        assert!(check_grant(&grants, nested.to_str().unwrap()).is_ok());
     }
 
     #[test]

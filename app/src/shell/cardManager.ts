@@ -129,7 +129,12 @@ export class CardManager {
    * save aborts the open.
    */
   async open(path: string): Promise<MarkdownCard | null> {
-    const canonical = normalizePath(path)
+    let canonical = normalizePath(path)
+    try {
+      canonical = await this.deps.platform.canonicalizePath(canonical)
+    } catch {
+      // canonicalization is best-effort; textual normalization still applies
+    }
     const kind = cardKindForPath(canonical)
     if (!kind) {
       this.deps.showError(`Open: no card kind for ${baseName(canonical)}`)
@@ -173,9 +178,15 @@ export class CardManager {
     return card
   }
 
-  /** Startup / untitled document. */
-  async openUntitled(text = ''): Promise<MarkdownCard> {
+  /** Startup / untitled document. Startup passes the initial text and no
+   * prompt is needed (the card is empty); user-triggered creation goes
+   * through the same dirty prompt as opening a file. */
+  async openUntitled(text = '', opts: { prompt?: boolean } = {}): Promise<MarkdownCard | null> {
     if (this.focused) {
+      if (opts.prompt) {
+        const proceed = await this.promptIfDirty(this.focused)
+        if (!proceed) return null
+      }
       this.focused.load(text, null)
       this.notify()
       return this.focused

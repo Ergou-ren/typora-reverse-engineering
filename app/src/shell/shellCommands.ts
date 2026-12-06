@@ -9,6 +9,8 @@ import type { MarkdownCard } from '../modules/markdown/card'
 export interface ShellCommandHooks {
   manager: () => CardManager
   showError: (msg: string) => void
+  openFolder?: () => void
+  toggleSidebar?: () => void
 }
 
 export function registerShellCommands(hooks: ShellCommandHooks): void {
@@ -103,6 +105,25 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
     scope: 'global',
     run: () => {
       void import('../commands').then((m) => m.reloadKeybindings())
+      return true
+    },
+  })
+
+  registerCommand({
+    id: 'workspace.openFolder',
+    title: 'Open Folder…',
+    scope: 'global',
+    run: () => {
+      hooks.openFolder?.()
+      return true
+    },
+  })
+  registerCommand({
+    id: 'view.toggleSidebar',
+    title: 'Toggle Sidebar',
+    scope: 'global',
+    run: () => {
+      hooks.toggleSidebar?.()
       return true
     },
   })

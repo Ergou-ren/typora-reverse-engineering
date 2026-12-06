@@ -3,6 +3,8 @@ export interface DevConfig {
   bench: boolean
   mode: 'hybrid' | 'source' | null
   debugCommands: boolean
+  /** Dev-only workspace folder (`WORKBENCH_WORKSPACE`). */
+  workspace: string | null
 }
 
 export type PlatformOS = 'mac' | 'windows' | 'linux'
@@ -82,6 +84,29 @@ export interface Platform {
   ): Promise<'recover' | 'discard' | 'later'>
   /** Subscribes to the window losing focus (recovery blur flush). */
   onWindowBlur(cb: () => void): () => void
+  /** Opens a native folder picker; grants the directory. */
+  openFolderDialog(): Promise<string | null>
+  /** Lists a granted directory: folders first, then case-insensitive name;
+   * dotfiles and node_modules skipped, files filtered to `extensions`. */
+  listDir(path: string, extensions: string[]): Promise<FsDirEntry[]>
+  /** Recursive workspace watch (replaces the previous one). */
+  watchWorkspace(dir: string): Promise<void>
+  /** Watches an open document's file for external changes. */
+  watchFile(path: string): Promise<void>
+  unwatchFile(path: string): Promise<void>
+  /** Compares the file on disk with the fingerprint of the version our
+   * reads/writes are based on. */
+  checkDiskChange(path: string): Promise<'unchanged' | 'changed' | 'deleted'>
+  /** Canonical path (symlinks resolved) — keeps tree/card/event paths comparable. */
+  canonicalizePath(path: string): Promise<string>
+  /** Debounced filesystem events from all watchers. */
+  onFsChanged(cb: (paths: string[], kinds: string[]) => void): () => void
+}
+
+export interface FsDirEntry {
+  name: string
+  path: string
+  isDir: boolean
 }
 
 export interface OrphanedRecovery {

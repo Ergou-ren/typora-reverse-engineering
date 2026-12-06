@@ -18,3 +18,24 @@
   --code-type: #7a5c3e;
   --code-invalid: #b03428;
 }
+
+/* workbench-ui-design §10 tokens for the shell chrome (icon rail, sidebar,
+   stage). Names follow the spec; the older editor tokens above stay
+   untouched. */
+:root {
+  --sidebar: #ebe6db;
+  --surface: #fffdf9;
+  --surface-2: #f7f3ec;
+  --ink-2: #5f584e;
+  --ink-3: #978f82;
+  --ink-4: #c3bbad;
+  --line: #e2dccf;
+  --line-2: #d3cbbc;
+  --accent-soft-panel: #f2e2d4;
+  --hover: rgba(90, 70, 40, 0.07);
+  --font-ui: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
+  --radius: 10px;
+  --gap: 8px;
+  --shadow: 0 1px 2px rgba(60, 45, 25, 0.05), 0 3px 12px rgba(60, 45, 25, 0.05);
+  --shadow-focus: 0 1px 2px rgba(60, 45, 25, 0.08), 0 10px 28px rgba(60, 45, 25, 0.11);
+}

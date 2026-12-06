@@ -17,7 +17,15 @@ import {
   subscribeTable,
 } from '../../commands'
 import { reconfigureKeymap } from './editor'
-import type { CardInstance, CardEvent, CardContext, CardInput } from '../../shell/types'
+import type {
+  CardInstance,
+  CardEvent,
+  CardContext,
+  CardInput,
+  StructureNode,
+  CardLocation,
+} from '../../shell/types'
+import { extractHeadings } from './outline'
 import { registerCardView } from '../../shell/cardViews'
 
 function baseName(path: string): string {
@@ -49,6 +57,7 @@ export class MarkdownCard implements CardInstance {
   private idleTimer: ReturnType<typeof setTimeout> | null = null
   private disposed = false
   wordCount = 0
+  private headingsCache: StructureNode[] = []
 
   // ---- recovery (ADR 0003), per card ----
   // Snapshot operations are serialized through one promise chain so session
@@ -140,6 +149,37 @@ export class MarkdownCard implements CardInstance {
       const id = this.recSessionId
       if (id) await this.ctx.platform.endRecoverySession(id)
     })
+  }
+
+  /** Cached H1–H3 outline, refreshed in idle work. */
+  structure(): StructureNode[] {
+    return this.headingsCache
+  }
+
+  /** Scrolls smoothly to the location and puts the caret there. Only
+   * `line` is implemented (the outline's unit). */
+  locate(location: CardLocation): void {
+    if (!location.line) return
+    const doc = this.view.state.doc
+    const line = Math.max(1, Math.min(location.line, doc.lines))
+    const pos = doc.line(line).from
+    this.view.dispatch({ selection: { anchor: pos } })
+    // Smooth-scroll the CM scroller to the caret position — CM's own
+    // scrollIntoView is instant, the spec asks for smooth.
+    this.view.requestMeasure({
+      read: (v) => v.coordsAtPos(pos),
+      write: (coords, v) => {
+        if (!coords) return
+        // The shell's layout scrolls an outer container (CM's own scroller
+        // is overflow:visible) — find the real scrolling ancestor.
+        const scroller = scrollContainerOf(v.dom)
+        if (!scroller) return
+        const rect = scroller.getBoundingClientRect()
+        const target = scroller.scrollTop + (coords.top - rect.top) - rect.height / 2
+        scroller.scrollTo({ top: Math.max(0, target), behavior: 'smooth' })
+      },
+    })
+    this.view.focus()
   }
 
   onChange(listener: (event: CardEvent) => void): () => void {
@@ -243,6 +283,14 @@ export class MarkdownCard implements CardInstance {
       const changed = words !== this.wordCount
       this.wordCount = words
       this.dirtyCached = !this.view.state.doc.eq(this.savedDoc)
+      // Outline extraction is idle work too — never per keystroke. Cheap
+      // identity check on line count + first/last heading keeps the event
+      // quiet for non-heading edits.
+      const headings = extractHeadings(this.view.state)
+      if (!headingsEqual(headings, this.headingsCache)) {
+        this.headingsCache = headings
+        this.emit('structure')
+      }
       this.emit('dirty')
       if (changed) this.emit('words')
     }, IDLE_DEBOUNCE_MS)
@@ -348,4 +396,25 @@ export class MarkdownCard implements CardInstance {
   enqueueRecoveryOp(op: () => Promise<unknown>): void {
     this.recEnqueue(op)
   }
+}
+
+/** Nearest ancestor (or self) that actually scrolls vertically. */
+export function scrollContainerOf(el: HTMLElement): HTMLElement | null {
+  let cur: HTMLElement | null = el
+  while (cur) {
+    const style = getComputedStyle(cur)
+    if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && cur.clientHeight > 0)
+      return cur
+    cur = cur.parentElement
+  }
+  return null
+}
+
+function headingsEqual(a: StructureNode[], b: StructureNode[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].title !== b[i].title || a[i].line !== b[i].line || a[i].level !== b[i].level)
+      return false
+  }
+  return true
 }

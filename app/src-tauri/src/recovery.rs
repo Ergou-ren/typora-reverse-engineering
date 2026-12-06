@@ -103,7 +103,7 @@ impl RecoveryState {
             .insert(canonical_path.to_path_buf(), fp);
     }
 
-    fn lookup_fingerprint(&self, path: &Path) -> Option<Fingerprint> {
+    pub fn lookup_fingerprint(&self, path: &Path) -> Option<Fingerprint> {
         self.fingerprints
             .lock()
             .unwrap()

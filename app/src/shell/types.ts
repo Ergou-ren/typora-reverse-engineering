@@ -4,7 +4,7 @@
 
 /** Events a card emits when shell-visible state changes. */
 export interface CardEvent {
-  type: 'title' | 'dirty' | 'words' | 'mode' | 'path'
+  type: 'title' | 'dirty' | 'words' | 'mode' | 'path' | 'structure'
 }
 
 import type { Platform } from '../platform/types'
@@ -34,6 +34,10 @@ export interface CardInput {
 export interface StructureNode {
   title: string
   children?: StructureNode[]
+  /** Heading level 1–3 (markdown cards); absent for other kinds. */
+  level?: 1 | 2 | 3
+  /** 1-based source line of the heading — what `locate` consumes. */
+  line?: number
 }
 export type CardLocation = { line?: number; fraction?: number }
 export type SuspendedState = unknown
