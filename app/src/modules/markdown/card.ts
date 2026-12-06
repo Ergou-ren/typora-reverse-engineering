@@ -1,0 +1,351 @@
+// MarkdownCard (ADR 0004 §2.3): the per-card controller that used to be the
+// module-level singleton in App.tsx — each card owns its EditorView, file
+// path, saved version, mode, idle work, and its own recovery session
+// (ADR 0003's session granularity is per-card). Shell-visible state changes
+// are emitted as CardEvents; the card never touches shell state directly.
+import type { EditorView } from '@codemirror/view'
+import { Transaction, Text } from '@codemirror/state'
+import { history } from '@codemirror/commands'
+import { createMarkdownEditor, toggleMode, historyCompartment, type EditorMode } from './editor'
+import { countWords } from './wordcount'
+import { setDocPath } from './docState'
+import { createRecoveryScheduler, type RecoveryScheduler } from '../recovery/scheduler'
+import {
+  currentKeybindingsPath,
+  reloadKeybindings,
+  currentTable,
+  subscribeTable,
+} from '../../commands'
+import { reconfigureKeymap } from './editor'
+import type { CardInstance, CardEvent, CardContext, CardInput } from '../../shell/types'
+import { registerCardView } from '../../shell/cardViews'
+
+function baseName(path: string): string {
+  return path.split('/').pop() ?? path
+}
+
+const IDLE_DEBOUNCE_MS = 300
+
+// The generated CM keymap is per-view but the binding table is global:
+// reconfigure every live markdown view when the table changes.
+const liveViews = new Set<EditorView>()
+let tableSubscribed = false
+function ensureTableSubscription(): void {
+  if (tableSubscribed) return
+  tableSubscribed = true
+  subscribeTable(() => {
+    for (const v of liveViews) reconfigureKeymap(v, currentTable())
+  })
+}
+
+export class MarkdownCard implements CardInstance {
+  view: EditorView
+  filePath: string | null = null
+  savedDoc: Text = Text.empty
+  mode: EditorMode
+
+  private ctx: CardContext
+  private listeners = new Set<(e: CardEvent) => void>()
+  private idleTimer: ReturnType<typeof setTimeout> | null = null
+  private disposed = false
+  wordCount = 0
+
+  // ---- recovery (ADR 0003), per card ----
+  // Snapshot operations are serialized through one promise chain so session
+  // end/begin and flushes can never interleave. Failures are logged, never
+  // fatal: recovery is a best-effort safety net.
+  private recSessionId: string | null = null
+  private recSnapshotExists = false
+  private recLastSnapshot: Text | null = null
+  private recChain: Promise<unknown> = Promise.resolve()
+  private scheduler: RecoveryScheduler
+
+  constructor(ctx: CardContext, input: CardInput) {
+    this.ctx = ctx
+    this.mode = input.initialMode ?? 'hybrid'
+    ensureTableSubscription()
+    this.scheduler = createRecoveryScheduler({
+      now: () => performance.now(),
+      setTimer: (cb, ms) => setTimeout(cb, ms),
+      clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+      flush: () => this.recEnqueue(() => this.flushRecovery()),
+    })
+    this.view = createMarkdownEditor({
+      parent: document.createElement('div'), // detached; mount() re-parents
+      doc: '',
+      initialMode: this.mode,
+      initialTable: currentTable(),
+      onDocChanged: () => this.onDocChanged(),
+      imageImport: {
+        // Untitled documents must be saved first — the save anchors the
+        // assets/ folder location. Cancel ⇒ null ⇒ nothing inserted.
+        ensureDocPath: async () => {
+          if (this.filePath) return this.filePath
+          const ok = await this.saveAs()
+          return ok ? this.filePath : null
+        },
+        importImage: (docPath, bytes, fileName, mime) =>
+          this.ctx.platform.importImage(docPath, bytes, fileName, mime),
+        showError: (msg) => ctx.showError(msg),
+        showStatus: (msg) => ctx.showStatus(msg),
+      },
+    })
+    liveViews.add(this.view)
+    registerCardView(this.view, this)
+    if (input.text !== undefined || input.path) {
+      this.load(input.text ?? '', input.path ?? null, input.savedText)
+    } else {
+      this.recBeginSessionCycle()
+    }
+  }
+
+  // ---- CardInstance ----
+
+  mount(container: HTMLElement): void {
+    container.appendChild(this.view.dom)
+  }
+
+  unmount(): void {
+    this.view.dom.remove()
+  }
+
+  focus(): void {
+    this.view.focus()
+  }
+
+  title(): string {
+    return this.filePath ? baseName(this.filePath) : 'Untitled'
+  }
+
+  /** Exact dirty state — computes doc.eq. For prompts and decisions, never
+   * on the per-keystroke path. */
+  dirty(): boolean {
+    return !this.view.state.doc.eq(this.savedDoc)
+  }
+
+  /** Cheap cached dirty flag for shell repaints: set true on any document
+   * change (an edit is almost always dirty), recomputed exactly in the
+   * debounced idle work — undo-back-to-saved clears it within 300ms. */
+  dirtyCached = false
+
+  dispose(): void {
+    if (this.disposed) return
+    this.disposed = true
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    liveViews.delete(this.view)
+    this.view.destroy()
+    this.listeners.clear()
+    // End the recovery session; nothing remains to recover for this card.
+    this.recEnqueue(async () => {
+      const id = this.recSessionId
+      if (id) await this.ctx.platform.endRecoverySession(id)
+    })
+  }
+
+  onChange(listener: (event: CardEvent) => void): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  private emit(type: CardEvent['type']): void {
+    for (const l of this.listeners) l({ type })
+  }
+
+  // ---- mode ----
+
+  toggleMode(): void {
+    this.mode = toggleMode(this.view, this.mode)
+    this.emit('mode')
+  }
+
+  // ---- document lifecycle ----
+
+  /** Loads text into the card (= the old setDocument): not undoable, and
+   * the previous document's history is dropped. `savedText` marks a
+   * recovery restore — the saved version is what's on disk. */
+  load(text: string, path: string | null, savedText?: string): void {
+    this.view.dispatch({
+      changes: { from: 0, to: this.view.state.doc.length, insert: text },
+      annotations: Transaction.addToHistory.of(false),
+      effects: [setDocPath.of(path), historyCompartment.reconfigure([])],
+    })
+    this.view.dispatch({ effects: historyCompartment.reconfigure(history()) })
+    const pathChanged = this.filePath !== path
+    this.filePath = path
+    this.savedDoc =
+      savedText !== undefined ? this.view.state.toText(savedText) : this.view.state.doc
+    this.scheduleIdleWork()
+    // New document, new session: the old document is clean at this point or
+    // the user just chose what to do with it.
+    this.recBeginSessionCycle()
+    this.scheduler.reset()
+    this.dirtyCached = savedText !== undefined
+    this.emit('dirty')
+    if (pathChanged) this.emit('path')
+    this.emit('title')
+  }
+
+  async saveTo(path: string): Promise<boolean> {
+    try {
+      const text = this.view.state.doc.toString()
+      await this.ctx.platform.writeTextFile(path, text)
+      const isNewPath = this.filePath !== path
+      this.filePath = path
+      this.savedDoc = this.view.state.doc
+      if (isNewPath) this.view.dispatch({ effects: setDocPath.of(path) })
+      // Unconditional: a snapshot write may still be in flight — the delete
+      // must land after it in the chain; delete is a no-op when no files exist.
+      this.recEnqueue(async () => {
+        this.recMarkClean()
+        const id = this.recSessionId
+        if (id) await this.ctx.platform.deleteRecovery(id)
+      })
+      // Editing the keybindings file itself: reload on save.
+      if (path === currentKeybindingsPath()) void reloadKeybindings()
+      this.dirtyCached = false
+      this.emit('dirty')
+      this.emit('title')
+      if (isNewPath) this.emit('path')
+      return true
+    } catch (e) {
+      this.ctx.showError(`Save failed: ${e instanceof Error ? e.message : String(e)}`)
+      return false
+    }
+  }
+
+  async save(): Promise<boolean> {
+    if (!this.filePath) return this.saveAs()
+    return this.saveTo(this.filePath)
+  }
+
+  async saveAs(): Promise<boolean> {
+    let path: string | null = null
+    try {
+      path = await this.ctx.platform.saveMarkdownDialog(
+        this.filePath ? baseName(this.filePath) : 'untitled.md',
+      )
+    } catch (e) {
+      this.ctx.showError(`Save failed: ${e instanceof Error ? e.message : String(e)}`)
+      return false
+    }
+    if (path) return this.saveTo(path)
+    return false
+  }
+
+  // ---- idle work ----
+
+  scheduleIdleWork(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null
+      if (this.disposed) return
+      const words = countWords(this.view.state.doc)
+      const changed = words !== this.wordCount
+      this.wordCount = words
+      this.dirtyCached = !this.view.state.doc.eq(this.savedDoc)
+      this.emit('dirty')
+      if (changed) this.emit('words')
+    }, IDLE_DEBOUNCE_MS)
+  }
+
+  private onDocChanged(): void {
+    // Cheap path only: never stringify the document here.
+    this.dirtyCached = true
+    this.emit('dirty')
+    this.scheduleIdleWork()
+    this.scheduler.noteChange()
+  }
+
+  // ---- recovery internals ----
+
+  private recEnqueue(op: () => Promise<unknown>): void {
+    this.recChain = this.recChain
+      .then(op)
+      .catch((e) => console.warn('[recovery]', e instanceof Error ? e.message : e))
+  }
+
+  private recBeginSessionCycle(): void {
+    this.recSnapshotExists = false
+    this.recLastSnapshot = null
+    this.recEnqueue(async () => {
+      // Read and clear the id inside the serialized chain: sessions begun
+      // by an earlier enqueue are invisible outside it, and capturing early
+      // would leak them.
+      const oldId = this.recSessionId
+      this.recSessionId = null
+      if (oldId) await this.ctx.platform.endRecoverySession(oldId)
+      this.recSessionId = await this.ctx.platform.beginRecoverySession()
+    })
+  }
+
+  private recMarkClean(): void {
+    this.recSnapshotExists = false
+    this.recLastSnapshot = null
+  }
+
+  private async flushRecovery(): Promise<void> {
+    const id = this.recSessionId
+    if (!id) return
+    const doc = this.view.state.doc
+    if (doc.eq(this.savedDoc)) {
+      // Clean again (saved, or undone back to the saved version).
+      if (this.recSnapshotExists) {
+        this.recMarkClean()
+        await this.ctx.platform.deleteRecovery(id)
+      }
+      return
+    }
+    // Text object identity / structural equality: nothing new to snapshot.
+    if (
+      this.recLastSnapshot !== null &&
+      (this.recLastSnapshot === doc || this.recLastSnapshot.eq(doc))
+    )
+      return
+    const text = doc.toString()
+    await this.ctx.platform.writeRecovery(id, text, this.filePath)
+    this.recLastSnapshot = doc
+    this.recSnapshotExists = true
+  }
+
+  /** Window blur hook: flush pending snapshot immediately. */
+  flushRecoveryNow(): void {
+    this.scheduler.flushNow()
+  }
+
+  /** Process is leaving: end the session and wait for the chain so the
+   * files are gone. */
+  async recEndSessionForLeave(): Promise<void> {
+    this.recEnqueue(async () => {
+      const id = this.recSessionId
+      if (id) await this.ctx.platform.endRecoverySession(id)
+    })
+    await this.recChain
+  }
+
+  /** Recovery-restore support for the shell's orphan flow: snapshot the
+   * restored text under the live session, then retire the orphan. */
+  adoptRecoveredOrphan(orphanId: string, text: string, path: string | null): void {
+    this.recEnqueue(async () => {
+      const id = this.recSessionId
+      if (id) {
+        await this.ctx.platform.writeRecovery(id, text, path)
+        this.recSnapshotExists = true
+        this.recLastSnapshot = this.view.state.doc
+      }
+      await this.ctx.platform.endRecoverySession(orphanId)
+    })
+  }
+
+  retireOrphan(orphanId: string): void {
+    this.recEnqueue(() => this.ctx.platform.endRecoverySession(orphanId))
+  }
+
+  currentRecoverySessionId(): string | null {
+    return this.recSessionId
+  }
+
+  /** Test/bench hook: force a snapshot flush through the chain. */
+  enqueueRecoveryOp(op: () => Promise<unknown>): void {
+    this.recEnqueue(op)
+  }
+}

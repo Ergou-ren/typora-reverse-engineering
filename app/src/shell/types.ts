@@ -1,0 +1,61 @@
+// Card interfaces (ADR 0004 §2.3): a card owns its content DOM and state;
+// the shell renders only the outer containers. Cards never access each
+// other — cooperation goes through shell services.
+
+/** Events a card emits when shell-visible state changes. */
+export interface CardEvent {
+  type: 'title' | 'dirty' | 'words' | 'mode' | 'path'
+}
+
+import type { Platform } from '../platform/types'
+
+/** What the shell hands a card at creation. The platform is injected (not
+ * imported) so cards are testable with fakes; built-in modules use the same
+ * interface third-party plugins will. */
+export interface CardContext {
+  platform: Platform
+  showError(msg: string): void
+  showStatus(msg: string): void
+}
+
+/** Creation input. `path` null ⇒ untitled; `text` the initial content
+ * (already read by the shell); `savedText` marks a recovery restore — the
+ * saved version is what is on disk, not the snapshot. */
+export interface CardInput {
+  path: string | null
+  text?: string
+  savedText?: string
+  /** dev-configured initial mode for markdown cards. */
+  initialMode?: 'hybrid' | 'source'
+}
+
+// Declared for later steps (structure sidebar, bookmarks, suspend/resume,
+// snapshots) — no implementation in v0.3 step 1.
+export interface StructureNode {
+  title: string
+  children?: StructureNode[]
+}
+export type CardLocation = { line?: number; fraction?: number }
+export type SuspendedState = unknown
+
+export interface CardInstance {
+  /** The card manages everything inside the container itself. */
+  mount(container: HTMLElement): void
+  unmount(): void
+  focus(): void
+
+  title(): string
+  dirty(): boolean
+  save?(): Promise<boolean>
+
+  // Optional — declared now, implemented by later steps/kinds:
+  structure?(): StructureNode[]
+  locate?(location: CardLocation): void
+  suspend?(): SuspendedState
+  resume?(state: SuspendedState): void
+  snapshot?(): Promise<ImageBitmap | null>
+
+  dispose(): void
+  /** Subscribe to shell-visible state changes; returns an unsubscribe. */
+  onChange(listener: (event: CardEvent) => void): () => void
+}

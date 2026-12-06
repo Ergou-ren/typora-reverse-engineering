@@ -1,9 +1,14 @@
 import type { EditorView } from '@codemirror/view'
+import type { CardInstance } from '../shell/types'
 
-export type Scope = 'global' | `module:${string}`
+export type Scope = 'global' | `module:${string}` | `card:${string}`
 
 export interface CommandContext {
+  /** The focused Markdown card's view, when one exists — kept so existing
+   * markdown/table/find commands work unchanged. */
   editor: EditorView | null
+  /** The focused card (ADR 0004 §2.7). */
+  card: CardInstance | null
 }
 
 export interface Command {

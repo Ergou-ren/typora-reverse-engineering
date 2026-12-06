@@ -18,6 +18,7 @@ import { markdownEnterExtension } from './enter'
 import { docPathField } from './docState'
 import { bindingsForScopes, type BindingTable } from '../../commands/keymap'
 import { runCommand, cmdLog, activeScopes, menuOwnedKeys } from '../../commands'
+import { cardForView } from '../../shell/cardViews'
 
 export const hybridCompartment = new Compartment()
 export const keymapCompartment = new Compartment()
@@ -97,7 +98,11 @@ export function generatedKeymapExtension(table: BindingTable): Extension {
     key: e.key,
     run: (view) => {
       if (menuOwnedKeys().has(e.key)) return false // native menu owns this key
-      const handled = runCommand(e.command, { editor: view }, activeScopes())
+      const handled = runCommand(
+        e.command,
+        { editor: view, card: cardForView(view) },
+        activeScopes(),
+      )
       if (handled) cmdLog(e.command, 'editor')
       return !!handled
     },

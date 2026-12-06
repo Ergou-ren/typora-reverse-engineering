@@ -94,9 +94,17 @@ function merge(os: PlatformOS, userBindings: Binding[]): void {
   notify()
 }
 
-/** v0.1: single markdown editor always present. */
+/** The shell sets this when card focus changes (ADR 0004 §2.7). */
+let focusedCardScope: Scope | null = null
+export function setFocusedCardScope(scope: Scope | null): void {
+  focusedCardScope = scope
+}
+
+/** v0.3: markdown module scopes plus the focused card's `card:<kind>`. */
 export function activeScopes(): Scope[] {
-  return ['module:markdown', 'global']
+  return focusedCardScope
+    ? [focusedCardScope, 'module:markdown', 'global']
+    : ['module:markdown', 'global']
 }
 
 let keybindingsPath: string | null = null

@@ -66,7 +66,7 @@ describe('dispatcher widget safety', () => {
           source: 'core' as const,
         })),
       getActiveScopes: () => ['global', 'module:markdown'],
-      getContext: () => ({ editor: null }),
+      getContext: () => ({ editor: null, card: null }),
     })
   }
 
