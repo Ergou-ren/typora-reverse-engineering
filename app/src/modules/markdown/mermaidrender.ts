@@ -34,53 +34,73 @@ function palette(): Record<string, string> {
   }
 }
 
+let currentApi: MermaidApi | null = null
+
+function initWithPalette(api: MermaidApi): void {
+  const pal = palette()
+  api.initialize({
+    startOnLoad: false,
+    securityLevel: 'strict',
+    theme: 'base',
+    themeVariables: {
+      fontFamily: pal.chromeFont,
+      primaryColor: pal.paperRaised,
+      primaryTextColor: pal.ink,
+      primaryBorderColor: pal.inkFaint,
+      lineColor: pal.inkSoft,
+      secondaryColor: pal.paper,
+      tertiaryColor: pal.paper,
+      textColor: pal.ink,
+      mainBkg: pal.paperRaised,
+      nodeBorder: pal.inkFaint,
+      clusterBkg: pal.paper,
+      edgeLabelBackground: pal.paperRaised,
+      actorBkg: pal.paperRaised,
+      actorBorder: pal.inkFaint,
+      actorTextColor: pal.ink,
+      actorLineColor: pal.inkSoft,
+      signalColor: pal.inkSoft,
+      signalTextColor: pal.ink,
+      labelBoxBkgColor: pal.paperRaised,
+      labelBoxBorderColor: pal.inkFaint,
+      labelTextColor: pal.ink,
+      loopTextColor: pal.ink,
+      noteBkgColor: pal.paper,
+      noteBorderColor: pal.rule,
+      noteTextColor: pal.ink,
+      activationBkgColor: pal.paper,
+      sequenceNumberColor: pal.paperRaised,
+      classText: pal.ink,
+    },
+  })
+}
+
 function loadMermaid(): Promise<MermaidApi> {
   if (mermaidPromise) return mermaidPromise
   const p = import('mermaid').then((m) => m.default as unknown as MermaidApi)
   mermaidPromise = p
   p.then((api) => {
-    const pal = palette()
-    api.initialize({
-      startOnLoad: false,
-      securityLevel: 'strict',
-      theme: 'base',
-      themeVariables: {
-        fontFamily: pal.chromeFont,
-        primaryColor: pal.paperRaised,
-        primaryTextColor: pal.ink,
-        primaryBorderColor: pal.inkFaint,
-        lineColor: pal.inkSoft,
-        secondaryColor: pal.paper,
-        tertiaryColor: pal.paper,
-        textColor: pal.ink,
-        mainBkg: pal.paperRaised,
-        nodeBorder: pal.inkFaint,
-        clusterBkg: pal.paper,
-        edgeLabelBackground: pal.paperRaised,
-        actorBkg: pal.paperRaised,
-        actorBorder: pal.inkFaint,
-        actorTextColor: pal.ink,
-        actorLineColor: pal.inkSoft,
-        signalColor: pal.inkSoft,
-        signalTextColor: pal.ink,
-        labelBoxBkgColor: pal.paperRaised,
-        labelBoxBorderColor: pal.inkFaint,
-        labelTextColor: pal.ink,
-        loopTextColor: pal.ink,
-        noteBkgColor: pal.paper,
-        noteBorderColor: pal.rule,
-        noteTextColor: pal.ink,
-        activationBkgColor: pal.paper,
-        sequenceNumberColor: pal.paperRaised,
-        classText: pal.ink,
-      },
-    })
+    currentApi = api
+    initWithPalette(api)
     if (!readyFired) {
       readyFired = true
       for (const cb of readyCallbacks.splice(0)) cb()
     }
   })
   return p
+}
+
+/** Theme change (7b): re-initialize with the fresh CSS-variable palette,
+ * clear the SVG cache, and broadcast so visible diagrams re-render. The
+ * cache key stays the diagram source — staleness is avoided precisely by
+ * clearing here. */
+export function reinitializeMermaidTheme(): void {
+  if (!currentApi) return // never loaded — first load picks up the palette
+  cache.clear()
+  initWithPalette(currentApi)
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('wb-mermaid-theme'))
+  }
 }
 
 /** Registers a one-shot callback fired when mermaid first becomes ready. */

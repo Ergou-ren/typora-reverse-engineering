@@ -43,6 +43,16 @@ export function setLocale(locale: Locale): void {
   for (const fn of listeners) fn()
 }
 
+/** Applies the `language` setting: `system` re-detects from the
+ * navigator; an explicit language pins it. Never persists (settings.json
+ * is the store). */
+export function applyLocaleSetting(lang: 'system' | 'zh' | 'en'): void {
+  const locale: Locale = lang === 'system' ? detectLocale() : lang
+  if (locale === current) return
+  current = locale
+  for (const fn of listeners) fn()
+}
+
 /** Dev override (WORKBENCH_LANG): applies without persisting. */
 export function overrideLocale(lang: string | null): void {
   if (!lang) return

@@ -90,3 +90,50 @@ export function dockMagnifyTransforms(
     }
   })
 }
+
+/** Fan out (§5.6): when the pointer enters the shelf the whole stack
+ * spreads vertically from its center; tilt eases to -10°, spread keeps at
+ * least 4px overlap between neighbours and never exceeds the stage height.
+ * The selected thumbnail scales 1.24 and shifts 4px left. */
+export function fanTransforms(
+  count: number,
+  selected: number | null,
+  stageHeight: number,
+  thumbHeight = 44,
+): ThumbTransform[] {
+  const base: ThumbTransform = { scale: 1, tiltDeg: -10, shiftY: 0, shiftX: 0 }
+  const out = Array.from({ length: count }, () => ({ ...base }))
+  if (count <= 1) {
+    if (selected === 0) out[0] = { scale: 1.24, tiltDeg: -10, shiftY: 0, shiftX: -4 }
+    return out
+  }
+  // spread step: default spacing is thumbHeight - overlap; fanning expands
+  // towards (but never beyond) zero overlap, capped so the stack fits.
+  const maxStep = Math.min(thumbHeight - 4, (stageHeight - thumbHeight) / (count - 1))
+  const defaultStep = thumbHeight - 22 // matches the default 22px overlap
+  const extra = Math.max(0, maxStep - defaultStep)
+  if (extra > 0) {
+    const center = (count - 1) / 2
+    for (let i = 0; i < count; i++) {
+      out[i].shiftY = (i - center) * extra
+    }
+  }
+  if (selected !== null && selected >= 0 && selected < count) {
+    out[selected] = {
+      scale: 1.24,
+      tiltDeg: -10,
+      shiftY: out[selected].shiftY,
+      shiftX: -4,
+    }
+  }
+  return out
+}
+
+/** Pull out (§5.6): the selected thumbnail slides 30px left, scales 1.14
+ * and flattens; the rest don't move. */
+export function pulloutTransforms(count: number, selected: number | null): ThumbTransform[] {
+  const base: ThumbTransform = { scale: 1, tiltDeg: -24, shiftY: 0, shiftX: 0 }
+  return Array.from({ length: count }, (_, i) =>
+    i === selected ? { scale: 1.14, tiltDeg: 0, shiftY: 0, shiftX: -30 } : { ...base },
+  )
+}

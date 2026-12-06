@@ -5,15 +5,21 @@ import { t } from '../../i18n'
 import { stats } from '../../perf/stats'
 import { useEffect, useRef, useState, useCallback } from 'react'
 import type { CardManager } from '../cardManager'
-import { overlapFor, thumbCenters, dockMagnifyTransforms } from './shelfModel'
-import { loadSettings } from '../settings'
+import {
+  overlapFor,
+  thumbCenters,
+  dockMagnifyTransforms,
+  fanTransforms,
+  pulloutTransforms,
+} from './shelfModel'
 import { runSwapAnimation, cancelSwapAnimation } from './swapAnimation'
 import { reducer, initialSwitcher, type SwitcherState } from './tabSwitcher'
 import { showToast } from '../uiStore'
 import { registerKeyInterceptor } from '../../commands/dispatcher'
+import { useSettings, motionScale } from '../../settings/store'
+import { platform } from '../../platform'
 import { shelfSwitcherApi } from './switcherApi'
 
-const settings = loadSettings()
 const THUMB_H = 44
 
 export function Shelf(props: {
@@ -24,7 +30,13 @@ export function Shelf(props: {
   // oxlint-disable-next-line -- bench-only counter
   stats.shelfRenders++
   const [, force] = useState(0)
+  const appSettings = useSettings()
+  const displayMode = appSettings['shelf.displayMode'] // autoHide | float | floatAvoid
+  const hoverEffect = appSettings['shelf.hoverEffect'] // dock | fan | pull
+  const swapVariant = appSettings['motion.swap']
+  const durScale = motionScale(appSettings['motion.slow'])
   const [revealed, setRevealed] = useState(false)
+  const [dodged, setDodged] = useState(false)
   const [hovered, setHovered] = useState<number | null>(null)
   const [switcher, setSwitcher] = useState<SwitcherState>(initialSwitcher)
   const [suppressHover, setSuppressHover] = useState(false)
@@ -171,20 +183,15 @@ export function Shelf(props: {
     cancelSwapAnimation()
     stage.classList.add('wb-swapping')
     void (async () => {
-      if (
-        stageRect &&
-        thumbRect &&
-        inSnap &&
-        outSnap &&
-        settings.swapAnimation === 'stage-manager'
-      ) {
+      if (stageRect && thumbRect && inSnap && outSnap && swapVariant !== 'none') {
         await runSwapAnimation({
           container: document.body,
           stageRect,
           thumbRect,
           inUrl: inSnap.url,
           outUrl: outSnap.url,
-          durationScale: settings.motionScale,
+          durationScale: durScale,
+          variant: swapVariant,
         })
       }
       stage.classList.remove('wb-swapping')
@@ -196,6 +203,57 @@ export function Shelf(props: {
     if (revealed) setShelfTop(rootRef.current?.getBoundingClientRect().top ?? 0)
   }, [revealed, hovered, switcher, shelfIds.length])
 
+  // float-and-dodge (§5.2): interacting with the stage area under the shelf
+  // dims/shrinks/indents it; nearing the right edge (24px) or hovering the
+  // shelf restores it.
+  useEffect(() => {
+    if (displayMode !== 'floatAvoid') return
+    const stage = props.stageRef.current
+    const dodge = () => setDodged(true)
+    const onMove = (e: MouseEvent) => {
+      if (window.innerWidth - e.clientX <= 24) setDodged(false)
+    }
+    stage?.addEventListener('mousedown', dodge)
+    stage?.addEventListener('keydown', dodge, true)
+    window.addEventListener('mousemove', onMove)
+    return () => {
+      stage?.removeEventListener('mousedown', dodge)
+      stage?.removeEventListener('keydown', dodge, true)
+      window.removeEventListener('mousemove', onMove)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [displayMode, props.stageRef.current])
+
+  // preference demos (§9): "preview swap" swaps in the first shelf card;
+  // "preview thumbnails" walks the hover highlight down the stack.
+  useEffect(() => {
+    return platform.onAppEvent('prefs-preview', (payload) => {
+      const kind = (payload as { kind?: string })?.kind
+      if (kind === 'swap') {
+        const first = manager.shelf[0]
+        if (first) void doSwap(first, 0)
+      } else if (kind === 'thumbs') {
+        reveal()
+        let i = 0
+        const timer = setInterval(() => {
+          if (i >= shelfIds.length) {
+            clearInterval(timer)
+            setHovered(null)
+            return
+          }
+          setHovered(i)
+          i++
+        }, 420 * durScale)
+      }
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [manager, shelfIds.length, reveal, durScale])
+
+  // §5.2 display modes: float/floatAvoid never retract; floatAvoid dims and
+  // indents when the user works in the covered card.
+  const alwaysShown = displayMode !== 'autoHide'
+  const shown = alwaysShown || revealed
+
   if (empty) return null
 
   // ---- geometry ----
@@ -203,7 +261,12 @@ export function Shelf(props: {
   const overlap = overlapFor(shelfIds.length, stageH)
   const centers = thumbCenters(shelfIds.length, overlap)
   const selected = switcher.active ? switcher.selected : hovered
-  const transforms = dockMagnifyTransforms(shelfIds.length, selected, overlap)
+  const transforms =
+    hoverEffect === 'fan'
+      ? fanTransforms(shelfIds.length, selected, stageH)
+      : hoverEffect === 'pull'
+        ? pulloutTransforms(shelfIds.length, selected)
+        : dockMagnifyTransforms(shelfIds.length, selected, overlap)
   const stackH = centers[centers.length - 1] + THUMB_H / 2
 
   const selectedCard = selected !== null ? manager.byId(shelfIds[selected]) : null
@@ -217,10 +280,10 @@ export function Shelf(props: {
   return (
     <>
       {/* edge hint: 5x56 grey bar, hidden when revealed */}
-      {!revealed && <div className="wb-shelfedge" onMouseEnter={reveal} />}
+      {!shown && <div className="wb-shelfedge" onMouseEnter={reveal} />}
       <div
         ref={rootRef}
-        className={`wb-shelf ${revealed ? 'revealed' : ''}`}
+        className={`wb-shelf ${shown ? 'revealed' : ''} ${dodged && alwaysShown ? 'dodged' : ''}`}
         style={{ height: stackH }}
         onMouseLeave={() => {
           // 120ms grace before treating it as a real leave
@@ -286,7 +349,7 @@ export function Shelf(props: {
         })}
       </div>
       {/* preview card (§5.4) — not pointer-interactive */}
-      {revealed && selected !== null && selectedCard && (
+      {shown && selected !== null && selectedCard && (
         <div
           className="wb-shelfpreview"
           style={{

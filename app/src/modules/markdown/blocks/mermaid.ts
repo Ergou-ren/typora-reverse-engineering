@@ -69,6 +69,10 @@ function contentStartPos(state: EditorState, block: Block): number {
 // of the edited source runs. lineFrom is stable across intra-block edits.
 const lastGood = new Map<number, string>()
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('wb-mermaid-theme', () => lastGood.clear())
+}
+
 function rememberGood(lineFrom: number, svg: string): void {
   if (lastGood.size >= 100) {
     const first = lastGood.keys().next()
@@ -86,6 +90,9 @@ class MermaidWidget extends WidgetType {
   ) {
     super()
   }
+  destroy(dom: HTMLElement): void {
+    ;(dom as unknown as { __wbMermaidCleanup?: () => void }).__wbMermaidCleanup?.()
+  }
   eq(other: MermaidWidget): boolean {
     return (
       other instanceof MermaidWidget &&
@@ -100,6 +107,21 @@ class MermaidWidget extends WidgetType {
     const div = document.createElement('div')
     div.className = this.preview ? 'wb-mermaid wb-mermaid-preview' : 'wb-mermaid'
     const lineFrom = this.lineFrom
+    // Theme change (7b): the SVG cache is cleared and mermaid re-initialized
+    // with the new palette; re-render this diagram in place.
+    const onTheme = () => {
+      if (!div.isConnected) return
+      void renderMermaid(this.src).then((result) => {
+        if (div.isConnected && result.ok && result.svg !== undefined) {
+          div.innerHTML = result.svg
+          if (this.preview) rememberGood(lineFrom, result.svg)
+          view.requestMeasure()
+        }
+      })
+    }
+    window.addEventListener('wb-mermaid-theme', onTheme)
+    ;(div as unknown as { __wbMermaidCleanup?: () => void }).__wbMermaidCleanup = () =>
+      window.removeEventListener('wb-mermaid-theme', onTheme)
 
     const cached = cachedMermaidSvg(this.src)
     if (cached !== undefined) {

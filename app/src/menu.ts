@@ -31,6 +31,8 @@ export function buildMenuSpec(): MenuSpec {
         items: [
           { kind: 'predefined', name: 'about', title: t('menu.about') },
           { kind: 'separator' },
+          item('app.preferences'),
+          { kind: 'separator' },
           { kind: 'predefined', name: 'hide', title: t('menu.hide') },
           { kind: 'predefined', name: 'hide_others', title: t('menu.hideOthers') },
           { kind: 'predefined', name: 'show_all', title: t('menu.showAll') },

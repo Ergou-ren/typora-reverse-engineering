@@ -1,0 +1,269 @@
+//! Settings service: `settings.json` in `app_config_dir()`. Internal
+//! versioned format — NOT a hand-edited contract (unlike keybindings.json);
+//! the GUI is the only supported editor. `settings_set` merges a patch,
+//! validates known keys/enums, writes atomically, and emits
+//! `settings-changed` to all windows. Unknown keys and invalid values fall
+//! back to defaults.
+
+use serde_json::{json, Map, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const VERSION: u32 = 1;
+
+/// Defaults for every known key. Enum-valued keys validate against these
+/// tables; anything else in the file or in a patch is dropped.
+fn defaults() -> Map<String, Value> {
+    let mut m = Map::new();
+    m.insert("language".into(), json!("system"));
+    m.insert("theme".into(), json!("system"));
+    m.insert("shelf.displayMode".into(), json!("autoHide"));
+    m.insert("shelf.hoverEffect".into(), json!("dock"));
+    m.insert("motion.swap".into(), json!("stage"));
+    m.insert("motion.slow".into(), json!(false));
+    m
+}
+
+fn valid_values(key: &str) -> Option<&'static [&'static str]> {
+    match key {
+        "language" => Some(&["system", "zh", "en"]),
+        "theme" => Some(&["system", "light", "dark"]),
+        "shelf.displayMode" => Some(&["autoHide", "float", "floatAvoid"]),
+        "shelf.hoverEffect" => Some(&["dock", "fan", "pull"]),
+        "motion.swap" => Some(&["morph", "stage", "flip", "fade", "none"]),
+        _ => None,
+    }
+}
+
+fn bool_keys() -> &'static [&'static str] {
+    &["motion.slow"]
+}
+
+fn known_keys() -> &'static [&'static str] {
+    &[
+        "language",
+        "theme",
+        "shelf.displayMode",
+        "shelf.hoverEffect",
+        "motion.swap",
+        "motion.slow",
+    ]
+}
+
+fn settings_path(dir: &Path) -> PathBuf {
+    dir.join("settings.json")
+}
+
+/// Validates one key/value pair: unknown keys and wrong-typed or
+/// out-of-enum values are dropped (the caller falls back to the default).
+fn valid_entry(key: &str, value: &Value) -> bool {
+    if bool_keys().contains(&key) {
+        return value.is_boolean();
+    }
+    if let Some(allowed) = valid_values(key) {
+        return value
+            .as_str()
+            .map(|s| allowed.contains(&s))
+            .unwrap_or(false);
+    }
+    false
+}
+
+fn sanitize(map: &Map<String, Value>) -> Map<String, Value> {
+    let mut out = Map::new();
+    for key in known_keys() {
+        if let Some(v) = map.get(*key) {
+            if valid_entry(key, v) {
+                out.insert(key.to_string(), v.clone());
+            }
+        }
+    }
+    out
+}
+
+fn wrap(values: Map<String, Value>) -> Value {
+    let mut out = Map::new();
+    out.insert("version".into(), json!(VERSION));
+    out.insert("values".into(), Value::Object(values));
+    Value::Object(out)
+}
+
+/// Reads + validates the file. Missing/corrupt/version-mismatch ⇒ defaults.
+fn read_settings(dir: &Path) -> Map<String, Value> {
+    let fallback = defaults();
+    let Ok(bytes) = fs::read(settings_path(dir)) else {
+        return fallback;
+    };
+    let Ok(parsed) = serde_json::from_slice::<Value>(&bytes) else {
+        return fallback;
+    };
+    if parsed.get("version").and_then(Value::as_u64) != Some(VERSION as u64) {
+        return fallback;
+    }
+    let Some(values) = parsed.get("values").and_then(Value::as_object) else {
+        return fallback;
+    };
+    let mut merged = defaults();
+    for (k, v) in sanitize(values) {
+        merged.insert(k, v);
+    }
+    merged
+}
+
+fn write_atomic(dir: &Path, values: &Map<String, Value>) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(|e| format!("settings dir: {e}"))?;
+    let tmp = dir.join("settings.json.tmp");
+    let body = serde_json::to_vec_pretty(&wrap(values.clone())).map_err(|e| e.to_string())?;
+    fs::write(&tmp, body).map_err(|e| format!("settings write: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
+    }
+    fs::rename(&tmp, settings_path(dir)).map_err(|e| format!("settings rename: {e}"))?;
+    Ok(())
+}
+
+fn config_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    app.path()
+        .app_config_dir()
+        .map_err(|e| format!("app config dir: {e}"))
+}
+
+fn values_json(values: &Map<String, Value>) -> Value {
+    let mut out = Map::new();
+    for (k, v) in values {
+        out.insert(k.clone(), v.clone());
+    }
+    Value::Object(out)
+}
+
+#[tauri::command]
+pub fn settings_get(app: tauri::AppHandle) -> Result<String, String> {
+    let dir = config_dir(&app)?;
+    Ok(values_json(&read_settings(&dir)).to_string())
+}
+
+#[tauri::command]
+pub fn settings_set(app: tauri::AppHandle, patch: String) -> Result<String, String> {
+    use tauri::Emitter;
+    let dir = config_dir(&app)?;
+    let parsed: Value = serde_json::from_str(&patch).map_err(|e| format!("patch json: {e}"))?;
+    let patch_obj = parsed.as_object().ok_or("patch must be an object")?;
+    let mut current = read_settings(&dir);
+    for (k, v) in patch_obj {
+        if valid_entry(k, v) {
+            current.insert(k.clone(), v.clone());
+        }
+        // invalid keys/values are silently dropped — defaults apply
+    }
+    write_atomic(&dir, &current)?;
+    let out = values_json(&current);
+    let _ = app.emit("settings-changed", out.clone());
+    Ok(out.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tempdir() -> PathBuf {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static N: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "wbsettings-test-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn missing_file_yields_defaults() {
+        let dir = tempdir();
+        let values = read_settings(&dir);
+        assert_eq!(values["language"], json!("system"));
+        assert_eq!(values["theme"], json!("system"));
+        assert_eq!(values["shelf.displayMode"], json!("autoHide"));
+        assert_eq!(values["shelf.hoverEffect"], json!("dock"));
+        assert_eq!(values["motion.swap"], json!("stage"));
+        assert_eq!(values["motion.slow"], json!(false));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_read_roundtrip() {
+        let dir = tempdir();
+        let mut values = defaults();
+        values.insert("theme".into(), json!("dark"));
+        write_atomic(&dir, &values).unwrap();
+        let read = read_settings(&dir);
+        assert_eq!(read["theme"], json!("dark"));
+        assert_eq!(read["language"], json!("system")); // untouched default
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn invalid_enum_falls_back_to_default() {
+        let dir = tempdir();
+        let mut values = defaults();
+        values.insert("theme".into(), json!("dark"));
+        write_atomic(&dir, &values).unwrap();
+        // corrupt the file with an invalid enum + unknown key
+        let raw = json!({
+            "version": 1,
+            "values": { "theme": "neon", "hacked": true, "motion.slow": true }
+        });
+        fs::write(settings_path(&dir), raw.to_string()).unwrap();
+        let read = read_settings(&dir);
+        assert_eq!(read["theme"], json!("system")); // invalid ⇒ default
+        assert_eq!(read["motion.slow"], json!(true)); // valid survives
+        assert!(!read.contains_key("hacked"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn wrong_type_falls_back() {
+        let dir = tempdir();
+        let raw = json!({
+            "version": 1,
+            "values": { "motion.slow": "yes", "language": 42 }
+        });
+        fs::write(settings_path(&dir), raw.to_string()).unwrap();
+        let read = read_settings(&dir);
+        assert_eq!(read["motion.slow"], json!(false));
+        assert_eq!(read["language"], json!("system"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn version_mismatch_yields_defaults() {
+        let dir = tempdir();
+        let raw = json!({ "version": 99, "values": { "theme": "dark" } });
+        fs::write(settings_path(&dir), raw.to_string()).unwrap();
+        let read = read_settings(&dir);
+        assert_eq!(read["theme"], json!("system"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corrupt_json_yields_defaults() {
+        let dir = tempdir();
+        fs::write(settings_path(&dir), "{{{").unwrap();
+        let read = read_settings(&dir);
+        assert_eq!(read["theme"], json!("system"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn valid_entry_checks() {
+        assert!(valid_entry("theme", &json!("dark")));
+        assert!(!valid_entry("theme", &json!("blue")));
+        assert!(valid_entry("motion.slow", &json!(true)));
+        assert!(!valid_entry("motion.slow", &json!("true")));
+        assert!(!valid_entry("unknown.key", &json!("x")));
+    }
+}

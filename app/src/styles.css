@@ -313,7 +313,7 @@ body {
   flex-direction: column;
   gap: 4px;
   padding: 6px 10px;
-  font-family: var(--ui-font, -apple-system, sans-serif);
+  font-family: var(--font-ui);
   font-size: 13px;
   background: var(--paper-raised);
   border-bottom: 1px solid var(--ink-faint);
@@ -869,7 +869,7 @@ th.wb-table-cell {
 }
 .wb-gutter:hover,
 .wb-gutter:active {
-  background: var(--accent-dim, rgba(0, 0, 0, 0.12));
+  background: var(--hover);
 }
 
 .wb-card {
@@ -879,13 +879,13 @@ th.wb-table-cell {
   height: 100%;
   min-width: 0;
   min-height: 0;
-  background: var(--surface, #fff);
+  background: var(--surface);
   border-radius: 8px;
   overflow: hidden;
-  border: 1px solid var(--card-border, rgba(0, 0, 0, 0.08));
+  border: 1px solid var(--card-border);
 }
 .wb-card.focused {
-  border-color: var(--card-focused-border, rgba(0, 0, 0, 0.22));
+  border-color: var(--accent-soft);
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.1);
 }
 
@@ -896,12 +896,12 @@ th.wb-table-cell {
   gap: 6px;
   padding: 0 8px;
   font-size: 12px;
-  color: var(--text-secondary, #666);
-  border-bottom: 1px solid var(--card-border, rgba(0, 0, 0, 0.06));
+  color: var(--ink-3);
+  border-bottom: 1px solid var(--card-border);
   user-select: none;
 }
 .wb-card.focused .wb-card-titlebar {
-  color: var(--text-primary, #222);
+  color: var(--ink);
 }
 .wb-card-icon {
   font-size: 12px;
@@ -917,7 +917,7 @@ th.wb-table-cell {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--accent, #4a7ddb);
+  background: var(--accent);
   flex: 0 0 auto;
 }
 .wb-card-titlespace {
@@ -931,12 +931,12 @@ th.wb-table-cell {
   height: 20px;
   border-radius: 4px;
   cursor: pointer;
-  color: var(--text-secondary, #666);
+  color: var(--ink-3);
   line-height: 1;
   padding: 0;
 }
 .wb-card-close:hover {
-  background: rgba(0, 0, 0, 0.08);
+  background: var(--hover);
 }
 
 .wb-card-content {
@@ -974,8 +974,8 @@ th.wb-table-cell {
   gap: 8px;
   padding: 0 10px;
   font-size: 11px;
-  color: var(--text-secondary, #888);
-  border-top: 1px solid var(--card-border, rgba(0, 0, 0, 0.06));
+  color: var(--ink-3);
+  border-top: 1px solid var(--card-border);
   user-select: none;
 }
 .wb-modebtn {
@@ -985,11 +985,11 @@ th.wb-table-cell {
   padding: 2px 5px;
   border-radius: 4px;
   cursor: pointer;
-  color: var(--text-secondary, #888);
+  color: var(--ink-3);
 }
 .wb-modebtn.active {
-  background: rgba(0, 0, 0, 0.08);
-  color: var(--text-primary, #222);
+  background: var(--hover);
+  color: var(--ink);
 }
 .wb-card-words {
   margin-left: 4px;
@@ -1005,16 +1005,16 @@ th.wb-table-cell {
   gap: 8px;
   padding: 4px 10px;
   font-size: 12px;
-  background: var(--notice-bg, #fdf3e0);
-  color: var(--notice-text, #7a5b13);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  background: var(--notice-bg);
+  color: var(--notice-text);
+  border-bottom: 1px solid var(--line);
 }
 .wb-notice-text {
   flex: 1;
 }
 .wb-notice-btn {
-  border: 1px solid rgba(0, 0, 0, 0.15);
-  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid var(--line-2);
+  background: var(--surface-translucent);
   font-size: 11px;
   padding: 2px 8px;
   border-radius: 4px;
@@ -1026,8 +1026,8 @@ th.wb-table-cell {
   bottom: 18px;
   left: 50%;
   transform: translateX(-50%);
-  background: rgba(30, 30, 30, 0.92);
-  color: #f2f2f2;
+  background: var(--toast-bg);
+  color: var(--toast-text);
   font-size: 12px;
   padding: 7px 14px;
   border-radius: 8px;
@@ -1046,7 +1046,7 @@ th.wb-table-cell {
 }
 .wb-empty-box {
   text-align: center;
-  color: var(--text-secondary, #999);
+  color: var(--ink-3);
 }
 .wb-empty-hint {
   font-size: 13px;
@@ -1056,8 +1056,8 @@ th.wb-table-cell {
   font-size: 13px;
   padding: 6px 16px;
   border-radius: 6px;
-  border: 1px solid rgba(0, 0, 0, 0.15);
-  background: var(--surface, #fff);
+  border: 1px solid var(--line-2);
+  background: var(--surface);
   cursor: pointer;
 }
 
@@ -1066,7 +1066,7 @@ th.wb-table-cell {
   bottom: 4px;
   right: 8px;
   font-size: 10px;
-  color: var(--text-secondary, #aaa);
+  color: var(--ink-3);
   z-index: 30;
   pointer-events: none;
   text-align: right;
@@ -1115,12 +1115,12 @@ th.wb-table-cell {
   height: 20px;
   border-radius: 4px;
   cursor: pointer;
-  color: var(--text-secondary, #666);
+  color: var(--ink-3);
   line-height: 1;
   padding: 0;
 }
 .wb-card-collapse:hover {
-  background: rgba(0, 0, 0, 0.08);
+  background: var(--hover);
 }
 
 /* real cards hidden while snapshot layers animate (§9.2) */
@@ -1136,7 +1136,7 @@ th.wb-table-cell {
   width: 5px;
   height: 56px;
   border-radius: 3px 0 0 3px;
-  background: rgba(0, 0, 0, 0.18);
+  background: var(--hover);
   z-index: 45;
 }
 
@@ -1170,8 +1170,8 @@ th.wb-table-cell {
   height: 44px;
   border-radius: 6px;
   overflow: hidden;
-  background: var(--surface, #fff);
-  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: var(--surface);
+  border: 1px solid var(--line-2);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
   cursor: pointer;
   transform-style: preserve-3d;
@@ -1185,7 +1185,7 @@ th.wb-table-cell {
   display: block;
 }
 .wb-shelfthumb.selected {
-  border-color: rgba(0, 0, 0, 0.3);
+  border-color: var(--line-2);
 }
 .wb-shelftile {
   width: 100%;
@@ -1195,7 +1195,7 @@ th.wb-table-cell {
   align-items: center;
   justify-content: center;
   font-size: 8px;
-  color: var(--text-secondary, #888);
+  color: var(--ink-3);
   gap: 2px;
 }
 .wb-shelftile-title {
@@ -1214,7 +1214,7 @@ th.wb-table-cell {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.85);
+  background: var(--surface-translucent);
   border-radius: 0 0 6px 0;
 }
 .wb-shelfclose {
@@ -1224,7 +1224,7 @@ th.wb-table-cell {
   width: 16px;
   height: 16px;
   border: none;
-  background: rgba(255, 255, 255, 0.9);
+  background: var(--surface-translucent-strong);
   border-radius: 0 0 0 6px;
   font-size: 11px;
   line-height: 1;
@@ -1236,8 +1236,8 @@ th.wb-table-cell {
   position: fixed;
   right: 100px;
   width: 360px;
-  background: var(--surface, #fff);
-  border: 1px solid rgba(0, 0, 0, 0.1);
+  background: var(--surface);
+  border: 1px solid var(--line-2);
   border-radius: 10px;
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
   padding: 10px 12px;
@@ -1268,7 +1268,7 @@ th.wb-table-cell {
 }
 .wb-shelfpreview-meta {
   font-size: 11px;
-  color: var(--text-secondary, #888);
+  color: var(--ink-3);
   margin: 3px 0 8px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1280,7 +1280,7 @@ th.wb-table-cell {
   object-fit: cover;
   object-position: top left;
   border-radius: 6px;
-  border: 1px solid rgba(0, 0, 0, 0.08);
+  border: 1px solid var(--line);
   display: block;
 }
 .wb-shelfpreview-tile {
@@ -1288,13 +1288,13 @@ th.wb-table-cell {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-secondary, #999);
+  color: var(--ink-3);
   font-size: 13px;
-  background: rgba(0, 0, 0, 0.03);
+  background: var(--hover);
 }
 .wb-shelfpreview-hint {
   font-size: 11px;
-  color: var(--text-secondary, #999);
+  color: var(--ink-3);
   margin-top: 8px;
 }
 
@@ -1311,7 +1311,7 @@ th.wb-table-cell {
 .wb-palbackdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.18);
+  background: var(--hover);
   z-index: 300;
   display: flex;
   justify-content: center;
@@ -1324,8 +1324,8 @@ th.wb-table-cell {
   max-height: 60vh;
   display: flex;
   flex-direction: column;
-  background: var(--wb-paper, #faf7f2);
-  border: 1px solid var(--wb-border, #ddd5c8);
+  background: var(--paper-raised);
+  border: 1px solid var(--line-2);
   border-radius: 10px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
   overflow: hidden;
@@ -1336,7 +1336,7 @@ th.wb-table-cell {
   background: transparent;
   font-size: 15px;
   padding: 12px 16px;
-  border-bottom: 1px solid var(--wb-border, #ddd5c8);
+  border-bottom: 1px solid var(--line-2);
   color: inherit;
 }
 .wb-pallist {
@@ -1345,7 +1345,7 @@ th.wb-table-cell {
 }
 .wb-palgroup {
   font-size: 11px;
-  color: var(--wb-dim, #999);
+  color: var(--ink-3);
   padding: 6px 16px 2px;
   user-select: none;
 }
@@ -1359,11 +1359,11 @@ th.wb-table-cell {
   font-size: 13.5px;
 }
 .wb-palitem.selected {
-  background: var(--wb-accent-soft, rgba(180, 130, 60, 0.18));
+  background: var(--accent-soft-panel);
 }
 .wb-paldetail {
   font-size: 11px;
-  color: var(--wb-dim, #999);
+  color: var(--ink-3);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1372,7 +1372,7 @@ th.wb-table-cell {
 }
 .wb-palempty {
   padding: 18px 16px;
-  color: var(--wb-dim, #999);
+  color: var(--ink-3);
   font-size: 13px;
 }
 
@@ -1385,16 +1385,16 @@ th.wb-table-cell {
 }
 .wb-searchbar {
   padding: 8px;
-  border-bottom: 1px solid var(--wb-border, #ddd5c8);
+  border-bottom: 1px solid var(--line-2);
 }
 .wb-searchinput {
   width: 100%;
   box-sizing: border-box;
   padding: 5px 8px;
   font-size: 13px;
-  border: 1px solid var(--wb-border, #ddd5c8);
+  border: 1px solid var(--line-2);
   border-radius: 5px;
-  background: var(--wb-paper, #faf7f2);
+  background: var(--paper-raised);
   color: inherit;
   outline: none;
 }
@@ -1406,25 +1406,25 @@ th.wb-table-cell {
 .wb-searchtoggle {
   font-size: 11px;
   padding: 2px 7px;
-  border: 1px solid var(--wb-border, #ddd5c8);
+  border: 1px solid var(--line-2);
   border-radius: 4px;
   background: transparent;
   color: inherit;
   cursor: default;
 }
 .wb-searchtoggle.active {
-  background: var(--wb-accent-soft, rgba(180, 130, 60, 0.25));
-  border-color: var(--wb-accent, #b4823c);
+  background: var(--accent-soft-panel);
+  border-color: var(--accent);
 }
 .wb-searchsummary {
   padding: 6px 10px;
   font-size: 11px;
-  color: var(--wb-dim, #999);
-  border-bottom: 1px solid var(--wb-border, #ddd5c8);
+  color: var(--ink-3);
+  border-bottom: 1px solid var(--line-2);
 }
 .wb-searchempty {
   padding: 18px 12px;
-  color: var(--wb-dim, #999);
+  color: var(--ink-3);
 }
 .wb-searcherror {
   color: #b33;
@@ -1447,7 +1447,7 @@ th.wb-table-cell {
 .wb-searchfilepath {
   font-weight: 400;
   font-size: 10.5px;
-  color: var(--wb-dim, #999);
+  color: var(--ink-3);
 }
 .wb-searchmatch {
   display: flex;
@@ -1458,10 +1458,10 @@ th.wb-table-cell {
   line-height: 1.5;
 }
 .wb-searchmatch:hover {
-  background: var(--wb-accent-soft, rgba(180, 130, 60, 0.12));
+  background: var(--accent-soft-panel);
 }
 .wb-searchlineno {
-  color: var(--wb-dim, #999);
+  color: var(--ink-3);
   font-size: 10.5px;
   min-width: 28px;
   text-align: right;
@@ -1481,7 +1481,7 @@ th.wb-table-cell {
 }
 .wb-searchmore {
   font-size: 10.5px;
-  color: var(--wb-dim, #999);
+  color: var(--ink-3);
   padding: 1px 10px 4px 46px;
 }
 @keyframes wb-searchflash-anim {
@@ -1494,4 +1494,188 @@ th.wb-table-cell {
 }
 .wb-searchflash {
   animation: wb-searchflash-anim 0.9s ease-out;
+}
+
+/* ---------- preferences window ---------- */
+.prefs-root {
+  display: flex;
+  height: 100vh;
+  font-family: var(--font-ui);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+}
+.prefs-nav {
+  width: 168px;
+  padding: 18px 10px;
+  background: var(--sidebar);
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.prefs-navitem {
+  text-align: left;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+.prefs-navitem:hover {
+  background: var(--hover);
+}
+.prefs-navitem.active {
+  background: var(--accent-soft-panel);
+  color: var(--ink);
+  font-weight: 600;
+}
+.prefs-main {
+  flex: 1;
+  padding: 20px 26px;
+  overflow-y: auto;
+}
+.prefs-section h2 {
+  font-size: 15px;
+  margin: 0 0 16px;
+}
+.prefs-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.prefs-label {
+  width: 170px;
+  color: var(--ink-2);
+  flex-shrink: 0;
+}
+.prefs-select {
+  font-size: 13px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink);
+}
+.prefs-button {
+  font-size: 12.5px;
+  padding: 5px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+.prefs-button:hover {
+  background: var(--hover);
+}
+.prefs-button.small {
+  padding: 2px 8px;
+  font-size: 11.5px;
+}
+.prefs-demos {
+  display: flex;
+  gap: 10px;
+}
+.prefs-kb-search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  margin-bottom: 14px;
+  border-radius: 6px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+}
+.prefs-kb-scope {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-3);
+  margin: 14px 0 6px;
+}
+.prefs-kb-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 4px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.prefs-kb-title {
+  width: 210px;
+  flex-shrink: 0;
+}
+.prefs-kb-modified {
+  margin-left: 6px;
+  font-size: 10px;
+  color: var(--accent);
+  border: 1px solid var(--accent-soft);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.prefs-kb-keys {
+  flex: 1;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.prefs-kb-key {
+  font-family: var(--mono-font);
+  font-size: 11.5px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+.prefs-kb-key.conflict {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.prefs-kb-none {
+  color: var(--ink-4);
+}
+.prefs-kb-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.prefs-kb-recording {
+  color: var(--accent);
+  font-size: 12px;
+}
+.prefs-kb-error {
+  width: 100%;
+  color: var(--code-invalid);
+  font-size: 11.5px;
+}
+
+/* float-and-dodge shelf (§5.2): dimmed, shrunk to 90%, indented right 58%
+   while the user works in the covered card */
+.wb-shelf.dodged {
+  opacity: 0.35;
+  transform: translateY(-50%) translateX(58%) scale(0.9);
+}
+
+/* slow motion (§9): --wb-motion-scale is 1 or 3, set from settings */
+.wb-shelf {
+  transition:
+    transform calc(280ms * var(--wb-motion-scale, 1)) cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity calc(280ms * var(--wb-motion-scale, 1));
+}
+.wb-shelfthumb {
+  transition: transform calc(240ms * var(--wb-motion-scale, 1)) cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+}
+.prefs-kb-capture {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  border: none;
+  pointer-events: none;
 }

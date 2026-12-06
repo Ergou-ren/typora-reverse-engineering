@@ -2,6 +2,7 @@ mod import_image;
 mod recovery;
 mod search;
 mod session;
+mod settings;
 #[cfg(target_os = "macos")]
 mod snapshot;
 mod workspace;
@@ -671,7 +672,11 @@ pub fn run() {
             save_markdown_dialog,
             save_export_dialog,
             read_keybindings,
+            write_keybindings,
             open_keybindings_file,
+            open_preferences,
+            settings::settings_get,
+            settings::settings_set,
             set_menu,
             set_document_state,
             confirm_unsaved,
@@ -701,11 +706,27 @@ pub fn run() {
             snapshot::snapshot_rect
         ])
         .on_menu_event(|app, event| {
-            use tauri::Emitter;
+            use tauri::{Emitter, Manager};
+            // Menu accelerators are app-wide: without routing, ⌘S pressed
+            // while the preferences window is focused would save the main
+            // window's document (breaking keybinding recording, among other
+            // things). When preferences is focused, forward only app-level
+            // commands; predefined items (copy/paste) are native and never
+            // arrive here.
+            let prefs_focused = app
+                .get_webview_window("preferences")
+                .and_then(|w| w.is_focused().ok())
+                .unwrap_or(false);
+            if !menu_command_forwardable(&event.id().0, prefs_focused) {
+                return;
+            }
             let _ = app.emit("menu-command", event.id().0.clone());
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() != "main" {
+                    return;
+                }
                 let allow = window.state::<AllowExit>();
                 if allow.0.load(Ordering::SeqCst) {
                     return;
@@ -728,6 +749,17 @@ pub fn run() {
             let _ = app.emit("close-requested", "quit");
         }
     });
+}
+
+/// Whether a menu command should be forwarded to the webviews given which
+/// window is focused. Document/editor commands act on the main window, so
+/// they are dropped while preferences is focused; app-level commands
+/// (preferences, quit) always forward.
+fn menu_command_forwardable(command_id: &str, prefs_focused: bool) -> bool {
+    if !prefs_focused {
+        return true;
+    }
+    command_id.starts_with("app.")
 }
 
 #[cfg(test)]
@@ -930,6 +962,20 @@ mod tests {
         assert_eq!(percent_decode("plain.png"), Some("plain.png".to_string()));
         assert_eq!(percent_decode("bad%2"), None);
     }
+    #[test]
+    fn menu_routing_forwards_everything_when_main_focused() {
+        assert!(menu_command_forwardable("file.save", false));
+        assert!(menu_command_forwardable("app.preferences", false));
+    }
+
+    #[test]
+    fn menu_routing_drops_document_commands_when_prefs_focused() {
+        assert!(!menu_command_forwardable("file.save", true));
+        assert!(!menu_command_forwardable("edit.undo", true));
+        assert!(!menu_command_forwardable("find.open", true));
+        assert!(menu_command_forwardable("app.preferences", true));
+        assert!(menu_command_forwardable("app.quit", true));
+    }
 }
 
 // ---- document lifecycle ----
@@ -1120,4 +1166,43 @@ fn wbimg_handler(request: tauri::http::Request<Vec<u8>>, responder: tauri::UriSc
             ),
         }
     });
+}
+
+#[tauri::command]
+async fn write_keybindings(app: tauri::AppHandle, text: String) -> Result<String, String> {
+    let path = keybindings_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+        }
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, &text).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+        std::fs::rename(&tmp, &path).map_err(|e| format!("rename {}: {e}", path.display()))?;
+        Ok(path.to_string_lossy().to_string())
+    })
+    .await
+    .map_err(|e| format!("write keybindings task: {e}"))?
+}
+
+/// Opens (or focuses) the preferences window: a separate small window that
+/// loads the same frontend bundle with `#preferences`, which renders
+/// `PreferencesApp` instead of the workbench.
+#[tauri::command]
+async fn open_preferences(app: tauri::AppHandle, title: String) -> Result<(), String> {
+    use tauri::Manager;
+    if let Some(win) = app.get_webview_window("preferences") {
+        let _ = win.set_focus();
+        return Ok(());
+    }
+    let _win = tauri::WebviewWindowBuilder::new(
+        &app,
+        "preferences",
+        tauri::WebviewUrl::App("index.html#preferences".into()),
+    )
+    .title(title)
+    .inner_size(720.0, 520.0)
+    .resizable(true)
+    .build()
+    .map_err(|e| format!("open preferences: {e}"))?;
+    Ok(())
 }

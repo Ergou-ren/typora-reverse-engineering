@@ -1,0 +1,405 @@
+// Preferences window (§9 + settings service): separate small window opened
+// with ⌘,. Sections: General (language, theme), Shelf & Motion (display
+// mode, hover effect, swap animation, slow motion, demos), Keybindings
+// (searchable editor with record/unbind/reset and conflict warnings).
+// Everything is applied live through settings.json — no restart.
+
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { t } from '../i18n'
+import { useSettings, setSettings, type Settings } from '../settings/store'
+import { wireSettings } from '../settings/wire'
+import { platform } from '../platform'
+import { listCommands, commandTitle } from '../commands/registry'
+import { defaultTable, previewTable } from '../commands'
+import { formatKey } from '../commands/keymap'
+import type { Binding, Scope } from '../commands/types'
+import {
+  buildRows,
+  conflictFor,
+  recordKeyEvent,
+  bindKey,
+  unbindAll,
+  resetCommand,
+  parseUserBindings,
+  serializeBindings,
+  fileHasComments,
+} from './keybindingsModel'
+
+type Section = 'general' | 'shelfMotion' | 'keybindings'
+
+function Select<K extends string>(props: {
+  value: K
+  options: { value: K; label: string }[]
+  onChange: (v: K) => void
+}) {
+  return (
+    <select
+      className="prefs-select"
+      value={props.value}
+      onChange={(e) => props.onChange(e.target.value as K)}
+    >
+      {props.options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+function Row(props: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="prefs-row">
+      <div className="prefs-label">{props.label}</div>
+      <div className="prefs-control">{props.children}</div>
+    </div>
+  )
+}
+
+function GeneralSection() {
+  const s = useSettings()
+  return (
+    <div className="prefs-section">
+      <h2>{t('prefs.general')}</h2>
+      <Row label={t('prefs.language')}>
+        <Select
+          value={s.language}
+          options={[
+            { value: 'system', label: t('prefs.opt.system') },
+            { value: 'zh', label: t('prefs.opt.zh') },
+            { value: 'en', label: t('prefs.opt.en') },
+          ]}
+          onChange={(v) => void setSettings({ language: v })}
+        />
+      </Row>
+      <Row label={t('prefs.theme')}>
+        <Select
+          value={s.theme}
+          options={[
+            { value: 'system', label: t('prefs.opt.system') },
+            { value: 'light', label: t('prefs.opt.light') },
+            { value: 'dark', label: t('prefs.opt.dark') },
+          ]}
+          onChange={(v) => void setSettings({ theme: v })}
+        />
+      </Row>
+    </div>
+  )
+}
+
+function ShelfMotionSection() {
+  const s = useSettings()
+  return (
+    <div className="prefs-section">
+      <h2>{t('prefs.shelfMotion')}</h2>
+      <Row label={t('prefs.shelfDisplay')}>
+        <Select
+          value={s['shelf.displayMode']}
+          options={[
+            { value: 'autoHide', label: t('prefs.shelfDisplay.autoHide') },
+            { value: 'float', label: t('prefs.shelfDisplay.float') },
+            { value: 'floatAvoid', label: t('prefs.shelfDisplay.floatAvoid') },
+          ]}
+          onChange={(v) => void setSettings({ 'shelf.displayMode': v })}
+        />
+      </Row>
+      <Row label={t('prefs.hoverEffect')}>
+        <Select
+          value={s['shelf.hoverEffect']}
+          options={[
+            { value: 'dock', label: t('prefs.hoverEffect.dock') },
+            { value: 'fan', label: t('prefs.hoverEffect.fan') },
+            { value: 'pull', label: t('prefs.hoverEffect.pull') },
+          ]}
+          onChange={(v) => void setSettings({ 'shelf.hoverEffect': v })}
+        />
+      </Row>
+      <Row label={t('prefs.swap')}>
+        <Select
+          value={s['motion.swap']}
+          options={[
+            { value: 'stage', label: t('prefs.swap.stage') },
+            { value: 'morph', label: t('prefs.swap.morph') },
+            { value: 'flip', label: t('prefs.swap.flip') },
+            { value: 'fade', label: t('prefs.swap.fade') },
+            { value: 'none', label: t('prefs.swap.none') },
+          ]}
+          onChange={(v) => void setSettings({ 'motion.swap': v })}
+        />
+      </Row>
+      <Row label={t('prefs.slowMotion')}>
+        <input
+          type="checkbox"
+          checked={s['motion.slow']}
+          onChange={(e) => void setSettings({ 'motion.slow': e.target.checked })}
+        />
+      </Row>
+      <Row label="">
+        <div className="prefs-demos">
+          <button
+            className="prefs-button"
+            onClick={() => void platform.emitAppEvent('prefs-preview', { kind: 'swap' })}
+          >
+            {t('prefs.previewSwap')}
+          </button>
+          <button
+            className="prefs-button"
+            onClick={() => void platform.emitAppEvent('prefs-preview', { kind: 'thumbs' })}
+          >
+            {t('prefs.previewThumbs')}
+          </button>
+        </div>
+      </Row>
+    </div>
+  )
+}
+
+// ---------- keybindings editor ----------
+
+interface KbState {
+  bindings: Binding[]
+  originalText: string | null
+  loaded: boolean
+  noticeShown: boolean
+}
+
+function KeybindingsSection() {
+  const [query, setQuery] = useState('')
+  const [kb, setKb] = useState<KbState>({
+    bindings: [],
+    originalText: null,
+    loaded: false,
+    noticeShown: false,
+  })
+  const [recording, setRecording] = useState<string | null>(null)
+  const [recordError, setRecordError] = useState<string | null>(null)
+
+  useEffect(() => {
+    void (async () => {
+      const res = await platform.readKeybindings()
+      setKb((k) => ({
+        ...k,
+        originalText: res.text,
+        bindings: parseUserBindings(res.text),
+        loaded: true,
+      }))
+    })()
+  }, [])
+
+  const commands = useMemo(() => listCommands().filter((c) => c.title || c.titleKey), [])
+  const effTable = useMemo(() => previewTable(kb.bindings), [kb.bindings])
+  const defTable = useMemo(() => defaultTable(), [])
+  const rows = useMemo(
+    () =>
+      buildRows(
+        commands.map((c) => ({ id: c.id, title: commandTitle(c), scope: c.scope })),
+        effTable,
+        defTable,
+      ),
+    [commands, effTable, defTable],
+  )
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return rows
+    return rows.filter(
+      (r) => r.title.toLowerCase().includes(q) || r.commandId.toLowerCase().includes(q),
+    )
+  }, [rows, query])
+
+  const grouped = useMemo(() => {
+    const out = new Map<Scope, typeof filtered>()
+    for (const r of filtered) {
+      const arr = out.get(r.scope) ?? []
+      arr.push(r)
+      out.set(r.scope, arr)
+    }
+    return out
+  }, [filtered])
+
+  function persist(next: Binding[]) {
+    // one-time notice when the existing file has comments
+    if (!kb.noticeShown && fileHasComments(kb.originalText)) {
+      window.alert(t('prefs.kb.commentsNotice'))
+      setKb((k) => ({ ...k, noticeShown: true }))
+    }
+    setKb((k) => ({ ...k, bindings: next }))
+    void (async () => {
+      await platform.writeKeybindings(serializeBindings(next))
+      // the main window reloads its table + menu accelerators
+      await platform.emitAppEvent('keybindings-written', {})
+    })()
+  }
+
+  // Recording capture: a focused input receives the keydown — element-level
+  // React handler, not a window listener (architecture guard).
+  const onRecordKey = (e: React.KeyboardEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (!recording) return
+    if (e.key === 'Escape') {
+      setRecording(null)
+      setRecordError(null)
+      return
+    }
+    if (['Meta', 'Control', 'Alt', 'Shift'].includes(e.key)) return
+    const result = recordKeyEvent(e, platform.os)
+    if (result.kind === 'ok') {
+      const row = rows.find((r) => r.commandId === recording)
+      const withoutDupes = kb.bindings.filter(
+        (b) => !(b.command === recording && b.key === result.key),
+      )
+      persist(bindKey(withoutDupes, recording, result.key, row?.scope))
+      setRecording(null)
+      setRecordError(null)
+    } else if (result.kind === 'reserved') {
+      setRecordError(t('prefs.kb.reserved'))
+    }
+  }
+
+  if (!kb.loaded) return null
+
+  return (
+    <div className="prefs-section prefs-kb">
+      <h2>{t('prefs.keybindings')}</h2>
+      <input
+        className="prefs-kb-search"
+        placeholder={t('prefs.kb.search')}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {[...grouped.entries()].map(([scope, scopeRows]) => (
+        <div key={scope} className="prefs-kb-group">
+          <div className="prefs-kb-scope">
+            {scope === 'global' ? t('prefs.kb.global') : t('prefs.kb.module')}
+          </div>
+          {scopeRows.map((row) => {
+            const isRec = recording === row.commandId
+            return (
+              <div key={row.commandId} className="prefs-kb-row">
+                <div className="prefs-kb-title">
+                  {row.title}
+                  {row.modified && (
+                    <span className="prefs-kb-modified">{t('prefs.kb.modified')}</span>
+                  )}
+                </div>
+                <div className="prefs-kb-keys">
+                  {row.keys.map((k) => {
+                    const conflict = conflictFor(effTable, k, row.scope, row.commandId)
+                    const conflictRow = conflict ? rows.find((r) => r.commandId === conflict) : null
+                    return (
+                      <span
+                        key={k}
+                        className={`prefs-kb-key ${conflict ? 'conflict' : ''}`}
+                        title={
+                          conflictRow ? t('prefs.kb.conflict', { command: conflictRow.title }) : ''
+                        }
+                      >
+                        {formatKey(k, platform.os)}
+                        {conflict && ' ⚠'}
+                      </span>
+                    )
+                  })}
+                  {row.keys.length === 0 && <span className="prefs-kb-none">—</span>}
+                </div>
+                <div className="prefs-kb-actions">
+                  {isRec ? (
+                    <span className="prefs-kb-recording">
+                      {t('prefs.kb.recording')}
+                      <input
+                        className="prefs-kb-capture"
+                        autoFocus
+                        value=""
+                        onChange={() => {}}
+                        onKeyDown={onRecordKey}
+                        onBlur={() => {
+                          setRecording(null)
+                          setRecordError(null)
+                        }}
+                      />
+                    </span>
+                  ) : (
+                    <>
+                      <button
+                        className="prefs-button small"
+                        onClick={() => {
+                          setRecording(row.commandId)
+                          setRecordError(null)
+                        }}
+                      >
+                        {t('prefs.kb.record')}
+                      </button>
+                      {row.keys.length > 0 && (
+                        <button
+                          className="prefs-button small"
+                          onClick={() => persist(unbindAll(kb.bindings, row.commandId, row.keys))}
+                        >
+                          {t('prefs.kb.unbind')}
+                        </button>
+                      )}
+                      {row.modified && (
+                        <button
+                          className="prefs-button small"
+                          onClick={() => persist(resetCommand(kb.bindings, row.commandId))}
+                        >
+                          {t('prefs.kb.reset')}
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+                {isRec && recordError && <div className="prefs-kb-error">{recordError}</div>}
+              </div>
+            )
+          })}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export default function PreferencesApp() {
+  const [section, setSection] = useState<Section>('general')
+  const [, rerender] = useState(0)
+  const ready = useRef(false)
+
+  useEffect(() => {
+    void wireSettings().then(() => {
+      ready.current = true
+      rerender((n) => n + 1)
+    })
+  }, [])
+
+  // re-render on any settings change so selects reflect live edits
+  const settings = useSettings()
+  void settings
+
+  return (
+    <div className="prefs-root">
+      <nav className="prefs-nav">
+        {(
+          [
+            ['general', t('prefs.general')],
+            ['shelfMotion', t('prefs.shelfMotion')],
+            ['keybindings', t('prefs.keybindings')],
+          ] as [Section, string][]
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            className={`prefs-navitem ${section === id ? 'active' : ''}`}
+            onClick={() => setSection(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      <main className="prefs-main">
+        {section === 'general' && <GeneralSection />}
+        {section === 'shelfMotion' && <ShelfMotionSection />}
+        {section === 'keybindings' && <KeybindingsSection />}
+      </main>
+    </div>
+  )
+}
+
+export type { Settings }

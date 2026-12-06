@@ -24,6 +24,8 @@ import {
 import { getCommand } from './commands/registry'
 import { focusedTableCell } from './modules/markdown/blocks/table'
 import { buildMenuSpec } from './menu'
+import { wireSettings } from './settings/wire'
+import { subscribeSettings, getSettings, motionScale } from './settings/store'
 import { CardManager } from './shell/cardManager'
 import { registerModule as registerShellModule } from './shell/modules'
 import { markdownModuleDefinition } from './modules/markdown/module'
@@ -189,6 +191,21 @@ export default function App() {
     }))
 
     void (async () => {
+      await wireSettings()
+      // slow motion ×3 applies to CSS-driven transitions through a var
+      const applyMotionVar = () => {
+        document.documentElement.style.setProperty(
+          '--wb-motion-scale',
+          String(motionScale(getSettings()['motion.slow'])),
+        )
+      }
+      applyMotionVar()
+      const unsubSettings = subscribeSettings(applyMotionVar)
+      void unsubSettings // lives for the app's lifetime
+      const unbindWritten = platform.onAppEvent('keybindings-written', () => {
+        void import('./commands').then((m) => m.reloadKeybindings())
+      })
+      void unbindWritten
       const dev = await platform.devConfig()
       if (destroyed) return
       if (dev.lang) overrideLocale(dev.lang)

@@ -38,4 +38,52 @@
   --gap: 8px;
   --shadow: 0 1px 2px rgba(60, 45, 25, 0.05), 0 3px 12px rgba(60, 45, 25, 0.05);
   --shadow-focus: 0 1px 2px rgba(60, 45, 25, 0.08), 0 10px 28px rgba(60, 45, 25, 0.11);
+  --card-border: rgba(0, 0, 0, 0.08);
+  --notice-bg: #fdf3e0;
+  --notice-text: #7a5b13;
+  --surface-translucent: rgba(255, 253, 249, 0.85);
+  --surface-translucent-strong: rgba(255, 253, 249, 0.92);
+  --toast-bg: rgba(46, 41, 35, 0.92);
+  --toast-text: #f2efe7;
+}
+
+/* Dark theme — warm palette (§10: no cold blues). Applied via
+   [data-theme="dark"] on the root; `system` follows prefers-color-scheme
+   live through the settings wire. Exports/PDF always use light. */
+[data-theme='dark'] {
+  --paper: #26221c;
+  --paper-raised: #2e2922;
+  --ink: #e8e0d2;
+  --ink-soft: #b3a892;
+  --ink-faint: #7d7362;
+  --accent: #d08a56;
+  --accent-soft: #a66a3f;
+  --rule: #453e33;
+  --code-bg: #332d24;
+  --code-keyword: #d98d63;
+  --code-string: #a8b46a;
+  --code-comment: #8a7f6e;
+  --code-number: #d8956a;
+  --code-type: #c09a70;
+  --code-invalid: #e06050;
+
+  --sidebar: #231f19;
+  --surface: #2c2720;
+  --surface-2: #332e26;
+  --ink-2: #c5bba8;
+  --ink-3: #948a78;
+  --ink-4: #57503f;
+  --line: #3d382e;
+  --line-2: #4a4437;
+  --accent-soft-panel: #453324;
+  --hover: rgba(230, 210, 170, 0.08);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 3px 12px rgba(0, 0, 0, 0.3);
+  --shadow-focus: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 28px rgba(0, 0, 0, 0.45);
+  --card-border: rgba(255, 255, 255, 0.12);
+  --notice-bg: #3d3223;
+  --notice-text: #d9b36a;
+  --surface-translucent: rgba(44, 39, 32, 0.85);
+  --surface-translucent-strong: rgba(44, 39, 32, 0.92);
+  --toast-bg: rgba(20, 17, 13, 0.94);
+  --toast-text: #e8e0d2;
 }

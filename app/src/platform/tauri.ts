@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
+import { listen, emit as emitEvent, listen as listenEvent } from '@tauri-apps/api/event'
 import type {
   Platform,
   DevConfig,
@@ -57,6 +57,25 @@ export const tauriPlatform: Platform = {
     return r
   },
   openKeybindingsFile: () => invoke<string>('open_keybindings_file'),
+  writeKeybindings: (text) => invoke<string>('write_keybindings', { text }),
+  openPreferences: (title) => invoke<void>('open_preferences', { title }),
+  settingsGet: () => invoke<string>('settings_get'),
+  settingsSet: (patch) => invoke<string>('settings_set', { patch }),
+  emitAppEvent: (name, payload) => emitEvent(name, payload),
+  onAppEvent: (name, cb) => {
+    let active = true
+    let unlisten: (() => void) | null = null
+    void listenEvent<{ p: unknown }>(name, (e) => {
+      if (active) cb((e.payload as { p?: unknown })?.p ?? e.payload)
+    }).then((u) => {
+      if (active) unlisten = u
+      else u()
+    })
+    return () => {
+      active = false
+      unlisten?.()
+    }
+  },
   setMenu: (spec: MenuSpec) => invoke<void>('set_menu', { spec }),
   localImageUrl: (path) => `wbimg://localhost/${encodeURIComponent(path)}`,
   setDocumentState: (title, edited) => invoke<void>('set_document_state', { title, edited }),

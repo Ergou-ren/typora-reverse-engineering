@@ -11,6 +11,8 @@ export interface SwapAnimInput {
   inUrl: string
   outUrl: string
   durationScale: number
+  /** §9.1 variant; 'none' resolves immediately. */
+  variant: 'morph' | 'stage' | 'flip' | 'fade' | 'none'
 }
 
 const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
@@ -45,11 +47,141 @@ function layer(
   return img
 }
 
+function track(anim: { cancel: () => void }): void {
+  running = anim
+}
+
+/** Fade & scale (§9.1): out fades and shrinks to 97% over 180ms; the
+ * incoming card fades in from 96.5% after an 80ms delay over 240ms. */
+function runFade(input: SwapAnimInput): Promise<void> {
+  const scale = input.durationScale
+  const inEl = layer(input.inUrl, input.stageRect)
+  const outEl = layer(input.outUrl, input.stageRect)
+  input.container.appendChild(outEl)
+  input.container.appendChild(inEl)
+  const outAnim = outEl.animate(
+    [
+      { opacity: 1, transform: 'scale(1)' },
+      { opacity: 0, transform: 'scale(0.97)' },
+    ],
+    { duration: 180 * scale, easing: EASE, fill: 'forwards' },
+  )
+  const inAnim = inEl.animate(
+    [
+      { opacity: 0, transform: 'scale(0.965)' },
+      { opacity: 1, transform: 'scale(1)' },
+    ],
+    { duration: 240 * scale, delay: 80 * scale, easing: EASE, fill: 'backwards' },
+  )
+  const cancel = () => {
+    inAnim.cancel()
+    outAnim.cancel()
+    inEl.remove()
+    outEl.remove()
+  }
+  track({ cancel })
+  return Promise.allSettled([inAnim.finished, outAnim.finished]).then(() => {
+    if (running?.cancel === cancel) running = null
+    inEl.remove()
+    outEl.remove()
+  })
+}
+
+/** Flip (§9.1): the outgoing card rotates 0°→90° over 240ms; after it is
+ * gone the incoming card rotates -90°→0° over 280ms. */
+function runFlip(input: SwapAnimInput): Promise<void> {
+  const scale = input.durationScale
+  const inEl = layer(input.inUrl, input.stageRect)
+  const outEl = layer(input.outUrl, input.stageRect)
+  inEl.style.opacity = '0'
+  input.container.appendChild(outEl)
+  input.container.appendChild(inEl)
+  const perspective = 'perspective(1400px) '
+  const outAnim = outEl.animate(
+    [
+      { transform: `${perspective}rotateY(0deg)`, opacity: 1 },
+      { transform: `${perspective}rotateY(90deg)`, opacity: 0.4 },
+    ],
+    { duration: 240 * scale, easing: EASE, fill: 'forwards' },
+  )
+  const inAnim = inEl.animate(
+    [
+      { transform: `${perspective}rotateY(-90deg)`, opacity: 0.4 },
+      { transform: `${perspective}rotateY(0deg)`, opacity: 1 },
+    ],
+    { duration: 280 * scale, delay: 240 * scale, easing: EASE, fill: 'backwards' },
+  )
+  const cancel = () => {
+    inAnim.cancel()
+    outAnim.cancel()
+    inEl.remove()
+    outEl.remove()
+  }
+  track({ cancel })
+  return Promise.allSettled([inAnim.finished, outAnim.finished]).then(() => {
+    if (running?.cancel === cancel) running = null
+    inEl.remove()
+    outEl.remove()
+  })
+}
+
+/** Smooth morph (§9.1): the incoming card expands from the thumbnail rect
+ * to the stage rect while flattening tilt and easing the corner radius
+ * 6→10px; the outgoing card shrinks into the slot at the same time. Both
+ * 380ms. */
+function runMorph(input: SwapAnimInput): Promise<void> {
+  const scale = input.durationScale
+  const dur = 380 * scale
+  const inEl = layer(input.inUrl, input.thumbRect)
+  const outEl = layer(input.outUrl, input.stageRect)
+  input.container.appendChild(inEl)
+  input.container.appendChild(outEl)
+  const sxIn = input.stageRect.width / input.thumbRect.width
+  const syIn = input.stageRect.height / input.thumbRect.height
+  const sxOut = input.thumbRect.width / input.stageRect.width
+  const syOut = input.thumbRect.height / input.stageRect.height
+  const inAnim = inEl.animate(
+    [
+      { transform: 'translate(0px, 0px) scale(1) rotateY(-24deg)', borderRadius: '6px' },
+      {
+        transform: `translate(${input.stageRect.left - input.thumbRect.left}px, ${input.stageRect.top - input.thumbRect.top}px) scale(${sxIn}, ${syIn}) rotateY(0deg)`,
+        borderRadius: '10px',
+      },
+    ],
+    { duration: dur, easing: EASE, fill: 'forwards' },
+  )
+  const outAnim = outEl.animate(
+    [
+      { transform: 'translate(0px, 0px) scale(1) rotateY(0deg)' },
+      {
+        transform: `translate(${input.thumbRect.left - input.stageRect.left}px, ${input.thumbRect.top - input.stageRect.top}px) scale(${sxOut}, ${syOut}) rotateY(-24deg)`,
+      },
+    ],
+    { duration: dur, easing: EASE, fill: 'forwards' },
+  )
+  const cancel = () => {
+    inAnim.cancel()
+    outAnim.cancel()
+    inEl.remove()
+    outEl.remove()
+  }
+  track({ cancel })
+  return Promise.allSettled([inAnim.finished, outAnim.finished]).then(() => {
+    if (running?.cancel === cancel) running = null
+    inEl.remove()
+    outEl.remove()
+  })
+}
+
 export function runSwapAnimation(input: SwapAnimInput): Promise<void> {
   cancelSwapAnimation()
+  if (input.variant === 'none') return Promise.resolve()
   if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
     return Promise.resolve()
   }
+  if (input.variant === 'morph') return runMorph(input)
+  if (input.variant === 'flip') return runFlip(input)
+  if (input.variant === 'fade') return runFade(input)
   const scale = input.durationScale
   const durIn = 560 * scale
   const durOut = 460 * scale

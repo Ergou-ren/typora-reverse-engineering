@@ -126,6 +126,38 @@ export function initCommandsSync(getCtx: () => CommandContext): () => void {
   })
 }
 
+/** Preview merge: core+module defaults plus arbitrary user bindings —
+ * the keybindings editor uses this to render edits before saving. */
+export function previewTable(userBindings: Binding[]): BindingTable {
+  const commands = listCommands()
+  const commandIds = new Set(commands.map((c) => c.id))
+  const commandScopes = new Map(commands.map((c) => [c.id, c.scope]))
+  return mergeBindings({
+    core: coreDefaultBindings,
+    modules: moduleDefaultBindings,
+    user: userBindings,
+    os: platform.os,
+    commandIds,
+    commandScopes,
+  }).table
+}
+
+/** The merged table with no user bindings — the "reset" reference for the
+ * keybindings editor. */
+export function defaultTable(): BindingTable {
+  const commands = listCommands()
+  const commandIds = new Set(commands.map((c) => c.id))
+  const commandScopes = new Map(commands.map((c) => [c.id, c.scope]))
+  return mergeBindings({
+    core: coreDefaultBindings,
+    modules: moduleDefaultBindings,
+    user: [],
+    os: platform.os,
+    commandIds,
+    commandScopes,
+  }).table
+}
+
 /** Background load of the user keybindings file; on success the table is
  * rebuilt and subscribers (editor keymap, menu) rebuild. Never blocks. */
 export async function loadUserKeybindings(): Promise<void> {

@@ -1,0 +1,43 @@
+// Wires the settings store into the app shell: loads settings.json,
+// migrates the pre-7b localStorage language override once, then keeps the
+// theme attribute and the locale in sync with every settings change
+// (including edits made in the preferences window). Called by both the
+// main window and the preferences window.
+
+import { startSettings, subscribeSettings, getSettings, setSettings } from './store'
+import { applyThemeToDocument } from './store'
+import { applyLocaleSetting } from '../i18n'
+let stop: (() => void) | null = null
+
+export async function wireSettings(): Promise<void> {
+  if (stop) return
+  await startSettings()
+
+  // one-time migration of the 7a localStorage override
+  try {
+    const legacy = globalThis.localStorage?.getItem('workbench.lang')
+    if (legacy) {
+      const lang = legacy.startsWith('zh') ? 'zh' : 'en'
+      globalThis.localStorage?.removeItem('workbench.lang')
+      void setSettings({ language: lang })
+    }
+  } catch {
+    // non-persistent contexts
+  }
+
+  let stopTheme = applyThemeToDocument(getSettings().theme)
+  applyLocaleSetting(getSettings().language)
+  const unsub = subscribeSettings(() => {
+    stopTheme()
+    stopTheme = applyThemeToDocument(getSettings().theme)
+    applyLocaleSetting(getSettings().language)
+    // diagrams re-render with the new palette (no-op when never loaded)
+    void import('../modules/markdown/mermaidrender')
+      .then((m) => m.reinitializeMermaidTheme())
+      .catch(() => {})
+  })
+  stop = () => {
+    unsub()
+    stopTheme()
+  }
+}

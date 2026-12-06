@@ -45,6 +45,18 @@ export interface Platform {
   readKeybindings(): Promise<{ path: string; text: string | null }>
   /** Ensures keybindings.json exists (writes a template); returns its path. */
   openKeybindingsFile(): Promise<string>
+  /** Writes keybindings.json atomically (canonical, no comments). */
+  writeKeybindings(text: string): Promise<string>
+  /** Opens or focuses the preferences window. */
+  openPreferences(title: string): Promise<void>
+  /** Reads settings.json (validated, defaults filled) as a JSON string. */
+  settingsGet(): Promise<string>
+  /** Merges a patch into settings.json; returns the validated settings. */
+  settingsSet(patch: string): Promise<string>
+  /** Broadcasts an app-level event to all windows. */
+  emitAppEvent(name: string, payload: unknown): Promise<void>
+  /** Subscribes to an app-level event broadcast from any window. */
+  onAppEvent(name: string, cb: (payload: unknown) => void): () => void
   /** Installs the native menu from a spec. */
   setMenu(spec: MenuSpec): Promise<void>
   /** Subscribes to menu item clicks; callback receives the command id. */

@@ -1,0 +1,165 @@
+// Settings store: mirrors Rust settings.json, live-updates on the
+// `settings-changed` event (emitted to all windows, so edits in the
+// preferences window apply without a restart). Pure resolution helpers are
+// exported for tests.
+
+import { useSyncExternalStore } from 'react'
+import { platform } from '../platform'
+
+export interface Settings {
+  language: 'system' | 'zh' | 'en'
+  theme: 'system' | 'light' | 'dark'
+  'shelf.displayMode': 'autoHide' | 'float' | 'floatAvoid'
+  'shelf.hoverEffect': 'dock' | 'fan' | 'pull'
+  'motion.swap': 'morph' | 'stage' | 'flip' | 'fade' | 'none'
+  'motion.slow': boolean
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  language: 'system',
+  theme: 'system',
+  'shelf.displayMode': 'autoHide',
+  'shelf.hoverEffect': 'dock',
+  'motion.swap': 'stage',
+  'motion.slow': false,
+}
+
+let current: Settings = { ...DEFAULT_SETTINGS }
+const listeners = new Set<() => void>()
+let started = false
+
+function emit(): void {
+  for (const cb of listeners) cb()
+}
+
+export function getSettings(): Settings {
+  return current
+}
+
+/** Validates+merges a raw object over defaults (mirrors Rust sanitize). */
+export function sanitizeSettings(raw: unknown): Settings {
+  const out = { ...DEFAULT_SETTINGS }
+  if (!raw || typeof raw !== 'object') return out
+  const r = raw as Record<string, unknown>
+  const enums: Record<string, string[]> = {
+    language: ['system', 'zh', 'en'],
+    theme: ['system', 'light', 'dark'],
+    'shelf.displayMode': ['autoHide', 'float', 'floatAvoid'],
+    'shelf.hoverEffect': ['dock', 'fan', 'pull'],
+    'motion.swap': ['morph', 'stage', 'flip', 'fade', 'none'],
+  }
+  for (const [key, allowed] of Object.entries(enums)) {
+    const v = r[key]
+    if (typeof v === 'string' && allowed.includes(v)) {
+      ;(out as Record<string, unknown>)[key] = v
+    }
+  }
+  if (typeof r['motion.slow'] === 'boolean') out['motion.slow'] = r['motion.slow']
+  return out
+}
+
+function applyRaw(raw: unknown): void {
+  current = sanitizeSettings(raw)
+  emit()
+}
+
+/** Starts the store: loads settings.json and subscribes to changes.
+ * Idempotent. In the browser platform (tests/dev) this is a no-op beyond
+ * defaults — callers may inject with `applyRaw` via `__setSettingsForTest`. */
+export async function startSettings(): Promise<void> {
+  if (started) return
+  started = true
+  try {
+    const raw = await platform.settingsGet()
+    applyRaw(JSON.parse(raw))
+  } catch {
+    // browser platform or missing backend — defaults apply
+  }
+  platform.onAppEvent('settings-changed', (payload) => applyRaw(payload))
+}
+
+/** For tests: replaces the current settings and notifies. */
+export function __setSettingsForTest(patch: Partial<Settings>): void {
+  current = { ...DEFAULT_SETTINGS, ...patch }
+  emit()
+}
+
+/** Merges a patch into settings.json via Rust; the echoed settings-changed
+ * event updates every window. Returns the validated result. */
+export async function setSettings(patch: Partial<Settings>): Promise<Settings> {
+  const raw = await platform.settingsSet(JSON.stringify(patch))
+  const parsed = sanitizeSettings(JSON.parse(raw))
+  // apply immediately in this window too (the event also arrives, dedupe ok)
+  current = parsed
+  emit()
+  return parsed
+}
+
+export function subscribeSettings(cb: () => void): () => void {
+  listeners.add(cb)
+  return () => listeners.delete(cb)
+}
+
+export function useSettings(): Settings {
+  return useSyncExternalStore(subscribeSettings, getSettings)
+}
+
+// ---------- theme resolution ----------
+
+export type ResolvedTheme = 'light' | 'dark'
+
+export function resolveTheme(setting: Settings['theme'], prefersDark: boolean): ResolvedTheme {
+  if (setting === 'dark') return 'dark'
+  if (setting === 'light') return 'light'
+  return prefersDark ? 'dark' : 'light'
+}
+
+/** Applies the resolved theme to the document root and keeps following
+ * prefers-color-scheme while the setting is `system`. Returns an
+ * unsubscribe. */
+export function applyThemeToDocument(
+  setting: Settings['theme'],
+  doc: Document = document,
+  mq: MediaQueryList | null = typeof window !== 'undefined' && window.matchMedia
+    ? window.matchMedia('(prefers-color-scheme: dark)')
+    : null,
+): () => void {
+  const apply = () => {
+    const resolved = resolveTheme(setting, mq?.matches ?? false)
+    doc.documentElement.dataset.theme = resolved
+  }
+  apply()
+  const onChange = () => apply()
+  mq?.addEventListener?.('change', onChange)
+  return () => mq?.removeEventListener?.('change', onChange)
+}
+
+// ---------- motion ----------
+
+/** §9: prefers-reduced-motion forces `none`; slow motion triples durations. */
+export function effectiveSwap(
+  setting: Settings['motion.swap'],
+  prefersReduced: boolean,
+): Settings['motion.swap'] {
+  return prefersReduced ? 'none' : setting
+}
+
+export function motionScale(slow: boolean): 1 | 3 {
+  return slow ? 3 : 1
+}
+
+/** Layout-animation durations per swap choice (§9.1 related table), ms at
+ * scale 1: [rearrange, openIn, closeOut, thumbMove]. */
+export function layoutDurations(swap: Settings['motion.swap']): {
+  rearrange: number
+  openIn: number
+  closeOut: number
+  thumbMove: number
+} {
+  return {
+    rearrange: swap === 'fade' ? 220 : 340,
+    openIn: swap === 'fade' ? 200 : 300,
+    closeOut: 200,
+    thumbMove: 300,
+  }
+}

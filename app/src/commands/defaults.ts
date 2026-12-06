@@ -8,6 +8,7 @@ export const coreDefaultBindings: Binding[] = [
   { key: 'Ctrl-Tab', command: 'shelf.next' },
   { key: 'Ctrl-Shift-Tab', command: 'shelf.previous' },
   { key: 'Mod-q', command: 'app.quit' },
+  { key: 'Mod-,', command: 'app.preferences' },
   { key: 'Mod-Shift-o', command: 'workspace.openFolder' },
   { key: 'Mod-\\', command: 'view.toggleSidebar' },
   { key: 'Mod-k', command: 'palette.toggle' },

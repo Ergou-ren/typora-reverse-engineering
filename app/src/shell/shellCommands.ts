@@ -251,6 +251,18 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
     },
   })
   registerCommand({
+    id: 'app.preferences',
+    title: 'Preferences…',
+    titleKey: 'cmd.app.preferences',
+    scope: 'global',
+    palette: true,
+    keywords: ['preferences', 'settings', 'pianshe', 'shezhi', 'xuanxiang'],
+    run: () => {
+      void platform.openPreferences(t('prefs.title'))
+      return true
+    },
+  })
+  registerCommand({
     id: 'app.quit',
     title: 'Quit Workbench',
     titleKey: 'cmd.app.quit',
