@@ -3,7 +3,7 @@
 // open/close decisions live in the card manager. Transient messages are
 // toasts at the bottom center of the stage — there is no global status bar.
 import { stats } from './perf/stats'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { markdownCommands } from './modules/markdown/commands'
 import { platform } from './platform'
 import { SAMPLE_DOC } from './platform/browser'
@@ -33,6 +33,8 @@ import { Sidebar } from './shell/Sidebar'
 import { Stage } from './shell/stage/Stage'
 import { getUi, setUi, showToast } from './shell/uiStore'
 import { listSupportedExtensions } from './shell/modules'
+import { Palette } from './shell/palette/Palette'
+import { currentTable, formatKey } from './commands'
 import type { MarkdownCard } from './modules/markdown/card'
 
 // The markdown module is needed at startup — statically registered.
@@ -60,12 +62,15 @@ export default function App() {
     controller: WorkspaceController
   } | null>(null)
   const [debugPerf, setDebugPerf] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const paletteFocusReturn = useRef<HTMLElement | null>(null)
   const status = useSyncExternalStore(subscribeStatus, getStatus)
   useSyncExternalStore(
     (cb) => shell?.manager.onChange(cb) ?? (() => {}),
     () => shell?.manager.focused ?? null,
   )
 
+  const paletteOpenRef = useRef(false)
   useEffect(() => {
     let destroyed = false
     let uninstallDispatcher: (() => void) | null = null
@@ -155,6 +160,20 @@ export default function App() {
       },
       openFolder: () => void controller.openFolder(),
       toggleSidebar: () => setUi({ sidebarOpen: !getUi().sidebarOpen }),
+      togglePalette: () => {
+        if (!paletteOpenRef.current) {
+          paletteFocusReturn.current = document.activeElement as HTMLElement | null
+        }
+        paletteOpenRef.current = !paletteOpenRef.current
+        setPaletteOpen(paletteOpenRef.current)
+      },
+      focusSearch: () => {
+        setUi({
+          sidebarOpen: true,
+          sidebarPanel: 'search',
+          searchFocusVersion: getUi().searchFocusVersion + 1,
+        })
+      },
     })
 
     uninstallDispatcher = initCommandsSync(() => ({
@@ -291,6 +310,31 @@ export default function App() {
           )}
         </div>
       </div>
+      {shell && paletteOpen && (
+        <Palette
+          manager={shell.manager}
+          onClose={() => {
+            paletteOpenRef.current = false
+            setPaletteOpen(false)
+            paletteFocusReturn.current?.focus?.()
+          }}
+          runCommand={(id) => {
+            void runCommand(
+              id,
+              { editor: shell.manager.focused?.view ?? null, card: shell.manager.focused },
+              activeScopes(),
+            )
+          }}
+          shortcutFor={(commandId) => {
+            const entry = currentTable().find((e) => e.command === commandId)
+            return entry ? formatKey(entry.key, platform.os) : null
+          }}
+          actions={{
+            newDocument: () => void shell.manager.openUntitled('', { prompt: true }),
+            openPanel: (panel) => setUi({ sidebarOpen: true, sidebarPanel: panel }),
+          }}
+        />
+      )}
     </div>
   )
 }

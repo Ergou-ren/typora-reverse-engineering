@@ -1,5 +1,6 @@
 // Workspace controller: file tree + workspace watch + per-card file watches
 // (every open card, refcounted Rust-side) + the external-change flow.
+import { loadWorkspaceFiles, scheduleWorkspaceFilesRefresh } from './workspaceFiles'
 import type { Platform } from '../platform/types'
 import type { CardManager } from './cardManager'
 import type { MarkdownCard } from '../modules/markdown/card'
@@ -66,6 +67,7 @@ export class WorkspaceController {
       }
       await this.tree.refreshDir(dir)
       setUi({ treeVersion: getUi().treeVersion + 1 })
+      void loadWorkspaceFiles(dir)
     }
   }
 
@@ -112,6 +114,7 @@ export class WorkspaceController {
   }
 
   private async onFsChanged(paths: string[], _kinds: string[]): Promise<void> {
+    scheduleWorkspaceFilesRefresh()
     if (getUi().workspaceRoot) {
       await this.tree.refreshForChangedPaths(paths)
       setUi({ treeVersion: getUi().treeVersion + 1 })

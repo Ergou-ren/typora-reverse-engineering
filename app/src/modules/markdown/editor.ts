@@ -1,3 +1,4 @@
+import { searchFlashField } from './searchFlash'
 import { EditorState, Compartment, Prec, type Extension } from '@codemirror/state'
 import { EditorView, keymap, highlightActiveLine, type KeyBinding } from '@codemirror/view'
 import { history, standardKeymap } from '@codemirror/commands'
@@ -125,6 +126,7 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
   const state = EditorState.create({
     doc: opts.doc,
     extensions: [
+      searchFlashField,
       EditorState.allowMultipleSelections.of(true),
       historyCompartment.of(history()),
       keymapCompartment.of(generatedKeymapExtension(opts.initialTable)),

@@ -30,7 +30,12 @@ function detectOS(): PlatformOS {
   return 'linux'
 }
 
+const noopUnsub = (): (() => void) => () => {}
 export const browserPlatform: Platform = {
+  listWorkspaceFiles: async () => [],
+  searchWorkspace: async () => {},
+  onSearchResult: noopUnsub,
+  onSearchDone: noopUnsub,
   kind: 'browser',
   os: detectOS(),
   readTextFile: async () => SAMPLE_DOC,

@@ -10,4 +10,6 @@ export const coreDefaultBindings: Binding[] = [
   { key: 'Mod-q', command: 'app.quit' },
   { key: 'Mod-Shift-o', command: 'workspace.openFolder' },
   { key: 'Mod-\\', command: 'view.toggleSidebar' },
+  { key: 'Mod-k', command: 'palette.toggle' },
+  { key: 'Mod-Shift-f', command: 'search.focus' },
 ]

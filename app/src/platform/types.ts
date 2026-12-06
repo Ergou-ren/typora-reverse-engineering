@@ -105,6 +105,46 @@ export interface Platform {
   snapshotRect(x: number, y: number, w: number, h: number): Promise<Uint8Array<ArrayBuffer>>
   /** Debounced filesystem events from all watchers. */
   onFsChanged(cb: (paths: string[], kinds: string[]) => void): () => void
+  /** Lists workspace files (respects .gitignore, skips hidden dirs). */
+  listWorkspaceFiles(root: string, extensions: string[]): Promise<WorkspaceFileEntry[]>
+  /** Starts an on-demand workspace search; results stream via events. */
+  searchWorkspace(
+    requestId: number,
+    root: string,
+    query: string,
+    opts: { caseSensitive: boolean; regex: boolean; wholeWord: boolean },
+    excludePaths: string[],
+  ): Promise<void>
+  onSearchResult(cb: (payload: SearchResultEvent) => void): () => void
+  onSearchDone(cb: (payload: SearchDoneEvent) => void): () => void
+}
+
+export interface WorkspaceFileEntry {
+  path: string
+  relPath: string
+  name: string
+}
+
+export interface SearchMatch {
+  line: string
+  lineNumber: number
+  ranges: [number, number][]
+}
+
+export interface SearchResultEvent {
+  requestId: number
+  path: string
+  matches: SearchMatch[]
+  totalInFile: number
+  total?: number
+}
+
+export interface SearchDoneEvent {
+  requestId: number
+  files: number
+  matches: number
+  truncated: boolean
+  error?: string
 }
 
 export interface FsDirEntry {

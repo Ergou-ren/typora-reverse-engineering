@@ -5,9 +5,13 @@ export type NoticeKind = 'changed' | 'deleted'
 export interface UiState {
   sidebarOpen: boolean
   homeTab: 'files' | 'outline'
+  sidebarPanel: 'home' | 'search'
+  /** Bumped to focus the search input (search.focus). */
+  searchFocusVersion: number
   workspaceRoot: string | null
   /** Bumped on every tree mutation so the panel re-renders. */
   treeVersion: number
+  workspaceFilesVersion: number
   /** External-change notice, or null. */
   notice: { kind: NoticeKind; cardId: string | null } | null
   /** Transient toast at the bottom center of the stage. */
@@ -19,8 +23,11 @@ export interface UiState {
 let state: UiState = {
   sidebarOpen: true,
   homeTab: 'files',
+  sidebarPanel: 'home',
+  searchFocusVersion: 0,
   workspaceRoot: null,
   treeVersion: 0,
+  workspaceFilesVersion: 0,
   notice: null,
   toast: null,
 }

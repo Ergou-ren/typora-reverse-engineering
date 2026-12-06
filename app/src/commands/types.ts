@@ -21,6 +21,10 @@ export interface Command {
    * without this flag never run from widget focus — neither through keys
    * (the dispatcher) nor through the menu. */
   widgetSafe?: boolean
+  /** Visible in the command palette (§7.1). Dev/internal commands omit this. */
+  palette?: boolean
+  /** Extra match targets for palette search — may include hand-written pinyin. */
+  keywords?: string[]
   run(ctx: CommandContext): boolean | Promise<boolean>
 }
 

@@ -7,6 +7,9 @@ import type {
   PlatformOS,
   OrphanedRecovery,
   FsDirEntry,
+  WorkspaceFileEntry,
+  SearchResultEvent,
+  SearchDoneEvent,
 } from './types'
 
 interface RustDevConfig {
@@ -120,6 +123,24 @@ export const tauriPlatform: Platform = {
   },
   checkDiskChange: (path) =>
     invoke<'unchanged' | 'changed' | 'deleted'>('check_disk_change', { path }),
+  listWorkspaceFiles: (root, extensions) =>
+    invoke<WorkspaceFileEntry[]>('list_workspace_files', { root, extensions }),
+  searchWorkspace: (requestId, root, query, opts, excludePaths) =>
+    invoke<void>('search_workspace', { requestId, root, query, options: opts, excludePaths, extensions: ['md', 'markdown', 'mdown', 'mkd'] }),
+  onSearchResult: (cb) => {
+    let unlisten: (() => void) | null = null
+    void listen<SearchResultEvent>('search-result', (event) => cb(event.payload)).then((u) => {
+      unlisten = u
+    })
+    return () => unlisten?.()
+  },
+  onSearchDone: (cb) => {
+    let unlisten: (() => void) | null = null
+    void listen<SearchDoneEvent>('search-done', (event) => cb(event.payload)).then((u) => {
+      unlisten = u
+    })
+    return () => unlisten?.()
+  },
   onFsChanged: (cb) => {
     let active = true
     let unlisten: (() => void) | null = null

@@ -1306,3 +1306,192 @@ th.wb-table-cell {
     animation: none !important;
   }
 }
+
+/* v0.3 step 4 — command palette (§7.1) */
+.wb-palbackdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.18);
+  z-index: 300;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+.wb-palette {
+  margin-top: 13vh;
+  width: 580px;
+  max-width: 92vw;
+  max-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--wb-paper, #faf7f2);
+  border: 1px solid var(--wb-border, #ddd5c8);
+  border-radius: 10px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+.wb-palinput {
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 15px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--wb-border, #ddd5c8);
+  color: inherit;
+}
+.wb-pallist {
+  overflow-y: auto;
+  padding: 6px 0;
+}
+.wb-palgroup {
+  font-size: 11px;
+  color: var(--wb-dim, #999);
+  padding: 6px 16px 2px;
+  user-select: none;
+}
+.wb-palitem {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 6px 16px;
+  cursor: default;
+  font-size: 13.5px;
+}
+.wb-palitem.selected {
+  background: var(--wb-accent-soft, rgba(180, 130, 60, 0.18));
+}
+.wb-paldetail {
+  font-size: 11px;
+  color: var(--wb-dim, #999);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  max-width: 55%;
+}
+.wb-palempty {
+  padding: 18px 16px;
+  color: var(--wb-dim, #999);
+  font-size: 13px;
+}
+
+/* v0.3 step 5 — workspace search panel (§6.3) */
+.wb-searchpanel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  font-size: 13px;
+}
+.wb-searchbar {
+  padding: 8px;
+  border-bottom: 1px solid var(--wb-border, #ddd5c8);
+}
+.wb-searchinput {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  font-size: 13px;
+  border: 1px solid var(--wb-border, #ddd5c8);
+  border-radius: 5px;
+  background: var(--wb-paper, #faf7f2);
+  color: inherit;
+  outline: none;
+}
+.wb-searchtoggles {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+}
+.wb-searchtoggle {
+  font-size: 11px;
+  padding: 2px 7px;
+  border: 1px solid var(--wb-border, #ddd5c8);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: default;
+}
+.wb-searchtoggle.active {
+  background: var(--wb-accent-soft, rgba(180, 130, 60, 0.25));
+  border-color: var(--wb-accent, #b4823c);
+}
+.wb-searchsummary {
+  padding: 6px 10px;
+  font-size: 11px;
+  color: var(--wb-dim, #999);
+  border-bottom: 1px solid var(--wb-border, #ddd5c8);
+}
+.wb-searchempty {
+  padding: 18px 12px;
+  color: var(--wb-dim, #999);
+}
+.wb-searcherror {
+  color: #b33;
+}
+.wb-searchresults {
+  overflow-y: auto;
+  flex: 1;
+}
+.wb-searchfile {
+  padding: 4px 0;
+}
+.wb-searchfilename {
+  font-weight: 600;
+  font-size: 12px;
+  padding: 4px 10px 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-searchfilepath {
+  font-weight: 400;
+  font-size: 10.5px;
+  color: var(--wb-dim, #999);
+}
+.wb-searchmatch {
+  display: flex;
+  gap: 8px;
+  padding: 1.5px 10px;
+  cursor: default;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.wb-searchmatch:hover {
+  background: var(--wb-accent-soft, rgba(180, 130, 60, 0.12));
+}
+.wb-searchlineno {
+  color: var(--wb-dim, #999);
+  font-size: 10.5px;
+  min-width: 28px;
+  text-align: right;
+  user-select: none;
+  padding-top: 1px;
+}
+.wb-searchlinetext {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.wb-searchhit {
+  background: rgba(220, 170, 60, 0.45);
+  color: inherit;
+  border-radius: 2px;
+}
+.wb-searchmore {
+  font-size: 10.5px;
+  color: var(--wb-dim, #999);
+  padding: 1px 10px 4px 46px;
+}
+@keyframes wb-searchflash-anim {
+  0% {
+    background-color: rgba(220, 170, 60, 0.3);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+.wb-searchflash {
+  animation: wb-searchflash-anim 0.9s ease-out;
+}

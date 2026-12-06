@@ -248,13 +248,13 @@ export class CardManager {
   private splitDirection(): SplitDir {
     const card = this.focused
     if (!card) return 'row'
+    // Measure the card frame, not the editor column inside it (the column
+    // is capped at 720px and would almost always choose top/bottom).
+    const frame = card.view.dom.closest<HTMLElement>('.wb-card')
     const size = this.deps.measureCard
       ? this.deps.measureCard(card)
-      : card.view.dom.parentElement
-        ? {
-            width: card.view.dom.parentElement.clientWidth,
-            height: card.view.dom.parentElement.clientHeight,
-          }
+      : frame
+        ? { width: frame.clientWidth, height: frame.clientHeight }
         : null
     if (!size || size.width === 0 || size.height === 0) return 'row'
     return chooseDirection(size.width, size.height)

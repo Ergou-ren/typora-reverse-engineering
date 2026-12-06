@@ -1,5 +1,6 @@
 mod import_image;
 mod recovery;
+mod search;
 #[cfg(target_os = "macos")]
 mod snapshot;
 mod workspace;
@@ -14,6 +15,12 @@ use tauri::{Manager, State};
 
 static START: OnceLock<Instant> = OnceLock::new();
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Shared state for the on-demand workspace search: the currently running
+/// request's cooperative cancel flag (search.rs).
+pub struct SearchState {
+    pub current: Mutex<Option<(u32, std::sync::Arc<std::sync::atomic::AtomicBool>)>>,
+}
 
 /// Paths the user has granted access to (via dialogs or the dev override),
 /// canonicalized.
@@ -624,6 +631,9 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("wbimg", |_ctx, request, responder| {
             wbimg_handler(request, responder);
         })
+        .manage(SearchState {
+            current: Mutex::new(None),
+        })
         .invoke_handler(tauri::generate_handler![
             read_text_file,
             write_text_file,
@@ -653,6 +663,8 @@ pub fn run() {
             workspace::watch_file,
             workspace::unwatch_file,
             workspace::canonicalize_path,
+            search::list_workspace_files,
+            search::search_workspace,
             #[cfg(target_os = "macos")]
             snapshot::snapshot_rect
         ])

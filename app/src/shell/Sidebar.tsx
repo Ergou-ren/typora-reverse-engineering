@@ -6,6 +6,7 @@ import type { WorkspaceController } from './workspaceController'
 import type { CardManager } from './cardManager'
 import { FileTreePanel } from './FileTreePanel'
 import { OutlinePanel } from './OutlinePanel'
+import { SearchPanel } from './search/SearchPanel'
 
 export function Sidebar(props: { controller: WorkspaceController; manager: CardManager }) {
   const ui = useSyncExternalStore(subscribeUi, getUi)
@@ -15,48 +16,71 @@ export function Sidebar(props: { controller: WorkspaceController; manager: CardM
     <>
       <div className="wb-iconrail">
         <button
-          className={`wb-railbtn ${ui.sidebarOpen ? 'active' : ''}`}
+          className={`wb-railbtn ${ui.sidebarOpen && ui.sidebarPanel === 'home' ? 'active' : ''}`}
           title="Home"
-          onClick={() => setUi({ sidebarOpen: !ui.sidebarOpen })}
+          onClick={() =>
+            ui.sidebarPanel === 'home'
+              ? setUi({ sidebarOpen: !ui.sidebarOpen })
+              : setUi({ sidebarPanel: 'home', sidebarOpen: true })
+          }
         >
           ⌂
+        </button>
+        <button
+          className={`wb-railbtn ${ui.sidebarOpen && ui.sidebarPanel === 'search' ? 'active' : ''}`}
+          title="Search"
+          onClick={() =>
+            ui.sidebarPanel === 'search'
+              ? setUi({ sidebarOpen: !ui.sidebarOpen })
+              : setUi({ sidebarPanel: 'search', sidebarOpen: true })
+          }
+        >
+          ⌕
         </button>
       </div>
       <div className={`wb-sidebar ${ui.sidebarOpen ? '' : 'collapsed'}`}>
         <div className="wb-sidebar-inner">
-          <div className="wb-hometabs">
-            <button
-              className={ui.homeTab === 'files' ? 'active' : ''}
-              onClick={() => setUi({ homeTab: 'files' })}
-            >
-              文件
-            </button>
-            <button
-              className={ui.homeTab === 'outline' ? 'active' : ''}
-              onClick={() => setUi({ homeTab: 'outline' })}
-            >
-              大纲
-            </button>
-          </div>
-          <div className="wb-panelbody">
-            {ui.homeTab === 'files' ? (
-              <FileTreePanel controller={props.controller} manager={props.manager} />
-            ) : (
-              <OutlinePanel manager={props.manager} />
-            )}
-          </div>
-          <div className="wb-panelbottom">
-            <span className="wb-wsname" title={ui.workspaceRoot ?? undefined}>
-              {rootName ?? 'No folder'}
-            </span>
-            <button
-              className="wb-newdoc"
-              title="New Markdown Document"
-              onClick={() => void props.manager.openUntitled('', { prompt: true })}
-            >
-              +
-            </button>
-          </div>
+          {ui.sidebarPanel === 'search' ? (
+            <div className="wb-panelbody">
+              <SearchPanel manager={props.manager} />
+            </div>
+          ) : (
+            <>
+              <div className="wb-hometabs">
+                <button
+                  className={ui.homeTab === 'files' ? 'active' : ''}
+                  onClick={() => setUi({ homeTab: 'files' })}
+                >
+                  文件
+                </button>
+                <button
+                  className={ui.homeTab === 'outline' ? 'active' : ''}
+                  onClick={() => setUi({ homeTab: 'outline' })}
+                >
+                  大纲
+                </button>
+              </div>
+              <div className="wb-panelbody">
+                {ui.homeTab === 'files' ? (
+                  <FileTreePanel controller={props.controller} manager={props.manager} />
+                ) : (
+                  <OutlinePanel manager={props.manager} />
+                )}
+              </div>
+              <div className="wb-panelbottom">
+                <span className="wb-wsname" title={ui.workspaceRoot ?? undefined}>
+                  {rootName ?? 'No folder'}
+                </span>
+                <button
+                  className="wb-newdoc"
+                  title="New Markdown Document"
+                  onClick={() => void props.manager.openUntitled('', { prompt: true })}
+                >
+                  +
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </div>
     </>

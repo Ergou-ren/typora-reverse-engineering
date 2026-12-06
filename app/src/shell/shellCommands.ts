@@ -13,6 +13,8 @@ export interface ShellCommandHooks {
   openFolder?: () => void
   runBench?: () => void
   toggleSidebar?: () => void
+  togglePalette?: () => void
+  focusSearch?: () => void
 }
 
 export function registerShellCommands(hooks: ShellCommandHooks): void {
@@ -21,6 +23,8 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerCommand({
     id: 'file.open',
     title: 'Open',
+    palette: true,
+    keywords: ['dakai', 'open'],
     scope: 'global',
     run: () => {
       void (async () => {
@@ -37,6 +41,8 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerCommand({
     id: 'file.save',
     title: 'Save',
+    palette: true,
+    keywords: ['baocun', 'save'],
     scope: 'global',
     run: () => {
       void focused()?.save()
@@ -46,6 +52,8 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerCommand({
     id: 'file.saveAs',
     title: 'Save As',
+    palette: true,
+    keywords: ['lingcun', 'saveas'],
     scope: 'global',
     run: () => {
       void focused()?.saveAs()
@@ -114,6 +122,8 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerCommand({
     id: 'workspace.openFolder',
     title: 'Open Folder…',
+    palette: true,
+    keywords: ['dakai', 'folder', 'wenjianjia'],
     scope: 'global',
     run: () => {
       hooks.openFolder?.()
@@ -123,6 +133,8 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerCommand({
     id: 'view.toggleSidebar',
     title: 'Toggle Sidebar',
+    palette: true,
+    keywords: ['cebianlan', 'sidebar'],
     scope: 'global',
     run: () => {
       hooks.toggleSidebar?.()
@@ -133,6 +145,8 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerCommand({
     id: 'card.collapse',
     title: 'Collapse Card',
+    palette: true,
+    keywords: ['zhedie', 'collapse', 'shouqi'],
     scope: 'global',
     run: () => {
       const m = hooks.manager()
@@ -172,8 +186,34 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   })
 
   registerCommand({
+    id: 'palette.toggle',
+    title: 'Command Palette',
+    palette: true,
+    keywords: ['mingling', 'palette', 'minglingmianban'],
+    scope: 'global',
+    run: () => {
+      hooks.togglePalette?.()
+      return true
+    },
+  })
+
+  registerCommand({
+    id: 'search.focus',
+    title: 'Search in Workspace',
+    palette: true,
+    keywords: ['sousuo', 'search', 'find', 'chazhao'],
+    scope: 'global',
+    run: () => {
+      hooks.focusSearch?.()
+      return true
+    },
+  })
+
+  registerCommand({
     id: 'card.close',
     title: 'Close Card',
+    palette: true,
+    keywords: ['guanbi', 'close'],
     scope: 'global',
     run: () => {
       void hooks.manager().closeFocusedOrWindow()
