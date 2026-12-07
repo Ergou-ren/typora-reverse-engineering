@@ -303,4 +303,36 @@ describe('MarkdownCard', () => {
       vi.useRealTimers()
     }
   })
+
+  it('refreshes bottom bar on idle even when net word count delta before idle is zero', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const platform = fakePlatform()
+    const card = makeCard(platform, { path: '/docs/netzero.md', text: 'one two three four five' })
+    const bar = document.createElement('div')
+    const unmountBar = card.mountBottomBar(bar)
+    try {
+      expect(card.wordCount).toBe(5)
+      expect(bar.querySelector('.wb-card-words')?.textContent).toContain('5')
+
+      const evts = events(card)
+      // First edit changes 5 -> 6 and triggers clean->dirty transition, so bottom bar paints 6.
+      card.view.dispatch({ changes: { from: card.view.state.doc.length, insert: ' six' } })
+      expect(card.wordCount).toBe(6)
+      expect(bar.querySelector('.wb-card-words')?.textContent).toContain('6')
+
+      // Second edit before idle brings count back to 5 while staying dirty (no 'dirty' event).
+      card.view.dispatch({ changes: { from: 0, to: 4, insert: '' } })
+      expect(card.wordCount).toBe(5)
+      expect(bar.querySelector('.wb-card-words')?.textContent).toContain('6')
+
+      // Idle must still emit 'words' so the bottom bar updates from stale 6 back to 5.
+      vi.advanceTimersByTime(350)
+      expect(evts.filter((e) => e.type === 'words')).toHaveLength(1)
+      expect(bar.querySelector('.wb-card-words')?.textContent).toContain('5')
+    } finally {
+      unmountBar()
+      card.dispose()
+      vi.useRealTimers()
+    }
+  })
 })

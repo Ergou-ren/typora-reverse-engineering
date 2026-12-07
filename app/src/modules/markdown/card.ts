@@ -64,7 +64,7 @@ export class MarkdownCard implements CardInstance {
   private disposed = false
   private bulkLoading = false
   wordCount = 0
-  private emittedWordCount = 0
+  private wordsNotifyPending = false
   private headingsCache: StructureNode[] = []
   private headingsStale = true
   private headingsTree: ReturnType<typeof syntaxTree> | null = null
@@ -302,8 +302,7 @@ export class MarkdownCard implements CardInstance {
       this.bulkLoading = false
     }
     this.wordCount = countWords(this.view.state.doc)
-    const wordsChanged = this.wordCount !== this.emittedWordCount
-    this.emittedWordCount = this.wordCount
+    this.wordsNotifyPending = false
     this.headingsStale = true
     this.headingsTree = null
     this.structureNotifyPending = false
@@ -320,7 +319,7 @@ export class MarkdownCard implements CardInstance {
     this.dirtyCached = savedText !== undefined
     this.emit('dirty')
     this.emit('structure')
-    if (wordsChanged) this.emit('words')
+    this.emit('words')
     if (pathChanged) this.emit('path')
     this.emit('title')
   }
@@ -380,8 +379,8 @@ export class MarkdownCard implements CardInstance {
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null
       if (this.disposed) return
-      const wordsChanged = this.wordCount !== this.emittedWordCount
-      if (wordsChanged) this.emittedWordCount = this.wordCount
+      const wordsPending = this.wordsNotifyPending
+      this.wordsNotifyPending = false
       const exactDirty = !this.view.state.doc.eq(this.savedDoc)
       const dirtyChanged = exactDirty !== this.dirtyCached
       this.dirtyCached = exactDirty
@@ -391,7 +390,7 @@ export class MarkdownCard implements CardInstance {
       this.structureNotifyPending = false
       if (structureInvalidated) this.emit('structure')
       if (dirtyChanged) this.emit('dirty')
-      if (wordsChanged) this.emit('words')
+      if (wordsPending) this.emit('words')
     }, IDLE_DEBOUNCE_MS)
   }
 
@@ -404,6 +403,7 @@ export class MarkdownCard implements CardInstance {
       update.state.doc,
       update.changes,
     )
+    this.wordsNotifyPending = true
     this.headingsStale = true
     this.structureNotifyPending = true
     // Cheap path only: never stringify the document here. Emit dirty only
@@ -500,7 +500,7 @@ export class MarkdownCard implements CardInstance {
       this.bulkLoading = false
     }
     this.wordCount = countWords(this.view.state.doc)
-    this.emittedWordCount = this.wordCount
+    this.wordsNotifyPending = false
     this.headingsStale = true
     this.headingsTree = null
     this.structureNotifyPending = false
