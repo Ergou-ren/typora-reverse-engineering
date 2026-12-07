@@ -199,9 +199,17 @@ describe('PDF reading-state serialization and page-anchored restore', () => {
   })
 })
 
-describe('PDF Unicode NFKC text normalization', () => {
+describe('PDF Unicode Kangxi text normalization', () => {
   it('normalizes Kangxi radical compatibility code points', () => {
     // U+2F42 ⽂ -> U+6587 文, U+2F64 ⽤ -> U+7528 用, U+2F47 ⽇ -> U+65E5 日
     expect(normalizePdfText('\u2F42\u2F64\u2F47')).toBe('文用日')
+  })
+
+  it('preserves fullwidth CJK punctuation verbatim while normalizing Kangxi radicals', () => {
+    const pureFullwidth = '标题：中文（示例），第一项；第二项！？'
+    expect(normalizePdfText(pureFullwidth)).toBe(pureFullwidth)
+
+    const mixed = '说明：中\u2F42（\u2F64例），\u2F47志：正常！'
+    expect(normalizePdfText(mixed)).toBe('说明：中文（用例），日志：正常！')
   })
 })

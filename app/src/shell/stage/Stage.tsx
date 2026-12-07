@@ -77,7 +77,10 @@ function CardFrame(props: {
     // Adopt the card's persistent host (the manager owns it; it survives
     // stage<->shelf moves). appendChild moves it atomically.
     const host = manager.hostFor(card)
-    if (host && host.parentElement !== el) el.appendChild(host)
+    if (host && host.parentElement !== el) {
+      el.appendChild(host)
+      if (manager.focused === card) card.focus()
+    }
     const unsub = card.onChange((e) => {
       if (e.type === 'title' || e.type === 'dirty') force((n) => n + 1)
     })

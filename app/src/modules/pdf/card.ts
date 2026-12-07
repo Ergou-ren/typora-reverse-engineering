@@ -140,16 +140,21 @@ export class PdfCard implements CardInstance {
   }
 
   focus(): void {
-    // Re-apply scroll offset if DOM adoption across stage<->shelf reset scrollTop to 0.
-    if (
-      this.scrollerEl &&
-      this.scrollerEl.isConnected &&
-      this.scrollerEl.clientHeight > 0 &&
-      this.scrollerEl.scrollTop === 0 &&
-      this.lastScrollTop > 0
-    ) {
-      this.setScrollTop(this.lastScrollTop)
-      this.updateVisiblePages()
+    // Re-apply restored or preserved scroll offset after DOM adoption across
+    // stage <-> .wb-stashhost resets scroller.scrollTop to 0.
+    if (this.isScrollerActive()) {
+      if (this.pendingRestoreState && !this.userNavigated && this.doc) {
+        const state = this.pendingRestoreState
+        this.pendingRestoreState = null
+        if (this.zoomMode.kind !== 'scale') {
+          this.recomputeLayout(false)
+        }
+        this.setScrollTop(resolveRestoredScrollTop(state, this.scaledHeights()))
+        this.updateVisiblePages()
+      } else if (this.scrollerEl!.scrollTop === 0 && this.lastScrollTop > 0) {
+        this.setScrollTop(this.lastScrollTop)
+        this.updateVisiblePages()
+      }
     }
     this.rootEl?.focus({ preventScroll: true })
   }
@@ -202,6 +207,8 @@ export class PdfCard implements CardInstance {
     if (this.disposed) return
     const parsed = parseReadingState(state)
     this.pendingResumeState = parsed
+    this.userNavigated = false
+    this.initialStateReady = false
     this.suspended = false
     void this.openDocument(parsed)
   }
@@ -393,7 +400,7 @@ export class PdfCard implements CardInstance {
     const anchorIdx = clampPage(this.currentPage, Math.max(1, this.numPages)) - 1
     const prevTop = prevTops[anchorIdx] ?? 0
     const prevH = prevHeights[anchorIdx] ?? DEFAULT_PAGE_DIM.height
-    const curScroll = this.scrollerEl?.scrollTop ?? this.lastScrollTop
+    const curScroll = this.currentScrollTop()
     const relOffset = prevH > 0 ? Math.max(0, (curScroll - prevTop) / prevH) : 0
 
     this.zoomMode = mode
@@ -478,8 +485,8 @@ export class PdfCard implements CardInstance {
     scroller.addEventListener(
       'scroll',
       () => {
-        // Ignore browser scroll-reset to 0 while detached during DOM adoption.
-        if (!scroller.isConnected || scroller.clientHeight === 0) return
+        // Ignore browser scroll-reset to 0 while detached or parked in .wb-stashhost.
+        if (!this.isScrollerActive()) return
         if (!this.programmaticScroll) {
           this.userNavigated = true
           this.pendingRestoreState = null
@@ -521,22 +528,18 @@ export class PdfCard implements CardInstance {
       if (this.resizeRaf) return
       this.resizeRaf = requestAnimationFrame(() => {
         this.resizeRaf = 0
-        if (this.disposed || this.suspended || !this.doc) return
+        if (this.disposed || this.suspended || !this.doc || !this.isScrollerActive()) return
         const prevScale = this.effectiveScale
         if (this.zoomMode.kind !== 'scale') {
           this.recomputeLayout(false)
         }
-        if (
-          this.pendingRestoreState &&
-          !this.userNavigated &&
-          this.scrollerEl &&
-          this.scrollerEl.isConnected &&
-          this.scrollerEl.clientHeight > 0
-        ) {
+        if (this.pendingRestoreState && !this.userNavigated) {
           const state = this.pendingRestoreState
           this.pendingRestoreState = null
           const targetTop = resolveRestoredScrollTop(state, this.scaledHeights())
           this.setScrollTop(targetTop)
+        } else if (this.scrollerEl!.scrollTop === 0 && this.lastScrollTop > 0) {
+          this.setScrollTop(this.lastScrollTop)
         }
         this.updateVisiblePages()
         if (Math.abs(this.effectiveScale - prevScale) > 0.005) {
@@ -745,10 +748,19 @@ export class PdfCard implements CardInstance {
     if (updateVisible) this.updateVisiblePages()
   }
 
+  private isStashedInDom(): boolean {
+    return Boolean(this.scrollerEl?.closest('.wb-stashhost'))
+  }
+
+  /** True when the scroller is mounted in an active visible stage slot (not
+   * detached and not parked inside the hidden `.wb-stashhost`). */
+  private isScrollerActive(): boolean {
+    const s = this.scrollerEl
+    return Boolean(s && s.isConnected && s.clientHeight > 0 && !this.isStashedInDom())
+  }
+
   private currentScrollTop(): number {
-    return this.scrollerEl && this.scrollerEl.isConnected && this.scrollerEl.clientHeight > 0
-      ? this.scrollerEl.scrollTop
-      : this.lastScrollTop
+    return this.isScrollerActive() ? this.scrollerEl!.scrollTop : this.lastScrollTop
   }
 
   private scaledHeights(): number[] {
@@ -782,7 +794,7 @@ export class PdfCard implements CardInstance {
     this.recomputeLayout(false)
     const targetTop = resolveRestoredScrollTop(state, this.scaledHeights())
     this.setScrollTop(targetTop)
-    if (!this.scrollerEl || !this.scrollerEl.isConnected || this.scrollerEl.clientHeight === 0) {
+    if (!this.isScrollerActive()) {
       this.pendingRestoreState = state
     } else {
       this.pendingRestoreState = null
@@ -801,10 +813,8 @@ export class PdfCard implements CardInstance {
   /** Renders visible pages ± 1 and releases canvases outside the window. */
   updateVisiblePages(): void {
     if (this.disposed || this.suspended || !this.doc || this.numPages === 0) return
-    const scrollTop =
-      this.scrollerEl && this.scrollerEl.isConnected && this.scrollerEl.clientHeight > 0
-        ? this.scrollerEl.scrollTop
-        : this.lastScrollTop
+    if (this.isStashedInDom()) return
+    const scrollTop = this.currentScrollTop()
     const vpH = this.viewportSize().height
     const heights = this.scaledHeights()
     const vis = computeVisiblePages(scrollTop, vpH, heights, { buffer: 1 })

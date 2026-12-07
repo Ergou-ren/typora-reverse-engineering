@@ -705,4 +705,138 @@ describe('PdfCard lifecycle and virtualization', () => {
     for (const c of [...mgr.cards]) await mgr.close(c)
     resetModulesForTests()
   })
+
+  it('preserves fullwidth punctuation on copy while still normalizing Kangxi radicals', async () => {
+    const { platform } = createFakePlatform()
+    const { doc } = createFakeDocument({ numPages: 2 })
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(ctx, { path: '/docs/cjk.pdf' }, { loadPdf: async () => doc })
+    card.mount(host)
+    await flushMicrotasks(10)
+
+    const scroller = host.querySelector<HTMLDivElement>('.wb-pdf-scroller')!
+    const textNode = document.createTextNode('示例：中文（测试），内容')
+    scroller.appendChild(textNode)
+
+    const mockSelection = (text: string) =>
+      vi.spyOn(window, 'getSelection').mockReturnValue({
+        isCollapsed: false,
+        anchorNode: textNode,
+        toString: () => text,
+      } as unknown as Selection)
+
+    // Pure fullwidth punctuation must not be altered or intercepted.
+    const spyPure = mockSelection('示例：中文（测试），内容！')
+    let clipboardOut: string | null = null
+    const pureEv = new Event('copy', { bubbles: true, cancelable: true }) as ClipboardEvent
+    Object.defineProperty(pureEv, 'clipboardData', {
+      value: { setData: (_type: string, data: string) => (clipboardOut = data) },
+    })
+    scroller.dispatchEvent(pureEv)
+    expect(pureEv.defaultPrevented).toBe(false)
+    expect(clipboardOut).toBeNull()
+    spyPure.mockRestore()
+
+    // Mixed Kangxi radicals + fullwidth punctuation normalizes only the radicals.
+    const spyMixed = mockSelection('示例：中\u2F42（\u2F64户），\u2F47志！')
+    const mixedEv = new Event('copy', { bubbles: true, cancelable: true }) as ClipboardEvent
+    Object.defineProperty(mixedEv, 'clipboardData', {
+      value: { setData: (_type: string, data: string) => (clipboardOut = data) },
+    })
+    scroller.dispatchEvent(mixedEv)
+    expect(mixedEv.defaultPrevented).toBe(true)
+    expect(clipboardOut).toBe('示例：中文（用户），日志！')
+    spyMixed.mockRestore()
+
+    card.dispose()
+  })
+
+  it('ignores .wb-stashhost scroll-to-0 resets across shelf stash and hibernation, while stage scroll to top still updates to page 1', async () => {
+    const { platform, savedStates } = createFakePlatform()
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(
+      ctx,
+      { path: '/docs/shelf-hibernation.pdf' },
+      { loadPdf: async () => createFakeDocument({ numPages: 30 }).doc },
+    )
+
+    const stageSlot = document.createElement('div')
+    stageSlot.className = 'wb-card-content'
+    stageSlot.appendChild(host)
+    document.body.appendChild(stageSlot)
+
+    const stashHost = document.createElement('div')
+    stashHost.className = 'wb-stashhost'
+    document.body.appendChild(stashHost)
+
+    try {
+      card.mount(host)
+      await flushMicrotasks(12)
+
+      const scroller = host.querySelector<HTMLDivElement>('.wb-pdf-scroller')!
+      // Match real WKWebView geometry where .wb-stashhost keeps nonzero dimensions.
+      Object.defineProperty(scroller, 'clientWidth', { value: 860, configurable: true })
+      Object.defineProperty(scroller, 'clientHeight', { value: 600, configurable: true })
+
+      card.setZoom({ kind: 'scale', scale: 2.5 })
+      card.locate({ page: 12 })
+      expect(card.getPageNumber()).toBe(12)
+      expect(card.getZoomMode()).toEqual({ kind: 'scale', scale: 2.5 })
+      const expectedScrollTop = scroller.scrollTop
+      expect(expectedScrollTop).toBeGreaterThan(0)
+
+      // 1. Stash into .wb-stashhost: DOM adoption resets scrollTop to 0 and fires scroll.
+      stashHost.appendChild(host)
+      scroller.scrollTop = 0
+      scroller.dispatchEvent(new Event('scroll'))
+      card.updateVisiblePages()
+
+      expect(card.getPageNumber()).toBe(12)
+
+      // 2. Returning to stage without hibernation restores the saved scroll offset on focus.
+      stageSlot.appendChild(host)
+      card.focus()
+      expect(card.getPageNumber()).toBe(12)
+      expect(scroller.scrollTop).toBe(expectedScrollTop)
+
+      // 3. Stash again, simulate DOM scroll reset to 0, then hibernate (shelf cap > 8).
+      stashHost.appendChild(host)
+      scroller.scrollTop = 0
+      scroller.dispatchEvent(new Event('scroll'))
+      const suspended = card.suspend() as {
+        page: number
+        zoom: { kind: string; scale?: number }
+        scrollTop: number
+      }
+      expect(suspended).toBeTruthy()
+      expect(suspended.page).toBe(12)
+      expect(suspended.zoom).toEqual({ kind: 'scale', scale: 2.5 })
+      expect(suspended.scrollTop).toBe(expectedScrollTop)
+      const persisted = savedStates.get('doc:/docs/shelf-hibernation.pdf') as
+        { page: number } | undefined
+      expect(persisted?.page).toBe(12)
+
+      // 4. Resume while still parked in .wb-stashhost (before React adopts host into stage),
+      // then adopt into stage and focus (as Stage.tsx does on swapIn).
+      card.resume(suspended)
+      await flushMicrotasks(12)
+      stageSlot.appendChild(host)
+      scroller.scrollTop = 0
+      card.focus()
+      expect(card.getPageNumber()).toBe(12)
+      expect(card.getZoomMode()).toEqual({ kind: 'scale', scale: 2.5 })
+      expect(scroller.scrollTop).toBe(expectedScrollTop)
+
+      // 5. Genuinely scrolling back to top on stage must still update currentPage to 1.
+      scroller.scrollTop = 0
+      scroller.dispatchEvent(new Event('scroll'))
+      card.updateVisiblePages()
+      expect(card.getPageNumber()).toBe(1)
+
+      card.dispose()
+    } finally {
+      stageSlot.remove()
+      stashHost.remove()
+    }
+  })
 })

@@ -299,10 +299,10 @@ export function parseReadingState(raw: unknown): PdfReadingState | null {
 }
 
 /**
- * Unicode NFKC normalization for text extracted from pdf.js text layers
- * (ADR 0009 §2.1 #4: macOS CoreGraphics PDFs can emit Kangxi radical
- * compatibility code points such as U+2F42 ⽂ instead of U+6587 文).
+ * Selectively NFKC-normalizes Kangxi Radicals (U+2F00–U+2FDF) emitted by
+ * macOS CoreGraphics PDFs (ADR 0009 §2.1 #4, e.g. U+2F42 ⽂ → U+6587 文)
+ * without altering fullwidth CJK punctuation (`：`, `，`, `（）`, etc.).
  */
 export function normalizePdfText(text: string): string {
-  return text.normalize('NFKC')
+  return text.replace(/[\u2F00-\u2FDF]/g, (ch) => ch.normalize('NFKC'))
 }
