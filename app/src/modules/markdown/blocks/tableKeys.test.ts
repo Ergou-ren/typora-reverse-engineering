@@ -139,7 +139,7 @@ describe('handleCellKey modifier handling (A4-7)', () => {
     return { view, model, cell, live: { model, view } }
   }
 
-  it('does not handle Enter, arrow keys, Escape, or Tab with Cmd/Alt/Ctrl (or Shift on arrows/Escape)', () => {
+  it('does not handle Enter, arrow keys, Escape, or Tab with Cmd/Alt/Ctrl (or Shift on non-Tab)', () => {
     const doc = '| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter'
     const { cell, live } = setupCellDom(doc, 1, 0)
 
@@ -147,6 +147,7 @@ describe('handleCellKey modifier handling (A4-7)', () => {
       { key: 'Enter', metaKey: true },
       { key: 'Enter', ctrlKey: true },
       { key: 'Enter', altKey: true },
+      { key: 'Enter', shiftKey: true },
       { key: 'Enter', metaKey: true, shiftKey: true },
       { key: 'ArrowUp', altKey: true },
       { key: 'ArrowDown', altKey: true },
@@ -174,26 +175,37 @@ describe('handleCellKey modifier handling (A4-7)', () => {
     }
   })
 
-  it('swallows Shift+Enter in a cell to prevent native <br> insertion that would vanish on blur', () => {
+  it('lets Shift+Enter keydown bubble for custom remaps while blocking line-break beforeinput in cells', () => {
     const doc = '| a | b |\n| --- | --- |\n| 1 | 2 |\n\nAfter'
     const { view, cell, live } = setupCellDom(doc, 1, 0)
 
-    const ev = new KeyboardEvent('keydown', {
+    // Keydown falls through so a user remapping Shift+Enter can reach the dispatcher.
+    const keyEv = new KeyboardEvent('keydown', {
       key: 'Enter',
       shiftKey: true,
       cancelable: true,
       bubbles: true,
     })
-    expect(handleCellKey(cell, ev, live)).toBe(true)
+    expect(handleCellKey(cell, keyEv, live)).toBe(false)
+    cell.dispatchEvent(keyEv)
+    expect(keyEv.defaultPrevented).toBe(false)
 
-    const domEv = new KeyboardEvent('keydown', {
-      key: 'Enter',
-      shiftKey: true,
+    // Native line-break / paragraph insertion is blocked at the input layer.
+    for (const inputType of ['insertLineBreak', 'insertParagraph']) {
+      const bi = new InputEvent('beforeinput', { inputType, cancelable: true, bubbles: true })
+      cell.dispatchEvent(bi)
+      expect(bi.defaultPrevented, `${inputType} must be prevented`).toBe(true)
+    }
+
+    // Normal text insertion is not blocked.
+    const textBi = new InputEvent('beforeinput', {
+      inputType: 'insertText',
+      data: 'x',
       cancelable: true,
       bubbles: true,
     })
-    cell.dispatchEvent(domEv)
-    expect(domEv.defaultPrevented).toBe(true)
+    cell.dispatchEvent(textBi)
+    expect(textBi.defaultPrevented).toBe(false)
     expect(document.activeElement).toBe(cell)
     expect(cell.querySelector('br')).toBeNull()
     expect(view.state.doc.toString()).toBe(doc)

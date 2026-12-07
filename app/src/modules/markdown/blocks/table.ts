@@ -217,11 +217,8 @@ export function handleCellKey(el: HTMLElement, e: KeyboardEvent, live: Live): bo
     if (next > flatMax) return false
     return focusCell(table, Math.floor(next / cols), next % cols)
   }
-  // Table cells are single-line: swallow Shift+Enter so contenteditable cannot
-  // insert a native <br> that commitCell would drop on blur.
-  if (e.key === 'Enter' && e.shiftKey) return true
-  // Only Tab allows Shift (Shift+Tab); Shift+Arrows/Escape fall through
-  // so text selection and command bindings work natively.
+  // Only Tab allows Shift (Shift+Tab); Shift+Enter/Arrows/Escape fall through
+  // so text selection and custom command bindings work natively.
   if (e.shiftKey) return false
   if (e.key === 'Enter') {
     if (row < rows) return focusCell(table, row + 1, col)
@@ -313,6 +310,14 @@ function attachCellHandlers(el: HTMLElement, live: Live): void {
   el.addEventListener('compositionend', () => {
     composing = false
     commitCell(el, live)
+  })
+  el.addEventListener('beforeinput', (e) => {
+    // Cells are single-line: block native line-break/paragraph insertion at
+    // the input layer (e.g. unbound Shift+Enter) so keydown still reaches the
+    // command dispatcher for custom remaps while no unpersisted <br> enters DOM.
+    if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') {
+      e.preventDefault()
+    }
   })
   el.addEventListener('input', () => {
     if (!composing) commitCell(el, live)
