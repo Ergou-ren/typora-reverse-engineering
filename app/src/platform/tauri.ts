@@ -10,6 +10,8 @@ import type {
   WorkspaceFileEntry,
   SearchResultEvent,
   SearchDoneEvent,
+  MetadataDocumentRef,
+  MetadataDocumentUpdatedEvent,
 } from './types'
 
 interface RustDevConfig {
@@ -191,6 +193,26 @@ export const tauriPlatform: Platform = {
     })
     return () => unlisten?.()
   },
+  metadataResolveDocument: (path, kind) =>
+    invoke<MetadataDocumentRef>('metadata_resolve_document', { path, kind }),
+  onMetadataDocumentUpdated: (cb) => {
+    let active = true
+    let unlisten: (() => void) | null = null
+    void listen<MetadataDocumentUpdatedEvent>('metadata-document-updated', (event) => {
+      if (active) cb(event.payload)
+    }).then((u) => {
+      if (active) unlisten = u
+      else u()
+    })
+    return () => {
+      active = false
+      unlisten?.()
+    }
+  },
+  metadataReadingStateGet: (documentId) =>
+    invoke<unknown | null>('metadata_reading_state_get', { documentId }),
+  metadataReadingStateSet: (documentId, json) =>
+    invoke<void>('metadata_reading_state_set', { documentId, json }),
   onFsChanged: (cb) => {
     let active = true
     let unlisten: (() => void) | null = null

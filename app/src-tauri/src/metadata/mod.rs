@@ -1,0 +1,1140 @@
+//! Local SQLite metadata database (ADR 0005): schema migrations with backup &
+//! restore, document identity (path + background SHA-256 reconciliation), and
+//! per-document reading state.
+//!
+//! Only Rust touches `metadata.sqlite` via a single dedicated writer thread in
+//! WAL mode. If opening or migrating the database fails, `MetadataState` enters
+//! an unavailable state so the application still starts normally and every
+//! command returns an explicit error.
+
+pub mod schema;
+
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
+use serde::Serialize;
+use serde_json::Value;
+use sha2::Digest;
+use std::fs::File;
+use std::io::{BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Sender};
+use std::sync::Mutex;
+use std::thread::JoinHandle;
+use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::{Emitter, State};
+
+use crate::{canonicalize_lossy, check_grant, Grants};
+use schema::{open_and_migrate, Migration, MIGRATIONS};
+
+pub const DB_FILE_NAME: &str = "metadata.sqlite";
+pub const EVENT_DOCUMENT_UPDATED: &str = "metadata-document-updated";
+const MAX_READING_STATE_BYTES: usize = 64 * 1024;
+const HASH_BUF_SIZE: usize = 64 * 1024;
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct DocumentResolution {
+    pub id: String,
+    #[serde(rename = "possiblyOutdated")]
+    pub possibly_outdated: bool,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct DocumentUpdatedEvent {
+    pub id: String,
+    #[serde(rename = "previousId")]
+    pub previous_id: String,
+    pub path: String,
+    #[serde(rename = "possiblyOutdated")]
+    pub possibly_outdated: bool,
+}
+
+enum DbMessage {
+    ResolveByPath {
+        path: String,
+        kind: String,
+        size: i64,
+        mtime_ms: i64,
+        reply: Sender<Result<DocumentResolution, String>>,
+    },
+    ReconcileHash {
+        provisional_id: String,
+        path: String,
+        kind: String,
+        content_hash: String,
+        size: i64,
+        mtime_ms: i64,
+        reply: Sender<Result<DocumentUpdatedEvent, String>>,
+    },
+    ReadingStateGet {
+        document_id: String,
+        reply: Sender<Result<Option<Value>, String>>,
+    },
+    ReadingStateSet {
+        document_id: String,
+        state_json: String,
+        reply: Sender<Result<(), String>>,
+    },
+    Shutdown,
+}
+
+enum Backend {
+    Ready(Sender<DbMessage>),
+    Unavailable(String),
+}
+
+pub struct MetadataState {
+    backend: Mutex<Backend>,
+    worker: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl MetadataState {
+    /// Opens `<app_data_dir>/metadata.sqlite`, runs pending schema migrations,
+    /// and starts the dedicated DB writer thread. Never panics on failure:
+    /// enters an unavailable state so the app still launches.
+    pub fn open(app_data_dir: PathBuf) -> Self {
+        Self::open_with_migrations(app_data_dir, MIGRATIONS)
+    }
+
+    pub(crate) fn open_with_migrations(app_data_dir: PathBuf, migrations: &[Migration]) -> Self {
+        let db_path = app_data_dir.join(DB_FILE_NAME);
+        match open_and_migrate(&db_path, migrations) {
+            Ok(conn) => Self::from_connection(conn),
+            Err(err) => {
+                eprintln!("[metadata] database unavailable: {err}");
+                MetadataState {
+                    backend: Mutex::new(Backend::Unavailable(err)),
+                    worker: Mutex::new(None),
+                }
+            }
+        }
+    }
+
+    fn from_connection(conn: Connection) -> Self {
+        let (tx, rx) = mpsc::channel::<DbMessage>();
+        let handle = std::thread::Builder::new()
+            .name("metadata-db".to_string())
+            .spawn(move || db_worker_loop(conn, rx));
+        match handle {
+            Ok(h) => MetadataState {
+                backend: Mutex::new(Backend::Ready(tx)),
+                worker: Mutex::new(Some(h)),
+            },
+            Err(err) => {
+                let msg = format!("spawn metadata worker thread: {err}");
+                eprintln!("[metadata] database unavailable: {msg}");
+                MetadataState {
+                    backend: Mutex::new(Backend::Unavailable(msg)),
+                    worker: Mutex::new(None),
+                }
+            }
+        }
+    }
+
+    fn sender(&self) -> Result<Sender<DbMessage>, String> {
+        let guard = self.backend.lock().unwrap();
+        match &*guard {
+            Backend::Ready(tx) => Ok(tx.clone()),
+            Backend::Unavailable(reason) => Err(format!("metadata unavailable: {reason}")),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_available(&self) -> bool {
+        matches!(&*self.backend.lock().unwrap(), Backend::Ready(_))
+    }
+
+    /// Synchronously resolves a granted path by `(path, kind)` on the DB thread
+    /// without computing its content hash.
+    #[cfg(test)]
+    pub(crate) fn resolve_by_path_sync(
+        &self,
+        path: String,
+        kind: String,
+        size: i64,
+        mtime_ms: i64,
+    ) -> Result<DocumentResolution, String> {
+        let tx = self.sender()?;
+        send_resolve_by_path(&tx, path, kind, size, mtime_ms)
+    }
+
+    /// Synchronously reconciles a computed file hash against the DB.
+    #[cfg(test)]
+    pub(crate) fn reconcile_file_sync(
+        &self,
+        provisional_id: String,
+        canon_path: &Path,
+        kind: String,
+    ) -> Result<DocumentUpdatedEvent, String> {
+        let tx = self.sender()?;
+        reconcile_file_with_sender(&tx, provisional_id, canon_path, kind)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn reading_state_get_sync(
+        &self,
+        document_id: String,
+    ) -> Result<Option<Value>, String> {
+        validate_doc_id(&document_id)?;
+        let tx = self.sender()?;
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::ReadingStateGet {
+            document_id,
+            reply: reply_tx,
+        })
+        .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    }
+
+    #[cfg(test)]
+    pub(crate) fn reading_state_set_sync(
+        &self,
+        document_id: String,
+        json: Value,
+    ) -> Result<(), String> {
+        validate_doc_id(&document_id)?;
+        let state_json =
+            serde_json::to_string(&json).map_err(|e| format!("encode reading state: {e}"))?;
+        if state_json.len() > MAX_READING_STATE_BYTES {
+            return Err(format!(
+                "reading state exceeds maximum size ({MAX_READING_STATE_BYTES} bytes)"
+            ));
+        }
+        let tx = self.sender()?;
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::ReadingStateSet {
+            document_id,
+            state_json,
+            reply: reply_tx,
+        })
+        .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    }
+}
+
+impl Drop for MetadataState {
+    fn drop(&mut self) {
+        if let Ok(guard) = self.backend.lock() {
+            if let Backend::Ready(tx) = &*guard {
+                let _ = tx.send(DbMessage::Shutdown);
+            }
+        }
+        if let Ok(mut worker) = self.worker.lock() {
+            if let Some(handle) = worker.take() {
+                let _ = handle.join();
+            }
+        }
+    }
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn new_doc_id() -> String {
+    let mut buf = [0u8; 16];
+    getrandom::fill(&mut buf).expect("getrandom failed");
+    buf.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn validate_doc_id(id: &str) -> Result<(), String> {
+    if !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err("invalid document id".to_string())
+    }
+}
+
+fn validate_kind(kind: &str) -> Result<(), String> {
+    if !kind.is_empty()
+        && kind.len() <= 32
+        && kind
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        Ok(())
+    } else {
+        Err("invalid document kind".to_string())
+    }
+}
+
+fn stat_size_mtime(path: &Path) -> (i64, i64) {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return (0, 0);
+    };
+    let size = i64::try_from(meta.len()).unwrap_or(i64::MAX);
+    let mtime_ms = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    (size, mtime_ms)
+}
+
+/// Computes SHA-256 using streaming buffered I/O so large PDFs never load
+/// entirely into RAM.
+fn hash_file_streaming(path: &Path) -> Result<(String, i64, i64), String> {
+    let file = File::open(path).map_err(|e| format!("open {}: {e}", path.display()))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("stat {}: {e}", path.display()))?;
+    let mtime_ms = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+
+    let mut reader = BufReader::with_capacity(HASH_BUF_SIZE, file);
+    let mut hasher = sha2::Sha256::new();
+    let mut buf = vec![0u8; HASH_BUF_SIZE];
+    let mut total: u64 = 0;
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| format!("read {}: {e}", path.display()))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        total = total.saturating_add(n as u64);
+    }
+    let size = i64::try_from(total).unwrap_or(i64::MAX);
+    Ok((format!("{:x}", hasher.finalize()), size, mtime_ms))
+}
+
+fn send_resolve_by_path(
+    tx: &Sender<DbMessage>,
+    path: String,
+    kind: String,
+    size: i64,
+    mtime_ms: i64,
+) -> Result<DocumentResolution, String> {
+    let (reply_tx, reply_rx) = mpsc::channel();
+    tx.send(DbMessage::ResolveByPath {
+        path,
+        kind,
+        size,
+        mtime_ms,
+        reply: reply_tx,
+    })
+    .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+    reply_rx
+        .recv()
+        .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+}
+
+fn reconcile_file_with_sender(
+    tx: &Sender<DbMessage>,
+    provisional_id: String,
+    canon_path: &Path,
+    kind: String,
+) -> Result<DocumentUpdatedEvent, String> {
+    let (content_hash, size, mtime_ms) = hash_file_streaming(canon_path)?;
+    let path_str = canon_path.to_string_lossy().to_string();
+    let (reply_tx, reply_rx) = mpsc::channel();
+    tx.send(DbMessage::ReconcileHash {
+        provisional_id,
+        path: path_str,
+        kind,
+        content_hash,
+        size,
+        mtime_ms,
+        reply: reply_tx,
+    })
+    .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+    reply_rx
+        .recv()
+        .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+}
+
+fn db_worker_loop(mut conn: Connection, rx: mpsc::Receiver<DbMessage>) {
+    while let Ok(msg) = rx.recv() {
+        match msg {
+            DbMessage::ResolveByPath {
+                path,
+                kind,
+                size,
+                mtime_ms,
+                reply,
+            } => {
+                let res = handle_resolve_by_path(&mut conn, &path, &kind, size, mtime_ms);
+                let _ = reply.send(res);
+            }
+            DbMessage::ReconcileHash {
+                provisional_id,
+                path,
+                kind,
+                content_hash,
+                size,
+                mtime_ms,
+                reply,
+            } => {
+                let res = handle_reconcile_hash(
+                    &mut conn,
+                    &provisional_id,
+                    &path,
+                    &kind,
+                    &content_hash,
+                    size,
+                    mtime_ms,
+                );
+                let _ = reply.send(res);
+            }
+            DbMessage::ReadingStateGet { document_id, reply } => {
+                let res = handle_reading_state_get(&conn, &document_id);
+                let _ = reply.send(res);
+            }
+            DbMessage::ReadingStateSet {
+                document_id,
+                state_json,
+                reply,
+            } => {
+                let res = handle_reading_state_set(&conn, &document_id, &state_json);
+                let _ = reply.send(res);
+            }
+            DbMessage::Shutdown => break,
+        }
+    }
+    let _ = conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE);");
+}
+
+fn handle_resolve_by_path(
+    conn: &mut Connection,
+    path: &str,
+    kind: &str,
+    size: i64,
+    mtime_ms: i64,
+) -> Result<DocumentResolution, String> {
+    let now = now_ms();
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| format!("begin resolve_by_path: {e}"))?;
+
+    let existing: Option<String> = tx
+        .query_row(
+            "SELECT id FROM documents WHERE path = ?1 AND kind = ?2 ORDER BY last_opened_at DESC LIMIT 1",
+            (path, kind),
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("query document by path: {e}"))?;
+
+    let id = if let Some(id) = existing {
+        tx.execute(
+            "UPDATE documents SET last_opened_at = ?1 WHERE id = ?2",
+            (now, &id),
+        )
+        .map_err(|e| format!("update document last_opened_at: {e}"))?;
+        id
+    } else {
+        let id = new_doc_id();
+        tx.execute(
+            "INSERT INTO documents (id, content_hash, path, kind, size, mtime, last_opened_at)
+             VALUES (?1, NULL, ?2, ?3, ?4, ?5, ?6)",
+            (&id, path, kind, size, mtime_ms, now),
+        )
+        .map_err(|e| format!("insert document: {e}"))?;
+        id
+    };
+
+    tx.commit()
+        .map_err(|e| format!("commit resolve_by_path: {e}"))?;
+
+    Ok(DocumentResolution {
+        id,
+        possibly_outdated: false,
+    })
+}
+
+fn handle_reconcile_hash(
+    conn: &mut Connection,
+    provisional_id: &str,
+    path: &str,
+    kind: &str,
+    content_hash: &str,
+    size: i64,
+    mtime_ms: i64,
+) -> Result<DocumentUpdatedEvent, String> {
+    let now = now_ms();
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| format!("begin reconcile_hash: {e}"))?;
+
+    let hash_match: Option<String> = tx
+        .query_row(
+            "SELECT id FROM documents WHERE content_hash = ?1 AND kind = ?2 ORDER BY last_opened_at DESC LIMIT 1",
+            (content_hash, kind),
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("query document by hash: {e}"))?;
+
+    let event = if let Some(matched_id) = hash_match {
+        // Content hash matched an existing record: update its path/metadata.
+        tx.execute(
+            "UPDATE documents SET path = ?1, size = ?2, mtime = ?3, last_opened_at = ?4 WHERE id = ?5",
+            (path, size, mtime_ms, now, &matched_id),
+        )
+        .map_err(|e| format!("update hash-matched document: {e}"))?;
+
+        if matched_id != provisional_id {
+            // If `provisional_id` was an unhashed placeholder row created on
+            // first open of the moved/renamed path, preserve any reading state
+            // written during the hashing window (if the matched doc had none)
+            // and remove the placeholder so we don't leak orphan rows.
+            let prov_hash: Option<Option<String>> = tx
+                .query_row(
+                    "SELECT content_hash FROM documents WHERE id = ?1",
+                    [provisional_id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|e| format!("query provisional document: {e}"))?;
+            if matches!(prov_hash, Some(None)) {
+                tx.execute(
+                    "INSERT OR IGNORE INTO reading_state (document_id, state_json, updated_at)
+                     SELECT ?1, state_json, updated_at FROM reading_state WHERE document_id = ?2",
+                    (&matched_id, provisional_id),
+                )
+                .map_err(|e| format!("migrate provisional reading_state: {e}"))?;
+                tx.execute("DELETE FROM documents WHERE id = ?1", [provisional_id])
+                    .map_err(|e| format!("delete provisional document: {e}"))?;
+            }
+        }
+
+        DocumentUpdatedEvent {
+            id: matched_id,
+            previous_id: provisional_id.to_string(),
+            path: path.to_string(),
+            possibly_outdated: false,
+        }
+    } else {
+        // No record matches this hash. Check whether the path-matched record
+        // previously held a different content hash.
+        let existing_hash: Option<Option<String>> = tx
+            .query_row(
+                "SELECT content_hash FROM documents WHERE id = ?1",
+                [provisional_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("query existing hash: {e}"))?;
+
+        let possibly_outdated =
+            matches!(existing_hash, Some(Some(ref prev)) if prev != content_hash);
+
+        if existing_hash.is_some() {
+            tx.execute(
+                "UPDATE documents SET content_hash = ?1, size = ?2, mtime = ?3, last_opened_at = ?4 WHERE id = ?5",
+                (content_hash, size, mtime_ms, now, provisional_id),
+            )
+            .map_err(|e| format!("update document hash: {e}"))?;
+        } else {
+            tx.execute(
+                "INSERT INTO documents (id, content_hash, path, kind, size, mtime, last_opened_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                (
+                    provisional_id,
+                    content_hash,
+                    path,
+                    kind,
+                    size,
+                    mtime_ms,
+                    now,
+                ),
+            )
+            .map_err(|e| format!("insert hashed document: {e}"))?;
+        }
+
+        DocumentUpdatedEvent {
+            id: provisional_id.to_string(),
+            previous_id: provisional_id.to_string(),
+            path: path.to_string(),
+            possibly_outdated,
+        }
+    };
+
+    tx.commit()
+        .map_err(|e| format!("commit reconcile_hash: {e}"))?;
+
+    Ok(event)
+}
+
+fn handle_reading_state_get(conn: &Connection, document_id: &str) -> Result<Option<Value>, String> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT state_json FROM reading_state WHERE document_id = ?1",
+            [document_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("read reading_state: {e}"))?;
+    match raw {
+        Some(s) => {
+            let val: Value =
+                serde_json::from_str(&s).map_err(|e| format!("parse reading_state json: {e}"))?;
+            Ok(Some(val))
+        }
+        None => Ok(None),
+    }
+}
+
+fn handle_reading_state_set(
+    conn: &Connection,
+    document_id: &str,
+    state_json: &str,
+) -> Result<(), String> {
+    let now = now_ms();
+    conn.execute(
+        "INSERT INTO reading_state (document_id, state_json, updated_at)
+         VALUES (?1, ?2, ?3)
+         ON CONFLICT(document_id) DO UPDATE SET
+             state_json = excluded.state_json,
+             updated_at = excluded.updated_at",
+        (document_id, state_json, now),
+    )
+    .map_err(|e| format!("write reading_state: {e}"))?;
+    Ok(())
+}
+
+/// Checks path grant and resolves the path immediately without hashing.
+#[cfg(test)]
+fn resolve_document_checked(
+    state: &MetadataState,
+    grants: &Grants,
+    path: &str,
+    kind: &str,
+) -> Result<(DocumentResolution, PathBuf), String> {
+    let checked = check_grant(grants, path)?;
+    validate_kind(kind)?;
+    let canon = canonicalize_lossy(&checked);
+    let canon_str = canon.to_string_lossy().to_string();
+    let (size, mtime_ms) = stat_size_mtime(&canon);
+    let tx = state.sender()?;
+    let res = send_resolve_by_path(&tx, canon_str, kind.to_string(), size, mtime_ms)?;
+    Ok((res, canon))
+}
+
+#[tauri::command]
+pub async fn metadata_resolve_document(
+    app: tauri::AppHandle,
+    state: State<'_, MetadataState>,
+    grants: State<'_, Grants>,
+    path: String,
+    kind: String,
+) -> Result<DocumentResolution, String> {
+    let checked = check_grant(&grants, &path)?;
+    validate_kind(&kind)?;
+    let tx = state.sender()?;
+
+    let canon = canonicalize_lossy(&checked);
+    let canon_str = canon.to_string_lossy().to_string();
+    let stat_path = canon.clone();
+    let (size, mtime_ms) =
+        tauri::async_runtime::spawn_blocking(move || stat_size_mtime(&stat_path))
+            .await
+            .map_err(|e| format!("stat task: {e}"))?;
+
+    let tx_phase1 = tx.clone();
+    let kind_phase1 = kind.clone();
+    let resolution = tauri::async_runtime::spawn_blocking(move || {
+        send_resolve_by_path(&tx_phase1, canon_str, kind_phase1, size, mtime_ms)
+    })
+    .await
+    .map_err(|e| format!("resolve_by_path task: {e}"))??;
+
+    // ADR 0005 §2.3: Markdown files are identified by path because they are
+    // edited continuously; content-hash reconciliation applies to binary/reader
+    // documents (PDF, EPUB, etc.) and runs asynchronously off the open reply.
+    if kind != "markdown" {
+        let provisional_id = resolution.id.clone();
+        tauri::async_runtime::spawn(async move {
+            let result = tauri::async_runtime::spawn_blocking(move || {
+                reconcile_file_with_sender(&tx, provisional_id, &canon, kind)
+            })
+            .await;
+            match result {
+                Ok(Ok(event)) => {
+                    let _ = app.emit(EVENT_DOCUMENT_UPDATED, &event);
+                }
+                Ok(Err(e)) => {
+                    eprintln!("[metadata] background hash reconcile skipped: {e}");
+                }
+                Err(e) => {
+                    eprintln!("[metadata] background hash task failed: {e}");
+                }
+            }
+        });
+    }
+
+    Ok(resolution)
+}
+
+#[tauri::command]
+pub async fn metadata_reading_state_get(
+    state: State<'_, MetadataState>,
+    document_id: String,
+) -> Result<Option<Value>, String> {
+    validate_doc_id(&document_id)?;
+    let tx = state.sender()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::ReadingStateGet {
+            document_id,
+            reply: reply_tx,
+        })
+        .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    })
+    .await
+    .map_err(|e| format!("reading_state_get task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn metadata_reading_state_set(
+    state: State<'_, MetadataState>,
+    document_id: String,
+    json: Value,
+) -> Result<(), String> {
+    validate_doc_id(&document_id)?;
+    let state_json =
+        serde_json::to_string(&json).map_err(|e| format!("encode reading state: {e}"))?;
+    if state_json.len() > MAX_READING_STATE_BYTES {
+        return Err(format!(
+            "reading state exceeds maximum size ({MAX_READING_STATE_BYTES} bytes)"
+        ));
+    }
+    let tx = state.sender()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::ReadingStateSet {
+            document_id,
+            state_json,
+            reply: reply_tx,
+        })
+        .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    })
+    .await
+    .map_err(|e| format!("reading_state_set task: {e}"))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::Transaction;
+    use serde_json::json;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+
+    fn testdir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!(
+            "wb-metadata-test-{tag}-{}-{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn first_launch_creates_v1_schema_wal_and_fts5_and_relaunch_skips_migration() {
+        let dir = testdir("init");
+        {
+            let st = MetadataState::open(dir.clone());
+            assert!(st.is_available());
+            let db_path = dir.join(DB_FILE_NAME);
+            assert!(db_path.exists(), "metadata.sqlite must be created");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = std::fs::metadata(&db_path).unwrap().permissions().mode() & 0o777;
+                assert_eq!(mode, 0o600, "metadata.sqlite must be 0600");
+            }
+            // Fresh install must not leave an empty bak-v0 file behind.
+            assert!(!schema::backup_path(&db_path, 0).exists());
+        }
+
+        // Inspect SQLite directly: WAL mode, schema_version = 1, all v1 tables + FTS5.
+        {
+            let conn = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
+            let mode: String = conn
+                .query_row("PRAGMA journal_mode;", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(mode.to_ascii_lowercase(), "wal");
+
+            let ver: i64 = conn
+                .query_row("SELECT version FROM schema_version", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(ver, 1);
+
+            for table in [
+                "documents",
+                "annotations",
+                "reading_state",
+                "bookmarks",
+                "pdf_text",
+                "pdf_text_fts",
+                "schema_version",
+            ] {
+                let exists: bool = conn
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+                        [table],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                assert!(exists, "expected table {table}");
+            }
+
+            // Verify FTS5 virtual table + triggers work end-to-end.
+            conn.execute("PRAGMA foreign_keys = ON;", []).unwrap();
+            conn.execute(
+                "INSERT INTO documents (id, content_hash, path, kind, size, mtime, last_opened_at)
+                 VALUES ('aa11', 'h1', '/tmp/a.pdf', 'pdf', 10, 1, 1)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO pdf_text (document_id, page_index, text)
+                 VALUES ('aa11', 0, 'quantum entanglement workbench')",
+                [],
+            )
+            .unwrap();
+            let hits: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM pdf_text_fts WHERE pdf_text_fts MATCH 'entanglement'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(hits, 1, "FTS5 trigger must index inserted pdf_text");
+
+            // Cascading delete on documents must also remove the FTS5 entry.
+            conn.execute("DELETE FROM documents WHERE id = 'aa11'", [])
+                .unwrap();
+            let hits_after: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM pdf_text_fts WHERE pdf_text_fts MATCH 'entanglement'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(hits_after, 0, "FTS5 delete trigger must keep index clean");
+        }
+
+        // Second launch with a poisoned v1 migration proves v1 is NOT re-run.
+        fn panic_if_rerun(_tx: &Transaction<'_>) -> Result<(), String> {
+            Err("v1 migration must not re-run on existing v1 db".to_string())
+        }
+        let relaunch_migrations = [Migration {
+            version: 1,
+            name: "poison_v1",
+            up: panic_if_rerun,
+        }];
+        let st2 = MetadataState::open_with_migrations(dir.clone(), &relaunch_migrations);
+        assert!(st2.is_available(), "relaunch must not re-run v1 migration");
+        drop(st2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_migration_restores_backup_and_marks_unavailable_without_crashing() {
+        let dir = testdir("migfail");
+        let doc_id: String;
+        {
+            let st = MetadataState::open(dir.clone());
+            assert!(st.is_available());
+            let res = st
+                .resolve_by_path_sync("/ws/book.pdf".into(), "pdf".into(), 100, 10)
+                .unwrap();
+            doc_id = res.id;
+            st.reading_state_set_sync(doc_id.clone(), json!({ "page": 7, "zoom": 1.25 }))
+                .unwrap();
+        }
+
+        fn ok_v2(tx: &Transaction<'_>) -> Result<(), String> {
+            tx.execute_batch("CREATE TABLE temp_v2 (x INTEGER);")
+                .map_err(|e| e.to_string())
+        }
+        fn failing_v3(tx: &Transaction<'_>) -> Result<(), String> {
+            // Mutate schema before failing to prove backup restoration undoes
+            // both earlier committed steps (v2) and partial work.
+            tx.execute_batch("ALTER TABLE documents ADD COLUMN broken TEXT;")
+                .map_err(|e| e.to_string())?;
+            Err("injected migration failure".to_string())
+        }
+
+        let bad_migrations = [
+            Migration {
+                version: 1,
+                name: "initial_v1",
+                up: MIGRATIONS[0].up,
+            },
+            Migration {
+                version: 2,
+                name: "ok_v2",
+                up: ok_v2,
+            },
+            Migration {
+                version: 3,
+                name: "failing_v3",
+                up: failing_v3,
+            },
+        ];
+
+        // Opening with failing migrations must not panic; state becomes unavailable.
+        let failed_state = MetadataState::open_with_migrations(dir.clone(), &bad_migrations);
+        assert!(!failed_state.is_available());
+
+        let backup = schema::backup_path(&dir.join(DB_FILE_NAME), 1);
+        assert!(backup.exists(), "metadata.sqlite.bak-v1 must exist");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&backup).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "backup must be 0600");
+        }
+
+        let err = failed_state
+            .reading_state_get_sync(doc_id.clone())
+            .unwrap_err();
+        assert!(
+            err.contains("unavailable"),
+            "command must return unavailable error, got: {err}"
+        );
+        let err_set = failed_state
+            .reading_state_set_sync(doc_id.clone(), json!({ "page": 8 }))
+            .unwrap_err();
+        assert!(err_set.contains("unavailable"));
+        drop(failed_state);
+
+        // Re-opening with normal v1 migrations must see the restored v1 DB intact.
+        let recovered = MetadataState::open(dir.clone());
+        assert!(recovered.is_available());
+        let saved = recovered
+            .reading_state_get_sync(doc_id)
+            .unwrap()
+            .expect("reading_state must survive failed upgrade via backup restore");
+        assert_eq!(saved, json!({ "page": 7, "zoom": 1.25 }));
+
+        // Verify v2's `temp_v2` table was completely rolled back by backup restore.
+        drop(recovered);
+        let conn = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
+        let has_v2_table: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'temp_v2')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(!has_v2_table, "backup restore must undo v2 table");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn move_and_rename_recover_document_by_hash() {
+        let dbdir = testdir("move-db");
+        let ws = testdir("move-ws");
+        let grants = Grants::new();
+        grants.grant(&ws);
+
+        let orig = ws.join("paper.pdf");
+        std::fs::write(&orig, b"%PDF-1.7 identical content bytes").unwrap();
+
+        let st = MetadataState::open(dbdir.clone());
+        // 1. First open at original path.
+        let (r1, canon1) =
+            resolve_document_checked(&st, &grants, orig.to_str().unwrap(), "pdf").unwrap();
+        assert!(!r1.possibly_outdated);
+        let ev1 = st
+            .reconcile_file_sync(r1.id.clone(), &canon1, "pdf".into())
+            .unwrap();
+        assert_eq!(ev1.id, r1.id);
+        assert!(!ev1.possibly_outdated);
+
+        st.reading_state_set_sync(r1.id.clone(), json!({ "page": 14, "scrollY": 320 }))
+            .unwrap();
+
+        // 2. Move & rename the file into a subdirectory.
+        let sub = ws.join("archive");
+        std::fs::create_dir_all(&sub).unwrap();
+        let moved = sub.join("renamed-paper.pdf");
+        std::fs::rename(&orig, &moved).unwrap();
+
+        // 3. Open at new path: Phase 1 returns provisional id immediately,
+        //    Phase 2 matches original hash, updates path, deletes provisional.
+        let (r2, canon2) =
+            resolve_document_checked(&st, &grants, moved.to_str().unwrap(), "pdf").unwrap();
+        assert_ne!(r2.id, r1.id, "unseen path gets a provisional id first");
+        assert!(!r2.possibly_outdated);
+
+        let ev2 = st
+            .reconcile_file_sync(r2.id.clone(), &canon2, "pdf".into())
+            .unwrap();
+        assert_eq!(
+            ev2.id, r1.id,
+            "hash reconciliation must recover original id"
+        );
+        assert_eq!(ev2.previous_id, r2.id);
+        assert!(!ev2.possibly_outdated);
+
+        // Reading state is still attached to the original record.
+        let saved = st.reading_state_get_sync(ev2.id.clone()).unwrap();
+        assert_eq!(saved, Some(json!({ "page": 14, "scrollY": 320 })));
+
+        // 4. Subsequent open at the new path finds the original id directly in Phase 1.
+        let (r3, _) =
+            resolve_document_checked(&st, &grants, moved.to_str().unwrap(), "pdf").unwrap();
+        assert_eq!(r3.id, r1.id);
+
+        drop(st);
+        let _ = std::fs::remove_dir_all(&dbdir);
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn content_change_at_same_path_flags_possibly_outdated_and_saves_new_hash() {
+        let dbdir = testdir("changed-db");
+        let ws = testdir("changed-ws");
+        let grants = Grants::new();
+        grants.grant(&ws);
+
+        let file = ws.join("spec.pdf");
+        std::fs::write(&file, b"%PDF-1.7 version one").unwrap();
+
+        let st = MetadataState::open(dbdir.clone());
+        let (r1, canon1) =
+            resolve_document_checked(&st, &grants, file.to_str().unwrap(), "pdf").unwrap();
+        let ev1 = st
+            .reconcile_file_sync(r1.id.clone(), &canon1, "pdf".into())
+            .unwrap();
+        assert!(!ev1.possibly_outdated);
+
+        // Overwrite the same path with different content.
+        std::fs::write(&file, b"%PDF-1.7 version two revised").unwrap();
+        let (r2, canon2) =
+            resolve_document_checked(&st, &grants, file.to_str().unwrap(), "pdf").unwrap();
+        assert_eq!(r2.id, r1.id);
+        let ev2 = st
+            .reconcile_file_sync(r2.id.clone(), &canon2, "pdf".into())
+            .unwrap();
+        assert_eq!(ev2.id, r1.id);
+        assert!(
+            ev2.possibly_outdated,
+            "different hash at same path must set possiblyOutdated = true"
+        );
+
+        // Opening again without further modification must NOT flag outdated
+        // because the new hash was saved.
+        let (r3, canon3) =
+            resolve_document_checked(&st, &grants, file.to_str().unwrap(), "pdf").unwrap();
+        let ev3 = st
+            .reconcile_file_sync(r3.id, &canon3, "pdf".into())
+            .unwrap();
+        assert_eq!(ev3.id, r1.id);
+        assert!(
+            !ev3.possibly_outdated,
+            "new hash must be persisted so next open is clean"
+        );
+
+        drop(st);
+        let _ = std::fs::remove_dir_all(&dbdir);
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn ungranted_path_is_rejected() {
+        let dbdir = testdir("ungranted-db");
+        let ws = testdir("ungranted-ws");
+        let file = ws.join("secret.pdf");
+        std::fs::write(&file, b"%PDF-1.7 secret").unwrap();
+
+        let grants = Grants::new();
+        let st = MetadataState::open(dbdir.clone());
+        let err =
+            resolve_document_checked(&st, &grants, file.to_str().unwrap(), "pdf").unwrap_err();
+        assert!(
+            err.contains("access denied"),
+            "ungranted path must fail with access denied, got: {err}"
+        );
+
+        drop(st);
+        let _ = std::fs::remove_dir_all(&dbdir);
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn reading_state_roundtrip_and_overwrite() {
+        let dbdir = testdir("rs-db");
+        let st = MetadataState::open(dbdir.clone());
+        let doc = st
+            .resolve_by_path_sync("/ws/notes.pdf".into(), "pdf".into(), 42, 1000)
+            .unwrap();
+
+        assert_eq!(st.reading_state_get_sync(doc.id.clone()).unwrap(), None);
+
+        let first = json!({ "page": 3, "zoom": 1.0, "scrollY": 120.5 });
+        st.reading_state_set_sync(doc.id.clone(), first.clone())
+            .unwrap();
+        assert_eq!(
+            st.reading_state_get_sync(doc.id.clone()).unwrap(),
+            Some(first)
+        );
+
+        let second = json!({ "page": 9, "zoom": 1.5, "scrollY": 0 });
+        st.reading_state_set_sync(doc.id.clone(), second.clone())
+            .unwrap();
+        assert_eq!(
+            st.reading_state_get_sync(doc.id.clone()).unwrap(),
+            Some(second)
+        );
+
+        // Invalid document id is rejected; unknown valid hex id violates FK on set;
+        // oversized state payload is rejected.
+        assert!(st.reading_state_get_sync("../bad".into()).is_err());
+        assert!(st
+            .reading_state_set_sync("0123456789abcdef".into(), json!({ "page": 1 }))
+            .is_err());
+        let huge = json!({ "blob": "x".repeat(MAX_READING_STATE_BYTES + 16) });
+        assert!(st.reading_state_set_sync(doc.id, huge).is_err());
+
+        drop(st);
+        let _ = std::fs::remove_dir_all(&dbdir);
+    }
+
+    #[test]
+    fn newer_schema_version_enters_unavailable_without_modifying_db() {
+        let dir = testdir("newer");
+        {
+            let st = MetadataState::open(dir.clone());
+            assert!(st.is_available());
+        }
+        {
+            let conn = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
+            conn.execute("UPDATE schema_version SET version = 99", [])
+                .unwrap();
+        }
+        let st = MetadataState::open(dir.clone());
+        assert!(!st.is_available());
+        let err = st
+            .resolve_by_path_sync("/ws/a.pdf".into(), "pdf".into(), 1, 1)
+            .unwrap_err();
+        assert!(err.contains("unavailable") && err.contains("99"));
+        drop(st);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

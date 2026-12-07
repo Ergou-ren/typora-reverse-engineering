@@ -1,4 +1,5 @@
 mod import_image;
+mod metadata;
 mod recovery;
 mod search;
 mod session;
@@ -645,16 +646,19 @@ pub fn run() {
         .manage(workspace::WatcherState::new())
         .setup(|app| {
             use tauri::Manager;
-            let dir = app
+            let app_data = app
                 .path()
                 .app_data_dir()
-                .unwrap_or_else(|_| std::env::temp_dir().join("workbench-noappdir"))
-                .join("recovery");
+                .unwrap_or_else(|_| std::env::temp_dir().join("workbench-noappdir"));
             // Recovery must never prevent startup: it is a safety net, not
             // a hard dependency. If the directory can't be created the state
             // is still managed; every command then errors, which the
             // frontend logs as a warning.
-            app.manage(recovery::RecoveryState::new(dir));
+            app.manage(recovery::RecoveryState::new(app_data.join("recovery")));
+            // Metadata DB must never prevent startup either (ADR 0005 §2.2):
+            // failed opens or migrations enter an unavailable state where
+            // commands return explicit errors.
+            app.manage(metadata::MetadataState::open(app_data));
             Ok(())
         })
         .register_asynchronous_uri_scheme_protocol("wbimg", |_ctx, request, responder| {
@@ -702,6 +706,9 @@ pub fn run() {
             session::session_load,
             session::clamp_window_geometry,
             session::window_geometry,
+            metadata::metadata_resolve_document,
+            metadata::metadata_reading_state_get,
+            metadata::metadata_reading_state_set,
             #[cfg(target_os = "macos")]
             snapshot::snapshot_rect
         ])
