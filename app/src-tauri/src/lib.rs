@@ -20,6 +20,9 @@ use tauri::{Manager, State};
 static START: OnceLock<Instant> = OnceLock::new();
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+#[derive(Default)]
+struct MenuFocusState(Mutex<PreferencesFocusState>);
+
 /// Shared state for the on-demand workspace search: the currently running
 /// request's cooperative cancel flag (search.rs).
 pub struct SearchState {
@@ -653,6 +656,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Grants::new())
         .manage(AllowExit(AtomicBool::new(false)))
+        .manage(MenuFocusState::default())
         .manage(workspace::WatcherState::new())
         .setup(|app| {
             use tauri::Manager;
@@ -728,23 +732,45 @@ pub fn run() {
         ])
         .on_menu_event(|app, event| {
             use tauri::{Emitter, Manager};
-            // Menu accelerators are app-wide: without routing, ⌘S pressed
-            // while the preferences window is focused would save the main
-            // window's document (breaking keybinding recording, among other
-            // things). When preferences is focused, forward only app-level
-            // commands; predefined items (copy/paste) are native and never
-            // arrive here.
-            let prefs_focused = app
+            // macOS menu accelerators are app-wide and can arrive before the
+            // async `open_preferences` invoke or OS focus event settles (e.g.
+            // pressing ⌘, followed immediately by ⌘S). Record preferences
+            // activation intent synchronously here so follow-up document
+            // commands are dropped until `main` regains focus; predefined items
+            // (copy/paste) are native and never arrive here.
+            let live_prefs_focused = app
                 .get_webview_window("preferences")
                 .and_then(|w| w.is_focused().ok())
                 .unwrap_or(false);
-            if !menu_command_forwardable(&event.id().0, prefs_focused) {
+            let menu_focus = app.state::<MenuFocusState>();
+            let forwardable = menu_focus
+                .0
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .on_menu_command(&event.id().0, live_prefs_focused);
+            if !forwardable {
                 return;
             }
             let _ = app.emit("menu-command", event.id().0.clone());
         })
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::Focused(focused) => {
+                let menu_focus = window.state::<MenuFocusState>();
+                menu_focus
+                    .0
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .on_window_focused(window.label(), *focused);
+            }
+            tauri::WindowEvent::Destroyed => {
+                let menu_focus = window.state::<MenuFocusState>();
+                menu_focus
+                    .0
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .on_window_destroyed(window.label());
+            }
+            tauri::WindowEvent::CloseRequested { api, .. } => {
                 if window.label() != "main" {
                     return;
                 }
@@ -756,6 +782,7 @@ pub fn run() {
                 use tauri::Emitter;
                 let _ = window.emit("close-requested", "close");
             }
+            _ => {}
         })
         .build(tauri::generate_context!())
         .expect("error while building Workbench");
@@ -772,12 +799,57 @@ pub fn run() {
     });
 }
 
-/// Whether a menu command should be forwarded to the webviews given which
-/// window is focused. Document/editor commands act on the main window, so
-/// they are dropped while preferences is focused; app-level commands
-/// (preferences, quit) always forward.
-fn menu_command_forwardable(command_id: &str, prefs_focused: bool) -> bool {
-    if !prefs_focused {
+/// Tracks whether the preferences window is focused or currently activating.
+///
+/// macOS menu events are app-wide and can arrive before the async
+/// `open_preferences` invoke or OS `WindowEvent::Focused` delivery completes,
+/// so activation intent is recorded synchronously and later reconciled on
+/// `WindowEvent::Focused(true)` (and window destruction).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct PreferencesFocusState {
+    active_or_activating: bool,
+}
+
+impl PreferencesFocusState {
+    fn on_menu_command(&mut self, command_id: &str, live_prefs_focused: bool) -> bool {
+        if command_id == "app.preferences" {
+            self.active_or_activating = true;
+        }
+        menu_command_forwardable(command_id, self.active_or_activating || live_prefs_focused)
+    }
+
+    fn on_open_preferences_start(&mut self) {
+        self.active_or_activating = true;
+    }
+
+    fn on_open_preferences_failed(&mut self, live_prefs_focused: bool) {
+        self.active_or_activating = live_prefs_focused;
+    }
+
+    fn on_window_focused(&mut self, label: &str, focused: bool) {
+        if !focused {
+            return;
+        }
+        match label {
+            "preferences" => self.active_or_activating = true,
+            "main" => self.active_or_activating = false,
+            _ => {}
+        }
+    }
+
+    fn on_window_destroyed(&mut self, label: &str) {
+        if label == "preferences" {
+            self.active_or_activating = false;
+        }
+    }
+}
+
+/// Whether a menu command should be forwarded to the webviews given whether
+/// preferences is active (focused or activating). Document/editor commands act
+/// on the main window, so they are dropped while preferences is active;
+/// app-level commands (preferences, quit) always forward.
+fn menu_command_forwardable(command_id: &str, prefs_active: bool) -> bool {
+    if !prefs_active {
         return true;
     }
     command_id.starts_with("app.")
@@ -997,6 +1069,53 @@ mod tests {
         assert!(menu_command_forwardable("app.preferences", true));
         assert!(menu_command_forwardable("app.quit", true));
     }
+
+    #[test]
+    fn menu_focus_state_blocks_save_during_preferences_activation_race() {
+        let mut state = PreferencesFocusState::default();
+        state.on_window_focused("main", true);
+        assert!(state.on_menu_command("file.save", false));
+
+        // ⌘, arrives in on_menu_event before open_preferences or OS focus runs.
+        assert!(state.on_menu_command("app.preferences", false));
+        // Rapid ⌘S arrives while is_focused() still reports main focused / prefs unfocused.
+        assert!(!state.on_menu_command("file.save", false));
+        assert!(!state.on_menu_command("editor.undo", false));
+        // App-level shortcuts still forward during activation.
+        assert!(state.on_menu_command("app.preferences", false));
+        assert!(state.on_menu_command("app.quit", false));
+
+        // open_preferences runs and main loses focus (first-create may not emit
+        // preferences Focused(true) immediately); document commands stay blocked.
+        state.on_open_preferences_start();
+        state.on_window_focused("main", false);
+        assert!(!state.on_menu_command("file.save", true));
+
+        // Once main regains focus, forwarding resumes.
+        state.on_window_focused("preferences", false);
+        state.on_window_focused("main", true);
+        assert!(state.on_menu_command("file.save", false));
+    }
+
+    #[test]
+    fn menu_focus_state_handles_direct_open_failure_and_destroy() {
+        let mut state = PreferencesFocusState::default();
+        state.on_window_focused("main", true);
+
+        // Opening preferences via non-menu trigger (e.g. command palette) also blocks.
+        state.on_open_preferences_start();
+        assert!(!state.on_menu_command("file.save", false));
+
+        // Failed window creation restores forwarding if preferences is not focused.
+        state.on_open_preferences_failed(false);
+        assert!(state.on_menu_command("file.save", false));
+
+        // Mouse-focusing preferences blocks; destroying preferences clears state.
+        state.on_window_focused("preferences", true);
+        assert!(!state.on_menu_command("file.save", false));
+        state.on_window_destroyed("preferences");
+        assert!(state.on_menu_command("file.save", false));
+    }
 }
 
 // ---- document lifecycle ----
@@ -1209,13 +1328,29 @@ async fn write_keybindings(app: tauri::AppHandle, text: String) -> Result<String
 /// loads the same frontend bundle with `#preferences`, which renders
 /// `PreferencesApp` instead of the workbench.
 #[tauri::command]
-async fn open_preferences(app: tauri::AppHandle, title: String) -> Result<(), String> {
+async fn open_preferences(
+    app: tauri::AppHandle,
+    menu_focus: State<'_, MenuFocusState>,
+    title: String,
+) -> Result<(), String> {
     use tauri::Manager;
+    menu_focus
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .on_open_preferences_start();
     if let Some(win) = app.get_webview_window("preferences") {
-        let _ = win.set_focus();
+        if win.set_focus().is_err() {
+            let live_prefs_focused = win.is_focused().unwrap_or(false);
+            menu_focus
+                .0
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .on_open_preferences_failed(live_prefs_focused);
+        }
         return Ok(());
     }
-    let _win = tauri::WebviewWindowBuilder::new(
+    if let Err(e) = tauri::WebviewWindowBuilder::new(
         &app,
         "preferences",
         tauri::WebviewUrl::App("index.html#preferences".into()),
@@ -1224,6 +1359,17 @@ async fn open_preferences(app: tauri::AppHandle, title: String) -> Result<(), St
     .inner_size(720.0, 520.0)
     .resizable(true)
     .build()
-    .map_err(|e| format!("open preferences: {e}"))?;
+    {
+        let live_prefs_focused = app
+            .get_webview_window("preferences")
+            .and_then(|w| w.is_focused().ok())
+            .unwrap_or(false);
+        menu_focus
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .on_open_preferences_failed(live_prefs_focused);
+        return Err(format!("open preferences: {e}"));
+    }
     Ok(())
 }
