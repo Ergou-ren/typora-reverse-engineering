@@ -99,6 +99,8 @@ export class PdfCard implements CardInstance {
   private persistTimer: ReturnType<typeof setTimeout> | null = null
   private readingStateDirty = false
   private userNavigated = false
+  private initialStateReady = false
+  private pendingResumeState: PdfReadingState | null = null
 
   private loadGen = 0
   private loadController: AbortController | null = null
@@ -176,7 +178,14 @@ export class PdfCard implements CardInstance {
   }
 
   suspend(): SuspendedState {
-    const saved = this.captureReadingState()
+    // If suspended before initial load/reading-state restoration finishes and
+    // the user hasn't navigated, return null (or any pending resume state) so
+    // resume() reloads metadata reading_state instead of overwriting it with
+    // default page 1.
+    const saved: SuspendedState =
+      this.initialStateReady || this.userNavigated
+        ? this.captureReadingState()
+        : this.pendingResumeState
     this.flushSync()
     this.suspended = true
     this.loadGen++
@@ -192,6 +201,7 @@ export class PdfCard implements CardInstance {
   resume(state: SuspendedState): void {
     if (this.disposed) return
     const parsed = parseReadingState(state)
+    this.pendingResumeState = parsed
     this.suspended = false
     void this.openDocument(parsed)
   }
@@ -682,6 +692,8 @@ export class PdfCard implements CardInstance {
       this.updateVisiblePages()
       this.notifyUi()
     }
+    this.initialStateReady = true
+    this.pendingResumeState = null
 
     // Load PDF outline in the background so it never delays first page paint.
     void this.loadOutline(loadedDoc, gen)

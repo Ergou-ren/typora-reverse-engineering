@@ -473,16 +473,17 @@ describe('PdfCard lifecycle and virtualization', () => {
     card.dispose()
   })
 
-  it('restores shelf PDFs with hibernation scheduling and drops deleted PDFs on session restore', async () => {
+  it('restores shelf PDFs with hibernation scheduling even if metadata DB is unavailable, and drops deleted PDFs', async () => {
     vi.useFakeTimers()
     resetModulesForTests()
     const statsByPath = new Map<string, FakeDocStats[]>()
     const existing = new Set(['/docs/stage.pdf', '/docs/shelved.pdf'])
 
+    // Simulate metadata DB being unavailable at startup: readable granted PDFs
+    // must still restore via wbfile: HEAD without being dropped.
     const { platform } = createFakePlatform({
-      metadataResolveDocument: async (path) => {
-        if (!existing.has(path)) throw new Error('access denied: path not granted')
-        return { id: `doc:${path}`, possiblyOutdated: false }
+      metadataResolveDocument: async () => {
+        throw new Error('metadata database unavailable')
       },
     })
 
@@ -572,5 +573,66 @@ describe('PdfCard lifecycle and virtualization', () => {
 
     for (const c of [...mgr.cards]) await mgr.close(c)
     resetModulesForTests()
+  })
+
+  it('suspending during initial load does not overwrite metadata reading state with page 1', async () => {
+    const { platform, savedStates } = createFakePlatform()
+    savedStates.set('doc:/docs/overflow.pdf', {
+      v: 1,
+      page: 18,
+      zoom: { kind: 'scale', scale: 1.75 },
+      scrollTop: 0,
+      pageFraction: 0.25,
+    })
+
+    const signals: (AbortSignal | undefined)[] = []
+    let loadCount = 0
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(
+      ctx,
+      { path: '/docs/overflow.pdf' },
+      {
+        loadPdf: (_url, signal) => {
+          signals.push(signal)
+          loadCount++
+          if (loadCount === 1) {
+            // Simulate initial load still pending when shelf cap suspends immediately
+            return new Promise(() => {})
+          }
+          return Promise.resolve(createFakeDocument({ numPages: 40 }).doc)
+        },
+      },
+    )
+    card.mount(host)
+
+    // Suspend before initial load/reading-state finishes -> returns null, aborts load
+    const suspendedState = card.suspend()
+    expect(suspendedState).toBeNull()
+    expect(signals[0]?.aborted).toBe(true)
+    expect(card.isDocumentLoaded()).toBe(false)
+
+    // Resume reloads and restores the metadata-saved page 18 and 175% zoom
+    card.resume(suspendedState)
+    await flushMicrotasks(12)
+    expect(card.isDocumentLoaded()).toBe(true)
+    expect(card.getPageNumber()).toBe(18)
+    expect(card.getZoomMode()).toEqual({ kind: 'scale', scale: 1.75 })
+    card.dispose()
+
+    // Explicit user zoom before initial load completes is preserved on suspend
+    const navigatedCard = new PdfCard(
+      ctx,
+      { path: '/docs/overflow.pdf' },
+      {
+        loadPdf: () => new Promise(() => {}),
+      },
+    )
+    navigatedCard.setZoom({ kind: 'scale', scale: 2.5 })
+    const explicitState = navigatedCard.suspend()
+    expect(explicitState).toMatchObject({
+      v: 1,
+      zoom: { kind: 'scale', scale: 2.5 },
+    })
+    navigatedCard.dispose()
   })
 })

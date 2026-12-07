@@ -22,8 +22,8 @@ export function pdfModuleDefinition(deps: PdfModuleDeps = {}): ModuleDefinition 
         create: async (ctx, input) => {
           if (input.restore) {
             if (!input.path) throw new Error('missing PDF path on session restore')
-            // Fail fast if ungranted or deleted so restoreSession drops the card.
-            await ctx.platform.metadataResolveDocument(input.path, 'pdf')
+            // Fail fast if ungranted or deleted via wbfile: HEAD probe (does not
+            // depend on metadata DB availability).
             const url = ctx.platform.pdfFileUrl(input.path)
             if (!url) throw new Error('PDF protocol unavailable on session restore')
             await probe(url)
