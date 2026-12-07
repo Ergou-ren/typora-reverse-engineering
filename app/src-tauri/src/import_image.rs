@@ -128,12 +128,15 @@ pub async fn import_image(
 /// - `image_path` must be absolute, pass `canonicalize_strict` (rejecting
 ///   unresolved `..` tails), and canonicalize to an existing regular file.
 /// - The canonicalized image target must reside inside the document's parent
-///   directory (document-adjacent assets) OR inside a separately granted path
-///   (e.g. a sibling folder inside an authorized workspace).
+///   directory (document-adjacent assets) OR share the same granted directory
+///   root as the document (e.g. a sibling folder inside an authorized
+///   workspace). Unrelated granted directories are rejected.
 /// - The canonicalized target's extension must be in `IMAGE_EXTENSIONS`
 ///   (prevents `.png` symlinks pointing to non-image files).
-/// - Opens the handle once after validation (no reopen TOCTOU) and caps reads
-///   at `MAX_IMAGE_BYTES`.
+/// - Checks `std::fs::metadata` for a regular file within `MAX_IMAGE_BYTES`
+///   before opening (avoids blocking indefinitely on FIFOs / special files),
+///   then re-checks the opened handle's metadata (no reopen TOCTOU) and caps
+///   reads at `MAX_IMAGE_BYTES`.
 pub(crate) fn open_doc_image_impl(
     grants: &Grants,
     doc_path: &str,
@@ -159,8 +162,8 @@ pub(crate) fn open_doc_image_impl(
         .map_err(|e| format!("canonicalize image: {e}"))?;
 
     let in_doc_dir = canon_img.starts_with(&doc_dir);
-    let explicitly_granted = grants.is_granted_pub(&canon_img);
-    if !in_doc_dir && !explicitly_granted {
+    let in_shared_grant = grants.share_granted_root(&canon_doc, &canon_img);
+    if !in_doc_dir && !in_shared_grant {
         return Err(
             "access denied: image is outside the authorized document directory".to_string(),
         );
@@ -173,6 +176,20 @@ pub(crate) fn open_doc_image_impl(
         .unwrap_or_default();
     if !IMAGE_EXTENSIONS.contains(&ext.as_str()) {
         return Err(format!("image extension not allowed: {ext}"));
+    }
+
+    // Stat before opening so opening a FIFO or other special file cannot block.
+    let pre_meta =
+        std::fs::metadata(&canon_img).map_err(|e| format!("stat {}: {e}", canon_img.display()))?;
+    if !pre_meta.is_file() {
+        return Err("image target is not a regular file".to_string());
+    }
+    if pre_meta.len() > MAX_IMAGE_BYTES as u64 {
+        return Err(format!(
+            "image is too large ({} bytes, limit {})",
+            pre_meta.len(),
+            MAX_IMAGE_BYTES
+        ));
     }
 
     let file = std::fs::File::open(&canon_img)
@@ -422,16 +439,70 @@ mod tests {
             assert!(
                 read_doc_image_impl(&g, doc.to_str().unwrap(), link_txt.to_str().unwrap()).is_err()
             );
+
+            // FIFO named .png inside doc dir rejected without blocking on open
+            let fifo = dir.join("pipe.png");
+            let status = std::process::Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .expect("mkfifo should run on unix");
+            assert!(status.success(), "mkfifo failed");
+            let err = read_doc_image_impl(&g, doc.to_str().unwrap(), fifo.to_str().unwrap())
+                .expect_err("FIFO must be rejected");
+            assert!(
+                err.contains("not a regular file"),
+                "unexpected error for FIFO: {err}"
+            );
         }
 
-        // If outside folder is explicitly granted (e.g. workspace root), reading is allowed
+        // Granting an unrelated outside directory still does not associate it
+        // with `doc`, so reading from it must remain rejected.
         g.grant(&outside);
-        let (bytes, mime) =
-            read_doc_image_impl(&g, doc.to_str().unwrap(), outside_img.to_str().unwrap()).unwrap();
-        assert_eq!(bytes, b"\x89PNGsecret");
-        assert_eq!(mime, "image/png");
+        assert!(
+            read_doc_image_impl(&g, doc.to_str().unwrap(), outside_img.to_str().unwrap()).is_err()
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn read_doc_image_allows_shared_workspace_grant_but_rejects_unrelated_grant() {
+        let base = std::env::temp_dir().join(format!(
+            "workbench-imgws-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        let workspace = base.join("workspace");
+        let notes = workspace.join("notes");
+        let images = workspace.join("images");
+        let unrelated = base.join("unrelated");
+        std::fs::create_dir_all(&notes).unwrap();
+        std::fs::create_dir_all(&images).unwrap();
+        std::fs::create_dir_all(&unrelated).unwrap();
+
+        let doc = notes.join("a.md");
+        let ws_img = images.join("fig.png");
+        let other_img = unrelated.join("private.png");
+        std::fs::write(&doc, b"# note").unwrap();
+        std::fs::write(&ws_img, b"\x89PNGws").unwrap();
+        std::fs::write(&other_img, b"\x89PNGother").unwrap();
+
+        let g = Grants::new();
+        g.grant(&workspace);
+        g.grant(&unrelated);
+
+        // Sibling image inside the same granted workspace root is allowed.
+        let (bytes, mime) =
+            read_doc_image_impl(&g, doc.to_str().unwrap(), ws_img.to_str().unwrap()).unwrap();
+        assert_eq!(bytes, b"\x89PNGws");
+        assert_eq!(mime, "image/png");
+
+        // Image inside a separate granted directory is rejected.
+        assert!(
+            read_doc_image_impl(&g, doc.to_str().unwrap(), other_img.to_str().unwrap()).is_err()
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
