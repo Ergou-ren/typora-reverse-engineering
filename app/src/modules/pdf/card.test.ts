@@ -388,4 +388,33 @@ describe('PdfCard lifecycle and virtualization', () => {
     expect(statsList[1].destroyed).toBe(true)
     resetModulesForTests()
   })
+
+  it('aborts in-flight loadPdf signal on suspend and dispose', async () => {
+    const { platform } = createFakePlatform()
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const signals: (AbortSignal | undefined)[] = []
+
+    const card = new PdfCard(
+      ctx,
+      { path: '/docs/slow.pdf' },
+      {
+        loadPdf: (_url, signal) => {
+          signals.push(signal)
+          return new Promise(() => {})
+        },
+      },
+    )
+    expect(signals).toHaveLength(1)
+    expect(signals[0]?.aborted).toBe(false)
+
+    const saved = card.suspend()
+    expect(signals[0]?.aborted).toBe(true)
+
+    card.resume(saved)
+    expect(signals).toHaveLength(2)
+    expect(signals[1]?.aborted).toBe(false)
+
+    card.dispose()
+    expect(signals[1]?.aborted).toBe(true)
+  })
 })

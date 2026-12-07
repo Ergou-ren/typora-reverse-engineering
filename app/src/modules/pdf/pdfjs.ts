@@ -6,6 +6,7 @@
 import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import 'pdfjs-dist/web/pdf_viewer.css'
+import { createWbFileRangeTransport, probePdfLength } from './rangeTransport'
 
 export interface PdfCancelableTask {
   promise: Promise<void>
@@ -34,7 +35,7 @@ export interface PdfDocumentLike {
   destroy(): Promise<void>
 }
 
-export type PdfLoader = (url: string) => Promise<PdfDocumentLike>
+export type PdfLoader = (url: string, signal?: AbortSignal) => Promise<PdfDocumentLike>
 
 export type PdfErrorKind = 'encrypted' | 'corrupt' | 'missing' | 'unknown'
 
@@ -145,21 +146,67 @@ function wrapPage(page: pdfjs.PDFPageProxy): PdfPageLike {
   }
 }
 
-export async function loadPdfDocument(url: string): Promise<PdfDocumentLike> {
+export async function loadPdfDocument(url: string, signal?: AbortSignal): Promise<PdfDocumentLike> {
   ensureWorkerConfigured()
-  const loadingTask = pdfjs.getDocument({
+  const length = await probePdfLength(url, { signal })
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError')
+  }
+
+  let rejectFatal!: (err: Error) => void
+  const fatalPromise = new Promise<never>((_resolve, reject) => {
+    rejectFatal = reject
+  })
+  fatalPromise.catch(() => {})
+
+  let loadingTask: pdfjs.PDFDocumentLoadingTask | null = null
+  const range = createWbFileRangeTransport(pdfjs.PDFDataRangeTransport, {
     url,
+    length,
+    onFatalError(err) {
+      rejectFatal(err)
+      void loadingTask?.destroy().catch(() => {})
+    },
+  })
+
+  // Pass custom PDFDataRangeTransport (no `url`) so pdf.js never issues its
+  // initial un-ranged GET probe; all reads are HEAD + HTTP 206 Range requests.
+  loadingTask = pdfjs.getDocument({
+    range,
     wasmUrl: sameOriginAssetDir('pdfjs/wasm/'),
     cMapUrl: sameOriginAssetDir('pdfjs/cmaps/'),
     cMapPacked: true,
     standardFontDataUrl: sameOriginAssetDir('pdfjs/standard_fonts/'),
     useWasm: true,
-    // Range-request on-demand loading over wbfile: (do not stream or prefetch whole file).
     disableRange: false,
     disableStream: true,
     disableAutoFetch: true,
   })
-  const doc = await loadingTask.promise
+
+  const onAbort = () => {
+    range.abort()
+    void loadingTask?.destroy().catch(() => {})
+    rejectFatal(new DOMException('Aborted', 'AbortError'))
+  }
+  if (signal) {
+    if (signal.aborted) {
+      onAbort()
+    } else {
+      signal.addEventListener('abort', onAbort, { once: true })
+    }
+  }
+
+  let doc: pdfjs.PDFDocumentProxy
+  try {
+    doc = await Promise.race([loadingTask.promise, fatalPromise])
+  } catch (err) {
+    range.abort()
+    void loadingTask.destroy().catch(() => {})
+    throw err
+  } finally {
+    signal?.removeEventListener('abort', onAbort)
+  }
+
   return {
     get numPages() {
       return doc.numPages
@@ -191,6 +238,7 @@ export async function loadPdfDocument(url: string): Promise<PdfDocumentLike> {
       return null
     },
     async destroy() {
+      range.abort()
       try {
         await doc.cleanup()
       } catch {

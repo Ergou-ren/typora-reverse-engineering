@@ -98,6 +98,7 @@ export class PdfCard implements CardInstance {
   private userNavigated = false
 
   private loadGen = 0
+  private loadController: AbortController | null = null
   private loading = false
   private errorMessage: string | null = null
   private suspended = false
@@ -176,6 +177,8 @@ export class PdfCard implements CardInstance {
     this.flushSync()
     this.suspended = true
     this.loadGen++
+    this.loadController?.abort()
+    this.loadController = null
     this.releaseAllRenderedPages()
     const doc = this.doc
     this.doc = null
@@ -214,6 +217,8 @@ export class PdfCard implements CardInstance {
     this.flushSync()
     this.disposed = true
     this.loadGen++
+    this.loadController?.abort()
+    this.loadController = null
     if (this.scrollRaf) {
       cancelAnimationFrame(this.scrollRaf)
       this.scrollRaf = 0
@@ -601,6 +606,9 @@ export class PdfCard implements CardInstance {
 
   private async openDocument(resumeState: PdfReadingState | null): Promise<void> {
     const gen = ++this.loadGen
+    this.loadController?.abort()
+    const loadController = new AbortController()
+    this.loadController = loadController
     this.loading = true
     this.errorMessage = null
     this.renderStatusState(t('pdf.loading'))
@@ -622,7 +630,7 @@ export class PdfCard implements CardInstance {
 
     let loadedDoc: PdfDocumentLike
     try {
-      loadedDoc = await loader(url)
+      loadedDoc = await loader(url, loadController.signal)
     } catch (err) {
       if (gen !== this.loadGen || this.disposed || this.suspended) return
       this.loading = false
