@@ -11,6 +11,8 @@ import {
   fileHasComments,
   unrelatedEntries,
 } from './keybindingsModel'
+import { pdfCommands } from '../modules/pdf/commands'
+import { mergeBindings } from '../commands/keymap'
 
 const rows = (keys: string[], defaults: string[]) =>
   buildRows(
@@ -141,5 +143,32 @@ describe('file parsing and serialization', () => {
     ]
     const kept = unrelatedEntries(bindings, new Set(['file.save']))
     expect(kept).toEqual([{ key: 'Mod-a', command: 'plugin.future' }])
+  })
+})
+
+describe('PDF shortcut metadata in Preferences', () => {
+  it('lists pdf.zoomIn, pdf.zoomOut, pdf.zoomFit with default bindings without loading pdf.js', () => {
+    const { commands, bindings } = pdfCommands()
+    const commandIds = new Set(commands.map((c) => c.id))
+    const commandScopes = new Map(commands.map((c) => [c.id, c.scope]))
+    const merged = mergeBindings({
+      core: [],
+      modules: bindings,
+      user: [],
+      os: 'mac',
+      commandIds,
+      commandScopes,
+    })
+    expect(merged.warnings).toEqual([])
+    const rows = buildRows(
+      commands.map((c) => ({ id: c.id, title: c.title, scope: c.scope })),
+      merged.table,
+      merged.table,
+    )
+    expect(rows.map((r) => ({ id: r.commandId, scope: r.scope, keys: r.keys }))).toEqual([
+      { id: 'pdf.zoomIn', scope: 'card:pdf', keys: ['Meta-='] },
+      { id: 'pdf.zoomOut', scope: 'card:pdf', keys: ['Meta--'] },
+      { id: 'pdf.zoomFit', scope: 'card:pdf', keys: ['Meta-0'] },
+    ])
   })
 })

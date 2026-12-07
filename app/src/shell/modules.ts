@@ -3,6 +3,7 @@
 // is either statically present (markdown — needed at startup) or lazily
 // loaded on first use. Third-party plugins are out of scope for v0.3.
 import type { Command, Binding } from '../commands/types'
+import { registerModule as registerCommandModule } from '../commands'
 import type { CardInstance, CardContext, CardInput } from './types'
 
 export interface CardKindDefinition {
@@ -65,6 +66,9 @@ async function ensureLoaded(m: ModuleDescriptor): Promise<ModuleDefinition | und
     const def = await pending
     m.definition = def
     m.load = undefined // load once
+    if (def.commands?.length || def.bindings?.length) {
+      registerCommandModule(def.commands ?? [], def.bindings ?? [])
+    }
     return def
   } finally {
     inFlightLoads.delete(m.id)

@@ -71,20 +71,40 @@ export function installDispatcher(opts: DispatcherOptions): () => void {
     if (menuOwnedKeys().has(key)) return // native menu is the sole key path
     const table = opts.getTable()
     const scopes = opts.getActiveScopes()
-    // When the key events lands inside a widget's nested editable in the
-    // editor (e.g. a table cell), CM ignores the event entirely — the
-    // editor keymap never sees it — so the dispatcher is the only key path
-    // and must consider module scopes too. In the plain editor text flow
-    // the CM keymap owns module keys and we stick to global bindings.
+    // When focus is in a plain CodeMirror text flow, CM's keymap owns module
+    // and card:markdown keys so the dispatcher only runs global bindings.
+    // Inside a nested editable widget (e.g. a table cell), CM ignores the
+    // event so the dispatcher runs global + widget-safe module commands.
+    // Outside any CM editor, scope-restricted card/module commands only run
+    // when the event target is inside the focused card frame (`.wb-card.focused`),
+    // so sidebar/search inputs never leak shortcuts like Alt+ArrowUp into a
+    // focused Markdown card. Plain unmodified keys inside text inputs stay local.
+    const targetEl = event.target instanceof HTMLElement ? event.target : null
+    const inEditor = targetEl !== null && targetEl.closest('.cm-editor') !== null
     const inNested = event.target instanceof Node && targetInNestedEditable(event.target)
-    const candidates = table.filter((e) => {
-      if (e.key !== key) return false
-      if (e.scope === 'global') return true
-      if (!inNested) return false
-      // Widget focus: only widget-safe module commands — anything acting on
-      // CM's selection would hit the block boundary, not the user's intent.
-      return getCommand(e.command)?.widgetSafe === true
-    })
+    const inFocusedCard = targetEl !== null && targetEl.closest('.wb-card.focused') !== null
+    const inTextInput =
+      event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
+    const hasNonShiftMod = event.metaKey || event.ctrlKey || event.altKey
+    const scopeRank = (scope: Scope): number => {
+      const idx = scopes.indexOf(scope)
+      return idx === -1 ? scopes.length : idx
+    }
+    const candidates = table
+      .filter((e) => {
+        if (e.key !== key) return false
+        if (e.scope === 'global') return true
+        if (inEditor) {
+          if (!inNested) return false
+          // Widget focus: only widget-safe module commands — anything acting on
+          // CM's selection would hit the block boundary, not the user's intent.
+          return getCommand(e.command)?.widgetSafe === true
+        }
+        if (!inFocusedCard) return false
+        if (inTextInput && !hasNonShiftMod) return false
+        return scopes.includes(e.scope)
+      })
+      .sort((a, b) => scopeRank(a.scope) - scopeRank(b.scope))
     for (const entry of candidates) {
       const handled = runCommand(entry.command, opts.getContext(), scopes)
       if (handled) {

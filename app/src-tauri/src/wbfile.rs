@@ -411,11 +411,13 @@ pub(crate) fn handle_request(
     request: tauri::http::Request<Vec<u8>>,
     responder: tauri::UriSchemeResponder,
 ) {
-    std::thread::spawn(move || {
+    // Use Tokio's bounded blocking pool instead of spawning an OS thread per
+    // range request during fast PDF scrolling.
+    drop(tauri::async_runtime::spawn_blocking(move || {
         let grants = app.state::<Grants>();
         let response = serve_request(&grants, &request);
         responder.respond(response);
-    });
+    }));
 }
 
 #[cfg(test)]

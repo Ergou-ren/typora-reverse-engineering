@@ -278,7 +278,11 @@ function KeybindingsSection() {
       {[...grouped.entries()].map(([scope, scopeRows]) => (
         <div key={scope} className="prefs-kb-group">
           <div className="prefs-kb-scope">
-            {scope === 'global' ? t('prefs.kb.global') : t('prefs.kb.module')}
+            {scope === 'global'
+              ? t('prefs.kb.global')
+              : scope.endsWith(':pdf')
+                ? t('prefs.kb.pdf')
+                : t('prefs.kb.module')}
           </div>
           {scopeRows.map((row) => {
             const isRec = recording === row.commandId

@@ -327,11 +327,11 @@ export function Shelf(props: {
                   <img src={snap.url} alt="" draggable={false} />
                 ) : (
                   <div className="wb-shelftile">
-                    <span className="wb-shelftile-icon">▤</span>
+                    <span className="wb-shelftile-icon">{card?.kind === 'pdf' ? '◫' : '▤'}</span>
                     <span className="wb-shelftile-title">{card?.title() ?? ''}</span>
                   </div>
                 )}
-                <span className="wb-shelfbadge">▤</span>
+                <span className="wb-shelfbadge">{card?.kind === 'pdf' ? '◫' : '▤'}</span>
                 {isSel && (
                   <button
                     className="wb-shelfclose"
@@ -357,12 +357,12 @@ export function Shelf(props: {
           }}
         >
           <div className="wb-shelfpreview-head">
-            <span>▤</span>
+            <span>{selectedCard.kind === 'pdf' ? '◫' : '▤'}</span>
             <span className="wb-shelfpreview-title">{selectedCard.title()}</span>
           </div>
           <div className="wb-shelfpreview-meta">
-            {t('shelf.document')} · {selectedCard.path() ?? 'untitled'} · {(selected ?? 0) + 1} /{' '}
-            {shelfIds.length}
+            {selectedCard.kind === 'pdf' ? t('shelf.reader') : t('shelf.document')} ·{' '}
+            {selectedCard.path() ?? 'untitled'} · {(selected ?? 0) + 1} / {shelfIds.length}
           </div>
           {manager.snapshots.get(shelfIds[selected]) ? (
             <img
@@ -372,7 +372,9 @@ export function Shelf(props: {
               draggable={false}
             />
           ) : (
-            <div className="wb-shelfpreview-img wb-shelfpreview-tile">▤ {selectedCard.title()}</div>
+            <div className="wb-shelfpreview-img wb-shelfpreview-tile">
+              {selectedCard.kind === 'pdf' ? '◫' : '▤'} {selectedCard.title()}
+            </div>
           )}
           <div className="wb-shelfpreview-hint">
             {switcher.active ? t('shelf.switchHint') : t('shelf.swapHint', { title: focusedTitle })}

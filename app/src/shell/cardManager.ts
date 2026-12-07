@@ -7,7 +7,7 @@ import { t, intlLocale } from '../i18n'
 import { stats } from '../perf/stats'
 import type { Platform } from '../platform/types'
 import { nextPaint } from '../perf'
-import type { CardInstance, CardContext, CardEvent, CardInput } from './types'
+import type { CardInstance, CardContext, CardEvent, CardInput, SuspendedState } from './types'
 import { decideLeave, type LeaveAction } from '../lifecycle'
 import { isMarkdownCard } from './markdownGuard'
 import { loadModuleForPath, loadModuleForKind, type CardKindDefinition } from './modules'
@@ -34,6 +34,31 @@ export interface CardManagerDeps {
   /** Measure a card's on-stage size for the split-direction rule; tests
    * inject a fake. Default reads the card DOM. */
   measureCard?: (card: CardInstance) => { width: number; height: number } | null
+  /** Delay before a stashed suspendable card (e.g. PDF reader) hibernates
+   * (ADR 0004 §2.4). Defaults to 10 minutes. */
+  suspendDelayMs?: number
+  /** Max stashed suspendable cards kept live before oldest hibernates. */
+  maxUnsuspendedShelfCards?: number
+}
+
+const DEFAULT_SUSPEND_DELAY_MS = 10 * 60 * 1000
+const DEFAULT_MAX_UNSUSPENDED_SHELF_CARDS = 8
+
+async function bitmapToPngBlob(bitmap: ImageBitmap): Promise<Blob | null> {
+  if (typeof document === 'undefined') return null
+  const canvas = document.createElement('canvas')
+  canvas.width = bitmap.width
+  canvas.height = bitmap.height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  ctx.drawImage(bitmap, 0, 0)
+  return new Promise((resolve) => {
+    if (typeof canvas.toBlob !== 'function') {
+      resolve(null)
+      return
+    }
+    canvas.toBlob((blob) => resolve(blob), 'image/png')
+  })
 }
 
 /** Rust-free path normalization fallback; canonicalization happens through
@@ -116,6 +141,8 @@ export class CardManager {
   private listeners = new Set<() => void>()
   private cardEventListeners = new Set<() => void>()
   private cardUnsubscribes = new Map<CardInstance, () => void>()
+  private suspended = new Map<CardInstance, SuspendedState>()
+  private suspendTimers = new Map<CardInstance, ReturnType<typeof setTimeout>>()
   private leaveInProgress = false
 
   constructor(deps: CardManagerDeps) {
@@ -236,6 +263,72 @@ export class CardManager {
 
   isStashed(card: CardInstance): boolean {
     return this.shelf.includes(this.cardId(card))
+  }
+
+  isSuspended(card: CardInstance): boolean {
+    return this.suspended.has(card)
+  }
+
+  private clearSuspendTimer(card: CardInstance): void {
+    const timer = this.suspendTimers.get(card)
+    if (timer) {
+      clearTimeout(timer)
+      this.suspendTimers.delete(card)
+    }
+  }
+
+  /** Hibernates a stashed suspendable card (ADR 0004 §2.4): saves its state,
+   * releases engine resources, and unmounts its DOM. */
+  suspendCard(card: CardInstance): boolean {
+    if (!this.isStashed(card) || this.suspended.has(card) || !card.suspend) return false
+    this.clearSuspendTimer(card)
+    const state = card.suspend()
+    this.suspended.set(card, state)
+    card.unmount()
+    return true
+  }
+
+  private scheduleSuspendIfEligible(card: CardInstance): void {
+    if (!card.suspend || this.suspended.has(card)) return
+    this.clearSuspendTimer(card)
+    const delay = this.deps.suspendDelayMs ?? DEFAULT_SUSPEND_DELAY_MS
+    const timer = setTimeout(() => {
+      this.suspendTimers.delete(card)
+      this.suspendCard(card)
+    }, delay)
+    this.suspendTimers.set(card, timer)
+
+    // Cap live suspendable cards in the shelf: hibernate oldest beyond the cap.
+    const cap = this.deps.maxUnsuspendedShelfCards ?? DEFAULT_MAX_UNSUSPENDED_SHELF_CARDS
+    const liveStashed: CardInstance[] = []
+    for (const id of this.shelf) {
+      const c = this.byId(id)
+      if (c && c.suspend && !this.suspended.has(c)) liveStashed.push(c)
+    }
+    while (liveStashed.length > cap) {
+      const oldest = liveStashed.pop()
+      if (oldest) this.suspendCard(oldest)
+    }
+  }
+
+  private scheduleRestoredShelfCards(): void {
+    for (const id of this.shelf) {
+      const card = this.byId(id)
+      if (!card || !card.suspend || this.suspended.has(card) || this.suspendTimers.has(card)) {
+        continue
+      }
+      this.scheduleSuspendIfEligible(card)
+    }
+  }
+
+  private resumeIfSuspended(card: CardInstance): void {
+    this.clearSuspendTimer(card)
+    if (!this.suspended.has(card)) return
+    const state = this.suspended.get(card)
+    this.suspended.delete(card)
+    const host = this.hosts.get(card)
+    if (host) card.mount(host)
+    card.resume?.(state)
   }
 
   /** Direction for splitting at the focused card, per §4.3. */
@@ -368,6 +461,7 @@ export class CardManager {
       const stageRoot = document.querySelector('.wb-stage-inner')
       this.parkHost(card, stageRoot instanceof HTMLElement ? stageRoot : null)
     }
+    this.scheduleSuspendIfEligible(card)
     if (this.focused === card) {
       const next = neighborId ? this.byId(neighborId) : null
       this.focused = next ?? null
@@ -387,13 +481,40 @@ export class CardManager {
     this.shelf = shelfModel.collapse(this.shelf, this.cardId(card))
     const stageRoot = document.querySelector('.wb-stage-inner')
     this.parkHost(card, stageRoot instanceof HTMLElement ? stageRoot : null)
+    this.scheduleSuspendIfEligible(card)
     this.onShelfPeek?.()
   }
 
   /** Captures the card's current frame as a PNG object URL (§5.3: static,
-   * at the card's actual size). Replaces any previous snapshot. */
+   * at the card's actual size). Prefers the card's own `snapshot()` (ADR 0004
+   * §2.9, e.g. PDF canvas) before falling back to Rust webview capture. */
   async captureSnapshot(card: CardInstance): Promise<void> {
     const id = this.cardId(card)
+    if (typeof card.snapshot === 'function') {
+      try {
+        const bitmap = await card.snapshot()
+        if (bitmap) {
+          try {
+            const blob = await bitmapToPngBlob(bitmap)
+            if (blob) {
+              const old = this.snapshots.get(id)
+              if (old) URL.revokeObjectURL(old.url)
+              const url = URL.createObjectURL(blob)
+              this.snapshots.set(id, {
+                url,
+                width: Math.round(bitmap.width),
+                height: Math.round(bitmap.height),
+              })
+              return
+            }
+          } finally {
+            bitmap.close?.()
+          }
+        }
+      } catch (e) {
+        console.warn('[shelf] card.snapshot() failed, falling back to webview capture', e)
+      }
+    }
     try {
       const host = this.hosts.get(card)
       const frame = host?.closest('[data-card-id]') as HTMLElement | null
@@ -437,6 +558,7 @@ export class CardManager {
   async swapIn(shelfCardId: string): Promise<void> {
     const card = this.byId(shelfCardId)
     if (!card || !this.shelf.includes(shelfCardId)) return
+    this.resumeIfSuspended(card)
     const current = this.focused
     if (!current || !this.tree) {
       // Empty stage: just place it.
@@ -452,6 +574,7 @@ export class CardManager {
     this.shelf = shelfModel.swap(this.shelf, shelfCardId, currentId)
     const stageRoot = document.querySelector('.wb-stage-inner')
     this.parkHost(current, stageRoot instanceof HTMLElement ? stageRoot : null)
+    this.scheduleSuspendIfEligible(current)
     this.focused = card
     this.notify()
     // The host is re-adopted by the stage leaf on the next React render;
@@ -500,6 +623,8 @@ export class CardManager {
       URL.revokeObjectURL(snap.url)
       this.snapshots.delete(id)
     }
+    this.clearSuspendTimer(card)
+    this.suspended.delete(card)
     card.unmount()
     const host = this.hosts.get(card)
     if (host) {
@@ -549,6 +674,7 @@ export class CardManager {
       }
       for (const card of this.cards) {
         if (isMarkdownCard(card)) await card.recEndSessionForLeave()
+        else await card.flush?.()
       }
       try {
         this.deps.beforeFinishLeave?.()
@@ -595,6 +721,7 @@ export class CardManager {
         card = await this.createCardFromKind(kindDef, {
           path: state.path,
           initialMode: state.mode,
+          restore: true,
         })
       } catch {
         missing++
@@ -635,6 +762,7 @@ export class CardManager {
     this.shelf = session.shelf
       .map((r) => idMap.get(r))
       .filter((x): x is string => typeof x === 'string')
+    this.scheduleRestoredShelfCards()
     const focusedNewId = session.focused ? idMap.get(session.focused) : undefined
     const firstCard = this.cards[0] ?? null
     this.focused = focusedNewId
@@ -653,6 +781,7 @@ export class CardManager {
         this.shelf = session.shelf
           .map((r) => idMap.get(r))
           .filter((x): x is string => typeof x === 'string')
+        this.scheduleRestoredShelfCards()
         if (!this.focused && this.tree) {
           const firstRef = treeRefs(this.tree)[0]
           this.focused = firstRef ? this.byId(firstRef) : null

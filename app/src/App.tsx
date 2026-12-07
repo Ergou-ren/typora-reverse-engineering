@@ -6,6 +6,7 @@ import { t, tn, overrideLocale, onLocaleChange } from './i18n'
 import { stats } from './perf/stats'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { markdownCommands } from './modules/markdown/commands'
+import { pdfCommands } from './modules/pdf/commands'
 import { platform } from './platform'
 import { SAMPLE_DOC } from './platform/browser'
 import { getStatus, setStatus, subscribeStatus } from './store'
@@ -50,6 +51,14 @@ registerShellModule({
   definition: markdownModuleDefinition(),
 })
 
+// The PDF reader module is lazily loaded the first time a PDF is opened
+// (ADR 0004 §2.1, ADR 0009): startup bundle and time stay unaffected.
+registerShellModule({
+  id: 'pdf',
+  fileExtensions: ['pdf'],
+  load: () => import('./modules/pdf/module').then((m) => m.pdfModuleDefinition()),
+})
+
 // Markdown module commands/bindings: the toggle reads the focused card at
 // invocation time, so registration can happen once at module load.
 let managerRef: CardManager | null = null
@@ -68,6 +77,10 @@ const md = markdownCommands({
   },
 })
 registerModule(md.commands, md.bindings)
+// Register lightweight PDF command descriptors at startup so the Preferences
+// keybindings editor always lists them without eagerly loading pdf.js.
+const pdfCmds = pdfCommands()
+registerModule(pdfCmds.commands, pdfCmds.bindings)
 
 export default function App() {
   const [shell, setShell] = useState<{
@@ -308,6 +321,7 @@ export default function App() {
       unsubscribeBlur = platform.onWindowBlur(() => {
         for (const c of manager.cards) {
           if (isMarkdownCard(c)) c.flushRecoveryNow()
+          else void c.flush?.()
         }
       })
 
