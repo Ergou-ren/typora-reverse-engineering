@@ -1,6 +1,12 @@
 import { searchFlashField } from './searchFlash'
 import { EditorState, Compartment, Prec, type Extension } from '@codemirror/state'
-import { EditorView, keymap, highlightActiveLine, type KeyBinding } from '@codemirror/view'
+import {
+  EditorView,
+  keymap,
+  highlightActiveLine,
+  type KeyBinding,
+  type ViewUpdate,
+} from '@codemirror/view'
 import { history, standardKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { languages } from '@codemirror/language-data'
@@ -119,7 +125,7 @@ export interface CreateEditorOptions {
   doc: string
   initialMode?: EditorMode
   initialTable: BindingTable
-  onDocChanged: () => void
+  onDocChanged: (update: ViewUpdate) => void
   imageImport?: ImageImportOptions
 }
 
@@ -145,7 +151,7 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
       hybridCompartment.of(modeExtension(mode)),
       EditorView.lineWrapping,
       EditorView.updateListener.of((u) => {
-        if (u.docChanged) opts.onDocChanged()
+        if (u.docChanged) opts.onDocChanged(u)
       }),
     ],
   })

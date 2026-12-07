@@ -1,6 +1,7 @@
 // Pure word counting over a document chunk iterator — no string copies, no
 // split() giant arrays. CJK characters each count as one word (like most
 // editors); other words are maximal runs of non-whitespace.
+import type { ChangeDesc, Text } from '@codemirror/state'
 
 function isCjk(cp: number): boolean {
   return (
@@ -64,4 +65,48 @@ export function countWords(doc: { iter(): { next(): { value: string; done: boole
     tailOpen = !isSpace(lastCp) && !isCjk(lastCp)
   }
   return total
+}
+
+/**
+ * Incrementally updates a word count across a CodeMirror `ChangeDesc` mapping
+ * `oldDoc` → `newDoc` by subtracting affected old lines and adding
+ * corresponding new lines.
+ *
+ * Because `\n` is always whitespace (`isSpace(0x0a)`) and CodeMirror lines
+ * never contain embedded `\n`, words never cross line boundaries. Merging
+ * monotonically ordered changed line ranges via `lastOldLine`/`lastNewLine`
+ * guarantees every affected line is counted at most once (including multiple
+ * disjoint edits on the same line or cross-line joins/splits).
+ */
+export function updateWordCount(
+  prevCount: number,
+  oldDoc: Text,
+  newDoc: Text,
+  changes: ChangeDesc,
+): number {
+  if (changes.empty) return prevCount
+  let delta = 0
+  let lastOldLine = 0
+  let lastNewLine = 0
+  let fullReplace = false
+  changes.iterChangedRanges((fromA, toA, fromB, toB) => {
+    if (fromA === 0 && toA === oldDoc.length) {
+      fullReplace = true
+      return
+    }
+    const oldEnd = oldDoc.lineAt(toA).number
+    const oldStart = Math.max(oldDoc.lineAt(fromA).number, lastOldLine + 1)
+    for (let line = oldStart; line <= oldEnd; line++) {
+      delta -= countWordsInString(oldDoc.line(line).text)
+    }
+    if (oldEnd > lastOldLine) lastOldLine = oldEnd
+
+    const newEnd = newDoc.lineAt(toB).number
+    const newStart = Math.max(newDoc.lineAt(fromB).number, lastNewLine + 1)
+    for (let line = newStart; line <= newEnd; line++) {
+      delta += countWordsInString(newDoc.line(line).text)
+    }
+    if (newEnd > lastNewLine) lastNewLine = newEnd
+  })
+  return fullReplace ? countWords(newDoc) : prevCount + delta
 }

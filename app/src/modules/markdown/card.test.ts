@@ -3,6 +3,7 @@
 // title/path events — with a fake platform.
 import { describe, it, expect, vi } from 'vitest'
 import { MarkdownCard } from './card'
+import * as wordcount from './wordcount'
 import type { CardContext, CardEvent } from '../../shell/types'
 import type { Platform } from '../../platform/types'
 
@@ -154,6 +155,82 @@ describe('MarkdownCard', () => {
     const card = makeCard(platform)
     card.load('snapshot text', '/docs/a.md', 'disk text')
     expect(card.dirty()).toBe(true)
+    expect(card.wordCount).toBe(2)
     card.dispose()
+  })
+
+  it('tracks wordCount incrementally across edits, undo/redo, replace-all, reload, and recovery without full-doc idle recount', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const platform = fakePlatform()
+    const card = makeCard(platform, { path: '/docs/wc.md', text: 'hello world\n你好世界' })
+    const bar = document.createElement('div')
+    const unmountBar = card.mountBottomBar(bar)
+    try {
+      expect(card.wordCount).toBe(6)
+      expect(bar.querySelector('.wb-card-words')?.textContent).toContain('6')
+
+      const evts = events(card)
+      const fullCountSpy = vi.spyOn(wordcount, 'countWords')
+
+      // Incremental single-char and multi-line paste updates wordCount synchronously
+      // BEFORE the 300ms idle timer runs, while deferring the 'words' UI event to idle.
+      card.view.dispatch({ changes: { from: 5, insert: ' brave\n新段落' } })
+      expect(card.wordCount).toBe(10)
+      expect(evts.filter((e) => e.type === 'words')).toHaveLength(0)
+
+      // Multi-range replace-all in a separate history group
+      const { undo, redo, isolateHistory } = await import('@codemirror/commands')
+      const docStr = card.view.state.doc.toString()
+      const i1 = docStr.indexOf('hello')
+      const i2 = docStr.indexOf('world')
+      card.view.dispatch({
+        changes: [
+          { from: i1, to: i1 + 5, insert: 'hi there' },
+          { from: i2, to: i2 + 5, insert: 'earthlings' },
+        ],
+        annotations: isolateHistory.of('full'),
+      })
+      expect(card.wordCount).toBe(11)
+
+      // Undo and redo stay exact across both history steps
+      undo(card.view)
+      expect(card.wordCount).toBe(10)
+      undo(card.view)
+      expect(card.wordCount).toBe(6)
+      redo(card.view)
+      expect(card.wordCount).toBe(10)
+      redo(card.view)
+      expect(card.wordCount).toBe(11)
+
+      // Idle emits 'words' once and NEVER calls whole-document countWords.
+      vi.advanceTimersByTime(350)
+      expect(evts.filter((e) => e.type === 'words')).toHaveLength(1)
+      expect(fullCountSpy).not.toHaveBeenCalled()
+      expect(bar.querySelector('.wb-card-words')?.textContent).toContain('11')
+
+      // Select-all delete resets wordCount to 0 and emits on idle
+      card.view.dispatch({
+        changes: { from: 0, to: card.view.state.doc.length, insert: '' },
+      })
+      expect(card.wordCount).toBe(0)
+      vi.advanceTimersByTime(350)
+      expect(evts.filter((e) => e.type === 'words')).toHaveLength(2)
+
+      // External reload recomputes count accurately and notifies UI
+      card.load('reloaded 文本\nsecond line', '/docs/wc.md')
+      expect(card.wordCount).toBe(5)
+      expect(bar.querySelector('.wb-card-words')?.textContent).toContain('5')
+
+      // Recovery merge recomputes count accurately
+      card.applyRecoveredText('orphan-1', 'recovered 恢复 内容 here', 'reloaded 文本\nsecond line')
+      expect(card.wordCount).toBe(6)
+      expect(bar.querySelector('.wb-card-words')?.textContent).toContain('6')
+
+      fullCountSpy.mockRestore()
+    } finally {
+      unmountBar()
+      card.dispose()
+      vi.useRealTimers()
+    }
   })
 })
