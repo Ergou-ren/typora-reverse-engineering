@@ -13,6 +13,7 @@ export interface Settings {
   'shelf.hoverEffect': 'dock' | 'fan' | 'pull'
   'motion.swap': 'morph' | 'stage' | 'flip' | 'fade' | 'none'
   'motion.slow': boolean
+  'export.keepRawHtml': boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -22,6 +23,7 @@ export const DEFAULT_SETTINGS: Settings = {
   'shelf.hoverEffect': 'dock',
   'motion.swap': 'stage',
   'motion.slow': false,
+  'export.keepRawHtml': false,
 }
 
 let current: Settings = { ...DEFAULT_SETTINGS }
@@ -55,6 +57,9 @@ export function sanitizeSettings(raw: unknown): Settings {
     }
   }
   if (typeof r['motion.slow'] === 'boolean') out['motion.slow'] = r['motion.slow']
+  if (typeof r['export.keepRawHtml'] === 'boolean') {
+    out['export.keepRawHtml'] = r['export.keepRawHtml']
+  }
   return out
 }
 

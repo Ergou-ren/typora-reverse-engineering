@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"Default capability set","local":true,"windows":["main","preferences"],"permissions":["core:default"]}}
+{"default":{"identifier":"default","description":"Default capability set","local":true,"windows":["main","preferences"],"permissions":["core:default"]},"main-print":{"identifier":"main-print","description":"Allow printing (PDF export) in the main window only","local":true,"windows":["main"],"permissions":["core:webview:allow-print"]}}

@@ -15,7 +15,7 @@ function deps(overrides: Partial<ExportDeps> = {}): ExportDeps {
     renderMath: (tex, d) => `<math data-display="${d}">${tex}</math>`,
     docPath: '/docs/note.md',
     localImageUrl: (p) => `wbimg://localhost/${encodeURIComponent(p)}`,
-    fetchBytes: async () => null,
+    readLocalImage: async () => null,
     renderMermaid: async () => ({ ok: false, error: 'no renderer' }),
     ...overrides,
   }
@@ -27,22 +27,53 @@ describe('export pipeline', () => {
     expect(r.body).toContain('src="assets/pic.png"')
   })
 
-  it('embedded mode converts local images to data URIs', async () => {
+  it('embedded mode reads local images directly via readLocalImage (no wbimg fetch) and converts to data URIs', async () => {
+    let localUrlCalled = false
+    const seenPaths: string[] = []
     const r = await runPipeline(
-      '![a](assets/pic.png)\n',
+      '![a](assets/pic.png)\n\n![b](<assets/my images/blue square.png>)\n\n![c](assets/my%20images/blue%20square.png)\n',
       'embedded',
       deps({
-        fetchBytes: async (url) => {
-          expect(url).toBe(`wbimg://localhost/${encodeURIComponent('/docs/assets/pic.png')}`)
-          return { bytes: new Uint8Array([1, 2, 3]), mime: 'image/png' }
+        localImageUrl: (p) => {
+          localUrlCalled = true
+          return `wbimg://localhost/${encodeURIComponent(p)}`
+        },
+        readLocalImage: async (imagePath) => {
+          seenPaths.push(imagePath)
+          if (imagePath === '/docs/assets/pic.png') {
+            return { bytes: new Uint8Array([1, 2, 3]), mime: 'image/png' }
+          }
+          if (imagePath === '/docs/assets/my images/blue square.png') {
+            return { bytes: new Uint8Array([4, 5, 6]), mime: 'image/png' }
+          }
+          return null
         },
       }),
     )
+    expect(localUrlCalled).toBe(false)
+    expect(seenPaths).toEqual([
+      '/docs/assets/pic.png',
+      '/docs/assets/my images/blue square.png',
+      '/docs/assets/my images/blue square.png',
+    ])
     expect(r.body).toContain('src="data:image/png;base64,AQID"')
+    expect(r.body).toContain('src="data:image/png;base64,BAUG"')
+    expect(r.warnings).toEqual([])
   })
 
-  it('embedded mode leaves https images as written', async () => {
-    const r = await runPipeline('![a](https://x.y/p.png)\n', 'embedded', deps())
+  it('embedded mode leaves https images as written without calling readLocalImage', async () => {
+    let called = false
+    const r = await runPipeline(
+      '![a](https://x.y/p.png)\n',
+      'embedded',
+      deps({
+        readLocalImage: async () => {
+          called = true
+          return null
+        },
+      }),
+    )
+    expect(called).toBe(false)
     expect(r.body).toContain('src="https://x.y/p.png"')
   })
 

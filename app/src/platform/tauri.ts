@@ -121,6 +121,24 @@ export const tauriPlatform: Platform = {
     if (fileName) headers['x-file-name'] = encodeURIComponent(fileName)
     return invoke<string>('import_image', bytes, { headers })
   },
+  readDocImage: async (docPath, imagePath) => {
+    const raw = await invoke<Uint8Array | number[] | ArrayBuffer>('read_doc_image', {
+      docPath,
+      imagePath,
+    })
+    const buf =
+      raw instanceof Uint8Array
+        ? raw
+        : raw instanceof ArrayBuffer
+          ? new Uint8Array(raw)
+          : new Uint8Array(raw)
+    if (buf.length < 2) throw new Error('malformed image response')
+    const mimeLen = buf[0]
+    if (buf.length < 1 + mimeLen) throw new Error('malformed image response')
+    const mime = new TextDecoder().decode(buf.subarray(1, 1 + mimeLen))
+    const bytes = buf.subarray(1 + mimeLen)
+    return { bytes, mime }
+  },
   deleteRecovery: (id) => invoke<void>('recovery_delete', { id }),
   listOrphanedRecovery: () => invoke<OrphanedRecovery[]>('recovery_list_orphaned'),
   readRecovery: (id) => invoke<{ text: string; path: string | null }>('recovery_read', { id }),

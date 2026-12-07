@@ -1,7 +1,11 @@
 //! Image import for paste/drop: copies image bytes into the document's
 //! `assets/` folder with sanitization, dedupe and collision rules. This is
 //! the only write path into `assets/`; it does not widen general grants.
-use crate::{atomic_write_bytes, check_grant, percent_decode, Grants, IMAGE_EXTENSIONS};
+use crate::{
+    atomic_write_bytes, canonicalize_strict, check_grant, mime_for_extension, percent_decode,
+    Grants, IMAGE_EXTENSIONS,
+};
+use std::io::Read;
 use std::path::Path;
 
 const MAX_IMAGE_BYTES: usize = 50 * 1024 * 1024;
@@ -116,6 +120,125 @@ pub async fn import_image(
     import_image_impl(&grants, &doc_path, bytes, &file_name)
 }
 
+/// Validates and opens a local image associated with an authorized document so
+/// embedded HTML export can inline it without widening CSP `connect-src`.
+///
+/// Security checks:
+/// - `doc_path` must pass `check_grant`.
+/// - `image_path` must be absolute, pass `canonicalize_strict` (rejecting
+///   unresolved `..` tails), and canonicalize to an existing regular file.
+/// - The canonicalized image target must reside inside the document's parent
+///   directory (document-adjacent assets) OR inside a separately granted path
+///   (e.g. a sibling folder inside an authorized workspace).
+/// - The canonicalized target's extension must be in `IMAGE_EXTENSIONS`
+///   (prevents `.png` symlinks pointing to non-image files).
+/// - Opens the handle once after validation (no reopen TOCTOU) and caps reads
+///   at `MAX_IMAGE_BYTES`.
+pub(crate) fn open_doc_image_impl(
+    grants: &Grants,
+    doc_path: &str,
+    image_path: &str,
+) -> Result<(std::fs::File, &'static str), String> {
+    let checked_doc = check_grant(grants, doc_path)?;
+    let canon_doc = canonicalize_strict(&checked_doc)
+        .ok_or_else(|| "cannot resolve authorized document path".to_string())?;
+    let doc_dir = canon_doc
+        .parent()
+        .ok_or_else(|| "document path has no parent directory".to_string())?
+        .canonicalize()
+        .map_err(|e| format!("canonicalize document directory: {e}"))?;
+
+    let img_p = Path::new(image_path);
+    if !img_p.is_absolute() {
+        return Err("image path must be absolute".to_string());
+    }
+    // Reject unresolved `.`/`..` tails before resolving on disk.
+    canonicalize_strict(img_p).ok_or_else(|| "invalid image path".to_string())?;
+    let canon_img = img_p
+        .canonicalize()
+        .map_err(|e| format!("canonicalize image: {e}"))?;
+
+    let in_doc_dir = canon_img.starts_with(&doc_dir);
+    let explicitly_granted = grants.is_granted_pub(&canon_img);
+    if !in_doc_dir && !explicitly_granted {
+        return Err(
+            "access denied: image is outside the authorized document directory".to_string(),
+        );
+    }
+
+    let ext = canon_img
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !IMAGE_EXTENSIONS.contains(&ext.as_str()) {
+        return Err(format!("image extension not allowed: {ext}"));
+    }
+
+    let file = std::fs::File::open(&canon_img)
+        .map_err(|e| format!("open {}: {e}", canon_img.display()))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("stat {}: {e}", canon_img.display()))?;
+    if !meta.is_file() {
+        return Err("image target is not a regular file".to_string());
+    }
+    if meta.len() > MAX_IMAGE_BYTES as u64 {
+        return Err(format!(
+            "image is too large ({} bytes, limit {})",
+            meta.len(),
+            MAX_IMAGE_BYTES
+        ));
+    }
+    Ok((file, mime_for_extension(&ext)))
+}
+
+fn read_opened_image(mut file: std::fs::File) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    file.by_ref()
+        .take((MAX_IMAGE_BYTES as u64) + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("read image: {e}"))?;
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err(format!("image exceeds limit ({MAX_IMAGE_BYTES} bytes)"));
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+pub(crate) fn read_doc_image_impl(
+    grants: &Grants,
+    doc_path: &str,
+    image_path: &str,
+) -> Result<(Vec<u8>, &'static str), String> {
+    let (file, mime) = open_doc_image_impl(grants, doc_path, image_path)?;
+    let bytes = read_opened_image(file)?;
+    Ok((bytes, mime))
+}
+
+/// Read-only IPC command returning `[mime_len: u8][mime_utf8][image_bytes]` as
+/// a raw binary response for embedded HTML export.
+#[tauri::command]
+pub async fn read_doc_image(
+    grants: tauri::State<'_, Grants>,
+    doc_path: String,
+    image_path: String,
+) -> Result<tauri::ipc::Response, String> {
+    let (file, mime) = open_doc_image_impl(&grants, &doc_path, &image_path)?;
+    let payload = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<u8>, String> {
+        let bytes = read_opened_image(file)?;
+        let mime_bytes = mime.as_bytes();
+        let mut out = Vec::with_capacity(1 + mime_bytes.len() + bytes.len());
+        out.push(mime_bytes.len() as u8);
+        out.extend_from_slice(mime_bytes);
+        out.extend_from_slice(&bytes);
+        Ok(out)
+    })
+    .await
+    .map_err(|e| format!("read image task: {e}"))??;
+    Ok(tauri::ipc::Response::new(payload))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,5 +342,96 @@ mod tests {
         let (_dir, doc, g) = setup();
         let rel = import_image_impl(&g, doc.to_str().unwrap(), b"x", "../../evil.png").unwrap();
         assert_eq!(rel, "assets/evil.png");
+    }
+
+    #[test]
+    fn read_doc_image_allows_adjacent_assets_and_returns_mime() {
+        let (dir, doc, g) = setup();
+        let assets = dir.join("assets/my images");
+        std::fs::create_dir_all(&assets).unwrap();
+        let img = assets.join("blue square.PNG");
+        std::fs::write(&img, b"\x89PNGdata").unwrap();
+
+        let (bytes, mime) =
+            read_doc_image_impl(&g, doc.to_str().unwrap(), img.to_str().unwrap()).unwrap();
+        assert_eq!(bytes, b"\x89PNGdata");
+        assert_eq!(mime, "image/png");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_doc_image_rejects_ungranted_doc_and_outside_paths() {
+        let (dir, doc, g) = setup();
+        let outside = std::env::temp_dir().join(format!(
+            "workbench-imgout-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&outside).unwrap();
+        let outside_img = outside.join("secret.png");
+        std::fs::write(&outside_img, b"\x89PNGsecret").unwrap();
+
+        // Ungranted doc rejected
+        let empty = Grants::new();
+        assert!(
+            read_doc_image_impl(&empty, doc.to_str().unwrap(), outside_img.to_str().unwrap())
+                .is_err()
+        );
+
+        // Outside image rejected even with granted doc
+        assert!(
+            read_doc_image_impl(&g, doc.to_str().unwrap(), outside_img.to_str().unwrap()).is_err()
+        );
+
+        // `..` escape outside document dir rejected
+        let traversal = dir
+            .join("..")
+            .join(outside.file_name().unwrap())
+            .join("secret.png");
+        assert!(
+            read_doc_image_impl(&g, doc.to_str().unwrap(), traversal.to_str().unwrap()).is_err()
+        );
+
+        // Relative path rejected
+        assert!(read_doc_image_impl(&g, doc.to_str().unwrap(), "assets/red.png").is_err());
+
+        // Non-image inside doc dir rejected
+        let txt = dir.join("secret.txt");
+        std::fs::write(&txt, b"nope").unwrap();
+        assert!(read_doc_image_impl(&g, doc.to_str().unwrap(), txt.to_str().unwrap()).is_err());
+
+        // Directory named *.png rejected
+        let fake_dir = dir.join("folder.png");
+        std::fs::create_dir_all(&fake_dir).unwrap();
+        assert!(
+            read_doc_image_impl(&g, doc.to_str().unwrap(), fake_dir.to_str().unwrap()).is_err()
+        );
+
+        #[cfg(unix)]
+        {
+            // Symlink escaping doc dir to an outside image rejected
+            let link_out = dir.join("escape.png");
+            std::os::unix::fs::symlink(&outside_img, &link_out).unwrap();
+            assert!(
+                read_doc_image_impl(&g, doc.to_str().unwrap(), link_out.to_str().unwrap()).is_err()
+            );
+
+            // Symlink named .png pointing to non-image inside doc dir rejected
+            let link_txt = dir.join("disguised.png");
+            std::os::unix::fs::symlink(&txt, &link_txt).unwrap();
+            assert!(
+                read_doc_image_impl(&g, doc.to_str().unwrap(), link_txt.to_str().unwrap()).is_err()
+            );
+        }
+
+        // If outside folder is explicitly granted (e.g. workspace root), reading is allowed
+        g.grant(&outside);
+        let (bytes, mime) =
+            read_doc_image_impl(&g, doc.to_str().unwrap(), outside_img.to_str().unwrap()).unwrap();
+        assert_eq!(bytes, b"\x89PNGsecret");
+        assert_eq!(mime, "image/png");
+
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&outside);
     }
 }

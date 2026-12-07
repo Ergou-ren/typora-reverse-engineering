@@ -188,6 +188,7 @@ const zh = {
   'prefs.keybindings': '快捷键',
   'prefs.language': '语言',
   'prefs.theme': '主题',
+  'prefs.exportKeepRawHtml': '导出 HTML 时保留原始 HTML',
   'prefs.opt.system': '跟随系统',
   'prefs.opt.zh': '中文',
   'prefs.opt.en': 'English',

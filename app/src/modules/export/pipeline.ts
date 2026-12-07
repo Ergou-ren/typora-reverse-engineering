@@ -14,16 +14,16 @@ export interface ExportDeps {
   renderMath: (tex: string, displayMode: boolean) => string
   /** document path for resolving relative images; null when untitled */
   docPath: string | null
-  /** builds a URL the webview can load for a local absolute path */
+  /** builds a URL the webview can load for a local absolute path (PDF mode) */
   localImageUrl: (path: string) => string | null
-  /** fetches a URL and returns its bytes + mime; used for embedded images */
-  fetchBytes: (url: string) => Promise<{ bytes: Uint8Array; mime: string } | null>
-  /** Sanitizer applied to the rendered body BEFORE the mermaid splice —
-   * PDF export only: the body enters the privileged app DOM, so untrusted
-   * document HTML is sanitized while placeholders are still in place, and
-   * the trusted mermaid SVGs (securityLevel strict, may contain <style>)
-   * are spliced in afterwards. HTML file export passes nothing: raw HTML
-   * pass-through is CommonMark semantics there. */
+  /** reads bytes + mime for a local absolute image path (embedded mode) */
+  readLocalImage: (imagePath: string) => Promise<{ bytes: Uint8Array; mime: string } | null>
+  /** Sanitizer applied to the rendered body BEFORE the mermaid splice:
+   * - PDF export always passes sanitizeForAppDom (enters privileged app DOM).
+   * - HTML export passes sanitizeForHtmlExport by default, or undefined when
+   *   `export.keepRawHtml` is enabled.
+   * Trusted mermaid SVGs (securityLevel strict, may contain <style>) are
+   * spliced in afterwards. */
   sanitizeBody?: (html: string) => string
   /** mermaid renderer: source → svg or error */
   renderMermaid: (src: string) => Promise<{ ok: boolean; svg?: string; error?: string }>
@@ -91,9 +91,7 @@ export async function runPipeline(
         if (isRemoteHttps(dest)) return // left as written
         const resolved = resolveImageSrc(dest, deps.docPath)
         if (resolved.kind !== 'local') return
-        const url = deps.localImageUrl(resolved.path)
-        if (!url) return
-        const got = await deps.fetchBytes(url)
+        const got = await deps.readLocalImage(resolved.path)
         if (!got) {
           warnings.push(t('export.warnEmbed', { file: dest }))
           return

@@ -191,6 +191,7 @@ const en: typeof zh = {
   'prefs.keybindings': 'Keybindings',
   'prefs.language': 'Language',
   'prefs.theme': 'Theme',
+  'prefs.exportKeepRawHtml': 'Keep raw HTML on HTML export',
   'prefs.opt.system': 'System',
   'prefs.opt.zh': '中文',
   'prefs.opt.en': 'English',

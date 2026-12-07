@@ -693,6 +693,7 @@ pub fn run() {
             recovery::recovery_end_session,
             recovery::recovery_write,
             import_image::import_image,
+            import_image::read_doc_image,
             recovery::recovery_delete,
             recovery::recovery_list_orphaned,
             recovery::recovery_read,
@@ -1085,7 +1086,7 @@ const IMAGE_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "svg", "ico",
 ];
 
-fn mime_for_extension(ext: &str) -> &'static str {
+pub(crate) fn mime_for_extension(ext: &str) -> &'static str {
     match ext {
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",

@@ -85,6 +85,8 @@ export const browserPlatform: Platform = {
   confirmRecovery: async () => 'later' as const,
   importImage: () =>
     Promise.reject(new Error('image import is not available in the browser fallback')),
+  readDocImage: () =>
+    Promise.reject(new Error('local image reading is not available in the browser fallback')),
   onWindowBlur: () => () => {},
   openFolderDialog: async () => null,
   listDir: async () => [],

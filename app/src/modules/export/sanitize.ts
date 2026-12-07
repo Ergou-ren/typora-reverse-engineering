@@ -83,3 +83,34 @@ export function sanitizeForAppDom(html: string): string {
     ALLOW_DATA_ATTR: false,
   })
 }
+
+/**
+ * Sanitizes HTML written to standalone `.html` files for viewing in a browser
+ * (default when `export.keepRawHtml` is false; ADR 0006 §2.3).
+ *
+ * Broader than `sanitizeForAppDom`: preserves harmless authoring HTML such as
+ * tables, `<details>`/`<summary>`, `<img width/height>`, `<audio>`/`<video>`,
+ * and KaTeX MathML, while stripping active content (`<script>`, `<iframe>`,
+ * `<object>`, `<embed>`, `<form>`, `<meta>`, `<base>`, `<link>`, `on*` event
+ * handlers, `javascript:` URLs, and non-image `data:` URLs).
+ */
+export function sanitizeForHtmlExport(html: string): string {
+  return getPurify().sanitize(html, {
+    USE_PROFILES: { html: true, svg: true, mathMl: true },
+    FORBID_TAGS: [
+      'script',
+      'iframe',
+      'frame',
+      'frameset',
+      'object',
+      'embed',
+      'applet',
+      'form',
+      'meta',
+      'base',
+      'link',
+    ],
+    FORBID_ATTR: ['srcdoc', 'formaction', 'xlink:href', 'action'],
+    ADD_ATTR: ['disabled', 'checked', 'type', 'open', 'controls'],
+  })
+}
