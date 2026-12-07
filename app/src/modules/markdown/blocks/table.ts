@@ -10,6 +10,7 @@
 // mutable `live` box stored on the DOM element; updateDOM swaps the box's
 // model, so typing several characters in a row always edits the current
 // document positions.
+import type { ChangeSpec, Text } from '@codemirror/state'
 import { WidgetType, type EditorView } from '@codemirror/view'
 import { registerBlockRenderer } from './registry'
 import { parseTable, cellEdit, addRowChange, type TableModel } from './tableModel'
@@ -96,19 +97,49 @@ function commitCell(el: HTMLElement, live: Live): void {
   })
 }
 
-function exitBelow(live: Live): void {
-  const view = live.view
-  const docLen = view.state.doc.length
-  const lineEnd = live.model.to
-  if (lineEnd >= docLen) {
-    // No line after the table — insert one and put the caret there.
-    view.dispatch({
-      changes: { from: docLen, to: docLen, insert: '\n' },
-      selection: { anchor: docLen + 1 },
-    })
-  } else {
-    view.dispatch({ selection: { anchor: Math.min(lineEnd + 1, docLen) } })
+export interface ExitBelowPlan {
+  changes?: ChangeSpec
+  anchor: number
+}
+
+/** Computes the minimal change + caret position to exit below a table while
+ * guaranteeing at least one blank line separates the table from the caret
+ * line (GFM merges a non-blank line immediately following a table into it). */
+export function exitBelowPlan(doc: Text, tableTo: number): ExitBelowPlan {
+  const lastLine = doc.lineAt(Math.min(Math.max(tableTo - 1, 0), doc.length))
+  if (lastLine.number >= doc.lines) {
+    // Table ends at EOF: insert a blank separator line plus the new caret line.
+    return {
+      changes: { from: lastLine.to, to: lastLine.to, insert: '\n\n' },
+      anchor: lastLine.to + 2,
+    }
   }
+  const nextLine = doc.line(lastLine.number + 1)
+  if (nextLine.text.trim() === '') {
+    // A blank separator line already follows the table.
+    if (nextLine.number < doc.lines) {
+      return { anchor: doc.line(nextLine.number + 1).from }
+    }
+    // Single trailing newline at EOF: keep that line blank and add a caret line.
+    return {
+      changes: { from: nextLine.to, to: nextLine.to, insert: '\n' },
+      anchor: nextLine.to + 1,
+    }
+  }
+  // Non-empty line immediately follows the table: insert one blank line above it.
+  return {
+    changes: { from: lastLine.to, to: lastLine.to, insert: '\n' },
+    anchor: lastLine.to + 2,
+  }
+}
+
+export function exitBelow(live: Live): void {
+  const view = live.view
+  const plan = exitBelowPlan(view.state.doc, live.model.to)
+  view.dispatch({
+    ...(plan.changes ? { changes: plan.changes } : {}),
+    selection: { anchor: plan.anchor },
+  })
   view.focus()
 }
 
@@ -124,7 +155,11 @@ function exitAbove(live: Live): void {
   view.focus()
 }
 
-function handleCellKey(el: HTMLElement, e: KeyboardEvent, live: Live): boolean {
+export function handleCellKey(el: HTMLElement, e: KeyboardEvent, live: Live): boolean {
+  // Never swallow modified shortcuts (Cmd/Alt/Ctrl); let the command system
+  // handle e.g. Cmd-Enter (insertRowBelow), Alt-Up/Down (moveRowUp/Down),
+  // Ctrl-Tab (shelf switcher), and Cmd-Z/Shift-Cmd-Z (undo/redo).
+  if (e.metaKey || e.altKey || e.ctrlKey) return false
   const table = gridTable(el)
   if (!table) return false
   const row = Number(el.dataset.row)
@@ -170,6 +205,9 @@ function handleCellKey(el: HTMLElement, e: KeyboardEvent, live: Live): boolean {
     if (next > flatMax) return false
     return focusCell(table, Math.floor(next / cols), next % cols)
   }
+  // Only Tab allows Shift (Shift+Tab); Shift+Enter/Arrows/Escape fall through
+  // so text selection and command bindings work natively.
+  if (e.shiftKey) return false
   if (e.key === 'Enter') {
     if (row < rows) return focusCell(table, row + 1, col)
     exitBelow(live)
@@ -385,8 +423,12 @@ class TableWidget extends WidgetType {
         if (focused) {
           el.textContent = want
           const sel = window.getSelection()
-          if (sel && el.firstChild) {
-            sel.collapse(el.firstChild, Math.min(offset, want.length))
+          if (sel) {
+            if (el.firstChild) {
+              sel.collapse(el.firstChild, Math.min(offset, want.length))
+            } else {
+              sel.collapse(el, 0)
+            }
           }
         } else {
           syncCellDisplay(el)
