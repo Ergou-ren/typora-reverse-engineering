@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tauri::{Manager, State};
 
 static START: OnceLock<Instant> = OnceLock::new();
@@ -747,7 +747,7 @@ pub fn run() {
                 .0
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .on_menu_command(&event.id().0, live_prefs_focused);
+                .on_menu_command(&event.id().0, live_prefs_focused, Instant::now());
             if !forwardable {
                 return;
             }
@@ -799,47 +799,82 @@ pub fn run() {
     });
 }
 
+/// Upper bound for how long a synchronous preferences activation intent (⌘, or
+/// `open_preferences`) suppresses document commands while waiting for OS focus
+/// delivery. If preferences never actually comes to the front, forwarding
+/// recovers automatically once this window expires.
+const PREFS_ACTIVATION_TIMEOUT: Duration = Duration::from_millis(1500);
+
 /// Tracks whether the preferences window is focused or currently activating.
 ///
 /// macOS menu events are app-wide and can arrive before the async
 /// `open_preferences` invoke or OS `WindowEvent::Focused` delivery completes,
-/// so activation intent is recorded synchronously and later reconciled on
-/// `WindowEvent::Focused(true)` (and window destruction).
+/// so activation intent is recorded synchronously with a bounded timeout and
+/// reconciled on `WindowEvent::Focused` (and window destruction).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 struct PreferencesFocusState {
-    active_or_activating: bool,
+    /// Confirmed by OS focus events: the preferences window is focused.
+    prefs_focused: bool,
+    /// Activation intent (menu ⌘, or `open_preferences`), valid within
+    /// `PREFS_ACTIVATION_TIMEOUT`.
+    activating_since: Option<Instant>,
 }
 
 impl PreferencesFocusState {
-    fn on_menu_command(&mut self, command_id: &str, live_prefs_focused: bool) -> bool {
-        if command_id == "app.preferences" {
-            self.active_or_activating = true;
-        }
-        menu_command_forwardable(command_id, self.active_or_activating || live_prefs_focused)
+    fn is_activating(&self, now: Instant) -> bool {
+        self.activating_since
+            .is_some_and(|since| now.saturating_duration_since(since) < PREFS_ACTIVATION_TIMEOUT)
     }
 
-    fn on_open_preferences_start(&mut self) {
-        self.active_or_activating = true;
+    fn on_menu_command(
+        &mut self,
+        command_id: &str,
+        live_prefs_focused: bool,
+        now: Instant,
+    ) -> bool {
+        if command_id == "app.preferences" {
+            self.activating_since = Some(now);
+        }
+        let activating = self.is_activating(now);
+        if !activating {
+            self.activating_since = None;
+        }
+        menu_command_forwardable(
+            command_id,
+            self.prefs_focused || live_prefs_focused || activating,
+        )
+    }
+
+    fn on_open_preferences_start(&mut self, now: Instant) {
+        self.activating_since = Some(now);
     }
 
     fn on_open_preferences_failed(&mut self, live_prefs_focused: bool) {
-        self.active_or_activating = live_prefs_focused;
+        self.activating_since = None;
+        self.prefs_focused = live_prefs_focused;
     }
 
     fn on_window_focused(&mut self, label: &str, focused: bool) {
-        if !focused {
-            return;
-        }
-        match label {
-            "preferences" => self.active_or_activating = true,
-            "main" => self.active_or_activating = false,
+        match (label, focused) {
+            ("preferences", true) => {
+                self.prefs_focused = true;
+                self.activating_since = None;
+            }
+            ("preferences", false) => {
+                self.prefs_focused = false;
+            }
+            ("main", true) => {
+                self.prefs_focused = false;
+                self.activating_since = None;
+            }
             _ => {}
         }
     }
 
     fn on_window_destroyed(&mut self, label: &str) {
         if label == "preferences" {
-            self.active_or_activating = false;
+            self.prefs_focused = false;
+            self.activating_since = None;
         }
     }
 }
@@ -1071,50 +1106,83 @@ mod tests {
     }
 
     #[test]
-    fn menu_focus_state_blocks_save_during_preferences_activation_race() {
+    fn menu_focus_state_blocks_within_timeout_and_recovers_after_expiry() {
+        let t0 = Instant::now();
         let mut state = PreferencesFocusState::default();
         state.on_window_focused("main", true);
-        assert!(state.on_menu_command("file.save", false));
+        assert!(state.on_menu_command("file.save", false, t0));
 
         // ⌘, arrives in on_menu_event before open_preferences or OS focus runs.
-        assert!(state.on_menu_command("app.preferences", false));
-        // Rapid ⌘S arrives while is_focused() still reports main focused / prefs unfocused.
-        assert!(!state.on_menu_command("file.save", false));
-        assert!(!state.on_menu_command("editor.undo", false));
+        assert!(state.on_menu_command("app.preferences", false, t0));
+        // Within 1500ms, rapid ⌘S is dropped even while is_focused() still reports main focused.
+        assert!(!state.on_menu_command("file.save", false, t0 + Duration::from_millis(50)));
+        assert!(!state.on_menu_command("editor.undo", false, t0 + Duration::from_millis(1499)));
         // App-level shortcuts still forward during activation.
-        assert!(state.on_menu_command("app.preferences", false));
-        assert!(state.on_menu_command("app.quit", false));
+        assert!(state.on_menu_command("app.quit", false, t0 + Duration::from_millis(50)));
 
-        // open_preferences runs and main loses focus (first-create may not emit
-        // preferences Focused(true) immediately); document commands stay blocked.
-        state.on_open_preferences_start();
-        state.on_window_focused("main", false);
-        assert!(!state.on_menu_command("file.save", true));
-
-        // Once main regains focus, forwarding resumes.
-        state.on_window_focused("preferences", false);
-        state.on_window_focused("main", true);
-        assert!(state.on_menu_command("file.save", false));
+        // If preferences never actually came to the front, forwarding recovers at >= 1500ms.
+        assert!(state.on_menu_command("file.save", false, t0 + Duration::from_millis(1500)));
+        assert_eq!(state.activating_since, None);
     }
 
     #[test]
-    fn menu_focus_state_handles_direct_open_failure_and_destroy() {
+    fn menu_focus_state_confirmed_focus_outlasts_timeout_and_main_focus_recovers_immediately() {
+        let t0 = Instant::now();
         let mut state = PreferencesFocusState::default();
         state.on_window_focused("main", true);
 
-        // Opening preferences via non-menu trigger (e.g. command palette) also blocks.
-        state.on_open_preferences_start();
-        assert!(!state.on_menu_command("file.save", false));
-
-        // Failed window creation restores forwarding if preferences is not focused.
-        state.on_open_preferences_failed(false);
-        assert!(state.on_menu_command("file.save", false));
-
-        // Mouse-focusing preferences blocks; destroying preferences clears state.
+        // Activation followed by OS confirmation of preferences focus.
+        assert!(state.on_menu_command("app.preferences", false, t0));
+        state.on_open_preferences_start(t0 + Duration::from_millis(5));
+        state.on_window_focused("main", false);
         state.on_window_focused("preferences", true);
-        assert!(!state.on_menu_command("file.save", false));
+        assert_eq!(state.activating_since, None);
+        assert!(state.prefs_focused);
+
+        // Once preferences is confirmed focused, blocking does not expire after 1500ms.
+        assert!(!state.on_menu_command("file.save", false, t0 + Duration::from_secs(60)));
+        assert!(state.on_menu_command("app.preferences", true, t0 + Duration::from_secs(60)));
+        assert!(state.on_menu_command("app.quit", true, t0 + Duration::from_secs(60)));
+
+        // Re-focusing main immediately restores forwarding (even during an activation window).
+        state.on_window_focused("preferences", false);
+        state.on_window_focused("main", true);
+        assert!(state.on_menu_command("file.save", false, t0 + Duration::from_secs(61)));
+
+        let t1 = t0 + Duration::from_secs(70);
+        assert!(state.on_menu_command("app.preferences", false, t1));
+        assert!(!state.on_menu_command("file.save", false, t1 + Duration::from_millis(10)));
+        state.on_window_focused("main", true);
+        assert!(state.on_menu_command("file.save", false, t1 + Duration::from_millis(20)));
+    }
+
+    #[test]
+    fn menu_focus_state_handles_direct_open_failure_blur_and_destroy() {
+        let t0 = Instant::now();
+        let mut state = PreferencesFocusState::default();
+        state.on_window_focused("main", true);
+
+        // Opening preferences via non-menu trigger (e.g. command palette) blocks within timeout.
+        state.on_open_preferences_start(t0);
+        assert!(!state.on_menu_command("file.save", false, t0 + Duration::from_millis(100)));
+
+        // Failed window creation/focus restores forwarding if preferences is not focused.
+        state.on_open_preferences_failed(false);
+        assert!(state.on_menu_command("file.save", false, t0 + Duration::from_millis(120)));
+
+        // First-create where live_prefs_focused is true still blocks even past 1500ms.
+        state.on_open_preferences_start(t0 + Duration::from_secs(1));
+        assert!(!state.on_menu_command("file.save", true, t0 + Duration::from_secs(10)));
+
+        // Preferences Focused(false) clears prefs_focused; destroy clears both fields.
+        state.on_window_focused("preferences", true);
+        assert!(!state.on_menu_command("file.save", false, t0 + Duration::from_secs(11)));
+        state.on_window_focused("preferences", false);
+        assert!(state.on_menu_command("file.save", false, t0 + Duration::from_secs(12)));
+
+        state.on_window_focused("preferences", true);
         state.on_window_destroyed("preferences");
-        assert!(state.on_menu_command("file.save", false));
+        assert!(state.on_menu_command("file.save", false, t0 + Duration::from_secs(13)));
     }
 }
 
@@ -1338,7 +1406,7 @@ async fn open_preferences(
         .0
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .on_open_preferences_start();
+        .on_open_preferences_start(Instant::now());
     if let Some(win) = app.get_webview_window("preferences") {
         // On macOS, `set_focus()` alone on a minimized window can return Ok
         // while leaving the window minimized (so `main` keeps focus without
