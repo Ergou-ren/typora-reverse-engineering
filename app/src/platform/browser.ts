@@ -71,6 +71,7 @@ export const browserPlatform: Platform = {
   setMenu: async () => {},
   onMenuCommand: () => () => {},
   localImageUrl: () => null,
+  pdfFileUrl: () => null,
   setDocumentState: async () => {},
   confirmUnsaved: async () => 'cancel',
   finishLeave: async () => {},

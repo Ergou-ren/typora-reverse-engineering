@@ -63,6 +63,8 @@ export interface Platform {
   onMenuCommand(cb: (id: string) => void): () => void
   /** Builds a wbimg: URL for a local absolute image path; null when unsupported. */
   localImageUrl(path: string): string | null
+  /** Builds a wbfile: URL for a local absolute PDF path; null when unsupported. */
+  pdfFileUrl(path: string): string | null
   /** Sets the native window title and document-edited indicator. */
   setDocumentState(title: string, edited: boolean): Promise<void>
   /** Shows the unsaved-changes dialog; resolves to the user's choice. */

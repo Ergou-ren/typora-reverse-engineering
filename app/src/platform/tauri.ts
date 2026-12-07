@@ -80,6 +80,7 @@ export const tauriPlatform: Platform = {
   },
   setMenu: (spec: MenuSpec) => invoke<void>('set_menu', { spec }),
   localImageUrl: (path) => `wbimg://localhost/${encodeURIComponent(path)}`,
+  pdfFileUrl: (path) => `wbfile://localhost/${encodeURIComponent(path)}`,
   setDocumentState: (title, edited) => invoke<void>('set_document_state', { title, edited }),
   confirmUnsaved: async (labels) =>
     invoke<'save' | 'discard' | 'cancel'>('confirm_unsaved', {

@@ -6,6 +6,7 @@ mod session;
 mod settings;
 #[cfg(target_os = "macos")]
 mod snapshot;
+mod wbfile;
 mod workspace;
 
 use serde::{Deserialize, Serialize};
@@ -663,6 +664,9 @@ pub fn run() {
         })
         .register_asynchronous_uri_scheme_protocol("wbimg", |_ctx, request, responder| {
             wbimg_handler(request, responder);
+        })
+        .register_asynchronous_uri_scheme_protocol("wbfile", |ctx, request, responder| {
+            wbfile::handle_request(ctx.app_handle().clone(), request, responder);
         })
         .manage(SearchState {
             current: Mutex::new(None),
