@@ -139,7 +139,7 @@ describe('handleCellKey modifier handling (A4-7)', () => {
     return { view, model, cell, live: { model, view } }
   }
 
-  it('does not handle Enter, arrow keys, Escape, or Tab with Cmd/Alt/Ctrl (or Shift on non-Tab)', () => {
+  it('does not handle Enter, arrow keys, Escape, or Tab with Cmd/Alt/Ctrl (or Shift on arrows/Escape)', () => {
     const doc = '| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter'
     const { cell, live } = setupCellDom(doc, 1, 0)
 
@@ -147,7 +147,7 @@ describe('handleCellKey modifier handling (A4-7)', () => {
       { key: 'Enter', metaKey: true },
       { key: 'Enter', ctrlKey: true },
       { key: 'Enter', altKey: true },
-      { key: 'Enter', shiftKey: true },
+      { key: 'Enter', metaKey: true, shiftKey: true },
       { key: 'ArrowUp', altKey: true },
       { key: 'ArrowDown', altKey: true },
       { key: 'ArrowDown', metaKey: true },
@@ -172,6 +172,31 @@ describe('handleCellKey modifier handling (A4-7)', () => {
       expect(handleCellKey(cell, ev, live), `should ignore ${JSON.stringify(init)}`).toBe(false)
       expect(document.activeElement).toBe(cell)
     }
+  })
+
+  it('swallows Shift+Enter in a cell to prevent native <br> insertion that would vanish on blur', () => {
+    const doc = '| a | b |\n| --- | --- |\n| 1 | 2 |\n\nAfter'
+    const { view, cell, live } = setupCellDom(doc, 1, 0)
+
+    const ev = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      shiftKey: true,
+      cancelable: true,
+      bubbles: true,
+    })
+    expect(handleCellKey(cell, ev, live)).toBe(true)
+
+    const domEv = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      shiftKey: true,
+      cancelable: true,
+      bubbles: true,
+    })
+    cell.dispatchEvent(domEv)
+    expect(domEv.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(cell)
+    expect(cell.querySelector('br')).toBeNull()
+    expect(view.state.doc.toString()).toBe(doc)
   })
 
   it('still handles unmodified Enter, arrows, Escape, Tab, and Shift+Tab', () => {

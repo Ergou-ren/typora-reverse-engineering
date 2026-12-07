@@ -217,7 +217,10 @@ export function handleCellKey(el: HTMLElement, e: KeyboardEvent, live: Live): bo
     if (next > flatMax) return false
     return focusCell(table, Math.floor(next / cols), next % cols)
   }
-  // Only Tab allows Shift (Shift+Tab); Shift+Enter/Arrows/Escape fall through
+  // Table cells are single-line: swallow Shift+Enter so contenteditable cannot
+  // insert a native <br> that commitCell would drop on blur.
+  if (e.key === 'Enter' && e.shiftKey) return true
+  // Only Tab allows Shift (Shift+Tab); Shift+Arrows/Escape fall through
   // so text selection and command bindings work natively.
   if (e.shiftKey) return false
   if (e.key === 'Enter') {
