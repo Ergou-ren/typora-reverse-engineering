@@ -19,6 +19,7 @@ use std::time::Duration;
 
 static BACKUP_SEQ: AtomicU64 = AtomicU64::new(0);
 
+#[derive(Clone, Copy)]
 pub struct Migration {
     pub version: u32,
     pub name: &'static str,

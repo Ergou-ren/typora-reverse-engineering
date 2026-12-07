@@ -73,6 +73,10 @@ enum DbMessage {
         state_json: String,
         reply: Sender<Result<(), String>>,
     },
+    #[cfg(test)]
+    Ping {
+        reply: Sender<Result<(), String>>,
+    },
     Shutdown,
 }
 
@@ -87,32 +91,23 @@ pub struct MetadataState {
 }
 
 impl MetadataState {
-    /// Opens `<app_data_dir>/metadata.sqlite`, runs pending schema migrations,
-    /// and starts the dedicated DB writer thread. Never panics on failure:
-    /// enters an unavailable state so the app still launches.
+    /// Starts the dedicated `metadata-db` worker thread immediately and returns
+    /// without blocking the caller; opening `<app_data_dir>/metadata.sqlite`
+    /// and running any pending migrations happen inside the worker thread.
+    /// Commands sent while migrations are in progress queue in the channel and
+    /// run once ready (or receive `metadata unavailable: ...` if open/migration
+    /// fails).
     pub fn open(app_data_dir: PathBuf) -> Self {
         Self::open_with_migrations(app_data_dir, MIGRATIONS)
     }
 
     pub(crate) fn open_with_migrations(app_data_dir: PathBuf, migrations: &[Migration]) -> Self {
         let db_path = app_data_dir.join(DB_FILE_NAME);
-        match open_and_migrate(&db_path, migrations) {
-            Ok(conn) => Self::from_connection(conn),
-            Err(err) => {
-                eprintln!("[metadata] database unavailable: {err}");
-                MetadataState {
-                    backend: Mutex::new(Backend::Unavailable(err)),
-                    worker: Mutex::new(None),
-                }
-            }
-        }
-    }
-
-    fn from_connection(conn: Connection) -> Self {
+        let migrations = migrations.to_vec();
         let (tx, rx) = mpsc::channel::<DbMessage>();
         let handle = std::thread::Builder::new()
             .name("metadata-db".to_string())
-            .spawn(move || db_worker_loop(conn, rx));
+            .spawn(move || db_worker_entry(db_path, migrations, rx));
         match handle {
             Ok(h) => MetadataState {
                 backend: Mutex::new(Backend::Ready(tx)),
@@ -137,9 +132,18 @@ impl MetadataState {
         }
     }
 
+    /// Waits for background open/migration on the worker thread to finish and
+    /// reports whether the database is available.
     #[cfg(test)]
     pub(crate) fn is_available(&self) -> bool {
-        matches!(&*self.backend.lock().unwrap(), Backend::Ready(_))
+        let Ok(tx) = self.sender() else {
+            return false;
+        };
+        let (reply_tx, reply_rx) = mpsc::channel();
+        if tx.send(DbMessage::Ping { reply: reply_tx }).is_err() {
+            return false;
+        }
+        matches!(reply_rx.recv(), Ok(Ok(())))
     }
 
     /// Synchronously resolves a granted path by `(path, kind)` on the DB thread
@@ -374,6 +378,41 @@ fn reconcile_open_file_with_sender(
         .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
 }
 
+fn db_worker_entry(db_path: PathBuf, migrations: Vec<Migration>, rx: mpsc::Receiver<DbMessage>) {
+    match open_and_migrate(&db_path, &migrations) {
+        Ok(conn) => db_worker_loop(conn, rx),
+        Err(err) => {
+            eprintln!("[metadata] database unavailable: {err}");
+            let msg = format!("metadata unavailable: {err}");
+            db_unavailable_loop(&msg, rx);
+        }
+    }
+}
+
+fn db_unavailable_loop(err: &str, rx: mpsc::Receiver<DbMessage>) {
+    while let Ok(msg) = rx.recv() {
+        match msg {
+            DbMessage::ResolveByPath { reply, .. } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
+            DbMessage::ReconcileHash { reply, .. } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
+            DbMessage::ReadingStateGet { reply, .. } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
+            DbMessage::ReadingStateSet { reply, .. } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
+            #[cfg(test)]
+            DbMessage::Ping { reply } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
+            DbMessage::Shutdown => break,
+        }
+    }
+}
+
 fn db_worker_loop(mut conn: Connection, rx: mpsc::Receiver<DbMessage>) {
     while let Ok(msg) = rx.recv() {
         match msg {
@@ -418,6 +457,10 @@ fn db_worker_loop(mut conn: Connection, rx: mpsc::Receiver<DbMessage>) {
             } => {
                 let res = handle_reading_state_set(&conn, &document_id, &state_json);
                 let _ = reply.send(res);
+            }
+            #[cfg(test)]
+            DbMessage::Ping { reply } => {
+                let _ = reply.send(Ok(()));
             }
             DbMessage::Shutdown => break,
         }
@@ -1373,6 +1416,184 @@ mod tests {
         assert_eq!(bak_ver, 1);
 
         drop(bak_conn);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn open_returns_immediately_and_queues_commands_until_migration_completes() {
+        use std::sync::{Arc, Barrier, OnceLock};
+
+        type GatePair = (Arc<Barrier>, Arc<Barrier>);
+        static OK_GATE: OnceLock<Mutex<Option<GatePair>>> = OnceLock::new();
+
+        fn gated_ok_v1(tx: &Transaction<'_>) -> Result<(), String> {
+            let (entered, release) = OK_GATE
+                .get()
+                .and_then(|m| m.lock().unwrap().take())
+                .expect("OK_GATE must be set before opening");
+            (MIGRATIONS[0].up)(tx)?;
+            // Signal test thread that migration is in flight, then pause until
+            // commands have been queued into the worker channel.
+            entered.wait();
+            release.wait();
+            Ok(())
+        }
+
+        let entered = Arc::new(Barrier::new(2));
+        let release = Arc::new(Barrier::new(2));
+        *OK_GATE.get_or_init(|| Mutex::new(None)).lock().unwrap() =
+            Some((Arc::clone(&entered), Arc::clone(&release)));
+
+        let dir = testdir("async-open-ok");
+        let migs = [Migration {
+            version: 1,
+            name: "gated_ok_v1",
+            up: gated_ok_v1,
+        }];
+
+        // If `open_with_migrations` ran migrations synchronously on the caller
+        // thread, it would deadlock on `entered.wait()` and never return.
+        let st = MetadataState::open_with_migrations(dir.clone(), &migs);
+
+        // Wait until the worker thread is deterministically inside the migration.
+        entered.wait();
+
+        // Queue commands into the channel while migration is still blocked.
+        let tx = st.sender().unwrap();
+        let (resolve_tx, resolve_rx) = mpsc::channel();
+        tx.send(DbMessage::ResolveByPath {
+            path: "/ws/queued.pdf".into(),
+            kind: "pdf".into(),
+            size: 123,
+            mtime_ms: 456,
+            reply: resolve_tx,
+        })
+        .unwrap();
+        assert!(
+            resolve_rx.try_recv().is_err(),
+            "command must stay queued until migration finishes"
+        );
+
+        // Allow migration to commit and enter the command loop.
+        release.wait();
+
+        let res = resolve_rx
+            .recv()
+            .expect("worker must reply after migration")
+            .expect("queued resolve must succeed");
+        assert!(!res.possibly_outdated);
+        st.reading_state_set_sync(res.id.clone(), json!({ "page": 5 }))
+            .unwrap();
+        assert_eq!(
+            st.reading_state_get_sync(res.id).unwrap(),
+            Some(json!({ "page": 5 }))
+        );
+
+        drop(st);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn queued_commands_receive_unavailable_when_migration_fails() {
+        use std::sync::{Arc, Barrier, OnceLock};
+
+        type GatePair = (Arc<Barrier>, Arc<Barrier>);
+        static FAIL_GATE: OnceLock<Mutex<Option<GatePair>>> = OnceLock::new();
+
+        fn gated_fail_v2(_tx: &Transaction<'_>) -> Result<(), String> {
+            let (entered, release) = FAIL_GATE
+                .get()
+                .and_then(|m| m.lock().unwrap().take())
+                .expect("FAIL_GATE must be set before opening");
+            entered.wait();
+            release.wait();
+            Err("injected slow migration failure".to_string())
+        }
+
+        let dir = testdir("async-open-fail");
+        let existing_id: String;
+        {
+            let st = MetadataState::open(dir.clone());
+            assert!(st.is_available());
+            let doc = st
+                .resolve_by_path_sync("/ws/base.pdf".into(), "pdf".into(), 10, 1)
+                .unwrap();
+            existing_id = doc.id;
+            st.reading_state_set_sync(existing_id.clone(), json!({ "page": 3 }))
+                .unwrap();
+        }
+
+        let entered = Arc::new(Barrier::new(2));
+        let release = Arc::new(Barrier::new(2));
+        *FAIL_GATE.get_or_init(|| Mutex::new(None)).lock().unwrap() =
+            Some((Arc::clone(&entered), Arc::clone(&release)));
+
+        let migs = [
+            Migration {
+                version: 1,
+                name: "initial_v1",
+                up: MIGRATIONS[0].up,
+            },
+            Migration {
+                version: 2,
+                name: "gated_fail_v2",
+                up: gated_fail_v2,
+            },
+        ];
+
+        // Returns immediately while v2 is running on the worker thread.
+        let st = MetadataState::open_with_migrations(dir.clone(), &migs);
+        entered.wait();
+
+        // Queue commands before the migration fails.
+        let tx = st.sender().unwrap();
+        let (resolve_tx, resolve_rx) = mpsc::channel();
+        tx.send(DbMessage::ResolveByPath {
+            path: "/ws/queued.pdf".into(),
+            kind: "pdf".into(),
+            size: 10,
+            mtime_ms: 1,
+            reply: resolve_tx,
+        })
+        .unwrap();
+        let (get_tx, get_rx) = mpsc::channel();
+        tx.send(DbMessage::ReadingStateGet {
+            document_id: existing_id.clone(),
+            reply: get_tx,
+        })
+        .unwrap();
+        assert!(resolve_rx.try_recv().is_err());
+        assert!(get_rx.try_recv().is_err());
+
+        // Release migration so it returns Err and switches worker to unavailable loop.
+        release.wait();
+
+        let err1 = resolve_rx.recv().unwrap().unwrap_err();
+        assert!(
+            err1.contains("metadata unavailable"),
+            "queued resolve must get unavailable error, got: {err1}"
+        );
+        let err2 = get_rx.recv().unwrap().unwrap_err();
+        assert!(
+            err2.contains("metadata unavailable"),
+            "queued reading_state_get must get unavailable error, got: {err2}"
+        );
+
+        // Subsequent commands sent after migration failure also fail cleanly.
+        let err3 = st.reading_state_get_sync(existing_id.clone()).unwrap_err();
+        assert!(err3.contains("metadata unavailable"));
+        assert!(!st.is_available());
+        drop(st);
+
+        // Pre-upgrade v1 database remains intact when reopened normally.
+        let recovered = MetadataState::open(dir.clone());
+        assert!(recovered.is_available());
+        assert_eq!(
+            recovered.reading_state_get_sync(existing_id).unwrap(),
+            Some(json!({ "page": 3 }))
+        );
+
+        drop(recovered);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
