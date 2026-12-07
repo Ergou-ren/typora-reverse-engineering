@@ -194,22 +194,96 @@ describe('handleCellKey modifier handling (A4-7)', () => {
     expect(handleCellKey(row1Col1, new KeyboardEvent('keydown', { key: 'Tab' }), live)).toBe(true)
     expect(document.activeElement).toBe(row2Col0)
 
-    // Unmodified ArrowDown on the last row exits below.
+    // Unmodified ArrowDown on the last row exits below onto its own empty line.
     expect(handleCellKey(row2Col0, new KeyboardEvent('keydown', { key: 'ArrowDown' }), live)).toBe(
       true,
     )
     expect(view.state.selection.main.head).toBe(view.state.doc.line(6).from)
+    expect(view.state.doc.line(5).text).toBe('')
+    expect(view.state.doc.line(6).text).toBe('')
+    expect(view.state.doc.line(7).text).toBe('')
+    expect(view.state.doc.line(8).text).toBe('After')
   })
 })
 
 describe('exitBelowPlan and exitBelow (A4-4)', () => {
-  it('following blank line + content: no edit, caret lands after the blank line', () => {
+  it('following one blank line + content: inserts two newlines as one undoable edit so typed text is its own paragraph', () => {
     const src = '| a | b |\n| --- | --- |\n| 1 | 2 |\n\nNext paragraph'
-    const doc = Text.of(src.split('\n'))
-    const tableTo = doc.line(3).to
-    const plan = exitBelowPlan(doc, tableTo)
-    expect(plan.changes).toBeUndefined()
-    expect(plan.anchor).toBe(doc.line(5).from)
+    const view = mountHybridView(src)
+    const model = firstTableModel(view.state)
+
+    exitBelow({ model, view })
+    expect(view.state.doc.toString()).toBe(
+      '| a | b |\n| --- | --- |\n| 1 | 2 |\n\n\n\nNext paragraph',
+    )
+    expect(view.state.selection.main.head).toBe(view.state.doc.line(5).from)
+    expect(view.state.doc.line(4).text).toBe('')
+    expect(view.state.doc.line(5).text).toBe('')
+    expect(view.state.doc.line(6).text).toBe('')
+    expect(view.state.doc.line(7).text).toBe('Next paragraph')
+
+    expect(undo(view)).toBe(true)
+    expect(view.state.doc.toString()).toBe(src)
+  })
+
+  it('adjacent tables separated by one blank line: typing below table 1 leaves both tables intact', () => {
+    const t1 = '| a | b |\n| --- | --- |\n| 1 | 2 |'
+    const t2 = '| c | d |\n| --- | --- |\n| 3 | 4 |'
+    const src = `${t1}\n\n${t2}`
+    const state = mdState(src)
+    const plan = exitBelowPlan(state.doc, state.doc.line(3).to)
+    expect(plan.changes).toEqual({
+      from: state.doc.line(4).to,
+      to: state.doc.line(4).to,
+      insert: '\n\n',
+    })
+
+    const afterExit = state.update({
+      changes: plan.changes,
+      selection: { anchor: plan.anchor },
+    }).state
+    const afterType = afterExit.update({
+      changes: { from: plan.anchor, to: plan.anchor, insert: 'between' },
+    }).state
+    expect(afterType.doc.toString()).toBe(`${t1}\n\nbetween\n\n${t2}`)
+
+    ensureSyntaxTree(afterType, afterType.doc.length, 2000)
+    const tables = scanSpans(afterType, [{ from: 0, to: syntaxTree(afterType).length }]).filter(
+      (b) => b.kind === 'table',
+    )
+    expect(tables).toHaveLength(2)
+    expect(afterType.doc.sliceString(tables[0].from, tables[0].to)).toBe(t1)
+    expect(afterType.doc.sliceString(tables[1].from, tables[1].to)).toBe(t2)
+  })
+
+  it('already has blank separator + empty paragraph line (+ trailing blank): makes no edit', () => {
+    const withFollowing = '| a | b |\n| --- | --- |\n| 1 | 2 |\n\n\n\nNext'
+    const doc1 = Text.of(withFollowing.split('\n'))
+    const plan1 = exitBelowPlan(doc1, doc1.line(3).to)
+    expect(plan1.changes).toBeUndefined()
+    expect(plan1.anchor).toBe(doc1.line(5).from)
+
+    const atEof = '| a | b |\n| --- | --- |\n| 1 | 2 |\n\n'
+    const doc2 = Text.of(atEof.split('\n'))
+    const plan2 = exitBelowPlan(doc2, doc2.line(3).to)
+    expect(plan2.changes).toBeUndefined()
+    expect(plan2.anchor).toBe(doc2.line(5).from)
+  })
+
+  it('two blank lines followed by content: inserts one newline to keep a blank line before following content', () => {
+    const src = '| a | b |\n| --- | --- |\n| 1 | 2 |\n\n\nNext'
+    const state = mdState(src)
+    const plan = exitBelowPlan(state.doc, state.doc.line(3).to)
+    expect(plan.changes).toEqual({
+      from: state.doc.line(5).to,
+      to: state.doc.line(5).to,
+      insert: '\n',
+    })
+    expect(plan.anchor).toBe(state.doc.line(5).from)
+
+    const next = state.update({ changes: plan.changes, selection: { anchor: plan.anchor } }).state
+    expect(next.doc.toString()).toBe('| a | b |\n| --- | --- |\n| 1 | 2 |\n\n\n\nNext')
+    expect(next.selection.main.head).toBe(next.doc.line(5).from)
   })
 
   it('following single trailing newline at EOF: inserts one newline so line 4 stays blank', () => {
@@ -226,18 +300,21 @@ describe('exitBelowPlan and exitBelow (A4-4)', () => {
     expect(next.doc.line(4).text).toBe('')
   })
 
-  it('following non-empty line: inserts one blank line and moves caret past it', () => {
+  it('following non-empty line: inserts three newlines as one undoable edit for a standalone paragraph', () => {
     const src = '| a | b |\n| --- | --- |\n| 1 | 2 |\n# Heading'
-    const state = mdState(src)
-    const tableTo = state.doc.line(3).to
-    const plan = exitBelowPlan(state.doc, tableTo)
-    expect(plan.changes).toEqual({ from: tableTo, to: tableTo, insert: '\n' })
-    expect(plan.anchor).toBe(tableTo + 2)
+    const view = mountHybridView(src)
+    const model = firstTableModel(view.state)
 
-    const next = state.update({ changes: plan.changes, selection: { anchor: plan.anchor } }).state
-    expect(next.doc.toString()).toBe('| a | b |\n| --- | --- |\n| 1 | 2 |\n\n# Heading')
-    expect(next.doc.line(4).text).toBe('')
-    expect(next.selection.main.head).toBe(next.doc.line(5).from)
+    exitBelow({ model, view })
+    expect(view.state.doc.toString()).toBe('| a | b |\n| --- | --- |\n| 1 | 2 |\n\n\n\n# Heading')
+    expect(view.state.doc.line(4).text).toBe('')
+    expect(view.state.doc.line(5).text).toBe('')
+    expect(view.state.doc.line(6).text).toBe('')
+    expect(view.state.doc.line(7).text).toBe('# Heading')
+    expect(view.state.selection.main.head).toBe(view.state.doc.line(5).from)
+
+    expect(undo(view)).toBe(true)
+    expect(view.state.doc.toString()).toBe(src)
   })
 
   it('end-of-document table (no trailing newline): inserts two newlines as one undoable edit', () => {
@@ -255,7 +332,7 @@ describe('exitBelowPlan and exitBelow (A4-4)', () => {
     expect(view.state.doc.toString()).toBe(src)
   })
 
-  it('typing after exitBelow on every table in fixtures/tables.md never merges into the table', () => {
+  it('typing after exitBelow on every table in fixtures/tables.md creates a standalone paragraph and leaves tables intact', () => {
     const src = readFileSync('fixtures/tables.md', 'utf8')
     const baseState = mdState(src)
     ensureSyntaxTree(baseState, baseState.doc.length, 2000)
@@ -276,6 +353,13 @@ describe('exitBelowPlan and exitBelow (A4-4)', () => {
       const afterType = afterExit.update({
         changes: { from: plan.anchor, to: plan.anchor, insert: 'typed text' },
       }).state
+
+      const typedLine = afterType.doc.lineAt(plan.anchor)
+      expect(typedLine.text).toBe('typed text')
+      expect(afterType.doc.line(typedLine.number - 1).text).toBe('')
+      if (typedLine.number < afterType.doc.lines) {
+        expect(afterType.doc.line(typedLine.number + 1).text).toBe('')
+      }
 
       ensureSyntaxTree(afterType, afterType.doc.length, 2000)
       const reparsed = scanSpans(afterType, [{ from: 0, to: syntaxTree(afterType).length }]).find(

@@ -102,34 +102,46 @@ export interface ExitBelowPlan {
   anchor: number
 }
 
-/** Computes the minimal change + caret position to exit below a table while
- * guaranteeing at least one blank line separates the table from the caret
- * line (GFM merges a non-blank line immediately following a table into it). */
+/** Computes the minimal change + caret position to exit below a table into its
+ * own empty paragraph line, keeping at least one blank line after the table
+ * (GFM merges a non-blank line immediately following a table into it) and at
+ * least one blank line before any following block so typing/pasting never
+ * corrupts an adjacent paragraph, heading, or table. */
 export function exitBelowPlan(doc: Text, tableTo: number): ExitBelowPlan {
   const lastLine = doc.lineAt(Math.min(Math.max(tableTo - 1, 0), doc.length))
-  if (lastLine.number >= doc.lines) {
-    // Table ends at EOF: insert a blank separator line plus the new caret line.
+  let blankCount = 0
+  while (
+    lastLine.number + blankCount < doc.lines &&
+    doc.line(lastLine.number + blankCount + 1).text.trim() === ''
+  ) {
+    blankCount++
+  }
+  const hasFollowingContent = lastLine.number + blankCount < doc.lines
+  // Need blank separator (N+1) + empty caret line (N+2), plus another blank
+  // separator (N+3) when non-empty content follows.
+  const needed = (hasFollowingContent ? 3 : 2) - blankCount
+  if (needed <= 0) {
+    return { anchor: doc.line(lastLine.number + 2).from }
+  }
+  if (blankCount === 0) {
     return {
-      changes: { from: lastLine.to, to: lastLine.to, insert: '\n\n' },
+      changes: { from: lastLine.to, to: lastLine.to, insert: '\n'.repeat(needed) },
       anchor: lastLine.to + 2,
     }
   }
-  const nextLine = doc.line(lastLine.number + 1)
-  if (nextLine.text.trim() === '') {
-    // A blank separator line already follows the table.
-    if (nextLine.number < doc.lines) {
-      return { anchor: doc.line(nextLine.number + 1).from }
-    }
-    // Single trailing newline at EOF: keep that line blank and add a caret line.
+  if (blankCount === 1) {
+    const firstBlank = doc.line(lastLine.number + 1)
     return {
-      changes: { from: nextLine.to, to: nextLine.to, insert: '\n' },
-      anchor: nextLine.to + 1,
+      changes: { from: firstBlank.to, to: firstBlank.to, insert: '\n'.repeat(needed) },
+      anchor: firstBlank.to + 1,
     }
   }
-  // Non-empty line immediately follows the table: insert one blank line above it.
+  // blankCount === 2 && hasFollowingContent (needed === 1): keep line N+2 as
+  // the empty caret line and insert one blank separator after it.
+  const caretLine = doc.line(lastLine.number + 2)
   return {
-    changes: { from: lastLine.to, to: lastLine.to, insert: '\n' },
-    anchor: lastLine.to + 2,
+    changes: { from: caretLine.to, to: caretLine.to, insert: '\n' },
+    anchor: caretLine.from,
   }
 }
 
