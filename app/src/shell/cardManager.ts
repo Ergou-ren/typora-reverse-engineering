@@ -469,7 +469,7 @@ export class CardManager {
 
   /** Save/Don't Save/Cancel for one card. */
   async promptIfDirty(card: CardInstance): Promise<boolean> {
-    const dirty = card.dirty()
+    const dirty = isMarkdownCard(card) ? card.dirtyExact() : card.dirty()
     if (!dirty) return true
     const choice = await this.deps.platform.confirmUnsaved({
       message: t('dialog.unsaved.message', { file: card.title() }),

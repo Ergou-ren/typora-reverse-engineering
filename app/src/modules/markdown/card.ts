@@ -190,16 +190,22 @@ export class MarkdownCard implements CardInstance {
     }
   }
 
-  /** Exact dirty state — computes doc.eq. For prompts and decisions, never
-   * on the per-keystroke path. */
-  dirty(): boolean {
-    return !this.view.state.doc.eq(this.savedDoc)
-  }
-
   /** Cheap cached dirty flag for shell repaints: set true on any document
    * change (an edit is almost always dirty), recomputed exactly in the
    * debounced idle work — undo-back-to-saved clears it within 300ms. */
   dirtyCached = false
+
+  /** Cheap dirty state (CardInstance contract): returns the cached flag so
+   * UI repaints and aggregate `anyDirty()` checks never walk the document. */
+  dirty(): boolean {
+    return this.dirtyCached
+  }
+
+  /** Exact dirty state — computes doc.eq. Only for prompts and decisions
+   * (close, quit, external-change reload), never on UI/event fan-out paths. */
+  dirtyExact(): boolean {
+    return !this.view.state.doc.eq(this.savedDoc)
+  }
 
   dispose(): void {
     if (this.disposed) return

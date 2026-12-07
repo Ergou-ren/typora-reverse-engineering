@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // MarkdownCard: load/clean/dirty/undo-clean lifecycle, save semantics,
 // title/path events — with a fake platform.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { MarkdownCard } from './card'
 import type { CardContext, CardEvent } from '../../shell/types'
 import type { Platform } from '../../platform/types'
@@ -84,18 +84,27 @@ describe('MarkdownCard', () => {
     card.dispose()
   })
   it('edit ⇒ dirty; undo back to saved ⇒ clean', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const platform = fakePlatform()
     const card = makeCard(platform, { path: '/docs/a.md', text: 'hello' })
-    const evts = events(card)
-    card.view.dispatch({ changes: { from: 5, insert: '!' } })
-    expect(card.dirty()).toBe(true)
-    expect(card.dirtyCached).toBe(true)
-    expect(evts.some((e) => e.type === 'dirty')).toBe(true)
-    // undo back to the loaded state
-    const { undo } = await import('@codemirror/commands')
-    undo(card.view)
-    expect(card.dirty()).toBe(false)
-    card.dispose()
+    try {
+      const evts = events(card)
+      card.view.dispatch({ changes: { from: 5, insert: '!' } })
+      expect(card.dirty()).toBe(true)
+      expect(card.dirtyExact()).toBe(true)
+      expect(card.dirtyCached).toBe(true)
+      expect(evts.some((e) => e.type === 'dirty')).toBe(true)
+      // undo back to the loaded state: exact check flips immediately, cached
+      // dirty() converges after the idle recompute.
+      const { undo } = await import('@codemirror/commands')
+      undo(card.view)
+      expect(card.dirtyExact()).toBe(false)
+      vi.advanceTimersByTime(350)
+      expect(card.dirty()).toBe(false)
+    } finally {
+      card.dispose()
+      vi.useRealTimers()
+    }
   })
   it('load history is not undoable — undo after load does not blank', async () => {
     const platform = fakePlatform()

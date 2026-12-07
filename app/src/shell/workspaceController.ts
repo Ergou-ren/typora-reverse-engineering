@@ -133,7 +133,7 @@ export class WorkspaceController {
       } catch {
         continue
       }
-      const action = decideExternalChange(disk, card.dirty())
+      const action = decideExternalChange(disk, card.dirtyExact())
       if (action.kind === 'none') continue
       if (action.kind === 'reload') {
         await this.reloadInPlace(card)

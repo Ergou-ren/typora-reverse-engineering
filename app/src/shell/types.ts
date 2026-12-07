@@ -56,6 +56,10 @@ export interface CardInstance {
   /** Backing file path, or null when untitled / not file-backed. */
   path(): string | null
   title(): string
+  /** Cheap dirty flag for UI repaints and aggregate shell checks (e.g.
+   * window edited dot). Implementations must not do whole-document work
+   * here — a brief debounce lag (such as Markdown's idle recompute after
+   * undo-back-to-saved) is allowed. */
   dirty(): boolean
   save?(): Promise<boolean>
 

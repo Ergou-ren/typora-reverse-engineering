@@ -547,4 +547,95 @@ describe('FakeCard generic shell lifecycle', () => {
     setFocusedCardScope(null)
     expect(activeScopes()).toEqual(['global'])
   })
+
+  it('dirtyExact is never called on words/dirty events or Stage repaints, only on save prompts', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const p = fakePlatform()
+    const m = makeManager(p)
+    const a = (await m.open('/docs/a.md'))!
+    const b = (await m.open('/docs/b.md'))!
+    if (!isMarkdownCard(a) || !isMarkdownCard(b)) throw new Error('expected markdown cards')
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    const unsubs: (() => void)[] = []
+    try {
+      await act(async () => {
+        root.render(createElement(Stage, { manager: m }))
+      })
+
+      // Mirror App.tsx's pushCardState fan-out on both channels.
+      let fanoutCount = 0
+      unsubs.push(
+        m.onChange(() => {
+          fanoutCount++
+          m.anyDirty()
+          m.focused?.dirty()
+        }),
+        m.onCardEvent(() => {
+          fanoutCount++
+          m.anyDirty()
+          m.focused?.dirty()
+        }),
+      )
+
+      const observed: string[] = []
+      unsubs.push(
+        a.onChange((e) => observed.push(`a:${e.type}`)),
+        b.onChange((e) => observed.push(`b:${e.type}`)),
+      )
+
+      const spyA = vi.spyOn(a, 'dirtyExact')
+      const spyB = vi.spyOn(b, 'dirtyExact')
+
+      // Edit both cards and flush idle debounce to emit `words` events,
+      // plus focus changes and a second word-count change.
+      await act(async () => {
+        a.view.dispatch({ changes: { from: a.view.state.doc.length, insert: ' alpha' } })
+        b.view.dispatch({ changes: { from: b.view.state.doc.length, insert: ' beta' } })
+        vi.advanceTimersByTime(350)
+      })
+      expect(observed).toContain('a:dirty')
+      expect(observed).toContain('b:dirty')
+      expect(observed).toContain('a:words')
+      expect(observed).toContain('b:words')
+
+      const prevWordsCount = observed.filter((x) => x === 'a:words').length
+      await act(async () => {
+        m.focusCard(a)
+        a.view.dispatch({ changes: { from: a.view.state.doc.length, insert: ' gamma' } })
+        vi.advanceTimersByTime(350)
+      })
+      expect(observed.filter((x) => x === 'a:words').length).toBeGreaterThan(prevWordsCount)
+      expect(fanoutCount).toBeGreaterThan(0)
+      expect(m.anyDirty()).toBe(true)
+
+      // Neither card's exact whole-document comparison ran during UI/event fan-out.
+      expect(spyA).not.toHaveBeenCalled()
+      expect(spyB).not.toHaveBeenCalled()
+
+      // Closing `a` triggers promptIfDirty → only `a.dirtyExact()` is consulted.
+      p.unsavedChoices.push('cancel')
+      await act(async () => {
+        expect(await m.close(a)).toBe(false)
+      })
+      expect(spyA).toHaveBeenCalledTimes(1)
+      expect(spyB).not.toHaveBeenCalled()
+
+      // Leaving checks each open card via promptIfDirty.
+      p.unsavedChoices.push('discard', 'discard')
+      await act(async () => {
+        await m.confirmLeave('quit')
+      })
+      expect(spyA).toHaveBeenCalledTimes(2)
+      expect(spyB).toHaveBeenCalledTimes(1)
+    } finally {
+      for (const u of unsubs) u()
+      await act(async () => {
+        root.unmount()
+      })
+      vi.useRealTimers()
+    }
+  })
 })
