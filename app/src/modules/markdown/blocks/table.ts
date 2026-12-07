@@ -10,6 +10,7 @@
 // mutable `live` box stored on the DOM element; updateDOM swaps the box's
 // model, so typing several characters in a row always edits the current
 // document positions.
+import type { ChangeSpec, Text } from '@codemirror/state'
 import { WidgetType, type EditorView } from '@codemirror/view'
 import { registerBlockRenderer } from './registry'
 import { parseTable, cellEdit, addRowChange, type TableModel } from './tableModel'
@@ -96,19 +97,61 @@ function commitCell(el: HTMLElement, live: Live): void {
   })
 }
 
-function exitBelow(live: Live): void {
-  const view = live.view
-  const docLen = view.state.doc.length
-  const lineEnd = live.model.to
-  if (lineEnd >= docLen) {
-    // No line after the table — insert one and put the caret there.
-    view.dispatch({
-      changes: { from: docLen, to: docLen, insert: '\n' },
-      selection: { anchor: docLen + 1 },
-    })
-  } else {
-    view.dispatch({ selection: { anchor: Math.min(lineEnd + 1, docLen) } })
+export interface ExitBelowPlan {
+  changes?: ChangeSpec
+  anchor: number
+}
+
+/** Computes the minimal change + caret position to exit below a table into its
+ * own empty paragraph line, keeping at least one blank line after the table
+ * (GFM merges a non-blank line immediately following a table into it) and at
+ * least one blank line before any following block so typing/pasting never
+ * corrupts an adjacent paragraph, heading, or table. */
+export function exitBelowPlan(doc: Text, tableTo: number): ExitBelowPlan {
+  const lastLine = doc.lineAt(Math.min(Math.max(tableTo - 1, 0), doc.length))
+  let blankCount = 0
+  while (
+    lastLine.number + blankCount < doc.lines &&
+    doc.line(lastLine.number + blankCount + 1).text.trim() === ''
+  ) {
+    blankCount++
   }
+  const hasFollowingContent = lastLine.number + blankCount < doc.lines
+  // Need blank separator (N+1) + empty caret line (N+2), plus another blank
+  // separator (N+3) when non-empty content follows.
+  const needed = (hasFollowingContent ? 3 : 2) - blankCount
+  if (needed <= 0) {
+    return { anchor: doc.line(lastLine.number + 2).from }
+  }
+  if (blankCount === 0) {
+    return {
+      changes: { from: lastLine.to, to: lastLine.to, insert: '\n'.repeat(needed) },
+      anchor: lastLine.to + 2,
+    }
+  }
+  if (blankCount === 1) {
+    const firstBlank = doc.line(lastLine.number + 1)
+    return {
+      changes: { from: firstBlank.to, to: firstBlank.to, insert: '\n'.repeat(needed) },
+      anchor: firstBlank.to + 1,
+    }
+  }
+  // blankCount === 2 && hasFollowingContent (needed === 1): keep line N+2 as
+  // the empty caret line and insert one blank separator after it.
+  const caretLine = doc.line(lastLine.number + 2)
+  return {
+    changes: { from: caretLine.to, to: caretLine.to, insert: '\n' },
+    anchor: caretLine.from,
+  }
+}
+
+export function exitBelow(live: Live): void {
+  const view = live.view
+  const plan = exitBelowPlan(view.state.doc, live.model.to)
+  view.dispatch({
+    ...(plan.changes ? { changes: plan.changes } : {}),
+    selection: { anchor: plan.anchor },
+  })
   view.focus()
 }
 
@@ -124,7 +167,11 @@ function exitAbove(live: Live): void {
   view.focus()
 }
 
-function handleCellKey(el: HTMLElement, e: KeyboardEvent, live: Live): boolean {
+export function handleCellKey(el: HTMLElement, e: KeyboardEvent, live: Live): boolean {
+  // Never swallow modified shortcuts (Cmd/Alt/Ctrl); let the command system
+  // handle e.g. Cmd-Enter (insertRowBelow), Alt-Up/Down (moveRowUp/Down),
+  // Ctrl-Tab (shelf switcher), and Cmd-Z/Shift-Cmd-Z (undo/redo).
+  if (e.metaKey || e.altKey || e.ctrlKey) return false
   const table = gridTable(el)
   if (!table) return false
   const row = Number(el.dataset.row)
@@ -170,6 +217,9 @@ function handleCellKey(el: HTMLElement, e: KeyboardEvent, live: Live): boolean {
     if (next > flatMax) return false
     return focusCell(table, Math.floor(next / cols), next % cols)
   }
+  // Only Tab allows Shift (Shift+Tab); Shift+Enter/Arrows/Escape fall through
+  // so text selection and custom command bindings work natively.
+  if (e.shiftKey) return false
   if (e.key === 'Enter') {
     if (row < rows) return focusCell(table, row + 1, col)
     exitBelow(live)
@@ -260,6 +310,14 @@ function attachCellHandlers(el: HTMLElement, live: Live): void {
   el.addEventListener('compositionend', () => {
     composing = false
     commitCell(el, live)
+  })
+  el.addEventListener('beforeinput', (e) => {
+    // Cells are single-line: block native line-break/paragraph insertion at
+    // the input layer (e.g. unbound Shift+Enter) so keydown still reaches the
+    // command dispatcher for custom remaps while no unpersisted <br> enters DOM.
+    if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') {
+      e.preventDefault()
+    }
   })
   el.addEventListener('input', () => {
     if (!composing) commitCell(el, live)
@@ -385,8 +443,12 @@ class TableWidget extends WidgetType {
         if (focused) {
           el.textContent = want
           const sel = window.getSelection()
-          if (sel && el.firstChild) {
-            sel.collapse(el.firstChild, Math.min(offset, want.length))
+          if (sel) {
+            if (el.firstChild) {
+              sel.collapse(el.firstChild, Math.min(offset, want.length))
+            } else {
+              sel.collapse(el, 0)
+            }
           }
         } else {
           syncCellDisplay(el)

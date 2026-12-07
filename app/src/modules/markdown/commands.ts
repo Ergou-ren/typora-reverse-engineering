@@ -26,12 +26,14 @@ function cmCommand(
   title: string,
   fn: (target: { state: never; dispatch: never }) => boolean,
   titleKey?: import('../../i18n').Key,
+  widgetSafe?: boolean,
 ): Command {
   return {
     id,
     title,
     titleKey,
     scope: SCOPE,
+    ...(widgetSafe ? { widgetSafe: true } : {}),
     run(ctx) {
       if (!ctx.editor) return false
       return fn(ctx.editor as never)
@@ -54,8 +56,8 @@ export function markdownCommands(opts: { getMode: () => EditorMode; onToggleMode
         return true
       },
     },
-    cmCommand('editor.undo', 'Undo', undo as never, 'cmd.editor.undo'),
-    cmCommand('editor.redo', 'Redo', redo as never, 'cmd.editor.redo'),
+    cmCommand('editor.undo', 'Undo', undo as never, 'cmd.editor.undo', true),
+    cmCommand('editor.redo', 'Redo', redo as never, 'cmd.editor.redo', true),
     cmCommand('editor.indentMore', 'Indent More', indentMore as never),
     cmCommand('editor.indentLess', 'Indent Less', indentLess as never),
     {
