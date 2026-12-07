@@ -15,11 +15,23 @@ export { formatKey, toAccelerator, normalizeKey } from './keymap'
 export type { BindingTable, TableEntry } from './keymap'
 
 const moduleDefaultBindings: Binding[] = []
+let lastUserBindings: Binding[] = []
+let commandsInitialized = false
 
 /** Modules call this at load time with their commands and default bindings. */
 export function registerModule(commands: Command[], bindings: Binding[]): void {
   for (const c of commands) registerCommand(c)
-  moduleDefaultBindings.push(...bindings)
+  for (const b of bindings) {
+    const dup = moduleDefaultBindings.some(
+      (existing) =>
+        existing.command === b.command &&
+        existing.key === b.key &&
+        existing.scope === b.scope &&
+        existing.unbind === b.unbind,
+    )
+    if (!dup) moduleDefaultBindings.push(b)
+  }
+  if (commandsInitialized) merge(platform.os, lastUserBindings)
 }
 
 let table: BindingTable = []
@@ -122,7 +134,9 @@ export function currentKeybindingsPath(): string | null {
  * the editor can be created with a working table in the same tick. User
  * keybindings load in the background via loadUserKeybindings(). */
 export function initCommandsSync(getCtx: () => CommandContext): () => void {
-  merge(platform.os, [])
+  commandsInitialized = true
+  lastUserBindings = []
+  merge(platform.os, lastUserBindings)
   return installDispatcher({
     getTable: () => table,
     getActiveScopes: activeScopes,
@@ -171,6 +185,7 @@ export async function loadUserKeybindings(): Promise<void> {
     keybindingsPath = kb.path
     const { bindings, warnings } = buildUserBindings(kb.text)
     parseWarnings = warnings
+    lastUserBindings = bindings
     merge(platform.os, bindings)
   } catch (e) {
     console.warn('[keybindings] read failed', e)
@@ -183,6 +198,7 @@ export async function reloadKeybindings(): Promise<void> {
     keybindingsPath = kb.path
     const { bindings, warnings } = buildUserBindings(kb.text)
     parseWarnings = warnings
+    lastUserBindings = bindings
     merge(platform.os, bindings)
   } catch (e) {
     console.warn('[keybindings] reload failed', e)

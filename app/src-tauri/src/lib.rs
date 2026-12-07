@@ -342,7 +342,7 @@ async fn open_markdown_dialog(
     let mut builder = app
         .dialog()
         .file()
-        .add_filter("Markdown", &["md", "markdown", "mdown", "txt"]);
+        .add_filter("Documents", &["md", "markdown", "mdown", "txt", "pdf"]);
     if let Some(t) = &title {
         builder = builder.set_title(t);
     }

@@ -45,6 +45,8 @@
   --surface-translucent-strong: rgba(255, 253, 249, 0.92);
   --toast-bg: rgba(46, 41, 35, 0.92);
   --toast-text: #f2efe7;
+  --pdf-page-bg: #ffffff;
+  --pdf-page-shadow: 0 2px 8px rgba(40, 30, 15, 0.14);
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -86,4 +88,6 @@
   --surface-translucent-strong: rgba(44, 39, 32, 0.92);
   --toast-bg: rgba(20, 17, 13, 0.94);
   --toast-text: #e8e0d2;
+  --pdf-page-bg: #ffffff;
+  --pdf-page-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
 }

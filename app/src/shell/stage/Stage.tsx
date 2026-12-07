@@ -117,7 +117,7 @@ function CardFrame(props: {
       onMouseLeave={() => setHover(false)}
     >
       <div className="wb-card-titlebar">
-        <span className="wb-card-icon">▤</span>
+        <span className="wb-card-icon">{card.kind === 'pdf' ? '◫' : '▤'}</span>
         <span className="wb-card-title">{card.title()}</span>
         {dirty && <span className="wb-card-dirtydot" />}
         <span className="wb-card-titlespace" />

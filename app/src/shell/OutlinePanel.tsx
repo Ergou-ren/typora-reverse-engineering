@@ -10,6 +10,24 @@ import { currentHeadingIndex } from '../modules/markdown/outline'
 import { isMarkdownCard } from './markdownGuard'
 import type { StructureNode } from './types'
 
+interface FlatOutlineRow {
+  node: StructureNode
+  depth: number
+}
+
+function flattenStructure(
+  nodes: StructureNode[],
+  depth = 0,
+  out: FlatOutlineRow[] = [],
+): FlatOutlineRow[] {
+  for (const node of nodes) {
+    const effectiveDepth = node.level !== undefined ? Math.max(0, node.level - 1) : depth
+    out.push({ node, depth: effectiveDepth })
+    if (node.children?.length) flattenStructure(node.children, effectiveDepth + 1, out)
+  }
+  return out
+}
+
 export function OutlinePanel(props: { manager: CardManager }) {
   // Re-render when shell state flips (card replaced etc.).
   useSES(subscribeUi, getUi)
@@ -72,20 +90,29 @@ export function OutlinePanel(props: { manager: CardManager }) {
   }
   const headings: StructureNode[] = card.structure?.() ?? []
   if (headings.length === 0) {
-    return <div className="wb-outlineempty">{t('outline.notDocument')}</div>
+    return (
+      <div className="wb-outlineempty">
+        {card.kind === 'pdf' ? t('outline.noOutline') : t('outline.notDocument')}
+      </div>
+    )
   }
+  const rows = flattenStructure(headings)
   const active = isMarkdownCard(card) ? currentHeadingIndex(headings, currentLine) : -1
 
   return (
     <div className="wb-outline">
-      {headings.map((h, i) => (
+      {rows.map(({ node: h, depth }, i) => (
         <div
-          key={`${h.line}-${i}`}
+          key={`${h.page ?? h.line ?? ''}-${depth}-${i}`}
           className={`wb-outlinerow ${i === active ? 'current' : ''}`}
-          style={{ paddingLeft: 10 + ((h.level ?? 1) - 1) * 14 }}
-          onClick={() => card.locate?.({ line: h.line })}
+          style={{ paddingLeft: 10 + Math.min(depth, 6) * 14 }}
+          onClick={() => {
+            if (h.page !== undefined) card.locate?.({ page: h.page })
+            else if (h.line !== undefined) card.locate?.({ line: h.line })
+          }}
         >
-          {h.title}
+          <span className="wb-outlinerow-title">{h.title}</span>
+          {h.page !== undefined && <span className="wb-outlinerow-page">{h.page}</span>}
         </div>
       ))}
     </div>

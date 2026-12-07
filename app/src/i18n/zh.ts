@@ -65,6 +65,9 @@ const zh = {
   'cmd.table.alignRight': '右对齐',
   'cmd.table.alignNone': '清除对齐',
   'cmd.table.format': '格式化表格',
+  'cmd.pdf.zoomIn': 'PDF：放大',
+  'cmd.pdf.zoomOut': 'PDF：缩小',
+  'cmd.pdf.zoomFit': 'PDF：适合宽度 / 页面',
 
   // ---- card chrome / stage ----
   'card.untitled': '未命名',
@@ -92,6 +95,7 @@ const zh = {
   'sidebar.noFolder': '未打开文件夹',
   'outline.notDocument': '当前卡片不是文档，没有大纲',
   'outline.sourceMode': '源码模式下不显示大纲',
+  'outline.noOutline': '此文档没有目录',
 
   // ---- palette ----
   'palette.ariaLabel': '命令面板',
@@ -110,6 +114,7 @@ const zh = {
   // ---- shelf ----
   'shelf.empty': '调度区里没有卡片',
   'shelf.document': '文档',
+  'shelf.reader': '阅读器',
   'shelf.switchHint': '松开 ⌃ 互换 · 继续按 Tab 切换 · Esc 取消',
   'shelf.swapHint': '点击与「{title}」互换位置',
 
@@ -222,6 +227,22 @@ const zh = {
   'prefs.kb.commentsNotice': '保存时 keybindings.json 里的注释会被移除。',
   'prefs.kb.global': '全局',
   'prefs.kb.module': 'Markdown',
+  'prefs.kb.pdf': 'PDF',
+
+  // ---- PDF reader ----
+  'pdf.loading': '正在加载 PDF…',
+  'pdf.pageIndicator': '第 {page} 页 / 共 {total} 页',
+  'pdf.pageInputTip': '点击输入页码跳转',
+  'pdf.zoomIn': '放大',
+  'pdf.zoomOut': '缩小',
+  'pdf.fitWidth': '适合宽度',
+  'pdf.fitPage': '适合页面',
+  'pdf.errorTitle': '无法打开 PDF',
+  'pdf.errorEncrypted': '此 PDF 已加密，暂不支持打开受密码保护的文件。',
+  'pdf.errorCorrupt': '此 PDF 文件已损坏或格式无效。',
+  'pdf.errorMissing': '无法读取此 PDF 文件，可能已被移动或缺少访问权限。',
+  'pdf.errorGeneric': '打开 PDF 失败：{error}',
+  'pdf.errorUnsupported': '当前运行环境不支持本地 PDF 文件读取。',
 }
 
 export default zh

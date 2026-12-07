@@ -65,6 +65,9 @@ const en: typeof zh = {
   'cmd.table.alignRight': 'Align Right',
   'cmd.table.alignNone': 'Clear Alignment',
   'cmd.table.format': 'Format Table',
+  'cmd.pdf.zoomIn': 'PDF: Zoom In',
+  'cmd.pdf.zoomOut': 'PDF: Zoom Out',
+  'cmd.pdf.zoomFit': 'PDF: Fit Width / Page',
 
   // ---- card chrome / stage ----
   'card.untitled': 'Untitled',
@@ -92,6 +95,7 @@ const en: typeof zh = {
   'sidebar.noFolder': 'No folder',
   'outline.notDocument': 'The current card is not a document — no outline',
   'outline.sourceMode': 'Outline is hidden in source mode',
+  'outline.noOutline': 'This document has no outline',
 
   // ---- palette ----
   'palette.ariaLabel': 'Command palette',
@@ -110,6 +114,7 @@ const en: typeof zh = {
   // ---- shelf ----
   'shelf.empty': 'No cards in the shelf',
   'shelf.document': 'Document',
+  'shelf.reader': 'Reader',
   'shelf.switchHint': 'Release ⌃ to swap · keep pressing Tab to cycle · Esc to cancel',
   'shelf.swapHint': 'Click to swap with “{title}”',
 
@@ -225,6 +230,22 @@ const en: typeof zh = {
   'prefs.kb.commentsNotice': 'Comments in keybindings.json will be removed when saving.',
   'prefs.kb.global': 'Global',
   'prefs.kb.module': 'Markdown',
+  'prefs.kb.pdf': 'PDF',
+
+  // ---- PDF reader ----
+  'pdf.loading': 'Loading PDF…',
+  'pdf.pageIndicator': 'Page {page} / {total}',
+  'pdf.pageInputTip': 'Click to jump to a page',
+  'pdf.zoomIn': 'Zoom in',
+  'pdf.zoomOut': 'Zoom out',
+  'pdf.fitWidth': 'Fit width',
+  'pdf.fitPage': 'Fit page',
+  'pdf.errorTitle': 'Unable to open PDF',
+  'pdf.errorEncrypted': 'This PDF is password-protected and cannot be opened.',
+  'pdf.errorCorrupt': 'This PDF file appears corrupted or invalid.',
+  'pdf.errorMissing': 'Could not read this PDF file. It may have been moved or lacks permission.',
+  'pdf.errorGeneric': 'Failed to open PDF: {error}',
+  'pdf.errorUnsupported': 'Local PDF loading is not available in this environment.',
 }
 
 export default en

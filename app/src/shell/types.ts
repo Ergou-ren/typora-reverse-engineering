@@ -38,10 +38,12 @@ export interface StructureNode {
   children?: StructureNode[]
   /** Heading level 1–3 (markdown cards); absent for other kinds. */
   level?: 1 | 2 | 3
-  /** 1-based source line of the heading — what `locate` consumes. */
+  /** 1-based source line of the heading — what `locate` consumes (markdown). */
   line?: number
+  /** 1-based page number — what `locate` consumes (PDF/reader cards). */
+  page?: number
 }
-export type CardLocation = { line?: number; fraction?: number }
+export type CardLocation = { line?: number; page?: number; fraction?: number }
 export type SuspendedState = unknown
 
 export interface CardInstance {
@@ -73,6 +75,8 @@ export interface CardInstance {
   suspend?(): SuspendedState
   resume?(state: SuspendedState): void
   snapshot?(): Promise<ImageBitmap | null>
+  /** Flush any pending debounced persistence (e.g. reading state) before exit. */
+  flush?(): Promise<void> | void
 
   dispose(): void
   /** Subscribe to shell-visible state changes; returns an unsubscribe. */

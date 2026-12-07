@@ -1,0 +1,391 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { PdfCard } from './card'
+import type { PdfDocumentLike, PdfOutlineItemLike, PdfPageLike } from './pdfjs'
+import type { CardContext } from '../../shell/types'
+import { browserPlatform } from '../../platform/browser'
+import type { Platform } from '../../platform/types'
+import { CardManager } from '../../shell/cardManager'
+import { registerModule, resetModulesForTests } from '../../shell/modules'
+
+interface FakeDocStats {
+  destroyed: boolean
+  destroyCalls: number
+  cleanedPages: number[]
+  cancelledTasks: number
+  renderedPages: number[]
+  requestedPages: number[]
+}
+
+function createFakeDocument(opts: {
+  numPages: number
+  outline?: PdfOutlineItemLike[]
+  destMap?: Record<string, number>
+  pageWidth?: number
+  pageHeight?: number
+}): { doc: PdfDocumentLike; stats: FakeDocStats } {
+  const stats: FakeDocStats = {
+    destroyed: false,
+    destroyCalls: 0,
+    cleanedPages: [],
+    cancelledTasks: 0,
+    renderedPages: [],
+    requestedPages: [],
+  }
+  const w = opts.pageWidth ?? 600
+  const h = opts.pageHeight ?? 800
+
+  const doc: PdfDocumentLike = {
+    numPages: opts.numPages,
+    async getPage(pageNumber: number): Promise<PdfPageLike> {
+      stats.requestedPages.push(pageNumber)
+      return {
+        getViewport(scale: number) {
+          return { width: w * scale, height: h * scale }
+        },
+        renderToCanvas(canvas, scale, dpr) {
+          stats.renderedPages.push(pageNumber)
+          canvas.width = Math.floor(w * scale * dpr)
+          canvas.height = Math.floor(h * scale * dpr)
+          return {
+            promise: Promise.resolve(),
+            cancel() {
+              stats.cancelledTasks++
+            },
+          }
+        },
+        renderTextLayer(container) {
+          const span = document.createElement('span')
+          span.textContent = `Page ${pageNumber} text`
+          container.replaceChildren(span)
+          return {
+            promise: Promise.resolve(),
+            cancel() {
+              stats.cancelledTasks++
+            },
+          }
+        },
+        cleanup() {
+          stats.cleanedPages.push(pageNumber)
+        },
+      }
+    },
+    async getOutline() {
+      return opts.outline ?? null
+    },
+    async resolveDestPage(dest) {
+      if (typeof dest === 'string' && opts.destMap && dest in opts.destMap) {
+        return opts.destMap[dest]
+      }
+      if (Array.isArray(dest) && typeof dest[0] === 'number') return dest[0] + 1
+      return null
+    },
+    async destroy() {
+      stats.destroyed = true
+      stats.destroyCalls++
+    },
+  }
+  return { doc, stats }
+}
+
+function createFakePlatform(overrides: Partial<Platform> = {}): {
+  platform: Platform
+  savedStates: Map<string, unknown>
+} {
+  const savedStates = new Map<string, unknown>()
+  const platform: Platform = {
+    ...browserPlatform,
+    kind: 'tauri',
+    pdfFileUrl: (p) => `wbfile://localhost/${encodeURIComponent(p)}`,
+    canonicalizePath: async (p) => p,
+    metadataResolveDocument: async (path) => ({
+      id: `doc:${path}`,
+      possiblyOutdated: false,
+    }),
+    onMetadataDocumentUpdated: () => () => {},
+    metadataReadingStateGet: async (id) => savedStates.get(id) ?? null,
+    metadataReadingStateSet: async (id, json) => {
+      savedStates.set(id, json)
+    },
+    ...overrides,
+  }
+  return { platform, savedStates }
+}
+
+async function flushMicrotasks(ticks = 6): Promise<void> {
+  for (let i = 0; i < ticks; i++) {
+    await Promise.resolve()
+  }
+}
+
+describe('PdfCard lifecycle and virtualization', () => {
+  let host: HTMLDivElement
+
+  beforeEach(() => {
+    host = document.createElement('div')
+    document.body.appendChild(host)
+  })
+
+  afterEach(() => {
+    host.remove()
+    vi.useRealTimers()
+  })
+
+  it('loads via wbfile:, virtualizes a 320-page PDF to visible ± 1, and exposes outline', async () => {
+    const { platform } = createFakePlatform()
+    const { doc, stats } = createFakeDocument({
+      numPages: 320,
+      outline: [
+        {
+          title: 'Chapter 1 \u2F42',
+          dest: 'ch1',
+          items: [{ title: 'Section 1.1', dest: 'sec11' }],
+        },
+        { title: 'Chapter 2', dest: [149] },
+      ],
+      destMap: { ch1: 1, sec11: 12 },
+    })
+    let loadedUrl = ''
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(
+      ctx,
+      { path: '/docs/book.pdf' },
+      {
+        loadPdf: async (url) => {
+          loadedUrl = url
+          return doc
+        },
+        getDevicePixelRatio: () => 2,
+      },
+    )
+    card.mount(host)
+    await flushMicrotasks(10)
+
+    expect(loadedUrl).toBe('wbfile://localhost/%2Fdocs%2Fbook.pdf')
+    expect(card.getNumPages()).toBe(320)
+    expect(card.getPageNumber()).toBe(1)
+    // Only page 1 + 1 buffer page rendered initially (never all 320!)
+    expect(card.getRenderedPages()).toEqual([1, 2])
+    expect(card.getRenderedPageCount()).toBeLessThanOrEqual(3)
+
+    // DPR=2 scaled backing store
+    const p1Canvas = host.querySelector<HTMLCanvasElement>('[data-page-number="1"] canvas')
+    expect(p1Canvas).toBeTruthy()
+    expect(p1Canvas!.width).toBeGreaterThan(600)
+
+    // Outline normalized (NFKC) and nested
+    expect(card.structure()).toEqual([
+      {
+        title: 'Chapter 1 文',
+        page: 1,
+        children: [{ title: 'Section 1.1', page: 12, children: undefined }],
+      },
+      { title: 'Chapter 2', page: 150, children: undefined },
+    ])
+
+    // Jump to page 150 -> pages 1 and 2 evicted, only 149-151 rendered
+    card.locate({ page: 150 })
+    await flushMicrotasks(10)
+    expect(card.getPageNumber()).toBe(150)
+    expect(card.getRenderedPages()).toEqual([149, 150, 151])
+    expect(stats.cleanedPages).toContain(1)
+    expect(stats.cleanedPages).toContain(2)
+
+    card.dispose()
+    expect(stats.destroyed).toBe(true)
+    expect(card.getRenderedPageCount()).toBe(0)
+  })
+
+  it('suspends releasing pdf.js document and resumes preserving page, zoom, and scroll', async () => {
+    const { platform, savedStates } = createFakePlatform()
+    const createdStats: FakeDocStats[] = []
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(
+      ctx,
+      { path: '/docs/paper.pdf' },
+      {
+        loadPdf: async () => {
+          const fake = createFakeDocument({ numPages: 50 })
+          createdStats.push(fake.stats)
+          return fake.doc
+        },
+        createBitmap: async (canvas) =>
+          ({
+            width: canvas.width,
+            height: canvas.height,
+            close: () => {},
+          }) as unknown as ImageBitmap,
+      },
+    )
+    card.mount(host)
+    await flushMicrotasks(10)
+
+    card.setZoom({ kind: 'scale', scale: 1.5 })
+    card.locate({ page: 20 })
+    await flushMicrotasks(10)
+
+    // Snapshot captures visible canvas before suspend
+    const snap = await card.snapshot()
+    expect(snap).not.toBeNull()
+    expect(snap!.width).toBeGreaterThan(0)
+
+    // Suspend releases document and canvases, returns saved state
+    const suspendedState = card.suspend()
+    expect(createdStats[0].destroyed).toBe(true)
+    expect(card.isDocumentLoaded()).toBe(false)
+    expect(card.getRenderedPageCount()).toBe(0)
+    expect(await card.snapshot()).toBeNull()
+    // Reading state flushed to metadata on suspend
+    expect(savedStates.get('doc:/docs/paper.pdf')).toMatchObject({
+      v: 1,
+      page: 20,
+      zoom: { kind: 'scale', scale: 1.5 },
+    })
+
+    // Resume reloads a fresh pdf.js document at the preserved page & zoom
+    card.resume(suspendedState)
+    await flushMicrotasks(10)
+    expect(createdStats).toHaveLength(2)
+    expect(createdStats[1].destroyed).toBe(false)
+    expect(card.isDocumentLoaded()).toBe(true)
+    expect(card.getPageNumber()).toBe(20)
+    expect(card.getZoomMode()).toEqual({ kind: 'scale', scale: 1.5 })
+    expect(card.getRenderedPages()).toContain(20)
+
+    // Dispose releases the resumed document as well
+    card.dispose()
+    expect(createdStats[1].destroyed).toBe(true)
+    expect(card.isDocumentLoaded()).toBe(false)
+  })
+
+  it('restores reading state on open and debounces persistence for 1s', async () => {
+    vi.useFakeTimers()
+    const { platform, savedStates } = createFakePlatform()
+    savedStates.set('doc:/docs/restored.pdf', {
+      v: 1,
+      page: 7,
+      zoom: { kind: 'scale', scale: 1.25 },
+      scrollTop: 0,
+    })
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(
+      ctx,
+      { path: '/docs/restored.pdf' },
+      {
+        loadPdf: async () => createFakeDocument({ numPages: 30 }).doc,
+        persistDebounceMs: 1000,
+      },
+    )
+    card.mount(host)
+    await flushMicrotasks(10)
+
+    expect(card.getPageNumber()).toBe(7)
+    expect(card.getZoomMode()).toEqual({ kind: 'scale', scale: 1.25 })
+
+    // Navigate to page 10 -> not saved immediately, saved after 1s debounce
+    card.locate({ page: 10 })
+    expect((savedStates.get('doc:/docs/restored.pdf') as { page: number }).page).toBe(7)
+    vi.advanceTimersByTime(999)
+    expect((savedStates.get('doc:/docs/restored.pdf') as { page: number }).page).toBe(7)
+    vi.advanceTimersByTime(1)
+    await flushMicrotasks(4)
+    expect((savedStates.get('doc:/docs/restored.pdf') as { page: number }).page).toBe(10)
+
+    card.dispose()
+  })
+
+  it('shows clear in-card errors for encrypted or corrupt PDFs without throwing', async () => {
+    const { platform } = createFakePlatform()
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+
+    const encrypted = new PdfCard(
+      ctx,
+      { path: '/docs/locked.pdf' },
+      {
+        loadPdf: async () => {
+          const e = new Error('No password given')
+          e.name = 'PasswordException'
+          throw e
+        },
+      },
+    )
+    encrypted.mount(host)
+    await flushMicrotasks(8)
+    expect(encrypted.getErrorMessage()).toBeTruthy()
+    expect(host.querySelector('.wb-pdf-state-msg')?.textContent).toBe(encrypted.getErrorMessage())
+    encrypted.dispose()
+
+    const corrupt = new PdfCard(
+      ctx,
+      { path: '/docs/broken.pdf' },
+      {
+        loadPdf: async () => {
+          const e = new Error('Invalid PDF structure')
+          e.name = 'InvalidPDFException'
+          throw e
+        },
+      },
+    )
+    corrupt.mount(host)
+    await flushMicrotasks(8)
+    expect(corrupt.getErrorMessage()).toBeTruthy()
+    corrupt.dispose()
+  })
+
+  it('CardManager hibernates stashed PDF card and resumes it on swapIn', async () => {
+    resetModulesForTests()
+    const { platform } = createFakePlatform()
+    const statsList: FakeDocStats[] = []
+
+    registerModule({
+      id: 'pdf',
+      fileExtensions: ['pdf'],
+      definition: {
+        id: 'pdf',
+        cardKinds: [
+          {
+            kind: 'pdf',
+            category: 'reader',
+            fileExtensions: ['pdf'],
+            create: async (ctx, input) =>
+              new PdfCard(ctx, input, {
+                loadPdf: async () => {
+                  const f = createFakeDocument({ numPages: 40 })
+                  statsList.push(f.stats)
+                  return f.doc
+                },
+              }),
+          },
+        ],
+      },
+    })
+
+    const mgr = new CardManager({
+      platform,
+      showError: () => {},
+      showStatus: () => {},
+    })
+    const card = (await mgr.open('/docs/a.pdf')) as PdfCard
+    await flushMicrotasks(10)
+    card.setZoom({ kind: 'scale', scale: 2.0 })
+    card.locate({ page: 15 })
+    await flushMicrotasks(6)
+
+    await mgr.collapse(card)
+    expect(mgr.isStashed(card)).toBe(true)
+    expect(mgr.suspendCard(card)).toBe(true)
+    expect(mgr.isSuspended(card)).toBe(true)
+    expect(statsList[0].destroyed).toBe(true)
+
+    await mgr.swapIn(mgr.cardId(card))
+    await flushMicrotasks(10)
+    expect(mgr.isSuspended(card)).toBe(false)
+    expect(statsList).toHaveLength(2)
+    expect(card.getPageNumber()).toBe(15)
+    expect(card.getZoomMode()).toEqual({ kind: 'scale', scale: 2.0 })
+
+    await mgr.close(card)
+    expect(statsList[1].destroyed).toBe(true)
+    resetModulesForTests()
+  })
+})

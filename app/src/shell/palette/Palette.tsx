@@ -157,7 +157,12 @@ export function Palette(props: PaletteProps) {
                     runItem(item, e.metaKey || e.ctrlKey)
                   }}
                 >
-                  <span className="wb-paltitle">{item.title}</span>
+                  <span className="wb-paltitle">
+                    {item.group === 'files' && /\.pdf$/i.test(item.title) && (
+                      <span className="wb-palbadge">PDF</span>
+                    )}
+                    {item.title}
+                  </span>
                   {item.detail && <span className="wb-paldetail">{item.detail}</span>}
                 </div>
               </div>

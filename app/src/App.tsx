@@ -50,6 +50,14 @@ registerShellModule({
   definition: markdownModuleDefinition(),
 })
 
+// The PDF reader module is lazily loaded the first time a PDF is opened
+// (ADR 0004 §2.1, ADR 0009): startup bundle and time stay unaffected.
+registerShellModule({
+  id: 'pdf',
+  fileExtensions: ['pdf'],
+  load: () => import('./modules/pdf/module').then((m) => m.pdfModuleDefinition()),
+})
+
 // Markdown module commands/bindings: the toggle reads the focused card at
 // invocation time, so registration can happen once at module load.
 let managerRef: CardManager | null = null
@@ -308,6 +316,7 @@ export default function App() {
       unsubscribeBlur = platform.onWindowBlur(() => {
         for (const c of manager.cards) {
           if (isMarkdownCard(c)) c.flushRecoveryNow()
+          else void c.flush?.()
         }
       })
 

@@ -99,4 +99,32 @@ describe('dispatcher widget safety', () => {
     expect(ran).toEqual([])
     uninstall()
   })
+
+  it('card-scoped bindings run via dispatcher when focus is outside any CM editor', () => {
+    registerCommand({
+      id: 'test.pdfZoomIn',
+      title: 'zoom in',
+      scope: 'card:pdf',
+      run: () => (ran.push('pdfZoomIn'), true),
+    })
+    const pdfRoot = document.createElement('div')
+    pdfRoot.className = 'wb-pdf-root'
+    const pageInput = document.createElement('input')
+    pdfRoot.appendChild(pageInput)
+    document.body.appendChild(pdfRoot)
+
+    const uninstall = installDispatcher({
+      getTable: () => [
+        { key: 'Meta-=', command: 'test.pdfZoomIn', scope: 'card:pdf', source: 'module' },
+      ],
+      getActiveScopes: () => ['card:pdf', 'module:pdf', 'global'],
+      getContext: () => ({ editor: null, card: null }),
+    })
+
+    keydownOn(pdfRoot, '=', { metaKey: true })
+    expect(ran).toEqual(['pdfZoomIn'])
+
+    pdfRoot.remove()
+    uninstall()
+  })
 })
