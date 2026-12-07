@@ -17,7 +17,7 @@ import { sharedMarkdownExtensions } from './parserConfig'
 import { blockLayerExtension, mathRenderReadyEffect } from './blocks'
 import { blockArrowKeys } from './blocks/arrowKeys'
 import { onKatexReady } from './mathrender'
-import { syntaxHighlighting, HighlightStyle } from '@codemirror/language'
+import { syntaxHighlighting, HighlightStyle, syntaxTree } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { hybridModeView } from './hybridView'
@@ -126,6 +126,7 @@ export interface CreateEditorOptions {
   initialMode?: EditorMode
   initialTable: BindingTable
   onDocChanged: (update: ViewUpdate) => void
+  onSyntaxTreeChanged?: () => void
   imageImport?: ImageImportOptions
 }
 
@@ -151,7 +152,11 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
       hybridCompartment.of(modeExtension(mode)),
       EditorView.lineWrapping,
       EditorView.updateListener.of((u) => {
-        if (u.docChanged) opts.onDocChanged(u)
+        if (u.docChanged) {
+          opts.onDocChanged(u)
+        } else if (opts.onSyntaxTreeChanged && syntaxTree(u.startState) !== syntaxTree(u.state)) {
+          opts.onSyntaxTreeChanged()
+        }
       }),
     ],
   })

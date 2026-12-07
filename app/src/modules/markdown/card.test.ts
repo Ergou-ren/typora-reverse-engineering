@@ -335,4 +335,89 @@ describe('MarkdownCard', () => {
       vi.useRealTimers()
     }
   })
+
+  it('invalidates outline via structure event when background syntax parsing advances without docChanged', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { forceParsing, syntaxTree } = await import('@codemirror/language')
+    const extractSpy = vi.spyOn(outline, 'extractHeadings')
+    const platform = fakePlatform()
+    // Build a document larger than CM6's initial parse slice so the trailing heading
+    // is not yet in the syntax tree right after open.
+    const filler = 'Paragraph line with some words for background parsing.\n\n'.repeat(4500)
+    const docText = `# Top Heading\n\n${filler}## Tail Heading\n`
+    const card = makeCard(platform, { path: '/docs/large-outline.md', text: docText })
+    try {
+      const initialTreeLen = syntaxTree(card.view.state).length
+      expect(initialTreeLen).toBeLessThan(card.view.state.doc.length)
+
+      // Initial outline read sees only the partial tree (missing Tail Heading).
+      const before = card.structure()
+      expect(before.some((h) => h.title === 'Top Heading')).toBe(true)
+      expect(before.some((h) => h.title === 'Tail Heading')).toBe(false)
+      expect(extractSpy).toHaveBeenCalledTimes(1)
+
+      const evts = events(card)
+      const docBefore = card.view.state.doc
+
+      // Advance CM6's syntax tree without modifying the document.
+      const parsed = forceParsing(card.view, card.view.state.doc.length, 5000)
+      expect(parsed).toBe(true)
+      expect(card.view.state.doc).toBe(docBefore)
+      expect(syntaxTree(card.view.state).length).toBe(card.view.state.doc.length)
+
+      // Idle emits a cheap 'structure' invalidation without walking the tree in idle.
+      vi.advanceTimersByTime(350)
+      expect(evts.filter((e) => e.type === 'structure').length).toBeGreaterThanOrEqual(1)
+      expect(extractSpy).toHaveBeenCalledTimes(1)
+
+      // Re-reading structure() on demand now includes the newly parsed Tail Heading.
+      const after = card.structure()
+      expect(after.some((h) => h.title === 'Tail Heading')).toBe(true)
+      expect(extractSpy).toHaveBeenCalledTimes(2)
+    } finally {
+      extractSpy.mockRestore()
+      card.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not let repeated syntax-tree updates postpone an existing idle/words timer', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { forceParsing, syntaxTree } = await import('@codemirror/language')
+    const platform = fakePlatform()
+    const filler = 'Paragraph line with some words for incremental parsing.\n\n'.repeat(6000)
+    const docText = `# Top Heading\n\n${filler}## Tail Heading\n`
+    const card = makeCard(platform, { path: '/docs/no-starve.md', text: docText })
+    try {
+      // Flush initial load idle timer.
+      vi.advanceTimersByTime(350)
+      const startTreeLen = syntaxTree(card.view.state).length
+      expect(startTreeLen).toBeLessThan(card.view.state.doc.length)
+
+      const evts = events(card)
+      // Edit schedules the 300ms idle timer for words/structure.
+      card.view.dispatch({ changes: { from: 0, insert: 'extra ' } })
+      expect(evts.filter((e) => e.type === 'words')).toHaveLength(0)
+
+      // Advance time and trigger two separate non-docChanged syntax-tree advancements
+      // before the original 300ms idle deadline.
+      vi.advanceTimersByTime(150)
+      const step1Target = Math.min(card.view.state.doc.length, startTreeLen + 60_000)
+      expect(forceParsing(card.view, step1Target, 5000)).toBe(true)
+      expect(syntaxTree(card.view.state).length).toBeGreaterThan(startTreeLen)
+
+      vi.advanceTimersByTime(100)
+      expect(forceParsing(card.view, card.view.state.doc.length, 5000)).toBe(true)
+      expect(syntaxTree(card.view.state).length).toBe(card.view.state.doc.length)
+
+      // Only 60ms after the last syntax-tree update (310ms since the edit),
+      // the original idle timer must have fired without being postponed.
+      vi.advanceTimersByTime(60)
+      expect(evts.filter((e) => e.type === 'words')).toHaveLength(1)
+      expect(evts.filter((e) => e.type === 'structure')).toHaveLength(1)
+    } finally {
+      card.dispose()
+      vi.useRealTimers()
+    }
+  })
 })

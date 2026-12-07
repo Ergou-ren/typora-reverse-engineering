@@ -96,6 +96,7 @@ export class MarkdownCard implements CardInstance {
       initialMode: this.mode,
       initialTable: currentTable(),
       onDocChanged: (update) => this.onDocChanged(update),
+      onSyntaxTreeChanged: () => this.onSyntaxTreeChanged(),
       imageImport: {
         // Untitled documents must be saved first — the save anchors the
         // assets/ folder location. Cancel ⇒ null ⇒ nothing inserted.
@@ -415,6 +416,15 @@ export class MarkdownCard implements CardInstance {
     }
     this.scheduleIdleWork()
     this.scheduler.noteChange()
+  }
+
+  private onSyntaxTreeChanged(): void {
+    if (this.bulkLoading) return
+    this.headingsStale = true
+    this.structureNotifyPending = true
+    // Do not reset an existing idle timer — continuous background parse chunks
+    // must not postpone pending words/dirty notifications indefinitely.
+    if (!this.idleTimer) this.scheduleIdleWork()
   }
 
   // ---- recovery internals ----
