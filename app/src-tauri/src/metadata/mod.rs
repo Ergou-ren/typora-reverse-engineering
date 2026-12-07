@@ -530,34 +530,22 @@ fn handle_reconcile_hash(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| format!("begin reconcile_hash: {e}"))?;
 
-    let hash_match: Option<(String, String)> = tx
+    let hash_match: Option<String> = tx
         .query_row(
-            "SELECT id, path FROM documents WHERE content_hash = ?1 AND kind = ?2 ORDER BY last_opened_at DESC LIMIT 1",
+            "SELECT id FROM documents WHERE content_hash = ?1 AND kind = ?2 ORDER BY last_opened_at DESC LIMIT 1",
             (content_hash, kind),
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| row.get(0),
         )
         .optional()
         .map_err(|e| format!("query document by hash: {e}"))?;
 
-    let event = if let Some((matched_id, existing_path)) = hash_match {
-        // Update stored path only if it matches or the previous path no longer
-        // exists on disk (file was moved/renamed). When the original path still
-        // exists, treat this as a duplicate copy: reuse the record without
-        // flipping `path` back and forth between copies.
-        let update_path = existing_path == path || !Path::new(&existing_path).exists();
-        if update_path {
-            tx.execute(
-                "UPDATE documents SET path = ?1, size = ?2, mtime = ?3, last_opened_at = ?4 WHERE id = ?5",
-                (path, size, mtime_ms, now, &matched_id),
-            )
-            .map_err(|e| format!("update hash-matched document: {e}"))?;
-        } else {
-            tx.execute(
-                "UPDATE documents SET last_opened_at = ?1 WHERE id = ?2",
-                (now, &matched_id),
-            )
-            .map_err(|e| format!("touch hash-matched document: {e}"))?;
-        }
+    let event = if let Some(matched_id) = hash_match {
+        // Content hash matched an existing record: update its path/metadata.
+        tx.execute(
+            "UPDATE documents SET path = ?1, size = ?2, mtime = ?3, last_opened_at = ?4 WHERE id = ?5",
+            (path, size, mtime_ms, now, &matched_id),
+        )
+        .map_err(|e| format!("update hash-matched document: {e}"))?;
 
         if matched_id != provisional_id {
             // If `provisional_id` was an unhashed placeholder row created on
@@ -1607,86 +1595,5 @@ mod tests {
 
         drop(recovered);
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn duplicate_copies_reuse_record_without_flipping_path_while_move_updates_path() {
-        let dbdir = testdir("dup-db");
-        let ws = testdir("dup-ws");
-        let grants = Grants::new();
-        grants.grant(&ws);
-
-        let bytes = b"%PDF-1.7 identical duplicate content";
-        let copy_a = ws.join("copy-a.pdf");
-        let copy_b = ws.join("copy-b.pdf");
-        std::fs::write(&copy_a, bytes).unwrap();
-        std::fs::write(&copy_b, bytes).unwrap();
-
-        let st = MetadataState::open(dbdir.clone());
-        // 1. Open copy-a first -> establishes stored path as copy-a.
-        let (ra1, canon_a, fa1) =
-            resolve_document_checked(&st, &grants, copy_a.to_str().unwrap(), "pdf").unwrap();
-        let eva1 = st
-            .reconcile_open_file_sync(ra1.id.clone(), &canon_a, "pdf".into(), fa1.unwrap())
-            .unwrap();
-        assert_eq!(eva1.id, ra1.id);
-        let canon_a_str = canon_a.to_string_lossy().to_string();
-
-        // 2. Open copy-b while copy-a still exists -> reuses copy-a's record
-        //    without flipping stored path to copy-b.
-        let (rb1, canon_b, fb1) =
-            resolve_document_checked(&st, &grants, copy_b.to_str().unwrap(), "pdf").unwrap();
-        let evb1 = st
-            .reconcile_open_file_sync(rb1.id.clone(), &canon_b, "pdf".into(), fb1.unwrap())
-            .unwrap();
-        assert_eq!(evb1.id, ra1.id, "duplicate copy must reuse existing record");
-        assert!(!evb1.possibly_outdated);
-
-        // 3. Alternate opening copy-a and copy-b again -> stored path stays copy-a.
-        let (ra2, canon_a2, fa2) =
-            resolve_document_checked(&st, &grants, copy_a.to_str().unwrap(), "pdf").unwrap();
-        assert_eq!(ra2.id, ra1.id);
-        let _ = st
-            .reconcile_open_file_sync(ra2.id, &canon_a2, "pdf".into(), fa2.unwrap())
-            .unwrap();
-
-        let (rb2, canon_b2, fb2) =
-            resolve_document_checked(&st, &grants, copy_b.to_str().unwrap(), "pdf").unwrap();
-        let evb2 = st
-            .reconcile_open_file_sync(rb2.id, &canon_b2, "pdf".into(), fb2.unwrap())
-            .unwrap();
-        assert_eq!(evb2.id, ra1.id);
-
-        let stored_path = |doc_id: &str| -> String {
-            let conn = Connection::open(dbdir.join(DB_FILE_NAME)).unwrap();
-            conn.query_row("SELECT path FROM documents WHERE id = ?1", [doc_id], |r| {
-                r.get(0)
-            })
-            .unwrap()
-        };
-        assert_eq!(
-            stored_path(&ra1.id),
-            canon_a_str,
-            "stored path must remain copy-a while copy-a still exists"
-        );
-
-        // 4. Remove copy-a (simulating move/rename) and open copy-b -> stored
-        //    path now updates to copy-b.
-        std::fs::remove_file(&copy_a).unwrap();
-        let (rb3, canon_b3, fb3) =
-            resolve_document_checked(&st, &grants, copy_b.to_str().unwrap(), "pdf").unwrap();
-        let evb3 = st
-            .reconcile_open_file_sync(rb3.id, &canon_b3, "pdf".into(), fb3.unwrap())
-            .unwrap();
-        assert_eq!(evb3.id, ra1.id);
-        assert_eq!(
-            stored_path(&ra1.id),
-            canon_b3.to_string_lossy().to_string(),
-            "stored path must update once original path no longer exists"
-        );
-
-        drop(st);
-        let _ = std::fs::remove_dir_all(&dbdir);
-        let _ = std::fs::remove_dir_all(&ws);
     }
 }
