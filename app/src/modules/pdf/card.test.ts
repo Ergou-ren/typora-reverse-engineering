@@ -635,4 +635,74 @@ describe('PdfCard lifecycle and virtualization', () => {
     })
     navigatedCard.dispose()
   })
+
+  it('keeps an existing zero-byte/invalid PDF as an in-card error during session restore while dropping missing ones', async () => {
+    resetModulesForTests()
+    const { platform } = createFakePlatform()
+    const emptyErr = () => {
+      const e = new Error('PDF file is empty or length is invalid')
+      e.name = 'InvalidPDFException'
+      return e
+    }
+    const missingErr = () => {
+      const e = new Error('PDF unavailable (HTTP 404)')
+      e.name = 'MissingPDFException'
+      return e
+    }
+
+    registerModule({
+      id: 'pdf',
+      fileExtensions: ['pdf'],
+      definition: pdfModuleDefinition({
+        probePdf: async (url) => {
+          const decoded = decodeURIComponent(url.replace(/^wbfile:\/\/localhost\//, ''))
+          if (decoded === '/docs/empty.pdf') throw emptyErr()
+          if (decoded === '/docs/gone.pdf') throw missingErr()
+          return 1024
+        },
+        loadPdf: async (url) => {
+          const decoded = decodeURIComponent(url.replace(/^wbfile:\/\/localhost\//, ''))
+          if (decoded === '/docs/empty.pdf') throw emptyErr()
+          throw missingErr()
+        },
+      }),
+    })
+
+    const mgr = new CardManager({
+      platform,
+      showError: () => {},
+      showStatus: () => {},
+    })
+    const session: Session = {
+      version: 1,
+      workspaceRoot: '/docs',
+      sidebar: { open: true, panel: 'home', homeTab: 'files' },
+      stage: {
+        type: 'split',
+        id: 's1',
+        dir: 'row',
+        ratio: 0.5,
+        a: { type: 'leaf', cardId: 'c1' },
+        b: { type: 'leaf', cardId: 'c2' },
+      },
+      shelf: [],
+      focused: 'c1',
+      cards: {
+        c1: { kind: 'pdf', path: '/docs/empty.pdf' },
+        c2: { kind: 'pdf', path: '/docs/gone.pdf' },
+      },
+    }
+
+    await mgr.restoreSession(session)
+    await flushMicrotasks(20)
+
+    // Existing zero-byte/corrupt PDF survives restore and displays an in-card error;
+    // genuinely deleted PDF is dropped.
+    expect(mgr.cards.map((c) => c.path())).toEqual(['/docs/empty.pdf'])
+    const emptyCard = mgr.cards[0] as PdfCard
+    expect(emptyCard.getErrorMessage()).toBeTruthy()
+
+    for (const c of [...mgr.cards]) await mgr.close(c)
+    resetModulesForTests()
+  })
 })

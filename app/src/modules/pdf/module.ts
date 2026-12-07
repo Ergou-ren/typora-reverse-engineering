@@ -22,11 +22,16 @@ export function pdfModuleDefinition(deps: PdfModuleDeps = {}): ModuleDefinition 
         create: async (ctx, input) => {
           if (input.restore) {
             if (!input.path) throw new Error('missing PDF path on session restore')
-            // Fail fast if ungranted or deleted via wbfile: HEAD probe (does not
-            // depend on metadata DB availability).
+            // Drop only genuinely missing/inaccessible files (403/404 ->
+            // MissingPDFException); existing zero-byte/corrupt PDFs or broken
+            // range endpoints still create a card so it shows an in-card error.
             const url = ctx.platform.pdfFileUrl(input.path)
             if (!url) throw new Error('PDF protocol unavailable on session restore')
-            await probe(url)
+            try {
+              await probe(url)
+            } catch (err) {
+              if (err instanceof Error && err.name === 'MissingPDFException') throw err
+            }
           }
           return new PdfCard(ctx, input, deps)
         },
