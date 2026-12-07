@@ -161,4 +161,28 @@ describe('sanitizeForHtmlExport (A6 default HTML export)', () => {
     expect(raw.body).toContain('<script>document.title="HACKED"</script>')
     expect(raw.body).toContain('onerror=')
   })
+
+  it('preserves Markdown file: image URLs in default HTML export while stripping javascript: and non-img file: links', async () => {
+    const src =
+      '![x](file:///tmp/pic.png)\n\n[bad](javascript:alert(1))\n\n[local](file:///etc/passwd)\n'
+    const baseDeps: ExportDeps = {
+      highlight: () => null,
+      renderMath: (tex) => tex,
+      docPath: '/docs/a.md',
+      localImageUrl: () => null,
+      readLocalImage: async () => null,
+      renderMermaid: async () => ({ ok: false }),
+    }
+
+    const out = await runPipeline(src, 'html', {
+      ...baseDeps,
+      sanitizeBody: htmlExportSanitizer(false),
+    })
+    expect(out.body).toContain('<img src="file:///tmp/pic.png" alt="x">')
+    expect(out.body).not.toMatch(/javascript:/i)
+    expect(out.body).not.toContain('file:///etc/passwd')
+
+    // Privileged app DOM sanitizer continues to reject file: images.
+    expect(sanitizeForAppDom('<img src="file:///tmp/pic.png" alt="x">')).not.toContain('file:///')
+  })
 })

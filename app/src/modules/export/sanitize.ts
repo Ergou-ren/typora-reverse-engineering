@@ -39,6 +39,12 @@ function getPurify(): Sanitizer {
       const v = attr.value.trim().replace(/[\s-`\u0000-\u0020]+/g, '')
       if (/^javascript:/i.test(v)) node.removeAttribute(attr.name)
       else if (/^data:/i.test(v) && !/^data:image\//i.test(v)) node.removeAttribute(attr.name)
+      else if (
+        /^file:/i.test(v) &&
+        !(node.tagName === 'IMG' && attr.name.toLowerCase() === 'src')
+      ) {
+        node.removeAttribute(attr.name)
+      }
     }
   })
   purify = instance
@@ -111,6 +117,12 @@ export function sanitizeForHtmlExport(html: string): string {
       'link',
     ],
     FORBID_ATTR: ['srcdoc', 'formaction', 'xlink:href', 'action'],
+    // DOMPurify's default URI allowlist strips `file:`; allow `file://` here
+    // (narrowed to `<img src>` by `afterSanitizeAttributes` above) so local
+    // Markdown `![x](file:///...)` images survive non-embedded HTML export
+    // without re-enabling `javascript:` or other active schemes.
+    ALLOWED_URI_REGEXP:
+      /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp):|file:\/\/|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
     ADD_ATTR: ['disabled', 'checked', 'type', 'open', 'controls'],
   })
 }
