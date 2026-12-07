@@ -100,11 +100,16 @@ export function setFocusedCardScope(scope: Scope | null): void {
   focusedCardScope = scope
 }
 
-/** v0.3: markdown module scopes plus the focused card's `card:<kind>`. */
+/** Active scopes for command dispatch: the focused card's `card:<kind>`
+ * and its owning module `module:<kind>` (when a card is focused), plus
+ * `global`. */
 export function activeScopes(): Scope[] {
-  return focusedCardScope
-    ? [focusedCardScope, 'module:markdown', 'global']
-    : ['module:markdown', 'global']
+  if (!focusedCardScope) return ['global']
+  if (focusedCardScope.startsWith('card:')) {
+    const kind = focusedCardScope.slice('card:'.length)
+    return [focusedCardScope, `module:${kind}` as Scope, 'global']
+  }
+  return [focusedCardScope, 'global']
 }
 
 let keybindingsPath: string | null = null

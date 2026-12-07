@@ -2,6 +2,7 @@
 // root and refreshed on fs-changed, debounced. The palette reads this
 // synchronously; the search panel uses it only for the empty-workspace hint.
 import { platform } from '../platform'
+import { listSupportedExtensions } from './modules'
 import { setUi } from './uiStore'
 
 export interface WorkspaceFile {
@@ -9,8 +10,6 @@ export interface WorkspaceFile {
   relPath: string
   name: string
 }
-
-export const MARKDOWN_EXTENSIONS = ['md', 'markdown', 'mdown', 'mkd']
 
 let files: WorkspaceFile[] = []
 let cachedRoot: string | null = null
@@ -25,7 +24,7 @@ export async function loadWorkspaceFiles(root: string): Promise<void> {
   cachedRoot = root
   const p = (async () => {
     try {
-      const list = await platform.listWorkspaceFiles(root, MARKDOWN_EXTENSIONS)
+      const list = await platform.listWorkspaceFiles(root, listSupportedExtensions())
       // Only apply when the root hasn't changed underneath us.
       if (cachedRoot === root) {
         files = list

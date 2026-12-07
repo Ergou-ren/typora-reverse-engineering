@@ -30,11 +30,13 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
   }
 
   const rows = props.controller.tree.rows()
-  const focusedPath = props.manager.focused?.filePath
-    ? normalizePath(props.manager.focused.filePath)
-    : null
+  const rawFocusedPath = props.manager.focused?.path() ?? null
+  const focusedPath = rawFocusedPath ? normalizePath(rawFocusedPath) : null
   const openPaths = new Set(
-    props.manager.cards.filter((c) => c.filePath).map((c) => normalizePath(c.filePath!)),
+    props.manager.cards
+      .map((c) => c.path())
+      .filter((p): p is string => p !== null)
+      .map((p) => normalizePath(p)),
   )
 
   return (

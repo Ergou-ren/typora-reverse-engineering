@@ -4,7 +4,8 @@ import { t } from '../i18n'
 import { loadWorkspaceFiles, scheduleWorkspaceFilesRefresh } from './workspaceFiles'
 import type { Platform } from '../platform/types'
 import type { CardManager } from './cardManager'
-import type { MarkdownCard } from '../modules/markdown/card'
+import type { CardInstance } from './types'
+import { isMarkdownCard } from './markdownGuard'
 import { createTreeModel, type TreeModel } from './fileTree'
 import { decideExternalChange } from './externalChanges'
 import { getUi, setUi, showToast } from './uiStore'
@@ -77,12 +78,13 @@ export class WorkspaceController {
   private async syncWatches(): Promise<void> {
     const want = new Map<string, string>()
     for (const card of this.deps.manager.cards) {
-      if (!card.filePath) continue
+      const p = card.path()
+      if (!p) continue
       try {
-        const canon = normalizePath(await this.deps.platform.canonicalizePath(card.filePath))
+        const canon = normalizePath(await this.deps.platform.canonicalizePath(p))
         want.set(canon, this.deps.manager.cardId(card))
       } catch {
-        want.set(normalizePath(card.filePath), this.deps.manager.cardId(card))
+        want.set(normalizePath(p), this.deps.manager.cardId(card))
       }
     }
     for (const [path] of this.watched) {
@@ -107,9 +109,10 @@ export class WorkspaceController {
     }
   }
 
-  private cardForPath(canon: string): MarkdownCard | null {
+  private cardForPath(canon: string): CardInstance | null {
     for (const card of this.deps.manager.cards) {
-      if (card.filePath && normalizePath(card.filePath) === canon) return card
+      const p = card.path()
+      if (p && normalizePath(p) === canon) return card
     }
     return null
   }
@@ -123,14 +126,14 @@ export class WorkspaceController {
     const unique = Array.from(new Set(paths.map(normalizePath)))
     for (const canon of unique) {
       const card = this.cardForPath(canon)
-      if (!card || !card.filePath) continue
+      if (!card || !isMarkdownCard(card) || !card.path()) continue
       let disk: 'unchanged' | 'changed' | 'deleted'
       try {
         disk = await this.deps.platform.checkDiskChange(canon)
       } catch {
         continue
       }
-      const action = decideExternalChange(disk, card.dirty())
+      const action = decideExternalChange(disk, card.dirtyExact())
       if (action.kind === 'none') continue
       if (action.kind === 'reload') {
         await this.reloadInPlace(card)
@@ -140,14 +143,16 @@ export class WorkspaceController {
     }
   }
 
-  async reloadInPlace(card: MarkdownCard): Promise<void> {
+  async reloadInPlace(card: CardInstance): Promise<void> {
+    if (!isMarkdownCard(card)) return
     const id = this.deps.manager.cardId(card)
-    if (this.reloading.has(id) || !card.filePath) return
+    const path = card.path()
+    if (this.reloading.has(id) || !path) return
     this.reloading.add(id)
     try {
       const caretLine = card.view.state.doc.lineAt(card.view.state.selection.main.head).number
-      const text = await this.deps.platform.readTextFile(card.filePath)
-      card.load(text, card.filePath)
+      const text = await this.deps.platform.readTextFile(path)
+      card.load(text, path)
       const line = Math.min(caretLine, card.view.state.doc.lines)
       const pos = card.view.state.doc.line(line).from
       card.view.dispatch({ selection: { anchor: pos } })

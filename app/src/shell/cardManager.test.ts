@@ -3,7 +3,9 @@
 // iteration, orphan recovery — all with injected fakes.
 import { describe, it, expect, beforeEach } from 'vitest'
 import { CardManager, normalizePath } from './cardManager'
+import { isMarkdownCard } from './markdownGuard'
 import { registerModule, resetModulesForTests, cardKindForPath, loadModuleForPath } from './modules'
+import type { CardInstance } from './types'
 import { markdownModuleDefinition } from '../modules/markdown/module'
 import type { Platform } from '../platform/types'
 
@@ -133,9 +135,8 @@ describe('shell module registry', () => {
 })
 
 describe('cardManager multi-card flows', () => {
-  function dirty(card: {
-    view: { dispatch: (t: object) => void; state: { doc: { length: number } } }
-  }) {
+  function dirty(card: CardInstance) {
+    if (!isMarkdownCard(card)) throw new Error('expected markdown card')
     card.view.dispatch({
       changes: { from: card.view.state.doc.length, insert: 'x' },
     })
@@ -280,7 +281,7 @@ describe('cardManager multi-card flows', () => {
     const before = m.cards.length
     await m.recoverOrphans()
     expect(m.cards.length).toBe(before + 2)
-    const texts = m.cards.map((c) => c.view.state.doc.toString())
+    const texts = m.cards.filter(isMarkdownCard).map((c) => c.view.state.doc.toString())
     expect(texts).toContain('recovered-o1')
     expect(texts).toContain('recovered-o2')
   })
@@ -296,9 +297,8 @@ describe('cardManager multi-card flows', () => {
 })
 
 describe('shelf integration', () => {
-  function dirty(card: {
-    view: { dispatch: (t: object) => void; state: { doc: { length: number } } }
-  }) {
+  function dirty(card: CardInstance) {
+    if (!isMarkdownCard(card)) throw new Error('expected markdown card')
     card.view.dispatch({
       changes: { from: card.view.state.doc.length, insert: 'x' },
     })

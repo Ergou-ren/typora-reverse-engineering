@@ -18,9 +18,11 @@ export interface CardContext {
   showStatus(msg: string): void
 }
 
-/** Creation input. `path` null ⇒ untitled; `text` the initial content
- * (already read by the shell); `savedText` marks a recovery restore — the
- * saved version is what is on disk, not the snapshot. */
+/** Creation input. `path` null ⇒ untitled / not file-backed; `text` is
+ * optional pre-loaded content (untitled, recovery restore, or tests — when
+ * omitted for a file-backed card, the card kind's `create` reads the file
+ * itself); `savedText` marks a recovery restore — the saved version is what
+ * is on disk, not the snapshot. */
 export interface CardInput {
   path: string | null
   text?: string
@@ -43,14 +45,27 @@ export type CardLocation = { line?: number; fraction?: number }
 export type SuspendedState = unknown
 
 export interface CardInstance {
+  /** Card kind identifier, matching CardKindDefinition.kind (e.g. 'markdown'). */
+  readonly kind: string
+
   /** The card manages everything inside the container itself. */
   mount(container: HTMLElement): void
   unmount(): void
   focus(): void
 
+  /** Backing file path, or null when untitled / not file-backed. */
+  path(): string | null
   title(): string
+  /** Cheap dirty flag for UI repaints and aggregate shell checks (e.g.
+   * window edited dot). Implementations must not do whole-document work
+   * here — a brief debounce lag (such as Markdown's idle recompute after
+   * undo-back-to-saved) is allowed. */
   dirty(): boolean
   save?(): Promise<boolean>
+
+  /** Optional bottom bar content rendered inside `.wb-card-bottombar`.
+   * Cards that omit this render no bottom bar. Returns a cleanup callback. */
+  mountBottomBar?(el: HTMLElement): () => void
 
   // Optional — declared now, implemented by later steps/kinds:
   structure?(): StructureNode[]

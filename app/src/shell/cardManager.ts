@@ -7,10 +7,10 @@ import { t, intlLocale } from '../i18n'
 import { stats } from '../perf/stats'
 import type { Platform } from '../platform/types'
 import { nextPaint } from '../perf'
-import type { CardInstance, CardContext, CardEvent } from './types'
+import type { CardInstance, CardContext, CardEvent, CardInput } from './types'
 import { decideLeave, type LeaveAction } from '../lifecycle'
-import { MarkdownCard } from '../modules/markdown/card'
-import { cardKindForPath } from './modules'
+import { isMarkdownCard } from './markdownGuard'
+import { loadModuleForPath, loadModuleForKind, type CardKindDefinition } from './modules'
 import * as shelfModel from './shelf/shelfModel'
 import {
   insertSplit,
@@ -33,7 +33,7 @@ export interface CardManagerDeps {
   beforeFinishLeave?: () => void
   /** Measure a card's on-stage size for the split-direction rule; tests
    * inject a fake. Default reads the card DOM. */
-  measureCard?: (card: MarkdownCard) => { width: number; height: number } | null
+  measureCard?: (card: CardInstance) => { width: number; height: number } | null
 }
 
 /** Rust-free path normalization fallback; canonicalization happens through
@@ -96,23 +96,23 @@ let cardCounter = 0
 export class CardManager {
   /** Late-bound workspace controller (notice actions). */
   controller: { noticeReload: () => Promise<void>; noticeKeepMine: () => void } | null = null
-  readonly cards: MarkdownCard[] = []
+  readonly cards: CardInstance[] = []
   /** Shelf order, front first — card ids of stashed cards (§5). Stashed
    * cards stay in `cards` (sessions/dirty/recovery keep running) but are
    * not in the stage tree. */
   shelf: string[] = []
   /** Snapshot object URLs per card id (taken at collapse time). */
   readonly snapshots = new Map<string, { url: string; width: number; height: number }>()
-  /** Persistent per-card host elements: the editor's DOM lives here
+  /** Persistent per-card host elements: the card's DOM lives here
    * uninterrupted across stage/shelf moves. */
-  private hosts = new Map<MarkdownCard, HTMLElement>()
+  private hosts = new Map<CardInstance, HTMLElement>()
   /** Hidden container stashed cards live in (created lazily). */
   private stashHost: HTMLElement | null = null
   /** The stage split tree — null means the empty stage. */
   tree: StageNode | null = null
-  focused: MarkdownCard | null = null
+  focused: CardInstance | null = null
   private deps: CardManagerDeps
-  private ids = new Map<MarkdownCard, string>()
+  private ids = new Map<CardInstance, string>()
   private listeners = new Set<() => void>()
   private cardEventListeners = new Set<() => void>()
   private cardUnsubscribes = new Map<CardInstance, () => void>()
@@ -156,18 +156,18 @@ export class CardManager {
     stats.notifyMs += performance.now() - __t0
   }
 
-  cardId(card: MarkdownCard): string {
+  cardId(card: CardInstance): string {
     return this.ids.get(card) ?? 'unknown'
   }
 
-  byId(id: string): MarkdownCard | null {
+  byId(id: string): CardInstance | null {
     for (const [card, cid] of this.ids) if (cid === id) return card
     return null
   }
 
   /** True when any card is dirty — drives the native window edited dot. */
   anyDirty(): boolean {
-    return this.cards.some((c) => c.dirtyCached)
+    return this.cards.some((c) => c.dirty())
   }
 
   private ctx(): CardContext {
@@ -178,7 +178,7 @@ export class CardManager {
     }
   }
 
-  private watch(card: MarkdownCard): void {
+  private watch(card: CardInstance): void {
     const unsub = card.onChange((_e: CardEvent) => {
       // Card-content events go to the narrow channel only — the stage
       // layout must not re-render for a dirty flip or word count.
@@ -187,40 +187,30 @@ export class CardManager {
     this.cardUnsubscribes.set(card, unsub)
   }
 
-  private createCard(input: {
-    path: string | null
-    text?: string
-    savedText?: string
-    initialMode?: 'hybrid' | 'source'
-  }): MarkdownCard {
-    const card = new MarkdownCard(this.ctx(), {
-      path: input.path,
-      text: input.text,
-      savedText: input.savedText,
+  private async createCardFromKind(
+    kindDef: CardKindDefinition,
+    input: CardInput,
+  ): Promise<CardInstance> {
+    const card = await kindDef.create(this.ctx(), {
+      ...input,
       initialMode: input.initialMode ?? this.initialMode ?? this.deps.initialMode,
     })
     this.cards.push(card)
     this.ids.set(card, `card-${++cardCounter}`)
     this.watch(card)
-    // Persistent host: scroll/column wrappers the editor lives in. The
-    // stage leaf or the hidden stash container adopts this host; it is
-    // never rebuilt, so CM state/scroll survive stage<->shelf moves.
+    // Persistent host: the stage leaf or the hidden stash container adopts
+    // this host; it is never rebuilt, so card DOM/state survive stage<->shelf
+    // moves. Each card owns everything inside its host.
     const host = document.createElement('div')
     host.className = 'wb-cardhost'
-    const scroll = document.createElement('div')
-    scroll.className = 'wb-editor-scroll'
-    const column = document.createElement('div')
-    column.className = 'wb-editor-column'
-    scroll.appendChild(column)
-    host.appendChild(scroll)
-    card.mount(column)
+    card.mount(host)
     this.hosts.set(card, host)
     return card
   }
 
   /** The card's persistent host element (stage leaves and the stash
    * container adopt it). */
-  hostFor(card: MarkdownCard): HTMLElement | undefined {
+  hostFor(card: CardInstance): HTMLElement | undefined {
     return this.hosts.get(card)
   }
 
@@ -237,14 +227,14 @@ export class CardManager {
   }
 
   /** Moves a stashed card's host into the hidden container. */
-  parkHost(card: MarkdownCard, stageRoot: HTMLElement | null): void {
+  parkHost(card: CardInstance, stageRoot: HTMLElement | null): void {
     const host = this.hosts.get(card)
     if (!host) return
     const stash = stageRoot ? this.ensureStashHost(stageRoot) : this.stashHost
     if (stash && host.parentElement !== stash) stash.appendChild(host)
   }
 
-  isStashed(card: MarkdownCard): boolean {
+  isStashed(card: CardInstance): boolean {
     return this.shelf.includes(this.cardId(card))
   }
 
@@ -252,9 +242,9 @@ export class CardManager {
   private splitDirection(): SplitDir {
     const card = this.focused
     if (!card) return 'row'
-    // Measure the card frame, not the editor column inside it (the column
-    // is capped at 720px and would almost always choose top/bottom).
-    const frame = card.view.dom.closest<HTMLElement>('.wb-card')
+    // Measure the card frame, not the content column inside it (the column
+    // may be capped in width and would almost always choose top/bottom).
+    const frame = this.hosts.get(card)?.closest<HTMLElement>('.wb-card') ?? null
     const size = this.deps.measureCard
       ? this.deps.measureCard(card)
       : frame
@@ -265,7 +255,7 @@ export class CardManager {
   }
 
   /** Focuses a card (click, dedupe-open, neighbor handover). */
-  focusCard(card: MarkdownCard): void {
+  focusCard(card: CardInstance): void {
     if (this.focused === card) return
     this.focused = card
     card.focus()
@@ -274,7 +264,7 @@ export class CardManager {
 
   /** Places a new card on stage: split with the focused card, or the whole
    * empty stage. */
-  private placeNewCard(card: MarkdownCard): void {
+  private placeNewCard(card: CardInstance): void {
     const id = this.cardId(card)
     if (!this.tree || !this.focused) {
       this.tree = insertSplit(null, '', id, 'row')
@@ -290,13 +280,12 @@ export class CardManager {
    * Opens a file. Dedupe: a file that already has a card just focuses it.
    * mode 'split' (default): new card splits with the focused card.
    * mode 'replace': the new card takes the focused card's stage position;
-   * the replaced card is closed after its own dirty prompt.
-   * TODO(step 3b): replaced cards should go to the shelf instead of closing.
+   * the replaced card moves to the shelf keeping its state.
    */
   async open(
     path: string,
     opts: { mode?: 'split' | 'replace' } = {},
-  ): Promise<MarkdownCard | null> {
+  ): Promise<CardInstance | null> {
     const mode = opts.mode ?? 'split'
     let canonical = normalizePath(path)
     try {
@@ -304,13 +293,14 @@ export class CardManager {
     } catch {
       // best effort
     }
-    const kind = cardKindForPath(canonical)
+    const kind = await loadModuleForPath(canonical)
     if (!kind) {
       this.deps.showError(t('error.noCardKind', { file: baseName(canonical) }))
       return null
     }
     for (const c of this.cards) {
-      if (c.filePath && normalizePath(c.filePath) === canonical) {
+      const existingPath = c.path()
+      if (existingPath && normalizePath(existingPath) === canonical) {
         if (this.isStashed(c)) {
           // §4.1: opening a file whose card is in the shelf swaps it in.
           await this.swapIn(this.cardId(c))
@@ -321,14 +311,13 @@ export class CardManager {
       }
     }
     const t0 = performance.now()
-    let text: string
+    let card: CardInstance
     try {
-      text = await this.deps.platform.readTextFile(canonical)
+      card = await this.createCardFromKind(kind, { path: canonical })
     } catch (e) {
       this.deps.showError(t('error.open', { error: e instanceof Error ? e.message : String(e) }))
       return null
     }
-    const card = this.createCard({ path: canonical, text })
     if (mode === 'replace' && this.focused && this.tree) {
       const old = this.focused
       const oldId = this.cardId(old)
@@ -343,27 +332,29 @@ export class CardManager {
     }
     if (this.deps.onOpened) {
       await nextPaint()
-      const bytes = new Blob([text]).size
+      const bytes = isMarkdownCard(card) ? card.lastLoadedBytes : 0
       this.deps.onOpened(canonical, bytes, Math.round(performance.now() - t0))
     }
     return card
   }
 
   /** Untitled document — split semantics like opening a file. */
-  async openUntitled(text = '', opts: { prompt?: boolean } = {}): Promise<MarkdownCard | null> {
+  async openUntitled(text = '', opts: { prompt?: boolean } = {}): Promise<CardInstance | null> {
     if (opts.prompt && this.focused) {
       // New document doesn't replace anything, but if there is no focused
       // card interaction at all there is also nothing to prompt about —
       // prompt is a no-op safeguard kept for the single-card era callers.
     }
-    const card = this.createCard({ path: null, text })
+    const kind = await loadModuleForKind('markdown')
+    if (!kind) return null
+    const card = await this.createCardFromKind(kind, { path: null, text })
     this.placeNewCard(card)
     return card
   }
 
   /** Collapse (§4.2): snapshot the card, move it to the shelf front, focus
    * the neighbor. Snapshot failure never blocks collapsing. */
-  async collapse(card: MarkdownCard): Promise<void> {
+  async collapse(card: CardInstance): Promise<void> {
     if (this.isStashed(card)) return
     const id = this.cardId(card)
     // Snapshot first — best effort, before the host leaves the stage.
@@ -391,7 +382,7 @@ export class CardManager {
 
   /** Stash without tree removal — used by replace, where the leaf was
    * already replaced by the new card. */
-  private async stashCard(card: MarkdownCard): Promise<void> {
+  private async stashCard(card: CardInstance): Promise<void> {
     await this.captureSnapshot(card)
     this.shelf = shelfModel.collapse(this.shelf, this.cardId(card))
     const stageRoot = document.querySelector('.wb-stage-inner')
@@ -401,7 +392,7 @@ export class CardManager {
 
   /** Captures the card's current frame as a PNG object URL (§5.3: static,
    * at the card's actual size). Replaces any previous snapshot. */
-  async captureSnapshot(card: MarkdownCard): Promise<void> {
+  async captureSnapshot(card: CardInstance): Promise<void> {
     const id = this.cardId(card)
     try {
       const host = this.hosts.get(card)
@@ -451,7 +442,7 @@ export class CardManager {
       // Empty stage: just place it.
       this.shelf = shelfModel.remove(this.shelf, shelfCardId)
       this.placeNewCard(card)
-      card.view.requestMeasure()
+      if (isMarkdownCard(card)) card.view.requestMeasure()
       return
     }
     const currentId = this.cardId(current)
@@ -465,7 +456,7 @@ export class CardManager {
     this.notify()
     // The host is re-adopted by the stage leaf on the next React render;
     // requestMeasure once it is visible again.
-    requestAnimationFrame(() => card.view.requestMeasure())
+    if (isMarkdownCard(card)) requestAnimationFrame(() => card.view.requestMeasure())
     card.focus()
   }
 
@@ -477,8 +468,8 @@ export class CardManager {
   }
 
   /** Save/Don't Save/Cancel for one card. */
-  async promptIfDirty(card: MarkdownCard): Promise<boolean> {
-    const dirty = card.dirty()
+  async promptIfDirty(card: CardInstance): Promise<boolean> {
+    const dirty = isMarkdownCard(card) ? card.dirtyExact() : card.dirty()
     if (!dirty) return true
     const choice = await this.deps.platform.confirmUnsaved({
       message: t('dialog.unsaved.message', { file: card.title() }),
@@ -488,7 +479,7 @@ export class CardManager {
     })
     let action: LeaveAction = decideLeave(dirty, choice, null)
     if (action === 'save-then-leave') {
-      const saved = await card.save()
+      const saved = card.save ? await card.save() : false
       action = decideLeave(dirty, choice, saved)
     }
     return action === 'leave'
@@ -496,7 +487,7 @@ export class CardManager {
 
   /** Removes the card from the stage + shelf + list and disposes it
    * (no prompt). */
-  private destroyCard(card: MarkdownCard): void {
+  private destroyCard(card: CardInstance): void {
     animateCardClose(this.cardId(card))
     const id = this.cardId(card)
     const idx = this.cards.indexOf(card)
@@ -509,6 +500,7 @@ export class CardManager {
       URL.revokeObjectURL(snap.url)
       this.snapshots.delete(id)
     }
+    card.unmount()
     const host = this.hosts.get(card)
     if (host) {
       host.remove()
@@ -527,7 +519,7 @@ export class CardManager {
   }
 
   /** Closes one card with the per-card save decision. */
-  async close(card: MarkdownCard): Promise<boolean> {
+  async close(card: CardInstance): Promise<boolean> {
     const proceed = await this.promptIfDirty(card)
     if (!proceed) return false
     this.destroyCard(card)
@@ -556,7 +548,7 @@ export class CardManager {
         if (!proceed) return
       }
       for (const card of this.cards) {
-        await card.recEndSessionForLeave()
+        if (isMarkdownCard(card)) await card.recEndSessionForLeave()
       }
       try {
         this.deps.beforeFinishLeave?.()
@@ -593,49 +585,63 @@ export class CardManager {
     let missing = 0
     const loadOne = async (ref: string): Promise<void> => {
       const state = session.cards[ref]
-      let text: string
+      const kindDef = await loadModuleForKind(state.kind, state.path)
+      if (!kindDef) {
+        missing++
+        return
+      }
+      let card: CardInstance
       try {
-        text = await this.deps.platform.readTextFile(state.path)
+        card = await this.createCardFromKind(kindDef, {
+          path: state.path,
+          initialMode: state.mode,
+        })
       } catch {
         missing++
         return
       }
-      const card = this.createCard({ path: state.path, text, initialMode: state.mode })
       idMap.set(ref, this.cardId(card))
-      const doc = card.view.state.doc
-      const head = Math.min(Math.max(0, state.selectionHead), doc.length)
-      card.view.dispatch({ selection: { anchor: head } })
-      // Scroll restoration must wait until the host is attached and laid
-      // out: scrolling a detached host is a no-op, and the adoption move
-      // itself resets scroll positions. Poll briefly, then let CM scroll.
-      const line = doc.line(Math.min(Math.max(1, state.scrollTopLine), doc.lines))
-      if (state.scrollTopLine > 1) {
-        let attempts = 0
-        const applyWhenAttached = async (): Promise<void> => {
-          attempts++
-          const host = this.hosts.get(card)
-          if (host && host.isConnected && host.clientHeight > 0) {
-            const { EditorView } = await import('@codemirror/view')
-            card.view.dispatch({
-              effects: EditorView.scrollIntoView(line.from, { y: 'start' }),
-            })
-            return
+      if (isMarkdownCard(card)) {
+        const doc = card.view.state.doc
+        const head = Math.min(Math.max(0, state.selectionHead ?? 0), doc.length)
+        card.view.dispatch({ selection: { anchor: head } })
+        // Scroll restoration must wait until the host is attached and laid
+        // out: scrolling a detached host is a no-op, and the adoption move
+        // itself resets scroll positions. Poll briefly, then let CM scroll.
+        const scrollTopLine = state.scrollTopLine ?? 1
+        const line = doc.line(Math.min(Math.max(1, scrollTopLine), doc.lines))
+        if (scrollTopLine > 1) {
+          let attempts = 0
+          const applyWhenAttached = async (): Promise<void> => {
+            attempts++
+            const host = this.hosts.get(card)
+            if (host && host.isConnected && host.clientHeight > 0) {
+              const { EditorView } = await import('@codemirror/view')
+              card.view.dispatch({
+                effects: EditorView.scrollIntoView(line.from, { y: 'start' }),
+              })
+              return
+            }
+            if (attempts < 30) setTimeout(() => void applyWhenAttached(), 100)
           }
-          if (attempts < 30) setTimeout(() => void applyWhenAttached(), 100)
+          setTimeout(() => void applyWhenAttached(), 60)
         }
-        setTimeout(() => void applyWhenAttached(), 60)
       }
     }
     // Focused card first — awaited so the first paint has real content.
     if (refs.length) await loadOne(refs[0])
     const remappedTree = remapTree(session.stage, (ref) => idMap.get(ref) ?? null)
     this.tree = remappedTree
-    this.shelf = []
+    this.shelf = session.shelf
+      .map((r) => idMap.get(r))
+      .filter((x): x is string => typeof x === 'string')
     const focusedNewId = session.focused ? idMap.get(session.focused) : undefined
     const firstCard = this.cards[0] ?? null
     this.focused = focusedNewId
       ? (this.cards.find((c) => this.cardId(c) === focusedNewId) ?? firstCard)
-      : firstCard
+      : this.tree
+        ? firstCard
+        : null
     this.notify()
     this.focused?.focus()
     // The rest load in the background; the tree already references their
@@ -647,6 +653,11 @@ export class CardManager {
         this.shelf = session.shelf
           .map((r) => idMap.get(r))
           .filter((x): x is string => typeof x === 'string')
+        if (!this.focused && this.tree) {
+          const firstRef = treeRefs(this.tree)[0]
+          this.focused = firstRef ? this.byId(firstRef) : null
+          this.focused?.focus()
+        }
         this.notify()
       }
     })()
@@ -660,7 +671,9 @@ export class CardManager {
       const orphans = await this.deps.platform.listOrphanedRecovery()
       for (const orphan of orphans) {
         if (destroyed()) break
-        const owned = this.cards.some((c) => c.currentRecoverySessionId() === orphan.id)
+        const owned = this.cards.some(
+          (c) => isMarkdownCard(c) && c.currentRecoverySessionId() === orphan.id,
+        )
         if (owned) continue
         const when = new Date(orphan.savedAt).toLocaleString(intlLocale())
         let message = t('dialog.recovery.message', { title: orphan.title, time: when })
@@ -684,24 +697,34 @@ export class CardManager {
           // Session-restore merge (§2.8): an orphan whose path matches a
           // restored card applies INTO that card instead of a duplicate.
           const existing = snap.path
-            ? this.cards.find(
-                (c) => c.filePath && normalizePath(c.filePath) === normalizePath(snap.path!),
-              )
+            ? this.cards.find((c) => {
+                const p = c.path()
+                return (
+                  isMarkdownCard(c) && p !== null && normalizePath(p) === normalizePath(snap.path!)
+                )
+              })
             : undefined
-          if (existing) {
+          if (existing && isMarkdownCard(existing)) {
             existing.applyRecoveredText(orphan.id, snap.text, diskText)
             this.notify()
             continue
           }
-          const card = this.createCard({ path: snap.path, text: snap.text, savedText: diskText })
+          const mdKind = await loadModuleForKind('markdown')
+          if (!mdKind) continue
+          const card = await this.createCardFromKind(mdKind, {
+            path: snap.path,
+            text: snap.text,
+            savedText: diskText,
+          })
           this.placeNewCard(card)
-          card.adoptRecoveredOrphan(orphan.id, snap.text, snap.path)
+          if (isMarkdownCard(card)) card.adoptRecoveredOrphan(orphan.id, snap.text, snap.path)
           this.notify()
           continue
         }
         if (choice === 'discard') {
-          const anyCard = this.cards[0]
-          if (anyCard) anyCard.retireOrphan(orphan.id)
+          const anyMd = this.cards.find(isMarkdownCard)
+          if (anyMd) anyMd.retireOrphan(orphan.id)
+          else await this.deps.platform.endRecoverySession(orphan.id)
         }
       }
     } catch (e) {

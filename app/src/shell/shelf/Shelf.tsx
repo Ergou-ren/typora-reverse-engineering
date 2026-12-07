@@ -361,7 +361,7 @@ export function Shelf(props: {
             <span className="wb-shelfpreview-title">{selectedCard.title()}</span>
           </div>
           <div className="wb-shelfpreview-meta">
-            {t('shelf.document')} · {selectedCard.filePath ?? 'untitled'} · {(selected ?? 0) + 1} /{' '}
+            {t('shelf.document')} · {selectedCard.path() ?? 'untitled'} · {(selected ?? 0) + 1} /{' '}
             {shelfIds.length}
           </div>
           {manager.snapshots.get(shelfIds[selected]) ? (

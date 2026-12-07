@@ -7,6 +7,7 @@ import type { CardManager } from './cardManager'
 import { subscribeUi, getUi } from './uiStore'
 import { scrollContainerOf } from '../modules/markdown/card'
 import { currentHeadingIndex } from '../modules/markdown/outline'
+import { isMarkdownCard } from './markdownGuard'
 import type { StructureNode } from './types'
 
 export function OutlinePanel(props: { manager: CardManager }) {
@@ -26,7 +27,7 @@ export function OutlinePanel(props: { manager: CardManager }) {
 
   // Scroll-follow: listen on the real scroll container, throttled by rAF.
   useEffect(() => {
-    if (!card) return
+    if (!card || !isMarkdownCard(card)) return
     const scroller = scrollContainerOf(card.view.dom)
     if (!scroller) return
     let raf = 0
@@ -66,14 +67,14 @@ export function OutlinePanel(props: { manager: CardManager }) {
   if (!card) {
     return <div className="wb-outlineempty">{t('outline.notDocument')}</div>
   }
-  if (card.mode === 'source') {
+  if (isMarkdownCard(card) && card.mode === 'source') {
     return <div className="wb-outlineempty">{t('outline.sourceMode')}</div>
   }
-  const headings: StructureNode[] = card.structure()
+  const headings: StructureNode[] = card.structure?.() ?? []
   if (headings.length === 0) {
     return <div className="wb-outlineempty">{t('outline.notDocument')}</div>
   }
-  const active = currentHeadingIndex(headings, currentLine)
+  const active = isMarkdownCard(card) ? currentHeadingIndex(headings, currentLine) : -1
 
   return (
     <div className="wb-outline">
@@ -82,7 +83,7 @@ export function OutlinePanel(props: { manager: CardManager }) {
           key={`${h.line}-${i}`}
           className={`wb-outlinerow ${i === active ? 'current' : ''}`}
           style={{ paddingLeft: 10 + ((h.level ?? 1) - 1) * 14 }}
-          onClick={() => card.locate({ line: h.line })}
+          onClick={() => card.locate?.({ line: h.line })}
         >
           {h.title}
         </div>
