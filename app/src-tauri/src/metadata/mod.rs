@@ -932,6 +932,21 @@ mod tests {
             let mode = std::fs::metadata(&backup).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode, 0o600, "backup must be 0600");
         }
+        // Backup itself must be a complete, readable v1 snapshot (including WAL data).
+        {
+            let bak_conn = Connection::open(&backup).unwrap();
+            let bak_state: String = bak_conn
+                .query_row(
+                    "SELECT state_json FROM reading_state WHERE document_id = ?1",
+                    [&doc_id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(&bak_state).unwrap(),
+                json!({ "page": 7, "zoom": 1.25 })
+            );
+        }
 
         let err = failed_state
             .reading_state_get_sync(doc_id.clone())
@@ -1217,5 +1232,147 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dbdir);
         let _ = std::fs::remove_dir_all(&ws);
         let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn concurrent_first_launches_serialize_and_run_v1_once() {
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::{Arc, Barrier};
+
+        static V1_RUNS: AtomicUsize = AtomicUsize::new(0);
+        V1_RUNS.store(0, Ordering::SeqCst);
+
+        fn slow_v1(tx: &Transaction<'_>) -> Result<(), String> {
+            V1_RUNS.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            (MIGRATIONS[0].up)(tx)
+        }
+
+        let dir = testdir("concurrent-v1");
+        let n = 8;
+        let barrier = Arc::new(Barrier::new(n));
+        let mut handles = Vec::with_capacity(n);
+
+        for i in 0..n {
+            let dir_c = dir.clone();
+            let b = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                let migs = [Migration {
+                    version: 1,
+                    name: "slow_v1",
+                    up: slow_v1,
+                }];
+                b.wait();
+                let st = MetadataState::open_with_migrations(dir_c, &migs);
+                assert!(st.is_available(), "launcher {i} must become available");
+                let doc = st
+                    .resolve_by_path_sync(format!("/ws/doc-{i}.pdf"), "pdf".into(), 10, 1)
+                    .unwrap();
+                st.reading_state_set_sync(doc.id.clone(), json!({ "page": i }))
+                    .unwrap();
+                let got = st.reading_state_get_sync(doc.id).unwrap();
+                assert_eq!(got, Some(json!({ "page": i })));
+            }));
+        }
+
+        for h in handles {
+            h.join().unwrap();
+        }
+
+        assert_eq!(
+            V1_RUNS.load(Ordering::SeqCst),
+            1,
+            "v1 migration must run exactly once across concurrent first launches"
+        );
+        let conn = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
+        let ver: i64 = conn
+            .query_row("SELECT version FROM schema_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(ver, 1);
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM documents", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, n as i64);
+
+        drop(conn);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn concurrent_upgrade_serializes_and_runs_v2_once() {
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::{Arc, Barrier};
+
+        static V2_RUNS: AtomicUsize = AtomicUsize::new(0);
+        V2_RUNS.store(0, Ordering::SeqCst);
+
+        fn slow_v2(tx: &Transaction<'_>) -> Result<(), String> {
+            V2_RUNS.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            tx.execute_batch("CREATE TABLE v2_marker (id INTEGER PRIMARY KEY);")
+                .map_err(|e| e.to_string())
+        }
+
+        let dir = testdir("concurrent-v2");
+        let doc_id: String;
+        {
+            let st = MetadataState::open(dir.clone());
+            assert!(st.is_available());
+            let doc = st
+                .resolve_by_path_sync("/ws/existing.pdf".into(), "pdf".into(), 50, 2)
+                .unwrap();
+            doc_id = doc.id;
+            st.reading_state_set_sync(doc_id.clone(), json!({ "page": 42 }))
+                .unwrap();
+        }
+
+        let n = 4;
+        let barrier = Arc::new(Barrier::new(n));
+        let mut handles = Vec::with_capacity(n);
+
+        for i in 0..n {
+            let dir_c = dir.clone();
+            let doc_c = doc_id.clone();
+            let b = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                let migs = [
+                    Migration {
+                        version: 1,
+                        name: "initial_v1",
+                        up: MIGRATIONS[0].up,
+                    },
+                    Migration {
+                        version: 2,
+                        name: "slow_v2",
+                        up: slow_v2,
+                    },
+                ];
+                b.wait();
+                let st = MetadataState::open_with_migrations(dir_c, &migs);
+                assert!(st.is_available(), "upgrader {i} must succeed");
+                let got = st.reading_state_get_sync(doc_c).unwrap();
+                assert_eq!(got, Some(json!({ "page": 42 })));
+            }));
+        }
+
+        for h in handles {
+            h.join().unwrap();
+        }
+
+        assert_eq!(
+            V2_RUNS.load(Ordering::SeqCst),
+            1,
+            "v2 migration must run exactly once across concurrent upgrades"
+        );
+        let backup = schema::backup_path(&dir.join(DB_FILE_NAME), 1);
+        assert!(backup.exists(), "pre-upgrade bak-v1 must exist");
+        let bak_conn = Connection::open(&backup).unwrap();
+        let bak_ver: i64 = bak_conn
+            .query_row("SELECT version FROM schema_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(bak_ver, 1);
+
+        drop(bak_conn);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

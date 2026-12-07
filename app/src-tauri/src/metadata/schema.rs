@@ -1,14 +1,23 @@
 //! Metadata SQLite schema and versioned migration runner (ADR 0005 §2.2, §2.4).
 //!
-//! Before applying pending migrations to an existing database, the database is
-//! checkpointed and copied to `metadata.sqlite.bak-v<old>`. If any migration
-//! step fails, the backup is restored and the caller marks metadata as
-//! unavailable so the app still starts normally.
+//! Concurrent launches and upgrades are serialized with an `IMMEDIATE` SQLite
+//! write transaction. `schema_version` is re-read after acquiring that write
+//! lock so a losing process skips migrating if the winner already finished.
+//! Before applying pending migrations, a self-contained SQLite backup is
+//! written to `metadata.sqlite.bak-v<old>` (0600). All pending migration steps
+//! run inside that single write transaction; if any step fails, the
+//! transaction rolls back (restoring from backup if the database was damaged)
+//! and the caller marks metadata unavailable so the app still starts normally.
 
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use rusqlite::backup::Backup;
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::fs::OpenOptions;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+static BACKUP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 pub struct Migration {
     pub version: u32,
@@ -166,12 +175,15 @@ fn copy_private(src: &Path, dst: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Configures SQLite pragmas. `busy_timeout` is set first so concurrent
+/// launches executing `journal_mode = WAL` wait instead of returning
+/// `SQLITE_BUSY` immediately.
 fn configure_connection(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
         "
-        PRAGMA journal_mode = WAL;
-        PRAGMA foreign_keys = ON;
         PRAGMA busy_timeout = 5000;
+        PRAGMA foreign_keys = ON;
+        PRAGMA journal_mode = WAL;
         PRAGMA synchronous = NORMAL;
         ",
     )
@@ -217,88 +229,182 @@ fn remove_wal_sidecars(db_path: &Path) {
     }
 }
 
+/// Writes a self-contained SQLite backup of `db_path` (including committed WAL
+/// frames) to `backup` while the caller holds an `IMMEDIATE` write lock on
+/// `db_path`. Uses a 0600 temp file and atomic rename so `backup` is never
+/// partially written or world-readable.
+fn create_online_backup(db_path: &Path, backup: &Path) -> Result<(), String> {
+    let seq = BACKUP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let mut tmp_name = backup.as_os_str().to_os_string();
+    tmp_name.push(format!(".tmp-{}-{seq}", std::process::id()));
+    let tmp = PathBuf::from(tmp_name);
+
+    let res = (|| -> Result<(), String> {
+        ensure_private_file(&tmp)?;
+        let src = Connection::open_with_flags(
+            db_path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|e| format!("open backup source {}: {e}", db_path.display()))?;
+        let mut dst = Connection::open(&tmp)
+            .map_err(|e| format!("open backup target {}: {e}", tmp.display()))?;
+        dst.execute_batch("PRAGMA journal_mode = DELETE;")
+            .map_err(|e| format!("configure backup target: {e}"))?;
+        {
+            let b = Backup::new(&src, &mut dst)
+                .map_err(|e| format!("init backup {}: {e}", backup.display()))?;
+            b.run_to_completion(100, Duration::ZERO, None)
+                .map_err(|e| format!("run backup {}: {e}", backup.display()))?;
+        }
+        drop(dst);
+        drop(src);
+        remove_wal_sidecars(&tmp);
+        set_file_mode_0600(&tmp);
+        std::fs::rename(&tmp, backup).map_err(|e| {
+            format!(
+                "rename backup {} -> {}: {e}",
+                tmp.display(),
+                backup.display()
+            )
+        })?;
+        set_file_mode_0600(backup);
+        Ok(())
+    })();
+
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        remove_wal_sidecars(&tmp);
+    }
+    res
+}
+
+/// Restores `db_path` from `backup` if rollback alone did not leave a readable
+/// database at `expected_version`. Never overwrites a database that another
+/// process has validly migrated.
+fn restore_if_needed(
+    db_path: &Path,
+    backup: &Path,
+    mut conn: Connection,
+    expected_version: u32,
+) -> Result<(), String> {
+    if let Ok(ver) = read_schema_version(&conn) {
+        if ver == expected_version {
+            // Single-transaction rollback already restored the exact
+            // pre-migration state atomically without risking a race against
+            // concurrent openers.
+            return Ok(());
+        }
+        if ver > expected_version {
+            // Another process validly migrated after our rollback; do not
+            // clobber its committed schema.
+            return Ok(());
+        }
+    }
+
+    // Database appears damaged or inconsistent: restore from backup using
+    // SQLite's backup API first, falling back to file copy if needed.
+    if let Ok(src) = Connection::open_with_flags(
+        backup,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    ) {
+        if let Ok(b) = Backup::new(&src, &mut conn) {
+            if b.run_to_completion(100, Duration::ZERO, None).is_ok() {
+                set_file_mode_0600(db_path);
+                return Ok(());
+            }
+        }
+    }
+
+    drop(conn);
+    remove_wal_sidecars(db_path);
+    copy_private(backup, db_path)
+}
+
 /// Opens `db_path` with 0600 permissions and WAL mode, and runs any pending
-/// migrations in version order. On migration failure, restores the
-/// pre-migration backup (`metadata.sqlite.bak-v<old>`) before returning `Err`.
+/// migrations serialized under an `IMMEDIATE` write transaction. Re-reads
+/// `schema_version` after acquiring the write lock so concurrent launches do
+/// not double-migrate or restore a stale backup over a winner's database.
 pub fn open_and_migrate(db_path: &Path, migrations: &[Migration]) -> Result<Connection, String> {
     if let Some(parent) = db_path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("create metadata dir {}: {e}", parent.display()))?;
     }
-    let existed_before = db_path.exists();
-    if !existed_before {
-        ensure_private_file(db_path)?;
-    } else {
-        set_file_mode_0600(db_path);
-    }
+    let had_data_before = db_path.metadata().map(|m| m.len() > 0).unwrap_or(false);
+    ensure_private_file(db_path)?;
 
-    let conn = open_configured(db_path)?;
-    let current = read_schema_version(&conn)?;
+    let mut conn = open_configured(db_path)?;
     let target = migrations.last().map(|m| m.version).unwrap_or(0);
 
+    // Fast path: already at target version (no write lock needed).
+    let initial = read_schema_version(&conn)?;
+    if initial > target {
+        return Err(format!(
+            "database schema version {initial} is newer than supported version {target}"
+        ));
+    }
+    if initial == target {
+        return Ok(conn);
+    }
+
+    // Serialize concurrent migrators with an IMMEDIATE write lock, then
+    // re-read `schema_version` under that lock.
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| format!("begin migration transaction: {e}"))?;
+
+    let current = read_schema_version(&tx)?;
     if current > target {
         return Err(format!(
             "database schema version {current} is newer than supported version {target}"
         ));
     }
     if current == target {
+        // Another process finished migrating while we waited for the lock.
+        drop(tx);
         return Ok(conn);
     }
 
-    // Flush WAL and close the connection before copying so the backup is a
-    // single self-contained SQLite file.
-    let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
-    drop(conn);
-
+    // Snapshot the committed pre-migration state while holding the write lock.
     let backup = backup_path(db_path, current);
-    copy_private(db_path, &backup)?;
+    create_online_backup(db_path, &backup)?;
 
-    let mut conn = match open_configured(db_path) {
-        Ok(c) => c,
-        Err(e) => {
-            let _ = restore_from_backup(db_path, &backup);
-            return Err(e);
+    let migrate_result = (|| -> Result<(), String> {
+        for m in migrations.iter().filter(|m| m.version > current) {
+            (m.up)(&tx).map_err(|e| format!("migration v{} ({}): {e}", m.version, m.name))?;
+        }
+        tx.execute("DELETE FROM schema_version", [])
+            .map_err(|e| format!("clear schema_version: {e}"))?;
+        tx.execute(
+            "INSERT INTO schema_version (version) VALUES (?1)",
+            [i64::from(target)],
+        )
+        .map_err(|e| format!("write schema_version {target}: {e}"))?;
+        Ok(())
+    })();
+
+    let final_result = match migrate_result {
+        Ok(()) => tx
+            .commit()
+            .map_err(|e| format!("commit migration to v{target}: {e}")),
+        Err(err) => {
+            let _ = tx.rollback();
+            Err(err)
         }
     };
 
-    for m in migrations.iter().filter(|m| m.version > current) {
-        let step_result = (|| -> Result<(), String> {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(|e| format!("begin migration v{} ({}): {e}", m.version, m.name))?;
-            (m.up)(&tx)?;
-            tx.execute("DELETE FROM schema_version", [])
-                .map_err(|e| format!("clear schema_version: {e}"))?;
-            tx.execute(
-                "INSERT INTO schema_version (version) VALUES (?1)",
-                [i64::from(m.version)],
-            )
-            .map_err(|e| format!("write schema_version {}: {e}", m.version))?;
-            tx.commit()
-                .map_err(|e| format!("commit migration v{} ({}): {e}", m.version, m.name))?;
-            Ok(())
-        })();
-
-        if let Err(err) = step_result {
-            drop(conn);
-            if let Err(restore_err) = restore_from_backup(db_path, &backup) {
-                return Err(format!(
-                    "migration v{} ({}) failed: {err}; restore backup failed: {restore_err}",
-                    m.version, m.name
-                ));
-            }
-            return Err(format!(
-                "migration v{} ({}) failed (restored backup {}): {err}",
-                m.version,
-                m.name,
-                backup.display()
-            ));
+    if let Err(err) = final_result {
+        if let Err(restore_err) = restore_if_needed(db_path, &backup, conn, current) {
+            return Err(format!("{err}; restore backup failed: {restore_err}"));
         }
+        return Err(format!(
+            "{err} (rolled back; backup at {})",
+            backup.display()
+        ));
     }
 
-    // Fresh empty database created during this launch: drop the empty v0
-    // backup once initial setup succeeds; keep real pre-upgrade backups.
-    if current == 0 && !existed_before {
+    // Brand-new empty database created during this launch: remove the empty
+    // v0 backup once initial setup succeeds; keep real pre-upgrade backups.
+    if current == 0 && !had_data_before {
         let _ = std::fs::remove_file(&backup);
     }
 
@@ -306,9 +412,4 @@ pub fn open_and_migrate(db_path: &Path, migrations: &[Migration]) -> Result<Conn
     set_file_mode_0600(&sidecar_path(db_path, "-wal"));
     set_file_mode_0600(&sidecar_path(db_path, "-shm"));
     Ok(conn)
-}
-
-fn restore_from_backup(db_path: &Path, backup: &Path) -> Result<(), String> {
-    remove_wal_sidecars(db_path);
-    copy_private(backup, db_path)
 }
