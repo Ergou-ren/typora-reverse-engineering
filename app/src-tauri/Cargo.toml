@@ -24,6 +24,7 @@ ignore = "=0.4.35"
 grep-searcher = "=0.1.18"
 grep-regex = "=0.1.14"
 grep-matcher = "=0.1.10"
+rusqlite = { version = "=0.43.0", features = ["bundled", "backup"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "=0.6.5" }
 objc2-foundation = { version = "=0.3.2", features = ["NSData", "NSDictionary", "NSString"] }

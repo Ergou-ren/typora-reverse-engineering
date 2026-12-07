@@ -146,6 +146,14 @@ export interface Platform {
   windowGeometry(): Promise<{ x: number; y: number; w: number; h: number }>
   onSearchResult(cb: (payload: SearchResultEvent) => void): () => void
   onSearchDone(cb: (payload: SearchDoneEvent) => void): () => void
+  /** Resolves a granted document path to its metadata id (ADR 0005). */
+  metadataResolveDocument(path: string, kind: string): Promise<MetadataDocumentRef>
+  /** Subscribes to background SHA-256 reconciliation updates for resolved documents. */
+  onMetadataDocumentUpdated(cb: (payload: MetadataDocumentUpdatedEvent) => void): () => void
+  /** Reads persisted reading state (page/zoom/scroll) for a document. */
+  metadataReadingStateGet(documentId: string): Promise<unknown | null>
+  /** Persists reading state JSON for a document. */
+  metadataReadingStateSet(documentId: string, json: unknown): Promise<void>
 }
 
 export interface WorkspaceFileEntry {
@@ -189,4 +197,16 @@ export interface OrphanedRecovery {
   savedAt: number
   diskChanged: boolean
   diskMissing: boolean
+}
+
+export interface MetadataDocumentRef {
+  id: string
+  possiblyOutdated: boolean
+}
+
+export interface MetadataDocumentUpdatedEvent {
+  id: string
+  previousId: string
+  path: string
+  possiblyOutdated: boolean
 }

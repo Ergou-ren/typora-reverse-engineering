@@ -31,6 +31,10 @@ function detectOS(): PlatformOS {
 }
 
 const noopUnsub = (): (() => void) => () => {}
+const browserMetaDocs = new Map<string, string>()
+const browserReadingStates = new Map<string, unknown>()
+let browserMetaSeq = 0
+
 export const browserPlatform: Platform = {
   listWorkspaceFiles: async () => [],
   sessionSave: async () => {},
@@ -92,4 +96,19 @@ export const browserPlatform: Platform = {
   },
   checkDiskChange: async () => 'unchanged' as const,
   onFsChanged: () => () => {},
+  metadataResolveDocument: async (path, kind) => {
+    const key = `${kind}:${path}`
+    let id = browserMetaDocs.get(key)
+    if (!id) {
+      browserMetaSeq += 1
+      id = browserMetaSeq.toString(16).padStart(16, '0')
+      browserMetaDocs.set(key, id)
+    }
+    return { id, possiblyOutdated: false }
+  },
+  onMetadataDocumentUpdated: noopUnsub,
+  metadataReadingStateGet: async (documentId) => browserReadingStates.get(documentId) ?? null,
+  metadataReadingStateSet: async (documentId, json) => {
+    browserReadingStates.set(documentId, json)
+  },
 }

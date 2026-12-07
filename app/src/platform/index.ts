@@ -8,4 +8,4 @@ const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
 export const platform: Platform = isTauri ? tauriPlatform : browserPlatform
 
-export type { Platform } from './types'
+export type { Platform, MetadataDocumentRef, MetadataDocumentUpdatedEvent } from './types'
