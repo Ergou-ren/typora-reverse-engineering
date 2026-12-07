@@ -4,6 +4,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { MarkdownCard } from './card'
 import * as wordcount from './wordcount'
+import * as outline from './outline'
 import type { CardContext, CardEvent } from '../../shell/types'
 import type { Platform } from '../../platform/types'
 
@@ -229,6 +230,75 @@ describe('MarkdownCard', () => {
       fullCountSpy.mockRestore()
     } finally {
       unmountBar()
+      card.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it('computes structure() on demand without calling extractHeadings in idle work', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const extractSpy = vi.spyOn(outline, 'extractHeadings')
+    const platform = fakePlatform()
+    const card = makeCard(platform, {
+      path: '/docs/outline.md',
+      text: '# Intro\n\nBody text\n\n## Details\n',
+    })
+    try {
+      // Opening a document does not walk the syntax tree until structure() is read.
+      expect(extractSpy).toHaveBeenCalledTimes(0)
+      vi.advanceTimersByTime(350)
+      expect(extractSpy).toHaveBeenCalledTimes(0)
+
+      // Initial read (e.g. switching to OutlinePanel without editing) returns headings on demand.
+      const first = card.structure()
+      expect(first.map((h) => [h.level, h.title, h.line])).toEqual([
+        [1, 'Intro', 1],
+        [2, 'Details', 5],
+      ])
+      expect(extractSpy).toHaveBeenCalledTimes(1)
+
+      // Repeated read with no edits hits the cache.
+      expect(card.structure()).toBe(first)
+      expect(extractSpy).toHaveBeenCalledTimes(1)
+
+      // Editing marks cache stale and idle emits a cheap 'structure' invalidation
+      // without walking the syntax tree.
+      const evts = events(card)
+      card.view.dispatch({
+        changes: { from: card.view.state.doc.length, insert: '\n### Appendix\n' },
+      })
+      expect(evts.filter((e) => e.type === 'structure')).toHaveLength(0)
+      vi.advanceTimersByTime(350)
+      expect(evts.filter((e) => e.type === 'structure')).toHaveLength(1)
+      expect(extractSpy).toHaveBeenCalledTimes(1)
+
+      // Reading structure() now recomputes on demand with the new heading.
+      const afterEdit = card.structure()
+      expect(afterEdit.map((h) => [h.level, h.title, h.line])).toEqual([
+        [1, 'Intro', 1],
+        [2, 'Details', 5],
+        [3, 'Appendix', 7],
+      ])
+      expect(extractSpy).toHaveBeenCalledTimes(2)
+
+      // Reload and recovery merge invalidate the cache and emit 'structure' without
+      // walking the tree in idle.
+      card.load('# Reloaded\n', '/docs/outline.md')
+      expect(extractSpy).toHaveBeenCalledTimes(2)
+      vi.advanceTimersByTime(350)
+      expect(extractSpy).toHaveBeenCalledTimes(2)
+      expect(card.structure().map((h) => [h.level, h.title, h.line])).toEqual([[1, 'Reloaded', 1]])
+      expect(extractSpy).toHaveBeenCalledTimes(3)
+
+      card.applyRecoveredText('orphan-2', '# Recovered\n\n## Sub\n', '# Reloaded\n')
+      expect(extractSpy).toHaveBeenCalledTimes(3)
+      expect(card.structure().map((h) => [h.level, h.title, h.line])).toEqual([
+        [1, 'Recovered', 1],
+        [2, 'Sub', 3],
+      ])
+      expect(extractSpy).toHaveBeenCalledTimes(4)
+    } finally {
+      extractSpy.mockRestore()
       card.dispose()
       vi.useRealTimers()
     }

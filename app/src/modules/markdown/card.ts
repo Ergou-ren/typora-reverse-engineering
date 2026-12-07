@@ -7,6 +7,7 @@ import { t, tn, onLocaleChange } from '../../i18n'
 import { stats } from '../../perf/stats'
 import type { EditorView, ViewUpdate } from '@codemirror/view'
 import { Transaction, Text } from '@codemirror/state'
+import { syntaxTree } from '@codemirror/language'
 import { history } from '@codemirror/commands'
 import { createMarkdownEditor, toggleMode, historyCompartment, type EditorMode } from './editor'
 import { countWords, updateWordCount } from './wordcount'
@@ -65,6 +66,9 @@ export class MarkdownCard implements CardInstance {
   wordCount = 0
   private emittedWordCount = 0
   private headingsCache: StructureNode[] = []
+  private headingsStale = true
+  private headingsTree: ReturnType<typeof syntaxTree> | null = null
+  private structureNotifyPending = false
 
   // ---- recovery (ADR 0003), per card ----
   // Snapshot operations are serialized through one promise chain so session
@@ -225,8 +229,15 @@ export class MarkdownCard implements CardInstance {
     })
   }
 
-  /** Cached H1–H3 outline, refreshed in idle work. */
+  /** H1–H3 outline, computed on demand when stale or when CM6's syntax tree
+   * advances — never walked proactively inside idle work. */
   structure(): StructureNode[] {
+    const tree = syntaxTree(this.view.state)
+    if (this.headingsStale || this.headingsTree !== tree) {
+      this.headingsCache = extractHeadings(this.view.state)
+      this.headingsTree = tree
+      this.headingsStale = false
+    }
     return this.headingsCache
   }
 
@@ -293,6 +304,9 @@ export class MarkdownCard implements CardInstance {
     this.wordCount = countWords(this.view.state.doc)
     const wordsChanged = this.wordCount !== this.emittedWordCount
     this.emittedWordCount = this.wordCount
+    this.headingsStale = true
+    this.headingsTree = null
+    this.structureNotifyPending = false
     const pathChanged = this.filePath !== path
     this.filePath = path
     this.lastLoadedBytes = new Blob([text]).size
@@ -305,6 +319,7 @@ export class MarkdownCard implements CardInstance {
     this.scheduler.reset()
     this.dirtyCached = savedText !== undefined
     this.emit('dirty')
+    this.emit('structure')
     if (wordsChanged) this.emit('words')
     if (pathChanged) this.emit('path')
     this.emit('title')
@@ -370,14 +385,11 @@ export class MarkdownCard implements CardInstance {
       const exactDirty = !this.view.state.doc.eq(this.savedDoc)
       const dirtyChanged = exactDirty !== this.dirtyCached
       this.dirtyCached = exactDirty
-      // Outline extraction is idle work too — never per keystroke. Cheap
-      // identity check on line count + first/last heading keeps the event
-      // quiet for non-heading edits.
-      const headings = extractHeadings(this.view.state)
-      if (!headingsEqual(headings, this.headingsCache)) {
-        this.headingsCache = headings
-        this.emit('structure')
-      }
+      // Never walk the syntax tree here: emit a cheap invalidation event so a
+      // visible OutlinePanel refreshes on demand via structure().
+      const structureInvalidated = this.structureNotifyPending
+      this.structureNotifyPending = false
+      if (structureInvalidated) this.emit('structure')
       if (dirtyChanged) this.emit('dirty')
       if (wordsChanged) this.emit('words')
     }, IDLE_DEBOUNCE_MS)
@@ -392,6 +404,8 @@ export class MarkdownCard implements CardInstance {
       update.state.doc,
       update.changes,
     )
+    this.headingsStale = true
+    this.structureNotifyPending = true
     // Cheap path only: never stringify the document here. Emit dirty only
     // on the clean→dirty transition; the exact recompute in idle work
     // emits the dirty→clean transition (e.g. undo back to the saved state).
@@ -487,10 +501,14 @@ export class MarkdownCard implements CardInstance {
     }
     this.wordCount = countWords(this.view.state.doc)
     this.emittedWordCount = this.wordCount
+    this.headingsStale = true
+    this.headingsTree = null
+    this.structureNotifyPending = false
     this.savedDoc = this.view.state.toText(diskText)
     this.scheduleIdleWork()
     this.dirtyCached = true
     this.emit('dirty')
+    this.emit('structure')
     this.emit('words')
     this.adoptRecoveredOrphan(orphanId, recoveredText, this.filePath)
   }
@@ -531,13 +549,4 @@ export function scrollContainerOf(el: HTMLElement): HTMLElement | null {
     cur = cur.parentElement
   }
   return null
-}
-
-function headingsEqual(a: StructureNode[], b: StructureNode[]): boolean {
-  if (a.length !== b.length) return false
-  for (let i = 0; i < a.length; i++) {
-    if (a[i].title !== b[i].title || a[i].line !== b[i].line || a[i].level !== b[i].level)
-      return false
-  }
-  return true
 }
