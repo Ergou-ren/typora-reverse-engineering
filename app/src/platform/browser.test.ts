@@ -1,6 +1,16 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest'
 import { browserPlatform } from './browser'
+import { tauriPlatform } from './tauri'
+
+describe('platform pdfFileUrl', () => {
+  it('returns null in browser fallback and percent-encoded wbfile URL in tauri', () => {
+    expect(browserPlatform.pdfFileUrl('/docs/my paper.pdf')).toBeNull()
+    expect(tauriPlatform.pdfFileUrl('/docs/my paper#1.pdf')).toBe(
+      'wbfile://localhost/%2Fdocs%2Fmy%20paper%231.pdf',
+    )
+  })
+})
 
 describe('browserPlatform metadata fallback', () => {
   it('resolves stable document ids and roundtrips reading state in memory', async () => {
