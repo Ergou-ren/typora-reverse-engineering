@@ -140,7 +140,7 @@ export function sanitizeForHtmlExport(html: string): string {
     // Markdown `![x](file:///...)` images survive non-embedded HTML export
     // without re-enabling `javascript:` or other active schemes.
     ALLOWED_URI_REGEXP:
-      /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp):|file:\/\/|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
+      /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix):|file:\/\/|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
     ADD_ATTR: ['disabled', 'checked', 'type', 'open', 'controls'],
   })
 }

@@ -196,4 +196,13 @@ describe('sanitizeForHtmlExport (A6 default HTML export)', () => {
     expect(out).toContain('alt="file:diagram"')
     expect(out).not.toContain('file:///etc/passwd')
   })
+
+  it('preserves matrix: links while stripping javascript: links', () => {
+    const html =
+      '<a href="matrix:r/room:example.org">Matrix room</a>' +
+      '<a href="javascript:alert(1)">bad</a>'
+    const out = sanitizeForHtmlExport(html)
+    expect(out).toContain('href="matrix:r/room:example.org"')
+    expect(out).not.toMatch(/javascript:/i)
+  })
 })
