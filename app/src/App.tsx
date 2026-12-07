@@ -6,6 +6,7 @@ import { t, tn, overrideLocale, onLocaleChange } from './i18n'
 import { stats } from './perf/stats'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { markdownCommands } from './modules/markdown/commands'
+import { pdfCommands } from './modules/pdf/commands'
 import { platform } from './platform'
 import { SAMPLE_DOC } from './platform/browser'
 import { getStatus, setStatus, subscribeStatus } from './store'
@@ -76,6 +77,10 @@ const md = markdownCommands({
   },
 })
 registerModule(md.commands, md.bindings)
+// Register lightweight PDF command descriptors at startup so the Preferences
+// keybindings editor always lists them without eagerly loading pdf.js.
+const pdfCmds = pdfCommands()
+registerModule(pdfCmds.commands, pdfCmds.bindings)
 
 export default function App() {
   const [shell, setShell] = useState<{

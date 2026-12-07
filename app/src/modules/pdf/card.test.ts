@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { PdfCard } from './card'
+import { pdfModuleDefinition } from './module'
 import type { PdfDocumentLike, PdfOutlineItemLike, PdfPageLike } from './pdfjs'
 import type { CardContext } from '../../shell/types'
 import { browserPlatform } from '../../platform/browser'
 import type { Platform } from '../../platform/types'
 import { CardManager } from '../../shell/cardManager'
 import { registerModule, resetModulesForTests } from '../../shell/modules'
+import type { Session } from '../../shell/session/model'
 
 interface FakeDocStats {
   destroyed: boolean
@@ -23,6 +25,7 @@ function createFakeDocument(opts: {
   destMap?: Record<string, number>
   pageWidth?: number
   pageHeight?: number
+  pageDimensions?: Record<number, { width: number; height: number }>
 }): { doc: PdfDocumentLike; stats: FakeDocStats } {
   const stats: FakeDocStats = {
     destroyed: false,
@@ -32,13 +35,15 @@ function createFakeDocument(opts: {
     renderedPages: [],
     requestedPages: [],
   }
-  const w = opts.pageWidth ?? 600
-  const h = opts.pageHeight ?? 800
+  const defaultW = opts.pageWidth ?? 600
+  const defaultH = opts.pageHeight ?? 800
 
   const doc: PdfDocumentLike = {
     numPages: opts.numPages,
     async getPage(pageNumber: number): Promise<PdfPageLike> {
       stats.requestedPages.push(pageNumber)
+      const w = opts.pageDimensions?.[pageNumber]?.width ?? defaultW
+      const h = opts.pageDimensions?.[pageNumber]?.height ?? defaultH
       return {
         getViewport(scale: number) {
           return { width: w * scale, height: h * scale }
@@ -416,5 +421,156 @@ describe('PdfCard lifecycle and virtualization', () => {
 
     card.dispose()
     expect(signals[1]?.aborted).toBe(true)
+  })
+
+  it('restores onto the exact saved page even when stale pixel scrollTop would land elsewhere', async () => {
+    const { platform, savedStates } = createFakePlatform()
+    // Legacy state with stale scrollTop from a much larger scale that would land past page 25
+    savedStates.set('doc:/docs/stale-scroll.pdf', {
+      v: 1,
+      page: 10,
+      zoom: { kind: 'fit-width' },
+      scrollTop: 50000,
+    })
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(
+      ctx,
+      { path: '/docs/stale-scroll.pdf' },
+      { loadPdf: async () => createFakeDocument({ numPages: 30 }).doc },
+    )
+    card.mount(host)
+    await flushMicrotasks(10)
+
+    expect(card.getPageNumber()).toBe(10)
+    expect(card.getRenderedPages()).toContain(10)
+    card.dispose()
+  })
+
+  it('rescales fit-width monotonically for mixed-size wider pages without clipping or looping', async () => {
+    const { platform } = createFakePlatform()
+    // Page 1 is portrait 600x800; page 2 is wide landscape 1200x800.
+    // Default headless viewport fallback is 800x600 (padX=24*2 => 752px available width).
+    const { doc, stats } = createFakeDocument({
+      numPages: 3,
+      pageWidth: 600,
+      pageHeight: 800,
+      pageDimensions: {
+        2: { width: 1200, height: 800 },
+      },
+    })
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(ctx, { path: '/docs/mixed.pdf' }, { loadPdf: async () => doc })
+    card.mount(host)
+    await flushMicrotasks(20)
+
+    // Scale must have dropped to fit the 1200pt wide page into 752px (<= 752 / 1200 ≈ 0.627).
+    expect(card.getEffectiveScale()).toBeCloseTo(752 / 1200, 3)
+    const slot2 = host.querySelector<HTMLDivElement>('[data-page-number="2"]')!
+    expect(Number.parseInt(slot2.style.width, 10)).toBeLessThanOrEqual(752)
+    // No infinite render/eviction loop: bounded total page requests.
+    expect(stats.requestedPages.length).toBeLessThan(12)
+
+    card.dispose()
+  })
+
+  it('restores shelf PDFs with hibernation scheduling and drops deleted PDFs on session restore', async () => {
+    vi.useFakeTimers()
+    resetModulesForTests()
+    const statsByPath = new Map<string, FakeDocStats[]>()
+    const existing = new Set(['/docs/stage.pdf', '/docs/shelved.pdf'])
+
+    const { platform } = createFakePlatform({
+      metadataResolveDocument: async (path) => {
+        if (!existing.has(path)) throw new Error('access denied: path not granted')
+        return { id: `doc:${path}`, possiblyOutdated: false }
+      },
+    })
+
+    registerModule({
+      id: 'pdf',
+      fileExtensions: ['pdf'],
+      definition: pdfModuleDefinition({
+        probePdf: async (url) => {
+          const decoded = decodeURIComponent(url.replace(/^wbfile:\/\/localhost\//, ''))
+          if (!existing.has(decoded)) {
+            const err = new Error('HTTP 404')
+            err.name = 'MissingPDFException'
+            throw err
+          }
+          return 1024
+        },
+        loadPdf: async (url) => {
+          const decoded = decodeURIComponent(url.replace(/^wbfile:\/\/localhost\//, ''))
+          if (!existing.has(decoded)) {
+            const err = new Error('HTTP 404')
+            err.name = 'MissingPDFException'
+            throw err
+          }
+          const fake = createFakeDocument({ numPages: 20 })
+          const list = statsByPath.get(decoded) ?? []
+          list.push(fake.stats)
+          statsByPath.set(decoded, list)
+          return fake.doc
+        },
+      }),
+    })
+
+    const mgr = new CardManager({
+      platform,
+      showError: () => {},
+      showStatus: () => {},
+      suspendDelayMs: 500,
+    })
+
+    const session: Session = {
+      version: 1,
+      workspaceRoot: '/docs',
+      sidebar: { open: true, panel: 'home', homeTab: 'files' },
+      stage: {
+        type: 'split',
+        id: 's1',
+        dir: 'row',
+        ratio: 0.5,
+        a: { type: 'leaf', cardId: 'c1' },
+        b: { type: 'leaf', cardId: 'c3' },
+      },
+      shelf: ['c2'],
+      focused: 'c1',
+      cards: {
+        c1: { kind: 'pdf', path: '/docs/stage.pdf' },
+        c2: { kind: 'pdf', path: '/docs/shelved.pdf' },
+        c3: { kind: 'pdf', path: '/docs/deleted.pdf' },
+      },
+    }
+
+    await mgr.restoreSession(session)
+    await flushMicrotasks(20)
+
+    // Deleted PDF was dropped; stage & shelf PDFs were restored.
+    expect(mgr.cards.map((c) => c.path())).toEqual(['/docs/stage.pdf', '/docs/shelved.pdf'])
+    const shelvedCard = mgr.cards.find((c) => c.path() === '/docs/shelved.pdf') as PdfCard
+    expect(mgr.isStashed(shelvedCard)).toBe(true)
+    expect(mgr.isSuspended(shelvedCard)).toBe(false)
+
+    // Restored shelf PDF hibernates after suspendDelayMs via the same policy.
+    vi.advanceTimersByTime(500)
+    await flushMicrotasks(6)
+    expect(mgr.isSuspended(shelvedCard)).toBe(true)
+    expect(statsByPath.get('/docs/shelved.pdf')![0].destroyed).toBe(true)
+
+    // Swapping it in resumes the PDF document cleanly.
+    await mgr.swapIn(mgr.cardId(shelvedCard))
+    await flushMicrotasks(10)
+    expect(mgr.isSuspended(shelvedCard)).toBe(false)
+    expect(statsByPath.get('/docs/shelved.pdf')).toHaveLength(2)
+
+    // Normal user open of a missing PDF still opens a card with an in-card error.
+    const openedMissing = (await mgr.open('/docs/deleted.pdf')) as PdfCard
+    await flushMicrotasks(10)
+    expect(openedMissing).toBeTruthy()
+    expect(openedMissing.getErrorMessage()).toBeTruthy()
+
+    for (const c of [...mgr.cards]) await mgr.close(c)
+    resetModulesForTests()
   })
 })

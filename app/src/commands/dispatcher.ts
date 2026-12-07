@@ -75,12 +75,14 @@ export function installDispatcher(opts: DispatcherOptions): () => void {
     // and card:markdown keys so the dispatcher only runs global bindings.
     // Inside a nested editable widget (e.g. a table cell), CM ignores the
     // event so the dispatcher runs global + widget-safe module commands.
-    // Outside any CM editor (e.g. a PDF reader card), the dispatcher is the
-    // only key path, so active card/module scopes run here (most-specific
-    // scope first). Plain unmodified keys inside text inputs stay local.
-    const inEditor =
-      event.target instanceof HTMLElement && event.target.closest('.cm-editor') !== null
+    // Outside any CM editor, scope-restricted card/module commands only run
+    // when the event target is inside the focused card frame (`.wb-card.focused`),
+    // so sidebar/search inputs never leak shortcuts like Alt+ArrowUp into a
+    // focused Markdown card. Plain unmodified keys inside text inputs stay local.
+    const targetEl = event.target instanceof HTMLElement ? event.target : null
+    const inEditor = targetEl !== null && targetEl.closest('.cm-editor') !== null
     const inNested = event.target instanceof Node && targetInNestedEditable(event.target)
+    const inFocusedCard = targetEl !== null && targetEl.closest('.wb-card.focused') !== null
     const inTextInput =
       event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
     const hasNonShiftMod = event.metaKey || event.ctrlKey || event.altKey
@@ -98,6 +100,7 @@ export function installDispatcher(opts: DispatcherOptions): () => void {
           // CM's selection would hit the block boundary, not the user's intent.
           return getCommand(e.command)?.widgetSafe === true
         }
+        if (!inFocusedCard) return false
         if (inTextInput && !hasNonShiftMod) return false
         return scopes.includes(e.scope)
       })

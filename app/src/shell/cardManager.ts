@@ -311,6 +311,16 @@ export class CardManager {
     }
   }
 
+  private scheduleRestoredShelfCards(): void {
+    for (const id of this.shelf) {
+      const card = this.byId(id)
+      if (!card || !card.suspend || this.suspended.has(card) || this.suspendTimers.has(card)) {
+        continue
+      }
+      this.scheduleSuspendIfEligible(card)
+    }
+  }
+
   private resumeIfSuspended(card: CardInstance): void {
     this.clearSuspendTimer(card)
     if (!this.suspended.has(card)) return
@@ -711,6 +721,7 @@ export class CardManager {
         card = await this.createCardFromKind(kindDef, {
           path: state.path,
           initialMode: state.mode,
+          restore: true,
         })
       } catch {
         missing++
@@ -751,6 +762,7 @@ export class CardManager {
     this.shelf = session.shelf
       .map((r) => idMap.get(r))
       .filter((x): x is string => typeof x === 'string')
+    this.scheduleRestoredShelfCards()
     const focusedNewId = session.focused ? idMap.get(session.focused) : undefined
     const firstCard = this.cards[0] ?? null
     this.focused = focusedNewId
@@ -769,6 +781,7 @@ export class CardManager {
         this.shelf = session.shelf
           .map((r) => idMap.get(r))
           .filter((x): x is string => typeof x === 'string')
+        this.scheduleRestoredShelfCards()
         if (!this.focused && this.tree) {
           const firstRef = treeRefs(this.tree)[0]
           this.focused = firstRef ? this.byId(firstRef) : null

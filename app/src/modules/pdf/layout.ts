@@ -16,8 +16,10 @@ export interface PdfReadingState {
   /** 1-based current page number. */
   page: number
   zoom: ZoomMode
-  /** Vertical scroll offset in CSS px. */
+  /** Vertical scroll offset in CSS px (kept for backward compatibility). */
   scrollTop: number
+  /** Optional intra-page scroll fraction in [0, 1) within `page`. */
+  pageFraction?: number
 }
 
 export const MIN_ZOOM = 0.5
@@ -37,6 +39,21 @@ export function clampPage(page: number, totalPages: number): number {
   const rounded = Math.trunc(page)
   if (!Number.isFinite(rounded) || rounded < 1) return 1
   return Math.min(totalPages, rounded)
+}
+
+/**
+ * Returns the maximum width and height across known page dimensions, used as a
+ * stable monotonic reference for document-level fit-width / fit-page scaling.
+ */
+export function maxPageDimensions(dims: readonly PageDimension[]): PageDimension {
+  if (dims.length === 0) return { width: 612, height: 792 }
+  let maxW = 0
+  let maxH = 0
+  for (const d of dims) {
+    if (Number.isFinite(d.width) && d.width > maxW) maxW = d.width
+    if (Number.isFinite(d.height) && d.height > maxH) maxH = d.height
+  }
+  return { width: maxW > 0 ? maxW : 612, height: maxH > 0 ? maxH : 792 }
 }
 
 /** Resolves a ZoomMode into a clamped numeric scale for the given page and viewport. */
@@ -181,18 +198,68 @@ export function computeVisiblePages(
   return { visible, render, currentPage: bestPage }
 }
 
+function clampFraction(f: number): number {
+  if (!Number.isFinite(f) || f <= 0) return 0
+  return Math.min(0.9999, f)
+}
+
+/** Computes the intra-page scroll fraction [0, 1) for `page` at `scrollTop`. */
+export function computePageFraction(
+  scrollTop: number,
+  page: number,
+  pageHeights: readonly number[],
+  options: { gap?: number; padY?: number } = {},
+): number {
+  if (pageHeights.length === 0) return 0
+  const idx = clampPage(page, pageHeights.length) - 1
+  const { tops } = computePageOffsets(pageHeights, options.gap, options.padY)
+  const top = tops[idx] ?? 0
+  const h = Math.max(1, pageHeights[idx] ?? 1)
+  return clampFraction((scrollTop - top) / h)
+}
+
+/**
+ * Resolves the scroll offset for a restored reading state anchored on
+ * `state.page`. Uses `pageFraction` when present so intra-page position
+ * survives viewport/scale changes; for legacy states without `pageFraction`,
+ * reuses `scrollTop` only if it still falls inside `state.page`, otherwise
+ * anchors cleanly to the top of `state.page`.
+ */
+export function resolveRestoredScrollTop(
+  state: PdfReadingState,
+  pageHeights: readonly number[],
+  options: { gap?: number; padY?: number } = {},
+): number {
+  if (pageHeights.length === 0) return 0
+  const idx = clampPage(state.page, pageHeights.length) - 1
+  const { tops } = computePageOffsets(pageHeights, options.gap, options.padY)
+  const pageTop = tops[idx] ?? 0
+  const pageH = Math.max(1, pageHeights[idx] ?? 1)
+  if (state.pageFraction !== undefined) {
+    return Math.max(0, Math.round(pageTop + clampFraction(state.pageFraction) * pageH))
+  }
+  if (state.scrollTop >= pageTop && state.scrollTop < pageTop + pageH) {
+    return Math.max(0, Math.round(state.scrollTop))
+  }
+  return Math.max(0, Math.round(pageTop))
+}
+
 /** Serializes reading state into a validated plain JSON payload for SQLite / suspend. */
 export function serializeReadingState(state: PdfReadingState): PdfReadingState {
   const zoom: ZoomMode =
     state.zoom.kind === 'scale'
       ? { kind: 'scale', scale: Math.round(clampScale(state.zoom.scale) * 1000) / 1000 }
       : { kind: state.zoom.kind }
-  return {
+  const out: PdfReadingState = {
     v: 1,
     page: Math.max(1, Math.trunc(Number.isFinite(state.page) ? state.page : 1)),
     zoom,
     scrollTop: Math.max(0, Math.round(Number.isFinite(state.scrollTop) ? state.scrollTop : 0)),
   }
+  if (state.pageFraction !== undefined && Number.isFinite(state.pageFraction)) {
+    out.pageFraction = Math.round(clampFraction(state.pageFraction) * 10000) / 10000
+  }
+  return out
 }
 
 /** Parses and validates a persisted reading_state / SuspendedState payload. */
@@ -215,12 +282,20 @@ export function parseReadingState(raw: unknown): PdfReadingState | null {
   } else {
     return null
   }
-  return {
+  const out: PdfReadingState = {
     v: 1,
     page: Math.max(1, Math.trunc(o.page)),
     zoom,
     scrollTop: Math.max(0, o.scrollTop),
   }
+  if (
+    typeof o.pageFraction === 'number' &&
+    Number.isFinite(o.pageFraction) &&
+    o.pageFraction >= 0
+  ) {
+    out.pageFraction = clampFraction(o.pageFraction)
+  }
+  return out
 }
 
 /**

@@ -3,11 +3,14 @@ import {
   MAX_ZOOM,
   MIN_ZOOM,
   clampScale,
+  computePageFraction,
   computePageOffsets,
   computeVisiblePages,
   formatZoomPercent,
+  maxPageDimensions,
   normalizePdfText,
   parseReadingState,
+  resolveRestoredScrollTop,
   resolveZoomScale,
   serializeReadingState,
   toggleZoomFit,
@@ -96,27 +99,88 @@ describe('PDF zoom calculations', () => {
     expect(toggleZoomFit({ kind: 'fit-page' })).toEqual({ kind: 'fit-width' })
     expect(toggleZoomFit({ kind: 'scale', scale: 1.5 })).toEqual({ kind: 'fit-width' })
   })
+
+  it('computes stable monotonic maximum dimensions for mixed-size pages', () => {
+    expect(
+      maxPageDimensions([
+        { width: 600, height: 800 },
+        { width: 1200, height: 700 },
+        { width: 500, height: 1100 },
+      ]),
+    ).toEqual({ width: 1200, height: 1100 })
+    expect(maxPageDimensions([])).toEqual({ width: 612, height: 792 })
+  })
 })
 
-describe('PDF reading-state serialization', () => {
-  it('round-trips valid states and clamps out-of-range values', () => {
+describe('PDF reading-state serialization and page-anchored restore', () => {
+  it('round-trips valid states including optional pageFraction and clamps out-of-range values', () => {
     const fw = serializeReadingState({
       v: 1,
       page: 12,
       zoom: { kind: 'fit-width' },
       scrollTop: 3456.7,
+      pageFraction: 0.375,
     })
-    expect(fw).toEqual({ v: 1, page: 12, zoom: { kind: 'fit-width' }, scrollTop: 3457 })
+    expect(fw).toEqual({
+      v: 1,
+      page: 12,
+      zoom: { kind: 'fit-width' },
+      scrollTop: 3457,
+      pageFraction: 0.375,
+    })
     expect(parseReadingState(fw)).toEqual(fw)
+
+    // Legacy state without pageFraction remains valid.
+    const legacy = parseReadingState({
+      v: 1,
+      page: 5,
+      zoom: { kind: 'fit-width' },
+      scrollTop: 4200,
+    })
+    expect(legacy).toEqual({ v: 1, page: 5, zoom: { kind: 'fit-width' }, scrollTop: 4200 })
 
     const scaled = serializeReadingState({
       v: 1,
       page: 3,
       zoom: { kind: 'scale', scale: 5.5 },
       scrollTop: -10,
+      pageFraction: 1.5,
     })
-    expect(scaled).toEqual({ v: 1, page: 3, zoom: { kind: 'scale', scale: 4 }, scrollTop: 0 })
+    expect(scaled).toEqual({
+      v: 1,
+      page: 3,
+      zoom: { kind: 'scale', scale: 4 },
+      scrollTop: 0,
+      pageFraction: 0.9999,
+    })
     expect(parseReadingState(scaled)).toEqual(scaled)
+  })
+
+  it('anchors restored scrollTop on the saved page across scale and mixed-height changes', () => {
+    const narrowHeights = [400, 600, 300, 500, 400]
+    const { tops } = computePageOffsets(narrowHeights)
+
+    // With pageFraction: preserves intra-page offset on page 4 even when stale scrollTop is way off
+    const withFrac = resolveRestoredScrollTop(
+      { v: 1, page: 4, zoom: { kind: 'fit-width' }, scrollTop: 9999, pageFraction: 0.5 },
+      narrowHeights,
+    )
+    expect(withFrac).toBe(tops[3] + 250)
+    expect(computePageFraction(withFrac, 4, narrowHeights)).toBeCloseTo(0.5, 3)
+
+    // Legacy state (no pageFraction) with stale scrollTop from a different scale -> anchors to page 4 top
+    const legacyStale = resolveRestoredScrollTop(
+      { v: 1, page: 4, zoom: { kind: 'fit-width' }, scrollTop: 9999 },
+      narrowHeights,
+    )
+    expect(legacyStale).toBe(tops[3])
+
+    // Legacy state whose scrollTop still falls inside page 4 keeps intra-page offset
+    const legacyMatching = resolveRestoredScrollTop(
+      { v: 1, page: 4, zoom: { kind: 'fit-width' }, scrollTop: tops[3] + 120 },
+      narrowHeights,
+    )
+    expect(legacyMatching).toBe(tops[3] + 120)
   })
 
   it('rejects malformed or wrong-version payloads', () => {

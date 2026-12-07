@@ -14,11 +14,14 @@ import type {
 } from '../../shell/types'
 import {
   clampPage,
+  computePageFraction,
   computePageOffsets,
   computeVisiblePages,
   formatZoomPercent,
+  maxPageDimensions,
   normalizePdfText,
   parseReadingState,
+  resolveRestoredScrollTop,
   resolveZoomScale,
   serializeReadingState,
   toggleZoomFit,
@@ -104,7 +107,7 @@ export class PdfCard implements CardInstance {
   private suspended = false
   private disposed = false
   private programmaticScroll = false
-  private pendingRestoreScroll: { page: number; scrollTop: number } | null = null
+  private pendingRestoreState: PdfReadingState | null = null
 
   constructor(ctx: CardContext, input: CardInput, deps: PdfCardDeps = {}) {
     this.ctx = ctx
@@ -469,7 +472,7 @@ export class PdfCard implements CardInstance {
         if (!scroller.isConnected || scroller.clientHeight === 0) return
         if (!this.programmaticScroll) {
           this.userNavigated = true
-          this.pendingRestoreScroll = null
+          this.pendingRestoreState = null
         }
         this.lastScrollTop = scroller.scrollTop
         if (this.scrollRaf) return
@@ -514,20 +517,16 @@ export class PdfCard implements CardInstance {
           this.recomputeLayout(false)
         }
         if (
-          this.pendingRestoreScroll &&
+          this.pendingRestoreState &&
           !this.userNavigated &&
           this.scrollerEl &&
           this.scrollerEl.isConnected &&
           this.scrollerEl.clientHeight > 0
         ) {
-          const { page, scrollTop } = this.pendingRestoreScroll
-          this.pendingRestoreScroll = null
-          if (scrollTop > 0) {
-            this.setScrollTop(scrollTop)
-          } else if (page > 1) {
-            const { tops } = computePageOffsets(this.scaledHeights())
-            this.setScrollTop(tops[clampPage(page, this.numPages) - 1] ?? 0)
-          }
+          const state = this.pendingRestoreState
+          this.pendingRestoreState = null
+          const targetTop = resolveRestoredScrollTop(state, this.scaledHeights())
+          this.setScrollTop(targetTop)
         }
         this.updateVisiblePages()
         if (Math.abs(this.effectiveScale - prevScale) > 0.005) {
@@ -719,7 +718,7 @@ export class PdfCard implements CardInstance {
   }
 
   private recomputeLayout(updateVisible: boolean): void {
-    const refDim = this.pageDims[clampPage(this.currentPage, this.numPages) - 1] ?? DEFAULT_PAGE_DIM
+    const refDim = maxPageDimensions(this.pageDims)
     this.effectiveScale = resolveZoomScale(this.zoomMode, refDim, this.viewportSize())
     for (let i = 0; i < this.slots.length; i++) {
       const dim = this.pageDims[i] ?? DEFAULT_PAGE_DIM
@@ -732,6 +731,12 @@ export class PdfCard implements CardInstance {
       this.slots[i].style.setProperty('--scale-round-y', '1px')
     }
     if (updateVisible) this.updateVisiblePages()
+  }
+
+  private currentScrollTop(): number {
+    return this.scrollerEl && this.scrollerEl.isConnected && this.scrollerEl.clientHeight > 0
+      ? this.scrollerEl.scrollTop
+      : this.lastScrollTop
   }
 
   private scaledHeights(): number[] {
@@ -763,17 +768,12 @@ export class PdfCard implements CardInstance {
     this.zoomMode = state.zoom
     this.currentPage = clampPage(state.page, Math.max(1, this.numPages))
     this.recomputeLayout(false)
-    const targetTop =
-      state.scrollTop > 0
-        ? state.scrollTop
-        : this.currentPage > 1
-          ? (computePageOffsets(this.scaledHeights()).tops[this.currentPage - 1] ?? 0)
-          : 0
+    const targetTop = resolveRestoredScrollTop(state, this.scaledHeights())
     this.setScrollTop(targetTop)
     if (!this.scrollerEl || !this.scrollerEl.isConnected || this.scrollerEl.clientHeight === 0) {
-      this.pendingRestoreScroll = { page: this.currentPage, scrollTop: targetTop }
+      this.pendingRestoreState = state
     } else {
-      this.pendingRestoreScroll = null
+      this.pendingRestoreState = null
     }
     this.updateVisiblePages()
     this.notifyUi()
@@ -885,14 +885,49 @@ export class PdfCard implements CardInstance {
         (Math.abs(natural.width - prevDim.width) > 1 ||
           Math.abs(natural.height - prevDim.height) > 1)
       ) {
+        const prevMax = maxPageDimensions(this.pageDims)
+        const prevHeights = this.scaledHeights()
+        const anchorPage = this.currentPage
+        const anchorFraction = computePageFraction(this.currentScrollTop(), anchorPage, prevHeights)
         const oldH = Math.round(prevDim.height * scale)
+
         this.pageDims[pageNum - 1] = { width: natural.width, height: natural.height }
-        const newW = Math.round(natural.width * scale)
-        const newH = Math.round(natural.height * scale)
-        slot.style.width = `${newW}px`
-        slot.style.height = `${newH}px`
-        if (pageNum < this.currentPage && this.scrollerEl) {
-          this.setScrollTop(this.scrollerEl.scrollTop + (newH - oldH))
+        const nextMax = maxPageDimensions(this.pageDims)
+        const fitGrew =
+          this.zoomMode.kind === 'fit-width'
+            ? nextMax.width > prevMax.width + 1
+            : this.zoomMode.kind === 'fit-page'
+              ? nextMax.width > prevMax.width + 1 || nextMax.height > prevMax.height + 1
+              : false
+
+        if (fitGrew) {
+          this.recomputeLayout(false)
+          const targetTop = resolveRestoredScrollTop(
+            {
+              v: 1,
+              page: anchorPage,
+              zoom: this.zoomMode,
+              scrollTop: 0,
+              pageFraction: anchorFraction,
+            },
+            this.scaledHeights(),
+          )
+          this.setScrollTop(targetTop)
+          if (Math.abs(this.effectiveScale - scale) >= 0.001) {
+            // Re-render visible window at the new monotonically fitted scale.
+            this.updateVisiblePages()
+            this.notifyUi()
+            return
+          }
+          this.notifyUi()
+        } else {
+          const newW = Math.round(natural.width * scale)
+          const newH = Math.round(natural.height * scale)
+          slot.style.width = `${newW}px`
+          slot.style.height = `${newH}px`
+          if (pageNum < this.currentPage) {
+            this.setScrollTop(this.currentScrollTop() + (newH - oldH))
+          }
         }
       }
 
@@ -959,11 +994,15 @@ export class PdfCard implements CardInstance {
   // ---- Reading state persistence ----
 
   private captureReadingState(): PdfReadingState {
+    const scrollTop = this.currentScrollTop()
+    const heights = this.scaledHeights()
     return serializeReadingState({
       v: 1,
       page: this.currentPage,
       zoom: this.zoomMode,
-      scrollTop: this.scrollerEl ? this.scrollerEl.scrollTop : this.lastScrollTop,
+      scrollTop,
+      pageFraction:
+        heights.length > 0 ? computePageFraction(scrollTop, this.currentPage, heights) : undefined,
     })
   }
 

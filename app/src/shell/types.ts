@@ -29,6 +29,9 @@ export interface CardInput {
   savedText?: string
   /** dev-configured initial mode for markdown cards. */
   initialMode?: 'hybrid' | 'source'
+  /** True when recreating a card during session restore; file-backed readers
+   * fail fast if the file is missing/inaccessible so restoreSession drops it. */
+  restore?: boolean
 }
 
 // Declared for later steps (structure sidebar, bookmarks, suspend/resume,

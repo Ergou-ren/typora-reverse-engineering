@@ -100,31 +100,82 @@ describe('dispatcher widget safety', () => {
     uninstall()
   })
 
-  it('card-scoped bindings run via dispatcher when focus is outside any CM editor', () => {
+  it('card-scoped bindings run via dispatcher inside a focused non-CM card, not from sidebar/search inputs', () => {
     registerCommand({
       id: 'test.pdfZoomIn',
       title: 'zoom in',
       scope: 'card:pdf',
       run: () => (ran.push('pdfZoomIn'), true),
     })
+    registerCommand({
+      id: 'test.moveLineUp',
+      title: 'move line up',
+      scope: 'module:markdown',
+      run: () => (ran.push('moveLineUp'), true),
+    })
+
+    const focusedCard = document.createElement('div')
+    focusedCard.className = 'wb-card focused'
     const pdfRoot = document.createElement('div')
     pdfRoot.className = 'wb-pdf-root'
-    const pageInput = document.createElement('input')
-    pdfRoot.appendChild(pageInput)
-    document.body.appendChild(pdfRoot)
+    focusedCard.appendChild(pdfRoot)
 
+    const unfocusedCard = document.createElement('div')
+    unfocusedCard.className = 'wb-card'
+    const otherPdfRoot = document.createElement('div')
+    otherPdfRoot.className = 'wb-pdf-root'
+    unfocusedCard.appendChild(otherPdfRoot)
+
+    const sidebar = document.createElement('div')
+    sidebar.className = 'wb-sidebar'
+    const searchInput = document.createElement('input')
+    searchInput.className = 'wb-search-input'
+    sidebar.appendChild(searchInput)
+
+    document.body.append(focusedCard, unfocusedCard, sidebar)
+
+    // While a Markdown card is focused and focus sits in the workspace search
+    // input, Alt+ArrowUp must NOT reach module:markdown, while global still works.
+    let activeScopes: ('global' | 'card:markdown' | 'module:markdown' | 'card:pdf')[] = [
+      'card:markdown',
+      'module:markdown',
+      'global',
+    ]
     const uninstall = installDispatcher({
       getTable: () => [
+        {
+          key: 'Alt-ArrowUp',
+          command: 'test.moveLineUp',
+          scope: 'module:markdown',
+          source: 'module',
+        },
         { key: 'Meta-=', command: 'test.pdfZoomIn', scope: 'card:pdf', source: 'module' },
+        { key: 'Meta-k', command: 'test.globalCmd', scope: 'global', source: 'core' },
       ],
-      getActiveScopes: () => ['card:pdf', 'module:pdf', 'global'],
+      getActiveScopes: () => activeScopes,
       getContext: () => ({ editor: null, card: null }),
     })
+
+    keydownOn(searchInput, 'ArrowUp', { altKey: true })
+    expect(ran).toEqual([])
+
+    keydownOn(searchInput, 'k', { metaKey: true })
+    expect(ran).toEqual(['global'])
+
+    // Inside a focused PDF card, card:pdf bindings run; inside an unfocused card
+    // or sidebar input, they do not.
+    ran.length = 0
+    activeScopes = ['card:pdf', 'global']
+    keydownOn(otherPdfRoot, '=', { metaKey: true })
+    keydownOn(searchInput, '=', { metaKey: true })
+    expect(ran).toEqual([])
 
     keydownOn(pdfRoot, '=', { metaKey: true })
     expect(ran).toEqual(['pdfZoomIn'])
 
-    pdfRoot.remove()
+    focusedCard.remove()
+    unfocusedCard.remove()
+    sidebar.remove()
     uninstall()
   })
 })
