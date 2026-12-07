@@ -124,7 +124,9 @@ pub async fn import_image(
 /// embedded HTML export can inline it without widening CSP `connect-src`.
 ///
 /// Security checks:
-/// - `doc_path` must pass `check_grant`.
+/// - `doc_path` must pass `check_grant` and canonicalize to an existing
+///   regular file (a granted directory cannot be passed to promote its parent
+///   into the document-adjacent scope).
 /// - `image_path` must be absolute, pass `canonicalize_strict` (rejecting
 ///   unresolved `..` tails), and canonicalize to an existing regular file.
 /// - The canonicalized image target must reside inside the document's parent
@@ -143,8 +145,16 @@ pub(crate) fn open_doc_image_impl(
     image_path: &str,
 ) -> Result<(std::fs::File, &'static str), String> {
     let checked_doc = check_grant(grants, doc_path)?;
-    let canon_doc = canonicalize_strict(&checked_doc)
+    canonicalize_strict(&checked_doc)
         .ok_or_else(|| "cannot resolve authorized document path".to_string())?;
+    let canon_doc = checked_doc
+        .canonicalize()
+        .map_err(|e| format!("canonicalize authorized document: {e}"))?;
+    let doc_meta =
+        std::fs::metadata(&canon_doc).map_err(|e| format!("stat authorized document: {e}"))?;
+    if !doc_meta.is_file() {
+        return Err("authorized document path is not a regular file".to_string());
+    }
     let doc_dir = canon_doc
         .parent()
         .ok_or_else(|| "document path has no parent directory".to_string())?
@@ -502,6 +512,57 @@ mod tests {
         assert!(
             read_doc_image_impl(&g, doc.to_str().unwrap(), other_img.to_str().unwrap()).is_err()
         );
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn read_doc_image_rejects_granted_directory_as_doc_path() {
+        let base = std::env::temp_dir().join(format!(
+            "workbench-imgdir-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        let workspace = base.join("work");
+        let parent_photos = base.join("Photos");
+        std::fs::create_dir_all(&workspace).unwrap();
+        std::fs::create_dir_all(&parent_photos).unwrap();
+
+        let parent_secret = parent_photos.join("secret.png");
+        let ws_doc = workspace.join("doc.md");
+        let ws_img = workspace.join("ok.png");
+        std::fs::write(&parent_secret, b"\x89PNGsecret").unwrap();
+        std::fs::write(&ws_doc, b"# real doc").unwrap();
+        std::fs::write(&ws_img, b"\x89PNGok").unwrap();
+
+        let g = Grants::new();
+        g.grant(&workspace);
+
+        // Passing the granted workspace root itself as doc_path must NOT
+        // treat its parent (`base`) as the document-adjacent directory.
+        let err = read_doc_image_impl(
+            &g,
+            workspace.to_str().unwrap(),
+            parent_secret.to_str().unwrap(),
+        )
+        .expect_err("directory doc_path must be rejected");
+        assert!(
+            err.contains("not a regular file"),
+            "unexpected error for directory doc_path: {err}"
+        );
+
+        // Real document inside the granted workspace still reads workspace images,
+        // and still cannot read images in the workspace's parent.
+        let (bytes, mime) =
+            read_doc_image_impl(&g, ws_doc.to_str().unwrap(), ws_img.to_str().unwrap()).unwrap();
+        assert_eq!(bytes, b"\x89PNGok");
+        assert_eq!(mime, "image/png");
+        assert!(read_doc_image_impl(
+            &g,
+            ws_doc.to_str().unwrap(),
+            parent_secret.to_str().unwrap()
+        )
+        .is_err());
 
         let _ = std::fs::remove_dir_all(&base);
     }
