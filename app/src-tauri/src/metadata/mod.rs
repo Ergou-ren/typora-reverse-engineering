@@ -22,7 +22,7 @@ use std::thread::JoinHandle;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, State};
 
-use crate::{canonicalize_lossy, check_grant, Grants};
+use crate::{canonicalize_lossy, canonicalize_strict, check_grant, Grants};
 use schema::{open_and_migrate, Migration, MIGRATIONS};
 
 pub const DB_FILE_NAME: &str = "metadata.sqlite";
@@ -156,16 +156,17 @@ impl MetadataState {
         send_resolve_by_path(&tx, path, kind, size, mtime_ms)
     }
 
-    /// Synchronously reconciles a computed file hash against the DB.
+    /// Synchronously reconciles a pre-opened file handle's hash against the DB.
     #[cfg(test)]
-    pub(crate) fn reconcile_file_sync(
+    pub(crate) fn reconcile_open_file_sync(
         &self,
         provisional_id: String,
         canon_path: &Path,
         kind: String,
+        file: File,
     ) -> Result<DocumentUpdatedEvent, String> {
         let tx = self.sender()?;
-        reconcile_file_with_sender(&tx, provisional_id, canon_path, kind)
+        reconcile_open_file_with_sender(&tx, provisional_id, canon_path, kind, file)
     }
 
     #[cfg(test)]
@@ -263,10 +264,7 @@ fn validate_kind(kind: &str) -> Result<(), String> {
     }
 }
 
-fn stat_size_mtime(path: &Path) -> (i64, i64) {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return (0, 0);
-    };
+fn meta_size_mtime(meta: &std::fs::Metadata) -> (i64, i64) {
     let size = i64::try_from(meta.len()).unwrap_or(i64::MAX);
     let mtime_ms = meta
         .modified()
@@ -277,19 +275,40 @@ fn stat_size_mtime(path: &Path) -> (i64, i64) {
     (size, mtime_ms)
 }
 
-/// Computes SHA-256 using streaming buffered I/O so large PDFs never load
-/// entirely into RAM.
-fn hash_file_streaming(path: &Path) -> Result<(String, i64, i64), String> {
-    let file = File::open(path).map_err(|e| format!("open {}: {e}", path.display()))?;
+/// Opens the already-authorized path once (when hashing is needed) so the
+/// background hash task operates on the opened handle rather than reopening
+/// by path later (eliminating the symlink TOCTOU window).
+fn open_granted_for_metadata(canon: &Path, open_for_hash: bool) -> (i64, i64, Option<File>) {
+    if open_for_hash {
+        match File::open(canon) {
+            Ok(file) => {
+                let (size, mtime_ms) = file
+                    .metadata()
+                    .map(|m| meta_size_mtime(&m))
+                    .unwrap_or((0, 0));
+                (size, mtime_ms, Some(file))
+            }
+            Err(_) => (0, 0, None),
+        }
+    } else {
+        match std::fs::metadata(canon) {
+            Ok(meta) => {
+                let (size, mtime_ms) = meta_size_mtime(&meta);
+                (size, mtime_ms, None)
+            }
+            Err(_) => (0, 0, None),
+        }
+    }
+}
+
+/// Computes SHA-256 from an already-open file handle using streaming buffered
+/// I/O so large PDFs never load entirely into RAM and the path is never
+/// reopened.
+fn hash_open_file(file: File, label: &Path) -> Result<(String, i64, i64), String> {
     let meta = file
         .metadata()
-        .map_err(|e| format!("stat {}: {e}", path.display()))?;
-    let mtime_ms = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0);
+        .map_err(|e| format!("stat {}: {e}", label.display()))?;
+    let (_, mtime_ms) = meta_size_mtime(&meta);
 
     let mut reader = BufReader::with_capacity(HASH_BUF_SIZE, file);
     let mut hasher = sha2::Sha256::new();
@@ -298,7 +317,7 @@ fn hash_file_streaming(path: &Path) -> Result<(String, i64, i64), String> {
     loop {
         let n = reader
             .read(&mut buf)
-            .map_err(|e| format!("read {}: {e}", path.display()))?;
+            .map_err(|e| format!("read {}: {e}", label.display()))?;
         if n == 0 {
             break;
         }
@@ -330,13 +349,14 @@ fn send_resolve_by_path(
         .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
 }
 
-fn reconcile_file_with_sender(
+fn reconcile_open_file_with_sender(
     tx: &Sender<DbMessage>,
     provisional_id: String,
     canon_path: &Path,
     kind: String,
+    file: File,
 ) -> Result<DocumentUpdatedEvent, String> {
-    let (content_hash, size, mtime_ms) = hash_file_streaming(canon_path)?;
+    let (content_hash, size, mtime_ms) = hash_open_file(file, canon_path)?;
     let path_str = canon_path.to_string_lossy().to_string();
     let (reply_tx, reply_rx) = mpsc::channel();
     tx.send(DbMessage::ReconcileHash {
@@ -604,22 +624,23 @@ fn handle_reading_state_set(
     Ok(())
 }
 
-/// Checks path grant and resolves the path immediately without hashing.
+/// Checks path grant, opens the file handle once (for non-markdown kinds),
+/// and resolves the path immediately without hashing.
 #[cfg(test)]
 fn resolve_document_checked(
     state: &MetadataState,
     grants: &Grants,
     path: &str,
     kind: &str,
-) -> Result<(DocumentResolution, PathBuf), String> {
+) -> Result<(DocumentResolution, PathBuf, Option<File>), String> {
     let checked = check_grant(grants, path)?;
     validate_kind(kind)?;
-    let canon = canonicalize_lossy(&checked);
+    let canon = canonicalize_strict(&checked).unwrap_or_else(|| canonicalize_lossy(&checked));
     let canon_str = canon.to_string_lossy().to_string();
-    let (size, mtime_ms) = stat_size_mtime(&canon);
+    let (size, mtime_ms, open_file) = open_granted_for_metadata(&canon, kind != "markdown");
     let tx = state.sender()?;
     let res = send_resolve_by_path(&tx, canon_str, kind.to_string(), size, mtime_ms)?;
-    Ok((res, canon))
+    Ok((res, canon, open_file))
 }
 
 #[tauri::command]
@@ -634,13 +655,15 @@ pub async fn metadata_resolve_document(
     validate_kind(&kind)?;
     let tx = state.sender()?;
 
-    let canon = canonicalize_lossy(&checked);
+    let canon = canonicalize_strict(&checked).unwrap_or_else(|| canonicalize_lossy(&checked));
     let canon_str = canon.to_string_lossy().to_string();
-    let stat_path = canon.clone();
-    let (size, mtime_ms) =
-        tauri::async_runtime::spawn_blocking(move || stat_size_mtime(&stat_path))
-            .await
-            .map_err(|e| format!("stat task: {e}"))?;
+    let open_path = canon.clone();
+    let needs_hash = kind != "markdown";
+    let (size, mtime_ms, open_file) = tauri::async_runtime::spawn_blocking(move || {
+        open_granted_for_metadata(&open_path, needs_hash)
+    })
+    .await
+    .map_err(|e| format!("open metadata target task: {e}"))?;
 
     let tx_phase1 = tx.clone();
     let kind_phase1 = kind.clone();
@@ -652,12 +675,13 @@ pub async fn metadata_resolve_document(
 
     // ADR 0005 §2.3: Markdown files are identified by path because they are
     // edited continuously; content-hash reconciliation applies to binary/reader
-    // documents (PDF, EPUB, etc.) and runs asynchronously off the open reply.
-    if kind != "markdown" {
+    // documents (PDF, EPUB, etc.) and runs asynchronously off the open reply
+    // using the already-opened file handle (never reopening by path).
+    if let Some(file) = open_file {
         let provisional_id = resolution.id.clone();
         tauri::async_runtime::spawn(async move {
             let result = tauri::async_runtime::spawn_blocking(move || {
-                reconcile_file_with_sender(&tx, provisional_id, &canon, kind)
+                reconcile_open_file_with_sender(&tx, provisional_id, &canon, kind, file)
             })
             .await;
             match result {
@@ -957,11 +981,11 @@ mod tests {
 
         let st = MetadataState::open(dbdir.clone());
         // 1. First open at original path.
-        let (r1, canon1) =
+        let (r1, canon1, f1) =
             resolve_document_checked(&st, &grants, orig.to_str().unwrap(), "pdf").unwrap();
         assert!(!r1.possibly_outdated);
         let ev1 = st
-            .reconcile_file_sync(r1.id.clone(), &canon1, "pdf".into())
+            .reconcile_open_file_sync(r1.id.clone(), &canon1, "pdf".into(), f1.unwrap())
             .unwrap();
         assert_eq!(ev1.id, r1.id);
         assert!(!ev1.possibly_outdated);
@@ -977,13 +1001,13 @@ mod tests {
 
         // 3. Open at new path: Phase 1 returns provisional id immediately,
         //    Phase 2 matches original hash, updates path, deletes provisional.
-        let (r2, canon2) =
+        let (r2, canon2, f2) =
             resolve_document_checked(&st, &grants, moved.to_str().unwrap(), "pdf").unwrap();
         assert_ne!(r2.id, r1.id, "unseen path gets a provisional id first");
         assert!(!r2.possibly_outdated);
 
         let ev2 = st
-            .reconcile_file_sync(r2.id.clone(), &canon2, "pdf".into())
+            .reconcile_open_file_sync(r2.id.clone(), &canon2, "pdf".into(), f2.unwrap())
             .unwrap();
         assert_eq!(
             ev2.id, r1.id,
@@ -997,7 +1021,7 @@ mod tests {
         assert_eq!(saved, Some(json!({ "page": 14, "scrollY": 320 })));
 
         // 4. Subsequent open at the new path finds the original id directly in Phase 1.
-        let (r3, _) =
+        let (r3, _, _) =
             resolve_document_checked(&st, &grants, moved.to_str().unwrap(), "pdf").unwrap();
         assert_eq!(r3.id, r1.id);
 
@@ -1017,20 +1041,20 @@ mod tests {
         std::fs::write(&file, b"%PDF-1.7 version one").unwrap();
 
         let st = MetadataState::open(dbdir.clone());
-        let (r1, canon1) =
+        let (r1, canon1, f1) =
             resolve_document_checked(&st, &grants, file.to_str().unwrap(), "pdf").unwrap();
         let ev1 = st
-            .reconcile_file_sync(r1.id.clone(), &canon1, "pdf".into())
+            .reconcile_open_file_sync(r1.id.clone(), &canon1, "pdf".into(), f1.unwrap())
             .unwrap();
         assert!(!ev1.possibly_outdated);
 
         // Overwrite the same path with different content.
         std::fs::write(&file, b"%PDF-1.7 version two revised").unwrap();
-        let (r2, canon2) =
+        let (r2, canon2, f2) =
             resolve_document_checked(&st, &grants, file.to_str().unwrap(), "pdf").unwrap();
         assert_eq!(r2.id, r1.id);
         let ev2 = st
-            .reconcile_file_sync(r2.id.clone(), &canon2, "pdf".into())
+            .reconcile_open_file_sync(r2.id.clone(), &canon2, "pdf".into(), f2.unwrap())
             .unwrap();
         assert_eq!(ev2.id, r1.id);
         assert!(
@@ -1040,10 +1064,10 @@ mod tests {
 
         // Opening again without further modification must NOT flag outdated
         // because the new hash was saved.
-        let (r3, canon3) =
+        let (r3, canon3, f3) =
             resolve_document_checked(&st, &grants, file.to_str().unwrap(), "pdf").unwrap();
         let ev3 = st
-            .reconcile_file_sync(r3.id, &canon3, "pdf".into())
+            .reconcile_open_file_sync(r3.id, &canon3, "pdf".into(), f3.unwrap())
             .unwrap();
         assert_eq!(ev3.id, r1.id);
         assert!(
@@ -1136,5 +1160,62 @@ mod tests {
         assert!(err.contains("unavailable") && err.contains("99"));
         drop(st);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn background_hash_uses_opened_handle_not_reopened_path() {
+        let dbdir = testdir("toctou-db");
+        let ws = testdir("toctou-ws");
+        let outside = testdir("toctou-outside");
+        let grants = Grants::new();
+        grants.grant(&ws);
+
+        let granted_bytes = b"%PDF-1.7 granted original bytes";
+        let secret_bytes = b"%PDF-1.7 ungranted outside secret";
+        let doc = ws.join("doc.pdf");
+        let secret = outside.join("secret.pdf");
+        std::fs::write(&doc, granted_bytes).unwrap();
+        std::fs::write(&secret, secret_bytes).unwrap();
+
+        let expected_hash = format!("{:x}", sha2::Sha256::digest(granted_bytes));
+
+        let st = MetadataState::open(dbdir.clone());
+        // Phase 1 opens the file handle once right after the grant check.
+        let (r1, canon1, open_file) =
+            resolve_document_checked(&st, &grants, doc.to_str().unwrap(), "pdf").unwrap();
+        let open_file = open_file.expect("granted pdf must be opened once");
+
+        // Swap the path on disk BEFORE background hashing runs (symlink to an
+        // ungranted file on Unix; replacement file elsewhere).
+        std::fs::remove_file(&doc).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&secret, &doc).unwrap();
+        #[cfg(not(unix))]
+        std::fs::write(&doc, secret_bytes).unwrap();
+
+        // Phase 2 hashes the already-open handle, never reopening `doc`.
+        let ev = st
+            .reconcile_open_file_sync(r1.id.clone(), &canon1, "pdf".into(), open_file)
+            .unwrap();
+        assert_eq!(ev.id, r1.id);
+        assert!(!ev.possibly_outdated);
+
+        drop(st);
+        let conn = Connection::open(dbdir.join(DB_FILE_NAME)).unwrap();
+        let stored_hash: String = conn
+            .query_row(
+                "SELECT content_hash FROM documents WHERE id = ?1",
+                [&r1.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            stored_hash, expected_hash,
+            "background reconciliation must hash the originally opened handle, not the swapped path"
+        );
+
+        let _ = std::fs::remove_dir_all(&dbdir);
+        let _ = std::fs::remove_dir_all(&ws);
+        let _ = std::fs::remove_dir_all(&outside);
     }
 }
