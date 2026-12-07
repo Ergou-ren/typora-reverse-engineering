@@ -16,6 +16,22 @@ interface Sanitizer {
 
 let purify: Sanitizer | null = null
 
+// URL-bearing attributes where `file:` must be restricted to `<img src>` only
+// (avoids stripping harmless text attributes like `id="file:notes"` or
+// `alt="file:diagram"`).
+const URL_ATTRS = new Set([
+  'href',
+  'src',
+  'srcset',
+  'poster',
+  'cite',
+  'background',
+  'data',
+  'action',
+  'formaction',
+  'xlink:href',
+])
+
 function getPurify(): Sanitizer {
   if (purify) return purify
   const imp = createDOMPurify as unknown as Sanitizer & ((win?: Window) => Sanitizer)
@@ -35,13 +51,15 @@ function getPurify(): Sanitizer {
   instance.addHook('afterSanitizeAttributes', (node) => {
     if (!(node instanceof Element)) return
     for (const attr of Array.from(node.attributes)) {
+      const name = attr.name.toLowerCase()
       // eslint-disable-next-line no-control-regex -- intentional: strip control chars before scheme check
       const v = attr.value.trim().replace(/[\s-`\u0000-\u0020]+/g, '')
       if (/^javascript:/i.test(v)) node.removeAttribute(attr.name)
       else if (/^data:/i.test(v) && !/^data:image\//i.test(v)) node.removeAttribute(attr.name)
       else if (
+        URL_ATTRS.has(name) &&
         /^file:/i.test(v) &&
-        !(node.tagName === 'IMG' && attr.name.toLowerCase() === 'src')
+        !(node.tagName === 'IMG' && name === 'src')
       ) {
         node.removeAttribute(attr.name)
       }

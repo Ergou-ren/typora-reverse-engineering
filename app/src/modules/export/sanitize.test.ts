@@ -185,4 +185,15 @@ describe('sanitizeForHtmlExport (A6 default HTML export)', () => {
     // Privileged app DOM sanitizer continues to reject file: images.
     expect(sanitizeForAppDom('<img src="file:///tmp/pic.png" alt="x">')).not.toContain('file:///')
   })
+
+  it('keeps non-URL attributes starting with file: while stripping file: hrefs', () => {
+    const html =
+      '<h2 id="file:notes">Notes</h2>' +
+      '<img src="assets/a.png" alt="file:diagram">' +
+      '<a href="file:///etc/passwd">secret</a>'
+    const out = sanitizeForHtmlExport(html)
+    expect(out).toContain('id="file:notes"')
+    expect(out).toContain('alt="file:diagram"')
+    expect(out).not.toContain('file:///etc/passwd')
+  })
 })
