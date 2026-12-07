@@ -233,6 +233,14 @@ describe('WbFileRangeTransport validation and abort behavior', () => {
           }),
       },
       {
+        name: 'consistent but short Content-Range',
+        response: () =>
+          new Response(new Uint8Array(5), {
+            status: 206,
+            headers: { 'Content-Range': 'bytes 0-4/100' },
+          }),
+      },
+      {
         name: 'body length mismatch',
         response: () =>
           new Response(new Uint8Array(5), {

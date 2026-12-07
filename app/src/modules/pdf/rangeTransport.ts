@@ -192,7 +192,7 @@ export function createWbFileRangeTransport<T extends PDFDataRangeTransportBase>(
           }
 
           const cr = parseContentRange(res.headers.get('content-range'))
-          if (!cr || cr.start !== begin || cr.end > rangeEnd || cr.total !== this.length) {
+          if (!cr || cr.start !== begin || cr.end !== rangeEnd || cr.total !== this.length) {
             throw makePdfError(
               'UnexpectedResponseException',
               `Invalid Content-Range "${res.headers.get('content-range') ?? ''}" for bytes=${begin}-${rangeEnd}/${this.length}`,
