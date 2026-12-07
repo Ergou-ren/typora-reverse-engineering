@@ -1340,7 +1340,15 @@ async fn open_preferences(
         .unwrap_or_else(|e| e.into_inner())
         .on_open_preferences_start();
     if let Some(win) = app.get_webview_window("preferences") {
-        if win.set_focus().is_err() {
+        // On macOS, `set_focus()` alone on a minimized window can return Ok
+        // while leaving the window minimized (so `main` keeps focus without
+        // emitting a new `Focused(true)` event to clear activation state).
+        let unminimize_ok = match win.is_minimized() {
+            Ok(true) => win.unminimize().is_ok(),
+            Ok(false) => true,
+            Err(_) => false,
+        };
+        if !unminimize_ok || win.set_focus().is_err() {
             let live_prefs_focused = win.is_focused().unwrap_or(false);
             menu_focus
                 .0
