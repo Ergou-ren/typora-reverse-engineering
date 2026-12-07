@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest'
-import { sanitizeForAppDom } from './sanitize'
+import { sanitizeForAppDom, sanitizeForHtmlExport } from './sanitize'
+import { htmlExportSanitizer } from './exportRun'
+import { runPipeline, type ExportDeps } from './pipeline'
 
 describe('sanitizeForAppDom', () => {
   it('strips script tags', () => {
@@ -88,5 +90,119 @@ describe('pipeline-specific preservation', () => {
   })
   it('keeps data:image but strips style elements from documents', () => {
     expect(sanitizeForAppDom('<style>body{}</style><p>x</p>')).not.toContain('<style>')
+  })
+})
+
+describe('sanitizeForHtmlExport (A6 default HTML export)', () => {
+  it('strips scripts, event handlers, javascript: links, iframe/object/embed, and non-image data URLs', () => {
+    const dirty =
+      '<p>safe</p>' +
+      '<script>document.title="HACKED"</script>' +
+      '<img src="x" onerror="document.title=\'HACKED\'">' +
+      '<a href="javascript:alert(1)" onclick="alert(2)">bad link</a>' +
+      '<a href="data:text/html,<script>alert(3)</script>">bad data</a>' +
+      '<iframe src="https://evil.example"></iframe>' +
+      '<object data="evil.swf"></object>' +
+      '<embed src="evil.swf">' +
+      '<svg><script>alert(4)</script><rect width="10" height="10"/></svg>'
+    const out = sanitizeForHtmlExport(dirty)
+    expect(out).toContain('<p>safe</p>')
+    expect(out).not.toMatch(/<script/i)
+    expect(out).not.toMatch(/onerror|onclick/i)
+    expect(out).not.toMatch(/javascript:/i)
+    expect(out).not.toContain('data:text/html')
+    expect(out).not.toMatch(/<iframe|<object|<embed/i)
+    expect(out).toContain('<rect')
+  })
+
+  it('preserves common benign HTML (tables, details/summary, img dimensions, data:image, media)', () => {
+    const benign =
+      '<details open><summary>More info</summary><p>Hidden body</p></details>' +
+      '<table><thead><tr><th colspan="2">H</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>' +
+      '<img src="assets/red.png" width="240" height="120" alt="red">' +
+      '<img src="data:image/png;base64,AQID" width="32" height="32">' +
+      '<audio controls src="clip.mp3"></audio>' +
+      '<video controls width="320" src="demo.mp4"></video>'
+    const out = sanitizeForHtmlExport(benign)
+    expect(out).toContain('<details open')
+    expect(out).toContain('<summary>More info</summary>')
+    expect(out).toContain('colspan="2"')
+    expect(out).toContain('width="240"')
+    expect(out).toContain('height="120"')
+    expect(out).toContain('src="assets/red.png"')
+    expect(out).toContain('src="data:image/png;base64,AQID"')
+    expect(out).toContain('<audio')
+    expect(out).toContain('<video')
+  })
+
+  it('htmlExportSanitizer toggles sanitization off when export.keepRawHtml is enabled', async () => {
+    const src =
+      '<img src=x onerror="document.title=\'HACKED\'">\n\n<script>document.title="HACKED"</script>\n'
+    const baseDeps: ExportDeps = {
+      highlight: () => null,
+      renderMath: (tex) => tex,
+      docPath: '/docs/a.md',
+      localImageUrl: () => null,
+      readLocalImage: async () => null,
+      renderMermaid: async () => ({ ok: false }),
+    }
+
+    const sanitized = await runPipeline(src, 'html', {
+      ...baseDeps,
+      sanitizeBody: htmlExportSanitizer(false),
+    })
+    expect(sanitized.body).not.toContain('<script>')
+    expect(sanitized.body).not.toContain('onerror')
+
+    const raw = await runPipeline(src, 'html', {
+      ...baseDeps,
+      sanitizeBody: htmlExportSanitizer(true),
+    })
+    expect(raw.body).toContain('<script>document.title="HACKED"</script>')
+    expect(raw.body).toContain('onerror=')
+  })
+
+  it('preserves Markdown file: image URLs in default HTML export while stripping javascript: and non-img file: links', async () => {
+    const src =
+      '![x](file:///tmp/pic.png)\n\n[bad](javascript:alert(1))\n\n[local](file:///etc/passwd)\n'
+    const baseDeps: ExportDeps = {
+      highlight: () => null,
+      renderMath: (tex) => tex,
+      docPath: '/docs/a.md',
+      localImageUrl: () => null,
+      readLocalImage: async () => null,
+      renderMermaid: async () => ({ ok: false }),
+    }
+
+    const out = await runPipeline(src, 'html', {
+      ...baseDeps,
+      sanitizeBody: htmlExportSanitizer(false),
+    })
+    expect(out.body).toContain('<img src="file:///tmp/pic.png" alt="x">')
+    expect(out.body).not.toMatch(/javascript:/i)
+    expect(out.body).not.toContain('file:///etc/passwd')
+
+    // Privileged app DOM sanitizer continues to reject file: images.
+    expect(sanitizeForAppDom('<img src="file:///tmp/pic.png" alt="x">')).not.toContain('file:///')
+  })
+
+  it('keeps non-URL attributes starting with file: while stripping file: hrefs', () => {
+    const html =
+      '<h2 id="file:notes">Notes</h2>' +
+      '<img src="assets/a.png" alt="file:diagram">' +
+      '<a href="file:///etc/passwd">secret</a>'
+    const out = sanitizeForHtmlExport(html)
+    expect(out).toContain('id="file:notes"')
+    expect(out).toContain('alt="file:diagram"')
+    expect(out).not.toContain('file:///etc/passwd')
+  })
+
+  it('preserves matrix: links while stripping javascript: links', () => {
+    const html =
+      '<a href="matrix:r/room:example.org">Matrix room</a>' +
+      '<a href="javascript:alert(1)">bad</a>'
+    const out = sanitizeForHtmlExport(html)
+    expect(out).toContain('href="matrix:r/room:example.org"')
+    expect(out).not.toMatch(/javascript:/i)
   })
 })

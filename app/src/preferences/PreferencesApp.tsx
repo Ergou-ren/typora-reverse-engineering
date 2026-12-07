@@ -83,6 +83,13 @@ function GeneralSection() {
           onChange={(v) => void setSettings({ theme: v })}
         />
       </Row>
+      <Row label={t('prefs.exportKeepRawHtml')}>
+        <input
+          type="checkbox"
+          checked={s['export.keepRawHtml']}
+          onChange={(e) => void setSettings({ 'export.keepRawHtml': e.target.checked })}
+        />
+      </Row>
     </div>
   )
 }

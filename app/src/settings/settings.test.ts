@@ -17,15 +17,26 @@ describe('sanitizeSettings', () => {
     expect(sanitizeSettings({ unknown: 1 })).toEqual(DEFAULT_SETTINGS)
   })
   it('accepts valid values and drops invalid enum values', () => {
-    const out = sanitizeSettings({ theme: 'dark', 'motion.swap': 'neon', 'motion.slow': true })
+    const out = sanitizeSettings({
+      theme: 'dark',
+      'motion.swap': 'neon',
+      'motion.slow': true,
+      'export.keepRawHtml': true,
+    })
     expect(out.theme).toBe('dark')
     expect(out['motion.swap']).toBe('stage') // invalid ⇒ default
     expect(out['motion.slow']).toBe(true)
+    expect(out['export.keepRawHtml']).toBe(true)
   })
   it('drops wrong-typed values', () => {
-    const out = sanitizeSettings({ language: 42, 'motion.slow': 'yes' })
+    const out = sanitizeSettings({
+      language: 42,
+      'motion.slow': 'yes',
+      'export.keepRawHtml': 1,
+    })
     expect(out.language).toBe('system')
     expect(out['motion.slow']).toBe(false)
+    expect(out['export.keepRawHtml']).toBe(false)
   })
 })
 

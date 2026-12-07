@@ -21,6 +21,7 @@ fn defaults() -> Map<String, Value> {
     m.insert("shelf.hoverEffect".into(), json!("dock"));
     m.insert("motion.swap".into(), json!("stage"));
     m.insert("motion.slow".into(), json!(false));
+    m.insert("export.keepRawHtml".into(), json!(false));
     m
 }
 
@@ -36,7 +37,7 @@ fn valid_values(key: &str) -> Option<&'static [&'static str]> {
 }
 
 fn bool_keys() -> &'static [&'static str] {
-    &["motion.slow"]
+    &["motion.slow", "export.keepRawHtml"]
 }
 
 fn known_keys() -> &'static [&'static str] {
@@ -47,6 +48,7 @@ fn known_keys() -> &'static [&'static str] {
         "shelf.hoverEffect",
         "motion.swap",
         "motion.slow",
+        "export.keepRawHtml",
     ]
 }
 
@@ -191,6 +193,7 @@ mod tests {
         assert_eq!(values["shelf.hoverEffect"], json!("dock"));
         assert_eq!(values["motion.swap"], json!("stage"));
         assert_eq!(values["motion.slow"], json!(false));
+        assert_eq!(values["export.keepRawHtml"], json!(false));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -230,12 +233,13 @@ mod tests {
         let dir = tempdir();
         let raw = json!({
             "version": 1,
-            "values": { "motion.slow": "yes", "language": 42 }
+            "values": { "motion.slow": "yes", "language": 42, "export.keepRawHtml": 1 }
         });
         fs::write(settings_path(&dir), raw.to_string()).unwrap();
         let read = read_settings(&dir);
         assert_eq!(read["motion.slow"], json!(false));
         assert_eq!(read["language"], json!("system"));
+        assert_eq!(read["export.keepRawHtml"], json!(false));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -264,6 +268,9 @@ mod tests {
         assert!(!valid_entry("theme", &json!("blue")));
         assert!(valid_entry("motion.slow", &json!(true)));
         assert!(!valid_entry("motion.slow", &json!("true")));
+        assert!(valid_entry("export.keepRawHtml", &json!(true)));
+        assert!(valid_entry("export.keepRawHtml", &json!(false)));
+        assert!(!valid_entry("export.keepRawHtml", &json!("true")));
         assert!(!valid_entry("unknown.key", &json!("x")));
     }
 }

@@ -55,6 +55,15 @@ impl Grants {
         self.is_granted(path)
     }
 
+    /// True when both already-canonicalized paths fall inside the same granted
+    /// root (e.g. a shared workspace directory grant).
+    pub(crate) fn share_granted_root(&self, canon_a: &Path, canon_b: &Path) -> bool {
+        let guard = self.paths.lock().unwrap();
+        guard
+            .iter()
+            .any(|g| workspace::contained_in(g, canon_a) && workspace::contained_in(g, canon_b))
+    }
+
     /// Exact grant or inside a granted directory. canonicalize_strict
     /// resolves symlinks with kernel semantics for the existing prefix and
     /// refuses unresolved `.`/`..` tails, so neither symlinks nor traversal
@@ -693,6 +702,7 @@ pub fn run() {
             recovery::recovery_end_session,
             recovery::recovery_write,
             import_image::import_image,
+            import_image::read_doc_image,
             recovery::recovery_delete,
             recovery::recovery_list_orphaned,
             recovery::recovery_read,
@@ -1085,7 +1095,7 @@ const IMAGE_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "svg", "ico",
 ];
 
-fn mime_for_extension(ext: &str) -> &'static str {
+pub(crate) fn mime_for_extension(ext: &str) -> &'static str {
     match ext {
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",

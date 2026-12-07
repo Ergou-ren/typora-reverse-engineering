@@ -92,6 +92,9 @@ export interface Platform {
     fileName: string | null,
     mime: string,
   ): Promise<string>
+  /** Reads bytes + MIME for a local image associated with an authorized
+   * document (for embedded HTML export without widening CSP connect-src). */
+  readDocImage(docPath: string, imagePath: string): Promise<{ bytes: Uint8Array; mime: string }>
   /** Deletes snapshot+meta but keeps the session lock (document is clean). */
   deleteRecovery(id: string): Promise<void>
   /** Lists orphaned snapshots, newest first. */

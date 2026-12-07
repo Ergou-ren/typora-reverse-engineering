@@ -104,7 +104,7 @@ cp docs/*.md /tmp/wbtest/docs/        # 搜索和文件树测试用，文件多
 
 **A5 导出（P1）**
 1. 文件菜单 → 导出为 HTML：分别导出 `math.md`、`mermaid.md`、`tables.md`、`blocks.md`，用浏览器打开，公式、图表、表格、代码高亮正常显示；断网后打开，公式字体仍然正常。
-2. "导出为 HTML（嵌入图片）"：导出 `blocks.md` 后把 HTML 复制到别的目录再打开，本地图片仍然显示。
+2. "导出为 HTML（嵌入图片）"：导出 `blocks.md` 后把 HTML 复制到别的目录再打开，文档旁的本地图片全部转为 `data:image/...` 并正常显示；`https:` 远程图片保持原样。
 3. 导出为 PDF：弹出系统打印面板，预览里只有文档内容，没有编辑器界面；Mermaid 图表样式完整。
 平台：PDF 在 Linux 上走 GTK 打印对话框。
 

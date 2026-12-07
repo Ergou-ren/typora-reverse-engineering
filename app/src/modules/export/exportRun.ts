@@ -7,8 +7,9 @@ import { platform } from '../../platform'
 import { prepareHighlight } from './highlight'
 import { runPipeline, type ExportMode, type ExportDeps } from './pipeline'
 import { buildExportDocument, exportTitle } from './exportDocument'
-import { sanitizeForAppDom } from './sanitize'
+import { sanitizeForAppDom, sanitizeForHtmlExport } from './sanitize'
 import { buildExportCss } from './exportCss'
+import { getSettings } from '../../settings/store'
 
 async function makeRenderMath(): Promise<(tex: string, displayMode: boolean) => string> {
   const katex = (await import('katex')).default
@@ -33,13 +34,10 @@ async function makeDeps(source: string, docPath: string | null): Promise<ExportD
     renderMath,
     docPath,
     localImageUrl: (path) => platform.localImageUrl(path),
-    fetchBytes: async (url) => {
+    readLocalImage: async (imagePath) => {
+      if (!docPath) return null
       try {
-        const res = await fetch(url)
-        if (!res.ok) return null
-        const bytes = new Uint8Array(await res.arrayBuffer())
-        const mime = res.headers.get('content-type')?.split(';')[0] || 'image/png'
-        return { bytes, mime }
+        return await platform.readDocImage(docPath, imagePath)
       } catch {
         return null
       }
@@ -60,6 +58,10 @@ export interface ExportOutcome {
   message?: string
 }
 
+export function htmlExportSanitizer(keepRawHtml: boolean): ((html: string) => string) | undefined {
+  return keepRawHtml ? undefined : sanitizeForHtmlExport
+}
+
 /** Full export flow: build the document, ask for a path, write it. Returns
  * a status message on success. */
 export async function exportToHtml(
@@ -69,6 +71,7 @@ export async function exportToHtml(
 ): Promise<ExportOutcome> {
   const source = view.state.doc.toString()
   const deps = await makeDeps(source, docPath)
+  deps.sanitizeBody = htmlExportSanitizer(getSettings()['export.keepRawHtml'])
   const result = await runPipeline(source, mode, deps)
   const title = exportTitle(result.title, result.body, fileStemOf(docPath))
   const css = await buildExportCss(result.usesMath)

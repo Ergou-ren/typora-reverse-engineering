@@ -16,6 +16,22 @@ interface Sanitizer {
 
 let purify: Sanitizer | null = null
 
+// URL-bearing attributes where `file:` must be restricted to `<img src>` only
+// (avoids stripping harmless text attributes like `id="file:notes"` or
+// `alt="file:diagram"`).
+const URL_ATTRS = new Set([
+  'href',
+  'src',
+  'srcset',
+  'poster',
+  'cite',
+  'background',
+  'data',
+  'action',
+  'formaction',
+  'xlink:href',
+])
+
 function getPurify(): Sanitizer {
   if (purify) return purify
   const imp = createDOMPurify as unknown as Sanitizer & ((win?: Window) => Sanitizer)
@@ -35,10 +51,18 @@ function getPurify(): Sanitizer {
   instance.addHook('afterSanitizeAttributes', (node) => {
     if (!(node instanceof Element)) return
     for (const attr of Array.from(node.attributes)) {
+      const name = attr.name.toLowerCase()
       // eslint-disable-next-line no-control-regex -- intentional: strip control chars before scheme check
       const v = attr.value.trim().replace(/[\s-`\u0000-\u0020]+/g, '')
       if (/^javascript:/i.test(v)) node.removeAttribute(attr.name)
       else if (/^data:/i.test(v) && !/^data:image\//i.test(v)) node.removeAttribute(attr.name)
+      else if (
+        URL_ATTRS.has(name) &&
+        /^file:/i.test(v) &&
+        !(node.tagName === 'IMG' && name === 'src')
+      ) {
+        node.removeAttribute(attr.name)
+      }
     }
   })
   purify = instance
@@ -81,5 +105,42 @@ export function sanitizeForAppDom(html: string): string {
     // by the hook above.
     ADD_ATTR: ['disabled', 'checked', 'type'],
     ALLOW_DATA_ATTR: false,
+  })
+}
+
+/**
+ * Sanitizes HTML written to standalone `.html` files for viewing in a browser
+ * (default when `export.keepRawHtml` is false; ADR 0006 §2.3).
+ *
+ * Broader than `sanitizeForAppDom`: preserves harmless authoring HTML such as
+ * tables, `<details>`/`<summary>`, `<img width/height>`, `<audio>`/`<video>`,
+ * and KaTeX MathML, while stripping active content (`<script>`, `<iframe>`,
+ * `<object>`, `<embed>`, `<form>`, `<meta>`, `<base>`, `<link>`, `on*` event
+ * handlers, `javascript:` URLs, and non-image `data:` URLs).
+ */
+export function sanitizeForHtmlExport(html: string): string {
+  return getPurify().sanitize(html, {
+    USE_PROFILES: { html: true, svg: true, mathMl: true },
+    FORBID_TAGS: [
+      'script',
+      'iframe',
+      'frame',
+      'frameset',
+      'object',
+      'embed',
+      'applet',
+      'form',
+      'meta',
+      'base',
+      'link',
+    ],
+    FORBID_ATTR: ['srcdoc', 'formaction', 'xlink:href', 'action'],
+    // DOMPurify's default URI allowlist strips `file:`; allow `file://` here
+    // (narrowed to `<img src>` by `afterSanitizeAttributes` above) so local
+    // Markdown `![x](file:///...)` images survive non-embedded HTML export
+    // without re-enabling `javascript:` or other active schemes.
+    ALLOWED_URI_REGEXP:
+      /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix):|file:\/\/|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
+    ADD_ATTR: ['disabled', 'checked', 'type', 'open', 'controls'],
   })
 }
