@@ -44,7 +44,6 @@ const MAX_QUOTE_EXACT_BYTES: usize = 16 * 1024;
 const MAX_QUOTE_CONTEXT_BYTES: usize = 512;
 const MAX_PAGE_NUMBER: i64 = 1_000_000;
 const HASH_BUF_SIZE: usize = 64 * 1024;
-const MAX_ANNOTATION_IMPORT_BYTES: usize = 32 * 1024 * 1024;
 const METADATA_CLEANUP_AGE_MS: i64 = 90 * 24 * 60 * 60 * 1000;
 const ANNOTATION_EXPORT_FORMAT: &str = "workbench-annotations";
 
@@ -2374,11 +2373,6 @@ pub async fn metadata_import_annotations(
     state: State<'_, MetadataState>,
     json: String,
 ) -> Result<AnnotationImportResult, String> {
-    if json.len() > MAX_ANNOTATION_IMPORT_BYTES {
-        return Err(format!(
-            "annotation import exceeds maximum size ({MAX_ANNOTATION_IMPORT_BYTES} bytes)"
-        ));
-    }
     let file: AnnotationExportFile =
         serde_json::from_str(&json).map_err(|e| format!("parse annotation export JSON: {e}"))?;
     validate_annotation_export_file(&file)?;

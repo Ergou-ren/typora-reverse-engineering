@@ -44,7 +44,6 @@
 - `pageIndex` 是从 0 开始的页码；`anchorJson.page` 沿用锚点格式，是从 1 开始的页码。二者必须满足 `pageIndex = anchorJson.page - 1`。
 - `anchorJson` 使用 ADR 0009 定义的锚点格式 v1。
 - `createdAt`、`updatedAt` 使用 Unix 毫秒时间戳。
-- 单个导入文件最大 32 MiB，防止误选超大文件造成界面卡顿。
 
 ## 2. 导出范围
 
