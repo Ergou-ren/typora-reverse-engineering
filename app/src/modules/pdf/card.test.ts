@@ -3143,4 +3143,149 @@ describe('PdfCard lifecycle and virtualization', () => {
       host2.remove()
     }
   })
+
+  it('buffers early hash-reconciliation update during resume instead of reverting docId to provisional ID', async () => {
+    const path = '/ws/reconcile-resume.pdf'
+    let resolveCalls = 0
+    let releaseResumeResolve!: (ref: { id: string; possiblyOutdated: boolean }) => void
+    const listedAnnotationDocIds: string[] = []
+    const upsertedDocIds: string[] = []
+    let provisionalDeleted = false
+
+    const matchedAnnotation: AnnotationRecord = {
+      id: 'ann-matched-1',
+      documentId: 'M',
+      kind: 'highlight',
+      color: 'yellow',
+      pageIndex: 0,
+      anchorJson: {
+        v: 1,
+        page: 1,
+        rects: [[50, 700, 150, 714]],
+        quote: { exact: 'Matched doc quote', prefix: '', suffix: '' },
+      },
+      note: 'from matched document',
+      unlocated: false,
+      createdAt: 100,
+      updatedAt: 100,
+    }
+
+    const { platform, emitMetaUpdate } = createFakePlatform({
+      metadataResolveDocument: async () => {
+        resolveCalls++
+        if (resolveCalls === 1) {
+          return { id: 'P', possiblyOutdated: false }
+        }
+        return new Promise((resolve) => {
+          releaseResumeResolve = resolve
+        })
+      },
+      metadataAnnotationsList: async (documentId) => {
+        listedAnnotationDocIds.push(documentId)
+        if (documentId === 'M') return [matchedAnnotation]
+        if (provisionalDeleted) throw new Error('provisional document P was deleted')
+        return []
+      },
+      metadataAnnotationUpsert: async (input) => {
+        upsertedDocIds.push(input.documentId)
+        if (provisionalDeleted && input.documentId === 'P') {
+          throw new Error('FOREIGN KEY constraint failed: provisional P deleted')
+        }
+        return {
+          id: input.id ?? 'ann-new-1',
+          documentId: input.documentId,
+          kind: input.kind,
+          color: input.color,
+          pageIndex: input.pageIndex,
+          anchorJson: input.anchorJson,
+          note: input.note,
+          unlocated: input.unlocated ?? false,
+          createdAt: 200,
+          updatedAt: 200,
+        }
+      },
+    })
+
+    const loader = async (): Promise<PdfDocumentLike> => ({
+      numPages: 1,
+      async getPage(): Promise<PdfPageLike> {
+        return {
+          getViewport: (scale) => ({ width: 600 * scale, height: 800 * scale }),
+          renderToCanvas: () => ({ promise: Promise.resolve(), cancel() {} }),
+          renderTextLayer: () => ({ promise: Promise.resolve(), cancel() {} }),
+          getTextItems: async () => [{ str: 'Matched doc quote', rect: [50, 700, 150, 714] }],
+          cleanup() {},
+        }
+      },
+      async getOutline() {
+        return null
+      },
+      async resolveDestPage() {
+        return null
+      },
+      async destroy() {},
+    })
+
+    const cardHost = document.createElement('div')
+    document.body.appendChild(cardHost)
+    const card = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path },
+      { loadPdf: loader, yieldExtraction: () => Promise.resolve() },
+    )
+    card.mount(cardHost)
+
+    try {
+      // 1. Card initially resolves docId P and finishes loading.
+      await vi.waitFor(() => {
+        expect(resolveCalls).toBe(1)
+        expect(listedAnnotationDocIds).toEqual(['P'])
+      })
+
+      // Suspend card (which must clear docId after flushing).
+      const saved = card.suspend()
+      listedAnnotationDocIds.length = 0
+
+      // 2. Resume calls metadataResolveDocument (returns provisional P once released).
+      card.resume(saved)
+      await vi.waitFor(() => {
+        expect(resolveCalls).toBe(2)
+        expect(typeof releaseResumeResolve).toBe('function')
+      })
+
+      // 3. Before the resolve continuation runs, hash reconciliation deletes P and emits P -> M.
+      provisionalDeleted = true
+      emitMetaUpdate({
+        id: 'M',
+        previousId: 'P',
+        path,
+        possiblyOutdated: false,
+      })
+      releaseResumeResolve({ id: 'P', possiblyOutdated: false })
+
+      // 4. Effective docId & annotations must adopt M (never revert to P).
+      await vi.waitFor(() => {
+        expect(card.annotations().map((a) => a.id)).toEqual(['ann-matched-1'])
+      })
+      expect(listedAnnotationDocIds).toEqual(['M'])
+
+      const created = await card.createAnnotation(
+        {
+          v: 1,
+          page: 1,
+          rects: [[50, 700, 120, 714]],
+          quote: { exact: 'Matched doc', prefix: '', suffix: '' },
+        },
+        'note',
+        'green',
+        'new note after resume',
+      )
+      expect(created).not.toBeNull()
+      expect(created?.documentId).toBe('M')
+      expect(upsertedDocIds).toEqual(['M'])
+    } finally {
+      card.dispose()
+      cardHost.remove()
+    }
+  })
 })

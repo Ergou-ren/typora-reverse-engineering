@@ -446,6 +446,13 @@ export class PdfCard implements CardInstance {
     this.dismissOverlays()
     this.suspended = true
     this.loadGen++
+    // A suspended card has no loaded document and resume() always re-resolves
+    // metadata; clearing docId & annotation-load bookkeeping ensures early
+    // hash-reconciliation events during resume are buffered in earlyMetaUpdates
+    // instead of being overwritten by the provisional resolve reply.
+    this.docId = null
+    this.annotationsLoadedForDocId = null
+    this.earlyMetaUpdates.clear()
     this.extractionGen++
     this.extractionRunningForDocId = null
     this.searchLocateGen++
@@ -882,7 +889,7 @@ export class PdfCard implements CardInstance {
   private subscribeMetadataUpdates(): void {
     if (!this.filePath) return
     this.unsubMetaUpdate = this.ctx.platform.onMetadataDocumentUpdated((ev) => {
-      if (this.disposed) return
+      if (this.disposed || this.suspended) return
       if (this.docId === null) {
         // Reconciliation event arrived before `metadataResolveDocument` settled;
         // buffer by `previousId` so resolution adopts the final identity directly.
@@ -958,11 +965,11 @@ export class PdfCard implements CardInstance {
     if (this.scrollerEl) this.scrollerEl.style.display = ''
   }
 
-  private async resolveMetadataAndReadingState(): Promise<PdfReadingState | null> {
+  private async resolveMetadataAndReadingState(gen: number): Promise<PdfReadingState | null> {
     if (!this.filePath) return null
     try {
       const ref = await this.ctx.platform.metadataResolveDocument(this.filePath, 'pdf')
-      if (this.disposed) return null
+      if (this.disposed || this.suspended || gen !== this.loadGen) return null
       const early = this.earlyMetaUpdates.get(ref.id) ?? null
       this.earlyMetaUpdates.clear()
       const effectiveId = early ? early.id : ref.id
@@ -972,13 +979,15 @@ export class PdfCard implements CardInstance {
         this.pendingRelocation = true
       }
       // Load annotations in the background so it never delays first page paint.
-      void this.loadAnnotationsForDoc(effectiveId, this.loadGen).then(() => {
+      void this.loadAnnotationsForDoc(effectiveId, gen).then(() => {
         if (this.pendingRelocation && this.doc && !this.suspended && !this.disposed) {
-          void this.runRelocationIfNeeded(this.loadGen)
+          void this.runRelocationIfNeeded(gen)
         }
       })
       const raw = await this.ctx.platform.metadataReadingStateGet(effectiveId)
-      if (this.disposed || this.docId !== effectiveId) return null
+      if (this.disposed || this.suspended || gen !== this.loadGen || this.docId !== effectiveId) {
+        return null
+      }
       return parseReadingState(raw)
     } catch {
       return null
@@ -1024,8 +1033,8 @@ export class PdfCard implements CardInstance {
     // Always re-resolve metadata on resume so background SHA-256 reconciliation
     // detects file replacements that occurred while the card was suspended.
     const statePromise = resumeState
-      ? this.resolveMetadataAndReadingState().then(() => resumeState)
-      : this.resolveMetadataAndReadingState()
+      ? this.resolveMetadataAndReadingState(gen).then(() => resumeState)
+      : this.resolveMetadataAndReadingState(gen)
 
     let loadedDoc: PdfDocumentLike
     try {
