@@ -2966,4 +2966,90 @@ describe('PdfCard lifecycle and virtualization', () => {
       cardHost.remove()
     }
   })
+
+  it('reconciles metadata on resume and re-extracts when a suspended PDF was replaced on disk', async () => {
+    const indexedPages = new Map<number, string>()
+    let resolveCount = 0
+    let version: 'v1' | 'v2' = 'v1'
+
+    const { platform, emitMetaUpdate } = createFakePlatform({
+      metadataResolveDocument: async (path) => {
+        resolveCount++
+        const id = `doc:${path}`
+        if (version === 'v2') {
+          // Simulate Rust hash reconciliation detecting new bytes and purging stale pdf_text.
+          indexedPages.clear()
+          queueMicrotask(() => {
+            emitMetaUpdate({
+              id,
+              previousId: id,
+              path,
+              possiblyOutdated: true,
+            })
+          })
+        }
+        return { id, possiblyOutdated: false }
+      },
+      metadataPdfTextStatus: async () => Array.from(indexedPages.keys()).sort((a, b) => a - b),
+      metadataPdfTextUpsertBatch: async (_docId, pages) => {
+        for (const p of pages) indexedPages.set(p.pageIndex, p.text)
+      },
+    })
+
+    const loader = async (): Promise<PdfDocumentLike> => {
+      const currentVersion = version
+      return {
+        numPages: 2,
+        async getPage(pageNumber: number): Promise<PdfPageLike> {
+          return {
+            getViewport: (scale) => ({ width: 600 * scale, height: 800 * scale }),
+            renderToCanvas: () => ({ promise: Promise.resolve(), cancel() {} }),
+            renderTextLayer: () => ({ promise: Promise.resolve(), cancel() {} }),
+            getTextItems: async () => [
+              { str: `${currentVersion} content page ${pageNumber}`, rect: [50, 700, 220, 714] },
+            ],
+            cleanup() {},
+          }
+        },
+        async getOutline() {
+          return null
+        },
+        async resolveDestPage() {
+          return null
+        },
+        async destroy() {},
+      }
+    }
+
+    const cardHost = document.createElement('div')
+    document.body.appendChild(cardHost)
+    const card = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/ws/suspended.pdf' },
+      { loadPdf: loader, yieldExtraction: () => Promise.resolve(), extractionBatchSize: 2 },
+    )
+    card.mount(cardHost)
+
+    try {
+      await vi.waitFor(() => {
+        expect(indexedPages.get(0)).toBe('v1 content page 1')
+        expect(indexedPages.get(1)).toBe('v1 content page 2')
+      })
+      expect(resolveCount).toBe(1)
+
+      // Suspend card (keeping saved reading state & existing docId), replace PDF on disk, resume.
+      const saved = card.suspend()
+      version = 'v2'
+      card.resume(saved)
+
+      await vi.waitFor(() => {
+        expect(resolveCount).toBe(2)
+        expect(indexedPages.get(0)).toBe('v2 content page 1')
+        expect(indexedPages.get(1)).toBe('v2 content page 2')
+      })
+    } finally {
+      card.dispose()
+      cardHost.remove()
+    }
+  })
 })

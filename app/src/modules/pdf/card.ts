@@ -1021,10 +1021,10 @@ export class PdfCard implements CardInstance {
     }
 
     const loader = this.deps.loadPdf ?? loadPdfDocument
+    // Always re-resolve metadata on resume so background SHA-256 reconciliation
+    // detects file replacements that occurred while the card was suspended.
     const statePromise = resumeState
-      ? this.docId
-        ? Promise.resolve(resumeState)
-        : this.resolveMetadataAndReadingState().then(() => resumeState)
+      ? this.resolveMetadataAndReadingState().then(() => resumeState)
       : this.resolveMetadataAndReadingState()
 
     let loadedDoc: PdfDocumentLike
