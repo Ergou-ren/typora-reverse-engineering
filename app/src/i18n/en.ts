@@ -68,6 +68,7 @@ const en: typeof zh = {
   'cmd.pdf.zoomIn': 'PDF: Zoom In',
   'cmd.pdf.zoomOut': 'PDF: Zoom Out',
   'cmd.pdf.zoomFit': 'PDF: Fit Width / Page',
+  'cmd.pdf.annotationSave': 'PDF: Save Annotation',
 
   // ---- card chrome / stage ----
   'card.untitled': 'Untitled',

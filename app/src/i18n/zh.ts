@@ -68,6 +68,7 @@ const zh = {
   'cmd.pdf.zoomIn': 'PDF：放大',
   'cmd.pdf.zoomOut': 'PDF：缩小',
   'cmd.pdf.zoomFit': 'PDF：适合宽度 / 页面',
+  'cmd.pdf.annotationSave': 'PDF：保存批注',
 
   // ---- card chrome / stage ----
   'card.untitled': '未命名',

@@ -2426,4 +2426,113 @@ describe('PdfCard lifecycle and virtualization', () => {
 
     card.dispose()
   })
+
+  it('saves an open annotation popover via pdf.annotationSave command instead of a hardcoded textarea shortcut', async () => {
+    const { pdfCommands } = await import('./commands')
+    const { registerCommand } = await import('../../commands/registry')
+    const { mergeBindings } = await import('../../commands/keymap')
+    const { installDispatcher } = await import('../../commands/dispatcher')
+
+    const { commands, bindings } = pdfCommands()
+    const saveCmd = commands.find((c) => c.id === 'pdf.annotationSave')
+    expect(saveCmd).toBeDefined()
+    for (const c of commands) registerCommand(c)
+
+    const { platform, savedAnnotations } = createFakePlatform()
+    savedAnnotations.set('a-cmd-save', {
+      id: 'a-cmd-save',
+      documentId: 'doc:/docs/cmd-save.pdf',
+      kind: 'note',
+      color: 'yellow',
+      pageIndex: 0,
+      anchorJson: {
+        v: 1,
+        page: 1,
+        rects: [[72, 700, 200, 714]],
+        quote: { exact: 'cmd save target', prefix: '', suffix: '' },
+      },
+      note: 'Original note',
+      unlocated: false,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+
+    const { doc } = createFakeDocument({ numPages: 1 })
+    const frame = document.createElement('div')
+    frame.className = 'wb-card focused'
+    host.appendChild(frame)
+
+    const card = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/docs/cmd-save.pdf' },
+      { loadPdf: async () => doc },
+    )
+    card.mount(frame)
+    await flushMicrotasks(12)
+
+    // With no annotation popover open (or no PDF card), pdf.annotationSave must synchronously return false.
+    expect(saveCmd!.run({ editor: null, card: null })).toBe(false)
+    expect(saveCmd!.run({ editor: null, card })).toBe(false)
+
+    // Open edit popover by clicking the rendered highlight.
+    const hl = frame.querySelector<HTMLDivElement>(
+      '.wb-pdf-highlight-rect[data-annotation-id="a-cmd-save"]',
+    )!
+    hl.click()
+    const textarea = frame.querySelector<HTMLTextAreaElement>('.wb-pdf-annot-textarea')!
+    expect(textarea).not.toBeNull()
+    textarea.value = 'Saved through command table'
+
+    // Dispatching Meta+Enter directly on textarea WITHOUT the window dispatcher
+    // must NOT save or close the popover (no hardcoded keydown shortcut).
+    const directEv = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      metaKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    textarea.dispatchEvent(directEv)
+    await flushMicrotasks(4)
+    expect(directEv.defaultPrevented).toBe(false)
+    expect(frame.querySelector('.wb-pdf-annot-popover')).not.toBeNull()
+    expect(savedAnnotations.get('a-cmd-save')?.note).toBe('Original note')
+
+    // With the command dispatcher installed, Meta+Enter invokes pdf.annotationSave,
+    // closes the popover, prevents default, and persists the updated note.
+    const merged = mergeBindings({
+      core: [],
+      modules: bindings,
+      user: [],
+      os: 'mac',
+      commandIds: new Set(commands.map((c) => c.id)),
+      commandScopes: new Map(commands.map((c) => [c.id, c.scope])),
+    })
+    const uninstall = installDispatcher({
+      getTable: () => merged.table,
+      getActiveScopes: () => ['card:pdf', 'global'],
+      getContext: () => ({ editor: null, card }),
+    })
+
+    try {
+      const dispatchedEv = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      textarea.dispatchEvent(dispatchedEv)
+      expect(dispatchedEv.defaultPrevented).toBe(true)
+      expect(frame.querySelector('.wb-pdf-annot-popover')).toBeNull()
+      expect(frame.contains(document.activeElement)).toBe(true)
+      await flushMicrotasks(8)
+      expect(savedAnnotations.get('a-cmd-save')?.note).toBe('Saved through command table')
+
+      // Once closed, invoking the command again returns false synchronously.
+      expect(saveCmd!.run({ editor: null, card })).toBe(false)
+    } finally {
+      uninstall()
+      card.dispose()
+      frame.remove()
+    }
+  })
 })

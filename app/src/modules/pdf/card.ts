@@ -283,6 +283,7 @@ export class PdfCard implements CardInstance {
     | { mode: 'create'; anchor: AnnotationAnchorV1; color: AnnotationColor }
     | { mode: 'edit'; annotationId: string }
     | null = null
+  private popoverCommitSave: (() => void) | null = null
   private unsubOverlayLocale: (() => void) | null = null
 
   constructor(ctx: CardContext, input: CardInput, deps: PdfCardDeps = {}) {
@@ -1926,11 +1927,6 @@ export class PdfCard implements CardInstance {
         e.stopPropagation()
         this.closeAnnotationPopover()
         this.focus()
-      } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-        e.preventDefault()
-        e.stopPropagation()
-        commitSave()
-        this.focus()
       }
     })
 
@@ -1965,6 +1961,7 @@ export class PdfCard implements CardInstance {
     }
     this.rootEl.appendChild(pop)
     this.popoverEl = pop
+    this.popoverCommitSave = commitSave
 
     const targetRect =
       existing && this.unlocatedIds.has(existing.id) ? null : this.anchorViewportRect(anchor)
@@ -1972,10 +1969,26 @@ export class PdfCard implements CardInstance {
     textarea.focus()
   }
 
+  /**
+   * Synchronously commits the currently open annotation popover (if any),
+   * returns focus to the card, and triggers the asynchronous metadata write.
+   * Invoked by the `pdf.annotationSave` command (ADR 0002).
+   */
+  saveAnnotationPopover(): boolean {
+    if (this.disposed || !this.popoverEl || !this.popoverDraft || !this.popoverCommitSave) {
+      return false
+    }
+    const commit = this.popoverCommitSave
+    commit()
+    this.focus()
+    return true
+  }
+
   private closeAnnotationPopover(): void {
     const prevActive = this.activeAnnotationId
     this.activeAnnotationId = null
     this.popoverDraft = null
+    this.popoverCommitSave = null
     this.popoverEl?.remove()
     this.popoverEl = null
     if (prevActive) {
