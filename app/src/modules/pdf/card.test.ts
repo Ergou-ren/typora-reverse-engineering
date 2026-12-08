@@ -1431,4 +1431,328 @@ describe('PdfCard lifecycle and virtualization', () => {
 
     card.dispose()
   })
+
+  it('does not resurrect an annotation deleted while relocation is in flight', async () => {
+    let releaseTextItems!: () => void
+    const textGate = new Promise<void>((resolve) => {
+      releaseTextItems = resolve
+    })
+
+    const { platform, savedAnnotations } = createFakePlatform({
+      metadataResolveDocument: async () => ({ id: 'doc-del-race', possiblyOutdated: true }),
+    })
+    savedAnnotations.set('a-del', {
+      id: 'a-del',
+      documentId: 'doc-del-race',
+      kind: 'highlight',
+      color: 'yellow',
+      pageIndex: 0,
+      anchorJson: {
+        v: 1,
+        page: 1,
+        rects: [[72, 700, 200, 714]],
+        quote: { exact: 'to be deleted', prefix: 'Start ', suffix: ' end.' },
+      },
+      note: '',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+
+    const { doc } = createFakeDocument({
+      numPages: 1,
+      pageTextItems: {
+        1: [{ str: 'Start to be deleted end.', rect: [80, 500, 260, 514], hasEOL: true }],
+      },
+    })
+    const origGetPage = doc.getPage.bind(doc)
+    doc.getPage = async (pageNum: number) => {
+      const page = await origGetPage(pageNum)
+      const origGetText = page.getTextItems!.bind(page)
+      page.getTextItems = async () => {
+        await textGate
+        return origGetText()
+      }
+      return page
+    }
+
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(ctx, { path: '/docs/del-race.pdf' }, { loadPdf: async () => doc })
+    card.mount(host)
+    await flushMicrotasks(16)
+
+    // Relocation is paused awaiting getTextItems. User deletes the annotation now.
+    expect(await card.deleteAnnotation('a-del')).toBe(true)
+    expect(savedAnnotations.has('a-del')).toBe(false)
+
+    // Let relocation finish.
+    releaseTextItems()
+    await flushMicrotasks(20)
+
+    // Deleted annotation must NOT be resurrected in DB or in memory.
+    expect(savedAnnotations.has('a-del')).toBe(false)
+    expect(card.annotations()).toEqual([])
+
+    card.dispose()
+
+    // Case B: delete queued while relocation is already mid-batch (upserting annotation 1) -> must not resurrect annotation 2.
+    {
+      let releaseFirstUpsert!: () => void
+      const firstUpsertGate = new Promise<void>((resolve) => {
+        releaseFirstUpsert = resolve
+      })
+      const upsertedIds: string[] = []
+      const store = new Map<string, AnnotationRecord>([
+        [
+          'a-batch-1',
+          {
+            id: 'a-batch-1',
+            documentId: 'doc-del-batch',
+            kind: 'highlight',
+            color: 'yellow',
+            pageIndex: 0,
+            anchorJson: {
+              v: 1,
+              page: 1,
+              rects: [[72, 700, 150, 714]],
+              quote: { exact: 'first item', prefix: '', suffix: '' },
+            },
+            note: '',
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+        [
+          'a-batch-2',
+          {
+            id: 'a-batch-2',
+            documentId: 'doc-del-batch',
+            kind: 'highlight',
+            color: 'green',
+            pageIndex: 0,
+            anchorJson: {
+              v: 1,
+              page: 1,
+              rects: [[72, 660, 160, 674]],
+              quote: { exact: 'second item', prefix: '', suffix: '' },
+            },
+            note: '',
+            createdAt: 2,
+            updatedAt: 2,
+          },
+        ],
+      ])
+
+      const { platform: p2 } = createFakePlatform({
+        metadataResolveDocument: async () => ({ id: 'doc-del-batch', possiblyOutdated: true }),
+        metadataAnnotationsList: async (docId) =>
+          Array.from(store.values()).filter((a) => a.documentId === docId),
+        metadataAnnotationUpsert: async (input) => {
+          const id = input.id ?? 'x'
+          upsertedIds.push(id)
+          if (id === 'a-batch-1') await firstUpsertGate
+          const rec: AnnotationRecord = {
+            id,
+            documentId: input.documentId,
+            kind: input.kind,
+            color: input.color,
+            pageIndex: input.pageIndex,
+            anchorJson: input.anchorJson,
+            note: input.note,
+            createdAt: store.get(id)?.createdAt ?? 1,
+            updatedAt: 99,
+          }
+          store.set(id, rec)
+          return rec
+        },
+        metadataAnnotationDelete: async (id) => {
+          store.delete(id)
+        },
+      })
+
+      const { doc: doc2 } = createFakeDocument({
+        numPages: 1,
+        pageTextItems: {
+          1: [
+            { str: 'first item', rect: [80, 520, 160, 534], hasEOL: true },
+            { str: 'second item', rect: [80, 480, 170, 494], hasEOL: true },
+          ],
+        },
+      })
+
+      const card2 = new PdfCard(
+        { platform: p2, showError: () => {}, showStatus: () => {} },
+        { path: '/docs/del-batch.pdf' },
+        { loadPdf: async () => doc2 },
+      )
+      card2.mount(host)
+      await flushMicrotasks(20)
+      expect(upsertedIds).toEqual(['a-batch-1'])
+
+      // Delete a-batch-2 while a-batch-1's relocation upsert is in flight.
+      const delPromise = card2.deleteAnnotation('a-batch-2')
+      releaseFirstUpsert()
+      expect(await delPromise).toBe(true)
+      await flushMicrotasks(20)
+
+      expect(store.has('a-batch-2')).toBe(false)
+      expect(upsertedIds).toEqual(['a-batch-1'])
+      expect(card2.annotations().map((a) => a.id)).toEqual(['a-batch-1'])
+      card2.dispose()
+    }
+  })
+
+  it('does not overwrite concurrent user color/note edits during relocation and serializes queued edits after relocation', async () => {
+    // Case A: user edit finishes while relocation is still reading page text -> relocation must not overwrite.
+    {
+      let releaseTextItems!: () => void
+      const textGate = new Promise<void>((resolve) => {
+        releaseTextItems = resolve
+      })
+
+      const { platform, savedAnnotations } = createFakePlatform({
+        metadataResolveDocument: async () => ({ id: 'doc-edit-a', possiblyOutdated: true }),
+      })
+      savedAnnotations.set('a-edit', {
+        id: 'a-edit',
+        documentId: 'doc-edit-a',
+        kind: 'highlight',
+        color: 'yellow',
+        pageIndex: 0,
+        anchorJson: {
+          v: 1,
+          page: 1,
+          rects: [[72, 700, 200, 714]],
+          quote: { exact: 'edited target', prefix: 'Lead ', suffix: ' tail.' },
+        },
+        note: '',
+        createdAt: 1,
+        updatedAt: 1,
+      })
+
+      const { doc } = createFakeDocument({
+        numPages: 1,
+        pageTextItems: {
+          1: [{ str: 'Lead edited target tail.', rect: [80, 500, 260, 514], hasEOL: true }],
+        },
+      })
+      const origGetPage = doc.getPage.bind(doc)
+      doc.getPage = async (pageNum: number) => {
+        const page = await origGetPage(pageNum)
+        const origGetText = page.getTextItems!.bind(page)
+        page.getTextItems = async () => {
+          await textGate
+          return origGetText()
+        }
+        return page
+      }
+
+      const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+      const card = new PdfCard(ctx, { path: '/docs/edit-a.pdf' }, { loadPdf: async () => doc })
+      card.mount(host)
+      await flushMicrotasks(16)
+
+      await card.updateAnnotation('a-edit', { color: 'pink', note: 'User note', kind: 'note' })
+      releaseTextItems()
+      await flushMicrotasks(20)
+
+      const persisted = savedAnnotations.get('a-edit')!
+      expect(persisted.color).toBe('pink')
+      expect(persisted.note).toBe('User note')
+      expect(persisted.kind).toBe('note')
+      expect(card.annotations()[0]).toMatchObject({
+        color: 'pink',
+        note: 'User note',
+        kind: 'note',
+      })
+      card.dispose()
+    }
+
+    // Case B: user edit is triggered while relocation upsert is already in flight -> serialized after relocation so user edit wins AND keeps relocated rects.
+    {
+      let releaseRelocUpsert!: () => void
+      const upsertGate = new Promise<void>((resolve) => {
+        releaseRelocUpsert = resolve
+      })
+      let upsertCount = 0
+
+      const savedAnnotations = new Map<string, AnnotationRecord>()
+      savedAnnotations.set('a-edit-b', {
+        id: 'a-edit-b',
+        documentId: 'doc-edit-b',
+        kind: 'highlight',
+        color: 'yellow',
+        pageIndex: 0,
+        anchorJson: {
+          v: 1,
+          page: 1,
+          rects: [[72, 700, 200, 714]],
+          quote: { exact: 'queued target', prefix: 'Lead ', suffix: ' tail.' },
+        },
+        note: '',
+        createdAt: 1,
+        updatedAt: 1,
+      })
+
+      const { platform } = createFakePlatform({
+        metadataResolveDocument: async () => ({ id: 'doc-edit-b', possiblyOutdated: true }),
+        metadataAnnotationsList: async (docId) =>
+          Array.from(savedAnnotations.values()).filter((a) => a.documentId === docId),
+        metadataAnnotationUpsert: async (input) => {
+          upsertCount++
+          if (upsertCount === 1) {
+            await upsertGate
+          }
+          const rec: AnnotationRecord = {
+            id: input.id ?? 'a-edit-b',
+            documentId: input.documentId,
+            kind: input.kind,
+            color: input.color,
+            pageIndex: input.pageIndex,
+            anchorJson: input.anchorJson,
+            note: input.note,
+            createdAt: 1,
+            updatedAt: 100 + upsertCount,
+          }
+          savedAnnotations.set(rec.id, rec)
+          return rec
+        },
+      })
+
+      const { doc } = createFakeDocument({
+        numPages: 1,
+        pageTextItems: {
+          1: [{ str: 'Lead queued target tail.', rect: [80, 460, 260, 474], hasEOL: true }],
+        },
+      })
+
+      const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+      const card = new PdfCard(ctx, { path: '/docs/edit-b.pdf' }, { loadPdf: async () => doc })
+      card.mount(host)
+      await flushMicrotasks(20)
+      // Relocation's upsert #1 is now in flight.
+      expect(upsertCount).toBe(1)
+
+      // User starts an edit while relocation upsert is paused.
+      const userEditPromise = card.updateAnnotation('a-edit-b', {
+        color: 'blue',
+        note: 'Queued user edit',
+        kind: 'note',
+      })
+      await flushMicrotasks(4)
+      // Serialized queue must NOT send user's upsert until relocation's upsert finishes.
+      expect(upsertCount).toBe(1)
+
+      releaseRelocUpsert()
+      await userEditPromise
+      await flushMicrotasks(12)
+
+      expect(upsertCount).toBe(2)
+      const finalRec = savedAnnotations.get('a-edit-b')!
+      expect(finalRec.color).toBe('blue')
+      expect(finalRec.note).toBe('Queued user edit')
+      expect(finalRec.kind).toBe('note')
+      expect(finalRec.anchorJson.rects[0][1]).toBe(460)
+      card.dispose()
+    }
+  })
 })

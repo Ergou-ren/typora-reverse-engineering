@@ -83,6 +83,39 @@ function sortAnnotations(list: AnnotationRecord[]): AnnotationRecord[] {
   )
 }
 
+function anchorsEqual(a: AnnotationAnchorV1, b: AnnotationAnchorV1): boolean {
+  if (
+    a.v !== b.v ||
+    a.page !== b.page ||
+    a.quote.exact !== b.quote.exact ||
+    a.quote.prefix !== b.quote.prefix ||
+    a.quote.suffix !== b.quote.suffix ||
+    a.rects.length !== b.rects.length
+  ) {
+    return false
+  }
+  for (let i = 0; i < a.rects.length; i++) {
+    const ra = a.rects[i]
+    const rb = b.rects[i]
+    if (ra[0] !== rb[0] || ra[1] !== rb[1] || ra[2] !== rb[2] || ra[3] !== rb[3]) {
+      return false
+    }
+  }
+  return true
+}
+
+function annotationMatchesSnapshot(live: AnnotationRecord, snap: AnnotationRecord): boolean {
+  return (
+    live.id === snap.id &&
+    live.documentId === snap.documentId &&
+    live.updatedAt === snap.updatedAt &&
+    live.kind === snap.kind &&
+    live.color === snap.color &&
+    live.note === snap.note &&
+    anchorsEqual(live.anchorJson, snap.anchorJson)
+  )
+}
+
 /**
  * Walks text nodes inside `container` to build a layout-aware page text string
  * (matching `indexPageTextItems` spacing across lines/gaps) and map a DOM
@@ -241,6 +274,7 @@ export class PdfCard implements CardInstance {
 
   private annotationsList: AnnotationRecord[] = []
   private annotationsLoadedForDocId: string | null = null
+  private annotationWriteQueue: Promise<void> = Promise.resolve()
   private earlyMetaUpdates = new Map<string, MetadataDocumentUpdatedEvent>()
   private unlocatedIds = new Set<string>()
   private pendingRelocation = false
@@ -1936,92 +1970,107 @@ export class PdfCard implements CardInstance {
     }
   }
 
+  private enqueueAnnotationWrite<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.annotationWriteQueue.then(task, task)
+    this.annotationWriteQueue = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
+  }
+
   async createAnnotation(
     anchor: AnnotationAnchorV1,
     kind: AnnotationKind,
     color: AnnotationColor,
     note: string,
   ): Promise<AnnotationRecord | null> {
-    const documentId = await this.ensureDocumentId()
-    if (!documentId || this.disposed) return null
-    try {
-      const saved = await this.ctx.platform.metadataAnnotationUpsert({
-        documentId,
-        kind,
-        color,
-        pageIndex: anchor.page - 1,
-        anchorJson: anchor,
-        note,
-      })
-      if (this.disposed) return null
-      this.annotationsList = sortAnnotations([
-        ...this.annotationsList.filter((a) => a.id !== saved.id),
-        saved,
-      ])
-      this.unlocatedIds.delete(saved.id)
-      this.renderPageHighlights(saved.anchorJson.page)
-      this.emit('annotations')
-      return saved
-    } catch (err) {
-      this.ctx.showError(
-        t('pdf.annot.saveFailed', { error: err instanceof Error ? err.message : String(err) }),
-      )
-      return null
-    }
+    return this.enqueueAnnotationWrite(async () => {
+      const documentId = await this.ensureDocumentId()
+      if (!documentId || this.disposed) return null
+      try {
+        const saved = await this.ctx.platform.metadataAnnotationUpsert({
+          documentId,
+          kind,
+          color,
+          pageIndex: anchor.page - 1,
+          anchorJson: anchor,
+          note,
+        })
+        if (this.disposed) return null
+        this.annotationsList = sortAnnotations([
+          ...this.annotationsList.filter((a) => a.id !== saved.id),
+          saved,
+        ])
+        this.unlocatedIds.delete(saved.id)
+        this.renderPageHighlights(saved.anchorJson.page)
+        this.emit('annotations')
+        return saved
+      } catch (err) {
+        this.ctx.showError(
+          t('pdf.annot.saveFailed', { error: err instanceof Error ? err.message : String(err) }),
+        )
+        return null
+      }
+    })
   }
 
   async updateAnnotation(
     id: string,
     patch: Partial<{ color: AnnotationColor; note: string; kind: AnnotationKind }>,
   ): Promise<AnnotationRecord | null> {
-    const current = this.annotationsList.find((a) => a.id === id)
-    if (!current || !this.docId || this.disposed) return null
-    const nextColor = patch.color ?? current.color
-    const nextNote = patch.note ?? current.note
-    const nextKind = patch.kind ?? current.kind
-    try {
-      const saved = await this.ctx.platform.metadataAnnotationUpsert({
-        id: current.id,
-        documentId: this.docId,
-        kind: nextKind,
-        color: nextColor,
-        pageIndex: current.anchorJson.page - 1,
-        anchorJson: current.anchorJson,
-        note: nextNote,
-      })
-      if (this.disposed) return null
-      this.annotationsList = sortAnnotations(
-        this.annotationsList.map((a) => (a.id === saved.id ? saved : a)),
-      )
-      this.renderPageHighlights(saved.anchorJson.page)
-      this.emit('annotations')
-      return saved
-    } catch (err) {
-      this.ctx.showError(
-        t('pdf.annot.saveFailed', { error: err instanceof Error ? err.message : String(err) }),
-      )
-      return null
-    }
+    return this.enqueueAnnotationWrite(async () => {
+      const current = this.annotationsList.find((a) => a.id === id)
+      if (!current || !this.docId || this.disposed) return null
+      const nextColor = patch.color ?? current.color
+      const nextNote = patch.note ?? current.note
+      const nextKind = patch.kind ?? current.kind
+      try {
+        const saved = await this.ctx.platform.metadataAnnotationUpsert({
+          id: current.id,
+          documentId: this.docId,
+          kind: nextKind,
+          color: nextColor,
+          pageIndex: current.anchorJson.page - 1,
+          anchorJson: current.anchorJson,
+          note: nextNote,
+        })
+        if (this.disposed) return null
+        this.annotationsList = sortAnnotations(
+          this.annotationsList.map((a) => (a.id === saved.id ? saved : a)),
+        )
+        this.renderPageHighlights(saved.anchorJson.page)
+        this.emit('annotations')
+        return saved
+      } catch (err) {
+        this.ctx.showError(
+          t('pdf.annot.saveFailed', { error: err instanceof Error ? err.message : String(err) }),
+        )
+        return null
+      }
+    })
   }
 
   async deleteAnnotation(id: string): Promise<boolean> {
-    const current = this.annotationsList.find((a) => a.id === id)
-    if (!current || this.disposed) return false
-    try {
-      await this.ctx.platform.metadataAnnotationDelete(id)
-      if (this.disposed) return false
-      this.annotationsList = this.annotationsList.filter((a) => a.id !== id)
-      this.unlocatedIds.delete(id)
-      if (this.activeAnnotationId === id) this.closeAnnotationPopover()
-      this.renderPageHighlights(current.anchorJson.page)
-      this.emit('annotations')
-      return true
-    } catch (err) {
-      this.ctx.showError(
-        t('pdf.annot.deleteFailed', { error: err instanceof Error ? err.message : String(err) }),
-      )
-      return false
-    }
+    return this.enqueueAnnotationWrite(async () => {
+      const current = this.annotationsList.find((a) => a.id === id)
+      if (!current || this.disposed) return false
+      try {
+        await this.ctx.platform.metadataAnnotationDelete(id)
+        if (this.disposed) return false
+        this.annotationsList = this.annotationsList.filter((a) => a.id !== id)
+        this.unlocatedIds.delete(id)
+        if (this.activeAnnotationId === id) this.closeAnnotationPopover()
+        this.renderPageHighlights(current.anchorJson.page)
+        this.emit('annotations')
+        return true
+      } catch (err) {
+        this.ctx.showError(
+          t('pdf.annot.deleteFailed', { error: err instanceof Error ? err.message : String(err) }),
+        )
+        return false
+      }
+    })
   }
 
   private async runRelocationIfNeeded(gen: number): Promise<void> {
@@ -2051,9 +2100,11 @@ export class PdfCard implements CardInstance {
     this.pendingRelocation = false
 
     try {
+      const snapshot = [...this.annotationsList]
+
       // Collect every candidate page (original page ± 1) across all annotations.
       const neededPages = new Set<number>()
-      for (const ann of this.annotationsList) {
+      for (const ann of snapshot) {
         const p = ann.anchorJson.page
         for (const cand of [p, p - 1, p + 1]) {
           if (cand >= 1 && cand <= this.numPages) neededPages.add(cand)
@@ -2091,48 +2142,59 @@ export class PdfCard implements CardInstance {
 
       if (gen !== this.loadGen || this.disposed || this.suspended || this.docId !== docId) return
 
-      const snapshot = [...this.annotationsList]
-      const updatedMap = new Map<string, AnnotationRecord>()
+      const computed = snapshot.map((snap) => ({
+        snap,
+        result: relocateAnnotationInPages(snap.anchorJson, pageTextMap, this.numPages),
+      }))
 
-      for (const ann of snapshot) {
-        const result = relocateAnnotationInPages(ann.anchorJson, pageTextMap, this.numPages)
-        if (result.status === 'relocated') {
-          this.unlocatedIds.delete(ann.id)
-          const nextAnchor: AnnotationAnchorV1 = {
-            ...ann.anchorJson,
-            page: result.page,
-            rects: result.rects,
+      for (const { snap, result } of computed) {
+        if (gen !== this.loadGen || this.disposed || this.suspended || this.docId !== docId) return
+        await this.enqueueAnnotationWrite(async () => {
+          if (gen !== this.loadGen || this.disposed || this.suspended || this.docId !== docId) {
+            return
           }
-          try {
-            const saved = await this.ctx.platform.metadataAnnotationUpsert({
-              id: ann.id,
-              documentId: docId,
-              kind: ann.kind,
-              color: ann.color,
-              pageIndex: result.page - 1,
-              anchorJson: nextAnchor,
-              note: ann.note,
-            })
-            updatedMap.set(saved.id, saved)
-          } catch {
-            updatedMap.set(ann.id, {
-              ...ann,
-              pageIndex: result.page - 1,
-              anchorJson: nextAnchor,
-            })
+          // Re-confirm the annotation still exists and was not mutated by a
+          // concurrent user edit/delete before writing relocated coordinates.
+          const live = this.annotationsList.find((a) => a.id === snap.id)
+          if (!live || !annotationMatchesSnapshot(live, snap)) {
+            return
           }
-        } else {
-          this.unlocatedIds.add(ann.id)
-        }
+          if (result.status === 'relocated') {
+            this.unlocatedIds.delete(live.id)
+            const nextAnchor: AnnotationAnchorV1 = {
+              ...live.anchorJson,
+              page: result.page,
+              rects: result.rects,
+            }
+            let updated: AnnotationRecord
+            try {
+              updated = await this.ctx.platform.metadataAnnotationUpsert({
+                id: live.id,
+                documentId: docId,
+                kind: live.kind,
+                color: live.color,
+                pageIndex: result.page - 1,
+                anchorJson: nextAnchor,
+                note: live.note,
+              })
+            } catch {
+              updated = {
+                ...live,
+                pageIndex: result.page - 1,
+                anchorJson: nextAnchor,
+              }
+            }
+            if (gen !== this.loadGen || this.disposed || this.docId !== docId) return
+            this.annotationsList = sortAnnotations(
+              this.annotationsList.map((a) => (a.id === updated.id ? updated : a)),
+            )
+          } else {
+            this.unlocatedIds.add(live.id)
+          }
+        })
       }
 
       if (gen !== this.loadGen || this.disposed || this.suspended || this.docId !== docId) return
-
-      if (updatedMap.size > 0) {
-        this.annotationsList = sortAnnotations(
-          this.annotationsList.map((a) => updatedMap.get(a.id) ?? a),
-        )
-      }
       this.renderAllVisibleHighlights()
       this.emit('annotations')
     } finally {
