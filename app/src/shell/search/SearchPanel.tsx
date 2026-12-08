@@ -195,6 +195,10 @@ export function SearchPanel(props: { manager: CardManager }) {
           ref={inputRef}
           className="wb-searchinput"
           placeholder={t('search.placeholder')}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />

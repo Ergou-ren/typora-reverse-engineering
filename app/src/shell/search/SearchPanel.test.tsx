@@ -111,6 +111,10 @@ describe('SearchPanel PDF & Markdown integration', () => {
 
     // Type a query -> wait for debounce + async metadataSearchPdf.
     const input = container.querySelector<HTMLInputElement>('.wb-searchinput')!
+    expect(input.getAttribute('autocomplete')).toBe('off')
+    expect(input.getAttribute('autocorrect')).toBe('off')
+    expect(input.getAttribute('autocapitalize')).toBe('off')
+    expect(input.getAttribute('spellcheck')).toBe('false')
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
     act(() => {
       setValue.call(input, 'attention')
