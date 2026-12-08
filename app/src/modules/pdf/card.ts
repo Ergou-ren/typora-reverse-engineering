@@ -23,6 +23,7 @@ import type {
 import {
   ANNOTATION_COLORS,
   anchorToScreenRects,
+  clientRectToPdfRect,
   hitTestPdfPoint,
   joinTextSegmentsWithSpacing,
   relocateAnnotationInPages,
@@ -112,7 +113,8 @@ function anchorsEqual(a: AnnotationAnchorV1, b: AnnotationAnchorV1): boolean {
 function extractRangeOffsetsInContainer(
   container: HTMLElement,
   range: Range,
-  scale = 1,
+  slotRect: RectLike,
+  metrics: PdfPageViewportMetrics,
 ): { pageText: string; startOffset: number; endOffset: number } {
   const nodes: Text[] = []
   const segments: TextSegmentInput[] = []
@@ -130,10 +132,14 @@ function extractRangeOffsetsInContainer(
       const textNode = node as Text
       const text = textNode.textContent ?? ''
       const rect = textNode.parentElement?.getBoundingClientRect?.() ?? null
+      const pdfRect =
+        rect && rect.width > 0 && rect.height > 0
+          ? clientRectToPdfRect(rect, slotRect, metrics)
+          : null
       nodes.push(textNode)
       segments.push({
         text,
-        rect: rect && rect.width > 0 && rect.height > 0 ? rect : null,
+        pdfRect,
         precededByBreak: pendingBreak,
       })
       if (text.length > 0) pendingBreak = false
@@ -192,7 +198,7 @@ function extractRangeOffsetsInContainer(
     }
   }
 
-  return joinTextSegmentsWithSpacing(segments, startSeg, startChar, endSeg, endChar, scale)
+  return joinTextSegmentsWithSpacing(segments, startSeg, startChar, endSeg, endChar)
 }
 
 interface RenderedPage {
@@ -1644,7 +1650,8 @@ export class PdfCard implements CardInstance {
     const { pageText, startOffset, endOffset } = extractRangeOffsetsInContainer(
       textLayer,
       targetRange,
-      metrics.scale,
+      slotRect,
+      metrics,
     )
     const anchor = selectionToAnchor({
       page: pageNum,

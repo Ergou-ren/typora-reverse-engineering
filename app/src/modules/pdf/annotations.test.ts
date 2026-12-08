@@ -3,6 +3,7 @@ import type { AnnotationAnchorV1 } from '../../platform/types'
 import {
   anchorToScreenRects,
   buildQuoteContext,
+  clientRectToPdfRect,
   clientRectsToPdfRects,
   hitTestPdfPoint,
   joinTextSegmentsWithSpacing,
@@ -11,6 +12,7 @@ import {
   relocateAnnotationInPages,
   screenPointToPdfPoint,
   selectionToAnchor,
+  type PdfPageViewportMetrics,
   type PdfTextItem,
 } from './annotations'
 
@@ -152,35 +154,70 @@ describe('PDF annotation coordinate projection', () => {
     expect(Array.from(q.suffix)).toHaveLength(32)
   })
 
-  it('inserts spaces between cross-line and gapped Latin segments but not between CJK segments', () => {
+  it('inserts spaces between cross-line and gapped Latin segments in PDF space but not between CJK segments', () => {
     const latin = joinTextSegmentsWithSpacing(
       [
-        { text: 'hello', rect: { left: 10, top: 10, right: 50, bottom: 26 } },
-        { text: 'world', rect: { left: 60, top: 10, right: 100, bottom: 26 } }, // horizontal gap
-        { text: 'next', rect: { left: 10, top: 32, right: 50, bottom: 48 } }, // new line
+        { text: 'hello', pdfRect: [72, 700, 112, 714] },
+        { text: 'world', pdfRect: [122, 700, 162, 714] }, // horizontal gap in PDF pts
+        { text: 'next', pdfRect: [72, 680, 112, 694] }, // new line in PDF pts
       ],
       0,
       2,
       2,
       4,
-      1,
     )
     expect(latin.pageText).toBe('hello world next')
     expect(latin.pageText.slice(latin.startOffset, latin.endOffset)).toBe('llo world next')
 
     const cjk = joinTextSegmentsWithSpacing(
       [
-        { text: '技术写作', rect: { left: 10, top: 10, right: 90, bottom: 26 } },
-        { text: '工作台', rect: { left: 10, top: 32, right: 70, bottom: 48 } },
+        { text: '技术写作', pdfRect: [72, 700, 152, 714] },
+        { text: '工作台', pdfRect: [72, 680, 132, 694] },
       ],
       0,
       2,
       1,
       3,
-      1,
     )
     expect(cjk.pageText).toBe('技术写作工作台')
     expect(cjk.pageText.slice(cjk.startOffset, cjk.endOffset)).toBe('写作工作台')
+  })
+
+  it('projects rotated 90-degree viewport DOM rects back to PDF space for cross-span spacing', () => {
+    const slotRect = { left: 40, top: 30, right: 1240, bottom: 930 }
+    // 90-degree rotated viewport at scale 1.5: PDF x -> screen y, PDF y -> screen x.
+    const rotatedMetrics: PdfPageViewportMetrics = {
+      width: 800,
+      height: 600,
+      scale: 1.5,
+      transform: [0, 1.5, 1.5, 0, 0, 0],
+    }
+    const toScreen = (pdf: [number, number, number, number]) => ({
+      left: slotRect.left + pdf[1] * 1.5,
+      top: slotRect.top + pdf[0] * 1.5,
+      right: slotRect.left + pdf[3] * 1.5,
+      bottom: slotRect.top + pdf[2] * 1.5,
+    })
+
+    // Same PDF line (y=[700,714]), adjacent spans with large screen-Y difference: no space.
+    const r1 = clientRectToPdfRect(toScreen([72, 700, 120, 714]), slotRect, rotatedMetrics)
+    const r2 = clientRectToPdfRect(toScreen([120, 700, 168, 714]), slotRect, rotatedMetrics)
+    // Different PDF line (y=[676,690]): single space.
+    const r3 = clientRectToPdfRect(toScreen([72, 676, 130, 690]), slotRect, rotatedMetrics)
+
+    const joined = joinTextSegmentsWithSpacing(
+      [
+        { text: 'micro', pdfRect: r1 },
+        { text: 'scope', pdfRect: r2 },
+        { text: 'optics', pdfRect: r3 },
+      ],
+      0,
+      0,
+      2,
+      6,
+    )
+    expect(joined.pageText).toBe('microscope optics')
+    expect(joined.pageText.slice(joined.startOffset, joined.endOffset)).toBe('microscope optics')
   })
 })
 

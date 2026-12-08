@@ -2299,4 +2299,131 @@ describe('PdfCard lifecycle and virtualization', () => {
 
     staleCard.dispose()
   })
+
+  it('uses PDF page coordinates for cross-span quote spacing on 90-degree rotated pages', async () => {
+    const { platform, savedAnnotations } = createFakePlatform()
+    // 90-degree rotated page: natural PDF media box 600x800 maps to 800x600 viewport
+    // via transform [0, scale, scale, 0, 0, 0] (PDF x -> screen y, PDF y -> screen x).
+    const page1Items: PdfTextItem[] = [
+      { str: 'micro', rect: [72, 700, 120, 714], hasEOL: false },
+      { str: 'scope', rect: [120, 700, 168, 714], hasEOL: true },
+      { str: 'optics', rect: [72, 676, 130, 690], hasEOL: true },
+    ]
+    const { doc } = createFakeDocument({
+      numPages: 1,
+      pageWidth: 800,
+      pageHeight: 600,
+      pageTextItems: { 1: page1Items },
+    })
+
+    const slotLeft = 50
+    const slotTop = 20
+    const origGetPage = doc.getPage.bind(doc)
+    doc.getPage = async (pageNumber: number) => {
+      const page = await origGetPage(pageNumber)
+      page.getViewport = (scale: number) => ({
+        width: 800 * scale,
+        height: 600 * scale,
+        transform: [0, scale, scale, 0, 0, 0] as const,
+      })
+      page.renderTextLayer = (container: HTMLElement) => {
+        const makeSpan = (
+          text: string,
+          left: number,
+          top: number,
+          right: number,
+          bottom: number,
+        ) => {
+          const span = document.createElement('span')
+          span.textContent = text
+          vi.spyOn(span, 'getBoundingClientRect').mockReturnValue({
+            left,
+            top,
+            right,
+            bottom,
+            width: right - left,
+            height: bottom - top,
+            x: left,
+            y: top,
+            toJSON: () => ({}),
+          })
+          return span
+        }
+        // Under [0, 1, 1, 0, 0, 0], PDF [x1, y1, x2, y2] -> screen [slotLeft + y1, slotTop + x1, slotLeft + y2, slotTop + x2].
+        // "micro" and "scope" are on the SAME PDF line (y=[700,714]) with adjacent PDF x ([72,120] and [120,168]),
+        // so their screen Y differs by 48px!
+        const s1 = makeSpan('micro', slotLeft + 700, slotTop + 72, slotLeft + 714, slotTop + 120)
+        const s2 = makeSpan('scope', slotLeft + 700, slotTop + 120, slotLeft + 714, slotTop + 168)
+        // "optics" is on a DIFFERENT PDF line (y=[676,690]).
+        const s3 = makeSpan('optics', slotLeft + 676, slotTop + 72, slotLeft + 690, slotTop + 130)
+        container.replaceChildren(s1, s2, s3)
+        return { promise: Promise.resolve(), cancel() {} }
+      }
+      return page
+    }
+
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(ctx, { path: '/docs/rotated90.pdf' }, { loadPdf: async () => doc })
+    card.mount(host)
+    await flushMicrotasks(12)
+    card.setZoom({ kind: 'scale', scale: 1.0 })
+    await flushMicrotasks(8)
+
+    const slot = host.querySelector<HTMLDivElement>('[data-page-number="1"]')!
+    vi.spyOn(slot, 'getBoundingClientRect').mockReturnValue({
+      left: slotLeft,
+      top: slotTop,
+      right: slotLeft + 800,
+      bottom: slotTop + 600,
+      width: 800,
+      height: 600,
+      x: slotLeft,
+      y: slotTop,
+      toJSON: () => ({}),
+    })
+
+    const spans = slot.querySelectorAll('.textLayer span')
+    const range = document.createRange()
+    range.setStart(spans[0].firstChild!, 0)
+    range.setEnd(spans[2].firstChild!, 6)
+    ;(range as unknown as { getClientRects: () => DOMRectList }).getClientRects = () =>
+      [
+        {
+          left: slotLeft + 700,
+          top: slotTop + 72,
+          right: slotLeft + 714,
+          bottom: slotTop + 168,
+          width: 14,
+          height: 96,
+        },
+        {
+          left: slotLeft + 676,
+          top: slotTop + 72,
+          right: slotLeft + 690,
+          bottom: slotTop + 130,
+          width: 14,
+          height: 58,
+        },
+      ] as unknown as DOMRectList
+    const sel = window.getSelection()!
+    sel.removeAllRanges()
+    sel.addRange(range)
+
+    host
+      .querySelector('.wb-pdf-scroller')!
+      .dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+    host
+      .querySelector<HTMLButtonElement>('.wb-pdf-selbar .wb-pdf-swatch[data-color="yellow"]')!
+      .click()
+    await flushMicrotasks(8)
+
+    const [saved] = Array.from(savedAnnotations.values())
+    expect(saved.anchorJson.quote.exact).toBe('microscope optics')
+
+    const { relocateAnnotationInPages } = await import('./annotations')
+    const reloc = relocateAnnotationInPages(saved.anchorJson, new Map([[1, page1Items]]), 1)
+    expect(reloc.status).toBe('relocated')
+
+    card.dispose()
+  })
 })

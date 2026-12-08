@@ -128,6 +128,47 @@ export function mergePdfRects(rects: readonly PdfRect[]): PdfRect[] {
 }
 
 /**
+ * Projects a single DOM client rect into PDF page coordinates `[x1, y1, x2, y2]`
+ * (`x1 < x2, y1 < y2`) by inverse-transforming all four corners with the page's
+ * viewport transform.
+ */
+export function clientRectToPdfRect(
+  rect: RectLike,
+  slotRect: RectLike,
+  metrics: PdfPageViewportMetrics,
+): PdfRect | null {
+  const inv = invertTransform(resolveTransform(metrics))
+  if (!inv) return null
+  if (rect.right - rect.left <= 0 || rect.bottom - rect.top <= 0) return null
+
+  const vx1 = rect.left - slotRect.left
+  const vy1 = rect.top - slotRect.top
+  const vx2 = rect.right - slotRect.left
+  const vy2 = rect.bottom - slotRect.top
+
+  const c1 = applyTransform(inv, vx1, vy1)
+  const c2 = applyTransform(inv, vx2, vy1)
+  const c3 = applyTransform(inv, vx1, vy2)
+  const c4 = applyTransform(inv, vx2, vy2)
+
+  const x1 = Math.min(c1[0], c2[0], c3[0], c4[0])
+  const x2 = Math.max(c1[0], c2[0], c3[0], c4[0])
+  const y1 = Math.min(c1[1], c2[1], c3[1], c4[1])
+  const y2 = Math.max(c1[1], c2[1], c3[1], c4[1])
+  if (
+    !Number.isFinite(x1) ||
+    !Number.isFinite(y1) ||
+    !Number.isFinite(x2) ||
+    !Number.isFinite(y2) ||
+    x2 <= x1 ||
+    y2 <= y1
+  ) {
+    return null
+  }
+  return [x1, y1, x2, y2]
+}
+
+/**
  * Projects DOM client rects from a page selection into zoom-independent PDF
  * page coordinates `[x1, y1, x2, y2]` (`x1 < x2, y1 < y2`).
  */
@@ -298,17 +339,24 @@ function isWhitespaceChar(ch: string): boolean {
 
 export interface TextSegmentInput {
   text: string
-  /** Optional bounding rect of the text node's element in CSS px. */
-  rect?: RectLike | null
+  /** Optional bounding rect of the text node's element in PDF page coordinates `[x1, y1, x2, y2]`. */
+  pdfRect?: PdfRect | null
   /** True when an explicit line break (`<br>`) appeared before this segment. */
   precededByBreak?: boolean
 }
 
-function shouldInsertSpaceBetweenSegments(
-  prev: TextSegmentInput,
-  cur: TextSegmentInput,
-  scale: number,
-): boolean {
+function pdfRectsNeedSpace(prevRect: PdfRect, curRect: PdfRect): boolean {
+  const prevH = prevRect[3] - prevRect[1]
+  const curH = curRect[3] - curRect[1]
+  if (!(prevH > 0 && curH > 0)) return false
+  const prevMidY = (prevRect[1] + prevRect[3]) * 0.5
+  const curMidY = (curRect[1] + curRect[3]) * 0.5
+  const sameLine = Math.abs(prevMidY - curMidY) < Math.max(2, prevH * 0.5)
+  const gap = curRect[0] - prevRect[2]
+  return !sameLine || gap > 1.5
+}
+
+function shouldInsertSpaceBetweenSegments(prev: TextSegmentInput, cur: TextSegmentInput): boolean {
   if (!prev.text || !cur.text) return false
   if (/\s$/.test(prev.text) || /^\s/.test(cur.text)) return false
   const prevCps = Array.from(prev.text)
@@ -317,24 +365,14 @@ function shouldInsertSpaceBetweenSegments(
   const curFirst = curCps[0] ?? ''
   if (isCjkChar(prevLast) || isCjkChar(curFirst)) return false
   if (cur.precededByBreak) return true
-  if (prev.rect && cur.rect) {
-    const prevH = prev.rect.bottom - prev.rect.top
-    const curH = cur.rect.bottom - cur.rect.top
-    if (prevH > 0 && curH > 0) {
-      const prevMidY = (prev.rect.top + prev.rect.bottom) * 0.5
-      const curMidY = (cur.rect.top + cur.rect.bottom) * 0.5
-      const sameLine = Math.abs(prevMidY - curMidY) < Math.max(2, Math.min(prevH, curH) * 0.5)
-      const gap = cur.rect.left - prev.rect.right
-      if (!sameLine || gap > 1.5 * Math.max(0.5, scale)) {
-        return true
-      }
-    }
+  if (prev.pdfRect && cur.pdfRect && pdfRectsNeedSpace(prev.pdfRect, cur.pdfRect)) {
+    return true
   }
   return false
 }
 
 /**
- * Joins text segments using the same inter-item spacing rules as
+ * Joins text segments using the same PDF-coordinate inter-item spacing rules as
  * `indexPageTextItems` (vertical line breaks, horizontal gaps, `<br>`, and no
  * synthetic spaces adjacent to CJK) while mapping segment-local selection
  * offsets into the joined string.
@@ -345,7 +383,6 @@ export function joinTextSegmentsWithSpacing(
   startCharOffset: number,
   endSegIndex: number,
   endCharOffset: number,
-  scale = 1,
 ): { pageText: string; startOffset: number; endOffset: number } {
   const parts: string[] = []
   let total = 0
@@ -356,7 +393,7 @@ export function joinTextSegmentsWithSpacing(
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i]
     if (seg.text.length > 0 && prevNonEmpty) {
-      if (shouldInsertSpaceBetweenSegments(prevNonEmpty, seg, scale)) {
+      if (shouldInsertSpaceBetweenSegments(prevNonEmpty, seg)) {
         parts.push(' ')
         total += 1
       }
@@ -441,16 +478,8 @@ function indexPageTextItems(items: readonly PdfTextItem[]): IndexedPageText {
     // horizontally separated on the same/new line, treat as potential space.
     if (itemIndex > 0) {
       const prev = items[itemIndex - 1]
-      if (prev.hasEOL) {
+      if (prev.hasEOL || pdfRectsNeedSpace(prev.rect, item.rect)) {
         pendingSpace = true
-      } else {
-        const sameLine =
-          Math.abs((prev.rect[1] + prev.rect[3]) * 0.5 - (item.rect[1] + item.rect[3]) * 0.5) <
-          Math.max(2, (prev.rect[3] - prev.rect[1]) * 0.5)
-        const gap = item.rect[0] - prev.rect[2]
-        if (!sameLine || gap > 1.5) {
-          pendingSpace = true
-        }
       }
     }
 
