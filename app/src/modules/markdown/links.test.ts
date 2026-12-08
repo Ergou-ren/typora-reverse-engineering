@@ -4,7 +4,12 @@ import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { markdown } from '@codemirror/lang-markdown'
 import { sharedMarkdownExtensions } from './parserConfig'
-import { linkDestAtPos, markdownLinkExtension, parseMarkdownLinkTarget } from './links'
+import {
+  decodeCommonMarkLinkDest,
+  linkDestAtPos,
+  markdownLinkExtension,
+  parseMarkdownLinkTarget,
+} from './links'
 import { createMarkdownEditor, toggleMode } from './editor'
 import { MarkdownCard } from './card'
 import { formatPdfExcerpt } from '../pdf/excerpt'
@@ -79,11 +84,63 @@ describe('parseMarkdownLinkTarget', () => {
       path: 'C:/Docs/manual.pdf',
       page: 2,
     })
-    // UNC path destination
-    expect(parseMarkdownLinkTarget('\\\\server\\share\\refs\\paper.pdf#page=4', null)).toEqual({
+    // UNC path destination (forward slashes or CommonMark-escaped leading backslashes)
+    expect(parseMarkdownLinkTarget('//server/share/refs/paper.pdf#page=4', null)).toEqual({
       kind: 'pdf',
       path: '//server/share/refs/paper.pdf',
       page: 4,
+    })
+    expect(parseMarkdownLinkTarget('\\\\\\\\server\\share\\refs\\paper.pdf#page=4', null)).toEqual({
+      kind: 'pdf',
+      path: '//server/share/refs/paper.pdf',
+      page: 4,
+    })
+  })
+
+  it('decodes CommonMark backslash escapes and HTML entities before parsing (matching export)', () => {
+    expect(decodeCommonMarkLinkDest('https://example.com/?a=1&amp;b=2')).toBe(
+      'https://example.com/?a=1&b=2',
+    )
+    expect(decodeCommonMarkLinkDest('../refs/paper\\(1\\).pdf#page=3')).toBe(
+      '../refs/paper(1).pdf#page=3',
+    )
+    // Backslash-escaped `&` is not re-decoded as an HTML entity (CommonMark §2.4).
+    expect(decodeCommonMarkLinkDest('../refs/a\\&amp;b.pdf')).toBe('../refs/a&amp;b.pdf')
+
+    // External URL with `&amp;` opens the decoded URL.
+    expect(parseMarkdownLinkTarget('https://example.com/?a=1&amp;b=2&copy=3', '/ws/a.md')).toEqual({
+      kind: 'external',
+      url: 'https://example.com/?a=1&b=2&copy=3',
+    })
+
+    // Local PDF with escaped parens and named/numeric entities resolves to the same path as export.
+    expect(parseMarkdownLinkTarget('../refs/paper\\(1\\).pdf#page=3', '/ws/notes/a.md')).toEqual({
+      kind: 'pdf',
+      path: '/ws/refs/paper(1).pdf',
+      page: 3,
+    })
+    expect(
+      parseMarkdownLinkTarget('../refs/R&amp;D-caf&eacute;.pdf#page=5', '/ws/notes/a.md'),
+    ).toEqual({
+      kind: 'pdf',
+      path: '/ws/refs/R&D-café.pdf',
+      page: 5,
+    })
+    expect(parseMarkdownLinkTarget('./a&#38;b.md', '/ws/notes/doc.md')).toEqual({
+      kind: 'markdown',
+      path: '/ws/notes/a&b.md',
+    })
+
+    // Entity-obfuscated disallowed schemes are decoded before scheme validation and blocked.
+    expect(parseMarkdownLinkTarget('java&#x73;cript:alert(1)', '/ws/a.md')).toEqual({
+      kind: 'blocked',
+      reason: 'disallowed-scheme',
+      scheme: 'javascript',
+    })
+    expect(parseMarkdownLinkTarget('file&#58;///etc/passwd', '/ws/a.md')).toEqual({
+      kind: 'blocked',
+      reason: 'disallowed-scheme',
+      scheme: 'file',
     })
   })
 

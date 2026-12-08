@@ -4,6 +4,7 @@
 import type { EditorState, Extension } from '@codemirror/state'
 import { EditorView, ViewPlugin } from '@codemirror/view'
 import { syntaxTree } from '@codemirror/language'
+import { decodeHTML } from 'entities'
 import { registerKeyInterceptor } from '../../commands/dispatcher'
 
 export type ParsedLinkTarget =
@@ -62,9 +63,25 @@ function hasControlChar(s: string): boolean {
   return false
 }
 
+const COMMONMARK_DEST_TOKEN_RE =
+  /\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])|&(?:#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z][a-zA-Z0-9]{1,31});/g
+
+/**
+ * Decodes CommonMark backslash escapes and HTML character references in a link
+ * destination (matching export's `renderHtml.ts` without pulling the export
+ * renderer into the startup bundle).
+ */
+export function decodeCommonMarkLinkDest(raw: string): string {
+  return raw.replace(COMMONMARK_DEST_TOKEN_RE, (match, escaped: string | undefined) => {
+    if (escaped !== undefined) return escaped
+    return decodeHTML(match)
+  })
+}
+
 /**
  * Parses and resolves a Markdown link destination against the current document
  * path (`docPath`, or `null` when untitled):
+ * - decodes CommonMark backslash escapes and HTML entities first
  * - `http:` / `https:` -> `external`
  * - any other URL scheme (`javascript:`, `file:`, `data:`, `mailto:`, …) -> `blocked`
  * - local `.pdf` (optional `#page=N`) -> `pdf`
@@ -77,6 +94,8 @@ export function parseMarkdownLinkTarget(rawDest: string, docPath: string | null)
     d = d.slice(1, -1).trim()
     if (!d) return { kind: 'unresolved', reason: 'empty destination' }
   }
+  d = decodeCommonMarkLinkDest(d)
+  if (!d) return { kind: 'unresolved', reason: 'empty destination' }
   if (hasControlChar(d)) {
     return { kind: 'blocked', reason: 'disallowed-scheme', scheme: 'control' }
   }
