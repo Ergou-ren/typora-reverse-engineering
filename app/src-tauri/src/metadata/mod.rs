@@ -12,8 +12,8 @@ pub mod schema;
 pub mod text_norm;
 
 use pdf_search::{
-    handle_pdf_text_status, handle_pdf_text_upsert_batch, handle_search_pdf, validate_pdf_pages,
-    PdfSearchOptions, PdfSearchResponse, PdfTextPageInput,
+    handle_list_pdf_documents, handle_pdf_text_status, handle_pdf_text_upsert_batch,
+    handle_search_pdf, validate_pdf_pages, PdfSearchOptions, PdfSearchResponse, PdfTextPageInput,
 };
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
@@ -153,9 +153,13 @@ enum DbMessage {
         pages: Vec<PdfTextPageInput>,
         reply: Sender<Result<(), String>>,
     },
+    ListPdfDocuments {
+        reply: Sender<Result<Vec<(String, String)>, String>>,
+    },
     SearchPdf {
         query: String,
         options: PdfSearchOptions,
+        allowed_document_ids: Vec<String>,
         reply: Sender<Result<PdfSearchResponse, String>>,
     },
     #[cfg(test)]
@@ -393,14 +397,31 @@ impl MetadataState {
     #[cfg(test)]
     pub(crate) fn search_pdf_sync(
         &self,
+        grants: &Grants,
         query: String,
         options: PdfSearchOptions,
     ) -> Result<PdfSearchResponse, String> {
+        if options.regex {
+            return Ok(PdfSearchResponse {
+                results: Vec::new(),
+                truncated: false,
+                regex_skipped: true,
+                notice: Some("regex search does not include PDF".to_string()),
+            });
+        }
         let tx = self.sender()?;
+        let (list_tx, list_rx) = mpsc::channel();
+        tx.send(DbMessage::ListPdfDocuments { reply: list_tx })
+            .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        let pdf_docs = list_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())??;
+        let allowed_document_ids = filter_authorized_existing_pdfs(grants, pdf_docs);
         let (reply_tx, reply_rx) = mpsc::channel();
         tx.send(DbMessage::SearchPdf {
             query,
             options,
+            allowed_document_ids,
             reply: reply_tx,
         })
         .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
@@ -782,6 +803,9 @@ fn db_unavailable_loop(err: &str, rx: mpsc::Receiver<DbMessage>) {
             DbMessage::PdfTextUpsertBatch { reply, .. } => {
                 let _ = reply.send(Err(err.to_string()));
             }
+            DbMessage::ListPdfDocuments { reply } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
             DbMessage::SearchPdf { reply, .. } => {
                 let _ = reply.send(Err(err.to_string()));
             }
@@ -863,12 +887,17 @@ fn db_worker_loop(mut conn: Connection, rx: mpsc::Receiver<DbMessage>) {
                 let res = handle_pdf_text_upsert_batch(&mut conn, &document_id, &pages);
                 let _ = reply.send(res);
             }
+            DbMessage::ListPdfDocuments { reply } => {
+                let res = handle_list_pdf_documents(&conn);
+                let _ = reply.send(res);
+            }
             DbMessage::SearchPdf {
                 query,
                 options,
+                allowed_document_ids,
                 reply,
             } => {
-                let res = handle_search_pdf(&conn, &query, &options);
+                let res = handle_search_pdf(&conn, &query, &options, &allowed_document_ids);
                 let _ = reply.send(res);
             }
             #[cfg(test)]
@@ -1498,6 +1527,23 @@ pub async fn metadata_pdf_text_upsert_batch(
     .map_err(|e| format!("pdf_text_upsert_batch task: {e}"))?
 }
 
+/// Filters indexed PDF `(id, path)` records down to those currently granted
+/// and still present as regular files on disk. Checked in the command layer
+/// before executing the FTS5/annotation query so unauthorized or deleted files
+/// never consume result budget.
+fn filter_authorized_existing_pdfs(grants: &Grants, docs: Vec<(String, String)>) -> Vec<String> {
+    docs.into_iter()
+        .filter_map(|(id, path)| {
+            let p = Path::new(&path);
+            if grants.is_granted(p) && std::fs::metadata(p).map(|m| m.is_file()).unwrap_or(false) {
+                Some(id)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
 #[tauri::command]
 pub async fn metadata_search_pdf(
     state: State<'_, MetadataState>,
@@ -1514,11 +1560,27 @@ pub async fn metadata_search_pdf(
         });
     }
     let tx = state.sender()?;
-    let mut response = tauri::async_runtime::spawn_blocking(move || {
+    let tx_list = tx.clone();
+    let pdf_docs = tauri::async_runtime::spawn_blocking(move || {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx_list
+            .send(DbMessage::ListPdfDocuments { reply: reply_tx })
+            .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    })
+    .await
+    .map_err(|e| format!("list_pdf_documents task: {e}"))??;
+
+    let allowed_document_ids = filter_authorized_existing_pdfs(&grants, pdf_docs);
+
+    tauri::async_runtime::spawn_blocking(move || {
         let (reply_tx, reply_rx) = mpsc::channel();
         tx.send(DbMessage::SearchPdf {
             query,
             options,
+            allowed_document_ids,
             reply: reply_tx,
         })
         .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
@@ -1527,14 +1589,7 @@ pub async fn metadata_search_pdf(
             .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
     })
     .await
-    .map_err(|e| format!("search_pdf task: {e}"))??;
-
-    // Never expose indexed PDF results outside the currently granted workspace
-    // or dialog-opened files.
-    response
-        .results
-        .retain(|doc| grants.is_granted(Path::new(&doc.path)));
-    Ok(response)
+    .map_err(|e| format!("search_pdf task: {e}"))?
 }
 
 #[cfg(test)]
@@ -2909,7 +2964,11 @@ mod tests {
 
         // Cross-line phrase + snippet clipping + UTF-16 ranges.
         let hit = st
-            .search_pdf_sync("neural network".into(), PdfSearchOptions::default())
+            .search_pdf_sync(
+                &grants,
+                "neural network".into(),
+                PdfSearchOptions::default(),
+            )
             .unwrap();
         assert!(!hit.regex_skipped);
         assert_eq!(hit.results.len(), 1);
@@ -2926,7 +2985,7 @@ mod tests {
 
         // Line-ending hyphen removed before indexing -> "algorithm" found via FTS5.
         let hyp = st
-            .search_pdf_sync("algorithm".into(), PdfSearchOptions::default())
+            .search_pdf_sync(&grants, "algorithm".into(), PdfSearchOptions::default())
             .unwrap();
         assert_eq!(hyp.results.len(), 1);
         assert_eq!(hyp.results[0].matches[0].page, 1);
@@ -2934,6 +2993,7 @@ mod tests {
         // Case sensitivity post-filter (FTS5 is case-insensitive).
         let ci = st
             .search_pdf_sync(
+                &grants,
                 "transformer".into(),
                 PdfSearchOptions {
                     case_sensitive: false,
@@ -2945,6 +3005,7 @@ mod tests {
         assert_eq!(ci.results.len(), 1);
         let cs_miss = st
             .search_pdf_sync(
+                &grants,
                 "transformer".into(),
                 PdfSearchOptions {
                     case_sensitive: true,
@@ -2956,6 +3017,7 @@ mod tests {
         assert!(cs_miss.results.is_empty());
         let cs_hit = st
             .search_pdf_sync(
+                &grants,
                 "Transformer".into(),
                 PdfSearchOptions {
                     case_sensitive: true,
@@ -2969,6 +3031,7 @@ mod tests {
         // Whole-word filter excludes "cathedral" while keeping standalone "cat".
         let ww = st
             .search_pdf_sync(
+                &grants,
                 "cat".into(),
                 PdfSearchOptions {
                     case_sensitive: false,
@@ -2981,6 +3044,7 @@ mod tests {
         assert_eq!(ww.results[0].total_in_file, 1);
         let sub = st
             .search_pdf_sync(
+                &grants,
                 "cat".into(),
                 PdfSearchOptions {
                     case_sensitive: false,
@@ -2993,7 +3057,7 @@ mod tests {
 
         // CJK across lines + Kangxi radical + ligature + preserved fullwidth punctuation.
         let cjk = st
-            .search_pdf_sync("神经网络".into(), PdfSearchOptions::default())
+            .search_pdf_sync(&grants, "神经网络".into(), PdfSearchOptions::default())
             .unwrap();
         assert_eq!(cjk.results.len(), 1);
         let cm = &cjk.results[0].matches[0];
@@ -3008,7 +3072,7 @@ mod tests {
         );
 
         let rad = st
-            .search_pdf_sync("使用 file，".into(), PdfSearchOptions::default())
+            .search_pdf_sync(&grants, "使用 file，".into(), PdfSearchOptions::default())
             .unwrap();
         assert_eq!(rad.results.len(), 1);
         assert_eq!(rad.results[0].matches[0].page, 2);
@@ -3016,6 +3080,7 @@ mod tests {
         // Regex mode skips PDF search and returns explicit notice.
         let rx = st
             .search_pdf_sync(
+                &grants,
                 "algo.*".into(),
                 PdfSearchOptions {
                     case_sensitive: false,
@@ -3074,7 +3139,11 @@ mod tests {
 
         // Match in annotation note.
         let note_hit = st
-            .search_pdf_sync("cite this theorem".into(), PdfSearchOptions::default())
+            .search_pdf_sync(
+                &grants,
+                "cite this theorem".into(),
+                PdfSearchOptions::default(),
+            )
             .unwrap();
         assert_eq!(note_hit.results.len(), 1);
         let nm = &note_hit.results[0].matches[0];
@@ -3089,7 +3158,11 @@ mod tests {
 
         // Match in annotation quote across newline maps back to original quote characters.
         let quote_hit = st
-            .search_pdf_sync("attention heads".into(), PdfSearchOptions::default())
+            .search_pdf_sync(
+                &grants,
+                "attention heads".into(),
+                PdfSearchOptions::default(),
+            )
             .unwrap();
         assert_eq!(quote_hit.results.len(), 1);
         let qm = &quote_hit.results[0].matches[0];
@@ -3132,7 +3205,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            st.search_pdf_sync("alpha".into(), PdfSearchOptions::default())
+            st.search_pdf_sync(&grants, "alpha".into(), PdfSearchOptions::default())
                 .unwrap()
                 .results
                 .len(),
@@ -3153,7 +3226,7 @@ mod tests {
             "stale pdf_text rows must be purged when content hash changes"
         );
         assert!(
-            st.search_pdf_sync("alpha".into(), PdfSearchOptions::default())
+            st.search_pdf_sync(&grants, "alpha".into(), PdfSearchOptions::default())
                 .unwrap()
                 .results
                 .is_empty(),
@@ -3170,10 +3243,165 @@ mod tests {
         )
         .unwrap();
         let beta = st
-            .search_pdf_sync("beta".into(), PdfSearchOptions::default())
+            .search_pdf_sync(&grants, "beta".into(), PdfSearchOptions::default())
             .unwrap();
         assert_eq!(beta.results.len(), 1);
         assert_eq!(beta.results[0].matches[0].page, 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pdf_search_filters_unauthorized_before_result_budget() {
+        let dir = testdir("pdf-auth-budget");
+        let unauth_pdf = dir.join("a_unauthorized.pdf");
+        let auth_pdf = dir.join("z_authorized.pdf");
+        std::fs::write(&unauth_pdf, b"%PDF-1.4 unauth").unwrap();
+        std::fs::write(&auth_pdf, b"%PDF-1.4 auth").unwrap();
+
+        // Grant both while indexing so both documents exist in metadata.sqlite.
+        let index_grants = Grants::new();
+        index_grants.grant(&unauth_pdf);
+        index_grants.grant(&auth_pdf);
+
+        let st = MetadataState::open(dir.clone());
+        assert!(st.is_available());
+
+        let (unauth_res, unauth_canon, unauth_file) =
+            resolve_document_checked(&st, &index_grants, unauth_pdf.to_str().unwrap(), "pdf")
+                .unwrap();
+        st.reconcile_open_file_sync(
+            unauth_res.id.clone(),
+            &unauth_canon,
+            "pdf".into(),
+            unauth_file.unwrap(),
+        )
+        .unwrap();
+
+        let (auth_res, auth_canon, auth_file) =
+            resolve_document_checked(&st, &index_grants, auth_pdf.to_str().unwrap(), "pdf")
+                .unwrap();
+        st.reconcile_open_file_sync(
+            auth_res.id.clone(),
+            &auth_canon,
+            "pdf".into(),
+            auth_file.unwrap(),
+        )
+        .unwrap();
+
+        // Put > 2000 hits in the alphabetically earlier unauthorized PDF (25 pages x 100 hits = 2500).
+        let hundred_hits = "needle ".repeat(100);
+        let unauth_pages: Vec<PdfTextPageInput> = (0..25)
+            .map(|page_index| PdfTextPageInput {
+                page_index,
+                text: hundred_hits.clone(),
+            })
+            .collect();
+        st.pdf_text_upsert_batch_sync(unauth_res.id.clone(), unauth_pages)
+            .unwrap();
+        st.pdf_text_upsert_batch_sync(
+            auth_res.id.clone(),
+            vec![PdfTextPageInput {
+                page_index: 0,
+                text: "Single authorized needle hit".into(),
+            }],
+        )
+        .unwrap();
+
+        // Now search with only z_authorized.pdf granted.
+        let search_grants = Grants::new();
+        search_grants.grant(&auth_pdf);
+
+        let resp = st
+            .search_pdf_sync(&search_grants, "needle".into(), PdfSearchOptions::default())
+            .unwrap();
+        assert!(!resp.truncated, "unauthorized hits must not exhaust budget");
+        assert_eq!(resp.results.len(), 1);
+        assert_eq!(resp.results[0].document_id, auth_res.id);
+        assert_eq!(resp.results[0].total_in_file, 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pdf_search_excludes_deleted_pdf_files() {
+        let dir = testdir("pdf-deleted-exclusion");
+        let ws = dir.join("workspace");
+        std::fs::create_dir_all(&ws).unwrap();
+        let deleted_pdf = ws.join("deleted.pdf");
+        let kept_pdf = ws.join("kept.pdf");
+        std::fs::write(&deleted_pdf, b"%PDF-1.4 will be deleted").unwrap();
+        std::fs::write(&kept_pdf, b"%PDF-1.4 will stay").unwrap();
+
+        // Grant the parent workspace directory so deleting deleted.pdf still leaves ws granted.
+        let grants = Grants::new();
+        grants.grant(&ws);
+
+        let st = MetadataState::open(dir.clone());
+        assert!(st.is_available());
+
+        let (del_res, del_canon, del_file) =
+            resolve_document_checked(&st, &grants, deleted_pdf.to_str().unwrap(), "pdf").unwrap();
+        st.reconcile_open_file_sync(
+            del_res.id.clone(),
+            &del_canon,
+            "pdf".into(),
+            del_file.unwrap(),
+        )
+        .unwrap();
+
+        let (kept_res, kept_canon, kept_file) =
+            resolve_document_checked(&st, &grants, kept_pdf.to_str().unwrap(), "pdf").unwrap();
+        st.reconcile_open_file_sync(
+            kept_res.id.clone(),
+            &kept_canon,
+            "pdf".into(),
+            kept_file.unwrap(),
+        )
+        .unwrap();
+
+        st.pdf_text_upsert_batch_sync(
+            del_res.id.clone(),
+            vec![PdfTextPageInput {
+                page_index: 0,
+                text: "Shared phantom token in deleted file".into(),
+            }],
+        )
+        .unwrap();
+        st.pdf_text_upsert_batch_sync(
+            kept_res.id.clone(),
+            vec![PdfTextPageInput {
+                page_index: 0,
+                text: "Shared phantom token in kept file".into(),
+            }],
+        )
+        .unwrap();
+        st.annotation_upsert_sync(AnnotationUpsertInput {
+            id: None,
+            document_id: del_res.id.clone(),
+            kind: "note".into(),
+            color: "yellow".into(),
+            page_index: 0,
+            anchor_json: json!({
+                "v": 1,
+                "page": 1,
+                "rects": [[10.0, 10.0, 50.0, 20.0]],
+                "quote": { "exact": "phantom quote", "prefix": "", "suffix": "" }
+            }),
+            note: "phantom note".into(),
+            unlocated: Some(false),
+        })
+        .unwrap();
+
+        // Remove deleted.pdf from disk while workspace grant remains active.
+        std::fs::remove_file(&deleted_pdf).unwrap();
+
+        let resp = st
+            .search_pdf_sync(&grants, "phantom".into(), PdfSearchOptions::default())
+            .unwrap();
+        assert_eq!(resp.results.len(), 1);
+        assert_eq!(resp.results[0].document_id, kept_res.id);
+        assert_eq!(resp.results[0].matches.len(), 1);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

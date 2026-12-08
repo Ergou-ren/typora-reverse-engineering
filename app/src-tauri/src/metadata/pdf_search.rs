@@ -379,26 +379,35 @@ fn push_doc_match(
     entry.matches.push(item);
 }
 
+pub fn handle_list_pdf_documents(conn: &Connection) -> Result<Vec<(String, String)>, String> {
+    let mut stmt = conn
+        .prepare("SELECT id, path FROM documents WHERE kind = 'pdf'")
+        .map_err(|e| format!("prepare list_pdf_documents: {e}"))?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(|e| format!("query list_pdf_documents: {e}"))?;
+    let mut out = Vec::new();
+    for item in rows {
+        out.push(item.map_err(|e| format!("read list_pdf_documents row: {e}"))?);
+    }
+    Ok(out)
+}
+
 pub fn handle_search_pdf(
     conn: &Connection,
     query: &str,
     options: &PdfSearchOptions,
+    allowed_document_ids: &[String],
 ) -> Result<PdfSearchResponse, String> {
-    if options.regex {
-        return Ok(PdfSearchResponse {
-            results: Vec::new(),
-            truncated: false,
-            regex_skipped: true,
-            notice: Some("regex search does not include PDF".to_string()),
-        });
-    }
     if query.len() > MAX_QUERY_BYTES {
         return Err(format!(
             "search query exceeds maximum size ({MAX_QUERY_BYTES} bytes)"
         ));
     }
     let norm_query = normalize_pdf_search_text(query).text;
-    if norm_query.is_empty() {
+    if norm_query.is_empty() || allowed_document_ids.is_empty() {
         return Ok(PdfSearchResponse {
             results: Vec::new(),
             truncated: false,
@@ -406,6 +415,8 @@ pub fn handle_search_pdf(
             notice: None,
         });
     }
+    let allowed_ids_json = serde_json::to_string(allowed_document_ids)
+        .map_err(|e| format!("encode allowed_document_ids: {e}"))?;
 
     let mut docs: HashMap<String, DocAccumulator> = HashMap::new();
     let mut total_matches = 0usize;
@@ -422,12 +433,14 @@ pub fn handle_search_pdf(
                      FROM pdf_text_fts f
                      JOIN pdf_text p ON p.rowid = f.rowid
                      JOIN documents d ON d.id = p.document_id
-                     WHERE d.kind = 'pdf' AND pdf_text_fts MATCH ?1
+                     WHERE d.kind = 'pdf'
+                       AND p.document_id IN (SELECT value FROM json_each(?2))
+                       AND pdf_text_fts MATCH ?1
                      ORDER BY d.path ASC, p.page_index ASC",
                 )
                 .map_err(|e| format!("prepare pdf_text_fts query: {e}"))?;
             let rows = stmt
-                .query_map([&fts_expr], |row| {
+                .query_map([&fts_expr, &allowed_ids_json], |row| {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get::<_, String>(1)?,
@@ -448,11 +461,12 @@ pub fn handle_search_pdf(
                      FROM pdf_text p
                      JOIN documents d ON d.id = p.document_id
                      WHERE d.kind = 'pdf'
+                       AND p.document_id IN (SELECT value FROM json_each(?1))
                      ORDER BY d.path ASC, p.page_index ASC",
                 )
                 .map_err(|e| format!("prepare pdf_text scan: {e}"))?;
             let rows = stmt
-                .query_map([], |row| {
+                .query_map([&allowed_ids_json], |row| {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get::<_, String>(1)?,
@@ -511,11 +525,12 @@ pub fn handle_search_pdf(
                  FROM annotations a
                  JOIN documents d ON d.id = a.document_id
                  WHERE d.kind = 'pdf'
+                   AND a.document_id IN (SELECT value FROM json_each(?1))
                  ORDER BY d.path ASC, a.page_index ASC, a.created_at ASC, a.id ASC",
             )
             .map_err(|e| format!("prepare annotation search: {e}"))?;
         let rows = stmt
-            .query_map([], |row| {
+            .query_map([&allowed_ids_json], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
