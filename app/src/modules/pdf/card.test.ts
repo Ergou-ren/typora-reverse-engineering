@@ -1893,4 +1893,53 @@ describe('PdfCard lifecycle and virtualization', () => {
 
     card.dispose()
   })
+
+  it('clamps annotation popover inside narrow split card width', async () => {
+    const { platform, savedAnnotations } = createFakePlatform()
+    savedAnnotations.set('a-narrow', {
+      id: 'a-narrow',
+      documentId: 'doc:/docs/narrow.pdf',
+      kind: 'highlight',
+      color: 'yellow',
+      pageIndex: 0,
+      anchorJson: {
+        v: 1,
+        page: 1,
+        rects: [[220, 700, 320, 716]],
+        quote: { exact: 'Narrow split highlight', prefix: '', suffix: '' },
+      },
+      note: '',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+
+    const { doc } = createFakeDocument({ numPages: 1, pageWidth: 600, pageHeight: 800 })
+    const card = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/docs/narrow.pdf' },
+      { loadPdf: async () => doc },
+    )
+    card.mount(host)
+    await flushMicrotasks(16)
+
+    const rootEl = host.querySelector<HTMLDivElement>('.wb-pdf-root')!
+    vi.spyOn(rootEl, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 200,
+      bottom: 500,
+      width: 200,
+      height: 500,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+
+    host.querySelector<HTMLDivElement>('.wb-pdf-highlight-rect')!.click()
+    const popover = host.querySelector<HTMLDivElement>('.wb-pdf-annot-popover')!
+    expect(popover).toBeTruthy()
+    expect(Number.parseInt(popover.style.left, 10)).toBe(8)
+
+    card.dispose()
+  })
 })

@@ -790,6 +790,7 @@ export class PdfCard implements CardInstance {
           this.setScrollTop(this.lastScrollTop)
         }
         this.updateVisiblePages()
+        this.repositionAnnotationPopover()
         if (Math.abs(this.effectiveScale - prevScale) > 0.005) {
           this.notifyUi()
         }
@@ -1705,7 +1706,8 @@ export class PdfCard implements CardInstance {
     const rootRect = this.rootEl.getBoundingClientRect()
     const rootW = rootRect.width || this.rootEl.clientWidth || 600
     const rootH = rootRect.height || this.rootEl.clientHeight || 400
-    const boxW = box.offsetWidth || 220
+    const rawBoxW = box.offsetWidth || 220
+    const boxW = Math.min(rawBoxW, Math.max(0, rootW - 16))
     const boxH = box.offsetHeight || 36
 
     const relLeft = targetViewportRect ? targetViewportRect.left - rootRect.left : 24

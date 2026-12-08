@@ -1877,8 +1877,11 @@ th.wb-table-cell {
 .wb-pdf-selbar {
   position: absolute;
   z-index: 25;
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 5px 8px;
   background: var(--surface);
@@ -1943,7 +1946,9 @@ th.wb-table-cell {
 .wb-pdf-annot-popover {
   position: absolute;
   z-index: 26;
-  width: 264px;
+  width: min(264px, calc(100% - 16px));
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
   padding: 10px;
   background: var(--surface);
   border: 1px solid var(--line-2);
@@ -1956,10 +1961,13 @@ th.wb-table-cell {
 .wb-pdf-annot-pophead {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 7px;
+  min-width: 0;
 }
 .wb-pdf-annot-popspacer {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
 }
 .wb-pdf-annot-delete {
   border: none;
@@ -1969,6 +1977,8 @@ th.wb-table-cell {
   padding: 2px 6px;
   border-radius: 4px;
   cursor: pointer;
+  white-space: nowrap;
+  flex: none;
 }
 .wb-pdf-annot-delete:hover {
   background: var(--hover);
@@ -1995,6 +2005,7 @@ th.wb-table-cell {
 .wb-pdf-annot-popactions {
   display: flex;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .wb-pdf-annot-btn {
@@ -2005,6 +2016,7 @@ th.wb-table-cell {
   padding: 3px 10px;
   border-radius: 5px;
   cursor: pointer;
+  white-space: nowrap;
 }
 .wb-pdf-annot-btn:hover {
   background: var(--hover);
