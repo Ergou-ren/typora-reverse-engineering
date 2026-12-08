@@ -1068,11 +1068,38 @@ fn paths_refer_to_same_file(_left: &str, _right: &str) -> bool {
     false
 }
 
+fn case_variants_are_distinct_directory_entries(candidate_path: &str, path: &str) -> bool {
+    let candidate = Path::new(candidate_path);
+    let current = Path::new(path);
+    let (Some(directory), Some(candidate_name), Some(current_name)) =
+        (current.parent(), candidate.file_name(), current.file_name())
+    else {
+        return true;
+    };
+
+    let entries = match std::fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(_) => return true,
+    };
+    let mut saw_candidate = false;
+    let mut saw_current = false;
+    for entry in entries {
+        let Ok(entry) = entry else {
+            return true;
+        };
+        let name = entry.file_name();
+        saw_candidate |= name == candidate_name;
+        saw_current |= name == current_name;
+    }
+    saw_candidate && saw_current
+}
+
 fn is_case_variant_of_same_file(candidate_path: &str, path: &str) -> bool {
     candidate_path != path
         && candidate_path.to_lowercase() == path.to_lowercase()
         && !is_network_unc_path(candidate_path)
         && paths_refer_to_same_file(candidate_path, path)
+        && !case_variants_are_distinct_directory_entries(candidate_path, path)
 }
 
 fn migrate_provisional_document_rows(
@@ -3522,6 +3549,56 @@ mod tests {
             ),
             1
         );
+    }
+
+    #[test]
+    fn case_variant_hard_links_remain_independent_documents() {
+        let dir = testdir("case-hard-links");
+        let lower = dir.join("hard-link.pdf");
+        let upper = dir.join("Hard-Link.pdf");
+        std::fs::write(&lower, b"pdf").unwrap();
+        if std::fs::hard_link(&lower, &upper).is_err() {
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+
+        let lower_path = lower.to_string_lossy().to_string();
+        let upper_path = upper.to_string_lossy().to_string();
+        let mut conn = migrated_memory_conn();
+        insert_test_document(&conn, "bbbb", Some("same-hash"), &lower_path, 100);
+        insert_test_document(&conn, "cccc", None, &upper_path, 200);
+        insert_test_annotation(&conn, "ann-reference", "bbbb");
+
+        let ev = handle_reconcile_hash(
+            &mut conn,
+            "cccc",
+            &upper_path,
+            "pdf",
+            "same-hash",
+            100,
+            20,
+            &|_| true,
+        )
+        .unwrap();
+
+        assert_eq!(ev.id, "cccc");
+        assert_eq!(
+            count_rows(
+                &conn,
+                "SELECT COUNT(*) FROM annotations WHERE document_id = 'cccc'",
+                &[]
+            ),
+            0
+        );
+        assert_eq!(
+            count_rows(
+                &conn,
+                "SELECT COUNT(*) FROM annotations WHERE document_id = 'bbbb'",
+                &[]
+            ),
+            1
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
