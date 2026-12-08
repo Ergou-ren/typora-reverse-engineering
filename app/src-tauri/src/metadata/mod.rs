@@ -1105,7 +1105,36 @@ fn handle_reconcile_hash(
         .optional()
         .map_err(|e| format!("query provisional document: {e}"))?;
 
-    let event = if let Some(Some(previous_hash)) = provisional_hash.as_ref() {
+    let event = if provisional_hash.is_none() {
+        // A duplicate hash completion can arrive after the first completion
+        // migrated and deleted the provisional row. Reattach it to the canonical
+        // record now stored at this path instead of recreating an empty copy.
+        let recovered_id: Option<String> = tx
+            .query_row(
+                "SELECT id FROM documents WHERE path = ?1 AND kind = ?2 ORDER BY last_opened_at DESC LIMIT 1",
+                (path, kind),
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("query reconciled document by path: {e}"))?;
+        let Some(recovered_id) = recovered_id else {
+            return Err(format!(
+                "provisional document {provisional_id} missing before hash reconciliation"
+            ));
+        };
+        tx.execute(
+            "UPDATE documents SET last_opened_at = ?1 WHERE id = ?2",
+            (now, &recovered_id),
+        )
+        .map_err(|e| format!("update reconciled document last_opened_at: {e}"))?;
+
+        DocumentUpdatedEvent {
+            id: recovered_id,
+            previous_id: provisional_id.to_string(),
+            path: path.to_string(),
+            possibly_outdated: false,
+        }
+    } else if let Some(Some(previous_hash)) = provisional_hash.as_ref() {
         // A path that already has a hash keeps its document identity even when
         // its bytes are overwritten with content identical to another PDF.
         let possibly_outdated = previous_hash != content_hash;
@@ -1178,28 +1207,11 @@ fn handle_reconcile_hash(
             // document's recorded file still exists. The latter is a copy and
             // intentionally becomes an independent document without inherited
             // annotations or reading state.
-            if provisional_hash.is_some() {
-                tx.execute(
-                    "UPDATE documents SET content_hash = ?1, size = ?2, mtime = ?3, last_opened_at = ?4 WHERE id = ?5",
-                    (content_hash, size, mtime_ms, now, provisional_id),
-                )
-                .map_err(|e| format!("update document hash: {e}"))?;
-            } else {
-                tx.execute(
-                    "INSERT INTO documents (id, content_hash, path, kind, size, mtime, last_opened_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                    (
-                        provisional_id,
-                        content_hash,
-                        path,
-                        kind,
-                        size,
-                        mtime_ms,
-                        now,
-                    ),
-                )
-                .map_err(|e| format!("insert hashed document: {e}"))?;
-            }
+            tx.execute(
+                "UPDATE documents SET content_hash = ?1, size = ?2, mtime = ?3, last_opened_at = ?4 WHERE id = ?5",
+                (content_hash, size, mtime_ms, now, provisional_id),
+            )
+            .map_err(|e| format!("update document hash: {e}"))?;
 
             if let Some((copy_source_id, _)) = candidates.first() {
                 // Identical bytes produce identical extracted page text. Copying
@@ -3433,6 +3445,59 @@ mod tests {
             })
             .unwrap();
         assert_eq!(moved_path, "\\\\?\\C:\\docs\\moved.pdf");
+    }
+
+    #[test]
+    fn duplicate_hash_completion_after_move_does_not_recreate_placeholder() {
+        let mut conn = migrated_memory_conn();
+        insert_test_document(&conn, "bbbb", Some("same-hash"), "/old-name.pdf", 100);
+        insert_test_document(&conn, "cccc", None, "/new-name.pdf", 200);
+        insert_test_annotation(&conn, "ann-reference", "bbbb");
+
+        let first = handle_reconcile_hash(
+            &mut conn,
+            "cccc",
+            "/new-name.pdf",
+            "pdf",
+            "same-hash",
+            100,
+            20,
+            &|path| path != "/old-name.pdf",
+        )
+        .unwrap();
+        assert_eq!(first.id, "bbbb");
+
+        let second = handle_reconcile_hash(
+            &mut conn,
+            "cccc",
+            "/new-name.pdf",
+            "pdf",
+            "same-hash",
+            100,
+            20,
+            &|_| -> bool { panic!("duplicate completion must reattach before probing candidates") },
+        )
+        .unwrap();
+
+        assert_eq!(second.id, "bbbb");
+        assert_eq!(second.previous_id, "cccc");
+        assert_eq!(count_rows(&conn, "SELECT COUNT(*) FROM documents", &[]), 1);
+        assert_eq!(
+            count_rows(
+                &conn,
+                "SELECT COUNT(*) FROM documents WHERE id = 'cccc'",
+                &[]
+            ),
+            0
+        );
+        assert_eq!(
+            count_rows(
+                &conn,
+                "SELECT COUNT(*) FROM annotations WHERE document_id = 'bbbb'",
+                &[]
+            ),
+            1
+        );
     }
 
     #[test]
