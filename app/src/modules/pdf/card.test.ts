@@ -3321,9 +3321,13 @@ describe('PdfCard lifecycle and virtualization', () => {
     const { platform, emitMetaUpdate } = createFakePlatform({
       metadataResolveDocument: async () => {
         resolveCalls++
-        // Both initial open and resume return provisional/old ID 'P' with possiblyOutdated: false
-        // (simulating that the DB hash was already updated by the in-flight reconciliation).
-        return { id: 'P', possiblyOutdated: false }
+        // Initial open resolves provisional 'P'. After DB reconciliation completes
+        // while suspended, resume's resolve sees the already-updated row 'M' with
+        // possiblyOutdated: false.
+        if (resolveCalls === 1) {
+          return { id: 'P', possiblyOutdated: false }
+        }
+        return { id: 'M', possiblyOutdated: false }
       },
       metadataAnnotationsList: async (documentId) => {
         if (documentId === 'M') return [existingAnnotation]
@@ -3402,6 +3406,120 @@ describe('PdfCard lifecycle and virtualization', () => {
       expect(relocatedUpserts[0].id).toBe('ann-reloc-1')
       expect(relocatedUpserts[0].anchorJson.rects[0][1]).toBe(500)
       expect(card.annotations().map((a) => a.id)).toEqual(['ann-reloc-1'])
+    } finally {
+      card.dispose()
+      cardHost.remove()
+    }
+  })
+
+  it('keeps docId on suspend so an annotation update queued behind a blocked write still targets the original document', async () => {
+    const path = '/ws/queued-suspend.pdf'
+    let resolveCalls = 0
+    let releaseFirstUpsert!: () => void
+    const upserts: AnnotationUpsertInput[] = []
+
+    const { platform } = createFakePlatform({
+      metadataResolveDocument: async () => {
+        resolveCalls++
+        return {
+          id: resolveCalls === 1 ? 'doc-orig' : 'doc-wrong-reresolve',
+          possiblyOutdated: false,
+        }
+      },
+      metadataAnnotationUpsert: async (input) => {
+        upserts.push(input)
+        const record: AnnotationRecord = {
+          id: input.id ?? 'ann-queued-1',
+          documentId: input.documentId,
+          kind: input.kind,
+          color: input.color,
+          pageIndex: input.pageIndex,
+          anchorJson: input.anchorJson,
+          note: input.note,
+          unlocated: input.unlocated ?? false,
+          createdAt: 100,
+          updatedAt: 100 + upserts.length,
+        }
+        if (upserts.length === 1) {
+          await new Promise<void>((resolve) => {
+            releaseFirstUpsert = resolve
+          })
+        }
+        return record
+      },
+    })
+
+    const loader = async (): Promise<PdfDocumentLike> => ({
+      numPages: 1,
+      async getPage(): Promise<PdfPageLike> {
+        return {
+          getViewport: (scale) => ({ width: 600 * scale, height: 800 * scale }),
+          renderToCanvas: () => ({ promise: Promise.resolve(), cancel() {} }),
+          renderTextLayer: () => ({ promise: Promise.resolve(), cancel() {} }),
+          getTextItems: async () => [{ str: 'Queued write target', rect: [50, 700, 180, 714] }],
+          cleanup() {},
+        }
+      },
+      async getOutline() {
+        return null
+      },
+      async resolveDestPage() {
+        return null
+      },
+      async destroy() {},
+    })
+
+    const cardHost = document.createElement('div')
+    document.body.appendChild(cardHost)
+    const card = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path },
+      { loadPdf: loader, yieldExtraction: () => Promise.resolve() },
+    )
+    card.mount(cardHost)
+
+    try {
+      await vi.waitFor(() => {
+        expect(resolveCalls).toBe(1)
+      })
+
+      // Start first annotation upsert (blocks until releaseFirstUpsert is called).
+      const createPromise = card.createAnnotation(
+        {
+          v: 1,
+          page: 1,
+          rects: [[50, 700, 180, 714]],
+          quote: { exact: 'Queued write target', prefix: '', suffix: '' },
+        },
+        'note',
+        'yellow',
+        'initial note',
+      )
+
+      await vi.waitFor(() => {
+        expect(upserts.length).toBe(1)
+        expect(typeof releaseFirstUpsert).toBe('function')
+      })
+
+      // Queue a second update behind the blocked first upsert, then suspend before releasing.
+      const updatePromise = card.updateAnnotation('ann-queued-1', {
+        note: 'updated before suspend',
+        color: 'blue',
+      })
+      card.suspend()
+
+      // Release the first write and await both queued operations.
+      releaseFirstUpsert()
+      const created = await createPromise
+      const updated = await updatePromise
+
+      expect(created).not.toBeNull()
+      expect(updated).not.toBeNull()
+      expect(updated?.documentId).toBe('doc-orig')
+      expect(updated?.note).toBe('updated before suspend')
+      expect(updated?.color).toBe('blue')
+      expect(upserts.map((u) => u.documentId)).toEqual(['doc-orig', 'doc-orig'])
+      expect(resolveCalls).toBe(1)
     } finally {
       card.dispose()
       cardHost.remove()

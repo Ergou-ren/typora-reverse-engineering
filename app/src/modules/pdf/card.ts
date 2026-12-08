@@ -446,12 +446,6 @@ export class PdfCard implements CardInstance {
     this.dismissOverlays()
     this.suspended = true
     this.loadGen++
-    // A suspended card has no loaded document and resume() always re-resolves
-    // metadata; clearing docId & annotation-load bookkeeping ensures early
-    // hash-reconciliation events during resume are buffered in earlyMetaUpdates
-    // instead of being overwritten by the provisional resolve reply.
-    this.docId = null
-    this.annotationsLoadedForDocId = null
     this.extractionGen++
     this.extractionRunningForDocId = null
     this.searchLocateGen++
@@ -966,23 +960,32 @@ export class PdfCard implements CardInstance {
 
   private async resolveMetadataAndReadingState(gen: number): Promise<PdfReadingState | null> {
     if (!this.filePath) return null
+    const prevDocId = this.docId
     try {
       const ref = await this.ctx.platform.metadataResolveDocument(this.filePath, 'pdf')
       if (this.disposed || this.suspended || gen !== this.loadGen) return null
       const early = this.earlyMetaUpdates.get(ref.id) ?? null
       this.earlyMetaUpdates.clear()
-      const effectiveId = early ? early.id : ref.id
+      // If a reconciliation event already updated this.docId while
+      // metadataResolveDocument was in flight, keep the reconciled identity
+      // authoritative instead of overwriting it with the provisional reply.
+      const reconciledDuringResolve =
+        prevDocId !== null && this.docId !== null && this.docId !== prevDocId
+      const effectiveId = reconciledDuringResolve ? this.docId! : early ? early.id : ref.id
       const possiblyOutdated = ref.possiblyOutdated || Boolean(early?.possiblyOutdated)
       this.docId = effectiveId
       if (possiblyOutdated) {
         this.pendingRelocation = true
       }
-      // Load annotations in the background so it never delays first page paint.
-      void this.loadAnnotationsForDoc(effectiveId, gen).then(() => {
-        if (this.pendingRelocation && this.doc && !this.suspended && !this.disposed) {
-          void this.runRelocationIfNeeded(gen)
-        }
-      })
+      // Load annotations in the background so it never delays first page paint
+      // (skip if applyMetadataDocumentUpdate already triggered the load for this ID).
+      if (!reconciledDuringResolve) {
+        void this.loadAnnotationsForDoc(effectiveId, gen).then(() => {
+          if (this.pendingRelocation && this.doc && !this.suspended && !this.disposed) {
+            void this.runRelocationIfNeeded(gen)
+          }
+        })
+      }
       const raw = await this.ctx.platform.metadataReadingStateGet(effectiveId)
       if (this.disposed || this.suspended || gen !== this.loadGen || this.docId !== effectiveId) {
         return null
