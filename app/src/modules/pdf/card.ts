@@ -2059,7 +2059,6 @@ export class PdfCard implements CardInstance {
       const nextColor = patch.color ?? current.color
       const nextNote = patch.note ?? current.note
       const nextKind = patch.kind ?? current.kind
-      const currentUnlocated = this.unlocatedIds.has(current.id) || current.unlocated
       try {
         const saved = await this.ctx.platform.metadataAnnotationUpsert({
           id: current.id,
@@ -2069,7 +2068,6 @@ export class PdfCard implements CardInstance {
           pageIndex: current.anchorJson.page - 1,
           anchorJson: current.anchorJson,
           note: nextNote,
-          unlocated: currentUnlocated,
         })
         this.annotationsList = sortAnnotations(
           this.annotationsList.map((a) => (a.id === saved.id ? saved : a)),

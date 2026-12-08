@@ -58,8 +58,31 @@ describe('browserPlatform metadata fallback', () => {
       unlocated: true,
     })
     expect(marked.unlocated).toBe(true)
+    // Omitting `unlocated` on update preserves existing `unlocated: true`.
+    const edited = await browserPlatform.metadataAnnotationUpsert({
+      id: created.id,
+      documentId: first.id,
+      kind: 'note',
+      color: 'blue',
+      pageIndex: 1,
+      anchorJson: created.anchorJson,
+      note: 'keep unlocated',
+    })
+    expect(edited.unlocated).toBe(true)
     expect(await browserPlatform.metadataAnnotationsList(first.id)).toHaveLength(1)
     expect((await browserPlatform.metadataAnnotationsList(first.id))[0].unlocated).toBe(true)
+    // Explicitly passing `unlocated: false` clears it.
+    const cleared = await browserPlatform.metadataAnnotationUpsert({
+      id: created.id,
+      documentId: first.id,
+      kind: 'note',
+      color: 'blue',
+      pageIndex: 1,
+      anchorJson: created.anchorJson,
+      note: 'keep unlocated',
+      unlocated: false,
+    })
+    expect(cleared.unlocated).toBe(false)
     await browserPlatform.metadataAnnotationDelete(created.id)
     expect(await browserPlatform.metadataAnnotationsList(first.id)).toEqual([])
   })

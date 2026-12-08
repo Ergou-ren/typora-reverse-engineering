@@ -150,7 +150,7 @@ function createFakePlatform(overrides: Partial<Platform> = {}): {
         pageIndex: input.pageIndex,
         anchorJson: input.anchorJson,
         note: input.note,
-        unlocated: input.unlocated ?? false,
+        unlocated: input.unlocated ?? prev?.unlocated ?? false,
         createdAt: prev?.createdAt ?? now,
         updatedAt: now,
       }
@@ -1568,7 +1568,7 @@ describe('PdfCard lifecycle and virtualization', () => {
             pageIndex: input.pageIndex,
             anchorJson: input.anchorJson,
             note: input.note,
-            unlocated: input.unlocated ?? false,
+            unlocated: input.unlocated ?? store.get(id)?.unlocated ?? false,
             createdAt: store.get(id)?.createdAt ?? 1,
             updatedAt: 99,
           }
@@ -1717,16 +1717,18 @@ describe('PdfCard lifecycle and virtualization', () => {
           if (upsertCount === 1) {
             await upsertGate
           }
+          const id = input.id ?? 'a-edit-b'
+          const prev = savedAnnotations.get(id)
           const rec: AnnotationRecord = {
-            id: input.id ?? 'a-edit-b',
+            id,
             documentId: input.documentId,
             kind: input.kind,
             color: input.color,
             pageIndex: input.pageIndex,
             anchorJson: input.anchorJson,
             note: input.note,
-            unlocated: input.unlocated ?? false,
-            createdAt: 1,
+            unlocated: input.unlocated ?? prev?.unlocated ?? false,
+            createdAt: prev?.createdAt ?? 1,
             updatedAt: 100 + upsertCount,
           }
           savedAnnotations.set(rec.id, rec)
@@ -2215,5 +2217,86 @@ describe('PdfCard lifecycle and virtualization', () => {
     expect(store.get(created!.id)).toMatchObject({ color: 'blue', kind: 'highlight' })
 
     resetModulesForTests()
+  })
+
+  it('omits unlocated on normal edit so a stale copy cannot clear unlocated=true persisted by another copy', async () => {
+    const upsertInputs: Array<{ id?: string; unlocated?: boolean }> = []
+    const store = new Map<string, AnnotationRecord>([
+      [
+        'a-shared',
+        {
+          id: 'a-shared',
+          documentId: 'doc-shared-hash',
+          kind: 'highlight',
+          color: 'yellow',
+          pageIndex: 0,
+          anchorJson: {
+            v: 1,
+            page: 1,
+            rects: [[72, 700, 200, 714]],
+            quote: { exact: 'shared text', prefix: '', suffix: '' },
+          },
+          note: '',
+          unlocated: false,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    ])
+
+    const { platform } = createFakePlatform({
+      metadataResolveDocument: async () => ({ id: 'doc-shared-hash', possiblyOutdated: false }),
+      metadataAnnotationsList: async (docId) =>
+        Array.from(store.values()).filter((a) => a.documentId === docId),
+      metadataAnnotationUpsert: async (input) => {
+        upsertInputs.push({ id: input.id, unlocated: input.unlocated })
+        const id = input.id ?? 'a-shared'
+        const prev = store.get(id)
+        const rec: AnnotationRecord = {
+          id,
+          documentId: input.documentId,
+          kind: input.kind,
+          color: input.color,
+          pageIndex: input.pageIndex,
+          anchorJson: input.anchorJson,
+          note: input.note,
+          unlocated: input.unlocated ?? prev?.unlocated ?? false,
+          createdAt: prev?.createdAt ?? 1,
+          updatedAt: Date.now(),
+        }
+        store.set(id, rec)
+        return rec
+      },
+    })
+
+    const { doc } = createFakeDocument({ numPages: 1 })
+    const staleCard = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/docs/copy-a.pdf' },
+      { loadPdf: async () => doc },
+    )
+    staleCard.mount(host)
+    await flushMicrotasks(16)
+    // Stale copy loaded while unlocated was still false.
+    expect(staleCard.isAnnotationUnlocated('a-shared')).toBe(false)
+
+    // Meanwhile another copy's relocation persisted unlocated=true in SQLite.
+    store.set('a-shared', { ...store.get('a-shared')!, unlocated: true })
+
+    // User edits note/color on staleCard -> must omit unlocated so DB keeps unlocated=true.
+    await staleCard.updateAnnotation('a-shared', {
+      color: 'pink',
+      note: 'Edited from stale copy',
+      kind: 'note',
+    })
+    expect(upsertInputs).toHaveLength(1)
+    expect(upsertInputs[0].unlocated).toBeUndefined()
+    expect(store.get('a-shared')).toMatchObject({
+      color: 'pink',
+      note: 'Edited from stale copy',
+      unlocated: true,
+    })
+
+    staleCard.dispose()
   })
 })

@@ -52,7 +52,7 @@ pub struct AnnotationUpsertInput {
     #[serde(default)]
     pub note: String,
     #[serde(default)]
-    pub unlocated: bool,
+    pub unlocated: Option<bool>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -79,7 +79,7 @@ struct ValidatedAnnotation {
     anchor_json_str: String,
     anchor_json_val: Value,
     note: String,
-    unlocated: bool,
+    unlocated: Option<bool>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -1048,60 +1048,68 @@ fn handle_annotation_upsert(
     ann: ValidatedAnnotation,
 ) -> Result<AnnotationRecord, String> {
     let now = now_ms();
-    let unlocated_int: i64 = if ann.unlocated { 1 } else { 0 };
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| format!("begin annotation_upsert: {e}"))?;
 
-    let existing: Option<(String, i64)> = tx
+    let existing: Option<(String, i64, i64)> = tx
         .query_row(
-            "SELECT document_id, created_at FROM annotations WHERE id = ?1",
+            "SELECT document_id, created_at, unlocated FROM annotations WHERE id = ?1",
             [&ann.id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()
         .map_err(|e| format!("query existing annotation: {e}"))?;
 
-    let created_at = if let Some((existing_doc_id, existing_created_at)) = existing {
+    let (created_at, effective_unlocated) = if let Some((
+        existing_doc_id,
+        existing_created_at,
+        existing_unlocated_int,
+    )) = existing
+    {
         if existing_doc_id != ann.document_id {
             return Err("annotation id belongs to a different document".to_string());
         }
+        let effective_unlocated = ann.unlocated.unwrap_or(existing_unlocated_int != 0);
+        let unlocated_int: i64 = if effective_unlocated { 1 } else { 0 };
         tx.execute(
-            "UPDATE annotations
-             SET kind = ?1, color = ?2, page_index = ?3, anchor_json = ?4, note = ?5, unlocated = ?6, updated_at = ?7
-             WHERE id = ?8",
-            (
-                &ann.kind,
-                &ann.color,
-                ann.page_index,
-                &ann.anchor_json_str,
-                &ann.note,
-                unlocated_int,
-                now,
-                &ann.id,
-            ),
-        )
-        .map_err(|e| format!("update annotation: {e}"))?;
-        existing_created_at
+                "UPDATE annotations
+                 SET kind = ?1, color = ?2, page_index = ?3, anchor_json = ?4, note = ?5, unlocated = ?6, updated_at = ?7
+                 WHERE id = ?8",
+                (
+                    &ann.kind,
+                    &ann.color,
+                    ann.page_index,
+                    &ann.anchor_json_str,
+                    &ann.note,
+                    unlocated_int,
+                    now,
+                    &ann.id,
+                ),
+            )
+            .map_err(|e| format!("update annotation: {e}"))?;
+        (existing_created_at, effective_unlocated)
     } else {
+        let effective_unlocated = ann.unlocated.unwrap_or(false);
+        let unlocated_int: i64 = if effective_unlocated { 1 } else { 0 };
         tx.execute(
-            "INSERT INTO annotations (id, document_id, kind, color, page_index, anchor_json, note, unlocated, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            (
-                &ann.id,
-                &ann.document_id,
-                &ann.kind,
-                &ann.color,
-                ann.page_index,
-                &ann.anchor_json_str,
-                &ann.note,
-                unlocated_int,
-                now,
-                now,
-            ),
-        )
-        .map_err(|e| format!("insert annotation: {e}"))?;
-        now
+                "INSERT INTO annotations (id, document_id, kind, color, page_index, anchor_json, note, unlocated, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                (
+                    &ann.id,
+                    &ann.document_id,
+                    &ann.kind,
+                    &ann.color,
+                    ann.page_index,
+                    &ann.anchor_json_str,
+                    &ann.note,
+                    unlocated_int,
+                    now,
+                    now,
+                ),
+            )
+            .map_err(|e| format!("insert annotation: {e}"))?;
+        (now, effective_unlocated)
     };
 
     tx.commit()
@@ -1115,7 +1123,7 @@ fn handle_annotation_upsert(
         page_index: ann.page_index,
         anchor_json: ann.anchor_json_val,
         note: ann.note,
-        unlocated: ann.unlocated,
+        unlocated: effective_unlocated,
         created_at,
         updated_at: now,
     })
@@ -2159,7 +2167,7 @@ mod tests {
                     page_index: 4,
                     anchor_json: sample_anchor(5),
                     note: String::new(),
-                    unlocated: false,
+                    unlocated: None,
                 })
                 .unwrap();
             a1_id = a1.id.clone();
@@ -2179,7 +2187,7 @@ mod tests {
                     page_index: 1,
                     anchor_json: sample_anchor(2),
                     note: "Check proof".into(),
-                    unlocated: false,
+                    unlocated: Some(false),
                 })
                 .unwrap();
             a2_id = a2.id.clone();
@@ -2202,7 +2210,7 @@ mod tests {
                     page_index: 4,
                     anchor_json: updated_anchor.clone(),
                     note: "Key finding".into(),
-                    unlocated: true,
+                    unlocated: Some(true),
                 })
                 .unwrap();
             assert_eq!(a1_updated.created_at, a1.created_at);
@@ -2233,19 +2241,40 @@ mod tests {
             assert_eq!(persisted[0].note, "Key finding");
             assert!(persisted[0].unlocated);
 
-            // Deserializing input without `unlocated` defaults it to false and clears flag on upsert.
+            // Deserializing input without `unlocated` leaves it as None and preserves
+            // existing `unlocated = true` on update (so a stale copy's normal edit does
+            // not clobber another copy's relocation state).
             let input_without_unlocated: AnnotationUpsertInput = serde_json::from_value(json!({
                 "id": a1_id,
                 "documentId": doc_id,
                 "kind": "note",
-                "color": "pink",
+                "color": "green",
                 "pageIndex": 4,
                 "anchorJson": sample_anchor(5),
-                "note": "Relocated again"
+                "note": "Edited without unlocated field"
             }))
             .unwrap();
-            assert!(!input_without_unlocated.unlocated);
-            let cleared = st2.annotation_upsert_sync(input_without_unlocated).unwrap();
+            assert!(input_without_unlocated.unlocated.is_none());
+            let preserved = st2.annotation_upsert_sync(input_without_unlocated).unwrap();
+            assert!(preserved.unlocated);
+            assert_eq!(preserved.color, "green");
+            assert_eq!(preserved.note, "Edited without unlocated field");
+            let after_preserve = st2.annotations_list_sync(doc_id.clone()).unwrap();
+            assert!(after_preserve[0].unlocated);
+
+            // Explicit `unlocated = false` clears the flag (e.g., after relocation succeeds).
+            let cleared = st2
+                .annotation_upsert_sync(AnnotationUpsertInput {
+                    id: Some(a1_id.clone()),
+                    document_id: doc_id.clone(),
+                    kind: "note".into(),
+                    color: "green".into(),
+                    page_index: 4,
+                    anchor_json: sample_anchor(5),
+                    note: "Relocated again".into(),
+                    unlocated: Some(false),
+                })
+                .unwrap();
             assert!(!cleared.unlocated);
             let after_clear = st2.annotations_list_sync(doc_id).unwrap();
             assert!(!after_clear[0].unlocated);
@@ -2274,7 +2303,7 @@ mod tests {
                 page_index,
                 anchor_json: anchor,
                 note: String::new(),
-                unlocated: false,
+                unlocated: None,
             };
 
         // Invalid kind
@@ -2384,7 +2413,7 @@ mod tests {
                 page_index: 0,
                 anchor_json: sample_anchor(1),
                 note: String::new(),
-                unlocated: false,
+                unlocated: None,
             })
             .unwrap();
         assert!(st
@@ -2396,7 +2425,7 @@ mod tests {
                 page_index: 0,
                 anchor_json: sample_anchor(1),
                 note: String::new(),
-                unlocated: false,
+                unlocated: None,
             })
             .unwrap_err()
             .contains("different document"));
@@ -2432,7 +2461,7 @@ mod tests {
                 page_index: 2,
                 anchor_json: sample_anchor(3),
                 note: "Original note".into(),
-                unlocated: false,
+                unlocated: None,
             })
             .unwrap();
 
@@ -2454,7 +2483,7 @@ mod tests {
                 page_index: 0,
                 anchor_json: sample_anchor(1),
                 note: String::new(),
-                unlocated: false,
+                unlocated: None,
             })
             .unwrap();
 
@@ -2505,7 +2534,7 @@ mod tests {
                 page_index: 0,
                 anchor_json: sample_anchor(1),
                 note: String::new(),
-                unlocated: false,
+                unlocated: None,
             })
             .unwrap();
         st.annotation_upsert_sync(AnnotationUpsertInput {
@@ -2516,7 +2545,7 @@ mod tests {
             page_index: 0,
             anchor_json: sample_anchor(1),
             note: "Must not touch PDF bytes".into(),
-            unlocated: false,
+            unlocated: None,
         })
         .unwrap();
         st.annotation_delete_sync(created.id).unwrap();
@@ -2599,7 +2628,7 @@ mod tests {
                     page_index: 2,
                     anchor_json: sample_anchor(3),
                     note: "v1 note".into(),
-                    unlocated: true,
+                    unlocated: Some(true),
                 })
                 .unwrap();
             assert!(updated.unlocated);
