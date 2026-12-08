@@ -366,7 +366,7 @@ export class PdfCard implements CardInstance {
   }
 
   locate(location: CardLocation): void {
-    if (this.numPages <= 0 || !this.doc) {
+    if (!this.initialStateReady || this.numPages <= 0 || !this.doc || this.slots.length === 0) {
       this.pendingLocate = location
       return
     }
@@ -981,26 +981,33 @@ export class PdfCard implements CardInstance {
       return
     }
 
-    this.doc = loadedDoc
-    this.numPages = loadedDoc.numPages
+    const totalPages = loadedDoc.numPages
 
-    // Fetch only page 1 to seed placeholder dimensions for all pages.
+    // Fetch only page 1 to seed placeholder dimensions for all pages before
+    // publishing `doc`/`numPages` so `locate()` never jumps against empty layout.
     let firstDim = DEFAULT_PAGE_DIM
-    if (this.numPages > 0) {
+    if (totalPages > 0) {
       try {
         const p1 = await loadedDoc.getPage(1)
         if (gen !== this.loadGen || this.disposed || this.suspended) {
           p1.cleanup()
+          void loadedDoc.destroy().catch(() => {})
           return
         }
         const vp = p1.getViewport(1)
         if (vp.width > 0 && vp.height > 0) firstDim = { width: vp.width, height: vp.height }
         p1.cleanup()
       } catch {
+        if (gen !== this.loadGen || this.disposed || this.suspended) {
+          void loadedDoc.destroy().catch(() => {})
+          return
+        }
         /* fall back to default letter dimensions */
       }
     }
 
+    this.doc = loadedDoc
+    this.numPages = totalPages
     this.pageDims = Array.from({ length: this.numPages }, () => ({ ...firstDim }))
     this.buildSlots()
     this.loading = false

@@ -2653,4 +2653,47 @@ describe('PdfCard lifecycle and virtualization', () => {
     expect(card.getPageNumber()).toBe(12)
     card.dispose()
   })
+
+  it('honors locate({ page: 12 }) called while await getPage(1) is in flight and does not overwrite with restored state', async () => {
+    const { platform, savedStates } = createFakePlatform()
+    // Pre-seed persisted reading state at page 3 so a broken race would overwrite page 12 with page 3.
+    savedStates.set('doc:/docs/getpage1-race.pdf', {
+      v: 1,
+      page: 3,
+      zoom: { kind: 'scale', scale: 1.0 },
+      scrollTop: 1600,
+    })
+
+    const { doc } = createFakeDocument({ numPages: 20, pageWidth: 600, pageHeight: 800 })
+    const origGetPage = doc.getPage.bind(doc)
+    let releasePage1!: () => void
+    let page1Requested = false
+    const page1Gate = new Promise<void>((resolve) => {
+      releasePage1 = resolve
+    })
+    doc.getPage = async (pageNumber: number) => {
+      if (pageNumber === 1 && !page1Requested) {
+        page1Requested = true
+        await page1Gate
+      }
+      return origGetPage(pageNumber)
+    }
+
+    const card = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/docs/getpage1-race.pdf' },
+      { loadPdf: async () => doc },
+    )
+    card.mount(host)
+    await flushMicrotasks(12)
+    expect(page1Requested).toBe(true)
+
+    // locate({ page: 12 }) arrives while openDocument is suspended inside await loadedDoc.getPage(1).
+    card.locate({ page: 12 })
+    releasePage1()
+    await flushMicrotasks(16)
+
+    expect(card.getPageNumber()).toBe(12)
+    card.dispose()
+  })
 })
