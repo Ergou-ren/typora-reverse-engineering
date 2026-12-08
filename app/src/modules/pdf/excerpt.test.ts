@@ -69,6 +69,16 @@ describe('formatMarkdownLinkDest and formatPdfExcerpt', () => {
     )
   })
 
+  it('percent-encodes literal %, #, <, >, and control characters in the path portion before #page=N', () => {
+    expect(formatMarkdownLinkDest('../refs/100% pass #1.pdf', 'page=7')).toBe(
+      '<../refs/100%25 pass %231.pdf#page=7>',
+    )
+    expect(formatMarkdownLinkDest('50%20rate#v2.pdf', 'page=3')).toBe('50%2520rate%23v2.pdf#page=3')
+    expect(formatMarkdownLinkDest('ctrl\t\x07<x>.pdf', 'page=2')).toBe(
+      'ctrl%09%07%3Cx%3E.pdf#page=2',
+    )
+  })
+
   it('formats zh and en excerpts in the exact ADR 0009 §2.5 blockquote shape', () => {
     const zh = formatPdfExcerpt({
       text: '选中的\u2F42字\n跨行 *重点*',

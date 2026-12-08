@@ -103,16 +103,36 @@ export function computeRelativePath(
   return { path: rel || '.', isRelative: true }
 }
 
+function encodeLinkPath(path: string): string {
+  let out = ''
+  for (let i = 0; i < path.length; i++) {
+    const ch = path[i]
+    const code = path.charCodeAt(i)
+    if (ch === '%') out += '%25'
+    else if (ch === '#') out += '%23'
+    else if (ch === '<') out += '%3C'
+    else if (ch === '>') out += '%3E'
+    else if (code <= 0x1f || code === 0x7f) {
+      out += `%${code.toString(16).toUpperCase().padStart(2, '0')}`
+    } else {
+      out += ch
+    }
+  }
+  return out
+}
+
 /**
  * Formats a Markdown link destination matching `imageMarkdown` (CommonMark):
- * destinations containing whitespace, parentheses, or angle brackets are
- * wrapped in `<...>`.
+ * percent-encodes literal `%`, `#`, `<`, `>`, and control characters in the
+ * path portion before appending `#fragment` so `parseMarkdownLinkTarget`
+ * round-trips them cleanly; wraps destinations containing whitespace or
+ * parentheses in `<...>`.
  */
 export function formatMarkdownLinkDest(path: string, fragment?: string): string {
-  const full = fragment ? `${path}#${fragment}` : path
+  const encodedPath = encodeLinkPath(path)
+  const full = fragment ? `${encodedPath}#${fragment}` : encodedPath
   if (/[\s()<>]/.test(full)) {
-    const safe = full.replace(/</g, '%3C').replace(/>/g, '%3E')
-    return `<${safe}>`
+    return `<${full}>`
   }
   return full
 }
@@ -149,6 +169,7 @@ export function formatPdfExcerpt(params: FormatPdfExcerptParams): FormattedPdfEx
   const fileName = fileBaseName(params.pdfPath)
   const safeLabel = params
     .linkLabel(fileName, params.page)
+    .replace(/\r\n|\r|\n/g, ' ')
     .replace(/\[/g, '\\[')
     .replace(/\]/g, '\\]')
   const dest = formatMarkdownLinkDest(path, `page=${params.page}`)

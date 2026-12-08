@@ -7,6 +7,8 @@ import { sharedMarkdownExtensions } from './parserConfig'
 import { linkDestAtPos, markdownLinkExtension, parseMarkdownLinkTarget } from './links'
 import { createMarkdownEditor, toggleMode } from './editor'
 import { MarkdownCard } from './card'
+import { formatPdfExcerpt } from '../pdf/excerpt'
+import { installDispatcher } from '../../commands/dispatcher'
 import { browserPlatform } from '../../platform/browser'
 import type { CardContext } from '../../shell/types'
 
@@ -345,6 +347,138 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
     } finally {
       untitled.dispose()
       host2.remove()
+    }
+  })
+
+  it('round-trips PDF excerpts whose filenames contain literal %, # and control characters through MarkdownCard Cmd+click', async () => {
+    const localOpened: Array<{ path: string; page?: number }> = []
+    const ctx: CardContext = {
+      platform: browserPlatform,
+      showError: () => {},
+      showStatus: () => {},
+      openLink: async (target) => {
+        localOpened.push(target)
+      },
+    }
+
+    const cases = [
+      {
+        pdfPath: '/ws/refs/100% pass #1 (50%20draft).pdf',
+        page: 12,
+        mdPath: '/ws/notes/reading.md',
+      },
+      {
+        pdfPath: '/ws/refs/weird\tctrl\x07#2%v.pdf',
+        page: 4,
+        mdPath: '/ws/notes/reading.md',
+      },
+    ]
+
+    for (const tc of cases) {
+      const { markdown: excerptMd } = formatPdfExcerpt({
+        text: 'Quote text',
+        pdfPath: tc.pdfPath,
+        page: tc.page,
+        targetMarkdownPath: tc.mdPath,
+        linkLabel: (file, page) => `${file}, p. ${page}`,
+      })
+      const card = new MarkdownCard(ctx, { path: tc.mdPath, text: excerptMd })
+      const host = document.createElement('div')
+      document.body.appendChild(host)
+      card.mount(host)
+
+      // Click inside the link label on line 3 (`> —— [label](dest)`).
+      const linkLabelPos = excerptMd.indexOf('—— [') + 4
+      const spy = vi.spyOn(card.view, 'posAtCoords').mockReturnValue(linkLabelPos)
+      try {
+        card.view.contentDOM.dispatchEvent(
+          new MouseEvent('mousedown', {
+            button: 0,
+            metaKey: true,
+            clientX: 10,
+            clientY: 10,
+            bubbles: true,
+            cancelable: true,
+          }),
+        )
+        await Promise.resolve()
+      } finally {
+        spy.mockRestore()
+        card.dispose()
+        host.remove()
+      }
+    }
+
+    expect(localOpened).toEqual([
+      { path: '/ws/refs/100% pass #1 (50%20draft).pdf', page: 12 },
+      { path: '/ws/refs/weird\tctrl\x07#2%v.pdf', page: 4 },
+    ])
+  })
+
+  it('tracks modifier keydown/keyup and window blur even when the editor is not focused, and cleans up on destroy', () => {
+    const host = document.createElement('div')
+    const externalBtn = document.createElement('button')
+    document.body.append(host, externalBtn)
+
+    const uninstallDispatcher = installDispatcher({
+      getTable: () => [],
+      getActiveScopes: () => ['global'],
+      getContext: () => ({ editor: null, card: null }),
+    })
+
+    const doc = 'See [paper.pdf, p. 3](paper.pdf#page=3) here.'
+    const linkPos = doc.indexOf('paper.pdf')
+    const view = createMarkdownEditor({
+      parent: host,
+      doc,
+      initialMode: 'hybrid',
+      initialTable: [],
+      onDocChanged: () => {},
+      onOpenLink: () => {},
+    })
+    vi.spyOn(view, 'posAtCoords').mockReturnValue(linkPos)
+
+    try {
+      // Focus sits outside the editor (e.g. on a sibling PDF card or toolbar button).
+      externalBtn.focus()
+      expect(view.hasFocus).toBe(false)
+
+      // Move pointer over link without modifier -> not hovering with modifier.
+      view.dom.dispatchEvent(
+        new MouseEvent('mousemove', { clientX: 50, clientY: 10, metaKey: false, bubbles: true }),
+      )
+      expect(view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(false)
+
+      // Press Meta while external element has focus -> window dispatcher notifies plugin -> pointer activates.
+      externalBtn.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Meta', metaKey: true, bubbles: true }),
+      )
+      expect(view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(true)
+
+      // Release Meta on window -> pointer clears.
+      externalBtn.dispatchEvent(
+        new KeyboardEvent('keyup', { key: 'Meta', metaKey: false, bubbles: true }),
+      )
+      expect(view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(false)
+
+      // Activate again with Control, then blur window -> pointer clears.
+      externalBtn.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true }),
+      )
+      expect(view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(true)
+      window.dispatchEvent(new Event('blur'))
+      expect(view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(false)
+
+      // Destroy removes window listeners cleanly.
+      view.destroy()
+      externalBtn.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Meta', metaKey: true, bubbles: true }),
+      )
+      expect(view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(false)
+    } finally {
+      uninstallDispatcher()
+      host.remove()
+      externalBtn.remove()
     }
   })
 })

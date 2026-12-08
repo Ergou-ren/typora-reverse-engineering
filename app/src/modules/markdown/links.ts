@@ -4,6 +4,7 @@
 import type { EditorState, Extension } from '@codemirror/state'
 import { EditorView, ViewPlugin } from '@codemirror/view'
 import { syntaxTree } from '@codemirror/language'
+import { registerKeyInterceptor } from '../../commands/dispatcher'
 
 export type ParsedLinkTarget =
   | { kind: 'external'; url: string }
@@ -193,6 +194,7 @@ export function markdownLinkExtension(opts: MarkdownLinkOptions): Extension {
       private readonly onMouseLeave: () => void
       private readonly onModKey: (e: KeyboardEvent) => void
       private readonly onBlur: () => void
+      private readonly unregisterWindowKeyDown: () => void
 
       constructor(private readonly view: EditorView) {
         this.onMouseMove = (e) => {
@@ -214,8 +216,16 @@ export function markdownLinkExtension(opts: MarkdownLinkOptions): Extension {
         view.dom.addEventListener('mousemove', this.onMouseMove)
         view.dom.addEventListener('mouseleave', this.onMouseLeave)
         view.dom.addEventListener('keydown', this.onModKey)
-        view.dom.addEventListener('keyup', this.onModKey)
         view.dom.addEventListener('blur', this.onBlur)
+        // Observe window-level modifier keydown through the single dispatcher
+        // listener (ADR 0002 / guard.test.ts) and window keyup/blur directly
+        // so hover state updates even when this editor card is not focused.
+        this.unregisterWindowKeyDown = registerKeyInterceptor((e) => {
+          this.onModKey(e)
+          return false
+        })
+        window.addEventListener('keyup', this.onModKey, true)
+        window.addEventListener('blur', this.onBlur)
       }
 
       private setHovering(next: boolean): void {
@@ -235,10 +245,12 @@ export function markdownLinkExtension(opts: MarkdownLinkOptions): Extension {
 
       destroy(): void {
         this.setHovering(false)
+        this.unregisterWindowKeyDown()
+        window.removeEventListener('keyup', this.onModKey, true)
+        window.removeEventListener('blur', this.onBlur)
         this.view.dom.removeEventListener('mousemove', this.onMouseMove)
         this.view.dom.removeEventListener('mouseleave', this.onMouseLeave)
         this.view.dom.removeEventListener('keydown', this.onModKey)
-        this.view.dom.removeEventListener('keyup', this.onModKey)
         this.view.dom.removeEventListener('blur', this.onBlur)
       }
     },
