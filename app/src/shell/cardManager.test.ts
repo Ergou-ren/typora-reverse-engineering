@@ -113,6 +113,14 @@ describe('normalizePath', () => {
     )
     expect(normalizePath('//server/share/../x.pdf', 'windows')).toBe('//server/share/x.pdf')
     expect(normalizePath('//server/share/dir/../../x.pdf', 'windows')).toBe('//server/share/x.pdf')
+
+    // Rust canonicalize() on Windows can return verbatim drive/UNC paths.
+    expect(normalizePath('\\\\?\\C:\\Users\\Alice\\papers\\a.pdf', 'windows')).toBe(
+      'C:/Users/Alice/papers/a.pdf',
+    )
+    expect(normalizePath('\\\\?\\UNC\\server\\share\\dir\\a.pdf', 'windows')).toBe(
+      '//server/share/dir/a.pdf',
+    )
   })
 })
 
@@ -574,10 +582,10 @@ describe('shell excerpt and link services (ADR 0004 §2.3, ADR 0009 §2.5)', () 
     expect(m.focused?.path()).toBe('/docs/b.md')
   })
 
-  it('deduplicates Windows cards when canonicalizePath returns backslashes vs forward-slash links', async () => {
+  it('deduplicates Windows cards when canonicalizePath returns verbatim backslash paths', async () => {
     const p = fakePlatform({
       os: 'windows',
-      canonicalizePath: async (input) => input.replace(/\//g, '\\'),
+      canonicalizePath: async (input) => `\\\\?\\${input.replace(/\//g, '\\')}`,
       readTextFile: async () => 'win content',
     })
     const m = makeManager(p)

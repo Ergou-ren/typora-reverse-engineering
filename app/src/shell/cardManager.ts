@@ -6,6 +6,7 @@
 import { t, intlLocale } from '../i18n'
 import { stats } from '../perf/stats'
 import type { Platform, PlatformOS } from '../platform/types'
+import { normalizeWindowsVerbatimPath } from '../platform/windowsPath'
 import { nextPaint } from '../perf'
 import type { CardInstance, CardContext, CardEvent, CardInput, SuspendedState } from './types'
 import { decideLeave, type LeaveAction } from '../lifecycle'
@@ -112,7 +113,7 @@ export function normalizePath(path: string, os: PlatformOS = 'mac'): string {
     }
     return (isAbs ? '/' : '') + parts.join('/')
   }
-  const slashNorm = path.replace(/\\/g, '/')
+  const slashNorm = normalizeWindowsVerbatimPath(path).replace(/\\/g, '/')
   const driveMatch = /^([a-zA-Z]:)(\/|$)/.exec(slashNorm)
   const uncMatch = !driveMatch ? /^(\/\/[^/]+\/[^/]+)(\/|$)/.exec(slashNorm) : null
   const partialUncMatch = !driveMatch && !uncMatch ? /^(\/\/[^/]+)(\/|$)/.exec(slashNorm) : null

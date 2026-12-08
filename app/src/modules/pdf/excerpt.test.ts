@@ -53,6 +53,27 @@ describe('PDF excerpt relative path calculation', () => {
       path: '../papers/a.pdf',
       isRelative: true,
     })
+    // Rust canonicalize() on Windows can return verbatim drive/UNC paths while Save As returns ordinary paths.
+    expect(
+      computeRelativePath(
+        'C:\\Users\\Alice\\notes\\reading.md',
+        '\\\\?\\C:\\Users\\Alice\\papers\\paper.pdf',
+        'windows',
+      ),
+    ).toEqual({
+      path: '../papers/paper.pdf',
+      isRelative: true,
+    })
+    expect(
+      computeRelativePath(
+        '\\\\server\\share\\notes\\doc.md',
+        '\\\\?\\UNC\\server\\share\\papers\\a.pdf',
+        'windows',
+      ),
+    ).toEqual({
+      path: '../papers/a.pdf',
+      isRelative: true,
+    })
     expect(
       computeRelativePath(
         '\\\\server\\share\\notes\\doc.md',

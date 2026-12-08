@@ -6,6 +6,7 @@ import { EditorView, ViewPlugin } from '@codemirror/view'
 import { syntaxTree } from '@codemirror/language'
 import { registerKeyInterceptor } from '../../commands/dispatcher'
 import type { PlatformOS } from '../../platform/types'
+import { normalizeWindowsVerbatimPath } from '../../platform/windowsPath'
 
 export type LinkDestSource = 'inline' | 'autolink'
 
@@ -51,7 +52,7 @@ function normalizeLocalPath(path: string, os: PlatformOS): string {
     }
     return (isAbs ? '/' : '') + parts.join('/')
   }
-  const slashNorm = path.replace(/\\/g, '/')
+  const slashNorm = normalizeWindowsVerbatimPath(path).replace(/\\/g, '/')
   const driveMatch = /^([a-zA-Z]:)(\/|$)/.exec(slashNorm)
   const uncMatch = !driveMatch ? /^(\/\/[^/]+\/[^/]+)(\/|$)/.exec(slashNorm) : null
   const partialUncMatch = !driveMatch && !uncMatch ? /^(\/\/[^/]+)(\/|$)/.exec(slashNorm) : null

@@ -1,6 +1,7 @@
 // Pure PDF excerpt formatting, NFKC normalization, Markdown escaping, and
 // relative path computation (ADR 0009 §2.5). No DOM, no pdf.js dependency.
 import type { PlatformOS } from '../../platform/types'
+import { normalizeWindowsVerbatimPath } from '../../platform/windowsPath'
 
 /**
  * Normalizes Kangxi radicals (U+2F00–U+2FDF), CJK radicals supplement
@@ -48,7 +49,7 @@ function normalizeLocalSlashes(raw: string, os: PlatformOS): string {
     }
     return (isAbs ? '/' : '') + parts.join('/')
   }
-  const p = raw.replace(/\\/g, '/')
+  const p = normalizeWindowsVerbatimPath(raw).replace(/\\/g, '/')
   const driveMatch = /^([a-zA-Z]:)(\/|$)/.exec(p)
   const uncMatch = !driveMatch ? /^(\/\/[^/]+\/[^/]+)(\/|$)/.exec(p) : null
   const prefix = driveMatch ? driveMatch[1] : uncMatch ? uncMatch[1] : ''
@@ -164,7 +165,7 @@ export function formatMarkdownLinkDest(path: string, fragment?: string): string 
 }
 
 function fileBaseName(path: string, os: PlatformOS = 'mac'): string {
-  const norm = os === 'windows' ? path.replace(/\\/g, '/') : path
+  const norm = os === 'windows' ? normalizeWindowsVerbatimPath(path).replace(/\\/g, '/') : path
   const idx = norm.lastIndexOf('/')
   return idx >= 0 ? norm.slice(idx + 1) : norm
 }

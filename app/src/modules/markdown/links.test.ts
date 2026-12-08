@@ -94,6 +94,18 @@ describe('parseMarkdownLinkTarget', () => {
       kind: 'markdown',
       path: 'C:/sub/note.md',
     })
+    // Windows canonical document paths may use verbatim `\\?\` prefixes.
+    expect(
+      await parseMarkdownLinkTarget(
+        '../papers/paper.pdf#page=12',
+        '\\\\?\\C:\\Users\\Alice\\notes\\reading.md',
+        'windows',
+      ),
+    ).toEqual({
+      kind: 'pdf',
+      path: 'C:/Users/Alice/papers/paper.pdf',
+      page: 12,
+    })
     // Windows: drive-letter destination is absolute (even across drives or from untitled docs)
     expect(
       await parseMarkdownLinkTarget(
