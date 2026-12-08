@@ -52,6 +52,41 @@ describe('parseMarkdownLinkTarget', () => {
     })
   })
 
+  it('resolves Windows backslash docPaths, drive-letter destinations, and UNC paths correctly', () => {
+    // Relative link from Windows backslash docPath
+    expect(
+      parseMarkdownLinkTarget('../papers/paper.pdf#page=12', 'C:\\Users\\Alice\\notes\\reading.md'),
+    ).toEqual({
+      kind: 'pdf',
+      path: 'C:/Users/Alice/papers/paper.pdf',
+      page: 12,
+    })
+    // Relative link from root of Windows drive
+    expect(parseMarkdownLinkTarget('sub/note.md', 'C:\\index.md')).toEqual({
+      kind: 'markdown',
+      path: 'C:/sub/note.md',
+    })
+    // Drive-letter destination is treated as absolute (not relative to docPath or rejected when untitled)
+    expect(
+      parseMarkdownLinkTarget('D:/Archive/paper.pdf#page=5', 'C:\\Users\\Alice\\notes\\reading.md'),
+    ).toEqual({
+      kind: 'pdf',
+      path: 'D:/Archive/paper.pdf',
+      page: 5,
+    })
+    expect(parseMarkdownLinkTarget('C:\\Docs\\manual.pdf#page=2', null)).toEqual({
+      kind: 'pdf',
+      path: 'C:/Docs/manual.pdf',
+      page: 2,
+    })
+    // UNC path destination
+    expect(parseMarkdownLinkTarget('\\\\server\\share\\refs\\paper.pdf#page=4', null)).toEqual({
+      kind: 'pdf',
+      path: '//server/share/refs/paper.pdf',
+      page: 4,
+    })
+  })
+
   it('resolves .md and .markdown links relative to the current document', () => {
     expect(parseMarkdownLinkTarget('./sibling.md', '/ws/notes/a.md')).toEqual({
       kind: 'markdown',

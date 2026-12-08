@@ -15,23 +15,35 @@ export type ParsedLinkTarget =
 
 const MD_EXTS = new Set(['md', 'markdown'])
 
-function normalizePosix(path: string): string {
-  const parts = path.split('/')
-  const out: string[] = []
-  for (const p of parts) {
-    if (p === '.' || p === '') {
-      if (p === '' && out.length === 0) out.push('')
-      continue
-    }
+function isWindowsDriveAbs(path: string): boolean {
+  return /^[a-zA-Z]:[/\\]/.test(path)
+}
+
+function isUncPath(path: string): boolean {
+  return /^(\/\/|\\\\)[^/\\]+[/\\][^/\\]+/.test(path)
+}
+
+function normalizeLocalPath(path: string): string {
+  const slashNorm = path.replace(/\\/g, '/')
+  const driveMatch = /^([a-zA-Z]:)(\/|$)/.exec(slashNorm)
+  const isUnc = !driveMatch && slashNorm.startsWith('//')
+  const prefix = driveMatch ? driveMatch[1] : isUnc ? '//' : ''
+  const rest = driveMatch ? slashNorm.slice(2) : isUnc ? slashNorm.slice(2) : slashNorm
+  const isAbs = isUnc || rest.startsWith('/')
+  const parts: string[] = []
+  for (const p of rest.split('/')) {
+    if (p === '.' || p === '') continue
     if (p === '..') {
-      if (out.length > 1 || (out.length === 1 && out[0] !== '')) out.pop()
-      else if (out.length === 0) out.push('..')
+      if (parts.length > 0 && parts[parts.length - 1] !== '..') parts.pop()
+      else if (!isAbs) parts.push('..')
       continue
     }
-    out.push(p)
+    parts.push(p)
   }
-  const joined = out.join('/')
-  return joined === '' ? '/' : joined
+  if (isUnc) return '//' + parts.join('/')
+  const body = parts.join('/')
+  if (prefix) return prefix + (isAbs ? '/' : '') + body
+  return (isAbs ? '/' : '') + body
 }
 
 function parsePdfPageFragment(fragment: string): number | undefined {
@@ -100,13 +112,14 @@ export function parseMarkdownLinkTarget(rawDest: string, docPath: string | null)
   }
 
   let resolved: string
-  if (decoded.startsWith('/')) {
-    resolved = normalizePosix(decoded)
+  if (isWindowsDriveAbs(decoded) || isUncPath(decoded) || decoded.startsWith('/')) {
+    resolved = normalizeLocalPath(decoded)
   } else {
     if (!docPath) return { kind: 'unresolved', reason: 'untitled' }
-    const slash = docPath.lastIndexOf('/')
-    const dir = slash >= 0 ? docPath.slice(0, slash) : '/'
-    resolved = normalizePosix(`${dir}/${decoded}`)
+    const normDoc = normalizeLocalPath(docPath)
+    const slash = normDoc.lastIndexOf('/')
+    const dir = slash >= 0 ? normDoc.slice(0, slash) : ''
+    resolved = normalizeLocalPath(`${dir}/${decoded}`)
   }
 
   const dot = resolved.lastIndexOf('.')

@@ -98,9 +98,14 @@ function animateCardClose(cardId: string): void {
 }
 
 export function normalizePath(path: string): string {
-  const isAbs = path.startsWith('/')
+  const slashNorm = path.replace(/\\/g, '/')
+  const driveMatch = /^([a-zA-Z]:)(\/|$)/.exec(slashNorm)
+  const isUnc = !driveMatch && slashNorm.startsWith('//')
+  const prefix = driveMatch ? driveMatch[1] : isUnc ? '//' : ''
+  const rest = driveMatch ? slashNorm.slice(2) : isUnc ? slashNorm.slice(2) : slashNorm
+  const isAbs = isUnc || rest.startsWith('/')
   const parts: string[] = []
-  for (const seg of path.split('/')) {
+  for (const seg of rest.split('/')) {
     if (seg === '' || seg === '.') continue
     if (seg === '..') {
       if (parts.length > 0 && parts[parts.length - 1] !== '..') parts.pop()
@@ -109,7 +114,8 @@ export function normalizePath(path: string): string {
     }
     parts.push(seg)
   }
-  return (isAbs ? '/' : '') + parts.join('/')
+  if (isUnc) return '//' + parts.join('/')
+  return prefix + (isAbs ? '/' : '') + parts.join('/')
 }
 
 function baseName(path: string): string {

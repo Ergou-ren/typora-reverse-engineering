@@ -96,9 +96,14 @@ beforeEach(() => {
 })
 
 describe('normalizePath', () => {
-  it('collapses duplicate slashes and dot segments', () => {
+  it('collapses duplicate slashes and dot segments on POSIX and Windows paths', () => {
     expect(normalizePath('/a//b/./c.md')).toBe('/a/b/c.md')
     expect(normalizePath('/a/b/../c.md')).toBe('/a/c.md')
+    expect(normalizePath('C:\\Users\\Alice\\notes\\..\\papers\\a.pdf')).toBe(
+      'C:/Users/Alice/papers/a.pdf',
+    )
+    expect(normalizePath('C:\\a\\..\\..\\b.pdf')).toBe('C:/b.pdf')
+    expect(normalizePath('\\\\server\\share\\dir\\..\\a.pdf')).toBe('//server/share/a.pdf')
   })
 })
 
