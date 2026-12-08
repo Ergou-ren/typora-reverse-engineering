@@ -1033,7 +1033,7 @@ fn recorded_path_exists(path: &str) -> bool {
 }
 
 fn is_network_unc_path(path: &str) -> bool {
-    if path.as_bytes().len() >= 8 && path.as_bytes()[..8].eq_ignore_ascii_case(b"\\\\?\\UNC\\") {
+    if path.len() >= 8 && path.as_bytes()[..8].eq_ignore_ascii_case(b"\\\\?\\UNC\\") {
         true
     } else if path.starts_with("\\\\?\\") || path.starts_with("\\\\.\\") {
         false
