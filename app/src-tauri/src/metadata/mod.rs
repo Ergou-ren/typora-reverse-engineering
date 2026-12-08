@@ -23,8 +23,9 @@ use sha2::Digest;
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, State};
@@ -160,6 +161,8 @@ enum DbMessage {
         query: String,
         options: PdfSearchOptions,
         allowed_document_ids: Vec<String>,
+        generation: u64,
+        latest_generation: Arc<AtomicU64>,
         reply: Sender<Result<PdfSearchResponse, String>>,
     },
     #[cfg(test)]
@@ -177,6 +180,7 @@ enum Backend {
 pub struct MetadataState {
     backend: Mutex<Backend>,
     worker: Mutex<Option<JoinHandle<()>>>,
+    search_generation: Arc<AtomicU64>,
 }
 
 impl MetadataState {
@@ -194,6 +198,7 @@ impl MetadataState {
         let db_path = app_data_dir.join(DB_FILE_NAME);
         let migrations = migrations.to_vec();
         let (tx, rx) = mpsc::channel::<DbMessage>();
+        let search_generation = Arc::new(AtomicU64::new(0));
         let handle = std::thread::Builder::new()
             .name("metadata-db".to_string())
             .spawn(move || db_worker_entry(db_path, migrations, rx));
@@ -201,6 +206,7 @@ impl MetadataState {
             Ok(h) => MetadataState {
                 backend: Mutex::new(Backend::Ready(tx)),
                 worker: Mutex::new(Some(h)),
+                search_generation,
             },
             Err(err) => {
                 let msg = format!("spawn metadata worker thread: {err}");
@@ -208,9 +214,15 @@ impl MetadataState {
                 MetadataState {
                     backend: Mutex::new(Backend::Unavailable(msg)),
                     worker: Mutex::new(None),
+                    search_generation,
                 }
             }
         }
+    }
+
+    fn next_search_generation(&self) -> (u64, Arc<AtomicU64>) {
+        let gen = self.search_generation.fetch_add(1, Ordering::SeqCst) + 1;
+        (gen, Arc::clone(&self.search_generation))
     }
 
     fn sender(&self) -> Result<Sender<DbMessage>, String> {
@@ -401,6 +413,7 @@ impl MetadataState {
         query: String,
         options: PdfSearchOptions,
     ) -> Result<PdfSearchResponse, String> {
+        let (generation, latest_generation) = self.next_search_generation();
         if options.regex {
             return Ok(PdfSearchResponse {
                 results: Vec::new(),
@@ -422,6 +435,8 @@ impl MetadataState {
             query,
             options,
             allowed_document_ids,
+            generation,
+            latest_generation,
             reply: reply_tx,
         })
         .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
@@ -895,9 +910,18 @@ fn db_worker_loop(mut conn: Connection, rx: mpsc::Receiver<DbMessage>) {
                 query,
                 options,
                 allowed_document_ids,
+                generation,
+                latest_generation,
                 reply,
             } => {
-                let res = handle_search_pdf(&conn, &query, &options, &allowed_document_ids);
+                let res = handle_search_pdf(
+                    &conn,
+                    &query,
+                    &options,
+                    &allowed_document_ids,
+                    generation,
+                    &latest_generation,
+                );
                 let _ = reply.send(res);
             }
             #[cfg(test)]
@@ -1551,6 +1575,7 @@ pub async fn metadata_search_pdf(
     query: String,
     options: PdfSearchOptions,
 ) -> Result<PdfSearchResponse, String> {
+    let (generation, latest_generation) = state.next_search_generation();
     if options.regex {
         return Ok(PdfSearchResponse {
             results: Vec::new(),
@@ -1573,7 +1598,15 @@ pub async fn metadata_search_pdf(
     .await
     .map_err(|e| format!("list_pdf_documents task: {e}"))??;
 
+    if latest_generation.load(Ordering::Acquire) != generation {
+        return Ok(PdfSearchResponse::empty());
+    }
+
     let allowed_document_ids = filter_authorized_existing_pdfs(&grants, pdf_docs);
+
+    if latest_generation.load(Ordering::Acquire) != generation {
+        return Ok(PdfSearchResponse::empty());
+    }
 
     tauri::async_runtime::spawn_blocking(move || {
         let (reply_tx, reply_rx) = mpsc::channel();
@@ -1581,6 +1614,8 @@ pub async fn metadata_search_pdf(
             query,
             options,
             allowed_document_ids,
+            generation,
+            latest_generation,
             reply: reply_tx,
         })
         .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
@@ -3402,6 +3437,163 @@ mod tests {
         assert_eq!(resp.results.len(), 1);
         assert_eq!(resp.results[0].document_id, kept_res.id);
         assert_eq!(resp.results[0].matches.len(), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pdf_search_stale_generation_cancels_and_returns_empty() {
+        let dir = testdir("pdf-search-cancel");
+        let pdf = dir.join("cancel.pdf");
+        std::fs::write(&pdf, b"%PDF-1.4 cancel test").unwrap();
+        let grants = Grants::new();
+        grants.grant(&pdf);
+
+        let st = MetadataState::open(dir.clone());
+        assert!(st.is_available());
+        let (res, canon, file) =
+            resolve_document_checked(&st, &grants, pdf.to_str().unwrap(), "pdf").unwrap();
+        st.reconcile_open_file_sync(res.id.clone(), &canon, "pdf".into(), file.unwrap())
+            .unwrap();
+        st.pdf_text_upsert_batch_sync(
+            res.id.clone(),
+            vec![PdfTextPageInput {
+                page_index: 0,
+                text: "cancellation token 神经网络测试".into(),
+            }],
+        )
+        .unwrap();
+
+        // Capture generation 1, then advance to generation 2 before dispatching search 1.
+        let (stale_gen, latest_gen) = st.next_search_generation();
+        let (_newer_gen, _) = st.next_search_generation();
+
+        let tx = st.sender().unwrap();
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::SearchPdf {
+            query: "神经网络".into(),
+            options: PdfSearchOptions::default(),
+            allowed_document_ids: vec![res.id.clone()],
+            generation: stale_gen,
+            latest_generation: latest_gen,
+            reply: reply_tx,
+        })
+        .unwrap();
+        let cancelled = reply_rx.recv().unwrap().unwrap();
+        assert!(cancelled.results.is_empty());
+        assert!(!cancelled.truncated);
+        assert!(!cancelled.regex_skipped);
+
+        // Fresh search with current generation succeeds normally.
+        let fresh = st
+            .search_pdf_sync(&grants, "神经网络".into(), PdfSearchOptions::default())
+            .unwrap();
+        assert_eq!(fresh.results.len(), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "performance benchmark: run with cargo test --release -- --ignored --nocapture"]
+    fn bench_pdf_search_6400_pages() {
+        use std::time::Instant;
+
+        const NUM_DOCS: usize = 20;
+        const PAGES_PER_DOC: usize = 320;
+        const RUNS: usize = 20;
+
+        let dir = testdir("pdf-search-bench-6400");
+        let ws = dir.join("corpus");
+        std::fs::create_dir_all(&ws).unwrap();
+        let grants = Grants::new();
+        grants.grant(&ws);
+
+        let st = MetadataState::open(dir.clone());
+        assert!(st.is_available());
+
+        // ~3 KB mixed Chinese/English technical paragraph block per page.
+        let base_block = concat!(
+            "在现代技术写作工作台中，文档排版与全文索引需要同时兼顾中文与英文混排场景下的检索延迟和准确率。",
+            "Distributed storage systems combine write-ahead logging, B-tree indexing, and incremental compaction ",
+            "to deliver predictable tail latency under concurrent analytical and interactive workloads. ",
+            "通过对页面文本进行选择性规范化与跨行拼接，阅读器可以在不修改原始文件字节的前提下实现精确的段落定位与高亮展示。",
+            "Compiler pipelines perform lexical analysis, syntax tree construction, type inference, and code generation "
+        );
+
+        let setup_start = Instant::now();
+        for d in 0..NUM_DOCS {
+            let pdf = ws.join(format!("paper_{d:02}.pdf"));
+            std::fs::write(&pdf, format!("%PDF-1.4 corpus doc {d}")).unwrap();
+            let (res, canon, file) =
+                resolve_document_checked(&st, &grants, pdf.to_str().unwrap(), "pdf").unwrap();
+            st.reconcile_open_file_sync(res.id.clone(), &canon, "pdf".into(), file.unwrap())
+                .unwrap();
+
+            let mut pages = Vec::with_capacity(PAGES_PER_DOC);
+            for p in 0..PAGES_PER_DOC {
+                let mut text = String::with_capacity(3200);
+                text.push_str(&format!("Document {d} Page {p}: "));
+                while text.len() < 3000 {
+                    text.push_str(base_block);
+                }
+                // Inject scattered hits across corpus (40 pages each).
+                if p % 160 == (d % 160) {
+                    text.push_str(" 本文提出一种高效的稀疏注意力机制以降低长序列显存占用。");
+                }
+                if (p + 80) % 160 == (d % 160) {
+                    text.push_str(
+                        " Extreme ultraviolet photolithography enables sub-nanometer features.",
+                    );
+                }
+                pages.push(PdfTextPageInput {
+                    page_index: p as i64,
+                    text,
+                });
+            }
+            for chunk in pages.chunks(pdf_search::MAX_PDF_BATCH_PAGES) {
+                st.pdf_text_upsert_batch_sync(res.id.clone(), chunk.to_vec())
+                    .unwrap();
+            }
+        }
+        let setup_ms = setup_start.elapsed().as_secs_f64() * 1000.0;
+        println!(
+            "[bench] indexed {} docs x {} pages = {} pages (~3 KB/page) in {:.1} ms",
+            NUM_DOCS,
+            PAGES_PER_DOC,
+            NUM_DOCS * PAGES_PER_DOC,
+            setup_ms
+        );
+
+        let measure = |label: &str, query: &str, expect_hits: bool| {
+            let mut times_ms = Vec::with_capacity(RUNS);
+            let mut doc_hits = 0usize;
+            for _ in 0..RUNS {
+                let t0 = Instant::now();
+                let resp = st
+                    .search_pdf_sync(&grants, query.to_string(), PdfSearchOptions::default())
+                    .unwrap();
+                let elapsed = t0.elapsed().as_secs_f64() * 1000.0;
+                doc_hits = resp.results.len();
+                if expect_hits {
+                    assert!(doc_hits > 0, "{label}: expected non-empty results");
+                } else {
+                    assert_eq!(doc_hits, 0, "{label}: expected zero hits");
+                }
+                times_ms.push(elapsed);
+            }
+            times_ms.sort_by(|a, b| a.total_cmp(b));
+            let p50 = times_ms[(RUNS * 50).div_ceil(100) - 1];
+            let p95 = times_ms[(RUNS * 95).div_ceil(100) - 1];
+            let min = times_ms[0];
+            let max = times_ms[RUNS - 1];
+            println!(
+                "[bench] {label} (query={query:?}, docs_hit={doc_hits}, runs={RUNS}): p50={p50:.2} ms, p95={p95:.2} ms, min={min:.2} ms, max={max:.2} ms"
+            );
+        };
+
+        measure("chinese_hit", "稀疏注意力机制", true);
+        measure("english_hit", "photolithography", true);
+        measure("chinese_zero_hit", "不存在的罕见词组", false);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
