@@ -165,16 +165,22 @@ fn check_word_boundaries(haystack: &str, start: usize, end: usize, needle: &str)
     true
 }
 
-/// Builds a lowercased version of `s` together with per-byte maps back to
-/// `s`'s original UTF-8 byte spans, safely handling Unicode chars whose
-/// lowercase expansion changes byte length (e.g. `İ`).
+/// Builds a char-by-char lowercased version of `s` (folding Greek final sigma
+/// `ς` to `σ` so uppercase `Σ` and lowercase `ς`/`σ` match symmetrically)
+/// together with per-byte maps back to `s`'s original UTF-8 byte spans, safely
+/// handling Unicode chars whose lowercase expansion changes byte length (e.g. `İ`).
 fn lowercase_with_map(s: &str) -> (String, Vec<usize>, Vec<usize>) {
     let mut lower = String::with_capacity(s.len());
     let mut starts = Vec::with_capacity(s.len());
     let mut ends = Vec::with_capacity(s.len());
     for (idx, ch) in s.char_indices() {
         let end = idx + ch.len_utf8();
-        for lc in ch.to_lowercase() {
+        for raw_lc in ch.to_lowercase() {
+            let lc = if raw_lc == '\u{03C2}' {
+                '\u{03C3}'
+            } else {
+                raw_lc
+            };
             lower.push(lc);
             for _ in 0..lc.len_utf8() {
                 starts.push(idx);
@@ -227,7 +233,7 @@ pub(crate) fn find_matches_in_original(
         }
     } else {
         let (hay_lower, low_starts, low_ends) = lowercase_with_map(&norm.text);
-        let needle_lower = norm_query.to_lowercase();
+        let (needle_lower, _, _) = lowercase_with_map(norm_query);
         if needle_lower.is_empty() {
             return Vec::new();
         }
@@ -635,4 +641,23 @@ pub fn handle_search_pdf(
         regex_skipped: false,
         notice: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn greek_final_sigma_matches_case_insensitively() {
+        let text = "Greek term ΛΟΓΟΣ and lowercase λογος appear here";
+        let upper_hits = find_matches_in_original(text, "ΛΟΓΟΣ", false, true);
+        assert_eq!(upper_hits.len(), 2);
+        assert_eq!(&text[upper_hits[0].0..upper_hits[0].1], "ΛΟΓΟΣ");
+        assert_eq!(&text[upper_hits[1].0..upper_hits[1].1], "λογος");
+
+        let lower_hits = find_matches_in_original(text, "λογος", false, true);
+        assert_eq!(lower_hits.len(), 2);
+        assert_eq!(&text[lower_hits[0].0..lower_hits[0].1], "ΛΟΓΟΣ");
+        assert_eq!(&text[lower_hits[1].0..lower_hits[1].1], "λογος");
+    }
 }
