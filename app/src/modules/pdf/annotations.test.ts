@@ -5,6 +5,7 @@ import {
   buildQuoteContext,
   clientRectsToPdfRects,
   hitTestPdfPoint,
+  joinTextSegmentsWithSpacing,
   mergePdfRects,
   normalizeForRelocation,
   relocateAnnotationInPages,
@@ -149,6 +150,37 @@ describe('PDF annotation coordinate projection', () => {
     expect(q.exact).toBe('关键结论')
     expect(Array.from(q.prefix)).toHaveLength(32)
     expect(Array.from(q.suffix)).toHaveLength(32)
+  })
+
+  it('inserts spaces between cross-line and gapped Latin segments but not between CJK segments', () => {
+    const latin = joinTextSegmentsWithSpacing(
+      [
+        { text: 'hello', rect: { left: 10, top: 10, right: 50, bottom: 26 } },
+        { text: 'world', rect: { left: 60, top: 10, right: 100, bottom: 26 } }, // horizontal gap
+        { text: 'next', rect: { left: 10, top: 32, right: 50, bottom: 48 } }, // new line
+      ],
+      0,
+      2,
+      2,
+      4,
+      1,
+    )
+    expect(latin.pageText).toBe('hello world next')
+    expect(latin.pageText.slice(latin.startOffset, latin.endOffset)).toBe('llo world next')
+
+    const cjk = joinTextSegmentsWithSpacing(
+      [
+        { text: '技术写作', rect: { left: 10, top: 10, right: 90, bottom: 26 } },
+        { text: '工作台', rect: { left: 10, top: 32, right: 70, bottom: 48 } },
+      ],
+      0,
+      2,
+      1,
+      3,
+      1,
+    )
+    expect(cjk.pageText).toBe('技术写作工作台')
+    expect(cjk.pageText.slice(cjk.startOffset, cjk.endOffset)).toBe('写作工作台')
   })
 })
 

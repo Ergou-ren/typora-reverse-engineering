@@ -1256,4 +1256,108 @@ describe('PdfCard lifecycle and virtualization', () => {
       card.dispose()
     }
   })
+
+  it('inserts spaces across PDF text lines without trailing spaces so quote matches relocation', async () => {
+    const { platform, savedAnnotations } = createFakePlatform()
+    const page1Items: PdfTextItem[] = [
+      { str: 'Intro line first', rect: [72, 700, 220, 716], hasEOL: true },
+      { str: 'second line tail.', rect: [72, 680, 230, 696], hasEOL: true },
+    ]
+    const { doc } = createFakeDocument({
+      numPages: 1,
+      pageWidth: 600,
+      pageHeight: 800,
+      pageTextItems: { 1: page1Items },
+    })
+    // Override renderTextLayer to emit two separate line spans with distinct vertical rects
+    // and NO trailing space on the first span (as pdf.js TextLayer does).
+    const origGetPage = doc.getPage.bind(doc)
+    doc.getPage = async (pageNumber: number) => {
+      const page = await origGetPage(pageNumber)
+      page.renderTextLayer = (container: HTMLElement) => {
+        const s1 = document.createElement('span')
+        s1.textContent = 'Intro line first'
+        vi.spyOn(s1, 'getBoundingClientRect').mockReturnValue({
+          left: 122,
+          top: 104,
+          right: 270,
+          bottom: 120,
+          width: 148,
+          height: 16,
+          x: 122,
+          y: 104,
+          toJSON: () => ({}),
+        })
+        const s2 = document.createElement('span')
+        s2.textContent = 'second line tail.'
+        vi.spyOn(s2, 'getBoundingClientRect').mockReturnValue({
+          left: 122,
+          top: 124,
+          right: 280,
+          bottom: 140,
+          width: 158,
+          height: 16,
+          x: 122,
+          y: 124,
+          toJSON: () => ({}),
+        })
+        container.replaceChildren(s1, s2)
+        return { promise: Promise.resolve(), cancel() {} }
+      }
+      return page
+    }
+
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(ctx, { path: '/docs/multiline.pdf' }, { loadPdf: async () => doc })
+    card.mount(host)
+    await flushMicrotasks(12)
+    card.setZoom({ kind: 'scale', scale: 1.0 })
+    await flushMicrotasks(8)
+
+    const slot = host.querySelector<HTMLDivElement>('[data-page-number="1"]')!
+    vi.spyOn(slot, 'getBoundingClientRect').mockReturnValue({
+      left: 50,
+      top: 20,
+      right: 650,
+      bottom: 820,
+      width: 600,
+      height: 800,
+      x: 50,
+      y: 20,
+      toJSON: () => ({}),
+    })
+
+    const spans = slot.querySelectorAll('.textLayer span')
+    const range = document.createRange()
+    range.setStart(spans[0].firstChild!, 11) // "first"
+    range.setEnd(spans[1].firstChild!, 11) // "second line"
+    ;(range as unknown as { getClientRects: () => DOMRectList }).getClientRects = () =>
+      [
+        { left: 220, top: 104, right: 270, bottom: 120, width: 50, height: 16 },
+        { left: 122, top: 124, right: 220, bottom: 140, width: 98, height: 16 },
+      ] as unknown as DOMRectList
+    const sel = window.getSelection()!
+    sel.removeAllRanges()
+    sel.addRange(range)
+
+    host
+      .querySelector('.wb-pdf-scroller')!
+      .dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+    host
+      .querySelector<HTMLButtonElement>('.wb-pdf-selbar .wb-pdf-swatch[data-color="yellow"]')!
+      .click()
+    await flushMicrotasks(8)
+
+    const [saved] = Array.from(savedAnnotations.values())
+    expect(saved.anchorJson.quote.exact).toBe('first second line')
+    expect(saved.anchorJson.quote.prefix).toBe('Intro line ')
+    expect(saved.anchorJson.quote.suffix).toBe(' tail.')
+
+    // And the extracted anchor must relocate cleanly against the same PDF's text items!
+    const { relocateAnnotationInPages } = await import('./annotations')
+    const reloc = relocateAnnotationInPages(saved.anchorJson, new Map([[1, page1Items]]), 1)
+    expect(reloc.status).toBe('relocated')
+
+    card.dispose()
+  })
 })

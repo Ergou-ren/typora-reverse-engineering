@@ -296,6 +296,92 @@ function isWhitespaceChar(ch: string): boolean {
   return ch.length > 0 && /\s/.test(ch)
 }
 
+export interface TextSegmentInput {
+  text: string
+  /** Optional bounding rect of the text node's element in CSS px. */
+  rect?: RectLike | null
+  /** True when an explicit line break (`<br>`) appeared before this segment. */
+  precededByBreak?: boolean
+}
+
+function shouldInsertSpaceBetweenSegments(
+  prev: TextSegmentInput,
+  cur: TextSegmentInput,
+  scale: number,
+): boolean {
+  if (!prev.text || !cur.text) return false
+  if (/\s$/.test(prev.text) || /^\s/.test(cur.text)) return false
+  const prevCps = Array.from(prev.text)
+  const curCps = Array.from(cur.text)
+  const prevLast = prevCps[prevCps.length - 1] ?? ''
+  const curFirst = curCps[0] ?? ''
+  if (isCjkChar(prevLast) || isCjkChar(curFirst)) return false
+  if (cur.precededByBreak) return true
+  if (prev.rect && cur.rect) {
+    const prevH = prev.rect.bottom - prev.rect.top
+    const curH = cur.rect.bottom - cur.rect.top
+    if (prevH > 0 && curH > 0) {
+      const prevMidY = (prev.rect.top + prev.rect.bottom) * 0.5
+      const curMidY = (cur.rect.top + cur.rect.bottom) * 0.5
+      const sameLine = Math.abs(prevMidY - curMidY) < Math.max(2, Math.min(prevH, curH) * 0.5)
+      const gap = cur.rect.left - prev.rect.right
+      if (!sameLine || gap > 1.5 * Math.max(0.5, scale)) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+/**
+ * Joins text segments using the same inter-item spacing rules as
+ * `indexPageTextItems` (vertical line breaks, horizontal gaps, `<br>`, and no
+ * synthetic spaces adjacent to CJK) while mapping segment-local selection
+ * offsets into the joined string.
+ */
+export function joinTextSegmentsWithSpacing(
+  segments: readonly TextSegmentInput[],
+  startSegIndex: number,
+  startCharOffset: number,
+  endSegIndex: number,
+  endCharOffset: number,
+  scale = 1,
+): { pageText: string; startOffset: number; endOffset: number } {
+  const parts: string[] = []
+  let total = 0
+  let prevNonEmpty: TextSegmentInput | null = null
+  let startOffset = -1
+  let endOffset = -1
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i]
+    if (seg.text.length > 0 && prevNonEmpty) {
+      if (shouldInsertSpaceBetweenSegments(prevNonEmpty, seg, scale)) {
+        parts.push(' ')
+        total += 1
+      }
+    }
+    if (i === startSegIndex) {
+      startOffset = total + Math.max(0, Math.min(seg.text.length, startCharOffset))
+    }
+    if (i === endSegIndex) {
+      endOffset = total + Math.max(0, Math.min(seg.text.length, endCharOffset))
+    }
+    if (seg.text.length > 0) {
+      parts.push(seg.text)
+      total += seg.text.length
+      prevNonEmpty = seg
+    }
+  }
+
+  const pageText = parts.join('')
+  return {
+    pageText,
+    startOffset: startOffset < 0 ? 0 : Math.max(0, Math.min(pageText.length, startOffset)),
+    endOffset: endOffset < 0 ? pageText.length : Math.max(0, Math.min(pageText.length, endOffset)),
+  }
+}
+
 /**
  * Normalizes text for layout-tolerant matching: NFKC Kangxi normalization,
  * collapsing whitespace runs to a single space, and omitting whitespace

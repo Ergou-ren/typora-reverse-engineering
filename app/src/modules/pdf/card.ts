@@ -24,6 +24,7 @@ import {
   ANNOTATION_COLORS,
   anchorToScreenRects,
   hitTestPdfPoint,
+  joinTextSegmentsWithSpacing,
   relocateAnnotationInPages,
   screenPointToPdfPoint,
   selectionToAnchor,
@@ -31,6 +32,7 @@ import {
   type PdfPageViewportMetrics,
   type PdfTextItem,
   type RectLike,
+  type TextSegmentInput,
 } from './annotations'
 import {
   clampPage,
@@ -82,60 +84,94 @@ function sortAnnotations(list: AnnotationRecord[]): AnnotationRecord[] {
 }
 
 /**
- * Walks text nodes inside `container` to build the page text string and map a
- * DOM Range's start/end boundaries to character offsets inside that string.
+ * Walks text nodes inside `container` to build a layout-aware page text string
+ * (matching `indexPageTextItems` spacing across lines/gaps) and map a DOM
+ * Range's start/end boundaries to character offsets inside that string.
  */
 function extractRangeOffsetsInContainer(
   container: HTMLElement,
   range: Range,
+  scale = 1,
 ): { pageText: string; startOffset: number; endOffset: number } {
-  const parts: string[] = []
-  let total = 0
-  let startOffset = -1
-  let endOffset = -1
+  const nodes: Text[] = []
+  const segments: TextSegmentInput[] = []
+  let pendingBreak = false
 
-  const resolveElementBoundary = (el: Node, childOffset: number): number => {
-    const beforeRange = document.createRange()
-    beforeRange.setStart(container, 0)
-    try {
-      beforeRange.setEnd(el, childOffset)
-    } catch {
-      return 0
-    }
-    return beforeRange.toString().length
-  }
-
-  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
+  const walker = document.createTreeWalker(
+    container,
+    NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+  )
   let node: Node | null = walker.nextNode()
   while (node) {
-    const text = node.textContent ?? ''
-    if (node === range.startContainer) {
-      startOffset = total + Math.max(0, Math.min(text.length, range.startOffset))
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      if ((node as Element).tagName === 'BR') pendingBreak = true
+    } else {
+      const textNode = node as Text
+      const text = textNode.textContent ?? ''
+      const rect = textNode.parentElement?.getBoundingClientRect?.() ?? null
+      nodes.push(textNode)
+      segments.push({
+        text,
+        rect: rect && rect.width > 0 && rect.height > 0 ? rect : null,
+        precededByBreak: pendingBreak,
+      })
+      if (text.length > 0) pendingBreak = false
     }
-    if (node === range.endContainer) {
-      endOffset = total + Math.max(0, Math.min(text.length, range.endOffset))
-    }
-    parts.push(text)
-    total += text.length
     node = walker.nextNode()
   }
 
-  const pageText = parts.join('')
-  if (startOffset < 0) {
-    startOffset = container.contains(range.startContainer)
-      ? resolveElementBoundary(range.startContainer, range.startOffset)
-      : 0
+  let startSeg = -1
+  let startChar = 0
+  let endSeg = -1
+  let endChar = 0
+
+  for (let i = 0; i < nodes.length; i++) {
+    if (nodes[i] === range.startContainer) {
+      startSeg = i
+      startChar = range.startOffset
+    }
+    if (nodes[i] === range.endContainer) {
+      endSeg = i
+      endChar = range.endOffset
+    }
   }
-  if (endOffset < 0) {
-    endOffset = container.contains(range.endContainer)
-      ? resolveElementBoundary(range.endContainer, range.endOffset)
-      : pageText.length
+
+  // If a boundary sits on an Element node, locate the corresponding text node
+  // via Range boundary comparison so inserted cross-line spaces are counted.
+  if (startSeg < 0 && nodes.length > 0 && container.contains(range.startContainer)) {
+    const probe = document.createRange()
+    for (let i = 0; i < nodes.length; i++) {
+      probe.setStart(nodes[i], 0)
+      probe.setEnd(nodes[i], nodes[i].length)
+      if (probe.compareBoundaryPoints(Range.END_TO_START, range) <= 0) {
+        startSeg = i
+        startChar = 0
+        break
+      }
+    }
+    if (startSeg < 0) {
+      startSeg = nodes.length - 1
+      startChar = nodes[nodes.length - 1].length
+    }
   }
-  return {
-    pageText,
-    startOffset: Math.max(0, Math.min(pageText.length, startOffset)),
-    endOffset: Math.max(0, Math.min(pageText.length, endOffset)),
+  if (endSeg < 0 && nodes.length > 0 && container.contains(range.endContainer)) {
+    const probe = document.createRange()
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      probe.setStart(nodes[i], 0)
+      probe.setEnd(nodes[i], nodes[i].length)
+      if (probe.compareBoundaryPoints(Range.START_TO_END, range) >= 0) {
+        endSeg = i
+        endChar = nodes[i].length
+        break
+      }
+    }
+    if (endSeg < 0) {
+      endSeg = 0
+      endChar = 0
+    }
   }
+
+  return joinTextSegmentsWithSpacing(segments, startSeg, startChar, endSeg, endChar, scale)
 }
 
 interface RenderedPage {
@@ -1574,6 +1610,7 @@ export class PdfCard implements CardInstance {
     const { pageText, startOffset, endOffset } = extractRangeOffsetsInContainer(
       textLayer,
       targetRange,
+      metrics.scale,
     )
     const anchor = selectionToAnchor({
       page: pageNum,
