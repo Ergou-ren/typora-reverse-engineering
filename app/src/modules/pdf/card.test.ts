@@ -2060,4 +2060,160 @@ describe('PdfCard lifecycle and virtualization', () => {
     expect(host.querySelector('[data-annotation-id="a-persist"]')).toBeTruthy()
     card3.dispose()
   })
+
+  it('drains queued user update and delete writes when closing a PDF card while relocation is in flight', async () => {
+    resetModulesForTests()
+    let releaseRelocUpsert!: () => void
+    const relocGate = new Promise<void>((resolve) => {
+      releaseRelocUpsert = resolve
+    })
+    let upsertCalls = 0
+    const store = new Map<string, AnnotationRecord>([
+      [
+        'a-close-upd',
+        {
+          id: 'a-close-upd',
+          documentId: 'doc-close-drain',
+          kind: 'highlight',
+          color: 'yellow',
+          pageIndex: 0,
+          anchorJson: {
+            v: 1,
+            page: 1,
+            rects: [[72, 700, 200, 714]],
+            quote: { exact: 'keep and edit', prefix: '', suffix: '' },
+          },
+          note: '',
+          unlocated: false,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      [
+        'a-close-del',
+        {
+          id: 'a-close-del',
+          documentId: 'doc-close-drain',
+          kind: 'highlight',
+          color: 'green',
+          pageIndex: 0,
+          anchorJson: {
+            v: 1,
+            page: 1,
+            rects: [[72, 660, 200, 674]],
+            quote: { exact: 'remove before close', prefix: '', suffix: '' },
+          },
+          note: '',
+          unlocated: false,
+          createdAt: 2,
+          updatedAt: 2,
+        },
+      ],
+    ])
+
+    const { platform } = createFakePlatform({
+      metadataResolveDocument: async () => ({ id: 'doc-close-drain', possiblyOutdated: true }),
+      metadataAnnotationsList: async (docId) =>
+        Array.from(store.values()).filter((a) => a.documentId === docId),
+      metadataAnnotationUpsert: async (input) => {
+        upsertCalls++
+        if (upsertCalls === 1) await relocGate
+        const id = input.id ?? `ann-${upsertCalls}`
+        const prev = store.get(id)
+        const rec: AnnotationRecord = {
+          id,
+          documentId: input.documentId,
+          kind: input.kind,
+          color: input.color,
+          pageIndex: input.pageIndex,
+          anchorJson: input.anchorJson,
+          note: input.note,
+          unlocated: input.unlocated ?? prev?.unlocated ?? false,
+          createdAt: prev?.createdAt ?? 10,
+          updatedAt: 100 + upsertCalls,
+        }
+        store.set(id, rec)
+        return rec
+      },
+      metadataAnnotationDelete: async (id) => {
+        store.delete(id)
+      },
+    })
+
+    const { doc } = createFakeDocument({
+      numPages: 1,
+      pageTextItems: {
+        1: [
+          { str: 'keep and edit', rect: [80, 500, 210, 514], hasEOL: true },
+          { str: 'remove before close', rect: [80, 460, 240, 474], hasEOL: true },
+        ],
+      },
+    })
+
+    registerModule({
+      id: 'pdf',
+      fileExtensions: ['pdf'],
+      definition: {
+        id: 'pdf',
+        cardKinds: [
+          {
+            kind: 'pdf',
+            category: 'reader',
+            fileExtensions: ['pdf'],
+            create: async (ctx, input) => new PdfCard(ctx, input, { loadPdf: async () => doc }),
+          },
+        ],
+      },
+    })
+
+    const mgr = new CardManager({ platform, showError: () => {}, showStatus: () => {} })
+    const card = (await mgr.open('/docs/close-drain.pdf')) as PdfCard
+    await flushMicrotasks(20)
+    // Relocation upsert #1 is now paused in flight.
+    expect(upsertCalls).toBe(1)
+
+    // User edits a-close-upd, deletes a-close-del, creates a new highlight, and immediately closes the card.
+    const updPromise = card.updateAnnotation('a-close-upd', {
+      color: 'pink',
+      note: 'Saved right before close',
+      kind: 'note',
+    })
+    const delPromise = card.deleteAnnotation('a-close-del')
+    const createPromise = card.createAnnotation(
+      {
+        v: 1,
+        page: 1,
+        rects: [[90, 420, 180, 434]],
+        quote: { exact: 'fresh highlight', prefix: '', suffix: '' },
+      },
+      'highlight',
+      'blue',
+      '',
+    )
+    const closePromise = mgr.close(card)
+
+    // Release relocation gate; close() must wait until all queued user writes finish before disposing.
+    releaseRelocUpsert()
+    const [closed, updated, deleted, created] = await Promise.all([
+      closePromise,
+      updPromise,
+      delPromise,
+      createPromise,
+    ])
+    expect(closed).toBe(true)
+    expect(updated).not.toBeNull()
+    expect(deleted).toBe(true)
+    expect(created).not.toBeNull()
+
+    expect(store.get('a-close-upd')).toMatchObject({
+      color: 'pink',
+      note: 'Saved right before close',
+      kind: 'note',
+    })
+    expect(store.has('a-close-del')).toBe(false)
+    expect(store.has(created!.id)).toBe(true)
+    expect(store.get(created!.id)).toMatchObject({ color: 'blue', kind: 'highlight' })
+
+    resetModulesForTests()
+  })
 })

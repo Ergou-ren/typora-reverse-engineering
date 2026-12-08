@@ -417,6 +417,16 @@ export class PdfCard implements CardInstance {
 
   async flush(): Promise<void> {
     await this.persistReadingStateNow()
+    await this.drainAnnotationWrites()
+  }
+
+  private async drainAnnotationWrites(): Promise<void> {
+    let tail = this.annotationWriteQueue
+    while (true) {
+      await tail
+      if (this.annotationWriteQueue === tail) break
+      tail = this.annotationWriteQueue
+    }
   }
 
   dispose(): void {
@@ -1977,12 +1987,14 @@ export class PdfCard implements CardInstance {
     if (!this.filePath) return null
     try {
       const ref = await this.ctx.platform.metadataResolveDocument(this.filePath, 'pdf')
-      if (this.disposed) return null
       const early = this.earlyMetaUpdates.get(ref.id) ?? null
       this.earlyMetaUpdates.clear()
-      this.docId = early ? early.id : ref.id
-      if (ref.possiblyOutdated || early?.possiblyOutdated) this.pendingRelocation = true
-      return this.docId
+      const resolvedId = early ? early.id : ref.id
+      if (!this.disposed) {
+        this.docId = resolvedId
+        if (ref.possiblyOutdated || early?.possiblyOutdated) this.pendingRelocation = true
+      }
+      return resolvedId
     } catch {
       return null
     }
@@ -2005,7 +2017,7 @@ export class PdfCard implements CardInstance {
   ): Promise<AnnotationRecord | null> {
     return this.enqueueAnnotationWrite(async () => {
       const documentId = await this.ensureDocumentId()
-      if (!documentId || this.disposed) return null
+      if (!documentId) return null
       try {
         const saved = await this.ctx.platform.metadataAnnotationUpsert({
           documentId,
@@ -2016,19 +2028,22 @@ export class PdfCard implements CardInstance {
           note,
           unlocated: false,
         })
-        if (this.disposed) return null
         this.annotationsList = sortAnnotations([
           ...this.annotationsList.filter((a) => a.id !== saved.id),
           saved,
         ])
         this.unlocatedIds.delete(saved.id)
-        this.renderPageHighlights(saved.anchorJson.page)
-        this.emit('annotations')
+        if (!this.disposed) {
+          this.renderPageHighlights(saved.anchorJson.page)
+          this.emit('annotations')
+        }
         return saved
       } catch (err) {
-        this.ctx.showError(
-          t('pdf.annot.saveFailed', { error: err instanceof Error ? err.message : String(err) }),
-        )
+        if (!this.disposed) {
+          this.ctx.showError(
+            t('pdf.annot.saveFailed', { error: err instanceof Error ? err.message : String(err) }),
+          )
+        }
         return null
       }
     })
@@ -2040,7 +2055,7 @@ export class PdfCard implements CardInstance {
   ): Promise<AnnotationRecord | null> {
     return this.enqueueAnnotationWrite(async () => {
       const current = this.annotationsList.find((a) => a.id === id)
-      if (!current || !this.docId || this.disposed) return null
+      if (!current || !this.docId) return null
       const nextColor = patch.color ?? current.color
       const nextNote = patch.note ?? current.note
       const nextKind = patch.kind ?? current.kind
@@ -2056,19 +2071,22 @@ export class PdfCard implements CardInstance {
           note: nextNote,
           unlocated: currentUnlocated,
         })
-        if (this.disposed) return null
         this.annotationsList = sortAnnotations(
           this.annotationsList.map((a) => (a.id === saved.id ? saved : a)),
         )
         if (saved.unlocated) this.unlocatedIds.add(saved.id)
         else this.unlocatedIds.delete(saved.id)
-        this.renderPageHighlights(saved.anchorJson.page)
-        this.emit('annotations')
+        if (!this.disposed) {
+          this.renderPageHighlights(saved.anchorJson.page)
+          this.emit('annotations')
+        }
         return saved
       } catch (err) {
-        this.ctx.showError(
-          t('pdf.annot.saveFailed', { error: err instanceof Error ? err.message : String(err) }),
-        )
+        if (!this.disposed) {
+          this.ctx.showError(
+            t('pdf.annot.saveFailed', { error: err instanceof Error ? err.message : String(err) }),
+          )
+        }
         return null
       }
     })
@@ -2077,20 +2095,25 @@ export class PdfCard implements CardInstance {
   async deleteAnnotation(id: string): Promise<boolean> {
     return this.enqueueAnnotationWrite(async () => {
       const current = this.annotationsList.find((a) => a.id === id)
-      if (!current || this.disposed) return false
+      if (!current) return false
       try {
         await this.ctx.platform.metadataAnnotationDelete(id)
-        if (this.disposed) return false
         this.annotationsList = this.annotationsList.filter((a) => a.id !== id)
         this.unlocatedIds.delete(id)
-        if (this.activeAnnotationId === id) this.closeAnnotationPopover()
-        this.renderPageHighlights(current.anchorJson.page)
-        this.emit('annotations')
+        if (!this.disposed) {
+          if (this.activeAnnotationId === id) this.closeAnnotationPopover()
+          this.renderPageHighlights(current.anchorJson.page)
+          this.emit('annotations')
+        }
         return true
       } catch (err) {
-        this.ctx.showError(
-          t('pdf.annot.deleteFailed', { error: err instanceof Error ? err.message : String(err) }),
-        )
+        if (!this.disposed) {
+          this.ctx.showError(
+            t('pdf.annot.deleteFailed', {
+              error: err instanceof Error ? err.message : String(err),
+            }),
+          )
+        }
         return false
       }
     })
