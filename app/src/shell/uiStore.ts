@@ -4,7 +4,7 @@ export type NoticeKind = 'changed' | 'deleted'
 
 export interface UiState {
   sidebarOpen: boolean
-  homeTab: 'files' | 'outline'
+  homeTab: 'files' | 'outline' | 'annotations'
   sidebarPanel: 'home' | 'search'
   /** Bumped to focus the search input (search.focus). */
   searchFocusVersion: number

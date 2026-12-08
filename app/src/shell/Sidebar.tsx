@@ -7,6 +7,7 @@ import type { WorkspaceController } from './workspaceController'
 import type { CardManager } from './cardManager'
 import { FileTreePanel } from './FileTreePanel'
 import { OutlinePanel } from './OutlinePanel'
+import { AnnotationsPanel } from './AnnotationsPanel'
 import { SearchPanel } from './search/SearchPanel'
 
 export function Sidebar(props: { controller: WorkspaceController; manager: CardManager }) {
@@ -60,12 +61,20 @@ export function Sidebar(props: { controller: WorkspaceController; manager: CardM
                 >
                   {t('sidebar.outline')}
                 </button>
+                <button
+                  className={ui.homeTab === 'annotations' ? 'active' : ''}
+                  onClick={() => setUi({ homeTab: 'annotations' })}
+                >
+                  {t('sidebar.annotations')}
+                </button>
               </div>
               <div className="wb-panelbody">
                 {ui.homeTab === 'files' ? (
                   <FileTreePanel controller={props.controller} manager={props.manager} />
-                ) : (
+                ) : ui.homeTab === 'outline' ? (
                   <OutlinePanel manager={props.manager} />
+                ) : (
+                  <AnnotationsPanel manager={props.manager} />
                 )}
               </div>
               <div className="wb-panelbottom">

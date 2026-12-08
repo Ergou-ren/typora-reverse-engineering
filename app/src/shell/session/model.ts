@@ -26,7 +26,7 @@ export interface Session {
   sidebar: {
     open: boolean
     panel: 'home' | 'search'
-    homeTab: 'files' | 'outline'
+    homeTab: 'files' | 'outline' | 'annotations'
   }
   stage: StageNode | null
   shelf: string[]
@@ -75,7 +75,12 @@ export function parseSession(text: string): Session | null {
     sidebar: {
       open: sidebar.open !== false,
       panel: sidebar.panel === 'search' ? 'search' : 'home',
-      homeTab: sidebar.homeTab === 'outline' ? 'outline' : 'files',
+      homeTab:
+        sidebar.homeTab === 'outline'
+          ? 'outline'
+          : sidebar.homeTab === 'annotations'
+            ? 'annotations'
+            : 'files',
     },
     stage: validateNode(s.stage) ?? null,
     shelf: Array.isArray(s.shelf)
