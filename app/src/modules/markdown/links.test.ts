@@ -1,0 +1,350 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi } from 'vitest'
+import { EditorState } from '@codemirror/state'
+import { EditorView } from '@codemirror/view'
+import { markdown } from '@codemirror/lang-markdown'
+import { sharedMarkdownExtensions } from './parserConfig'
+import { linkDestAtPos, markdownLinkExtension, parseMarkdownLinkTarget } from './links'
+import { createMarkdownEditor, toggleMode } from './editor'
+import { MarkdownCard } from './card'
+import { browserPlatform } from '../../platform/browser'
+import type { CardContext } from '../../shell/types'
+
+function stateFor(doc: string): EditorState {
+  return EditorState.create({
+    doc,
+    extensions: [markdown({ extensions: sharedMarkdownExtensions })],
+  })
+}
+
+describe('parseMarkdownLinkTarget', () => {
+  it('resolves .pdf links with and without #page=N relative to the current Markdown file', () => {
+    expect(parseMarkdownLinkTarget('../papers/论文名.pdf#page=12', '/ws/notes/reading.md')).toEqual(
+      {
+        kind: 'pdf',
+        path: '/ws/papers/论文名.pdf',
+        page: 12,
+      },
+    )
+    expect(parseMarkdownLinkTarget('<sub dir/my paper (1).pdf#page=3>', '/ws/index.md')).toEqual({
+      kind: 'pdf',
+      path: '/ws/sub dir/my paper (1).pdf',
+      page: 3,
+    })
+    expect(parseMarkdownLinkTarget('paper.pdf', '/ws/notes/a.md')).toEqual({
+      kind: 'pdf',
+      path: '/ws/notes/paper.pdf',
+    })
+    // Invalid page fragment (0 or non-numeric) omits page rather than failing.
+    expect(parseMarkdownLinkTarget('paper.pdf#page=0', '/ws/notes/a.md')).toEqual({
+      kind: 'pdf',
+      path: '/ws/notes/paper.pdf',
+    })
+    // Moving the whole folder keeps relative links resolving cleanly.
+    expect(
+      parseMarkdownLinkTarget('../papers/论文名.pdf#page=12', '/moved/project/notes/reading.md'),
+    ).toEqual({
+      kind: 'pdf',
+      path: '/moved/project/papers/论文名.pdf',
+      page: 12,
+    })
+  })
+
+  it('resolves .md and .markdown links relative to the current document', () => {
+    expect(parseMarkdownLinkTarget('./sibling.md', '/ws/notes/a.md')).toEqual({
+      kind: 'markdown',
+      path: '/ws/notes/sibling.md',
+    })
+    expect(parseMarkdownLinkTarget('../README.markdown', '/ws/notes/a.md')).toEqual({
+      kind: 'markdown',
+      path: '/ws/README.markdown',
+    })
+    expect(parseMarkdownLinkTarget('/abs/note.md', null)).toEqual({
+      kind: 'markdown',
+      path: '/abs/note.md',
+    })
+    expect(parseMarkdownLinkTarget('relative.md', null)).toEqual({
+      kind: 'unresolved',
+      reason: 'untitled',
+    })
+  })
+
+  it('allows http/https external links and blocks javascript:, file:, data:, mailto:, ftp:', () => {
+    expect(parseMarkdownLinkTarget('https://example.com/a?b=1#h', '/ws/a.md')).toEqual({
+      kind: 'external',
+      url: 'https://example.com/a?b=1#h',
+    })
+    expect(parseMarkdownLinkTarget('http://example.com', null)).toEqual({
+      kind: 'external',
+      url: 'http://example.com/',
+    })
+
+    for (const [raw, scheme] of [
+      ['javascript:alert(1)', 'javascript'],
+      ['JAVASCRIPT:void(0)', 'javascript'],
+      ['file:///etc/passwd', 'file'],
+      ['data:text/html,<script>1</script>', 'data'],
+      ['mailto:user@example.com', 'mailto'],
+      ['ftp://example.com/a.pdf', 'ftp'],
+      ['wbfile://localhost/%2Ftmp%2Fa.pdf', 'wbfile'],
+    ] as const) {
+      expect(parseMarkdownLinkTarget(raw, '/ws/a.md')).toEqual({
+        kind: 'blocked',
+        reason: 'disallowed-scheme',
+        scheme,
+      })
+    }
+  })
+})
+
+describe('linkDestAtPos', () => {
+  it('extracts destinations from inline links, angle-bracket links, and autolinks, excluding images and code', () => {
+    const doc = [
+      'See [Paper, p. 12](../refs/paper.pdf#page=12) end.',
+      'And [Space](<my paper (1).pdf#page=2>) ok.',
+      'Auto <https://example.com/x> and https://example.org/y here.',
+      'Image ![alt](pic.png) and `[code](a.md)`.',
+    ].join('\n')
+    const state = stateFor(doc)
+
+    // Inside inline link label and inside URL both resolve to the destination.
+    expect(linkDestAtPos(state, doc.indexOf('Paper'))).toBe('../refs/paper.pdf#page=12')
+    expect(linkDestAtPos(state, doc.indexOf('../refs/paper.pdf'))).toBe('../refs/paper.pdf#page=12')
+    // Plain text outside the link returns null.
+    expect(linkDestAtPos(state, doc.indexOf('See'))).toBeNull()
+    expect(linkDestAtPos(state, doc.indexOf('end.'))).toBeNull()
+
+    // Angle-bracketed link destination.
+    expect(linkDestAtPos(state, doc.indexOf('Space'))).toBe('<my paper (1).pdf#page=2>')
+
+    // Autolink & bare GFM URL.
+    expect(linkDestAtPos(state, doc.indexOf('https://example.com/x'))).toBe('https://example.com/x')
+    expect(linkDestAtPos(state, doc.indexOf('https://example.org/y'))).toBe('https://example.org/y')
+
+    // Images and inline code are never treated as links.
+    expect(linkDestAtPos(state, doc.indexOf('pic.png'))).toBeNull()
+    expect(linkDestAtPos(state, doc.indexOf('a.md'))).toBeNull()
+  })
+})
+
+describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
+  it('opens links on Cmd/Ctrl+mousedown without plain clicks opening, and toggles pointer hover class', () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const opened: string[] = []
+    const doc = 'Read [paper.pdf, p. 5](../refs/paper.pdf#page=5) now.'
+    const linkPos = doc.indexOf('paper.pdf')
+    const plainPos = doc.indexOf('Read')
+
+    const view = createMarkdownEditor({
+      parent: host,
+      doc,
+      initialMode: 'hybrid',
+      initialTable: [],
+      onDocChanged: () => {},
+      onOpenLink: (dest) => opened.push(dest),
+    })
+
+    // Mock posAtCoords / posAndSideAtCoords in JSDOM: x < 100 -> plain text, x >= 100 -> inside link.
+    vi.spyOn(view, 'posAtCoords').mockImplementation((coords) =>
+      coords.x >= 100 ? linkPos : plainPos,
+    )
+    vi.spyOn(
+      view as unknown as {
+        posAndSideAtCoords: (coords: { x: number; y: number }) => { pos: number; assoc: -1 | 1 }
+      },
+      'posAndSideAtCoords',
+    ).mockImplementation((coords) => ({ pos: coords.x >= 100 ? linkPos : plainPos, assoc: 1 }))
+
+    try {
+      // Plain click on link places the cursor without opening the link.
+      const plainEv = new MouseEvent('mousedown', {
+        button: 0,
+        clientX: 150,
+        clientY: 10,
+        bubbles: true,
+        cancelable: true,
+      })
+      view.contentDOM.dispatchEvent(plainEv)
+      expect(opened).toEqual([])
+      // Plain click fell through to CM6's own cursor selection handler.
+      expect(view.state.selection.main.head).not.toBe(plainPos)
+
+      // Cmd+click in hybrid mode opens link and prevents default (no extra multi-cursor).
+      view.dispatch({ selection: { anchor: plainPos } })
+      const cmdEv = new MouseEvent('mousedown', {
+        button: 0,
+        metaKey: true,
+        clientX: 150,
+        clientY: 10,
+        bubbles: true,
+        cancelable: true,
+      })
+      view.contentDOM.dispatchEvent(cmdEv)
+      expect(opened).toEqual(['../refs/paper.pdf#page=5'])
+      expect(cmdEv.defaultPrevented).toBe(true)
+      expect(view.state.selection.ranges).toHaveLength(1)
+      expect(view.state.selection.main.head).toBe(plainPos)
+
+      // Switch to source mode: Ctrl+click also opens link.
+      toggleMode(view, 'hybrid')
+      const ctrlEv = new MouseEvent('mousedown', {
+        button: 0,
+        ctrlKey: true,
+        clientX: 150,
+        clientY: 10,
+        bubbles: true,
+        cancelable: true,
+      })
+      view.contentDOM.dispatchEvent(ctrlEv)
+      expect(opened).toEqual(['../refs/paper.pdf#page=5', '../refs/paper.pdf#page=5'])
+      expect(ctrlEv.defaultPrevented).toBe(true)
+
+      // Hovering a link with Meta held toggles pointer class; moving off or releasing Meta clears it.
+      view.dom.dispatchEvent(
+        new MouseEvent('mousemove', { clientX: 150, clientY: 10, metaKey: true, bubbles: true }),
+      )
+      expect(view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(true)
+
+      view.dom.dispatchEvent(new KeyboardEvent('keyup', { key: 'Meta', metaKey: false }))
+      expect(view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(false)
+
+      view.dom.dispatchEvent(
+        new MouseEvent('mousemove', { clientX: 20, clientY: 10, metaKey: true, bubbles: true }),
+      )
+      expect(view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(false)
+    } finally {
+      view.destroy()
+      host.remove()
+    }
+  })
+
+  it('works standalone when composed directly via markdownLinkExtension', () => {
+    const opened: string[] = []
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const doc = '[site](https://example.com)'
+    const view = new EditorView({
+      state: EditorState.create({
+        doc,
+        extensions: [
+          markdown({ extensions: sharedMarkdownExtensions }),
+          markdownLinkExtension({ onOpenLink: (d) => opened.push(d) }),
+        ],
+      }),
+      parent: host,
+    })
+    vi.spyOn(view, 'posAtCoords').mockReturnValue(2)
+    try {
+      view.contentDOM.dispatchEvent(
+        new MouseEvent('mousedown', {
+          button: 0,
+          metaKey: true,
+          clientX: 10,
+          clientY: 10,
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+      expect(opened).toEqual(['https://example.com'])
+    } finally {
+      view.destroy()
+      host.remove()
+    }
+  })
+
+  it('MarkdownCard routes Cmd+click for external, local .pdf#page=N, .md, untitled, and blocks disallowed schemes', async () => {
+    const externalOpened: string[] = []
+    const localOpened: Array<{ path: string; page?: number }> = []
+    const statuses: string[] = []
+
+    const ctx: CardContext = {
+      platform: {
+        ...browserPlatform,
+        openExternalUrl: async (url) => {
+          externalOpened.push(url)
+        },
+      },
+      showError: () => {},
+      showStatus: (msg) => statuses.push(msg),
+      openLink: async (target) => {
+        localOpened.push(target)
+      },
+    }
+
+    const doc = [
+      '[pdf](../refs/paper.pdf#page=12)',
+      '[md](./sibling.md)',
+      '[web](https://example.com/guide)',
+      '[js](javascript:alert(1))',
+      '[file](file:///etc/passwd)',
+    ].join('\n')
+
+    const card = new MarkdownCard(ctx, { path: '/ws/notes/doc.md', text: doc })
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    card.mount(host)
+
+    const clickAt = (needle: string) => {
+      const pos = doc.indexOf(needle)
+      const spy = vi.spyOn(card.view, 'posAtCoords').mockReturnValue(pos)
+      try {
+        card.view.contentDOM.dispatchEvent(
+          new MouseEvent('mousedown', {
+            button: 0,
+            metaKey: true,
+            clientX: 10,
+            clientY: 10,
+            bubbles: true,
+            cancelable: true,
+          }),
+        )
+      } finally {
+        spy.mockRestore()
+      }
+    }
+
+    try {
+      clickAt('pdf')
+      clickAt('md')
+      clickAt('web')
+      clickAt('js')
+      clickAt('file')
+      await Promise.resolve()
+
+      expect(localOpened).toEqual([
+        { path: '/ws/refs/paper.pdf', page: 12 },
+        { path: '/ws/notes/sibling.md' },
+      ])
+      expect(externalOpened).toEqual(['https://example.com/guide'])
+    } finally {
+      card.dispose()
+      host.remove()
+    }
+
+    // Untitled document cannot resolve a relative link and notifies the user instead.
+    const untitled = new MarkdownCard(ctx, { path: null, text: '[rel](paper.pdf#page=2)' })
+    const host2 = document.createElement('div')
+    document.body.appendChild(host2)
+    untitled.mount(host2)
+    vi.spyOn(untitled.view, 'posAtCoords').mockReturnValue(2)
+    try {
+      untitled.view.contentDOM.dispatchEvent(
+        new MouseEvent('mousedown', {
+          button: 0,
+          metaKey: true,
+          clientX: 10,
+          clientY: 10,
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+      await Promise.resolve()
+      expect(localOpened).toHaveLength(2)
+      expect(statuses).toHaveLength(1)
+    } finally {
+      untitled.dispose()
+      host2.remove()
+    }
+  })
+})

@@ -1,0 +1,253 @@
+// Markdown Cmd/Ctrl+click link resolution and CM6 interaction extension
+// (ADR 0009 §2.5). Works in both hybrid and source mode without whole-doc
+// walks (uses O(log N) syntaxTree.resolveInner on pointer coordinates only).
+import type { EditorState, Extension } from '@codemirror/state'
+import { EditorView, ViewPlugin } from '@codemirror/view'
+import { syntaxTree } from '@codemirror/language'
+
+export type ParsedLinkTarget =
+  | { kind: 'external'; url: string }
+  | { kind: 'pdf'; path: string; page?: number }
+  | { kind: 'markdown'; path: string }
+  | { kind: 'blocked'; reason: 'disallowed-scheme'; scheme: string }
+  | { kind: 'unresolved'; reason: string }
+
+const MD_EXTS = new Set(['md', 'markdown'])
+
+function normalizePosix(path: string): string {
+  const parts = path.split('/')
+  const out: string[] = []
+  for (const p of parts) {
+    if (p === '.' || p === '') {
+      if (p === '' && out.length === 0) out.push('')
+      continue
+    }
+    if (p === '..') {
+      if (out.length > 1 || (out.length === 1 && out[0] !== '')) out.pop()
+      else if (out.length === 0) out.push('..')
+      continue
+    }
+    out.push(p)
+  }
+  const joined = out.join('/')
+  return joined === '' ? '/' : joined
+}
+
+function parsePdfPageFragment(fragment: string): number | undefined {
+  if (!fragment) return undefined
+  const m = /(?:^|&)page=(\d+)(?:&|$)/i.exec(fragment)
+  if (!m) return undefined
+  const page = Number.parseInt(m[1], 10)
+  return Number.isSafeInteger(page) && page >= 1 ? page : undefined
+}
+
+/**
+ * Parses and resolves a Markdown link destination against the current document
+ * path (`docPath`, or `null` when untitled):
+ * - `http:` / `https:` -> `external`
+ * - any other URL scheme (`javascript:`, `file:`, `data:`, `mailto:`, …) -> `blocked`
+ * - local `.pdf` (optional `#page=N`) -> `pdf`
+ * - local `.md` / `.markdown` -> `markdown`
+ */
+export function parseMarkdownLinkTarget(rawDest: string, docPath: string | null): ParsedLinkTarget {
+  let d = rawDest.trim()
+  if (!d) return { kind: 'unresolved', reason: 'empty destination' }
+  if (d.startsWith('<') && d.endsWith('>') && d.length >= 2) {
+    d = d.slice(1, -1).trim()
+    if (!d) return { kind: 'unresolved', reason: 'empty destination' }
+  }
+  if (/[\x00-\x1f\x7f]/.test(d)) {
+    return { kind: 'blocked', reason: 'disallowed-scheme', scheme: 'control' }
+  }
+
+  // Scheme detection (2+ chars before `:` so Windows drive letters like `C:/` are not schemes).
+  const schemeMatch = /^([a-zA-Z][a-zA-Z0-9+.-]+):/.exec(d)
+  if (schemeMatch) {
+    const scheme = schemeMatch[1].toLowerCase()
+    if (scheme === 'http' || scheme === 'https') {
+      try {
+        const parsed = new URL(d)
+        if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.host) {
+          return { kind: 'external', url: parsed.toString() }
+        }
+      } catch {
+        return { kind: 'unresolved', reason: 'invalid url' }
+      }
+      return { kind: 'unresolved', reason: 'invalid url' }
+    }
+    return { kind: 'blocked', reason: 'disallowed-scheme', scheme }
+  }
+
+  const hashIdx = d.indexOf('#')
+  const rawPath = hashIdx >= 0 ? d.slice(0, hashIdx) : d
+  const fragment = hashIdx >= 0 ? d.slice(hashIdx + 1) : ''
+  if (!rawPath) return { kind: 'unresolved', reason: 'empty path' }
+
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(rawPath)
+  } catch {
+    return { kind: 'unresolved', reason: 'bad percent encoding' }
+  }
+
+  let resolved: string
+  if (decoded.startsWith('/')) {
+    resolved = normalizePosix(decoded)
+  } else {
+    if (!docPath) return { kind: 'unresolved', reason: 'untitled' }
+    const slash = docPath.lastIndexOf('/')
+    const dir = slash >= 0 ? docPath.slice(0, slash) : '/'
+    resolved = normalizePosix(`${dir}/${decoded}`)
+  }
+
+  const dot = resolved.lastIndexOf('.')
+  const slash = resolved.lastIndexOf('/')
+  const ext = dot > slash && dot >= 0 ? resolved.slice(dot + 1).toLowerCase() : ''
+
+  if (ext === 'pdf') {
+    const page = parsePdfPageFragment(fragment)
+    return page !== undefined
+      ? { kind: 'pdf', path: resolved, page }
+      : { kind: 'pdf', path: resolved }
+  }
+  if (MD_EXTS.has(ext)) {
+    return { kind: 'markdown', path: resolved }
+  }
+  return { kind: 'unresolved', reason: 'unsupported extension' }
+}
+
+/**
+ * Extracts the raw Markdown link destination at document offset `pos`, or
+ * `null` when `pos` is not inside an inline link, autolink, or GFM bare URL.
+ * Excludes images and code blocks/spans.
+ */
+export function linkDestAtPos(state: EditorState, pos: number): string | null {
+  if (pos < 0 || pos >= state.doc.length) return null
+  const tree = syntaxTree(state)
+  let cur: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(pos, 1)
+  let urlCandidate: ReturnType<typeof tree.resolveInner> | null = null
+  let linkNode: ReturnType<typeof tree.resolveInner> | null = null
+  let autolinkNode: ReturnType<typeof tree.resolveInner> | null = null
+
+  while (cur) {
+    const name = cur.name
+    if (
+      name === 'Image' ||
+      name === 'FencedCode' ||
+      name === 'CodeBlock' ||
+      name === 'InlineCode'
+    ) {
+      return null
+    }
+    if (name === 'Link' && !linkNode) linkNode = cur
+    else if (name === 'Autolink' && !autolinkNode) autolinkNode = cur
+    else if (name === 'URL' && !urlCandidate) urlCandidate = cur
+    cur = cur.parent
+  }
+
+  if (linkNode) {
+    if (pos >= linkNode.to) return null
+    const url = linkNode.getChild('URL')
+    return url ? state.doc.sliceString(url.from, url.to) : null
+  }
+  if (autolinkNode) {
+    if (pos >= autolinkNode.to) return null
+    const url = autolinkNode.getChild('URL')
+    if (url) return state.doc.sliceString(url.from, url.to)
+    return state.doc.sliceString(autolinkNode.from, autolinkNode.to)
+  }
+  if (urlCandidate) {
+    if (pos >= urlCandidate.to) return null
+    return state.doc.sliceString(urlCandidate.from, urlCandidate.to)
+  }
+  return null
+}
+
+function isLinkModifier(e: { metaKey: boolean; ctrlKey: boolean; altKey: boolean }): boolean {
+  return (e.metaKey || e.ctrlKey) && !e.altKey
+}
+
+export interface MarkdownLinkOptions {
+  onOpenLink: (rawDest: string) => void
+}
+
+/**
+ * CM6 extension enabling Cmd/Ctrl+click to open links in both hybrid and
+ * source mode, and showing a pointer cursor while hovering a link with
+ * Cmd/Ctrl held. Plain clicks remain ordinary cursor placement.
+ */
+export function markdownLinkExtension(opts: MarkdownLinkOptions): Extension {
+  const hoverPlugin = ViewPlugin.fromClass(
+    class {
+      private lastCoords: { x: number; y: number } | null = null
+      private hovering = false
+      private readonly onMouseMove: (e: MouseEvent) => void
+      private readonly onMouseLeave: () => void
+      private readonly onModKey: (e: KeyboardEvent) => void
+      private readonly onBlur: () => void
+
+      constructor(private readonly view: EditorView) {
+        this.onMouseMove = (e) => {
+          this.lastCoords = { x: e.clientX, y: e.clientY }
+          this.updateHover(isLinkModifier(e))
+        }
+        this.onMouseLeave = () => {
+          this.lastCoords = null
+          this.setHovering(false)
+        }
+        this.onModKey = (e) => {
+          if (e.key === 'Meta' || e.key === 'Control' || e.key === 'Alt') {
+            this.updateHover(isLinkModifier(e))
+          }
+        }
+        this.onBlur = () => {
+          this.setHovering(false)
+        }
+        view.dom.addEventListener('mousemove', this.onMouseMove)
+        view.dom.addEventListener('mouseleave', this.onMouseLeave)
+        view.dom.addEventListener('keydown', this.onModKey)
+        view.dom.addEventListener('keyup', this.onModKey)
+        view.dom.addEventListener('blur', this.onBlur)
+      }
+
+      private setHovering(next: boolean): void {
+        if (this.hovering === next) return
+        this.hovering = next
+        this.view.contentDOM.classList.toggle('wb-link-hover-mod', next)
+      }
+
+      private updateHover(modHeld: boolean): void {
+        if (!modHeld || !this.lastCoords) {
+          this.setHovering(false)
+          return
+        }
+        const pos = this.view.posAtCoords(this.lastCoords)
+        this.setHovering(pos !== null && linkDestAtPos(this.view.state, pos) !== null)
+      }
+
+      destroy(): void {
+        this.setHovering(false)
+        this.view.dom.removeEventListener('mousemove', this.onMouseMove)
+        this.view.dom.removeEventListener('mouseleave', this.onMouseLeave)
+        this.view.dom.removeEventListener('keydown', this.onModKey)
+        this.view.dom.removeEventListener('keyup', this.onModKey)
+        this.view.dom.removeEventListener('blur', this.onBlur)
+      }
+    },
+  )
+
+  const clickHandler = EditorView.domEventHandlers({
+    mousedown(event, view) {
+      if (event.button !== 0 || !isLinkModifier(event)) return false
+      const pos = view.posAtCoords({ x: event.clientX, y: event.clientY })
+      if (pos === null) return false
+      const dest = linkDestAtPos(view.state, pos)
+      if (!dest) return false
+      event.preventDefault()
+      opts.onOpenLink(dest)
+      return true
+    },
+  })
+
+  return [hoverPlugin, clickHandler]
+}

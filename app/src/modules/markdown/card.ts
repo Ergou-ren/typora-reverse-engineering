@@ -29,6 +29,7 @@ import type {
   CardLocation,
 } from '../../shell/types'
 import { extractHeadings } from './outline'
+import { parseMarkdownLinkTarget } from './links'
 import { registerCardView } from '../../shell/cardViews'
 
 function baseName(path: string): string {
@@ -110,6 +111,9 @@ export class MarkdownCard implements CardInstance {
         showError: (msg) => ctx.showError(msg),
         showStatus: (msg) => ctx.showStatus(msg),
       },
+      onOpenLink: (rawDest) => {
+        void this.handleOpenLink(rawDest)
+      },
     })
     liveViews.add(this.view)
     registerCardView(this.view, this)
@@ -154,6 +158,33 @@ export class MarkdownCard implements CardInstance {
       scrollIntoView: visible,
       userEvent: 'input',
     })
+  }
+
+  private async handleOpenLink(rawDest: string): Promise<void> {
+    if (this.disposed) return
+    const target = parseMarkdownLinkTarget(rawDest, this.filePath)
+    if (target.kind === 'external') {
+      try {
+        await this.ctx.platform.openExternalUrl(target.url)
+      } catch (e) {
+        this.ctx.showError(
+          t('error.linkOpenFailed', { error: e instanceof Error ? e.message : String(e) }),
+        )
+      }
+      return
+    }
+    if (target.kind === 'pdf' || target.kind === 'markdown') {
+      if (this.ctx.openLink) {
+        await this.ctx.openLink({
+          path: target.path,
+          ...(target.kind === 'pdf' && target.page !== undefined ? { page: target.page } : {}),
+        })
+      }
+      return
+    }
+    if (target.kind === 'unresolved' && target.reason === 'untitled') {
+      this.ctx.showStatus(t('error.linkUntitled'))
+    }
   }
 
   path(): string | null {

@@ -102,6 +102,11 @@ body {
   text-underline-offset: 2px;
 }
 
+.cm-content.wb-link-hover-mod,
+.cm-content.wb-link-hover-mod * {
+  cursor: pointer !important;
+}
+
 .wb-h1,
 .wb-h2,
 .wb-h3,
