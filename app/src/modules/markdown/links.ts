@@ -6,6 +6,7 @@ import { EditorView, ViewPlugin } from '@codemirror/view'
 import { syntaxTree } from '@codemirror/language'
 import { decodeHTML } from 'entities'
 import { registerKeyInterceptor } from '../../commands/dispatcher'
+import type { PlatformOS } from '../../platform/types'
 
 export type ParsedLinkTarget =
   | { kind: 'external'; url: string }
@@ -24,13 +25,43 @@ function isUncPath(path: string): boolean {
   return /^(\/\/|\\\\)[^/\\]+[/\\][^/\\]+/.test(path)
 }
 
-function normalizeLocalPath(path: string): string {
+function normalizeLocalPath(path: string, os: PlatformOS): string {
+  if (os !== 'windows') {
+    const isAbs = path.startsWith('/')
+    const parts: string[] = []
+    for (const p of path.split('/')) {
+      if (p === '.' || p === '') continue
+      if (p === '..') {
+        if (parts.length > 0 && parts[parts.length - 1] !== '..') parts.pop()
+        else if (!isAbs) parts.push('..')
+        continue
+      }
+      parts.push(p)
+    }
+    return (isAbs ? '/' : '') + parts.join('/')
+  }
   const slashNorm = path.replace(/\\/g, '/')
   const driveMatch = /^([a-zA-Z]:)(\/|$)/.exec(slashNorm)
-  const isUnc = !driveMatch && slashNorm.startsWith('//')
-  const prefix = driveMatch ? driveMatch[1] : isUnc ? '//' : ''
-  const rest = driveMatch ? slashNorm.slice(2) : isUnc ? slashNorm.slice(2) : slashNorm
-  const isAbs = isUnc || rest.startsWith('/')
+  const uncMatch = !driveMatch ? /^(\/\/[^/]+\/[^/]+)(\/|$)/.exec(slashNorm) : null
+  const partialUncMatch = !driveMatch && !uncMatch ? /^(\/\/[^/]+)(\/|$)/.exec(slashNorm) : null
+  let prefix = ''
+  let rest = slashNorm
+  let isAbs = false
+  if (driveMatch) {
+    prefix = driveMatch[1]
+    rest = slashNorm.slice(2)
+    isAbs = rest.startsWith('/')
+  } else if (uncMatch) {
+    prefix = uncMatch[1]
+    rest = slashNorm.slice(prefix.length)
+    isAbs = true
+  } else if (partialUncMatch) {
+    prefix = partialUncMatch[1]
+    rest = slashNorm.slice(prefix.length)
+    isAbs = true
+  } else {
+    isAbs = slashNorm.startsWith('/')
+  }
   const parts: string[] = []
   for (const p of rest.split('/')) {
     if (p === '.' || p === '') continue
@@ -41,7 +72,9 @@ function normalizeLocalPath(path: string): string {
     }
     parts.push(p)
   }
-  if (isUnc) return '//' + parts.join('/')
+  if (uncMatch || partialUncMatch) {
+    return parts.length > 0 ? `${prefix}/${parts.join('/')}` : `${prefix}/`
+  }
   const body = parts.join('/')
   if (prefix) return prefix + (isAbs ? '/' : '') + body
   return (isAbs ? '/' : '') + body
@@ -87,7 +120,11 @@ export function decodeCommonMarkLinkDest(raw: string): string {
  * - local `.pdf` (optional `#page=N`) -> `pdf`
  * - local `.md` / `.markdown` -> `markdown`
  */
-export function parseMarkdownLinkTarget(rawDest: string, docPath: string | null): ParsedLinkTarget {
+export function parseMarkdownLinkTarget(
+  rawDest: string,
+  docPath: string | null,
+  os: PlatformOS = 'mac',
+): ParsedLinkTarget {
   let d = rawDest.trim()
   if (!d) return { kind: 'unresolved', reason: 'empty destination' }
   if (d.startsWith('<') && d.endsWith('>') && d.length >= 2) {
@@ -131,14 +168,18 @@ export function parseMarkdownLinkTarget(rawDest: string, docPath: string | null)
   }
 
   let resolved: string
-  if (isWindowsDriveAbs(decoded) || isUncPath(decoded) || decoded.startsWith('/')) {
-    resolved = normalizeLocalPath(decoded)
+  const isAbsLocal =
+    os === 'windows'
+      ? isWindowsDriveAbs(decoded) || isUncPath(decoded) || decoded.startsWith('/')
+      : decoded.startsWith('/')
+  if (isAbsLocal) {
+    resolved = normalizeLocalPath(decoded, os)
   } else {
     if (!docPath) return { kind: 'unresolved', reason: 'untitled' }
-    const normDoc = normalizeLocalPath(docPath)
+    const normDoc = normalizeLocalPath(docPath, os)
     const slash = normDoc.lastIndexOf('/')
     const dir = slash >= 0 ? normDoc.slice(0, slash) : ''
-    resolved = normalizeLocalPath(`${dir}/${decoded}`)
+    resolved = normalizeLocalPath(`${dir}/${decoded}`, os)
   }
 
   const dot = resolved.lastIndexOf('.')

@@ -37,6 +37,33 @@ describe('PDF excerpt relative path calculation', () => {
     expect(before).toEqual({ path: '../refs/a.pdf', isRelative: true })
     expect(after).toEqual(before)
   })
+
+  it('preserves literal backslashes on POSIX and handles Windows drive and UNC roots', () => {
+    expect(computeRelativePath('/tmp/doc.md', '/tmp/a\\b.pdf', 'mac')).toEqual({
+      path: 'a\\b.pdf',
+      isRelative: true,
+    })
+    expect(
+      computeRelativePath(
+        'C:\\Users\\Alice\\notes\\doc.md',
+        'C:\\Users\\Alice\\papers\\a.pdf',
+        'windows',
+      ),
+    ).toEqual({
+      path: '../papers/a.pdf',
+      isRelative: true,
+    })
+    expect(
+      computeRelativePath(
+        '\\\\server\\share\\notes\\doc.md',
+        '\\\\server\\share\\..\\x.pdf',
+        'windows',
+      ),
+    ).toEqual({
+      path: '../x.pdf',
+      isRelative: true,
+    })
+  })
 })
 
 describe('PDF excerpt NFKC normalization and Markdown escaping', () => {

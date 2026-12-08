@@ -1898,6 +1898,7 @@ export class PdfCard implements CardInstance {
       page: anchor.page,
       targetMarkdownPath: targetPath,
       linkLabel: (file, page) => t('pdf.excerpt.linkLabel', { file, page }),
+      os: this.ctx.platform.os,
     })
     const inserted = this.ctx.insertIntoLastMarkdownCard?.(markdown) ?? false
     if (!inserted) {

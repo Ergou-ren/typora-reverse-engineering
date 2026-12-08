@@ -1,5 +1,6 @@
 // Pure PDF excerpt formatting, NFKC normalization, Markdown escaping, and
 // relative path computation (ADR 0009 §2.5). No DOM, no pdf.js dependency.
+import type { PlatformOS } from '../../platform/types'
 
 /**
  * Normalizes Kangxi radicals (U+2F00–U+2FDF), CJK radicals supplement
@@ -32,12 +33,27 @@ export function escapeMarkdownExcerpt(text: string): string {
   return escaped
 }
 
-function normalizePosixSlashes(raw: string): string {
+function normalizeLocalSlashes(raw: string, os: PlatformOS): string {
+  if (os !== 'windows') {
+    const isAbs = raw.startsWith('/')
+    const parts: string[] = []
+    for (const seg of raw.split('/')) {
+      if (seg === '' || seg === '.') continue
+      if (seg === '..') {
+        if (parts.length > 0 && parts[parts.length - 1] !== '..') parts.pop()
+        else if (!isAbs) parts.push('..')
+        continue
+      }
+      parts.push(seg)
+    }
+    return (isAbs ? '/' : '') + parts.join('/')
+  }
   const p = raw.replace(/\\/g, '/')
-  const driveMatch = /^[a-zA-Z]:/.exec(p)
-  const prefix = driveMatch ? driveMatch[0] : ''
-  const rest = driveMatch ? p.slice(2) : p
-  const isAbs = rest.startsWith('/')
+  const driveMatch = /^([a-zA-Z]:)(\/|$)/.exec(p)
+  const uncMatch = !driveMatch ? /^(\/\/[^/]+\/[^/]+)(\/|$)/.exec(p) : null
+  const prefix = driveMatch ? driveMatch[1] : uncMatch ? uncMatch[1] : ''
+  const rest = driveMatch ? p.slice(2) : uncMatch ? p.slice(prefix.length) : p
+  const isAbs = Boolean(uncMatch) || rest.startsWith('/')
   const parts: string[] = []
   for (const seg of rest.split('/')) {
     if (seg === '' || seg === '.') continue
@@ -48,14 +64,22 @@ function normalizePosixSlashes(raw: string): string {
     }
     parts.push(seg)
   }
+  if (uncMatch) return parts.length > 0 ? `${prefix}/${parts.join('/')}` : `${prefix}/`
   return prefix + (isAbs ? '/' : '') + parts.join('/')
 }
 
-function splitRoot(normPath: string): { root: string; parts: string[] } {
-  const driveAbs = /^[a-zA-Z]:\//.exec(normPath)
-  if (driveAbs) {
-    const rest = normPath.slice(3)
-    return { root: driveAbs[0].toLowerCase(), parts: rest ? rest.split('/') : [] }
+function splitRoot(normPath: string, os: PlatformOS): { root: string; parts: string[] } {
+  if (os === 'windows') {
+    const driveAbs = /^([a-zA-Z]:)\//.exec(normPath)
+    if (driveAbs) {
+      const rest = normPath.slice(3)
+      return { root: driveAbs[1].toLowerCase() + '/', parts: rest ? rest.split('/') : [] }
+    }
+    const uncAbs = /^(\/\/[^/]+\/[^/]+)(\/|$)/.exec(normPath)
+    if (uncAbs) {
+      const rest = normPath.slice(uncAbs[1].length).replace(/^\/+/, '')
+      return { root: uncAbs[1].toLowerCase() + '/', parts: rest ? rest.split('/') : [] }
+    }
   }
   if (normPath.startsWith('/')) {
     const rest = normPath.slice(1)
@@ -73,14 +97,15 @@ function splitRoot(normPath: string): { root: string; parts: string[] } {
 export function computeRelativePath(
   fromDocPath: string | null,
   targetPath: string,
+  os: PlatformOS = 'mac',
 ): { path: string; isRelative: boolean } {
-  const normTarget = normalizePosixSlashes(targetPath)
+  const normTarget = normalizeLocalSlashes(targetPath, os)
   if (!fromDocPath) {
     return { path: normTarget, isRelative: false }
   }
-  const normFrom = normalizePosixSlashes(fromDocPath)
-  const fromSplit = splitRoot(normFrom)
-  const targetSplit = splitRoot(normTarget)
+  const normFrom = normalizeLocalSlashes(fromDocPath, os)
+  const fromSplit = splitRoot(normFrom, os)
+  const targetSplit = splitRoot(normTarget, os)
   if (fromSplit.root !== targetSplit.root || fromSplit.parts.length === 0) {
     return { path: normTarget, isRelative: false }
   }
@@ -110,6 +135,7 @@ function encodeLinkPath(path: string): string {
     const code = path.charCodeAt(i)
     if (ch === '%') out += '%25'
     else if (ch === '#') out += '%23'
+    else if (ch === '\\') out += '%5C'
     else if (ch === '<') out += '%3C'
     else if (ch === '>') out += '%3E'
     else if (code <= 0x1f || code === 0x7f) {
@@ -137,8 +163,8 @@ export function formatMarkdownLinkDest(path: string, fragment?: string): string 
   return full
 }
 
-function fileBaseName(path: string): string {
-  const norm = path.replace(/\\/g, '/')
+function fileBaseName(path: string, os: PlatformOS = 'mac'): string {
+  const norm = os === 'windows' ? path.replace(/\\/g, '/') : path
   const idx = norm.lastIndexOf('/')
   return idx >= 0 ? norm.slice(idx + 1) : norm
 }
@@ -152,6 +178,8 @@ export interface FormatPdfExcerptParams {
   targetMarkdownPath: string | null
   /** Localized link text formatter, e.g. `论文名.pdf，第 12 页` or `paper.pdf, p. 12`. */
   linkLabel: (fileName: string, page: number) => string
+  /** Host OS semantics for path separators (`windows` treats `\` as separator; POSIX keeps `\` literal). */
+  os?: PlatformOS
 }
 
 export interface FormattedPdfExcerpt {
@@ -164,9 +192,10 @@ export interface FormattedPdfExcerpt {
  * excerpt with a page-targeted link back to the source PDF.
  */
 export function formatPdfExcerpt(params: FormatPdfExcerptParams): FormattedPdfExcerpt {
+  const os = params.os ?? 'mac'
   const body = escapeMarkdownExcerpt(params.text)
-  const { path, isRelative } = computeRelativePath(params.targetMarkdownPath, params.pdfPath)
-  const fileName = fileBaseName(params.pdfPath)
+  const { path, isRelative } = computeRelativePath(params.targetMarkdownPath, params.pdfPath, os)
+  const fileName = fileBaseName(params.pdfPath, os)
   const safeLabel = params
     .linkLabel(fileName, params.page)
     .replace(/\r\n|\r|\n/g, ' ')

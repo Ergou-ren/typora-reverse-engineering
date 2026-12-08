@@ -162,7 +162,7 @@ export class MarkdownCard implements CardInstance {
 
   private async handleOpenLink(rawDest: string): Promise<void> {
     if (this.disposed) return
-    const target = parseMarkdownLinkTarget(rawDest, this.filePath)
+    const target = parseMarkdownLinkTarget(rawDest, this.filePath, this.ctx.platform.os)
     if (target.kind === 'external') {
       try {
         await this.ctx.platform.openExternalUrl(target.url)

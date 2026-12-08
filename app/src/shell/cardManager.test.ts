@@ -96,14 +96,23 @@ beforeEach(() => {
 })
 
 describe('normalizePath', () => {
-  it('collapses duplicate slashes and dot segments on POSIX and Windows paths', () => {
-    expect(normalizePath('/a//b/./c.md')).toBe('/a/b/c.md')
-    expect(normalizePath('/a/b/../c.md')).toBe('/a/c.md')
-    expect(normalizePath('C:\\Users\\Alice\\notes\\..\\papers\\a.pdf')).toBe(
+  it('collapses duplicate slashes and dot segments with OS-aware separators and UNC roots', () => {
+    // POSIX: literal backslash in filename is preserved, never rewritten to `/`.
+    expect(normalizePath('/a//b/./c.md', 'mac')).toBe('/a/b/c.md')
+    expect(normalizePath('/a/b/../c.md', 'linux')).toBe('/a/c.md')
+    expect(normalizePath('/tmp/a\\b.pdf', 'mac')).toBe('/tmp/a\\b.pdf')
+    expect(normalizePath('/tmp/a\\b.pdf', 'linux')).toBe('/tmp/a\\b.pdf')
+
+    // Windows: backslashes normalize to `/`, drive roots and UNC share roots never pop on `..`.
+    expect(normalizePath('C:\\Users\\Alice\\notes\\..\\papers\\a.pdf', 'windows')).toBe(
       'C:/Users/Alice/papers/a.pdf',
     )
-    expect(normalizePath('C:\\a\\..\\..\\b.pdf')).toBe('C:/b.pdf')
-    expect(normalizePath('\\\\server\\share\\dir\\..\\a.pdf')).toBe('//server/share/a.pdf')
+    expect(normalizePath('C:\\a\\..\\..\\b.pdf', 'windows')).toBe('C:/b.pdf')
+    expect(normalizePath('\\\\server\\share\\dir\\..\\a.pdf', 'windows')).toBe(
+      '//server/share/a.pdf',
+    )
+    expect(normalizePath('//server/share/../x.pdf', 'windows')).toBe('//server/share/x.pdf')
+    expect(normalizePath('//server/share/dir/../../x.pdf', 'windows')).toBe('//server/share/x.pdf')
   })
 })
 
@@ -563,5 +572,22 @@ describe('shell excerpt and link services (ADR 0004 §2.3, ADR 0009 §2.5)', () 
     await m.openLink({ path: '/docs/b.md' })
     expect(m.cards).toHaveLength(2)
     expect(m.focused?.path()).toBe('/docs/b.md')
+  })
+
+  it('deduplicates Windows cards when canonicalizePath returns backslashes vs forward-slash links', async () => {
+    const p = fakePlatform({
+      os: 'windows',
+      canonicalizePath: async (input) => input.replace(/\//g, '\\'),
+      readTextFile: async () => 'win content',
+    })
+    const m = makeManager(p)
+    const first = await m.open('C:\\Users\\Alice\\notes\\a.md')
+    expect(first).not.toBeNull()
+    expect(m.cards).toHaveLength(1)
+
+    // Opening the same file via a forward-slash link path must dedupe to the existing card.
+    const second = await m.open('C:/Users/Alice/notes/a.md')
+    expect(second).toBe(first)
+    expect(m.cards).toHaveLength(1)
   })
 })

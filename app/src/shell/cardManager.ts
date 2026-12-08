@@ -5,7 +5,7 @@
 // the manager is unit-testable without Tauri.
 import { t, intlLocale } from '../i18n'
 import { stats } from '../perf/stats'
-import type { Platform } from '../platform/types'
+import type { Platform, PlatformOS } from '../platform/types'
 import { nextPaint } from '../perf'
 import type { CardInstance, CardContext, CardEvent, CardInput, SuspendedState } from './types'
 import { decideLeave, type LeaveAction } from '../lifecycle'
@@ -97,13 +97,43 @@ function animateCardClose(cardId: string): void {
   }
 }
 
-export function normalizePath(path: string): string {
+export function normalizePath(path: string, os: PlatformOS = 'mac'): string {
+  if (os !== 'windows') {
+    const isAbs = path.startsWith('/')
+    const parts: string[] = []
+    for (const seg of path.split('/')) {
+      if (seg === '' || seg === '.') continue
+      if (seg === '..') {
+        if (parts.length > 0 && parts[parts.length - 1] !== '..') parts.pop()
+        else if (!isAbs) parts.push('..')
+        continue
+      }
+      parts.push(seg)
+    }
+    return (isAbs ? '/' : '') + parts.join('/')
+  }
   const slashNorm = path.replace(/\\/g, '/')
   const driveMatch = /^([a-zA-Z]:)(\/|$)/.exec(slashNorm)
-  const isUnc = !driveMatch && slashNorm.startsWith('//')
-  const prefix = driveMatch ? driveMatch[1] : isUnc ? '//' : ''
-  const rest = driveMatch ? slashNorm.slice(2) : isUnc ? slashNorm.slice(2) : slashNorm
-  const isAbs = isUnc || rest.startsWith('/')
+  const uncMatch = !driveMatch ? /^(\/\/[^/]+\/[^/]+)(\/|$)/.exec(slashNorm) : null
+  const partialUncMatch = !driveMatch && !uncMatch ? /^(\/\/[^/]+)(\/|$)/.exec(slashNorm) : null
+  let prefix = ''
+  let rest = slashNorm
+  let isAbs = false
+  if (driveMatch) {
+    prefix = driveMatch[1]
+    rest = slashNorm.slice(2)
+    isAbs = rest.startsWith('/')
+  } else if (uncMatch) {
+    prefix = uncMatch[1]
+    rest = slashNorm.slice(prefix.length)
+    isAbs = true
+  } else if (partialUncMatch) {
+    prefix = partialUncMatch[1]
+    rest = slashNorm.slice(prefix.length)
+    isAbs = true
+  } else {
+    isAbs = slashNorm.startsWith('/')
+  }
   const parts: string[] = []
   for (const seg of rest.split('/')) {
     if (seg === '' || seg === '.') continue
@@ -114,12 +144,15 @@ export function normalizePath(path: string): string {
     }
     parts.push(seg)
   }
-  if (isUnc) return '//' + parts.join('/')
+  if (uncMatch || partialUncMatch) {
+    return parts.length > 0 ? `${prefix}/${parts.join('/')}` : `${prefix}/`
+  }
   return prefix + (isAbs ? '/' : '') + parts.join('/')
 }
 
-function baseName(path: string): string {
-  return path.split('/').pop() ?? path
+function baseName(path: string, os: PlatformOS = 'mac'): string {
+  const parts = os === 'windows' ? path.split(/[/\\]/) : path.split('/')
+  return parts.pop() ?? path
 }
 
 let cardCounter = 0
@@ -249,7 +282,7 @@ export class CardManager {
    * path authorization through the platform, and optionally jumps to `page`.
    */
   async openLink(target: { path: string; page?: number }): Promise<void> {
-    const normalized = normalizePath(target.path)
+    const normalized = normalizePath(target.path, this.deps.platform.os)
     let granted = false
     try {
       granted = await this.deps.platform.isPathGranted(normalized)
@@ -455,20 +488,22 @@ export class CardManager {
     opts: { mode?: 'split' | 'replace' } = {},
   ): Promise<CardInstance | null> {
     const mode = opts.mode ?? 'split'
-    let canonical = normalizePath(path)
+    const os = this.deps.platform.os
+    let canonical = normalizePath(path, os)
     try {
       canonical = await this.deps.platform.canonicalizePath(canonical)
     } catch {
       // best effort
     }
+    canonical = normalizePath(canonical, os)
     const kind = await loadModuleForPath(canonical)
     if (!kind) {
-      this.deps.showError(t('error.noCardKind', { file: baseName(canonical) }))
+      this.deps.showError(t('error.noCardKind', { file: baseName(canonical, os) }))
       return null
     }
     for (const c of this.cards) {
       const existingPath = c.path()
-      if (existingPath && normalizePath(existingPath) === canonical) {
+      if (existingPath && normalizePath(existingPath, os) === canonical) {
         if (this.isStashed(c)) {
           // §4.1: opening a file whose card is in the shelf swaps it in.
           await this.swapIn(this.cardId(c))
@@ -914,11 +949,14 @@ export class CardManager {
           }
           // Session-restore merge (§2.8): an orphan whose path matches a
           // restored card applies INTO that card instead of a duplicate.
+          const os = this.deps.platform.os
           const existing = snap.path
             ? this.cards.find((c) => {
                 const p = c.path()
                 return (
-                  isMarkdownCard(c) && p !== null && normalizePath(p) === normalizePath(snap.path!)
+                  isMarkdownCard(c) &&
+                  p !== null &&
+                  normalizePath(p, os) === normalizePath(snap.path!, os)
                 )
               })
             : undefined
