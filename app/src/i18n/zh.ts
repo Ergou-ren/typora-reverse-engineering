@@ -69,6 +69,9 @@ const zh = {
   'cmd.pdf.zoomOut': 'PDF：缩小',
   'cmd.pdf.zoomFit': 'PDF：适合宽度 / 页面',
   'cmd.pdf.annotationSave': 'PDF：保存批注',
+  'cmd.pdf.exportAnnotations': 'PDF：导出批注…',
+  'cmd.metadata.exportAllAnnotations': '导出全部 PDF 批注…',
+  'cmd.metadata.importAnnotations': '导入 PDF 批注…',
 
   // ---- card chrome / stage ----
   'card.untitled': '未命名',
@@ -103,6 +106,7 @@ const zh = {
   'annotations.pageHeader': '第 {page} 页',
   'annotations.unlocated': '未能定位',
   'annotations.unlocatedTip': '原 PDF 内容已变化，无法按原文重新定位此批注',
+  'annotations.importResult': '导入了 {imported} 条，{pending} 条暂未匹配到文档',
 
   // ---- palette ----
   'palette.ariaLabel': '命令面板',
@@ -162,6 +166,7 @@ const zh = {
   'error.linkUnauthorized': '无法打开链接：「{path}」不在已授权的工作区或打开过的文件中',
   'error.linkUntitled': '请先保存文档再打开相对路径链接',
   'error.linkOpenFailed': '打开链接失败：{error}',
+  'error.annotations': '批注操作失败：{error}',
 
   'block.rendering': '渲染中…',
   'block.mermaidFailed': 'Mermaid 渲染失败',
@@ -197,6 +202,8 @@ const zh = {
   'dialog.saveAs': '另存为',
   'dialog.exportHtml': '导出为 HTML',
   'dialog.exportPdf': '导出为 PDF',
+  'dialog.exportAnnotations': '导出批注',
+  'dialog.importAnnotations': '导入批注',
 
   // ---- preferences window ----
   'menu.preferences': '偏好设置…',
@@ -208,6 +215,16 @@ const zh = {
   'prefs.language': '语言',
   'prefs.theme': '主题',
   'prefs.exportKeepRawHtml': '导出 HTML 时保留原始 HTML',
+  'prefs.cleanup.label': '清理元数据',
+  'prefs.cleanup.loading': '正在检查…',
+  'prefs.cleanup.count': '可清理 {count} 条记录',
+  'prefs.cleanup.button': '清理…',
+  'prefs.cleanup.confirmAction': '删除',
+  'prefs.cleanup.cancel': '取消',
+  'prefs.cleanup.confirm':
+    '将删除 {count} 条文件不存在且超过 90 天未打开的文档记录及其批注。此操作不能撤销。确定继续吗？',
+  'prefs.cleanup.done': '已删除 {count} 条记录',
+  'prefs.cleanup.error': '清理元数据失败：{error}',
   'prefs.opt.system': '跟随系统',
   'prefs.opt.zh': '中文',
   'prefs.opt.en': 'English',
@@ -270,6 +287,7 @@ const zh = {
   'pdf.annot.saveFailed': '保存批注失败：{error}',
   'pdf.annot.deleteFailed': '删除批注失败：{error}',
   'pdf.annot.unlocatedToast': '此批注未能重新定位，已跳转到原页码',
+  'pdf.annotations.notReady': 'PDF 元数据尚未准备好，暂时不能导出批注',
   'pdf.excerpt.linkLabel': '{file}，第 {page} 页',
   'pdf.excerpt.noMarkdownCard': '先打开一个 Markdown 文档',
   'pdf.excerpt.untitledNotice': '保存后链接才会变成相对路径',

@@ -89,6 +89,7 @@ export const tauriPlatform: Platform = {
       docPath,
       title: title ?? null,
     }),
+  openJsonDialog: (title) => invoke<string | null>('open_json_dialog', { title: title ?? null }),
   startupElapsedMs: () => invoke<number>('startup_elapsed_ms'),
   devConfig: async () => {
     const c = await invoke<RustDevConfig>('dev_config')
@@ -130,6 +131,8 @@ export const tauriPlatform: Platform = {
   localImageUrl: (path) => `wbimg://localhost/${encodeURIComponent(path)}`,
   pdfFileUrl: (path) => `wbfile://localhost/${encodeURIComponent(path)}`,
   setDocumentState: (title, edited) => invoke<void>('set_document_state', { title, edited }),
+  confirmDialog: (message, confirmLabel, cancelLabel) =>
+    invoke<boolean>('confirm_dialog', { message, confirmLabel, cancelLabel }),
   confirmUnsaved: async (labels) =>
     invoke<'save' | 'discard' | 'cancel'>('confirm_unsaved', {
       message: labels.message,
@@ -289,6 +292,12 @@ export const tauriPlatform: Platform = {
   metadataAnnotationUpsert: (annotation) =>
     invoke<AnnotationRecord>('metadata_annotation_upsert', { annotation }),
   metadataAnnotationDelete: (id) => invoke<void>('metadata_annotation_delete', { id }),
+  metadataExportAnnotations: (documentId) =>
+    invoke<import('./types').AnnotationExportFile>('metadata_export_annotations', { documentId }),
+  metadataImportAnnotations: (json) =>
+    invoke<import('./types').AnnotationImportResult>('metadata_import_annotations', { json }),
+  metadataCleanupCandidates: () => invoke<number>('metadata_cleanup_candidates'),
+  metadataCleanupDocuments: () => invoke<number>('metadata_cleanup_documents'),
   metadataPdfTextStatus: (documentId) =>
     invoke<number[]>('metadata_pdf_text_status', { documentId }),
   metadataPdfTextUpsertBatch: (documentId, pages: PdfTextPageInput[]) =>

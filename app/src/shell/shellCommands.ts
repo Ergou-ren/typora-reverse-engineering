@@ -113,6 +113,67 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   registerExport('file.exportPdf', 'Export as PDF…', 'pdf', 'cmd.file.exportPdf')
 
   registerCommand({
+    id: 'metadata.exportAllAnnotations',
+    title: 'Export All PDF Annotations…',
+    titleKey: 'cmd.metadata.exportAllAnnotations',
+    scope: 'global',
+    palette: true,
+    keywords: ['pdf', 'annotation', 'export', 'pizhu', 'daochu'],
+    run: () => {
+      void (async () => {
+        try {
+          const payload = await platform.metadataExportAnnotations(null)
+          const target = await platform.saveExportDialog(
+            'workbench-annotations.json',
+            'json',
+            null,
+            t('dialog.exportAnnotations'),
+          )
+          if (!target) return
+          await platform.writeTextFile(target, `${JSON.stringify(payload, null, 2)}\n`)
+          hooks.showError(t('export.done', { file: target, warnings: '' }))
+        } catch (e) {
+          hooks.showError(
+            t('error.annotations', { error: e instanceof Error ? e.message : String(e) }),
+          )
+        }
+      })()
+      return true
+    },
+  })
+
+  registerCommand({
+    id: 'metadata.importAnnotations',
+    title: 'Import PDF Annotations…',
+    titleKey: 'cmd.metadata.importAnnotations',
+    scope: 'global',
+    palette: true,
+    keywords: ['pdf', 'annotation', 'import', 'pizhu', 'daoru'],
+    run: () => {
+      void (async () => {
+        try {
+          const path = await platform.openJsonDialog(t('dialog.importAnnotations'))
+          if (!path) return
+          const json = await platform.readTextFile(path)
+          const result = await platform.metadataImportAnnotations(json)
+          await platform.emitAppEvent('metadata-annotations-imported', result)
+          hooks.showError(
+            t('annotations.importResult', {
+              imported: result.imported,
+              pending: result.pending,
+            }),
+          )
+        } catch (e) {
+          hooks.showError(
+            t('error.annotations', { error: e instanceof Error ? e.message : String(e) }),
+          )
+        }
+      })()
+      return true
+    },
+  })
+
+  registerCommand({
     id: 'keybindings.openFile',
     title: 'Open Keybindings File',
     titleKey: 'cmd.keybindings.openFile',

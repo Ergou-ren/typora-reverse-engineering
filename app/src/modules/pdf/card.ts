@@ -335,6 +335,7 @@ export class PdfCard implements CardInstance {
     | null = null
   private popoverCommitSave: (() => void) | null = null
   private unsubOverlayLocale: (() => void) | null = null
+  private unsubAnnotationImports: (() => void) | null = null
 
   constructor(ctx: CardContext, input: CardInput, deps: PdfCardDeps = {}) {
     this.ctx = ctx
@@ -342,6 +343,15 @@ export class PdfCard implements CardInstance {
     this.filePath = input.path
     this.setupDom()
     this.subscribeMetadataUpdates()
+    this.unsubAnnotationImports = this.ctx.platform.onAppEvent(
+      'metadata-annotations-imported',
+      () => {
+        const documentId = this.docId
+        if (!this.disposed && documentId) {
+          void this.loadAnnotationsForDoc(documentId, this.loadGen)
+        }
+      },
+    )
     void this.openDocument(null)
   }
 
@@ -387,6 +397,32 @@ export class PdfCard implements CardInstance {
 
   path(): string | null {
     return this.filePath
+  }
+
+  exportAnnotations(): void {
+    const documentId = this.docId
+    const filePath = this.filePath
+    if (!documentId || !filePath) {
+      this.ctx.showError(t('pdf.annotations.notReady'))
+      return
+    }
+    void (async () => {
+      try {
+        const payload = await this.ctx.platform.metadataExportAnnotations(documentId)
+        const base = baseName(filePath).replace(/\.pdf$/i, '') || 'annotations'
+        const target = await this.ctx.platform.saveExportDialog(
+          `${base}-annotations.json`,
+          'json',
+          filePath,
+          t('dialog.exportAnnotations'),
+        )
+        if (!target) return
+        await this.ctx.platform.writeTextFile(target, `${JSON.stringify(payload, null, 2)}\n`)
+        this.ctx.showStatus(t('export.done', { file: target, warnings: '' }))
+      } catch (e) {
+        this.ctx.showError(t('error.export', { error: e instanceof Error ? e.message : String(e) }))
+      }
+    })()
   }
 
   title(): string {
@@ -532,6 +568,8 @@ export class PdfCard implements CardInstance {
     this.earlyMetaUpdates.clear()
     this.unsubOverlayLocale?.()
     this.unsubOverlayLocale = null
+    this.unsubAnnotationImports?.()
+    this.unsubAnnotationImports = null
     this.releaseAllRenderedPages()
     const doc = this.doc
     this.doc = null

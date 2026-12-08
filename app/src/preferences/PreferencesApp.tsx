@@ -56,6 +56,95 @@ function Row(props: { label: string; children: React.ReactNode }) {
   )
 }
 
+function MetadataCleanupRow() {
+  const [state, setState] = useState<{
+    loading: boolean
+    count: number | null
+    message: string | null
+  }>({ loading: true, count: null, message: null })
+
+  const reload = async (showLoading = true) => {
+    if (showLoading) {
+      setState((s) => ({ ...s, loading: true, message: null }))
+    }
+    try {
+      const count = await platform.metadataCleanupCandidates()
+      setState({ loading: false, count, message: null })
+    } catch (e) {
+      setState({
+        loading: false,
+        count: null,
+        message: t('prefs.cleanup.error', { error: e instanceof Error ? e.message : String(e) }),
+      })
+    }
+  }
+
+  useEffect(() => {
+    let active = true
+    platform
+      .metadataCleanupCandidates()
+      .then((count) => {
+        if (active) setState({ loading: false, count, message: null })
+      })
+      .catch((e: unknown) => {
+        if (!active) return
+        setState({
+          loading: false,
+          count: null,
+          message: t('prefs.cleanup.error', { error: e instanceof Error ? e.message : String(e) }),
+        })
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const runCleanup = async () => {
+    if (state.loading || !state.count) return
+    const confirmed = await platform.confirmDialog(
+      t('prefs.cleanup.confirm', { count: state.count }),
+      t('prefs.cleanup.confirmAction'),
+      t('prefs.cleanup.cancel'),
+    )
+    if (!confirmed) return
+    setState((s) => ({ ...s, loading: true, message: null }))
+    try {
+      const deleted = await platform.metadataCleanupDocuments()
+      const doneMessage = t('prefs.cleanup.done', { count: deleted })
+      await reload()
+      setState((s) => ({ ...s, message: doneMessage }))
+    } catch (e) {
+      setState({
+        loading: false,
+        count: null,
+        message: t('prefs.cleanup.error', { error: e instanceof Error ? e.message : String(e) }),
+      })
+    }
+  }
+
+  return (
+    <Row label={t('prefs.cleanup.label')}>
+      <div className="prefs-cleanup">
+        <span className="prefs-cleanup-count">
+          {state.loading
+            ? t('prefs.cleanup.loading')
+            : state.count === null
+              ? '—'
+              : t('prefs.cleanup.count', { count: state.count })}
+        </span>
+        <button
+          className="prefs-button"
+          disabled={state.loading || !state.count}
+          onClick={() => void runCleanup()}
+        >
+          {t('prefs.cleanup.button')}
+        </button>
+        {state.message && <span className="prefs-cleanup-message">{state.message}</span>}
+      </div>
+    </Row>
+  )
+}
+
 function GeneralSection() {
   const s = useSettings()
   return (
@@ -90,6 +179,7 @@ function GeneralSection() {
           onChange={(e) => void setSettings({ 'export.keepRawHtml': e.target.checked })}
         />
       </Row>
+      <MetadataCleanupRow />
     </div>
   )
 }

@@ -147,7 +147,7 @@ describe('file parsing and serialization', () => {
 })
 
 describe('PDF shortcut metadata in Preferences', () => {
-  it('lists pdf.zoomIn, pdf.zoomOut, pdf.zoomFit, and pdf.annotationSave with default bindings without loading pdf.js', () => {
+  it('lists PDF commands with default bindings without loading pdf.js', () => {
     const { commands, bindings } = pdfCommands()
     const commandIds = new Set(commands.map((c) => c.id))
     const commandScopes = new Map(commands.map((c) => [c.id, c.scope]))
@@ -169,6 +169,7 @@ describe('PDF shortcut metadata in Preferences', () => {
       { id: 'pdf.zoomIn', scope: 'card:pdf', keys: ['Meta-='] },
       { id: 'pdf.zoomOut', scope: 'card:pdf', keys: ['Meta--'] },
       { id: 'pdf.zoomFit', scope: 'card:pdf', keys: ['Meta-0'] },
+      { id: 'pdf.exportAnnotations', scope: 'card:pdf', keys: [] },
       { id: 'pdf.annotationSave', scope: 'card:pdf', keys: ['Meta-Enter'] },
     ])
   })
