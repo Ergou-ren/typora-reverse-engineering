@@ -1,0 +1,175 @@
+[
+  {
+    "name": "cross-line English phrase",
+    "input": "Intro neural\nnetwork architecture",
+    "normalized": "Intro neural network architecture",
+    "query": "neural network",
+    "matches": [[6, 20]]
+  },
+  {
+    "name": "line-ending ASCII hyphen",
+    "input": "The algo-\nrithm scales",
+    "normalized": "The algorithm scales",
+    "query": "algorithm",
+    "matches": [[4, 15]]
+  },
+  {
+    "name": "line-ending soft hyphen U+00AD",
+    "input": "soft\u00AD\nhyphen word",
+    "normalized": "softhyphen word",
+    "query": "softhyphen",
+    "matches": [[0, 12]]
+  },
+  {
+    "name": "line-ending Unicode hyphen U+2010",
+    "input": "uni\u2010\ncode test",
+    "normalized": "unicode test",
+    "query": "unicode",
+    "matches": [[0, 9]]
+  },
+  {
+    "name": "Chinese line wrap joins without space",
+    "input": "关于深度\n神经\n网络的论文",
+    "normalized": "关于深度神经网络的论文",
+    "query": "神经网络",
+    "matches": [[5, 10]]
+  },
+  {
+    "name": "newline between Chinese and English keeps space",
+    "input": "深度\nTransformer\n架构",
+    "normalized": "深度 Transformer 架构",
+    "query": "深度 Transformer 架构",
+    "matches": [[0, 17]]
+  },
+  {
+    "name": "Kangxi radical selective NFKC",
+    "input": "使\u2F64文档",
+    "normalized": "使用文档",
+    "query": "使用",
+    "matches": [[0, 2]]
+  },
+  {
+    "name": "Latin ligature fi selective NFKC",
+    "input": "a \uFB01le name",
+    "normalized": "a file name",
+    "query": "file",
+    "matches": [[2, 5]]
+  },
+  {
+    "name": "fullwidth CJK punctuation preserved",
+    "input": "标题：第一节，内容（完整）。",
+    "normalized": "标题：第一节，内容（完整）。",
+    "query": "第一节，内容（完整）",
+    "matches": [[3, 13]]
+  },
+  {
+    "name": "U+0085 NEL is Unicode White_Space",
+    "input": "alpha\u0085beta",
+    "normalized": "alpha beta",
+    "query": "alpha beta",
+    "matches": [[0, 10]]
+  },
+  {
+    "name": "U+FEFF BOM is not Unicode White_Space (preserved)",
+    "input": "alpha\uFEFFbeta",
+    "normalized": "alpha\uFEFFbeta",
+    "query": "alpha\uFEFFbeta",
+    "matches": [[0, 10]]
+  },
+  {
+    "name": "U+FEFF BOM does not match space",
+    "input": "alpha\uFEFFbeta",
+    "normalized": "alpha\uFEFFbeta",
+    "query": "alpha beta",
+    "matches": []
+  },
+  {
+    "name": "U+00A0 NBSP is Unicode White_Space",
+    "input": "non\u00A0breaking\u00A0\u00A0space",
+    "normalized": "non breaking space",
+    "query": "non breaking space",
+    "matches": [[0, 19]]
+  },
+  {
+    "name": "CRLF line breaks and hyphenated continuation indent",
+    "input": "line one\r\nline two\r\nself-\r\n  contained",
+    "normalized": "line one line two selfcontained",
+    "query": "selfcontained",
+    "matches": [[20, 38]]
+  },
+  {
+    "name": "whole-word boundary with Devanagari Other_Alphabetic combining mark U+093E",
+    "input": "क\u093E क",
+    "normalized": "क\u093E क",
+    "query": "क",
+    "wholeWord": true,
+    "matches": [[3, 4]]
+  },
+  {
+    "name": "whole-word boundary with Greek Other_Alphabetic combining mark U+0345",
+    "input": "α\u0345 α",
+    "normalized": "α\u0345 α",
+    "query": "α",
+    "wholeWord": true,
+    "matches": [[3, 4]]
+  },
+  {
+    "name": "whole-word boundary with non-alphabetic combining acute U+0301",
+    "input": "re\u0301sume\u0301 re\u0301sume",
+    "normalized": "re\u0301sume\u0301 re\u0301sume",
+    "query": "re\u0301sume",
+    "wholeWord": true,
+    "matches": [[0, 7], [9, 16]]
+  },
+  {
+    "name": "underscore is not a word character",
+    "input": "foo_bar foo",
+    "normalized": "foo_bar foo",
+    "query": "foo",
+    "wholeWord": true,
+    "matches": [[0, 3], [8, 11]]
+  },
+  {
+    "name": "uppercase-expansion dotted I preserves offsets after expansion",
+    "input": "İzmir foo",
+    "normalized": "İzmir foo",
+    "query": "foo",
+    "caseSensitive": false,
+    "matches": [[6, 9]]
+  },
+  {
+    "name": "uppercase-expansion dotted I whole-word match",
+    "input": "İzmir İ",
+    "normalized": "İzmir İ",
+    "query": "İ",
+    "caseSensitive": false,
+    "wholeWord": true,
+    "matches": [[6, 7]]
+  },
+  {
+    "name": "uppercase-expansion dotted I partial match stays non-overlapping",
+    "input": "İi",
+    "normalized": "İi",
+    "query": "i",
+    "caseSensitive": false,
+    "matches": [[0, 1], [1, 2]]
+  },
+  {
+    "name": "Greek final sigma case-insensitive whole-word match",
+    "input": "ΛΟΓΟΣ λογος",
+    "normalized": "ΛΟΓΟΣ λογος",
+    "query": "ΛΟΓΟΣ",
+    "caseSensitive": false,
+    "wholeWord": true,
+    "matches": [[0, 5], [6, 11]]
+  },
+  {
+    "name": "case-sensitive whole-word match",
+    "input": "Cathedral Cat cat",
+    "normalized": "Cathedral Cat cat",
+    "query": "Cat",
+    "caseSensitive": true,
+    "wholeWord": true,
+    "matches": [[10, 13]]
+  }
+]

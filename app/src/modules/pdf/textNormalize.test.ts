@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import sharedCases from '../../../fixtures/text-norm/cases.json'
 import {
   extractNormalizedPdfPageText,
   findPdfSearchMatches,
@@ -6,6 +7,20 @@ import {
   normalizePdfSearchText,
 } from './textNormalize'
 import type { PdfTextItem } from './annotations'
+
+interface SharedTextNormCase {
+  name?: string
+  input: string
+  normalized: string
+  query?: string
+  caseSensitive?: boolean
+  wholeWord?: boolean
+  matches?: [number, number][]
+}
+
+function utf16OffsetToCharIndex(text: string, utf16Offset: number): number {
+  return Array.from(text.slice(0, utf16Offset)).length
+}
 
 describe('PDF search text normalization and original-position mapping', () => {
   it('matches a phrase split across two lines and maps highlight range back to original offsets', () => {
@@ -91,5 +106,28 @@ describe('PDF search text normalization and original-position mapping', () => {
     expect(cjkRects[0]).toHaveLength(2)
     expect(cjkRects[0][0][1]).toBe(640)
     expect(cjkRects[0][1][1]).toBe(620)
+  })
+
+  it('matches all shared Rust/TS text-norm fixture cases identically', () => {
+    const cases = sharedCases as SharedTextNormCase[]
+    expect(cases.length).toBeGreaterThan(0)
+
+    for (const [idx, c] of cases.entries()) {
+      const label = c.name ?? `case #${idx}`
+      const norm = normalizePdfSearchText(c.input)
+      expect(norm.text, `${label}: normalized`).toBe(c.normalized)
+
+      if (c.query !== undefined && c.matches !== undefined) {
+        const spans = findPdfSearchMatches(c.input, c.query, {
+          caseSensitive: c.caseSensitive ?? false,
+          wholeWord: c.wholeWord ?? false,
+        })
+        const charSpans = spans.map((s) => [
+          utf16OffsetToCharIndex(c.input, s.start),
+          utf16OffsetToCharIndex(c.input, s.end),
+        ])
+        expect(charSpans, `${label}: matches`).toEqual(c.matches)
+      }
+    }
   })
 })

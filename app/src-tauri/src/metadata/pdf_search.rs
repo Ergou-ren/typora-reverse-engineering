@@ -154,7 +154,7 @@ pub fn handle_pdf_text_upsert_batch(
 }
 
 fn is_word_char(ch: char) -> bool {
-    ch.is_alphanumeric() || ch == '_'
+    ch.is_alphanumeric()
 }
 
 fn check_word_boundaries(haystack: &str, start: usize, end: usize, needle: &str) -> bool {
@@ -878,6 +878,58 @@ mod tests {
         // Strictly non-overlapping byte spans.
         for pair in hits.windows(2) {
             assert!(pair[0].1 <= pair[1].0);
+        }
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SharedTextNormCase {
+        name: Option<String>,
+        input: String,
+        normalized: String,
+        query: Option<String>,
+        case_sensitive: Option<bool>,
+        whole_word: Option<bool>,
+        matches: Option<Vec<[usize; 2]>>,
+    }
+
+    #[test]
+    fn shared_text_norm_fixture_cases_match_rust() {
+        let raw = include_str!("../../../fixtures/text-norm/cases.json");
+        let cases: Vec<SharedTextNormCase> =
+            serde_json::from_str(raw).expect("parse shared text-norm fixture");
+        assert!(!cases.is_empty());
+
+        for (idx, case) in cases.iter().enumerate() {
+            let label = case.name.as_deref().unwrap_or("unnamed");
+            let norm = normalize_pdf_search_text(&case.input);
+            assert_eq!(
+                norm.text, case.normalized,
+                "case #{idx} ({label}): normalized text mismatch"
+            );
+
+            if let (Some(query), Some(expected)) = (&case.query, &case.matches) {
+                let norm_query = normalize_pdf_search_text(query).text;
+                let hits = find_matches_in_original(
+                    &case.input,
+                    &norm_query,
+                    case.case_sensitive.unwrap_or(false),
+                    case.whole_word.unwrap_or(false),
+                );
+                let char_spans: Vec<[usize; 2]> = hits
+                    .into_iter()
+                    .map(|(b_start, b_end)| {
+                        [
+                            case.input[..b_start].chars().count(),
+                            case.input[..b_end].chars().count(),
+                        ]
+                    })
+                    .collect();
+                assert_eq!(
+                    &char_spans, expected,
+                    "case #{idx} ({label}): match character spans mismatch"
+                );
+            }
         }
     }
 }

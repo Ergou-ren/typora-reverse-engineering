@@ -72,7 +72,7 @@ function isLineHyphen(ch: string): boolean {
 }
 
 function isWhitespace(ch: string): boolean {
-  return /\s/.test(ch)
+  return /^\p{White_Space}$/u.test(ch)
 }
 
 function isHorizontalWs(ch: string): boolean {
@@ -182,7 +182,7 @@ export function mapNormalizedRangeToOriginal(
 
 function isWordChar(ch: string): boolean {
   if (!ch) return false
-  return /[\p{L}\p{N}_]/u.test(ch)
+  return /^[\p{Alphabetic}\p{N}]$/u.test(ch)
 }
 
 function prevCodePoint(s: string, index: number): string {
@@ -223,7 +223,9 @@ function lowercaseWithMap(s: string): { lower: string; starts: number[]; ends: n
   let idx = 0
   for (const ch of s) {
     const end = idx + ch.length
-    const lc = ch.toLowerCase()
+    // Fold Greek final sigma (ς, U+03C2) to medial sigma (σ, U+03C3) so
+    // char-by-char lowercasing matches Rust `lowercase_with_map`.
+    const lc = ch.toLowerCase().replaceAll('\u03c2', '\u03c3')
     lower += lc
     for (let u = 0; u < lc.length; u++) {
       starts.push(idx)
@@ -252,6 +254,7 @@ export function findPdfSearchMatches(
   const caseSensitive = Boolean(opts.caseSensitive)
   const wholeWord = Boolean(opts.wholeWord)
   const out: TextSpan[] = []
+  let lastOrigEnd = 0
 
   if (caseSensitive) {
     let from = 0
@@ -261,15 +264,18 @@ export function findPdfSearchMatches(
       const end = start + normQuery.length
       if (!wholeWord || checkWordBoundaries(norm.text, start, end, normQuery)) {
         const mapped = mapNormalizedRangeToOriginal(norm, start, end)
-        if (mapped) out.push(mapped)
+        if (mapped && mapped.start >= lastOrigEnd) {
+          out.push(mapped)
+          lastOrigEnd = mapped.end
+        }
         from = end
       } else {
-        from = start + 1
+        from = start + (nextCodePoint(norm.text, start).length || 1)
       }
     }
   } else {
     const { lower, starts, ends } = lowercaseWithMap(norm.text)
-    const needleLower = normQuery.toLowerCase()
+    const needleLower = lowercaseWithMap(normQuery).lower
     if (!needleLower) return []
     let from = 0
     while (from <= lower.length - needleLower.length) {
@@ -280,10 +286,17 @@ export function findPdfSearchMatches(
       const normEnd = ends[lend - 1]
       if (!wholeWord || checkWordBoundaries(norm.text, normStart, normEnd, normQuery)) {
         const mapped = mapNormalizedRangeToOriginal(norm, normStart, normEnd)
-        if (mapped) out.push(mapped)
-        from = lend
+        if (mapped && mapped.start >= lastOrigEnd) {
+          out.push(mapped)
+          lastOrigEnd = mapped.end
+        }
+        let nextFrom = lend
+        while (nextFrom < starts.length && starts[nextFrom] < normEnd) {
+          nextFrom += 1
+        }
+        from = nextFrom
       } else {
-        from = lstart + 1
+        from = lstart + (nextCodePoint(lower, lstart).length || 1)
       }
     }
   }
@@ -321,7 +334,11 @@ export function joinPdfTextItemsToRaw(items: readonly PdfTextItem[]): JoinedPdfP
         sources.push(null)
       } else {
         const gap = item.rect[0] - prev.rect[2]
-        if (gap > 1.5 && !/\s$/.test(rawText) && !/^\s/.test(item.str)) {
+        if (
+          gap > 1.5 &&
+          !/\p{White_Space}$/u.test(rawText) &&
+          !/^\p{White_Space}/u.test(item.str)
+        ) {
           rawText += ' '
           sources.push(null)
         }
