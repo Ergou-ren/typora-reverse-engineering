@@ -1475,6 +1475,8 @@ export class PdfCard implements CardInstance {
     if (ann && this.unlocatedIds.has(ann.id)) {
       this.jumpToPage(targetPage)
       this.ctx.showStatus(t('pdf.annot.unlocatedToast'))
+      this.hideSelectionToolbar()
+      this.openAnnotationPopover({ mode: 'edit', annotationId: ann.id })
       return
     }
 
@@ -1949,7 +1951,15 @@ export class PdfCard implements CardInstance {
     saveBtn.addEventListener('click', commitSave)
 
     actions.append(cancelBtn, saveBtn)
-    pop.append(head, textarea, actions)
+    if (existing && this.unlocatedIds.has(existing.id)) {
+      const badge = document.createElement('span')
+      badge.className = 'wb-annots-unlocated'
+      badge.title = t('annotations.unlocatedTip')
+      badge.textContent = t('annotations.unlocated')
+      pop.append(head, badge, textarea, actions)
+    } else {
+      pop.append(head, textarea, actions)
+    }
     this.rootEl.appendChild(pop)
     this.popoverEl = pop
 

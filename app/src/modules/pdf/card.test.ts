@@ -1814,4 +1814,83 @@ describe('PdfCard lifecycle and virtualization', () => {
 
     card.dispose()
   })
+
+  it('opens edit popover when locating an unlocated annotation so user can edit note/color or delete it', async () => {
+    const statuses: string[] = []
+    const { platform, savedAnnotations } = createFakePlatform({
+      metadataResolveDocument: async () => ({ id: 'doc-unloc-edit', possiblyOutdated: true }),
+    })
+    savedAnnotations.set('a-unloc', {
+      id: 'a-unloc',
+      documentId: 'doc-unloc-edit',
+      kind: 'note',
+      color: 'yellow',
+      pageIndex: 1,
+      anchorJson: {
+        v: 1,
+        page: 2,
+        rects: [[72, 600, 200, 614]],
+        quote: { exact: 'removed sentence no longer in pdf', prefix: '', suffix: '' },
+      },
+      note: 'Original unlocated note',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+
+    const { doc } = createFakeDocument({
+      numPages: 3,
+      pageTextItems: {
+        1: [{ str: 'Page one text.', rect: [72, 700, 200, 714], hasEOL: true }],
+        2: [{ str: 'Rewritten page two.', rect: [72, 700, 200, 714], hasEOL: true }],
+        3: [{ str: 'Page three text.', rect: [72, 700, 200, 714], hasEOL: true }],
+      },
+    })
+
+    const ctx: CardContext = {
+      platform,
+      showError: () => {},
+      showStatus: (msg) => statuses.push(msg),
+    }
+    const card = new PdfCard(ctx, { path: '/docs/unloc.pdf' }, { loadPdf: async () => doc })
+    card.mount(host)
+    await flushMicrotasks(24)
+
+    expect(card.isAnnotationUnlocated('a-unloc')).toBe(true)
+    expect(host.querySelector('[data-annotation-id="a-unloc"]')).toBeNull()
+
+    // Sidebar click calls card.locate({ page: 2, annotationId: 'a-unloc' }).
+    card.locate({ page: 2, annotationId: 'a-unloc' })
+    expect(card.getPageNumber()).toBe(2)
+    expect(statuses.length).toBeGreaterThan(0)
+
+    const popover = host.querySelector<HTMLDivElement>('.wb-pdf-annot-popover')
+    expect(popover).toBeTruthy()
+    expect(popover!.querySelector('.wb-annots-unlocated')).toBeTruthy()
+
+    // User edits color and note while still unlocated.
+    popover!.querySelector<HTMLButtonElement>('.wb-pdf-swatch[data-color="blue"]')!.click()
+    await flushMicrotasks(6)
+    const textarea = popover!.querySelector<HTMLTextAreaElement>('.wb-pdf-annot-textarea')!
+    textarea.value = 'Updated unlocated note'
+    popover!.querySelector<HTMLButtonElement>('[data-action="save"]')!.click()
+    await flushMicrotasks(8)
+
+    expect(savedAnnotations.get('a-unloc')).toMatchObject({
+      color: 'blue',
+      note: 'Updated unlocated note',
+      kind: 'note',
+    })
+    expect(card.isAnnotationUnlocated('a-unloc')).toBe(true)
+
+    // Re-locate and delete the unlocated annotation.
+    card.locate({ page: 2, annotationId: 'a-unloc' })
+    host.querySelector<HTMLButtonElement>('.wb-pdf-annot-popover [data-action="delete"]')!.click()
+    await flushMicrotasks(8)
+
+    expect(savedAnnotations.has('a-unloc')).toBe(false)
+    expect(card.annotations()).toEqual([])
+    expect(card.isAnnotationUnlocated('a-unloc')).toBe(false)
+
+    card.dispose()
+  })
 })
