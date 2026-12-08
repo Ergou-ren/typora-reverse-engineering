@@ -581,6 +581,39 @@ async fn save_export_dialog(
     Ok(None)
 }
 
+/// Native JSON picker used for annotation imports; grants only the selected file.
+#[tauri::command]
+async fn open_json_dialog(
+    app: tauri::AppHandle,
+    window: tauri::Window,
+    grants: State<'_, Grants>,
+    title: Option<String>,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut builder = app
+        .dialog()
+        .file()
+        .add_filter("JSON", &["json"])
+        .set_parent(&window);
+    if let Some(t) = &title {
+        builder = builder.set_title(t);
+    }
+    builder.pick_file(move |result| {
+        let _ = tx.send(result);
+    });
+    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv())
+        .await
+        .map_err(|e| format!("dialog task: {e}"))?
+        .map_err(|_| "dialog closed unexpectedly".to_string())?;
+    let path = picked.and_then(|f| f.into_path().ok());
+    if let Some(p) = &path {
+        grants.grant(p);
+        return Ok(Some(p.to_string_lossy().to_string()));
+    }
+    Ok(None)
+}
+
 /// Native folder picker (parented); grants the canonical directory so
 /// everything inside it becomes readable/listable.
 #[tauri::command]
@@ -835,6 +868,7 @@ pub fn run() {
             open_markdown_dialog,
             save_markdown_dialog,
             save_export_dialog,
+            open_json_dialog,
             read_keybindings,
             write_keybindings,
             open_keybindings_file,
@@ -843,6 +877,7 @@ pub fn run() {
             settings::settings_set,
             set_menu,
             set_document_state,
+            confirm_dialog,
             confirm_unsaved,
             finish_leave,
             recovery::recovery_begin_session,
@@ -876,6 +911,10 @@ pub fn run() {
             metadata::metadata_pdf_text_status,
             metadata::metadata_pdf_text_upsert_batch,
             metadata::metadata_search_pdf,
+            metadata::metadata_export_annotations,
+            metadata::metadata_import_annotations,
+            metadata::metadata_cleanup_candidates,
+            metadata::metadata_cleanup_documents,
             #[cfg(target_os = "macos")]
             snapshot::snapshot_rect
         ])
@@ -1454,6 +1493,38 @@ async fn set_document_state(
     #[cfg(not(target_os = "macos"))]
     let _ = (edited, &app);
     Ok(())
+}
+
+#[tauri::command]
+async fn confirm_dialog(
+    window: tauri::Window,
+    message: String,
+    confirm_label: String,
+    cancel_label: String,
+) -> Result<bool, String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
+    let confirm_cmp = confirm_label.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    window
+        .dialog()
+        .message(message)
+        .parent(&window)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            confirm_label,
+            cancel_label,
+        ))
+        .show_with_result(move |result| {
+            let _ = tx.send(result);
+        });
+    let result = tauri::async_runtime::spawn_blocking(move || rx.recv())
+        .await
+        .map_err(|e| format!("dialog task: {e}"))?
+        .map_err(|_| "dialog closed unexpectedly".to_string())?;
+    Ok(match result {
+        MessageDialogResult::Ok => true,
+        MessageDialogResult::Custom(s) if s == confirm_cmp => true,
+        _ => false,
+    })
 }
 
 #[tauri::command]

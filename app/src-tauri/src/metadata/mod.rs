@@ -20,6 +20,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::Digest;
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -43,6 +44,9 @@ const MAX_QUOTE_EXACT_BYTES: usize = 16 * 1024;
 const MAX_QUOTE_CONTEXT_BYTES: usize = 512;
 const MAX_PAGE_NUMBER: i64 = 1_000_000;
 const HASH_BUF_SIZE: usize = 64 * 1024;
+const MAX_ANNOTATION_IMPORT_BYTES: usize = 32 * 1024 * 1024;
+const METADATA_CLEANUP_AGE_MS: i64 = 90 * 24 * 60 * 60 * 1000;
+const ANNOTATION_EXPORT_FORMAT: &str = "workbench-annotations";
 
 pub const ALLOWED_ANNOTATION_KINDS: &[&str] = &["highlight", "note"];
 pub const ALLOWED_ANNOTATION_COLORS: &[&str] = &["yellow", "green", "blue", "pink"];
@@ -76,6 +80,44 @@ pub struct AnnotationRecord {
     pub unlocated: bool,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExportedAnnotation {
+    pub id: String,
+    pub kind: String,
+    pub color: String,
+    pub page_index: i64,
+    pub anchor_json: Value,
+    pub note: String,
+    pub unlocated: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExportedAnnotationDocument {
+    pub content_hash: String,
+    pub file_name: String,
+    pub annotations: Vec<ExportedAnnotation>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotationExportFile {
+    pub format: String,
+    pub version: i64,
+    pub documents: Vec<ExportedAnnotationDocument>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AnnotationImportResult {
+    pub imported: i64,
+    pub pending: i64,
+    pub matched_document_ids: Vec<String>,
 }
 
 struct ValidatedAnnotation {
@@ -168,6 +210,20 @@ enum DbMessage {
         generation: u64,
         latest_generation: Arc<AtomicU64>,
         reply: Sender<Result<PdfSearchResponse, String>>,
+    },
+    ExportAnnotations {
+        document_id: Option<String>,
+        reply: Sender<Result<AnnotationExportFile, String>>,
+    },
+    ImportAnnotations {
+        file: AnnotationExportFile,
+        reply: Sender<Result<AnnotationImportResult, String>>,
+    },
+    CleanupCandidates {
+        reply: Sender<Result<usize, String>>,
+    },
+    CleanupRun {
+        reply: Sender<Result<usize, String>>,
     },
     #[cfg(test)]
     Ping {
@@ -686,6 +742,84 @@ fn validate_annotation_input(input: AnnotationUpsertInput) -> Result<ValidatedAn
     })
 }
 
+fn validate_content_hash_format(hash: &str) -> Result<(), String> {
+    if hash.len() == 64
+        && hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        Ok(())
+    } else {
+        Err("invalid annotation export contentHash: expected lowercase SHA-256 hex".to_string())
+    }
+}
+
+fn validate_exported_annotation(ann: &ExportedAnnotation) -> Result<(), String> {
+    validate_annotation_id(&ann.id)?;
+    if !ALLOWED_ANNOTATION_KINDS.contains(&ann.kind.as_str()) {
+        return Err(format!("invalid imported annotation kind '{}'", ann.kind));
+    }
+    if !ALLOWED_ANNOTATION_COLORS.contains(&ann.color.as_str()) {
+        return Err(format!("invalid imported annotation color '{}'", ann.color));
+    }
+    if ann.page_index < 0 || ann.page_index >= MAX_PAGE_NUMBER {
+        return Err(format!("invalid imported pageIndex {}", ann.page_index));
+    }
+    if ann.note.len() > MAX_NOTE_BYTES {
+        return Err("imported annotation note exceeds maximum size".to_string());
+    }
+    validate_anchor_v1(&ann.anchor_json, ann.page_index)?;
+    let anchor_json_len = serde_json::to_string(&ann.anchor_json)
+        .map_err(|e| format!("encode imported anchor_json: {e}"))?
+        .len();
+    if anchor_json_len > MAX_ANCHOR_JSON_BYTES {
+        return Err("imported anchor_json exceeds maximum size".to_string());
+    }
+    if ann.created_at < 0 || ann.updated_at < 0 {
+        return Err("imported annotation timestamps must be non-negative".to_string());
+    }
+    Ok(())
+}
+
+fn validate_annotation_export_file(file: &AnnotationExportFile) -> Result<(), String> {
+    if file.format != ANNOTATION_EXPORT_FORMAT {
+        return Err(format!(
+            "unsupported annotation export format '{}'",
+            file.format
+        ));
+    }
+    if file.version != 1 {
+        return Err(format!(
+            "unsupported annotation export version {}",
+            file.version
+        ));
+    }
+    let mut hashes = HashSet::new();
+    let mut annotation_ids = HashSet::new();
+    for doc in &file.documents {
+        validate_content_hash_format(&doc.content_hash)?;
+        if !hashes.insert(doc.content_hash.as_str()) {
+            return Err(format!(
+                "duplicate annotation export document for contentHash {}",
+                doc.content_hash
+            ));
+        }
+        if doc.file_name.is_empty() || doc.file_name.chars().count() > 512 {
+            return Err("invalid annotation export fileName".to_string());
+        }
+        for ann in &doc.annotations {
+            validate_exported_annotation(ann)?;
+            if !annotation_ids.insert(ann.id.as_str()) {
+                return Err(format!(
+                    "duplicate annotation id '{}' in export file",
+                    ann.id
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn meta_size_mtime(meta: &std::fs::Metadata) -> (i64, i64) {
     let size = i64::try_from(meta.len()).unwrap_or(i64::MAX);
     let mtime_ms = meta
@@ -861,6 +995,18 @@ fn db_unavailable_loop(err: &str, rx: mpsc::Receiver<DbMessage>) {
             DbMessage::SearchPdf { reply, .. } => {
                 let _ = reply.send(Err(err.to_string()));
             }
+            DbMessage::ExportAnnotations { reply, .. } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
+            DbMessage::ImportAnnotations { reply, .. } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
+            DbMessage::CleanupCandidates { reply } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
+            DbMessage::CleanupRun { reply } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
             #[cfg(test)]
             DbMessage::Ping { reply } => {
                 let _ = reply.send(Err(err.to_string()));
@@ -960,6 +1106,22 @@ fn db_worker_loop(mut conn: Connection, rx: mpsc::Receiver<DbMessage>) {
                     generation,
                     &latest_generation,
                 );
+                let _ = reply.send(res);
+            }
+            DbMessage::ExportAnnotations { document_id, reply } => {
+                let res = handle_export_annotations(&conn, document_id.as_deref());
+                let _ = reply.send(res);
+            }
+            DbMessage::ImportAnnotations { file, reply } => {
+                let res = handle_import_annotations(&mut conn, &file);
+                let _ = reply.send(res);
+            }
+            DbMessage::CleanupCandidates { reply } => {
+                let res = handle_cleanup_candidates(&conn);
+                let _ = reply.send(res);
+            }
+            DbMessage::CleanupRun { reply } => {
+                let res = handle_cleanup_run(&mut conn);
                 let _ = reply.send(res);
             }
             #[cfg(test)]
@@ -1182,6 +1344,7 @@ fn handle_reconcile_hash(
             )
             .map_err(|e| format!("clear stale pdf_text: {e}"))?;
         }
+        apply_pending_annotations_for_document(&tx, provisional_id, content_hash)?;
 
         DocumentUpdatedEvent {
             id: provisional_id.to_string(),
@@ -1235,6 +1398,7 @@ fn handle_reconcile_hash(
             if provisional_hash.is_some() && matched_id != provisional_id {
                 migrate_provisional_document_rows(&tx, matched_id, provisional_id)?;
             }
+            apply_pending_annotations_for_document(&tx, matched_id, content_hash)?;
 
             DocumentUpdatedEvent {
                 id: matched_id.clone(),
@@ -1265,6 +1429,7 @@ fn handle_reconcile_hash(
                 )
                 .map_err(|e| format!("copy same-hash pdf_text: {e}"))?;
             }
+            apply_pending_annotations_for_document(&tx, provisional_id, content_hash)?;
 
             DocumentUpdatedEvent {
                 id: provisional_id.to_string(),
@@ -1465,6 +1630,375 @@ fn handle_annotation_upsert(
         created_at,
         updated_at: now,
     })
+}
+
+fn export_file_name(path: &str) -> String {
+    Path::new(path)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(path)
+        .to_string()
+}
+
+fn query_exported_annotations(
+    conn: &Connection,
+    document_id: &str,
+) -> Result<Vec<ExportedAnnotation>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, kind, color, page_index, anchor_json, note, unlocated, created_at, updated_at
+             FROM annotations
+             WHERE document_id = ?1
+             ORDER BY page_index ASC, created_at ASC, id ASC",
+        )
+        .map_err(|e| format!("prepare export annotations: {e}"))?;
+    let rows = stmt
+        .query_map([document_id], |row| {
+            let anchor_raw: String = row.get(4)?;
+            let unlocated_int: i64 = row.get(6)?;
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)?,
+                anchor_raw,
+                row.get::<_, String>(5)?,
+                unlocated_int != 0,
+                row.get::<_, i64>(7)?,
+                row.get::<_, i64>(8)?,
+            ))
+        })
+        .map_err(|e| format!("query export annotations: {e}"))?;
+
+    let mut annotations = Vec::new();
+    for row in rows {
+        let (id, kind, color, page_index, anchor_raw, note, unlocated, created_at, updated_at) =
+            row.map_err(|e| format!("read export annotation: {e}"))?;
+        let anchor_json: Value = serde_json::from_str(&anchor_raw)
+            .map_err(|e| format!("parse export anchor_json: {e}"))?;
+        annotations.push(ExportedAnnotation {
+            id,
+            kind,
+            color,
+            page_index,
+            anchor_json,
+            note,
+            unlocated,
+            created_at,
+            updated_at,
+        });
+    }
+    Ok(annotations)
+}
+
+fn exported_document(
+    conn: &Connection,
+    document_id: &str,
+    content_hash: String,
+    path: &str,
+) -> Result<ExportedAnnotationDocument, String> {
+    Ok(ExportedAnnotationDocument {
+        content_hash,
+        file_name: export_file_name(path),
+        annotations: query_exported_annotations(conn, document_id)?,
+    })
+}
+
+fn handle_export_annotations(
+    conn: &Connection,
+    document_id: Option<&str>,
+) -> Result<AnnotationExportFile, String> {
+    let documents = if let Some(document_id) = document_id {
+        let row: Option<(Option<String>, String)> = conn
+            .query_row(
+                "SELECT content_hash, path FROM documents WHERE id = ?1 AND kind = 'pdf'",
+                [document_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| format!("query export document: {e}"))?;
+        let Some((content_hash, path)) = row else {
+            return Err("PDF document not found in metadata".to_string());
+        };
+        let Some(content_hash) = content_hash else {
+            return Err(
+                "PDF content hash is not ready yet; retry after the background hash finishes"
+                    .to_string(),
+            );
+        };
+        vec![exported_document(conn, document_id, content_hash, &path)?]
+    } else {
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, content_hash, path FROM documents
+                 WHERE kind = 'pdf' AND content_hash IS NOT NULL
+                   AND EXISTS (SELECT 1 FROM annotations WHERE annotations.document_id = documents.id)
+                 ORDER BY last_opened_at DESC, path ASC, id ASC",
+            )
+            .map_err(|e| format!("prepare export documents: {e}"))?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|e| format!("query export documents: {e}"))?;
+        let mut documents: Vec<ExportedAnnotationDocument> = Vec::new();
+        let mut by_hash: std::collections::HashMap<String, usize> =
+            std::collections::HashMap::new();
+        for row in rows {
+            let (id, content_hash, path) = row.map_err(|e| format!("read export document: {e}"))?;
+            let exported = exported_document(conn, &id, content_hash, &path)?;
+            if let Some(index) = by_hash.get(exported.content_hash.as_str()).copied() {
+                let existing_ids: HashSet<String> = documents[index]
+                    .annotations
+                    .iter()
+                    .map(|a| a.id.clone())
+                    .collect();
+                documents[index].annotations.extend(
+                    exported
+                        .annotations
+                        .into_iter()
+                        .filter(|a| !existing_ids.contains(&a.id)),
+                );
+            } else {
+                by_hash.insert(exported.content_hash.clone(), documents.len());
+                documents.push(exported);
+            }
+        }
+        for doc in &mut documents {
+            doc.annotations.sort_by(|a, b| {
+                a.page_index
+                    .cmp(&b.page_index)
+                    .then(a.created_at.cmp(&b.created_at))
+                    .then(a.id.cmp(&b.id))
+            });
+        }
+        documents.sort_by(|a, b| a.content_hash.cmp(&b.content_hash));
+        documents
+    };
+
+    Ok(AnnotationExportFile {
+        format: ANNOTATION_EXPORT_FORMAT.to_string(),
+        version: 1,
+        documents,
+    })
+}
+
+fn insert_exported_annotation(
+    tx: &rusqlite::Transaction<'_>,
+    document_id: &str,
+    ann: &ExportedAnnotation,
+) -> Result<bool, String> {
+    let anchor_json_str = serde_json::to_string(&ann.anchor_json)
+        .map_err(|e| format!("encode imported anchor_json: {e}"))?;
+    let changes = tx
+        .execute(
+            "INSERT OR IGNORE INTO annotations
+             (id, document_id, kind, color, page_index, anchor_json, note, unlocated, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            (
+                &ann.id,
+                document_id,
+                &ann.kind,
+                &ann.color,
+                ann.page_index,
+                anchor_json_str,
+                &ann.note,
+                if ann.unlocated { 1 } else { 0 },
+                ann.created_at,
+                ann.updated_at,
+            ),
+        )
+        .map_err(|e| format!("insert imported annotation {}: {e}", ann.id))?;
+    Ok(changes > 0)
+}
+
+fn store_pending_annotations(
+    tx: &rusqlite::Transaction<'_>,
+    doc: &ExportedAnnotationDocument,
+    now: i64,
+) -> Result<usize, String> {
+    let existing_raw: Option<String> = tx
+        .query_row(
+            "SELECT annotations_json FROM pending_annotation_documents WHERE content_hash = ?1",
+            [&doc.content_hash],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("read pending annotation import: {e}"))?;
+    let mut merged: Vec<ExportedAnnotation> = match existing_raw {
+        Some(raw) => serde_json::from_str(&raw)
+            .map_err(|e| format!("parse pending annotation import: {e}"))?,
+        None => Vec::new(),
+    };
+    let mut seen: HashSet<String> = merged.iter().map(|a| a.id.clone()).collect();
+    for ann in &doc.annotations {
+        if seen.insert(ann.id.clone()) {
+            merged.push(ann.clone());
+        }
+    }
+    let total = merged.len();
+    let raw = serde_json::to_string(&merged)
+        .map_err(|e| format!("encode pending annotation import: {e}"))?;
+    tx.execute(
+        "INSERT INTO pending_annotation_documents (content_hash, file_name, annotations_json, imported_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(content_hash) DO UPDATE SET
+             file_name = excluded.file_name,
+             annotations_json = excluded.annotations_json,
+             imported_at = excluded.imported_at",
+        (&doc.content_hash, &doc.file_name, raw, now),
+    )
+    .map_err(|e| format!("store pending annotation import: {e}"))?;
+    Ok(total)
+}
+
+fn apply_pending_annotations_for_document(
+    tx: &rusqlite::Transaction<'_>,
+    document_id: &str,
+    content_hash: &str,
+) -> Result<usize, String> {
+    let raw: Option<String> = tx
+        .query_row(
+            "SELECT annotations_json FROM pending_annotation_documents WHERE content_hash = ?1",
+            [content_hash],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("read pending annotations for document: {e}"))?;
+    let Some(raw) = raw else {
+        return Ok(0);
+    };
+    let annotations: Vec<ExportedAnnotation> = serde_json::from_str(&raw)
+        .map_err(|e| format!("parse pending annotations for document: {e}"))?;
+    let mut inserted = 0;
+    for ann in &annotations {
+        if insert_exported_annotation(tx, document_id, ann)? {
+            inserted += 1;
+        }
+    }
+    tx.execute(
+        "DELETE FROM pending_annotation_documents WHERE content_hash = ?1",
+        [content_hash],
+    )
+    .map_err(|e| format!("delete applied pending annotation import: {e}"))?;
+    Ok(inserted)
+}
+
+fn handle_import_annotations(
+    conn: &mut Connection,
+    file: &AnnotationExportFile,
+) -> Result<AnnotationImportResult, String> {
+    let now = now_ms();
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| format!("begin import annotations: {e}"))?;
+    let mut imported = 0_i64;
+    let mut pending = 0_i64;
+    let mut matched_document_ids = Vec::new();
+    let mut matched_seen = HashSet::new();
+
+    for doc in &file.documents {
+        if doc.annotations.is_empty() {
+            continue;
+        }
+        let target: Option<String> = tx
+            .query_row(
+                "SELECT id FROM documents
+                 WHERE content_hash = ?1 AND kind = 'pdf'
+                 ORDER BY last_opened_at DESC, id ASC
+                 LIMIT 1",
+                [&doc.content_hash],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("query import target by content hash: {e}"))?;
+        if let Some(document_id) = target {
+            let mut inserted_for_doc = false;
+            for ann in &doc.annotations {
+                if insert_exported_annotation(&tx, &document_id, ann)? {
+                    imported += 1;
+                    inserted_for_doc = true;
+                }
+            }
+            if inserted_for_doc && matched_seen.insert(document_id.clone()) {
+                matched_document_ids.push(document_id);
+            }
+        } else {
+            pending += store_pending_annotations(&tx, doc, now)? as i64;
+        }
+    }
+
+    tx.commit()
+        .map_err(|e| format!("commit import annotations: {e}"))?;
+    Ok(AnnotationImportResult {
+        imported,
+        pending,
+        matched_document_ids,
+    })
+}
+
+fn cleanup_file_missing(path: &str) -> bool {
+    if is_network_unc_path(path) {
+        return false;
+    }
+    match std::fs::metadata(path) {
+        Ok(meta) => !meta.is_file(),
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
+fn cleanup_candidate_ids(
+    conn: &Connection,
+    now: i64,
+    file_missing: &dyn Fn(&str) -> bool,
+) -> Result<Vec<String>, String> {
+    let cutoff = now - METADATA_CLEANUP_AGE_MS;
+    let mut stmt = conn
+        .prepare("SELECT id, path, last_opened_at FROM documents WHERE last_opened_at < ?1")
+        .map_err(|e| format!("prepare cleanup candidates: {e}"))?;
+    let rows = stmt
+        .query_map([cutoff], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        })
+        .map_err(|e| format!("query cleanup candidates: {e}"))?;
+    let mut ids = Vec::new();
+    for row in rows {
+        let (id, path, last_opened_at) = row.map_err(|e| format!("read cleanup row: {e}"))?;
+        debug_assert!(last_opened_at < cutoff);
+        if file_missing(&path) {
+            ids.push(id);
+        }
+    }
+    Ok(ids)
+}
+
+fn handle_cleanup_candidates(conn: &Connection) -> Result<usize, String> {
+    Ok(cleanup_candidate_ids(conn, now_ms(), &cleanup_file_missing)?.len())
+}
+
+fn handle_cleanup_run(conn: &mut Connection) -> Result<usize, String> {
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| format!("begin metadata cleanup: {e}"))?;
+    let ids = cleanup_candidate_ids(&tx, now_ms(), &cleanup_file_missing)?;
+    let mut deleted = 0;
+    for id in &ids {
+        deleted += tx
+            .execute("DELETE FROM documents WHERE id = ?1", [id])
+            .map_err(|e| format!("delete stale metadata document: {e}"))?;
+    }
+    tx.commit()
+        .map_err(|e| format!("commit metadata cleanup: {e}"))?;
+    Ok(deleted)
 }
 
 fn handle_annotation_delete(conn: &Connection, id: &str) -> Result<(), String> {
@@ -1803,6 +2337,89 @@ pub async fn metadata_search_pdf(
     .map_err(|e| format!("search_pdf task: {e}"))?
 }
 
+#[tauri::command]
+pub async fn metadata_export_annotations(
+    state: State<'_, MetadataState>,
+    document_id: Option<String>,
+) -> Result<AnnotationExportFile, String> {
+    if let Some(id) = &document_id {
+        validate_doc_id(id)?;
+    }
+    let tx = state.sender()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::ExportAnnotations {
+            document_id,
+            reply: reply_tx,
+        })
+        .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    })
+    .await
+    .map_err(|e| format!("export_annotations task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn metadata_import_annotations(
+    state: State<'_, MetadataState>,
+    json: String,
+) -> Result<AnnotationImportResult, String> {
+    if json.len() > MAX_ANNOTATION_IMPORT_BYTES {
+        return Err(format!(
+            "annotation import exceeds maximum size ({MAX_ANNOTATION_IMPORT_BYTES} bytes)"
+        ));
+    }
+    let file: AnnotationExportFile =
+        serde_json::from_str(&json).map_err(|e| format!("parse annotation export JSON: {e}"))?;
+    validate_annotation_export_file(&file)?;
+    let tx = state.sender()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::ImportAnnotations {
+            file,
+            reply: reply_tx,
+        })
+        .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    })
+    .await
+    .map_err(|e| format!("import_annotations task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn metadata_cleanup_candidates(state: State<'_, MetadataState>) -> Result<usize, String> {
+    let tx = state.sender()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::CleanupCandidates { reply: reply_tx })
+            .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    })
+    .await
+    .map_err(|e| format!("cleanup_candidates task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn metadata_cleanup_documents(state: State<'_, MetadataState>) -> Result<usize, String> {
+    let tx = state.sender()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::CleanupRun { reply: reply_tx })
+            .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    })
+    .await
+    .map_err(|e| format!("cleanup_documents task: {e}"))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1896,7 +2513,7 @@ mod tests {
             assert!(!schema::backup_path(&db_path, 0).exists());
         }
 
-        // Inspect SQLite directly: WAL mode, schema_version = 2, all tables + FTS5.
+        // Inspect SQLite directly: WAL mode, schema_version = 3, all tables + FTS5.
         {
             let conn = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
             let mode: String = conn
@@ -1907,7 +2524,7 @@ mod tests {
             let ver: i64 = conn
                 .query_row("SELECT version FROM schema_version", [], |r| r.get(0))
                 .unwrap();
-            assert_eq!(ver, 2);
+            assert_eq!(ver, 3);
 
             for table in [
                 "documents",
@@ -1917,6 +2534,7 @@ mod tests {
                 "pdf_text",
                 "pdf_text_fts",
                 "schema_version",
+                "pending_annotation_documents",
             ] {
                 let exists: bool = conn
                     .query_row(
@@ -1964,9 +2582,9 @@ mod tests {
             assert_eq!(hits_after, 0, "FTS5 delete trigger must keep index clean");
         }
 
-        // Second launch with poisoned v1+v2 migrations proves neither is re-run.
+        // Second launch with poisoned migrations proves none is re-run.
         fn panic_if_rerun(_tx: &Transaction<'_>) -> Result<(), String> {
-            Err("migration must not re-run on existing v2 db".to_string())
+            Err("migration must not re-run on existing v3 db".to_string())
         }
         let relaunch_migrations = [
             Migration {
@@ -1977,6 +2595,11 @@ mod tests {
             Migration {
                 version: 2,
                 name: "poison_v2",
+                up: panic_if_rerun,
+            },
+            Migration {
+                version: 3,
+                name: "poison_v3",
                 up: panic_if_rerun,
             },
         ];
@@ -2032,15 +2655,15 @@ mod tests {
         let failed_state = MetadataState::open_with_migrations(dir.clone(), &bad_migrations);
         assert!(!failed_state.is_available());
 
-        let backup = schema::backup_path(&dir.join(DB_FILE_NAME), 2);
-        assert!(backup.exists(), "metadata.sqlite.bak-v2 must exist");
+        let backup = schema::backup_path(&dir.join(DB_FILE_NAME), 3);
+        assert!(backup.exists(), "metadata.sqlite.bak-v3 must exist");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let mode = std::fs::metadata(&backup).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode, 0o600, "backup must be 0600");
         }
-        // Backup itself must be a complete, readable v1 snapshot (including WAL data).
+        // Backup itself must be a complete, readable pre-upgrade snapshot (including WAL data).
         {
             let bak_conn = Connection::open(&backup).unwrap();
             let bak_state: String = bak_conn
@@ -2491,7 +3114,7 @@ mod tests {
     }
 
     #[test]
-    fn concurrent_upgrade_serializes_and_runs_v2_once() {
+    fn concurrent_upgrade_serializes_and_runs_v3_once() {
         use std::sync::atomic::AtomicUsize;
         use std::sync::{Arc, Barrier};
 
@@ -2508,7 +3131,7 @@ mod tests {
         let dir = testdir("concurrent-v3");
         let doc_id: String;
         {
-            let st = MetadataState::open(dir.clone());
+            let st = MetadataState::open_with_migrations(dir.clone(), &MIGRATIONS[..2]);
             assert!(st.is_available());
             let doc = st
                 .resolve_by_path_sync("/ws/existing.pdf".into(), "pdf".into(), 50, 2)
@@ -2646,7 +3269,7 @@ mod tests {
         type GatePair = (Arc<Barrier>, Arc<Barrier>);
         static FAIL_GATE: OnceLock<Mutex<Option<GatePair>>> = OnceLock::new();
 
-        fn gated_fail_v2(_tx: &Transaction<'_>) -> Result<(), String> {
+        fn gated_fail_v3(_tx: &Transaction<'_>) -> Result<(), String> {
             let (entered, release) = FAIL_GATE
                 .get()
                 .and_then(|m| m.lock().unwrap().take())
@@ -2659,7 +3282,7 @@ mod tests {
         let dir = testdir("async-open-fail");
         let existing_id: String;
         {
-            let st = MetadataState::open(dir.clone());
+            let st = MetadataState::open_with_migrations(dir.clone(), &MIGRATIONS[..2]);
             assert!(st.is_available());
             let doc = st
                 .resolve_by_path_sync("/ws/base.pdf".into(), "pdf".into(), 10, 1)
@@ -2680,7 +3303,7 @@ mod tests {
             Migration {
                 version: 3,
                 name: "gated_fail_v3",
-                up: gated_fail_v2,
+                up: gated_fail_v3,
             },
         ];
 
@@ -3113,6 +3736,342 @@ mod tests {
         drop(st);
         let _ = std::fs::remove_dir_all(&dbdir);
         let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    fn exported_test_annotation(id: &str, page_index: i64, note: &str) -> ExportedAnnotation {
+        ExportedAnnotation {
+            id: id.to_string(),
+            kind: "highlight".to_string(),
+            color: "yellow".to_string(),
+            page_index,
+            anchor_json: sample_anchor(page_index + 1),
+            note: note.to_string(),
+            unlocated: false,
+            created_at: 100,
+            updated_at: 200,
+        }
+    }
+
+    fn annotation_export_for_hash(
+        hash: &str,
+        annotations: Vec<ExportedAnnotation>,
+    ) -> AnnotationExportFile {
+        AnnotationExportFile {
+            format: ANNOTATION_EXPORT_FORMAT.to_string(),
+            version: 1,
+            documents: vec![ExportedAnnotationDocument {
+                content_hash: hash.to_string(),
+                file_name: "paper.pdf".to_string(),
+                annotations,
+            }],
+        }
+    }
+
+    #[test]
+    fn annotation_export_uses_versioned_format_and_document_metadata() {
+        let conn = migrated_memory_conn();
+        let hash = "a".repeat(64);
+        insert_test_document(&conn, "aaaa", Some(&hash), "/tmp/paper.pdf", 100);
+        conn.execute(
+            "INSERT INTO annotations
+             (id, document_id, kind, color, page_index, anchor_json, note, unlocated, created_at, updated_at)
+             VALUES ('ann-export', 'aaaa', 'note', 'green', 2, ?1, 'export note', 1, 500, 600)",
+            [serde_json::to_string(&sample_anchor(3)).unwrap()],
+        )
+        .unwrap();
+        insert_test_document(&conn, "bbbb", Some(&"b".repeat(64)), "/tmp/empty.pdf", 200);
+
+        let one = handle_export_annotations(&conn, Some("aaaa")).unwrap();
+        assert_eq!(one.format, "workbench-annotations");
+        assert_eq!(one.version, 1);
+        assert_eq!(one.documents.len(), 1);
+        assert_eq!(one.documents[0].content_hash, hash);
+        assert_eq!(one.documents[0].file_name, "paper.pdf");
+        assert_eq!(one.documents[0].annotations.len(), 1);
+        assert_eq!(one.documents[0].annotations[0].id, "ann-export");
+        assert_eq!(one.documents[0].annotations[0].note, "export note");
+        assert!(one.documents[0].annotations[0].unlocated);
+
+        let json = serde_json::to_value(&one).unwrap();
+        assert_eq!(json["documents"][0]["contentHash"], json!(hash));
+        assert!(json["documents"][0]["annotations"][0]
+            .get("documentId")
+            .is_none());
+
+        conn.execute(
+            "INSERT INTO annotations
+             (id, document_id, kind, color, page_index, anchor_json, note, unlocated, created_at, updated_at)
+             VALUES ('ann-copy', 'bbbb', 'highlight', 'yellow', 0, ?1, 'copy note', 0, 700, 700)",
+            [serde_json::to_string(&sample_anchor(1)).unwrap()],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE documents SET content_hash = ?1 WHERE id = 'bbbb'",
+            [&hash],
+        )
+        .unwrap();
+        let all = handle_export_annotations(&conn, None).unwrap();
+        assert_eq!(
+            all.documents.len(),
+            1,
+            "export-all groups same-content copies into one importable hash entry"
+        );
+        assert_eq!(all.documents[0].content_hash, hash);
+        assert_eq!(all.documents[0].annotations.len(), 2);
+
+        conn.execute(
+            "INSERT INTO documents (id, content_hash, path, kind, size, mtime, last_opened_at)
+             VALUES ('cccc', NULL, '/tmp/unhashed.pdf', 'pdf', 100, 10, 300)",
+            [],
+        )
+        .unwrap();
+        assert!(handle_export_annotations(&conn, Some("cccc")).is_err());
+    }
+
+    #[test]
+    fn annotation_import_validation_rejects_wrong_format_duplicate_hash_and_bad_anchor() {
+        let hash = "e".repeat(64);
+        let mut file =
+            annotation_export_for_hash(&hash, vec![exported_test_annotation("ann-valid", 0, "ok")]);
+        validate_annotation_export_file(&file).unwrap();
+
+        file.format = "other-format".to_string();
+        assert!(validate_annotation_export_file(&file).is_err());
+        file.format = ANNOTATION_EXPORT_FORMAT.to_string();
+        file.version = 2;
+        assert!(validate_annotation_export_file(&file).is_err());
+        file.version = 1;
+
+        file.documents.push(file.documents[0].clone());
+        assert!(validate_annotation_export_file(&file).is_err());
+        file.documents.truncate(1);
+
+        let mut duplicate_id_file = file.clone();
+        duplicate_id_file.documents[0].content_hash = "1".repeat(64);
+        duplicate_id_file.documents.push(
+            annotation_export_for_hash(
+                &"2".repeat(64),
+                vec![exported_test_annotation("ann-valid", 0, "duplicate")],
+            )
+            .documents
+            .remove(0),
+        );
+        assert!(validate_annotation_export_file(&duplicate_id_file).is_err());
+
+        file.documents[0].annotations[0].page_index = 1;
+        assert!(
+            validate_annotation_export_file(&file).is_err(),
+            "pageIndex must agree with the 1-based anchorJson.page"
+        );
+    }
+
+    #[test]
+    fn annotation_import_matches_by_hash_and_reimport_deduplicates_ids() {
+        let mut conn = migrated_memory_conn();
+        let hash = "c".repeat(64);
+        insert_test_document(&conn, "aaaa", Some(&hash), "/tmp/paper.pdf", 100);
+        let file = annotation_export_for_hash(
+            &hash,
+            vec![
+                exported_test_annotation("ann-one", 0, "first"),
+                exported_test_annotation("ann-two", 1, "second"),
+            ],
+        );
+
+        let first = handle_import_annotations(&mut conn, &file).unwrap();
+        assert_eq!(first.imported, 2);
+        assert_eq!(first.pending, 0);
+        assert_eq!(first.matched_document_ids, vec!["aaaa"]);
+        assert_eq!(
+            count_rows(
+                &conn,
+                "SELECT COUNT(*) FROM annotations WHERE document_id = 'aaaa'",
+                &[]
+            ),
+            2
+        );
+
+        let second = handle_import_annotations(&mut conn, &file).unwrap();
+        assert_eq!(second.imported, 0);
+        assert_eq!(second.pending, 0);
+        assert_eq!(
+            count_rows(
+                &conn,
+                "SELECT COUNT(*) FROM annotations WHERE document_id = 'aaaa'",
+                &[]
+            ),
+            2,
+            "reimporting the same file must not duplicate annotation ids"
+        );
+    }
+
+    #[test]
+    fn unmatched_import_is_applied_when_same_hash_document_opens_later() {
+        let mut conn = migrated_memory_conn();
+        let hash = "d".repeat(64);
+        let file = annotation_export_for_hash(
+            &hash,
+            vec![
+                exported_test_annotation("ann-pending-one", 0, "pending one"),
+                exported_test_annotation("ann-pending-two", 2, "pending two"),
+            ],
+        );
+
+        let result = handle_import_annotations(&mut conn, &file).unwrap();
+        assert_eq!(result.imported, 0);
+        assert_eq!(result.pending, 2);
+        assert_eq!(
+            count_rows(
+                &conn,
+                "SELECT COUNT(*) FROM pending_annotation_documents WHERE content_hash = ?1",
+                &[&hash.as_str()]
+            ),
+            1
+        );
+
+        insert_test_document(&conn, "provisional", None, "/tmp/new-copy.pdf", 100);
+        let ev = handle_reconcile_hash(
+            &mut conn,
+            "provisional",
+            "/tmp/new-copy.pdf",
+            "pdf",
+            &hash,
+            100,
+            20,
+            &|_| true,
+        )
+        .unwrap();
+        assert_eq!(ev.id, "provisional");
+        assert_eq!(
+            count_rows(
+                &conn,
+                "SELECT COUNT(*) FROM annotations WHERE document_id = 'provisional'",
+                &[]
+            ),
+            2
+        );
+        assert_eq!(
+            count_rows(
+                &conn,
+                "SELECT COUNT(*) FROM pending_annotation_documents WHERE content_hash = ?1",
+                &[&hash.as_str()]
+            ),
+            0,
+            "pending import is consumed after automatic association"
+        );
+    }
+
+    #[test]
+    fn exported_annotations_restore_positions_after_metadata_reset_and_reopen() {
+        let hash = "f".repeat(64);
+        let source = migrated_memory_conn();
+        insert_test_document(&source, "source-doc", Some(&hash), "/tmp/paper.pdf", 100);
+        let anchor = sample_anchor(4);
+        source
+            .execute(
+                "INSERT INTO annotations
+                 (id, document_id, kind, color, page_index, anchor_json, note, unlocated, created_at, updated_at)
+                 VALUES ('ann-roundtrip', 'source-doc', 'note', 'blue', 3, ?1, 'roundtrip note', 0, 500, 600)",
+                [serde_json::to_string(&anchor).unwrap()],
+            )
+            .unwrap();
+        let exported = handle_export_annotations(&source, Some("source-doc")).unwrap();
+        let exported_json = serde_json::to_string(&exported).unwrap();
+
+        // Simulate clearing the metadata database: a fresh schema knows nothing about the PDF.
+        let mut restored = migrated_memory_conn();
+        let parsed: AnnotationExportFile = serde_json::from_str(&exported_json).unwrap();
+        validate_annotation_export_file(&parsed).unwrap();
+        let import = handle_import_annotations(&mut restored, &parsed).unwrap();
+        assert_eq!(import.imported, 0);
+        assert_eq!(import.pending, 1);
+
+        insert_test_document(&restored, "reopened-doc", None, "/tmp/moved-paper.pdf", 200);
+        handle_reconcile_hash(
+            &mut restored,
+            "reopened-doc",
+            "/tmp/moved-paper.pdf",
+            "pdf",
+            &hash,
+            100,
+            20,
+            &|_| true,
+        )
+        .unwrap();
+
+        let (page_index, anchor_json, note): (i64, String, String) = restored
+            .query_row(
+                "SELECT page_index, anchor_json, note FROM annotations WHERE id = 'ann-roundtrip'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(page_index, 3);
+        assert_eq!(serde_json::from_str::<Value>(&anchor_json).unwrap(), anchor);
+        assert_eq!(note, "roundtrip note");
+    }
+
+    #[test]
+    fn metadata_cleanup_only_deletes_old_documents_whose_files_are_missing() {
+        let dir = testdir("cleanup");
+        let existing = dir.join("still-here.pdf");
+        std::fs::write(&existing, b"pdf").unwrap();
+        let existing_path = existing.to_string_lossy().to_string();
+        let now = now_ms();
+        let old = now - METADATA_CLEANUP_AGE_MS - 1000;
+        let recent = now - 1000;
+
+        let mut conn = migrated_memory_conn();
+        insert_test_document(
+            &conn,
+            "old-missing",
+            Some("aa"),
+            "/definitely/missing.pdf",
+            old,
+        );
+        insert_test_document(&conn, "old-existing", Some("bb"), &existing_path, old);
+        insert_test_document(
+            &conn,
+            "recent-missing",
+            Some("cc"),
+            "/also/missing.pdf",
+            recent,
+        );
+        conn.execute(
+            "INSERT INTO annotations
+             (id, document_id, kind, color, page_index, anchor_json, note, unlocated, created_at, updated_at)
+             VALUES ('ann-cleanup', 'old-missing', 'highlight', 'yellow', 0, '{}', '', 0, 1, 1)",
+            [],
+        )
+        .unwrap();
+
+        assert_eq!(handle_cleanup_candidates(&conn).unwrap(), 1);
+        assert_eq!(handle_cleanup_run(&mut conn).unwrap(), 1);
+        assert_eq!(
+            count_rows(
+                &conn,
+                "SELECT COUNT(*) FROM documents WHERE id = 'old-missing'",
+                &[]
+            ),
+            0
+        );
+        assert_eq!(
+            count_rows(
+                &conn,
+                "SELECT COUNT(*) FROM annotations WHERE id = 'ann-cleanup'",
+                &[]
+            ),
+            0
+        );
+        assert_eq!(
+            count_rows(
+                &conn,
+                "SELECT COUNT(*) FROM documents WHERE id IN ('old-existing', 'recent-missing')",
+                &[]
+            ),
+            2
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3972,7 +4931,7 @@ mod tests {
             .unwrap();
         }
 
-        // 2. Reopen with full v2 migrations: must back up v1, migrate to v2, and preserve the row with unlocated = false.
+        // 2. Reopen with full migrations: must back up v1, migrate through v2/v3, and preserve the row with unlocated = false.
         {
             let st_v2 = MetadataState::open(dir.clone());
             assert!(st_v2.is_available());
@@ -4017,7 +4976,7 @@ mod tests {
             let ver: i64 = conn
                 .query_row("SELECT version FROM schema_version", [], |r| r.get(0))
                 .unwrap();
-            assert_eq!(ver, 2);
+            assert_eq!(ver, 3);
             let unlocated_int: i64 = conn
                 .query_row(
                     "SELECT unlocated FROM annotations WHERE id = ?1",

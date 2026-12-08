@@ -37,6 +37,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "annotations_unlocated_v2",
         up: migrate_v2,
     },
+    Migration {
+        version: 3,
+        name: "pending_annotation_imports_v3",
+        up: migrate_v3,
+    },
 ];
 
 fn migrate_v1(tx: &Transaction<'_>) -> Result<(), String> {
@@ -127,6 +132,20 @@ fn migrate_v2(tx: &Transaction<'_>) -> Result<(), String> {
         "ALTER TABLE annotations ADD COLUMN unlocated INTEGER NOT NULL DEFAULT 0 CHECK (unlocated IN (0, 1));",
     )
     .map_err(|e| format!("v2 schema: {e}"))
+}
+
+fn migrate_v3(tx: &Transaction<'_>) -> Result<(), String> {
+    tx.execute_batch(
+        "
+        CREATE TABLE pending_annotation_documents (
+            content_hash TEXT PRIMARY KEY,
+            file_name TEXT NOT NULL,
+            annotations_json TEXT NOT NULL,
+            imported_at INTEGER NOT NULL
+        );
+        ",
+    )
+    .map_err(|e| format!("v3 schema: {e}"))
 }
 
 pub fn backup_path(db_path: &Path, old_version: u32) -> PathBuf {
