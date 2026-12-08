@@ -298,6 +298,36 @@ describe('PDF annotation quote relocation', () => {
     }
   })
 
+  it('uses existing coordinates to break ties between identical repeated quotes', () => {
+    const anchor: AnnotationAnchorV1 = {
+      v: 1,
+      page: 1,
+      rects: [[104, 420, 140, 434]],
+      quote: {
+        exact: 'same',
+        prefix: 'pre ',
+        suffix: ' post',
+      },
+    }
+    const pages = new Map<number, PdfTextItem[]>([
+      [
+        1,
+        [
+          { str: 'pre same post', rect: [72, 700, 180, 714], hasEOL: true },
+          { str: 'pre same post', rect: [72, 420, 180, 434], hasEOL: true },
+        ],
+      ],
+    ])
+
+    const res = relocateAnnotationInPages(anchor, pages, 1)
+    expect(res.status).toBe('relocated')
+    if (res.status === 'relocated') {
+      expect(res.rects).toHaveLength(1)
+      expect(res.rects[0][1]).toBe(420)
+      expect(res.rects[0][3]).toBe(434)
+    }
+  })
+
   it('picks the second repeated English quote when prefix ends and suffix starts with spaces', () => {
     const anchor: AnnotationAnchorV1 = {
       v: 1,
