@@ -866,8 +866,9 @@ export class CardManager {
         this.scheduleRestoredShelfCards()
         if (!this.focused && this.tree) {
           const firstRef = treeRefs(this.tree)[0]
-          this.recordFocused(firstRef ? this.byId(firstRef) : null)
-          this.focused?.focus()
+          const next = firstRef ? this.byId(firstRef) : null
+          this.recordFocused(next)
+          next?.focus()
         }
         this.notify()
       }

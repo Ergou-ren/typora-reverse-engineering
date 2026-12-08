@@ -41,6 +41,14 @@ function parsePdfPageFragment(fragment: string): number | undefined {
   return Number.isSafeInteger(page) && page >= 1 ? page : undefined
 }
 
+function hasControlChar(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
 /**
  * Parses and resolves a Markdown link destination against the current document
  * path (`docPath`, or `null` when untitled):
@@ -56,7 +64,7 @@ export function parseMarkdownLinkTarget(rawDest: string, docPath: string | null)
     d = d.slice(1, -1).trim()
     if (!d) return { kind: 'unresolved', reason: 'empty destination' }
   }
-  if (/[\x00-\x1f\x7f]/.test(d)) {
+  if (hasControlChar(d)) {
     return { kind: 'blocked', reason: 'disallowed-scheme', scheme: 'control' }
   }
 
