@@ -1797,8 +1797,11 @@ export class PdfCard implements CardInstance {
           }
         }
         if (this.isExtractionAborted(docId, loadGen, extractGen)) return
+        // Leave failed pages unindexed so a later open retries them; legitimately
+        // blank pages return `[]` and are recorded as empty strings.
+        if (items === null) continue
 
-        const text = items ? extractNormalizedPdfPageText(items) : ''
+        const text = extractNormalizedPdfPageText(items)
         batch.push({ pageIndex: pageNum - 1, text })
 
         if (batch.length >= batchSize) {

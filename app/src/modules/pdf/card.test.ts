@@ -3052,4 +3052,95 @@ describe('PdfCard lifecycle and virtualization', () => {
       cardHost.remove()
     }
   })
+
+  it('skips failed page extraction so reopen retries it, while recording genuinely blank pages', async () => {
+    const indexedPages = new Map<number, string>()
+    let failPage3 = true
+    const extractedOnSecondOpen: number[] = []
+
+    const { platform } = createFakePlatform({
+      metadataPdfTextStatus: async () => Array.from(indexedPages.keys()).sort((a, b) => a - b),
+      metadataPdfTextUpsertBatch: async (_docId, pages) => {
+        for (const p of pages) {
+          indexedPages.set(p.pageIndex, p.text)
+          if (!failPage3) extractedOnSecondOpen.push(p.pageIndex)
+        }
+      },
+    })
+
+    const loader = async (): Promise<PdfDocumentLike> => ({
+      numPages: 3,
+      async getPage(pageNumber: number): Promise<PdfPageLike> {
+        return {
+          getViewport: (scale) => ({ width: 600 * scale, height: 800 * scale }),
+          renderToCanvas: () => ({ promise: Promise.resolve(), cancel() {} }),
+          renderTextLayer: () => ({ promise: Promise.resolve(), cancel() {} }),
+          getTextItems: async () => {
+            if (pageNumber === 1) {
+              return [{ str: 'Hello page 1', rect: [50, 700, 150, 714] }]
+            }
+            if (pageNumber === 2) {
+              return []
+            }
+            if (failPage3) {
+              throw new Error('transient text extraction failure')
+            }
+            return [{ str: 'Recovered page 3', rect: [50, 700, 180, 714] }]
+          },
+          cleanup() {},
+        }
+      },
+      async getOutline() {
+        return null
+      },
+      async resolveDestPage() {
+        return null
+      },
+      async destroy() {},
+    })
+
+    const host1 = document.createElement('div')
+    document.body.appendChild(host1)
+    const card1 = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/ws/partial-fail.pdf' },
+      { loadPdf: loader, yieldExtraction: () => Promise.resolve(), extractionBatchSize: 8 },
+    )
+    card1.mount(host1)
+    try {
+      await vi.waitFor(() => {
+        expect(indexedPages.has(0)).toBe(true)
+        expect(indexedPages.has(1)).toBe(true)
+      })
+      await flushMicrotasks(12)
+      // Page 1 indexed with text, page 2 (blank `[]`) recorded as empty string,
+      // page 3 (threw) left unindexed.
+      expect(indexedPages.get(0)).toBe('Hello page 1')
+      expect(indexedPages.get(1)).toBe('')
+      expect(indexedPages.has(2)).toBe(false)
+    } finally {
+      card1.dispose()
+      host1.remove()
+    }
+
+    // Reopen when page 3 succeeds: only page 3 is retried; blank page 2 is not reprocessed.
+    failPage3 = false
+    const host2 = document.createElement('div')
+    document.body.appendChild(host2)
+    const card2 = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/ws/partial-fail.pdf' },
+      { loadPdf: loader, yieldExtraction: () => Promise.resolve(), extractionBatchSize: 8 },
+    )
+    card2.mount(host2)
+    try {
+      await vi.waitFor(() => {
+        expect(indexedPages.get(2)).toBe('Recovered page 3')
+      })
+      expect(extractedOnSecondOpen).toEqual([2])
+    } finally {
+      card2.dispose()
+      host2.remove()
+    }
+  })
 })
