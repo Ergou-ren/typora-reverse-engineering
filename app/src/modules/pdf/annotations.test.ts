@@ -229,6 +229,46 @@ describe('PDF annotation quote relocation', () => {
     }
   })
 
+  it('picks the second repeated English quote when prefix ends and suffix starts with spaces', () => {
+    const anchor: AnnotationAnchorV1 = {
+      v: 1,
+      page: 1,
+      rects: [[72, 300, 180, 314]],
+      quote: {
+        exact: 'repeated phrase',
+        prefix: 'unique context before ',
+        suffix: ' unique context after.',
+      },
+    }
+
+    const pages = new Map<number, PdfTextItem[]>([
+      [
+        1,
+        [
+          {
+            str: 'completely different lead repeated phrase unrelated tail here.',
+            rect: [72, 700, 420, 714],
+            hasEOL: true,
+          },
+          {
+            str: 'unique context before repeated phrase unique context after.',
+            rect: [72, 420, 420, 434],
+            hasEOL: true,
+          },
+        ],
+      ],
+    ])
+
+    const res = relocateAnnotationInPages(anchor, pages, 1)
+    expect(res.status).toBe('relocated')
+    if (res.status === 'relocated') {
+      expect(res.page).toBe(1)
+      expect(res.rects).toHaveLength(1)
+      expect(res.rects[0][1]).toBe(420)
+      expect(res.rects[0][3]).toBe(434)
+    }
+  })
+
   it('finds a quote that shifted onto an adjacent page (page - 1 or page + 1)', () => {
     const anchor: AnnotationAnchorV1 = {
       v: 1,

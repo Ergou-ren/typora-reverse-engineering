@@ -406,25 +406,42 @@ function scoreContextMatch(
   matchEndCp: number,
   prefixChars: readonly string[],
   suffixChars: readonly string[],
+  expectPrefixSpace: boolean,
+  expectSuffixSpace: boolean,
 ): number {
   let score = 0
 
-  // Compare prefix backwards from matchStartCp.
-  const pLen = Math.min(prefixChars.length, matchStartCp)
+  // `normalizeForRelocation` trims outer whitespace on prefix/suffix; skip any
+  // separating space right before/after the matched quote in `pageChars` so
+  // character positions stay aligned (CJK already omits adjacent spaces).
+  let pEnd = matchStartCp
+  while (pEnd > 0 && pageChars[pEnd - 1] === ' ') pEnd--
+  if (prefixChars.length > 0 && pEnd < matchStartCp === expectPrefixSpace) {
+    score += 0.25
+  }
+
+  // Compare prefix backwards from pEnd.
+  const pLen = Math.min(prefixChars.length, pEnd)
   let contiguousPrefix = 0
   for (let i = 1; i <= pLen; i++) {
-    if (pageChars[matchStartCp - i] === prefixChars[prefixChars.length - i]) {
+    if (pageChars[pEnd - i] === prefixChars[prefixChars.length - i]) {
       score += 1
       if (contiguousPrefix === i - 1) contiguousPrefix = i
     }
   }
   score += contiguousPrefix * 0.5
 
-  // Compare suffix forwards from matchEndCp.
-  const sLen = Math.min(suffixChars.length, pageChars.length - matchEndCp)
+  let sStart = matchEndCp
+  while (sStart < pageChars.length && pageChars[sStart] === ' ') sStart++
+  if (suffixChars.length > 0 && sStart > matchEndCp === expectSuffixSpace) {
+    score += 0.25
+  }
+
+  // Compare suffix forwards from sStart.
+  const sLen = Math.min(suffixChars.length, pageChars.length - sStart)
   let contiguousSuffix = 0
   for (let i = 0; i < sLen; i++) {
-    if (pageChars[matchEndCp + i] === suffixChars[i]) {
+    if (pageChars[sStart + i] === suffixChars[i]) {
       score += 1
       if (contiguousSuffix === i) contiguousSuffix = i + 1
     }
@@ -491,7 +508,18 @@ export function relocateAnnotationInPages(
 
   const prefixChars = Array.from(normalizeForRelocation(anchor.quote.prefix))
   const suffixChars = Array.from(normalizeForRelocation(anchor.quote.suffix))
-  const exactCpLen = Array.from(normExact).length
+  const exactChars = Array.from(normExact)
+  const exactCpLen = exactChars.length
+  const expectPrefixSpace =
+    prefixChars.length > 0 &&
+    /\s$/.test(anchor.quote.prefix) &&
+    !isCjkChar(prefixChars[prefixChars.length - 1]) &&
+    !isCjkChar(exactChars[0])
+  const expectSuffixSpace =
+    suffixChars.length > 0 &&
+    /^\s/.test(anchor.quote.suffix) &&
+    !isCjkChar(exactChars[exactChars.length - 1]) &&
+    !isCjkChar(suffixChars[0])
 
   const candidatePages: number[] = []
   for (const p of [anchor.page, anchor.page - 1, anchor.page + 1]) {
@@ -517,7 +545,15 @@ export function relocateAnnotationInPages(
       const endCp = startCp + exactCpLen
       const rects = rectsForSpan(items, indexed.sources, startCp, endCp)
       if (rects.length > 0) {
-        const ctxScore = scoreContextMatch(indexed.chars, startCp, endCp, prefixChars, suffixChars)
+        const ctxScore = scoreContextMatch(
+          indexed.chars,
+          startCp,
+          endCp,
+          prefixChars,
+          suffixChars,
+          expectPrefixSpace,
+          expectSuffixSpace,
+        )
         const pageBonus = pageNum === anchor.page ? 0.5 : 0
         const totalScore = ctxScore + pageBonus
         if (!best || totalScore > best.score) {
