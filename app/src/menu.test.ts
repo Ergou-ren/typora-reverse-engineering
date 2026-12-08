@@ -1,6 +1,15 @@
+// @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from 'vitest'
-import { buildMenuSpec } from './menu'
+import { buildMenuSpec, menuAcceleratorKeyForCommand } from './menu'
 import { registerCommand } from './commands/registry'
+import {
+  initCommandsSync,
+  normalizeKey,
+  registerModule,
+  toAccelerator,
+  type BindingTable,
+} from './commands'
+import { platform } from './platform'
 import { setLocale, resetLocaleForTests } from './i18n'
 
 beforeEach(() => {
@@ -14,11 +23,20 @@ beforeEach(() => {
   })
 })
 
-function findItem(title: string) {
+function findItemByTitle(title: string) {
   const spec = buildMenuSpec()
   for (const sub of spec.submenus) {
     for (const item of sub.items) {
       if (item.kind === 'command' && item.title === title) return item
+    }
+  }
+  return null
+}
+
+function findItemById(spec: ReturnType<typeof buildMenuSpec>, id: string) {
+  for (const sub of spec.submenus) {
+    for (const item of sub.items) {
+      if (item.kind === 'command' && item.id === id) return item
     }
   }
   return null
@@ -32,7 +50,7 @@ describe('buildMenuSpec locales', () => {
     expect(titles).toContain('文件')
     expect(titles).toContain('编辑')
     expect(titles).toContain('表格')
-    expect(findItem('保存')).not.toBeNull()
+    expect(findItemByTitle('保存')).not.toBeNull()
   })
 
   it('submenu + command titles are English in en', () => {
@@ -41,7 +59,7 @@ describe('buildMenuSpec locales', () => {
     const titles = spec.submenus.map((s) => s.title)
     expect(titles).toContain('File')
     expect(titles).toContain('Edit')
-    expect(findItem('Save')).not.toBeNull()
+    expect(findItemByTitle('Save')).not.toBeNull()
   })
 
   it('predefined items carry localized titles', () => {
@@ -50,5 +68,97 @@ describe('buildMenuSpec locales', () => {
     const edit = spec.submenus.find((s) => s.title === '编辑')
     const copy = edit?.items.find((i) => i.kind === 'predefined' && i.name === 'copy')
     expect(copy && 'title' in copy ? copy.title : null).toBe('拷贝')
+  })
+})
+
+describe('scope-aware menu accelerators', () => {
+  const table: BindingTable = [
+    { key: 'Meta-s', command: 'file.save', scope: 'global', source: 'core' },
+    { key: 'Shift-Meta-s', command: 'file.saveAs', scope: 'global', source: 'core' },
+    { key: 'Meta-z', command: 'editor.undo', scope: 'module:markdown', source: 'module' },
+    { key: 'Shift-Meta-s', command: 'pdf.annotationSave', scope: 'card:pdf', source: 'user' },
+  ]
+
+  it('keeps global accelerators in global and markdown scopes, suppresses when overridden by card:pdf', () => {
+    expect(menuAcceleratorKeyForCommand(table, 'file.saveAs', ['global'])).toBe('Shift-Meta-s')
+    expect(
+      menuAcceleratorKeyForCommand(table, 'file.saveAs', [
+        'card:markdown',
+        'module:markdown',
+        'global',
+      ]),
+    ).toBe('Shift-Meta-s')
+    expect(
+      menuAcceleratorKeyForCommand(table, 'file.saveAs', ['card:pdf', 'module:pdf', 'global']),
+    ).toBeNull()
+
+    // Non-conflicting global binding stays active in every scope.
+    expect(menuAcceleratorKeyForCommand(table, 'file.save', ['global'])).toBe('Meta-s')
+    expect(
+      menuAcceleratorKeyForCommand(table, 'file.save', [
+        'card:markdown',
+        'module:markdown',
+        'global',
+      ]),
+    ).toBe('Meta-s')
+    expect(
+      menuAcceleratorKeyForCommand(table, 'file.save', ['card:pdf', 'module:pdf', 'global']),
+    ).toBe('Meta-s')
+
+    // Scoped menu command keeps accelerator in its active scope and drops it outside.
+    expect(
+      menuAcceleratorKeyForCommand(table, 'editor.undo', [
+        'card:markdown',
+        'module:markdown',
+        'global',
+      ]),
+    ).toBe('Meta-z')
+    expect(
+      menuAcceleratorKeyForCommand(table, 'editor.undo', ['card:pdf', 'module:pdf', 'global']),
+    ).toBeNull()
+
+    // Unbound command yields null.
+    expect(menuAcceleratorKeyForCommand(table, 'file.unknown', ['global'])).toBeNull()
+  })
+
+  it('omits file.saveAs accelerator in buildMenuSpec under PDF scopes when overridden, keeps it in Markdown and global', () => {
+    registerCommand({
+      id: 'file.saveAs',
+      title: 'Save As…',
+      titleKey: 'cmd.file.saveAs',
+      scope: 'global',
+      run: () => true,
+    })
+    registerModule(
+      [
+        {
+          id: 'pdf.annotationSave',
+          title: 'PDF: Save Annotation',
+          scope: 'card:pdf',
+          run: () => true,
+        },
+      ],
+      [{ key: 'Mod-Shift-s', command: 'pdf.annotationSave', scope: 'card:pdf' }],
+    )
+    const uninstall = initCommandsSync(() => ({ editor: null, card: null }))
+    try {
+      const saveAcc = toAccelerator(normalizeKey('Mod-s', platform.os))
+      const saveAsAcc = toAccelerator(normalizeKey('Mod-Shift-s', platform.os))
+      expect(saveAcc).not.toBeNull()
+      expect(saveAsAcc).not.toBeNull()
+
+      const pdfSpec = buildMenuSpec(['card:pdf', 'module:pdf', 'global'])
+      expect(findItemById(pdfSpec, 'file.saveAs')?.accelerator).toBeNull()
+      expect(findItemById(pdfSpec, 'file.save')?.accelerator).toBe(saveAcc)
+
+      const mdSpec = buildMenuSpec(['card:markdown', 'module:markdown', 'global'])
+      expect(findItemById(mdSpec, 'file.saveAs')?.accelerator).toBe(saveAsAcc)
+      expect(findItemById(mdSpec, 'file.save')?.accelerator).toBe(saveAcc)
+
+      const globalSpec = buildMenuSpec(['global'])
+      expect(findItemById(globalSpec, 'file.saveAs')?.accelerator).toBe(saveAsAcc)
+    } finally {
+      uninstall()
+    }
   })
 })

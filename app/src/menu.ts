@@ -1,29 +1,65 @@
 // Builds the native menu spec from the command registry + binding table, and
 // tracks which CM keys are owned by menu accelerators (the webview layers
 // skip those so menu accelerators are the sole key path — exactly-once).
-import { getCommand, currentTable, toAccelerator, setMenuOwnedKeys } from './commands'
+import {
+  activeScopes,
+  currentTable,
+  getCommand,
+  setMenuOwnedKeys,
+  toAccelerator,
+  type BindingTable,
+  type Scope,
+} from './commands'
+import { bindingsForScopes } from './commands/keymap'
 import { commandTitle } from './commands/registry'
 import { t } from './i18n'
 import { platform } from './platform'
 import type { MenuItemSpec, MenuSpec } from './platform/types'
 
-function commandItem(owned: Set<string>, commandId: string, titleOverride?: string): MenuItemSpec {
+/**
+ * Returns the normalized key that may be installed as a native menu
+ * accelerator for `commandId` under `scopes`, or `null` when the command
+ * has no binding or a more specific active binding owns the same key.
+ * Suppressing the native accelerator lets the key reach the webview
+ * dispatcher, which resolves card/module/global precedence and false-fallback.
+ */
+export function menuAcceleratorKeyForCommand(
+  table: BindingTable,
+  commandId: string,
+  scopes: readonly Scope[],
+): string | null {
+  const entry = table.find((e) => e.command === commandId)
+  if (!entry) return null
+  const active = bindingsForScopes(table, scopes)
+  const winner = active.find((e) => e.key === entry.key)
+  if (!winner || winner.command !== commandId) return null
+  return entry.key
+}
+
+function commandItem(
+  table: BindingTable,
+  scopes: readonly Scope[],
+  owned: Set<string>,
+  commandId: string,
+  titleOverride?: string,
+): MenuItemSpec {
   const cmd = getCommand(commandId)
   const title = titleOverride ?? (cmd ? commandTitle(cmd) : commandId)
   let accelerator: string | null = null
-  const entry = currentTable().find((e) => e.command === commandId)
-  if (entry) {
-    accelerator = toAccelerator(entry.key)
-    if (accelerator) owned.add(entry.key)
+  const key = menuAcceleratorKeyForCommand(table, commandId, scopes)
+  if (key) {
+    accelerator = toAccelerator(key)
+    if (accelerator) owned.add(key)
   }
   return { kind: 'command', id: commandId, title, accelerator }
 }
 
-export function buildMenuSpec(): MenuSpec {
+export function buildMenuSpec(scopes: readonly Scope[] = activeScopes()): MenuSpec {
   // Keys are only menu-owned when a native menu actually exists — in the
   // browser fallback the menu is a no-op and the webview must handle everything.
+  const table = currentTable()
   const owned = new Set<string>()
-  const item = (id: string, title?: string) => commandItem(owned, id, title)
+  const item = (id: string, title?: string) => commandItem(table, scopes, owned, id, title)
   const spec: MenuSpec = {
     submenus: [
       {
