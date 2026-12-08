@@ -156,6 +156,10 @@ const en: typeof zh = {
   'error.noCardKind': 'Open: no card kind for {file}',
   'error.imageImport': 'Image import failed: {error}',
   'error.imageType': 'Image import failed: unsupported image type {type}',
+  'error.linkUnauthorized':
+    'Cannot open link: “{path}” is outside the authorized workspace or opened files',
+  'error.linkUntitled': 'Save this document first to open relative links',
+  'error.linkOpenFailed': 'Failed to open link: {error}',
 
   'block.rendering': 'Rendering…',
   'block.mermaidFailed': 'Mermaid render failed',
@@ -267,6 +271,9 @@ const en: typeof zh = {
   'pdf.annot.saveFailed': 'Failed to save annotation: {error}',
   'pdf.annot.deleteFailed': 'Failed to delete annotation: {error}',
   'pdf.annot.unlocatedToast': 'Annotation could not be relocated; jumped to its last known page',
+  'pdf.excerpt.linkLabel': '{file}, p. {page}',
+  'pdf.excerpt.noMarkdownCard': 'Open a Markdown document first',
+  'pdf.excerpt.untitledNotice': 'Link will become relative after saving the document',
 }
 
 export default en

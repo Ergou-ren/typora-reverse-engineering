@@ -155,6 +155,9 @@ const zh = {
   'error.noCardKind': '打开失败：{file} 没有对应的卡片类型',
   'error.imageImport': '图片导入失败：{error}',
   'error.imageType': '图片导入失败：不支持的图片类型 {type}',
+  'error.linkUnauthorized': '无法打开链接：「{path}」不在已授权的工作区或打开过的文件中',
+  'error.linkUntitled': '请先保存文档再打开相对路径链接',
+  'error.linkOpenFailed': '打开链接失败：{error}',
 
   'block.rendering': '渲染中…',
   'block.mermaidFailed': 'Mermaid 渲染失败',
@@ -263,6 +266,9 @@ const zh = {
   'pdf.annot.saveFailed': '保存批注失败：{error}',
   'pdf.annot.deleteFailed': '删除批注失败：{error}',
   'pdf.annot.unlocatedToast': '此批注未能重新定位，已跳转到原页码',
+  'pdf.excerpt.linkLabel': '{file}，第 {page} 页',
+  'pdf.excerpt.noMarkdownCard': '先打开一个 Markdown 文档',
+  'pdf.excerpt.untitledNotice': '保存后链接才会变成相对路径',
 }
 
 export default zh

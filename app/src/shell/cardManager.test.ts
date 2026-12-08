@@ -2,6 +2,7 @@
 // Card manager: open/dedupe/close decisions, dirty-open prompt flow, quit
 // iteration, orphan recovery — all with injected fakes.
 import { describe, it, expect, beforeEach } from 'vitest'
+import { undo } from '@codemirror/commands'
 import { CardManager, normalizePath } from './cardManager'
 import { isMarkdownCard } from './markdownGuard'
 import { registerModule, resetModulesForTests, cardKindForPath, loadModuleForPath } from './modules'
@@ -27,6 +28,8 @@ function fakePlatform(overrides: Partial<Platform> = {}): Platform & {
     unsavedChoices,
     finished,
     canonicalizePath: async (p: string) => p,
+    isPathGranted: async () => true,
+    openExternalUrl: async () => {},
     snapshotRect: async () => {
       throw new Error('no snapshots in tests')
     },
@@ -421,5 +424,139 @@ describe('shelf integration', () => {
     await m.swapIn(m.cardId(a))
     expect(m.focused).toBe(a)
     expect(m.shelf).toEqual([])
+  })
+})
+
+describe('shell excerpt and link services (ADR 0004 §2.3, ADR 0009 §2.5)', () => {
+  function registerFakePdfModule(locatedCalls: Array<{ path: string; page?: number }>) {
+    registerModule({
+      id: 'pdf',
+      fileExtensions: ['pdf'],
+      definition: {
+        id: 'pdf',
+        cardKinds: [
+          {
+            kind: 'pdf',
+            category: 'reader',
+            fileExtensions: ['pdf'],
+            create: async (_ctx, input): Promise<CardInstance> => {
+              const p = input.path ?? '/docs/paper.pdf'
+              return {
+                kind: 'pdf',
+                mount() {},
+                unmount() {},
+                focus() {},
+                path: () => p,
+                title: () => p.split('/').pop() ?? p,
+                dirty: () => false,
+                locate(loc) {
+                  locatedCalls.push({ path: p, page: loc.page })
+                },
+                dispose() {},
+                onChange: () => () => {},
+              }
+            },
+          },
+        ],
+      },
+    })
+  }
+
+  it('tracks the most recently focused Markdown card, clears it on close, and inserts as one undoable edit', async () => {
+    const p = fakePlatform()
+    const located: Array<{ path: string; page?: number }> = []
+    registerFakePdfModule(located)
+    const m = makeManager(p)
+
+    // No Markdown card open yet.
+    expect(m.lastMarkdownCard).toBeNull()
+    expect(m.insertIntoLastMarkdownCard('> excerpt')).toBe(false)
+
+    const mdA = (await m.open('/docs/a.md'))!
+    const mdB = (await m.open('/docs/b.md'))!
+    expect(m.lastMarkdownCard).toBe(mdB)
+
+    // Focusing mdA updates MRU; focusing a PDF keeps mdA as last Markdown card.
+    m.focusCard(mdA)
+    expect(m.lastMarkdownCard).toBe(mdA)
+    const pdf = (await m.open('/docs/paper.pdf'))!
+    expect(m.focused).toBe(pdf)
+    expect(m.lastMarkdownCard).toBe(mdA)
+
+    // Position caret in mdA at offset 2 ("aa|a") and insert excerpt.
+    expect(isMarkdownCard(mdA)).toBe(true)
+    if (!isMarkdownCard(mdA)) return
+    mdA.view.dispatch({ selection: { anchor: 2 } })
+
+    const snippet = '> quote\n>\n> —— [paper.pdf, p. 12](paper.pdf#page=12)'
+    expect(m.insertIntoLastMarkdownCard(snippet)).toBe(true)
+    expect(m.focused).toBe(mdA)
+    expect(mdA.view.state.doc.toString()).toBe(`aa${snippet}a`)
+
+    // Single Cmd/Ctrl+Z undoes the entire excerpt insertion.
+    expect(undo(mdA.view)).toBe(true)
+    expect(mdA.view.state.doc.toString()).toBe('aaa')
+
+    // Closing mdA falls back to mdB; closing mdB clears lastMarkdownCard completely.
+    await m.close(mdA)
+    expect(m.lastMarkdownCard).toBe(mdB)
+    await m.close(mdB)
+    expect(m.lastMarkdownCard).toBeNull()
+    expect(m.insertIntoLastMarkdownCard('> nope')).toBe(false)
+  })
+
+  it('restores a stashed Markdown card from the shelf when inserting an excerpt', async () => {
+    const p = fakePlatform()
+    registerFakePdfModule([])
+    const m = makeManager(p)
+
+    const md = (await m.open('/docs/a.md'))!
+    const pdf = (await m.open('/docs/paper.pdf'))!
+    await m.collapse(md)
+    expect(m.isStashed(md)).toBe(true)
+    expect(m.focused).toBe(pdf)
+    expect(m.lastMarkdownCard).toBe(md)
+
+    expect(m.insertIntoLastMarkdownCard(' EXCERPT')).toBe(true)
+    // Wait for async swapIn (snapshot fallback) microtasks to complete.
+    for (let i = 0; i < 6; i++) await Promise.resolve()
+    expect(m.isStashed(md)).toBe(false)
+    expect(m.focused).toBe(md)
+    if (isMarkdownCard(md)) {
+      expect(md.view.state.doc.toString()).toBe(' EXCERPTaaa')
+    }
+    for (const c of [...m.cards]) c.dispose()
+  })
+
+  it('openLink blocks unauthorized paths without opening a card, and opens authorized PDF/MD with page jump', async () => {
+    const errors: string[] = []
+    const granted = new Set(['/docs/paper.pdf', '/docs/b.md'])
+    const p = fakePlatform({
+      isPathGranted: async (path) => granted.has(path),
+    })
+    const located: Array<{ path: string; page?: number }> = []
+    registerFakePdfModule(located)
+    const m = new CardManager({
+      platform: p,
+      showError: (msg) => errors.push(msg),
+      showStatus: () => {},
+    })
+
+    // Unauthorized path is rejected cleanly without creating a card.
+    await m.openLink({ path: '/secret/private.pdf', page: 5 })
+    expect(m.cards).toHaveLength(0)
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toContain('/secret/private.pdf')
+
+    // Authorized PDF opens and jumps to requested page.
+    await m.openLink({ path: '/docs/paper.pdf', page: 12 })
+    expect(m.cards).toHaveLength(1)
+    expect(m.focused?.path()).toBe('/docs/paper.pdf')
+    expect(located).toEqual([{ path: '/docs/paper.pdf', page: 12 }])
+
+    // Authorized Markdown opens as a Markdown card.
+    await m.openLink({ path: '/docs/b.md' })
+    expect(m.cards).toHaveLength(2)
+    expect(m.focused?.path()).toBe('/docs/b.md')
   })
 })

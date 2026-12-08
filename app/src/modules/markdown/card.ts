@@ -143,6 +143,19 @@ export class MarkdownCard implements CardInstance {
     this.view.focus()
   }
 
+  /** Inserts `text` at the current cursor/selection as a single undoable edit. */
+  insertTextAtCursor(text: string): void {
+    if (this.disposed) return
+    const sel = this.view.state.selection.main
+    const visible = this.view.dom.isConnected && this.view.dom.clientHeight > 0
+    this.view.dispatch({
+      changes: { from: sel.from, to: sel.to, insert: text },
+      selection: { anchor: sel.from + text.length },
+      scrollIntoView: visible,
+      userEvent: 'input',
+    })
+  }
+
   path(): string | null {
     return this.filePath
   }

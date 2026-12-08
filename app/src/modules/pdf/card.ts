@@ -265,6 +265,7 @@ export class PdfCard implements CardInstance {
   private disposed = false
   private programmaticScroll = false
   private pendingRestoreState: PdfReadingState | null = null
+  private pendingLocate: CardLocation | null = null
 
   private annotationsList: AnnotationRecord[] = []
   private annotationsLoadedForDocId: string | null = null
@@ -364,7 +365,10 @@ export class PdfCard implements CardInstance {
   }
 
   locate(location: CardLocation): void {
-    if (this.numPages <= 0) return
+    if (this.numPages <= 0 || !this.doc) {
+      this.pendingLocate = location
+      return
+    }
     if (location.annotationId) {
       this.locateAnnotation(location.annotationId, location.page)
       return
@@ -445,6 +449,7 @@ export class PdfCard implements CardInstance {
       this.flashTimer = null
     }
     this.disposed = true
+    this.pendingLocate = null
     this.loadGen++
     this.loadController?.abort()
     this.loadController = null
@@ -1000,15 +1005,27 @@ export class PdfCard implements CardInstance {
     this.loading = false
     this.clearStatusState()
 
-    if (restored) {
+    if (this.pendingLocate) {
+      if (restored) {
+        this.zoomMode = restored.zoom
+      }
+      this.recomputeLayout(false)
+      this.initialStateReady = true
+      this.pendingResumeState = null
+      const pending = this.pendingLocate
+      this.pendingLocate = null
+      this.locate(pending)
+    } else if (restored) {
       this.applyRestoredState(restored)
+      this.initialStateReady = true
+      this.pendingResumeState = null
     } else {
       this.recomputeLayout(false)
       this.updateVisiblePages()
       this.notifyUi()
+      this.initialStateReady = true
+      this.pendingResumeState = null
     }
-    this.initialStateReady = true
-    this.pendingResumeState = null
 
     // Load PDF outline in the background so it never delays first page paint.
     void this.loadOutline(loadedDoc, gen)
