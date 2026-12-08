@@ -106,6 +106,7 @@ export default function App() {
     let unsubscribeClose: (() => void) | null = null
     let unsubscribeBlur: (() => void) | null = null
     let unsubscribeManager: (() => void) | null = null
+    let unsubscribeMenuScope: (() => void) | null = null
     let unsubscribeCardEvents: (() => void) | null = null
     let unsubscribeLocale: (() => void) | null = null
 
@@ -282,7 +283,9 @@ export default function App() {
       pushCardState()
 
       let menuReady = false
+      let lastMenuCardKind: string | null = manager.focused?.kind ?? null
       const installMenu = () => {
+        lastMenuCardKind = manager.focused?.kind ?? null
         void platform.setMenu(buildMenuSpec()).catch((e) => console.warn('[menu]', e))
       }
       unsubscribeTable = subscribeTable(() => {
@@ -291,6 +294,13 @@ export default function App() {
       unsubscribeLocale = onLocaleChange(() => {
         if (menuReady) installMenu()
         localeRerender((n) => n + 1)
+      })
+      // Registered after `pushCardState` so `activeScopes()` already reflects
+      // the newly focused card kind before rebuilding menu accelerators.
+      unsubscribeMenuScope = manager.onChange(() => {
+        if (!menuReady) return
+        const nextKind = manager.focused?.kind ?? null
+        if (nextKind !== lastMenuCardKind) installMenu()
       })
       installMenu()
       menuReady = true
@@ -360,6 +370,7 @@ export default function App() {
       unsubscribeTable?.()
       uninstallDispatcher?.()
       unsubscribeManager?.()
+      unsubscribeMenuScope?.()
       unsubscribeCardEvents?.()
       unsubscribeLocale?.()
       saverRef?.dispose()

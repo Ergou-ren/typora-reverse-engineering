@@ -1,0 +1,68 @@
+// Annotations tab in the Home sidebar (ADR 0009 §2.4, UI design §11.5):
+// lists the focused PDF card's highlights and notes grouped by page, with
+// color indicator, quote excerpt, note text, unlocated badge, and click-to-jump.
+import { useEffect, useState, useSyncExternalStore as useSES } from 'react'
+import { t } from '../i18n'
+import { groupAnnotationsByPage } from './annotationsModel'
+import type { CardManager } from './cardManager'
+import { getUi, subscribeUi } from './uiStore'
+
+export function AnnotationsPanel(props: { manager: CardManager }) {
+  useSES(subscribeUi, getUi)
+  const [, forceRender] = useState(0)
+
+  // Re-render whenever card focus / stage membership changes.
+  useEffect(() => props.manager.onChange(() => forceRender((n) => n + 1)), [props.manager])
+
+  const card = props.manager.focused
+
+  // Follow annotation mutations emitted by the focused card.
+  useEffect(() => {
+    if (!card) return
+    return card.onChange((ev) => {
+      if (ev.type === 'annotations') forceRender((n) => n + 1)
+    })
+  }, [card])
+
+  if (!card || card.kind !== 'pdf' || typeof card.annotations !== 'function') {
+    return <div className="wb-outlineempty">{t('annotations.notPdf')}</div>
+  }
+
+  const items = card.annotations()
+  if (items.length === 0) {
+    return <div className="wb-outlineempty">{t('annotations.empty')}</div>
+  }
+
+  const groups = groupAnnotationsByPage(items)
+
+  return (
+    <div className="wb-annots">
+      {groups.map((group) => (
+        <div key={group.page} className="wb-annots-group">
+          <div className="wb-annots-pagehdr">
+            {t('annotations.pageHeader', { page: group.page })}
+          </div>
+          {group.items.map((item) => (
+            <div
+              key={item.id}
+              className="wb-annots-item"
+              data-annotation-id={item.id}
+              onClick={() => card.locate?.({ page: item.page, annotationId: item.id })}
+            >
+              <span className="wb-annots-bar" data-color={item.color} />
+              <div className="wb-annots-body">
+                <div className="wb-annots-quote">{item.quote}</div>
+                {item.note.trim().length > 0 && <div className="wb-annots-note">{item.note}</div>}
+                {item.unlocated && (
+                  <span className="wb-annots-unlocated" title={t('annotations.unlocatedTip')}>
+                    {t('annotations.unlocated')}
+                  </span>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}

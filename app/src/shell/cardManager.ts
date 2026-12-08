@@ -647,6 +647,12 @@ export class CardManager {
   async close(card: CardInstance): Promise<boolean> {
     const proceed = await this.promptIfDirty(card)
     if (!proceed) return false
+    try {
+      await card.flush?.()
+    } catch {
+      /* flush errors must not block closing the card */
+    }
+    if (!this.cards.includes(card)) return true
     this.destroyCard(card)
     return true
   }

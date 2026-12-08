@@ -178,4 +178,69 @@ describe('dispatcher widget safety', () => {
     sidebar.remove()
     uninstall()
   })
+
+  it('dispatches Meta-Enter inside a focused PDF card textarea to card:pdf commands without intercepting plain Enter', () => {
+    let popoverOpen = true
+    registerCommand({
+      id: 'test.pdfAnnotationSave',
+      title: 'save annotation',
+      scope: 'card:pdf',
+      run: () => {
+        if (!popoverOpen) return false
+        ran.push('pdfAnnotationSave')
+        popoverOpen = false
+        return true
+      },
+    })
+    registerCommand({
+      id: 'test.pdfPlainEnter',
+      title: 'plain enter',
+      scope: 'card:pdf',
+      run: () => (ran.push('plainEnter'), true),
+    })
+
+    const focusedCard = document.createElement('div')
+    focusedCard.className = 'wb-card focused'
+    const textarea = document.createElement('textarea')
+    textarea.className = 'wb-pdf-annot-textarea'
+    focusedCard.appendChild(textarea)
+    document.body.appendChild(focusedCard)
+
+    const uninstall = installDispatcher({
+      getTable: () => [
+        {
+          key: 'Meta-Enter',
+          command: 'test.pdfAnnotationSave',
+          scope: 'card:pdf',
+          source: 'module',
+        },
+        {
+          key: 'Enter',
+          command: 'test.pdfPlainEnter',
+          scope: 'card:pdf',
+          source: 'module',
+        },
+      ],
+      getActiveScopes: () => ['card:pdf', 'global'],
+      getContext: () => ({ editor: null, card: null }),
+    })
+
+    // Unmodified Enter stays local to the textarea.
+    const plainEv = keydownOn(textarea, 'Enter')
+    expect(ran).toEqual([])
+    expect(plainEv.defaultPrevented).toBe(false)
+
+    // Meta-Enter reaches card:pdf and prevents default when handled.
+    const saveEv = keydownOn(textarea, 'Enter', { metaKey: true })
+    expect(ran).toEqual(['pdfAnnotationSave'])
+    expect(saveEv.defaultPrevented).toBe(true)
+
+    // When the popover is closed and the command returns false, event is not consumed.
+    const idleEv = keydownOn(textarea, 'Enter', { metaKey: true })
+    expect(ran).toEqual(['pdfAnnotationSave'])
+    expect(idleEv.defaultPrevented).toBe(false)
+
+    focusedCard.remove()
+    uninstall()
+  })
 })

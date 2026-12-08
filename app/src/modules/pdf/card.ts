@@ -2,8 +2,16 @@
 // visible ± 1 page virtualization, DPR-aware canvas rendering, selectable
 // TextLayer with NFKC copy normalization, zoom modes, PDF outline, shelf
 // suspend/resume, canvas snapshot, and debounced reading_state persistence.
-import { t, onLocaleChange } from '../../i18n'
+import { t, onLocaleChange, type Key } from '../../i18n'
 import type {
+  AnnotationAnchorV1,
+  AnnotationColor,
+  AnnotationKind,
+  AnnotationRecord,
+  MetadataDocumentUpdatedEvent,
+} from '../../platform/types'
+import type {
+  CardAnnotationItem,
   CardContext,
   CardEvent,
   CardInput,
@@ -12,6 +20,21 @@ import type {
   StructureNode,
   SuspendedState,
 } from '../../shell/types'
+import {
+  ANNOTATION_COLORS,
+  anchorToScreenRects,
+  clientRectToPdfRect,
+  hitTestPdfPoint,
+  joinTextSegmentsWithSpacing,
+  relocateAnnotationInPages,
+  screenPointToPdfPoint,
+  selectionToAnchor,
+  type AffineTransform,
+  type PdfPageViewportMetrics,
+  type PdfTextItem,
+  type RectLike,
+  type TextSegmentInput,
+} from './annotations'
 import {
   clampPage,
   computePageFraction,
@@ -48,12 +71,144 @@ function baseName(path: string): string {
   return path.split('/').pop() ?? path
 }
 
+function colorLabelKey(color: AnnotationColor): Key {
+  if (color === 'green') return 'pdf.annot.color.green'
+  if (color === 'blue') return 'pdf.annot.color.blue'
+  if (color === 'pink') return 'pdf.annot.color.pink'
+  return 'pdf.annot.color.yellow'
+}
+
+function sortAnnotations(list: AnnotationRecord[]): AnnotationRecord[] {
+  return list.sort(
+    (a, b) => a.pageIndex - b.pageIndex || a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+  )
+}
+
+function anchorsEqual(a: AnnotationAnchorV1, b: AnnotationAnchorV1): boolean {
+  if (
+    a.v !== b.v ||
+    a.page !== b.page ||
+    a.quote.exact !== b.quote.exact ||
+    a.quote.prefix !== b.quote.prefix ||
+    a.quote.suffix !== b.quote.suffix ||
+    a.rects.length !== b.rects.length
+  ) {
+    return false
+  }
+  for (let i = 0; i < a.rects.length; i++) {
+    const ra = a.rects[i]
+    const rb = b.rects[i]
+    if (ra[0] !== rb[0] || ra[1] !== rb[1] || ra[2] !== rb[2] || ra[3] !== rb[3]) {
+      return false
+    }
+  }
+  return true
+}
+
+/**
+ * Walks text nodes inside `container` to build a layout-aware page text string
+ * (matching `indexPageTextItems` spacing across lines/gaps) and map a DOM
+ * Range's start/end boundaries to character offsets inside that string.
+ */
+function extractRangeOffsetsInContainer(
+  container: HTMLElement,
+  range: Range,
+  slotRect: RectLike,
+  metrics: PdfPageViewportMetrics,
+): { pageText: string; startOffset: number; endOffset: number } {
+  const nodes: Text[] = []
+  const segments: TextSegmentInput[] = []
+  let pendingBreak = false
+
+  const walker = document.createTreeWalker(
+    container,
+    NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+  )
+  let node: Node | null = walker.nextNode()
+  while (node) {
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      if ((node as Element).tagName === 'BR') pendingBreak = true
+    } else {
+      const textNode = node as Text
+      const text = textNode.textContent ?? ''
+      const rect = textNode.parentElement?.getBoundingClientRect?.() ?? null
+      const pdfRect =
+        rect && rect.width > 0 && rect.height > 0
+          ? clientRectToPdfRect(rect, slotRect, metrics)
+          : null
+      nodes.push(textNode)
+      segments.push({
+        text,
+        pdfRect,
+        precededByBreak: pendingBreak,
+      })
+      if (text.length > 0) pendingBreak = false
+    }
+    node = walker.nextNode()
+  }
+
+  let startSeg = -1
+  let startChar = 0
+  let endSeg = -1
+  let endChar = 0
+
+  for (let i = 0; i < nodes.length; i++) {
+    if (nodes[i] === range.startContainer) {
+      startSeg = i
+      startChar = range.startOffset
+    }
+    if (nodes[i] === range.endContainer) {
+      endSeg = i
+      endChar = range.endOffset
+    }
+  }
+
+  // If a boundary sits on an Element node, locate the corresponding text node
+  // via Range boundary comparison so inserted cross-line spaces are counted.
+  if (startSeg < 0 && nodes.length > 0 && container.contains(range.startContainer)) {
+    const probe = document.createRange()
+    for (let i = 0; i < nodes.length; i++) {
+      probe.setStart(nodes[i], 0)
+      probe.setEnd(nodes[i], nodes[i].length)
+      if (probe.compareBoundaryPoints(Range.END_TO_START, range) <= 0) {
+        startSeg = i
+        startChar = 0
+        break
+      }
+    }
+    if (startSeg < 0) {
+      startSeg = nodes.length - 1
+      startChar = nodes[nodes.length - 1].length
+    }
+  }
+  if (endSeg < 0 && nodes.length > 0 && container.contains(range.endContainer)) {
+    const probe = document.createRange()
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      probe.setStart(nodes[i], 0)
+      probe.setEnd(nodes[i], nodes[i].length)
+      if (probe.compareBoundaryPoints(Range.START_TO_END, range) >= 0) {
+        endSeg = i
+        endChar = nodes[i].length
+        break
+      }
+    }
+    if (endSeg < 0) {
+      endSeg = 0
+      endChar = 0
+    }
+  }
+
+  return joinTextSegmentsWithSpacing(segments, startSeg, startChar, endSeg, endChar)
+}
+
 interface RenderedPage {
   pageNum: number
   scale: number
   dpr: number
   canvas: HTMLCanvasElement
+  highlightLayer: HTMLDivElement
   textLayer: HTMLDivElement
+  viewportTransform?: AffineTransform
   pageProxy: PdfPageLike | null
   renderTask: PdfCancelableTask | null
   textTask: PdfCancelableTask | null
@@ -111,6 +266,26 @@ export class PdfCard implements CardInstance {
   private programmaticScroll = false
   private pendingRestoreState: PdfReadingState | null = null
 
+  private annotationsList: AnnotationRecord[] = []
+  private annotationsLoadedForDocId: string | null = null
+  private annotationWriteQueue: Promise<void> = Promise.resolve()
+  private earlyMetaUpdates = new Map<string, MetadataDocumentUpdatedEvent>()
+  private unlocatedIds = new Set<string>()
+  private pendingRelocation = false
+  private relocationRunning = false
+  private activeAnnotationId: string | null = null
+  private hoveredAnnotationId: string | null = null
+  private flashingAnnotationId: string | null = null
+  private flashTimer: ReturnType<typeof setTimeout> | null = null
+  private selBarEl: HTMLDivElement | null = null
+  private popoverEl: HTMLDivElement | null = null
+  private popoverDraft:
+    | { mode: 'create'; anchor: AnnotationAnchorV1; color: AnnotationColor }
+    | { mode: 'edit'; annotationId: string }
+    | null = null
+  private popoverCommitSave: (() => void) | null = null
+  private unsubOverlayLocale: (() => void) | null = null
+
   constructor(ctx: CardContext, input: CardInput, deps: PdfCardDeps = {}) {
     this.ctx = ctx
     this.deps = deps
@@ -135,6 +310,7 @@ export class PdfCard implements CardInstance {
   }
 
   unmount(): void {
+    this.dismissOverlays()
     this.detachResizeObserver()
     this.rootEl?.remove()
   }
@@ -175,8 +351,25 @@ export class PdfCard implements CardInstance {
     return this.outline
   }
 
+  annotations(): CardAnnotationItem[] {
+    return this.annotationsList.map((a) => ({
+      id: a.id,
+      kind: a.kind,
+      color: a.color,
+      page: a.anchorJson.page,
+      quote: a.anchorJson.quote.exact,
+      note: a.note,
+      unlocated: this.unlocatedIds.has(a.id) || undefined,
+    }))
+  }
+
   locate(location: CardLocation): void {
-    if (location.page === undefined || this.numPages <= 0) return
+    if (this.numPages <= 0) return
+    if (location.annotationId) {
+      this.locateAnnotation(location.annotationId, location.page)
+      return
+    }
+    if (location.page === undefined) return
     const target = clampPage(location.page, this.numPages)
     this.userNavigated = true
     this.jumpToPage(target)
@@ -192,6 +385,7 @@ export class PdfCard implements CardInstance {
         ? this.captureReadingState()
         : this.pendingResumeState
     this.flushSync()
+    this.dismissOverlays()
     this.suspended = true
     this.loadGen++
     this.loadController?.abort()
@@ -230,11 +424,26 @@ export class PdfCard implements CardInstance {
 
   async flush(): Promise<void> {
     await this.persistReadingStateNow()
+    await this.drainAnnotationWrites()
+  }
+
+  private async drainAnnotationWrites(): Promise<void> {
+    let tail = this.annotationWriteQueue
+    while (true) {
+      await tail
+      if (this.annotationWriteQueue === tail) break
+      tail = this.annotationWriteQueue
+    }
   }
 
   dispose(): void {
     if (this.disposed) return
     this.flushSync()
+    this.dismissOverlays()
+    if (this.flashTimer) {
+      clearTimeout(this.flashTimer)
+      this.flashTimer = null
+    }
     this.disposed = true
     this.loadGen++
     this.loadController?.abort()
@@ -250,6 +459,9 @@ export class PdfCard implements CardInstance {
     this.detachResizeObserver()
     this.unsubMetaUpdate?.()
     this.unsubMetaUpdate = null
+    this.earlyMetaUpdates.clear()
+    this.unsubOverlayLocale?.()
+    this.unsubOverlayLocale = null
     this.releaseAllRenderedPages()
     const doc = this.doc
     this.doc = null
@@ -394,6 +606,7 @@ export class PdfCard implements CardInstance {
   }
 
   setZoom(mode: ZoomMode): void {
+    this.hideSelectionToolbar()
     this.userNavigated = true
     const prevHeights = this.scaledHeights()
     const { tops: prevTops } = computePageOffsets(prevHeights)
@@ -414,6 +627,7 @@ export class PdfCard implements CardInstance {
       this.setScrollTop(Math.max(0, Math.round(nextTop + relOffset * nextH)))
     }
     this.updateVisiblePages()
+    this.repositionAnnotationPopover()
     this.notifyUi()
     this.schedulePersistReadingState()
   }
@@ -450,6 +664,14 @@ export class PdfCard implements CardInstance {
 
   isDocumentLoaded(): boolean {
     return this.doc !== null
+  }
+
+  getAnnotationRecords(): readonly AnnotationRecord[] {
+    return this.annotationsList
+  }
+
+  isAnnotationUnlocated(id: string): boolean {
+    return this.unlocatedIds.has(id)
   }
 
   // ---- Internal lifecycle ----
@@ -490,6 +712,8 @@ export class PdfCard implements CardInstance {
         if (!this.programmaticScroll) {
           this.userNavigated = true
           this.pendingRestoreState = null
+          this.hideSelectionToolbar()
+          this.repositionAnnotationPopover()
         }
         this.lastScrollTop = scroller.scrollTop
         if (this.scrollRaf) return
@@ -500,6 +724,35 @@ export class PdfCard implements CardInstance {
       },
       { passive: true },
     )
+
+    scroller.addEventListener('mouseup', (e) => {
+      const target = e.target as HTMLElement | null
+      if (target?.closest('.wb-pdf-selbar, .wb-pdf-annot-popover')) return
+      this.handleSelectionReady()
+    })
+
+    scroller.addEventListener('keyup', () => {
+      this.handleSelectionReady()
+    })
+
+    scroller.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null
+      if (target?.closest('.wb-pdf-selbar, .wb-pdf-annot-popover')) return
+      this.handleScrollerClick(e)
+    })
+
+    scroller.addEventListener(
+      'mousemove',
+      (e) => {
+        if (e.buttons !== 0) return
+        this.handleScrollerHover(e)
+      },
+      { passive: true },
+    )
+
+    scroller.addEventListener('mouseleave', () => {
+      this.setHoveredAnnotation(null)
+    })
 
     // Normalize copied text from pdf.js text layers (ADR 0009 §2.1 #4: NFKC
     // handles Kangxi radicals emitted by macOS CoreGraphics PDFs).
@@ -542,6 +795,7 @@ export class PdfCard implements CardInstance {
           this.setScrollTop(this.lastScrollTop)
         }
         this.updateVisiblePages()
+        this.repositionAnnotationPopover()
         if (Math.abs(this.effectiveScale - prevScale) > 0.005) {
           this.notifyUi()
         }
@@ -559,21 +813,47 @@ export class PdfCard implements CardInstance {
     if (!this.filePath) return
     this.unsubMetaUpdate = this.ctx.platform.onMetadataDocumentUpdated((ev) => {
       if (this.disposed) return
-      if (ev.previousId === this.docId || ev.path === this.filePath) {
-        const changed = this.docId !== ev.id
-        this.docId = ev.id
-        if (changed && !this.userNavigated && this.doc) {
-          void this.ctx.platform
-            .metadataReadingStateGet(ev.id)
-            .then((raw) => {
-              if (this.disposed || this.suspended || this.userNavigated) return
-              const parsed = parseReadingState(raw)
-              if (parsed) this.applyRestoredState(parsed)
-            })
-            .catch(() => {})
+      if (this.docId === null) {
+        // Reconciliation event arrived before `metadataResolveDocument` settled;
+        // buffer by `previousId` so resolution adopts the final identity directly.
+        this.earlyMetaUpdates.set(ev.previousId, ev)
+        if (this.earlyMetaUpdates.size > 32) {
+          const oldest = this.earlyMetaUpdates.keys().next().value
+          if (oldest !== undefined) this.earlyMetaUpdates.delete(oldest)
         }
+        return
+      }
+      if (ev.previousId === this.docId || ev.path === this.filePath) {
+        this.applyMetadataDocumentUpdate(ev)
       }
     })
+  }
+
+  private applyMetadataDocumentUpdate(ev: MetadataDocumentUpdatedEvent): void {
+    const changed = this.docId !== ev.id
+    this.docId = ev.id
+    if (ev.possiblyOutdated) {
+      this.pendingRelocation = true
+    }
+    if (changed && !this.userNavigated && this.doc) {
+      void this.ctx.platform
+        .metadataReadingStateGet(ev.id)
+        .then((raw) => {
+          if (this.disposed || this.suspended || this.userNavigated || this.docId !== ev.id) return
+          const parsed = parseReadingState(raw)
+          if (parsed) this.applyRestoredState(parsed)
+        })
+        .catch(() => {})
+    }
+    if (changed || this.annotationsLoadedForDocId !== ev.id) {
+      void this.loadAnnotationsForDoc(ev.id, this.loadGen).then(() => {
+        if (this.pendingRelocation && this.doc && !this.suspended && !this.disposed) {
+          void this.runRelocationIfNeeded(this.loadGen)
+        }
+      })
+    } else if (this.pendingRelocation && this.doc && !this.suspended && !this.disposed) {
+      void this.runRelocationIfNeeded(this.loadGen)
+    }
   }
 
   private renderStatusState(title: string, msg?: string): void {
@@ -608,11 +888,41 @@ export class PdfCard implements CardInstance {
     try {
       const ref = await this.ctx.platform.metadataResolveDocument(this.filePath, 'pdf')
       if (this.disposed) return null
-      this.docId = ref.id
-      const raw = await this.ctx.platform.metadataReadingStateGet(ref.id)
+      const early = this.earlyMetaUpdates.get(ref.id) ?? null
+      this.earlyMetaUpdates.clear()
+      const effectiveId = early ? early.id : ref.id
+      const possiblyOutdated = ref.possiblyOutdated || Boolean(early?.possiblyOutdated)
+      this.docId = effectiveId
+      if (possiblyOutdated) {
+        this.pendingRelocation = true
+      }
+      // Load annotations in the background so it never delays first page paint.
+      void this.loadAnnotationsForDoc(effectiveId, this.loadGen).then(() => {
+        if (this.pendingRelocation && this.doc && !this.suspended && !this.disposed) {
+          void this.runRelocationIfNeeded(this.loadGen)
+        }
+      })
+      const raw = await this.ctx.platform.metadataReadingStateGet(effectiveId)
+      if (this.disposed || this.docId !== effectiveId) return null
       return parseReadingState(raw)
     } catch {
       return null
+    }
+  }
+
+  private async loadAnnotationsForDoc(documentId: string, gen: number): Promise<void> {
+    try {
+      const list = await this.ctx.platform.metadataAnnotationsList(documentId)
+      if (this.disposed || this.docId !== documentId) return
+      this.annotationsList = sortAnnotations([...list])
+      this.annotationsLoadedForDocId = documentId
+      this.unlocatedIds = new Set(this.annotationsList.filter((a) => a.unlocated).map((a) => a.id))
+      if (gen === this.loadGen && !this.suspended) {
+        this.renderAllVisibleHighlights()
+      }
+      this.emit('annotations')
+    } catch {
+      /* metadata unavailable — leave annotations empty without blocking reading */
     }
   }
 
@@ -637,7 +947,9 @@ export class PdfCard implements CardInstance {
 
     const loader = this.deps.loadPdf ?? loadPdfDocument
     const statePromise = resumeState
-      ? Promise.resolve(resumeState)
+      ? this.docId
+        ? Promise.resolve(resumeState)
+        : this.resolveMetadataAndReadingState().then(() => resumeState)
       : this.resolveMetadataAndReadingState()
 
     let loadedDoc: PdfDocumentLike
@@ -700,6 +1012,10 @@ export class PdfCard implements CardInstance {
 
     // Load PDF outline in the background so it never delays first page paint.
     void this.loadOutline(loadedDoc, gen)
+    // Run quote relocation if the file's content hash changed since last open.
+    if (this.pendingRelocation) {
+      void this.runRelocationIfNeeded(gen)
+    }
   }
 
   private formatErrorMessage(err: unknown): string {
@@ -784,6 +1100,7 @@ export class PdfCard implements CardInstance {
     this.currentPage = clamped
     this.setScrollTop(y)
     this.updateVisiblePages()
+    this.repositionAnnotationPopover()
     this.notifyUi()
     this.schedulePersistReadingState()
   }
@@ -858,25 +1175,30 @@ export class PdfCard implements CardInstance {
 
     const canvas = document.createElement('canvas')
     canvas.className = 'wb-pdf-canvas'
+    const highlightLayer = document.createElement('div')
+    highlightLayer.className = 'wb-pdf-highlight-layer'
     const textLayer = document.createElement('div')
     textLayer.className = 'textLayer'
 
     slot.style.setProperty('--total-scale-factor', String(scale))
     slot.style.setProperty('--scale-round-x', '1px')
     slot.style.setProperty('--scale-round-y', '1px')
-    slot.replaceChildren(canvas, textLayer)
+    slot.replaceChildren(canvas, highlightLayer, textLayer)
 
     const entry: RenderedPage = {
       pageNum,
       scale,
       dpr,
       canvas,
+      highlightLayer,
       textLayer,
+      viewportTransform: undefined,
       pageProxy: null,
       renderTask: null,
       textTask: null,
     }
     this.rendered.set(pageNum, entry)
+    this.renderPageHighlights(pageNum)
 
     const gen = this.loadGen
     void (async () => {
@@ -953,6 +1275,10 @@ export class PdfCard implements CardInstance {
         }
       }
 
+      const scaledVp = page.getViewport(scale)
+      entry.viewportTransform = scaledVp.transform
+      this.renderPageHighlights(pageNum)
+
       const renderTask = page.renderToCanvas(canvas, scale, dpr)
       entry.renderTask = renderTask
       const textTask = page.renderTextLayer(textLayer, scale)
@@ -971,6 +1297,7 @@ export class PdfCard implements CardInstance {
     entry.canvas.width = 0
     entry.canvas.height = 0
     entry.canvas.remove()
+    entry.highlightLayer.remove()
     entry.textLayer.remove()
     entry.pageProxy?.cleanup()
   }
@@ -1054,6 +1381,913 @@ export class PdfCard implements CardInstance {
       await this.ctx.platform.metadataReadingStateSet(this.docId, state)
     } catch {
       /* persistence failure must not interrupt reading */
+    }
+  }
+
+  // ---- Annotations: overlay, selection toolbar, popover, relocation ----
+
+  private pageViewportMetrics(
+    pageNum: number,
+    scale = this.effectiveScale,
+  ): PdfPageViewportMetrics {
+    const dim = this.pageDims[pageNum - 1] ?? DEFAULT_PAGE_DIM
+    const entry = this.rendered.get(pageNum)
+    const transform =
+      entry && Math.abs(entry.scale - scale) < 0.001 ? entry.viewportTransform : undefined
+    return {
+      width: dim.width,
+      height: dim.height,
+      scale,
+      transform,
+    }
+  }
+
+  private renderAllVisibleHighlights(): void {
+    for (const pageNum of this.rendered.keys()) {
+      this.renderPageHighlights(pageNum)
+    }
+  }
+
+  private renderPageHighlights(pageNum: number): void {
+    const entry = this.rendered.get(pageNum)
+    if (!entry) return
+
+    const pageAnnots = this.annotationsList.filter(
+      (a) => a.anchorJson.page === pageNum && !this.unlocatedIds.has(a.id),
+    )
+    if (pageAnnots.length === 0) {
+      entry.highlightLayer.replaceChildren()
+      return
+    }
+
+    const metrics = this.pageViewportMetrics(pageNum, entry.scale)
+    const frag = document.createDocumentFragment()
+    let flashedId: string | null = null
+
+    for (const ann of pageAnnots) {
+      const rects = anchorToScreenRects(ann.anchorJson, metrics)
+      const isFlashing = this.flashingAnnotationId === ann.id
+      if (isFlashing) flashedId = ann.id
+
+      for (const r of rects) {
+        const div = document.createElement('div')
+        div.className = 'wb-pdf-highlight-rect'
+        if (ann.note.trim().length > 0) div.classList.add('has-note')
+        if (ann.id === this.activeAnnotationId) div.classList.add('active')
+        if (ann.id === this.hoveredAnnotationId) div.classList.add('hovered')
+        if (isFlashing) div.classList.add('wb-pdf-highlight-flash')
+        div.dataset.annotationId = ann.id
+        div.dataset.color = ann.color
+        div.style.left = `${r.left}px`
+        div.style.top = `${r.top}px`
+        div.style.width = `${r.width}px`
+        div.style.height = `${r.height}px`
+        frag.appendChild(div)
+      }
+    }
+
+    entry.highlightLayer.replaceChildren(frag)
+
+    if (flashedId && !this.flashTimer) {
+      const targetId = flashedId
+      this.flashTimer = setTimeout(() => {
+        this.flashTimer = null
+        if (this.flashingAnnotationId === targetId) {
+          this.flashingAnnotationId = null
+        }
+        if (!this.pagesEl) return
+        for (const el of Array.from(
+          this.pagesEl.querySelectorAll<HTMLElement>(
+            `.wb-pdf-highlight-rect[data-annotation-id="${targetId}"].wb-pdf-highlight-flash`,
+          ),
+        )) {
+          el.classList.remove('wb-pdf-highlight-flash')
+        }
+      }, 950)
+    }
+  }
+
+  private locateAnnotation(annotationId: string, fallbackPage?: number): void {
+    const ann = this.annotationsList.find((a) => a.id === annotationId)
+    const rawPage = ann?.anchorJson.page ?? fallbackPage
+    if (rawPage === undefined) return
+    const targetPage = clampPage(rawPage, this.numPages)
+    this.userNavigated = true
+
+    if (ann && this.unlocatedIds.has(ann.id)) {
+      this.jumpToPage(targetPage)
+      this.ctx.showStatus(t('pdf.annot.unlocatedToast'))
+      this.hideSelectionToolbar()
+      this.openAnnotationPopover({ mode: 'edit', annotationId: ann.id })
+      return
+    }
+
+    const { tops } = computePageOffsets(this.scaledHeights())
+    let y = tops[targetPage - 1] ?? 0
+    if (ann && ann.anchorJson.rects.length > 0) {
+      const metrics = this.pageViewportMetrics(targetPage, this.effectiveScale)
+      const screenRects = anchorToScreenRects(ann.anchorJson, metrics)
+      if (screenRects.length > 0) {
+        const vpH = this.viewportSize().height
+        y = Math.max(0, Math.round(y + screenRects[0].top - vpH * 0.3))
+      }
+    }
+
+    this.currentPage = targetPage
+    if (this.flashTimer) {
+      clearTimeout(this.flashTimer)
+      this.flashTimer = null
+    }
+    this.flashingAnnotationId = ann ? ann.id : null
+    this.setScrollTop(y)
+    this.updateVisiblePages()
+    if (ann && this.rendered.has(targetPage)) {
+      this.renderPageHighlights(targetPage)
+    }
+    this.notifyUi()
+    this.schedulePersistReadingState()
+  }
+
+  private setHoveredAnnotation(id: string | null): void {
+    if (this.hoveredAnnotationId === id) return
+    const prev = this.hoveredAnnotationId
+    this.hoveredAnnotationId = id
+    if (!this.pagesEl) return
+    if (prev) {
+      for (const el of Array.from(
+        this.pagesEl.querySelectorAll<HTMLElement>(
+          `.wb-pdf-highlight-rect[data-annotation-id="${prev}"]`,
+        ),
+      )) {
+        el.classList.remove('hovered')
+      }
+    }
+    if (id) {
+      for (const el of Array.from(
+        this.pagesEl.querySelectorAll<HTMLElement>(
+          `.wb-pdf-highlight-rect[data-annotation-id="${id}"]`,
+        ),
+      )) {
+        el.classList.add('hovered')
+      }
+    }
+    if (this.scrollerEl) {
+      this.scrollerEl.style.cursor = id ? 'pointer' : ''
+    }
+  }
+
+  private hitTestEventAnnotation(e: MouseEvent): { ann: AnnotationRecord; pageNum: number } | null {
+    const target = e.target as HTMLElement | null
+    const directRect = target?.closest<HTMLElement>('.wb-pdf-highlight-rect')
+    if (directRect?.dataset.annotationId) {
+      const ann = this.annotationsList.find((a) => a.id === directRect.dataset.annotationId)
+      if (ann && !this.unlocatedIds.has(ann.id)) {
+        return { ann, pageNum: ann.anchorJson.page }
+      }
+    }
+
+    const slot = target?.closest<HTMLElement>('.wb-pdf-page-slot')
+    if (!slot || !this.pagesEl?.contains(slot)) return null
+    const pageNum = Number(slot.dataset.pageNumber)
+    if (!Number.isInteger(pageNum) || pageNum < 1) return null
+
+    const pageAnnots = this.annotationsList.filter(
+      (a) => a.anchorJson.page === pageNum && !this.unlocatedIds.has(a.id),
+    )
+    if (pageAnnots.length === 0) return null
+
+    const slotRect = slot.getBoundingClientRect()
+    const metrics = this.pageViewportMetrics(pageNum)
+    const pt = screenPointToPdfPoint(e.clientX - slotRect.left, e.clientY - slotRect.top, metrics)
+    if (!pt) return null
+
+    // Search newest-first so stacked highlights prefer the topmost item.
+    for (let i = pageAnnots.length - 1; i >= 0; i--) {
+      if (hitTestPdfPoint(pt[0], pt[1], pageAnnots[i].anchorJson.rects)) {
+        return { ann: pageAnnots[i], pageNum }
+      }
+    }
+    return null
+  }
+
+  private handleScrollerHover(e: MouseEvent): void {
+    const hit = this.hitTestEventAnnotation(e)
+    this.setHoveredAnnotation(hit ? hit.ann.id : null)
+  }
+
+  private handleScrollerClick(e: MouseEvent): void {
+    const sel = window.getSelection?.()
+    if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+      return
+    }
+    const hit = this.hitTestEventAnnotation(e)
+    if (hit) {
+      this.hideSelectionToolbar()
+      this.openAnnotationPopover({ mode: 'edit', annotationId: hit.ann.id })
+      return
+    }
+    this.dismissOverlays()
+  }
+
+  private handleSelectionReady(): void {
+    if (!this.pagesEl || !this.rootEl || !this.doc || this.disposed || this.suspended) return
+    const sel = window.getSelection?.()
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+      this.hideSelectionToolbar()
+      return
+    }
+
+    const range = sel.getRangeAt(0)
+    const findSlot = (node: Node | null): HTMLElement | null => {
+      if (!node) return null
+      const el = node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement
+      const slot = el?.closest<HTMLElement>('.wb-pdf-page-slot') ?? null
+      return slot && this.pagesEl!.contains(slot) ? slot : null
+    }
+
+    const slot =
+      findSlot(range.startContainer) ??
+      findSlot(range.endContainer) ??
+      findSlot(range.commonAncestorContainer)
+    if (!slot) {
+      this.hideSelectionToolbar()
+      return
+    }
+
+    const pageNum = Number(slot.dataset.pageNumber)
+    const textLayer = slot.querySelector<HTMLElement>('.textLayer')
+    if (!Number.isInteger(pageNum) || pageNum < 1 || !textLayer) {
+      this.hideSelectionToolbar()
+      return
+    }
+
+    // Clamp range to this page's textLayer only if selection spilled across pages.
+    let targetRange = range
+    if (!textLayer.contains(range.startContainer) || !textLayer.contains(range.endContainer)) {
+      const clamped = range.cloneRange()
+      try {
+        const layerRange = document.createRange()
+        layerRange.selectNodeContents(textLayer)
+        if (clamped.compareBoundaryPoints(Range.START_TO_START, layerRange) < 0) {
+          clamped.setStart(layerRange.startContainer, layerRange.startOffset)
+        }
+        if (clamped.compareBoundaryPoints(Range.END_TO_END, layerRange) > 0) {
+          clamped.setEnd(layerRange.endContainer, layerRange.endOffset)
+        }
+        targetRange = clamped
+      } catch {
+        /* keep original range */
+      }
+    }
+
+    const rawRects: RectLike[] = Array.from(targetRange.getClientRects?.() ?? [])
+    if (rawRects.length === 0 && typeof targetRange.getBoundingClientRect === 'function') {
+      const b = targetRange.getBoundingClientRect()
+      if (b.width > 0 && b.height > 0) rawRects.push(b)
+    }
+
+    const slotRect = slot.getBoundingClientRect()
+    const metrics = this.pageViewportMetrics(pageNum)
+    const { pageText, startOffset, endOffset } = extractRangeOffsetsInContainer(
+      textLayer,
+      targetRange,
+      slotRect,
+      metrics,
+    )
+    const anchor = selectionToAnchor({
+      page: pageNum,
+      clientRects: rawRects,
+      slotRect,
+      metrics,
+      pageText,
+      startOffset,
+      endOffset,
+      fallbackExact: targetRange.toString() || sel.toString(),
+    })
+
+    if (!anchor) {
+      this.hideSelectionToolbar()
+      return
+    }
+
+    this.closeAnnotationPopover()
+    this.showSelectionToolbar(anchor)
+  }
+
+  private anchorViewportRect(anchor: AnnotationAnchorV1): RectLike | null {
+    const slot = this.slots[anchor.page - 1]
+    if (!slot) return null
+    const slotRect = slot.getBoundingClientRect()
+    const metrics = this.pageViewportMetrics(anchor.page)
+    const screenRects = anchorToScreenRects(anchor, metrics)
+    if (screenRects.length === 0) return null
+    let minL = Infinity
+    let minT = Infinity
+    let maxR = -Infinity
+    let maxB = -Infinity
+    for (const r of screenRects) {
+      minL = Math.min(minL, r.left)
+      minT = Math.min(minT, r.top)
+      maxR = Math.max(maxR, r.left + r.width)
+      maxB = Math.max(maxB, r.top + r.height)
+    }
+    return {
+      left: slotRect.left + minL,
+      top: slotRect.top + minT,
+      right: slotRect.left + maxR,
+      bottom: slotRect.top + maxB,
+    }
+  }
+
+  private positionFloatingBox(
+    box: HTMLElement,
+    targetViewportRect: RectLike | null,
+    preferAbove: boolean,
+  ): void {
+    if (!this.rootEl) return
+    const rootRect = this.rootEl.getBoundingClientRect()
+    const rootW = rootRect.width || this.rootEl.clientWidth || 600
+    const rootH = rootRect.height || this.rootEl.clientHeight || 400
+    const rawBoxW = box.offsetWidth || 220
+    const boxW = Math.min(rawBoxW, Math.max(0, rootW - 16))
+    const boxH = box.offsetHeight || 36
+
+    const relLeft = targetViewportRect ? targetViewportRect.left - rootRect.left : 24
+    const relRight = targetViewportRect ? targetViewportRect.right - rootRect.left : 24
+    const relTop = targetViewportRect ? targetViewportRect.top - rootRect.top : 24
+    const relBottom = targetViewportRect ? targetViewportRect.bottom - rootRect.top : 44
+
+    const centerX = (relLeft + relRight) * 0.5 - boxW * 0.5
+    const left = Math.max(8, Math.min(Math.max(8, rootW - boxW - 8), Math.round(centerX)))
+
+    let top: number
+    if (preferAbove) {
+      const above = relTop - boxH - 8
+      top = above >= 8 ? above : relBottom + 8
+    } else {
+      const below = relBottom + 8
+      top = below + boxH <= rootH - 8 ? below : relTop - boxH - 8
+    }
+    top = Math.max(8, Math.min(Math.max(8, rootH - boxH - 8), Math.round(top)))
+
+    box.style.left = `${left}px`
+    box.style.top = `${top}px`
+  }
+
+  private repositionAnnotationPopover(): void {
+    const draft = this.popoverDraft
+    if (!this.popoverEl || !draft) return
+    let targetRect: RectLike | null = null
+    if (draft.mode === 'create') {
+      targetRect = this.anchorViewportRect(draft.anchor)
+    } else {
+      const ann = this.annotationsList.find((a) => a.id === draft.annotationId)
+      if (!ann) return
+      targetRect = this.unlocatedIds.has(ann.id) ? null : this.anchorViewportRect(ann.anchorJson)
+    }
+    this.positionFloatingBox(this.popoverEl, targetRect, false)
+  }
+
+  private ensureOverlayLocaleSub(): void {
+    if (this.unsubOverlayLocale) return
+    this.unsubOverlayLocale = onLocaleChange(() => {
+      if (this.popoverDraft) {
+        const currentText =
+          this.popoverEl?.querySelector<HTMLTextAreaElement>('.wb-pdf-annot-textarea')?.value
+        this.openAnnotationPopover(this.popoverDraft, currentText)
+      }
+    })
+  }
+
+  private showSelectionToolbar(anchor: AnnotationAnchorV1): void {
+    if (!this.rootEl) return
+    this.hideSelectionToolbar()
+    this.ensureOverlayLocaleSub()
+
+    const bar = document.createElement('div')
+    bar.className = 'wb-pdf-selbar'
+    bar.addEventListener('mousedown', (e) => {
+      // Prevent clearing browser selection before button click fires.
+      e.preventDefault()
+    })
+
+    for (const color of ANNOTATION_COLORS) {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'wb-pdf-swatch'
+      btn.dataset.color = color
+      btn.title = t(colorLabelKey(color))
+      btn.setAttribute('aria-label', t(colorLabelKey(color)))
+      btn.addEventListener('click', () => {
+        window.getSelection?.()?.removeAllRanges()
+        this.hideSelectionToolbar()
+        void this.createAnnotation(anchor, 'highlight', color, '')
+      })
+      bar.appendChild(btn)
+    }
+
+    const sep = document.createElement('span')
+    sep.className = 'wb-pdf-selbar-sep'
+    bar.appendChild(sep)
+
+    const noteBtn = document.createElement('button')
+    noteBtn.type = 'button'
+    noteBtn.className = 'wb-pdf-selbtn'
+    noteBtn.dataset.action = 'add-note'
+    noteBtn.textContent = t('pdf.annot.addNote')
+    noteBtn.addEventListener('click', () => {
+      window.getSelection?.()?.removeAllRanges()
+      this.hideSelectionToolbar()
+      this.openAnnotationPopover({ mode: 'create', anchor, color: 'yellow' })
+    })
+    bar.appendChild(noteBtn)
+
+    // Placeholder for Issue #8 ("Excerpt to Markdown") — present in DOM and hidden.
+    const excerptBtn = document.createElement('button')
+    excerptBtn.type = 'button'
+    excerptBtn.className = 'wb-pdf-selbtn wb-pdf-excerpt-placeholder'
+    excerptBtn.dataset.action = 'excerpt'
+    excerptBtn.textContent = t('pdf.annot.excerptToMarkdown')
+    excerptBtn.hidden = true
+    excerptBtn.setAttribute('aria-hidden', 'true')
+    bar.appendChild(excerptBtn)
+
+    this.rootEl.appendChild(bar)
+    this.selBarEl = bar
+    this.positionFloatingBox(bar, this.anchorViewportRect(anchor), true)
+  }
+
+  private hideSelectionToolbar(): void {
+    this.selBarEl?.remove()
+    this.selBarEl = null
+  }
+
+  private openAnnotationPopover(
+    draft:
+      | { mode: 'create'; anchor: AnnotationAnchorV1; color: AnnotationColor }
+      | { mode: 'edit'; annotationId: string },
+    draftTextOverride?: string,
+  ): void {
+    if (!this.rootEl) return
+    this.closeAnnotationPopover()
+    this.ensureOverlayLocaleSub()
+
+    const existing =
+      draft.mode === 'edit'
+        ? (this.annotationsList.find((a) => a.id === draft.annotationId) ?? null)
+        : null
+    if (draft.mode === 'edit' && !existing) return
+
+    this.popoverDraft = draft
+    let currentColor: AnnotationColor = existing
+      ? existing.color
+      : (draft as { color: AnnotationColor }).color
+    const anchor = existing ? existing.anchorJson : (draft as { anchor: AnnotationAnchorV1 }).anchor
+
+    if (existing) {
+      this.activeAnnotationId = existing.id
+      this.renderPageHighlights(existing.anchorJson.page)
+    }
+
+    const pop = document.createElement('div')
+    pop.className = 'wb-pdf-annot-popover'
+
+    const head = document.createElement('div')
+    head.className = 'wb-pdf-annot-pophead'
+
+    const swatchEls: HTMLButtonElement[] = []
+    const syncActiveSwatch = () => {
+      for (const sw of swatchEls) {
+        sw.classList.toggle('active', sw.dataset.color === currentColor)
+      }
+    }
+
+    for (const color of ANNOTATION_COLORS) {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'wb-pdf-swatch'
+      btn.dataset.color = color
+      btn.title = t(colorLabelKey(color))
+      btn.setAttribute('aria-label', t(colorLabelKey(color)))
+      btn.addEventListener('click', () => {
+        currentColor = color
+        if (draft.mode === 'create') {
+          draft.color = color
+        } else if (existing) {
+          void this.updateAnnotation(existing.id, { color })
+        }
+        syncActiveSwatch()
+      })
+      swatchEls.push(btn)
+      head.appendChild(btn)
+    }
+    syncActiveSwatch()
+
+    const spacer = document.createElement('span')
+    spacer.className = 'wb-pdf-annot-popspacer'
+    head.appendChild(spacer)
+
+    if (existing) {
+      const delBtn = document.createElement('button')
+      delBtn.type = 'button'
+      delBtn.className = 'wb-pdf-annot-delete'
+      delBtn.dataset.action = 'delete'
+      delBtn.textContent = t('pdf.annot.delete')
+      delBtn.addEventListener('click', () => {
+        const id = existing.id
+        this.closeAnnotationPopover()
+        void this.deleteAnnotation(id)
+      })
+      head.appendChild(delBtn)
+    }
+
+    const textarea = document.createElement('textarea')
+    textarea.className = 'wb-pdf-annot-textarea'
+    textarea.placeholder = t('pdf.annot.notePlaceholder')
+    textarea.value = draftTextOverride ?? (existing ? existing.note : '')
+
+    const commitSave = () => {
+      const note = textarea.value
+      const nextKind: AnnotationKind = note.trim().length > 0 ? 'note' : 'highlight'
+      this.closeAnnotationPopover()
+      if (existing) {
+        void this.updateAnnotation(existing.id, {
+          color: currentColor,
+          note,
+          kind: nextKind,
+        })
+      } else {
+        void this.createAnnotation(anchor, nextKind, currentColor, note)
+      }
+    }
+
+    textarea.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        this.closeAnnotationPopover()
+        this.focus()
+      }
+    })
+
+    const actions = document.createElement('div')
+    actions.className = 'wb-pdf-annot-popactions'
+
+    const cancelBtn = document.createElement('button')
+    cancelBtn.type = 'button'
+    cancelBtn.className = 'wb-pdf-annot-btn'
+    cancelBtn.dataset.action = 'cancel'
+    cancelBtn.textContent = t('pdf.annot.cancel')
+    cancelBtn.addEventListener('click', () => {
+      this.closeAnnotationPopover()
+    })
+
+    const saveBtn = document.createElement('button')
+    saveBtn.type = 'button'
+    saveBtn.className = 'wb-pdf-annot-btn primary'
+    saveBtn.dataset.action = 'save'
+    saveBtn.textContent = t('pdf.annot.save')
+    saveBtn.addEventListener('click', commitSave)
+
+    actions.append(cancelBtn, saveBtn)
+    if (existing && this.unlocatedIds.has(existing.id)) {
+      const badge = document.createElement('span')
+      badge.className = 'wb-annots-unlocated'
+      badge.title = t('annotations.unlocatedTip')
+      badge.textContent = t('annotations.unlocated')
+      pop.append(head, badge, textarea, actions)
+    } else {
+      pop.append(head, textarea, actions)
+    }
+    this.rootEl.appendChild(pop)
+    this.popoverEl = pop
+    this.popoverCommitSave = commitSave
+
+    const targetRect =
+      existing && this.unlocatedIds.has(existing.id) ? null : this.anchorViewportRect(anchor)
+    this.positionFloatingBox(pop, targetRect, false)
+    textarea.focus()
+  }
+
+  /**
+   * Synchronously commits the currently open annotation popover (if any),
+   * returns focus to the card, and triggers the asynchronous metadata write.
+   * Invoked by the `pdf.annotationSave` command (ADR 0002).
+   */
+  saveAnnotationPopover(): boolean {
+    if (this.disposed || !this.popoverEl || !this.popoverDraft || !this.popoverCommitSave) {
+      return false
+    }
+    const commit = this.popoverCommitSave
+    commit()
+    this.focus()
+    return true
+  }
+
+  private closeAnnotationPopover(): void {
+    const prevActive = this.activeAnnotationId
+    this.activeAnnotationId = null
+    this.popoverDraft = null
+    this.popoverCommitSave = null
+    this.popoverEl?.remove()
+    this.popoverEl = null
+    if (prevActive) {
+      const ann = this.annotationsList.find((a) => a.id === prevActive)
+      if (ann) this.renderPageHighlights(ann.anchorJson.page)
+    }
+  }
+
+  private dismissOverlays(): void {
+    this.hideSelectionToolbar()
+    this.closeAnnotationPopover()
+  }
+
+  private async ensureDocumentId(): Promise<string | null> {
+    if (this.docId) return this.docId
+    if (!this.filePath) return null
+    try {
+      const ref = await this.ctx.platform.metadataResolveDocument(this.filePath, 'pdf')
+      const early = this.earlyMetaUpdates.get(ref.id) ?? null
+      this.earlyMetaUpdates.clear()
+      const resolvedId = early ? early.id : ref.id
+      if (!this.disposed) {
+        this.docId = resolvedId
+        if (ref.possiblyOutdated || early?.possiblyOutdated) this.pendingRelocation = true
+      }
+      return resolvedId
+    } catch {
+      return null
+    }
+  }
+
+  private enqueueAnnotationWrite<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.annotationWriteQueue.then(task, task)
+    this.annotationWriteQueue = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
+  }
+
+  async createAnnotation(
+    anchor: AnnotationAnchorV1,
+    kind: AnnotationKind,
+    color: AnnotationColor,
+    note: string,
+  ): Promise<AnnotationRecord | null> {
+    return this.enqueueAnnotationWrite(async () => {
+      const documentId = await this.ensureDocumentId()
+      if (!documentId) return null
+      try {
+        const saved = await this.ctx.platform.metadataAnnotationUpsert({
+          documentId,
+          kind,
+          color,
+          pageIndex: anchor.page - 1,
+          anchorJson: anchor,
+          note,
+          unlocated: false,
+        })
+        this.annotationsList = sortAnnotations([
+          ...this.annotationsList.filter((a) => a.id !== saved.id),
+          saved,
+        ])
+        this.unlocatedIds.delete(saved.id)
+        if (!this.disposed) {
+          this.renderPageHighlights(saved.anchorJson.page)
+          this.emit('annotations')
+        }
+        return saved
+      } catch (err) {
+        if (!this.disposed) {
+          this.ctx.showError(
+            t('pdf.annot.saveFailed', { error: err instanceof Error ? err.message : String(err) }),
+          )
+        }
+        return null
+      }
+    })
+  }
+
+  async updateAnnotation(
+    id: string,
+    patch: Partial<{ color: AnnotationColor; note: string; kind: AnnotationKind }>,
+  ): Promise<AnnotationRecord | null> {
+    return this.enqueueAnnotationWrite(async () => {
+      const current = this.annotationsList.find((a) => a.id === id)
+      if (!current || !this.docId) return null
+      const nextColor = patch.color ?? current.color
+      const nextNote = patch.note ?? current.note
+      const nextKind = patch.kind ?? current.kind
+      try {
+        const saved = await this.ctx.platform.metadataAnnotationUpsert({
+          id: current.id,
+          documentId: this.docId,
+          kind: nextKind,
+          color: nextColor,
+          pageIndex: current.anchorJson.page - 1,
+          anchorJson: current.anchorJson,
+          note: nextNote,
+        })
+        this.annotationsList = sortAnnotations(
+          this.annotationsList.map((a) => (a.id === saved.id ? saved : a)),
+        )
+        if (saved.unlocated) this.unlocatedIds.add(saved.id)
+        else this.unlocatedIds.delete(saved.id)
+        if (!this.disposed) {
+          this.renderPageHighlights(saved.anchorJson.page)
+          this.emit('annotations')
+        }
+        return saved
+      } catch (err) {
+        if (!this.disposed) {
+          this.ctx.showError(
+            t('pdf.annot.saveFailed', { error: err instanceof Error ? err.message : String(err) }),
+          )
+        }
+        return null
+      }
+    })
+  }
+
+  async deleteAnnotation(id: string): Promise<boolean> {
+    return this.enqueueAnnotationWrite(async () => {
+      const current = this.annotationsList.find((a) => a.id === id)
+      if (!current) return false
+      try {
+        await this.ctx.platform.metadataAnnotationDelete(id)
+        this.annotationsList = this.annotationsList.filter((a) => a.id !== id)
+        this.unlocatedIds.delete(id)
+        if (!this.disposed) {
+          if (this.activeAnnotationId === id) this.closeAnnotationPopover()
+          this.renderPageHighlights(current.anchorJson.page)
+          this.emit('annotations')
+        }
+        return true
+      } catch (err) {
+        if (!this.disposed) {
+          this.ctx.showError(
+            t('pdf.annot.deleteFailed', {
+              error: err instanceof Error ? err.message : String(err),
+            }),
+          )
+        }
+        return false
+      }
+    })
+  }
+
+  private async runRelocationIfNeeded(gen: number): Promise<void> {
+    if (
+      this.relocationRunning ||
+      !this.pendingRelocation ||
+      !this.doc ||
+      !this.docId ||
+      this.disposed ||
+      this.suspended
+    ) {
+      return
+    }
+    const doc = this.doc
+    const docId = this.docId
+    // Wait until annotations for this document have actually finished loading;
+    // never clear `pendingRelocation` while the list is merely unloaded.
+    if (this.annotationsLoadedForDocId !== docId) {
+      return
+    }
+    if (this.annotationsList.length === 0) {
+      this.pendingRelocation = false
+      return
+    }
+
+    this.relocationRunning = true
+    this.pendingRelocation = false
+
+    try {
+      const snapshot = [...this.annotationsList]
+
+      // Collect every candidate page (original page ± 1) across all annotations.
+      const neededPages = new Set<number>()
+      for (const ann of snapshot) {
+        const p = ann.anchorJson.page
+        for (const cand of [p, p - 1, p + 1]) {
+          if (cand >= 1 && cand <= this.numPages) neededPages.add(cand)
+        }
+      }
+
+      const pageTextMap = new Map<number, PdfTextItem[]>()
+      for (const pageNum of neededPages) {
+        if (gen !== this.loadGen || this.disposed || this.suspended) return
+        const rendered = this.rendered.get(pageNum)
+        if (rendered?.pageProxy?.getTextItems) {
+          try {
+            pageTextMap.set(pageNum, await rendered.pageProxy.getTextItems())
+            continue
+          } catch {
+            /* fall back to fresh getPage */
+          }
+        }
+        try {
+          const page = await doc.getPage(pageNum)
+          if (gen !== this.loadGen || this.disposed || this.suspended) {
+            page.cleanup()
+            return
+          }
+          if (page.getTextItems) {
+            pageTextMap.set(pageNum, await page.getTextItems())
+          }
+          if (this.rendered.get(pageNum)?.pageProxy !== page) {
+            page.cleanup()
+          }
+        } catch {
+          /* skip unreadable page */
+        }
+      }
+
+      if (gen !== this.loadGen || this.disposed || this.suspended || this.docId !== docId) return
+
+      const computed = snapshot.map((snap) => ({
+        snap,
+        result: relocateAnnotationInPages(snap.anchorJson, pageTextMap, this.numPages),
+      }))
+
+      for (const { snap, result } of computed) {
+        if (gen !== this.loadGen || this.disposed || this.suspended || this.docId !== docId) return
+        await this.enqueueAnnotationWrite(async () => {
+          if (gen !== this.loadGen || this.disposed || this.suspended || this.docId !== docId) {
+            return
+          }
+          // Read the live record inside the serialized write queue: skip if
+          // deleted concurrently or if another write already changed the anchor;
+          // merge live user edits (color/note/kind) with the relocation outcome.
+          const live = this.annotationsList.find((a) => a.id === snap.id)
+          if (!live || !anchorsEqual(live.anchorJson, snap.anchorJson)) {
+            return
+          }
+          if (result.status === 'relocated') {
+            const nextAnchor: AnnotationAnchorV1 = {
+              ...live.anchorJson,
+              page: result.page,
+              rects: result.rects,
+            }
+            let updated: AnnotationRecord
+            try {
+              updated = await this.ctx.platform.metadataAnnotationUpsert({
+                id: live.id,
+                documentId: docId,
+                kind: live.kind,
+                color: live.color,
+                pageIndex: result.page - 1,
+                anchorJson: nextAnchor,
+                note: live.note,
+                unlocated: false,
+              })
+            } catch {
+              updated = {
+                ...live,
+                pageIndex: result.page - 1,
+                anchorJson: nextAnchor,
+                unlocated: false,
+              }
+            }
+            if (gen !== this.loadGen || this.disposed || this.docId !== docId) return
+            this.unlocatedIds.delete(updated.id)
+            this.annotationsList = sortAnnotations(
+              this.annotationsList.map((a) => (a.id === updated.id ? updated : a)),
+            )
+          } else {
+            let updated: AnnotationRecord
+            try {
+              updated = await this.ctx.platform.metadataAnnotationUpsert({
+                id: live.id,
+                documentId: docId,
+                kind: live.kind,
+                color: live.color,
+                pageIndex: live.anchorJson.page - 1,
+                anchorJson: live.anchorJson,
+                note: live.note,
+                unlocated: true,
+              })
+            } catch {
+              updated = {
+                ...live,
+                unlocated: true,
+              }
+            }
+            if (gen !== this.loadGen || this.disposed || this.docId !== docId) return
+            this.unlocatedIds.add(updated.id)
+            this.annotationsList = sortAnnotations(
+              this.annotationsList.map((a) => (a.id === updated.id ? updated : a)),
+            )
+          }
+        })
+      }
+
+      if (gen !== this.loadGen || this.disposed || this.suspended || this.docId !== docId) return
+      this.renderAllVisibleHighlights()
+      this.emit('annotations')
+    } finally {
+      this.relocationRunning = false
     }
   }
 }

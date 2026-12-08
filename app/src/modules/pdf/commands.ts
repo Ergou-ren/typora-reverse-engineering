@@ -13,6 +13,11 @@ interface PdfZoomableCard extends CardInstance {
   zoomFit(): void
 }
 
+interface PdfAnnotationSaveableCard extends CardInstance {
+  readonly kind: 'pdf'
+  saveAnnotationPopover(): boolean
+}
+
 function isPdfZoomable(card: CardInstance | null | undefined): card is PdfZoomableCard {
   return (
     card != null &&
@@ -20,6 +25,16 @@ function isPdfZoomable(card: CardInstance | null | undefined): card is PdfZoomab
     typeof (card as Partial<PdfZoomableCard>).zoomIn === 'function' &&
     typeof (card as Partial<PdfZoomableCard>).zoomOut === 'function' &&
     typeof (card as Partial<PdfZoomableCard>).zoomFit === 'function'
+  )
+}
+
+function isPdfAnnotationSaveable(
+  card: CardInstance | null | undefined,
+): card is PdfAnnotationSaveableCard {
+  return (
+    card != null &&
+    card.kind === 'pdf' &&
+    typeof (card as Partial<PdfAnnotationSaveableCard>).saveAnnotationPopover === 'function'
   )
 }
 
@@ -64,12 +79,25 @@ export function pdfCommands(): { commands: Command[]; bindings: Binding[] } {
         return true
       },
     },
+    {
+      id: 'pdf.annotationSave',
+      title: 'PDF: Save Annotation',
+      titleKey: 'cmd.pdf.annotationSave',
+      scope: 'card:pdf',
+      palette: true,
+      keywords: ['pdf', 'annotation', 'note', 'save', 'pizhu', 'baocun'],
+      run: (ctx) => {
+        if (!isPdfAnnotationSaveable(ctx.card)) return false
+        return ctx.card.saveAnnotationPopover()
+      },
+    },
   ]
 
   const bindings: Binding[] = [
     { key: 'Mod-=', command: 'pdf.zoomIn', scope: 'card:pdf' },
     { key: 'Mod--', command: 'pdf.zoomOut', scope: 'card:pdf' },
     { key: 'Mod-0', command: 'pdf.zoomFit', scope: 'card:pdf' },
+    { key: 'Mod-Enter', command: 'pdf.annotationSave', scope: 'card:pdf' },
   ]
 
   return { commands, bindings }

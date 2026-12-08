@@ -26,11 +26,18 @@ pub struct Migration {
     pub up: fn(&Transaction<'_>) -> Result<(), String>,
 }
 
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "initial_v1",
-    up: migrate_v1,
-}];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "initial_v1",
+        up: migrate_v1,
+    },
+    Migration {
+        version: 2,
+        name: "annotations_unlocated_v2",
+        up: migrate_v2,
+    },
+];
 
 fn migrate_v1(tx: &Transaction<'_>) -> Result<(), String> {
     tx.execute_batch(
@@ -113,6 +120,13 @@ fn migrate_v1(tx: &Transaction<'_>) -> Result<(), String> {
         ",
     )
     .map_err(|e| format!("v1 schema: {e}"))
+}
+
+fn migrate_v2(tx: &Transaction<'_>) -> Result<(), String> {
+    tx.execute_batch(
+        "ALTER TABLE annotations ADD COLUMN unlocated INTEGER NOT NULL DEFAULT 0 CHECK (unlocated IN (0, 1));",
+    )
+    .map_err(|e| format!("v2 schema: {e}"))
 }
 
 pub fn backup_path(db_path: &Path, old_version: u32) -> PathBuf {

@@ -47,6 +47,15 @@
   --toast-text: #f2efe7;
   --pdf-page-bg: #ffffff;
   --pdf-page-shadow: 0 2px 8px rgba(40, 30, 15, 0.14);
+  --pdf-hl-yellow: rgba(242, 206, 78, 0.42);
+  --pdf-hl-green: rgba(142, 204, 134, 0.38);
+  --pdf-hl-blue: rgba(122, 174, 210, 0.36);
+  --pdf-hl-pink: rgba(232, 146, 158, 0.38);
+  --pdf-hl-yellow-solid: #d9a726;
+  --pdf-hl-green-solid: #589c52;
+  --pdf-hl-blue-solid: #568cb3;
+  --pdf-hl-pink-solid: #c96878;
+  --pdf-hl-flash: rgba(166, 90, 46, 0.45);
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -90,4 +99,13 @@
   --toast-text: #e8e0d2;
   --pdf-page-bg: #ffffff;
   --pdf-page-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+  --pdf-hl-yellow: rgba(240, 198, 66, 0.46);
+  --pdf-hl-green: rgba(132, 198, 124, 0.42);
+  --pdf-hl-blue: rgba(114, 168, 206, 0.4);
+  --pdf-hl-pink: rgba(228, 138, 152, 0.42);
+  --pdf-hl-yellow-solid: #e3b94a;
+  --pdf-hl-green-solid: #7cc075;
+  --pdf-hl-blue-solid: #7ab0d4;
+  --pdf-hl-pink-solid: #df8493;
+  --pdf-hl-flash: rgba(208, 138, 86, 0.55);
 }

@@ -48,6 +48,15 @@ describe('theme tokens', () => {
       '--notice-text',
       '--surface-translucent',
       '--toast-bg',
+      '--pdf-hl-yellow',
+      '--pdf-hl-green',
+      '--pdf-hl-blue',
+      '--pdf-hl-pink',
+      '--pdf-hl-yellow-solid',
+      '--pdf-hl-green-solid',
+      '--pdf-hl-blue-solid',
+      '--pdf-hl-pink-solid',
+      '--pdf-hl-flash',
     ]) {
       expect(darkVars.has(core), `dark theme missing ${core}`).toBe(true)
     }

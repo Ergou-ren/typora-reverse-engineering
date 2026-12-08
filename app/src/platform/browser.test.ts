@@ -30,5 +30,60 @@ describe('browserPlatform metadata fallback', () => {
     const unsub = browserPlatform.onMetadataDocumentUpdated(() => {})
     expect(typeof unsub).toBe('function')
     unsub()
+
+    expect(await browserPlatform.metadataAnnotationsList(first.id)).toEqual([])
+    const created = await browserPlatform.metadataAnnotationUpsert({
+      documentId: first.id,
+      kind: 'highlight',
+      color: 'yellow',
+      pageIndex: 1,
+      anchorJson: {
+        v: 1,
+        page: 2,
+        rects: [[10, 20, 100, 34]],
+        quote: { exact: 'hello', prefix: '', suffix: '' },
+      },
+      note: '',
+    })
+    expect(created.id).toBeTruthy()
+    expect(created.unlocated).toBe(false)
+    const marked = await browserPlatform.metadataAnnotationUpsert({
+      id: created.id,
+      documentId: first.id,
+      kind: 'highlight',
+      color: 'yellow',
+      pageIndex: 1,
+      anchorJson: created.anchorJson,
+      note: '',
+      unlocated: true,
+    })
+    expect(marked.unlocated).toBe(true)
+    // Omitting `unlocated` on update preserves existing `unlocated: true`.
+    const edited = await browserPlatform.metadataAnnotationUpsert({
+      id: created.id,
+      documentId: first.id,
+      kind: 'note',
+      color: 'blue',
+      pageIndex: 1,
+      anchorJson: created.anchorJson,
+      note: 'keep unlocated',
+    })
+    expect(edited.unlocated).toBe(true)
+    expect(await browserPlatform.metadataAnnotationsList(first.id)).toHaveLength(1)
+    expect((await browserPlatform.metadataAnnotationsList(first.id))[0].unlocated).toBe(true)
+    // Explicitly passing `unlocated: false` clears it.
+    const cleared = await browserPlatform.metadataAnnotationUpsert({
+      id: created.id,
+      documentId: first.id,
+      kind: 'note',
+      color: 'blue',
+      pageIndex: 1,
+      anchorJson: created.anchorJson,
+      note: 'keep unlocated',
+      unlocated: false,
+    })
+    expect(cleared.unlocated).toBe(false)
+    await browserPlatform.metadataAnnotationDelete(created.id)
+    expect(await browserPlatform.metadataAnnotationsList(first.id)).toEqual([])
   })
 })

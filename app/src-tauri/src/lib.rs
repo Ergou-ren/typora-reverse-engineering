@@ -727,6 +727,9 @@ pub fn run() {
             metadata::metadata_resolve_document,
             metadata::metadata_reading_state_get,
             metadata::metadata_reading_state_set,
+            metadata::metadata_annotations_list,
+            metadata::metadata_annotation_upsert,
+            metadata::metadata_annotation_delete,
             #[cfg(target_os = "macos")]
             snapshot::snapshot_rect
         ])

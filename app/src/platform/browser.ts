@@ -1,4 +1,4 @@
-import type { Platform, PlatformOS } from './types'
+import type { AnnotationRecord, Platform, PlatformOS } from './types'
 
 const moduleLoad = performance.now()
 
@@ -33,7 +33,9 @@ function detectOS(): PlatformOS {
 const noopUnsub = (): (() => void) => () => {}
 const browserMetaDocs = new Map<string, string>()
 const browserReadingStates = new Map<string, unknown>()
+const browserAnnotations = new Map<string, AnnotationRecord>()
 let browserMetaSeq = 0
+let browserAnnotSeq = 0
 
 export const browserPlatform: Platform = {
   listWorkspaceFiles: async () => [],
@@ -113,5 +115,34 @@ export const browserPlatform: Platform = {
   metadataReadingStateGet: async (documentId) => browserReadingStates.get(documentId) ?? null,
   metadataReadingStateSet: async (documentId, json) => {
     browserReadingStates.set(documentId, json)
+  },
+  metadataAnnotationsList: async (documentId) =>
+    Array.from(browserAnnotations.values())
+      .filter((a) => a.documentId === documentId)
+      .sort(
+        (a, b) =>
+          a.pageIndex - b.pageIndex || a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+      ),
+  metadataAnnotationUpsert: async (input) => {
+    const now = Date.now()
+    const id = input.id ?? `ann${(++browserAnnotSeq).toString(16).padStart(12, '0')}`
+    const prev = browserAnnotations.get(id)
+    const rec: AnnotationRecord = {
+      id,
+      documentId: input.documentId,
+      kind: input.kind,
+      color: input.color,
+      pageIndex: input.pageIndex,
+      anchorJson: input.anchorJson,
+      note: input.note,
+      unlocated: input.unlocated ?? prev?.unlocated ?? false,
+      createdAt: prev?.createdAt ?? now,
+      updatedAt: now,
+    }
+    browserAnnotations.set(id, rec)
+    return rec
+  },
+  metadataAnnotationDelete: async (id) => {
+    browserAnnotations.delete(id)
   },
 }

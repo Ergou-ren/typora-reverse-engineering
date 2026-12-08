@@ -4,10 +4,10 @@
 
 /** Events a card emits when shell-visible state changes. */
 export interface CardEvent {
-  type: 'title' | 'dirty' | 'words' | 'mode' | 'path' | 'structure'
+  type: 'title' | 'dirty' | 'words' | 'mode' | 'path' | 'structure' | 'annotations'
 }
 
-import type { Platform } from '../platform/types'
+import type { AnnotationColor, AnnotationKind, Platform } from '../platform/types'
 
 /** What the shell hands a card at creation. The platform is injected (not
  * imported) so cards are testable with fakes; built-in modules use the same
@@ -46,7 +46,24 @@ export interface StructureNode {
   /** 1-based page number — what `locate` consumes (PDF/reader cards). */
   page?: number
 }
-export type CardLocation = { line?: number; page?: number; fraction?: number }
+export interface CardAnnotationItem {
+  id: string
+  kind: AnnotationKind
+  color: AnnotationColor
+  /** 1-based PDF page number. */
+  page: number
+  quote: string
+  note: string
+  /** True when the underlying file changed and quote relocation failed. */
+  unlocated?: boolean
+}
+
+export type CardLocation = {
+  line?: number
+  page?: number
+  fraction?: number
+  annotationId?: string
+}
 export type SuspendedState = unknown
 
 export interface CardInstance {
@@ -74,6 +91,7 @@ export interface CardInstance {
 
   // Optional — declared now, implemented by later steps/kinds:
   structure?(): StructureNode[]
+  annotations?(): CardAnnotationItem[]
   locate?(location: CardLocation): void
   suspend?(): SuspendedState
   resume?(state: SuspendedState): void

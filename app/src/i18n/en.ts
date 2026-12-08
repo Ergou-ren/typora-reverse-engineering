@@ -68,6 +68,7 @@ const en: typeof zh = {
   'cmd.pdf.zoomIn': 'PDF: Zoom In',
   'cmd.pdf.zoomOut': 'PDF: Zoom Out',
   'cmd.pdf.zoomFit': 'PDF: Fit Width / Page',
+  'cmd.pdf.annotationSave': 'PDF: Save Annotation',
 
   // ---- card chrome / stage ----
   'card.untitled': 'Untitled',
@@ -91,11 +92,18 @@ const en: typeof zh = {
   'sidebar.search': 'Search',
   'sidebar.files': 'Files',
   'sidebar.outline': 'Outline',
+  'sidebar.annotations': 'Annotations',
   'sidebar.newDocument': 'New Markdown Document',
   'sidebar.noFolder': 'No folder',
   'outline.notDocument': 'The current card is not a document — no outline',
   'outline.sourceMode': 'Outline is hidden in source mode',
   'outline.noOutline': 'This document has no outline',
+  'annotations.notPdf': 'The current card is not a PDF — no annotations',
+  'annotations.empty': 'No annotations yet. Select text in the PDF to highlight or add a note.',
+  'annotations.pageHeader': 'Page {page}',
+  'annotations.unlocated': 'Could not locate',
+  'annotations.unlocatedTip':
+    'PDF content changed and this annotation could not be relocated by quote',
 
   // ---- palette ----
   'palette.ariaLabel': 'Command palette',
@@ -246,6 +254,19 @@ const en: typeof zh = {
   'pdf.errorMissing': 'Could not read this PDF file. It may have been moved or lacks permission.',
   'pdf.errorGeneric': 'Failed to open PDF: {error}',
   'pdf.errorUnsupported': 'Local PDF loading is not available in this environment.',
+  'pdf.annot.color.yellow': 'Yellow highlight',
+  'pdf.annot.color.green': 'Green highlight',
+  'pdf.annot.color.blue': 'Blue highlight',
+  'pdf.annot.color.pink': 'Pink highlight',
+  'pdf.annot.addNote': 'Add Note',
+  'pdf.annot.excerptToMarkdown': 'Excerpt to Markdown',
+  'pdf.annot.notePlaceholder': 'Write a note…',
+  'pdf.annot.save': 'Save',
+  'pdf.annot.cancel': 'Cancel',
+  'pdf.annot.delete': 'Delete',
+  'pdf.annot.saveFailed': 'Failed to save annotation: {error}',
+  'pdf.annot.deleteFailed': 'Failed to delete annotation: {error}',
+  'pdf.annot.unlocatedToast': 'Annotation could not be relocated; jumped to its last known page',
 }
 
 export default en
