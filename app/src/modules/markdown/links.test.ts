@@ -707,4 +707,70 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
       externalBtn.remove()
     }
   })
+
+  it('MarkdownCard resolves relative and drive-letter links with Windows semantics when platform.os is windows', async () => {
+    const localOpened: Array<{ path: string; page?: number }> = []
+    const ctx: CardContext = {
+      platform: {
+        ...browserPlatform,
+        os: 'windows',
+      },
+      showError: () => {},
+      showStatus: () => {},
+      openLink: async (target) => {
+        localOpened.push(target)
+      },
+    }
+
+    const doc = [
+      '[rel](../papers/paper.pdf#page=12)',
+      '[drive](D:/Archive/manual.pdf#page=5)',
+      '[backslash](C:\\Docs\\guide.md)',
+    ].join('\n')
+
+    const card = new MarkdownCard(ctx, {
+      path: 'C:\\Users\\Alice\\notes\\reading.md',
+      text: doc,
+    })
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    card.mount(host)
+
+    const clickAt = (needle: string) => {
+      const pos = doc.indexOf(needle)
+      const spy = vi.spyOn(card.view, 'posAtCoords').mockReturnValue(pos)
+      try {
+        card.view.contentDOM.dispatchEvent(
+          new MouseEvent('mousedown', {
+            button: 0,
+            ctrlKey: true,
+            clientX: 10,
+            clientY: 10,
+            bubbles: true,
+            cancelable: true,
+          }),
+        )
+      } finally {
+        spy.mockRestore()
+      }
+    }
+
+    try {
+      clickAt('rel')
+      await vi.waitFor(() => expect(localOpened).toHaveLength(1))
+      clickAt('drive')
+      await vi.waitFor(() => expect(localOpened).toHaveLength(2))
+      clickAt('backslash')
+      await vi.waitFor(() => expect(localOpened).toHaveLength(3))
+
+      expect(localOpened).toEqual([
+        { path: 'C:/Users/Alice/papers/paper.pdf', page: 12 },
+        { path: 'D:/Archive/manual.pdf', page: 5 },
+        { path: 'C:/Docs/guide.md' },
+      ])
+    } finally {
+      card.dispose()
+      host.remove()
+    }
+  })
 })

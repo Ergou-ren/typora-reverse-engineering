@@ -4,7 +4,6 @@ import type {
   Platform,
   DevConfig,
   MenuSpec,
-  PlatformOS,
   OrphanedRecovery,
   FsDirEntry,
   WorkspaceFileEntry,
@@ -14,6 +13,7 @@ import type {
   MetadataDocumentUpdatedEvent,
   AnnotationRecord,
 } from './types'
+import { detectPlatformOS } from './os'
 
 interface RustDevConfig {
   open_path: string | null
@@ -23,8 +23,6 @@ interface RustDevConfig {
   workspace: string | null
   lang: string | null
 }
-
-const os: PlatformOS = 'mac' // macOS-first product; tauri builds are per-OS
 
 // Shared hub for `metadata-document-updated` events. `metadataResolveDocument`
 // awaits listener registration before invoking the Rust command so background
@@ -74,7 +72,7 @@ function teardownMetadataUpdateListenerIfIdle(): void {
 
 export const tauriPlatform: Platform = {
   kind: 'tauri',
-  os,
+  os: detectPlatformOS(),
   readTextFile: (path) => invoke<string>('read_text_file', { path }),
   writeTextFile: (path, text) => invoke<void>('write_text_file', { path, text }),
   openMarkdownDialog: (title) =>

@@ -1,4 +1,5 @@
-import type { AnnotationRecord, Platform, PlatformOS } from './types'
+import type { AnnotationRecord, Platform } from './types'
+import { detectPlatformOS } from './os'
 
 const moduleLoad = performance.now()
 
@@ -23,13 +24,6 @@ This is a **clean-room** Markdown editor skeleton. It hides *inline syntax* whil
 - [x] a checked task
 `
 
-function detectOS(): PlatformOS {
-  const ua = navigator.userAgent
-  if (/mac/i.test(ua)) return 'mac'
-  if (/win/i.test(ua)) return 'windows'
-  return 'linux'
-}
-
 const noopUnsub = (): (() => void) => () => {}
 const browserMetaDocs = new Map<string, string>()
 const browserReadingStates = new Map<string, unknown>()
@@ -47,7 +41,7 @@ export const browserPlatform: Platform = {
   onSearchResult: noopUnsub,
   onSearchDone: noopUnsub,
   kind: 'browser',
-  os: detectOS(),
+  os: detectPlatformOS(),
   readTextFile: async () => SAMPLE_DOC,
   writeTextFile: async () => {},
   openMarkdownDialog: async () => null,

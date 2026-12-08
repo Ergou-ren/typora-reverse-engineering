@@ -80,6 +80,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 }))
 
 import { tauriPlatform } from './tauri'
+import { detectPlatformOS } from './os'
 
 describe('tauriPlatform metadata-document-updated ordering & hub', () => {
   beforeEach(() => {
@@ -248,5 +249,60 @@ describe('tauriPlatform metadata-document-updated ordering & hub', () => {
 
     unsub()
     expect(unlistenSpy).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('detectPlatformOS & tauriPlatform.os', () => {
+  it('detects mac, windows, and linux from user-agent strings', () => {
+    // macOS WKWebView and Darwin user agents
+    expect(
+      detectPlatformOS(
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)',
+      ),
+    ).toBe('mac')
+    expect(detectPlatformOS('Darwin/24.0.0')).toBe('mac')
+
+    // Windows WebView2 / Win32 / WOW64 user agents
+    expect(
+      detectPlatformOS(
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0',
+      ),
+    ).toBe('windows')
+    expect(detectPlatformOS('Mozilla/5.0 (Windows NT 6.1; WOW64)')).toBe('windows')
+
+    // Linux WebKitGTK / Firefox user agents
+    expect(
+      detectPlatformOS('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)'),
+    ).toBe('linux')
+    expect(
+      detectPlatformOS(
+        'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0',
+      ),
+    ).toBe('linux')
+  })
+
+  it('exposes the detected host OS on tauriPlatform instead of hardcoding mac', async () => {
+    const cases: Array<[string, 'mac' | 'windows' | 'linux']> = [
+      [
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Edg/120.0.0.0',
+        'windows',
+      ],
+      ['Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)', 'linux'],
+      [
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)',
+        'mac',
+      ],
+    ]
+    try {
+      for (const [ua, expected] of cases) {
+        vi.stubGlobal('navigator', { userAgent: ua })
+        vi.resetModules()
+        const mod = await import('./tauri')
+        expect(mod.tauriPlatform.os).toBe(expected)
+      }
+    } finally {
+      vi.unstubAllGlobals()
+      vi.resetModules()
+    }
   })
 })
