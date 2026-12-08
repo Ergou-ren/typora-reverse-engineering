@@ -139,6 +139,66 @@ pub(crate) fn check_grant(grants: &Grants, path: &str) -> Result<PathBuf, String
     }
 }
 
+/// Validates an external URL before handing it to the OS launcher:
+/// only `http:` and `https:` URLs with a non-empty host and no control
+/// characters are allowed; `javascript:`, `file:`, `data:`, etc. are rejected.
+fn validate_external_url(raw: &str) -> Result<String, String> {
+    if raw.chars().any(|c| c.is_control()) {
+        return Err("external url contains control characters".to_string());
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("external url is empty".to_string());
+    }
+    let parsed = tauri::Url::parse(trimmed).map_err(|e| format!("invalid url: {e}"))?;
+    match parsed.scheme() {
+        "http" | "https" => {}
+        other => {
+            return Err(format!(
+                "disallowed url scheme '{other}': only http and https are allowed"
+            ))
+        }
+    }
+    if !parsed.has_host() {
+        return Err("external url must include a host".to_string());
+    }
+    Ok(parsed.to_string())
+}
+
+#[tauri::command]
+async fn open_external_url(url: String) -> Result<(), String> {
+    let validated = validate_external_url(&url)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "macos")]
+        let status = std::process::Command::new("/usr/bin/open")
+            .arg(&validated)
+            .status()
+            .map_err(|e| format!("open {validated}: {e}"))?;
+        #[cfg(target_os = "linux")]
+        let status = std::process::Command::new("xdg-open")
+            .arg(&validated)
+            .status()
+            .map_err(|e| format!("xdg-open {validated}: {e}"))?;
+        #[cfg(target_os = "windows")]
+        let status = std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", &validated])
+            .status()
+            .map_err(|e| format!("open {validated}: {e}"))?;
+
+        if !status.success() {
+            return Err(format!("open {validated}: launcher exited with {status}"));
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("open external url task: {e}"))?
+}
+
+#[tauri::command]
+async fn is_path_granted(grants: State<'_, Grants>, path: String) -> Result<bool, String> {
+    Ok(grants.is_granted(Path::new(&path)))
+}
+
 #[tauri::command]
 async fn read_text_file(
     grants: State<'_, Grants>,
@@ -687,6 +747,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             read_text_file,
             write_text_file,
+            open_external_url,
+            is_path_granted,
             startup_elapsed_ms,
             dev_config,
             open_markdown_dialog,
@@ -1186,6 +1248,37 @@ mod tests {
         state.on_window_focused("preferences", true);
         state.on_window_destroyed("preferences");
         assert!(state.on_menu_command("file.save", false, t0 + Duration::from_secs(13)));
+    }
+
+    #[test]
+    fn external_url_validation_allows_only_http_and_https_with_host() {
+        assert_eq!(
+            validate_external_url("https://example.com/docs?q=1#top").unwrap(),
+            "https://example.com/docs?q=1#top"
+        );
+        assert_eq!(
+            validate_external_url("HTTP://EXAMPLE.COM:8080/path").unwrap(),
+            "http://example.com:8080/path"
+        );
+        for bad in [
+            "",
+            "   ",
+            "javascript:alert(1)",
+            "JAVASCRIPT:alert(1)",
+            "file:///etc/passwd",
+            "data:text/html,<script>alert(1)</script>",
+            "mailto:user@example.com",
+            "ftp://example.com/file.pdf",
+            "wbfile://localhost/%2Ftmp%2Fa.pdf",
+            "http://",
+            "https://example.com/\nfoo",
+            "https://example.com/\0foo",
+        ] {
+            assert!(
+                validate_external_url(bad).is_err(),
+                "must reject external url: {bad:?}"
+            );
+        }
     }
 }
 

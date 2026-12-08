@@ -217,6 +217,8 @@ export const tauriPlatform: Platform = {
   watchFile: (path) => invoke<void>('watch_file', { path }),
   unwatchFile: (path) => invoke<void>('unwatch_file', { path }),
   canonicalizePath: (path) => invoke<string>('canonicalize_path', { path }),
+  isPathGranted: (path) => invoke<boolean>('is_path_granted', { path }),
+  openExternalUrl: (url) => invoke<void>('open_external_url', { url }),
   snapshotRect: async (x, y, w, h) => {
     const r = await invoke<Uint8Array | number[] | ArrayBuffer>('snapshot_rect', { x, y, w, h })
     if (r instanceof Uint8Array) return r as Uint8Array<ArrayBuffer>

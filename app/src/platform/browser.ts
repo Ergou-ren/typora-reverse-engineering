@@ -96,6 +96,19 @@ export const browserPlatform: Platform = {
   watchFile: async () => {},
   unwatchFile: async () => {},
   canonicalizePath: async (p) => p,
+  isPathGranted: async () => true,
+  openExternalUrl: async (url) => {
+    let parsed: URL
+    try {
+      parsed = new URL(url)
+    } catch {
+      throw new Error(`Invalid external URL: ${url}`)
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error(`Disallowed URL scheme: ${parsed.protocol}`)
+    }
+    window.open(parsed.toString(), '_blank', 'noopener,noreferrer')
+  },
   snapshotRect: async () => {
     throw new Error('snapshots unsupported in browser')
   },
