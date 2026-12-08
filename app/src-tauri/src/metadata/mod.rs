@@ -1053,34 +1053,6 @@ fn candidate_path_exists(path: &str, path_exists: &dyn Fn(&str) -> bool) -> bool
     }
 }
 
-#[cfg(unix)]
-fn paths_refer_to_same_unshared_file(left: &str, right: &str) -> bool {
-    use std::os::unix::fs::MetadataExt;
-
-    match (std::fs::metadata(left), std::fs::metadata(right)) {
-        (Ok(left), Ok(right)) => {
-            left.dev() == right.dev() && left.ino() == right.ino() && left.nlink() == 1
-        }
-        _ => false,
-    }
-}
-
-#[cfg(not(unix))]
-fn paths_refer_to_same_unshared_file(_left: &str, _right: &str) -> bool {
-    false
-}
-
-fn is_case_variant_of_same_file(candidate_path: &str, path: &str) -> bool {
-    // inode equality detects a case-only rename on a case-insensitive
-    // filesystem. Requiring one link keeps distinct hard-link paths in the
-    // copy branch; if another hard link exists elsewhere, conservatively keep
-    // copy behavior rather than reading directories outside the file grant.
-    candidate_path != path
-        && candidate_path.to_lowercase() == path.to_lowercase()
-        && !is_network_unc_path(candidate_path)
-        && paths_refer_to_same_unshared_file(candidate_path, path)
-}
-
 fn migrate_provisional_document_rows(
     tx: &rusqlite::Transaction<'_>,
     matched_id: &str,
@@ -1208,15 +1180,13 @@ fn handle_reconcile_hash(
             candidates
         };
 
-        if let Some((matched_id, _)) = candidates.iter().find(|(_, candidate_path)| {
-            !candidate_path_exists(candidate_path, path_exists)
-                || is_case_variant_of_same_file(candidate_path, path)
-        }) {
+        if let Some((matched_id, _)) = candidates
+            .iter()
+            .find(|(_, candidate_path)| !candidate_path_exists(candidate_path, path_exists))
+        {
             // A same-hash document whose recorded file no longer exists is a
-            // move/rename. On a case-insensitive filesystem the old spelling of
-            // a case-only rename can still resolve, so inode equality also
-            // counts as the same moved file. Retain that identity and migrate
-            // anything written to the provisional placeholder during hashing.
+            // move/rename: retain that identity and migrate anything written to
+            // the provisional placeholder during the hashing window.
             tx.execute(
                 "UPDATE documents SET path = ?1, size = ?2, mtime = ?3, last_opened_at = ?4 WHERE id = ?5",
                 (path, size, mtime_ms, now, matched_id),
@@ -3528,109 +3498,6 @@ mod tests {
             ),
             1
         );
-    }
-
-    #[test]
-    fn case_variant_hard_links_remain_independent_documents() {
-        let dir = testdir("case-hard-links");
-        let lower = dir.join("hard-link.pdf");
-        let upper = dir.join("Hard-Link.pdf");
-        std::fs::write(&lower, b"pdf").unwrap();
-        if std::fs::hard_link(&lower, &upper).is_err() {
-            let _ = std::fs::remove_dir_all(&dir);
-            return;
-        }
-
-        let lower_path = lower.to_string_lossy().to_string();
-        let upper_path = upper.to_string_lossy().to_string();
-        let mut conn = migrated_memory_conn();
-        insert_test_document(&conn, "bbbb", Some("same-hash"), &lower_path, 100);
-        insert_test_document(&conn, "cccc", None, &upper_path, 200);
-        insert_test_annotation(&conn, "ann-reference", "bbbb");
-
-        let ev = handle_reconcile_hash(
-            &mut conn,
-            "cccc",
-            &upper_path,
-            "pdf",
-            "same-hash",
-            100,
-            20,
-            &|_| true,
-        )
-        .unwrap();
-
-        assert_eq!(ev.id, "cccc");
-        assert_eq!(
-            count_rows(
-                &conn,
-                "SELECT COUNT(*) FROM annotations WHERE document_id = 'cccc'",
-                &[]
-            ),
-            0
-        );
-        assert_eq!(
-            count_rows(
-                &conn,
-                "SELECT COUNT(*) FROM annotations WHERE document_id = 'bbbb'",
-                &[]
-            ),
-            1
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn case_only_rename_on_case_insensitive_filesystem_reuses_document() {
-        let dir = testdir("case-only-rename");
-        let lower = dir.join("case-only.pdf");
-        let upper = dir.join("Case-Only.pdf");
-        std::fs::write(&lower, b"pdf").unwrap();
-        std::fs::rename(&lower, &upper).unwrap();
-        if std::fs::metadata(&lower).is_err() {
-            let _ = std::fs::remove_dir_all(&dir);
-            return;
-        }
-
-        let lower_path = lower.to_string_lossy().to_string();
-        let upper_path = upper.to_string_lossy().to_string();
-        let mut conn = migrated_memory_conn();
-        insert_test_document(&conn, "bbbb", Some("same-hash"), &lower_path, 100);
-        insert_test_document(&conn, "cccc", None, &upper_path, 200);
-        insert_test_annotation(&conn, "ann-reference", "bbbb");
-
-        let ev = handle_reconcile_hash(
-            &mut conn,
-            "cccc",
-            &upper_path,
-            "pdf",
-            "same-hash",
-            100,
-            20,
-            &|path| {
-                assert_eq!(path, lower_path);
-                true
-            },
-        )
-        .unwrap();
-
-        assert_eq!(ev.id, "bbbb");
-        assert_eq!(ev.previous_id, "cccc");
-        let moved_path: String = conn
-            .query_row("SELECT path FROM documents WHERE id = 'bbbb'", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(moved_path, upper_path);
-        assert_eq!(
-            count_rows(
-                &conn,
-                "SELECT COUNT(*) FROM annotations WHERE document_id = 'bbbb'",
-                &[]
-            ),
-            1
-        );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
