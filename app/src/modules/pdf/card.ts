@@ -311,6 +311,7 @@ export class PdfCard implements CardInstance {
 
   private annotationsList: AnnotationRecord[] = []
   private annotationsLoadedForDocId: string | null = null
+  private annotationLoadGen = 0
   private annotationWriteQueue: Promise<void> = Promise.resolve()
   private earlyMetaUpdates = new Map<string, MetadataDocumentUpdatedEvent>()
   private metaUpdateEpoch = 0
@@ -955,15 +956,13 @@ export class PdfCard implements CardInstance {
         })
         .catch(() => {})
     }
-    if (changed || this.annotationsLoadedForDocId !== ev.id) {
-      void this.loadAnnotationsForDoc(ev.id, this.loadGen).then(() => {
-        if (this.pendingRelocation && this.doc && !this.suspended && !this.disposed) {
-          void this.runRelocationIfNeeded(this.loadGen)
-        }
-      })
-    } else if (this.pendingRelocation && this.doc && !this.suspended && !this.disposed) {
-      void this.runRelocationIfNeeded(this.loadGen)
-    }
+    // Hash reconciliation can apply pending annotation imports without changing
+    // the document id, so every metadata update must refresh the annotation list.
+    void this.loadAnnotationsForDoc(ev.id, this.loadGen).then(() => {
+      if (this.pendingRelocation && this.doc && !this.suspended && !this.disposed) {
+        void this.runRelocationIfNeeded(this.loadGen)
+      }
+    })
     if ((changed || ev.possiblyOutdated) && this.doc && !this.suspended && !this.disposed) {
       this.extractionGen++
       this.extractionRunningForDocId = null
@@ -1037,9 +1036,12 @@ export class PdfCard implements CardInstance {
   }
 
   private async loadAnnotationsForDoc(documentId: string, gen: number): Promise<void> {
+    const annotationGen = ++this.annotationLoadGen
     try {
       const list = await this.ctx.platform.metadataAnnotationsList(documentId)
-      if (this.disposed || this.docId !== documentId) return
+      if (this.disposed || this.docId !== documentId || annotationGen !== this.annotationLoadGen) {
+        return
+      }
       this.annotationsList = sortAnnotations([...list])
       this.annotationsLoadedForDocId = documentId
       this.unlocatedIds = new Set(this.annotationsList.filter((a) => a.unlocated).map((a) => a.id))
