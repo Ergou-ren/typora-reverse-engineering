@@ -91,11 +91,17 @@ const zh = {
   'sidebar.search': '搜索',
   'sidebar.files': '文件',
   'sidebar.outline': '大纲',
+  'sidebar.annotations': '批注',
   'sidebar.newDocument': '新建 Markdown 文档',
   'sidebar.noFolder': '未打开文件夹',
   'outline.notDocument': '当前卡片不是文档，没有大纲',
   'outline.sourceMode': '源码模式下不显示大纲',
   'outline.noOutline': '此文档没有目录',
+  'annotations.notPdf': '当前卡片不是 PDF，没有批注',
+  'annotations.empty': '暂无批注。选中 PDF 中的文字可添加高亮或批注。',
+  'annotations.pageHeader': '第 {page} 页',
+  'annotations.unlocated': '未能定位',
+  'annotations.unlocatedTip': '原 PDF 内容已变化，无法按原文重新定位此批注',
 
   // ---- palette ----
   'palette.ariaLabel': '命令面板',
@@ -243,6 +249,19 @@ const zh = {
   'pdf.errorMissing': '无法读取此 PDF 文件，可能已被移动或缺少访问权限。',
   'pdf.errorGeneric': '打开 PDF 失败：{error}',
   'pdf.errorUnsupported': '当前运行环境不支持本地 PDF 文件读取。',
+  'pdf.annot.color.yellow': '黄色高亮',
+  'pdf.annot.color.green': '绿色高亮',
+  'pdf.annot.color.blue': '蓝色高亮',
+  'pdf.annot.color.pink': '粉色高亮',
+  'pdf.annot.addNote': '添加批注',
+  'pdf.annot.excerptToMarkdown': '摘录到 Markdown',
+  'pdf.annot.notePlaceholder': '输入批注内容…',
+  'pdf.annot.save': '保存',
+  'pdf.annot.cancel': '取消',
+  'pdf.annot.delete': '删除',
+  'pdf.annot.saveFailed': '保存批注失败：{error}',
+  'pdf.annot.deleteFailed': '删除批注失败：{error}',
+  'pdf.annot.unlocatedToast': '此批注未能重新定位，已跳转到原页码',
 }
 
 export default zh

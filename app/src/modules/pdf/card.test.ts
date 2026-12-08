@@ -3,9 +3,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { PdfCard } from './card'
 import { pdfModuleDefinition } from './module'
 import type { PdfDocumentLike, PdfOutlineItemLike, PdfPageLike } from './pdfjs'
+import type { PdfTextItem } from './annotations'
 import type { CardContext } from '../../shell/types'
 import { browserPlatform } from '../../platform/browser'
-import type { Platform } from '../../platform/types'
+import type { AnnotationRecord, MetadataDocumentUpdatedEvent, Platform } from '../../platform/types'
 import { CardManager } from '../../shell/cardManager'
 import { registerModule, resetModulesForTests } from '../../shell/modules'
 import type { Session } from '../../shell/session/model'
@@ -26,6 +27,7 @@ function createFakeDocument(opts: {
   pageWidth?: number
   pageHeight?: number
   pageDimensions?: Record<number, { width: number; height: number }>
+  pageTextItems?: Record<number, PdfTextItem[]>
 }): { doc: PdfDocumentLike; stats: FakeDocStats } {
   const stats: FakeDocStats = {
     destroyed: false,
@@ -61,7 +63,9 @@ function createFakeDocument(opts: {
         },
         renderTextLayer(container) {
           const span = document.createElement('span')
-          span.textContent = `Page ${pageNumber} text`
+          span.textContent =
+            opts.pageTextItems?.[pageNumber]?.map((i) => i.str).join(' ') ??
+            `Page ${pageNumber} text`
           container.replaceChildren(span)
           return {
             promise: Promise.resolve(),
@@ -69,6 +73,13 @@ function createFakeDocument(opts: {
               stats.cancelledTasks++
             },
           }
+        },
+        async getTextItems() {
+          return (
+            opts.pageTextItems?.[pageNumber] ?? [
+              { str: `Page ${pageNumber} text`, rect: [72, 700, 220, 714], hasEOL: true },
+            ]
+          )
         },
         cleanup() {
           stats.cleanedPages.push(pageNumber)
@@ -96,8 +107,13 @@ function createFakeDocument(opts: {
 function createFakePlatform(overrides: Partial<Platform> = {}): {
   platform: Platform
   savedStates: Map<string, unknown>
+  savedAnnotations: Map<string, AnnotationRecord>
+  emitMetaUpdate: (ev: MetadataDocumentUpdatedEvent) => void
 } {
   const savedStates = new Map<string, unknown>()
+  const savedAnnotations = new Map<string, AnnotationRecord>()
+  const metaListeners = new Set<(ev: MetadataDocumentUpdatedEvent) => void>()
+  let seq = 0
   const platform: Platform = {
     ...browserPlatform,
     kind: 'tauri',
@@ -107,14 +123,52 @@ function createFakePlatform(overrides: Partial<Platform> = {}): {
       id: `doc:${path}`,
       possiblyOutdated: false,
     }),
-    onMetadataDocumentUpdated: () => () => {},
+    onMetadataDocumentUpdated: (cb) => {
+      metaListeners.add(cb)
+      return () => metaListeners.delete(cb)
+    },
     metadataReadingStateGet: async (id) => savedStates.get(id) ?? null,
     metadataReadingStateSet: async (id, json) => {
       savedStates.set(id, json)
     },
+    metadataAnnotationsList: async (documentId) =>
+      Array.from(savedAnnotations.values())
+        .filter((a) => a.documentId === documentId)
+        .sort(
+          (a, b) =>
+            a.pageIndex - b.pageIndex || a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+        ),
+    metadataAnnotationUpsert: async (input) => {
+      const id = input.id ?? `ann-${++seq}`
+      const prev = savedAnnotations.get(id)
+      const now = Date.now()
+      const rec: AnnotationRecord = {
+        id,
+        documentId: input.documentId,
+        kind: input.kind,
+        color: input.color,
+        pageIndex: input.pageIndex,
+        anchorJson: input.anchorJson,
+        note: input.note,
+        createdAt: prev?.createdAt ?? now,
+        updatedAt: now,
+      }
+      savedAnnotations.set(id, rec)
+      return rec
+    },
+    metadataAnnotationDelete: async (id) => {
+      savedAnnotations.delete(id)
+    },
     ...overrides,
   }
-  return { platform, savedStates }
+  return {
+    platform,
+    savedStates,
+    savedAnnotations,
+    emitMetaUpdate: (ev) => {
+      for (const l of metaListeners) l(ev)
+    },
+  }
 }
 
 async function flushMicrotasks(ticks = 6): Promise<void> {
@@ -838,5 +892,239 @@ describe('PdfCard lifecycle and virtualization', () => {
       stageSlot.remove()
       stashHost.remove()
     }
+  })
+
+  it('shows selection toolbar with 4 colors, add-note, and hidden excerpt placeholder, persists highlight/edit/delete, and scales across zoom', async () => {
+    const { platform, savedAnnotations } = createFakePlatform()
+    const { doc } = createFakeDocument({
+      numPages: 5,
+      pageWidth: 600,
+      pageHeight: 800,
+      pageTextItems: {
+        1: [
+          {
+            str: 'Prefix text selected highlight suffix text.',
+            rect: [72, 700, 400, 716],
+            hasEOL: true,
+          },
+        ],
+      },
+    })
+    const events: string[] = []
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(ctx, { path: '/docs/annot.pdf' }, { loadPdf: async () => doc })
+    card.onChange((ev) => events.push(ev.type))
+    card.mount(host)
+    await flushMicrotasks(12)
+
+    // Set scale to 1.0 for exact predictable geometry.
+    card.setZoom({ kind: 'scale', scale: 1.0 })
+    await flushMicrotasks(8)
+
+    const slot = host.querySelector<HTMLDivElement>('[data-page-number="1"]')!
+    const textSpan = slot.querySelector('.textLayer span')!
+    const textNode = textSpan.firstChild!
+    vi.spyOn(slot, 'getBoundingClientRect').mockReturnValue({
+      left: 50,
+      top: 20,
+      right: 650,
+      bottom: 820,
+      width: 600,
+      height: 800,
+      x: 50,
+      y: 20,
+      toJSON: () => ({}),
+    })
+
+    const range = document.createRange()
+    range.setStart(textNode, 12)
+    range.setEnd(textNode, 30) // "selected highlight"
+    ;(range as unknown as { getClientRects: () => DOMRectList }).getClientRects = () =>
+      [
+        { left: 150, top: 100, right: 350, bottom: 120, width: 200, height: 20 },
+      ] as unknown as DOMRectList
+    const sel = window.getSelection()!
+    sel.removeAllRanges()
+    sel.addRange(range)
+
+    const scroller = host.querySelector<HTMLDivElement>('.wb-pdf-scroller')!
+    scroller.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+
+    const selBar = host.querySelector<HTMLDivElement>('.wb-pdf-selbar')
+    expect(selBar).toBeTruthy()
+    expect(selBar!.querySelectorAll('.wb-pdf-swatch')).toHaveLength(4)
+    const excerptBtn = selBar!.querySelector<HTMLButtonElement>('[data-action="excerpt"]')
+    expect(excerptBtn).toBeTruthy()
+    expect(excerptBtn!.hidden).toBe(true)
+
+    // Click green swatch to create highlight
+    selBar!.querySelector<HTMLButtonElement>('.wb-pdf-swatch[data-color="green"]')!.click()
+    await flushMicrotasks(8)
+
+    expect(savedAnnotations.size).toBe(1)
+    const [created] = Array.from(savedAnnotations.values())
+    expect(created.kind).toBe('highlight')
+    expect(created.color).toBe('green')
+    expect(created.pageIndex).toBe(0)
+    expect(created.anchorJson.page).toBe(1)
+    expect(created.anchorJson.rects).toEqual([[100, 700, 300, 720]])
+    expect(created.anchorJson.quote.exact).toBe('selected highlight')
+    expect(created.anchorJson.quote.prefix).toBe('Prefix text ')
+    expect(created.anchorJson.quote.suffix).toBe(' suffix text.')
+    expect(events).toContain('annotations')
+
+    // Highlight rect rendered at 100% zoom
+    let hlRect = host.querySelector<HTMLDivElement>('.wb-pdf-highlight-rect')!
+    expect(hlRect).toBeTruthy()
+    expect(hlRect.dataset.color).toBe('green')
+    expect(hlRect.style.left).toBe('100px')
+    expect(hlRect.style.top).toBe('80px')
+    expect(hlRect.style.width).toBe('200px')
+    expect(hlRect.style.height).toBe('20px')
+
+    // Zoom to 200% -> highlight scales proportionally
+    card.setZoom({ kind: 'scale', scale: 2.0 })
+    await flushMicrotasks(8)
+    hlRect = host.querySelector<HTMLDivElement>('.wb-pdf-highlight-rect')!
+    expect(hlRect.style.left).toBe('200px')
+    expect(hlRect.style.top).toBe('160px')
+    expect(hlRect.style.width).toBe('400px')
+    expect(hlRect.style.height).toBe('40px')
+
+    // Click highlight -> edit popover opens; change color to pink and save note
+    hlRect.click()
+    const popover = host.querySelector<HTMLDivElement>('.wb-pdf-annot-popover')!
+    expect(popover).toBeTruthy()
+    popover.querySelector<HTMLButtonElement>('.wb-pdf-swatch[data-color="pink"]')!.click()
+    await flushMicrotasks(6)
+    expect(savedAnnotations.get(created.id)?.color).toBe('pink')
+
+    const textarea = popover.querySelector<HTMLTextAreaElement>('.wb-pdf-annot-textarea')!
+    textarea.value = 'Important theorem'
+    popover.querySelector<HTMLButtonElement>('[data-action="save"]')!.click()
+    await flushMicrotasks(8)
+
+    const updated = savedAnnotations.get(created.id)!
+    expect(updated.kind).toBe('note')
+    expect(updated.color).toBe('pink')
+    expect(updated.note).toBe('Important theorem')
+    expect(card.annotations()[0]).toMatchObject({
+      id: created.id,
+      kind: 'note',
+      color: 'pink',
+      note: 'Important theorem',
+    })
+
+    // Locate annotation -> flashes highlight rect
+    card.locate({ page: 1, annotationId: created.id })
+    await flushMicrotasks(4)
+    expect(
+      host.querySelector('.wb-pdf-highlight-rect')?.classList.contains('wb-pdf-highlight-flash'),
+    ).toBe(true)
+
+    // Delete via popover
+    host.querySelector<HTMLDivElement>('.wb-pdf-highlight-rect')!.click()
+    host.querySelector<HTMLButtonElement>('.wb-pdf-annot-popover [data-action="delete"]')!.click()
+    await flushMicrotasks(8)
+    expect(savedAnnotations.size).toBe(0)
+    expect(card.annotations()).toEqual([])
+    expect(host.querySelector('.wb-pdf-highlight-rect')).toBeNull()
+
+    card.dispose()
+  })
+
+  it('reloads annotations after move/rename hash reconciliation and relocates quotes on possiblyOutdated', async () => {
+    const { platform, savedAnnotations, emitMetaUpdate } = createFakePlatform({
+      metadataResolveDocument: async () => ({ id: 'prov-id', possiblyOutdated: false }),
+    })
+
+    // Pre-existing annotations stored under the original document id
+    savedAnnotations.set('a-reloc', {
+      id: 'a-reloc',
+      documentId: 'orig-id',
+      kind: 'highlight',
+      color: 'yellow',
+      pageIndex: 0,
+      anchorJson: {
+        v: 1,
+        page: 1,
+        rects: [[72, 700, 200, 714]],
+        quote: {
+          exact: 'relocatable phrase',
+          prefix: 'Start ',
+          suffix: ' end.',
+        },
+      },
+      note: '',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    savedAnnotations.set('a-missing', {
+      id: 'a-missing',
+      documentId: 'orig-id',
+      kind: 'note',
+      color: 'blue',
+      pageIndex: 0,
+      anchorJson: {
+        v: 1,
+        page: 1,
+        rects: [[72, 650, 200, 664]],
+        quote: {
+          exact: 'deleted paragraph text',
+          prefix: '',
+          suffix: '',
+        },
+      },
+      note: 'Old note',
+      createdAt: 2,
+      updatedAt: 2,
+    })
+
+    // Revised PDF moved 'relocatable phrase' onto page 2 and removed 'deleted paragraph text'.
+    const { doc } = createFakeDocument({
+      numPages: 3,
+      pageTextItems: {
+        1: [{ str: 'Completely revised page one.', rect: [72, 720, 300, 734], hasEOL: true }],
+        2: [{ str: 'Start relocatable phrase end.', rect: [90, 500, 310, 514], hasEOL: true }],
+        3: [{ str: 'Page three.', rect: [72, 720, 150, 734], hasEOL: true }],
+      },
+    })
+
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(ctx, { path: '/docs/moved.pdf' }, { loadPdf: async () => doc })
+    card.mount(host)
+    await flushMicrotasks(12)
+
+    // Initially provisional id has 0 annotations
+    expect(card.annotations()).toEqual([])
+
+    // Background SHA-256 reconciliation resolves to orig-id AND flags possiblyOutdated = true
+    emitMetaUpdate({
+      id: 'orig-id',
+      previousId: 'prov-id',
+      path: '/docs/moved.pdf',
+      possiblyOutdated: true,
+    })
+    await flushMicrotasks(20)
+
+    const items = card.annotations()
+    expect(items).toHaveLength(2)
+
+    const relocated = items.find((i) => i.id === 'a-reloc')!
+    expect(relocated.page).toBe(2)
+    expect(relocated.unlocated).toBeUndefined()
+    // Persisted back to SQLite with new pageIndex & rects
+    const persistedReloc = savedAnnotations.get('a-reloc')!
+    expect(persistedReloc.pageIndex).toBe(1)
+    expect(persistedReloc.anchorJson.page).toBe(2)
+    expect(persistedReloc.anchorJson.rects[0][1]).toBe(500)
+
+    const missing = items.find((i) => i.id === 'a-missing')!
+    expect(missing.unlocated).toBe(true)
+    expect(card.isAnnotationUnlocated('a-missing')).toBe(true)
+    // Unlocated annotation is not drawn at stale coordinates on page 1
+    expect(host.querySelector('[data-annotation-id="a-missing"]')).toBeNull()
+
+    card.dispose()
   })
 })

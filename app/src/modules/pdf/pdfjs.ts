@@ -6,6 +6,7 @@
 import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import 'pdfjs-dist/web/pdf_viewer.css'
+import type { AffineTransform, PdfTextItem } from './annotations'
 import { createWbFileRangeTransport, probePdfLength } from './rangeTransport'
 
 export interface PdfCancelableTask {
@@ -20,9 +21,11 @@ export interface PdfOutlineItemLike {
 }
 
 export interface PdfPageLike {
-  getViewport(scale: number): { width: number; height: number }
+  getViewport(scale: number): { width: number; height: number; transform?: AffineTransform }
   renderToCanvas(canvas: HTMLCanvasElement, scale: number, dpr: number): PdfCancelableTask
   renderTextLayer(container: HTMLElement, scale: number): PdfCancelableTask
+  /** Extracts page text items with PDF-space bounding boxes for quote relocation. */
+  getTextItems?(): Promise<PdfTextItem[]>
   cleanup(): void
 }
 
@@ -83,7 +86,12 @@ function wrapPage(page: pdfjs.PDFPageProxy): PdfPageLike {
   return {
     getViewport(scale: number) {
       const vp = page.getViewport({ scale })
-      return { width: vp.width, height: vp.height }
+      const tf = vp.transform
+      const transform: AffineTransform | undefined =
+        Array.isArray(tf) && tf.length === 6
+          ? [tf[0], tf[1], tf[2], tf[3], tf[4], tf[5]]
+          : undefined
+      return { width: vp.width, height: vp.height, transform }
     },
     renderToCanvas(canvas: HTMLCanvasElement, scale: number, dpr: number): PdfCancelableTask {
       const viewport = page.getViewport({ scale })
@@ -135,6 +143,63 @@ function wrapPage(page: pdfjs.PDFPageProxy): PdfPageLike {
           }
         },
       }
+    },
+    async getTextItems(): Promise<PdfTextItem[]> {
+      const content = await page.getTextContent()
+      const items: PdfTextItem[] = []
+      for (const raw of content.items) {
+        if (!('str' in raw) || typeof raw.str !== 'string') continue
+        if (raw.str.length === 0) {
+          if (raw.hasEOL && items.length > 0) {
+            items[items.length - 1].hasEOL = true
+          }
+          continue
+        }
+        const tf = raw.transform
+        const a = tf[0] ?? 1
+        const b = tf[1] ?? 0
+        const c = tf[2] ?? 0
+        const d = tf[3] ?? 1
+        const tx = tf[4] ?? 0
+        const ty = tf[5] ?? 0
+        const fontH =
+          typeof raw.height === 'number' && raw.height > 0
+            ? raw.height
+            : Math.hypot(c, d) || Math.hypot(a, b) || 10
+        const w =
+          typeof raw.width === 'number' && raw.width > 0
+            ? raw.width
+            : Math.max(1, raw.str.length * fontH * 0.5)
+
+        let x1: number
+        let y1: number
+        let x2: number
+        let y2: number
+        if (Math.abs(b) > 0.01) {
+          const angle = Math.atan2(b, a)
+          const cos = Math.cos(angle)
+          const sin = Math.sin(angle)
+          const dx = w * cos
+          const dy = w * sin
+          const hx = -fontH * sin
+          const hy = fontH * cos
+          const xs = [tx, tx + dx, tx + hx, tx + dx + hx]
+          const ys = [ty, ty + dy, ty + hy, ty + dy + hy]
+          x1 = Math.min(...xs)
+          x2 = Math.max(...xs)
+          y1 = Math.min(...ys)
+          y2 = Math.max(...ys)
+        } else {
+          x1 = tx
+          x2 = tx + w
+          y1 = ty - fontH * 0.2
+          y2 = ty + fontH * 0.85
+        }
+        if (x2 > x1 && y2 > y1) {
+          items.push({ str: raw.str, rect: [x1, y1, x2, y2], hasEOL: Boolean(raw.hasEOL) })
+        }
+      }
+      return items
     },
     cleanup() {
       try {
