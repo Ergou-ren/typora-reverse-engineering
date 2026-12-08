@@ -133,6 +133,10 @@ const zh = {
   'search.matchCase': '区分大小写',
   'search.regex': '正则表达式',
   'search.wholeWord': '全词匹配',
+  'search.pdfScopeHint': 'PDF 搜索仅包含打开过的文件',
+  'search.regexExcludesPdf': '正则搜索不包含 PDF',
+  'search.pdfPage': '第{page}页',
+  'search.pdfAnnotationHit': '批注匹配',
 
   // ---- find panel ----
   'find.find': '查找',

@@ -1,6 +1,6 @@
-// Workspace search panel (§6.3): input + case/regex/word toggles, debounced
-// on-demand scanning. Open documents are searched over their in-memory text
-// and excluded from the Rust disk scan; results merge into one grouped list.
+// Workspace search panel (§6.3, ADR 0005 §2.5, ADR 0009 §2.6): input +
+// case/regex/word toggles, debounced on-demand Markdown scanning merged with
+// SQLite FTS5 & annotation search for opened PDFs.
 import { t, tn } from '../../i18n'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { platform } from '../../platform'
@@ -14,7 +14,10 @@ import {
   mergeResults,
   countTotals,
   clipLine,
+  fileDisplayName,
+  pdfResultsToFileResults,
   type FileResult,
+  type LineMatch,
   type SearchOptions,
   type MatchRange,
 } from './searchModel'
@@ -30,7 +33,9 @@ export function SearchPanel(props: { manager: CardManager }) {
     wholeWord: false,
   })
   const [diskResults, setDiskResults] = useState<FileResult[]>([])
+  const [pdfResults, setPdfResults] = useState<FileResult[]>([])
   const [done, setDone] = useState<{ truncated: boolean; error?: string } | null>(null)
+  const [pdfMeta, setPdfMeta] = useState<{ truncated: boolean; regexSkipped: boolean } | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const activeRequest = useRef(0)
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -82,21 +87,35 @@ export function SearchPanel(props: { manager: CardManager }) {
     if (debounceTimer.current) clearTimeout(debounceTimer.current)
     debounceTimer.current = setTimeout(() => {
       const trimmed = query.trim()
-      if (!trimmed || !root) {
+      if (!trimmed) {
         setDiskResults([])
+        setPdfResults([])
         setDone(null)
+        setPdfMeta(null)
         activeRequest.current = ++requestCounter
         return
       }
       const id = ++requestCounter
       activeRequest.current = id
       setDiskResults([])
+      setPdfResults([])
       setDone(null)
-      const excludePaths = props.manager.cards
-        .filter(isMarkdownCard)
-        .map((c) => c.path())
-        .filter((p): p is string => !!p)
-      void platform.searchWorkspace(id, root, trimmed, opts, excludePaths).catch(() => {})
+      setPdfMeta(null)
+      if (root) {
+        const excludePaths = props.manager.cards
+          .filter(isMarkdownCard)
+          .map((c) => c.path())
+          .filter((p): p is string => !!p)
+        void platform.searchWorkspace(id, root, trimmed, opts, excludePaths).catch(() => {})
+      }
+      void platform
+        .metadataSearchPdf(trimmed, opts)
+        .then((res) => {
+          if (activeRequest.current !== id) return
+          setPdfResults(pdfResultsToFileResults(res.results))
+          setPdfMeta({ truncated: res.truncated, regexSkipped: res.regexSkipped })
+        })
+        .catch(() => {})
     }, 200)
     return () => {
       if (debounceTimer.current) clearTimeout(debounceTimer.current)
@@ -115,23 +134,44 @@ export function SearchPanel(props: { manager: CardManager }) {
     return out
   }, [query, opts, props.manager])
 
-  const results = useMemo(() => mergeResults(openResults, diskResults), [openResults, diskResults])
+  const results = useMemo(
+    () => mergeResults(openResults, diskResults, pdfResults),
+    [openResults, diskResults, pdfResults],
+  )
   const totals = countTotals(results)
+  const showRegexPdfNotice = opts.regex || Boolean(pdfMeta?.regexSkipped)
 
-  const openAt = (path: string, lineNumber: number, range: MatchRange): void => {
+  const openAt = (file: FileResult, match: LineMatch): void => {
+    const range: MatchRange = match.ranges[0] ?? { start: 0, end: 0 }
     void (async () => {
-      const card = await props.manager.open(path, { mode: 'split' })
+      const card = await props.manager.open(file.path, { mode: 'split' })
       if (!card) return
+      if (file.source === 'pdf') {
+        if (match.matchKind === 'annotation' && match.annotationId) {
+          card.locate?.({ annotationId: match.annotationId, page: match.lineNumber })
+        } else {
+          card.locate?.({
+            page: match.lineNumber,
+            searchHighlight: {
+              query: query.trim(),
+              caseSensitive: opts.caseSensitive,
+              wholeWord: opts.wholeWord,
+            },
+          })
+        }
+        card.focus()
+        return
+      }
       if (isMarkdownCard(card)) {
         const doc = card.view.state.doc
-        const line = doc.line(Math.min(lineNumber, doc.lines))
+        const line = doc.line(Math.min(match.lineNumber, doc.lines))
         const pos = line.from + range.start
         const end = Math.min(line.from + range.end, line.to)
         card.view.dispatch({ selection: { anchor: pos, head: end }, scrollIntoView: true })
         card.focus()
         flashAt(card.view, pos, end)
       } else {
-        card.locate?.({ line: lineNumber })
+        card.locate?.({ line: match.lineNumber })
         card.focus()
       }
     })()
@@ -164,23 +204,31 @@ export function SearchPanel(props: { manager: CardManager }) {
           {toggle('wholeWord', '⌈w⌉', opts.wholeWord, t('search.wholeWord'))}
         </div>
       </div>
-      {!root && <div className="wb-searchempty">{t('search.openFolderFirst')}</div>}
-      {root && query.trim() && (
+      <div className="wb-searchhint">{t('search.pdfScopeHint')}</div>
+      {showRegexPdfNotice && (
+        <div className="wb-searchnotice" role="status">
+          {t('search.regexExcludesPdf')}
+        </div>
+      )}
+      {!root && !query.trim() && (
+        <div className="wb-searchempty">{t('search.openFolderFirst')}</div>
+      )}
+      {query.trim() && (root || results.length > 0 || pdfMeta) && (
         <div className="wb-searchsummary">
           {t('search.summary', {
             files: tn('unit.files', totals.files),
             matches: tn('unit.matches', totals.matches),
           })}
-          {done?.truncated && t('search.truncated')}
+          {(done?.truncated || pdfMeta?.truncated) && t('search.truncated')}
           {done?.error && <span className="wb-searcherror"> · {done.error}</span>}
         </div>
       )}
       <div className="wb-searchresults">
         {results.map((r) => (
-          <div key={r.path} className="wb-searchfile">
+          <div key={r.path} className="wb-searchfile" data-source={r.source}>
             <div className="wb-searchfilename" title={r.path}>
-              {r.path.split('/').pop()}
-              <span className="wb-searchfilepath"> {r.path.replace(/^.*\//, '') && r.path}</span>
+              {fileDisplayName(r.path)}
+              <span className="wb-searchfilepath"> {r.path}</span>
             </div>
             {r.matches.map((m, i) => {
               const clipped =
@@ -190,18 +238,33 @@ export function SearchPanel(props: { manager: CardManager }) {
                       line: m.line,
                       lineNumber: m.lineNumber,
                       ranges: m.ranges,
-                      clippedStart: false,
+                      clippedStart: Boolean(m.clippedStart),
+                      clippedEnd: Boolean(m.clippedEnd),
                     }
+              const isPdf = r.source === 'pdf'
+              const isAnnot = isPdf && m.matchKind === 'annotation'
               return (
                 <div
                   key={i}
-                  className="wb-searchmatch"
-                  onClick={() => openAt(r.path, m.lineNumber, m.ranges[0] ?? { start: 0, end: 0 })}
+                  className={`wb-searchmatch ${isAnnot ? 'wb-searchmatch-annot' : ''}`}
+                  onClick={() => openAt(r, m)}
                 >
-                  <span className="wb-searchlineno">{m.lineNumber}</span>
+                  <span className="wb-searchlineno">
+                    {isPdf ? t('search.pdfPage', { page: m.lineNumber }) : m.lineNumber}
+                  </span>
+                  {isAnnot && (
+                    <span
+                      className="wb-searchannoticon"
+                      title={t('search.pdfAnnotationHit')}
+                      aria-label={t('search.pdfAnnotationHit')}
+                    >
+                      <AnnotationIcon />
+                    </span>
+                  )}
                   <span className="wb-searchlinetext">
                     {clipped.clippedStart && '…'}
                     <HighlightedLine line={clipped.line} ranges={clipped.ranges} />
+                    {clipped.clippedEnd && '…'}
                   </span>
                 </div>
               )
@@ -215,6 +278,19 @@ export function SearchPanel(props: { manager: CardManager }) {
         ))}
       </div>
     </div>
+  )
+}
+
+function AnnotationIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M3.5 2.5h9a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H7l-3.5 2.5V3.5a1 1 0 0 1 1-1Z"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+    </svg>
   )
 }
 

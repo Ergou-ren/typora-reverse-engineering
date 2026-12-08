@@ -1443,6 +1443,19 @@ th.wb-table-cell {
   color: var(--ink-3);
   border-bottom: 1px solid var(--line-2);
 }
+.wb-searchhint {
+  padding: 5px 10px;
+  font-size: 11px;
+  color: var(--ink-3);
+  border-bottom: 1px solid var(--line-2);
+}
+.wb-searchnotice {
+  padding: 5px 10px;
+  font-size: 11px;
+  background: var(--notice-bg);
+  color: var(--notice-text);
+  border-bottom: 1px solid var(--line-2);
+}
 .wb-searchempty {
   padding: 18px 12px;
   color: var(--ink-3);
@@ -1484,9 +1497,18 @@ th.wb-table-cell {
 .wb-searchlineno {
   color: var(--ink-3);
   font-size: 10.5px;
-  min-width: 28px;
+  min-width: 34px;
   text-align: right;
+  white-space: nowrap;
+  flex-shrink: 0;
   user-select: none;
+  padding-top: 1px;
+}
+.wb-searchannoticon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--accent);
+  flex-shrink: 0;
   padding-top: 1px;
 }
 .wb-searchlinetext {
