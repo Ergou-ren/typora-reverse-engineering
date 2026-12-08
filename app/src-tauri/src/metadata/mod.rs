@@ -1054,52 +1054,31 @@ fn candidate_path_exists(path: &str, path_exists: &dyn Fn(&str) -> bool) -> bool
 }
 
 #[cfg(unix)]
-fn paths_refer_to_same_file(left: &str, right: &str) -> bool {
+fn paths_refer_to_same_unshared_file(left: &str, right: &str) -> bool {
     use std::os::unix::fs::MetadataExt;
 
     match (std::fs::metadata(left), std::fs::metadata(right)) {
-        (Ok(left), Ok(right)) => left.dev() == right.dev() && left.ino() == right.ino(),
+        (Ok(left), Ok(right)) => {
+            left.dev() == right.dev() && left.ino() == right.ino() && left.nlink() == 1
+        }
         _ => false,
     }
 }
 
 #[cfg(not(unix))]
-fn paths_refer_to_same_file(_left: &str, _right: &str) -> bool {
+fn paths_refer_to_same_unshared_file(_left: &str, _right: &str) -> bool {
     false
 }
 
-fn case_variants_are_distinct_directory_entries(candidate_path: &str, path: &str) -> bool {
-    let candidate = Path::new(candidate_path);
-    let current = Path::new(path);
-    let (Some(directory), Some(candidate_name), Some(current_name)) =
-        (current.parent(), candidate.file_name(), current.file_name())
-    else {
-        return true;
-    };
-
-    let entries = match std::fs::read_dir(directory) {
-        Ok(entries) => entries,
-        Err(_) => return true,
-    };
-    let mut saw_candidate = false;
-    let mut saw_current = false;
-    for entry in entries {
-        let Ok(entry) = entry else {
-            return true;
-        };
-        let name = entry.file_name();
-        saw_candidate |= name == candidate_name;
-        saw_current |= name == current_name;
-    }
-    saw_candidate && saw_current
-}
-
 fn is_case_variant_of_same_file(candidate_path: &str, path: &str) -> bool {
+    // inode equality detects a case-only rename on a case-insensitive
+    // filesystem. Requiring one link keeps distinct hard-link paths in the
+    // copy branch; if another hard link exists elsewhere, conservatively keep
+    // copy behavior rather than reading directories outside the file grant.
     candidate_path != path
         && candidate_path.to_lowercase() == path.to_lowercase()
         && !is_network_unc_path(candidate_path)
-        && paths_refer_to_same_file(candidate_path, path)
-        && !case_variants_are_distinct_directory_entries(candidate_path, path)
+        && paths_refer_to_same_unshared_file(candidate_path, path)
 }
 
 fn migrate_provisional_document_rows(
