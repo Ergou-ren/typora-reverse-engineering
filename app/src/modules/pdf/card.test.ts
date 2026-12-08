@@ -895,7 +895,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     }
   })
 
-  it('shows selection toolbar with 4 colors, add-note, and hidden excerpt placeholder, persists highlight/edit/delete, and scales across zoom', async () => {
+  it('shows selection toolbar with 4 colors, add-note, and excerpt button, persists highlight/edit/delete, and scales across zoom', async () => {
     const { platform, savedAnnotations } = createFakePlatform()
     const { doc } = createFakeDocument({
       numPages: 5,
@@ -956,7 +956,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     expect(selBar!.querySelectorAll('.wb-pdf-swatch')).toHaveLength(4)
     const excerptBtn = selBar!.querySelector<HTMLButtonElement>('[data-action="excerpt"]')
     expect(excerptBtn).toBeTruthy()
-    expect(excerptBtn!.hidden).toBe(true)
+    expect(excerptBtn!.hidden).toBe(false)
 
     // Click green swatch to create highlight
     selBar!.querySelector<HTMLButtonElement>('.wb-pdf-swatch[data-color="green"]')!.click()
@@ -2533,6 +2533,273 @@ describe('PdfCard lifecycle and virtualization', () => {
       uninstall()
       card.dispose()
       frame.remove()
+    }
+  })
+
+  it('excerpts selected PDF text to the last Markdown card via shell service with relative/untitled/missing handling', async () => {
+    const { setLocale, resetLocaleForTests } = await import('../../i18n')
+    const { platform } = createFakePlatform()
+    const inserted: string[] = []
+    const statuses: string[] = []
+    let mdPath: string | null | undefined = '/ws/notes/reading.md'
+
+    const { doc } = createFakeDocument({
+      numPages: 3,
+      pageTextItems: {
+        1: [{ str: '使\u2F64核心 *结论* 内容', rect: [72, 700, 260, 714], hasEOL: true }],
+      },
+    })
+
+    const ctx: CardContext = {
+      platform,
+      showError: () => {},
+      showStatus: (m) => statuses.push(m),
+      lastMarkdownCardPath: () => mdPath,
+      insertIntoLastMarkdownCard: (text) => {
+        if (mdPath === undefined) return false
+        inserted.push(text)
+        return true
+      },
+    }
+
+    const card = new PdfCard(ctx, { path: '/ws/papers/论文名.pdf' }, { loadPdf: async () => doc })
+    card.mount(host)
+    await flushMicrotasks(12)
+    card.setZoom({ kind: 'scale', scale: 1.0 })
+    await flushMicrotasks(6)
+
+    const slot = host.querySelector<HTMLDivElement>('[data-page-number="1"]')!
+    vi.spyOn(slot, 'getBoundingClientRect').mockReturnValue({
+      left: 50,
+      top: 20,
+      right: 650,
+      bottom: 820,
+      width: 600,
+      height: 800,
+      x: 50,
+      y: 20,
+      toJSON: () => ({}),
+    })
+
+    const triggerSelectAndExcerpt = () => {
+      const span = slot.querySelector('.textLayer span')!
+      const range = document.createRange()
+      range.setStart(span.firstChild!, 0)
+      range.setEnd(span.firstChild!, span.textContent!.length)
+      ;(range as unknown as { getClientRects: () => DOMRectList }).getClientRects = () =>
+        [
+          { left: 122, top: 100, right: 310, bottom: 116, width: 188, height: 16 },
+        ] as unknown as DOMRectList
+      const sel = window.getSelection()!
+      sel.removeAllRanges()
+      sel.addRange(range)
+      host
+        .querySelector('.wb-pdf-scroller')!
+        .dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+      const btn = host.querySelector<HTMLButtonElement>('.wb-pdf-selbar [data-action="excerpt"]')!
+      expect(btn).toBeTruthy()
+      btn.click()
+    }
+
+    try {
+      // 1. Saved Markdown card in sibling dir (zh locale).
+      setLocale('zh')
+      triggerSelectAndExcerpt()
+      expect(inserted).toEqual([
+        '> 使用核心 \\*结论\\* 内容\n>\n> —— [论文名.pdf，第 1 页](../papers/论文名.pdf#page=1)',
+      ])
+      expect(statuses).toEqual([])
+
+      // 2. Untitled Markdown card -> absolute path + notice.
+      mdPath = null
+      setLocale('en')
+      triggerSelectAndExcerpt()
+      expect(inserted[1]).toBe(
+        '> 使用核心 \\*结论\\* 内容\n>\n> —— [论文名.pdf, p. 1](/ws/papers/论文名.pdf#page=1)',
+      )
+      expect(statuses).toHaveLength(1)
+
+      // 3. No Markdown card open -> status message, no insertion.
+      mdPath = undefined
+      setLocale('zh')
+      triggerSelectAndExcerpt()
+      expect(inserted).toHaveLength(2)
+      expect(statuses[1]).toBe('先打开一个 Markdown 文档')
+    } finally {
+      resetLocaleForTests()
+      card.dispose()
+    }
+  })
+
+  it('honors locate({ page }) called before initial PDF load completes', async () => {
+    const { platform } = createFakePlatform()
+    let resolveLoad!: (doc: PdfDocumentLike) => void
+    const loadPromise = new Promise<PdfDocumentLike>((resolve) => {
+      resolveLoad = resolve
+    })
+    const { doc } = createFakeDocument({ numPages: 20, pageWidth: 600, pageHeight: 800 })
+    const card = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/docs/delayed-jump.pdf' },
+      { loadPdf: () => loadPromise },
+    )
+    card.mount(host)
+
+    // Link click triggers locate({ page: 12 }) before PDF finishes loading.
+    card.locate({ page: 12 })
+    resolveLoad(doc)
+    await flushMicrotasks(16)
+
+    expect(card.getPageNumber()).toBe(12)
+    card.dispose()
+  })
+
+  it('honors locate({ page: 12 }) called while await getPage(1) is in flight and does not overwrite with restored state', async () => {
+    const { platform, savedStates } = createFakePlatform()
+    // Pre-seed persisted reading state at page 3 so a broken race would overwrite page 12 with page 3.
+    savedStates.set('doc:/docs/getpage1-race.pdf', {
+      v: 1,
+      page: 3,
+      zoom: { kind: 'scale', scale: 1.0 },
+      scrollTop: 1600,
+    })
+
+    const { doc } = createFakeDocument({ numPages: 20, pageWidth: 600, pageHeight: 800 })
+    const origGetPage = doc.getPage.bind(doc)
+    let releasePage1!: () => void
+    let page1Requested = false
+    const page1Gate = new Promise<void>((resolve) => {
+      releasePage1 = resolve
+    })
+    doc.getPage = async (pageNumber: number) => {
+      if (pageNumber === 1 && !page1Requested) {
+        page1Requested = true
+        await page1Gate
+      }
+      return origGetPage(pageNumber)
+    }
+
+    const card = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/docs/getpage1-race.pdf' },
+      { loadPdf: async () => doc },
+    )
+    card.mount(host)
+    await flushMicrotasks(12)
+    expect(page1Requested).toBe(true)
+
+    // locate({ page: 12 }) arrives while openDocument is suspended inside await loadedDoc.getPage(1).
+    card.locate({ page: 12 })
+    releasePage1()
+    await flushMicrotasks(16)
+
+    expect(card.getPageNumber()).toBe(12)
+    card.dispose()
+  })
+
+  it('uses full cross-page selected text for excerpts while retaining a single-page anchor for annotations', async () => {
+    const { setLocale, resetLocaleForTests } = await import('../../i18n')
+    const { platform, savedAnnotations } = createFakePlatform()
+    const inserted: string[] = []
+
+    const { doc } = createFakeDocument({
+      numPages: 2,
+      pageWidth: 600,
+      pageHeight: 800,
+      pageTextItems: {
+        1: [{ str: 'Lead First page ending', rect: [72, 100, 260, 114], hasEOL: true }],
+        2: [{ str: 'second page continuation tail', rect: [72, 700, 300, 714], hasEOL: true }],
+      },
+    })
+
+    const ctx: CardContext = {
+      platform,
+      showError: () => {},
+      showStatus: () => {},
+      lastMarkdownCardPath: () => '/ws/notes/reading.md',
+      insertIntoLastMarkdownCard: (text) => {
+        inserted.push(text)
+        return true
+      },
+    }
+
+    const card = new PdfCard(ctx, { path: '/ws/papers/multi.pdf' }, { loadPdf: async () => doc })
+    card.mount(host)
+    await flushMicrotasks(16)
+    card.setZoom({ kind: 'scale', scale: 1.0 })
+    await flushMicrotasks(8)
+
+    const slot1 = host.querySelector<HTMLDivElement>('[data-page-number="1"]')!
+    const slot2 = host.querySelector<HTMLDivElement>('[data-page-number="2"]')!
+    vi.spyOn(slot1, 'getBoundingClientRect').mockReturnValue({
+      left: 50,
+      top: 20,
+      right: 650,
+      bottom: 820,
+      width: 600,
+      height: 800,
+      x: 50,
+      y: 20,
+      toJSON: () => ({}),
+    })
+    vi.spyOn(slot2, 'getBoundingClientRect').mockReturnValue({
+      left: 50,
+      top: 836,
+      right: 650,
+      bottom: 1636,
+      width: 600,
+      height: 800,
+      x: 50,
+      y: 836,
+      toJSON: () => ({}),
+    })
+
+    const selectAcrossPages = () => {
+      const span1 = slot1.querySelector('.textLayer span')!
+      const span2 = slot2.querySelector('.textLayer span')!
+      const range = document.createRange()
+      // From "First page ending" on page 1 through "second page continuation" on page 2.
+      range.setStart(span1.firstChild!, 5)
+      range.setEnd(span2.firstChild!, 24)
+      const mockRects = [
+        { left: 122, top: 700, right: 310, bottom: 716, width: 188, height: 16 },
+      ] as unknown as DOMRectList
+      ;(range as unknown as { getClientRects: () => DOMRectList }).getClientRects = () => mockRects
+      const origClone = range.cloneRange.bind(range)
+      range.cloneRange = () => {
+        const c = origClone()
+        ;(c as unknown as { getClientRects: () => DOMRectList }).getClientRects = () => mockRects
+        return c
+      }
+      const sel = window.getSelection()!
+      sel.removeAllRanges()
+      sel.addRange(range)
+      host
+        .querySelector('.wb-pdf-scroller')!
+        .dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+    }
+
+    try {
+      setLocale('en')
+      // 1. Excerpt includes text from BOTH page 1 and page 2, linking to starting page 1.
+      selectAcrossPages()
+      host.querySelector<HTMLButtonElement>('.wb-pdf-selbar [data-action="excerpt"]')!.click()
+      expect(inserted).toEqual([
+        '> First page ending second page continuation\n>\n> —— [multi.pdf, p. 1](../papers/multi.pdf#page=1)',
+      ])
+
+      // 2. Highlight annotation retains single-page anchor clamped to page 1.
+      selectAcrossPages()
+      host
+        .querySelector<HTMLButtonElement>('.wb-pdf-selbar .wb-pdf-swatch[data-color="yellow"]')!
+        .click()
+      await flushMicrotasks(8)
+      const [saved] = Array.from(savedAnnotations.values())
+      expect(saved.anchorJson.page).toBe(1)
+      expect(saved.anchorJson.quote.exact).toBe('First page ending')
+    } finally {
+      resetLocaleForTests()
+      card.dispose()
     }
   })
 })

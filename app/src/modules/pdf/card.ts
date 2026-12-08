@@ -35,6 +35,7 @@ import {
   type RectLike,
   type TextSegmentInput,
 } from './annotations'
+import { formatPdfExcerpt } from './excerpt'
 import {
   clampPage,
   computePageFraction,
@@ -103,6 +104,29 @@ function anchorsEqual(a: AnnotationAnchorV1, b: AnnotationAnchorV1): boolean {
     }
   }
   return true
+}
+
+/**
+ * Clamps `range` to `container`'s contents, returning `null` when `range` does
+ * not intersect `container`.
+ */
+function clampRangeToContainer(range: Range, container: HTMLElement): Range | null {
+  try {
+    const layerRange = document.createRange()
+    layerRange.selectNodeContents(container)
+    if (range.compareBoundaryPoints(Range.END_TO_START, layerRange) >= 0) return null
+    if (range.compareBoundaryPoints(Range.START_TO_END, layerRange) <= 0) return null
+    const clamped = range.cloneRange()
+    if (clamped.compareBoundaryPoints(Range.START_TO_START, layerRange) < 0) {
+      clamped.setStart(layerRange.startContainer, layerRange.startOffset)
+    }
+    if (clamped.compareBoundaryPoints(Range.END_TO_END, layerRange) > 0) {
+      clamped.setEnd(layerRange.endContainer, layerRange.endOffset)
+    }
+    return clamped
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -265,6 +289,7 @@ export class PdfCard implements CardInstance {
   private disposed = false
   private programmaticScroll = false
   private pendingRestoreState: PdfReadingState | null = null
+  private pendingLocate: CardLocation | null = null
 
   private annotationsList: AnnotationRecord[] = []
   private annotationsLoadedForDocId: string | null = null
@@ -364,7 +389,10 @@ export class PdfCard implements CardInstance {
   }
 
   locate(location: CardLocation): void {
-    if (this.numPages <= 0) return
+    if (!this.initialStateReady || this.numPages <= 0 || !this.doc || this.slots.length === 0) {
+      this.pendingLocate = location
+      return
+    }
     if (location.annotationId) {
       this.locateAnnotation(location.annotationId, location.page)
       return
@@ -445,6 +473,7 @@ export class PdfCard implements CardInstance {
       this.flashTimer = null
     }
     this.disposed = true
+    this.pendingLocate = null
     this.loadGen++
     this.loadController?.abort()
     this.loadController = null
@@ -975,40 +1004,59 @@ export class PdfCard implements CardInstance {
       return
     }
 
-    this.doc = loadedDoc
-    this.numPages = loadedDoc.numPages
+    const totalPages = loadedDoc.numPages
 
-    // Fetch only page 1 to seed placeholder dimensions for all pages.
+    // Fetch only page 1 to seed placeholder dimensions for all pages before
+    // publishing `doc`/`numPages` so `locate()` never jumps against empty layout.
     let firstDim = DEFAULT_PAGE_DIM
-    if (this.numPages > 0) {
+    if (totalPages > 0) {
       try {
         const p1 = await loadedDoc.getPage(1)
         if (gen !== this.loadGen || this.disposed || this.suspended) {
           p1.cleanup()
+          void loadedDoc.destroy().catch(() => {})
           return
         }
         const vp = p1.getViewport(1)
         if (vp.width > 0 && vp.height > 0) firstDim = { width: vp.width, height: vp.height }
         p1.cleanup()
       } catch {
+        if (gen !== this.loadGen || this.disposed || this.suspended) {
+          void loadedDoc.destroy().catch(() => {})
+          return
+        }
         /* fall back to default letter dimensions */
       }
     }
 
+    this.doc = loadedDoc
+    this.numPages = totalPages
     this.pageDims = Array.from({ length: this.numPages }, () => ({ ...firstDim }))
     this.buildSlots()
     this.loading = false
     this.clearStatusState()
 
-    if (restored) {
+    if (this.pendingLocate) {
+      if (restored) {
+        this.zoomMode = restored.zoom
+      }
+      this.recomputeLayout(false)
+      this.initialStateReady = true
+      this.pendingResumeState = null
+      const pending = this.pendingLocate
+      this.pendingLocate = null
+      this.locate(pending)
+    } else if (restored) {
       this.applyRestoredState(restored)
+      this.initialStateReady = true
+      this.pendingResumeState = null
     } else {
       this.recomputeLayout(false)
       this.updateVisiblePages()
       this.notifyUi()
+      this.initialStateReady = true
+      this.pendingResumeState = null
     }
-    this.initialStateReady = true
-    this.pendingResumeState = null
 
     // Load PDF outline in the background so it never delays first page paint.
     void this.loadOutline(loadedDoc, gen)
@@ -1622,22 +1670,11 @@ export class PdfCard implements CardInstance {
     }
 
     // Clamp range to this page's textLayer only if selection spilled across pages.
+    const isCrossPage =
+      !textLayer.contains(range.startContainer) || !textLayer.contains(range.endContainer)
     let targetRange = range
-    if (!textLayer.contains(range.startContainer) || !textLayer.contains(range.endContainer)) {
-      const clamped = range.cloneRange()
-      try {
-        const layerRange = document.createRange()
-        layerRange.selectNodeContents(textLayer)
-        if (clamped.compareBoundaryPoints(Range.START_TO_START, layerRange) < 0) {
-          clamped.setStart(layerRange.startContainer, layerRange.startOffset)
-        }
-        if (clamped.compareBoundaryPoints(Range.END_TO_END, layerRange) > 0) {
-          clamped.setEnd(layerRange.endContainer, layerRange.endOffset)
-        }
-        targetRange = clamped
-      } catch {
-        /* keep original range */
-      }
+    if (isCrossPage) {
+      targetRange = clampRangeToContainer(range, textLayer) ?? range
     }
 
     const rawRects: RectLike[] = Array.from(targetRange.getClientRects?.() ?? [])
@@ -1670,8 +1707,37 @@ export class PdfCard implements CardInstance {
       return
     }
 
+    // Excerpts preserve full cross-page selected PDF text while annotations keep
+    // their single-page anchor (ADR 0009 §2.4–2.5).
+    const excerptText = isCrossPage
+      ? this.extractCrossPageSelectionText(range, anchor.quote.exact)
+      : anchor.quote.exact
+
     this.closeAnnotationPopover()
-    this.showSelectionToolbar(anchor)
+    this.showSelectionToolbar(anchor, excerptText)
+  }
+
+  private extractCrossPageSelectionText(range: Range, fallback: string): string {
+    const chunks: string[] = []
+    for (let i = 0; i < this.slots.length; i++) {
+      const slot = this.slots[i]
+      const textLayer = slot.querySelector<HTMLElement>('.textLayer')
+      if (!textLayer) continue
+      const clamped = clampRangeToContainer(range, textLayer)
+      if (!clamped) continue
+      const pageNum = i + 1
+      const slotRect = slot.getBoundingClientRect()
+      const metrics = this.pageViewportMetrics(pageNum)
+      const { pageText, startOffset, endOffset } = extractRangeOffsetsInContainer(
+        textLayer,
+        clamped,
+        slotRect,
+        metrics,
+      )
+      const selected = pageText.slice(startOffset, endOffset).trim()
+      if (selected) chunks.push(selected)
+    }
+    return chunks.length > 0 ? chunks.join('\n') : fallback
   }
 
   private anchorViewportRect(anchor: AnnotationAnchorV1): RectLike | null {
@@ -1759,7 +1825,7 @@ export class PdfCard implements CardInstance {
     })
   }
 
-  private showSelectionToolbar(anchor: AnnotationAnchorV1): void {
+  private showSelectionToolbar(anchor: AnnotationAnchorV1, excerptText = anchor.quote.exact): void {
     if (!this.rootEl) return
     this.hideSelectionToolbar()
     this.ensureOverlayLocaleSub()
@@ -1802,19 +1868,46 @@ export class PdfCard implements CardInstance {
     })
     bar.appendChild(noteBtn)
 
-    // Placeholder for Issue #8 ("Excerpt to Markdown") — present in DOM and hidden.
     const excerptBtn = document.createElement('button')
     excerptBtn.type = 'button'
-    excerptBtn.className = 'wb-pdf-selbtn wb-pdf-excerpt-placeholder'
+    excerptBtn.className = 'wb-pdf-selbtn'
     excerptBtn.dataset.action = 'excerpt'
     excerptBtn.textContent = t('pdf.annot.excerptToMarkdown')
-    excerptBtn.hidden = true
-    excerptBtn.setAttribute('aria-hidden', 'true')
+    excerptBtn.addEventListener('click', () => {
+      window.getSelection?.()?.removeAllRanges()
+      this.hideSelectionToolbar()
+      this.excerptSelectionToMarkdown(anchor, excerptText)
+    })
     bar.appendChild(excerptBtn)
 
     this.rootEl.appendChild(bar)
     this.selBarEl = bar
     this.positionFloatingBox(bar, this.anchorViewportRect(anchor), true)
+  }
+
+  private excerptSelectionToMarkdown(anchor: AnnotationAnchorV1, excerptText: string): void {
+    if (!this.filePath) return
+    const targetPath = this.ctx.lastMarkdownCardPath?.()
+    if (targetPath === undefined) {
+      this.ctx.showStatus(t('pdf.excerpt.noMarkdownCard'))
+      return
+    }
+    const { markdown, usedAbsolutePath } = formatPdfExcerpt({
+      text: excerptText,
+      pdfPath: this.filePath,
+      page: anchor.page,
+      targetMarkdownPath: targetPath,
+      linkLabel: (file, page) => t('pdf.excerpt.linkLabel', { file, page }),
+      os: this.ctx.platform.os,
+    })
+    const inserted = this.ctx.insertIntoLastMarkdownCard?.(markdown) ?? false
+    if (!inserted) {
+      this.ctx.showStatus(t('pdf.excerpt.noMarkdownCard'))
+      return
+    }
+    if (usedAbsolutePath) {
+      this.ctx.showStatus(t('pdf.excerpt.untitledNotice'))
+    }
   }
 
   private hideSelectionToolbar(): void {

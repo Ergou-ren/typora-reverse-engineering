@@ -71,7 +71,17 @@ impl Grants {
     /// resolves symlinks with kernel semantics for the existing prefix and
     /// refuses unresolved `.`/`..` tails, so neither symlinks nor traversal
     /// can escape a granted directory; unresolvable paths are not granted.
+    /// On Windows, remote UNC paths are pre-checked against granted UNC
+    /// `(host, share)` roots before canonicalization so an unauthorized link
+    /// cannot trigger outbound SMB authentication to an attacker host.
     fn is_granted(&self, path: &Path) -> bool {
+        #[cfg(windows)]
+        {
+            let guard = self.paths.lock().unwrap();
+            if !unc_path_allowed_by_grants(&path.to_string_lossy(), guard.iter()) {
+                return false;
+            }
+        }
         let canon = match canonicalize_strict(path) {
             Some(c) => c,
             None => return false,
@@ -79,6 +89,77 @@ impl Grants {
         let guard = self.paths.lock().unwrap();
         workspace::granted_contains_iter(guard.iter(), &canon)
     }
+}
+
+/// Parses a Windows remote UNC (or non-drive device namespace) prefix from
+/// `raw`, returning `Some((host_lower, share_lower))`. Returns `None` for
+/// ordinary local paths (POSIX `/...`, Windows drive `C:\...`, and local
+/// extended-length drive paths `\\?\C:\...`). Pure string check — performs no
+/// filesystem or network I/O.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn parse_remote_unc(raw: &str) -> Option<(String, Option<String>)> {
+    let bytes = raw.as_bytes();
+    if bytes.len() < 2 {
+        return None;
+    }
+    let is_sep = |b: u8| b == b'\\' || b == b'/';
+    if !(is_sep(bytes[0]) && is_sep(bytes[1])) {
+        return None;
+    }
+    let rest = &raw[2..];
+    let mut segs = rest.split(['\\', '/']).filter(|s| !s.is_empty());
+    let first = match segs.next() {
+        Some(s) => s,
+        None => return Some((String::new(), None)),
+    };
+    if first == "?" || first == "." {
+        let second = match segs.next() {
+            Some(s) => s,
+            None => return Some((String::new(), None)),
+        };
+        if second.eq_ignore_ascii_case("UNC") {
+            let host = segs.next().unwrap_or("").to_ascii_lowercase();
+            let share = segs.next().map(|s| s.to_ascii_lowercase());
+            return Some((host, share));
+        }
+        // Local extended-length drive path (`\\?\C:\...`): not remote SMB.
+        let sb = second.as_bytes();
+        if first == "?" && sb.len() == 2 && sb[0].is_ascii_alphabetic() && sb[1] == b':' {
+            return None;
+        }
+        // Other device namespaces (e.g. `\\?\GLOBALROOT\...`): fail closed.
+        return Some((String::new(), None));
+    }
+    let host = first.to_ascii_lowercase();
+    let share = segs.next().map(|s| s.to_ascii_lowercase());
+    Some((host, share))
+}
+
+/// Pure pre-check used on Windows before calling `canonicalize_strict`:
+/// returns `true` for non-UNC local paths, or for remote UNC paths whose
+/// `(host, share)` matches an already-granted UNC root (case-insensitive).
+/// Returns `false` for unauthorized remote UNC hosts/shares without touching
+/// the OS filesystem or network.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn unc_path_allowed_by_grants<'a>(
+    path_str: &str,
+    mut granted: impl Iterator<Item = &'a PathBuf>,
+) -> bool {
+    let Some((target_host, target_share)) = parse_remote_unc(path_str) else {
+        return true;
+    };
+    let Some(target_share) = target_share else {
+        return false;
+    };
+    if target_host.is_empty() || target_share.is_empty() {
+        return false;
+    }
+    granted.any(|g| {
+        matches!(
+            parse_remote_unc(&g.to_string_lossy()),
+            Some((h, Some(s))) if h == target_host && s == target_share
+        )
+    })
 }
 
 /// Canonicalize a path if it exists; for not-yet-existing files canonicalize
@@ -137,6 +218,66 @@ pub(crate) fn check_grant(grants: &Grants, path: &str) -> Result<PathBuf, String
             "access denied: {path} was not granted via a file dialog"
         ))
     }
+}
+
+/// Validates an external URL before handing it to the OS launcher:
+/// only `http:` and `https:` URLs with a non-empty host and no control
+/// characters are allowed; `javascript:`, `file:`, `data:`, etc. are rejected.
+fn validate_external_url(raw: &str) -> Result<String, String> {
+    if raw.chars().any(|c| c.is_control()) {
+        return Err("external url contains control characters".to_string());
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("external url is empty".to_string());
+    }
+    let parsed = tauri::Url::parse(trimmed).map_err(|e| format!("invalid url: {e}"))?;
+    match parsed.scheme() {
+        "http" | "https" => {}
+        other => {
+            return Err(format!(
+                "disallowed url scheme '{other}': only http and https are allowed"
+            ))
+        }
+    }
+    if !parsed.has_host() {
+        return Err("external url must include a host".to_string());
+    }
+    Ok(parsed.to_string())
+}
+
+#[tauri::command]
+async fn open_external_url(url: String) -> Result<(), String> {
+    let validated = validate_external_url(&url)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "macos")]
+        let status = std::process::Command::new("/usr/bin/open")
+            .arg(&validated)
+            .status()
+            .map_err(|e| format!("open {validated}: {e}"))?;
+        #[cfg(target_os = "linux")]
+        let status = std::process::Command::new("xdg-open")
+            .arg(&validated)
+            .status()
+            .map_err(|e| format!("xdg-open {validated}: {e}"))?;
+        #[cfg(target_os = "windows")]
+        let status = std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", &validated])
+            .status()
+            .map_err(|e| format!("open {validated}: {e}"))?;
+
+        if !status.success() {
+            return Err(format!("open {validated}: launcher exited with {status}"));
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("open external url task: {e}"))?
+}
+
+#[tauri::command]
+async fn is_path_granted(grants: State<'_, Grants>, path: String) -> Result<bool, String> {
+    Ok(grants.is_granted(Path::new(&path)))
 }
 
 #[tauri::command]
@@ -687,6 +828,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             read_text_file,
             write_text_file,
+            open_external_url,
+            is_path_granted,
             startup_elapsed_ms,
             dev_config,
             open_markdown_dialog,
@@ -1186,6 +1329,91 @@ mod tests {
         state.on_window_focused("preferences", true);
         state.on_window_destroyed("preferences");
         assert!(state.on_menu_command("file.save", false, t0 + Duration::from_secs(13)));
+    }
+
+    #[test]
+    fn external_url_validation_allows_only_http_and_https_with_host() {
+        assert_eq!(
+            validate_external_url("https://example.com/docs?q=1#top").unwrap(),
+            "https://example.com/docs?q=1#top"
+        );
+        assert_eq!(
+            validate_external_url("HTTP://EXAMPLE.COM:8080/path").unwrap(),
+            "http://example.com:8080/path"
+        );
+        for bad in [
+            "",
+            "   ",
+            "javascript:alert(1)",
+            "JAVASCRIPT:alert(1)",
+            "file:///etc/passwd",
+            "data:text/html,<script>alert(1)</script>",
+            "mailto:user@example.com",
+            "ftp://example.com/file.pdf",
+            "wbfile://localhost/%2Ftmp%2Fa.pdf",
+            "http://",
+            "https://example.com/\nfoo",
+            "https://example.com/\0foo",
+        ] {
+            assert!(
+                validate_external_url(bad).is_err(),
+                "must reject external url: {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn unc_precheck_denies_unauthorized_remote_hosts_and_allows_granted_unc_shares() {
+        // Non-UNC local paths always pass the UNC pre-check (normal grant checks still apply).
+        let local_grants = [PathBuf::from(r"C:\Users\Alice\workspace")];
+        assert!(unc_path_allowed_by_grants(
+            r"C:\Users\Alice\workspace\paper.pdf",
+            local_grants.iter()
+        ));
+        assert!(unc_path_allowed_by_grants(
+            r"\\?\C:\Users\Alice\workspace\paper.pdf",
+            local_grants.iter()
+        ));
+        assert!(unc_path_allowed_by_grants(
+            "/Users/alice/workspace/paper.pdf",
+            local_grants.iter()
+        ));
+
+        // Unauthorized remote UNC paths and non-drive device namespaces are denied immediately.
+        for remote in [
+            r"\\attacker.evil\share\paper.pdf",
+            "//attacker.evil/share/paper.pdf",
+            r"\\?\UNC\attacker.evil\share\paper.pdf",
+            r"\\.\UNC\attacker.evil\share\paper.pdf",
+            r"\\attacker.evil",
+            r"\\.\C:",
+            r"\\?\GLOBALROOT\Device\Mup\attacker.evil\share\a.pdf",
+        ] {
+            assert!(
+                !unc_path_allowed_by_grants(remote, local_grants.iter()),
+                "must deny unauthorized remote UNC path without touching SMB: {remote}"
+            );
+        }
+
+        // Granted UNC workspace (canonicalized to `\\?\UNC\...` on Windows) permits the same
+        // (host, share) case-insensitively, while denying other hosts or shares on the same host.
+        let unc_grants = [PathBuf::from(r"\\?\UNC\corp-nas\docs\project")];
+        assert!(unc_path_allowed_by_grants(
+            "//CORP-NAS/Docs/project/paper.pdf",
+            unc_grants.iter()
+        ));
+        assert!(unc_path_allowed_by_grants(
+            r"\\corp-nas\docs\project\sub\a.pdf",
+            unc_grants.iter()
+        ));
+        assert!(!unc_path_allowed_by_grants(
+            "//corp-nas/other-share/secret.pdf",
+            unc_grants.iter()
+        ));
+        assert!(!unc_path_allowed_by_grants(
+            "//attacker.evil/docs/paper.pdf",
+            unc_grants.iter()
+        ));
     }
 }
 

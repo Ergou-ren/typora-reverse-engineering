@@ -125,6 +125,10 @@ export interface Platform {
   checkDiskChange(path: string): Promise<'unchanged' | 'changed' | 'deleted'>
   /** Canonical path (symlinks resolved) — keeps tree/card/event paths comparable. */
   canonicalizePath(path: string): Promise<string>
+  /** True when `path` is within a user-granted file or workspace directory. */
+  isPathGranted(path: string): Promise<boolean>
+  /** Opens an external `http:` or `https:` URL in the system default browser. */
+  openExternalUrl(url: string): Promise<void>
   /** Captures a webview rect (logical CSS px, webview-relative) as PNG
    * bytes. Throws on platforms without snapshot support — the shelf falls
    * back to the icon tile. */

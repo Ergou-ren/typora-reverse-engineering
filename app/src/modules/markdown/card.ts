@@ -29,6 +29,7 @@ import type {
   CardLocation,
 } from '../../shell/types'
 import { extractHeadings } from './outline'
+import { parseMarkdownLinkTarget, type LinkHit } from './links'
 import { registerCardView } from '../../shell/cardViews'
 
 function baseName(path: string): string {
@@ -110,6 +111,10 @@ export class MarkdownCard implements CardInstance {
         showError: (msg) => ctx.showError(msg),
         showStatus: (msg) => ctx.showStatus(msg),
       },
+      onOpenLink: (hit) => {
+        void this.handleOpenLink(hit)
+      },
+      os: this.ctx.platform.os,
     })
     liveViews.add(this.view)
     registerCardView(this.view, this)
@@ -141,6 +146,50 @@ export class MarkdownCard implements CardInstance {
 
   focus(): void {
     this.view.focus()
+  }
+
+  /** Inserts `text` at the current cursor/selection as a single undoable edit. */
+  insertTextAtCursor(text: string): void {
+    if (this.disposed) return
+    const sel = this.view.state.selection.main
+    const visible = this.view.dom.isConnected && this.view.dom.clientHeight > 0
+    this.view.dispatch({
+      changes: { from: sel.from, to: sel.to, insert: text },
+      selection: { anchor: sel.from + text.length },
+      scrollIntoView: visible,
+      userEvent: 'input',
+    })
+  }
+
+  private async handleOpenLink(hit: LinkHit): Promise<void> {
+    if (this.disposed) return
+    const target = await parseMarkdownLinkTarget(hit.rawDest, this.filePath, {
+      os: this.ctx.platform.os,
+      source: hit.source,
+    })
+    if (this.disposed) return
+    if (target.kind === 'external') {
+      try {
+        await this.ctx.platform.openExternalUrl(target.url)
+      } catch (e) {
+        this.ctx.showError(
+          t('error.linkOpenFailed', { error: e instanceof Error ? e.message : String(e) }),
+        )
+      }
+      return
+    }
+    if (target.kind === 'pdf' || target.kind === 'markdown') {
+      if (this.ctx.openLink) {
+        await this.ctx.openLink({
+          path: target.path,
+          ...(target.kind === 'pdf' && target.page !== undefined ? { page: target.page } : {}),
+        })
+      }
+      return
+    }
+    if (target.kind === 'unresolved' && target.reason === 'untitled') {
+      this.ctx.showStatus(t('error.linkUntitled'))
+    }
   }
 
   path(): string | null {

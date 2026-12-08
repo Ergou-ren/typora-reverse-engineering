@@ -5,7 +5,8 @@
 // the manager is unit-testable without Tauri.
 import { t, intlLocale } from '../i18n'
 import { stats } from '../perf/stats'
-import type { Platform } from '../platform/types'
+import type { Platform, PlatformOS } from '../platform/types'
+import { normalizeWindowsVerbatimPath } from '../platform/windowsPath'
 import { nextPaint } from '../perf'
 import type { CardInstance, CardContext, CardEvent, CardInput, SuspendedState } from './types'
 import { decideLeave, type LeaveAction } from '../lifecycle'
@@ -97,10 +98,45 @@ function animateCardClose(cardId: string): void {
   }
 }
 
-export function normalizePath(path: string): string {
-  const isAbs = path.startsWith('/')
+export function normalizePath(path: string, os: PlatformOS = 'mac'): string {
+  if (os !== 'windows') {
+    const isAbs = path.startsWith('/')
+    const parts: string[] = []
+    for (const seg of path.split('/')) {
+      if (seg === '' || seg === '.') continue
+      if (seg === '..') {
+        if (parts.length > 0 && parts[parts.length - 1] !== '..') parts.pop()
+        else if (!isAbs) parts.push('..')
+        continue
+      }
+      parts.push(seg)
+    }
+    return (isAbs ? '/' : '') + parts.join('/')
+  }
+  const slashNorm = normalizeWindowsVerbatimPath(path).replace(/\\/g, '/')
+  const driveMatch = /^([a-zA-Z]:)(\/|$)/.exec(slashNorm)
+  const uncMatch = !driveMatch ? /^(\/\/[^/]+\/[^/]+)(\/|$)/.exec(slashNorm) : null
+  const partialUncMatch = !driveMatch && !uncMatch ? /^(\/\/[^/]+)(\/|$)/.exec(slashNorm) : null
+  let prefix = ''
+  let rest = slashNorm
+  let isAbs = false
+  if (driveMatch) {
+    prefix = driveMatch[1]
+    rest = slashNorm.slice(2)
+    isAbs = rest.startsWith('/')
+  } else if (uncMatch) {
+    prefix = uncMatch[1]
+    rest = slashNorm.slice(prefix.length)
+    isAbs = true
+  } else if (partialUncMatch) {
+    prefix = partialUncMatch[1]
+    rest = slashNorm.slice(prefix.length)
+    isAbs = true
+  } else {
+    isAbs = slashNorm.startsWith('/')
+  }
   const parts: string[] = []
-  for (const seg of path.split('/')) {
+  for (const seg of rest.split('/')) {
     if (seg === '' || seg === '.') continue
     if (seg === '..') {
       if (parts.length > 0 && parts[parts.length - 1] !== '..') parts.pop()
@@ -109,11 +145,15 @@ export function normalizePath(path: string): string {
     }
     parts.push(seg)
   }
-  return (isAbs ? '/' : '') + parts.join('/')
+  if (uncMatch || partialUncMatch) {
+    return parts.length > 0 ? `${prefix}/${parts.join('/')}` : `${prefix}/`
+  }
+  return prefix + (isAbs ? '/' : '') + parts.join('/')
 }
 
-function baseName(path: string): string {
-  return path.split('/').pop() ?? path
+function baseName(path: string, os: PlatformOS = 'mac'): string {
+  const parts = os === 'windows' ? path.split(/[/\\]/) : path.split('/')
+  return parts.pop() ?? path
 }
 
 let cardCounter = 0
@@ -136,6 +176,7 @@ export class CardManager {
   /** The stage split tree — null means the empty stage. */
   tree: StageNode | null = null
   focused: CardInstance | null = null
+  private markdownFocusHistory: CardInstance[] = []
   private deps: CardManagerDeps
   private ids = new Map<CardInstance, string>()
   private listeners = new Set<() => void>()
@@ -197,11 +238,79 @@ export class CardManager {
     return this.cards.some((c) => c.dirty())
   }
 
+  private recordFocused(card: CardInstance | null): void {
+    this.focused = card
+    if (card && isMarkdownCard(card)) {
+      const idx = this.markdownFocusHistory.indexOf(card)
+      if (idx >= 0) this.markdownFocusHistory.splice(idx, 1)
+      this.markdownFocusHistory.unshift(card)
+    }
+  }
+
+  /** Most recently focused Markdown card that is still open, or null. */
+  get lastMarkdownCard(): CardInstance | null {
+    while (
+      this.markdownFocusHistory.length > 0 &&
+      !this.cards.includes(this.markdownFocusHistory[0])
+    ) {
+      this.markdownFocusHistory.shift()
+    }
+    return this.markdownFocusHistory[0] ?? null
+  }
+
+  /**
+   * Shell service (ADR 0004 §2.3, ADR 0009 §2.5): inserts `text` at the cursor
+   * of the most recently focused Markdown card as a single undoable edit,
+   * restoring it from the shelf if stashed, and focuses that card.
+   */
+  insertIntoLastMarkdownCard(text: string): boolean {
+    const target = this.lastMarkdownCard
+    if (!target || !isMarkdownCard(target)) return false
+    if (this.isStashed(target)) {
+      const id = this.cardId(target)
+      target.insertTextAtCursor(text)
+      void this.swapIn(id)
+      return true
+    }
+    target.insertTextAtCursor(text)
+    this.focusCard(target)
+    target.focus()
+    return true
+  }
+
+  /**
+   * Opens a resolved local document link (`.md` or `.pdf`) after verifying
+   * path authorization through the platform, and optionally jumps to `page`.
+   */
+  async openLink(target: { path: string; page?: number }): Promise<void> {
+    const normalized = normalizePath(target.path, this.deps.platform.os)
+    let granted = false
+    try {
+      granted = await this.deps.platform.isPathGranted(normalized)
+    } catch {
+      granted = false
+    }
+    if (!granted) {
+      this.deps.showError(t('error.linkUnauthorized', { path: normalized }))
+      return
+    }
+    const card = await this.open(normalized)
+    if (card && target.page !== undefined) {
+      card.locate?.({ page: target.page })
+    }
+  }
+
   private ctx(): CardContext {
     return {
       platform: this.deps.platform,
       showError: this.deps.showError,
       showStatus: this.deps.showStatus,
+      lastMarkdownCardPath: () => {
+        const md = this.lastMarkdownCard
+        return md ? md.path() : undefined
+      },
+      insertIntoLastMarkdownCard: (text) => this.insertIntoLastMarkdownCard(text),
+      openLink: (target) => this.openLink(target),
     }
   }
 
@@ -350,7 +459,7 @@ export class CardManager {
   /** Focuses a card (click, dedupe-open, neighbor handover). */
   focusCard(card: CardInstance): void {
     if (this.focused === card) return
-    this.focused = card
+    this.recordFocused(card)
     card.focus()
     this.notify()
   }
@@ -364,7 +473,7 @@ export class CardManager {
     } else {
       this.tree = insertSplit(this.tree, this.cardId(this.focused), id, this.splitDirection())
     }
-    this.focused = card
+    this.recordFocused(card)
     this.notify()
     card.focus()
   }
@@ -380,20 +489,22 @@ export class CardManager {
     opts: { mode?: 'split' | 'replace' } = {},
   ): Promise<CardInstance | null> {
     const mode = opts.mode ?? 'split'
-    let canonical = normalizePath(path)
+    const os = this.deps.platform.os
+    let canonical = normalizePath(path, os)
     try {
       canonical = await this.deps.platform.canonicalizePath(canonical)
     } catch {
       // best effort
     }
+    canonical = normalizePath(canonical, os)
     const kind = await loadModuleForPath(canonical)
     if (!kind) {
-      this.deps.showError(t('error.noCardKind', { file: baseName(canonical) }))
+      this.deps.showError(t('error.noCardKind', { file: baseName(canonical, os) }))
       return null
     }
     for (const c of this.cards) {
       const existingPath = c.path()
-      if (existingPath && normalizePath(existingPath) === canonical) {
+      if (existingPath && normalizePath(existingPath, os) === canonical) {
         if (this.isStashed(c)) {
           // §4.1: opening a file whose card is in the shelf swaps it in.
           await this.swapIn(this.cardId(c))
@@ -417,7 +528,7 @@ export class CardManager {
       this.tree = replaceLeaf(this.tree, oldId, this.cardId(card))
       // §4.2: the replaced card goes to the shelf front, keeping its state.
       await this.stashCard(old)
-      this.focused = card
+      this.recordFocused(card)
       this.notify()
       card.focus()
     } else {
@@ -464,7 +575,7 @@ export class CardManager {
     this.scheduleSuspendIfEligible(card)
     if (this.focused === card) {
       const next = neighborId ? this.byId(neighborId) : null
-      this.focused = next ?? null
+      this.recordFocused(next ?? null)
       next?.focus()
     }
     this.notify()
@@ -575,7 +686,7 @@ export class CardManager {
     const stageRoot = document.querySelector('.wb-stage-inner')
     this.parkHost(current, stageRoot instanceof HTMLElement ? stageRoot : null)
     this.scheduleSuspendIfEligible(current)
-    this.focused = card
+    this.recordFocused(card)
     this.notify()
     // The host is re-adopted by the stage leaf on the next React render;
     // requestMeasure once it is visible again.
@@ -615,6 +726,8 @@ export class CardManager {
     const id = this.cardId(card)
     const idx = this.cards.indexOf(card)
     if (idx >= 0) this.cards.splice(idx, 1)
+    const hIdx = this.markdownFocusHistory.indexOf(card)
+    if (hIdx >= 0) this.markdownFocusHistory.splice(hIdx, 1)
     const neighborId = neighborOf(this.tree, id)
     this.tree = removeLeaf(this.tree, id)
     this.shelf = shelfModel.remove(this.shelf, id)
@@ -636,7 +749,7 @@ export class CardManager {
     const wasFocused = this.focused === card
     if (wasFocused) {
       const next = neighborId ? this.byId(neighborId) : null
-      this.focused = next ?? null
+      this.recordFocused(next ?? null)
       next?.focus()
     }
     card.dispose()
@@ -734,6 +847,9 @@ export class CardManager {
         return
       }
       idMap.set(ref, this.cardId(card))
+      if (isMarkdownCard(card) && !this.markdownFocusHistory.includes(card)) {
+        this.markdownFocusHistory.push(card)
+      }
       if (isMarkdownCard(card)) {
         const doc = card.view.state.doc
         const head = Math.min(Math.max(0, state.selectionHead ?? 0), doc.length)
@@ -771,11 +887,13 @@ export class CardManager {
     this.scheduleRestoredShelfCards()
     const focusedNewId = session.focused ? idMap.get(session.focused) : undefined
     const firstCard = this.cards[0] ?? null
-    this.focused = focusedNewId
-      ? (this.cards.find((c) => this.cardId(c) === focusedNewId) ?? firstCard)
-      : this.tree
-        ? firstCard
-        : null
+    this.recordFocused(
+      focusedNewId
+        ? (this.cards.find((c) => this.cardId(c) === focusedNewId) ?? firstCard)
+        : this.tree
+          ? firstCard
+          : null,
+    )
     this.notify()
     this.focused?.focus()
     // The rest load in the background; the tree already references their
@@ -790,8 +908,9 @@ export class CardManager {
         this.scheduleRestoredShelfCards()
         if (!this.focused && this.tree) {
           const firstRef = treeRefs(this.tree)[0]
-          this.focused = firstRef ? this.byId(firstRef) : null
-          this.focused?.focus()
+          const next = firstRef ? this.byId(firstRef) : null
+          this.recordFocused(next)
+          next?.focus()
         }
         this.notify()
       }
@@ -831,11 +950,14 @@ export class CardManager {
           }
           // Session-restore merge (§2.8): an orphan whose path matches a
           // restored card applies INTO that card instead of a duplicate.
+          const os = this.deps.platform.os
           const existing = snap.path
             ? this.cards.find((c) => {
                 const p = c.path()
                 return (
-                  isMarkdownCard(c) && p !== null && normalizePath(p) === normalizePath(snap.path!)
+                  isMarkdownCard(c) &&
+                  p !== null &&
+                  normalizePath(p, os) === normalizePath(snap.path!, os)
                 )
               })
             : undefined

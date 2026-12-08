@@ -16,6 +16,15 @@ export interface CardContext {
   platform: Platform
   showError(msg: string): void
   showStatus(msg: string): void
+  /** Returns the file path of the most recently focused Markdown card (`null`
+   * if untitled), or `undefined` when no Markdown card is open. */
+  lastMarkdownCardPath?(): string | null | undefined
+  /** Inserts text at the cursor of the most recently focused Markdown card as
+   * one undoable edit, restoring it from the shelf if needed, and focuses it. */
+  insertIntoLastMarkdownCard?(text: string): boolean
+  /** Opens a resolved local document link through the shell (verifying grant
+   * authorization first) and optionally jumps to a 1-based page. */
+  openLink?(target: { path: string; page?: number }): Promise<void>
 }
 
 /** Creation input. `path` null ⇒ untitled / not file-backed; `text` is

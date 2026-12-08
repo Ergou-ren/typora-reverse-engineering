@@ -1,7 +1,38 @@
 // @vitest-environment jsdom
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { browserPlatform } from './browser'
 import { tauriPlatform } from './tauri'
+
+describe('platform openExternalUrl & isPathGranted', () => {
+  it('allows only http and https URLs in browserPlatform.openExternalUrl', async () => {
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(null)
+    try {
+      await browserPlatform.openExternalUrl('https://example.com/a?b=1')
+      await browserPlatform.openExternalUrl('http://example.com/')
+      expect(openSpy).toHaveBeenCalledTimes(2)
+      expect(openSpy).toHaveBeenNthCalledWith(
+        1,
+        'https://example.com/a?b=1',
+        '_blank',
+        'noopener,noreferrer',
+      )
+
+      for (const bad of [
+        'javascript:alert(1)',
+        'file:///etc/passwd',
+        'data:text/html,hi',
+        'mailto:a@b.com',
+        'not a url',
+      ]) {
+        await expect(browserPlatform.openExternalUrl(bad)).rejects.toThrow()
+      }
+      expect(openSpy).toHaveBeenCalledTimes(2)
+      expect(await browserPlatform.isPathGranted('/any/path.pdf')).toBe(true)
+    } finally {
+      openSpy.mockRestore()
+    }
+  })
+})
 
 describe('platform pdfFileUrl', () => {
   it('returns null in browser fallback and percent-encoded wbfile URL in tauri', () => {
