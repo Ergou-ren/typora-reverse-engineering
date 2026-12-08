@@ -154,7 +154,7 @@ pub fn handle_pdf_text_upsert_batch(
 }
 
 fn is_word_char(ch: char) -> bool {
-    ch.is_alphanumeric()
+    ch.is_alphanumeric() || ch == '_'
 }
 
 fn check_word_boundaries(haystack: &str, start: usize, end: usize, needle: &str) -> bool {

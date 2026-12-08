@@ -182,7 +182,7 @@ export function mapNormalizedRangeToOriginal(
 
 function isWordChar(ch: string): boolean {
   if (!ch) return false
-  return /^[\p{Alphabetic}\p{N}]$/u.test(ch)
+  return /^[\p{Alphabetic}\p{N}_]$/u.test(ch)
 }
 
 function prevCodePoint(s: string, index: number): string {

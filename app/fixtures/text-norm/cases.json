@@ -122,12 +122,12 @@
     "matches": [[0, 7], [9, 16]]
   },
   {
-    "name": "underscore is not a word character",
+    "name": "underscore is a word character",
     "input": "foo_bar foo",
     "normalized": "foo_bar foo",
     "query": "foo",
     "wholeWord": true,
-    "matches": [[0, 3], [8, 11]]
+    "matches": [[8, 11]]
   },
   {
     "name": "uppercase-expansion dotted I preserves offsets after expansion",
