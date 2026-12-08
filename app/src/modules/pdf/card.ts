@@ -313,6 +313,7 @@ export class PdfCard implements CardInstance {
   private annotationsLoadedForDocId: string | null = null
   private annotationWriteQueue: Promise<void> = Promise.resolve()
   private earlyMetaUpdates = new Map<string, MetadataDocumentUpdatedEvent>()
+  private metaUpdateEpoch = 0
   private unlocatedIds = new Set<string>()
   private pendingRelocation = false
   private relocationRunning = false
@@ -900,6 +901,7 @@ export class PdfCard implements CardInstance {
   }
 
   private applyMetadataDocumentUpdate(ev: MetadataDocumentUpdatedEvent): void {
+    this.metaUpdateEpoch++
     const changed = this.docId !== ev.id
     this.docId = ev.id
     if (ev.possiblyOutdated) {
@@ -961,16 +963,16 @@ export class PdfCard implements CardInstance {
   private async resolveMetadataAndReadingState(gen: number): Promise<PdfReadingState | null> {
     if (!this.filePath) return null
     const prevDocId = this.docId
+    const prevEpoch = this.metaUpdateEpoch
     try {
       const ref = await this.ctx.platform.metadataResolveDocument(this.filePath, 'pdf')
       if (this.disposed || this.suspended || gen !== this.loadGen) return null
       const early = this.earlyMetaUpdates.get(ref.id) ?? null
       this.earlyMetaUpdates.clear()
-      // If a reconciliation event already updated this.docId while
-      // metadataResolveDocument was in flight, keep the reconciled identity
-      // authoritative instead of overwriting it with the provisional reply.
-      const reconciledDuringResolve =
-        prevDocId !== null && this.docId !== null && this.docId !== prevDocId
+      // If a relevant metadata update applied while metadataResolveDocument
+      // was in flight (even if the reconciled ID equals prevDocId), keep the
+      // reconciled identity authoritative instead of reverting to ref.id.
+      const reconciledDuringResolve = this.metaUpdateEpoch !== prevEpoch && this.docId !== null
       const effectiveId = reconciledDuringResolve ? this.docId! : early ? early.id : ref.id
       const possiblyOutdated = ref.possiblyOutdated || Boolean(early?.possiblyOutdated)
       this.docId = effectiveId
@@ -978,8 +980,8 @@ export class PdfCard implements CardInstance {
         this.pendingRelocation = true
       }
       // Load annotations in the background so it never delays first page paint
-      // (skip if applyMetadataDocumentUpdate already triggered the load for this ID).
-      if (!reconciledDuringResolve) {
+      // (skip only if applyMetadataDocumentUpdate already triggered a reload due to ID change).
+      if (!(reconciledDuringResolve && this.docId !== prevDocId)) {
         void this.loadAnnotationsForDoc(effectiveId, gen).then(() => {
           if (this.pendingRelocation && this.doc && !this.suspended && !this.disposed) {
             void this.runRelocationIfNeeded(gen)
