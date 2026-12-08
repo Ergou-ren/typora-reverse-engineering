@@ -107,6 +107,29 @@ function anchorsEqual(a: AnnotationAnchorV1, b: AnnotationAnchorV1): boolean {
 }
 
 /**
+ * Clamps `range` to `container`'s contents, returning `null` when `range` does
+ * not intersect `container`.
+ */
+function clampRangeToContainer(range: Range, container: HTMLElement): Range | null {
+  try {
+    const layerRange = document.createRange()
+    layerRange.selectNodeContents(container)
+    if (range.compareBoundaryPoints(Range.END_TO_START, layerRange) >= 0) return null
+    if (range.compareBoundaryPoints(Range.START_TO_END, layerRange) <= 0) return null
+    const clamped = range.cloneRange()
+    if (clamped.compareBoundaryPoints(Range.START_TO_START, layerRange) < 0) {
+      clamped.setStart(layerRange.startContainer, layerRange.startOffset)
+    }
+    if (clamped.compareBoundaryPoints(Range.END_TO_END, layerRange) > 0) {
+      clamped.setEnd(layerRange.endContainer, layerRange.endOffset)
+    }
+    return clamped
+  } catch {
+    return null
+  }
+}
+
+/**
  * Walks text nodes inside `container` to build a layout-aware page text string
  * (matching `indexPageTextItems` spacing across lines/gaps) and map a DOM
  * Range's start/end boundaries to character offsets inside that string.
@@ -1647,22 +1670,11 @@ export class PdfCard implements CardInstance {
     }
 
     // Clamp range to this page's textLayer only if selection spilled across pages.
+    const isCrossPage =
+      !textLayer.contains(range.startContainer) || !textLayer.contains(range.endContainer)
     let targetRange = range
-    if (!textLayer.contains(range.startContainer) || !textLayer.contains(range.endContainer)) {
-      const clamped = range.cloneRange()
-      try {
-        const layerRange = document.createRange()
-        layerRange.selectNodeContents(textLayer)
-        if (clamped.compareBoundaryPoints(Range.START_TO_START, layerRange) < 0) {
-          clamped.setStart(layerRange.startContainer, layerRange.startOffset)
-        }
-        if (clamped.compareBoundaryPoints(Range.END_TO_END, layerRange) > 0) {
-          clamped.setEnd(layerRange.endContainer, layerRange.endOffset)
-        }
-        targetRange = clamped
-      } catch {
-        /* keep original range */
-      }
+    if (isCrossPage) {
+      targetRange = clampRangeToContainer(range, textLayer) ?? range
     }
 
     const rawRects: RectLike[] = Array.from(targetRange.getClientRects?.() ?? [])
@@ -1695,8 +1707,37 @@ export class PdfCard implements CardInstance {
       return
     }
 
+    // Excerpts preserve full cross-page selected PDF text while annotations keep
+    // their single-page anchor (ADR 0009 §2.4–2.5).
+    const excerptText = isCrossPage
+      ? this.extractCrossPageSelectionText(range, anchor.quote.exact)
+      : anchor.quote.exact
+
     this.closeAnnotationPopover()
-    this.showSelectionToolbar(anchor)
+    this.showSelectionToolbar(anchor, excerptText)
+  }
+
+  private extractCrossPageSelectionText(range: Range, fallback: string): string {
+    const chunks: string[] = []
+    for (let i = 0; i < this.slots.length; i++) {
+      const slot = this.slots[i]
+      const textLayer = slot.querySelector<HTMLElement>('.textLayer')
+      if (!textLayer) continue
+      const clamped = clampRangeToContainer(range, textLayer)
+      if (!clamped) continue
+      const pageNum = i + 1
+      const slotRect = slot.getBoundingClientRect()
+      const metrics = this.pageViewportMetrics(pageNum)
+      const { pageText, startOffset, endOffset } = extractRangeOffsetsInContainer(
+        textLayer,
+        clamped,
+        slotRect,
+        metrics,
+      )
+      const selected = pageText.slice(startOffset, endOffset).trim()
+      if (selected) chunks.push(selected)
+    }
+    return chunks.length > 0 ? chunks.join('\n') : fallback
   }
 
   private anchorViewportRect(anchor: AnnotationAnchorV1): RectLike | null {
@@ -1784,7 +1825,7 @@ export class PdfCard implements CardInstance {
     })
   }
 
-  private showSelectionToolbar(anchor: AnnotationAnchorV1): void {
+  private showSelectionToolbar(anchor: AnnotationAnchorV1, excerptText = anchor.quote.exact): void {
     if (!this.rootEl) return
     this.hideSelectionToolbar()
     this.ensureOverlayLocaleSub()
@@ -1835,7 +1876,7 @@ export class PdfCard implements CardInstance {
     excerptBtn.addEventListener('click', () => {
       window.getSelection?.()?.removeAllRanges()
       this.hideSelectionToolbar()
-      this.excerptSelectionToMarkdown(anchor)
+      this.excerptSelectionToMarkdown(anchor, excerptText)
     })
     bar.appendChild(excerptBtn)
 
@@ -1844,7 +1885,7 @@ export class PdfCard implements CardInstance {
     this.positionFloatingBox(bar, this.anchorViewportRect(anchor), true)
   }
 
-  private excerptSelectionToMarkdown(anchor: AnnotationAnchorV1): void {
+  private excerptSelectionToMarkdown(anchor: AnnotationAnchorV1, excerptText: string): void {
     if (!this.filePath) return
     const targetPath = this.ctx.lastMarkdownCardPath?.()
     if (targetPath === undefined) {
@@ -1852,7 +1893,7 @@ export class PdfCard implements CardInstance {
       return
     }
     const { markdown, usedAbsolutePath } = formatPdfExcerpt({
-      text: anchor.quote.exact,
+      text: excerptText,
       pdfPath: this.filePath,
       page: anchor.page,
       targetMarkdownPath: targetPath,

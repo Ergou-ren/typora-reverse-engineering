@@ -2696,4 +2696,110 @@ describe('PdfCard lifecycle and virtualization', () => {
     expect(card.getPageNumber()).toBe(12)
     card.dispose()
   })
+
+  it('uses full cross-page selected text for excerpts while retaining a single-page anchor for annotations', async () => {
+    const { setLocale, resetLocaleForTests } = await import('../../i18n')
+    const { platform, savedAnnotations } = createFakePlatform()
+    const inserted: string[] = []
+
+    const { doc } = createFakeDocument({
+      numPages: 2,
+      pageWidth: 600,
+      pageHeight: 800,
+      pageTextItems: {
+        1: [{ str: 'Lead First page ending', rect: [72, 100, 260, 114], hasEOL: true }],
+        2: [{ str: 'second page continuation tail', rect: [72, 700, 300, 714], hasEOL: true }],
+      },
+    })
+
+    const ctx: CardContext = {
+      platform,
+      showError: () => {},
+      showStatus: () => {},
+      lastMarkdownCardPath: () => '/ws/notes/reading.md',
+      insertIntoLastMarkdownCard: (text) => {
+        inserted.push(text)
+        return true
+      },
+    }
+
+    const card = new PdfCard(ctx, { path: '/ws/papers/multi.pdf' }, { loadPdf: async () => doc })
+    card.mount(host)
+    await flushMicrotasks(16)
+    card.setZoom({ kind: 'scale', scale: 1.0 })
+    await flushMicrotasks(8)
+
+    const slot1 = host.querySelector<HTMLDivElement>('[data-page-number="1"]')!
+    const slot2 = host.querySelector<HTMLDivElement>('[data-page-number="2"]')!
+    vi.spyOn(slot1, 'getBoundingClientRect').mockReturnValue({
+      left: 50,
+      top: 20,
+      right: 650,
+      bottom: 820,
+      width: 600,
+      height: 800,
+      x: 50,
+      y: 20,
+      toJSON: () => ({}),
+    })
+    vi.spyOn(slot2, 'getBoundingClientRect').mockReturnValue({
+      left: 50,
+      top: 836,
+      right: 650,
+      bottom: 1636,
+      width: 600,
+      height: 800,
+      x: 50,
+      y: 836,
+      toJSON: () => ({}),
+    })
+
+    const selectAcrossPages = () => {
+      const span1 = slot1.querySelector('.textLayer span')!
+      const span2 = slot2.querySelector('.textLayer span')!
+      const range = document.createRange()
+      // From "First page ending" on page 1 through "second page continuation" on page 2.
+      range.setStart(span1.firstChild!, 5)
+      range.setEnd(span2.firstChild!, 24)
+      const mockRects = [
+        { left: 122, top: 700, right: 310, bottom: 716, width: 188, height: 16 },
+      ] as unknown as DOMRectList
+      ;(range as unknown as { getClientRects: () => DOMRectList }).getClientRects = () => mockRects
+      const origClone = range.cloneRange.bind(range)
+      range.cloneRange = () => {
+        const c = origClone()
+        ;(c as unknown as { getClientRects: () => DOMRectList }).getClientRects = () => mockRects
+        return c
+      }
+      const sel = window.getSelection()!
+      sel.removeAllRanges()
+      sel.addRange(range)
+      host
+        .querySelector('.wb-pdf-scroller')!
+        .dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+    }
+
+    try {
+      setLocale('en')
+      // 1. Excerpt includes text from BOTH page 1 and page 2, linking to starting page 1.
+      selectAcrossPages()
+      host.querySelector<HTMLButtonElement>('.wb-pdf-selbar [data-action="excerpt"]')!.click()
+      expect(inserted).toEqual([
+        '> First page ending second page continuation\n>\n> —— [multi.pdf, p. 1](../papers/multi.pdf#page=1)',
+      ])
+
+      // 2. Highlight annotation retains single-page anchor clamped to page 1.
+      selectAcrossPages()
+      host
+        .querySelector<HTMLButtonElement>('.wb-pdf-selbar .wb-pdf-swatch[data-color="yellow"]')!
+        .click()
+      await flushMicrotasks(8)
+      const [saved] = Array.from(savedAnnotations.values())
+      expect(saved.anchorJson.page).toBe(1)
+      expect(saved.anchorJson.quote.exact).toBe('First page ending')
+    } finally {
+      resetLocaleForTests()
+      card.dispose()
+    }
+  })
 })
