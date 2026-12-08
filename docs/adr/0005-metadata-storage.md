@@ -40,11 +40,11 @@ PDF 经常被移动、改名、复制到别的文件夹，所以不能只用路�
 - 大文件的哈希在后台计算，不拖慢打开速度；计算完成之前，暂时按路径查找。
 - Markdown 文件的书签按路径识别，因为 Markdown 经常被修改，内容哈希每次都会变。
 
-### 2.4 表结构（第一版）
+### 2.4 表结构（v1 初始，v2 扩展）
 
 ```sql
 documents(id, content_hash, path, kind, size, mtime, last_opened_at)
-annotations(id, document_id, kind, color, page_index, anchor_json, note, created_at, updated_at)
+annotations(id, document_id, kind, color, page_index, anchor_json, note, unlocated, created_at, updated_at)  -- unlocated 于 schema v2 新增（ADR 0011），默认 0
 reading_state(document_id, state_json, updated_at)      -- 页码、缩放、滚动位置，即 ADR 0004 的 SuspendedState
 bookmarks(id, document_id, location_json, title, created_at)
 pdf_text(document_id, page_index, text)                 -- 配合 FTS5 全文索引
@@ -52,6 +52,7 @@ schema_version(version)
 ```
 
 - `anchor_json` 的格式在 ADR 0009 里定义（页码、PDF 坐标里的矩形区域、引用的原文及前后文）。
+- `annotations.unlocated`（schema v2，[ADR 0011](0011-pdf-annotation-relocation-state.md)）：`INTEGER NOT NULL DEFAULT 0`，记录针对当前内容哈希最近一次重新定位是否失败，避免重启后丢失“未能定位”状态。
 - `location_json` 就是 ADR 0004 里的 `CardLocation`。
 
 ### 2.5 PDF 的全文搜索：这里需要建索引

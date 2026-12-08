@@ -51,6 +51,8 @@ pub struct AnnotationUpsertInput {
     pub anchor_json: Value,
     #[serde(default)]
     pub note: String,
+    #[serde(default)]
+    pub unlocated: bool,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -63,6 +65,7 @@ pub struct AnnotationRecord {
     pub page_index: i64,
     pub anchor_json: Value,
     pub note: String,
+    pub unlocated: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -76,6 +79,7 @@ struct ValidatedAnnotation {
     anchor_json_str: String,
     anchor_json_val: Value,
     note: String,
+    unlocated: bool,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -547,6 +551,7 @@ fn validate_annotation_input(input: AnnotationUpsertInput) -> Result<ValidatedAn
         anchor_json_str,
         anchor_json_val: input.anchor_json,
         note: input.note,
+        unlocated: input.unlocated,
     })
 }
 
@@ -981,7 +986,7 @@ fn handle_annotations_list(
 ) -> Result<Vec<AnnotationRecord>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, document_id, kind, color, page_index, anchor_json, note, created_at, updated_at
+            "SELECT id, document_id, kind, color, page_index, anchor_json, note, unlocated, created_at, updated_at
              FROM annotations
              WHERE document_id = ?1
              ORDER BY page_index ASC, created_at ASC, id ASC",
@@ -990,6 +995,7 @@ fn handle_annotations_list(
     let rows = stmt
         .query_map([document_id], |row| {
             let anchor_raw: String = row.get(5)?;
+            let unlocated_int: i64 = row.get(7)?;
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -998,16 +1004,27 @@ fn handle_annotations_list(
                 row.get::<_, i64>(4)?,
                 anchor_raw,
                 row.get::<_, String>(6)?,
-                row.get::<_, i64>(7)?,
+                unlocated_int != 0,
                 row.get::<_, i64>(8)?,
+                row.get::<_, i64>(9)?,
             ))
         })
         .map_err(|e| format!("query annotations_list: {e}"))?;
 
     let mut out = Vec::new();
     for item in rows {
-        let (id, document_id, kind, color, page_index, anchor_raw, note, created_at, updated_at) =
-            item.map_err(|e| format!("read annotation row: {e}"))?;
+        let (
+            id,
+            document_id,
+            kind,
+            color,
+            page_index,
+            anchor_raw,
+            note,
+            unlocated,
+            created_at,
+            updated_at,
+        ) = item.map_err(|e| format!("read annotation row: {e}"))?;
         let anchor_json: Value =
             serde_json::from_str(&anchor_raw).map_err(|e| format!("parse anchor_json: {e}"))?;
         out.push(AnnotationRecord {
@@ -1018,6 +1035,7 @@ fn handle_annotations_list(
             page_index,
             anchor_json,
             note,
+            unlocated,
             created_at,
             updated_at,
         });
@@ -1030,6 +1048,7 @@ fn handle_annotation_upsert(
     ann: ValidatedAnnotation,
 ) -> Result<AnnotationRecord, String> {
     let now = now_ms();
+    let unlocated_int: i64 = if ann.unlocated { 1 } else { 0 };
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| format!("begin annotation_upsert: {e}"))?;
@@ -1049,14 +1068,15 @@ fn handle_annotation_upsert(
         }
         tx.execute(
             "UPDATE annotations
-             SET kind = ?1, color = ?2, page_index = ?3, anchor_json = ?4, note = ?5, updated_at = ?6
-             WHERE id = ?7",
+             SET kind = ?1, color = ?2, page_index = ?3, anchor_json = ?4, note = ?5, unlocated = ?6, updated_at = ?7
+             WHERE id = ?8",
             (
                 &ann.kind,
                 &ann.color,
                 ann.page_index,
                 &ann.anchor_json_str,
                 &ann.note,
+                unlocated_int,
                 now,
                 &ann.id,
             ),
@@ -1065,8 +1085,8 @@ fn handle_annotation_upsert(
         existing_created_at
     } else {
         tx.execute(
-            "INSERT INTO annotations (id, document_id, kind, color, page_index, anchor_json, note, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO annotations (id, document_id, kind, color, page_index, anchor_json, note, unlocated, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             (
                 &ann.id,
                 &ann.document_id,
@@ -1075,6 +1095,7 @@ fn handle_annotation_upsert(
                 ann.page_index,
                 &ann.anchor_json_str,
                 &ann.note,
+                unlocated_int,
                 now,
                 now,
             ),
@@ -1094,6 +1115,7 @@ fn handle_annotation_upsert(
         page_index: ann.page_index,
         anchor_json: ann.anchor_json_val,
         note: ann.note,
+        unlocated: ann.unlocated,
         created_at,
         updated_at: now,
     })
@@ -1339,7 +1361,7 @@ mod tests {
             assert!(!schema::backup_path(&db_path, 0).exists());
         }
 
-        // Inspect SQLite directly: WAL mode, schema_version = 1, all v1 tables + FTS5.
+        // Inspect SQLite directly: WAL mode, schema_version = 2, all tables + FTS5.
         {
             let conn = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
             let mode: String = conn
@@ -1350,7 +1372,7 @@ mod tests {
             let ver: i64 = conn
                 .query_row("SELECT version FROM schema_version", [], |r| r.get(0))
                 .unwrap();
-            assert_eq!(ver, 1);
+            assert_eq!(ver, 2);
 
             for table in [
                 "documents",
@@ -1407,17 +1429,24 @@ mod tests {
             assert_eq!(hits_after, 0, "FTS5 delete trigger must keep index clean");
         }
 
-        // Second launch with a poisoned v1 migration proves v1 is NOT re-run.
+        // Second launch with poisoned v1+v2 migrations proves neither is re-run.
         fn panic_if_rerun(_tx: &Transaction<'_>) -> Result<(), String> {
-            Err("v1 migration must not re-run on existing v1 db".to_string())
+            Err("migration must not re-run on existing v2 db".to_string())
         }
-        let relaunch_migrations = [Migration {
-            version: 1,
-            name: "poison_v1",
-            up: panic_if_rerun,
-        }];
+        let relaunch_migrations = [
+            Migration {
+                version: 1,
+                name: "poison_v1",
+                up: panic_if_rerun,
+            },
+            Migration {
+                version: 2,
+                name: "poison_v2",
+                up: panic_if_rerun,
+            },
+        ];
         let st2 = MetadataState::open_with_migrations(dir.clone(), &relaunch_migrations);
-        assert!(st2.is_available(), "relaunch must not re-run v1 migration");
+        assert!(st2.is_available(), "relaunch must not re-run migrations");
         drop(st2);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1437,33 +1466,30 @@ mod tests {
                 .unwrap();
         }
 
-        fn ok_v2(tx: &Transaction<'_>) -> Result<(), String> {
-            tx.execute_batch("CREATE TABLE temp_v2 (x INTEGER);")
+        fn ok_v3(tx: &Transaction<'_>) -> Result<(), String> {
+            tx.execute_batch("CREATE TABLE temp_v3 (x INTEGER);")
                 .map_err(|e| e.to_string())
         }
-        fn failing_v3(tx: &Transaction<'_>) -> Result<(), String> {
+        fn failing_v4(tx: &Transaction<'_>) -> Result<(), String> {
             // Mutate schema before failing to prove backup restoration undoes
-            // both earlier committed steps (v2) and partial work.
+            // both earlier committed steps (v3) and partial work.
             tx.execute_batch("ALTER TABLE documents ADD COLUMN broken TEXT;")
                 .map_err(|e| e.to_string())?;
             Err("injected migration failure".to_string())
         }
 
         let bad_migrations = [
-            Migration {
-                version: 1,
-                name: "initial_v1",
-                up: MIGRATIONS[0].up,
-            },
-            Migration {
-                version: 2,
-                name: "ok_v2",
-                up: ok_v2,
-            },
+            MIGRATIONS[0],
+            MIGRATIONS[1],
             Migration {
                 version: 3,
-                name: "failing_v3",
-                up: failing_v3,
+                name: "ok_v3",
+                up: ok_v3,
+            },
+            Migration {
+                version: 4,
+                name: "failing_v4",
+                up: failing_v4,
             },
         ];
 
@@ -1471,8 +1497,8 @@ mod tests {
         let failed_state = MetadataState::open_with_migrations(dir.clone(), &bad_migrations);
         assert!(!failed_state.is_available());
 
-        let backup = schema::backup_path(&dir.join(DB_FILE_NAME), 1);
-        assert!(backup.exists(), "metadata.sqlite.bak-v1 must exist");
+        let backup = schema::backup_path(&dir.join(DB_FILE_NAME), 2);
+        assert!(backup.exists(), "metadata.sqlite.bak-v2 must exist");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -1517,17 +1543,17 @@ mod tests {
             .expect("reading_state must survive failed upgrade via backup restore");
         assert_eq!(saved, json!({ "page": 7, "zoom": 1.25 }));
 
-        // Verify v2's `temp_v2` table was completely rolled back by backup restore.
+        // Verify v3's `temp_v3` table was completely rolled back by backup restore.
         drop(recovered);
         let conn = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
-        let has_v2_table: bool = conn
+        let has_v3_table: bool = conn
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'temp_v2')",
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'temp_v3')",
                 [],
                 |r| r.get(0),
             )
             .unwrap();
-        assert!(!has_v2_table, "backup restore must undo v2 table");
+        assert!(!has_v3_table, "backup restore must undo v3 table");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1850,17 +1876,17 @@ mod tests {
         use std::sync::atomic::AtomicUsize;
         use std::sync::{Arc, Barrier};
 
-        static V2_RUNS: AtomicUsize = AtomicUsize::new(0);
-        V2_RUNS.store(0, Ordering::SeqCst);
+        static V3_RUNS: AtomicUsize = AtomicUsize::new(0);
+        V3_RUNS.store(0, Ordering::SeqCst);
 
-        fn slow_v2(tx: &Transaction<'_>) -> Result<(), String> {
-            V2_RUNS.fetch_add(1, Ordering::SeqCst);
+        fn slow_v3(tx: &Transaction<'_>) -> Result<(), String> {
+            V3_RUNS.fetch_add(1, Ordering::SeqCst);
             std::thread::sleep(std::time::Duration::from_millis(30));
-            tx.execute_batch("CREATE TABLE v2_marker (id INTEGER PRIMARY KEY);")
+            tx.execute_batch("CREATE TABLE v3_marker (id INTEGER PRIMARY KEY);")
                 .map_err(|e| e.to_string())
         }
 
-        let dir = testdir("concurrent-v2");
+        let dir = testdir("concurrent-v3");
         let doc_id: String;
         {
             let st = MetadataState::open(dir.clone());
@@ -1883,15 +1909,12 @@ mod tests {
             let b = Arc::clone(&barrier);
             handles.push(std::thread::spawn(move || {
                 let migs = [
+                    MIGRATIONS[0],
+                    MIGRATIONS[1],
                     Migration {
-                        version: 1,
-                        name: "initial_v1",
-                        up: MIGRATIONS[0].up,
-                    },
-                    Migration {
-                        version: 2,
-                        name: "slow_v2",
-                        up: slow_v2,
+                        version: 3,
+                        name: "slow_v3",
+                        up: slow_v3,
                     },
                 ];
                 b.wait();
@@ -1907,17 +1930,17 @@ mod tests {
         }
 
         assert_eq!(
-            V2_RUNS.load(Ordering::SeqCst),
+            V3_RUNS.load(Ordering::SeqCst),
             1,
-            "v2 migration must run exactly once across concurrent upgrades"
+            "v3 migration must run exactly once across concurrent upgrades"
         );
-        let backup = schema::backup_path(&dir.join(DB_FILE_NAME), 1);
-        assert!(backup.exists(), "pre-upgrade bak-v1 must exist");
+        let backup = schema::backup_path(&dir.join(DB_FILE_NAME), 2);
+        assert!(backup.exists(), "pre-upgrade bak-v2 must exist");
         let bak_conn = Connection::open(&backup).unwrap();
         let bak_ver: i64 = bak_conn
             .query_row("SELECT version FROM schema_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(bak_ver, 1);
+        assert_eq!(bak_ver, 2);
 
         drop(bak_conn);
         let _ = std::fs::remove_dir_all(&dir);
@@ -2033,14 +2056,11 @@ mod tests {
             Some((Arc::clone(&entered), Arc::clone(&release)));
 
         let migs = [
+            MIGRATIONS[0],
+            MIGRATIONS[1],
             Migration {
-                version: 1,
-                name: "initial_v1",
-                up: MIGRATIONS[0].up,
-            },
-            Migration {
-                version: 2,
-                name: "gated_fail_v2",
+                version: 3,
+                name: "gated_fail_v3",
                 up: gated_fail_v2,
             },
         ];
@@ -2139,12 +2159,14 @@ mod tests {
                     page_index: 4,
                     anchor_json: sample_anchor(5),
                     note: String::new(),
+                    unlocated: false,
                 })
                 .unwrap();
             a1_id = a1.id.clone();
             assert_eq!(a1.kind, "highlight");
             assert_eq!(a1.color, "yellow");
             assert_eq!(a1.page_index, 4);
+            assert!(!a1.unlocated);
             assert!(a1.created_at > 0);
             assert_eq!(a1.created_at, a1.updated_at);
 
@@ -2157,6 +2179,7 @@ mod tests {
                     page_index: 1,
                     anchor_json: sample_anchor(2),
                     note: "Check proof".into(),
+                    unlocated: false,
                 })
                 .unwrap();
             a2_id = a2.id.clone();
@@ -2167,7 +2190,7 @@ mod tests {
             assert_eq!(listed[0].id, a2_id);
             assert_eq!(listed[1].id, a1_id);
 
-            // Update a1: change color, add note, upgrade kind, update rects -> preserves created_at.
+            // Update a1: change color, add note, upgrade kind, update rects, mark unlocated -> preserves created_at.
             let mut updated_anchor = sample_anchor(5);
             updated_anchor["rects"] = json!([[80.0, 610.0, 250.0, 624.0]]);
             let a1_updated = st
@@ -2179,6 +2202,7 @@ mod tests {
                     page_index: 4,
                     anchor_json: updated_anchor.clone(),
                     note: "Key finding".into(),
+                    unlocated: true,
                 })
                 .unwrap();
             assert_eq!(a1_updated.created_at, a1.created_at);
@@ -2186,6 +2210,7 @@ mod tests {
             assert_eq!(a1_updated.color, "pink");
             assert_eq!(a1_updated.kind, "note");
             assert_eq!(a1_updated.note, "Key finding");
+            assert!(a1_updated.unlocated);
             assert_eq!(a1_updated.anchor_json, updated_anchor);
 
             // Delete a2; deleting again is idempotent.
@@ -2195,16 +2220,35 @@ mod tests {
             let after_del = st.annotations_list_sync(doc_id.clone()).unwrap();
             assert_eq!(after_del.len(), 1);
             assert_eq!(after_del[0].id, a1_id);
+            assert!(after_del[0].unlocated);
         }
 
-        // Reopen database: remaining updated annotation must persist.
+        // Reopen database: remaining updated annotation (including unlocated=true) must persist.
         {
             let st2 = MetadataState::open(dbdir.clone());
-            let persisted = st2.annotations_list_sync(doc_id).unwrap();
+            let persisted = st2.annotations_list_sync(doc_id.clone()).unwrap();
             assert_eq!(persisted.len(), 1);
             assert_eq!(persisted[0].id, a1_id);
             assert_eq!(persisted[0].color, "pink");
             assert_eq!(persisted[0].note, "Key finding");
+            assert!(persisted[0].unlocated);
+
+            // Deserializing input without `unlocated` defaults it to false and clears flag on upsert.
+            let input_without_unlocated: AnnotationUpsertInput = serde_json::from_value(json!({
+                "id": a1_id,
+                "documentId": doc_id,
+                "kind": "note",
+                "color": "pink",
+                "pageIndex": 4,
+                "anchorJson": sample_anchor(5),
+                "note": "Relocated again"
+            }))
+            .unwrap();
+            assert!(!input_without_unlocated.unlocated);
+            let cleared = st2.annotation_upsert_sync(input_without_unlocated).unwrap();
+            assert!(!cleared.unlocated);
+            let after_clear = st2.annotations_list_sync(doc_id).unwrap();
+            assert!(!after_clear[0].unlocated);
         }
 
         let _ = std::fs::remove_dir_all(&dbdir);
@@ -2230,6 +2274,7 @@ mod tests {
                 page_index,
                 anchor_json: anchor,
                 note: String::new(),
+                unlocated: false,
             };
 
         // Invalid kind
@@ -2339,6 +2384,7 @@ mod tests {
                 page_index: 0,
                 anchor_json: sample_anchor(1),
                 note: String::new(),
+                unlocated: false,
             })
             .unwrap();
         assert!(st
@@ -2350,6 +2396,7 @@ mod tests {
                 page_index: 0,
                 anchor_json: sample_anchor(1),
                 note: String::new(),
+                unlocated: false,
             })
             .unwrap_err()
             .contains("different document"));
@@ -2385,6 +2432,7 @@ mod tests {
                 page_index: 2,
                 anchor_json: sample_anchor(3),
                 note: "Original note".into(),
+                unlocated: false,
             })
             .unwrap();
 
@@ -2406,6 +2454,7 @@ mod tests {
                 page_index: 0,
                 anchor_json: sample_anchor(1),
                 note: String::new(),
+                unlocated: false,
             })
             .unwrap();
 
@@ -2456,6 +2505,7 @@ mod tests {
                 page_index: 0,
                 anchor_json: sample_anchor(1),
                 note: String::new(),
+                unlocated: false,
             })
             .unwrap();
         st.annotation_upsert_sync(AnnotationUpsertInput {
@@ -2466,6 +2516,7 @@ mod tests {
             page_index: 0,
             anchor_json: sample_anchor(1),
             note: "Must not touch PDF bytes".into(),
+            unlocated: false,
         })
         .unwrap();
         st.annotation_delete_sync(created.id).unwrap();
@@ -2478,5 +2529,98 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dbdir);
         let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn v1_to_v2_migration_preserves_existing_annotations_with_unlocated_false() {
+        let dir = testdir("v1-to-v2");
+        let doc_id = "0123456789abcdef0123456789abcdef".to_string();
+        let ann_id = "ann-legacy-v1".to_string();
+
+        // 1. Initialize a pure v1 database and insert a v1 annotation (no `unlocated` column).
+        {
+            let st_v1 = MetadataState::open_with_migrations(dir.clone(), &MIGRATIONS[..1]);
+            assert!(st_v1.is_available());
+            drop(st_v1);
+
+            let conn = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
+            let ver: i64 = conn
+                .query_row("SELECT version FROM schema_version", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(ver, 1);
+
+            conn.execute("PRAGMA foreign_keys = ON;", []).unwrap();
+            conn.execute(
+                "INSERT INTO documents (id, content_hash, path, kind, size, mtime, last_opened_at)
+                 VALUES (?1, 'hash-v1', '/ws/v1.pdf', 'pdf', 100, 10, 1000)",
+                [&doc_id],
+            )
+            .unwrap();
+            let anchor_str = serde_json::to_string(&sample_anchor(3)).unwrap();
+            conn.execute(
+                "INSERT INTO annotations (id, document_id, kind, color, page_index, anchor_json, note, created_at, updated_at)
+                 VALUES (?1, ?2, 'note', 'green', 2, ?3, 'v1 note', 500, 600)",
+                (&ann_id, &doc_id, &anchor_str),
+            )
+            .unwrap();
+        }
+
+        // 2. Reopen with full v2 migrations: must back up v1, migrate to v2, and preserve the row with unlocated = false.
+        {
+            let st_v2 = MetadataState::open(dir.clone());
+            assert!(st_v2.is_available());
+
+            let backup = schema::backup_path(&dir.join(DB_FILE_NAME), 1);
+            assert!(
+                backup.exists(),
+                "metadata.sqlite.bak-v1 must exist after v1->v2 upgrade"
+            );
+
+            let listed = st_v2.annotations_list_sync(doc_id.clone()).unwrap();
+            assert_eq!(listed.len(), 1);
+            assert_eq!(listed[0].id, ann_id);
+            assert_eq!(listed[0].kind, "note");
+            assert_eq!(listed[0].color, "green");
+            assert_eq!(listed[0].note, "v1 note");
+            assert!(
+                !listed[0].unlocated,
+                "migrated v1 annotation must default to unlocated = false"
+            );
+            assert_eq!(listed[0].created_at, 500);
+            assert_eq!(listed[0].updated_at, 600);
+
+            // Setting unlocated = true persists cleanly after migration.
+            let updated = st_v2
+                .annotation_upsert_sync(AnnotationUpsertInput {
+                    id: Some(ann_id.clone()),
+                    document_id: doc_id.clone(),
+                    kind: "note".into(),
+                    color: "green".into(),
+                    page_index: 2,
+                    anchor_json: sample_anchor(3),
+                    note: "v1 note".into(),
+                    unlocated: true,
+                })
+                .unwrap();
+            assert!(updated.unlocated);
+        }
+
+        {
+            let conn = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
+            let ver: i64 = conn
+                .query_row("SELECT version FROM schema_version", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(ver, 2);
+            let unlocated_int: i64 = conn
+                .query_row(
+                    "SELECT unlocated FROM annotations WHERE id = ?1",
+                    [&ann_id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(unlocated_int, 1);
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
