@@ -1032,10 +1032,21 @@ fn recorded_path_exists(path: &str) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
 
+fn is_network_unc_path(path: &str) -> bool {
+    if path.as_bytes().len() >= 8 && path.as_bytes()[..8].eq_ignore_ascii_case(b"\\\\?\\UNC\\") {
+        true
+    } else if path.starts_with("\\\\?\\") || path.starts_with("\\\\.\\") {
+        false
+    } else {
+        path.starts_with("\\\\")
+    }
+}
+
 fn candidate_path_exists(path: &str, path_exists: &dyn Fn(&str) -> bool) -> bool {
-    // Do not probe Windows UNC paths: doing so can trigger network authentication.
-    // Treating them as existing makes same-content files independent copies.
-    if path.starts_with("\\\\") {
+    // Do not probe Windows network UNC paths: doing so can trigger network
+    // authentication. Extended-length local paths such as \\?\C:\file.pdf are
+    // not network paths and must still be probed.
+    if is_network_unc_path(path) {
         true
     } else {
         path_exists(path)
@@ -3386,6 +3397,42 @@ mod tests {
             ),
             0
         );
+    }
+
+    #[test]
+    fn windows_extended_length_local_candidate_paths_are_probed() {
+        let mut conn = migrated_memory_conn();
+        insert_test_document(
+            &conn,
+            "bbbb",
+            Some("same-hash"),
+            "\\\\?\\C:\\docs\\reference.pdf",
+            100,
+        );
+        insert_test_document(&conn, "cccc", None, "\\\\?\\C:\\docs\\moved.pdf", 200);
+
+        let ev = handle_reconcile_hash(
+            &mut conn,
+            "cccc",
+            "\\\\?\\C:\\docs\\moved.pdf",
+            "pdf",
+            "same-hash",
+            100,
+            20,
+            &|path| {
+                assert_eq!(path, "\\\\?\\C:\\docs\\reference.pdf");
+                false
+            },
+        )
+        .unwrap();
+
+        assert_eq!(ev.id, "bbbb");
+        let moved_path: String = conn
+            .query_row("SELECT path FROM documents WHERE id = 'bbbb'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(moved_path, "\\\\?\\C:\\docs\\moved.pdf");
     }
 
     #[test]
