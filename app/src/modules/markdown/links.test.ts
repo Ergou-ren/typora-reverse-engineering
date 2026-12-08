@@ -201,7 +201,26 @@ describe('parseMarkdownLinkTarget', () => {
       }),
     ).toEqual({
       kind: 'external',
-      url: 'https://example.com/?q=\\(1\\)&amp;x=2',
+      url: 'https://example.com/?q=%5C(1%5C)&amp;x=2',
+    })
+
+    // Literal backslashes in http/https URLs are percent-encoded as `%5C` rather than
+    // turned into `/` path separators by WHATWG `new URL`, preserving inline vs autolink rules.
+    expect(await parseMarkdownLinkTarget('https://example.com/foo\\bar', '/ws/a.md')).toEqual({
+      kind: 'external',
+      url: 'https://example.com/foo%5Cbar',
+    })
+    expect(await parseMarkdownLinkTarget('https://example.com/foo\\\\bar', '/ws/a.md')).toEqual({
+      kind: 'external',
+      url: 'https://example.com/foo%5Cbar',
+    })
+    expect(
+      await parseMarkdownLinkTarget('<https://example.com/\\[\\>', '/ws/a.md', {
+        source: 'autolink',
+      }),
+    ).toEqual({
+      kind: 'external',
+      url: 'https://example.com/%5C[%5C',
     })
 
     // Local PDF with escaped parens and named/numeric entities resolves to the same path as export.
@@ -482,6 +501,8 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
       '[md](./sibling.md)',
       '[web](https://example.com/guide)',
       '[inline-ent](https://example.com/?a=1&amp;b=2&notit;c=3)',
+      '[inline-bs](https://example.com/foo\\bar)',
+      '<https://example.com/\\[\\>',
       '<https://example.com/?auto=1&amp;b=2&q=\\(1\\)>',
       'https://example.org/?bare=1&amp;b=2',
       '[js](javascript:alert(1))',
@@ -521,10 +542,14 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
       await vi.waitFor(() => expect(externalOpened).toHaveLength(1))
       clickAt('inline-ent')
       await vi.waitFor(() => expect(externalOpened).toHaveLength(2))
-      clickAt('https://example.com/?auto=1')
+      clickAt('inline-bs')
       await vi.waitFor(() => expect(externalOpened).toHaveLength(3))
-      clickAt('https://example.org/?bare=1')
+      clickAt('https://example.com/\\[\\')
       await vi.waitFor(() => expect(externalOpened).toHaveLength(4))
+      clickAt('https://example.com/?auto=1')
+      await vi.waitFor(() => expect(externalOpened).toHaveLength(5))
+      clickAt('https://example.org/?bare=1')
+      await vi.waitFor(() => expect(externalOpened).toHaveLength(6))
       clickAt('js')
       clickAt('file')
       await Promise.resolve()
@@ -537,8 +562,12 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
         'https://example.com/guide',
         // Inline link decodes valid `&amp;` strictly while preserving unknown `&notit;`.
         'https://example.com/?a=1&b=2&notit;c=3',
-        // Angle-bracket autolink keeps `&amp;` and `\(` literal.
-        'https://example.com/?auto=1&amp;b=2&q=\\(1\\)',
+        // Inline link keeps literal `\` percent-encoded instead of turning it into `/`.
+        'https://example.com/foo%5Cbar',
+        // Angle-bracket autolink keeps both literal backslashes without unescaping `\[`.
+        'https://example.com/%5C[%5C',
+        // Angle-bracket autolink keeps `&amp;` and `\` literal (percent-encoded `%5C`).
+        'https://example.com/?auto=1&amp;b=2&q=%5C(1%5C)',
         // GFM bare URL keeps `&amp;` literal.
         'https://example.org/?bare=1&amp;b=2',
       ])

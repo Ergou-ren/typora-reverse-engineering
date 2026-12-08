@@ -185,7 +185,9 @@ export async function parseMarkdownLinkTarget(
     const scheme = schemeMatch[1].toLowerCase()
     if (scheme === 'http' || scheme === 'https') {
       try {
-        const parsed = new URL(d)
+        // WHATWG `new URL` treats `\` as a path separator for special schemes,
+        // whereas CommonMark/export keeps it literal and percent-encodes it.
+        const parsed = new URL(d.replace(/\\/g, '%5C'))
         if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.host) {
           return { kind: 'external', url: parsed.toString() }
         }
