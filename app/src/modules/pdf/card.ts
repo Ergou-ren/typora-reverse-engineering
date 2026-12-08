@@ -2037,6 +2037,11 @@ export class PdfCard implements CardInstance {
     }
     const doc = this.doc
     const docId = this.docId
+    // Wait until annotations for this document have actually finished loading;
+    // never clear `pendingRelocation` while the list is merely unloaded.
+    if (this.annotationsLoadedForDocId !== docId) {
+      return
+    }
     if (this.annotationsList.length === 0) {
       this.pendingRelocation = false
       return

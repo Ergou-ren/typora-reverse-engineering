@@ -1360,4 +1360,75 @@ describe('PdfCard lifecycle and virtualization', () => {
 
     card.dispose()
   })
+
+  it('waits for metadataAnnotationsList to load before running or clearing pending relocation', async () => {
+    let resolveList!: (items: AnnotationRecord[]) => void
+    const upserted: AnnotationRecord[] = []
+
+    const staleAnn: AnnotationRecord = {
+      id: 'a-delayed',
+      documentId: 'doc-outdated',
+      kind: 'highlight',
+      color: 'yellow',
+      pageIndex: 0,
+      anchorJson: {
+        v: 1,
+        page: 1,
+        rects: [[72, 700, 200, 714]],
+        quote: { exact: 'relocated target', prefix: 'Before ', suffix: ' after.' },
+      },
+      note: '',
+      createdAt: 1,
+      updatedAt: 1,
+    }
+
+    const { platform } = createFakePlatform({
+      metadataResolveDocument: async () => ({ id: 'doc-outdated', possiblyOutdated: true }),
+      metadataAnnotationsList: () =>
+        new Promise<AnnotationRecord[]>((resolve) => {
+          resolveList = resolve
+        }),
+      metadataAnnotationUpsert: async (input) => {
+        const rec: AnnotationRecord = {
+          id: input.id ?? 'a-delayed',
+          documentId: input.documentId,
+          kind: input.kind,
+          color: input.color,
+          pageIndex: input.pageIndex,
+          anchorJson: input.anchorJson,
+          note: input.note,
+          createdAt: 1,
+          updatedAt: 2,
+        }
+        upserted.push(rec)
+        return rec
+      },
+    })
+
+    const { doc } = createFakeDocument({
+      numPages: 2,
+      pageTextItems: {
+        1: [{ str: 'Before relocated target after.', rect: [80, 480, 320, 494], hasEOL: true }],
+      },
+    })
+
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(ctx, { path: '/docs/delayed.pdf' }, { loadPdf: async () => doc })
+    card.mount(host)
+    // Document finishes loading while metadataAnnotationsList is still pending!
+    await flushMicrotasks(16)
+    expect(card.isDocumentLoaded()).toBe(true)
+    expect(upserted).toHaveLength(0)
+
+    // Now metadataAnnotationsList resolves with the outdated annotation.
+    resolveList([staleAnn])
+    await flushMicrotasks(20)
+
+    // Relocation MUST run and persist the updated coordinates (y=480..494).
+    expect(upserted).toHaveLength(1)
+    expect(upserted[0].anchorJson.rects[0][1]).toBe(480)
+    expect(card.getAnnotationRecords()[0].anchorJson.rects[0][1]).toBe(480)
+
+    card.dispose()
+  })
 })
