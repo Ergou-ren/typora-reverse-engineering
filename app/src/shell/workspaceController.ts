@@ -76,15 +76,16 @@ export class WorkspaceController {
   /** Every open card's file gets its own (refcounted) watch; cards that
    * went away get unwatched. */
   private async syncWatches(): Promise<void> {
+    const os = this.deps.platform.os
     const want = new Map<string, string>()
     for (const card of this.deps.manager.cards) {
       const p = card.path()
       if (!p) continue
       try {
-        const canon = normalizePath(await this.deps.platform.canonicalizePath(p))
+        const canon = normalizePath(await this.deps.platform.canonicalizePath(p), os)
         want.set(canon, this.deps.manager.cardId(card))
       } catch {
-        want.set(normalizePath(p), this.deps.manager.cardId(card))
+        want.set(normalizePath(p, os), this.deps.manager.cardId(card))
       }
     }
     for (const [path] of this.watched) {
@@ -110,9 +111,10 @@ export class WorkspaceController {
   }
 
   private cardForPath(canon: string): CardInstance | null {
+    const os = this.deps.platform.os
     for (const card of this.deps.manager.cards) {
       const p = card.path()
-      if (p && normalizePath(p) === canon) return card
+      if (p && normalizePath(p, os) === canon) return card
     }
     return null
   }
@@ -123,7 +125,8 @@ export class WorkspaceController {
       await this.tree.refreshForChangedPaths(paths)
       setUi({ treeVersion: getUi().treeVersion + 1 })
     }
-    const unique = Array.from(new Set(paths.map(normalizePath)))
+    const os = this.deps.platform.os
+    const unique = Array.from(new Set(paths.map((p) => normalizePath(p, os))))
     for (const canon of unique) {
       const card = this.cardForPath(canon)
       if (!card || !isMarkdownCard(card) || !card.path()) continue

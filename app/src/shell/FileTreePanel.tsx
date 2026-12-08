@@ -8,6 +8,7 @@ import { getUi, setUi, subscribeUi } from './uiStore'
 import type { WorkspaceController } from './workspaceController'
 import type { CardManager } from './cardManager'
 import { normalizePath } from './cardManager'
+import { platform } from '../platform'
 import { runCommand, activeScopes } from '../commands'
 
 export function FileTreePanel(props: { controller: WorkspaceController; manager: CardManager }) {
@@ -30,20 +31,22 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
   }
 
   const rows = props.controller.tree.rows()
+  const os = platform.os
   const rawFocusedPath = props.manager.focused?.path() ?? null
-  const focusedPath = rawFocusedPath ? normalizePath(rawFocusedPath) : null
+  const focusedPath = rawFocusedPath ? normalizePath(rawFocusedPath, os) : null
   const openPaths = new Set(
     props.manager.cards
       .map((c) => c.path())
       .filter((p): p is string => p !== null)
-      .map((p) => normalizePath(p)),
+      .map((p) => normalizePath(p, os)),
   )
 
   return (
     <div className="wb-tree">
       {rows.map((row) => {
-        const isFocused = !row.isDir && focusedPath === normalizePath(row.path)
-        const isOpen = !row.isDir && openPaths.has(normalizePath(row.path))
+        const normRow = normalizePath(row.path, os)
+        const isFocused = !row.isDir && focusedPath === normRow
+        const isOpen = !row.isDir && openPaths.has(normRow)
         return (
           <div
             key={row.path}
