@@ -6,6 +6,7 @@ import { markdown } from '@codemirror/lang-markdown'
 import { sharedMarkdownExtensions } from './parserConfig'
 import {
   decodeCommonMarkLinkDest,
+  isLinkModifier,
   linkDestAtPos,
   markdownLinkExtension,
   parseMarkdownLinkTarget,
@@ -361,7 +362,21 @@ describe('linkDestAtPos', () => {
 })
 
 describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
-  it('opens links on Cmd/Ctrl+mousedown without plain clicks opening, and toggles pointer hover class', () => {
+  it('matches platform Mod semantics in isLinkModifier (macOS: meta only; Windows/Linux: ctrl only)', () => {
+    expect(isLinkModifier({ metaKey: true, ctrlKey: false, altKey: false }, 'mac')).toBe(true)
+    expect(isLinkModifier({ metaKey: false, ctrlKey: true, altKey: false }, 'mac')).toBe(false)
+    expect(isLinkModifier({ metaKey: true, ctrlKey: true, altKey: false }, 'mac')).toBe(false)
+    expect(isLinkModifier({ metaKey: true, ctrlKey: false, altKey: true }, 'mac')).toBe(false)
+
+    for (const os of ['windows', 'linux'] as const) {
+      expect(isLinkModifier({ metaKey: false, ctrlKey: true, altKey: false }, os)).toBe(true)
+      expect(isLinkModifier({ metaKey: true, ctrlKey: false, altKey: false }, os)).toBe(false)
+      expect(isLinkModifier({ metaKey: true, ctrlKey: true, altKey: false }, os)).toBe(false)
+      expect(isLinkModifier({ metaKey: false, ctrlKey: true, altKey: true }, os)).toBe(false)
+    }
+  })
+
+  it('opens links on Mod+mousedown without plain clicks opening, and toggles pointer hover class', () => {
     const host = document.createElement('div')
     document.body.appendChild(host)
     const opened: LinkHit[] = []
@@ -376,6 +391,7 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
       initialTable: [],
       onDocChanged: () => {},
       onOpenLink: (hit) => opened.push(hit),
+      os: 'mac',
     })
 
     // Mock posAtCoords / posAndSideAtCoords in JSDOM: x < 100 -> plain text, x >= 100 -> inside link.
@@ -403,7 +419,7 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
       // Plain click fell through to CM6's own cursor selection handler.
       expect(view.state.selection.main.head).not.toBe(plainPos)
 
-      // Cmd+click in hybrid mode opens link and prevents default (no extra multi-cursor).
+      // Cmd+click on macOS in hybrid mode opens link and prevents default (no extra multi-cursor).
       view.dispatch({ selection: { anchor: plainPos } })
       const cmdEv = new MouseEvent('mousedown', {
         button: 0,
@@ -419,8 +435,10 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
       expect(view.state.selection.ranges).toHaveLength(1)
       expect(view.state.selection.main.head).toBe(plainPos)
 
-      // Switch to source mode: Ctrl+click also opens link.
+      // Switch to source mode: on macOS, Ctrl+click is secondary-click and must NOT open the link,
+      // while Cmd+click opens it.
       toggleMode(view, 'hybrid')
+      view.dispatch({ selection: { anchor: plainPos } })
       const ctrlEv = new MouseEvent('mousedown', {
         button: 0,
         ctrlKey: true,
@@ -430,13 +448,30 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
         cancelable: true,
       })
       view.contentDOM.dispatchEvent(ctrlEv)
+      expect(opened).toHaveLength(1)
+
+      view.dispatch({ selection: { anchor: plainPos } })
+      const sourceCmdEv = new MouseEvent('mousedown', {
+        button: 0,
+        metaKey: true,
+        clientX: 150,
+        clientY: 10,
+        bubbles: true,
+        cancelable: true,
+      })
+      view.contentDOM.dispatchEvent(sourceCmdEv)
       expect(opened).toEqual([
         { rawDest: '../refs/paper.pdf#page=5', source: 'inline' },
         { rawDest: '../refs/paper.pdf#page=5', source: 'inline' },
       ])
-      expect(ctrlEv.defaultPrevented).toBe(true)
+      expect(sourceCmdEv.defaultPrevented).toBe(true)
 
-      // Hovering a link with Meta held toggles pointer class; moving off or releasing Meta clears it.
+      // Hovering a link on macOS: Meta activates pointer class, Control does not.
+      view.dom.dispatchEvent(
+        new MouseEvent('mousemove', { clientX: 150, clientY: 10, ctrlKey: true, bubbles: true }),
+      )
+      expect(view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(false)
+
       view.dom.dispatchEvent(
         new MouseEvent('mousemove', { clientX: 150, clientY: 10, metaKey: true, bubbles: true }),
       )
@@ -497,6 +532,7 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
     const ctx: CardContext = {
       platform: {
         ...browserPlatform,
+        os: 'mac',
         openExternalUrl: async (url) => {
           externalOpened.push(url)
         },
@@ -618,7 +654,10 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
   it('round-trips PDF excerpts whose filenames contain literal %, # and control characters through MarkdownCard Cmd+click', async () => {
     const localOpened: Array<{ path: string; page?: number }> = []
     const ctx: CardContext = {
-      platform: browserPlatform,
+      platform: {
+        ...browserPlatform,
+        os: 'mac',
+      },
       showError: () => {},
       showStatus: () => {},
       openLink: async (target) => {
@@ -702,6 +741,7 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
       initialTable: [],
       onDocChanged: () => {},
       onOpenLink: () => {},
+      os: 'mac',
     })
     vi.spyOn(view, 'posAtCoords').mockReturnValue(linkPos)
 
@@ -713,6 +753,12 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
       // Move pointer over link without modifier -> not hovering with modifier.
       view.dom.dispatchEvent(
         new MouseEvent('mousemove', { clientX: 50, clientY: 10, metaKey: false, bubbles: true }),
+      )
+      expect(view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(false)
+
+      // Control on macOS must NOT activate pointer hover.
+      externalBtn.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true }),
       )
       expect(view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(false)
 
@@ -728,9 +774,9 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
       )
       expect(view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(false)
 
-      // Activate again with Control, then blur window -> pointer clears.
+      // Activate again with Meta, then blur window -> pointer clears.
       externalBtn.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true }),
+        new KeyboardEvent('keydown', { key: 'Meta', metaKey: true, bubbles: true }),
       )
       expect(view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(true)
       window.dispatchEvent(new Event('blur'))
@@ -746,6 +792,139 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
       uninstallDispatcher()
       host.remove()
       externalBtn.remove()
+    }
+  })
+
+  it('MarkdownCard enforces OS-aware Mod modifier for click and hover across mac, windows, and linux', async () => {
+    const cases = [
+      {
+        os: 'mac' as const,
+        good: { key: 'Meta', metaKey: true, ctrlKey: false },
+        bad: { key: 'Control', metaKey: false, ctrlKey: true },
+      },
+      {
+        os: 'windows' as const,
+        good: { key: 'Control', metaKey: false, ctrlKey: true },
+        bad: { key: 'Meta', metaKey: true, ctrlKey: false },
+      },
+      {
+        os: 'linux' as const,
+        good: { key: 'Control', metaKey: false, ctrlKey: true },
+        bad: { key: 'Meta', metaKey: true, ctrlKey: false },
+      },
+    ]
+
+    for (const tc of cases) {
+      const opened: string[] = []
+      const ctx: CardContext = {
+        platform: {
+          ...browserPlatform,
+          os: tc.os,
+          openExternalUrl: async (url) => {
+            opened.push(url)
+          },
+        },
+        showError: () => {},
+        showStatus: () => {},
+      }
+      const doc = 'Visit [Example](https://example.com/guide) now.'
+      const linkPos = doc.indexOf('Example')
+      const card = new MarkdownCard(ctx, { path: '/ws/doc.md', text: doc })
+      const host = document.createElement('div')
+      document.body.appendChild(host)
+      card.mount(host)
+      vi.spyOn(card.view, 'posAtCoords').mockReturnValue(linkPos)
+      vi.spyOn(
+        card.view as unknown as {
+          posAndSideAtCoords: (coords: { x: number; y: number }) => { pos: number; assoc: -1 | 1 }
+        },
+        'posAndSideAtCoords',
+      ).mockReturnValue({ pos: linkPos, assoc: 1 })
+
+      try {
+        // Wrong modifier must neither show hover pointer nor open on click.
+        card.view.dom.dispatchEvent(
+          new MouseEvent('mousemove', {
+            clientX: 40,
+            clientY: 10,
+            metaKey: tc.bad.metaKey,
+            ctrlKey: tc.bad.ctrlKey,
+            bubbles: true,
+          }),
+        )
+        expect(card.view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(false)
+
+        card.view.dom.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: tc.bad.key,
+            metaKey: tc.bad.metaKey,
+            ctrlKey: tc.bad.ctrlKey,
+            bubbles: true,
+          }),
+        )
+        expect(card.view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(false)
+
+        const badClick = new MouseEvent('mousedown', {
+          button: 0,
+          metaKey: tc.bad.metaKey,
+          ctrlKey: tc.bad.ctrlKey,
+          clientX: 40,
+          clientY: 10,
+          bubbles: true,
+          cancelable: true,
+        })
+        card.view.contentDOM.dispatchEvent(badClick)
+        await Promise.resolve()
+        expect(opened).toEqual([])
+
+        // Correct platform Mod activates hover pointer and opens on click.
+        card.view.dom.dispatchEvent(
+          new MouseEvent('mousemove', {
+            clientX: 40,
+            clientY: 10,
+            metaKey: tc.good.metaKey,
+            ctrlKey: tc.good.ctrlKey,
+            bubbles: true,
+          }),
+        )
+        expect(card.view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(true)
+
+        window.dispatchEvent(
+          new KeyboardEvent('keyup', {
+            key: tc.good.key,
+            metaKey: false,
+            ctrlKey: false,
+            bubbles: true,
+          }),
+        )
+        expect(card.view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(false)
+
+        card.view.dom.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: tc.good.key,
+            metaKey: tc.good.metaKey,
+            ctrlKey: tc.good.ctrlKey,
+            bubbles: true,
+          }),
+        )
+        expect(card.view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(true)
+
+        const goodClick = new MouseEvent('mousedown', {
+          button: 0,
+          metaKey: tc.good.metaKey,
+          ctrlKey: tc.good.ctrlKey,
+          clientX: 40,
+          clientY: 10,
+          bubbles: true,
+          cancelable: true,
+        })
+        card.view.contentDOM.dispatchEvent(goodClick)
+        expect(goodClick.defaultPrevented).toBe(true)
+        await vi.waitFor(() => expect(opened).toEqual(['https://example.com/guide']))
+      } finally {
+        card.dispose()
+        host.remove()
+      }
     }
   })
 

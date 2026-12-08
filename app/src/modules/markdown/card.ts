@@ -114,6 +114,7 @@ export class MarkdownCard implements CardInstance {
       onOpenLink: (hit) => {
         void this.handleOpenLink(hit)
       },
+      os: this.ctx.platform.os,
     })
     liveViews.add(this.view)
     registerCardView(this.view, this)

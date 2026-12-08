@@ -296,20 +296,32 @@ export function linkDestAtPos(state: EditorState, pos: number): LinkHit | null {
   return null
 }
 
-function isLinkModifier(e: { metaKey: boolean; ctrlKey: boolean; altKey: boolean }): boolean {
-  return (e.metaKey || e.ctrlKey) && !e.altKey
+/**
+ * Matches platform `Mod` semantics for opening/hovering Markdown links:
+ * - macOS: Cmd (`metaKey`) only — Control+click is the system secondary-click gesture.
+ * - Windows / Linux: Ctrl (`ctrlKey`) only.
+ */
+export function isLinkModifier(
+  e: { metaKey: boolean; ctrlKey: boolean; altKey: boolean },
+  os: PlatformOS = 'mac',
+): boolean {
+  if (e.altKey) return false
+  return os === 'mac' ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
 }
 
 export interface MarkdownLinkOptions {
   onOpenLink: (hit: LinkHit) => void
+  os?: PlatformOS
 }
 
 /**
- * CM6 extension enabling Cmd/Ctrl+click to open links in both hybrid and
- * source mode, and showing a pointer cursor while hovering a link with
- * Cmd/Ctrl held. Plain clicks remain ordinary cursor placement.
+ * CM6 extension enabling Mod+click (Cmd+click on macOS, Ctrl+click on
+ * Windows/Linux) to open links in both hybrid and source mode, and showing a
+ * pointer cursor while hovering a link with Mod held. Plain clicks remain
+ * ordinary cursor placement.
  */
 export function markdownLinkExtension(opts: MarkdownLinkOptions): Extension {
+  const os: PlatformOS = opts.os ?? 'mac'
   const hoverPlugin = ViewPlugin.fromClass(
     class {
       private lastCoords: { x: number; y: number } | null = null
@@ -323,7 +335,7 @@ export function markdownLinkExtension(opts: MarkdownLinkOptions): Extension {
       constructor(private readonly view: EditorView) {
         this.onMouseMove = (e) => {
           this.lastCoords = { x: e.clientX, y: e.clientY }
-          this.updateHover(isLinkModifier(e))
+          this.updateHover(isLinkModifier(e, os))
         }
         this.onMouseLeave = () => {
           this.lastCoords = null
@@ -331,7 +343,7 @@ export function markdownLinkExtension(opts: MarkdownLinkOptions): Extension {
         }
         this.onModKey = (e) => {
           if (e.key === 'Meta' || e.key === 'Control' || e.key === 'Alt') {
-            this.updateHover(isLinkModifier(e))
+            this.updateHover(isLinkModifier(e, os))
           }
         }
         this.onBlur = () => {
@@ -382,7 +394,7 @@ export function markdownLinkExtension(opts: MarkdownLinkOptions): Extension {
 
   const clickHandler = EditorView.domEventHandlers({
     mousedown(event, view) {
-      if (event.button !== 0 || !isLinkModifier(event)) return false
+      if (event.button !== 0 || !isLinkModifier(event, os)) return false
       const pos = view.posAtCoords({ x: event.clientX, y: event.clientY })
       if (pos === null) return false
       const hit = linkDestAtPos(view.state, pos)
