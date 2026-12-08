@@ -8,6 +8,7 @@ import type {
   AnnotationColor,
   AnnotationKind,
   AnnotationRecord,
+  MetadataDocumentUpdatedEvent,
 } from '../../platform/types'
 import type {
   CardAnnotationItem,
@@ -204,6 +205,7 @@ export class PdfCard implements CardInstance {
 
   private annotationsList: AnnotationRecord[] = []
   private annotationsLoadedForDocId: string | null = null
+  private earlyMetaUpdates = new Map<string, MetadataDocumentUpdatedEvent>()
   private unlocatedIds = new Set<string>()
   private pendingRelocation = false
   private relocationRunning = false
@@ -382,6 +384,7 @@ export class PdfCard implements CardInstance {
     this.detachResizeObserver()
     this.unsubMetaUpdate?.()
     this.unsubMetaUpdate = null
+    this.earlyMetaUpdates.clear()
     this.unsubOverlayLocale?.()
     this.unsubOverlayLocale = null
     this.releaseAllRenderedPages()
@@ -732,33 +735,47 @@ export class PdfCard implements CardInstance {
     if (!this.filePath) return
     this.unsubMetaUpdate = this.ctx.platform.onMetadataDocumentUpdated((ev) => {
       if (this.disposed) return
+      if (this.docId === null) {
+        // Reconciliation event arrived before `metadataResolveDocument` settled;
+        // buffer by `previousId` so resolution adopts the final identity directly.
+        this.earlyMetaUpdates.set(ev.previousId, ev)
+        if (this.earlyMetaUpdates.size > 32) {
+          const oldest = this.earlyMetaUpdates.keys().next().value
+          if (oldest !== undefined) this.earlyMetaUpdates.delete(oldest)
+        }
+        return
+      }
       if (ev.previousId === this.docId || ev.path === this.filePath) {
-        const changed = this.docId !== ev.id
-        this.docId = ev.id
-        if (ev.possiblyOutdated) {
-          this.pendingRelocation = true
-        }
-        if (changed && !this.userNavigated && this.doc) {
-          void this.ctx.platform
-            .metadataReadingStateGet(ev.id)
-            .then((raw) => {
-              if (this.disposed || this.suspended || this.userNavigated) return
-              const parsed = parseReadingState(raw)
-              if (parsed) this.applyRestoredState(parsed)
-            })
-            .catch(() => {})
-        }
-        if (changed || this.annotationsLoadedForDocId !== ev.id) {
-          void this.loadAnnotationsForDoc(ev.id, this.loadGen).then(() => {
-            if (this.pendingRelocation && this.doc && !this.suspended && !this.disposed) {
-              void this.runRelocationIfNeeded(this.loadGen)
-            }
-          })
-        } else if (this.pendingRelocation && this.doc && !this.suspended && !this.disposed) {
-          void this.runRelocationIfNeeded(this.loadGen)
-        }
+        this.applyMetadataDocumentUpdate(ev)
       }
     })
+  }
+
+  private applyMetadataDocumentUpdate(ev: MetadataDocumentUpdatedEvent): void {
+    const changed = this.docId !== ev.id
+    this.docId = ev.id
+    if (ev.possiblyOutdated) {
+      this.pendingRelocation = true
+    }
+    if (changed && !this.userNavigated && this.doc) {
+      void this.ctx.platform
+        .metadataReadingStateGet(ev.id)
+        .then((raw) => {
+          if (this.disposed || this.suspended || this.userNavigated || this.docId !== ev.id) return
+          const parsed = parseReadingState(raw)
+          if (parsed) this.applyRestoredState(parsed)
+        })
+        .catch(() => {})
+    }
+    if (changed || this.annotationsLoadedForDocId !== ev.id) {
+      void this.loadAnnotationsForDoc(ev.id, this.loadGen).then(() => {
+        if (this.pendingRelocation && this.doc && !this.suspended && !this.disposed) {
+          void this.runRelocationIfNeeded(this.loadGen)
+        }
+      })
+    } else if (this.pendingRelocation && this.doc && !this.suspended && !this.disposed) {
+      void this.runRelocationIfNeeded(this.loadGen)
+    }
   }
 
   private renderStatusState(title: string, msg?: string): void {
@@ -793,17 +810,22 @@ export class PdfCard implements CardInstance {
     try {
       const ref = await this.ctx.platform.metadataResolveDocument(this.filePath, 'pdf')
       if (this.disposed) return null
-      this.docId = ref.id
-      if (ref.possiblyOutdated) {
+      const early = this.earlyMetaUpdates.get(ref.id) ?? null
+      this.earlyMetaUpdates.clear()
+      const effectiveId = early ? early.id : ref.id
+      const possiblyOutdated = ref.possiblyOutdated || Boolean(early?.possiblyOutdated)
+      this.docId = effectiveId
+      if (possiblyOutdated) {
         this.pendingRelocation = true
       }
       // Load annotations in the background so it never delays first page paint.
-      void this.loadAnnotationsForDoc(ref.id, this.loadGen).then(() => {
+      void this.loadAnnotationsForDoc(effectiveId, this.loadGen).then(() => {
         if (this.pendingRelocation && this.doc && !this.suspended && !this.disposed) {
           void this.runRelocationIfNeeded(this.loadGen)
         }
       })
-      const raw = await this.ctx.platform.metadataReadingStateGet(ref.id)
+      const raw = await this.ctx.platform.metadataReadingStateGet(effectiveId)
+      if (this.disposed || this.docId !== effectiveId) return null
       return parseReadingState(raw)
     } catch {
       return null
@@ -1867,9 +1889,11 @@ export class PdfCard implements CardInstance {
     try {
       const ref = await this.ctx.platform.metadataResolveDocument(this.filePath, 'pdf')
       if (this.disposed) return null
-      this.docId = ref.id
-      if (ref.possiblyOutdated) this.pendingRelocation = true
-      return ref.id
+      const early = this.earlyMetaUpdates.get(ref.id) ?? null
+      this.earlyMetaUpdates.clear()
+      this.docId = early ? early.id : ref.id
+      if (ref.possiblyOutdated || early?.possiblyOutdated) this.pendingRelocation = true
+      return this.docId
     } catch {
       return null
     }

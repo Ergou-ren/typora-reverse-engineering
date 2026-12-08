@@ -1,0 +1,252 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import type { MetadataDocumentUpdatedEvent } from './types'
+
+type EventHandler = (event: { payload: MetadataDocumentUpdatedEvent }) => void
+
+const harness = vi.hoisted(() => {
+  let activeHandler: EventHandler | null = null
+  let unlistenCalls = 0
+  let listenCalls = 0
+  let invokeCalls = 0
+  let listenImpl: (event: string, handler: EventHandler) => Promise<() => void> = async (
+    _event,
+    handler,
+  ) => {
+    activeHandler = handler
+    return () => {
+      unlistenCalls++
+      if (activeHandler === handler) activeHandler = null
+    }
+  }
+  let invokeImpl: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> = async () => ({
+    id: 'prov-1',
+    possiblyOutdated: false,
+  })
+
+  return {
+    reset() {
+      activeHandler = null
+      unlistenCalls = 0
+      listenCalls = 0
+      invokeCalls = 0
+      listenImpl = async (_event, handler) => {
+        activeHandler = handler
+        return () => {
+          unlistenCalls++
+          if (activeHandler === handler) activeHandler = null
+        }
+      }
+      invokeImpl = async () => ({ id: 'prov-1', possiblyOutdated: false })
+    },
+    get activeHandler() {
+      return activeHandler
+    },
+    get unlistenCalls() {
+      return unlistenCalls
+    },
+    get listenCalls() {
+      return listenCalls
+    },
+    get invokeCalls() {
+      return invokeCalls
+    },
+    setListenImpl(fn: (event: string, handler: EventHandler) => Promise<() => void>) {
+      listenImpl = fn
+    },
+    setInvokeImpl(fn: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>) {
+      invokeImpl = fn
+    },
+    emit(payload: MetadataDocumentUpdatedEvent) {
+      activeHandler?.({ payload })
+    },
+    listenMock: vi.fn((event: string, handler: EventHandler) => {
+      listenCalls++
+      return listenImpl(event, handler)
+    }),
+    invokeMock: vi.fn((cmd: string, args?: Record<string, unknown>) => {
+      invokeCalls++
+      return invokeImpl(cmd, args)
+    }),
+  }
+})
+
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: harness.listenMock,
+  emit: vi.fn(async () => {}),
+}))
+
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: harness.invokeMock,
+}))
+
+import { tauriPlatform } from './tauri'
+
+describe('tauriPlatform metadata-document-updated ordering & hub', () => {
+  beforeEach(() => {
+    harness.reset()
+    harness.listenMock.mockClear()
+    harness.invokeMock.mockClear()
+  })
+
+  it('awaits Tauri listen registration before invoking metadata_resolve_document', async () => {
+    const order: string[] = []
+    let finishListen!: () => void
+    let registeredHandler: EventHandler | null = null
+
+    harness.setListenImpl((_event, handler) => {
+      order.push('listen:start')
+      return new Promise<() => void>((resolve) => {
+        finishListen = () => {
+          registeredHandler = handler
+          order.push('listen:ready')
+          resolve(() => {
+            if (registeredHandler === handler) registeredHandler = null
+            order.push('unlisten')
+          })
+        }
+      })
+    })
+
+    harness.setInvokeImpl(async (cmd) => {
+      order.push(`invoke:${cmd}`)
+      // Simulate Rust immediately emitting metadata-document-updated during resolve.
+      expect(registeredHandler).not.toBeNull()
+      registeredHandler!({
+        payload: {
+          id: 'orig-doc',
+          previousId: 'prov-doc',
+          path: '/private/tmp/wb/renamed.pdf',
+          possiblyOutdated: false,
+        },
+      })
+      return { id: 'prov-doc', possiblyOutdated: false }
+    })
+
+    const received: MetadataDocumentUpdatedEvent[] = []
+    const unsub = tauriPlatform.onMetadataDocumentUpdated((ev) => {
+      order.push(`cb:${ev.id}`)
+      received.push(ev)
+    })
+
+    const resolvePromise = tauriPlatform.metadataResolveDocument('/tmp/wb/renamed.pdf', 'pdf')
+
+    // Yield microtasks: invoke MUST NOT run until listen() has resolved.
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(harness.invokeCalls).toBe(0)
+    expect(order).toEqual(['listen:start'])
+
+    finishListen()
+    const ref = await resolvePromise
+
+    expect(ref).toEqual({ id: 'prov-doc', possiblyOutdated: false })
+    expect(order).toEqual([
+      'listen:start',
+      'listen:ready',
+      'invoke:metadata_resolve_document',
+      'cb:orig-doc',
+    ])
+    expect(received).toHaveLength(1)
+    expect(received[0].id).toBe('orig-doc')
+
+    unsub()
+    expect(order[order.length - 1]).toBe('unlisten')
+  })
+
+  it('fans events out to multiple subscribers on a single shared listener and unsubscribes cleanly', async () => {
+    const a: string[] = []
+    const b: string[] = []
+
+    const unsubA = tauriPlatform.onMetadataDocumentUpdated((ev) => a.push(ev.id))
+    const unsubB = tauriPlatform.onMetadataDocumentUpdated((ev) => b.push(ev.id))
+    await Promise.resolve()
+
+    expect(harness.listenCalls).toBe(1)
+
+    harness.emit({
+      id: 'doc-1',
+      previousId: 'prov-1',
+      path: '/ws/a.pdf',
+      possiblyOutdated: false,
+    })
+    expect(a).toEqual(['doc-1'])
+    expect(b).toEqual(['doc-1'])
+
+    // Unsubscribing A leaves the shared listener active for B.
+    unsubA()
+    expect(harness.unlistenCalls).toBe(0)
+    harness.emit({
+      id: 'doc-2',
+      previousId: 'prov-2',
+      path: '/ws/b.pdf',
+      possiblyOutdated: true,
+    })
+    expect(a).toEqual(['doc-1'])
+    expect(b).toEqual(['doc-1', 'doc-2'])
+
+    // Unsubscribing the last subscriber tears down the underlying Tauri listener.
+    unsubB()
+    expect(harness.unlistenCalls).toBe(1)
+    expect(harness.activeHandler).toBeNull()
+  })
+
+  it('does not leak the underlying listener when unsubscribed before listen resolves', async () => {
+    let resolveListen!: (unlisten: () => void) => void
+    const unlistenSpy = vi.fn()
+    harness.setListenImpl(
+      () =>
+        new Promise<() => void>((resolve) => {
+          resolveListen = resolve
+        }),
+    )
+
+    const cb = vi.fn()
+    const unsub = tauriPlatform.onMetadataDocumentUpdated(cb)
+    unsub()
+
+    resolveListen(unlistenSpy)
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(unlistenSpy).toHaveBeenCalledTimes(1)
+    expect(cb).not.toHaveBeenCalled()
+  })
+
+  it('recovers and retries listener registration after a transient listen failure', async () => {
+    let attempt = 0
+    let registered: EventHandler | null = null
+    const unlistenSpy = vi.fn()
+
+    harness.setListenImpl(async (_event, handler) => {
+      attempt++
+      if (attempt === 1) throw new Error('ipc not ready')
+      registered = handler
+      return () => {
+        unlistenSpy()
+        registered = null
+      }
+    })
+
+    const received: string[] = []
+    const unsub = tauriPlatform.onMetadataDocumentUpdated((ev) => received.push(ev.id))
+    await Promise.resolve()
+    await Promise.resolve()
+
+    // Second attempt via metadataResolveDocument succeeds and wires the hub.
+    await tauriPlatform.metadataResolveDocument('/ws/retry.pdf', 'pdf')
+    expect(attempt).toBe(2)
+    expect(registered).not.toBeNull()
+    registered!({
+      payload: {
+        id: 'doc-ok',
+        previousId: 'prov-1',
+        path: '/ws/retry.pdf',
+        possiblyOutdated: false,
+      },
+    })
+    expect(received).toEqual(['doc-ok'])
+
+    unsub()
+    expect(unlistenSpy).toHaveBeenCalledTimes(1)
+  })
+})

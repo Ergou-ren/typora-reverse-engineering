@@ -1127,4 +1127,133 @@ describe('PdfCard lifecycle and virtualization', () => {
 
     card.dispose()
   })
+
+  it('restores annotations for a moved/renamed PDF when hash reconciliation arrives immediately or before resolve settles', async () => {
+    // Subcase A: update event arrives immediately on the next microtask after resolve.
+    {
+      const savedAnnotations = new Map<string, AnnotationRecord>()
+      savedAnnotations.set('a-moved-1', {
+        id: 'a-moved-1',
+        documentId: 'orig-doc-id',
+        kind: 'note',
+        color: 'yellow',
+        pageIndex: 0,
+        anchorJson: {
+          v: 1,
+          page: 1,
+          rects: [[72, 700, 220, 716]],
+          quote: { exact: 'Moved paper quote', prefix: '', suffix: '' },
+        },
+        note: 'Still here after rename',
+        createdAt: 1,
+        updatedAt: 1,
+      })
+
+      const listeners = new Set<(ev: MetadataDocumentUpdatedEvent) => void>()
+      const { platform } = createFakePlatform({
+        onMetadataDocumentUpdated: (cb) => {
+          listeners.add(cb)
+          return () => listeners.delete(cb)
+        },
+        metadataResolveDocument: async () => {
+          // Schedule reconciliation event immediately after resolution.
+          queueMicrotask(() => {
+            for (const l of listeners) {
+              l({
+                id: 'orig-doc-id',
+                previousId: 'prov-doc-id',
+                path: '/private/tmp/wb-i7/archive/renamed-paper.pdf',
+                possiblyOutdated: false,
+              })
+            }
+          })
+          return { id: 'prov-doc-id', possiblyOutdated: false }
+        },
+        metadataAnnotationsList: async (docId) =>
+          Array.from(savedAnnotations.values()).filter((a) => a.documentId === docId),
+      })
+
+      const { doc } = createFakeDocument({ numPages: 2 })
+      const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+      const card = new PdfCard(
+        ctx,
+        { path: '/tmp/wb-i7/archive/renamed-paper.pdf' },
+        { loadPdf: async () => doc },
+      )
+      card.mount(host)
+      await flushMicrotasks(20)
+
+      expect(card.annotations()).toHaveLength(1)
+      expect(card.annotations()[0]).toMatchObject({
+        id: 'a-moved-1',
+        note: 'Still here after rename',
+      })
+      expect(host.querySelector('[data-annotation-id="a-moved-1"]')).toBeTruthy()
+      card.dispose()
+    }
+
+    // Subcase B: update event arrives BEFORE metadataResolveDocument resolves
+    // (simulating Rust background emit beating the invoke reply on macOS).
+    {
+      const savedAnnotations = new Map<string, AnnotationRecord>()
+      savedAnnotations.set('a-moved-2', {
+        id: 'a-moved-2',
+        documentId: 'orig-doc-early',
+        kind: 'highlight',
+        color: 'green',
+        pageIndex: 0,
+        anchorJson: {
+          v: 1,
+          page: 1,
+          rects: [[72, 680, 210, 696]],
+          quote: { exact: 'Early emit quote', prefix: '', suffix: '' },
+        },
+        note: '',
+        createdAt: 1,
+        updatedAt: 1,
+      })
+
+      const listeners = new Set<(ev: MetadataDocumentUpdatedEvent) => void>()
+      const { platform } = createFakePlatform({
+        onMetadataDocumentUpdated: (cb) => {
+          listeners.add(cb)
+          return () => listeners.delete(cb)
+        },
+        metadataResolveDocument: async () => {
+          // Emit arrives synchronously BEFORE the invoke promise resolves, with
+          // macOS canonicalized `/private/tmp/...` path differing from card path.
+          for (const l of listeners) {
+            l({
+              id: 'orig-doc-early',
+              previousId: 'prov-doc-early',
+              path: '/private/tmp/wb-i7/archive/renamed-paper.pdf',
+              possiblyOutdated: false,
+            })
+          }
+          await Promise.resolve()
+          return { id: 'prov-doc-early', possiblyOutdated: false }
+        },
+        metadataAnnotationsList: async (docId) =>
+          Array.from(savedAnnotations.values()).filter((a) => a.documentId === docId),
+      })
+
+      const { doc } = createFakeDocument({ numPages: 2 })
+      const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+      const card = new PdfCard(
+        ctx,
+        { path: '/tmp/wb-i7/archive/renamed-paper.pdf' },
+        { loadPdf: async () => doc },
+      )
+      card.mount(host)
+      await flushMicrotasks(20)
+
+      expect(card.annotations()).toHaveLength(1)
+      expect(card.annotations()[0]).toMatchObject({
+        id: 'a-moved-2',
+        color: 'green',
+      })
+      expect(host.querySelector('[data-annotation-id="a-moved-2"]')).toBeTruthy()
+      card.dispose()
+    }
+  })
 })

@@ -26,6 +26,52 @@ interface RustDevConfig {
 
 const os: PlatformOS = 'mac' // macOS-first product; tauri builds are per-OS
 
+// Shared hub for `metadata-document-updated` events. `metadataResolveDocument`
+// awaits listener registration before invoking the Rust command so background
+// SHA-256 reconciliation can never emit before the frontend listener is active.
+type MetadataUpdateListener = (payload: MetadataDocumentUpdatedEvent) => void
+const metadataUpdateListeners = new Set<MetadataUpdateListener>()
+let metadataListenReady: Promise<void> | null = null
+let metadataUnlisten: (() => void) | null = null
+let metadataListenGen = 0
+let pendingMetadataResolves = 0
+
+function ensureMetadataUpdateListener(): Promise<void> {
+  if (metadataListenReady) return metadataListenReady
+  const gen = ++metadataListenGen
+  metadataListenReady = listen<MetadataDocumentUpdatedEvent>(
+    'metadata-document-updated',
+    (event) => {
+      for (const cb of Array.from(metadataUpdateListeners)) {
+        cb(event.payload)
+      }
+    },
+  )
+    .then((unlisten) => {
+      if (gen !== metadataListenGen) {
+        unlisten()
+        return
+      }
+      metadataUnlisten = unlisten
+    })
+    .catch((err) => {
+      if (gen === metadataListenGen) {
+        metadataListenReady = null
+      }
+      throw err
+    })
+  return metadataListenReady
+}
+
+function teardownMetadataUpdateListenerIfIdle(): void {
+  if (metadataUpdateListeners.size > 0 || pendingMetadataResolves > 0) return
+  metadataListenGen++
+  metadataListenReady = null
+  const unlisten = metadataUnlisten
+  metadataUnlisten = null
+  unlisten?.()
+}
+
 export const tauriPlatform: Platform = {
   kind: 'tauri',
   os,
@@ -213,20 +259,22 @@ export const tauriPlatform: Platform = {
     })
     return () => unlisten?.()
   },
-  metadataResolveDocument: (path, kind) =>
-    invoke<MetadataDocumentRef>('metadata_resolve_document', { path, kind }),
+  metadataResolveDocument: async (path, kind) => {
+    pendingMetadataResolves++
+    try {
+      await ensureMetadataUpdateListener()
+      return await invoke<MetadataDocumentRef>('metadata_resolve_document', { path, kind })
+    } finally {
+      pendingMetadataResolves--
+      teardownMetadataUpdateListenerIfIdle()
+    }
+  },
   onMetadataDocumentUpdated: (cb) => {
-    let active = true
-    let unlisten: (() => void) | null = null
-    void listen<MetadataDocumentUpdatedEvent>('metadata-document-updated', (event) => {
-      if (active) cb(event.payload)
-    }).then((u) => {
-      if (active) unlisten = u
-      else u()
-    })
+    metadataUpdateListeners.add(cb)
+    void ensureMetadataUpdateListener().catch(() => {})
     return () => {
-      active = false
-      unlisten?.()
+      metadataUpdateListeners.delete(cb)
+      teardownMetadataUpdateListenerIfIdle()
     }
   },
   metadataReadingStateGet: (documentId) =>
