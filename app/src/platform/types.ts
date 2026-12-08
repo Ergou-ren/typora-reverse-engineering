@@ -177,10 +177,10 @@ export interface Platform {
   metadataExportAnnotations(documentId: string | null): Promise<AnnotationExportFile>
   /** Imports a workbench-annotations JSON payload. */
   metadataImportAnnotations(json: string): Promise<AnnotationImportResult>
-  /** Counts stale metadata documents eligible for manual cleanup. */
-  metadataCleanupCandidates(): Promise<number>
-  /** Deletes stale metadata documents after user confirmation; returns the count. */
-  metadataCleanupDocuments(): Promise<number>
+  /** Lists stale metadata document ids eligible for manual cleanup. */
+  metadataCleanupCandidates(): Promise<string[]>
+  /** Deletes the confirmed stale metadata snapshot after user confirmation; returns the count. */
+  metadataCleanupDocuments(documentIds: string[]): Promise<number>
   /** Lists 0-based page indices already indexed in `pdf_text` for `documentId`. */
   metadataPdfTextStatus(documentId: string): Promise<number[]>
   /** Upserts a batch of normalized PDF page texts into `pdf_text` / `pdf_text_fts`. */

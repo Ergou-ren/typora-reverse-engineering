@@ -296,8 +296,9 @@ export const tauriPlatform: Platform = {
     invoke<import('./types').AnnotationExportFile>('metadata_export_annotations', { documentId }),
   metadataImportAnnotations: (json) =>
     invoke<import('./types').AnnotationImportResult>('metadata_import_annotations', { json }),
-  metadataCleanupCandidates: () => invoke<number>('metadata_cleanup_candidates'),
-  metadataCleanupDocuments: () => invoke<number>('metadata_cleanup_documents'),
+  metadataCleanupCandidates: () => invoke<string[]>('metadata_cleanup_candidates'),
+  metadataCleanupDocuments: (documentIds) =>
+    invoke<number>('metadata_cleanup_documents', { documentIds }),
   metadataPdfTextStatus: (documentId) =>
     invoke<number[]>('metadata_pdf_text_status', { documentId }),
   metadataPdfTextUpsertBatch: (documentId, pages: PdfTextPageInput[]) =>

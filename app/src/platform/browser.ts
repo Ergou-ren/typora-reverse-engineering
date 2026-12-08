@@ -163,7 +163,7 @@ export const browserPlatform: Platform = {
     documents: [],
   }),
   metadataImportAnnotations: async () => ({ imported: 0, pending: 0, matchedDocumentIds: [] }),
-  metadataCleanupCandidates: async () => 0,
+  metadataCleanupCandidates: async () => [],
   metadataCleanupDocuments: async () => 0,
   metadataPdfTextStatus: async (documentId) => {
     const pages = browserPdfText.get(documentId)

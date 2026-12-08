@@ -220,9 +220,10 @@ enum DbMessage {
         reply: Sender<Result<AnnotationImportResult, String>>,
     },
     CleanupCandidates {
-        reply: Sender<Result<usize, String>>,
+        reply: Sender<Result<Vec<String>, String>>,
     },
     CleanupRun {
+        document_ids: Vec<String>,
         reply: Sender<Result<usize, String>>,
     },
     #[cfg(test)]
@@ -1004,7 +1005,7 @@ fn db_unavailable_loop(err: &str, rx: mpsc::Receiver<DbMessage>) {
             DbMessage::CleanupCandidates { reply } => {
                 let _ = reply.send(Err(err.to_string()));
             }
-            DbMessage::CleanupRun { reply } => {
+            DbMessage::CleanupRun { reply, .. } => {
                 let _ = reply.send(Err(err.to_string()));
             }
             #[cfg(test)]
@@ -1120,8 +1121,11 @@ fn db_worker_loop(mut conn: Connection, rx: mpsc::Receiver<DbMessage>) {
                 let res = handle_cleanup_candidates(&conn);
                 let _ = reply.send(res);
             }
-            DbMessage::CleanupRun { reply } => {
-                let res = handle_cleanup_run(&mut conn);
+            DbMessage::CleanupRun {
+                document_ids,
+                reply,
+            } => {
+                let res = handle_cleanup_run(&mut conn, &document_ids);
                 let _ = reply.send(res);
             }
             #[cfg(test)]
@@ -1981,20 +1985,24 @@ fn cleanup_candidate_ids(
     Ok(ids)
 }
 
-fn handle_cleanup_candidates(conn: &Connection) -> Result<usize, String> {
-    Ok(cleanup_candidate_ids(conn, now_ms(), &cleanup_file_missing)?.len())
+fn handle_cleanup_candidates(conn: &Connection) -> Result<Vec<String>, String> {
+    cleanup_candidate_ids(conn, now_ms(), &cleanup_file_missing)
 }
 
-fn handle_cleanup_run(conn: &mut Connection) -> Result<usize, String> {
+fn handle_cleanup_run(conn: &mut Connection, document_ids: &[String]) -> Result<usize, String> {
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| format!("begin metadata cleanup: {e}"))?;
-    let ids = cleanup_candidate_ids(&tx, now_ms(), &cleanup_file_missing)?;
+    let eligible: HashSet<String> = cleanup_candidate_ids(&tx, now_ms(), &cleanup_file_missing)?
+        .into_iter()
+        .collect();
     let mut deleted = 0;
-    for id in &ids {
-        deleted += tx
-            .execute("DELETE FROM documents WHERE id = ?1", [id])
-            .map_err(|e| format!("delete stale metadata document: {e}"))?;
+    for id in document_ids {
+        if eligible.contains(id) {
+            deleted += tx
+                .execute("DELETE FROM documents WHERE id = ?1", [id])
+                .map_err(|e| format!("delete stale metadata document: {e}"))?;
+        }
     }
     tx.commit()
         .map_err(|e| format!("commit metadata cleanup: {e}"))?;
@@ -2391,7 +2399,9 @@ pub async fn metadata_import_annotations(
 }
 
 #[tauri::command]
-pub async fn metadata_cleanup_candidates(state: State<'_, MetadataState>) -> Result<usize, String> {
+pub async fn metadata_cleanup_candidates(
+    state: State<'_, MetadataState>,
+) -> Result<Vec<String>, String> {
     let tx = state.sender()?;
     tauri::async_runtime::spawn_blocking(move || {
         let (reply_tx, reply_rx) = mpsc::channel();
@@ -2406,12 +2416,21 @@ pub async fn metadata_cleanup_candidates(state: State<'_, MetadataState>) -> Res
 }
 
 #[tauri::command]
-pub async fn metadata_cleanup_documents(state: State<'_, MetadataState>) -> Result<usize, String> {
+pub async fn metadata_cleanup_documents(
+    state: State<'_, MetadataState>,
+    document_ids: Vec<String>,
+) -> Result<usize, String> {
+    for id in &document_ids {
+        validate_doc_id(id)?;
+    }
     let tx = state.sender()?;
     tauri::async_runtime::spawn_blocking(move || {
         let (reply_tx, reply_rx) = mpsc::channel();
-        tx.send(DbMessage::CleanupRun { reply: reply_tx })
-            .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        tx.send(DbMessage::CleanupRun {
+            document_ids,
+            reply: reply_tx,
+        })
+        .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
         reply_rx
             .recv()
             .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
@@ -4045,8 +4064,10 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(handle_cleanup_candidates(&conn).unwrap(), 1);
-        assert_eq!(handle_cleanup_run(&mut conn).unwrap(), 1);
+        let candidates = handle_cleanup_candidates(&conn).unwrap();
+        assert_eq!(candidates, vec!["old-missing".to_string()]);
+        insert_test_document(&conn, "late-missing", Some("dd"), "/late/missing.pdf", old);
+        assert_eq!(handle_cleanup_run(&mut conn, &candidates).unwrap(), 1);
         assert_eq!(
             count_rows(
                 &conn,
@@ -4066,10 +4087,11 @@ mod tests {
         assert_eq!(
             count_rows(
                 &conn,
-                "SELECT COUNT(*) FROM documents WHERE id IN ('old-existing', 'recent-missing')",
+                "SELECT COUNT(*) FROM documents WHERE id IN ('old-existing', 'recent-missing', 'late-missing')",
                 &[]
             ),
-            2
+            3,
+            "records that become eligible after the confirmed snapshot must survive"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
