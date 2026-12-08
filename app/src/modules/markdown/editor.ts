@@ -13,7 +13,7 @@ import { languages } from '@codemirror/language-data'
 import { search } from '@codemirror/search'
 import { createSearchPanel } from './find'
 import { imageImportExtension, type ImageImportOptions } from './imageImport'
-import { markdownLinkExtension } from './links'
+import { markdownLinkExtension, type LinkHit } from './links'
 import { sharedMarkdownExtensions } from './parserConfig'
 import { blockLayerExtension, mathRenderReadyEffect } from './blocks'
 import { blockArrowKeys } from './blocks/arrowKeys'
@@ -129,7 +129,7 @@ export interface CreateEditorOptions {
   onDocChanged: (update: ViewUpdate) => void
   onSyntaxTreeChanged?: () => void
   imageImport?: ImageImportOptions
-  onOpenLink?: (rawDest: string) => void
+  onOpenLink?: (hit: LinkHit) => void
 }
 
 export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {

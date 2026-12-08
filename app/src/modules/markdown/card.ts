@@ -29,7 +29,7 @@ import type {
   CardLocation,
 } from '../../shell/types'
 import { extractHeadings } from './outline'
-import { parseMarkdownLinkTarget } from './links'
+import { parseMarkdownLinkTarget, type LinkHit } from './links'
 import { registerCardView } from '../../shell/cardViews'
 
 function baseName(path: string): string {
@@ -111,8 +111,8 @@ export class MarkdownCard implements CardInstance {
         showError: (msg) => ctx.showError(msg),
         showStatus: (msg) => ctx.showStatus(msg),
       },
-      onOpenLink: (rawDest) => {
-        void this.handleOpenLink(rawDest)
+      onOpenLink: (hit) => {
+        void this.handleOpenLink(hit)
       },
     })
     liveViews.add(this.view)
@@ -160,9 +160,13 @@ export class MarkdownCard implements CardInstance {
     })
   }
 
-  private async handleOpenLink(rawDest: string): Promise<void> {
+  private async handleOpenLink(hit: LinkHit): Promise<void> {
     if (this.disposed) return
-    const target = parseMarkdownLinkTarget(rawDest, this.filePath, this.ctx.platform.os)
+    const target = await parseMarkdownLinkTarget(hit.rawDest, this.filePath, {
+      os: this.ctx.platform.os,
+      source: hit.source,
+    })
+    if (this.disposed) return
     if (target.kind === 'external') {
       try {
         await this.ctx.platform.openExternalUrl(target.url)

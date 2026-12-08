@@ -9,6 +9,7 @@ import {
   linkDestAtPos,
   markdownLinkExtension,
   parseMarkdownLinkTarget,
+  type LinkHit,
 } from './links'
 import { createMarkdownEditor, toggleMode } from './editor'
 import { MarkdownCard } from './card'
@@ -25,31 +26,36 @@ function stateFor(doc: string): EditorState {
 }
 
 describe('parseMarkdownLinkTarget', () => {
-  it('resolves .pdf links with and without #page=N relative to the current Markdown file', () => {
-    expect(parseMarkdownLinkTarget('../papers/论文名.pdf#page=12', '/ws/notes/reading.md')).toEqual(
-      {
-        kind: 'pdf',
-        path: '/ws/papers/论文名.pdf',
-        page: 12,
-      },
-    )
-    expect(parseMarkdownLinkTarget('<sub dir/my paper (1).pdf#page=3>', '/ws/index.md')).toEqual({
+  it('resolves .pdf links with and without #page=N relative to the current Markdown file', async () => {
+    expect(
+      await parseMarkdownLinkTarget('../papers/论文名.pdf#page=12', '/ws/notes/reading.md'),
+    ).toEqual({
+      kind: 'pdf',
+      path: '/ws/papers/论文名.pdf',
+      page: 12,
+    })
+    expect(
+      await parseMarkdownLinkTarget('<sub dir/my paper (1).pdf#page=3>', '/ws/index.md'),
+    ).toEqual({
       kind: 'pdf',
       path: '/ws/sub dir/my paper (1).pdf',
       page: 3,
     })
-    expect(parseMarkdownLinkTarget('paper.pdf', '/ws/notes/a.md')).toEqual({
+    expect(await parseMarkdownLinkTarget('paper.pdf', '/ws/notes/a.md')).toEqual({
       kind: 'pdf',
       path: '/ws/notes/paper.pdf',
     })
     // Invalid page fragment (0 or non-numeric) omits page rather than failing.
-    expect(parseMarkdownLinkTarget('paper.pdf#page=0', '/ws/notes/a.md')).toEqual({
+    expect(await parseMarkdownLinkTarget('paper.pdf#page=0', '/ws/notes/a.md')).toEqual({
       kind: 'pdf',
       path: '/ws/notes/paper.pdf',
     })
     // Moving the whole folder keeps relative links resolving cleanly.
     expect(
-      parseMarkdownLinkTarget('../papers/论文名.pdf#page=12', '/moved/project/notes/reading.md'),
+      await parseMarkdownLinkTarget(
+        '../papers/论文名.pdf#page=12',
+        '/moved/project/notes/reading.md',
+      ),
     ).toEqual({
       kind: 'pdf',
       path: '/moved/project/papers/论文名.pdf',
@@ -57,15 +63,15 @@ describe('parseMarkdownLinkTarget', () => {
     })
   })
 
-  it('preserves literal backslashes on POSIX and resolves Windows drive/UNC paths on Windows', () => {
+  it('preserves literal backslashes on POSIX and resolves Windows drive/UNC paths on Windows', async () => {
     // POSIX: backslash is a literal filename character, never a path separator.
     // (In inline Markdown, `\\` unescapes to a single literal `\`.)
-    expect(parseMarkdownLinkTarget('a\\\\b.pdf#page=2', '/tmp/doc.md', 'mac')).toEqual({
+    expect(await parseMarkdownLinkTarget('a\\\\b.pdf#page=2', '/tmp/doc.md', 'mac')).toEqual({
       kind: 'pdf',
       path: '/tmp/a\\b.pdf',
       page: 2,
     })
-    expect(parseMarkdownLinkTarget('/tmp/a\\\\b.pdf#page=3', null, 'linux')).toEqual({
+    expect(await parseMarkdownLinkTarget('/tmp/a\\\\b.pdf#page=3', null, 'linux')).toEqual({
       kind: 'pdf',
       path: '/tmp/a\\b.pdf',
       page: 3,
@@ -73,7 +79,7 @@ describe('parseMarkdownLinkTarget', () => {
 
     // Windows: relative link from backslash docPath
     expect(
-      parseMarkdownLinkTarget(
+      await parseMarkdownLinkTarget(
         '../papers/paper.pdf#page=12',
         'C:\\Users\\Alice\\notes\\reading.md',
         'windows',
@@ -84,13 +90,13 @@ describe('parseMarkdownLinkTarget', () => {
       page: 12,
     })
     // Windows: relative link from root of drive
-    expect(parseMarkdownLinkTarget('sub/note.md', 'C:\\index.md', 'windows')).toEqual({
+    expect(await parseMarkdownLinkTarget('sub/note.md', 'C:\\index.md', 'windows')).toEqual({
       kind: 'markdown',
       path: 'C:/sub/note.md',
     })
     // Windows: drive-letter destination is absolute (even across drives or from untitled docs)
     expect(
-      parseMarkdownLinkTarget(
+      await parseMarkdownLinkTarget(
         'D:/Archive/paper.pdf#page=5',
         'C:\\Users\\Alice\\notes\\reading.md',
         'windows',
@@ -100,33 +106,39 @@ describe('parseMarkdownLinkTarget', () => {
       path: 'D:/Archive/paper.pdf',
       page: 5,
     })
-    expect(parseMarkdownLinkTarget('C:\\Docs\\manual.pdf#page=2', null, 'windows')).toEqual({
+    expect(await parseMarkdownLinkTarget('C:\\Docs\\manual.pdf#page=2', null, 'windows')).toEqual({
       kind: 'pdf',
       path: 'C:/Docs/manual.pdf',
       page: 2,
     })
     // Windows UNC paths: `//server/share/` is the root, so `..` never pops the share name.
     expect(
-      parseMarkdownLinkTarget('//server/share/refs/paper.pdf#page=4', null, 'windows'),
+      await parseMarkdownLinkTarget('//server/share/refs/paper.pdf#page=4', null, 'windows'),
     ).toEqual({
       kind: 'pdf',
       path: '//server/share/refs/paper.pdf',
       page: 4,
     })
     expect(
-      parseMarkdownLinkTarget('\\\\\\\\server\\share\\refs\\paper.pdf#page=4', null, 'windows'),
+      await parseMarkdownLinkTarget(
+        '\\\\\\\\server\\share\\refs\\paper.pdf#page=4',
+        null,
+        'windows',
+      ),
     ).toEqual({
       kind: 'pdf',
       path: '//server/share/refs/paper.pdf',
       page: 4,
     })
-    expect(parseMarkdownLinkTarget('//server/share/../x.pdf#page=2', null, 'windows')).toEqual({
+    expect(
+      await parseMarkdownLinkTarget('//server/share/../x.pdf#page=2', null, 'windows'),
+    ).toEqual({
       kind: 'pdf',
       path: '//server/share/x.pdf',
       page: 2,
     })
     expect(
-      parseMarkdownLinkTarget('../../x.pdf#page=1', '//server/share/dir/doc.md', 'windows'),
+      await parseMarkdownLinkTarget('../../x.pdf#page=1', '//server/share/dir/doc.md', 'windows'),
     ).toEqual({
       kind: 'pdf',
       path: '//server/share/x.pdf',
@@ -134,78 +146,122 @@ describe('parseMarkdownLinkTarget', () => {
     })
   })
 
-  it('decodes CommonMark backslash escapes and HTML entities before parsing (matching export)', () => {
-    expect(decodeCommonMarkLinkDest('https://example.com/?a=1&amp;b=2')).toBe(
+  it('decodes CommonMark backslash escapes and HTML entities before parsing (matching export)', async () => {
+    expect(await decodeCommonMarkLinkDest('https://example.com/?a=1&amp;b=2')).toBe(
       'https://example.com/?a=1&b=2',
     )
-    expect(decodeCommonMarkLinkDest('../refs/paper\\(1\\).pdf#page=3')).toBe(
+    expect(await decodeCommonMarkLinkDest('../refs/paper\\(1\\).pdf#page=3')).toBe(
       '../refs/paper(1).pdf#page=3',
     )
     // Backslash-escaped `&` is not re-decoded as an HTML entity (CommonMark §2.4).
-    expect(decodeCommonMarkLinkDest('../refs/a\\&amp;b.pdf')).toBe('../refs/a&amp;b.pdf')
+    expect(await decodeCommonMarkLinkDest('../refs/a\\&amp;b.pdf')).toBe('../refs/a&amp;b.pdf')
+    // Strict entity decoding: unknown names such as `&notit;` remain literal (never `¬it;`).
+    expect(await decodeCommonMarkLinkDest('https://example.com/?a=1&notit;b=2')).toBe(
+      'https://example.com/?a=1&notit;b=2',
+    )
+    expect(await decodeCommonMarkLinkDest('../refs/a&unknownentity;b.pdf')).toBe(
+      '../refs/a&unknownentity;b.pdf',
+    )
+    // Valid named and numeric references still decode strictly.
+    expect(await decodeCommonMarkLinkDest('&amp;&copy;&eacute;&#38;&#x73;')).toBe('&©é&s')
 
-    // External URL with `&amp;` opens the decoded URL.
-    expect(parseMarkdownLinkTarget('https://example.com/?a=1&amp;b=2&copy=3', '/ws/a.md')).toEqual({
+    // External URL with `&amp;` opens the decoded URL, while `&notit;` stays literal.
+    expect(
+      await parseMarkdownLinkTarget('https://example.com/?a=1&amp;b=2&copy=3', '/ws/a.md'),
+    ).toEqual({
       kind: 'external',
       url: 'https://example.com/?a=1&b=2&copy=3',
     })
+    expect(await parseMarkdownLinkTarget('https://example.com/?a=1&notit;b=2', '/ws/a.md')).toEqual(
+      {
+        kind: 'external',
+        url: 'https://example.com/?a=1&notit;b=2',
+      },
+    )
+    expect(await parseMarkdownLinkTarget('../refs/a&notit;b.pdf#page=2', '/ws/notes/a.md')).toEqual(
+      {
+        kind: 'pdf',
+        path: '/ws/refs/a&notit;b.pdf',
+        page: 2,
+      },
+    )
+
+    // Autolinks and bare GFM URLs do NOT decode entities or backslash escapes (CommonMark §6.5).
+    expect(
+      await parseMarkdownLinkTarget('https://example.com/?a=1&amp;b=2', '/ws/a.md', {
+        source: 'autolink',
+      }),
+    ).toEqual({
+      kind: 'external',
+      url: 'https://example.com/?a=1&amp;b=2',
+    })
+    expect(
+      await parseMarkdownLinkTarget('<https://example.com/?q=\\(1\\)&amp;x=2>', '/ws/a.md', {
+        source: 'autolink',
+      }),
+    ).toEqual({
+      kind: 'external',
+      url: 'https://example.com/?q=\\(1\\)&amp;x=2',
+    })
 
     // Local PDF with escaped parens and named/numeric entities resolves to the same path as export.
-    expect(parseMarkdownLinkTarget('../refs/paper\\(1\\).pdf#page=3', '/ws/notes/a.md')).toEqual({
+    expect(
+      await parseMarkdownLinkTarget('../refs/paper\\(1\\).pdf#page=3', '/ws/notes/a.md'),
+    ).toEqual({
       kind: 'pdf',
       path: '/ws/refs/paper(1).pdf',
       page: 3,
     })
     expect(
-      parseMarkdownLinkTarget('../refs/R&amp;D-caf&eacute;.pdf#page=5', '/ws/notes/a.md'),
+      await parseMarkdownLinkTarget('../refs/R&amp;D-caf&eacute;.pdf#page=5', '/ws/notes/a.md'),
     ).toEqual({
       kind: 'pdf',
       path: '/ws/refs/R&D-café.pdf',
       page: 5,
     })
-    expect(parseMarkdownLinkTarget('./a&#38;b.md', '/ws/notes/doc.md')).toEqual({
+    expect(await parseMarkdownLinkTarget('./a&#38;b.md', '/ws/notes/doc.md')).toEqual({
       kind: 'markdown',
       path: '/ws/notes/a&b.md',
     })
 
     // Entity-obfuscated disallowed schemes are decoded before scheme validation and blocked.
-    expect(parseMarkdownLinkTarget('java&#x73;cript:alert(1)', '/ws/a.md')).toEqual({
+    expect(await parseMarkdownLinkTarget('java&#x73;cript:alert(1)', '/ws/a.md')).toEqual({
       kind: 'blocked',
       reason: 'disallowed-scheme',
       scheme: 'javascript',
     })
-    expect(parseMarkdownLinkTarget('file&#58;///etc/passwd', '/ws/a.md')).toEqual({
+    expect(await parseMarkdownLinkTarget('file&#58;///etc/passwd', '/ws/a.md')).toEqual({
       kind: 'blocked',
       reason: 'disallowed-scheme',
       scheme: 'file',
     })
   })
 
-  it('resolves .md and .markdown links relative to the current document', () => {
-    expect(parseMarkdownLinkTarget('./sibling.md', '/ws/notes/a.md')).toEqual({
+  it('resolves .md and .markdown links relative to the current document', async () => {
+    expect(await parseMarkdownLinkTarget('./sibling.md', '/ws/notes/a.md')).toEqual({
       kind: 'markdown',
       path: '/ws/notes/sibling.md',
     })
-    expect(parseMarkdownLinkTarget('../README.markdown', '/ws/notes/a.md')).toEqual({
+    expect(await parseMarkdownLinkTarget('../README.markdown', '/ws/notes/a.md')).toEqual({
       kind: 'markdown',
       path: '/ws/README.markdown',
     })
-    expect(parseMarkdownLinkTarget('/abs/note.md', null)).toEqual({
+    expect(await parseMarkdownLinkTarget('/abs/note.md', null)).toEqual({
       kind: 'markdown',
       path: '/abs/note.md',
     })
-    expect(parseMarkdownLinkTarget('relative.md', null)).toEqual({
+    expect(await parseMarkdownLinkTarget('relative.md', null)).toEqual({
       kind: 'unresolved',
       reason: 'untitled',
     })
   })
 
-  it('allows http/https external links and blocks javascript:, file:, data:, mailto:, ftp:', () => {
-    expect(parseMarkdownLinkTarget('https://example.com/a?b=1#h', '/ws/a.md')).toEqual({
+  it('allows http/https external links and blocks javascript:, file:, data:, mailto:, ftp:', async () => {
+    expect(await parseMarkdownLinkTarget('https://example.com/a?b=1#h', '/ws/a.md')).toEqual({
       kind: 'external',
       url: 'https://example.com/a?b=1#h',
     })
-    expect(parseMarkdownLinkTarget('http://example.com', null)).toEqual({
+    expect(await parseMarkdownLinkTarget('http://example.com', null)).toEqual({
       kind: 'external',
       url: 'http://example.com/',
     })
@@ -219,7 +275,7 @@ describe('parseMarkdownLinkTarget', () => {
       ['ftp://example.com/a.pdf', 'ftp'],
       ['wbfile://localhost/%2Ftmp%2Fa.pdf', 'wbfile'],
     ] as const) {
-      expect(parseMarkdownLinkTarget(raw, '/ws/a.md')).toEqual({
+      expect(await parseMarkdownLinkTarget(raw, '/ws/a.md')).toEqual({
         kind: 'blocked',
         reason: 'disallowed-scheme',
         scheme,
@@ -238,19 +294,34 @@ describe('linkDestAtPos', () => {
     ].join('\n')
     const state = stateFor(doc)
 
-    // Inside inline link label and inside URL both resolve to the destination.
-    expect(linkDestAtPos(state, doc.indexOf('Paper'))).toBe('../refs/paper.pdf#page=12')
-    expect(linkDestAtPos(state, doc.indexOf('../refs/paper.pdf'))).toBe('../refs/paper.pdf#page=12')
+    // Inside inline link label and inside URL both resolve to the destination with source 'inline'.
+    expect(linkDestAtPos(state, doc.indexOf('Paper'))).toEqual({
+      rawDest: '../refs/paper.pdf#page=12',
+      source: 'inline',
+    })
+    expect(linkDestAtPos(state, doc.indexOf('../refs/paper.pdf'))).toEqual({
+      rawDest: '../refs/paper.pdf#page=12',
+      source: 'inline',
+    })
     // Plain text outside the link returns null.
     expect(linkDestAtPos(state, doc.indexOf('See'))).toBeNull()
     expect(linkDestAtPos(state, doc.indexOf('end.'))).toBeNull()
 
-    // Angle-bracketed link destination.
-    expect(linkDestAtPos(state, doc.indexOf('Space'))).toBe('<my paper (1).pdf#page=2>')
+    // Angle-bracketed inline link destination.
+    expect(linkDestAtPos(state, doc.indexOf('Space'))).toEqual({
+      rawDest: '<my paper (1).pdf#page=2>',
+      source: 'inline',
+    })
 
-    // Autolink & bare GFM URL.
-    expect(linkDestAtPos(state, doc.indexOf('https://example.com/x'))).toBe('https://example.com/x')
-    expect(linkDestAtPos(state, doc.indexOf('https://example.org/y'))).toBe('https://example.org/y')
+    // Autolink & bare GFM URL preserve source 'autolink'.
+    expect(linkDestAtPos(state, doc.indexOf('https://example.com/x'))).toEqual({
+      rawDest: 'https://example.com/x',
+      source: 'autolink',
+    })
+    expect(linkDestAtPos(state, doc.indexOf('https://example.org/y'))).toEqual({
+      rawDest: 'https://example.org/y',
+      source: 'autolink',
+    })
 
     // Images and inline code are never treated as links.
     expect(linkDestAtPos(state, doc.indexOf('pic.png'))).toBeNull()
@@ -262,7 +333,7 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
   it('opens links on Cmd/Ctrl+mousedown without plain clicks opening, and toggles pointer hover class', () => {
     const host = document.createElement('div')
     document.body.appendChild(host)
-    const opened: string[] = []
+    const opened: LinkHit[] = []
     const doc = 'Read [paper.pdf, p. 5](../refs/paper.pdf#page=5) now.'
     const linkPos = doc.indexOf('paper.pdf')
     const plainPos = doc.indexOf('Read')
@@ -273,7 +344,7 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
       initialMode: 'hybrid',
       initialTable: [],
       onDocChanged: () => {},
-      onOpenLink: (dest) => opened.push(dest),
+      onOpenLink: (hit) => opened.push(hit),
     })
 
     // Mock posAtCoords / posAndSideAtCoords in JSDOM: x < 100 -> plain text, x >= 100 -> inside link.
@@ -312,7 +383,7 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
         cancelable: true,
       })
       view.contentDOM.dispatchEvent(cmdEv)
-      expect(opened).toEqual(['../refs/paper.pdf#page=5'])
+      expect(opened).toEqual([{ rawDest: '../refs/paper.pdf#page=5', source: 'inline' }])
       expect(cmdEv.defaultPrevented).toBe(true)
       expect(view.state.selection.ranges).toHaveLength(1)
       expect(view.state.selection.main.head).toBe(plainPos)
@@ -328,7 +399,10 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
         cancelable: true,
       })
       view.contentDOM.dispatchEvent(ctrlEv)
-      expect(opened).toEqual(['../refs/paper.pdf#page=5', '../refs/paper.pdf#page=5'])
+      expect(opened).toEqual([
+        { rawDest: '../refs/paper.pdf#page=5', source: 'inline' },
+        { rawDest: '../refs/paper.pdf#page=5', source: 'inline' },
+      ])
       expect(ctrlEv.defaultPrevented).toBe(true)
 
       // Hovering a link with Meta held toggles pointer class; moving off or releasing Meta clears it.
@@ -351,7 +425,7 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
   })
 
   it('works standalone when composed directly via markdownLinkExtension', () => {
-    const opened: string[] = []
+    const opened: LinkHit[] = []
     const host = document.createElement('div')
     document.body.appendChild(host)
     const doc = '[site](https://example.com)'
@@ -360,7 +434,7 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
         doc,
         extensions: [
           markdown({ extensions: sharedMarkdownExtensions }),
-          markdownLinkExtension({ onOpenLink: (d) => opened.push(d) }),
+          markdownLinkExtension({ onOpenLink: (hit) => opened.push(hit) }),
         ],
       }),
       parent: host,
@@ -377,7 +451,7 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
           cancelable: true,
         }),
       )
-      expect(opened).toEqual(['https://example.com'])
+      expect(opened).toEqual([{ rawDest: 'https://example.com', source: 'inline' }])
     } finally {
       view.destroy()
       host.remove()
@@ -407,6 +481,9 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
       '[pdf](../refs/paper.pdf#page=12)',
       '[md](./sibling.md)',
       '[web](https://example.com/guide)',
+      '[inline-ent](https://example.com/?a=1&amp;b=2&notit;c=3)',
+      '<https://example.com/?auto=1&amp;b=2&q=\\(1\\)>',
+      'https://example.org/?bare=1&amp;b=2',
       '[js](javascript:alert(1))',
       '[file](file:///etc/passwd)',
     ].join('\n')
@@ -437,8 +514,17 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
 
     try {
       clickAt('pdf')
+      await vi.waitFor(() => expect(localOpened).toHaveLength(1))
       clickAt('md')
+      await vi.waitFor(() => expect(localOpened).toHaveLength(2))
       clickAt('web')
+      await vi.waitFor(() => expect(externalOpened).toHaveLength(1))
+      clickAt('inline-ent')
+      await vi.waitFor(() => expect(externalOpened).toHaveLength(2))
+      clickAt('https://example.com/?auto=1')
+      await vi.waitFor(() => expect(externalOpened).toHaveLength(3))
+      clickAt('https://example.org/?bare=1')
+      await vi.waitFor(() => expect(externalOpened).toHaveLength(4))
       clickAt('js')
       clickAt('file')
       await Promise.resolve()
@@ -447,7 +533,15 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
         { path: '/ws/refs/paper.pdf', page: 12 },
         { path: '/ws/notes/sibling.md' },
       ])
-      expect(externalOpened).toEqual(['https://example.com/guide'])
+      expect(externalOpened).toEqual([
+        'https://example.com/guide',
+        // Inline link decodes valid `&amp;` strictly while preserving unknown `&notit;`.
+        'https://example.com/?a=1&b=2&notit;c=3',
+        // Angle-bracket autolink keeps `&amp;` and `\(` literal.
+        'https://example.com/?auto=1&amp;b=2&q=\\(1\\)',
+        // GFM bare URL keeps `&amp;` literal.
+        'https://example.org/?bare=1&amp;b=2',
+      ])
     } finally {
       card.dispose()
       host.remove()
@@ -470,9 +564,10 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
           cancelable: true,
         }),
       )
-      await Promise.resolve()
+      await vi.waitFor(() => {
+        expect(statuses).toHaveLength(1)
+      })
       expect(localOpened).toHaveLength(2)
-      expect(statuses).toHaveLength(1)
     } finally {
       untitled.dispose()
       host2.remove()
@@ -503,7 +598,7 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
       },
     ]
 
-    for (const tc of cases) {
+    for (const [idx, tc] of cases.entries()) {
       const { markdown: excerptMd } = formatPdfExcerpt({
         text: 'Quote text',
         pdfPath: tc.pdfPath,
@@ -530,7 +625,9 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
             cancelable: true,
           }),
         )
-        await Promise.resolve()
+        await vi.waitFor(() => {
+          expect(localOpened).toHaveLength(idx + 1)
+        })
       } finally {
         spy.mockRestore()
         card.dispose()

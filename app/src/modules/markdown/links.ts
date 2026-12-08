@@ -4,9 +4,20 @@
 import type { EditorState, Extension } from '@codemirror/state'
 import { EditorView, ViewPlugin } from '@codemirror/view'
 import { syntaxTree } from '@codemirror/language'
-import { decodeHTML } from 'entities'
 import { registerKeyInterceptor } from '../../commands/dispatcher'
 import type { PlatformOS } from '../../platform/types'
+
+export type LinkDestSource = 'inline' | 'autolink'
+
+export interface LinkHit {
+  rawDest: string
+  source: LinkDestSource
+}
+
+export interface ParseLinkOptions {
+  os?: PlatformOS
+  source?: LinkDestSource
+}
 
 export type ParsedLinkTarget =
   | { kind: 'external'; url: string }
@@ -98,41 +109,72 @@ function hasControlChar(s: string): boolean {
 
 const COMMONMARK_DEST_TOKEN_RE =
   /\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])|&(?:#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z][a-zA-Z0-9]{1,31});/g
+const COMMONMARK_ENTITY_RE = /&(?:#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z][a-zA-Z0-9]{1,31});/
+
+let strictEntityDecoder: ((s: string) => string) | null = null
+let strictEntityDecoderPromise: Promise<(s: string) => string> | null = null
+
+async function getStrictEntityDecoder(): Promise<(s: string) => string> {
+  if (strictEntityDecoder) return strictEntityDecoder
+  if (!strictEntityDecoderPromise) {
+    strictEntityDecoderPromise = import('entities/decode')
+      .then((mod) => {
+        strictEntityDecoder = mod.decodeHTMLStrict
+        return mod.decodeHTMLStrict
+      })
+      .catch((err) => {
+        strictEntityDecoderPromise = null
+        throw err
+      })
+  }
+  return strictEntityDecoderPromise
+}
 
 /**
- * Decodes CommonMark backslash escapes and HTML character references in a link
- * destination (matching export's `renderHtml.ts` without pulling the export
- * renderer into the startup bundle).
+ * Decodes CommonMark backslash escapes and strict HTML character references in
+ * an inline link destination (CommonMark §2.4–§2.5). Lazily loads
+ * `entities/decode` (`decodeHTMLStrict`) only when a reference is present so
+ * neither the export renderer nor the HTML5 entity table enters the startup
+ * bundle. Unknown or incomplete names such as `&notit;` remain literal.
  */
-export function decodeCommonMarkLinkDest(raw: string): string {
+export async function decodeCommonMarkLinkDest(raw: string): Promise<string> {
+  const decodeEntity = COMMONMARK_ENTITY_RE.test(raw) ? await getStrictEntityDecoder() : null
   return raw.replace(COMMONMARK_DEST_TOKEN_RE, (match, escaped: string | undefined) => {
     if (escaped !== undefined) return escaped
-    return decodeHTML(match)
+    return decodeEntity ? decodeEntity(match) : match
   })
 }
 
 /**
  * Parses and resolves a Markdown link destination against the current document
  * path (`docPath`, or `null` when untitled):
- * - decodes CommonMark backslash escapes and HTML entities first
+ * - for inline links (`source: 'inline'`, default), decodes CommonMark
+ *   backslash escapes and strict HTML entities first; autolinks and bare URLs
+ *   (`source: 'autolink'`) are kept literal per CommonMark §6.5
  * - `http:` / `https:` -> `external`
  * - any other URL scheme (`javascript:`, `file:`, `data:`, `mailto:`, …) -> `blocked`
  * - local `.pdf` (optional `#page=N`) -> `pdf`
  * - local `.md` / `.markdown` -> `markdown`
  */
-export function parseMarkdownLinkTarget(
+export async function parseMarkdownLinkTarget(
   rawDest: string,
   docPath: string | null,
-  os: PlatformOS = 'mac',
-): ParsedLinkTarget {
+  osOrOptions: PlatformOS | ParseLinkOptions = 'mac',
+): Promise<ParsedLinkTarget> {
+  const os: PlatformOS = typeof osOrOptions === 'string' ? osOrOptions : (osOrOptions.os ?? 'mac')
+  const source: LinkDestSource =
+    typeof osOrOptions === 'string' ? 'inline' : (osOrOptions.source ?? 'inline')
+
   let d = rawDest.trim()
   if (!d) return { kind: 'unresolved', reason: 'empty destination' }
   if (d.startsWith('<') && d.endsWith('>') && d.length >= 2) {
     d = d.slice(1, -1).trim()
     if (!d) return { kind: 'unresolved', reason: 'empty destination' }
   }
-  d = decodeCommonMarkLinkDest(d)
-  if (!d) return { kind: 'unresolved', reason: 'empty destination' }
+  if (source === 'inline') {
+    d = await decodeCommonMarkLinkDest(d)
+    if (!d) return { kind: 'unresolved', reason: 'empty destination' }
+  }
   if (hasControlChar(d)) {
     return { kind: 'blocked', reason: 'disallowed-scheme', scheme: 'control' }
   }
@@ -199,11 +241,12 @@ export function parseMarkdownLinkTarget(
 }
 
 /**
- * Extracts the raw Markdown link destination at document offset `pos`, or
- * `null` when `pos` is not inside an inline link, autolink, or GFM bare URL.
- * Excludes images and code blocks/spans.
+ * Extracts the raw Markdown link destination and its syntactic source
+ * (`'inline'` vs `'autolink'`) at document offset `pos`, or `null` when `pos`
+ * is not inside an inline link, autolink, or GFM bare URL. Excludes images and
+ * code blocks/spans.
  */
-export function linkDestAtPos(state: EditorState, pos: number): string | null {
+export function linkDestAtPos(state: EditorState, pos: number): LinkHit | null {
   if (pos < 0 || pos >= state.doc.length) return null
   const tree = syntaxTree(state)
   let cur: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(pos, 1)
@@ -230,17 +273,22 @@ export function linkDestAtPos(state: EditorState, pos: number): string | null {
   if (linkNode) {
     if (pos >= linkNode.to) return null
     const url = linkNode.getChild('URL')
-    return url ? state.doc.sliceString(url.from, url.to) : null
+    return url ? { rawDest: state.doc.sliceString(url.from, url.to), source: 'inline' } : null
   }
   if (autolinkNode) {
     if (pos >= autolinkNode.to) return null
     const url = autolinkNode.getChild('URL')
-    if (url) return state.doc.sliceString(url.from, url.to)
-    return state.doc.sliceString(autolinkNode.from, autolinkNode.to)
+    const rawDest = url
+      ? state.doc.sliceString(url.from, url.to)
+      : state.doc.sliceString(autolinkNode.from, autolinkNode.to)
+    return { rawDest, source: 'autolink' }
   }
   if (urlCandidate) {
     if (pos >= urlCandidate.to) return null
-    return state.doc.sliceString(urlCandidate.from, urlCandidate.to)
+    return {
+      rawDest: state.doc.sliceString(urlCandidate.from, urlCandidate.to),
+      source: 'autolink',
+    }
   }
   return null
 }
@@ -250,7 +298,7 @@ function isLinkModifier(e: { metaKey: boolean; ctrlKey: boolean; altKey: boolean
 }
 
 export interface MarkdownLinkOptions {
-  onOpenLink: (rawDest: string) => void
+  onOpenLink: (hit: LinkHit) => void
 }
 
 /**
@@ -334,10 +382,10 @@ export function markdownLinkExtension(opts: MarkdownLinkOptions): Extension {
       if (event.button !== 0 || !isLinkModifier(event)) return false
       const pos = view.posAtCoords({ x: event.clientX, y: event.clientY })
       if (pos === null) return false
-      const dest = linkDestAtPos(view.state, pos)
-      if (!dest) return false
+      const hit = linkDestAtPos(view.state, pos)
+      if (!hit) return false
       event.preventDefault()
-      opts.onOpenLink(dest)
+      opts.onOpenLink(hit)
       return true
     },
   })
