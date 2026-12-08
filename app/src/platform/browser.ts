@@ -1,4 +1,4 @@
-import type { AnnotationRecord, Platform } from './types'
+import type { AnnotationRecord, PdfSearchDocumentResult, PdfSearchMatch, Platform } from './types'
 import { detectPlatformOS } from './os'
 
 const moduleLoad = performance.now()
@@ -26,8 +26,10 @@ This is a **clean-room** Markdown editor skeleton. It hides *inline syntax* whil
 
 const noopUnsub = (): (() => void) => () => {}
 const browserMetaDocs = new Map<string, string>()
+const browserMetaPaths = new Map<string, string>()
 const browserReadingStates = new Map<string, unknown>()
 const browserAnnotations = new Map<string, AnnotationRecord>()
+const browserPdfText = new Map<string, Map<number, string>>()
 let browserMetaSeq = 0
 let browserAnnotSeq = 0
 
@@ -116,6 +118,7 @@ export const browserPlatform: Platform = {
       id = browserMetaSeq.toString(16).padStart(16, '0')
       browserMetaDocs.set(key, id)
     }
+    browserMetaPaths.set(id, path)
     return { id, possiblyOutdated: false }
   },
   onMetadataDocumentUpdated: noopUnsub,
@@ -151,5 +154,107 @@ export const browserPlatform: Platform = {
   },
   metadataAnnotationDelete: async (id) => {
     browserAnnotations.delete(id)
+  },
+  metadataPdfTextStatus: async (documentId) => {
+    const pages = browserPdfText.get(documentId)
+    return pages ? Array.from(pages.keys()).sort((a, b) => a - b) : []
+  },
+  metadataPdfTextUpsertBatch: async (documentId, pages) => {
+    let map = browserPdfText.get(documentId)
+    if (!map) {
+      map = new Map()
+      browserPdfText.set(documentId, map)
+    }
+    for (const p of pages) {
+      map.set(p.pageIndex, p.text)
+    }
+  },
+  metadataSearchPdf: async (query, options) => {
+    if (options.regex) {
+      return {
+        results: [],
+        truncated: false,
+        regexSkipped: true,
+        notice: 'regex search does not include PDF',
+      }
+    }
+    const q = query.trim()
+    if (!q) return { results: [], truncated: false, regexSkipped: false }
+    const needle = options.caseSensitive ? q : q.toLowerCase()
+    const findAll = (text: string): [number, number][] => {
+      const hay = options.caseSensitive ? text : text.toLowerCase()
+      const spans: [number, number][] = []
+      let from = 0
+      while (from <= hay.length - needle.length) {
+        const idx = hay.indexOf(needle, from)
+        if (idx < 0) break
+        const end = idx + needle.length
+        if (options.wholeWord) {
+          const prev = idx > 0 ? text[idx - 1] : ''
+          const next = end < text.length ? text[end] : ''
+          if (/[\p{L}\p{N}_]/u.test(prev) || /[\p{L}\p{N}_]/u.test(next)) {
+            from = idx + 1
+            continue
+          }
+        }
+        spans.push([idx, end])
+        from = end
+      }
+      return spans
+    }
+
+    const byDoc = new Map<string, PdfSearchDocumentResult>()
+    const addHit = (docId: string, hitCount: number, match: PdfSearchMatch) => {
+      const path = browserMetaPaths.get(docId) ?? docId
+      let entry = byDoc.get(docId)
+      if (!entry) {
+        entry = { documentId: docId, path, matches: [], totalInFile: 0 }
+        byDoc.set(docId, entry)
+      }
+      entry.totalInFile += hitCount
+      if (entry.matches.length < 5) entry.matches.push(match)
+    }
+
+    for (const [docId, pages] of browserPdfText) {
+      const sorted = Array.from(pages.entries()).sort((a, b) => a[0] - b[0])
+      for (const [pageIndex, text] of sorted) {
+        const ranges = findAll(text)
+        if (ranges.length === 0) continue
+        addHit(docId, ranges.length, {
+          kind: 'page',
+          page: pageIndex + 1,
+          snippet: text.slice(0, 200),
+          ranges: ranges.filter(([s, e]) => s < 200 && e <= 200),
+          clippedStart: false,
+          clippedEnd: text.length > 200,
+        })
+      }
+    }
+    for (const ann of browserAnnotations.values()) {
+      for (const [field, text] of [
+        ['note', ann.note] as const,
+        ['quote', ann.anchorJson.quote.exact] as const,
+      ]) {
+        if (!text) continue
+        const ranges = findAll(text)
+        if (ranges.length === 0) continue
+        addHit(ann.documentId, ranges.length, {
+          kind: 'annotation',
+          page: ann.pageIndex + 1,
+          snippet: text.slice(0, 200),
+          ranges: ranges.filter(([s, e]) => s < 200 && e <= 200),
+          clippedStart: false,
+          clippedEnd: text.length > 200,
+          annotationId: ann.id,
+          annotationField: field,
+        })
+      }
+    }
+
+    return {
+      results: Array.from(byDoc.values()).sort((a, b) => a.path.localeCompare(b.path)),
+      truncated: false,
+      regexSkipped: false,
+    }
   },
 }
