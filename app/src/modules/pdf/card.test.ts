@@ -1755,4 +1755,63 @@ describe('PdfCard lifecycle and virtualization', () => {
       card.dispose()
     }
   })
+
+  it('keeps the annotation popover open with unsaved draft text while scrolling and repositions it without auto-saving', async () => {
+    const { platform, savedAnnotations } = createFakePlatform()
+    savedAnnotations.set('a-scroll', {
+      id: 'a-scroll',
+      documentId: 'doc:/docs/scroll-draft.pdf',
+      kind: 'highlight',
+      color: 'yellow',
+      pageIndex: 0,
+      anchorJson: {
+        v: 1,
+        page: 1,
+        rects: [[72, 700, 220, 716]],
+        quote: { exact: 'Scrollable quote', prefix: '', suffix: '' },
+      },
+      note: 'Original note',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+
+    const { doc } = createFakeDocument({ numPages: 5, pageWidth: 600, pageHeight: 800 })
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(ctx, { path: '/docs/scroll-draft.pdf' }, { loadPdf: async () => doc })
+    card.mount(host)
+    await flushMicrotasks(16)
+
+    const scroller = host.querySelector<HTMLDivElement>('.wb-pdf-scroller')!
+    Object.defineProperty(scroller, 'clientWidth', { value: 800, configurable: true })
+    Object.defineProperty(scroller, 'clientHeight', { value: 600, configurable: true })
+
+    // Click highlight to open edit popover and type an unsaved draft.
+    const hl = host.querySelector<HTMLDivElement>('.wb-pdf-highlight-rect')!
+    hl.click()
+    const popover = host.querySelector<HTMLDivElement>('.wb-pdf-annot-popover')!
+    expect(popover).toBeTruthy()
+    const textarea = popover.querySelector<HTMLTextAreaElement>('.wb-pdf-annot-textarea')!
+    textarea.value = 'Unsaved work-in-progress draft'
+
+    // Simulate user scrolling the PDF.
+    scroller.scrollTop = 240
+    scroller.dispatchEvent(new Event('scroll'))
+    await flushMicrotasks(4)
+
+    // Popover and textarea must remain mounted with the exact draft text, and NOT auto-saved.
+    const popoverAfter = host.querySelector<HTMLDivElement>('.wb-pdf-annot-popover')
+    expect(popoverAfter).toBe(popover)
+    const textareaAfter =
+      popoverAfter!.querySelector<HTMLTextAreaElement>('.wb-pdf-annot-textarea')!
+    expect(textareaAfter.value).toBe('Unsaved work-in-progress draft')
+    expect(savedAnnotations.get('a-scroll')!.note).toBe('Original note')
+
+    // Clicking Cancel discards the draft without saving.
+    popoverAfter!.querySelector<HTMLButtonElement>('[data-action="cancel"]')!.click()
+    await flushMicrotasks(4)
+    expect(host.querySelector('.wb-pdf-annot-popover')).toBeNull()
+    expect(savedAnnotations.get('a-scroll')!.note).toBe('Original note')
+
+    card.dispose()
+  })
 })

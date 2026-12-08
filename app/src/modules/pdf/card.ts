@@ -601,7 +601,7 @@ export class PdfCard implements CardInstance {
   }
 
   setZoom(mode: ZoomMode): void {
-    this.dismissOverlays()
+    this.hideSelectionToolbar()
     this.userNavigated = true
     const prevHeights = this.scaledHeights()
     const { tops: prevTops } = computePageOffsets(prevHeights)
@@ -622,6 +622,7 @@ export class PdfCard implements CardInstance {
       this.setScrollTop(Math.max(0, Math.round(nextTop + relOffset * nextH)))
     }
     this.updateVisiblePages()
+    this.repositionAnnotationPopover()
     this.notifyUi()
     this.schedulePersistReadingState()
   }
@@ -706,7 +707,8 @@ export class PdfCard implements CardInstance {
         if (!this.programmaticScroll) {
           this.userNavigated = true
           this.pendingRestoreState = null
-          this.dismissOverlays()
+          this.hideSelectionToolbar()
+          this.repositionAnnotationPopover()
         }
         this.lastScrollTop = scroller.scrollTop
         if (this.scrollRaf) return
@@ -1096,6 +1098,7 @@ export class PdfCard implements CardInstance {
     this.currentPage = clamped
     this.setScrollTop(y)
     this.updateVisiblePages()
+    this.repositionAnnotationPopover()
     this.notifyUi()
     this.schedulePersistReadingState()
   }
@@ -1725,11 +1728,27 @@ export class PdfCard implements CardInstance {
     box.style.top = `${top}px`
   }
 
+  private repositionAnnotationPopover(): void {
+    const draft = this.popoverDraft
+    if (!this.popoverEl || !draft) return
+    let targetRect: RectLike | null = null
+    if (draft.mode === 'create') {
+      targetRect = this.anchorViewportRect(draft.anchor)
+    } else {
+      const ann = this.annotationsList.find((a) => a.id === draft.annotationId)
+      if (!ann) return
+      targetRect = this.unlocatedIds.has(ann.id) ? null : this.anchorViewportRect(ann.anchorJson)
+    }
+    this.positionFloatingBox(this.popoverEl, targetRect, false)
+  }
+
   private ensureOverlayLocaleSub(): void {
     if (this.unsubOverlayLocale) return
     this.unsubOverlayLocale = onLocaleChange(() => {
       if (this.popoverDraft) {
-        this.openAnnotationPopover(this.popoverDraft)
+        const currentText =
+          this.popoverEl?.querySelector<HTMLTextAreaElement>('.wb-pdf-annot-textarea')?.value
+        this.openAnnotationPopover(this.popoverDraft, currentText)
       }
     })
   }
@@ -1801,6 +1820,7 @@ export class PdfCard implements CardInstance {
     draft:
       | { mode: 'create'; anchor: AnnotationAnchorV1; color: AnnotationColor }
       | { mode: 'edit'; annotationId: string },
+    draftTextOverride?: string,
   ): void {
     if (!this.rootEl) return
     this.closeAnnotationPopover()
@@ -1878,7 +1898,7 @@ export class PdfCard implements CardInstance {
     const textarea = document.createElement('textarea')
     textarea.className = 'wb-pdf-annot-textarea'
     textarea.placeholder = t('pdf.annot.notePlaceholder')
-    textarea.value = existing ? existing.note : ''
+    textarea.value = draftTextOverride ?? (existing ? existing.note : '')
 
     const commitSave = () => {
       const note = textarea.value
@@ -1933,7 +1953,9 @@ export class PdfCard implements CardInstance {
     this.rootEl.appendChild(pop)
     this.popoverEl = pop
 
-    this.positionFloatingBox(pop, this.anchorViewportRect(anchor), false)
+    const targetRect =
+      existing && this.unlocatedIds.has(existing.id) ? null : this.anchorViewportRect(anchor)
+    this.positionFloatingBox(pop, targetRect, false)
     textarea.focus()
   }
 
