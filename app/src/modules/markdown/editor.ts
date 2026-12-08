@@ -1,6 +1,12 @@
 import { searchFlashField } from './searchFlash'
 import { EditorState, Compartment, Prec, type Extension } from '@codemirror/state'
-import { EditorView, keymap, highlightActiveLine, type KeyBinding } from '@codemirror/view'
+import {
+  EditorView,
+  keymap,
+  highlightActiveLine,
+  type KeyBinding,
+  type ViewUpdate,
+} from '@codemirror/view'
 import { history, standardKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { languages } from '@codemirror/language-data'
@@ -11,7 +17,7 @@ import { sharedMarkdownExtensions } from './parserConfig'
 import { blockLayerExtension, mathRenderReadyEffect } from './blocks'
 import { blockArrowKeys } from './blocks/arrowKeys'
 import { onKatexReady } from './mathrender'
-import { syntaxHighlighting, HighlightStyle } from '@codemirror/language'
+import { syntaxHighlighting, HighlightStyle, syntaxTree } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { hybridModeView } from './hybridView'
@@ -119,7 +125,8 @@ export interface CreateEditorOptions {
   doc: string
   initialMode?: EditorMode
   initialTable: BindingTable
-  onDocChanged: () => void
+  onDocChanged: (update: ViewUpdate) => void
+  onSyntaxTreeChanged?: () => void
   imageImport?: ImageImportOptions
 }
 
@@ -145,7 +152,11 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
       hybridCompartment.of(modeExtension(mode)),
       EditorView.lineWrapping,
       EditorView.updateListener.of((u) => {
-        if (u.docChanged) opts.onDocChanged()
+        if (u.docChanged) {
+          opts.onDocChanged(u)
+        } else if (opts.onSyntaxTreeChanged && syntaxTree(u.startState) !== syntaxTree(u.state)) {
+          opts.onSyntaxTreeChanged()
+        }
       }),
     ],
   })

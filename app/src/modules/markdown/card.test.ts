@@ -3,6 +3,8 @@
 // title/path events — with a fake platform.
 import { describe, it, expect, vi } from 'vitest'
 import { MarkdownCard } from './card'
+import * as wordcount from './wordcount'
+import * as outline from './outline'
 import type { CardContext, CardEvent } from '../../shell/types'
 import type { Platform } from '../../platform/types'
 
@@ -154,6 +156,268 @@ describe('MarkdownCard', () => {
     const card = makeCard(platform)
     card.load('snapshot text', '/docs/a.md', 'disk text')
     expect(card.dirty()).toBe(true)
+    expect(card.wordCount).toBe(2)
     card.dispose()
+  })
+
+  it('tracks wordCount incrementally across edits, undo/redo, replace-all, reload, and recovery without full-doc idle recount', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const platform = fakePlatform()
+    const card = makeCard(platform, { path: '/docs/wc.md', text: 'hello world\n你好世界' })
+    const bar = document.createElement('div')
+    const unmountBar = card.mountBottomBar(bar)
+    try {
+      expect(card.wordCount).toBe(6)
+      expect(bar.querySelector('.wb-card-words')?.textContent).toContain('6')
+
+      const evts = events(card)
+      const fullCountSpy = vi.spyOn(wordcount, 'countWords')
+
+      // Incremental single-char and multi-line paste updates wordCount synchronously
+      // BEFORE the 300ms idle timer runs, while deferring the 'words' UI event to idle.
+      card.view.dispatch({ changes: { from: 5, insert: ' brave\n新段落' } })
+      expect(card.wordCount).toBe(10)
+      expect(evts.filter((e) => e.type === 'words')).toHaveLength(0)
+
+      // Multi-range replace-all in a separate history group
+      const { undo, redo, isolateHistory } = await import('@codemirror/commands')
+      const docStr = card.view.state.doc.toString()
+      const i1 = docStr.indexOf('hello')
+      const i2 = docStr.indexOf('world')
+      card.view.dispatch({
+        changes: [
+          { from: i1, to: i1 + 5, insert: 'hi there' },
+          { from: i2, to: i2 + 5, insert: 'earthlings' },
+        ],
+        annotations: isolateHistory.of('full'),
+      })
+      expect(card.wordCount).toBe(11)
+
+      // Undo and redo stay exact across both history steps
+      undo(card.view)
+      expect(card.wordCount).toBe(10)
+      undo(card.view)
+      expect(card.wordCount).toBe(6)
+      redo(card.view)
+      expect(card.wordCount).toBe(10)
+      redo(card.view)
+      expect(card.wordCount).toBe(11)
+
+      // Idle emits 'words' once and NEVER calls whole-document countWords.
+      vi.advanceTimersByTime(350)
+      expect(evts.filter((e) => e.type === 'words')).toHaveLength(1)
+      expect(fullCountSpy).not.toHaveBeenCalled()
+      expect(bar.querySelector('.wb-card-words')?.textContent).toContain('11')
+
+      // Select-all delete resets wordCount to 0 and emits on idle
+      card.view.dispatch({
+        changes: { from: 0, to: card.view.state.doc.length, insert: '' },
+      })
+      expect(card.wordCount).toBe(0)
+      vi.advanceTimersByTime(350)
+      expect(evts.filter((e) => e.type === 'words')).toHaveLength(2)
+
+      // External reload recomputes count accurately and notifies UI
+      card.load('reloaded 文本\nsecond line', '/docs/wc.md')
+      expect(card.wordCount).toBe(5)
+      expect(bar.querySelector('.wb-card-words')?.textContent).toContain('5')
+
+      // Recovery merge recomputes count accurately
+      card.applyRecoveredText('orphan-1', 'recovered 恢复 内容 here', 'reloaded 文本\nsecond line')
+      expect(card.wordCount).toBe(6)
+      expect(bar.querySelector('.wb-card-words')?.textContent).toContain('6')
+
+      fullCountSpy.mockRestore()
+    } finally {
+      unmountBar()
+      card.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it('computes structure() on demand without calling extractHeadings in idle work', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const extractSpy = vi.spyOn(outline, 'extractHeadings')
+    const platform = fakePlatform()
+    const card = makeCard(platform, {
+      path: '/docs/outline.md',
+      text: '# Intro\n\nBody text\n\n## Details\n',
+    })
+    try {
+      // Opening a document does not walk the syntax tree until structure() is read.
+      expect(extractSpy).toHaveBeenCalledTimes(0)
+      vi.advanceTimersByTime(350)
+      expect(extractSpy).toHaveBeenCalledTimes(0)
+
+      // Initial read (e.g. switching to OutlinePanel without editing) returns headings on demand.
+      const first = card.structure()
+      expect(first.map((h) => [h.level, h.title, h.line])).toEqual([
+        [1, 'Intro', 1],
+        [2, 'Details', 5],
+      ])
+      expect(extractSpy).toHaveBeenCalledTimes(1)
+
+      // Repeated read with no edits hits the cache.
+      expect(card.structure()).toBe(first)
+      expect(extractSpy).toHaveBeenCalledTimes(1)
+
+      // Editing marks cache stale and idle emits a cheap 'structure' invalidation
+      // without walking the syntax tree.
+      const evts = events(card)
+      card.view.dispatch({
+        changes: { from: card.view.state.doc.length, insert: '\n### Appendix\n' },
+      })
+      expect(evts.filter((e) => e.type === 'structure')).toHaveLength(0)
+      vi.advanceTimersByTime(350)
+      expect(evts.filter((e) => e.type === 'structure')).toHaveLength(1)
+      expect(extractSpy).toHaveBeenCalledTimes(1)
+
+      // Reading structure() now recomputes on demand with the new heading.
+      const afterEdit = card.structure()
+      expect(afterEdit.map((h) => [h.level, h.title, h.line])).toEqual([
+        [1, 'Intro', 1],
+        [2, 'Details', 5],
+        [3, 'Appendix', 7],
+      ])
+      expect(extractSpy).toHaveBeenCalledTimes(2)
+
+      // Reload and recovery merge invalidate the cache and emit 'structure' without
+      // walking the tree in idle.
+      card.load('# Reloaded\n', '/docs/outline.md')
+      expect(extractSpy).toHaveBeenCalledTimes(2)
+      vi.advanceTimersByTime(350)
+      expect(extractSpy).toHaveBeenCalledTimes(2)
+      expect(card.structure().map((h) => [h.level, h.title, h.line])).toEqual([[1, 'Reloaded', 1]])
+      expect(extractSpy).toHaveBeenCalledTimes(3)
+
+      card.applyRecoveredText('orphan-2', '# Recovered\n\n## Sub\n', '# Reloaded\n')
+      expect(extractSpy).toHaveBeenCalledTimes(3)
+      expect(card.structure().map((h) => [h.level, h.title, h.line])).toEqual([
+        [1, 'Recovered', 1],
+        [2, 'Sub', 3],
+      ])
+      expect(extractSpy).toHaveBeenCalledTimes(4)
+    } finally {
+      extractSpy.mockRestore()
+      card.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it('refreshes bottom bar on idle even when net word count delta before idle is zero', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const platform = fakePlatform()
+    const card = makeCard(platform, { path: '/docs/netzero.md', text: 'one two three four five' })
+    const bar = document.createElement('div')
+    const unmountBar = card.mountBottomBar(bar)
+    try {
+      expect(card.wordCount).toBe(5)
+      expect(bar.querySelector('.wb-card-words')?.textContent).toContain('5')
+
+      const evts = events(card)
+      // First edit changes 5 -> 6 and triggers clean->dirty transition, so bottom bar paints 6.
+      card.view.dispatch({ changes: { from: card.view.state.doc.length, insert: ' six' } })
+      expect(card.wordCount).toBe(6)
+      expect(bar.querySelector('.wb-card-words')?.textContent).toContain('6')
+
+      // Second edit before idle brings count back to 5 while staying dirty (no 'dirty' event).
+      card.view.dispatch({ changes: { from: 0, to: 4, insert: '' } })
+      expect(card.wordCount).toBe(5)
+      expect(bar.querySelector('.wb-card-words')?.textContent).toContain('6')
+
+      // Idle must still emit 'words' so the bottom bar updates from stale 6 back to 5.
+      vi.advanceTimersByTime(350)
+      expect(evts.filter((e) => e.type === 'words')).toHaveLength(1)
+      expect(bar.querySelector('.wb-card-words')?.textContent).toContain('5')
+    } finally {
+      unmountBar()
+      card.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it('invalidates outline via structure event when background syntax parsing advances without docChanged', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { forceParsing, syntaxTree } = await import('@codemirror/language')
+    const extractSpy = vi.spyOn(outline, 'extractHeadings')
+    const platform = fakePlatform()
+    // Build a document larger than CM6's initial parse slice so the trailing heading
+    // is not yet in the syntax tree right after open.
+    const filler = 'Paragraph line with some words for background parsing.\n\n'.repeat(4500)
+    const docText = `# Top Heading\n\n${filler}## Tail Heading\n`
+    const card = makeCard(platform, { path: '/docs/large-outline.md', text: docText })
+    try {
+      const initialTreeLen = syntaxTree(card.view.state).length
+      expect(initialTreeLen).toBeLessThan(card.view.state.doc.length)
+
+      // Initial outline read sees only the partial tree (missing Tail Heading).
+      const before = card.structure()
+      expect(before.some((h) => h.title === 'Top Heading')).toBe(true)
+      expect(before.some((h) => h.title === 'Tail Heading')).toBe(false)
+      expect(extractSpy).toHaveBeenCalledTimes(1)
+
+      const evts = events(card)
+      const docBefore = card.view.state.doc
+
+      // Advance CM6's syntax tree without modifying the document.
+      const parsed = forceParsing(card.view, card.view.state.doc.length, 5000)
+      expect(parsed).toBe(true)
+      expect(card.view.state.doc).toBe(docBefore)
+      expect(syntaxTree(card.view.state).length).toBe(card.view.state.doc.length)
+
+      // Idle emits a cheap 'structure' invalidation without walking the tree in idle.
+      vi.advanceTimersByTime(350)
+      expect(evts.filter((e) => e.type === 'structure').length).toBeGreaterThanOrEqual(1)
+      expect(extractSpy).toHaveBeenCalledTimes(1)
+
+      // Re-reading structure() on demand now includes the newly parsed Tail Heading.
+      const after = card.structure()
+      expect(after.some((h) => h.title === 'Tail Heading')).toBe(true)
+      expect(extractSpy).toHaveBeenCalledTimes(2)
+    } finally {
+      extractSpy.mockRestore()
+      card.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not let repeated syntax-tree updates postpone an existing idle/words timer', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { forceParsing, syntaxTree } = await import('@codemirror/language')
+    const platform = fakePlatform()
+    const filler = 'Paragraph line with some words for incremental parsing.\n\n'.repeat(6000)
+    const docText = `# Top Heading\n\n${filler}## Tail Heading\n`
+    const card = makeCard(platform, { path: '/docs/no-starve.md', text: docText })
+    try {
+      // Flush initial load idle timer.
+      vi.advanceTimersByTime(350)
+      const startTreeLen = syntaxTree(card.view.state).length
+      expect(startTreeLen).toBeLessThan(card.view.state.doc.length)
+
+      const evts = events(card)
+      // Edit schedules the 300ms idle timer for words/structure.
+      card.view.dispatch({ changes: { from: 0, insert: 'extra ' } })
+      expect(evts.filter((e) => e.type === 'words')).toHaveLength(0)
+
+      // Advance time and trigger two separate non-docChanged syntax-tree advancements
+      // before the original 300ms idle deadline.
+      vi.advanceTimersByTime(150)
+      const step1Target = Math.min(card.view.state.doc.length, startTreeLen + 60_000)
+      expect(forceParsing(card.view, step1Target, 5000)).toBe(true)
+      expect(syntaxTree(card.view.state).length).toBeGreaterThan(startTreeLen)
+
+      vi.advanceTimersByTime(100)
+      expect(forceParsing(card.view, card.view.state.doc.length, 5000)).toBe(true)
+      expect(syntaxTree(card.view.state).length).toBe(card.view.state.doc.length)
+
+      // Only 60ms after the last syntax-tree update (310ms since the edit),
+      // the original idle timer must have fired without being postponed.
+      vi.advanceTimersByTime(60)
+      expect(evts.filter((e) => e.type === 'words')).toHaveLength(1)
+      expect(evts.filter((e) => e.type === 'structure')).toHaveLength(1)
+    } finally {
+      card.dispose()
+      vi.useRealTimers()
+    }
   })
 })

@@ -5,11 +5,12 @@
 // are emitted as CardEvents; the card never touches shell state directly.
 import { t, tn, onLocaleChange } from '../../i18n'
 import { stats } from '../../perf/stats'
-import type { EditorView } from '@codemirror/view'
+import type { EditorView, ViewUpdate } from '@codemirror/view'
 import { Transaction, Text } from '@codemirror/state'
+import { syntaxTree } from '@codemirror/language'
 import { history } from '@codemirror/commands'
 import { createMarkdownEditor, toggleMode, historyCompartment, type EditorMode } from './editor'
-import { countWords } from './wordcount'
+import { countWords, updateWordCount } from './wordcount'
 import { setDocPath } from './docState'
 import { createRecoveryScheduler, type RecoveryScheduler } from '../recovery/scheduler'
 import {
@@ -61,8 +62,13 @@ export class MarkdownCard implements CardInstance {
   private listeners = new Set<(e: CardEvent) => void>()
   private idleTimer: ReturnType<typeof setTimeout> | null = null
   private disposed = false
+  private bulkLoading = false
   wordCount = 0
+  private wordsNotifyPending = false
   private headingsCache: StructureNode[] = []
+  private headingsStale = true
+  private headingsTree: ReturnType<typeof syntaxTree> | null = null
+  private structureNotifyPending = false
 
   // ---- recovery (ADR 0003), per card ----
   // Snapshot operations are serialized through one promise chain so session
@@ -89,7 +95,8 @@ export class MarkdownCard implements CardInstance {
       doc: '',
       initialMode: this.mode,
       initialTable: currentTable(),
-      onDocChanged: () => this.onDocChanged(),
+      onDocChanged: (update) => this.onDocChanged(update),
+      onSyntaxTreeChanged: () => this.onSyntaxTreeChanged(),
       imageImport: {
         // Untitled documents must be saved first — the save anchors the
         // assets/ folder location. Cancel ⇒ null ⇒ nothing inserted.
@@ -223,8 +230,15 @@ export class MarkdownCard implements CardInstance {
     })
   }
 
-  /** Cached H1–H3 outline, refreshed in idle work. */
+  /** H1–H3 outline, computed on demand when stale or when CM6's syntax tree
+   * advances — never walked proactively inside idle work. */
   structure(): StructureNode[] {
+    const tree = syntaxTree(this.view.state)
+    if (this.headingsStale || this.headingsTree !== tree) {
+      this.headingsCache = extractHeadings(this.view.state)
+      this.headingsTree = tree
+      this.headingsStale = false
+    }
     return this.headingsCache
   }
 
@@ -277,12 +291,22 @@ export class MarkdownCard implements CardInstance {
    * the previous document's history is dropped. `savedText` marks a
    * recovery restore — the saved version is what's on disk. */
   load(text: string, path: string | null, savedText?: string): void {
-    this.view.dispatch({
-      changes: { from: 0, to: this.view.state.doc.length, insert: text },
-      annotations: Transaction.addToHistory.of(false),
-      effects: [setDocPath.of(path), historyCompartment.reconfigure([])],
-    })
-    this.view.dispatch({ effects: historyCompartment.reconfigure(history()) })
+    this.bulkLoading = true
+    try {
+      this.view.dispatch({
+        changes: { from: 0, to: this.view.state.doc.length, insert: text },
+        annotations: Transaction.addToHistory.of(false),
+        effects: [setDocPath.of(path), historyCompartment.reconfigure([])],
+      })
+      this.view.dispatch({ effects: historyCompartment.reconfigure(history()) })
+    } finally {
+      this.bulkLoading = false
+    }
+    this.wordCount = countWords(this.view.state.doc)
+    this.wordsNotifyPending = false
+    this.headingsStale = true
+    this.headingsTree = null
+    this.structureNotifyPending = false
     const pathChanged = this.filePath !== path
     this.filePath = path
     this.lastLoadedBytes = new Blob([text]).size
@@ -295,6 +319,8 @@ export class MarkdownCard implements CardInstance {
     this.scheduler.reset()
     this.dirtyCached = savedText !== undefined
     this.emit('dirty')
+    this.emit('structure')
+    this.emit('words')
     if (pathChanged) this.emit('path')
     this.emit('title')
   }
@@ -354,27 +380,33 @@ export class MarkdownCard implements CardInstance {
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null
       if (this.disposed) return
-      const words = countWords(this.view.state.doc)
-      const changed = words !== this.wordCount
-      this.wordCount = words
+      const wordsPending = this.wordsNotifyPending
+      this.wordsNotifyPending = false
       const exactDirty = !this.view.state.doc.eq(this.savedDoc)
       const dirtyChanged = exactDirty !== this.dirtyCached
       this.dirtyCached = exactDirty
-      // Outline extraction is idle work too — never per keystroke. Cheap
-      // identity check on line count + first/last heading keeps the event
-      // quiet for non-heading edits.
-      const headings = extractHeadings(this.view.state)
-      if (!headingsEqual(headings, this.headingsCache)) {
-        this.headingsCache = headings
-        this.emit('structure')
-      }
+      // Never walk the syntax tree here: emit a cheap invalidation event so a
+      // visible OutlinePanel refreshes on demand via structure().
+      const structureInvalidated = this.structureNotifyPending
+      this.structureNotifyPending = false
+      if (structureInvalidated) this.emit('structure')
       if (dirtyChanged) this.emit('dirty')
-      if (changed) this.emit('words')
+      if (wordsPending) this.emit('words')
     }, IDLE_DEBOUNCE_MS)
   }
 
-  private onDocChanged(): void {
+  private onDocChanged(update: ViewUpdate): void {
+    if (this.bulkLoading) return
     stats.keystrokes++
+    this.wordCount = updateWordCount(
+      this.wordCount,
+      update.startState.doc,
+      update.state.doc,
+      update.changes,
+    )
+    this.wordsNotifyPending = true
+    this.headingsStale = true
+    this.structureNotifyPending = true
     // Cheap path only: never stringify the document here. Emit dirty only
     // on the clean→dirty transition; the exact recompute in idle work
     // emits the dirty→clean transition (e.g. undo back to the saved state).
@@ -384,6 +416,15 @@ export class MarkdownCard implements CardInstance {
     }
     this.scheduleIdleWork()
     this.scheduler.noteChange()
+  }
+
+  private onSyntaxTreeChanged(): void {
+    if (this.bulkLoading) return
+    this.headingsStale = true
+    this.structureNotifyPending = true
+    // Do not reset an existing idle timer — continuous background parse chunks
+    // must not postpone pending words/dirty notifications indefinitely.
+    if (!this.idleTimer) this.scheduleIdleWork()
   }
 
   // ---- recovery internals ----
@@ -459,14 +500,25 @@ export class MarkdownCard implements CardInstance {
    * becomes the recovered text, the saved version stays the disk text, so
    * the card is dirty exactly by the unsaved changes. No duplicate card. */
   applyRecoveredText(orphanId: string, recoveredText: string, diskText: string): void {
-    this.view.dispatch({
-      changes: { from: 0, to: this.view.state.doc.length, insert: recoveredText },
-      annotations: Transaction.addToHistory.of(false),
-    })
+    this.bulkLoading = true
+    try {
+      this.view.dispatch({
+        changes: { from: 0, to: this.view.state.doc.length, insert: recoveredText },
+        annotations: Transaction.addToHistory.of(false),
+      })
+    } finally {
+      this.bulkLoading = false
+    }
+    this.wordCount = countWords(this.view.state.doc)
+    this.wordsNotifyPending = false
+    this.headingsStale = true
+    this.headingsTree = null
+    this.structureNotifyPending = false
     this.savedDoc = this.view.state.toText(diskText)
     this.scheduleIdleWork()
     this.dirtyCached = true
     this.emit('dirty')
+    this.emit('structure')
     this.emit('words')
     this.adoptRecoveredOrphan(orphanId, recoveredText, this.filePath)
   }
@@ -507,13 +559,4 @@ export function scrollContainerOf(el: HTMLElement): HTMLElement | null {
     cur = cur.parentElement
   }
   return null
-}
-
-function headingsEqual(a: StructureNode[], b: StructureNode[]): boolean {
-  if (a.length !== b.length) return false
-  for (let i = 0; i < a.length; i++) {
-    if (a[i].title !== b[i].title || a[i].line !== b[i].line || a[i].level !== b[i].level)
-      return false
-  }
-  return true
 }
