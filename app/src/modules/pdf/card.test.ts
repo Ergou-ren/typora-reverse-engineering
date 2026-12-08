@@ -6,7 +6,12 @@ import type { PdfDocumentLike, PdfOutlineItemLike, PdfPageLike } from './pdfjs'
 import type { PdfTextItem } from './annotations'
 import type { CardContext } from '../../shell/types'
 import { browserPlatform } from '../../platform/browser'
-import type { AnnotationRecord, MetadataDocumentUpdatedEvent, Platform } from '../../platform/types'
+import type {
+  AnnotationRecord,
+  AnnotationUpsertInput,
+  MetadataDocumentUpdatedEvent,
+  Platform,
+} from '../../platform/types'
 import { CardManager } from '../../shell/cardManager'
 import { registerModule, resetModulesForTests } from '../../shell/modules'
 import type { Session } from '../../shell/session/model'
@@ -3283,6 +3288,120 @@ describe('PdfCard lifecycle and virtualization', () => {
       expect(created).not.toBeNull()
       expect(created?.documentId).toBe('M')
       expect(upsertedDocIds).toEqual(['M'])
+    } finally {
+      card.dispose()
+      cardHost.remove()
+    }
+  })
+
+  it('preserves a possiblyOutdated reconciliation event emitted while suspended and relocates annotations on resume', async () => {
+    const path = '/ws/suspended-relocate.pdf'
+    let resolveCalls = 0
+    const relocatedUpserts: AnnotationUpsertInput[] = []
+
+    const existingAnnotation: AnnotationRecord = {
+      id: 'ann-reloc-1',
+      documentId: 'M',
+      kind: 'highlight',
+      color: 'yellow',
+      pageIndex: 0,
+      anchorJson: {
+        v: 1,
+        page: 1,
+        // Old rect at y=700..714; new PDF text moved to y=500..514.
+        rects: [[50, 700, 180, 714]],
+        quote: { exact: 'Moved theorem statement', prefix: '', suffix: '' },
+      },
+      note: 'verify relocation',
+      unlocated: false,
+      createdAt: 100,
+      updatedAt: 100,
+    }
+
+    const { platform, emitMetaUpdate } = createFakePlatform({
+      metadataResolveDocument: async () => {
+        resolveCalls++
+        // Both initial open and resume return provisional/old ID 'P' with possiblyOutdated: false
+        // (simulating that the DB hash was already updated by the in-flight reconciliation).
+        return { id: 'P', possiblyOutdated: false }
+      },
+      metadataAnnotationsList: async (documentId) => {
+        if (documentId === 'M') return [existingAnnotation]
+        return []
+      },
+      metadataAnnotationUpsert: async (input) => {
+        relocatedUpserts.push(input)
+        return {
+          id: input.id ?? 'ann-reloc-1',
+          documentId: input.documentId,
+          kind: input.kind,
+          color: input.color,
+          pageIndex: input.pageIndex,
+          anchorJson: input.anchorJson,
+          note: input.note,
+          unlocated: input.unlocated ?? false,
+          createdAt: 100,
+          updatedAt: 200,
+        }
+      },
+    })
+
+    const loader = async (): Promise<PdfDocumentLike> => ({
+      numPages: 1,
+      async getPage(): Promise<PdfPageLike> {
+        return {
+          getViewport: (scale) => ({ width: 600 * scale, height: 800 * scale }),
+          renderToCanvas: () => ({ promise: Promise.resolve(), cancel() {} }),
+          renderTextLayer: () => ({ promise: Promise.resolve(), cancel() {} }),
+          getTextItems: async () => [{ str: 'Moved theorem statement', rect: [50, 500, 210, 514] }],
+          cleanup() {},
+        }
+      },
+      async getOutline() {
+        return null
+      },
+      async resolveDestPage() {
+        return null
+      },
+      async destroy() {},
+    })
+
+    const cardHost = document.createElement('div')
+    document.body.appendChild(cardHost)
+    const card = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path },
+      { loadPdf: loader, yieldExtraction: () => Promise.resolve() },
+    )
+    card.mount(cardHost)
+
+    try {
+      await vi.waitFor(() => {
+        expect(resolveCalls).toBe(1)
+      })
+
+      // Suspend before the in-flight reconciliation event arrives.
+      const saved = card.suspend()
+
+      // Reconciliation completes while the card is suspended, emitting P -> M with possiblyOutdated: true.
+      emitMetaUpdate({
+        id: 'M',
+        previousId: 'P',
+        path,
+        possiblyOutdated: true,
+      })
+
+      // Resume must adopt M and run relocation (persisting updated rect at y=500..514).
+      card.resume(saved)
+
+      await vi.waitFor(() => {
+        expect(resolveCalls).toBe(2)
+        expect(relocatedUpserts.length).toBe(1)
+      })
+      expect(relocatedUpserts[0].documentId).toBe('M')
+      expect(relocatedUpserts[0].id).toBe('ann-reloc-1')
+      expect(relocatedUpserts[0].anchorJson.rects[0][1]).toBe(500)
+      expect(card.annotations().map((a) => a.id)).toEqual(['ann-reloc-1'])
     } finally {
       card.dispose()
       cardHost.remove()

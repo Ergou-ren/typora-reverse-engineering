@@ -452,7 +452,6 @@ export class PdfCard implements CardInstance {
     // instead of being overwritten by the provisional resolve reply.
     this.docId = null
     this.annotationsLoadedForDocId = null
-    this.earlyMetaUpdates.clear()
     this.extractionGen++
     this.extractionRunningForDocId = null
     this.searchLocateGen++
@@ -889,7 +888,7 @@ export class PdfCard implements CardInstance {
   private subscribeMetadataUpdates(): void {
     if (!this.filePath) return
     this.unsubMetaUpdate = this.ctx.platform.onMetadataDocumentUpdated((ev) => {
-      if (this.disposed || this.suspended) return
+      if (this.disposed) return
       if (this.docId === null) {
         // Reconciliation event arrived before `metadataResolveDocument` settled;
         // buffer by `previousId` so resolution adopts the final identity directly.
