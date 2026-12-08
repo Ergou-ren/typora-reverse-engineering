@@ -2802,4 +2802,168 @@ describe('PdfCard lifecycle and virtualization', () => {
       card.dispose()
     }
   })
+
+  it('extracts PDF text in background batches, cancels cleanly on close, resumes on reopen, and re-extracts on content-hash change', async () => {
+    const indexedPages = new Map<number, string>()
+    const batches: Array<Array<{ pageIndex: number; text: string }>> = []
+
+    const { platform, emitMetaUpdate } = createFakePlatform({
+      metadataPdfTextStatus: async () => Array.from(indexedPages.keys()).sort((a, b) => a - b),
+      metadataPdfTextUpsertBatch: async (_docId, pages) => {
+        batches.push(pages.map((p) => ({ ...p })))
+        for (const p of pages) indexedPages.set(p.pageIndex, p.text)
+      },
+    })
+
+    const make5PageLoader = (prefix: string) => {
+      return async (): Promise<PdfDocumentLike> => ({
+        numPages: 5,
+        async getPage(pageNumber: number): Promise<PdfPageLike> {
+          return {
+            getViewport: (scale) => ({ width: 600 * scale, height: 800 * scale }),
+            renderToCanvas: () => ({ promise: Promise.resolve(), cancel() {} }),
+            renderTextLayer: () => ({ promise: Promise.resolve(), cancel() {} }),
+            getTextItems: async () => [
+              { str: `${prefix} algo-`, rect: [50, 700, 120, 714], hasEOL: true },
+              { str: `rithm page ${pageNumber}`, rect: [50, 680, 160, 694], hasEOL: false },
+            ],
+            cleanup() {},
+          }
+        },
+        async getOutline() {
+          return null
+        },
+        async resolveDestPage() {
+          return null
+        },
+        async destroy() {},
+      })
+    }
+
+    // 1. Open and close after the first batch (2 pages) is written: no error, partial progress kept.
+    let releaseYield!: () => void
+    let yields = 0
+    const controlledYield = () =>
+      new Promise<void>((resolve) => {
+        yields++
+        if (yields <= 2) resolve()
+        else releaseYield = resolve
+      })
+
+    const host1 = document.createElement('div')
+    document.body.appendChild(host1)
+    const card1 = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/ws/book.pdf' },
+      {
+        loadPdf: make5PageLoader('v1'),
+        extractionBatchSize: 2,
+        yieldExtraction: controlledYield,
+      },
+    )
+    card1.mount(host1)
+    await vi.waitFor(() => expect(indexedPages.size).toBe(2))
+    expect(Array.from(indexedPages.keys()).sort((a, b) => a - b)).toEqual([0, 1])
+    expect(indexedPages.get(0)).toBe('v1 algorithm page 1')
+
+    // Dispose mid-extraction (while yielded before page 3) -> must not throw or write page 3+.
+    card1.dispose()
+    releaseYield?.()
+    await flushMicrotasks(12)
+    expect(indexedPages.size).toBe(2)
+
+    // 2. Reopen the same PDF -> resumes from page 3 (0-based index 2) without re-extracting 0..1.
+    const host2 = document.createElement('div')
+    document.body.appendChild(host2)
+    const batchesBeforeReopen = batches.length
+    const card2 = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/ws/book.pdf' },
+      {
+        loadPdf: make5PageLoader('v1'),
+        extractionBatchSize: 2,
+        yieldExtraction: () => Promise.resolve(),
+      },
+    )
+    card2.mount(host2)
+    try {
+      await vi.waitFor(() => expect(indexedPages.size).toBe(5))
+      const resumedPages = batches
+        .slice(batchesBeforeReopen)
+        .flat()
+        .map((p) => p.pageIndex)
+      expect(resumedPages).toEqual([2, 3, 4])
+
+      // 3. Simulate content-hash change: Rust clears stale pdf_text and emits possiblyOutdated.
+      indexedPages.clear()
+      const ref = await platform.metadataResolveDocument('/ws/book.pdf', 'pdf')
+      emitMetaUpdate({
+        id: ref.id,
+        previousId: ref.id,
+        path: '/ws/book.pdf',
+        possiblyOutdated: true,
+      })
+      await vi.waitFor(() => expect(indexedPages.size).toBe(5))
+    } finally {
+      card2.dispose()
+      host1.remove()
+      host2.remove()
+    }
+  })
+
+  it('locate({ page, searchHighlight }) jumps to the page and renders highlight rects in .wb-pdf-highlight-layer', async () => {
+    const { platform } = createFakePlatform()
+    const loader = async (): Promise<PdfDocumentLike> => ({
+      numPages: 6,
+      async getPage(pageNumber: number): Promise<PdfPageLike> {
+        return {
+          getViewport: (scale) => ({ width: 600 * scale, height: 800 * scale }),
+          renderToCanvas: () => ({ promise: Promise.resolve(), cancel() {} }),
+          renderTextLayer: () => ({ promise: Promise.resolve(), cancel() {} }),
+          getTextItems: async () =>
+            pageNumber === 4
+              ? [
+                  { str: 'Cross-line algo-', rect: [60, 620, 180, 636], hasEOL: true },
+                  { str: 'rithm highlight target', rect: [60, 600, 220, 616], hasEOL: false },
+                ]
+              : [{ str: `Page ${pageNumber}`, rect: [60, 700, 140, 716], hasEOL: false }],
+          cleanup() {},
+        }
+      },
+      async getOutline() {
+        return null
+      },
+      async resolveDestPage() {
+        return null
+      },
+      async destroy() {},
+    })
+
+    const cardHost = document.createElement('div')
+    document.body.appendChild(cardHost)
+    const card = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/ws/search-target.pdf' },
+      { loadPdf: loader },
+    )
+    card.mount(cardHost)
+    try {
+      await flushMicrotasks(12)
+      card.locate({
+        page: 4,
+        searchHighlight: { query: 'algorithm', caseSensitive: false, wholeWord: true },
+      })
+
+      await vi.waitFor(() => {
+        expect(card.getPageNumber()).toBe(4)
+        const slot4 = cardHost.querySelector<HTMLElement>('.wb-pdf-page-slot[data-page-number="4"]')
+        const rects = slot4?.querySelectorAll('.wb-pdf-highlight-rect.wb-pdf-search-match')
+        // Two rects because "algo-" + "rithm" spans two lines.
+        expect(rects?.length).toBe(2)
+      })
+    } finally {
+      card.dispose()
+      cardHost.remove()
+    }
+  })
 })

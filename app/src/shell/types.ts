@@ -67,11 +67,18 @@ export interface CardAnnotationItem {
   unlocated?: boolean
 }
 
+export interface SearchHighlightLocation {
+  query: string
+  caseSensitive?: boolean
+  wholeWord?: boolean
+}
+
 export type CardLocation = {
   line?: number
   page?: number
   fraction?: number
   annotationId?: string
+  searchHighlight?: SearchHighlightLocation
 }
 export type SuspendedState = unknown
 
