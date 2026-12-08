@@ -30,5 +30,24 @@ describe('browserPlatform metadata fallback', () => {
     const unsub = browserPlatform.onMetadataDocumentUpdated(() => {})
     expect(typeof unsub).toBe('function')
     unsub()
+
+    expect(await browserPlatform.metadataAnnotationsList(first.id)).toEqual([])
+    const created = await browserPlatform.metadataAnnotationUpsert({
+      documentId: first.id,
+      kind: 'highlight',
+      color: 'yellow',
+      pageIndex: 1,
+      anchorJson: {
+        v: 1,
+        page: 2,
+        rects: [[10, 20, 100, 34]],
+        quote: { exact: 'hello', prefix: '', suffix: '' },
+      },
+      note: '',
+    })
+    expect(created.id).toBeTruthy()
+    expect(await browserPlatform.metadataAnnotationsList(first.id)).toHaveLength(1)
+    await browserPlatform.metadataAnnotationDelete(created.id)
+    expect(await browserPlatform.metadataAnnotationsList(first.id)).toEqual([])
   })
 })

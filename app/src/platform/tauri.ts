@@ -12,6 +12,7 @@ import type {
   SearchDoneEvent,
   MetadataDocumentRef,
   MetadataDocumentUpdatedEvent,
+  AnnotationRecord,
 } from './types'
 
 interface RustDevConfig {
@@ -232,6 +233,11 @@ export const tauriPlatform: Platform = {
     invoke<unknown | null>('metadata_reading_state_get', { documentId }),
   metadataReadingStateSet: (documentId, json) =>
     invoke<void>('metadata_reading_state_set', { documentId, json }),
+  metadataAnnotationsList: (documentId) =>
+    invoke<AnnotationRecord[]>('metadata_annotations_list', { documentId }),
+  metadataAnnotationUpsert: (annotation) =>
+    invoke<AnnotationRecord>('metadata_annotation_upsert', { annotation }),
+  metadataAnnotationDelete: (id) => invoke<void>('metadata_annotation_delete', { id }),
   onFsChanged: (cb) => {
     let active = true
     let unlisten: (() => void) | null = null

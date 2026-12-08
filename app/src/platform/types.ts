@@ -159,6 +159,12 @@ export interface Platform {
   metadataReadingStateGet(documentId: string): Promise<unknown | null>
   /** Persists reading state JSON for a document. */
   metadataReadingStateSet(documentId: string, json: unknown): Promise<void>
+  /** Lists annotations for a document, ordered by page then creation time. */
+  metadataAnnotationsList(documentId: string): Promise<AnnotationRecord[]>
+  /** Creates or updates a PDF annotation (ADR 0005, ADR 0009 §2.4). */
+  metadataAnnotationUpsert(annotation: AnnotationUpsertInput): Promise<AnnotationRecord>
+  /** Deletes an annotation by id. */
+  metadataAnnotationDelete(id: string): Promise<void>
 }
 
 export interface WorkspaceFileEntry {
@@ -214,4 +220,41 @@ export interface MetadataDocumentUpdatedEvent {
   previousId: string
   path: string
   possiblyOutdated: boolean
+}
+
+export type AnnotationKind = 'highlight' | 'note'
+export type AnnotationColor = 'yellow' | 'green' | 'blue' | 'pink'
+export type PdfRect = [number, number, number, number]
+
+export interface AnnotationAnchorV1 {
+  v: 1
+  page: number
+  rects: PdfRect[]
+  quote: {
+    exact: string
+    prefix: string
+    suffix: string
+  }
+}
+
+export interface AnnotationUpsertInput {
+  id?: string
+  documentId: string
+  kind: AnnotationKind
+  color: AnnotationColor
+  pageIndex: number
+  anchorJson: AnnotationAnchorV1
+  note: string
+}
+
+export interface AnnotationRecord {
+  id: string
+  documentId: string
+  kind: AnnotationKind
+  color: AnnotationColor
+  pageIndex: number
+  anchorJson: AnnotationAnchorV1
+  note: string
+  createdAt: number
+  updatedAt: number
 }
