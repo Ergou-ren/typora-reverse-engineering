@@ -7,7 +7,14 @@
 //! an unavailable state so the application still starts normally and every
 //! command returns an explicit error.
 
+pub mod pdf_search;
 pub mod schema;
+pub mod text_norm;
+
+use pdf_search::{
+    handle_pdf_text_status, handle_pdf_text_upsert_batch, handle_search_pdf, validate_pdf_pages,
+    PdfSearchOptions, PdfSearchResponse, PdfTextPageInput,
+};
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -136,6 +143,20 @@ enum DbMessage {
     AnnotationDelete {
         id: String,
         reply: Sender<Result<(), String>>,
+    },
+    PdfTextStatus {
+        document_id: String,
+        reply: Sender<Result<Vec<i64>, String>>,
+    },
+    PdfTextUpsertBatch {
+        document_id: String,
+        pages: Vec<PdfTextPageInput>,
+        reply: Sender<Result<(), String>>,
+    },
+    SearchPdf {
+        query: String,
+        options: PdfSearchOptions,
+        reply: Sender<Result<PdfSearchResponse, String>>,
     },
     #[cfg(test)]
     Ping {
@@ -325,6 +346,61 @@ impl MetadataState {
         let (reply_tx, reply_rx) = mpsc::channel();
         tx.send(DbMessage::AnnotationDelete {
             id,
+            reply: reply_tx,
+        })
+        .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pdf_text_status_sync(&self, document_id: String) -> Result<Vec<i64>, String> {
+        validate_doc_id(&document_id)?;
+        let tx = self.sender()?;
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::PdfTextStatus {
+            document_id,
+            reply: reply_tx,
+        })
+        .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pdf_text_upsert_batch_sync(
+        &self,
+        document_id: String,
+        pages: Vec<PdfTextPageInput>,
+    ) -> Result<(), String> {
+        validate_doc_id(&document_id)?;
+        validate_pdf_pages(&pages, MAX_PAGE_NUMBER)?;
+        let tx = self.sender()?;
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::PdfTextUpsertBatch {
+            document_id,
+            pages,
+            reply: reply_tx,
+        })
+        .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    }
+
+    #[cfg(test)]
+    pub(crate) fn search_pdf_sync(
+        &self,
+        query: String,
+        options: PdfSearchOptions,
+    ) -> Result<PdfSearchResponse, String> {
+        let tx = self.sender()?;
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::SearchPdf {
+            query,
+            options,
             reply: reply_tx,
         })
         .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
@@ -700,6 +776,15 @@ fn db_unavailable_loop(err: &str, rx: mpsc::Receiver<DbMessage>) {
             DbMessage::AnnotationDelete { reply, .. } => {
                 let _ = reply.send(Err(err.to_string()));
             }
+            DbMessage::PdfTextStatus { reply, .. } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
+            DbMessage::PdfTextUpsertBatch { reply, .. } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
+            DbMessage::SearchPdf { reply, .. } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
             #[cfg(test)]
             DbMessage::Ping { reply } => {
                 let _ = reply.send(Err(err.to_string()));
@@ -764,6 +849,26 @@ fn db_worker_loop(mut conn: Connection, rx: mpsc::Receiver<DbMessage>) {
             }
             DbMessage::AnnotationDelete { id, reply } => {
                 let res = handle_annotation_delete(&conn, &id);
+                let _ = reply.send(res);
+            }
+            DbMessage::PdfTextStatus { document_id, reply } => {
+                let res = handle_pdf_text_status(&conn, &document_id);
+                let _ = reply.send(res);
+            }
+            DbMessage::PdfTextUpsertBatch {
+                document_id,
+                pages,
+                reply,
+            } => {
+                let res = handle_pdf_text_upsert_batch(&mut conn, &document_id, &pages);
+                let _ = reply.send(res);
+            }
+            DbMessage::SearchPdf {
+                query,
+                options,
+                reply,
+            } => {
+                let res = handle_search_pdf(&conn, &query, &options);
                 let _ = reply.send(res);
             }
             #[cfg(test)]
@@ -880,6 +985,12 @@ fn handle_reconcile_hash(
                     (&matched_id, provisional_id),
                 )
                 .map_err(|e| format!("migrate provisional annotations: {e}"))?;
+                tx.execute(
+                    "INSERT OR IGNORE INTO pdf_text (document_id, page_index, text)
+                     SELECT ?1, page_index, text FROM pdf_text WHERE document_id = ?2",
+                    (&matched_id, provisional_id),
+                )
+                .map_err(|e| format!("migrate provisional pdf_text: {e}"))?;
                 tx.execute("DELETE FROM documents WHERE id = ?1", [provisional_id])
                     .map_err(|e| format!("delete provisional document: {e}"))?;
             }
@@ -912,6 +1023,15 @@ fn handle_reconcile_hash(
                 (content_hash, size, mtime_ms, now, provisional_id),
             )
             .map_err(|e| format!("update document hash: {e}"))?;
+            if possibly_outdated {
+                // File bytes changed: clear stale indexed page text so FTS5
+                // triggers purge obsolete tokens and the reader re-extracts.
+                tx.execute(
+                    "DELETE FROM pdf_text WHERE document_id = ?1",
+                    [provisional_id],
+                )
+                .map_err(|e| format!("clear stale pdf_text: {e}"))?;
+            }
         } else {
             tx.execute(
                 "INSERT INTO documents (id, content_hash, path, kind, size, mtime, last_opened_at)
@@ -1329,6 +1449,92 @@ pub async fn metadata_annotation_delete(
     })
     .await
     .map_err(|e| format!("annotation_delete task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn metadata_pdf_text_status(
+    state: State<'_, MetadataState>,
+    document_id: String,
+) -> Result<Vec<i64>, String> {
+    validate_doc_id(&document_id)?;
+    let tx = state.sender()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::PdfTextStatus {
+            document_id,
+            reply: reply_tx,
+        })
+        .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    })
+    .await
+    .map_err(|e| format!("pdf_text_status task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn metadata_pdf_text_upsert_batch(
+    state: State<'_, MetadataState>,
+    document_id: String,
+    pages: Vec<PdfTextPageInput>,
+) -> Result<(), String> {
+    validate_doc_id(&document_id)?;
+    validate_pdf_pages(&pages, MAX_PAGE_NUMBER)?;
+    let tx = state.sender()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::PdfTextUpsertBatch {
+            document_id,
+            pages,
+            reply: reply_tx,
+        })
+        .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    })
+    .await
+    .map_err(|e| format!("pdf_text_upsert_batch task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn metadata_search_pdf(
+    state: State<'_, MetadataState>,
+    grants: State<'_, Grants>,
+    query: String,
+    options: PdfSearchOptions,
+) -> Result<PdfSearchResponse, String> {
+    if options.regex {
+        return Ok(PdfSearchResponse {
+            results: Vec::new(),
+            truncated: false,
+            regex_skipped: true,
+            notice: Some("regex search does not include PDF".to_string()),
+        });
+    }
+    let tx = state.sender()?;
+    let mut response = tauri::async_runtime::spawn_blocking(move || {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::SearchPdf {
+            query,
+            options,
+            reply: reply_tx,
+        })
+        .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    })
+    .await
+    .map_err(|e| format!("search_pdf task: {e}"))??;
+
+    // Never expose indexed PDF results outside the currently granted workspace
+    // or dialog-opened files.
+    response
+        .results
+        .retain(|doc| grants.is_granted(Path::new(&doc.path)));
+    Ok(response)
 }
 
 #[cfg(test)]
@@ -2649,6 +2855,325 @@ mod tests {
                 .unwrap();
             assert_eq!(unlocated_int, 1);
         }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn utf16_slice(s: &str, start: usize, end: usize) -> String {
+        let units: Vec<u16> = s.encode_utf16().collect();
+        String::from_utf16(&units[start..end]).unwrap()
+    }
+
+    #[test]
+    fn pdf_text_upsert_fts5_snippets_options_and_cjk_normalization() {
+        let dir = testdir("pdf-fts-search");
+        let pdf = dir.join("paper.pdf");
+        std::fs::write(&pdf, b"%PDF-1.4 sample content").unwrap();
+        let grants = Grants::new();
+        grants.grant(&pdf);
+
+        let st = MetadataState::open(dir.clone());
+        assert!(st.is_available());
+        let (res, canon, file) =
+            resolve_document_checked(&st, &grants, pdf.to_str().unwrap(), "pdf").unwrap();
+        st.reconcile_open_file_sync(res.id.clone(), &canon, "pdf".into(), file.unwrap())
+            .unwrap();
+
+        assert_eq!(
+            st.pdf_text_status_sync(res.id.clone()).unwrap(),
+            Vec::<i64>::new()
+        );
+
+        // Write pages with cross-line phrase, hyphenation, Kangxi radical, ligature, and CJK newlines.
+        let prefix_pad = "x".repeat(160);
+        let suffix_pad = "y".repeat(160);
+        let page0 = format!(
+            "{prefix_pad} Hello Transformer neural\nnetwork and algo-\nrithm cat cathedral end {suffix_pad}"
+        );
+        let page1 = "使\u{2F64} \u{FB01}le，深度\n神经\n网络架构说明".to_string();
+        st.pdf_text_upsert_batch_sync(
+            res.id.clone(),
+            vec![
+                PdfTextPageInput {
+                    page_index: 0,
+                    text: page0,
+                },
+                PdfTextPageInput {
+                    page_index: 1,
+                    text: page1,
+                },
+            ],
+        )
+        .unwrap();
+        assert_eq!(st.pdf_text_status_sync(res.id.clone()).unwrap(), vec![0, 1]);
+
+        // Cross-line phrase + snippet clipping + UTF-16 ranges.
+        let hit = st
+            .search_pdf_sync("neural network".into(), PdfSearchOptions::default())
+            .unwrap();
+        assert!(!hit.regex_skipped);
+        assert_eq!(hit.results.len(), 1);
+        assert_eq!(hit.results[0].document_id, res.id);
+        assert_eq!(hit.results[0].matches.len(), 1);
+        let m = &hit.results[0].matches[0];
+        assert_eq!(m.kind, "page");
+        assert_eq!(m.page, 1);
+        assert!(m.clipped_start);
+        assert_eq!(
+            utf16_slice(&m.snippet, m.ranges[0].0, m.ranges[0].1),
+            "neural network"
+        );
+
+        // Line-ending hyphen removed before indexing -> "algorithm" found via FTS5.
+        let hyp = st
+            .search_pdf_sync("algorithm".into(), PdfSearchOptions::default())
+            .unwrap();
+        assert_eq!(hyp.results.len(), 1);
+        assert_eq!(hyp.results[0].matches[0].page, 1);
+
+        // Case sensitivity post-filter (FTS5 is case-insensitive).
+        let ci = st
+            .search_pdf_sync(
+                "transformer".into(),
+                PdfSearchOptions {
+                    case_sensitive: false,
+                    regex: false,
+                    whole_word: false,
+                },
+            )
+            .unwrap();
+        assert_eq!(ci.results.len(), 1);
+        let cs_miss = st
+            .search_pdf_sync(
+                "transformer".into(),
+                PdfSearchOptions {
+                    case_sensitive: true,
+                    regex: false,
+                    whole_word: false,
+                },
+            )
+            .unwrap();
+        assert!(cs_miss.results.is_empty());
+        let cs_hit = st
+            .search_pdf_sync(
+                "Transformer".into(),
+                PdfSearchOptions {
+                    case_sensitive: true,
+                    regex: false,
+                    whole_word: false,
+                },
+            )
+            .unwrap();
+        assert_eq!(cs_hit.results.len(), 1);
+
+        // Whole-word filter excludes "cathedral" while keeping standalone "cat".
+        let ww = st
+            .search_pdf_sync(
+                "cat".into(),
+                PdfSearchOptions {
+                    case_sensitive: false,
+                    regex: false,
+                    whole_word: true,
+                },
+            )
+            .unwrap();
+        assert_eq!(ww.results.len(), 1);
+        assert_eq!(ww.results[0].total_in_file, 1);
+        let sub = st
+            .search_pdf_sync(
+                "cat".into(),
+                PdfSearchOptions {
+                    case_sensitive: false,
+                    regex: false,
+                    whole_word: false,
+                },
+            )
+            .unwrap();
+        assert_eq!(sub.results[0].total_in_file, 2);
+
+        // CJK across lines + Kangxi radical + ligature + preserved fullwidth punctuation.
+        let cjk = st
+            .search_pdf_sync("神经网络".into(), PdfSearchOptions::default())
+            .unwrap();
+        assert_eq!(cjk.results.len(), 1);
+        let cm = &cjk.results[0].matches[0];
+        assert_eq!(cm.page, 2);
+        assert_eq!(
+            utf16_slice(&cm.snippet, cm.ranges[0].0, cm.ranges[0].1),
+            "神经网络"
+        );
+        assert!(
+            cm.snippet.contains('，'),
+            "fullwidth punctuation must be preserved"
+        );
+
+        let rad = st
+            .search_pdf_sync("使用 file，".into(), PdfSearchOptions::default())
+            .unwrap();
+        assert_eq!(rad.results.len(), 1);
+        assert_eq!(rad.results[0].matches[0].page, 2);
+
+        // Regex mode skips PDF search and returns explicit notice.
+        let rx = st
+            .search_pdf_sync(
+                "algo.*".into(),
+                PdfSearchOptions {
+                    case_sensitive: false,
+                    regex: true,
+                    whole_word: false,
+                },
+            )
+            .unwrap();
+        assert!(rx.results.is_empty());
+        assert!(rx.regex_skipped);
+        assert_eq!(
+            rx.notice.as_deref(),
+            Some("regex search does not include PDF")
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pdf_search_finds_annotation_quotes_and_notes() {
+        let dir = testdir("pdf-annot-search");
+        let pdf = dir.join("annotated.pdf");
+        std::fs::write(&pdf, b"%PDF-1.4 annotated").unwrap();
+        let grants = Grants::new();
+        grants.grant(&pdf);
+
+        let st = MetadataState::open(dir.clone());
+        assert!(st.is_available());
+        let (res, canon, file) =
+            resolve_document_checked(&st, &grants, pdf.to_str().unwrap(), "pdf").unwrap();
+        st.reconcile_open_file_sync(res.id.clone(), &canon, "pdf".into(), file.unwrap())
+            .unwrap();
+
+        let anchor = json!({
+            "v": 1,
+            "page": 4,
+            "rects": [[10.0, 20.0, 120.0, 34.0]],
+            "quote": {
+                "exact": "Key observation about attention\nheads",
+                "prefix": "before",
+                "suffix": "after"
+            }
+        });
+        let created = st
+            .annotation_upsert_sync(AnnotationUpsertInput {
+                id: None,
+                document_id: res.id.clone(),
+                kind: "note".into(),
+                color: "yellow".into(),
+                page_index: 3,
+                anchor_json: anchor,
+                note: "Remember to cite this theorem in section 2".into(),
+                unlocated: Some(false),
+            })
+            .unwrap();
+
+        // Match in annotation note.
+        let note_hit = st
+            .search_pdf_sync("cite this theorem".into(), PdfSearchOptions::default())
+            .unwrap();
+        assert_eq!(note_hit.results.len(), 1);
+        let nm = &note_hit.results[0].matches[0];
+        assert_eq!(nm.kind, "annotation");
+        assert_eq!(nm.page, 4);
+        assert_eq!(nm.annotation_id.as_deref(), Some(created.id.as_str()));
+        assert_eq!(nm.annotation_field.as_deref(), Some("note"));
+        assert_eq!(
+            utf16_slice(&nm.snippet, nm.ranges[0].0, nm.ranges[0].1),
+            "cite this theorem"
+        );
+
+        // Match in annotation quote across newline maps back to original quote characters.
+        let quote_hit = st
+            .search_pdf_sync("attention heads".into(), PdfSearchOptions::default())
+            .unwrap();
+        assert_eq!(quote_hit.results.len(), 1);
+        let qm = &quote_hit.results[0].matches[0];
+        assert_eq!(qm.kind, "annotation");
+        assert_eq!(qm.page, 4);
+        assert_eq!(qm.annotation_id.as_deref(), Some(created.id.as_str()));
+        assert_eq!(qm.annotation_field.as_deref(), Some("quote"));
+        assert_eq!(
+            utf16_slice(&qm.snippet, qm.ranges[0].0, qm.ranges[0].1),
+            "attention\nheads"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pdf_text_is_purged_on_content_hash_change_and_reindexed_cleanly() {
+        let dir = testdir("pdf-reindex");
+        let pdf = dir.join("mutable.pdf");
+        std::fs::write(&pdf, b"%PDF-1.4 version one").unwrap();
+        let grants = Grants::new();
+        grants.grant(&pdf);
+
+        let st = MetadataState::open(dir.clone());
+        assert!(st.is_available());
+
+        // Initial open & index version 1.
+        let (res1, canon1, file1) =
+            resolve_document_checked(&st, &grants, pdf.to_str().unwrap(), "pdf").unwrap();
+        let ev1 = st
+            .reconcile_open_file_sync(res1.id.clone(), &canon1, "pdf".into(), file1.unwrap())
+            .unwrap();
+        assert!(!ev1.possibly_outdated);
+        st.pdf_text_upsert_batch_sync(
+            ev1.id.clone(),
+            vec![PdfTextPageInput {
+                page_index: 0,
+                text: "Obsolete alpha token from v1".into(),
+            }],
+        )
+        .unwrap();
+        assert_eq!(
+            st.search_pdf_sync("alpha".into(), PdfSearchOptions::default())
+                .unwrap()
+                .results
+                .len(),
+            1
+        );
+
+        // Replace PDF bytes on disk -> reconcile detects new content hash and clears stale pdf_text.
+        std::fs::write(&pdf, b"%PDF-1.4 version two different bytes").unwrap();
+        let (res2, canon2, file2) =
+            resolve_document_checked(&st, &grants, pdf.to_str().unwrap(), "pdf").unwrap();
+        assert_eq!(res2.id, ev1.id);
+        let ev2 = st
+            .reconcile_open_file_sync(res2.id.clone(), &canon2, "pdf".into(), file2.unwrap())
+            .unwrap();
+        assert!(ev2.possibly_outdated);
+        assert!(
+            st.pdf_text_status_sync(ev2.id.clone()).unwrap().is_empty(),
+            "stale pdf_text rows must be purged when content hash changes"
+        );
+        assert!(
+            st.search_pdf_sync("alpha".into(), PdfSearchOptions::default())
+                .unwrap()
+                .results
+                .is_empty(),
+            "stale FTS5 tokens must be purged when content hash changes"
+        );
+
+        // Re-index version 2 pages -> new content searchable.
+        st.pdf_text_upsert_batch_sync(
+            ev2.id.clone(),
+            vec![PdfTextPageInput {
+                page_index: 0,
+                text: "Fresh beta token from v2".into(),
+            }],
+        )
+        .unwrap();
+        let beta = st
+            .search_pdf_sync("beta".into(), PdfSearchOptions::default())
+            .unwrap();
+        assert_eq!(beta.results.len(), 1);
+        assert_eq!(beta.results[0].matches[0].page, 1);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
