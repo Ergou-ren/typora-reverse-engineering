@@ -104,18 +104,6 @@ function anchorsEqual(a: AnnotationAnchorV1, b: AnnotationAnchorV1): boolean {
   return true
 }
 
-function annotationMatchesSnapshot(live: AnnotationRecord, snap: AnnotationRecord): boolean {
-  return (
-    live.id === snap.id &&
-    live.documentId === snap.documentId &&
-    live.updatedAt === snap.updatedAt &&
-    live.kind === snap.kind &&
-    live.color === snap.color &&
-    live.note === snap.note &&
-    anchorsEqual(live.anchorJson, snap.anchorJson)
-  )
-}
-
 /**
  * Walks text nodes inside `container` to build a layout-aware page text string
  * (matching `indexPageTextItems` spacing across lines/gaps) and map a DOM
@@ -911,11 +899,7 @@ export class PdfCard implements CardInstance {
       if (this.disposed || this.docId !== documentId) return
       this.annotationsList = sortAnnotations([...list])
       this.annotationsLoadedForDocId = documentId
-      // Drop any unlocated flags for ids that no longer exist.
-      const validIds = new Set(this.annotationsList.map((a) => a.id))
-      for (const id of Array.from(this.unlocatedIds)) {
-        if (!validIds.has(id)) this.unlocatedIds.delete(id)
-      }
+      this.unlocatedIds = new Set(this.annotationsList.filter((a) => a.unlocated).map((a) => a.id))
       if (gen === this.loadGen && !this.suspended) {
         this.renderAllVisibleHighlights()
       }
@@ -2030,6 +2014,7 @@ export class PdfCard implements CardInstance {
           pageIndex: anchor.page - 1,
           anchorJson: anchor,
           note,
+          unlocated: false,
         })
         if (this.disposed) return null
         this.annotationsList = sortAnnotations([
@@ -2059,6 +2044,7 @@ export class PdfCard implements CardInstance {
       const nextColor = patch.color ?? current.color
       const nextNote = patch.note ?? current.note
       const nextKind = patch.kind ?? current.kind
+      const currentUnlocated = this.unlocatedIds.has(current.id) || current.unlocated
       try {
         const saved = await this.ctx.platform.metadataAnnotationUpsert({
           id: current.id,
@@ -2068,11 +2054,14 @@ export class PdfCard implements CardInstance {
           pageIndex: current.anchorJson.page - 1,
           anchorJson: current.anchorJson,
           note: nextNote,
+          unlocated: currentUnlocated,
         })
         if (this.disposed) return null
         this.annotationsList = sortAnnotations(
           this.annotationsList.map((a) => (a.id === saved.id ? saved : a)),
         )
+        if (saved.unlocated) this.unlocatedIds.add(saved.id)
+        else this.unlocatedIds.delete(saved.id)
         this.renderPageHighlights(saved.anchorJson.page)
         this.emit('annotations')
         return saved
@@ -2187,14 +2176,14 @@ export class PdfCard implements CardInstance {
           if (gen !== this.loadGen || this.disposed || this.suspended || this.docId !== docId) {
             return
           }
-          // Re-confirm the annotation still exists and was not mutated by a
-          // concurrent user edit/delete before writing relocated coordinates.
+          // Read the live record inside the serialized write queue: skip if
+          // deleted concurrently or if another write already changed the anchor;
+          // merge live user edits (color/note/kind) with the relocation outcome.
           const live = this.annotationsList.find((a) => a.id === snap.id)
-          if (!live || !annotationMatchesSnapshot(live, snap)) {
+          if (!live || !anchorsEqual(live.anchorJson, snap.anchorJson)) {
             return
           }
           if (result.status === 'relocated') {
-            this.unlocatedIds.delete(live.id)
             const nextAnchor: AnnotationAnchorV1 = {
               ...live.anchorJson,
               page: result.page,
@@ -2210,20 +2199,45 @@ export class PdfCard implements CardInstance {
                 pageIndex: result.page - 1,
                 anchorJson: nextAnchor,
                 note: live.note,
+                unlocated: false,
               })
             } catch {
               updated = {
                 ...live,
                 pageIndex: result.page - 1,
                 anchorJson: nextAnchor,
+                unlocated: false,
               }
             }
             if (gen !== this.loadGen || this.disposed || this.docId !== docId) return
+            this.unlocatedIds.delete(updated.id)
             this.annotationsList = sortAnnotations(
               this.annotationsList.map((a) => (a.id === updated.id ? updated : a)),
             )
           } else {
-            this.unlocatedIds.add(live.id)
+            let updated: AnnotationRecord
+            try {
+              updated = await this.ctx.platform.metadataAnnotationUpsert({
+                id: live.id,
+                documentId: docId,
+                kind: live.kind,
+                color: live.color,
+                pageIndex: live.anchorJson.page - 1,
+                anchorJson: live.anchorJson,
+                note: live.note,
+                unlocated: true,
+              })
+            } catch {
+              updated = {
+                ...live,
+                unlocated: true,
+              }
+            }
+            if (gen !== this.loadGen || this.disposed || this.docId !== docId) return
+            this.unlocatedIds.add(updated.id)
+            this.annotationsList = sortAnnotations(
+              this.annotationsList.map((a) => (a.id === updated.id ? updated : a)),
+            )
           }
         })
       }

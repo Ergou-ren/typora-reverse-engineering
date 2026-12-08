@@ -150,6 +150,7 @@ function createFakePlatform(overrides: Partial<Platform> = {}): {
         pageIndex: input.pageIndex,
         anchorJson: input.anchorJson,
         note: input.note,
+        unlocated: input.unlocated ?? false,
         createdAt: prev?.createdAt ?? now,
         updatedAt: now,
       }
@@ -1056,6 +1057,7 @@ describe('PdfCard lifecycle and virtualization', () => {
         },
       },
       note: '',
+      unlocated: false,
       createdAt: 1,
       updatedAt: 1,
     })
@@ -1076,6 +1078,7 @@ describe('PdfCard lifecycle and virtualization', () => {
         },
       },
       note: 'Old note',
+      unlocated: false,
       createdAt: 2,
       updatedAt: 2,
     })
@@ -1145,6 +1148,7 @@ describe('PdfCard lifecycle and virtualization', () => {
           quote: { exact: 'Moved paper quote', prefix: '', suffix: '' },
         },
         note: 'Still here after rename',
+        unlocated: false,
         createdAt: 1,
         updatedAt: 1,
       })
@@ -1209,6 +1213,7 @@ describe('PdfCard lifecycle and virtualization', () => {
           quote: { exact: 'Early emit quote', prefix: '', suffix: '' },
         },
         note: '',
+        unlocated: false,
         createdAt: 1,
         updatedAt: 1,
       })
@@ -1378,6 +1383,7 @@ describe('PdfCard lifecycle and virtualization', () => {
         quote: { exact: 'relocated target', prefix: 'Before ', suffix: ' after.' },
       },
       note: '',
+      unlocated: false,
       createdAt: 1,
       updatedAt: 1,
     }
@@ -1397,6 +1403,7 @@ describe('PdfCard lifecycle and virtualization', () => {
           pageIndex: input.pageIndex,
           anchorJson: input.anchorJson,
           note: input.note,
+          unlocated: input.unlocated ?? false,
           createdAt: 1,
           updatedAt: 2,
         }
@@ -1454,6 +1461,7 @@ describe('PdfCard lifecycle and virtualization', () => {
         quote: { exact: 'to be deleted', prefix: 'Start ', suffix: ' end.' },
       },
       note: '',
+      unlocated: false,
       createdAt: 1,
       updatedAt: 1,
     })
@@ -1517,6 +1525,7 @@ describe('PdfCard lifecycle and virtualization', () => {
               quote: { exact: 'first item', prefix: '', suffix: '' },
             },
             note: '',
+            unlocated: false,
             createdAt: 1,
             updatedAt: 1,
           },
@@ -1536,6 +1545,7 @@ describe('PdfCard lifecycle and virtualization', () => {
               quote: { exact: 'second item', prefix: '', suffix: '' },
             },
             note: '',
+            unlocated: false,
             createdAt: 2,
             updatedAt: 2,
           },
@@ -1558,6 +1568,7 @@ describe('PdfCard lifecycle and virtualization', () => {
             pageIndex: input.pageIndex,
             anchorJson: input.anchorJson,
             note: input.note,
+            unlocated: input.unlocated ?? false,
             createdAt: store.get(id)?.createdAt ?? 1,
             updatedAt: 99,
           }
@@ -1625,6 +1636,7 @@ describe('PdfCard lifecycle and virtualization', () => {
           quote: { exact: 'edited target', prefix: 'Lead ', suffix: ' tail.' },
         },
         note: '',
+        unlocated: false,
         createdAt: 1,
         updatedAt: 1,
       })
@@ -1659,6 +1671,8 @@ describe('PdfCard lifecycle and virtualization', () => {
       expect(persisted.color).toBe('pink')
       expect(persisted.note).toBe('User note')
       expect(persisted.kind).toBe('note')
+      expect(persisted.anchorJson.rects[0][1]).toBe(500)
+      expect(persisted.unlocated).toBe(false)
       expect(card.annotations()[0]).toMatchObject({
         color: 'pink',
         note: 'User note',
@@ -1689,6 +1703,7 @@ describe('PdfCard lifecycle and virtualization', () => {
           quote: { exact: 'queued target', prefix: 'Lead ', suffix: ' tail.' },
         },
         note: '',
+        unlocated: false,
         createdAt: 1,
         updatedAt: 1,
       })
@@ -1710,6 +1725,7 @@ describe('PdfCard lifecycle and virtualization', () => {
             pageIndex: input.pageIndex,
             anchorJson: input.anchorJson,
             note: input.note,
+            unlocated: input.unlocated ?? false,
             createdAt: 1,
             updatedAt: 100 + upsertCount,
           }
@@ -1771,6 +1787,7 @@ describe('PdfCard lifecycle and virtualization', () => {
         quote: { exact: 'Scrollable quote', prefix: '', suffix: '' },
       },
       note: 'Original note',
+      unlocated: false,
       createdAt: 1,
       updatedAt: 1,
     })
@@ -1833,6 +1850,7 @@ describe('PdfCard lifecycle and virtualization', () => {
         quote: { exact: 'removed sentence no longer in pdf', prefix: '', suffix: '' },
       },
       note: 'Original unlocated note',
+      unlocated: false,
       createdAt: 1,
       updatedAt: 1,
     })
@@ -1909,6 +1927,7 @@ describe('PdfCard lifecycle and virtualization', () => {
         quote: { exact: 'Narrow split highlight', prefix: '', suffix: '' },
       },
       note: '',
+      unlocated: false,
       createdAt: 1,
       updatedAt: 1,
     })
@@ -1941,5 +1960,104 @@ describe('PdfCard lifecycle and virtualization', () => {
     expect(Number.parseInt(popover.style.left, 10)).toBe(8)
 
     card.dispose()
+  })
+
+  it('persists unlocated=true across reopen, preserves unlocated on normal edit, and clears to false on later successful relocation', async () => {
+    let outdated = true
+    const { platform, savedAnnotations } = createFakePlatform({
+      metadataResolveDocument: async () => ({
+        id: 'doc-unloc-persist',
+        possiblyOutdated: outdated,
+      }),
+    })
+    savedAnnotations.set('a-persist', {
+      id: 'a-persist',
+      documentId: 'doc-unloc-persist',
+      kind: 'note',
+      color: 'yellow',
+      pageIndex: 0,
+      anchorJson: {
+        v: 1,
+        page: 1,
+        rects: [[72, 700, 200, 714]],
+        quote: { exact: 'vanished clause', prefix: 'Alpha ', suffix: ' omega.' },
+      },
+      note: 'Keep this note',
+      unlocated: false,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+
+    // 1. Open replaced PDF where quote is missing -> relocation fails and persists unlocated = true.
+    const { doc: docMissing } = createFakeDocument({
+      numPages: 1,
+      pageTextItems: {
+        1: [{ str: 'Completely different page text.', rect: [72, 700, 300, 714], hasEOL: true }],
+      },
+    })
+    const card1 = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/docs/persist-unloc.pdf' },
+      { loadPdf: async () => docMissing },
+    )
+    card1.mount(host)
+    await flushMicrotasks(24)
+
+    expect(savedAnnotations.get('a-persist')!.unlocated).toBe(true)
+    expect(card1.annotations()[0].unlocated).toBe(true)
+    expect(host.querySelector('[data-annotation-id="a-persist"]')).toBeNull()
+
+    // Normal edit preserves unlocated = true in persistence.
+    await card1.updateAnnotation('a-persist', { color: 'pink', note: 'Edited while unlocated' })
+    expect(savedAnnotations.get('a-persist')).toMatchObject({
+      color: 'pink',
+      note: 'Edited while unlocated',
+      unlocated: true,
+    })
+    card1.dispose()
+
+    // 2. Reopen same replaced PDF (possiblyOutdated = false): must still show unlocated and NOT draw stale highlight.
+    outdated = false
+    const card2 = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/docs/persist-unloc.pdf' },
+      { loadPdf: async () => docMissing },
+    )
+    card2.mount(host)
+    await flushMicrotasks(20)
+
+    expect(card2.isAnnotationUnlocated('a-persist')).toBe(true)
+    expect(card2.annotations()[0]).toMatchObject({
+      id: 'a-persist',
+      color: 'pink',
+      note: 'Edited while unlocated',
+      unlocated: true,
+    })
+    expect(host.querySelector('[data-annotation-id="a-persist"]')).toBeNull()
+    card2.dispose()
+
+    // 3. Reopen with a new revision (possiblyOutdated = true) where the quote reappears -> relocates and clears unlocated to false.
+    outdated = true
+    const { doc: docRestored } = createFakeDocument({
+      numPages: 1,
+      pageTextItems: {
+        1: [{ str: 'Alpha vanished clause omega.', rect: [90, 520, 310, 534], hasEOL: true }],
+      },
+    })
+    const card3 = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/docs/persist-unloc.pdf' },
+      { loadPdf: async () => docRestored },
+    )
+    card3.mount(host)
+    await flushMicrotasks(24)
+
+    const finalSaved = savedAnnotations.get('a-persist')!
+    expect(finalSaved.unlocated).toBe(false)
+    expect(finalSaved.anchorJson.rects[0][1]).toBe(520)
+    expect(card3.isAnnotationUnlocated('a-persist')).toBe(false)
+    expect(card3.annotations()[0].unlocated).toBeUndefined()
+    expect(host.querySelector('[data-annotation-id="a-persist"]')).toBeTruthy()
+    card3.dispose()
   })
 })

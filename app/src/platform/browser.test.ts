@@ -46,7 +46,20 @@ describe('browserPlatform metadata fallback', () => {
       note: '',
     })
     expect(created.id).toBeTruthy()
+    expect(created.unlocated).toBe(false)
+    const marked = await browserPlatform.metadataAnnotationUpsert({
+      id: created.id,
+      documentId: first.id,
+      kind: 'highlight',
+      color: 'yellow',
+      pageIndex: 1,
+      anchorJson: created.anchorJson,
+      note: '',
+      unlocated: true,
+    })
+    expect(marked.unlocated).toBe(true)
     expect(await browserPlatform.metadataAnnotationsList(first.id)).toHaveLength(1)
+    expect((await browserPlatform.metadataAnnotationsList(first.id))[0].unlocated).toBe(true)
     await browserPlatform.metadataAnnotationDelete(created.id)
     expect(await browserPlatform.metadataAnnotationsList(first.id)).toEqual([])
   })

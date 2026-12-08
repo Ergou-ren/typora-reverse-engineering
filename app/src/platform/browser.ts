@@ -135,6 +135,7 @@ export const browserPlatform: Platform = {
       pageIndex: input.pageIndex,
       anchorJson: input.anchorJson,
       note: input.note,
+      unlocated: input.unlocated ?? false,
       createdAt: prev?.createdAt ?? now,
       updatedAt: now,
     }

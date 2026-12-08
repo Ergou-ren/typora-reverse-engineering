@@ -245,6 +245,7 @@ export interface AnnotationUpsertInput {
   pageIndex: number
   anchorJson: AnnotationAnchorV1
   note: string
+  unlocated?: boolean
 }
 
 export interface AnnotationRecord {
@@ -255,6 +256,7 @@ export interface AnnotationRecord {
   pageIndex: number
   anchorJson: AnnotationAnchorV1
   note: string
+  unlocated: boolean
   createdAt: number
   updatedAt: number
 }
