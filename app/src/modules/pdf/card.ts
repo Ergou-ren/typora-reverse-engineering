@@ -35,6 +35,7 @@ import {
   type RectLike,
   type TextSegmentInput,
 } from './annotations'
+import { formatPdfExcerpt } from './excerpt'
 import {
   clampPage,
   computePageFraction,
@@ -1819,19 +1820,45 @@ export class PdfCard implements CardInstance {
     })
     bar.appendChild(noteBtn)
 
-    // Placeholder for Issue #8 ("Excerpt to Markdown") — present in DOM and hidden.
     const excerptBtn = document.createElement('button')
     excerptBtn.type = 'button'
-    excerptBtn.className = 'wb-pdf-selbtn wb-pdf-excerpt-placeholder'
+    excerptBtn.className = 'wb-pdf-selbtn'
     excerptBtn.dataset.action = 'excerpt'
     excerptBtn.textContent = t('pdf.annot.excerptToMarkdown')
-    excerptBtn.hidden = true
-    excerptBtn.setAttribute('aria-hidden', 'true')
+    excerptBtn.addEventListener('click', () => {
+      window.getSelection?.()?.removeAllRanges()
+      this.hideSelectionToolbar()
+      this.excerptSelectionToMarkdown(anchor)
+    })
     bar.appendChild(excerptBtn)
 
     this.rootEl.appendChild(bar)
     this.selBarEl = bar
     this.positionFloatingBox(bar, this.anchorViewportRect(anchor), true)
+  }
+
+  private excerptSelectionToMarkdown(anchor: AnnotationAnchorV1): void {
+    if (!this.filePath) return
+    const targetPath = this.ctx.lastMarkdownCardPath?.()
+    if (targetPath === undefined) {
+      this.ctx.showStatus(t('pdf.excerpt.noMarkdownCard'))
+      return
+    }
+    const { markdown, usedAbsolutePath } = formatPdfExcerpt({
+      text: anchor.quote.exact,
+      pdfPath: this.filePath,
+      page: anchor.page,
+      targetMarkdownPath: targetPath,
+      linkLabel: (file, page) => t('pdf.excerpt.linkLabel', { file, page }),
+    })
+    const inserted = this.ctx.insertIntoLastMarkdownCard?.(markdown) ?? false
+    if (!inserted) {
+      this.ctx.showStatus(t('pdf.excerpt.noMarkdownCard'))
+      return
+    }
+    if (usedAbsolutePath) {
+      this.ctx.showStatus(t('pdf.excerpt.untitledNotice'))
+    }
   }
 
   private hideSelectionToolbar(): void {
