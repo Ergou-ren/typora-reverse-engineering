@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import { searchText, mergeResults, clipLine, buildSearchRegex, countTotals } from './searchModel'
+import {
+  searchText,
+  mergeResults,
+  clipLine,
+  buildSearchRegex,
+  countTotals,
+  pdfResultsToFileResults,
+  fileDisplayName,
+} from './searchModel'
 
 const OPTS = { caseSensitive: false, regex: false, wholeWord: false }
 
@@ -45,6 +53,93 @@ describe('mergeResults', () => {
     const merged = mergeResults(open, disk)
     expect(merged.map((r) => r.path)).toEqual(['/b.md', '/a.md', '/z.md'])
     expect(countTotals(merged)).toEqual({ files: 3, matches: 3 })
+  })
+
+  it('converts and merges grouped PDF page and annotation results with Markdown results', () => {
+    const open = [
+      {
+        path: '/ws/notes.md',
+        source: 'open' as const,
+        matches: [{ line: 'neural network notes', lineNumber: 2, ranges: [{ start: 0, end: 14 }] }],
+        totalInFile: 1,
+      },
+    ]
+    const disk = [
+      {
+        path: '/ws/readme.md',
+        source: 'disk' as const,
+        matches: [
+          { line: 'neural network overview', lineNumber: 1, ranges: [{ start: 0, end: 14 }] },
+        ],
+        totalInFile: 2,
+      },
+    ]
+    const pdf = pdfResultsToFileResults([
+      {
+        documentId: 'doc-b',
+        path: '/ws/papers/z-paper.pdf',
+        totalInFile: 3,
+        matches: [
+          {
+            kind: 'page',
+            page: 12,
+            snippet: 'attention neural network layer',
+            ranges: [[10, 24]],
+            clippedStart: true,
+            clippedEnd: false,
+          },
+          {
+            kind: 'annotation',
+            page: 12,
+            snippet: 'Check neural network weights',
+            ranges: [[6, 20]],
+            clippedStart: false,
+            clippedEnd: false,
+            annotationId: 'ann-1',
+            annotationField: 'note',
+          },
+        ],
+      },
+      {
+        documentId: 'doc-a',
+        path: '/ws/papers/a-paper.pdf',
+        totalInFile: 1,
+        matches: [
+          {
+            kind: 'page',
+            page: 3,
+            snippet: 'neural network intro',
+            ranges: [[0, 14]],
+            clippedStart: false,
+            clippedEnd: true,
+          },
+        ],
+      },
+    ])
+
+    expect(pdf.map((r) => r.path)).toEqual(['/ws/papers/a-paper.pdf', '/ws/papers/z-paper.pdf'])
+    expect(pdf[1].matches[0]).toMatchObject({
+      lineNumber: 12,
+      matchKind: 'page',
+      clippedStart: true,
+    })
+    expect(pdf[1].matches[1]).toMatchObject({
+      lineNumber: 12,
+      matchKind: 'annotation',
+      annotationId: 'ann-1',
+      annotationField: 'note',
+    })
+
+    const merged = mergeResults(open, disk, pdf)
+    expect(merged.map((r) => [r.source, r.path])).toEqual([
+      ['open', '/ws/notes.md'],
+      ['disk', '/ws/readme.md'],
+      ['pdf', '/ws/papers/a-paper.pdf'],
+      ['pdf', '/ws/papers/z-paper.pdf'],
+    ])
+    expect(countTotals(merged)).toEqual({ files: 4, matches: 7 })
+    expect(fileDisplayName('C:\\Users\\Alice\\papers\\a.pdf')).toBe('a.pdf')
+    expect(fileDisplayName('/ws/papers/a.pdf')).toBe('a.pdf')
   })
 })
 

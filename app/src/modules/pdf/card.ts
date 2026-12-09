@@ -9,6 +9,8 @@ import type {
   AnnotationKind,
   AnnotationRecord,
   MetadataDocumentUpdatedEvent,
+  PdfRect,
+  PdfTextPageInput,
 } from '../../platform/types'
 import type {
   CardAnnotationItem,
@@ -17,6 +19,7 @@ import type {
   CardInput,
   CardInstance,
   CardLocation,
+  SearchHighlightLocation,
   StructureNode,
   SuspendedState,
 } from '../../shell/types'
@@ -36,6 +39,7 @@ import {
   type TextSegmentInput,
 } from './annotations'
 import { formatPdfExcerpt } from './excerpt'
+import { extractNormalizedPdfPageText, findSearchMatchRectsOnPage } from './textNormalize'
 import {
   clampPage,
   computePageFraction,
@@ -243,6 +247,20 @@ export interface PdfCardDeps {
   persistDebounceMs?: number
   getDevicePixelRatio?: () => number
   createBitmap?: (canvas: HTMLCanvasElement) => Promise<ImageBitmap | null>
+  /** Optional idle yield hook between background text-extraction pages (tests inject a fast tick). */
+  yieldExtraction?: () => Promise<void>
+  /** Optional batch size for background PDF text indexing (default 8 pages). */
+  extractionBatchSize?: number
+}
+
+function yieldToIdle(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof requestIdleCallback === 'function') {
+      requestIdleCallback(() => resolve(), { timeout: 100 })
+    } else {
+      setTimeout(resolve, 16)
+    }
+  })
 }
 
 export class PdfCard implements CardInstance {
@@ -295,6 +313,7 @@ export class PdfCard implements CardInstance {
   private annotationsLoadedForDocId: string | null = null
   private annotationWriteQueue: Promise<void> = Promise.resolve()
   private earlyMetaUpdates = new Map<string, MetadataDocumentUpdatedEvent>()
+  private metaUpdateEpoch = 0
   private unlocatedIds = new Set<string>()
   private pendingRelocation = false
   private relocationRunning = false
@@ -302,6 +321,12 @@ export class PdfCard implements CardInstance {
   private hoveredAnnotationId: string | null = null
   private flashingAnnotationId: string | null = null
   private flashTimer: ReturnType<typeof setTimeout> | null = null
+  private extractionGen = 0
+  private extractionRunningForDocId: string | null = null
+  private searchHighlight: { page: number; rects: PdfRect[]; query: string } | null = null
+  private searchHighlightFlashing = false
+  private searchFlashTimer: ReturnType<typeof setTimeout> | null = null
+  private searchLocateGen = 0
   private selBarEl: HTMLDivElement | null = null
   private popoverEl: HTMLDivElement | null = null
   private popoverDraft:
@@ -394,10 +419,16 @@ export class PdfCard implements CardInstance {
       return
     }
     if (location.annotationId) {
+      this.clearSearchHighlight()
       this.locateAnnotation(location.annotationId, location.page)
       return
     }
     if (location.page === undefined) return
+    if (location.searchHighlight?.query) {
+      this.locateSearchMatch(location.page, location.searchHighlight)
+      return
+    }
+    this.clearSearchHighlight()
     const target = clampPage(location.page, this.numPages)
     this.userNavigated = true
     this.jumpToPage(target)
@@ -416,6 +447,9 @@ export class PdfCard implements CardInstance {
     this.dismissOverlays()
     this.suspended = true
     this.loadGen++
+    this.extractionGen++
+    this.extractionRunningForDocId = null
+    this.searchLocateGen++
     this.loadController?.abort()
     this.loadController = null
     this.releaseAllRenderedPages()
@@ -472,9 +506,16 @@ export class PdfCard implements CardInstance {
       clearTimeout(this.flashTimer)
       this.flashTimer = null
     }
+    if (this.searchFlashTimer) {
+      clearTimeout(this.searchFlashTimer)
+      this.searchFlashTimer = null
+    }
     this.disposed = true
     this.pendingLocate = null
     this.loadGen++
+    this.extractionGen++
+    this.extractionRunningForDocId = null
+    this.searchLocateGen++
     this.loadController?.abort()
     this.loadController = null
     if (this.scrollRaf) {
@@ -767,6 +808,7 @@ export class PdfCard implements CardInstance {
     scroller.addEventListener('click', (e) => {
       const target = e.target as HTMLElement | null
       if (target?.closest('.wb-pdf-selbar, .wb-pdf-annot-popover')) return
+      this.clearSearchHighlight()
       this.handleScrollerClick(e)
     })
 
@@ -859,6 +901,7 @@ export class PdfCard implements CardInstance {
   }
 
   private applyMetadataDocumentUpdate(ev: MetadataDocumentUpdatedEvent): void {
+    this.metaUpdateEpoch++
     const changed = this.docId !== ev.id
     this.docId = ev.id
     if (ev.possiblyOutdated) {
@@ -882,6 +925,11 @@ export class PdfCard implements CardInstance {
       })
     } else if (this.pendingRelocation && this.doc && !this.suspended && !this.disposed) {
       void this.runRelocationIfNeeded(this.loadGen)
+    }
+    if ((changed || ev.possiblyOutdated) && this.doc && !this.suspended && !this.disposed) {
+      this.extractionGen++
+      this.extractionRunningForDocId = null
+      void this.startBackgroundTextExtraction(ev.id, this.loadGen)
     }
   }
 
@@ -912,27 +960,38 @@ export class PdfCard implements CardInstance {
     if (this.scrollerEl) this.scrollerEl.style.display = ''
   }
 
-  private async resolveMetadataAndReadingState(): Promise<PdfReadingState | null> {
+  private async resolveMetadataAndReadingState(gen: number): Promise<PdfReadingState | null> {
     if (!this.filePath) return null
+    const prevDocId = this.docId
+    const prevEpoch = this.metaUpdateEpoch
     try {
       const ref = await this.ctx.platform.metadataResolveDocument(this.filePath, 'pdf')
-      if (this.disposed) return null
+      if (this.disposed || this.suspended || gen !== this.loadGen) return null
       const early = this.earlyMetaUpdates.get(ref.id) ?? null
       this.earlyMetaUpdates.clear()
-      const effectiveId = early ? early.id : ref.id
+      // If a relevant metadata update applied while metadataResolveDocument
+      // was in flight (even if the reconciled ID equals prevDocId), keep the
+      // reconciled identity authoritative instead of reverting to ref.id.
+      const reconciledDuringResolve = this.metaUpdateEpoch !== prevEpoch && this.docId !== null
+      const effectiveId = reconciledDuringResolve ? this.docId! : early ? early.id : ref.id
       const possiblyOutdated = ref.possiblyOutdated || Boolean(early?.possiblyOutdated)
       this.docId = effectiveId
       if (possiblyOutdated) {
         this.pendingRelocation = true
       }
-      // Load annotations in the background so it never delays first page paint.
-      void this.loadAnnotationsForDoc(effectiveId, this.loadGen).then(() => {
-        if (this.pendingRelocation && this.doc && !this.suspended && !this.disposed) {
-          void this.runRelocationIfNeeded(this.loadGen)
-        }
-      })
+      // Load annotations in the background so it never delays first page paint
+      // (skip only if applyMetadataDocumentUpdate already triggered a reload due to ID change).
+      if (!(reconciledDuringResolve && this.docId !== prevDocId)) {
+        void this.loadAnnotationsForDoc(effectiveId, gen).then(() => {
+          if (this.pendingRelocation && this.doc && !this.suspended && !this.disposed) {
+            void this.runRelocationIfNeeded(gen)
+          }
+        })
+      }
       const raw = await this.ctx.platform.metadataReadingStateGet(effectiveId)
-      if (this.disposed || this.docId !== effectiveId) return null
+      if (this.disposed || this.suspended || gen !== this.loadGen || this.docId !== effectiveId) {
+        return null
+      }
       return parseReadingState(raw)
     } catch {
       return null
@@ -975,11 +1034,11 @@ export class PdfCard implements CardInstance {
     }
 
     const loader = this.deps.loadPdf ?? loadPdfDocument
+    // Always re-resolve metadata on resume so background SHA-256 reconciliation
+    // detects file replacements that occurred while the card was suspended.
     const statePromise = resumeState
-      ? this.docId
-        ? Promise.resolve(resumeState)
-        : this.resolveMetadataAndReadingState().then(() => resumeState)
-      : this.resolveMetadataAndReadingState()
+      ? this.resolveMetadataAndReadingState(gen).then(() => resumeState)
+      : this.resolveMetadataAndReadingState(gen)
 
     let loadedDoc: PdfDocumentLike
     try {
@@ -1063,6 +1122,10 @@ export class PdfCard implements CardInstance {
     // Run quote relocation if the file's content hash changed since last open.
     if (this.pendingRelocation) {
       void this.runRelocationIfNeeded(gen)
+    }
+    // Index page text into SQLite FTS5 in the background without blocking reading.
+    if (this.docId) {
+      void this.startBackgroundTextExtraction(this.docId, gen)
     }
   }
 
@@ -1463,7 +1526,13 @@ export class PdfCard implements CardInstance {
     const pageAnnots = this.annotationsList.filter(
       (a) => a.anchorJson.page === pageNum && !this.unlocatedIds.has(a.id),
     )
-    if (pageAnnots.length === 0) {
+    const activeSearch =
+      this.searchHighlight &&
+      this.searchHighlight.page === pageNum &&
+      this.searchHighlight.rects.length > 0
+        ? this.searchHighlight
+        : null
+    if (pageAnnots.length === 0 && !activeSearch) {
       entry.highlightLayer.replaceChildren()
       return
     }
@@ -1471,6 +1540,7 @@ export class PdfCard implements CardInstance {
     const metrics = this.pageViewportMetrics(pageNum, entry.scale)
     const frag = document.createDocumentFragment()
     let flashedId: string | null = null
+    let flashedSearch = false
 
     for (const ann of pageAnnots) {
       const rects = anchorToScreenRects(ann.anchorJson, metrics)
@@ -1486,6 +1556,29 @@ export class PdfCard implements CardInstance {
         if (isFlashing) div.classList.add('wb-pdf-highlight-flash')
         div.dataset.annotationId = ann.id
         div.dataset.color = ann.color
+        div.style.left = `${r.left}px`
+        div.style.top = `${r.top}px`
+        div.style.width = `${r.width}px`
+        div.style.height = `${r.height}px`
+        frag.appendChild(div)
+      }
+    }
+
+    if (activeSearch) {
+      const searchRects = anchorToScreenRects(
+        {
+          v: 1,
+          page: pageNum,
+          rects: activeSearch.rects,
+          quote: { exact: activeSearch.query, prefix: '', suffix: '' },
+        },
+        metrics,
+      )
+      if (this.searchHighlightFlashing) flashedSearch = true
+      for (const r of searchRects) {
+        const div = document.createElement('div')
+        div.className = 'wb-pdf-highlight-rect wb-pdf-search-match'
+        if (this.searchHighlightFlashing) div.classList.add('wb-pdf-highlight-flash')
         div.style.left = `${r.left}px`
         div.style.top = `${r.top}px`
         div.style.width = `${r.width}px`
@@ -1512,6 +1605,235 @@ export class PdfCard implements CardInstance {
           el.classList.remove('wb-pdf-highlight-flash')
         }
       }, 950)
+    }
+
+    if (flashedSearch && !this.searchFlashTimer) {
+      this.searchFlashTimer = setTimeout(() => {
+        this.searchFlashTimer = null
+        this.searchHighlightFlashing = false
+        if (!this.pagesEl) return
+        for (const el of Array.from(
+          this.pagesEl.querySelectorAll<HTMLElement>(
+            '.wb-pdf-highlight-rect.wb-pdf-search-match.wb-pdf-highlight-flash',
+          ),
+        )) {
+          el.classList.remove('wb-pdf-highlight-flash')
+        }
+      }, 950)
+    }
+  }
+
+  private clearSearchHighlight(): void {
+    const prev = this.searchHighlight
+    if (!prev) return
+    this.searchHighlight = null
+    this.searchHighlightFlashing = false
+    if (this.searchFlashTimer) {
+      clearTimeout(this.searchFlashTimer)
+      this.searchFlashTimer = null
+    }
+    this.renderPageHighlights(prev.page)
+  }
+
+  private locateSearchMatch(rawPage: number, opts: SearchHighlightLocation): void {
+    const targetPage = clampPage(rawPage, this.numPages)
+    this.userNavigated = true
+    this.jumpToPage(targetPage)
+
+    const doc = this.doc
+    if (!doc) return
+    const sGen = ++this.searchLocateGen
+    const lGen = this.loadGen
+
+    void (async () => {
+      let items: PdfTextItem[] = []
+      const rendered = this.rendered.get(targetPage)
+      if (rendered?.pageProxy?.getTextItems) {
+        try {
+          items = await rendered.pageProxy.getTextItems()
+        } catch {
+          items = []
+        }
+      }
+      if (items.length === 0) {
+        try {
+          const page = await doc.getPage(targetPage)
+          if (
+            this.disposed ||
+            this.suspended ||
+            sGen !== this.searchLocateGen ||
+            lGen !== this.loadGen
+          ) {
+            if (this.rendered.get(targetPage)?.pageProxy !== page) page.cleanup()
+            return
+          }
+          if (page.getTextItems) {
+            items = await page.getTextItems()
+          }
+          if (this.rendered.get(targetPage)?.pageProxy !== page) {
+            page.cleanup()
+          }
+        } catch {
+          return
+        }
+      }
+      if (
+        this.disposed ||
+        this.suspended ||
+        sGen !== this.searchLocateGen ||
+        lGen !== this.loadGen
+      ) {
+        return
+      }
+
+      const prevPage = this.searchHighlight?.page ?? null
+      const matchGroups = findSearchMatchRectsOnPage(items, opts.query, {
+        caseSensitive: opts.caseSensitive,
+        wholeWord: opts.wholeWord,
+      })
+      const rects = matchGroups.flat()
+      if (this.searchFlashTimer) {
+        clearTimeout(this.searchFlashTimer)
+        this.searchFlashTimer = null
+      }
+      this.searchHighlight =
+        rects.length > 0 ? { page: targetPage, rects, query: opts.query } : null
+      this.searchHighlightFlashing = rects.length > 0
+
+      if (prevPage !== null && prevPage !== targetPage) {
+        this.renderPageHighlights(prevPage)
+      }
+
+      if (rects.length > 0) {
+        const { tops } = computePageOffsets(this.scaledHeights())
+        const pageTop = tops[targetPage - 1] ?? 0
+        const metrics = this.pageViewportMetrics(targetPage, this.effectiveScale)
+        const screenRects = anchorToScreenRects(
+          {
+            v: 1,
+            page: targetPage,
+            rects,
+            quote: { exact: opts.query, prefix: '', suffix: '' },
+          },
+          metrics,
+        )
+        if (screenRects.length > 0) {
+          const vpH = this.viewportSize().height
+          const y = Math.max(0, Math.round(pageTop + screenRects[0].top - vpH * 0.3))
+          this.setScrollTop(y)
+          this.updateVisiblePages()
+        }
+      }
+
+      if (this.rendered.has(targetPage)) {
+        this.renderPageHighlights(targetPage)
+      }
+    })()
+  }
+
+  private isExtractionAborted(docId: string, loadGen: number, extractGen: number): boolean {
+    return (
+      this.disposed ||
+      this.suspended ||
+      !this.doc ||
+      this.docId !== docId ||
+      loadGen !== this.loadGen ||
+      extractGen !== this.extractionGen
+    )
+  }
+
+  /**
+   * Background page-by-page PDF text extraction (ADR 0005 §2.5): skips pages
+   * already in `pdf_text`, yields between pages so scrolling/reading never
+   * stutters, sends batched writes to Rust, and cancels cleanly on close or
+   * suspend so reopening resumes from the remaining pages.
+   */
+  private async startBackgroundTextExtraction(docId: string, loadGen: number): Promise<void> {
+    if (
+      this.disposed ||
+      this.suspended ||
+      !this.doc ||
+      this.numPages <= 0 ||
+      this.docId !== docId
+    ) {
+      return
+    }
+    if (this.extractionRunningForDocId === docId) return
+
+    const extractGen = ++this.extractionGen
+    this.extractionRunningForDocId = docId
+    const doc = this.doc
+    const totalPages = this.numPages
+    const batchSize = Math.max(1, this.deps.extractionBatchSize ?? 8)
+    const yieldFn = this.deps.yieldExtraction ?? yieldToIdle
+
+    try {
+      const indexed = await this.ctx.platform.metadataPdfTextStatus(docId)
+      if (this.isExtractionAborted(docId, loadGen, extractGen)) return
+
+      const indexedSet = new Set(indexed)
+      const missingPages: number[] = []
+      for (let p = 1; p <= totalPages; p++) {
+        if (!indexedSet.has(p - 1)) missingPages.push(p)
+      }
+      if (missingPages.length === 0) return
+
+      let batch: PdfTextPageInput[] = []
+      for (const pageNum of missingPages) {
+        await yieldFn()
+        if (this.isExtractionAborted(docId, loadGen, extractGen)) return
+
+        let items: PdfTextItem[] | null = null
+        const rendered = this.rendered.get(pageNum)
+        if (rendered?.pageProxy?.getTextItems) {
+          try {
+            items = await rendered.pageProxy.getTextItems()
+          } catch {
+            items = null
+          }
+        }
+        if (items === null) {
+          try {
+            const page = await doc.getPage(pageNum)
+            if (this.isExtractionAborted(docId, loadGen, extractGen)) {
+              if (this.rendered.get(pageNum)?.pageProxy !== page) page.cleanup()
+              return
+            }
+            if (page.getTextItems) {
+              items = await page.getTextItems()
+            }
+            if (this.rendered.get(pageNum)?.pageProxy !== page) {
+              page.cleanup()
+            }
+          } catch {
+            items = null
+          }
+        }
+        if (this.isExtractionAborted(docId, loadGen, extractGen)) return
+        // Leave failed pages unindexed so a later open retries them; legitimately
+        // blank pages return `[]` and are recorded as empty strings.
+        if (items === null) continue
+
+        const text = extractNormalizedPdfPageText(items)
+        batch.push({ pageIndex: pageNum - 1, text })
+
+        if (batch.length >= batchSize) {
+          const toFlush = batch
+          batch = []
+          await this.ctx.platform.metadataPdfTextUpsertBatch(docId, toFlush)
+          if (this.isExtractionAborted(docId, loadGen, extractGen)) return
+        }
+      }
+
+      if (batch.length > 0 && !this.isExtractionAborted(docId, loadGen, extractGen)) {
+        await this.ctx.platform.metadataPdfTextUpsertBatch(docId, batch)
+      }
+    } catch {
+      /* metadata unavailable or card closed mid-extraction — never disrupt reading */
+    } finally {
+      if (this.extractionGen === extractGen && this.extractionRunningForDocId === docId) {
+        this.extractionRunningForDocId = null
+      }
     }
   }
 

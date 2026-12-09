@@ -873,6 +873,9 @@ pub fn run() {
             metadata::metadata_annotations_list,
             metadata::metadata_annotation_upsert,
             metadata::metadata_annotation_delete,
+            metadata::metadata_pdf_text_status,
+            metadata::metadata_pdf_text_upsert_batch,
+            metadata::metadata_search_pdf,
             #[cfg(target_os = "macos")]
             snapshot::snapshot_rect
         ])

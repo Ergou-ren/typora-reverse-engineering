@@ -1,7 +1,7 @@
-// Global search model (§6.3): pure logic for querying open documents'
-// unsaved text and merging with streamed Rust disk results. The Rust side
-// scans files with grep crates; the frontend owns open documents (their
-// in-memory text may be ahead of disk) and excludes them from the Rust scan.
+// Global search model (§6.3, ADR 0005 §2.5, ADR 0009 §2.6): pure logic for
+// querying open documents' unsaved text and merging with streamed Rust disk
+// Markdown results and indexed SQLite FTS5/annotation PDF results.
+import type { PdfSearchDocumentResult } from '../../platform/types'
 
 export interface SearchOptions {
   caseSensitive: boolean
@@ -16,18 +16,35 @@ export interface MatchRange {
 
 export interface LineMatch {
   line: string
-  lineNumber: number // 1-based
+  /** 1-based line number for Markdown, or 1-based page number for PDF. */
+  lineNumber: number
   ranges: MatchRange[]
-  /** True when the line text was clipped at the start (leading ellipsis). */
+  /** True when the line/snippet text was clipped at the start (leading ellipsis). */
   clippedStart?: boolean
+  /** True when the snippet text was clipped at the end (trailing ellipsis). */
+  clippedEnd?: boolean
+  /** Present for PDF matches (`'page'` body text or `'annotation'` quote/note). */
+  matchKind?: 'page' | 'annotation'
+  /** Present for PDF annotation hits. */
+  annotationId?: string
+  /** Whether the annotation hit matched the quote or user note. */
+  annotationField?: 'quote' | 'note'
 }
 
 export interface FileResult {
   path: string
-  /** 'open' = from an open card's in-memory text; 'disk' = from Rust scan. */
-  source: 'open' | 'disk'
+  /** 'open' = open Markdown card; 'disk' = Rust Markdown scan; 'pdf' = SQLite FTS5/annotation index. */
+  source: 'open' | 'disk' | 'pdf'
   matches: LineMatch[]
   totalInFile: number
+  /** Metadata document id for PDF results. */
+  documentId?: string
+}
+
+/** Extracts the display file name from a POSIX or Windows path. */
+export function fileDisplayName(path: string): string {
+  const parts = path.split(/[/\\]/)
+  return parts[parts.length - 1] || path
 }
 
 /** Builds a RegExp from user options; null when the regex is invalid. */
@@ -73,15 +90,54 @@ export function searchText(
   return { path, source: 'open', matches, totalInFile: total }
 }
 
-/** Merges open-document results with disk results: open-doc first (fresher),
- * then disk results sorted by path. Disk entries duplicating an open path
- * never occur (they're excluded in Rust), but the merge is defensive. */
-export function mergeResults(openResults: FileResult[], diskResults: FileResult[]): FileResult[] {
+/** Converts Rust `metadata_search_pdf` document results into grouped `FileResult`s. */
+export function pdfResultsToFileResults(docs: readonly PdfSearchDocumentResult[]): FileResult[] {
+  const byPath = new Map<string, FileResult>()
+  for (const doc of docs) {
+    const converted: LineMatch[] = doc.matches.map((m) => ({
+      line: m.snippet,
+      lineNumber: m.page,
+      ranges: m.ranges.map(([start, end]) => ({ start, end })),
+      clippedStart: m.clippedStart,
+      clippedEnd: m.clippedEnd,
+      matchKind: m.kind,
+      ...(m.annotationId ? { annotationId: m.annotationId } : {}),
+      ...(m.annotationField ? { annotationField: m.annotationField } : {}),
+    }))
+    const existing = byPath.get(doc.path)
+    if (existing) {
+      existing.matches.push(...converted)
+      existing.totalInFile += doc.totalInFile
+    } else {
+      byPath.set(doc.path, {
+        path: doc.path,
+        source: 'pdf',
+        documentId: doc.documentId,
+        matches: converted,
+        totalInFile: doc.totalInFile,
+      })
+    }
+  }
+  return Array.from(byPath.values()).sort((a, b) => a.path.localeCompare(b.path))
+}
+
+/** Merges open-document Markdown results, disk Markdown results, and indexed
+ * PDF results: open Markdown first (fresher), then disk Markdown sorted by
+ * path, then PDF results grouped by file and sorted by path. */
+export function mergeResults(
+  openResults: FileResult[],
+  diskResults: FileResult[],
+  pdfResults: FileResult[] = [],
+): FileResult[] {
   const seen = new Set(openResults.map((r) => r.path))
   const disk = diskResults
     .filter((r) => !seen.has(r.path))
     .sort((a, b) => a.path.localeCompare(b.path))
-  return [...openResults, ...disk]
+  for (const r of disk) seen.add(r.path)
+  const pdf = pdfResults
+    .filter((r) => !seen.has(r.path))
+    .sort((a, b) => a.path.localeCompare(b.path))
+  return [...openResults, ...disk, ...pdf]
 }
 
 export function countTotals(results: FileResult[]): { files: number; matches: number } {

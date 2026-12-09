@@ -169,6 +169,12 @@ export interface Platform {
   metadataAnnotationUpsert(annotation: AnnotationUpsertInput): Promise<AnnotationRecord>
   /** Deletes an annotation by id. */
   metadataAnnotationDelete(id: string): Promise<void>
+  /** Lists 0-based page indices already indexed in `pdf_text` for `documentId`. */
+  metadataPdfTextStatus(documentId: string): Promise<number[]>
+  /** Upserts a batch of normalized PDF page texts into `pdf_text` / `pdf_text_fts`. */
+  metadataPdfTextUpsertBatch(documentId: string, pages: PdfTextPageInput[]): Promise<void>
+  /** Searches indexed PDF page text (FTS5) and PDF annotations (quotes + notes). */
+  metadataSearchPdf(query: string, options: PdfSearchOptions): Promise<PdfSearchResponse>
 }
 
 export interface WorkspaceFileEntry {
@@ -263,4 +269,43 @@ export interface AnnotationRecord {
   unlocated: boolean
   createdAt: number
   updatedAt: number
+}
+
+export interface PdfTextPageInput {
+  /** 0-based PDF page index. */
+  pageIndex: number
+  text: string
+}
+
+export interface PdfSearchOptions {
+  caseSensitive: boolean
+  regex: boolean
+  wholeWord: boolean
+}
+
+export interface PdfSearchMatch {
+  kind: 'page' | 'annotation'
+  /** 1-based PDF page number. */
+  page: number
+  snippet: string
+  /** UTF-16 code-unit highlight spans `[start, end]` inside `snippet`. */
+  ranges: [number, number][]
+  clippedStart: boolean
+  clippedEnd: boolean
+  annotationId?: string
+  annotationField?: 'quote' | 'note'
+}
+
+export interface PdfSearchDocumentResult {
+  documentId: string
+  path: string
+  matches: PdfSearchMatch[]
+  totalInFile: number
+}
+
+export interface PdfSearchResponse {
+  results: PdfSearchDocumentResult[]
+  truncated: boolean
+  regexSkipped: boolean
+  notice?: string
 }

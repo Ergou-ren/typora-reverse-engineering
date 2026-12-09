@@ -134,6 +134,10 @@ const en: typeof zh = {
   'search.matchCase': 'Match case',
   'search.regex': 'Regular expression',
   'search.wholeWord': 'Whole word',
+  'search.pdfScopeHint': 'PDF search includes opened files only',
+  'search.regexExcludesPdf': 'Regex search does not include PDF',
+  'search.pdfPage': 'p.{page}',
+  'search.pdfAnnotationHit': 'Annotation match',
 
   // ---- find panel ----
   'find.find': 'Find',

@@ -12,6 +12,9 @@ import type {
   MetadataDocumentRef,
   MetadataDocumentUpdatedEvent,
   AnnotationRecord,
+  PdfTextPageInput,
+  PdfSearchOptions,
+  PdfSearchResponse,
 } from './types'
 import { detectPlatformOS } from './os'
 
@@ -286,6 +289,12 @@ export const tauriPlatform: Platform = {
   metadataAnnotationUpsert: (annotation) =>
     invoke<AnnotationRecord>('metadata_annotation_upsert', { annotation }),
   metadataAnnotationDelete: (id) => invoke<void>('metadata_annotation_delete', { id }),
+  metadataPdfTextStatus: (documentId) =>
+    invoke<number[]>('metadata_pdf_text_status', { documentId }),
+  metadataPdfTextUpsertBatch: (documentId, pages: PdfTextPageInput[]) =>
+    invoke<void>('metadata_pdf_text_upsert_batch', { documentId, pages }),
+  metadataSearchPdf: (query, options: PdfSearchOptions) =>
+    invoke<PdfSearchResponse>('metadata_search_pdf', { query, options }),
   onFsChanged: (cb) => {
     let active = true
     let unlisten: (() => void) | null = null

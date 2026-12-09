@@ -6,7 +6,12 @@ import type { PdfDocumentLike, PdfOutlineItemLike, PdfPageLike } from './pdfjs'
 import type { PdfTextItem } from './annotations'
 import type { CardContext } from '../../shell/types'
 import { browserPlatform } from '../../platform/browser'
-import type { AnnotationRecord, MetadataDocumentUpdatedEvent, Platform } from '../../platform/types'
+import type {
+  AnnotationRecord,
+  AnnotationUpsertInput,
+  MetadataDocumentUpdatedEvent,
+  Platform,
+} from '../../platform/types'
 import { CardManager } from '../../shell/cardManager'
 import { registerModule, resetModulesForTests } from '../../shell/modules'
 import type { Session } from '../../shell/session/model'
@@ -2800,6 +2805,870 @@ describe('PdfCard lifecycle and virtualization', () => {
     } finally {
       resetLocaleForTests()
       card.dispose()
+    }
+  })
+
+  it('extracts PDF text in background batches, cancels cleanly on close, resumes on reopen, and re-extracts on content-hash change', async () => {
+    const indexedPages = new Map<number, string>()
+    const batches: Array<Array<{ pageIndex: number; text: string }>> = []
+
+    const { platform, emitMetaUpdate } = createFakePlatform({
+      metadataPdfTextStatus: async () => Array.from(indexedPages.keys()).sort((a, b) => a - b),
+      metadataPdfTextUpsertBatch: async (_docId, pages) => {
+        batches.push(pages.map((p) => ({ ...p })))
+        for (const p of pages) indexedPages.set(p.pageIndex, p.text)
+      },
+    })
+
+    const make5PageLoader = (prefix: string) => {
+      return async (): Promise<PdfDocumentLike> => ({
+        numPages: 5,
+        async getPage(pageNumber: number): Promise<PdfPageLike> {
+          return {
+            getViewport: (scale) => ({ width: 600 * scale, height: 800 * scale }),
+            renderToCanvas: () => ({ promise: Promise.resolve(), cancel() {} }),
+            renderTextLayer: () => ({ promise: Promise.resolve(), cancel() {} }),
+            getTextItems: async () => [
+              { str: `${prefix} algo-`, rect: [50, 700, 120, 714], hasEOL: true },
+              { str: `rithm page ${pageNumber}`, rect: [50, 680, 160, 694], hasEOL: false },
+            ],
+            cleanup() {},
+          }
+        },
+        async getOutline() {
+          return null
+        },
+        async resolveDestPage() {
+          return null
+        },
+        async destroy() {},
+      })
+    }
+
+    // 1. Open and close after the first batch (2 pages) is written: no error, partial progress kept.
+    let releaseYield!: () => void
+    let yields = 0
+    const controlledYield = () =>
+      new Promise<void>((resolve) => {
+        yields++
+        if (yields <= 2) resolve()
+        else releaseYield = resolve
+      })
+
+    const host1 = document.createElement('div')
+    document.body.appendChild(host1)
+    const card1 = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/ws/book.pdf' },
+      {
+        loadPdf: make5PageLoader('v1'),
+        extractionBatchSize: 2,
+        yieldExtraction: controlledYield,
+      },
+    )
+    card1.mount(host1)
+    await vi.waitFor(() => expect(indexedPages.size).toBe(2))
+    expect(Array.from(indexedPages.keys()).sort((a, b) => a - b)).toEqual([0, 1])
+    expect(indexedPages.get(0)).toBe('v1 algorithm page 1')
+
+    // Dispose mid-extraction (while yielded before page 3) -> must not throw or write page 3+.
+    card1.dispose()
+    releaseYield?.()
+    await flushMicrotasks(12)
+    expect(indexedPages.size).toBe(2)
+
+    // 2. Reopen the same PDF -> resumes from page 3 (0-based index 2) without re-extracting 0..1.
+    const host2 = document.createElement('div')
+    document.body.appendChild(host2)
+    const batchesBeforeReopen = batches.length
+    const card2 = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/ws/book.pdf' },
+      {
+        loadPdf: make5PageLoader('v1'),
+        extractionBatchSize: 2,
+        yieldExtraction: () => Promise.resolve(),
+      },
+    )
+    card2.mount(host2)
+    try {
+      await vi.waitFor(() => expect(indexedPages.size).toBe(5))
+      const resumedPages = batches
+        .slice(batchesBeforeReopen)
+        .flat()
+        .map((p) => p.pageIndex)
+      expect(resumedPages).toEqual([2, 3, 4])
+
+      // 3. Simulate content-hash change: Rust clears stale pdf_text and emits possiblyOutdated.
+      indexedPages.clear()
+      const ref = await platform.metadataResolveDocument('/ws/book.pdf', 'pdf')
+      emitMetaUpdate({
+        id: ref.id,
+        previousId: ref.id,
+        path: '/ws/book.pdf',
+        possiblyOutdated: true,
+      })
+      await vi.waitFor(() => expect(indexedPages.size).toBe(5))
+    } finally {
+      card2.dispose()
+      host1.remove()
+      host2.remove()
+    }
+  })
+
+  it('locate({ page, searchHighlight }) jumps to the page and renders highlight rects in .wb-pdf-highlight-layer', async () => {
+    const { platform } = createFakePlatform()
+    const loader = async (): Promise<PdfDocumentLike> => ({
+      numPages: 6,
+      async getPage(pageNumber: number): Promise<PdfPageLike> {
+        return {
+          getViewport: (scale) => ({ width: 600 * scale, height: 800 * scale }),
+          renderToCanvas: () => ({ promise: Promise.resolve(), cancel() {} }),
+          renderTextLayer: () => ({ promise: Promise.resolve(), cancel() {} }),
+          getTextItems: async () =>
+            pageNumber === 4
+              ? [
+                  { str: 'Cross-line algo-', rect: [60, 620, 180, 636], hasEOL: true },
+                  { str: 'rithm highlight target', rect: [60, 600, 220, 616], hasEOL: false },
+                ]
+              : [{ str: `Page ${pageNumber}`, rect: [60, 700, 140, 716], hasEOL: false }],
+          cleanup() {},
+        }
+      },
+      async getOutline() {
+        return null
+      },
+      async resolveDestPage() {
+        return null
+      },
+      async destroy() {},
+    })
+
+    const cardHost = document.createElement('div')
+    document.body.appendChild(cardHost)
+    const card = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/ws/search-target.pdf' },
+      { loadPdf: loader },
+    )
+    card.mount(cardHost)
+    try {
+      await flushMicrotasks(12)
+      card.locate({
+        page: 4,
+        searchHighlight: { query: 'algorithm', caseSensitive: false, wholeWord: true },
+      })
+
+      await vi.waitFor(() => {
+        expect(card.getPageNumber()).toBe(4)
+        const slot4 = cardHost.querySelector<HTMLElement>('.wb-pdf-page-slot[data-page-number="4"]')
+        const rects = slot4?.querySelectorAll('.wb-pdf-highlight-rect.wb-pdf-search-match')
+        // Two rects because "algo-" + "rithm" spans two lines.
+        expect(rects?.length).toBe(2)
+      })
+    } finally {
+      card.dispose()
+      cardHost.remove()
+    }
+  })
+
+  it('reconciles metadata on resume and re-extracts when a suspended PDF was replaced on disk', async () => {
+    const indexedPages = new Map<number, string>()
+    let resolveCount = 0
+    let version: 'v1' | 'v2' = 'v1'
+
+    const { platform, emitMetaUpdate } = createFakePlatform({
+      metadataResolveDocument: async (path) => {
+        resolveCount++
+        const id = `doc:${path}`
+        if (version === 'v2') {
+          // Simulate Rust hash reconciliation detecting new bytes and purging stale pdf_text.
+          indexedPages.clear()
+          queueMicrotask(() => {
+            emitMetaUpdate({
+              id,
+              previousId: id,
+              path,
+              possiblyOutdated: true,
+            })
+          })
+        }
+        return { id, possiblyOutdated: false }
+      },
+      metadataPdfTextStatus: async () => Array.from(indexedPages.keys()).sort((a, b) => a - b),
+      metadataPdfTextUpsertBatch: async (_docId, pages) => {
+        for (const p of pages) indexedPages.set(p.pageIndex, p.text)
+      },
+    })
+
+    const loader = async (): Promise<PdfDocumentLike> => {
+      const currentVersion = version
+      return {
+        numPages: 2,
+        async getPage(pageNumber: number): Promise<PdfPageLike> {
+          return {
+            getViewport: (scale) => ({ width: 600 * scale, height: 800 * scale }),
+            renderToCanvas: () => ({ promise: Promise.resolve(), cancel() {} }),
+            renderTextLayer: () => ({ promise: Promise.resolve(), cancel() {} }),
+            getTextItems: async () => [
+              { str: `${currentVersion} content page ${pageNumber}`, rect: [50, 700, 220, 714] },
+            ],
+            cleanup() {},
+          }
+        },
+        async getOutline() {
+          return null
+        },
+        async resolveDestPage() {
+          return null
+        },
+        async destroy() {},
+      }
+    }
+
+    const cardHost = document.createElement('div')
+    document.body.appendChild(cardHost)
+    const card = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/ws/suspended.pdf' },
+      { loadPdf: loader, yieldExtraction: () => Promise.resolve(), extractionBatchSize: 2 },
+    )
+    card.mount(cardHost)
+
+    try {
+      await vi.waitFor(() => {
+        expect(indexedPages.get(0)).toBe('v1 content page 1')
+        expect(indexedPages.get(1)).toBe('v1 content page 2')
+      })
+      expect(resolveCount).toBe(1)
+
+      // Suspend card (keeping saved reading state & existing docId), replace PDF on disk, resume.
+      const saved = card.suspend()
+      version = 'v2'
+      card.resume(saved)
+
+      await vi.waitFor(() => {
+        expect(resolveCount).toBe(2)
+        expect(indexedPages.get(0)).toBe('v2 content page 1')
+        expect(indexedPages.get(1)).toBe('v2 content page 2')
+      })
+    } finally {
+      card.dispose()
+      cardHost.remove()
+    }
+  })
+
+  it('skips failed page extraction so reopen retries it, while recording genuinely blank pages', async () => {
+    const indexedPages = new Map<number, string>()
+    let failPage3 = true
+    const extractedOnSecondOpen: number[] = []
+
+    const { platform } = createFakePlatform({
+      metadataPdfTextStatus: async () => Array.from(indexedPages.keys()).sort((a, b) => a - b),
+      metadataPdfTextUpsertBatch: async (_docId, pages) => {
+        for (const p of pages) {
+          indexedPages.set(p.pageIndex, p.text)
+          if (!failPage3) extractedOnSecondOpen.push(p.pageIndex)
+        }
+      },
+    })
+
+    const loader = async (): Promise<PdfDocumentLike> => ({
+      numPages: 3,
+      async getPage(pageNumber: number): Promise<PdfPageLike> {
+        return {
+          getViewport: (scale) => ({ width: 600 * scale, height: 800 * scale }),
+          renderToCanvas: () => ({ promise: Promise.resolve(), cancel() {} }),
+          renderTextLayer: () => ({ promise: Promise.resolve(), cancel() {} }),
+          getTextItems: async () => {
+            if (pageNumber === 1) {
+              return [{ str: 'Hello page 1', rect: [50, 700, 150, 714] }]
+            }
+            if (pageNumber === 2) {
+              return []
+            }
+            if (failPage3) {
+              throw new Error('transient text extraction failure')
+            }
+            return [{ str: 'Recovered page 3', rect: [50, 700, 180, 714] }]
+          },
+          cleanup() {},
+        }
+      },
+      async getOutline() {
+        return null
+      },
+      async resolveDestPage() {
+        return null
+      },
+      async destroy() {},
+    })
+
+    const host1 = document.createElement('div')
+    document.body.appendChild(host1)
+    const card1 = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/ws/partial-fail.pdf' },
+      { loadPdf: loader, yieldExtraction: () => Promise.resolve(), extractionBatchSize: 8 },
+    )
+    card1.mount(host1)
+    try {
+      await vi.waitFor(() => {
+        expect(indexedPages.has(0)).toBe(true)
+        expect(indexedPages.has(1)).toBe(true)
+      })
+      await flushMicrotasks(12)
+      // Page 1 indexed with text, page 2 (blank `[]`) recorded as empty string,
+      // page 3 (threw) left unindexed.
+      expect(indexedPages.get(0)).toBe('Hello page 1')
+      expect(indexedPages.get(1)).toBe('')
+      expect(indexedPages.has(2)).toBe(false)
+    } finally {
+      card1.dispose()
+      host1.remove()
+    }
+
+    // Reopen when page 3 succeeds: only page 3 is retried; blank page 2 is not reprocessed.
+    failPage3 = false
+    const host2 = document.createElement('div')
+    document.body.appendChild(host2)
+    const card2 = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path: '/ws/partial-fail.pdf' },
+      { loadPdf: loader, yieldExtraction: () => Promise.resolve(), extractionBatchSize: 8 },
+    )
+    card2.mount(host2)
+    try {
+      await vi.waitFor(() => {
+        expect(indexedPages.get(2)).toBe('Recovered page 3')
+      })
+      expect(extractedOnSecondOpen).toEqual([2])
+    } finally {
+      card2.dispose()
+      host2.remove()
+    }
+  })
+
+  it('buffers early hash-reconciliation update during resume instead of reverting docId to provisional ID', async () => {
+    const path = '/ws/reconcile-resume.pdf'
+    let resolveCalls = 0
+    let releaseResumeResolve!: (ref: { id: string; possiblyOutdated: boolean }) => void
+    const listedAnnotationDocIds: string[] = []
+    const upsertedDocIds: string[] = []
+    let provisionalDeleted = false
+
+    const matchedAnnotation: AnnotationRecord = {
+      id: 'ann-matched-1',
+      documentId: 'M',
+      kind: 'highlight',
+      color: 'yellow',
+      pageIndex: 0,
+      anchorJson: {
+        v: 1,
+        page: 1,
+        rects: [[50, 700, 150, 714]],
+        quote: { exact: 'Matched doc quote', prefix: '', suffix: '' },
+      },
+      note: 'from matched document',
+      unlocated: false,
+      createdAt: 100,
+      updatedAt: 100,
+    }
+
+    const { platform, emitMetaUpdate } = createFakePlatform({
+      metadataResolveDocument: async () => {
+        resolveCalls++
+        if (resolveCalls === 1) {
+          return { id: 'P', possiblyOutdated: false }
+        }
+        return new Promise((resolve) => {
+          releaseResumeResolve = resolve
+        })
+      },
+      metadataAnnotationsList: async (documentId) => {
+        listedAnnotationDocIds.push(documentId)
+        if (documentId === 'M') return [matchedAnnotation]
+        if (provisionalDeleted) throw new Error('provisional document P was deleted')
+        return []
+      },
+      metadataAnnotationUpsert: async (input) => {
+        upsertedDocIds.push(input.documentId)
+        if (provisionalDeleted && input.documentId === 'P') {
+          throw new Error('FOREIGN KEY constraint failed: provisional P deleted')
+        }
+        return {
+          id: input.id ?? 'ann-new-1',
+          documentId: input.documentId,
+          kind: input.kind,
+          color: input.color,
+          pageIndex: input.pageIndex,
+          anchorJson: input.anchorJson,
+          note: input.note,
+          unlocated: input.unlocated ?? false,
+          createdAt: 200,
+          updatedAt: 200,
+        }
+      },
+    })
+
+    const loader = async (): Promise<PdfDocumentLike> => ({
+      numPages: 1,
+      async getPage(): Promise<PdfPageLike> {
+        return {
+          getViewport: (scale) => ({ width: 600 * scale, height: 800 * scale }),
+          renderToCanvas: () => ({ promise: Promise.resolve(), cancel() {} }),
+          renderTextLayer: () => ({ promise: Promise.resolve(), cancel() {} }),
+          getTextItems: async () => [{ str: 'Matched doc quote', rect: [50, 700, 150, 714] }],
+          cleanup() {},
+        }
+      },
+      async getOutline() {
+        return null
+      },
+      async resolveDestPage() {
+        return null
+      },
+      async destroy() {},
+    })
+
+    const cardHost = document.createElement('div')
+    document.body.appendChild(cardHost)
+    const card = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path },
+      { loadPdf: loader, yieldExtraction: () => Promise.resolve() },
+    )
+    card.mount(cardHost)
+
+    try {
+      // 1. Card initially resolves docId P and finishes loading.
+      await vi.waitFor(() => {
+        expect(resolveCalls).toBe(1)
+        expect(listedAnnotationDocIds).toEqual(['P'])
+      })
+
+      // Suspend card (which must clear docId after flushing).
+      const saved = card.suspend()
+      listedAnnotationDocIds.length = 0
+
+      // 2. Resume calls metadataResolveDocument (returns provisional P once released).
+      card.resume(saved)
+      await vi.waitFor(() => {
+        expect(resolveCalls).toBe(2)
+        expect(typeof releaseResumeResolve).toBe('function')
+      })
+
+      // 3. Before the resolve continuation runs, hash reconciliation deletes P and emits P -> M.
+      provisionalDeleted = true
+      emitMetaUpdate({
+        id: 'M',
+        previousId: 'P',
+        path,
+        possiblyOutdated: false,
+      })
+      releaseResumeResolve({ id: 'P', possiblyOutdated: false })
+
+      // 4. Effective docId & annotations must adopt M (never revert to P).
+      await vi.waitFor(() => {
+        expect(card.annotations().map((a) => a.id)).toEqual(['ann-matched-1'])
+      })
+      expect(listedAnnotationDocIds).toEqual(['M'])
+
+      const created = await card.createAnnotation(
+        {
+          v: 1,
+          page: 1,
+          rects: [[50, 700, 120, 714]],
+          quote: { exact: 'Matched doc', prefix: '', suffix: '' },
+        },
+        'note',
+        'green',
+        'new note after resume',
+      )
+      expect(created).not.toBeNull()
+      expect(created?.documentId).toBe('M')
+      expect(upsertedDocIds).toEqual(['M'])
+    } finally {
+      card.dispose()
+      cardHost.remove()
+    }
+  })
+
+  it('preserves a possiblyOutdated reconciliation event emitted while suspended and relocates annotations on resume', async () => {
+    const path = '/ws/suspended-relocate.pdf'
+    let resolveCalls = 0
+    const relocatedUpserts: AnnotationUpsertInput[] = []
+
+    const existingAnnotation: AnnotationRecord = {
+      id: 'ann-reloc-1',
+      documentId: 'M',
+      kind: 'highlight',
+      color: 'yellow',
+      pageIndex: 0,
+      anchorJson: {
+        v: 1,
+        page: 1,
+        // Old rect at y=700..714; new PDF text moved to y=500..514.
+        rects: [[50, 700, 180, 714]],
+        quote: { exact: 'Moved theorem statement', prefix: '', suffix: '' },
+      },
+      note: 'verify relocation',
+      unlocated: false,
+      createdAt: 100,
+      updatedAt: 100,
+    }
+
+    const { platform, emitMetaUpdate } = createFakePlatform({
+      metadataResolveDocument: async () => {
+        resolveCalls++
+        // Initial open resolves provisional 'P'. After DB reconciliation completes
+        // while suspended, resume's resolve sees the already-updated row 'M' with
+        // possiblyOutdated: false.
+        if (resolveCalls === 1) {
+          return { id: 'P', possiblyOutdated: false }
+        }
+        return { id: 'M', possiblyOutdated: false }
+      },
+      metadataAnnotationsList: async (documentId) => {
+        if (documentId === 'M') return [existingAnnotation]
+        return []
+      },
+      metadataAnnotationUpsert: async (input) => {
+        relocatedUpserts.push(input)
+        return {
+          id: input.id ?? 'ann-reloc-1',
+          documentId: input.documentId,
+          kind: input.kind,
+          color: input.color,
+          pageIndex: input.pageIndex,
+          anchorJson: input.anchorJson,
+          note: input.note,
+          unlocated: input.unlocated ?? false,
+          createdAt: 100,
+          updatedAt: 200,
+        }
+      },
+    })
+
+    const loader = async (): Promise<PdfDocumentLike> => ({
+      numPages: 1,
+      async getPage(): Promise<PdfPageLike> {
+        return {
+          getViewport: (scale) => ({ width: 600 * scale, height: 800 * scale }),
+          renderToCanvas: () => ({ promise: Promise.resolve(), cancel() {} }),
+          renderTextLayer: () => ({ promise: Promise.resolve(), cancel() {} }),
+          getTextItems: async () => [{ str: 'Moved theorem statement', rect: [50, 500, 210, 514] }],
+          cleanup() {},
+        }
+      },
+      async getOutline() {
+        return null
+      },
+      async resolveDestPage() {
+        return null
+      },
+      async destroy() {},
+    })
+
+    const cardHost = document.createElement('div')
+    document.body.appendChild(cardHost)
+    const card = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path },
+      { loadPdf: loader, yieldExtraction: () => Promise.resolve() },
+    )
+    card.mount(cardHost)
+
+    try {
+      await vi.waitFor(() => {
+        expect(resolveCalls).toBe(1)
+      })
+
+      // Suspend before the in-flight reconciliation event arrives.
+      const saved = card.suspend()
+
+      // Reconciliation completes while the card is suspended, emitting P -> M with possiblyOutdated: true.
+      emitMetaUpdate({
+        id: 'M',
+        previousId: 'P',
+        path,
+        possiblyOutdated: true,
+      })
+
+      // Resume must adopt M and run relocation (persisting updated rect at y=500..514).
+      card.resume(saved)
+
+      await vi.waitFor(() => {
+        expect(resolveCalls).toBe(2)
+        expect(relocatedUpserts.length).toBe(1)
+      })
+      expect(relocatedUpserts[0].documentId).toBe('M')
+      expect(relocatedUpserts[0].id).toBe('ann-reloc-1')
+      expect(relocatedUpserts[0].anchorJson.rects[0][1]).toBe(500)
+      expect(card.annotations().map((a) => a.id)).toEqual(['ann-reloc-1'])
+    } finally {
+      card.dispose()
+      cardHost.remove()
+    }
+  })
+
+  it('keeps docId on suspend so an annotation update queued behind a blocked write still targets the original document', async () => {
+    const path = '/ws/queued-suspend.pdf'
+    let resolveCalls = 0
+    let releaseFirstUpsert!: () => void
+    const upserts: AnnotationUpsertInput[] = []
+
+    const { platform } = createFakePlatform({
+      metadataResolveDocument: async () => {
+        resolveCalls++
+        return {
+          id: resolveCalls === 1 ? 'doc-orig' : 'doc-wrong-reresolve',
+          possiblyOutdated: false,
+        }
+      },
+      metadataAnnotationUpsert: async (input) => {
+        upserts.push(input)
+        const record: AnnotationRecord = {
+          id: input.id ?? 'ann-queued-1',
+          documentId: input.documentId,
+          kind: input.kind,
+          color: input.color,
+          pageIndex: input.pageIndex,
+          anchorJson: input.anchorJson,
+          note: input.note,
+          unlocated: input.unlocated ?? false,
+          createdAt: 100,
+          updatedAt: 100 + upserts.length,
+        }
+        if (upserts.length === 1) {
+          await new Promise<void>((resolve) => {
+            releaseFirstUpsert = resolve
+          })
+        }
+        return record
+      },
+    })
+
+    const loader = async (): Promise<PdfDocumentLike> => ({
+      numPages: 1,
+      async getPage(): Promise<PdfPageLike> {
+        return {
+          getViewport: (scale) => ({ width: 600 * scale, height: 800 * scale }),
+          renderToCanvas: () => ({ promise: Promise.resolve(), cancel() {} }),
+          renderTextLayer: () => ({ promise: Promise.resolve(), cancel() {} }),
+          getTextItems: async () => [{ str: 'Queued write target', rect: [50, 700, 180, 714] }],
+          cleanup() {},
+        }
+      },
+      async getOutline() {
+        return null
+      },
+      async resolveDestPage() {
+        return null
+      },
+      async destroy() {},
+    })
+
+    const cardHost = document.createElement('div')
+    document.body.appendChild(cardHost)
+    const card = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path },
+      { loadPdf: loader, yieldExtraction: () => Promise.resolve() },
+    )
+    card.mount(cardHost)
+
+    try {
+      await vi.waitFor(() => {
+        expect(resolveCalls).toBe(1)
+      })
+
+      // Start first annotation upsert (blocks until releaseFirstUpsert is called).
+      const createPromise = card.createAnnotation(
+        {
+          v: 1,
+          page: 1,
+          rects: [[50, 700, 180, 714]],
+          quote: { exact: 'Queued write target', prefix: '', suffix: '' },
+        },
+        'note',
+        'yellow',
+        'initial note',
+      )
+
+      await vi.waitFor(() => {
+        expect(upserts.length).toBe(1)
+        expect(typeof releaseFirstUpsert).toBe('function')
+      })
+
+      // Queue a second update behind the blocked first upsert, then suspend before releasing.
+      const updatePromise = card.updateAnnotation('ann-queued-1', {
+        note: 'updated before suspend',
+        color: 'blue',
+      })
+      card.suspend()
+
+      // Release the first write and await both queued operations.
+      releaseFirstUpsert()
+      const created = await createPromise
+      const updated = await updatePromise
+
+      expect(created).not.toBeNull()
+      expect(updated).not.toBeNull()
+      expect(updated?.documentId).toBe('doc-orig')
+      expect(updated?.note).toBe('updated before suspend')
+      expect(updated?.color).toBe('blue')
+      expect(upserts.map((u) => u.documentId)).toEqual(['doc-orig', 'doc-orig'])
+      expect(resolveCalls).toBe(1)
+    } finally {
+      card.dispose()
+      cardHost.remove()
+    }
+  })
+
+  it('keeps retained docId D when no-op reconciliation (P -> D) arrives during pending resume resolve', async () => {
+    const path = '/ws/retained-copy.pdf'
+    let resolveCalls = 0
+    let releaseResumeResolve!: (ref: { id: string; possiblyOutdated: boolean }) => void
+    const listedAnnotationDocIds: string[] = []
+    const upsertedDocIds: string[] = []
+    let provisionalDeleted = false
+
+    const retainedAnnotation: AnnotationRecord = {
+      id: 'ann-retained-1',
+      documentId: 'D',
+      kind: 'highlight',
+      color: 'blue',
+      pageIndex: 0,
+      anchorJson: {
+        v: 1,
+        page: 1,
+        rects: [[50, 700, 170, 714]],
+        quote: { exact: 'Retained doc quote', prefix: '', suffix: '' },
+      },
+      note: 'belongs to D',
+      unlocated: false,
+      createdAt: 100,
+      updatedAt: 100,
+    }
+
+    const { platform, emitMetaUpdate } = createFakePlatform({
+      metadataResolveDocument: async () => {
+        resolveCalls++
+        if (resolveCalls === 1) {
+          return { id: 'D', possiblyOutdated: false }
+        }
+        return new Promise((resolve) => {
+          releaseResumeResolve = resolve
+        })
+      },
+      metadataAnnotationsList: async (documentId) => {
+        listedAnnotationDocIds.push(documentId)
+        if (documentId === 'D') return [retainedAnnotation]
+        if (provisionalDeleted) throw new Error('provisional P was deleted')
+        return []
+      },
+      metadataAnnotationUpsert: async (input) => {
+        upsertedDocIds.push(input.documentId)
+        if (provisionalDeleted && input.documentId === 'P') {
+          throw new Error('FOREIGN KEY constraint failed: provisional P deleted')
+        }
+        return {
+          id: input.id ?? 'ann-new-d',
+          documentId: input.documentId,
+          kind: input.kind,
+          color: input.color,
+          pageIndex: input.pageIndex,
+          anchorJson: input.anchorJson,
+          note: input.note,
+          unlocated: input.unlocated ?? false,
+          createdAt: 200,
+          updatedAt: 200,
+        }
+      },
+    })
+
+    const loader = async (): Promise<PdfDocumentLike> => ({
+      numPages: 1,
+      async getPage(): Promise<PdfPageLike> {
+        return {
+          getViewport: (scale) => ({ width: 600 * scale, height: 800 * scale }),
+          renderToCanvas: () => ({ promise: Promise.resolve(), cancel() {} }),
+          renderTextLayer: () => ({ promise: Promise.resolve(), cancel() {} }),
+          getTextItems: async () => [{ str: 'Retained doc quote', rect: [50, 700, 170, 714] }],
+          cleanup() {},
+        }
+      },
+      async getOutline() {
+        return null
+      },
+      async resolveDestPage() {
+        return null
+      },
+      async destroy() {},
+    })
+
+    const cardHost = document.createElement('div')
+    document.body.appendChild(cardHost)
+    const card = new PdfCard(
+      { platform, showError: () => {}, showStatus: () => {} },
+      { path },
+      { loadPdf: loader, yieldExtraction: () => Promise.resolve() },
+    )
+    card.mount(cardHost)
+
+    try {
+      // Initial card docId is D.
+      await vi.waitFor(() => {
+        expect(resolveCalls).toBe(1)
+        expect(listedAnnotationDocIds).toEqual(['D'])
+      })
+
+      // Suspend and resume; resume resolve is pending and will return provisional P.
+      const saved = card.suspend()
+      listedAnnotationDocIds.length = 0
+      card.resume(saved)
+
+      await vi.waitFor(() => {
+        expect(resolveCalls).toBe(2)
+        expect(typeof releaseResumeResolve).toBe('function')
+      })
+
+      // Before releasing resolve, reconciliation deletes P and emits previousId=P -> id=D for samePath.
+      provisionalDeleted = true
+      emitMetaUpdate({
+        id: 'D',
+        previousId: 'P',
+        path,
+        possiblyOutdated: false,
+      })
+
+      // Release resolve as provisional P.
+      releaseResumeResolve({ id: 'P', possiblyOutdated: false })
+
+      // Final annotations must load from D (never P), and creating an annotation must write to D.
+      await vi.waitFor(() => {
+        expect(listedAnnotationDocIds).toEqual(['D'])
+        expect(card.annotations().map((a) => a.id)).toEqual(['ann-retained-1'])
+      })
+
+      const created = await card.createAnnotation(
+        {
+          v: 1,
+          page: 1,
+          rects: [[50, 700, 140, 714]],
+          quote: { exact: 'Retained doc', prefix: '', suffix: '' },
+        },
+        'note',
+        'green',
+        'written to retained D',
+      )
+      expect(created).not.toBeNull()
+      expect(created?.documentId).toBe('D')
+      expect(upsertedDocIds).toEqual(['D'])
+    } finally {
+      card.dispose()
+      cardHost.remove()
     }
   })
 })
