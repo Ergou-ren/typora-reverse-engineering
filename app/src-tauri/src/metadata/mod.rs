@@ -1033,9 +1033,15 @@ fn recorded_path_exists(path: &str) -> bool {
 }
 
 fn is_network_unc_path(path: &str) -> bool {
-    if path.len() >= 8 && path.as_bytes()[..8].eq_ignore_ascii_case(b"\\\\?\\UNC\\") {
-        true
-    } else if path.starts_with("\\\\?\\") || path.starts_with("\\\\.\\") {
+    if path.len() >= 8 {
+        let prefix = &path.as_bytes()[..8];
+        if prefix.eq_ignore_ascii_case(b"\\\\?\\UNC\\")
+            || prefix.eq_ignore_ascii_case(b"\\\\.\\UNC\\")
+        {
+            return true;
+        }
+    }
+    if path.starts_with("\\\\?\\") || path.starts_with("\\\\.\\") {
         false
     } else {
         path.starts_with("\\\\")
@@ -3370,6 +3376,16 @@ mod tests {
 
     #[test]
     fn unc_candidate_paths_are_not_probed_and_become_independent_copies() {
+        for path in [
+            "\\\\server\\share\\reference.pdf",
+            "\\\\?\\UNC\\server\\share\\reference.pdf",
+            "\\\\.\\UNC\\server\\share\\reference.pdf",
+            "\\\\.\\unc\\server\\share\\reference.pdf",
+        ] {
+            assert!(is_network_unc_path(path), "network UNC: {path}");
+        }
+        assert!(!is_network_unc_path("\\\\?\\C:\\docs\\reference.pdf"));
+
         let mut conn = migrated_memory_conn();
         insert_test_document(
             &conn,
