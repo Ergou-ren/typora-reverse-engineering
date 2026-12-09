@@ -82,6 +82,12 @@ export type CardLocation = {
 }
 export type SuspendedState = unknown
 
+export interface CardFindCapability {
+  open(): boolean
+  next(): boolean
+  previous(): boolean
+}
+
 export interface CardInstance {
   /** Card kind identifier, matching CardKindDefinition.kind (e.g. 'markdown'). */
   readonly kind: string
@@ -109,6 +115,8 @@ export interface CardInstance {
   structure?(): StructureNode[]
   annotations?(): CardAnnotationItem[]
   locate?(location: CardLocation): void
+  /** Optional in-card find (⌘F / ⌘G / ⇧⌘G dispatch to the focused card). */
+  find?: CardFindCapability
   suspend?(): SuspendedState
   resume?(state: SuspendedState): void
   snapshot?(): Promise<ImageBitmap | null>

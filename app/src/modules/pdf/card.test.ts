@@ -3041,7 +3041,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     card.mount(host)
     try {
       await flushMicrotasks(12)
-      expect(card.openFind()).toBe(true)
+      expect(card.find.open()).toBe(true)
       const input = host.querySelector<HTMLInputElement>('.wb-pdf-find-panel .wb-search-input')
       expect(input).toBeTruthy()
       const windowKeydown = vi.fn()
@@ -3071,7 +3071,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       await vi.waitFor(() => expect(stats.requestedPages).toContain(5))
       await flushMicrotasks(8)
 
-      expect(card.findNext()).toBe(true)
+      expect(card.find.next()).toBe(true)
       await vi.waitFor(() => expect(card.getPageNumber()).toBe(3))
       expect(host.querySelector('.wb-search-count')?.textContent).toBe('2 / 3')
       const slot3 = host.querySelector('.wb-pdf-page-slot[data-page-number="3"]')
@@ -3131,7 +3131,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       await flushMicrotasks(12)
       card.setZoom({ kind: 'scale', scale: 4 })
       await flushMicrotasks(8)
-      expect(card.openFind()).toBe(true)
+      expect(card.find.open()).toBe(true)
       const input = host.querySelector<HTMLInputElement>('.wb-pdf-find-panel .wb-search-input')
       input!.value = 'target'
       input!.dispatchEvent(new Event('input', { bubbles: true }))
@@ -3182,7 +3182,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     card.mount(host)
     try {
       await flushMicrotasks(12)
-      expect(card.openFind()).toBe(true)
+      expect(card.find.open()).toBe(true)
       const input = host.querySelector<HTMLInputElement>('.wb-pdf-find-panel .wb-search-input')
       input!.value = 'rotated target'
       input!.dispatchEvent(new Event('input', { bubbles: true }))
@@ -3229,7 +3229,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     card.mount(host)
     try {
       await flushMicrotasks(12)
-      expect(card.openFind()).toBe(true)
+      expect(card.find.open()).toBe(true)
       const input = host.querySelector<HTMLInputElement>('.wb-pdf-find-panel .wb-search-input')
       input!.value = 'alpha'
       input!.dispatchEvent(new Event('input', { bubbles: true }))

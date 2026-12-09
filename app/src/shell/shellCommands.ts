@@ -23,6 +23,31 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   const focused = (): CardInstance | null => hooks.manager().focused
 
   registerCommand({
+    id: 'find.open',
+    title: 'Find…',
+    titleKey: 'cmd.find.open',
+    scope: 'global',
+    widgetSafe: true,
+    run: (ctx) => ctx.card?.find?.open() ?? false,
+  })
+  registerCommand({
+    id: 'find.next',
+    title: 'Find Next',
+    titleKey: 'cmd.find.next',
+    scope: 'global',
+    widgetSafe: true,
+    run: (ctx) => ctx.card?.find?.next() ?? false,
+  })
+  registerCommand({
+    id: 'find.previous',
+    title: 'Find Previous',
+    titleKey: 'cmd.find.previous',
+    scope: 'global',
+    widgetSafe: true,
+    run: (ctx) => ctx.card?.find?.previous() ?? false,
+  })
+
+  registerCommand({
     id: 'file.open',
     title: 'Open',
     titleKey: 'cmd.file.open',

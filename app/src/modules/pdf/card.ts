@@ -274,6 +274,11 @@ function yieldToIdle(): Promise<void> {
 
 export class PdfCard implements CardInstance {
   readonly kind = 'pdf'
+  readonly find = {
+    open: () => this.openFind(),
+    next: () => this.findNext(),
+    previous: () => this.findPrevious(),
+  }
 
   private ctx: CardContext
   private deps: PdfCardDeps

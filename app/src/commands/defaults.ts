@@ -13,4 +13,7 @@ export const coreDefaultBindings: Binding[] = [
   { key: 'Mod-\\', command: 'view.toggleSidebar' },
   { key: 'Mod-k', command: 'palette.toggle' },
   { key: 'Mod-Shift-f', command: 'search.focus' },
+  { key: 'Mod-f', command: 'find.open' },
+  { key: 'Mod-g', command: 'find.next' },
+  { key: 'Mod-Shift-g', command: 'find.previous' },
 ]
