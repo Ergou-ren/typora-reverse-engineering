@@ -95,6 +95,10 @@ pub struct DocumentResolution {
     pub id: String,
     #[serde(rename = "possiblyOutdated")]
     pub possibly_outdated: bool,
+    /// Internal fast-path state: the stored hash can be trusted because the
+    /// file metadata used as a cheap change check has not changed.
+    #[serde(skip)]
+    pub(crate) content_hash_fresh: bool,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -272,6 +276,21 @@ impl MetadataState {
     ) -> Result<DocumentUpdatedEvent, String> {
         let tx = self.sender()?;
         reconcile_open_file_with_sender(&tx, provisional_id, canon_path, kind, file)
+    }
+
+    /// Runs the same conditional hash reconciliation used by the production
+    /// resolve command. `None` means the cheap metadata check proved the hash
+    /// is current, so no hash was computed and no update event should be sent.
+    #[cfg(test)]
+    pub(crate) fn reconcile_hash_if_needed_sync(
+        &self,
+        resolution: &DocumentResolution,
+        canon_path: &Path,
+        kind: String,
+        file: Option<File>,
+    ) -> Result<Option<DocumentUpdatedEvent>, String> {
+        let tx = self.sender()?;
+        reconcile_hash_if_needed_with_sender(&tx, resolution, canon_path, kind, file)
     }
 
     #[cfg(test)]
@@ -752,6 +771,24 @@ fn send_resolve_by_path(
         .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
 }
 
+fn reconcile_hash_if_needed_with_sender(
+    tx: &Sender<DbMessage>,
+    resolution: &DocumentResolution,
+    canon_path: &Path,
+    kind: String,
+    file: Option<File>,
+) -> Result<Option<DocumentUpdatedEvent>, String> {
+    let Some(file) = file else {
+        return Ok(None);
+    };
+    if resolution.content_hash_fresh {
+        return Ok(None);
+    }
+    #[cfg(debug_assertions)]
+    eprintln!("[metadata] computing content hash for background reconciliation");
+    reconcile_open_file_with_sender(tx, resolution.id.clone(), canon_path, kind, file).map(Some)
+}
+
 fn reconcile_open_file_with_sender(
     tx: &Sender<DbMessage>,
     provisional_id: String,
@@ -946,32 +983,39 @@ fn handle_resolve_by_path(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| format!("begin resolve_by_path: {e}"))?;
 
-    let existing: Option<String> = tx
+    let existing: Option<(String, Option<String>, i64, i64)> = tx
         .query_row(
-            "SELECT id FROM documents WHERE path = ?1 AND kind = ?2 ORDER BY last_opened_at DESC LIMIT 1",
+            "SELECT id, content_hash, size, mtime FROM documents WHERE path = ?1 AND kind = ?2 ORDER BY last_opened_at DESC LIMIT 1",
             (path, kind),
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .optional()
         .map_err(|e| format!("query document by path: {e}"))?;
 
-    let id = if let Some(id) = existing {
-        tx.execute(
-            "UPDATE documents SET last_opened_at = ?1 WHERE id = ?2",
-            (now, &id),
-        )
-        .map_err(|e| format!("update document last_opened_at: {e}"))?;
-        id
-    } else {
-        let id = new_doc_id();
-        tx.execute(
-            "INSERT INTO documents (id, content_hash, path, kind, size, mtime, last_opened_at)
+    let (id, content_hash_fresh) =
+        if let Some((id, stored_hash, stored_size, stored_mtime)) = existing {
+            tx.execute(
+                "UPDATE documents SET last_opened_at = ?1 WHERE id = ?2",
+                (now, &id),
+            )
+            .map_err(|e| format!("update document last_opened_at: {e}"))?;
+            // Resume/open fast path: once a hash exists, identical size and mtime
+            // are treated as unchanged so restoring a large PDF does not re-read
+            // the whole file. A same-size replacement that also preserves mtime
+            // (for example cp -p) can evade this check; that rare tradeoff is
+            // intentional, matching the cheap-change check used by tools like Git.
+            let fresh = stored_hash.is_some() && stored_size == size && stored_mtime == mtime_ms;
+            (id, fresh)
+        } else {
+            let id = new_doc_id();
+            tx.execute(
+                "INSERT INTO documents (id, content_hash, path, kind, size, mtime, last_opened_at)
              VALUES (?1, NULL, ?2, ?3, ?4, ?5, ?6)",
-            (&id, path, kind, size, mtime_ms, now),
-        )
-        .map_err(|e| format!("insert document: {e}"))?;
-        id
-    };
+                (&id, path, kind, size, mtime_ms, now),
+            )
+            .map_err(|e| format!("insert document: {e}"))?;
+            (id, false)
+        };
 
     tx.commit()
         .map_err(|e| format!("commit resolve_by_path: {e}"))?;
@@ -979,6 +1023,7 @@ fn handle_resolve_by_path(
     Ok(DocumentResolution {
         id,
         possibly_outdated: false,
+        content_hash_fresh,
     })
 }
 
@@ -1362,16 +1407,23 @@ pub async fn metadata_resolve_document(
     // documents (PDF, EPUB, etc.) and runs asynchronously off the open reply
     // using the already-opened file handle (never reopening by path).
     if let Some(file) = open_file {
-        let provisional_id = resolution.id.clone();
+        let hash_resolution = resolution.clone();
         tauri::async_runtime::spawn(async move {
             let result = tauri::async_runtime::spawn_blocking(move || {
-                reconcile_open_file_with_sender(&tx, provisional_id, &canon, kind, file)
+                reconcile_hash_if_needed_with_sender(
+                    &tx,
+                    &hash_resolution,
+                    &canon,
+                    kind,
+                    Some(file),
+                )
             })
             .await;
             match result {
-                Ok(Ok(event)) => {
+                Ok(Ok(Some(event))) => {
                     let _ = app.emit(EVENT_DOCUMENT_UPDATED, &event);
                 }
+                Ok(Ok(None)) => {}
                 Ok(Err(e)) => {
                     eprintln!("[metadata] background hash reconcile skipped: {e}");
                 }
@@ -1966,6 +2018,90 @@ mod tests {
             !ev3.possibly_outdated,
             "new hash must be persisted so next open is clean"
         );
+
+        drop(st);
+        let _ = std::fs::remove_dir_all(&dbdir);
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn unchanged_size_and_mtime_skip_hash_reconciliation() {
+        let dbdir = testdir("hash-fast-path-db");
+        let ws = testdir("hash-fast-path-ws");
+        let grants = Grants::new();
+        grants.grant(&ws);
+
+        let file = ws.join("large.pdf");
+        std::fs::write(&file, b"%PDF-1.7 unchanged fast path").unwrap();
+
+        let st = MetadataState::open(dbdir.clone());
+        let (r1, canon1, f1) =
+            resolve_document_checked(&st, &grants, file.to_str().unwrap(), "pdf").unwrap();
+        assert!(!r1.content_hash_fresh, "first open has no stored hash");
+        let ev1 = st
+            .reconcile_hash_if_needed_sync(&r1, &canon1, "pdf".into(), f1)
+            .unwrap()
+            .expect("first open must compute and save the hash");
+        assert!(!ev1.possibly_outdated);
+
+        // Same size and mtime: production reconciliation returns no event and
+        // therefore does not hash or emit a metadata update.
+        let (r2, canon2, f2) =
+            resolve_document_checked(&st, &grants, file.to_str().unwrap(), "pdf").unwrap();
+        assert_eq!(r2.id, r1.id);
+        assert!(
+            r2.content_hash_fresh,
+            "same size and mtime with a stored hash must use the fast path"
+        );
+        assert!(f2.is_some(), "test must still pass an open file handle");
+        let skipped = st
+            .reconcile_hash_if_needed_sync(&r2, &canon2, "pdf".into(), f2)
+            .unwrap();
+        assert!(
+            skipped.is_none(),
+            "unchanged file metadata must skip hash reconciliation and emit no event"
+        );
+
+        // Only mtime changed: compute the hash again. Because bytes are the
+        // same, the document is not outdated, but its stored mtime is refreshed.
+        let changed_mtime = std::fs::metadata(&file).unwrap().modified().unwrap()
+            + std::time::Duration::from_secs(5);
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(changed_mtime)
+            .unwrap();
+        let (r3, canon3, f3) =
+            resolve_document_checked(&st, &grants, file.to_str().unwrap(), "pdf").unwrap();
+        assert!(
+            !r3.content_hash_fresh,
+            "mtime-only change must bypass the fast path"
+        );
+        let ev3 = st
+            .reconcile_hash_if_needed_sync(&r3, &canon3, "pdf".into(), f3)
+            .unwrap()
+            .expect("mtime-only change must recompute the hash");
+        assert!(
+            !ev3.possibly_outdated,
+            "same bytes after an mtime-only change are not outdated"
+        );
+
+        // Content and size changed: compute the hash again and report the file
+        // as possibly outdated.
+        std::fs::write(&file, b"%PDF-1.7 changed fast path with more bytes").unwrap();
+        let (r4, canon4, f4) =
+            resolve_document_checked(&st, &grants, file.to_str().unwrap(), "pdf").unwrap();
+        assert!(
+            !r4.content_hash_fresh,
+            "size/content change must bypass the fast path"
+        );
+        let ev4 = st
+            .reconcile_hash_if_needed_sync(&r4, &canon4, "pdf".into(), f4)
+            .unwrap()
+            .expect("changed content must recompute the hash");
+        assert_eq!(ev4.id, r1.id);
+        assert!(ev4.possibly_outdated);
 
         drop(st);
         let _ = std::fs::remove_dir_all(&dbdir);
