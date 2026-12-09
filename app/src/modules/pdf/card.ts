@@ -29,6 +29,7 @@ import {
   clientRectToPdfRect,
   hitTestPdfPoint,
   joinTextSegmentsWithSpacing,
+  pdfRectsToScreenRects,
   relocateAnnotationInPages,
   screenPointToPdfPoint,
   selectionToAnchor,
@@ -765,7 +766,6 @@ export class PdfCard implements CardInstance {
   openFind(): boolean {
     if (this.disposed || this.suspended || !this.doc || this.numPages <= 0) return false
     this.hideSelectionToolbar()
-    this.clearSearchHighlight()
     if (this.findPanel) {
       this.findPanel.focusInput()
       return true
@@ -961,15 +961,7 @@ export class PdfCard implements CardInstance {
     this.jumpToPage(match.page)
 
     const metrics = this.pageViewportMetrics(match.page, this.effectiveScale)
-    const screenRects = anchorToScreenRects(
-      {
-        v: 1,
-        page: match.page,
-        rects: match.rects,
-        quote: { exact: this.findQuery, prefix: '', suffix: '' },
-      },
-      metrics,
-    )
+    const screenRects = pdfRectsToScreenRects(match.rects, metrics)
     if (screenRects.length > 0) {
       const { tops } = computePageOffsets(this.scaledHeights())
       const pageTop = tops[match.page - 1] ?? 0
@@ -1877,15 +1869,7 @@ export class PdfCard implements CardInstance {
     const currentFind =
       this.findCurrentIndex >= 0 ? this.findMatches[this.findCurrentIndex] : undefined
     for (const match of pageFindMatches) {
-      const rects = anchorToScreenRects(
-        {
-          v: 1,
-          page: pageNum,
-          rects: match.rects,
-          quote: { exact: this.findQuery, prefix: '', suffix: '' },
-        },
-        metrics,
-      )
+      const rects = pdfRectsToScreenRects(match.rects, metrics)
       for (const r of rects) {
         const div = document.createElement('div')
         div.className = 'wb-pdf-highlight-rect wb-pdf-find-match'

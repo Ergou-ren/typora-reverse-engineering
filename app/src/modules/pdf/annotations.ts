@@ -214,16 +214,16 @@ export function clientRectsToPdfRects(
 }
 
 /**
- * Projects a v1 annotation anchor's PDF rects into page-slot-relative CSS
- * screen rectangles for the current zoom/viewport transform.
+ * Projects PDF-space rects into page-slot-relative CSS screen rectangles for
+ * the current zoom/viewport transform.
  */
-export function anchorToScreenRects(
-  anchor: AnnotationAnchorV1,
+export function pdfRectsToScreenRects(
+  rects: readonly PdfRect[],
   metrics: PdfPageViewportMetrics,
 ): ScreenRect[] {
   const m = resolveTransform(metrics)
   const out: ScreenRect[] = []
-  for (const [x1, y1, x2, y2] of anchor.rects) {
+  for (const [x1, y1, x2, y2] of rects) {
     const c1 = applyTransform(m, x1, y1)
     const c2 = applyTransform(m, x2, y1)
     const c3 = applyTransform(m, x1, y2)
@@ -239,6 +239,13 @@ export function anchorToScreenRects(
     }
   }
   return out
+}
+
+export function anchorToScreenRects(
+  anchor: AnnotationAnchorV1,
+  metrics: PdfPageViewportMetrics,
+): ScreenRect[] {
+  return pdfRectsToScreenRects(anchor.rects, metrics)
 }
 
 /** Hit-tests a PDF-space point against an annotation's rects (with small padding). */

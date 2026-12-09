@@ -31,6 +31,7 @@ export interface PdfPageLike {
 
 export interface PdfDocumentLike {
   readonly numPages: number
+  /** Returns the shared wrapper for a page, so callers can coordinate cleanup ownership. */
   getPage(pageNumber: number): Promise<PdfPageLike>
   getOutline(): Promise<PdfOutlineItemLike[] | null>
   /** Resolves a PDF outline destination to a 1-based page number (or null). */
@@ -272,13 +273,22 @@ export async function loadPdfDocument(url: string, signal?: AbortSignal): Promis
     signal?.removeEventListener('abort', onAbort)
   }
 
+  const pageCache = new Map<number, Promise<PdfPageLike>>()
+
   return {
     get numPages() {
       return doc.numPages
     },
-    async getPage(pageNumber: number) {
-      const page = await doc.getPage(pageNumber)
-      return wrapPage(page)
+    getPage(pageNumber: number) {
+      let cached = pageCache.get(pageNumber)
+      if (!cached) {
+        cached = doc.getPage(pageNumber).then(wrapPage)
+        pageCache.set(pageNumber, cached)
+        cached.catch(() => {
+          if (pageCache.get(pageNumber) === cached) pageCache.delete(pageNumber)
+        })
+      }
+      return cached
     },
     async getOutline() {
       const outline = await doc.getOutline()
