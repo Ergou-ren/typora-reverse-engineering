@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      stress_first_launch_iterations:
+        description: "连续运行 concurrent_first_launches 测试的次数（0 表示不额外压测）"
+        required: false
+        default: "0"
+        type: string
 
 permissions:
   contents: read
@@ -55,6 +61,27 @@ jobs:
           cargo clippy --all-targets -- -D warnings
           cargo test
 
+      - name: Stress concurrent first launch test
+        if: github.event_name == 'workflow_dispatch' && inputs.stress_first_launch_iterations != '0'
+        working-directory: app/src-tauri
+        shell: bash
+        env:
+          STRESS_FIRST_LAUNCH_ITERATIONS: ${{ inputs.stress_first_launch_iterations }}
+        run: |
+          case "$STRESS_FIRST_LAUNCH_ITERATIONS" in
+            ''|*[!0-9]*)
+              echo "stress_first_launch_iterations must be a non-negative integer"
+              exit 1
+              ;;
+          esac
+          iterations="$STRESS_FIRST_LAUNCH_ITERATIONS"
+          i=1
+          while [ "$i" -le "$iterations" ]; do
+            echo "stress run $i/$iterations"
+            cargo test metadata::tests::concurrent_first_launches_serialize_and_run_v1_once --lib || exit 1
+            i=$((i + 1))
+          done
+
   macos:
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
@@ -91,6 +118,27 @@ jobs:
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo test
+
+      - name: Stress concurrent first launch test
+        if: github.event_name == 'workflow_dispatch' && inputs.stress_first_launch_iterations != '0'
+        working-directory: app/src-tauri
+        shell: bash
+        env:
+          STRESS_FIRST_LAUNCH_ITERATIONS: ${{ inputs.stress_first_launch_iterations }}
+        run: |
+          case "$STRESS_FIRST_LAUNCH_ITERATIONS" in
+            ''|*[!0-9]*)
+              echo "stress_first_launch_iterations must be a non-negative integer"
+              exit 1
+              ;;
+          esac
+          iterations="$STRESS_FIRST_LAUNCH_ITERATIONS"
+          i=1
+          while [ "$i" -le "$iterations" ]; do
+            echo "stress run $i/$iterations"
+            cargo test metadata::tests::concurrent_first_launches_serialize_and_run_v1_once --lib || exit 1
+            i=$((i + 1))
+          done
 
   windows:
     if: github.event_name == 'workflow_dispatch'
@@ -133,3 +181,24 @@ jobs:
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo test
+
+      - name: Stress concurrent first launch test
+        if: github.event_name == 'workflow_dispatch' && inputs.stress_first_launch_iterations != '0'
+        working-directory: app/src-tauri
+        shell: bash
+        env:
+          STRESS_FIRST_LAUNCH_ITERATIONS: ${{ inputs.stress_first_launch_iterations }}
+        run: |
+          case "$STRESS_FIRST_LAUNCH_ITERATIONS" in
+            ''|*[!0-9]*)
+              echo "stress_first_launch_iterations must be a non-negative integer"
+              exit 1
+              ;;
+          esac
+          iterations="$STRESS_FIRST_LAUNCH_ITERATIONS"
+          i=1
+          while [ "$i" -le "$iterations" ]; do
+            echo "stress run $i/$iterations"
+            cargo test metadata::tests::concurrent_first_launches_serialize_and_run_v1_once --lib || exit 1
+            i=$((i + 1))
+          done
