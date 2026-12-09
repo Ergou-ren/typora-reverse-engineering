@@ -299,10 +299,11 @@ export function parseReadingState(raw: unknown): PdfReadingState | null {
 }
 
 /**
- * Selectively NFKC-normalizes Kangxi Radicals (U+2F00–U+2FDF) emitted by
- * macOS CoreGraphics PDFs (ADR 0009 §2.1 #4, e.g. U+2F42 ⽂ → U+6587 文)
- * without altering fullwidth CJK punctuation (`：`, `，`, `（）`, etc.).
+ * Selectively NFKC-normalizes Kangxi Radicals (U+2F00–U+2FDF) and CJK
+ * Radicals Supplement (U+2E80–U+2EFF) emitted by macOS CoreGraphics PDFs
+ * (ADR 0009 §2.1 #4, e.g. U+2F42 ⽂ → U+6587 文) without altering fullwidth
+ * CJK punctuation (`：`, `，`, `（）`, etc.).
  */
 export function normalizePdfText(text: string): string {
-  return text.replace(/[\u2F00-\u2FDF]/g, (ch) => ch.normalize('NFKC'))
+  return text.replace(/[\u2E80-\u2EFF\u2F00-\u2FDF]/g, (ch) => ch.normalize('NFKC'))
 }
