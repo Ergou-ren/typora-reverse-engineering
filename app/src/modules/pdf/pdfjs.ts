@@ -68,6 +68,56 @@ export function classifyPdfError(err: unknown): PdfErrorKind {
 
 let workerConfigured = false
 
+interface DestroyableWorker {
+  destroy(): void
+}
+
+export function createPdfWorkerPool<T extends DestroyableWorker>(
+  createWorker: () => T,
+  idleTimeoutMs = 0,
+): {
+  acquire(): T
+  release(worker: T): void
+} {
+  let worker: T | null = null
+  let refs = 0
+  let idleTimer: ReturnType<typeof setTimeout> | null = null
+  return {
+    acquire() {
+      if (idleTimer) {
+        clearTimeout(idleTimer)
+        idleTimer = null
+      }
+      if (!worker) worker = createWorker()
+      refs += 1
+      return worker
+    },
+    release(item) {
+      refs -= 1
+      if (refs !== 0 || worker !== item) return
+      if (idleTimeoutMs <= 0) {
+        worker = null
+        item.destroy()
+        return
+      }
+      idleTimer = setTimeout(() => {
+        idleTimer = null
+        if (refs === 0 && worker === item) {
+          worker = null
+          item.destroy()
+        }
+      }, idleTimeoutMs)
+    },
+  }
+}
+
+const PDF_WORKER_IDLE_TIMEOUT_MS = 10_000
+
+const sharedPdfWorkerPool = createPdfWorkerPool(
+  () => pdfjs.PDFWorker.create({ name: 'workbench-pdf' }),
+  PDF_WORKER_IDLE_TIMEOUT_MS,
+)
+
 function ensureWorkerConfigured(): void {
   if (workerConfigured) return
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
@@ -226,6 +276,13 @@ export async function loadPdfDocument(url: string, signal?: AbortSignal): Promis
   fatalPromise.catch(() => {})
 
   let loadingTask: pdfjs.PDFDocumentLoadingTask | null = null
+  const worker = sharedPdfWorkerPool.acquire()
+  let workerReleased = false
+  const releaseWorker = () => {
+    if (workerReleased) return
+    workerReleased = true
+    sharedPdfWorkerPool.release(worker)
+  }
   const range = createWbFileRangeTransport(pdfjs.PDFDataRangeTransport, {
     url,
     length,
@@ -237,17 +294,23 @@ export async function loadPdfDocument(url: string, signal?: AbortSignal): Promis
 
   // Pass custom PDFDataRangeTransport (no `url`) so pdf.js never issues its
   // initial un-ranged GET probe; all reads are HEAD + HTTP 206 Range requests.
-  loadingTask = pdfjs.getDocument({
-    range,
-    wasmUrl: sameOriginAssetDir('pdfjs/wasm/'),
-    cMapUrl: sameOriginAssetDir('pdfjs/cmaps/'),
-    cMapPacked: true,
-    standardFontDataUrl: sameOriginAssetDir('pdfjs/standard_fonts/'),
-    useWasm: true,
-    disableRange: false,
-    disableStream: true,
-    disableAutoFetch: true,
-  })
+  try {
+    loadingTask = pdfjs.getDocument({
+      range,
+      worker,
+      wasmUrl: sameOriginAssetDir('pdfjs/wasm/'),
+      cMapUrl: sameOriginAssetDir('pdfjs/cmaps/'),
+      cMapPacked: true,
+      standardFontDataUrl: sameOriginAssetDir('pdfjs/standard_fonts/'),
+      useWasm: true,
+      disableRange: false,
+      disableStream: true,
+      disableAutoFetch: true,
+    })
+  } catch (err) {
+    releaseWorker()
+    throw err
+  }
 
   const onAbort = () => {
     range.abort()
@@ -267,7 +330,12 @@ export async function loadPdfDocument(url: string, signal?: AbortSignal): Promis
     doc = await Promise.race([loadingTask.promise, fatalPromise])
   } catch (err) {
     range.abort()
-    void loadingTask.destroy().catch(() => {})
+    try {
+      await loadingTask.destroy()
+    } catch {
+      /* ignore */
+    }
+    releaseWorker()
     throw err
   } finally {
     signal?.removeEventListener('abort', onAbort)
@@ -314,15 +382,15 @@ export async function loadPdfDocument(url: string, signal?: AbortSignal): Promis
     },
     async destroy() {
       range.abort()
-      try {
-        await doc.cleanup()
-      } catch {
-        /* ignore */
-      }
+      // Do not await doc.cleanup() here: it can wait behind in-progress page
+      // rendering, while loadingTask.destroy() force-cancels those renders and
+      // performs the complete document/font/text-layer teardown itself.
       try {
         await loadingTask.destroy()
       } catch {
         /* ignore */
+      } finally {
+        releaseWorker()
       }
     },
   }

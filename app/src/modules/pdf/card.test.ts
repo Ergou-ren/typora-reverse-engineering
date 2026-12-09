@@ -266,6 +266,36 @@ describe('PdfCard lifecycle and virtualization', () => {
     expect(card.getRenderedPageCount()).toBe(0)
   })
 
+  it('dispose destroys the document, cleans rendered pages, removes canvases, and unsubscribes listeners', async () => {
+    const unsubMeta = vi.fn()
+    const unsubImports = vi.fn()
+    const noopUnsub = vi.fn()
+    const { platform } = createFakePlatform({
+      onMetadataDocumentUpdated: () => unsubMeta,
+      onAppEvent: (name) => (name === 'metadata-annotations-imported' ? unsubImports : noopUnsub),
+    })
+    const { doc, stats } = createFakeDocument({ numPages: 5 })
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(ctx, { path: '/docs/dispose.pdf' }, { loadPdf: async () => doc })
+    card.mount(host)
+    await flushMicrotasks(10)
+
+    const canvas = host.querySelector<HTMLCanvasElement>('[data-page-number="1"] canvas')
+    expect(canvas).not.toBeNull()
+    expect(card.getRenderedPages()).toEqual([1, 2])
+
+    card.dispose()
+
+    expect(stats.destroyCalls).toBe(1)
+    expect(stats.cleanedPages).toEqual(expect.arrayContaining([1, 2]))
+    expect(canvas!.width).toBe(0)
+    expect(canvas!.height).toBe(0)
+    expect(host.contains(canvas)).toBe(false)
+    expect(host.querySelector('.wb-pdf-root')).toBeNull()
+    expect(unsubMeta).toHaveBeenCalledTimes(1)
+    expect(unsubImports).toHaveBeenCalledTimes(1)
+  })
+
   it('suspends releasing pdf.js document and resumes preserving page, zoom, and scroll', async () => {
     const { platform, savedStates } = createFakePlatform()
     const createdStats: FakeDocStats[] = []

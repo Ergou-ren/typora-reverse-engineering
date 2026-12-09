@@ -205,6 +205,11 @@ describe('PDF Unicode Kangxi text normalization', () => {
     expect(normalizePdfText('\u2F42\u2F64\u2F47')).toBe('文用日')
   })
 
+  it('normalizes CJK Radicals Supplement code points', () => {
+    // U+2E9F ⺟ -> U+6BCD 母
+    expect(normalizePdfText('\u2E9F')).toBe('母')
+  })
+
   it('preserves fullwidth CJK punctuation verbatim while normalizing Kangxi radicals', () => {
     const pureFullwidth = '标题：中文（示例），第一项；第二项！？'
     expect(normalizePdfText(pureFullwidth)).toBe(pureFullwidth)
