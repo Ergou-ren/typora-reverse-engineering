@@ -94,10 +94,27 @@ export function createPdfFindPanel(
     caseSensitive: caseBox.checked,
     wholeWord: wordBox.checked,
   })
-  const commit = () => callbacks.onQueryChange(state())
+  let lastCommittedKey: string | null = null
+  const commit = () => {
+    const next = state()
+    const key = JSON.stringify(next)
+    if (key === lastCommittedKey) return
+    lastCommittedKey = key
+    callbacks.onQueryChange(next)
+  }
   const refocusInput = () => searchInput.focus({ preventScroll: true })
 
-  searchInput.addEventListener('input', commit)
+  let composing = false
+  searchInput.addEventListener('compositionstart', () => {
+    composing = true
+  })
+  searchInput.addEventListener('compositionend', () => {
+    composing = false
+    commit()
+  })
+  searchInput.addEventListener('input', () => {
+    if (!composing) commit()
+  })
   caseBox.addEventListener('change', () => {
     commit()
     refocusInput()
@@ -117,6 +134,7 @@ export function createPdfFindPanel(
   closeBtn.addEventListener('click', () => callbacks.onClose())
 
   dom.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return
     if (e.key === 'Enter') {
       e.stopPropagation()
       e.preventDefault()
