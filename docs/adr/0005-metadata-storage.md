@@ -63,7 +63,7 @@ schema_version(version)
 
 - `anchor_json` 的格式在 ADR 0009 里定义（页码、PDF 坐标里的矩形区域、引用的原文及前后文）。
 - `annotations.unlocated`（schema v2，[ADR 0011](0011-pdf-annotation-relocation-state.md)）：`INTEGER NOT NULL DEFAULT 0`，记录针对当前内容哈希最近一次重新定位是否失败，避免重启后丢失“未能定位”状态。
-- `pending_annotation_documents`（schema v3）：`content_hash` 是主键，一行只保存一个内容版本的待匹配批注；`file_name` 只用于提示和重新导出时的文件名；`annotations_json` 是《PDF 批注导出格式 v1》中 `annotations` 数组的 JSON 序列化结果，元素包含批注 `id`、类型、颜色、页码、锚点、备注、创建和更新时间；`imported_at` 是 Unix 毫秒时间。它不属于某个 `documents` 记录，所以没有外键，也不参与文档删除的级联清理。
+- `pending_annotation_documents`（schema v3）：`content_hash` 是主键，一行只保存一个内容版本的待匹配批注；`file_name` 保留导入文件里的文件名，用于重新导出和人读，不参与匹配；`annotations_json` 是《PDF 批注导出格式 v1》中 `annotations` 数组的 JSON 序列化结果，元素包含批注 `id`、类型、颜色、页码、锚点、备注、创建和更新时间；`imported_at` 是 Unix 毫秒时间。它不属于某个 `documents` 记录，所以没有外键，也不参与文档删除的级联清理。
 - `location_json` 就是 ADR 0004 里的 `CardLocation`。
 
 ### 2.5 PDF 的全文搜索：这里需要建索引
