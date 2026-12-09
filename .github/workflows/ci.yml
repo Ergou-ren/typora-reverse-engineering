@@ -65,8 +65,16 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.stress_first_launch_iterations != '0'
         working-directory: app/src-tauri
         shell: bash
+        env:
+          STRESS_FIRST_LAUNCH_ITERATIONS: ${{ inputs.stress_first_launch_iterations }}
         run: |
-          iterations="${{ inputs.stress_first_launch_iterations }}"
+          case "$STRESS_FIRST_LAUNCH_ITERATIONS" in
+            ''|*[!0-9]*)
+              echo "stress_first_launch_iterations must be a non-negative integer"
+              exit 1
+              ;;
+          esac
+          iterations="$STRESS_FIRST_LAUNCH_ITERATIONS"
           i=1
           while [ "$i" -le "$iterations" ]; do
             echo "stress run $i/$iterations"
@@ -115,8 +123,16 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.stress_first_launch_iterations != '0'
         working-directory: app/src-tauri
         shell: bash
+        env:
+          STRESS_FIRST_LAUNCH_ITERATIONS: ${{ inputs.stress_first_launch_iterations }}
         run: |
-          iterations="${{ inputs.stress_first_launch_iterations }}"
+          case "$STRESS_FIRST_LAUNCH_ITERATIONS" in
+            ''|*[!0-9]*)
+              echo "stress_first_launch_iterations must be a non-negative integer"
+              exit 1
+              ;;
+          esac
+          iterations="$STRESS_FIRST_LAUNCH_ITERATIONS"
           i=1
           while [ "$i" -le "$iterations" ]; do
             echo "stress run $i/$iterations"
@@ -170,8 +186,16 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.stress_first_launch_iterations != '0'
         working-directory: app/src-tauri
         shell: bash
+        env:
+          STRESS_FIRST_LAUNCH_ITERATIONS: ${{ inputs.stress_first_launch_iterations }}
         run: |
-          iterations="${{ inputs.stress_first_launch_iterations }}"
+          case "$STRESS_FIRST_LAUNCH_ITERATIONS" in
+            ''|*[!0-9]*)
+              echo "stress_first_launch_iterations must be a non-negative integer"
+              exit 1
+              ;;
+          esac
+          iterations="$STRESS_FIRST_LAUNCH_ITERATIONS"
           i=1
           while [ "$i" -le "$iterations" ]; do
             echo "stress run $i/$iterations"
