@@ -49,7 +49,7 @@
 
 - `pdf.exportAnnotations` 导出当前 PDF。它会等待文档身份解析完成；如果后台内容哈希还没有算完，导出会报错并提示稍后重试。
 - `metadata.exportAllAnnotations` 导出所有已经有内容哈希、并且至少有一条批注的 PDF。没有批注的文档不会出现在 `documents` 里；尚未完成哈希计算的文档也不会出现。
-- `metadata.exportAllAnnotations` 同时导出仍处在待匹配区的批注，避免“导入后尚未打开对应 PDF”的备份遗漏。它们会按 `contentHash` 和已有文档条目合并；某个 hash 只在待匹配区出现时，也会生成一个条目，`fileName` 使用导入文件里保存的文件名。
+- `metadata.exportAllAnnotations` 同时导出仍处在待匹配区的批注，避免“导入后尚未打开对应 PDF”的备份遗漏。它们会按 `contentHash` 和已有文档条目合并；某个 hash 只在待匹配区出现时，也会生成一个条目，`fileName` 使用导入文件里保存的文件名。批注 `id` 在整个导出文件里必须唯一；如果同一个 `id` 同时出现在已关联批注和待匹配区，导出保留已关联的那一份，保证文件仍能重新导入。
 - 如果本机有多份内容完全相同的 PDF 副本，它们会按 `contentHash` 合并成同一个 `documents` 条目；这是因为导入只能按内容哈希匹配，无法在 JSON 里区分相同字节的不同副本。`fileName` 使用最近打开过的那条记录，批注按 `id` 去重。
 - JSON 使用两个空格缩进并以换行结尾，便于人工查看和版本管理。
 

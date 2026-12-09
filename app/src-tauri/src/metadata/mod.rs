@@ -1811,7 +1811,10 @@ fn handle_export_annotations(
             }
         }
 
+        let mut exported_ids = HashSet::new();
         for doc in &mut documents {
+            doc.annotations
+                .retain(|a| exported_ids.insert(a.id.clone()));
             doc.annotations.sort_by(|a, b| {
                 a.page_index
                     .cmp(&b.page_index)
@@ -1819,6 +1822,7 @@ fn handle_export_annotations(
                     .then(a.id.cmp(&b.id))
             });
         }
+        documents.retain(|doc| !doc.annotations.is_empty());
         documents.sort_by(|a, b| a.content_hash.cmp(&b.content_hash));
         documents
     };
@@ -4086,6 +4090,62 @@ mod tests {
             vec!["ann-overlap", "ann-pending-extra"]
         );
         assert_eq!(exported.documents[0].annotations[0].note, "local copy");
+    }
+
+    #[test]
+    fn export_all_deduplicates_pending_annotation_ids_across_revisions() {
+        let mut conn = migrated_memory_conn();
+        let applied_hash = "1".repeat(64);
+        let pending_hash = "2".repeat(64);
+        insert_test_document(
+            &conn,
+            "applied-doc",
+            Some(&applied_hash),
+            "/tmp/applied.pdf",
+            200,
+        );
+        conn.execute(
+            "INSERT INTO annotations
+             (id, document_id, kind, color, page_index, anchor_json, note, unlocated, created_at, updated_at)
+             VALUES ('ann-shared', 'applied-doc', 'note', 'green', 0, ?1, 'applied copy', 0, 500, 600)",
+            [serde_json::to_string(&sample_anchor(1)).unwrap()],
+        )
+        .unwrap();
+
+        let pending_file = annotation_export_for_hash(
+            &pending_hash,
+            vec![
+                exported_test_annotation("ann-shared", 0, "pending copy"),
+                exported_test_annotation("ann-pending-only", 1, "pending only"),
+            ],
+        );
+        let imported = handle_import_annotations(&mut conn, &pending_file).unwrap();
+        assert_eq!(imported.pending, 2);
+
+        let exported = handle_export_annotations(&conn, None).unwrap();
+        validate_annotation_export_file(&exported).unwrap();
+        assert_eq!(exported.documents.len(), 2);
+        let applied = exported
+            .documents
+            .iter()
+            .find(|doc| doc.content_hash == applied_hash)
+            .unwrap();
+        assert_eq!(applied.annotations.len(), 1);
+        assert_eq!(applied.annotations[0].note, "applied copy");
+        let pending = exported
+            .documents
+            .iter()
+            .find(|doc| doc.content_hash == pending_hash)
+            .unwrap();
+        assert_eq!(
+            pending
+                .annotations
+                .iter()
+                .map(|a| a.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["ann-pending-only"],
+            "the already-applied annotation id must not make the backup unimportable"
+        );
     }
 
     #[test]
