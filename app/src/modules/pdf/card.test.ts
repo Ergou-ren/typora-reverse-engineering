@@ -3161,7 +3161,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     })
     const originalGetPage = doc.getPage
     let page3Requests = 0
-    let releaseSecondPage3Request: (() => void) | null = null
+    let releaseSecondPage3Request: () => void = () => {}
     const secondPage3Request = new Promise<void>((resolve) => {
       releaseSecondPage3Request = resolve
     })
@@ -3194,11 +3194,11 @@ describe('PdfCard lifecycle and virtualization', () => {
       const fallbackScrollTop = scroller?.scrollTop ?? 0
       expect(page3Requests).toBeGreaterThanOrEqual(2)
 
-      releaseSecondPage3Request!()
+      releaseSecondPage3Request()
       await flushMicrotasks(16)
       expect(scroller?.scrollTop).toBeLessThan(fallbackScrollTop - 100)
     } finally {
-      releaseSecondPage3Request?.()
+      releaseSecondPage3Request()
       card.dispose()
     }
   })
