@@ -69,6 +69,9 @@ const en: typeof zh = {
   'cmd.pdf.zoomOut': 'PDF: Zoom Out',
   'cmd.pdf.zoomFit': 'PDF: Fit Width / Page',
   'cmd.pdf.annotationSave': 'PDF: Save Annotation',
+  'cmd.pdf.exportAnnotations': 'PDF: Export Annotations…',
+  'cmd.metadata.exportAllAnnotations': 'Export All PDF Annotations…',
+  'cmd.metadata.importAnnotations': 'Import PDF Annotations…',
 
   // ---- card chrome / stage ----
   'card.untitled': 'Untitled',
@@ -104,6 +107,7 @@ const en: typeof zh = {
   'annotations.unlocated': 'Could not locate',
   'annotations.unlocatedTip':
     'PDF content changed and this annotation could not be relocated by quote',
+  'annotations.importResult': 'Imported {imported}; {pending} not yet matched to a document',
 
   // ---- palette ----
   'palette.ariaLabel': 'Command palette',
@@ -164,6 +168,7 @@ const en: typeof zh = {
     'Cannot open link: “{path}” is outside the authorized workspace or opened files',
   'error.linkUntitled': 'Save this document first to open relative links',
   'error.linkOpenFailed': 'Failed to open link: {error}',
+  'error.annotations': 'Annotation operation failed: {error}',
 
   'block.rendering': 'Rendering…',
   'block.mermaidFailed': 'Mermaid render failed',
@@ -202,6 +207,8 @@ const en: typeof zh = {
   'dialog.saveAs': 'Save As',
   'dialog.exportHtml': 'Export as HTML',
   'dialog.exportPdf': 'Export as PDF',
+  'dialog.exportAnnotations': 'Export Annotations',
+  'dialog.importAnnotations': 'Import Annotations',
 
   // ---- preferences window ----
   'menu.preferences': 'Preferences…',
@@ -213,6 +220,16 @@ const en: typeof zh = {
   'prefs.language': 'Language',
   'prefs.theme': 'Theme',
   'prefs.exportKeepRawHtml': 'Keep raw HTML on HTML export',
+  'prefs.cleanup.label': 'Clean up metadata',
+  'prefs.cleanup.loading': 'Checking…',
+  'prefs.cleanup.count': '{count} records can be cleaned up',
+  'prefs.cleanup.button': 'Clean Up…',
+  'prefs.cleanup.confirmAction': 'Delete',
+  'prefs.cleanup.cancel': 'Cancel',
+  'prefs.cleanup.confirm':
+    'Delete {count} document records whose files are missing and that have not been opened for over 90 days, including their annotations? This cannot be undone.',
+  'prefs.cleanup.done': 'Deleted {count} records',
+  'prefs.cleanup.error': 'Metadata cleanup failed: {error}',
   'prefs.opt.system': 'System',
   'prefs.opt.zh': '中文',
   'prefs.opt.en': 'English',
@@ -275,6 +292,7 @@ const en: typeof zh = {
   'pdf.annot.saveFailed': 'Failed to save annotation: {error}',
   'pdf.annot.deleteFailed': 'Failed to delete annotation: {error}',
   'pdf.annot.unlocatedToast': 'Annotation could not be relocated; jumped to its last known page',
+  'pdf.annotations.notReady': 'PDF metadata is not ready yet; annotations cannot be exported',
   'pdf.excerpt.linkLabel': '{file}, p. {page}',
   'pdf.excerpt.noMarkdownCard': 'Open a Markdown document first',
   'pdf.excerpt.untitledNotice': 'Link will become relative after saving the document',

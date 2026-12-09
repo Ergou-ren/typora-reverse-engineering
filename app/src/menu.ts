@@ -87,6 +87,10 @@ export function buildMenuSpec(scopes: readonly Scope[] = activeScopes()): MenuSp
           item('file.exportHtml'),
           item('file.exportHtmlEmbedded'),
           item('file.exportPdf'),
+          { kind: 'separator' },
+          item('pdf.exportAnnotations'),
+          item('metadata.exportAllAnnotations'),
+          item('metadata.importAnnotations'),
         ],
       },
       {

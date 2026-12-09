@@ -18,6 +18,11 @@ interface PdfAnnotationSaveableCard extends CardInstance {
   saveAnnotationPopover(): boolean
 }
 
+interface PdfAnnotationExportableCard extends CardInstance {
+  readonly kind: 'pdf'
+  exportAnnotations(): void
+}
+
 function isPdfZoomable(card: CardInstance | null | undefined): card is PdfZoomableCard {
   return (
     card != null &&
@@ -35,6 +40,16 @@ function isPdfAnnotationSaveable(
     card != null &&
     card.kind === 'pdf' &&
     typeof (card as Partial<PdfAnnotationSaveableCard>).saveAnnotationPopover === 'function'
+  )
+}
+
+function isPdfAnnotationExportable(
+  card: CardInstance | null | undefined,
+): card is PdfAnnotationExportableCard {
+  return (
+    card != null &&
+    card.kind === 'pdf' &&
+    typeof (card as Partial<PdfAnnotationExportableCard>).exportAnnotations === 'function'
   )
 }
 
@@ -76,6 +91,19 @@ export function pdfCommands(): { commands: Command[]; bindings: Binding[] } {
       run: (ctx) => {
         if (!isPdfZoomable(ctx.card)) return false
         ctx.card.zoomFit()
+        return true
+      },
+    },
+    {
+      id: 'pdf.exportAnnotations',
+      title: 'PDF: Export Annotations…',
+      titleKey: 'cmd.pdf.exportAnnotations',
+      scope: 'card:pdf',
+      palette: true,
+      keywords: ['pdf', 'annotation', 'export', 'pizhu', 'daochu'],
+      run: (ctx) => {
+        if (!isPdfAnnotationExportable(ctx.card)) return false
+        ctx.card.exportAnnotations()
         return true
       },
     },

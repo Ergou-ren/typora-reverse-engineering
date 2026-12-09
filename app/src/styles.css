@@ -1619,6 +1619,21 @@ th.wb-table-cell {
   padding: 2px 8px;
   font-size: 11.5px;
 }
+.prefs-cleanup {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+}
+
+.prefs-cleanup-count {
+  color: var(--ink-2);
+}
+
+.prefs-cleanup-message {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
 .prefs-demos {
   display: flex;
   gap: 10px;

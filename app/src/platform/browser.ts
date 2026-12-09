@@ -49,6 +49,7 @@ export const browserPlatform: Platform = {
   openMarkdownDialog: async () => null,
   saveMarkdownDialog: async () => null,
   saveExportDialog: async () => null,
+  openJsonDialog: async () => null,
   startupElapsedMs: async () => performance.now() - moduleLoad,
   devConfig: async () => ({
     openPath: null,
@@ -71,6 +72,7 @@ export const browserPlatform: Platform = {
   localImageUrl: () => null,
   pdfFileUrl: () => null,
   setDocumentState: async () => {},
+  confirmDialog: async () => false,
   confirmUnsaved: async () => 'cancel',
   finishLeave: async () => {},
   onCloseRequested: () => () => {},
@@ -155,6 +157,14 @@ export const browserPlatform: Platform = {
   metadataAnnotationDelete: async (id) => {
     browserAnnotations.delete(id)
   },
+  metadataExportAnnotations: async () => ({
+    format: 'workbench-annotations',
+    version: 1,
+    documents: [],
+  }),
+  metadataImportAnnotations: async () => ({ imported: 0, pending: 0, matchedDocumentIds: [] }),
+  metadataCleanupCandidates: async () => [],
+  metadataCleanupDocuments: async () => 0,
   metadataPdfTextStatus: async (documentId) => {
     const pages = browserPdfText.get(documentId)
     return pages ? Array.from(pages.keys()).sort((a, b) => a - b) : []

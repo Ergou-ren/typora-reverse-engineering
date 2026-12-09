@@ -566,6 +566,28 @@ function scoreContextMatch(
   return score
 }
 
+function rectArea(rect: PdfRect): number {
+  return Math.max(0, rect[2] - rect[0]) * Math.max(0, rect[3] - rect[1])
+}
+
+function rectIntersectionArea(a: PdfRect, b: PdfRect): number {
+  const width = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0]))
+  const height = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]))
+  return width * height
+}
+
+function rectSetOverlapRatio(reference: readonly PdfRect[], candidate: readonly PdfRect[]): number {
+  const referenceArea = reference.reduce((sum, rect) => sum + rectArea(rect), 0)
+  if (referenceArea <= 0) return 0
+  let intersection = 0
+  for (const a of reference) {
+    for (const b of candidate) {
+      intersection += rectIntersectionArea(a, b)
+    }
+  }
+  return Math.min(1, intersection / referenceArea)
+}
+
 function rectsForSpan(
   items: readonly PdfTextItem[],
   sources: readonly (CharSource | null)[],
@@ -643,7 +665,7 @@ export function relocateAnnotationInPages(
     }
   }
 
-  let best: { page: number; rects: PdfRect[]; score: number } | null = null
+  let best: { page: number; rects: PdfRect[]; score: number; overlap: number } | null = null
 
   for (const pageNum of candidatePages) {
     const items = pages.get(pageNum)
@@ -671,8 +693,16 @@ export function relocateAnnotationInPages(
         )
         const pageBonus = pageNum === anchor.page ? 0.5 : 0
         const totalScore = ctxScore + pageBonus
-        if (!best || totalScore > best.score) {
-          best = { page: pageNum, rects, score: totalScore }
+        const overlap = pageNum === anchor.page ? rectSetOverlapRatio(anchor.rects, rects) : 0
+        // Quote context is the primary evidence. When repeated text has identical
+        // context, existing coordinates break the tie; this also preserves freshly
+        // imported annotations whose hash already matches the current PDF exactly.
+        if (
+          !best ||
+          totalScore > best.score ||
+          (totalScore === best.score && overlap > best.overlap)
+        ) {
+          best = { page: pageNum, rects, score: totalScore, overlap }
         }
       }
       searchFrom = foundUnit + 1

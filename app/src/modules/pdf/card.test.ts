@@ -1136,6 +1136,46 @@ describe('PdfCard lifecycle and virtualization', () => {
     card.dispose()
   })
 
+  it('reloads annotations when same-id hash reconciliation applies pending imports', async () => {
+    const { platform, savedAnnotations, emitMetaUpdate } = createFakePlatform({
+      metadataResolveDocument: async () => ({ id: 'same-doc', possiblyOutdated: false }),
+    })
+    const { doc } = createFakeDocument({ numPages: 1 })
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(ctx, { path: '/docs/new.pdf' }, { loadPdf: async () => doc })
+    card.mount(host)
+    await flushMicrotasks(12)
+    expect(card.annotations()).toEqual([])
+
+    savedAnnotations.set('ann-pending', {
+      id: 'ann-pending',
+      documentId: 'same-doc',
+      kind: 'highlight',
+      color: 'yellow',
+      pageIndex: 0,
+      anchorJson: {
+        v: 1,
+        page: 1,
+        rects: [[72, 700, 200, 714]],
+        quote: { exact: 'Page 1 text', prefix: '', suffix: '' },
+      },
+      note: '',
+      unlocated: false,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    emitMetaUpdate({
+      id: 'same-doc',
+      previousId: 'same-doc',
+      path: '/docs/new.pdf',
+      possiblyOutdated: false,
+    })
+    await flushMicrotasks(12)
+
+    expect(card.annotations().map((a) => a.id)).toContain('ann-pending')
+    card.dispose()
+  })
+
   it('restores annotations for a moved/renamed PDF when hash reconciliation arrives immediately or before resolve settles', async () => {
     // Subcase A: update event arrives immediately on the next microtask after resolve.
     {

@@ -37,6 +37,8 @@ export interface Platform {
     docPath: string | null,
     title?: string,
   ): Promise<string | null>
+  /** Opens a native picker for a JSON import file; returns the chosen path or null. */
+  openJsonDialog(title?: string): Promise<string | null>
   /** Milliseconds elapsed since the process started (Tauri) or module load (browser). */
   startupElapsedMs(): Promise<number>
   /** Dev-only config: startup file, typing benchmark, initial mode. */
@@ -68,6 +70,8 @@ export interface Platform {
   /** Sets the native window title and document-edited indicator. */
   setDocumentState(title: string, edited: boolean): Promise<void>
   /** Shows the unsaved-changes dialog; resolves to the user's choice. */
+  /** Native two-button confirmation; false means cancel/close. */
+  confirmDialog(message: string, confirmLabel: string, cancelLabel: string): Promise<boolean>
   confirmUnsaved(labels: {
     message: string
     save: string
@@ -169,6 +173,14 @@ export interface Platform {
   metadataAnnotationUpsert(annotation: AnnotationUpsertInput): Promise<AnnotationRecord>
   /** Deletes an annotation by id. */
   metadataAnnotationDelete(id: string): Promise<void>
+  /** Exports one PDF document's annotations, or all annotated PDFs when null. */
+  metadataExportAnnotations(documentId: string | null): Promise<AnnotationExportFile>
+  /** Imports a workbench-annotations JSON payload. */
+  metadataImportAnnotations(json: string): Promise<AnnotationImportResult>
+  /** Lists stale metadata document ids eligible for manual cleanup. */
+  metadataCleanupCandidates(): Promise<string[]>
+  /** Deletes the confirmed stale metadata snapshot after user confirmation; returns the count. */
+  metadataCleanupDocuments(documentIds: string[]): Promise<number>
   /** Lists 0-based page indices already indexed in `pdf_text` for `documentId`. */
   metadataPdfTextStatus(documentId: string): Promise<number[]>
   /** Upserts a batch of normalized PDF page texts into `pdf_text` / `pdf_text_fts`. */
@@ -269,6 +281,36 @@ export interface AnnotationRecord {
   unlocated: boolean
   createdAt: number
   updatedAt: number
+}
+
+export interface ExportedAnnotation {
+  id: string
+  kind: AnnotationKind
+  color: AnnotationColor
+  pageIndex: number
+  anchorJson: AnnotationAnchorV1
+  note: string
+  unlocated: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface ExportedAnnotationDocument {
+  contentHash: string
+  fileName: string
+  annotations: ExportedAnnotation[]
+}
+
+export interface AnnotationExportFile {
+  format: 'workbench-annotations'
+  version: 1
+  documents: ExportedAnnotationDocument[]
+}
+
+export interface AnnotationImportResult {
+  imported: number
+  pending: number
+  matchedDocumentIds: string[]
 }
 
 export interface PdfTextPageInput {
