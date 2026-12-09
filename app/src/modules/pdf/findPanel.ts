@@ -117,12 +117,13 @@ export function createPdfFindPanel(
   closeBtn.addEventListener('click', () => callbacks.onClose())
 
   dom.addEventListener('keydown', (e) => {
-    e.stopPropagation()
     if (e.key === 'Enter') {
+      e.stopPropagation()
       e.preventDefault()
       if (e.shiftKey) callbacks.onPrevious()
       else callbacks.onNext()
     } else if (e.key === 'Escape') {
+      e.stopPropagation()
       e.preventDefault()
       callbacks.onClose()
     }

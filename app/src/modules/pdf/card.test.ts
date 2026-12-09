@@ -3044,6 +3044,19 @@ describe('PdfCard lifecycle and virtualization', () => {
       expect(card.openFind()).toBe(true)
       const input = host.querySelector<HTMLInputElement>('.wb-pdf-find-panel .wb-search-input')
       expect(input).toBeTruthy()
+      const windowKeydown = vi.fn()
+      window.addEventListener('keydown', windowKeydown)
+      input!.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Tab',
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+      expect(windowKeydown).toHaveBeenCalledTimes(1)
+      window.removeEventListener('keydown', windowKeydown)
+
       input!.value = 'target'
       input!.dispatchEvent(new Event('input', { bubbles: true }))
 
