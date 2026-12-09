@@ -1720,6 +1720,42 @@ fn merge_exported_annotations(
     );
 }
 
+fn dedupe_exported_annotation_ids(documents: &mut [ExportedAnnotationDocument]) {
+    let mut best: std::collections::HashMap<String, (usize, usize)> =
+        std::collections::HashMap::new();
+    for (document_index, doc) in documents.iter().enumerate() {
+        for (annotation_index, ann) in doc.annotations.iter().enumerate() {
+            let replace = match best.get(&ann.id).copied() {
+                None => true,
+                Some((best_document, best_annotation)) => {
+                    let current = &documents[best_document].annotations[best_annotation];
+                    (ann.updated_at, ann.created_at) > (current.updated_at, current.created_at)
+                }
+            };
+            if replace {
+                best.insert(ann.id.clone(), (document_index, annotation_index));
+            }
+        }
+    }
+
+    let mut keep: Vec<Vec<bool>> = documents
+        .iter()
+        .map(|doc| vec![false; doc.annotations.len()])
+        .collect();
+    for (document_index, annotation_index) in best.into_values() {
+        keep[document_index][annotation_index] = true;
+    }
+    for (document_index, doc) in documents.iter_mut().enumerate() {
+        let mut annotation_index = 0;
+        let keep_for_document = &keep[document_index];
+        doc.annotations.retain(|_| {
+            let keep_annotation = keep_for_document[annotation_index];
+            annotation_index += 1;
+            keep_annotation
+        });
+    }
+}
+
 fn handle_export_annotations(
     conn: &Connection,
     document_id: Option<&str>,
@@ -1811,10 +1847,8 @@ fn handle_export_annotations(
             }
         }
 
-        let mut exported_ids = HashSet::new();
+        dedupe_exported_annotation_ids(&mut documents);
         for doc in &mut documents {
-            doc.annotations
-                .retain(|a| exported_ids.insert(a.id.clone()));
             doc.annotations.sort_by(|a, b| {
                 a.page_index
                     .cmp(&b.page_index)
@@ -4146,6 +4180,57 @@ mod tests {
             vec!["ann-pending-only"],
             "the already-applied annotation id must not make the backup unimportable"
         );
+    }
+
+    #[test]
+    fn export_all_keeps_newest_pending_duplicate_in_its_own_revision() {
+        let mut conn = migrated_memory_conn();
+        let older_hash = "3".repeat(64);
+        let newer_hash = "4".repeat(64);
+        let mut older_shared = exported_test_annotation("ann-shared-revision", 0, "older copy");
+        older_shared.created_at = 100;
+        older_shared.updated_at = 100;
+        let older_file = annotation_export_for_hash(
+            &older_hash,
+            vec![
+                older_shared,
+                exported_test_annotation("ann-older-unique", 1, "older unique"),
+            ],
+        );
+        let older_import = handle_import_annotations(&mut conn, &older_file).unwrap();
+        assert_eq!(older_import.pending, 2);
+
+        let mut newer_shared = exported_test_annotation("ann-shared-revision", 0, "newer copy");
+        newer_shared.created_at = 100;
+        newer_shared.updated_at = 300;
+        let newer_file = annotation_export_for_hash(&newer_hash, vec![newer_shared]);
+        let newer_import = handle_import_annotations(&mut conn, &newer_file).unwrap();
+        assert_eq!(newer_import.pending, 1);
+
+        let exported = handle_export_annotations(&conn, None).unwrap();
+        validate_annotation_export_file(&exported).unwrap();
+        let older = exported
+            .documents
+            .iter()
+            .find(|doc| doc.content_hash == older_hash)
+            .unwrap();
+        assert_eq!(
+            older
+                .annotations
+                .iter()
+                .map(|a| a.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["ann-older-unique"]
+        );
+        let newer = exported
+            .documents
+            .iter()
+            .find(|doc| doc.content_hash == newer_hash)
+            .unwrap();
+        assert_eq!(newer.annotations.len(), 1);
+        assert_eq!(newer.annotations[0].id, "ann-shared-revision");
+        assert_eq!(newer.annotations[0].note, "newer copy");
+        assert_eq!(newer.annotations[0].updated_at, 300);
     }
 
     #[test]
