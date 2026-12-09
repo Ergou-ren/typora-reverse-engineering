@@ -10,7 +10,7 @@
 //! and the caller marks metadata unavailable so the app still starts normally.
 
 use rusqlite::backup::Backup;
-use rusqlite::{Connection, Error, ErrorCode, OpenFlags, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::fs::OpenOptions;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -190,38 +190,19 @@ fn copy_private(src: &Path, dst: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Configures SQLite pragmas. The busy handler is installed through the
-/// SQLite API before changing journal mode. That timeout alone does not cover
-/// the initial concurrent WAL-enable race, so lock contention is retried here
-/// for the same bounded five seconds.
+/// Configures SQLite pragmas. `busy_timeout` is set first so concurrent
+/// launches executing `journal_mode = WAL` wait instead of returning
+/// `SQLITE_BUSY` immediately.
 fn configure_connection(conn: &Connection) -> Result<(), String> {
-    conn.busy_timeout(Duration::from_millis(5000))
-        .map_err(|e| format!("configure busy timeout: {e}"))?;
-
-    let mut retries = 0;
-    loop {
-        match conn.execute_batch(
-            "
-            PRAGMA foreign_keys = ON;
-            PRAGMA journal_mode = WAL;
-            PRAGMA synchronous = NORMAL;
-            ",
-        ) {
-            Ok(()) => return Ok(()),
-            Err(err) if is_lock_contention(&err) && retries < 500 => {
-                retries += 1;
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            Err(err) => return Err(format!("configure pragmas: {err}")),
-        }
-    }
-}
-
-fn is_lock_contention(err: &Error) -> bool {
-    matches!(
-        err.sqlite_error_code(),
-        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+    conn.execute_batch(
+        "
+        PRAGMA busy_timeout = 5000;
+        PRAGMA foreign_keys = ON;
+        PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = NORMAL;
+        ",
     )
+    .map_err(|e| format!("configure pragmas: {e}"))
 }
 
 fn read_schema_version(conn: &Connection) -> Result<u32, String> {
