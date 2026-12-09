@@ -17,6 +17,7 @@ import {
 import type { EditorView, Panel } from '@codemirror/view'
 import { Text } from '@codemirror/state'
 import type { Command, Binding } from '../../commands/types'
+import type { CardFindCapability } from '../../shell/types'
 
 const SCOPE = 'module:markdown' as const
 
@@ -306,19 +307,19 @@ function findCommand(
   }
 }
 
+export function markdownFindCapability(view: EditorView): CardFindCapability {
+  return {
+    open: () => openPanel(view, false),
+    next: () => findNext(view),
+    previous: () => findPrevious(view),
+  }
+}
+
 export function findCommands(): { commands: Command[]; bindings: Binding[] } {
   const commands: Command[] = [
-    findCommand('find.open', 'Find…', (v) => openPanel(v, false), 'cmd.find.open'),
     findCommand('find.replace', 'Find and Replace…', (v) => openPanel(v, true), 'cmd.find.replace'),
-    findCommand('find.next', 'Find Next', (v) => findNext(v), 'cmd.find.next'),
-    findCommand('find.previous', 'Find Previous', (v) => findPrevious(v), 'cmd.find.previous'),
     findCommand('find.selectAllMatches', 'Select All Matches', (v) => selectMatches(v)),
   ]
-  const bindings: Binding[] = [
-    { key: 'Mod-f', command: 'find.open' },
-    { key: 'Mod-Alt-f', command: 'find.replace' },
-    { key: 'Mod-g', command: 'find.next' },
-    { key: 'Mod-Shift-g', command: 'find.previous' },
-  ]
+  const bindings: Binding[] = [{ key: 'Mod-Alt-f', command: 'find.replace' }]
   return { commands, bindings }
 }

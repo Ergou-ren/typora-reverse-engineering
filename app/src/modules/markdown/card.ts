@@ -10,6 +10,7 @@ import { Transaction, Text } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
 import { history } from '@codemirror/commands'
 import { createMarkdownEditor, toggleMode, historyCompartment, type EditorMode } from './editor'
+import { markdownFindCapability } from './find'
 import { countWords, updateWordCount } from './wordcount'
 import { setDocPath } from './docState'
 import { createRecoveryScheduler, type RecoveryScheduler } from '../recovery/scheduler'
@@ -27,6 +28,7 @@ import type {
   CardInput,
   StructureNode,
   CardLocation,
+  CardFindCapability,
 } from '../../shell/types'
 import { extractHeadings } from './outline'
 import { parseMarkdownLinkTarget, type LinkHit } from './links'
@@ -52,6 +54,7 @@ function ensureTableSubscription(): void {
 
 export class MarkdownCard implements CardInstance {
   readonly kind = 'markdown'
+  readonly find: CardFindCapability
   view: EditorView
   filePath: string | null = null
   savedDoc: Text = Text.empty
@@ -116,6 +119,7 @@ export class MarkdownCard implements CardInstance {
       },
       os: this.ctx.platform.os,
     })
+    this.find = markdownFindCapability(this.view)
     liveViews.add(this.view)
     registerCardView(this.view, this)
     if (input.text !== undefined || input.path) {

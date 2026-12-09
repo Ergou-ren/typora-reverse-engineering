@@ -29,6 +29,7 @@ import {
   clientRectToPdfRect,
   hitTestPdfPoint,
   joinTextSegmentsWithSpacing,
+  pdfRectsToScreenRects,
   relocateAnnotationInPages,
   screenPointToPdfPoint,
   selectionToAnchor,
@@ -38,7 +39,13 @@ import {
   type RectLike,
   type TextSegmentInput,
 } from './annotations'
+import {
+  findDocumentMatchesOnPage,
+  stepMatchIndex,
+  type PdfDocumentFindMatch,
+} from './documentFind'
 import { formatPdfExcerpt } from './excerpt'
+import { createPdfFindPanel, type PdfFindPanel } from './findPanel'
 import { extractNormalizedPdfPageText, findSearchMatchRectsOnPage } from './textNormalize'
 import {
   clampPage,
@@ -249,6 +256,8 @@ export interface PdfCardDeps {
   createBitmap?: (canvas: HTMLCanvasElement) => Promise<ImageBitmap | null>
   /** Optional idle yield hook between background text-extraction pages (tests inject a fast tick). */
   yieldExtraction?: () => Promise<void>
+  /** Optional idle yield hook between document-find pages (tests inject a fast tick). */
+  yieldFind?: () => Promise<void>
   /** Optional batch size for background PDF text indexing (default 8 pages). */
   extractionBatchSize?: number
 }
@@ -265,6 +274,11 @@ function yieldToIdle(): Promise<void> {
 
 export class PdfCard implements CardInstance {
   readonly kind = 'pdf'
+  readonly find = {
+    open: () => this.openFind(),
+    next: () => this.findNext(),
+    previous: () => this.findPrevious(),
+  }
 
   private ctx: CardContext
   private deps: PdfCardDeps
@@ -328,6 +342,16 @@ export class PdfCard implements CardInstance {
   private searchHighlightFlashing = false
   private searchFlashTimer: ReturnType<typeof setTimeout> | null = null
   private searchLocateGen = 0
+  private findPanel: PdfFindPanel | null = null
+  private findQuery = ''
+  private findCaseSensitive = false
+  private findWholeWord = false
+  private findMatches: PdfDocumentFindMatch[] = []
+  private findMatchesByPage = new Map<number, PdfDocumentFindMatch[]>()
+  private findCurrentIndex = -1
+  private findScanGen = 0
+  private findScanning = false
+  private findNeedsScrollCorrection = false
   private selBarEl: HTMLDivElement | null = null
   private popoverEl: HTMLDivElement | null = null
   private popoverDraft:
@@ -482,6 +506,7 @@ export class PdfCard implements CardInstance {
         : this.pendingResumeState
     this.flushSync()
     this.dismissOverlays()
+    this.closeFindPanel(false)
     this.suspended = true
     this.loadGen++
     this.extractionGen++
@@ -539,6 +564,7 @@ export class PdfCard implements CardInstance {
     if (this.disposed) return
     this.flushSync()
     this.dismissOverlays()
+    this.closeFindPanel(false)
     if (this.flashTimer) {
       clearTimeout(this.flashTimer)
       this.flashTimer = null
@@ -739,6 +765,241 @@ export class PdfCard implements CardInstance {
     this.repositionAnnotationPopover()
     this.notifyUi()
     this.schedulePersistReadingState()
+  }
+
+  // ---- Document find ----
+
+  openFind(): boolean {
+    if (this.disposed || this.suspended || !this.doc || this.numPages <= 0) return false
+    this.hideSelectionToolbar()
+    if (this.findPanel) {
+      this.findPanel.focusInput()
+      return true
+    }
+
+    const panel = createPdfFindPanel(
+      {
+        query: this.findQuery,
+        caseSensitive: this.findCaseSensitive,
+        wholeWord: this.findWholeWord,
+      },
+      {
+        onQueryChange: (state) => {
+          this.findQuery = state.query
+          this.findCaseSensitive = state.caseSensitive
+          this.findWholeWord = state.wholeWord
+          this.restartFindScan()
+        },
+        onNext: () => {
+          this.findNext()
+        },
+        onPrevious: () => {
+          this.findPrevious()
+        },
+        onClose: () => {
+          this.closeFindPanel(true)
+        },
+      },
+    )
+    this.findPanel = panel
+    if (this.rootEl && this.scrollerEl) {
+      this.rootEl.insertBefore(panel.dom, this.scrollerEl)
+    }
+    this.updateFindCount()
+    panel.focusInput()
+    if (this.findQuery) this.restartFindScan()
+    return true
+  }
+
+  findNext(): boolean {
+    return this.stepFind(1)
+  }
+
+  findPrevious(): boolean {
+    return this.stepFind(-1)
+  }
+
+  private stepFind(direction: 1 | -1): boolean {
+    if (!this.findPanel || this.findMatches.length === 0) return false
+    // At the temporary end of a still-running scan, wait for more results
+    // instead of wrapping too early. Once scanning finishes, next wraps.
+    if (
+      direction === 1 &&
+      this.findScanning &&
+      this.findCurrentIndex === this.findMatches.length - 1
+    ) {
+      return true
+    }
+    const next = stepMatchIndex(this.findCurrentIndex, this.findMatches.length, direction)
+    if (next < 0) return false
+    this.activateFindMatch(next)
+    return true
+  }
+
+  private closeFindPanel(restoreFocus: boolean): void {
+    this.findScanGen++
+    this.findScanning = false
+    this.clearFindMatches()
+    if (this.findPanel) {
+      this.findPanel.dom.remove()
+      this.findPanel = null
+    }
+    if (restoreFocus) this.focus()
+  }
+
+  private updateFindCount(): void {
+    if (!this.findPanel) return
+    const visible = this.findQuery.length > 0
+    const current = this.findCurrentIndex >= 0 ? this.findCurrentIndex + 1 : 0
+    this.findPanel.setCount(current, this.findMatches.length, visible)
+  }
+
+  private clearFindMatches(): void {
+    if (this.findMatches.length === 0 && this.findCurrentIndex < 0) return
+    const pages = new Set(this.findMatchesByPage.keys())
+    this.findMatches = []
+    this.findMatchesByPage.clear()
+    this.findCurrentIndex = -1
+    this.findNeedsScrollCorrection = false
+    for (const page of pages) {
+      if (this.rendered.has(page)) this.renderPageHighlights(page)
+    }
+  }
+
+  private restartFindScan(): void {
+    const gen = ++this.findScanGen
+    this.clearFindMatches()
+    this.findScanning = false
+    this.updateFindCount()
+    if (!this.findPanel || !this.findQuery || !this.doc || this.numPages <= 0) return
+    this.findScanning = true
+    this.updateFindCount()
+    void this.runFindScan(gen, this.findQuery, {
+      caseSensitive: this.findCaseSensitive,
+      wholeWord: this.findWholeWord,
+    })
+  }
+
+  private isFindScanStale(gen: number, doc: PdfDocumentLike): boolean {
+    return (
+      this.disposed ||
+      this.suspended ||
+      !this.findPanel ||
+      gen !== this.findScanGen ||
+      this.doc !== doc
+    )
+  }
+
+  private async runFindScan(
+    gen: number,
+    query: string,
+    opts: { caseSensitive: boolean; wholeWord: boolean },
+  ): Promise<void> {
+    const doc = this.doc
+    if (!doc) return
+    const yieldFn = this.deps.yieldFind ?? this.deps.yieldExtraction ?? yieldToIdle
+
+    for (let pageNum = 1; pageNum <= this.numPages; pageNum++) {
+      await yieldFn()
+      if (this.isFindScanStale(gen, doc)) return
+
+      let items: PdfTextItem[] | null = null
+      const rendered = this.rendered.get(pageNum)
+      if (rendered?.pageProxy?.getTextItems) {
+        try {
+          items = await rendered.pageProxy.getTextItems()
+        } catch {
+          items = null
+        }
+      }
+      if (items === null) {
+        let page: PdfPageLike | null = null
+        try {
+          page = await doc.getPage(pageNum)
+          if (this.isFindScanStale(gen, doc)) {
+            return
+          }
+          if (page.getTextItems) {
+            items = await page.getTextItems()
+          }
+        } catch {
+          items = null
+        } finally {
+          if (page && this.rendered.get(pageNum)?.pageProxy !== page) {
+            page.cleanup()
+          }
+        }
+      }
+      if (this.isFindScanStale(gen, doc) || items === null) continue
+
+      const pageMatches = findDocumentMatchesOnPage(items, pageNum, query, opts)
+      this.addFindPageMatches(pageMatches)
+    }
+
+    if (!this.isFindScanStale(gen, doc)) {
+      this.findScanning = false
+      this.updateFindCount()
+    }
+  }
+
+  private addFindPageMatches(pageMatches: PdfDocumentFindMatch[]): void {
+    if (pageMatches.length === 0) return
+    const page = pageMatches[0].page
+    const existing = this.findMatchesByPage.get(page) ?? []
+    existing.push(...pageMatches)
+    this.findMatchesByPage.set(page, existing)
+    this.findMatches.push(...pageMatches)
+    if (this.rendered.has(page)) this.renderPageHighlights(page)
+
+    if (this.findCurrentIndex < 0) {
+      this.activateFindMatch(0)
+    } else {
+      this.updateFindCount()
+    }
+  }
+
+  private scrollFindMatchIntoView(match: PdfDocumentFindMatch): void {
+    const metrics = this.pageViewportMetrics(match.page, this.effectiveScale)
+    const screenRects = pdfRectsToScreenRects(match.rects, metrics)
+    if (screenRects.length === 0) return
+    const { tops } = computePageOffsets(this.scaledHeights())
+    const pageTop = tops[match.page - 1] ?? 0
+    const vp = this.viewportSize()
+    const y = Math.max(0, Math.round(pageTop + screenRects[0].top - vp.height * 0.3))
+    this.setScrollTop(y)
+
+    const scroller = this.scrollerEl
+    const slot = this.slots[match.page - 1]
+    if (scroller && slot) {
+      const rect = screenRects[0]
+      const x = slot.offsetLeft + rect.left
+      const margin = 24
+      const visibleLeft = scroller.scrollLeft
+      const visibleRight = visibleLeft + vp.width
+      if (x < visibleLeft + margin || x + rect.width > visibleRight - margin) {
+        scroller.scrollLeft = Math.max(0, Math.round(x - vp.width * 0.3))
+      }
+    }
+    this.updateVisiblePages()
+  }
+
+  private activateFindMatch(index: number): void {
+    const match = this.findMatches[index]
+    if (!match) return
+    const previousPage =
+      this.findCurrentIndex >= 0 ? (this.findMatches[this.findCurrentIndex]?.page ?? null) : null
+    this.findCurrentIndex = index
+    this.userNavigated = true
+    this.jumpToPage(match.page)
+    this.findNeedsScrollCorrection =
+      this.pageViewportMetrics(match.page, this.effectiveScale).transform === undefined
+    this.scrollFindMatchIntoView(match)
+
+    if (previousPage !== null && previousPage !== match.page && this.rendered.has(previousPage)) {
+      this.renderPageHighlights(previousPage)
+    }
+    if (this.rendered.has(match.page)) this.renderPageHighlights(match.page)
+    this.updateFindCount()
   }
 
   // ---- Read-only state accessors (for tests & commands) ----
@@ -1056,6 +1317,7 @@ export class PdfCard implements CardInstance {
 
   private async openDocument(resumeState: PdfReadingState | null): Promise<void> {
     const gen = ++this.loadGen
+    this.closeFindPanel(false)
     this.loadController?.abort()
     const loadController = new AbortController()
     this.loadController = loadController
@@ -1429,6 +1691,12 @@ export class PdfCard implements CardInstance {
       const scaledVp = page.getViewport(scale)
       entry.viewportTransform = scaledVp.transform
       this.renderPageHighlights(pageNum)
+      const currentFind =
+        this.findCurrentIndex >= 0 ? this.findMatches[this.findCurrentIndex] : undefined
+      if (currentFind?.page === pageNum && this.findNeedsScrollCorrection) {
+        this.findNeedsScrollCorrection = false
+        this.scrollFindMatchIntoView(currentFind)
+      }
 
       const renderTask = page.renderToCanvas(canvas, scale, dpr)
       entry.renderTask = renderTask
@@ -1572,7 +1840,8 @@ export class PdfCard implements CardInstance {
       this.searchHighlight.rects.length > 0
         ? this.searchHighlight
         : null
-    if (pageAnnots.length === 0 && !activeSearch) {
+    const pageFindMatches = this.findMatchesByPage.get(pageNum) ?? []
+    if (pageAnnots.length === 0 && !activeSearch && pageFindMatches.length === 0) {
       entry.highlightLayer.replaceChildren()
       return
     }
@@ -1619,6 +1888,22 @@ export class PdfCard implements CardInstance {
         const div = document.createElement('div')
         div.className = 'wb-pdf-highlight-rect wb-pdf-search-match'
         if (this.searchHighlightFlashing) div.classList.add('wb-pdf-highlight-flash')
+        div.style.left = `${r.left}px`
+        div.style.top = `${r.top}px`
+        div.style.width = `${r.width}px`
+        div.style.height = `${r.height}px`
+        frag.appendChild(div)
+      }
+    }
+
+    const currentFind =
+      this.findCurrentIndex >= 0 ? this.findMatches[this.findCurrentIndex] : undefined
+    for (const match of pageFindMatches) {
+      const rects = pdfRectsToScreenRects(match.rects, metrics)
+      for (const r of rects) {
+        const div = document.createElement('div')
+        div.className = 'wb-pdf-highlight-rect wb-pdf-find-match'
+        if (match === currentFind) div.classList.add('current')
         div.style.left = `${r.left}px`
         div.style.top = `${r.top}px`
         div.style.width = `${r.width}px`

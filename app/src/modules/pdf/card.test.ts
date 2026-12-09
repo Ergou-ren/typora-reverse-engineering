@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { PdfCard } from './card'
 import { pdfModuleDefinition } from './module'
 import type { PdfDocumentLike, PdfOutlineItemLike, PdfPageLike } from './pdfjs'
-import type { PdfTextItem } from './annotations'
+import type { AffineTransform, PdfTextItem } from './annotations'
 import type { CardContext } from '../../shell/types'
 import { browserPlatform } from '../../platform/browser'
 import type {
@@ -33,6 +33,7 @@ function createFakeDocument(opts: {
   pageHeight?: number
   pageDimensions?: Record<number, { width: number; height: number }>
   pageTextItems?: Record<number, PdfTextItem[]>
+  pageViewportTransforms?: Record<number, (scale: number) => AffineTransform>
 }): { doc: PdfDocumentLike; stats: FakeDocStats } {
   const stats: FakeDocStats = {
     destroyed: false,
@@ -53,7 +54,11 @@ function createFakeDocument(opts: {
       const h = opts.pageDimensions?.[pageNumber]?.height ?? defaultH
       return {
         getViewport(scale: number) {
-          return { width: w * scale, height: h * scale }
+          return {
+            width: w * scale,
+            height: h * scale,
+            transform: opts.pageViewportTransforms?.[pageNumber]?.(scale),
+          }
         },
         renderToCanvas(canvas, scale, dpr) {
           stats.renderedPages.push(pageNumber)
@@ -3009,6 +3014,251 @@ describe('PdfCard lifecycle and virtualization', () => {
     } finally {
       card.dispose()
       cardHost.remove()
+    }
+  })
+
+  it('document find scans pages, highlights matches, navigates across pages, and Escape restores focus', async () => {
+    const { platform } = createFakePlatform()
+    const { doc, stats } = createFakeDocument({
+      numPages: 5,
+      pageTextItems: {
+        1: [{ str: 'target on first page', rect: [72, 700, 220, 714], hasEOL: true }],
+        2: [{ str: 'no hit here', rect: [72, 700, 220, 714], hasEOL: true }],
+        3: [
+          { str: 'split tar', rect: [72, 700, 150, 714], hasEOL: false },
+          { str: 'get across items', rect: [150, 700, 260, 714], hasEOL: true },
+        ],
+        4: [{ str: 'still no hit', rect: [72, 700, 220, 714], hasEOL: true }],
+        5: [{ str: 'final target', rect: [72, 700, 220, 714], hasEOL: true }],
+      },
+    })
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(
+      ctx,
+      { path: '/docs/find.pdf' },
+      { loadPdf: async () => doc, yieldFind: () => Promise.resolve() },
+    )
+    card.mount(host)
+    try {
+      await flushMicrotasks(12)
+      expect(card.find.open()).toBe(true)
+      const input = host.querySelector<HTMLInputElement>('.wb-pdf-find-panel .wb-search-input')
+      expect(input).toBeTruthy()
+      const windowKeydown = vi.fn()
+      window.addEventListener('keydown', windowKeydown)
+      input!.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Tab',
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+      expect(windowKeydown).toHaveBeenCalledTimes(1)
+      window.removeEventListener('keydown', windowKeydown)
+
+      input!.value = 'target'
+      input!.dispatchEvent(new Event('input', { bubbles: true }))
+
+      await vi.waitFor(() => {
+        expect(host.querySelector('.wb-search-count')?.textContent).toBe('1 / 3')
+      })
+      expect(card.getPageNumber()).toBe(1)
+      const slot1 = host.querySelector('.wb-pdf-page-slot[data-page-number="1"]')
+      expect(slot1?.querySelectorAll('.wb-pdf-find-match').length).toBeGreaterThan(0)
+      expect(slot1?.querySelectorAll('.wb-pdf-find-match.current').length).toBe(1)
+
+      await vi.waitFor(() => expect(stats.requestedPages).toContain(5))
+      await flushMicrotasks(8)
+
+      expect(card.find.next()).toBe(true)
+      await vi.waitFor(() => expect(card.getPageNumber()).toBe(3))
+      expect(host.querySelector('.wb-search-count')?.textContent).toBe('2 / 3')
+      const slot3 = host.querySelector('.wb-pdf-page-slot[data-page-number="3"]')
+      expect(slot3?.querySelectorAll('.wb-pdf-find-match.current').length).toBe(1)
+
+      input!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      )
+      await vi.waitFor(() => expect(card.getPageNumber()).toBe(5))
+      expect(host.querySelector('.wb-search-count')?.textContent).toBe('3 / 3')
+
+      input!.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+      await vi.waitFor(() => expect(card.getPageNumber()).toBe(3))
+      expect(host.querySelector('.wb-search-count')?.textContent).toBe('2 / 3')
+
+      const caseBox = host.querySelector<HTMLInputElement>(
+        '.wb-pdf-find-panel .wb-search-toggle input',
+      )
+      expect(caseBox).toBeTruthy()
+      caseBox!.click()
+      expect(document.activeElement).toBe(input)
+      caseBox!.focus()
+      caseBox!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      )
+      expect(host.querySelector('.wb-pdf-find-panel')).toBeNull()
+      expect(host.querySelector('.wb-pdf-find-match')).toBeNull()
+      expect(document.activeElement).toBe(host.querySelector('.wb-pdf-root'))
+    } finally {
+      card.dispose()
+    }
+  })
+
+  it('document find scrolls horizontally to a zoomed off-screen match', async () => {
+    const { platform } = createFakePlatform()
+    const { doc } = createFakeDocument({
+      numPages: 1,
+      pageTextItems: {
+        1: [{ str: 'target at the right edge', rect: [500, 700, 580, 714], hasEOL: true }],
+      },
+    })
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(
+      ctx,
+      { path: '/docs/find-horizontal.pdf' },
+      { loadPdf: async () => doc, yieldFind: () => Promise.resolve() },
+    )
+    card.mount(host)
+    try {
+      await flushMicrotasks(12)
+      card.setZoom({ kind: 'scale', scale: 4 })
+      await flushMicrotasks(8)
+      expect(card.find.open()).toBe(true)
+      const input = host.querySelector<HTMLInputElement>('.wb-pdf-find-panel .wb-search-input')
+      input!.value = 'target'
+      input!.dispatchEvent(new Event('input', { bubbles: true }))
+
+      await vi.waitFor(() => {
+        expect(host.querySelector('.wb-search-count')?.textContent).toBe('1 / 1')
+      })
+      const scroller = host.querySelector<HTMLElement>('.wb-pdf-scroller')
+      expect(scroller?.scrollLeft).toBe(1760)
+    } finally {
+      card.dispose()
+    }
+  })
+
+  it('document find corrects scroll after an unrendered rotated page reports its transform', async () => {
+    const { platform } = createFakePlatform()
+    const { doc } = createFakeDocument({
+      numPages: 3,
+      pageTextItems: {
+        1: [{ str: 'no hit', rect: [72, 700, 220, 714], hasEOL: true }],
+        2: [{ str: 'still no hit', rect: [72, 700, 220, 714], hasEOL: true }],
+        3: [{ str: 'rotated target', rect: [100, 100, 200, 110], hasEOL: true }],
+      },
+      pageViewportTransforms: {
+        3: (scale) => [0, scale, scale, 0, 0, 0],
+      },
+    })
+    const originalGetPage = doc.getPage
+    let page3Requests = 0
+    let releaseSecondPage3Request: () => void = () => {}
+    const secondPage3Request = new Promise<void>((resolve) => {
+      releaseSecondPage3Request = resolve
+    })
+    doc.getPage = async (pageNumber) => {
+      if (pageNumber === 3) {
+        page3Requests++
+        if (page3Requests === 2) await secondPage3Request
+      }
+      return originalGetPage(pageNumber)
+    }
+
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(
+      ctx,
+      { path: '/docs/find-rotated.pdf' },
+      { loadPdf: async () => doc, yieldFind: () => Promise.resolve() },
+    )
+    card.mount(host)
+    try {
+      await flushMicrotasks(12)
+      expect(card.find.open()).toBe(true)
+      const input = host.querySelector<HTMLInputElement>('.wb-pdf-find-panel .wb-search-input')
+      input!.value = 'rotated target'
+      input!.dispatchEvent(new Event('input', { bubbles: true }))
+
+      await vi.waitFor(() => {
+        expect(host.querySelector('.wb-search-count')?.textContent).toBe('1 / 1')
+      })
+      const scroller = host.querySelector<HTMLElement>('.wb-pdf-scroller')
+      const fallbackScrollTop = scroller?.scrollTop ?? 0
+      expect(page3Requests).toBeGreaterThanOrEqual(2)
+
+      releaseSecondPage3Request()
+      await flushMicrotasks(16)
+      expect(scroller?.scrollTop).toBeLessThan(fallbackScrollTop - 100)
+    } finally {
+      releaseSecondPage3Request()
+      card.dispose()
+    }
+  })
+
+  it('document find cancels the previous page scan when the input changes', async () => {
+    const { platform } = createFakePlatform()
+    const { doc } = createFakeDocument({
+      numPages: 3,
+      pageTextItems: {
+        1: [{ str: 'alpha first', rect: [72, 700, 220, 714], hasEOL: true }],
+        2: [{ str: 'beta replacement', rect: [72, 700, 220, 714], hasEOL: true }],
+        3: [{ str: 'late alpha', rect: [72, 700, 220, 714], hasEOL: true }],
+      },
+    })
+    const yieldResolvers: Array<() => void> = []
+    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const card = new PdfCard(
+      ctx,
+      { path: '/docs/find-cancel.pdf' },
+      {
+        loadPdf: async () => doc,
+        yieldFind: () =>
+          new Promise<void>((resolve) => {
+            yieldResolvers.push(resolve)
+          }),
+      },
+    )
+    card.mount(host)
+    try {
+      await flushMicrotasks(12)
+      expect(card.find.open()).toBe(true)
+      const input = host.querySelector<HTMLInputElement>('.wb-pdf-find-panel .wb-search-input')
+      input!.value = 'alpha'
+      input!.dispatchEvent(new Event('input', { bubbles: true }))
+
+      expect(yieldResolvers.length).toBeGreaterThan(0)
+      yieldResolvers.shift()!()
+      await vi.waitFor(() => {
+        expect(host.querySelector('.wb-search-count')?.textContent).toBe('1 / 1')
+      })
+      await vi.waitFor(() => expect(yieldResolvers.length).toBeGreaterThan(0))
+
+      input!.value = 'beta'
+      input!.dispatchEvent(new Event('input', { bubbles: true }))
+      expect(host.querySelector('.wb-search-count')?.textContent).toBe('0 / 0')
+
+      for (let round = 0; round < 12; round++) {
+        while (yieldResolvers.length > 0) {
+          yieldResolvers.shift()!()
+          await flushMicrotasks(2)
+        }
+        await flushMicrotasks(2)
+      }
+
+      expect(host.querySelector('.wb-search-count')?.textContent).toBe('1 / 1')
+      expect(card.getPageNumber()).toBe(2)
+      const slot3 = host.querySelector('.wb-pdf-page-slot[data-page-number="3"]')
+      expect(slot3?.querySelectorAll('.wb-pdf-find-match').length ?? 0).toBe(0)
+    } finally {
+      card.dispose()
     }
   })
 

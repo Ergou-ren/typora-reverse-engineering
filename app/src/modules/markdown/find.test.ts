@@ -5,28 +5,19 @@ import { findCommands, countMatches } from './find'
 import { getCommand } from '../../commands/registry'
 import { registerCommand } from '../../commands/registry'
 
-describe('find commands', () => {
-  it('registers all five find commands with correct bindings', () => {
+describe('markdown-only find commands', () => {
+  it('registers replace and select-all commands with the replace binding', () => {
     const { commands, bindings } = findCommands()
     const ids = commands.map((c) => c.id)
-    expect(ids).toEqual([
-      'find.open',
-      'find.replace',
-      'find.next',
-      'find.previous',
-      'find.selectAllMatches',
-    ])
+    expect(ids).toEqual(['find.replace', 'find.selectAllMatches'])
+    expect(commands.every((c) => c.scope === 'module:markdown')).toBe(true)
     const byCommand = Object.fromEntries(bindings.map((b) => [b.command, b.key]))
-    expect(byCommand['find.open']).toBe('Mod-f')
     expect(byCommand['find.replace']).toBe('Mod-Alt-f')
-    expect(byCommand['find.next']).toBe('Mod-g')
-    expect(byCommand['find.previous']).toBe('Mod-Shift-g')
     expect(byCommand['find.selectAllMatches']).toBeUndefined()
   })
 
   it('commands are registered in the registry when module loads', () => {
     for (const c of findCommands().commands) registerCommand(c)
-    expect(getCommand('find.open')?.title).toBe('Find…')
     expect(getCommand('find.replace')?.title).toBe('Find and Replace…')
   })
 })

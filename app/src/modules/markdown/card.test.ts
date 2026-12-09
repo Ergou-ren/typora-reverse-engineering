@@ -77,6 +77,18 @@ function events(card: MarkdownCard): CardEvent[] {
 }
 
 describe('MarkdownCard', () => {
+  it('exposes the in-card find capability', () => {
+    const platform = fakePlatform()
+    const card = makeCard(platform, { path: '/docs/a.md', text: 'hello' })
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    card.mount(host)
+    expect(card.find.open()).toBe(true)
+    expect(host.querySelector('.wb-search-panel')).not.toBeNull()
+    card.dispose()
+    host.remove()
+  })
+
   it('load ⇒ clean and history empty', () => {
     const platform = fakePlatform()
     const card = makeCard(platform, { path: '/docs/a.md', text: 'hello' })

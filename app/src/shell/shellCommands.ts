@@ -9,6 +9,38 @@ import { shelfSwitcherApi } from './shelf/switcherApi'
 import type { CardInstance } from './types'
 import { isMarkdownCard } from './markdownGuard'
 
+function registerSharedFindCommands(): void {
+  registerCommand({
+    id: 'find.open',
+    title: 'Find…',
+    titleKey: 'cmd.find.open',
+    scope: 'global',
+    widgetSafe: true,
+    run: (ctx) => ctx.card?.find?.open() ?? false,
+  })
+  registerCommand({
+    id: 'find.next',
+    title: 'Find Next',
+    titleKey: 'cmd.find.next',
+    scope: 'global',
+    widgetSafe: true,
+    run: (ctx) => ctx.card?.find?.next() ?? false,
+  })
+  registerCommand({
+    id: 'find.previous',
+    title: 'Find Previous',
+    titleKey: 'cmd.find.previous',
+    scope: 'global',
+    widgetSafe: true,
+    run: (ctx) => ctx.card?.find?.previous() ?? false,
+  })
+}
+
+// These descriptors have no window dependencies, so register them when this
+// module loads. The Preferences window shares the bundle and must list them
+// in the keybindings editor even though it never mounts the workbench shell.
+registerSharedFindCommands()
+
 export interface ShellCommandHooks {
   manager: () => CardManager
   showError: (msg: string) => void
