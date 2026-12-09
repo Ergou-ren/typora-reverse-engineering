@@ -333,9 +333,9 @@ cp docs/*.md /tmp/wbtest/docs/        # 搜索和文件树测试用，文件多
 - 焦点切到旁边分屏的 Markdown 卡片时，⌘F / ⌘G / ⇧⌘G 仍作用于 Markdown 查找，不影响 PDF 的查找状态。
 
 **G21 PDF 卡片内存（P0）**
-- 用 Release 构建，在测试工作区准备 5 份 PDF（例如 `basic-cjk-vector.pdf`、`jbig2-image.pdf`、`jpx-image.pdf`、`large-320p.pdf`、`ps-function.pdf`）。启动后先用 `ps -o rss` 记录主进程、`com.apple.WebKit.WebContent`、`com.apple.WebKit.Networking` 的常驻内存作为空白基线。
+- 用 Release 构建，在测试工作区准备 5 份 PDF（例如 `basic-cjk-vector.pdf`、`jbig2-image.pdf`、`jpx-image.pdf`、`large-320p.pdf`、`ps-function.pdf`）。启动后先用 macOS `footprint -p <pid>` 记录主进程、`com.apple.WebKit.WebContent`、`com.apple.WebKit.Networking` 的物理内存作为空白基线；可同时用 `ps -o rss` 记录常驻内存作对照。
 - 依次同时打开 1、3、5 张 PDF 卡片并记录内存；随后关闭全部 PDF。
-- 同一份 PDF 打开、按 ⌘W 关闭，重复 10 次；每次关闭后等待约 3 秒记录内存。第 10 次关闭后的内存相比第 1 次关闭后增加不得超过 20MB。
+- 同一份 PDF 打开、按 ⌘W 关闭，重复 10 次；每次关闭后等待约 3 秒记录内存。第 10 次关闭后的 footprint 相比第 1 次关闭后增加不得超过 20MB。
 - 5 份不同 PDF 轮流打开、关闭，重复 10 轮并同样记录；内存应趋于平稳，不得逐轮持续上涨。
 - 最后一轮关闭后等待至少 12 秒：pdf.js Worker 应已终止；可用 WebContent 线程数回落且内存不再持续上涨作为间接检查。
 - 复制一段含 CJK 部首补充区字符（如 `⺟`）和全角标点（`：，（）`）的 PDF 文本：部首补充区字符应转换为普通汉字（`⺟`→`母`），全角标点保持原样。
