@@ -37,6 +37,7 @@ cd src-tauri && cargo fmt --check && cargo clippy && cargo test
 - Spikes answer one question within a time box; record the decision in the ADR or roadmap.
 - Never weaken security settings (npm config, CSP, path grants) to make builds or tests pass.
 - Report what changed, how it was verified, and what could not be verified.
+- Reviewing pull requests: follow `docs/review-guide.md` (steps, checklist, evidence, merge rules). Developers self-check against its checklist before opening a PR.
 - GUI behavior that automated tests cannot cover is listed in `docs/manual-test-plan.md` (setup, dev env vars, data locations, cases, report format). Add cases there when you ship UI that needs manual verification.
 
 ## Dependencies
