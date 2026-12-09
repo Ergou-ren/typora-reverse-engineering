@@ -346,6 +346,7 @@ export class PdfCard implements CardInstance {
   private findCurrentIndex = -1
   private findScanGen = 0
   private findScanning = false
+  private findNeedsScrollCorrection = false
   private selBarEl: HTMLDivElement | null = null
   private popoverEl: HTMLDivElement | null = null
   private popoverDraft:
@@ -854,6 +855,7 @@ export class PdfCard implements CardInstance {
     this.findMatches = []
     this.findMatchesByPage.clear()
     this.findCurrentIndex = -1
+    this.findNeedsScrollCorrection = false
     for (const page of pages) {
       if (this.rendered.has(page)) this.renderPageHighlights(page)
     }
@@ -951,6 +953,31 @@ export class PdfCard implements CardInstance {
     }
   }
 
+  private scrollFindMatchIntoView(match: PdfDocumentFindMatch): void {
+    const metrics = this.pageViewportMetrics(match.page, this.effectiveScale)
+    const screenRects = pdfRectsToScreenRects(match.rects, metrics)
+    if (screenRects.length === 0) return
+    const { tops } = computePageOffsets(this.scaledHeights())
+    const pageTop = tops[match.page - 1] ?? 0
+    const vp = this.viewportSize()
+    const y = Math.max(0, Math.round(pageTop + screenRects[0].top - vp.height * 0.3))
+    this.setScrollTop(y)
+
+    const scroller = this.scrollerEl
+    const slot = this.slots[match.page - 1]
+    if (scroller && slot) {
+      const rect = screenRects[0]
+      const x = slot.offsetLeft + rect.left
+      const margin = 24
+      const visibleLeft = scroller.scrollLeft
+      const visibleRight = visibleLeft + vp.width
+      if (x < visibleLeft + margin || x + rect.width > visibleRight - margin) {
+        scroller.scrollLeft = Math.max(0, Math.round(x - vp.width * 0.3))
+      }
+    }
+    this.updateVisiblePages()
+  }
+
   private activateFindMatch(index: number): void {
     const match = this.findMatches[index]
     if (!match) return
@@ -959,17 +986,9 @@ export class PdfCard implements CardInstance {
     this.findCurrentIndex = index
     this.userNavigated = true
     this.jumpToPage(match.page)
-
-    const metrics = this.pageViewportMetrics(match.page, this.effectiveScale)
-    const screenRects = pdfRectsToScreenRects(match.rects, metrics)
-    if (screenRects.length > 0) {
-      const { tops } = computePageOffsets(this.scaledHeights())
-      const pageTop = tops[match.page - 1] ?? 0
-      const vpH = this.viewportSize().height
-      const y = Math.max(0, Math.round(pageTop + screenRects[0].top - vpH * 0.3))
-      this.setScrollTop(y)
-      this.updateVisiblePages()
-    }
+    this.findNeedsScrollCorrection =
+      this.pageViewportMetrics(match.page, this.effectiveScale).transform === undefined
+    this.scrollFindMatchIntoView(match)
 
     if (previousPage !== null && previousPage !== match.page && this.rendered.has(previousPage)) {
       this.renderPageHighlights(previousPage)
@@ -1667,6 +1686,12 @@ export class PdfCard implements CardInstance {
       const scaledVp = page.getViewport(scale)
       entry.viewportTransform = scaledVp.transform
       this.renderPageHighlights(pageNum)
+      const currentFind =
+        this.findCurrentIndex >= 0 ? this.findMatches[this.findCurrentIndex] : undefined
+      if (currentFind?.page === pageNum && this.findNeedsScrollCorrection) {
+        this.findNeedsScrollCorrection = false
+        this.scrollFindMatchIntoView(currentFind)
+      }
 
       const renderTask = page.renderToCanvas(canvas, scale, dpr)
       entry.renderTask = renderTask
