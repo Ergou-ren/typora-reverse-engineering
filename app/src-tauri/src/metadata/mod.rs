@@ -1055,7 +1055,7 @@ fn is_missing_recorded_path_error(err: &std::io::Error) -> bool {
     matches!(
         err.kind(),
         std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-    ) || err.raw_os_error() == Some(3)
+    ) || (cfg!(windows) && err.raw_os_error() == Some(3))
 }
 
 fn classify_candidate_path(
