@@ -1,7 +1,7 @@
 # ADR 0013：HTML 的显示与粘贴
 
 日期：2026-12-09  
-状态：草案，待项目负责人确认  
+状态：已接受（负责人 2026-12-09 确认）  
 相关：[ADR 0006](0006-export-renderer.md) 第 2.3 节（导出时的 HTML 过滤）；[ADR 0008](0008-block-widgets.md)（块层）；[ADR 0012](0012-markdown-dialect-extensions.md)；`app/src/modules/export/sanitize.ts`；Issue #50
 
 ## 1. 背景

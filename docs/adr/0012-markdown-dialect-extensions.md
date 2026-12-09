@@ -1,7 +1,7 @@
 # ADR 0012：Markdown 方言扩展
 
 日期：2026-12-09  
-状态：草案，待项目负责人确认  
+状态：已接受（负责人 2026-12-09 确认）  
 相关：[ADR 0006](0006-export-renderer.md)（编辑器和导出共用一套方言）；[R04 输入转换矩阵](../r04-input-transform-matrix.md)（R04RT-31 至 R04RT-36）；[图片路径规则](../image-path-rules.md)（R10I-06）；Issue #49
 
 ## 1. 背景
