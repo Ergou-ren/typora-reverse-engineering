@@ -900,7 +900,7 @@ fn db_worker_loop(mut conn: Connection, rx: mpsc::Receiver<DbMessage>) {
                     &content_hash,
                     size,
                     mtime_ms,
-                    &recorded_path_exists,
+                    &|recorded| std::fs::canonicalize(recorded),
                 );
                 let _ = reply.send(res);
             }
@@ -1028,10 +1028,6 @@ fn handle_resolve_by_path(
     })
 }
 
-fn recorded_path_exists(path: &str) -> bool {
-    std::fs::symlink_metadata(path).is_ok()
-}
-
 fn is_network_unc_path(path: &str) -> bool {
     if path.len() >= 8 {
         let prefix = &path.as_bytes()[..8];
@@ -1048,14 +1044,39 @@ fn is_network_unc_path(path: &str) -> bool {
     }
 }
 
-fn candidate_path_exists(path: &str, path_exists: &dyn Fn(&str) -> bool) -> bool {
-    // Do not probe Windows network UNC paths: doing so can trigger network
-    // authentication. Extended-length local paths such as \\?\C:\file.pdf are
-    // not network paths and must still be probed.
-    if is_network_unc_path(path) {
-        true
-    } else {
-        path_exists(path)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CandidateState {
+    Missing,
+    SameEntry,
+    OtherFile,
+}
+
+fn is_missing_recorded_path_error(err: &std::io::Error) -> bool {
+    matches!(
+        err.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+    ) || err.raw_os_error() == Some(3)
+}
+
+fn classify_candidate_path(
+    recorded_path: &str,
+    current_path: &str,
+    resolve_recorded: &dyn Fn(&str) -> std::io::Result<PathBuf>,
+) -> CandidateState {
+    if is_network_unc_path(recorded_path) {
+        return CandidateState::OtherFile;
+    }
+    match resolve_recorded(recorded_path) {
+        Err(err) if is_missing_recorded_path_error(&err) => CandidateState::Missing,
+        Err(_) => CandidateState::OtherFile,
+        Ok(resolved) => {
+            let normalized = normalize_document_identity_path(&resolved);
+            if normalized.to_string_lossy().as_ref() == current_path {
+                CandidateState::SameEntry
+            } else {
+                CandidateState::OtherFile
+            }
+        }
     }
 }
 
@@ -1095,7 +1116,7 @@ fn handle_reconcile_hash(
     content_hash: &str,
     size: i64,
     mtime_ms: i64,
-    path_exists: &dyn Fn(&str) -> bool,
+    resolve_recorded: &dyn Fn(&str) -> std::io::Result<PathBuf>,
 ) -> Result<DocumentUpdatedEvent, String> {
     let now = now_ms();
     let tx = conn
@@ -1166,7 +1187,7 @@ fn handle_reconcile_hash(
             possibly_outdated,
         }
     } else {
-        let candidates: Vec<(String, String)> = {
+        let candidates: Vec<(String, String, CandidateState)> = {
             let mut stmt = tx
                 .prepare(
                     "SELECT id, path FROM documents
@@ -1181,18 +1202,28 @@ fn handle_reconcile_hash(
                 .map_err(|e| format!("query hash candidates: {e}"))?;
             let mut candidates = Vec::new();
             for row in rows {
-                candidates.push(row.map_err(|e| format!("read hash candidate: {e}"))?);
+                let (id, candidate_path) = row.map_err(|e| format!("read hash candidate: {e}"))?;
+                let state = classify_candidate_path(&candidate_path, path, resolve_recorded);
+                candidates.push((id, candidate_path, state));
             }
             candidates
         };
 
-        if let Some((matched_id, _)) = candidates
+        let matched = candidates
             .iter()
-            .find(|(_, candidate_path)| !candidate_path_exists(candidate_path, path_exists))
-        {
-            // A same-hash document whose recorded file no longer exists is a
-            // move/rename: retain that identity and migrate anything written to
-            // the provisional placeholder during the hashing window.
+            .find(|(_, _, state)| *state == CandidateState::SameEntry)
+            .or_else(|| {
+                candidates
+                    .iter()
+                    .find(|(_, _, state)| *state == CandidateState::Missing)
+            });
+
+        if let Some((matched_id, _, _)) = matched {
+            // SameEntry is the same directory entry under a differently spelled
+            // or symlinked recorded path; Missing means the recorded file no
+            // longer exists. Both are move/rename forms: retain that identity
+            // and migrate anything written to the provisional placeholder
+            // during the hashing window.
             tx.execute(
                 "UPDATE documents SET path = ?1, size = ?2, mtime = ?3, last_opened_at = ?4 WHERE id = ?5",
                 (path, size, mtime_ms, now, matched_id),
@@ -1210,16 +1241,16 @@ fn handle_reconcile_hash(
             }
         } else {
             // Either there is no same-hash document, or every same-hash
-            // document's recorded file still exists. The latter is a copy and
-            // intentionally becomes an independent document without inherited
-            // annotations or reading state.
+            // document's recorded file still exists as another directory entry.
+            // The latter is a copy and intentionally becomes an independent
+            // document without inherited annotations or reading state.
             tx.execute(
                 "UPDATE documents SET content_hash = ?1, size = ?2, mtime = ?3, last_opened_at = ?4 WHERE id = ?5",
                 (content_hash, size, mtime_ms, now, provisional_id),
             )
             .map_err(|e| format!("update document hash: {e}"))?;
 
-            if let Some((copy_source_id, _)) = candidates.first() {
+            if let Some((copy_source_id, _, _)) = candidates.first() {
                 // Identical bytes produce identical extracted page text. Copying
                 // already indexed rows is optional but avoids re-extracting large
                 // duplicated PDFs; INSERT OR IGNORE preserves any rows written to
@@ -1439,6 +1470,10 @@ fn handle_annotation_delete(conn: &Connection, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn normalize_document_identity_path(path: &Path) -> PathBuf {
+    canonicalize_strict(path).unwrap_or_else(|| canonicalize_lossy(path))
+}
+
 /// Checks path grant, opens the file handle once (for non-markdown kinds),
 /// and resolves the path immediately without hashing.
 #[cfg(test)]
@@ -1450,7 +1485,7 @@ fn resolve_document_checked(
 ) -> Result<(DocumentResolution, PathBuf, Option<File>), String> {
     let checked = check_grant(grants, path)?;
     validate_kind(kind)?;
-    let canon = canonicalize_strict(&checked).unwrap_or_else(|| canonicalize_lossy(&checked));
+    let canon = normalize_document_identity_path(&checked);
     let canon_str = canon.to_string_lossy().to_string();
     let (size, mtime_ms, open_file) = open_granted_for_metadata(&canon, kind != "markdown");
     let tx = state.sender()?;
@@ -1470,7 +1505,7 @@ pub async fn metadata_resolve_document(
     validate_kind(&kind)?;
     let tx = state.sender()?;
 
-    let canon = canonicalize_strict(&checked).unwrap_or_else(|| canonicalize_lossy(&checked));
+    let canon = normalize_document_identity_path(&checked);
     let canon_str = canon.to_string_lossy().to_string();
     let open_path = canon.clone();
     let needs_hash = kind != "markdown";
@@ -1827,6 +1862,17 @@ mod tests {
 
     fn count_rows(conn: &Connection, sql: &str, params: &[&dyn rusqlite::ToSql]) -> i64 {
         conn.query_row(sql, params, |row| row.get(0)).unwrap()
+    }
+
+    fn resolve_other_file(path: &str) -> std::io::Result<PathBuf> {
+        Ok(PathBuf::from(path))
+    }
+
+    fn resolve_missing_file(_path: &str) -> std::io::Result<PathBuf> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "missing test file",
+        ))
     }
 
     #[test]
@@ -3096,7 +3142,9 @@ mod tests {
             "new-hash",
             120,
             20,
-            &|_| -> bool { panic!("known-path records must not probe hash candidates") },
+            &|_| -> std::io::Result<PathBuf> {
+                panic!("known-path records must not probe hash candidates")
+            },
         )
         .unwrap();
 
@@ -3169,7 +3217,7 @@ mod tests {
             "same-hash",
             100,
             20,
-            &|_| true,
+            &resolve_other_file,
         )
         .unwrap();
 
@@ -3210,7 +3258,9 @@ mod tests {
             "same-hash",
             100,
             21,
-            &|_| -> bool { panic!("unchanged known path must not probe candidates") },
+            &|_| -> std::io::Result<PathBuf> {
+                panic!("unchanged known path must not probe candidates")
+            },
         )
         .unwrap();
         assert_eq!(reopen.id, "bbbb");
@@ -3251,7 +3301,13 @@ mod tests {
             "same-hash",
             100,
             20,
-            &|path| path != "/old-name.pdf",
+            &|path| {
+                if path == "/old-name.pdf" {
+                    resolve_missing_file(path)
+                } else {
+                    resolve_other_file(path)
+                }
+            },
         )
         .unwrap();
 
@@ -3314,7 +3370,13 @@ mod tests {
             "same-hash",
             100,
             20,
-            &|path| path == "/still-exists.pdf",
+            &|path| {
+                if path == "/still-exists.pdf" {
+                    resolve_other_file(path)
+                } else {
+                    resolve_missing_file(path)
+                }
+            },
         )
         .unwrap();
 
@@ -3340,6 +3402,142 @@ mod tests {
     }
 
     #[test]
+    fn case_variant_same_entry_reuses_candidate_identity() {
+        let mut conn = migrated_memory_conn();
+        insert_test_document(&conn, "bbbb", Some("same-hash"), "/x/paper.pdf", 100);
+        insert_test_document(&conn, "cccc", None, "/x/Paper.pdf", 200);
+        insert_test_annotation(&conn, "ann-reference", "bbbb");
+        insert_test_annotation(&conn, "ann-provisional", "cccc");
+
+        let ev = handle_reconcile_hash(
+            &mut conn,
+            "cccc",
+            "/x/Paper.pdf",
+            "pdf",
+            "same-hash",
+            100,
+            20,
+            &|path| {
+                assert_eq!(path, "/x/paper.pdf");
+                Ok(PathBuf::from("/x/Paper.pdf"))
+            },
+        )
+        .unwrap();
+
+        assert_eq!(ev.id, "bbbb");
+        assert_eq!(ev.previous_id, "cccc");
+        let moved_path: String = conn
+            .query_row("SELECT path FROM documents WHERE id = 'bbbb'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(moved_path, "/x/Paper.pdf");
+        assert_eq!(
+            count_rows(
+                &conn,
+                "SELECT COUNT(*) FROM annotations WHERE document_id = 'bbbb'",
+                &[]
+            ),
+            2
+        );
+        assert_eq!(
+            count_rows(
+                &conn,
+                "SELECT COUNT(*) FROM documents WHERE id = 'cccc'",
+                &[]
+            ),
+            0
+        );
+    }
+
+    #[test]
+    fn same_entry_candidate_wins_over_newer_missing_candidate() {
+        let mut conn = migrated_memory_conn();
+        insert_test_document(
+            &conn,
+            "aaaa",
+            Some("same-hash"),
+            "/x/missing-newer.pdf",
+            300,
+        );
+        insert_test_document(&conn, "bbbb", Some("same-hash"), "/x/paper.pdf", 200);
+        insert_test_document(&conn, "cccc", None, "/x/Paper.pdf", 400);
+
+        let ev = handle_reconcile_hash(
+            &mut conn,
+            "cccc",
+            "/x/Paper.pdf",
+            "pdf",
+            "same-hash",
+            100,
+            20,
+            &|path| {
+                if path == "/x/paper.pdf" {
+                    Ok(PathBuf::from("/x/Paper.pdf"))
+                } else {
+                    resolve_missing_file(path)
+                }
+            },
+        )
+        .unwrap();
+
+        assert_eq!(ev.id, "bbbb");
+        let moved_path: String = conn
+            .query_row("SELECT path FROM documents WHERE id = 'bbbb'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(moved_path, "/x/Paper.pdf");
+        let untouched_path: String = conn
+            .query_row("SELECT path FROM documents WHERE id = 'aaaa'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(untouched_path, "/x/missing-newer.pdf");
+    }
+
+    #[test]
+    fn permission_error_on_recorded_candidate_is_conservatively_a_copy() {
+        let mut conn = migrated_memory_conn();
+        insert_test_document(&conn, "bbbb", Some("same-hash"), "/x/reference.pdf", 100);
+        insert_test_document(&conn, "cccc", None, "/x/copy.pdf", 200);
+        insert_test_annotation(&conn, "ann-reference", "bbbb");
+
+        let ev = handle_reconcile_hash(
+            &mut conn,
+            "cccc",
+            "/x/copy.pdf",
+            "pdf",
+            "same-hash",
+            100,
+            20,
+            &|_| {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "test permission denied",
+                ))
+            },
+        )
+        .unwrap();
+
+        assert_eq!(ev.id, "cccc");
+        assert_eq!(
+            count_rows(
+                &conn,
+                "SELECT COUNT(*) FROM annotations WHERE document_id = 'cccc'",
+                &[]
+            ),
+            0
+        );
+        let reference_path: String = conn
+            .query_row("SELECT path FROM documents WHERE id = 'bbbb'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(reference_path, "/x/reference.pdf");
+    }
+
+    #[test]
     fn unchanged_hash_at_known_path_is_not_outdated_and_keeps_indexed_text() {
         let mut conn = migrated_memory_conn();
         insert_test_document(&conn, "aaaa", Some("same-hash"), "/target.pdf", 100);
@@ -3358,7 +3556,9 @@ mod tests {
             "same-hash",
             110,
             20,
-            &|_| -> bool { panic!("unchanged known path must not probe candidates") },
+            &|_| -> std::io::Result<PathBuf> {
+                panic!("unchanged known path must not probe candidates")
+            },
         )
         .unwrap();
 
@@ -3374,49 +3574,35 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
-    fn unc_candidate_paths_are_not_probed_and_become_independent_copies() {
-        for path in [
-            "\\\\server\\share\\reference.pdf",
-            "\\\\?\\UNC\\server\\share\\reference.pdf",
-            "\\\\.\\UNC\\server\\share\\reference.pdf",
-            "\\\\.\\unc\\server\\share\\reference.pdf",
-        ] {
-            assert!(is_network_unc_path(path), "network UNC: {path}");
-        }
-        assert!(!is_network_unc_path("\\\\?\\C:\\docs\\reference.pdf"));
+    fn hard_linked_copy_is_independent_on_real_filesystem() {
+        let dir = testdir("hardlink-identity").canonicalize().unwrap();
+        let a = dir.join("a.pdf");
+        let b = dir.join("b.pdf");
+        std::fs::write(&a, b"same pdf bytes").unwrap();
+        std::fs::hard_link(&a, &b).unwrap();
+        let a_path = a.to_string_lossy().to_string();
+        let b_path = b.to_string_lossy().to_string();
 
         let mut conn = migrated_memory_conn();
-        insert_test_document(
-            &conn,
-            "bbbb",
-            Some("same-hash"),
-            "\\\\server\\share\\reference.pdf",
-            100,
-        );
-        insert_test_document(&conn, "cccc", None, "/copy.pdf", 200);
+        insert_test_document(&conn, "bbbb", Some("same-hash"), &a_path, 100);
+        insert_test_document(&conn, "cccc", None, &b_path, 200);
         insert_test_annotation(&conn, "ann-reference", "bbbb");
 
         let ev = handle_reconcile_hash(
             &mut conn,
             "cccc",
-            "/copy.pdf",
+            &b_path,
             "pdf",
             "same-hash",
             100,
             20,
-            &|path| -> bool {
-                assert!(
-                    !path.starts_with("\\\\"),
-                    "UNC path must not be probed: {path}"
-                );
-                true
-            },
+            &|path| std::fs::canonicalize(path),
         )
         .unwrap();
 
         assert_eq!(ev.id, "cccc");
-        assert!(!ev.possibly_outdated);
         assert_eq!(
             count_rows(
                 &conn,
@@ -3425,6 +3611,175 @@ mod tests {
             ),
             0
         );
+        assert_eq!(
+            count_rows(
+                &conn,
+                "SELECT COUNT(*) FROM annotations WHERE document_id = 'bbbb'",
+                &[]
+            ),
+            1
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_old_path_pointing_to_current_file_reuses_identity() {
+        use std::os::unix::fs::symlink;
+
+        let dir = testdir("symlink-identity").canonicalize().unwrap();
+        let old = dir.join("old.pdf");
+        let new = dir.join("new.pdf");
+        std::fs::write(&old, b"same pdf bytes").unwrap();
+        std::fs::remove_file(&old).unwrap();
+        std::fs::write(&new, b"same pdf bytes").unwrap();
+        symlink(&new, &old).unwrap();
+        let old_path = old.to_string_lossy().to_string();
+        let new_path = new.to_string_lossy().to_string();
+
+        let mut conn = migrated_memory_conn();
+        insert_test_document(&conn, "bbbb", Some("same-hash"), &old_path, 100);
+        insert_test_document(&conn, "cccc", None, &new_path, 200);
+        insert_test_annotation(&conn, "ann-reference", "bbbb");
+
+        let ev = handle_reconcile_hash(
+            &mut conn,
+            "cccc",
+            &new_path,
+            "pdf",
+            "same-hash",
+            100,
+            20,
+            &|path| std::fs::canonicalize(path),
+        )
+        .unwrap();
+
+        assert_eq!(ev.id, "bbbb");
+        let moved_path: String = conn
+            .query_row("SELECT path FROM documents WHERE id = 'bbbb'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(moved_path, new_path);
+        assert_eq!(
+            count_rows(
+                &conn,
+                "SELECT COUNT(*) FROM annotations WHERE document_id = 'bbbb'",
+                &[]
+            ),
+            1
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_case_only_rename_reuses_identity_on_real_filesystem() {
+        let dir = testdir("case-rename-identity").canonicalize().unwrap();
+        let lower = dir.join("paper.pdf");
+        std::fs::write(&lower, b"same pdf bytes").unwrap();
+        if dir.join("PAPER.PDF").canonicalize().is_err() {
+            eprintln!("skipping macOS case-only rename test: temporary volume is case-sensitive");
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+
+        let recorded_path = lower.canonicalize().unwrap().to_string_lossy().to_string();
+        let upper = dir.join("Paper.pdf");
+        let temporary = dir.join("paper-renaming.pdf");
+        std::fs::rename(&lower, &temporary).unwrap();
+        std::fs::rename(&temporary, &upper).unwrap();
+        let current_path = upper.canonicalize().unwrap().to_string_lossy().to_string();
+
+        let mut conn = migrated_memory_conn();
+        insert_test_document(&conn, "bbbb", Some("same-hash"), &recorded_path, 100);
+        insert_test_document(&conn, "cccc", None, &current_path, 200);
+        insert_test_annotation(&conn, "ann-reference", "bbbb");
+
+        let ev = handle_reconcile_hash(
+            &mut conn,
+            "cccc",
+            &current_path,
+            "pdf",
+            "same-hash",
+            100,
+            20,
+            &|path| std::fs::canonicalize(path),
+        )
+        .unwrap();
+
+        assert_eq!(ev.id, "bbbb");
+        assert_eq!(ev.previous_id, "cccc");
+        let moved_path: String = conn
+            .query_row("SELECT path FROM documents WHERE id = 'bbbb'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(moved_path, current_path);
+        assert_eq!(
+            count_rows(
+                &conn,
+                "SELECT COUNT(*) FROM annotations WHERE document_id = 'bbbb'",
+                &[]
+            ),
+            1
+        );
+        assert_eq!(
+            count_rows(
+                &conn,
+                "SELECT COUNT(*) FROM documents WHERE id = 'cccc'",
+                &[]
+            ),
+            0
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unc_candidate_paths_are_not_probed_and_become_independent_copies() {
+        let unc_paths = [
+            "\\\\server\\share\\reference.pdf",
+            "\\\\?\\UNC\\server\\share\\reference.pdf",
+            "\\\\.\\UNC\\server\\share\\reference.pdf",
+        ];
+        for path in unc_paths
+            .iter()
+            .copied()
+            .chain(["\\\\.\\unc\\server\\share\\reference.pdf"])
+        {
+            assert!(is_network_unc_path(path), "network UNC: {path}");
+        }
+        assert!(!is_network_unc_path("\\\\?\\C:\\docs\\reference.pdf"));
+
+        for recorded_path in unc_paths {
+            let mut conn = migrated_memory_conn();
+            insert_test_document(&conn, "bbbb", Some("same-hash"), recorded_path, 100);
+            insert_test_document(&conn, "cccc", None, "/copy.pdf", 200);
+            insert_test_annotation(&conn, "ann-reference", "bbbb");
+
+            let ev = handle_reconcile_hash(
+                &mut conn,
+                "cccc",
+                "/copy.pdf",
+                "pdf",
+                "same-hash",
+                100,
+                20,
+                &|_| -> std::io::Result<PathBuf> { panic!("UNC path must not be resolved") },
+            )
+            .unwrap();
+
+            assert_eq!(ev.id, "cccc", "{recorded_path}");
+            assert!(!ev.possibly_outdated);
+            assert_eq!(
+                count_rows(
+                    &conn,
+                    "SELECT COUNT(*) FROM annotations WHERE document_id = 'cccc'",
+                    &[]
+                ),
+                0
+            );
+        }
     }
 
     #[test]
@@ -3449,7 +3804,7 @@ mod tests {
             20,
             &|path| {
                 assert_eq!(path, "\\\\?\\C:\\docs\\reference.pdf");
-                false
+                resolve_missing_file(path)
             },
         )
         .unwrap();
@@ -3478,7 +3833,13 @@ mod tests {
             "same-hash",
             100,
             20,
-            &|path| path != "/old-name.pdf",
+            &|path| {
+                if path == "/old-name.pdf" {
+                    resolve_missing_file(path)
+                } else {
+                    resolve_other_file(path)
+                }
+            },
         )
         .unwrap();
         assert_eq!(first.id, "bbbb");
@@ -3491,7 +3852,9 @@ mod tests {
             "same-hash",
             100,
             20,
-            &|_| -> bool { panic!("duplicate completion must reattach before probing candidates") },
+            &|_| -> std::io::Result<PathBuf> {
+                panic!("duplicate completion must reattach before probing candidates")
+            },
         )
         .unwrap();
 
