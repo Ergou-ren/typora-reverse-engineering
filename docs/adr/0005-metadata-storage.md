@@ -63,7 +63,7 @@ schema_version(version)
 
 - `anchor_json` 的格式在 ADR 0009 里定义（页码、PDF 坐标里的矩形区域、引用的原文及前后文）。
 - `annotations.unlocated`（schema v2，[ADR 0011](0011-pdf-annotation-relocation-state.md)）：`INTEGER NOT NULL DEFAULT 0`，记录针对当前内容哈希最近一次重新定位是否失败，避免重启后丢失“未能定位”状态。
-- `pending_annotation_documents`（schema v3）：`content_hash` 是主键，一行只保存一个内容版本的待匹配批注；`file_name` 保留导入文件里的文件名，用于重新导出和人读，不参与匹配；`annotations_json` 是《PDF 批注导出格式 v1》中 `annotations` 数组的 JSON 序列化结果，元素包含批注 `id`、类型、颜色、页码、锚点、备注、是否未能定位、创建和更新时间；`imported_at` 是 Unix 毫秒时间。它不属于某个 `documents` 记录，所以没有外键，也不参与文档删除的级联清理。
+- `pending_annotation_documents`（schema v3）：`content_hash` 是主键，一行只保存一个内容版本的待匹配批注；`file_name` 保留最近一次导入文件里的文件名，用于重新导出和人读，不参与匹配；`annotations_json` 是《PDF 批注导出格式 v1》中 `annotations` 数组的 JSON 序列化结果，元素包含批注 `id`、类型、颜色、页码、锚点、备注、是否未能定位、创建和更新时间；`imported_at` 是最近一次写入该待匹配记录的 Unix 毫秒时间。它不属于某个 `documents` 记录，所以没有外键，也不参与文档删除的级联清理。
 - `location_json` 就是 ADR 0004 里的 `CardLocation`。
 
 ### 2.5 PDF 的全文搜索：这里需要建索引
@@ -77,7 +77,7 @@ v0.3 时你决定全局搜索先按需扫描、不建索引，并说明"做 PDF 
 ### 2.6 导出和清理
 
 - "导出批注"：把一个文档或所有文档的批注导出成 JSON（带格式版本号），"导入批注"按内容哈希匹配到文档。用户可见的格式、匹配和兼容性规则见[《PDF 批注导出格式 v1》](../annotation-export-format.md)。
-- "导出全部 PDF 批注"同时包含 `pending_annotation_documents` 里的待匹配批注，避免“导入后还没打开对应 PDF”的数据在备份里丢失。待匹配记录按 `contentHash` 和已有文档条目合并；只在待匹配区出现的 hash 也生成导出条目。批注 `id` 在导出文件里必须唯一；同一 `id` 出现在多个内容版本时，保留 `updatedAt`（并列时再比较 `createdAt`）最新的那一份。
+- "导出全部 PDF 批注"同时包含 `pending_annotation_documents` 里的待匹配批注，避免“导入后还没打开对应 PDF”的数据在备份里丢失。待匹配记录按 `contentHash` 和已有文档条目合并；只在待匹配区出现的 hash 也生成导出条目。批注 `id` 在导出文件里必须唯一；同一 `id` 出现在多个内容版本时，保留 `updatedAt`（并列时再比较 `createdAt`）最新的那一份；时间完全相同时，已关联到文档的批注优先于待匹配副本。
 - 导入时，如果某个 `contentHash` 找不到已打开过的 PDF 文档，就把这一组批注写入 `pending_annotation_documents`；再次导入同一个 hash 时按批注 `id` 合并去重。这批数据只是暂存，不要求当前存在对应文件。
 - 之后打开 PDF、后台内容哈希计算完成，并使某个 `documents` 记录得到相同的 `content_hash` 时，自动尝试关联对应待匹配记录：逐条插入批注，已经存在的 `id` 跳过；处理完后删除这条待匹配记录。
 - 文件已经不存在、并且超过 90 天没打开过的文档记录，在偏好设置里提供"清理"按钮，不自动删除。清理只删除符合条件的 `documents` 记录及其级联的批注、阅读位置、书签和搜索索引；它不删除 `pending_annotation_documents`，因为待匹配批注还没有归属到任何文档，之后对应文件出现时仍应自动关联。
