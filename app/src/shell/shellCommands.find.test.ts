@@ -1,16 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { coreDefaultBindings } from '../commands/defaults'
 import { getCommand } from '../commands/registry'
-import { registerShellCommands } from './shellCommands'
-import type { CardManager } from './cardManager'
-
-registerShellCommands({
-  manager: () => ({ focused: null }) as CardManager,
-  showError: vi.fn(),
-})
+import './shellCommands'
 
 describe('shared find commands', () => {
-  it('keeps the original command metadata and shortcuts', () => {
+  it('registers the original command metadata and shortcuts at module load', () => {
     expect(getCommand('find.open')).toMatchObject({
       title: 'Find…',
       titleKey: 'cmd.find.open',

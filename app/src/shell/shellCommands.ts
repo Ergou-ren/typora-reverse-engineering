@@ -9,19 +9,7 @@ import { shelfSwitcherApi } from './shelf/switcherApi'
 import type { CardInstance } from './types'
 import { isMarkdownCard } from './markdownGuard'
 
-export interface ShellCommandHooks {
-  manager: () => CardManager
-  showError: (msg: string) => void
-  openFolder?: () => void
-  runBench?: () => void
-  toggleSidebar?: () => void
-  togglePalette?: () => void
-  focusSearch?: () => void
-}
-
-export function registerShellCommands(hooks: ShellCommandHooks): void {
-  const focused = (): CardInstance | null => hooks.manager().focused
-
+function registerSharedFindCommands(): void {
   registerCommand({
     id: 'find.open',
     title: 'Find…',
@@ -46,6 +34,25 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
     widgetSafe: true,
     run: (ctx) => ctx.card?.find?.previous() ?? false,
   })
+}
+
+// These descriptors have no window dependencies, so register them when this
+// module loads. The Preferences window shares the bundle and must list them
+// in the keybindings editor even though it never mounts the workbench shell.
+registerSharedFindCommands()
+
+export interface ShellCommandHooks {
+  manager: () => CardManager
+  showError: (msg: string) => void
+  openFolder?: () => void
+  runBench?: () => void
+  toggleSidebar?: () => void
+  togglePalette?: () => void
+  focusSearch?: () => void
+}
+
+export function registerShellCommands(hooks: ShellCommandHooks): void {
+  const focused = (): CardInstance | null => hooks.manager().focused
 
   registerCommand({
     id: 'file.open',
