@@ -1708,6 +1708,18 @@ fn exported_document(
     })
 }
 
+fn merge_exported_annotations(
+    target: &mut Vec<ExportedAnnotation>,
+    annotations: Vec<ExportedAnnotation>,
+) {
+    let existing_ids: HashSet<String> = target.iter().map(|a| a.id.clone()).collect();
+    target.extend(
+        annotations
+            .into_iter()
+            .filter(|a| !existing_ids.contains(&a.id)),
+    );
+}
+
 fn handle_export_annotations(
     conn: &Connection,
     document_id: Option<&str>,
@@ -1756,22 +1768,49 @@ fn handle_export_annotations(
             let (id, content_hash, path) = row.map_err(|e| format!("read export document: {e}"))?;
             let exported = exported_document(conn, &id, content_hash, &path)?;
             if let Some(index) = by_hash.get(exported.content_hash.as_str()).copied() {
-                let existing_ids: HashSet<String> = documents[index]
-                    .annotations
-                    .iter()
-                    .map(|a| a.id.clone())
-                    .collect();
-                documents[index].annotations.extend(
-                    exported
-                        .annotations
-                        .into_iter()
-                        .filter(|a| !existing_ids.contains(&a.id)),
-                );
+                merge_exported_annotations(&mut documents[index].annotations, exported.annotations);
             } else {
                 by_hash.insert(exported.content_hash.clone(), documents.len());
                 documents.push(exported);
             }
         }
+
+        let mut pending_stmt = conn
+            .prepare(
+                "SELECT content_hash, file_name, annotations_json
+                 FROM pending_annotation_documents
+                 ORDER BY content_hash ASC",
+            )
+            .map_err(|e| format!("prepare pending annotation export: {e}"))?;
+        let pending_rows = pending_stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|e| format!("query pending annotation export: {e}"))?;
+        for row in pending_rows {
+            let (content_hash, file_name, raw) =
+                row.map_err(|e| format!("read pending annotation export: {e}"))?;
+            let pending_annotations: Vec<ExportedAnnotation> = serde_json::from_str(&raw)
+                .map_err(|e| format!("parse pending annotation export: {e}"))?;
+            if pending_annotations.is_empty() {
+                continue;
+            }
+            if let Some(index) = by_hash.get(content_hash.as_str()).copied() {
+                merge_exported_annotations(&mut documents[index].annotations, pending_annotations);
+            } else {
+                by_hash.insert(content_hash.clone(), documents.len());
+                documents.push(ExportedAnnotationDocument {
+                    content_hash,
+                    file_name,
+                    annotations: pending_annotations,
+                });
+            }
+        }
+
         for doc in &mut documents {
             doc.annotations.sort_by(|a, b| {
                 a.page_index
@@ -3972,6 +4011,81 @@ mod tests {
             0,
             "pending import is consumed after automatic association"
         );
+    }
+
+    #[test]
+    fn export_all_includes_unmatched_pending_annotations_and_reimport_preserves_count() {
+        let mut conn = migrated_memory_conn();
+        let hash = "g".repeat(64);
+        let file = annotation_export_for_hash(
+            &hash,
+            vec![
+                exported_test_annotation("ann-pending-export-one", 0, "pending export one"),
+                exported_test_annotation("ann-pending-export-two", 1, "pending export two"),
+            ],
+        );
+        let imported = handle_import_annotations(&mut conn, &file).unwrap();
+        assert_eq!(imported.imported, 0);
+        assert_eq!(imported.pending, 2);
+
+        let exported = handle_export_annotations(&conn, None).unwrap();
+        assert_eq!(exported.documents.len(), 1);
+        assert_eq!(exported.documents[0].content_hash, hash);
+        assert_eq!(exported.documents[0].file_name, "paper.pdf");
+        assert_eq!(exported.documents[0].annotations.len(), 2);
+
+        let mut empty = migrated_memory_conn();
+        let reimported = handle_import_annotations(&mut empty, &exported).unwrap();
+        assert_eq!(reimported.imported, 0);
+        assert_eq!(reimported.pending, 2);
+        let pending_json: String = empty
+            .query_row(
+                "SELECT annotations_json FROM pending_annotation_documents WHERE content_hash = ?1",
+                [&hash.as_str()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let pending_annotations: Vec<ExportedAnnotation> =
+            serde_json::from_str(&pending_json).unwrap();
+        assert_eq!(pending_annotations.len(), 2);
+    }
+
+    #[test]
+    fn export_all_merges_pending_annotations_with_matching_document() {
+        let mut conn = migrated_memory_conn();
+        let hash = "h".repeat(64);
+        let file = annotation_export_for_hash(
+            &hash,
+            vec![
+                exported_test_annotation("ann-overlap", 0, "pending copy"),
+                exported_test_annotation("ann-pending-extra", 1, "pending extra"),
+            ],
+        );
+        let imported = handle_import_annotations(&mut conn, &file).unwrap();
+        assert_eq!(imported.pending, 2);
+
+        insert_test_document(&conn, "local-doc", Some(&hash), "/tmp/local.pdf", 200);
+        conn.execute(
+            "INSERT INTO annotations
+             (id, document_id, kind, color, page_index, anchor_json, note, unlocated, created_at, updated_at)
+             VALUES ('ann-overlap', 'local-doc', 'note', 'green', 0, ?1, 'local copy', 0, 500, 600)",
+            [serde_json::to_string(&sample_anchor(1)).unwrap()],
+        )
+        .unwrap();
+
+        let exported = handle_export_annotations(&conn, None).unwrap();
+        assert_eq!(exported.documents.len(), 1);
+        assert_eq!(exported.documents[0].file_name, "local.pdf");
+        assert_eq!(exported.documents[0].annotations.len(), 2);
+        assert_eq!(
+            exported.documents[0]
+                .annotations
+                .iter()
+                .map(|a| a.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["ann-overlap", "ann-pending-extra"]
+        );
+        assert_eq!(exported.documents[0].annotations[0].note, "local copy");
     }
 
     #[test]
