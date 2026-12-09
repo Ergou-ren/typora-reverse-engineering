@@ -4,6 +4,7 @@ import {
   mergeResults,
   clipLine,
   buildSearchRegex,
+  searchRegexError,
   countTotals,
   pdfResultsToFileResults,
   fileDisplayName,
@@ -155,5 +156,25 @@ describe('clipLine', () => {
     expect(out.line.includes('needle')).toBe(true)
     const needleIdx = out.line.indexOf('needle')
     expect(out.ranges.some((r) => r.start === needleIdx)).toBe(true)
+  })
+})
+
+describe('searchRegexError', () => {
+  const REGEX = { ...OPTS, regex: true }
+  it('returns null for a valid regex', () => {
+    expect(searchRegexError('foo\\d+', REGEX)).toBeNull()
+  })
+  it('reports the engine reason for every invalid regex buildSearchRegex rejects', () => {
+    for (const q of ['(', '[a-', '*']) {
+      expect(buildSearchRegex(q, REGEX)).toBeNull()
+      expect(searchRegexError(q, REGEX)).toBeTruthy()
+    }
+  })
+  it('reports an error for an invalid regex wrapped in whole-word mode', () => {
+    expect(searchRegexError('(', { ...REGEX, wholeWord: true })).toBeTruthy()
+  })
+  it('never reports an error in literal mode or for an empty query', () => {
+    expect(searchRegexError('([', OPTS)).toBeNull()
+    expect(searchRegexError('', REGEX)).toBeNull()
   })
 })

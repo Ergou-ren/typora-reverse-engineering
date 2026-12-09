@@ -141,6 +141,8 @@ const zh = {
   'search.regexExcludesPdf': '正则搜索不包含 PDF',
   'search.pdfPage': '第{page}页',
   'search.pdfAnnotationHit': '批注匹配',
+  'search.invalidRegex': '正则表达式无效：{reason}',
+  'search.failed': '搜索出错：{message}',
 
   // ---- find panel ----
   'find.find': '查找',

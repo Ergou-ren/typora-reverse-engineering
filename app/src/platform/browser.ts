@@ -42,6 +42,7 @@ export const browserPlatform: Platform = {
   searchWorkspace: async () => {},
   onSearchResult: noopUnsub,
   onSearchDone: noopUnsub,
+  onSearchError: noopUnsub,
   kind: 'browser',
   os: detectPlatformOS(),
   readTextFile: async () => SAMPLE_DOC,

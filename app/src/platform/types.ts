@@ -159,6 +159,7 @@ export interface Platform {
   windowGeometry(): Promise<{ x: number; y: number; w: number; h: number }>
   onSearchResult(cb: (payload: SearchResultEvent) => void): () => void
   onSearchDone(cb: (payload: SearchDoneEvent) => void): () => void
+  onSearchError(cb: (payload: SearchErrorEvent) => void): () => void
   /** Resolves a granted document path to its metadata id (ADR 0005). */
   metadataResolveDocument(path: string, kind: string): Promise<MetadataDocumentRef>
   /** Subscribes to background SHA-256 reconciliation updates for resolved documents. */
@@ -215,6 +216,11 @@ export interface SearchDoneEvent {
   matches: number
   truncated: boolean
   error?: string
+}
+
+export interface SearchErrorEvent {
+  requestId: number
+  error: string
 }
 
 export interface FsDirEntry {

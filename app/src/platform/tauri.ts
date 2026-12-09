@@ -9,6 +9,7 @@ import type {
   WorkspaceFileEntry,
   SearchResultEvent,
   SearchDoneEvent,
+  SearchErrorEvent,
   MetadataDocumentRef,
   MetadataDocumentUpdatedEvent,
   AnnotationRecord,
@@ -261,6 +262,13 @@ export const tauriPlatform: Platform = {
   onSearchDone: (cb) => {
     let unlisten: (() => void) | null = null
     void listen<SearchDoneEvent>('search-done', (event) => cb(event.payload)).then((u) => {
+      unlisten = u
+    })
+    return () => unlisten?.()
+  },
+  onSearchError: (cb) => {
+    let unlisten: (() => void) | null = null
+    void listen<SearchErrorEvent>('search-error', (event) => cb(event.payload)).then((u) => {
       unlisten = u
     })
     return () => unlisten?.()

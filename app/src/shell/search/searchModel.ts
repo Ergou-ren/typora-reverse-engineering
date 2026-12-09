@@ -47,16 +47,36 @@ export function fileDisplayName(path: string): string {
   return parts[parts.length - 1] || path
 }
 
+function searchPattern(query: string, opts: SearchOptions): string {
+  let pattern = opts.regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  if (opts.wholeWord) pattern = `\\b(?:${pattern})\\b`
+  return pattern
+}
+
+function compileSearchRegex(
+  query: string,
+  opts: SearchOptions,
+): { re: RegExp | null; error: string | null } {
+  try {
+    return {
+      re: new RegExp(searchPattern(query, opts), opts.caseSensitive ? 'g' : 'gi'),
+      error: null,
+    }
+  } catch (err) {
+    return { re: null, error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
 /** Builds a RegExp from user options; null when the regex is invalid. */
 export function buildSearchRegex(query: string, opts: SearchOptions): RegExp | null {
   if (!query) return null
-  try {
-    let pattern = opts.regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    if (opts.wholeWord) pattern = `\\b(?:${pattern})\\b`
-    return new RegExp(pattern, opts.caseSensitive ? 'g' : 'gi')
-  } catch {
-    return null
-  }
+  return compileSearchRegex(query, opts).re
+}
+
+/** Engine reason the query cannot be compiled, or null when it is valid. */
+export function searchRegexError(query: string, opts: SearchOptions): string | null {
+  if (!query) return null
+  return compileSearchRegex(query, opts).error
 }
 
 /** Searches one in-memory text (an open card's current content). */
