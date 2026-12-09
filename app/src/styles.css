@@ -1893,6 +1893,14 @@ th.wb-table-cell {
   outline: 1.5px solid var(--accent);
   outline-offset: 0.5px;
 }
+.wb-pdf-highlight-rect.wb-pdf-find-match {
+  background: var(--pdf-hl-yellow);
+}
+.wb-pdf-highlight-rect.wb-pdf-find-match.current {
+  background: var(--pdf-hl-flash);
+  outline: 1.5px solid var(--accent);
+  outline-offset: 0.5px;
+}
 .wb-pdf-highlight-rect.has-note {
   border-bottom: 1.5px solid var(--accent);
 }

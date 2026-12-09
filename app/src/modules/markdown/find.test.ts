@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { EditorState, Text, type Transaction } from '@codemirror/state'
 import { SearchQuery, search, replaceAll, setSearchQuery } from '@codemirror/search'
 import { findCommands, countMatches } from './find'
@@ -28,6 +28,29 @@ describe('find commands', () => {
     for (const c of findCommands().commands) registerCommand(c)
     expect(getCommand('find.open')?.title).toBe('Find…')
     expect(getCommand('find.replace')?.title).toBe('Find and Replace…')
+  })
+
+  it('dispatches shared find commands to a focused PDF card', () => {
+    const { commands } = findCommands()
+    const byId = new Map(commands.map((c) => [c.id, c]))
+    expect(byId.get('find.open')?.scope).toBe('global')
+    expect(byId.get('find.next')?.scope).toBe('global')
+    expect(byId.get('find.previous')?.scope).toBe('global')
+    expect(byId.get('find.replace')?.scope).toBe('module:markdown')
+
+    const target = {
+      kind: 'pdf',
+      openFind: vi.fn(() => true),
+      findNext: vi.fn(() => true),
+      findPrevious: vi.fn(() => true),
+    }
+    const card = target as never
+    expect(byId.get('find.open')?.run({ editor: null, card })).toBe(true)
+    expect(byId.get('find.next')?.run({ editor: null, card })).toBe(true)
+    expect(byId.get('find.previous')?.run({ editor: null, card })).toBe(true)
+    expect(target.openFind).toHaveBeenCalledTimes(1)
+    expect(target.findNext).toHaveBeenCalledTimes(1)
+    expect(target.findPrevious).toHaveBeenCalledTimes(1)
   })
 })
 

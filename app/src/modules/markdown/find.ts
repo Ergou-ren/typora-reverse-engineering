@@ -16,7 +16,7 @@ import {
 } from '@codemirror/search'
 import type { EditorView, Panel } from '@codemirror/view'
 import { Text } from '@codemirror/state'
-import type { Command, Binding } from '../../commands/types'
+import type { Command, Binding, CommandContext } from '../../commands/types'
 
 const SCOPE = 'module:markdown' as const
 
@@ -287,6 +287,48 @@ function openPanel(view: EditorView, withReplace: boolean): boolean {
   return openSearchPanel(view)
 }
 
+interface PdfFindTarget {
+  openFind(): boolean
+  findNext(): boolean
+  findPrevious(): boolean
+}
+
+function pdfFindTarget(ctx: CommandContext): PdfFindTarget | null {
+  const card = ctx.card
+  if (!card || card.kind !== 'pdf') return null
+  const candidate = card as typeof card & Partial<PdfFindTarget>
+  if (
+    typeof candidate.openFind === 'function' &&
+    typeof candidate.findNext === 'function' &&
+    typeof candidate.findPrevious === 'function'
+  ) {
+    return candidate as PdfFindTarget
+  }
+  return null
+}
+
+function dispatchFindCommand(
+  id: string,
+  title: string,
+  markdownFn: (view: EditorView) => boolean,
+  pdfMethod: keyof PdfFindTarget,
+  titleKey: import('../../i18n').Key,
+): Command {
+  return {
+    id,
+    title,
+    titleKey,
+    scope: 'global',
+    widgetSafe: true,
+    run(ctx) {
+      const pdf = pdfFindTarget(ctx)
+      if (pdf) return pdf[pdfMethod]()
+      if (!ctx.editor) return false
+      return markdownFn(ctx.editor)
+    },
+  }
+}
+
 function findCommand(
   id: string,
   title: string,
@@ -308,10 +350,22 @@ function findCommand(
 
 export function findCommands(): { commands: Command[]; bindings: Binding[] } {
   const commands: Command[] = [
-    findCommand('find.open', 'Find…', (v) => openPanel(v, false), 'cmd.find.open'),
+    dispatchFindCommand(
+      'find.open',
+      'Find…',
+      (v) => openPanel(v, false),
+      'openFind',
+      'cmd.find.open',
+    ),
     findCommand('find.replace', 'Find and Replace…', (v) => openPanel(v, true), 'cmd.find.replace'),
-    findCommand('find.next', 'Find Next', (v) => findNext(v), 'cmd.find.next'),
-    findCommand('find.previous', 'Find Previous', (v) => findPrevious(v), 'cmd.find.previous'),
+    dispatchFindCommand('find.next', 'Find Next', (v) => findNext(v), 'findNext', 'cmd.find.next'),
+    dispatchFindCommand(
+      'find.previous',
+      'Find Previous',
+      (v) => findPrevious(v),
+      'findPrevious',
+      'cmd.find.previous',
+    ),
     findCommand('find.selectAllMatches', 'Select All Matches', (v) => selectMatches(v)),
   ]
   const bindings: Binding[] = [
