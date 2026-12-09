@@ -50,4 +50,19 @@ describe('createPdfWorkerPool', () => {
     vi.advanceTimersByTime(1)
     expect(first.destroy).toHaveBeenCalledTimes(1)
   })
+
+  it('ignores releasing a foreign worker so references cannot go negative', () => {
+    const pool = createPdfWorkerPool(() => ({ destroy: vi.fn() }))
+    const worker = pool.acquire()
+    const foreign = { destroy: vi.fn() }
+
+    pool.release(foreign)
+    pool.release(worker)
+
+    expect((worker as { destroy: ReturnType<typeof vi.fn> }).destroy).toHaveBeenCalledTimes(1)
+    expect(foreign.destroy).not.toHaveBeenCalled()
+
+    const next = pool.acquire()
+    expect(next).not.toBe(worker)
+  })
 })

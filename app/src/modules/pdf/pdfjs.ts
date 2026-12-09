@@ -93,8 +93,9 @@ export function createPdfWorkerPool<T extends DestroyableWorker>(
       return worker
     },
     release(item) {
+      if (item !== worker) return
       refs -= 1
-      if (refs !== 0 || worker !== item) return
+      if (refs !== 0) return
       if (idleTimeoutMs <= 0) {
         worker = null
         item.destroy()
@@ -112,6 +113,7 @@ export function createPdfWorkerPool<T extends DestroyableWorker>(
 }
 
 const PDF_WORKER_IDLE_TIMEOUT_MS = 10_000
+const PDF_DESTROY_TIMEOUT_MS = 5_000
 
 const sharedPdfWorkerPool = createPdfWorkerPool(
   () => pdfjs.PDFWorker.create({ name: 'workbench-pdf' }),
@@ -276,13 +278,8 @@ export async function loadPdfDocument(url: string, signal?: AbortSignal): Promis
   fatalPromise.catch(() => {})
 
   let loadingTask: pdfjs.PDFDocumentLoadingTask | null = null
-  const worker = sharedPdfWorkerPool.acquire()
-  let workerReleased = false
-  const releaseWorker = () => {
-    if (workerReleased) return
-    workerReleased = true
-    sharedPdfWorkerPool.release(worker)
-  }
+  // Create the transport before acquiring the shared worker: a synchronous
+  // failure here must not leak the worker reference.
   const range = createWbFileRangeTransport(pdfjs.PDFDataRangeTransport, {
     url,
     length,
@@ -291,6 +288,13 @@ export async function loadPdfDocument(url: string, signal?: AbortSignal): Promis
       void loadingTask?.destroy().catch(() => {})
     },
   })
+  const worker = sharedPdfWorkerPool.acquire()
+  let workerReleased = false
+  const releaseWorker = () => {
+    if (workerReleased) return
+    workerReleased = true
+    sharedPdfWorkerPool.release(worker)
+  }
 
   // Pass custom PDFDataRangeTransport (no `url`) so pdf.js never issues its
   // initial un-ranged GET probe; all reads are HEAD + HTTP 206 Range requests.
@@ -386,7 +390,10 @@ export async function loadPdfDocument(url: string, signal?: AbortSignal): Promis
       // rendering, while loadingTask.destroy() force-cancels those renders and
       // performs the complete document/font/text-layer teardown itself.
       try {
-        await loadingTask.destroy()
+        await Promise.race([
+          loadingTask.destroy(),
+          new Promise((resolve) => setTimeout(resolve, PDF_DESTROY_TIMEOUT_MS)),
+        ])
       } catch {
         /* ignore */
       } finally {
