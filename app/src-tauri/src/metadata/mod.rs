@@ -1058,6 +1058,10 @@ fn is_missing_recorded_path_error(err: &std::io::Error) -> bool {
     ) || (cfg!(windows) && err.raw_os_error() == Some(3))
 }
 
+/// Classifies a recorded same-hash candidate. `resolve_recorded` must return
+/// the path in the same representation used for `documents.path`; production
+/// passes `std::fs::canonicalize`; for an existing file, `canonicalize_strict`
+/// returns `path.canonicalize()` in its first branch.
 fn classify_candidate_path(
     recorded_path: &str,
     current_path: &str,
@@ -1070,8 +1074,7 @@ fn classify_candidate_path(
         Err(err) if is_missing_recorded_path_error(&err) => CandidateState::Missing,
         Err(_) => CandidateState::OtherFile,
         Ok(resolved) => {
-            let normalized = normalize_document_identity_path(&resolved);
-            if normalized.to_string_lossy().as_ref() == current_path {
+            if resolved.to_string_lossy().as_ref() == current_path {
                 CandidateState::SameEntry
             } else {
                 CandidateState::OtherFile
