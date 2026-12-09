@@ -10,12 +10,12 @@
 //! and the caller marks metadata unavailable so the app still starts normally.
 
 use rusqlite::backup::Backup;
-use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
+use rusqlite::{Connection, Error, ErrorCode, OpenFlags, Transaction, TransactionBehavior};
 use std::fs::OpenOptions;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 static BACKUP_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -190,19 +190,52 @@ fn copy_private(src: &Path, dst: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Configures SQLite pragmas. `busy_timeout` is set first so concurrent
-/// launches executing `journal_mode = WAL` wait instead of returning
-/// `SQLITE_BUSY` immediately.
+/// Configures SQLite pragmas. The busy handler is installed through the
+/// SQLite API before changing journal mode. Switching to WAL can still return
+/// `SQLITE_BUSY` directly while it takes its short-lived exclusive lock, so
+/// lock contention is retried within one shared five-second deadline.
 fn configure_connection(conn: &Connection) -> Result<(), String> {
-    conn.execute_batch(
-        "
-        PRAGMA busy_timeout = 5000;
-        PRAGMA foreign_keys = ON;
-        PRAGMA journal_mode = WAL;
-        PRAGMA synchronous = NORMAL;
-        ",
+    conn.busy_timeout(Duration::from_millis(5000))
+        .map_err(|e| format!("configure busy timeout: {e}"))?;
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut last_lock_error = String::from("database is locked");
+    loop {
+        let now = Instant::now();
+        if now >= deadline {
+            return Err(format!("configure pragmas: {last_lock_error}"));
+        }
+        let remaining = deadline - now;
+        conn.busy_timeout(remaining)
+            .map_err(|e| format!("configure busy timeout: {e}"))?;
+
+        match conn.execute_batch(
+            "
+            PRAGMA foreign_keys = ON;
+            PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
+            ",
+        ) {
+            Ok(()) => {
+                conn.busy_timeout(Duration::from_millis(5000))
+                    .map_err(|e| format!("configure busy timeout: {e}"))?;
+                return Ok(());
+            }
+            Err(err) if is_lock_contention(&err) => {
+                last_lock_error = err.to_string();
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                std::thread::sleep(Duration::from_millis(10).min(remaining));
+            }
+            Err(err) => return Err(format!("configure pragmas: {err}")),
+        }
+    }
+}
+
+fn is_lock_contention(err: &Error) -> bool {
+    matches!(
+        err.sqlite_error_code(),
+        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
     )
-    .map_err(|e| format!("configure pragmas: {e}"))
 }
 
 fn read_schema_version(conn: &Connection) -> Result<u32, String> {
