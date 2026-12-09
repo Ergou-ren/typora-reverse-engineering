@@ -3951,7 +3951,7 @@ mod tests {
             &hash,
             100,
             20,
-            &|_| true,
+            &resolve_other_file,
         )
         .unwrap();
         assert_eq!(ev.id, "provisional");
@@ -4008,7 +4008,7 @@ mod tests {
             &hash,
             100,
             20,
-            &|_| true,
+            &resolve_other_file,
         )
         .unwrap();
 
