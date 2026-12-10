@@ -371,12 +371,13 @@ describe('SearchPanel PDF & Markdown integration', () => {
       truncated: false,
       regexSkipped: true,
     })
+    const docToString = vi.fn(() => 'attention notes')
     const fakeManager = {
       cards: [
         {
           kind: 'markdown',
           path: () => '/ws/notes.md',
-          view: { state: { doc: { toString: () => 'attention notes' } } },
+          view: { state: { doc: { toString: docToString } } },
         },
       ],
       open: vi.fn(),
@@ -414,5 +415,17 @@ describe('SearchPanel PDF & Markdown integration', () => {
       ['/ws/notes.md'],
     )
     expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(1)
+
+    // Another trailing space leaves the trimmed query unchanged, so the open
+    // documents must not be read again.
+    const reads = docToString.mock.calls.length
+    act(() => {
+      setValue.call(input, 'att  ')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    expect(docToString).toHaveBeenCalledTimes(reads)
   })
 })

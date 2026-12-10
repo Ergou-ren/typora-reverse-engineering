@@ -170,11 +170,28 @@ describe('searchRegexError', () => {
       expect(searchRegexError(q, REGEX)).toBeTruthy()
     }
   })
-  it('reports an error for an invalid regex wrapped in whole-word mode', () => {
-    expect(searchRegexError('(', { ...REGEX, wholeWord: true })).toBeTruthy()
+  it('reports the reason for the user pattern, not the whole-word wrapper', () => {
+    const raw = searchRegexError('(', REGEX)
+    const wrapped = searchRegexError('(', { ...REGEX, wholeWord: true })
+    expect(wrapped).toBeTruthy()
+    expect(wrapped).toBe(raw)
+    expect(wrapped).not.toContain('\\b')
   })
   it('never reports an error in literal mode or for an empty query', () => {
     expect(searchRegexError('([', OPTS)).toBeNull()
     expect(searchRegexError('', REGEX)).toBeNull()
+  })
+  it('does not compile in literal mode, where escaping makes every query valid', () => {
+    const realRegExp = globalThis.RegExp
+    globalThis.RegExp = (() => {
+      throw new Error('must not compile')
+    }) as unknown as typeof RegExp
+    let reason: string | null = 'not called'
+    try {
+      reason = searchRegexError('(', OPTS)
+    } finally {
+      globalThis.RegExp = realRegExp
+    }
+    expect(reason).toBeNull()
   })
 })

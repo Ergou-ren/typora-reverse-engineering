@@ -134,18 +134,18 @@ export function SearchPanel(props: { manager: CardManager }) {
     }
   }, [query, opts, root, props.manager])
 
+  const trimmedQuery = query.trim()
   const openResults = useMemo(() => {
     const out: FileResult[] = []
-    const trimmed = query.trim()
-    if (!trimmed) return out
+    if (!trimmedQuery) return out
     for (const card of props.manager.cards) {
       const path = card.path()
       if (!path || !isMarkdownCard(card)) continue
-      const r = searchText(path, card.view.state.doc.toString(), trimmed, opts)
+      const r = searchText(path, card.view.state.doc.toString(), trimmedQuery, opts)
       if (r) out.push(r)
     }
     return out
-  }, [query, opts, props.manager])
+  }, [trimmedQuery, opts, props.manager])
 
   const results = useMemo(
     () => (error ? [] : mergeResults(openResults, diskResults, pdfResults)),

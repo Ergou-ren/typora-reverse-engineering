@@ -33,7 +33,10 @@ interface RustDevConfig {
 function subscribeEvent<T>(name: string, cb: (payload: T) => void): () => void {
   let unlisten: (() => void) | null = null
   let disposed = false
-  void listen<T>(name, (event) => cb(event.payload)).then((u) => {
+  void listen<T>(name, (event) => {
+    if (disposed) return
+    cb(event.payload)
+  }).then((u) => {
     if (disposed) {
       u()
       return

@@ -53,18 +53,28 @@ function searchPattern(query: string, opts: SearchOptions): string {
   return pattern
 }
 
+function compilePattern(
+  pattern: string,
+  flags: string,
+): { re: RegExp | null; error: string | null } {
+  try {
+    return { re: new RegExp(pattern, flags), error: null }
+  } catch (err) {
+    return { re: null, error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
 function compileSearchRegex(
   query: string,
   opts: SearchOptions,
 ): { re: RegExp | null; error: string | null } {
-  try {
-    return {
-      re: new RegExp(searchPattern(query, opts), opts.caseSensitive ? 'g' : 'gi'),
-      error: null,
-    }
-  } catch (err) {
-    return { re: null, error: err instanceof Error ? err.message : String(err) }
+  const flags = opts.caseSensitive ? 'g' : 'gi'
+  if (opts.regex && opts.wholeWord) {
+    // Compile the raw pattern first so the reason names the user's input, not the wrapper.
+    const raw = compilePattern(query, flags)
+    if (raw.error) return raw
   }
+  return compilePattern(searchPattern(query, opts), flags)
 }
 
 /** Builds a RegExp from user options; null when the regex is invalid. */
@@ -75,7 +85,8 @@ export function buildSearchRegex(query: string, opts: SearchOptions): RegExp | n
 
 /** Engine reason the query cannot be compiled, or null when it is valid. */
 export function searchRegexError(query: string, opts: SearchOptions): string | null {
-  if (!query) return null
+  // Literal queries are escaped, so they can never fail to compile.
+  if (!query || !opts.regex) return null
   return compileSearchRegex(query, opts).error
 }
 
