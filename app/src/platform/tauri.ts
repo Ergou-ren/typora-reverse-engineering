@@ -28,6 +28,24 @@ interface RustDevConfig {
   lang: string | null
 }
 
+// Unsubscribing before `listen()` resolves must still tear the listener down,
+// otherwise a panel that mounts and unmounts quickly leaks a Tauri listener.
+function subscribeEvent<T>(name: string, cb: (payload: T) => void): () => void {
+  let unlisten: (() => void) | null = null
+  let disposed = false
+  void listen<T>(name, (event) => cb(event.payload)).then((u) => {
+    if (disposed) {
+      u()
+      return
+    }
+    unlisten = u
+  })
+  return () => {
+    disposed = true
+    unlisten?.()
+  }
+}
+
 // Shared hub for `metadata-document-updated` events. `metadataResolveDocument`
 // awaits listener registration before invoking the Rust command so background
 // SHA-256 reconciliation can never emit before the frontend listener is active.
@@ -252,27 +270,9 @@ export const tauriPlatform: Platform = {
     const [x, y, w, h] = await invoke<[number, number, number, number]>('window_geometry')
     return { x, y, w, h }
   },
-  onSearchResult: (cb) => {
-    let unlisten: (() => void) | null = null
-    void listen<SearchResultEvent>('search-result', (event) => cb(event.payload)).then((u) => {
-      unlisten = u
-    })
-    return () => unlisten?.()
-  },
-  onSearchDone: (cb) => {
-    let unlisten: (() => void) | null = null
-    void listen<SearchDoneEvent>('search-done', (event) => cb(event.payload)).then((u) => {
-      unlisten = u
-    })
-    return () => unlisten?.()
-  },
-  onSearchError: (cb) => {
-    let unlisten: (() => void) | null = null
-    void listen<SearchErrorEvent>('search-error', (event) => cb(event.payload)).then((u) => {
-      unlisten = u
-    })
-    return () => unlisten?.()
-  },
+  onSearchResult: (cb) => subscribeEvent<SearchResultEvent>('search-result', cb),
+  onSearchDone: (cb) => subscribeEvent<SearchDoneEvent>('search-done', cb),
+  onSearchError: (cb) => subscribeEvent<SearchErrorEvent>('search-error', cb),
   metadataResolveDocument: async (path, kind) => {
     pendingMetadataResolves++
     try {

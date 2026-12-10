@@ -215,7 +215,6 @@ export interface SearchDoneEvent {
   files: number
   matches: number
   truncated: boolean
-  error?: string
 }
 
 export interface SearchErrorEvent {

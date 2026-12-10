@@ -35,7 +35,7 @@ export function SearchPanel(props: { manager: CardManager }) {
   })
   const [diskResults, setDiskResults] = useState<FileResult[]>([])
   const [pdfResults, setPdfResults] = useState<FileResult[]>([])
-  const [done, setDone] = useState<{ truncated: boolean; error?: string } | null>(null)
+  const [done, setDone] = useState<{ truncated: boolean } | null>(null)
   const [pdfMeta, setPdfMeta] = useState<{ truncated: boolean; regexSkipped: boolean } | null>(null)
   const [error, setError] = useState<
     { kind: 'regex'; reason: string } | { kind: 'backend'; message: string } | null
@@ -79,10 +79,14 @@ export function SearchPanel(props: { manager: CardManager }) {
     })
     const unDone = platform.onSearchDone((p) => {
       if (p.requestId !== activeRequest.current) return
-      setDone({ truncated: p.truncated, error: p.error })
+      setDone({ truncated: p.truncated })
     })
     const unError = platform.onSearchError((p) => {
       if (p.requestId !== activeRequest.current) return
+      setDiskResults([])
+      setPdfResults([])
+      setPdfMeta(null)
+      setDone(null)
       setError({ kind: 'backend', message: p.error })
     })
     return () => {
@@ -132,22 +136,23 @@ export function SearchPanel(props: { manager: CardManager }) {
 
   const openResults = useMemo(() => {
     const out: FileResult[] = []
-    if (!query.trim()) return out
+    const trimmed = query.trim()
+    if (!trimmed) return out
     for (const card of props.manager.cards) {
       const path = card.path()
       if (!path || !isMarkdownCard(card)) continue
-      const r = searchText(path, card.view.state.doc.toString(), query, opts)
+      const r = searchText(path, card.view.state.doc.toString(), trimmed, opts)
       if (r) out.push(r)
     }
     return out
   }, [query, opts, props.manager])
 
   const results = useMemo(
-    () => mergeResults(openResults, diskResults, pdfResults),
-    [openResults, diskResults, pdfResults],
+    () => (error ? [] : mergeResults(openResults, diskResults, pdfResults)),
+    [error, openResults, diskResults, pdfResults],
   )
   const totals = countTotals(results)
-  const showRegexPdfNotice = opts.regex || Boolean(pdfMeta?.regexSkipped)
+  const showRegexPdfNotice = (opts.regex || Boolean(pdfMeta?.regexSkipped)) && !error
 
   const openAt = (file: FileResult, match: LineMatch): void => {
     const range: MatchRange = match.ranges[0] ?? { start: 0, end: 0 }
@@ -242,7 +247,6 @@ export function SearchPanel(props: { manager: CardManager }) {
               matches: tn('unit.matches', totals.matches),
             })}
             {(done?.truncated || pdfMeta?.truncated) && t('search.truncated')}
-            {done?.error && <span className="wb-searcherror"> · {done.error}</span>}
           </div>
         )
       )}

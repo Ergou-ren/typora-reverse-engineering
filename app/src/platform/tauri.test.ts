@@ -213,6 +213,34 @@ describe('tauriPlatform metadata-document-updated ordering & hub', () => {
     expect(cb).not.toHaveBeenCalled()
   })
 
+  it('tears down search listeners that unsubscribe before listen resolves', async () => {
+    const expectNoLeak = async (subscribe: (cb: () => void) => () => void): Promise<void> => {
+      let resolveListen!: (unlisten: () => void) => void
+      const unlistenSpy = vi.fn()
+      harness.setListenImpl(
+        () =>
+          new Promise<() => void>((resolve) => {
+            resolveListen = resolve
+          }),
+      )
+
+      const cb = vi.fn()
+      const unsub = subscribe(cb)
+      unsub()
+
+      resolveListen(unlistenSpy)
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(unlistenSpy).toHaveBeenCalledTimes(1)
+      expect(cb).not.toHaveBeenCalled()
+    }
+
+    await expectNoLeak((cb) => tauriPlatform.onSearchResult(cb))
+    await expectNoLeak((cb) => tauriPlatform.onSearchDone(cb))
+    await expectNoLeak((cb) => tauriPlatform.onSearchError(cb))
+  })
+
   it('recovers and retries listener registration after a transient listen failure', async () => {
     let attempt = 0
     let registered: EventHandler | null = null
