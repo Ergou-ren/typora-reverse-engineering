@@ -1,9 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import {
   buildRows,
+  conflictEntry,
   conflictFor,
   recordKeyEvent,
-  bindKey,
+  recordBinding,
+  resolveRecordConflict,
+  userConflicts,
   unbindAll,
   resetCommand,
   parseUserBindings,
@@ -12,7 +15,8 @@ import {
   unrelatedEntries,
 } from './keybindingsModel'
 import { pdfCommands } from '../modules/pdf/commands'
-import { mergeBindings } from '../commands/keymap'
+import { mergeBindings, normalizeKey, type TableEntry } from '../commands/keymap'
+import type { Scope } from '../commands/types'
 
 const rows = (keys: string[], defaults: string[]) =>
   buildRows(
@@ -70,6 +74,38 @@ describe('conflictFor', () => {
   })
 })
 
+const scopedCommands = new Map<string, Scope>([
+  ['file.save', 'global'],
+  ['file.saveAs', 'global'],
+  ['file.open', 'global'],
+  ['editor.undo', 'module:markdown'],
+  ['pdf.zoomFit', 'card:pdf'],
+])
+
+describe('conflictEntry', () => {
+  const table: TableEntry[] = [
+    { key: 'Meta-z', command: 'editor.undo', scope: 'module:markdown', source: 'module' },
+    { key: 'Meta-0', command: 'pdf.zoomFit', scope: 'card:pdf', source: 'module' },
+  ]
+  it('returns the holder entry with its source', () => {
+    expect(conflictEntry(table, 'Meta-z', 'module:markdown', 'file.save')).toMatchObject({
+      command: 'editor.undo',
+      source: 'module',
+    })
+  })
+  it('ignores scopes that cannot be active together', () => {
+    expect(conflictEntry(table, 'Meta-z', 'module:other', 'file.save')).toBeNull()
+    expect(conflictEntry(table, 'Meta-0', 'module:markdown', 'file.save')).toBeNull()
+  })
+  it('globals conflict with scoped keys in both directions', () => {
+    expect(conflictEntry(table, 'Meta-z', 'global', 'file.save')?.command).toBe('editor.undo')
+    const globals: TableEntry[] = [
+      { key: 'Meta-k', command: 'palette.toggle', scope: 'global', source: 'core' },
+    ]
+    expect(conflictEntry(globals, 'Meta-k', 'card:pdf', 'other')?.command).toBe('palette.toggle')
+  })
+})
+
 describe('recordKeyEvent', () => {
   const ev = (
     key: string,
@@ -83,10 +119,15 @@ describe('recordKeyEvent', () => {
     ...mods,
   })
   it('translates combinations into CM notation', () => {
-    expect(recordKeyEvent(ev('s', { metaKey: true }), 'mac')).toEqual({ kind: 'ok', key: 'Mod-s' })
+    expect(recordKeyEvent(ev('s', { metaKey: true }), 'mac')).toEqual({
+      kind: 'ok',
+      key: 'Mod-s',
+      normalized: 'Meta-s',
+    })
     expect(recordKeyEvent(ev('S', { metaKey: true, shiftKey: true }), 'mac')).toEqual({
       kind: 'ok',
       key: 'Mod-Shift-s',
+      normalized: 'Shift-Meta-s',
     })
   })
   it('rejects bare modifiers as invalid', () => {
@@ -99,10 +140,6 @@ describe('recordKeyEvent', () => {
 })
 
 describe('editing operations', () => {
-  it('bindKey appends an entry', () => {
-    const out = bindKey([], 'file.save', 'Mod-Shift-s')
-    expect(out).toEqual([{ key: 'Mod-Shift-s', command: 'file.save' }])
-  })
   it('unbindAll writes unbind entries for every effective key', () => {
     const out = unbindAll([], 'file.save', ['Mod-s'])
     expect(out).toEqual([{ key: 'Mod-s', command: 'file.save', unbind: true }])
@@ -113,6 +150,146 @@ describe('editing operations', () => {
       { key: 'Mod-b', command: 'file.open' },
     ]
     expect(resetCommand(bindings, 'file.save')).toEqual([{ key: 'Mod-b', command: 'file.open' }])
+  })
+})
+
+describe('recording conflicts', () => {
+  const defaults: TableEntry[] = [
+    { key: 'Shift-Meta-s', command: 'file.save', scope: 'global', source: 'core' },
+  ]
+  const saveAs = {
+    command: 'file.saveAs',
+    key: 'Mod-Shift-s',
+    scope: 'global' as const,
+    os: 'mac' as const,
+    commandScopes: scopedCommands,
+    defaults,
+  }
+
+  it('binds a free key and replaces a duplicate in either notation', () => {
+    const once = recordBinding([], { ...saveAs, key: 'Mod-u' })
+    expect(once).toEqual([{ key: 'Mod-u', command: 'file.saveAs', scope: 'global' }])
+    expect(recordBinding(once, { ...saveAs, key: 'Mod-u' })).toEqual(once)
+    const renamed = recordBinding(once, { ...saveAs, key: 'Meta-u' })
+    expect(renamed).toEqual([{ key: 'Meta-u', command: 'file.saveAs', scope: 'global' }])
+    expect(parseUserBindings(serializeBindings(renamed))).toHaveLength(1)
+  })
+
+  it('cancel leaves the user bindings untouched', () => {
+    const before = [{ key: 'Mod-Shift-s', command: 'file.save', scope: 'global' as const }]
+    const holder = conflictEntry(defaults, 'Shift-Meta-s', 'global', 'file.saveAs')!
+    expect(resolveRecordConflict(before, 'cancel', { ...saveAs, holder })).toEqual(before)
+  })
+
+  it('replace unbinds a default holder and leaves one claim after merging', () => {
+    const holder = conflictEntry(defaults, 'Shift-Meta-s', 'global', 'file.saveAs')!
+    const out = resolveRecordConflict([], 'replace', { ...saveAs, holder })
+    expect(out).toEqual([
+      { key: 'Shift-Meta-s', command: 'file.save', scope: 'global', unbind: true },
+      { key: 'Mod-Shift-s', command: 'file.saveAs', scope: 'global' },
+    ])
+    const merged = mergeBindings({
+      core: [{ key: 'Mod-Shift-s', command: 'file.save' }],
+      modules: [],
+      user: out,
+      os: 'mac',
+      commandIds: new Set(['file.save', 'file.saveAs']),
+      commandScopes: scopedCommands,
+    })
+    expect(merged.table).toEqual([
+      { key: 'Shift-Meta-s', command: 'file.saveAs', scope: 'global', source: 'user' },
+    ])
+    const parsed = parseUserBindings(serializeBindings(out))
+    const claims = parsed
+      .filter((b) => !b.unbind)
+      .map((b) => `${normalizeKey(b.key, 'mac')}|${b.command}|${b.scope}`)
+    expect(new Set(claims).size).toBe(claims.length)
+  })
+
+  it('replace drops the user entry of the holder', () => {
+    const before = [{ key: 'Mod-t', command: 'file.save', scope: 'global' as const }]
+    const table: TableEntry[] = [
+      { key: 'Meta-t', command: 'file.save', scope: 'global', source: 'user' },
+    ]
+    const holder = conflictEntry(table, 'Meta-t', 'global', 'file.saveAs')!
+    expect(resolveRecordConflict(before, 'replace', { ...saveAs, key: 'Mod-t', holder })).toEqual([
+      { key: 'Mod-t', command: 'file.saveAs', scope: 'global' },
+    ])
+  })
+
+  it('allows the same key in scopes that cannot be active together', () => {
+    const table: TableEntry[] = [
+      { key: 'Meta-0', command: 'pdf.zoomFit', scope: 'card:pdf', source: 'module' },
+    ]
+    expect(conflictEntry(table, 'Meta-0', 'module:markdown', 'editor.undo')).toBeNull()
+    expect(
+      recordBinding([{ key: 'Meta-0', command: 'pdf.zoomFit', scope: 'card:pdf' }], {
+        ...saveAs,
+        command: 'editor.undo',
+        key: 'Mod-0',
+        scope: 'module:markdown',
+      }),
+    ).toEqual([
+      { key: 'Meta-0', command: 'pdf.zoomFit', scope: 'card:pdf' },
+      { key: 'Mod-0', command: 'editor.undo', scope: 'module:markdown' },
+    ])
+  })
+})
+
+describe('userConflicts', () => {
+  it('flags a hand-written entry that lost to an earlier entry', () => {
+    const user = [
+      { key: 'Mod-t', command: 'file.save' },
+      { key: 'Mod-t', command: 'file.saveAs' },
+    ]
+    const effective: TableEntry[] = [
+      { key: 'Meta-t', command: 'file.save', scope: 'global', source: 'user' },
+    ]
+    const out = userConflicts(user, effective, [], 'mac', scopedCommands)
+    expect(out.get('file.saveAs')).toEqual([{ key: 'Meta-t', command: 'file.save' }])
+    expect(out.has('file.save')).toBe(false)
+  })
+
+  it('flags an entry that shadows a default', () => {
+    const user = [{ key: 'Mod-Shift-s', command: 'file.saveAs' }]
+    const defaults: TableEntry[] = [
+      { key: 'Shift-Meta-s', command: 'file.save', scope: 'global', source: 'core' },
+    ]
+    const effective: TableEntry[] = [
+      { key: 'Shift-Meta-s', command: 'file.saveAs', scope: 'global', source: 'user' },
+    ]
+    expect(
+      userConflicts(user, effective, defaults, 'mac', scopedCommands).get('file.saveAs'),
+    ).toEqual([{ key: 'Shift-Meta-s', command: 'file.save' }])
+  })
+
+  it('ignores unbind entries and scopes that cannot be active together', () => {
+    const user = [
+      { key: 'Mod-t', command: 'file.save', unbind: true },
+      { key: 'Mod-0', command: 'editor.undo', scope: 'module:markdown' as const },
+    ]
+    const defaults: TableEntry[] = [
+      { key: 'Meta-0', command: 'pdf.zoomFit', scope: 'card:pdf', source: 'module' },
+    ]
+    const effective: TableEntry[] = [
+      ...defaults,
+      { key: 'Meta-0', command: 'editor.undo', scope: 'module:markdown', source: 'user' },
+    ]
+    expect(userConflicts(user, effective, defaults, 'mac', scopedCommands).size).toBe(0)
+  })
+
+  it('does not flag a default that the file explicitly unbinds', () => {
+    const user = [
+      { key: 'Shift-Meta-s', command: 'file.save', scope: 'global' as const, unbind: true },
+      { key: 'Mod-Shift-s', command: 'file.saveAs', scope: 'global' as const },
+    ]
+    const defaults: TableEntry[] = [
+      { key: 'Shift-Meta-s', command: 'file.save', scope: 'global', source: 'core' },
+    ]
+    const effective: TableEntry[] = [
+      { key: 'Shift-Meta-s', command: 'file.saveAs', scope: 'global', source: 'user' },
+    ]
+    expect(userConflicts(user, effective, defaults, 'mac', scopedCommands).size).toBe(0)
   })
 })
 
