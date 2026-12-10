@@ -213,6 +213,54 @@ describe('tauriPlatform metadata-document-updated ordering & hub', () => {
     expect(cb).not.toHaveBeenCalled()
   })
 
+  it('tears down search listeners that unsubscribe before listen resolves', async () => {
+    const expectNoLeak = async (subscribe: (cb: () => void) => () => void): Promise<void> => {
+      let resolveListen!: (unlisten: () => void) => void
+      let handler: EventHandler | null = null
+      const unlistenSpy = vi.fn()
+      harness.setListenImpl(
+        (_event, h) =>
+          new Promise<() => void>((resolve) => {
+            handler = h
+            resolveListen = resolve
+          }),
+      )
+
+      const cb = vi.fn()
+      const unsub = subscribe(cb)
+      unsub()
+
+      // An event arriving before listen() resolves must not reach the callback.
+      handler!({ payload: {} as MetadataDocumentUpdatedEvent })
+      expect(cb).not.toHaveBeenCalled()
+
+      resolveListen(unlistenSpy)
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(unlistenSpy).toHaveBeenCalledTimes(1)
+      expect(cb).not.toHaveBeenCalled()
+    }
+
+    await expectNoLeak((cb) => tauriPlatform.onSearchResult(cb))
+    await expectNoLeak((cb) => tauriPlatform.onSearchDone(cb))
+    await expectNoLeak((cb) => tauriPlatform.onSearchError(cb))
+  })
+
+  it('delivers search events until the subscription is disposed', async () => {
+    const received: unknown[] = []
+    const unsub = tauriPlatform.onSearchError((p) => received.push(p))
+    await Promise.resolve()
+    await Promise.resolve()
+
+    harness.emit({} as MetadataDocumentUpdatedEvent)
+    expect(received).toHaveLength(1)
+
+    unsub()
+    harness.emit({} as MetadataDocumentUpdatedEvent)
+    expect(received).toHaveLength(1)
+  })
+
   it('recovers and retries listener registration after a transient listen failure', async () => {
     let attempt = 0
     let registered: EventHandler | null = null

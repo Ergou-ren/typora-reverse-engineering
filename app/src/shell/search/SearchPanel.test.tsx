@@ -6,7 +6,9 @@ import { createRoot, type Root } from 'react-dom/client'
 import { SearchPanel } from './SearchPanel'
 import { platform } from '../../platform'
 import { setUi } from '../uiStore'
-import { t, setLocale, resetLocaleForTests } from '../../i18n'
+import { t, tn, setLocale, resetLocaleForTests } from '../../i18n'
+import { searchRegexError } from './searchModel'
+import type { PdfSearchResponse, SearchErrorEvent } from '../../platform/types'
 import type { CardManager } from '../cardManager'
 import type { CardInstance, CardLocation } from '../types'
 
@@ -171,5 +173,259 @@ describe('SearchPanel PDF & Markdown integration', () => {
       t('search.regexExcludesPdf'),
     )
     expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(0)
+  })
+
+  it('shows an invalid-regex error without starting a search, and recovers on a valid regex', async () => {
+    vi.useFakeTimers()
+    const searchSpy = vi.spyOn(platform, 'searchWorkspace').mockResolvedValue(undefined)
+    const pdfSpy = vi.spyOn(platform, 'metadataSearchPdf').mockResolvedValue({
+      results: [],
+      truncated: false,
+      regexSkipped: true,
+    })
+    const fakeManager = { cards: [], open: vi.fn() } as unknown as CardManager
+
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => {
+      root!.render(<SearchPanel manager={fakeManager} />)
+    })
+
+    const input = container.querySelector<HTMLInputElement>('.wb-searchinput')!
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    const type = (value: string): void => {
+      act(() => {
+        setValue.call(input, value)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    }
+    const regexBtn = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('.wb-searchtoggle'),
+    )[1]
+    act(() => {
+      regexBtn.click()
+    })
+
+    for (const bad of ['(', '[a-', '*']) {
+      type(bad)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(250)
+      })
+      expect(searchSpy).not.toHaveBeenCalled()
+      expect(pdfSpy).not.toHaveBeenCalled()
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+        t('search.invalidRegex', {
+          reason: searchRegexError(bad, { caseSensitive: false, regex: true, wholeWord: false })!,
+        }),
+      )
+      // The "0 files · 0 matches" summary must not be shown for an invalid regex.
+      expect(container.textContent).not.toContain(tn('unit.files', 0))
+      // The regex/PDF scope notice must not contradict the error.
+      expect(container.querySelector('.wb-searchnotice')).toBeNull()
+    }
+
+    type('a+')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    expect(searchSpy).toHaveBeenCalledTimes(1)
+    expect(pdfSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('turns a Rust search-error event into the error state and ignores stale requests', async () => {
+    vi.useFakeTimers()
+    const handlers: Array<(payload: SearchErrorEvent) => void> = []
+    vi.spyOn(platform, 'onSearchError').mockImplementation((cb) => {
+      handlers.push(cb)
+      return () => {}
+    })
+    const searchSpy = vi.spyOn(platform, 'searchWorkspace').mockResolvedValue(undefined)
+    vi.spyOn(platform, 'metadataSearchPdf').mockResolvedValue({
+      results: [],
+      truncated: false,
+      regexSkipped: false,
+    })
+    const fakeManager = { cards: [], open: vi.fn() } as unknown as CardManager
+
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => {
+      root!.render(<SearchPanel manager={fakeManager} />)
+    })
+    expect(handlers).toHaveLength(1)
+
+    const input = container.querySelector<HTMLInputElement>('.wb-searchinput')!
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    act(() => {
+      setValue.call(input, 'attention')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    const requestId = searchSpy.mock.calls[0][0]
+
+    act(() => {
+      handlers[0]({ requestId: requestId + 1, error: 'stale request' })
+    })
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+
+    act(() => {
+      handlers[0]({ requestId, error: 'invalid query: regex parse error' })
+    })
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      t('search.failed', { message: 'invalid query: regex parse error' }),
+    )
+  })
+
+  it('shows no results next to a backend error, even when the PDF query resolves late', async () => {
+    vi.useFakeTimers()
+    const handlers: Array<(payload: SearchErrorEvent) => void> = []
+    vi.spyOn(platform, 'onSearchError').mockImplementation((cb) => {
+      handlers.push(cb)
+      return () => {}
+    })
+    const searchSpy = vi.spyOn(platform, 'searchWorkspace').mockResolvedValue(undefined)
+    let resolvePdf!: (res: PdfSearchResponse) => void
+    vi.spyOn(platform, 'metadataSearchPdf').mockImplementation(
+      () =>
+        new Promise<PdfSearchResponse>((resolve) => {
+          resolvePdf = resolve
+        }),
+    )
+    const fakeManager = {
+      cards: [
+        {
+          kind: 'markdown',
+          path: () => '/ws/notes.md',
+          view: { state: { doc: { toString: () => 'attention notes' } } },
+        },
+      ],
+      open: vi.fn(),
+    } as unknown as CardManager
+
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => {
+      root!.render(<SearchPanel manager={fakeManager} />)
+    })
+
+    const input = container.querySelector<HTMLInputElement>('.wb-searchinput')!
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    act(() => {
+      setValue.call(input, 'attention')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    // The open document matches, so there is a row to hide.
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(1)
+
+    const requestId = searchSpy.mock.calls[0][0]
+    act(() => {
+      handlers[0]({ requestId, error: 'invalid query: regex parse error' })
+    })
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      t('search.failed', { message: 'invalid query: regex parse error' }),
+    )
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(0)
+
+    // The PDF query of the same request resolves afterwards and must stay hidden.
+    await act(async () => {
+      resolvePdf({
+        results: [
+          {
+            documentId: 'doc-1',
+            path: '/ws/papers/transformer.pdf',
+            totalInFile: 1,
+            matches: [
+              {
+                kind: 'page',
+                page: 7,
+                snippet: 'Self-attention mechanism',
+                ranges: [[5, 14]],
+                clippedStart: false,
+                clippedEnd: false,
+              },
+            ],
+          },
+        ],
+        truncated: false,
+        regexSkipped: false,
+      })
+      await Promise.resolve()
+    })
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(0)
+  })
+
+  it('searches open documents with the same trimmed query it sends to the backend', async () => {
+    vi.useFakeTimers()
+    const searchSpy = vi.spyOn(platform, 'searchWorkspace').mockResolvedValue(undefined)
+    vi.spyOn(platform, 'metadataSearchPdf').mockResolvedValue({
+      results: [],
+      truncated: false,
+      regexSkipped: true,
+    })
+    const docToString = vi.fn(() => 'attention notes')
+    const fakeManager = {
+      cards: [
+        {
+          kind: 'markdown',
+          path: () => '/ws/notes.md',
+          view: { state: { doc: { toString: docToString } } },
+        },
+      ],
+      open: vi.fn(),
+    } as unknown as CardManager
+
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => {
+      root!.render(<SearchPanel manager={fakeManager} />)
+    })
+
+    // In regex mode the trailing space would otherwise be part of the pattern.
+    const regexBtn = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('.wb-searchtoggle'),
+    )[1]
+    act(() => {
+      regexBtn.click()
+    })
+    const input = container.querySelector<HTMLInputElement>('.wb-searchinput')!
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    act(() => {
+      setValue.call(input, 'att ')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+
+    expect(searchSpy).toHaveBeenCalledWith(
+      expect.any(Number),
+      '/ws',
+      'att',
+      { caseSensitive: false, regex: true, wholeWord: false },
+      ['/ws/notes.md'],
+    )
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(1)
+
+    // Another trailing space leaves the trimmed query unchanged, so the open
+    // documents must not be read again.
+    const reads = docToString.mock.calls.length
+    act(() => {
+      setValue.call(input, 'att  ')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    expect(docToString).toHaveBeenCalledTimes(reads)
   })
 })

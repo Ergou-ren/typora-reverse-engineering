@@ -47,16 +47,47 @@ export function fileDisplayName(path: string): string {
   return parts[parts.length - 1] || path
 }
 
+function searchPattern(query: string, opts: SearchOptions): string {
+  let pattern = opts.regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  if (opts.wholeWord) pattern = `\\b(?:${pattern})\\b`
+  return pattern
+}
+
+function compilePattern(
+  pattern: string,
+  flags: string,
+): { re: RegExp | null; error: string | null } {
+  try {
+    return { re: new RegExp(pattern, flags), error: null }
+  } catch (err) {
+    return { re: null, error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+function compileSearchRegex(
+  query: string,
+  opts: SearchOptions,
+): { re: RegExp | null; error: string | null } {
+  const flags = opts.caseSensitive ? 'g' : 'gi'
+  if (opts.regex && opts.wholeWord) {
+    // Compile the raw pattern first so the reason names the user's input, not the wrapper.
+    const raw = compilePattern(query, flags)
+    if (raw.error) return raw
+  }
+  return compilePattern(searchPattern(query, opts), flags)
+}
+
 /** Builds a RegExp from user options; null when the regex is invalid. */
 export function buildSearchRegex(query: string, opts: SearchOptions): RegExp | null {
   if (!query) return null
-  try {
-    let pattern = opts.regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    if (opts.wholeWord) pattern = `\\b(?:${pattern})\\b`
-    return new RegExp(pattern, opts.caseSensitive ? 'g' : 'gi')
-  } catch {
-    return null
-  }
+  return compileSearchRegex(query, opts).re
+}
+
+/** Engine reason the query cannot be compiled, or null when it is valid. */
+export function searchRegexError(query: string, opts: SearchOptions): string | null {
+  // Literal queries are escaped, so they can never fail to compile.
+  if (!query || !opts.regex) return null
+  return compileSearchRegex(query, opts).error
 }
 
 /** Searches one in-memory text (an open card's current content). */

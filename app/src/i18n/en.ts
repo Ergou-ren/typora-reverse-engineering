@@ -142,6 +142,8 @@ const en: typeof zh = {
   'search.regexExcludesPdf': 'Regex search does not include PDF',
   'search.pdfPage': 'p.{page}',
   'search.pdfAnnotationHit': 'Annotation match',
+  'search.invalidRegex': 'Invalid regular expression: {reason}',
+  'search.failed': 'Search failed: {message}',
 
   // ---- find panel ----
   'find.find': 'Find',

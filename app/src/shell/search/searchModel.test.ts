@@ -4,6 +4,7 @@ import {
   mergeResults,
   clipLine,
   buildSearchRegex,
+  searchRegexError,
   countTotals,
   pdfResultsToFileResults,
   fileDisplayName,
@@ -155,5 +156,42 @@ describe('clipLine', () => {
     expect(out.line.includes('needle')).toBe(true)
     const needleIdx = out.line.indexOf('needle')
     expect(out.ranges.some((r) => r.start === needleIdx)).toBe(true)
+  })
+})
+
+describe('searchRegexError', () => {
+  const REGEX = { ...OPTS, regex: true }
+  it('returns null for a valid regex', () => {
+    expect(searchRegexError('foo\\d+', REGEX)).toBeNull()
+  })
+  it('reports the engine reason for every invalid regex buildSearchRegex rejects', () => {
+    for (const q of ['(', '[a-', '*']) {
+      expect(buildSearchRegex(q, REGEX)).toBeNull()
+      expect(searchRegexError(q, REGEX)).toBeTruthy()
+    }
+  })
+  it('reports the reason for the user pattern, not the whole-word wrapper', () => {
+    const raw = searchRegexError('(', REGEX)
+    const wrapped = searchRegexError('(', { ...REGEX, wholeWord: true })
+    expect(wrapped).toBeTruthy()
+    expect(wrapped).toBe(raw)
+    expect(wrapped).not.toContain('\\b')
+  })
+  it('never reports an error in literal mode or for an empty query', () => {
+    expect(searchRegexError('([', OPTS)).toBeNull()
+    expect(searchRegexError('', REGEX)).toBeNull()
+  })
+  it('does not compile in literal mode, where escaping makes every query valid', () => {
+    const realRegExp = globalThis.RegExp
+    globalThis.RegExp = (() => {
+      throw new Error('must not compile')
+    }) as unknown as typeof RegExp
+    let reason: string | null = 'not called'
+    try {
+      reason = searchRegexError('(', OPTS)
+    } finally {
+      globalThis.RegExp = realRegExp
+    }
+    expect(reason).toBeNull()
   })
 })

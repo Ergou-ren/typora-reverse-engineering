@@ -16,6 +16,7 @@ import {
   clipLine,
   fileDisplayName,
   pdfResultsToFileResults,
+  searchRegexError,
   type FileResult,
   type LineMatch,
   type SearchOptions,
@@ -34,8 +35,11 @@ export function SearchPanel(props: { manager: CardManager }) {
   })
   const [diskResults, setDiskResults] = useState<FileResult[]>([])
   const [pdfResults, setPdfResults] = useState<FileResult[]>([])
-  const [done, setDone] = useState<{ truncated: boolean; error?: string } | null>(null)
+  const [done, setDone] = useState<{ truncated: boolean } | null>(null)
   const [pdfMeta, setPdfMeta] = useState<{ truncated: boolean; regexSkipped: boolean } | null>(null)
+  const [error, setError] = useState<
+    { kind: 'regex'; reason: string } | { kind: 'backend'; message: string } | null
+  >(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const activeRequest = useRef(0)
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -75,11 +79,20 @@ export function SearchPanel(props: { manager: CardManager }) {
     })
     const unDone = platform.onSearchDone((p) => {
       if (p.requestId !== activeRequest.current) return
-      setDone({ truncated: p.truncated, error: p.error })
+      setDone({ truncated: p.truncated })
+    })
+    const unError = platform.onSearchError((p) => {
+      if (p.requestId !== activeRequest.current) return
+      setDiskResults([])
+      setPdfResults([])
+      setPdfMeta(null)
+      setDone(null)
+      setError({ kind: 'backend', message: p.error })
     })
     return () => {
       unResult()
       unDone()
+      unError()
     }
   }, [])
 
@@ -87,20 +100,19 @@ export function SearchPanel(props: { manager: CardManager }) {
     if (debounceTimer.current) clearTimeout(debounceTimer.current)
     debounceTimer.current = setTimeout(() => {
       const trimmed = query.trim()
-      if (!trimmed) {
-        setDiskResults([])
-        setPdfResults([])
-        setDone(null)
-        setPdfMeta(null)
-        activeRequest.current = ++requestCounter
-        return
-      }
       const id = ++requestCounter
       activeRequest.current = id
       setDiskResults([])
       setPdfResults([])
       setDone(null)
       setPdfMeta(null)
+      setError(null)
+      if (!trimmed) return
+      const invalidReason = searchRegexError(trimmed, opts)
+      if (invalidReason) {
+        setError({ kind: 'regex', reason: invalidReason })
+        return
+      }
       if (root) {
         const excludePaths = props.manager.cards
           .filter(isMarkdownCard)
@@ -122,24 +134,25 @@ export function SearchPanel(props: { manager: CardManager }) {
     }
   }, [query, opts, root, props.manager])
 
+  const trimmedQuery = query.trim()
   const openResults = useMemo(() => {
     const out: FileResult[] = []
-    if (!query.trim()) return out
+    if (!trimmedQuery) return out
     for (const card of props.manager.cards) {
       const path = card.path()
       if (!path || !isMarkdownCard(card)) continue
-      const r = searchText(path, card.view.state.doc.toString(), query, opts)
+      const r = searchText(path, card.view.state.doc.toString(), trimmedQuery, opts)
       if (r) out.push(r)
     }
     return out
-  }, [query, opts, props.manager])
+  }, [trimmedQuery, opts, props.manager])
 
   const results = useMemo(
-    () => mergeResults(openResults, diskResults, pdfResults),
-    [openResults, diskResults, pdfResults],
+    () => (error ? [] : mergeResults(openResults, diskResults, pdfResults)),
+    [error, openResults, diskResults, pdfResults],
   )
   const totals = countTotals(results)
-  const showRegexPdfNotice = opts.regex || Boolean(pdfMeta?.regexSkipped)
+  const showRegexPdfNotice = (opts.regex || Boolean(pdfMeta?.regexSkipped)) && !error
 
   const openAt = (file: FileResult, match: LineMatch): void => {
     const range: MatchRange = match.ranges[0] ?? { start: 0, end: 0 }
@@ -217,15 +230,25 @@ export function SearchPanel(props: { manager: CardManager }) {
       {!root && !query.trim() && (
         <div className="wb-searchempty">{t('search.openFolderFirst')}</div>
       )}
-      {query.trim() && (root || results.length > 0 || pdfMeta) && (
-        <div className="wb-searchsummary">
-          {t('search.summary', {
-            files: tn('unit.files', totals.files),
-            matches: tn('unit.matches', totals.matches),
-          })}
-          {(done?.truncated || pdfMeta?.truncated) && t('search.truncated')}
-          {done?.error && <span className="wb-searcherror"> · {done.error}</span>}
+      {error ? (
+        <div className="wb-searchsummary" role="alert">
+          <span className="wb-searcherror">
+            {error.kind === 'regex'
+              ? t('search.invalidRegex', { reason: error.reason })
+              : t('search.failed', { message: error.message })}
+          </span>
         </div>
+      ) : (
+        query.trim() &&
+        (root || results.length > 0 || pdfMeta) && (
+          <div className="wb-searchsummary">
+            {t('search.summary', {
+              files: tn('unit.files', totals.files),
+              matches: tn('unit.matches', totals.matches),
+            })}
+            {(done?.truncated || pdfMeta?.truncated) && t('search.truncated')}
+          </div>
+        )
       )}
       <div className="wb-searchresults">
         {results.map((r) => (
