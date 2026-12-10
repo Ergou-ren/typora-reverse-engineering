@@ -8,8 +8,9 @@ import { EditorView } from '@codemirror/view'
 import { history, undo } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
+import { syntaxTree } from '@codemirror/language'
 import { workbenchSyntaxExtensions } from '../syntax/index'
+import { fullyParsed } from '../testSupport'
 import { markdownCommands } from '../commands'
 import { blockLayerExtension } from './field'
 import { scanSpans } from './scan'
@@ -59,8 +60,8 @@ function mountHybridView(doc: string): EditorView {
 }
 
 function firstTableModel(state: EditorState): TableModel {
-  ensureSyntaxTree(state, state.doc.length, 2000)
-  const blocks = scanSpans(state, [{ from: 0, to: syntaxTree(state).length }])
+  const parsed = fullyParsed(state)
+  const blocks = scanSpans(parsed, [{ from: 0, to: syntaxTree(parsed).length }])
   const table = blocks.find((b) => b.kind === 'table')
   expect(table).toBeTruthy()
   return table!.data.model as TableModel
@@ -284,13 +285,13 @@ describe('exitBelowPlan and exitBelow (A4-4)', () => {
     }).state
     expect(afterType.doc.toString()).toBe(`${t1}\n\nbetween\n\n${t2}`)
 
-    ensureSyntaxTree(afterType, afterType.doc.length, 2000)
-    const tables = scanSpans(afterType, [{ from: 0, to: syntaxTree(afterType).length }]).filter(
+    const parsed = fullyParsed(afterType)
+    const tables = scanSpans(parsed, [{ from: 0, to: syntaxTree(parsed).length }]).filter(
       (b) => b.kind === 'table',
     )
     expect(tables).toHaveLength(2)
-    expect(afterType.doc.sliceString(tables[0].from, tables[0].to)).toBe(t1)
-    expect(afterType.doc.sliceString(tables[1].from, tables[1].to)).toBe(t2)
+    expect(parsed.doc.sliceString(tables[0].from, tables[0].to)).toBe(t1)
+    expect(parsed.doc.sliceString(tables[1].from, tables[1].to)).toBe(t2)
   })
 
   it('already has blank separator + empty paragraph line (+ trailing blank): makes no edit', () => {
@@ -371,8 +372,7 @@ describe('exitBelowPlan and exitBelow (A4-4)', () => {
 
   it('typing after exitBelow on every table in fixtures/tables.md creates a standalone paragraph and leaves tables intact', () => {
     const src = readFileSync('fixtures/tables.md', 'utf8')
-    const baseState = mdState(src)
-    ensureSyntaxTree(baseState, baseState.doc.length, 2000)
+    const baseState = fullyParsed(mdState(src))
     const tables = scanSpans(baseState, [{ from: 0, to: syntaxTree(baseState).length }]).filter(
       (b) => b.kind === 'table',
     )
@@ -398,14 +398,33 @@ describe('exitBelowPlan and exitBelow (A4-4)', () => {
         expect(afterType.doc.line(typedLine.number + 1).text).toBe('')
       }
 
-      ensureSyntaxTree(afterType, afterType.doc.length, 2000)
-      const reparsed = scanSpans(afterType, [{ from: 0, to: syntaxTree(afterType).length }]).find(
+      const parsed = fullyParsed(afterType)
+      const reparsed = scanSpans(parsed, [{ from: 0, to: syntaxTree(parsed).length }]).find(
         (b) => b.kind === 'table' && b.from === origModel.from,
       )
       expect(reparsed).toBeTruthy()
-      const newModel = parseTable(afterType.doc, reparsed!.from, reparsed!.to)!
-      expect(afterType.doc.sliceString(newModel.from, newModel.to)).toBe(origSlice)
+      const newModel = parseTable(parsed.doc, reparsed!.from, reparsed!.to)!
+      expect(parsed.doc.sliceString(newModel.from, newModel.to)).toBe(origSlice)
       expect(newModel.rows.length).toBe(origModel.rows.length)
     }
+  })
+
+  it('scans every table when the tree cached at state creation is truncated', () => {
+    // States for documents over 3000 characters are created with only the
+    // init viewport parsed; the cached field tree stays partial until
+    // something applies the finished parse. Scanning it after a bare
+    // ensureSyntaxTree() finds too few tables — the Issue #30 flake (3 of 8
+    // fixture tables). This test fails without fullyParsed().
+    const table = '| a | b |\n| --- | --- |\n| 1 | 2 |'
+    const count = 120
+    const doc = Array.from({ length: count }, () => table).join('\n\n')
+    expect(doc.length).toBeGreaterThan(3000)
+
+    const state = fullyParsed(mdState(doc))
+    expect(syntaxTree(state).length).toBe(state.doc.length)
+    const tables = scanSpans(state, [{ from: 0, to: syntaxTree(state).length }]).filter(
+      (b) => b.kind === 'table',
+    )
+    expect(tables).toHaveLength(count)
   })
 })
