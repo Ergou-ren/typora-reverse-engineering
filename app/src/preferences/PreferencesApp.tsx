@@ -11,13 +11,16 @@ import { wireSettings } from '../settings/wire'
 import { platform } from '../platform'
 import { listCommands, commandTitle } from '../commands/registry'
 import { defaultTable, previewTable } from '../commands'
-import { formatKey } from '../commands/keymap'
+import { formatKey, type TableEntry } from '../commands/keymap'
 import type { Binding, Scope } from '../commands/types'
 import {
   buildRows,
+  conflictEntry,
   conflictFor,
   recordKeyEvent,
-  bindKey,
+  recordBinding,
+  resolveRecordConflict,
+  userConflicts,
   unbindAll,
   resetCommand,
   parseUserBindings,
@@ -271,6 +274,13 @@ function KeybindingsSection() {
   })
   const [recording, setRecording] = useState<string | null>(null)
   const [recordError, setRecordError] = useState<string | null>(null)
+  const [pendingConflict, setPendingConflict] = useState<{
+    commandId: string
+    scope: Scope
+    key: string
+    normalized: string
+    holder: TableEntry
+  } | null>(null)
 
   useEffect(() => {
     void (async () => {
@@ -295,6 +305,15 @@ function KeybindingsSection() {
         defTable,
       ),
     [commands, effTable, defTable],
+  )
+
+  const commandScopes = useMemo(() => new Map(commands.map((c) => [c.id, c.scope])), [commands])
+  const titleById = useMemo(() => new Map(rows.map((r) => [r.commandId, r.title])), [rows])
+  // Conflicts already in the hand-written file: entries skipped by the merge
+  // (first wins) and entries that shadow a default.
+  const rowConflicts = useMemo(
+    () => userConflicts(kb.bindings, effTable, defTable, platform.os, commandScopes),
+    [kb.bindings, effTable, defTable, commandScopes],
   )
 
   const filtered = useMemo(() => {
@@ -344,15 +363,51 @@ function KeybindingsSection() {
     const result = recordKeyEvent(e, platform.os)
     if (result.kind === 'ok') {
       const row = rows.find((r) => r.commandId === recording)
-      const withoutDupes = kb.bindings.filter(
-        (b) => !(b.command === recording && b.key === result.key),
-      )
-      persist(bindKey(withoutDupes, recording, result.key, row?.scope))
+      if (!row) return
       setRecording(null)
       setRecordError(null)
+      const holder = conflictEntry(effTable, result.normalized, row.scope, row.commandId)
+      if (holder) {
+        setPendingConflict({
+          commandId: row.commandId,
+          scope: row.scope,
+          key: result.key,
+          normalized: result.normalized,
+          holder,
+        })
+        return
+      }
+      persist(
+        recordBinding(kb.bindings, {
+          command: row.commandId,
+          key: result.key,
+          scope: row.scope,
+          os: platform.os,
+          commandScopes,
+          defaults: defTable,
+        }),
+      )
     } else if (result.kind === 'reserved') {
       setRecordError(t('prefs.kb.reserved'))
     }
+  }
+
+  function resolvePending(resolution: 'replace' | 'cancel') {
+    if (!pendingConflict) return
+    if (resolution === 'replace') {
+      persist(
+        resolveRecordConflict(kb.bindings, 'replace', {
+          command: pendingConflict.commandId,
+          key: pendingConflict.key,
+          scope: pendingConflict.scope,
+          os: platform.os,
+          commandScopes,
+          defaults: defTable,
+          holder: pendingConflict.holder,
+        }),
+      )
+    }
+    setPendingConflict(null)
   }
 
   if (!kb.loaded) return null
@@ -427,6 +482,7 @@ function KeybindingsSection() {
                         onClick={() => {
                           setRecording(row.commandId)
                           setRecordError(null)
+                          setPendingConflict(null)
                         }}
                       >
                         {t('prefs.kb.record')}
@@ -451,6 +507,35 @@ function KeybindingsSection() {
                   )}
                 </div>
                 {isRec && recordError && <div className="prefs-kb-error">{recordError}</div>}
+                {pendingConflict?.commandId === row.commandId && (
+                  <div className="prefs-kb-conflict" role="alert">
+                    <span>
+                      {t('prefs.kb.takenBy', {
+                        key: formatKey(pendingConflict.normalized, platform.os),
+                        command:
+                          titleById.get(pendingConflict.holder.command) ??
+                          pendingConflict.holder.command,
+                      })}
+                    </span>
+                    <button
+                      className="prefs-button small"
+                      onClick={() => resolvePending('replace')}
+                    >
+                      {t('prefs.kb.replace')}
+                    </button>
+                    <button className="prefs-button small" onClick={() => resolvePending('cancel')}>
+                      {t('prefs.kb.cancel')}
+                    </button>
+                  </div>
+                )}
+                {(rowConflicts.get(row.commandId) ?? []).map((c) => (
+                  <div className="prefs-kb-warning" key={`${c.key}|${c.command}`}>
+                    {t('prefs.kb.rowConflict', {
+                      key: formatKey(c.key, platform.os),
+                      command: titleById.get(c.command) ?? c.command,
+                    })}
+                  </div>
+                ))}
               </div>
             )
           })}
