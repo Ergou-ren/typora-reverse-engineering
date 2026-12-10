@@ -8,8 +8,9 @@ import { EditorView } from '@codemirror/view'
 import { history, undo } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
+import { syntaxTree } from '@codemirror/language'
 import { workbenchSyntaxExtensions } from '../syntax/index'
+import { fullyParsed } from '../testSupport'
 import { markdownCommands } from '../commands'
 import { blockLayerExtension } from './field'
 import { scanSpans } from './scan'
@@ -56,29 +57,6 @@ function mountHybridView(doc: string): EditorView {
   })
   mountedViews.push(view)
   return view
-}
-
-/**
- * Returns a state whose Language state field holds the complete parse tree.
- *
- * ensureSyntaxTree() only advances the parse context: syntaxTree(state) keeps
- * returning the tree snapshot taken when the state was created (a 20 ms
- * budget, and only the first 3000 characters of longer documents). When that
- * initial parse is interrupted, scans silently see a truncated document.
- * Applying an empty transaction makes the field adopt the finished tree — the
- * same thing forceParsing() does internally for views (Issue #30).
- */
-function fullyParsed(state: EditorState, timeout = 5000): EditorState {
-  const tree = ensureSyntaxTree(state, state.doc.length, timeout)
-  if (!tree || tree.length < state.doc.length) {
-    throw new Error(`syntax tree did not cover the document within ${timeout} ms`)
-  }
-  if (syntaxTree(state).length >= state.doc.length) return state
-  const parsed = state.update({}).state
-  if (syntaxTree(parsed).length < state.doc.length) {
-    throw new Error('syntax tree field still holds a partial tree after re-applying it')
-  }
-  return parsed
 }
 
 function firstTableModel(state: EditorState): TableModel {

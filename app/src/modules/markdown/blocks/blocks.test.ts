@@ -5,8 +5,8 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { EditorState } from '@codemirror/state'
 import { markdown } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
-import { ensureSyntaxTree } from '@codemirror/language'
 import { workbenchSyntaxExtensions } from '../syntax'
+import { fullyParsed } from '../testSupport'
 import { blockField, setScanRecorder, blockReplacedRanges } from './field'
 import './blockMath' // register the kind
 import type { ScanSpan } from './scan'
@@ -17,8 +17,7 @@ function mkState(doc: string) {
     extensions: [markdown({ extensions: [GFM, ...workbenchSyntaxExtensions] }), blockField],
   })
   // Force a full parse so tests are deterministic.
-  ensureSyntaxTree(state, state.doc.length, 5000)
-  return state
+  return fullyParsed(state)
 }
 
 function blocksOf(state: EditorState) {
@@ -63,9 +62,7 @@ describe('incremental updates', () => {
     // Insert inside the math content (after "x^2", position 16).
     const tr = state.update({ changes: { from: 16, insert: ' + y' } })
     state = tr.state
-    ensureSyntaxTree(state, state.doc.length, 5000)
-    // Apply a no-op transaction so the field sees the grown tree.
-    state = state.update({}).state
+    state = fullyParsed(state)
     expect(scannedSpans.length).toBeGreaterThan(0)
     // Scanned spans must cover the math block but not the whole document.
     for (const s of scannedSpans) {
@@ -81,8 +78,7 @@ describe('incremental updates', () => {
     let state = mkState(MATH_DOC)
     const tr = state.update({ changes: { from: 0, insert: 'XX' } })
     state = tr.state
-    ensureSyntaxTree(state, state.doc.length, 5000)
-    state = state.update({}).state
+    state = fullyParsed(state)
     const blocks = blocksOf(state)
     expect(blocks).toHaveLength(1)
     expect(state.doc.sliceString(blocks[0].from, blocks[0].to)).toBe('$$\nx^2\n$$')
@@ -94,8 +90,7 @@ describe('incremental updates', () => {
     const pos = state.doc.length
     const tr = state.update({ changes: { from: pos, insert: 'tail' } })
     state = tr.state
-    ensureSyntaxTree(state, state.doc.length, 5000)
-    state = state.update({}).state
+    state = fullyParsed(state)
     for (const s of scannedSpans) {
       // The scanned span is the trailing paragraph, not the math block.
       expect(s.from).toBeGreaterThan(18)
@@ -108,8 +103,7 @@ describe('incremental updates', () => {
     const block = state.field(blockField).blocks[0]
     const tr = state.update({ changes: { from: block.lineFrom, to: block.lineTo + 1 } })
     state = tr.state
-    ensureSyntaxTree(state, state.doc.length, 5000)
-    state = state.update({}).state
+    state = fullyParsed(state)
     expect(blocksOf(state)).toHaveLength(0)
   })
 
@@ -118,8 +112,7 @@ describe('incremental updates', () => {
     scannedSpans.length = 0
     const tr = state.update({ changes: { from: 5, insert: '\n$$\na+b\n$$\n' } })
     state = tr.state
-    ensureSyntaxTree(state, state.doc.length, 5000)
-    state = state.update({}).state
+    state = fullyParsed(state)
     expect(blocksOf(state)).toHaveLength(1)
   })
 })
@@ -128,8 +121,7 @@ describe('pending span lifecycle', () => {
   it('pending is empty after the parse catches up with edits', () => {
     let state = mkState(MATH_DOC)
     state = state.update({ changes: { from: 16, insert: ' + y' } }).state
-    ensureSyntaxTree(state, state.doc.length, 5000)
-    state = state.update({}).state
+    state = fullyParsed(state)
     // Once the tree covers the pending spans they are dropped — they must
     // not accumulate over the session.
     expect(state.field(blockField).pending).toHaveLength(0)

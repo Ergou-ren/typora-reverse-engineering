@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { EditorState } from '@codemirror/state'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
-import { ensureSyntaxTree } from '@codemirror/language'
 import { mermaidInfoMatch } from './mermaid'
 import { scanSpans } from './scan'
 import { debounce } from '../mermaidrender'
+import { fullyParsed } from '../testSupport'
 import './mermaid'
 
 function stateOf(doc: string): EditorState {
@@ -12,10 +12,6 @@ function stateOf(doc: string): EditorState {
     doc,
     extensions: [markdown({ base: markdownLanguage })],
   })
-}
-
-function parseAll(state: EditorState): void {
-  ensureSyntaxTree(state, state.doc.length, 2000)
 }
 
 describe('mermaidInfoMatch', () => {
@@ -34,28 +30,26 @@ describe('mermaidInfoMatch', () => {
 
 describe('mermaid block scanning', () => {
   it('discovers a mermaid fence as a block with extracted source', () => {
-    const state = stateOf('before\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nafter\n')
-    parseAll(state)
+    const state = fullyParsed(
+      stateOf('before\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nafter\n'),
+    )
     const blocks = scanSpans(state, [{ from: 0, to: state.doc.length }])
     expect(blocks).toHaveLength(1)
     expect(blocks[0].kind).toBe('mermaid')
     expect(blocks[0].data.src).toBe('flowchart LR\n  A --> B')
   })
   it('does not match non-mermaid fences', () => {
-    const state = stateOf('```js\nconst x = 1\n```\n')
-    parseAll(state)
+    const state = fullyParsed(stateOf('```js\nconst x = 1\n```\n'))
     const blocks = scanSpans(state, [{ from: 0, to: state.doc.length }])
     expect(blocks).toHaveLength(0)
   })
   it('does not match plain fences', () => {
-    const state = stateOf('```\nplain\n```\n')
-    parseAll(state)
+    const state = fullyParsed(stateOf('```\nplain\n```\n'))
     const blocks = scanSpans(state, [{ from: 0, to: state.doc.length }])
     expect(blocks).toHaveLength(0)
   })
   it('matches case-insensitive info', () => {
-    const state = stateOf('```Mermaid\nflowchart LR\n A-->B\n```\n')
-    parseAll(state)
+    const state = fullyParsed(stateOf('```Mermaid\nflowchart LR\n A-->B\n```\n'))
     const blocks = scanSpans(state, [{ from: 0, to: state.doc.length }])
     expect(blocks).toHaveLength(1)
   })
@@ -64,8 +58,7 @@ describe('mermaid block scanning', () => {
 describe('MermaidWidget eq semantics', () => {
   it('widgets with same src/preview/readiness are equal, differing are not', async () => {
     const { scanSpans: scan } = await import('./scan')
-    const state = stateOf('```mermaid\nflowchart LR\n A-->B\n```\n')
-    parseAll(state)
+    const state = fullyParsed(stateOf('```mermaid\nflowchart LR\n A-->B\n```\n'))
     const blocks = scan(state, [{ from: 0, to: state.doc.length }])
     const { rendererForKind } = await import('./registry')
     const r = rendererForKind('mermaid')!
