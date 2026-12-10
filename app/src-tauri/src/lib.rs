@@ -937,6 +937,15 @@ pub fn run() {
                 .unwrap_or_else(|e| e.into_inner())
                 .on_menu_command(&event.id().0, live_prefs_focused, Instant::now());
             if !forwardable {
+                // ⌘W (`card.close`) while preferences is active targets the
+                // preferences window itself: close it instead of forwarding to
+                // the main window's card manager. Decide by command id, not by
+                // key, so a rebound `card.close` still works.
+                if menu_command_closes_preferences(&event.id().0) {
+                    if let Some(w) = app.get_webview_window("preferences") {
+                        let _ = w.close();
+                    }
+                }
                 return;
             }
             let _ = app.emit("menu-command", event.id().0.clone());
@@ -1076,6 +1085,13 @@ fn menu_command_forwardable(command_id: &str, prefs_active: bool) -> bool {
         return true;
     }
     command_id.starts_with("app.")
+}
+
+/// Commands that act on the focused preferences window itself rather than on
+/// the main window's cards. `card.close` is the Window menu's Close item and
+/// the ⌘W default binding; rebinding the key does not change the id.
+fn menu_command_closes_preferences(command_id: &str) -> bool {
+    command_id == "card.close"
 }
 
 #[cfg(test)]
@@ -1291,6 +1307,18 @@ mod tests {
         assert!(!menu_command_forwardable("find.open", true));
         assert!(menu_command_forwardable("app.preferences", true));
         assert!(menu_command_forwardable("app.quit", true));
+    }
+
+    #[test]
+    fn menu_routing_card_close_targets_preferences_instead_of_the_main_window() {
+        // Preferences active: card.close (⌘W / Window > Close) is dropped from
+        // the menu-command stream so the main window's cards stay untouched;
+        // on_menu_event closes the preferences window in that branch.
+        assert!(!menu_command_forwardable("card.close", true));
+        assert!(menu_command_closes_preferences("card.close"));
+        assert!(!menu_command_closes_preferences("file.save"));
+        // Main window focused: behaviour is unchanged.
+        assert!(menu_command_forwardable("card.close", false));
     }
 
     #[test]
