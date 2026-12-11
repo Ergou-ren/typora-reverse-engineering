@@ -95,6 +95,9 @@ const MARKS = new Set([
   'ListMark',
   'QuoteMark',
   'StrikethroughMark',
+  'HighlightMark',
+  'SuperscriptMark',
+  'SubscriptMark',
   'TaskMarker',
   'TableDelimiter',
   'ProcessingInstructionMark',
@@ -464,6 +467,21 @@ function renderInline(node: SyntaxNode, ctx: Ctx, out: string[]): void {
       out.push('<del>')
       renderInlineChildren(node, ctx, out)
       out.push('</del>')
+      return
+    case 'Highlight':
+      out.push('<mark>')
+      renderInlineChildren(node, ctx, out)
+      out.push('</mark>')
+      return
+    case 'Superscript':
+      out.push('<sup>')
+      renderInlineChildren(node, ctx, out)
+      out.push('</sup>')
+      return
+    case 'Subscript':
+      out.push('<sub>')
+      renderInlineChildren(node, ctx, out)
+      out.push('</sub>')
       return
     case 'InlineCode': {
       // Code span normalization: line endings → spaces; if the content both

@@ -59,7 +59,7 @@ export interface HybridOptions {
 const HEADING_RE = /^ATXHeading([1-6])$/
 const SETEXT_RE = /^SetextHeading([12])$/
 const INLINE_RE =
-  /^(StrongEmphasis|Emphasis|InlineCode|Strikethrough|Link|ATXHeading[1-6]|InlineMath)$/
+  /^(StrongEmphasis|Emphasis|InlineCode|Strikethrough|Link|ATXHeading[1-6]|InlineMath|Highlight|Superscript|Subscript)$/
 
 /**
  * Computes hybrid-mode decorations for the given document ranges.
@@ -512,6 +512,22 @@ export function computeHybridDecorations(
             }
             if (!anyIntersects(sel, n)) {
               for (const m of sMarks) hidden.push({ from: m.from, to: m.to })
+            }
+          }
+        } else if (n.name === 'Highlight' || n.name === 'Superscript' || n.name === 'Subscript') {
+          const cls =
+            n.name === 'Highlight' ? 'wb-mark' : n.name === 'Superscript' ? 'wb-sup' : 'wb-sub'
+          // Each construct's delimiter nodes are named after it: HighlightMark,
+          // SuperscriptMark, SubscriptMark.
+          const dMarks = n.getChildren(`${n.name}Mark`)
+          if (dMarks.length >= 2) {
+            const open = dMarks[0]
+            const close = dMarks[dMarks.length - 1]
+            if (open.to < close.from) {
+              marks.push({ from: open.to, to: close.from, class: cls })
+            }
+            if (!anyIntersects(sel, n)) {
+              for (const m of dMarks) hidden.push({ from: m.from, to: m.to })
             }
           }
         } else if (n.name === 'InlineMath') {

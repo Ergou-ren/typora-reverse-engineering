@@ -10,6 +10,7 @@ import {
   type BindingTable,
 } from './commands'
 import { platform } from './platform'
+import { markdownCommands } from './modules/markdown/commands'
 import { setLocale, resetLocaleForTests } from './i18n'
 
 beforeEach(() => {
@@ -157,6 +158,42 @@ describe('scope-aware menu accelerators', () => {
 
       const globalSpec = buildMenuSpec(['global'])
       expect(findItemById(globalSpec, 'file.saveAs')?.accelerator).toBe(saveAsAcc)
+    } finally {
+      uninstall()
+    }
+  })
+})
+
+describe('format menu (ADR 0012 §2.2)', () => {
+  it('lists 高亮 / 上标 / 下标 with their default accelerators', () => {
+    const md = markdownCommands({ getMode: () => 'hybrid', onToggleMode: () => {} })
+    registerModule(md.commands, md.bindings)
+    const uninstall = initCommandsSync(() => ({ editor: null, card: null }))
+    try {
+      setLocale('zh')
+      const spec = buildMenuSpec(['card:markdown', 'module:markdown', 'global'])
+      const format = spec.submenus.find((s) => s.title === '格式')
+      expect(format).toBeDefined()
+      expect(format?.items.map((i) => (i.kind === 'command' ? i.id : i.kind))).toEqual([
+        'editor.toggleHighlight',
+        'editor.toggleSuperscript',
+        'editor.toggleSubscript',
+      ])
+      expect(findItemByTitle('高亮')).not.toBeNull()
+      expect(findItemByTitle('上标')).not.toBeNull()
+      expect(findItemByTitle('下标')).not.toBeNull()
+      for (const id of [
+        'editor.toggleHighlight',
+        'editor.toggleSuperscript',
+        'editor.toggleSubscript',
+      ]) {
+        expect(findItemById(spec, id)?.accelerator).not.toBeNull()
+      }
+
+      setLocale('en')
+      expect(findItemByTitle('Highlight')).not.toBeNull()
+      expect(findItemByTitle('Superscript')).not.toBeNull()
+      expect(findItemByTitle('Subscript')).not.toBeNull()
     } finally {
       uninstall()
     }

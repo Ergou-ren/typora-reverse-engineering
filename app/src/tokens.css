@@ -77,6 +77,9 @@
   /* Footnote colors (ADR 0012 §2.3) */
   --footnote-ref: #4a7fa5;
   --footnote-def-mark: #4a7fa5;
+
+  /* Highlight `==文字==` (ADR 0012 §2.2) */
+  --mark-bg: #f2dc8f;
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -150,4 +153,7 @@
   /* Footnote colors — dark theme */
   --footnote-ref: #7cb4d8;
   --footnote-def-mark: #7cb4d8;
+
+  /* Highlight `==文字==` — dark theme */
+  --mark-bg: #6a5a20;
 }

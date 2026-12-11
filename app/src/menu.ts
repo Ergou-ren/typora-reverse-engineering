@@ -111,6 +111,14 @@ export function buildMenuSpec(scopes: readonly Scope[] = activeScopes()): MenuSp
         ],
       },
       {
+        title: t('menu.format'),
+        items: [
+          item('editor.toggleHighlight'),
+          item('editor.toggleSuperscript'),
+          item('editor.toggleSubscript'),
+        ],
+      },
+      {
         title: t('menu.table'),
         items: [
           item('table.insert'),
