@@ -55,6 +55,10 @@ export function Shelf(props: {
   const reveal = useCallback(() => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current)
     if (graceTimer.current) clearTimeout(graceTimer.current)
+    // An explicit reveal (edge hover, demo) must outlive a pending peek
+    // retract: the peek timer from a stash would otherwise slide the shelf
+    // away mid-demo — the "preview thumbnails has no effect" report.
+    if (peekTimer.current) clearTimeout(peekTimer.current)
     setRevealed(true)
   }, [])
   const scheduleRetract = useCallback(() => {
@@ -225,27 +229,47 @@ export function Shelf(props: {
   }, [displayMode, props.stageRef.current])
 
   // preference demos (§9): "preview swap" swaps in the first shelf card;
-  // "preview thumbnails" walks the hover highlight down the stack.
+  // "preview thumbnails" walks the hover highlight down the stack. An empty
+  // shelf has nothing to reveal, so say so instead of staying silent. A new
+  // demo press restarts the walk instead of running two walks at once.
   useEffect(() => {
-    return platform.onAppEvent('prefs-preview', (payload) => {
+    let walk: ReturnType<typeof setInterval> | null = null
+    const stopWalk = () => {
+      if (walk !== null) {
+        clearInterval(walk)
+        walk = null
+      }
+    }
+    const unlisten = platform.onAppEvent('prefs-preview', (payload) => {
       const kind = (payload as { kind?: string })?.kind
+      if (kind !== 'swap' && kind !== 'thumbs') return
+      stopWalk()
+      setHovered(null)
+      if (shelfIds.length === 0) {
+        showToast(t('shelf.empty'))
+        return
+      }
+      reveal()
       if (kind === 'swap') {
         const first = manager.shelf[0]
         if (first) void doSwap(first, 0)
-      } else if (kind === 'thumbs') {
-        reveal()
-        let i = 0
-        const timer = setInterval(() => {
-          if (i >= shelfIds.length) {
-            clearInterval(timer)
-            setHovered(null)
-            return
-          }
-          setHovered(i)
-          i++
-        }, 420 * durScale)
+        return
       }
+      let i = 0
+      walk = setInterval(() => {
+        if (i >= shelfIds.length) {
+          stopWalk()
+          setHovered(null)
+          return
+        }
+        setHovered(i)
+        i++
+      }, 420 * durScale)
     })
+    return () => {
+      unlisten()
+      stopWalk()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [manager, shelfIds.length, reveal, durScale])
 
