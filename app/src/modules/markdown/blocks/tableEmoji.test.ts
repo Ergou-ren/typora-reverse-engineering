@@ -92,7 +92,7 @@ describe('emoji in table cells (ADR 0012 §2.2)', () => {
     const first = mountGrid(DOC)
     await vi.waitFor(() => expect(cell(first, 1, 0)).not.toBeNull())
     await vi.waitFor(() => expect(table.pending).not.toBeNull())
-    // Mounted while the load is still pending: this view must subscribe too.
+    // Mounted while the name table is still pending: this view must subscribe.
     const second = mountGrid(DOC)
     await vi.waitFor(() => expect(cell(second, 1, 0)).not.toBeNull())
     provideNames()

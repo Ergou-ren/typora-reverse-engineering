@@ -50,9 +50,10 @@ export interface HybridDecorations {
   marks: MarkRange[]
   lines: LineClass[]
   widgets: WidgetDescriptor[]
-  /** A shortcode was seen while the name table was unavailable — the caller
-   * loads it and recomputes when it arrives. Unknown names never trigger it:
-   * they stay literal and need no reload. */
+  /** A `:name:` shape was seen with no table supplied (`emojiNames` was
+   * null/undefined), so nothing could be replaced. This is the lazy-load
+   * trigger: load the table, then recompute. Unknown names are not reported
+   * here — they stay literal and need no reload. */
   tableNotLoaded: boolean
 }
 

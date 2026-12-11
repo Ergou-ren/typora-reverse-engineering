@@ -266,17 +266,38 @@ export function handleCellKey(el: HTMLElement, e: KeyboardEvent, live: Live): bo
 type CellRenderer = (text: string) => string
 let cellRenderer: CellRenderer | null = null
 let cellRendererLoading = false
+/** Every view that rendered cells while the renderer was loading. All of them
+ * re-render when it arrives — a second card opened during the load must not be
+ * left on raw text. */
+const cellViewsWaiting = new Set<EditorView>()
 
 function ensureCellRenderer(view: EditorView): void {
-  if (cellRenderer || cellRendererLoading) return
+  if (cellRenderer) return
+  cellViewsWaiting.add(view)
+  if (cellRendererLoading) return
   cellRendererLoading = true
-  void import('./cellRender').then((mod) => {
-    cellRenderer = mod.renderCellHtml
-    // Re-render every unfocused cell now that real rendering exists.
-    for (const el of Array.from(view.dom.querySelectorAll<HTMLElement>('.wb-table-cell'))) {
-      if (document.activeElement !== el) syncCellDisplay(el, view)
-    }
-  })
+  void import('./cellRender')
+    .then((mod) => {
+      cellRenderer = mod.renderCellHtml
+      // Re-render every unfocused cell now that real rendering exists.
+      for (const v of cellViewsWaiting) refreshCells(v)
+      cellViewsWaiting.clear()
+    })
+    .catch(() => {
+      // Leave the renderer unset; the next table render retries.
+      cellRendererLoading = false
+      cellViewsWaiting.clear()
+    })
+}
+
+/** Re-renders the unfocused cells of one view. Skipped once the view is gone:
+ * EditorView.destroy() removes the DOM, so no parent means the card is closed.
+ * A view inside a detached container still has a parent and is refreshed. */
+function refreshCells(view: EditorView): void {
+  if (!view.dom.parentNode) return
+  for (const el of Array.from(view.dom.querySelectorAll<HTMLElement>('.wb-table-cell'))) {
+    if (document.activeElement !== el) syncCellDisplay(el, view)
+  }
 }
 
 function cellIsFocused(el: HTMLElement): boolean {
@@ -294,13 +315,7 @@ function requestEmojiNames(view: EditorView): void {
   emojiWaits.set(view, true)
   void loadEmojiNames().then((names) => {
     if (!names) return // load failed: the source stays as written
-    // EditorView.destroy() removes its DOM, so no parent means the card is
-    // gone — same intent as hybridView's dead flag. A view inside a detached
-    // container still has a parent and is refreshed normally.
-    if (!view.dom.parentNode) return
-    for (const el of Array.from(view.dom.querySelectorAll<HTMLElement>('.wb-table-cell'))) {
-      if (document.activeElement !== el) syncCellDisplay(el, view)
-    }
+    refreshCells(view)
   })
 }
 
@@ -316,13 +331,16 @@ function syncCellDisplay(el: HTMLElement, view: EditorView): void {
     return
   }
   delete el.dataset.rawShown
+  // Ask for the name table before the renderer check: a view can render its
+  // cells while the lazy cellRenderer is still loading, and it must still
+  // subscribe to the emoji load.
+  if (!loadedEmojiNames() && looksLikeShortcode(raw)) requestEmojiNames(view)
   if (!cellRenderer) {
     if ((el.textContent ?? '') !== raw) el.textContent = raw
     return
   }
   const html = cellRenderer(raw)
   if (el.innerHTML !== html) el.innerHTML = html
-  if (!loadedEmojiNames() && looksLikeShortcode(raw)) requestEmojiNames(view)
 }
 
 function attachCellHandlers(el: HTMLElement, live: Live): void {

@@ -559,7 +559,8 @@ function renderInline(node: SyntaxNode, ctx: Ctx, out: string[]): void {
       // unknown name stays as written (ADR 0012 §2.2).
       const raw = text(node, ctx)
       const emoji = ctx.opts.emojiNames?.get(raw.slice(1, -1))
-      out.push(escapeText(emoji ?? raw))
+      // `||`: an empty entry must not delete the shortcode silently.
+      out.push(escapeText(emoji || raw))
       return
     }
     case 'InlineMath': {

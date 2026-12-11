@@ -331,6 +331,12 @@ describe('emoji shortcode export (ADR 0012 §2.2)', () => {
     expect(body(':+1: :warning:\n')).toBe('<p>👍 ⚠️</p>\n')
   })
 
+  it('an empty table entry does not delete the shortcode', () => {
+    expect(renderHtml(':smile:\n', { emojiNames: new Map([['smile', '']]) }).body).toBe(
+      '<p>:smile:</p>\n',
+    )
+  })
+
   it('unknown names stay as written, without markup', () => {
     expect(body('a :nope: b\n')).toBe('<p>a :nope: b</p>\n')
     // Name table absent: every shortcode stays literal.
