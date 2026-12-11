@@ -13,6 +13,7 @@ import { computeHybridDecorations, toggleTaskAt, type WidgetDescriptor } from '.
 import { docPathField } from './docState'
 import { blockReplacedRanges } from './blocks/field'
 import { renderMathInto, katexLoaded } from './mathrender'
+import { emojiNamesRequested, loadEmojiNames, loadedEmojiNames } from './emoji'
 import { platform } from '../../platform'
 import type { EditorState } from '@codemirror/state'
 
@@ -240,6 +241,23 @@ class FootnoteDefMarkWidget extends WidgetType {
   }
 }
 
+class EmojiWidget extends WidgetType {
+  constructor(readonly emoji: string) {
+    super()
+  }
+  eq(other: EmojiWidget): boolean {
+    return other instanceof EmojiWidget && other.emoji === this.emoji
+  }
+  toDOM(): HTMLElement {
+    const span = document.createElement('span')
+    span.textContent = this.emoji
+    return span
+  }
+  ignoreEvent(): boolean {
+    return true
+  }
+}
+
 function widgetFor(d: WidgetDescriptor): WidgetType {
   switch (d.kind) {
     case 'bullet':
@@ -258,21 +276,24 @@ function widgetFor(d: WidgetDescriptor): WidgetType {
       return new FootnoteRefWidget(d.data.number)
     case 'footnoteDefMark':
       return new FootnoteDefMarkWidget(d.data.number)
+    case 'emoji':
+      return new EmojiWidget(d.data.emoji)
   }
 }
 
 function buildDecorations(
   state: EditorState,
   ranges: readonly { from: number; to: number }[],
-): DecorationSet {
+): { decorations: DecorationSet; unresolvedEmoji: boolean } {
   const docPath = state.field(docPathField, false) ?? null
   const winFrom = Math.min(...ranges.map((r) => r.from))
   const winTo = Math.max(...ranges.map((r) => r.to))
   const skipRanges = blockReplacedRanges(state, { from: winFrom, to: winTo })
-  const { hidden, marks, lines, widgets } = computeHybridDecorations(state, ranges, {
-    docPath,
-    skipRanges,
-  })
+  const { hidden, marks, lines, widgets, unresolvedEmoji } = computeHybridDecorations(
+    state,
+    ranges,
+    { docPath, skipRanges, emojiNames: loadedEmojiNames() },
+  )
   const all: { from: number; to: number; deco: Decoration }[] = []
   for (const h of hidden) {
     if (h.from < h.to) all.push({ from: h.from, to: h.to, deco: Decoration.replace({}) })
@@ -301,7 +322,7 @@ function buildDecorations(
   })
   const builder = new RangeSetBuilder<Decoration>()
   for (const r of all) builder.add(r.from, r.to, r.deco)
-  return builder.finish()
+  return { decorations: builder.finish(), unresolvedEmoji }
 }
 
 export function hybridModeView() {
@@ -310,7 +331,7 @@ export function hybridModeView() {
       decorations: DecorationSet
 
       constructor(view: EditorView) {
-        this.decorations = buildDecorations(view.state, view.visibleRanges)
+        this.decorations = this.rebuild(view, view.state, view.visibleRanges)
       }
 
       update(update: ViewUpdate) {
@@ -327,8 +348,21 @@ export function hybridModeView() {
           update.viewportChanged ||
           update.transactions.length > 0
         ) {
-          this.decorations = buildDecorations(update.state, update.view.visibleRanges)
+          this.decorations = this.rebuild(update.view, update.state, update.view.visibleRanges)
         }
+      }
+
+      private rebuild(
+        view: EditorView,
+        state: EditorState,
+        ranges: readonly { from: number; to: number }[],
+      ): DecorationSet {
+        const built = buildDecorations(state, ranges)
+        // gemoji loads on the first shortcode; recompute once it lands.
+        if (built.unresolvedEmoji && !loadedEmojiNames() && !emojiNamesRequested()) {
+          void loadEmojiNames().then(() => setTimeout(() => view.dispatch({}), 0))
+        }
+        return built.decorations
       }
     },
     {

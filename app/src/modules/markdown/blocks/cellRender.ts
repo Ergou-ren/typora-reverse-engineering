@@ -3,6 +3,7 @@
 import { renderHtml } from '../../export/renderHtml'
 import { sanitizeForAppDom } from '../../export/sanitize'
 import { mathToString } from '../mathrender'
+import { loadedEmojiNames } from '../emoji'
 
 function escapeTex(tex: string): string {
   return tex.replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -14,6 +15,7 @@ export function renderCellHtml(text: string): string {
   if (text.trim() === '') return ''
   let body = renderHtml(text, {
     rawHtml: 'escape',
+    emojiNames: loadedEmojiNames(),
     renderMath: (tex, displayMode) => {
       const html = mathToString(tex, displayMode)
       if (html !== null) return html

@@ -1,6 +1,6 @@
 // Shared @lezer/markdown syntax extensions: FrontMatter, BlockMath,
-// InlineMath, Highlight, Superscript, Subscript. Pure lezer — no DOM, no
-// CodeMirror view imports — so the exporter (ADR 0006) can reuse this exact
+// InlineMath, Highlight, Superscript, Subscript, Emoji. Pure lezer — no DOM,
+// no CodeMirror view imports — so the exporter (ADR 0006) can reuse this exact
 // module. Rules per ADR 0006 §2.2 and ADR 0012 §2.2.
 import {
   Subscript,
@@ -209,6 +209,32 @@ function parseHighlight(cx: InlineContext, next: number, pos: number): number {
   )
 }
 
+// ---- Emoji shortcode (inline) ----
+// `:name:` (ADR 0012 §2.2): between the two colons only lowercase letters,
+// digits, `_`, `+`, `-`. Whether the name exists is decided by the name table,
+// which loads on demand — the parser only recognizes the shape, so a name it
+// does not know still parses and stays literal text.
+const COLON = 58
+const PLUS = 43
+
+function isEmojiNameChar(ch: number): boolean {
+  return (
+    (ch >= 97 && ch <= 122) || // a-z
+    (ch >= 48 && ch <= 57) || // 0-9
+    ch === UNDERSCORE ||
+    ch === PLUS ||
+    ch === HYPHEN
+  )
+}
+
+function parseEmoji(cx: InlineContext, next: number, pos: number): number {
+  if (next !== COLON) return -1
+  let i = pos + 1
+  while (i < cx.end && isEmojiNameChar(cx.char(i))) i++
+  if (i === pos + 1 || i >= cx.end || cx.char(i) !== COLON) return -1
+  return cx.addElement(cx.elt('Emoji', pos, i + 1))
+}
+
 // ---- Footnote definition (block) ----
 // Matches `[^id]:` at the start of a line (up to 3 spaces indent).
 // Single-line body only for v0.5; multi-paragraph continuation is a future
@@ -281,6 +307,7 @@ export const workbenchSyntaxExtensions: MarkdownConfig[] = [
       { name: 'InlineMathMark' },
       { name: 'Highlight' },
       { name: 'HighlightMark' },
+      { name: 'Emoji' },
       { name: 'FootnoteDefinition', block: true },
       { name: 'FootnoteDefinitionMark' },
       { name: 'FootnoteRef' },
@@ -290,6 +317,7 @@ export const workbenchSyntaxExtensions: MarkdownConfig[] = [
     parseInline: [
       { name: 'InlineMath', parse: parseInlineMath, before: 'Emphasis' },
       { name: 'Highlight', parse: parseHighlight, after: 'Emphasis' },
+      { name: 'Emoji', parse: parseEmoji, after: 'Emphasis' },
       { name: 'FootnoteRef', parse: parseFootnoteRef, before: 'Link' },
     ],
   },

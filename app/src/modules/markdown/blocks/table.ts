@@ -14,6 +14,7 @@ import type { ChangeSpec, Text } from '@codemirror/state'
 import { WidgetType, type EditorView } from '@codemirror/view'
 import { registerBlockRenderer } from './registry'
 import { parseTable, cellEdit, addRowChange, type TableModel } from './tableModel'
+import { loadEmojiNames, loadedEmojiNames, looksLikeShortcode } from '../emoji'
 
 interface Live {
   model: TableModel
@@ -282,6 +283,22 @@ function cellIsFocused(el: HTMLElement): boolean {
   return document.activeElement === el
 }
 
+// gemoji loads on demand (ADR 0012 §2.2). Cells keep shortcodes literal until
+// the name table lands, so re-render the grids once it does — same pattern as
+// the lazy cell renderer above. Runs at most once per session.
+let emojiRefreshRequested = false
+
+function requestEmojiNames(): void {
+  if (emojiRefreshRequested) return
+  emojiRefreshRequested = true
+  void loadEmojiNames().then((names) => {
+    if (!names) return
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>('.wb-table-cell'))) {
+      if (document.activeElement !== el) syncCellDisplay(el)
+    }
+  })
+}
+
 /** Shows the cell in its unfocused (rendered) or focused (raw) form. Until
  * the lazy renderer arrives, unfocused cells show raw text (phase-1 style). */
 function syncCellDisplay(el: HTMLElement): void {
@@ -300,6 +317,7 @@ function syncCellDisplay(el: HTMLElement): void {
   }
   const html = cellRenderer(raw)
   if (el.innerHTML !== html) el.innerHTML = html
+  if (!loadedEmojiNames() && looksLikeShortcode(raw)) requestEmojiNames()
 }
 
 function attachCellHandlers(el: HTMLElement, live: Live): void {

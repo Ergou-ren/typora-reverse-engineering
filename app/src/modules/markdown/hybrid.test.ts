@@ -487,3 +487,73 @@ describe('highlight nesting (ADR 0012 §2.2)', () => {
     expect(hasHidden(result, 8, 9)).toBe(true) // `
   })
 })
+
+// --- Emoji shortcode hybrid decorations (ADR 0012 §2.2) ---
+
+const EMOJI_NAMES = new Map([
+  ['smile', '😄'],
+  ['+1', '👍'],
+  ['warning', '⚠️'],
+])
+
+function computeEmoji(state: EditorState, names: ReadonlyMap<string, string> | null = EMOJI_NAMES) {
+  return computeHybridDecorations(state, [{ from: 0, to: state.doc.length }], {
+    docPath: null,
+    emojiNames: names,
+  })
+}
+
+describe('emoji hybrid decorations (ADR 0012 §2.2)', () => {
+  it('replaces a known shortcode with the emoji', () => {
+    //             0123456789
+    const doc = 'x :smile: y'
+    const result = computeEmoji(setupMarks(doc, [{ from: 0 }]))
+    expect(result.widgets).toEqual([{ from: 2, to: 9, kind: 'emoji', data: { emoji: '😄' } }])
+    expect(result.hidden).toHaveLength(0)
+    expect(result.marks).toHaveLength(0)
+    expect(result.unresolvedEmoji).toBe(false)
+  })
+
+  it('reveals the source when the caret is inside', () => {
+    const result = computeEmoji(setupMarks('x :smile: y', [{ from: 5 }]))
+    expect(result.widgets).toHaveLength(0)
+  })
+
+  it('leaves an unknown name as written', () => {
+    const result = computeEmoji(setupMarks('x :nope: y', [{ from: 0 }]))
+    expect(result.widgets).toHaveLength(0)
+    expect(result.hidden).toHaveLength(0)
+    expect(result.marks).toHaveLength(0)
+    expect(result.unresolvedEmoji).toBe(true)
+  })
+
+  it('asks for the name table when it is not loaded yet', () => {
+    const result = computeEmoji(setupMarks('x :smile: y', [{ from: 0 }]), null)
+    expect(result.widgets).toHaveLength(0)
+    expect(result.unresolvedEmoji).toBe(true)
+  })
+
+  it('is not interpreted inside inline code or a fenced code block', () => {
+    const inline = computeEmoji(setupMarks('a `:smile:` b', [{ from: 0 }]))
+    expect(inline.widgets.some((w) => w.kind === 'emoji')).toBe(false)
+    const fenced = computeEmoji(setupMarks('```\n:smile:\n```', [{ from: 0 }]))
+    expect(fenced.widgets.some((w) => w.kind === 'emoji')).toBe(false)
+    expect(fenced.unresolvedEmoji).toBe(false)
+  })
+
+  it('nests inside strong emphasis and a link label', () => {
+    //             0123456789012
+    const bold = computeEmoji(setupMarks('a **:smile:** b', [{ from: 0 }]))
+    expect(bold.widgets).toEqual([{ from: 4, to: 11, kind: 'emoji', data: { emoji: '😄' } }])
+    expect(hasMark(bold, 'wb-strong', 4, 11)).toBe(true)
+    //             0123456789012
+    const link = computeEmoji(setupMarks('x [:+1:](u) y', [{ from: 0 }]))
+    expect(link.widgets).toEqual([{ from: 3, to: 7, kind: 'emoji', data: { emoji: '👍' } }])
+    expect(hasMark(link, 'wb-link', 3, 7)).toBe(true)
+  })
+
+  it('keeps a clock time literal', () => {
+    const result = computeEmoji(setupMarks('at 10:30:45 today', [{ from: 0 }]))
+    expect(result.widgets).toHaveLength(0)
+  })
+})

@@ -11,6 +11,7 @@ import { alertTypeFromLine, type AlertType } from './alertInfo'
 import { t, type Key } from '../../i18n'
 import { footnoteNumberingField } from './footnoteNumbering'
 import { normalizeFootnoteId, footnoteRefId, footnoteDefId } from './footnoteInfo'
+import type { EmojiNames } from './emoji'
 
 export interface HiddenRange {
   from: number
@@ -42,24 +43,30 @@ export type WidgetDescriptor =
   | { from: number; to: number; kind: 'alertHeader'; data: { type: AlertType; title: string } }
   | { from: number; to: number; kind: 'footnoteRef'; data: { number: number } }
   | { from: number; to: number; kind: 'footnoteDefMark'; data: { number: number } }
+  | { from: number; to: number; kind: 'emoji'; data: { emoji: string } }
 
 export interface HybridDecorations {
   hidden: HiddenRange[]
   marks: MarkRange[]
   lines: LineClass[]
   widgets: WidgetDescriptor[]
+  /** A shortcode was seen whose name did not resolve — the caller loads the
+   * name table and recomputes when it arrives. */
+  unresolvedEmoji: boolean
 }
 
 export interface HybridOptions {
   docPath: string | null
   /** Ranges replaced by the block layer — no inline decorations inside. */
   skipRanges?: readonly SelRange[]
+  /** Shortcode name table; null while it is not loaded (ADR 0012 §2.2). */
+  emojiNames?: EmojiNames | null
 }
 
 const HEADING_RE = /^ATXHeading([1-6])$/
 const SETEXT_RE = /^SetextHeading([12])$/
 const INLINE_RE =
-  /^(StrongEmphasis|Emphasis|InlineCode|Strikethrough|Link|ATXHeading[1-6]|InlineMath|Highlight|Superscript|Subscript)$/
+  /^(StrongEmphasis|Emphasis|InlineCode|Strikethrough|Link|ATXHeading[1-6]|InlineMath|Highlight|Superscript|Subscript|Emoji)$/
 
 /**
  * Computes hybrid-mode decorations for the given document ranges.
@@ -79,6 +86,7 @@ export function computeHybridDecorations(
   const marks: MarkRange[] = []
   const lines: LineClass[] = []
   const widgets: WidgetDescriptor[] = []
+  let unresolvedEmoji = false
   // Selection-reveal eligibility (R05RT-18/19): a range is eligible iff it
   // is empty, OR it sits on one line without covering that whole line.
   // Ineligible ranges (select-all, full-line triple-click, multi-line)
@@ -415,6 +423,18 @@ export function computeHybridDecorations(
     widgets.push({ from: n.from, to: n.to, kind: 'inlineMath', data: { tex } })
   }
 
+  function handleEmoji(n: SyntaxNode): void {
+    const emoji = opts.emojiNames?.get(state.doc.sliceString(n.from + 1, n.to - 1))
+    if (!emoji) {
+      // Unknown name, or the table is not loaded yet: the source stays as
+      // written, with no styling.
+      unresolvedEmoji = true
+      return
+    }
+    if (anyIntersects(sel, n)) return // cursor inside: show raw source
+    widgets.push({ from: n.from, to: n.to, kind: 'emoji', data: { emoji } })
+  }
+
   for (const range of ranges) {
     tree.iterate({
       from: range.from,
@@ -532,6 +552,8 @@ export function computeHybridDecorations(
           }
         } else if (n.name === 'InlineMath') {
           handleInlineMath(n)
+        } else if (n.name === 'Emoji') {
+          handleEmoji(n)
         } else if (n.name === 'Link') {
           const linkMarks = n.getChildren('LinkMark')
           // Inline links: [label](dest "title") — LinkMark sequence [, ], (, )
@@ -584,7 +606,7 @@ export function computeHybridDecorations(
     })
   }
 
-  return { hidden, marks, lines, widgets }
+  return { hidden, marks, lines, widgets, unresolvedEmoji }
 }
 
 /**

@@ -4,6 +4,7 @@
 import { describe, it, expect } from 'vitest'
 import { renderCellHtml } from './cellRender'
 import { targetInNestedEditable } from '../../../commands/dispatcher'
+import { loadEmojiNames } from '../emoji'
 
 describe('renderCellHtml', () => {
   it('renders inline markdown', () => {
@@ -31,6 +32,12 @@ describe('renderCellHtml', () => {
   })
   it('code spans render', () => {
     expect(renderCellHtml('`code`')).toContain('<code>code</code>')
+  })
+  it('renders emoji shortcodes once the name table is loaded (ADR 0012 §2.2)', async () => {
+    await loadEmojiNames()
+    expect(renderCellHtml(':smile:')).toBe('😄')
+    expect(renderCellHtml(':nope:')).toBe(':nope:')
+    expect(renderCellHtml('`:smile:`')).toBe('<code>:smile:</code>')
   })
 })
 
