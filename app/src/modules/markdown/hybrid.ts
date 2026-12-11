@@ -517,6 +517,8 @@ export function computeHybridDecorations(
         } else if (n.name === 'Highlight' || n.name === 'Superscript' || n.name === 'Subscript') {
           const cls =
             n.name === 'Highlight' ? 'wb-mark' : n.name === 'Superscript' ? 'wb-sup' : 'wb-sub'
+          // Each construct's delimiter nodes are named after it: HighlightMark,
+          // SuperscriptMark, SubscriptMark.
           const dMarks = n.getChildren(`${n.name}Mark`)
           if (dMarks.length >= 2) {
             const open = dMarks[0]

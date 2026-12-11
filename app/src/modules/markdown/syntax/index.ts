@@ -185,7 +185,8 @@ const EQUALS = 61
 let Punctuation = /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~\xA1\u2010-\u2027]/
 try {
   Punctuation = new RegExp('[\\p{S}|\\p{P}]', 'u')
-} catch {
+} catch (e) {
+  if (!(e instanceof SyntaxError)) throw e
   // keep the ASCII class, as lezer does
 }
 
