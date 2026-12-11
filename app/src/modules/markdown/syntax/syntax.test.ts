@@ -104,6 +104,107 @@ describe('BlockMath', () => {
   })
 })
 
+describe('Highlight', () => {
+  it('==文字== is one Highlight with two marks', () => {
+    const tree = parse('==文字==')
+    expect(nodesOf(tree, 'Highlight')).toEqual([{ from: 0, to: 6 }])
+    expect(nodesOf(tree, 'HighlightMark')).toHaveLength(2)
+  })
+
+  it('a == b == c is not highlight (same boundary rule as ~~)', () => {
+    expect(nodesOf(parse('a == b == c'), 'Highlight')).toHaveLength(0)
+  })
+
+  it('whitespace next to either delimiter is not highlight', () => {
+    expect(nodesOf(parse('== text=='), 'Highlight')).toHaveLength(0)
+    expect(nodesOf(parse('==text =='), 'Highlight')).toHaveLength(0)
+  })
+
+  it('two highlights on one line both parse', () => {
+    expect(nodesOf(parse('==a== ==b=='), 'Highlight')).toHaveLength(2)
+  })
+
+  it('nests with strong emphasis, emphasis, strikethrough and links', () => {
+    for (const doc of [
+      '**==x==**',
+      '==**x**==',
+      '*==x==*',
+      '~~==x==~~',
+      '==~~x~~==',
+      '[==x==](u)',
+    ]) {
+      const tree = parse(doc)
+      expect(nodesOf(tree, 'Highlight'), doc).toHaveLength(1)
+      expect(nodesOf(tree, 'HighlightMark'), doc).toHaveLength(2)
+    }
+    expect(nodesOf(parse('**==x==**'), 'StrongEmphasis')).toHaveLength(1)
+    expect(nodesOf(parse('==**x**=='), 'StrongEmphasis')).toHaveLength(1)
+    expect(nodesOf(parse('~~==x==~~'), 'Strikethrough')).toHaveLength(1)
+    expect(nodesOf(parse('[==x==](u)'), 'Link')).toHaveLength(1)
+  })
+
+  it('is not interpreted inside inline code', () => {
+    const tree = parse('`==x==`')
+    expect(nodesOf(tree, 'Highlight')).toHaveLength(0)
+    expect(nodesOf(tree, 'InlineCode')).toHaveLength(1)
+  })
+
+  it('is not interpreted inside fenced code', () => {
+    expect(nodesOf(parse('```\n==x==\n```'), 'Highlight')).toHaveLength(0)
+  })
+
+  it('an escaped opening delimiter is not highlight', () => {
+    expect(nodesOf(parse('\\==x=='), 'Highlight')).toHaveLength(0)
+  })
+})
+
+describe('Superscript and Subscript', () => {
+  it('X^2^ is Superscript and H~2~O is Subscript', () => {
+    const sup = parse('X^2^')
+    expect(nodesOf(sup, 'Superscript')).toEqual([{ from: 1, to: 4 }])
+    expect(nodesOf(sup, 'SuperscriptMark')).toHaveLength(2)
+    const sub = parse('H~2~O')
+    expect(nodesOf(sub, 'Subscript')).toEqual([{ from: 1, to: 4 }])
+    expect(nodesOf(sub, 'SubscriptMark')).toHaveLength(2)
+  })
+
+  it('~~文字~~ stays strikethrough — subscript never takes the double tilde', () => {
+    const tree = parse('~~text~~')
+    expect(nodesOf(tree, 'Strikethrough')).toHaveLength(1)
+    expect(nodesOf(tree, 'Subscript')).toHaveLength(0)
+  })
+
+  it('~~a~~ ~b~ keeps both constructs apart', () => {
+    const tree = parse('~~a~~ ~b~')
+    expect(nodesOf(tree, 'Strikethrough')).toHaveLength(1)
+    expect(nodesOf(tree, 'Subscript')).toHaveLength(1)
+  })
+
+  it('a single unpaired ~ or ^ stays literal', () => {
+    expect(nodesOf(parse('a~b'), 'Subscript')).toHaveLength(0)
+    expect(nodesOf(parse('a^b'), 'Superscript')).toHaveLength(0)
+  })
+
+  it('superscript and subscript do not span spaces', () => {
+    expect(nodesOf(parse('x^2 y^'), 'Superscript')).toHaveLength(0)
+    expect(nodesOf(parse('H~2 O~'), 'Subscript')).toHaveLength(0)
+  })
+
+  it('are not interpreted inside inline code', () => {
+    const tree = parse('`H~2~O` and `X^2^`')
+    expect(nodesOf(tree, 'Subscript')).toHaveLength(0)
+    expect(nodesOf(tree, 'Superscript')).toHaveLength(0)
+  })
+
+  it('nest inside highlight and strong emphasis', () => {
+    const tree = parse('==H~2~O== and **X^2^**')
+    expect(nodesOf(tree, 'Highlight')).toHaveLength(1)
+    expect(nodesOf(tree, 'Subscript')).toHaveLength(1)
+    expect(nodesOf(tree, 'StrongEmphasis')).toHaveLength(1)
+    expect(nodesOf(tree, 'Superscript')).toHaveLength(1)
+  })
+})
+
 describe('FrontMatter', () => {
   it('closed with --- produces FrontMatter', () => {
     const tree = parse('---\ntitle: x\n---\nbody')

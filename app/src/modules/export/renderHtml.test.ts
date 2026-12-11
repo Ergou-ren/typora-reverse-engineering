@@ -279,3 +279,40 @@ describe('footnote export', () => {
     expect(matches.length).toBe(1)
   })
 })
+
+describe('highlight, superscript and subscript export (ADR 0012 §2.2)', () => {
+  it('==文字== renders as <mark>', () => {
+    expect(renderHtml('==文字==\n').body).toBe('<p><mark>文字</mark></p>\n')
+  })
+
+  it('X^2^ renders as <sup> and H~2~O as <sub>', () => {
+    expect(renderHtml('X^2^\n').body).toBe('<p>X<sup>2</sup></p>\n')
+    expect(renderHtml('H~2~O\n').body).toBe('<p>H<sub>2</sub>O</p>\n')
+  })
+
+  it('two highlights on one line both render', () => {
+    expect(renderHtml('==a== ==b==\n').body).toBe('<p><mark>a</mark> <mark>b</mark></p>\n')
+  })
+
+  it('nests with strong emphasis and links', () => {
+    expect(renderHtml('**==x==**\n').body).toBe('<p><strong><mark>x</mark></strong></p>\n')
+    expect(renderHtml('[==a==](u)\n').body).toBe('<p><a href="u"><mark>a</mark></a></p>\n')
+    expect(renderHtml('==**x**==\n').body).toBe('<p><mark><strong>x</strong></mark></p>\n')
+  })
+
+  it('strikethrough is unchanged', () => {
+    expect(renderHtml('~~s~~\n').body).toBe('<p><del>s</del></p>\n')
+    expect(renderHtml('~~a~~ ~b~\n').body).toBe('<p><del>a</del> <sub>b</sub></p>\n')
+  })
+
+  it('is not interpreted inside code', () => {
+    expect(renderHtml('`==x==`\n').body).toBe('<p><code>==x==</code></p>\n')
+    expect(renderHtml('```\n==x==\n```\n').body).toBe('<pre><code>==x==\n</code></pre>\n')
+  })
+
+  it('stays literal when the delimiters do not qualify', () => {
+    expect(renderHtml('a == b == c\n').body).toBe('<p>a == b == c</p>\n')
+    expect(renderHtml('x^2 y^\n').body).toBe('<p>x^2 y^</p>\n')
+    expect(renderHtml('\\==x==\n').body).toBe('<p>==x==</p>\n')
+  })
+})

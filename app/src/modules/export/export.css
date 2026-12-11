@@ -333,3 +333,20 @@ body {
 .wb-export .footnote-backref:hover {
   text-decoration: underline;
 }
+
+/* ---- Highlight, superscript, subscript (ADR 0012 §2.2) ---- */
+.wb-export mark {
+  background: var(--mark-bg);
+  border-radius: 2px;
+}
+.wb-export sup,
+.wb-export sub {
+  font-size: 0.75em;
+  line-height: 0;
+}
+.wb-export sup {
+  vertical-align: super;
+}
+.wb-export sub {
+  vertical-align: sub;
+}

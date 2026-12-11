@@ -367,3 +367,123 @@ describe('footnote hybrid decorations', () => {
     ).toBe(0)
   })
 })
+
+// --- Highlight / superscript / subscript hybrid decorations (ADR 0012 §2.2) ---
+// Uses the full workbench parser config, like the editor does.
+
+function setupMarks(doc: string, ranges: readonly { from: number; to?: number }[]) {
+  const selRanges: SelectionRange[] = ranges.map((r) =>
+    EditorSelection.range(r.from, r.to ?? r.from),
+  )
+  return EditorState.create({
+    doc,
+    selection: EditorSelection.create(selRanges),
+    extensions: [
+      EditorState.allowMultipleSelections.of(true),
+      markdown({ extensions: sharedMarkdownExtensions }),
+    ],
+  })
+}
+
+function hasMark(result: ReturnType<typeof compute>, cls: string, from: number, to: number) {
+  return result.marks.some((m) => m.class === cls && m.from === from && m.to === to)
+}
+
+describe('highlight hybrid decorations', () => {
+  //                 0123456789
+  const doc = 'x ==hi== y'
+
+  it('hides both == runs and styles the content when idle', () => {
+    const result = compute(setupMarks(doc, [{ from: 0 }]))
+    expect(hasHidden(result, 2, 4)).toBe(true)
+    expect(hasHidden(result, 6, 8)).toBe(true)
+    expect(hasMark(result, 'wb-mark', 4, 6)).toBe(true)
+  })
+
+  it('reveals the delimiters when the caret is inside', () => {
+    const result = compute(setupMarks(doc, [{ from: 5 }]))
+    expect(result.hidden).toHaveLength(0)
+    expect(hasMark(result, 'wb-mark', 4, 6)).toBe(true)
+  })
+
+  it('reveals at the inclusive boundaries, one step out stays hidden', () => {
+    expect(compute(setupMarks(doc, [{ from: 2 }])).hidden).toHaveLength(0)
+    expect(compute(setupMarks(doc, [{ from: 8 }])).hidden).toHaveLength(0)
+    expect(hasHidden(compute(setupMarks(doc, [{ from: 1 }])), 2, 4)).toBe(true)
+    expect(hasHidden(compute(setupMarks(doc, [{ from: 9 }])), 6, 8)).toBe(true)
+  })
+
+  it('a whole-line selection keeps the delimiters hidden (same as bold)', () => {
+    const result = compute(setupMarks(doc, [{ from: 0, to: doc.length }]))
+    expect(hasHidden(result, 2, 4)).toBe(true)
+    expect(hasHidden(result, 6, 8)).toBe(true)
+  })
+})
+
+describe('superscript and subscript hybrid decorations', () => {
+  //                 012345678901234
+  const doc = 'X^2^ and H~2~O'
+
+  it('hides ^ and ~ runs and styles the content when idle', () => {
+    const result = compute(setupMarks(doc, [{ from: 0 }]))
+    expect(hasHidden(result, 1, 2)).toBe(true)
+    expect(hasHidden(result, 3, 4)).toBe(true)
+    expect(hasMark(result, 'wb-sup', 2, 3)).toBe(true)
+    expect(hasHidden(result, 10, 11)).toBe(true)
+    expect(hasHidden(result, 12, 13)).toBe(true)
+    expect(hasMark(result, 'wb-sub', 11, 12)).toBe(true)
+  })
+
+  it('reveals only the construct the caret is in', () => {
+    const result = compute(setupMarks(doc, [{ from: 11 }]))
+    expect(hasHidden(result, 10, 11)).toBe(false)
+    expect(hasHidden(result, 12, 13)).toBe(false)
+    expect(hasHidden(result, 1, 2)).toBe(true)
+  })
+
+  it('leaves strikethrough alone', () => {
+    //             012345678
+    const strike = compute(setupMarks('a ~~s~~ b', [{ from: 0 }]))
+    expect(hasHidden(strike, 2, 4)).toBe(true)
+    expect(hasHidden(strike, 5, 7)).toBe(true)
+    expect(hasMark(strike, 'wb-strike', 4, 5)).toBe(true)
+    expect(strike.marks.some((m) => m.class === 'wb-sub')).toBe(false)
+  })
+})
+
+describe('highlight nesting (ADR 0012 §2.2)', () => {
+  it('nests inside strong emphasis', () => {
+    //             0123456789012
+    const doc = 'a **==x==** b'
+    const idle = compute(setupMarks(doc, [{ from: 0 }]))
+    expect(hasHidden(idle, 2, 4)).toBe(true) // **
+    expect(hasHidden(idle, 9, 11)).toBe(true) // **
+    expect(hasHidden(idle, 4, 6)).toBe(true) // ==
+    expect(hasHidden(idle, 7, 9)).toBe(true) // ==
+    expect(hasMark(idle, 'wb-strong', 4, 9)).toBe(true)
+    expect(hasMark(idle, 'wb-mark', 6, 7)).toBe(true)
+    // caret inside the content reveals every delimiter
+    expect(compute(setupMarks(doc, [{ from: 6 }])).hidden).toHaveLength(0)
+  })
+
+  it('nests inside a link label', () => {
+    //             01234567890123
+    const doc = 'x [==a==](u) y'
+    const idle = compute(setupMarks(doc, [{ from: 0 }]))
+    expect(hasHidden(idle, 2, 3)).toBe(true) // [
+    expect(hasHidden(idle, 8, 12)).toBe(true) // ](u)
+    expect(hasHidden(idle, 3, 5)).toBe(true) // ==
+    expect(hasHidden(idle, 6, 8)).toBe(true) // ==
+    expect(hasMark(idle, 'wb-link', 3, 8)).toBe(true)
+    expect(hasMark(idle, 'wb-mark', 5, 6)).toBe(true)
+  })
+
+  it('is not interpreted inside inline code', () => {
+    //             01234567890
+    const doc = 'a `==x==` b'
+    const result = compute(setupMarks(doc, [{ from: 0 }]))
+    expect(result.marks.some((m) => m.class === 'wb-mark')).toBe(false)
+    expect(hasHidden(result, 2, 3)).toBe(true) // `
+    expect(hasHidden(result, 8, 9)).toBe(true) // `
+  })
+})

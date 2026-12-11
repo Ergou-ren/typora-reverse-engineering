@@ -18,6 +18,7 @@ import type { EditorMode } from './editor'
 import { platform } from '../../platform'
 import { findCommands } from './find'
 import { tableCommands, tableBindings, delegateToTable, tableCellFocused } from './tableCommands'
+import { toggleInlineMark } from './inlineMarks'
 
 const SCOPE = 'module:markdown' as const
 
@@ -37,6 +38,36 @@ function cmCommand(
     run(ctx) {
       if (!ctx.editor) return false
       return fn(ctx.editor as never)
+    },
+  }
+}
+
+/** Wraps the selection in `delim`, or removes the pair already around it
+ * (ADR 0012 §2.2). Not widgetSafe: it acts on CM's selection, which sits at
+ * the block boundary while a table cell widget is focused. */
+function toggleMarkCommand(
+  id: string,
+  title: string,
+  titleKey: import('../../i18n').Key,
+  delim: string,
+): Command {
+  return {
+    id,
+    title,
+    titleKey,
+    scope: SCOPE,
+    run(ctx) {
+      const view = ctx.editor
+      if (!view) return false
+      const toggle = toggleInlineMark(view.state.doc, view.state.selection.ranges, delim)
+      if (!toggle) return false
+      view.dispatch({
+        changes: toggle.changes,
+        selection: toggle.selection,
+        userEvent: 'input.toggle',
+        scrollIntoView: true,
+      })
+      return true
     },
   }
 }
@@ -102,6 +133,14 @@ export function markdownCommands(opts: { getMode: () => EditorMode; onToggleMode
       },
     },
     cmCommand('editor.simplifySelection', 'Simplify Selection', simplifySelection as never),
+    toggleMarkCommand('editor.toggleHighlight', 'Highlight', 'cmd.editor.toggleHighlight', '=='),
+    toggleMarkCommand(
+      'editor.toggleSuperscript',
+      'Superscript',
+      'cmd.editor.toggleSuperscript',
+      '^',
+    ),
+    toggleMarkCommand('editor.toggleSubscript', 'Subscript', 'cmd.editor.toggleSubscript', '~'),
     ...findCommands().commands,
     ...tableCommands(),
   ]
@@ -119,6 +158,9 @@ export function markdownCommands(opts: { getMode: () => EditorMode; onToggleMode
     { key: 'Shift-Mod-k', command: 'editor.deleteLine' },
     { key: 'Mod-Enter', command: 'editor.insertBlankLine' },
     { key: 'Escape', command: 'editor.simplifySelection' },
+    { key: 'Mod-Shift-h', command: 'editor.toggleHighlight' },
+    { key: 'Mod-Shift-u', command: 'editor.toggleSuperscript' },
+    { key: 'Mod-Shift-d', command: 'editor.toggleSubscript' },
     ...findCommands().bindings,
     ...tableBindings(),
   ]

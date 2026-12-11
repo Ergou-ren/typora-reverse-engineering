@@ -1,7 +1,16 @@
 // Shared @lezer/markdown syntax extensions: FrontMatter, BlockMath,
-// InlineMath. Pure lezer — no DOM, no CodeMirror view imports — so the
-// exporter (ADR 0006) can reuse this exact module. Rules per ADR 0006 §2.2.
-import type { MarkdownConfig, BlockContext, InlineContext, Line } from '@lezer/markdown'
+// InlineMath, Highlight, Superscript, Subscript. Pure lezer — no DOM, no
+// CodeMirror view imports — so the exporter (ADR 0006) can reuse this exact
+// module. Rules per ADR 0006 §2.2 and ADR 0012 §2.2.
+import {
+  Subscript,
+  Superscript,
+  type MarkdownConfig,
+  type BlockContext,
+  type InlineContext,
+  type Line,
+  type DelimiterType,
+} from '@lezer/markdown'
 import type { Input } from '@lezer/common'
 
 function space(ch: number): boolean {
@@ -163,6 +172,42 @@ function parseInlineMath(cx: InlineContext, next: number, pos: number): number {
   return -1
 }
 
+// ---- Highlight (inline) ----
+// `==文字==`. ADR 0012 §2.2: the boundary rule is the one @lezer/markdown
+// uses for Strikethrough (`~~`) — opening `==` not followed by whitespace,
+// closing `==` not preceded by whitespace, a third `=` disqualifies the run.
+// So `a == b == c` stays literal text.
+const EQUALS = 61
+
+// lezer's own punctuation class for the flanking rule; it is not exported,
+// so it is mirrored here (ASCII fallback plus the Unicode property version
+// lezer prefers when the engine supports it).
+let Punctuation = /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~\xA1\u2010-\u2027]/
+try {
+  Punctuation = new RegExp('[\\p{S}|\\p{P}]', 'u')
+} catch {
+  // keep the ASCII class, as lezer does
+}
+
+const HighlightDelim: DelimiterType = { resolve: 'Highlight', mark: 'HighlightMark' }
+
+function parseHighlight(cx: InlineContext, next: number, pos: number): number {
+  if (next !== EQUALS || cx.char(pos + 1) !== EQUALS || cx.char(pos + 2) === EQUALS) return -1
+  const before = cx.slice(pos - 1, pos)
+  const after = cx.slice(pos + 2, pos + 3)
+  const sBefore = /\s|^$/.test(before)
+  const sAfter = /\s|^$/.test(after)
+  const pBefore = Punctuation.test(before)
+  const pAfter = Punctuation.test(after)
+  return cx.addDelimiter(
+    HighlightDelim,
+    pos,
+    pos + 2,
+    !sAfter && (!pAfter || sBefore || pBefore),
+    !sBefore && (!pBefore || sAfter || pAfter),
+  )
+}
+
 // ---- Footnote definition (block) ----
 // Matches `[^id]:` at the start of a line (up to 3 spaces indent).
 // Single-line body only for v0.5; multi-paragraph continuation is a future
@@ -219,6 +264,10 @@ function parseFootnoteRef(cx: InlineContext, next: number, pos: number): number 
 }
 
 export const workbenchSyntaxExtensions: MarkdownConfig[] = [
+  // Pandoc-style `X^2^` / `H~2~O` (ADR 0012 §2.2). Subscript rejects `~~`, so
+  // GFM strikethrough keeps working.
+  Superscript,
+  Subscript,
   {
     defineNodes: [
       { name: 'FrontMatter', block: true },
@@ -229,6 +278,8 @@ export const workbenchSyntaxExtensions: MarkdownConfig[] = [
       { name: 'BlockMathContent' },
       { name: 'InlineMath' },
       { name: 'InlineMathMark' },
+      { name: 'Highlight' },
+      { name: 'HighlightMark' },
       { name: 'FootnoteDefinition', block: true },
       { name: 'FootnoteDefinitionMark' },
       { name: 'FootnoteRef' },
@@ -237,6 +288,7 @@ export const workbenchSyntaxExtensions: MarkdownConfig[] = [
     parseBlock: [FrontMatterParser, BlockMathParser, FootnoteDefinitionParser],
     parseInline: [
       { name: 'InlineMath', parse: parseInlineMath, before: 'Emphasis' },
+      { name: 'Highlight', parse: parseHighlight, after: 'Emphasis' },
       { name: 'FootnoteRef', parse: parseFootnoteRef, before: 'Link' },
     ],
   },
