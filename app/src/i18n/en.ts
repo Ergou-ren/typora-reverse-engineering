@@ -302,6 +302,13 @@ const en: typeof zh = {
   'pdf.excerpt.linkLabel': '{file}, p. {page}',
   'pdf.excerpt.noMarkdownCard': 'Open a Markdown document first',
   'pdf.excerpt.untitledNotice': 'Link will become relative after saving the document',
+
+  // ---- GFM alert block titles (ADR 0012 §2.3) ----
+  'alert.note': 'Note',
+  'alert.tip': 'Tip',
+  'alert.important': 'Important',
+  'alert.warning': 'Warning',
+  'alert.caution': 'Caution',
 }
 
 export default en

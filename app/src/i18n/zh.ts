@@ -297,6 +297,13 @@ const zh = {
   'pdf.excerpt.linkLabel': '{file}，第 {page} 页',
   'pdf.excerpt.noMarkdownCard': '先打开一个 Markdown 文档',
   'pdf.excerpt.untitledNotice': '保存后链接才会变成相对路径',
+
+  // ---- GFM alert block titles (ADR 0012 §2.3) ----
+  'alert.note': '注意',
+  'alert.tip': '提示',
+  'alert.important': '重要',
+  'alert.warning': '警告',
+  'alert.caution': '小心',
 }
 
 export default zh

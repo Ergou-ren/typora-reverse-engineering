@@ -237,6 +237,88 @@ body {
   border-left-color: var(--accent-soft);
 }
 
+/* GFM alert blocks (ADR 0012 §2.3) */
+.wb-alert {
+  padding-left: 12px;
+}
+
+.wb-alert-note {
+  border-left: 3px solid var(--alert-note-border);
+  background-color: var(--alert-note-bg);
+}
+
+.wb-alert-tip {
+  border-left: 3px solid var(--alert-tip-border);
+  background-color: var(--alert-tip-bg);
+}
+
+.wb-alert-important {
+  border-left: 3px solid var(--alert-important-border);
+  background-color: var(--alert-important-bg);
+}
+
+.wb-alert-warning {
+  border-left: 3px solid var(--alert-warning-border);
+  background-color: var(--alert-warning-bg);
+}
+
+.wb-alert-caution {
+  border-left: 3px solid var(--alert-caution-border);
+  background-color: var(--alert-caution-bg);
+}
+
+/* Alert header widget — replaces the first line (`> [!NOTE]`) */
+.wb-alert-header {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  width: 100%;
+  font-weight: 600;
+  font-size: 0.88em;
+  letter-spacing: 0.01em;
+  user-select: none;
+}
+
+.wb-alert-header-note {
+  color: var(--alert-note-title);
+}
+
+.wb-alert-header-tip {
+  color: var(--alert-tip-title);
+}
+
+.wb-alert-header-important {
+  color: var(--alert-important-title);
+}
+
+.wb-alert-header-warning {
+  color: var(--alert-warning-title);
+}
+
+.wb-alert-header-caution {
+  color: var(--alert-caution-title);
+}
+
+.wb-alert-header-note .wb-alert-icon::before {
+  content: 'ℹ';
+}
+
+.wb-alert-header-tip .wb-alert-icon::before {
+  content: '✦';
+}
+
+.wb-alert-header-important .wb-alert-icon::before {
+  content: '◆';
+}
+
+.wb-alert-header-warning .wb-alert-icon::before {
+  content: '⚠';
+}
+
+.wb-alert-header-caution .wb-alert-icon::before {
+  content: '✖';
+}
+
 .wb-bullet {
   color: var(--ink-faint);
   padding-right: 0.28em;

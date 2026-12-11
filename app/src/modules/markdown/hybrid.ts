@@ -7,6 +7,8 @@ import { syntaxTree } from '@codemirror/language'
 import type { SyntaxNode } from '@lezer/common'
 import { resolveImageSrc, type ImageSrc } from './images'
 import { eligibleRanges, anyIntersects, intersectsInclusive, type SelRange } from './eligibility'
+import { alertTypeFromLine, type AlertType } from './alertInfo'
+import { t, type Key } from '../../i18n'
 
 export interface HiddenRange {
   from: number
@@ -35,6 +37,7 @@ export type WidgetDescriptor =
       kind: 'image'
       data: { alt: string; src: ImageSrc; rawDest: string; block: boolean }
     }
+  | { from: number; to: number; kind: 'alertHeader'; data: { type: AlertType; title: string } }
 
 export interface HybridDecorations {
   hidden: HiddenRange[]
@@ -78,6 +81,10 @@ export function computeHybridDecorations(
   // reveal nothing.
   const sel: readonly SelRange[] = eligibleRanges(state)
   const tree = syntaxTree(state)
+
+  // QuoteMark positions that belong to the first line of an alert blockquote
+  // and are covered by an alertHeader widget — handleQuoteMark skips them.
+  const alertFirstQuoteMarks = new Set<number>()
 
   function lineTouched(pos: number): boolean {
     const line = state.doc.lineAt(pos)
@@ -153,6 +160,8 @@ export function computeHybridDecorations(
 
   function handleQuoteMark(n: SyntaxNode): void {
     if (lineTouched(n.from)) return
+    // Skip marks covered by an alertHeader widget on the first line.
+    if (alertFirstQuoteMarks.has(n.from)) return
     // Hide the `>` plus one following space.
     let to = n.to
     if (state.doc.sliceString(to, to + 1) === ' ') to += 1
@@ -183,6 +192,66 @@ export function computeHybridDecorations(
         out.push(c)
       } else if (c.name !== 'Document') {
         collectNestedQuotes(c, out)
+      }
+    }
+  }
+
+  /**
+   * Returns the GFM alert type for a top-level Blockquote whose first content
+   * line is exactly `[!NOTE]` etc., or null for regular blockquotes / nested
+   * ones (ADR 0012 §2.3).
+   */
+  function detectAlertType(n: SyntaxNode): AlertType | null {
+    // Nested blockquotes are not alerts.
+    for (let p = n.parent; p; p = p.parent) {
+      if (p.name === 'Blockquote') return null
+    }
+    // Find the first QuoteMark child and read the content on that line.
+    for (let c = n.firstChild; c; c = c.nextSibling) {
+      if (c.name === 'QuoteMark') {
+        let pos = c.to
+        if (state.doc.sliceString(pos, pos + 1) === ' ') pos++
+        const lineEnd = state.doc.lineAt(pos).to
+        return alertTypeFromLine(state.doc.sliceString(pos, lineEnd))
+      }
+    }
+    return null
+  }
+
+  /**
+   * Applies alert decorations for a GFM alert blockquote:
+   *   - `wb-alert wb-alert-{type}` line class on all non-nested lines.
+   *   - When the first line is not touched: an alertHeader widget replaces it,
+   *     and the first QuoteMark is recorded so handleQuoteMark skips it.
+   */
+  function handleAlertBlockquote(n: SyntaxNode, alertType: AlertType): void {
+    const blockLines = blockLineRange(n)
+    const cls = `wb-alert wb-alert-${alertType}`
+    const nested: SyntaxNode[] = []
+    collectNestedQuotes(n, nested)
+    for (const l of blockLines) {
+      const inNested = nested.some((q) => q.from <= l.from && q.to >= l.to)
+      if (!inNested) pushLine(l.from, cls)
+    }
+
+    const firstLine = blockLines[0]
+    if (!lineTouched(firstLine.from)) {
+      widgets.push({
+        from: firstLine.from,
+        to: firstLine.to,
+        kind: 'alertHeader',
+        data: {
+          type: alertType,
+          title: t(`alert.${alertType}` as Key),
+        },
+      })
+      // Record the first QuoteMark so handleQuoteMark won't create a hidden
+      // range that would overlap the widget's replace range.
+      for (let c = n.firstChild; c; c = c.nextSibling) {
+        if (c.name === 'QuoteMark') {
+          alertFirstQuoteMarks.add(c.from)
+          break
+        }
       }
     }
   }
@@ -327,7 +396,12 @@ export function computeHybridDecorations(
           return false
         }
         if (name === 'Blockquote') {
-          handleBlockquote(node.node)
+          const alertType = detectAlertType(node.node)
+          if (alertType) {
+            handleAlertBlockquote(node.node, alertType)
+          } else {
+            handleBlockquote(node.node)
+          }
         } else if (name === 'QuoteMark') {
           handleQuoteMark(node.node)
           return

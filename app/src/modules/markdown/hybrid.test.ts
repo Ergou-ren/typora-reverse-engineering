@@ -177,3 +177,94 @@ describe('selection reveal eligibility (R05RT-18/19)', () => {
     expect(hasHidden(result, 3, 5)).toBe(false)
   })
 })
+
+// GFM alerts — NOTE: positions are verified by counting characters.
+// > [!NOTE]\n = 10 chars  (line 1: 0–9, line.to = 9)
+// > body\n    = 7 chars   (line 2: 10–15, line.to = 15)
+// \n                      (blank line at 16/17 depending on CM line split)
+// after                   (line 4: starts around 17–18)
+describe('GFM alert hybrid decorations', () => {
+  // Helper: find a widget by kind
+  function findWidget(result: ReturnType<typeof compute>, kind: string) {
+    return result.widgets.find((w) => w.kind === kind)
+  }
+
+  it('alert blockquote: alertHeader widget when caret is away from first line', () => {
+    // "> [!NOTE]\n> body\n\nafter"
+    //  0123456789 0123456 7 89012
+    const doc = '> [!NOTE]\n> body\n\nafter'
+    const state = setup(doc, [{ from: 20 }]) // caret inside "after"
+    const result = compute(state)
+
+    // An alertHeader widget replaces the first line
+    const widget = findWidget(result, 'alertHeader')
+    expect(widget).toBeDefined()
+    expect(
+      (widget as Extract<(typeof result.widgets)[number], { kind: 'alertHeader' }>).data.type,
+    ).toBe('note')
+
+    // Alert line class applied to the blockquote lines
+    expect(result.lines.some((l) => l.class.includes('wb-alert-note'))).toBe(true)
+
+    // Plain blockquote class must NOT appear on alert lines
+    expect(result.lines.some((l) => l.class === 'wb-quote')).toBe(false)
+  })
+
+  it('alert first line is revealed when caret is on it (no alertHeader widget)', () => {
+    const doc = '> [!NOTE]\n> body\n\nafter'
+    const state = setup(doc, [{ from: 3 }]) // caret inside "[!NOTE]" on line 1
+    const result = compute(state)
+
+    // No alertHeader widget — raw source is shown
+    expect(result.widgets.some((w) => w.kind === 'alertHeader')).toBe(false)
+
+    // Line classes still applied (styling remains even while editing)
+    expect(result.lines.some((l) => l.class.includes('wb-alert-note'))).toBe(true)
+  })
+
+  it('case-insensitive: [!tip] is recognized as tip', () => {
+    const doc = '> [!tip]\n> content\n\nafter'
+    const state = setup(doc, [{ from: 22 }])
+    const result = compute(state)
+
+    const widget = findWidget(result, 'alertHeader')
+    expect(widget).toBeDefined()
+    expect(
+      (widget as Extract<(typeof result.widgets)[number], { kind: 'alertHeader' }>).data.type,
+    ).toBe('tip')
+    expect(result.lines.some((l) => l.class.includes('wb-alert-tip'))).toBe(true)
+  })
+
+  it('non-alert blockquote uses wb-quote, no alertHeader widget', () => {
+    const doc = '> plain text\n\nafter'
+    const state = setup(doc, [{ from: 15 }])
+    const result = compute(state)
+
+    expect(result.widgets.some((w) => w.kind === 'alertHeader')).toBe(false)
+    expect(result.lines.some((l) => l.class.includes('wb-quote'))).toBe(true)
+    expect(result.lines.some((l) => l.class.includes('wb-alert'))).toBe(false)
+  })
+
+  it('nested blockquote with [!NOTE] on first line is not treated as an alert', () => {
+    // The inner blockquote is nested, so it must not become an alert block.
+    const doc = '> outer\n> > [!NOTE]\n> > inner\n\nafter'
+    const state = setup(doc, [{ from: doc.length - 1 }])
+    const result = compute(state)
+
+    expect(result.widgets.some((w) => w.kind === 'alertHeader')).toBe(false)
+    expect(result.lines.some((l) => l.class.includes('wb-alert'))).toBe(false)
+  })
+
+  it('first-line QuoteMark is not hidden when alertHeader widget covers the line', () => {
+    // The widget replaces the entire first line; a hidden range for the same
+    // QuoteMark would conflict — handleQuoteMark must skip it.
+    const doc = '> [!NOTE]\n> body\n\nafter'
+    const state = setup(doc, [{ from: 20 }])
+    const result = compute(state)
+
+    // QuoteMark at position 0 must not appear in the hidden list
+    expect(result.hidden.some((h) => h.from === 0)).toBe(false)
+    // Widget still present
+    expect(result.widgets.some((w) => w.kind === 'alertHeader')).toBe(true)
+  })
+})

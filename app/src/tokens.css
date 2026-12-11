@@ -56,6 +56,23 @@
   --pdf-hl-blue-solid: #568cb3;
   --pdf-hl-pink-solid: #c96878;
   --pdf-hl-flash: rgba(166, 90, 46, 0.45);
+
+  /* GFM alert block colors (ADR 0012 §2.3) — warm-palette tones */
+  --alert-note-bg: rgba(166, 90, 46, 0.07);
+  --alert-note-border: #c98d64;
+  --alert-note-title: #a65a2e;
+  --alert-tip-bg: rgba(109, 116, 54, 0.07);
+  --alert-tip-border: #9aa84a;
+  --alert-tip-title: #6d7436;
+  --alert-important-bg: rgba(122, 88, 152, 0.07);
+  --alert-important-border: #9070c4;
+  --alert-important-title: #7055a0;
+  --alert-warning-bg: rgba(192, 128, 32, 0.08);
+  --alert-warning-border: #c09030;
+  --alert-warning-title: #9a6818;
+  --alert-caution-bg: rgba(176, 52, 40, 0.07);
+  --alert-caution-border: #c84840;
+  --alert-caution-title: #b03428;
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -108,4 +125,21 @@
   --pdf-hl-blue-solid: #7ab0d4;
   --pdf-hl-pink-solid: #df8493;
   --pdf-hl-flash: rgba(208, 138, 86, 0.55);
+
+  /* GFM alert block colors — dark-theme variants */
+  --alert-note-bg: rgba(208, 138, 86, 0.1);
+  --alert-note-border: #d08a56;
+  --alert-note-title: #d08a56;
+  --alert-tip-bg: rgba(168, 180, 106, 0.1);
+  --alert-tip-border: #a8b46a;
+  --alert-tip-title: #a8b46a;
+  --alert-important-bg: rgba(176, 144, 212, 0.1);
+  --alert-important-border: #b090d4;
+  --alert-important-title: #b090d4;
+  --alert-warning-bg: rgba(216, 160, 74, 0.1);
+  --alert-warning-border: #d8a04a;
+  --alert-warning-title: #d8a04a;
+  --alert-caution-bg: rgba(224, 96, 80, 0.1);
+  --alert-caution-border: #e06050;
+  --alert-caution-title: #e06050;
 }

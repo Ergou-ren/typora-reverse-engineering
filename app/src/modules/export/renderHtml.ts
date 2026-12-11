@@ -5,6 +5,8 @@ import { parser } from '@lezer/markdown'
 import type { SyntaxNode, Tree } from '@lezer/common'
 import { decodeHTML } from 'entities'
 import { sharedMarkdownExtensions } from '../markdown/parserConfig'
+import { alertTypeFromLine, type AlertType } from '../markdown/alertInfo'
+import { t, type Key } from '../../i18n'
 
 export interface RenderOptions {
   renderMath?: (tex: string, displayMode: boolean) => string
@@ -686,6 +688,61 @@ function rawBlockText(node: SyntaxNode, ctx: Ctx): string {
   return out.replace(/\n$/, '')
 }
 
+// ---------- GFM alert block helpers (ADR 0012 §2.3) ----------
+
+/**
+ * Returns the alert type for a Blockquote whose first content line is exactly
+ * `[!NOTE]` etc., or null for regular blockquotes and nested ones.
+ */
+function detectBlockquoteAlertType(node: SyntaxNode, ctx: Ctx): AlertType | null {
+  // Not nested inside another Blockquote.
+  for (let p = node.parent; p; p = p.parent) {
+    if (p.name === 'Blockquote') return null
+  }
+  for (let c = node.firstChild; c; c = c.nextSibling) {
+    if (c.name === 'QuoteMark') {
+      let pos = c.to
+      if (ctx.src[pos] === ' ') pos++
+      const eol = ctx.src.indexOf('\n', pos)
+      const lineContent = ctx.src.slice(pos, eol < 0 ? node.to : eol)
+      return alertTypeFromLine(lineContent)
+    }
+  }
+  return null
+}
+
+/**
+ * Renders the body of a GFM alert blockquote — that is, the blockquote's
+ * content with the first line (`> [!NOTE]`) removed.
+ *
+ * Strategy: take the raw source lines, drop the first, strip the `> ` prefix
+ * from each, re-parse, and render. This is correct for all nesting patterns
+ * and handles both "content on the same line" and "blank line after marker".
+ */
+function renderAlertBody(blockquote: SyntaxNode, ctx: Ctx, out: string[]): void {
+  const bqSrc = ctx.src.slice(blockquote.from, blockquote.to)
+  const firstNl = bqSrc.indexOf('\n')
+  if (firstNl < 0) return // only the marker line, no body
+
+  const bodyRaw = bqSrc.slice(firstNl + 1)
+  // Strip up to 3 leading spaces + `>` + optional space from each line.
+  const bodyText = bodyRaw
+    .split('\n')
+    .map((l) => l.replace(/^[ \t]{0,3}>[ \t]?/, ''))
+    .join('\n')
+
+  if (!bodyText.trim()) return
+
+  const bodyTree = exportParser.parse(bodyText)
+  const bodyCtx: Ctx = { ...ctx, src: bodyText }
+  renderBlocks(bodyTree.topNode, bodyCtx, out)
+  // Propagate flags mutated by render functions.
+  if (bodyCtx.usesMath) ctx.usesMath = true
+  if (bodyCtx.usesMermaid) ctx.usesMermaid = true
+}
+
+// ---------- block renderer ----------
+
 function renderBlock(node: SyntaxNode, ctx: Ctx, out: string[]): void {
   switch (node.name) {
     case 'Paragraph': {
@@ -723,11 +780,21 @@ function renderBlock(node: SyntaxNode, ctx: Ctx, out: string[]): void {
     case 'HorizontalRule':
       out.push('<hr />\n')
       return
-    case 'Blockquote':
-      out.push('<blockquote>\n')
-      renderBlocks(node, ctx, out)
-      out.push('</blockquote>\n')
+    case 'Blockquote': {
+      const alertType = detectBlockquoteAlertType(node, ctx)
+      if (alertType) {
+        const title = t(`alert.${alertType}` as Key)
+        out.push(`<div class="markdown-alert markdown-alert-${alertType}">\n`)
+        out.push(`<p class="markdown-alert-title">${escapeText(title)}</p>\n`)
+        renderAlertBody(node, ctx, out)
+        out.push('</div>\n')
+      } else {
+        out.push('<blockquote>\n')
+        renderBlocks(node, ctx, out)
+        out.push('</blockquote>\n')
+      }
       return
+    }
     case 'BulletList':
     case 'OrderedList': {
       const loose = listIsLoose(node, ctx)
