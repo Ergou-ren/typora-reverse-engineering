@@ -29,7 +29,7 @@ vi.mock('../emoji', () => ({
     })
     return table.pending
   },
-  looksLikeShortcode: (text: string) => /:[a-z0-9_+-]+:/.test(text),
+  looksLikeShortcode: (text: string) => /:[-a-z0-9_+]+:/.test(text),
 }))
 
 function provideNames(entries: [string, string][] = [['smile', '😄']]): void {
@@ -98,5 +98,16 @@ describe('emoji in table cells (ADR 0012 §2.2)', () => {
     provideNames()
     await vi.waitFor(() => expect(cell(first, 1, 0)?.textContent).toBe('😄'))
     await vi.waitFor(() => expect(cell(second, 1, 0)?.textContent).toBe('😄'))
+  })
+
+  it('does not refresh a view destroyed while the table loads', async () => {
+    const view = mountGrid(DOC)
+    await vi.waitFor(() => expect(cell(view, 1, 0)).not.toBeNull())
+    await vi.waitFor(() => expect(table.pending).not.toBeNull())
+    view.destroy()
+    provideNames()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    // The detached grid keeps its raw text: a closed card is not re-rendered.
+    expect(cell(view, 1, 0)?.textContent).toBe(':smile:')
   })
 })

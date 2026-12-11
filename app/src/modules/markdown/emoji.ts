@@ -13,7 +13,9 @@ export function loadedEmojiNames(): EmojiNames | null {
 // Same name characters as the parser (`syntax/index.ts`): lowercase letters,
 // digits, `_`, `+`, `-` between two colons. A match only means the *shape* is
 // there — the name may still be unknown, and the text may be inside code.
-const SHORTCODE_RE = /:[a-z0-9_+-]+:/
+// The hyphen goes first so it reads as a literal, not a range (`\-` would be
+// an unnecessary escape and lint warns about it).
+const SHORTCODE_RE = /:[-a-z0-9_+]+:/
 
 /** Whether the text contains a `:name:` shape, so callers can skip loading the
  * table when nothing could possibly be replaced. */

@@ -28,7 +28,7 @@ vi.mock('./emoji', () => ({
     })
     return table.pending
   },
-  looksLikeShortcode: (text: string) => /:[a-z0-9_+-]+:/.test(text),
+  looksLikeShortcode: (text: string) => /:[-a-z0-9_+]+:/.test(text),
 }))
 
 /** Resolves the pending load as a view's gemoji chunk would. */
@@ -85,6 +85,8 @@ describe('emoji in the hybrid view (ADR 0012 §2.2)', () => {
     provideNames()
     const { view, text } = mount('x :smile: y')
     expect(text()).toBe('x 😄 y')
+    // Same wb-* hook as every other widget.
+    expect(view.dom.querySelector('.wb-emoji')?.textContent).toBe('😄')
     view.dispatch({ selection: { anchor: 4 } })
     expect(text()).toBe('x :smile: y')
     view.dispatch({ selection: { anchor: 0 } })

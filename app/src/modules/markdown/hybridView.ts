@@ -250,6 +250,7 @@ class EmojiWidget extends WidgetType {
   }
   toDOM(): HTMLElement {
     const span = document.createElement('span')
+    span.className = 'wb-emoji'
     span.textContent = this.emoji
     return span
   }

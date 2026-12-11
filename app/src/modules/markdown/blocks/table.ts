@@ -294,6 +294,10 @@ function requestEmojiNames(view: EditorView): void {
   emojiWaits.set(view, true)
   void loadEmojiNames().then((names) => {
     if (!names) return // load failed: the source stays as written
+    // EditorView.destroy() removes its DOM, so no parent means the card is
+    // gone — same intent as hybridView's dead flag. A view inside a detached
+    // container still has a parent and is refreshed normally.
+    if (!view.dom.parentNode) return
     for (const el of Array.from(view.dom.querySelectorAll<HTMLElement>('.wb-table-cell'))) {
       if (document.activeElement !== el) syncCellDisplay(el, view)
     }

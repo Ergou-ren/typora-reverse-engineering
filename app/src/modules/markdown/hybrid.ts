@@ -50,11 +50,9 @@ export interface HybridDecorations {
   marks: MarkRange[]
   lines: LineClass[]
   widgets: WidgetDescriptor[]
-  /** A shortcode was seen but not rendered: the name is unknown, or the name
-   * table was not available. Rendering concern only. */
-  unresolvedEmoji: boolean
   /** A shortcode was seen while the name table was unavailable — the caller
-   * loads it and recomputes when it arrives. */
+   * loads it and recomputes when it arrives. Unknown names never trigger it:
+   * they stay literal and need no reload. */
   tableNotLoaded: boolean
 }
 
@@ -89,7 +87,6 @@ export function computeHybridDecorations(
   const marks: MarkRange[] = []
   const lines: LineClass[] = []
   const widgets: WidgetDescriptor[] = []
-  let unresolvedEmoji = false
   let tableNotLoaded = false
   // Selection-reveal eligibility (R05RT-18/19): a range is eligible iff it
   // is empty, OR it sits on one line without covering that whole line.
@@ -430,12 +427,9 @@ export function computeHybridDecorations(
   function handleEmoji(n: SyntaxNode): void {
     if (!opts.emojiNames) tableNotLoaded = true
     const emoji = opts.emojiNames?.get(state.doc.sliceString(n.from + 1, n.to - 1))
-    if (!emoji) {
-      // Unknown name, or the table is not loaded yet: the source stays as
-      // written, with no styling.
-      unresolvedEmoji = true
-      return
-    }
+    // Unknown name, or the table is not loaded yet: the source stays as
+    // written, with no styling.
+    if (!emoji) return
     if (anyIntersects(sel, n)) return // cursor inside: show raw source
     widgets.push({ from: n.from, to: n.to, kind: 'emoji', data: { emoji } })
   }
@@ -611,7 +605,7 @@ export function computeHybridDecorations(
     })
   }
 
-  return { hidden, marks, lines, widgets, unresolvedEmoji, tableNotLoaded }
+  return { hidden, marks, lines, widgets, tableNotLoaded }
 }
 
 /**
