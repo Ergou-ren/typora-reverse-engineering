@@ -163,6 +163,61 @@ function parseInlineMath(cx: InlineContext, next: number, pos: number): number {
   return -1
 }
 
+// ---- Footnote definition (block) ----
+// Matches `[^id]:` at the start of a line (up to 3 spaces indent).
+// Single-line body only for v0.5; multi-paragraph continuation is a future
+// enhancement.
+const FOOTNOTE_DEF_RE = /^[ \t]{0,3}\[\^([a-zA-Z0-9_-]+)\]:(.*)/
+
+const FootnoteDefinitionParser = {
+  name: 'FootnoteDefinition',
+  // Before LinkReference so `[^1]:` is never mistaken for a link ref.
+  before: 'LinkReference',
+  parse(cx: BlockContext, line: Line): boolean {
+    if (!FOOTNOTE_DEF_RE.test(line.text)) return false
+    const from = cx.lineStart
+    // Determine the end of the `[^id]:` marker (excluding trailing content).
+    const markerEnd = from + line.text.indexOf(':') + 1
+    const to = from + line.text.length
+    // Advance past the current line so the main parse loop starts on the next.
+    cx.nextLine()
+    cx.addElement(
+      cx.elt('FootnoteDefinition', from, to, [cx.elt('FootnoteDefinitionMark', from, markerEnd)]),
+    )
+    return true
+  },
+}
+
+// ---- Footnote reference (inline) ----
+const L_BRACKET = 91 // [
+const CARET = 94 // ^
+const R_BRACKET = 93 // ]
+const HYPHEN = 45 // -
+const UNDERSCORE = 95 // _
+
+function isFootnoteIdChar(ch: number): boolean {
+  return (
+    (ch >= 97 && ch <= 122) || // a-z
+    (ch >= 65 && ch <= 90) || // A-Z
+    (ch >= 48 && ch <= 57) || // 0-9
+    ch === HYPHEN ||
+    ch === UNDERSCORE
+  )
+}
+
+function parseFootnoteRef(cx: InlineContext, next: number, pos: number): number {
+  if (next !== L_BRACKET) return -1
+  if (cx.char(pos + 1) !== CARET) return -1
+  const idStart = pos + 2
+  if (idStart >= cx.end) return -1
+  let i = idStart
+  while (i < cx.end && isFootnoteIdChar(cx.char(i))) i++
+  if (i === idStart) return -1 // empty id
+  if (i >= cx.end || cx.char(i) !== R_BRACKET) return -1
+  const marks = [cx.elt('FootnoteRefMark', pos, pos + 2), cx.elt('FootnoteRefMark', i, i + 1)]
+  return cx.addElement(cx.elt('FootnoteRef', pos, i + 1, marks))
+}
+
 export const workbenchSyntaxExtensions: MarkdownConfig[] = [
   {
     defineNodes: [
@@ -174,8 +229,15 @@ export const workbenchSyntaxExtensions: MarkdownConfig[] = [
       { name: 'BlockMathContent' },
       { name: 'InlineMath' },
       { name: 'InlineMathMark' },
+      { name: 'FootnoteDefinition', block: true },
+      { name: 'FootnoteDefinitionMark' },
+      { name: 'FootnoteRef' },
+      { name: 'FootnoteRefMark' },
     ],
-    parseBlock: [FrontMatterParser, BlockMathParser],
-    parseInline: [{ name: 'InlineMath', parse: parseInlineMath, before: 'Emphasis' }],
+    parseBlock: [FrontMatterParser, BlockMathParser, FootnoteDefinitionParser],
+    parseInline: [
+      { name: 'InlineMath', parse: parseInlineMath, before: 'Emphasis' },
+      { name: 'FootnoteRef', parse: parseFootnoteRef, before: 'Link' },
+    ],
   },
 ]

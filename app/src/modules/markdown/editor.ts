@@ -24,6 +24,7 @@ import { tags } from '@lezer/highlight'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { hybridModeView } from './hybridView'
 import { markdownEnterExtension } from './enter'
+import { footnoteNumberingPlugin } from './footnoteNumbering'
 import { docPathField } from './docState'
 import { bindingsForScopes, type BindingTable } from '../../commands/keymap'
 import { runCommand, cmdLog, menuOwnedKeys, type Scope } from '../../commands'
@@ -95,7 +96,13 @@ const sourceTheme = EditorView.theme({
 
 export function modeExtension(mode: EditorMode): Extension {
   return mode === 'hybrid'
-    ? [markdownEnterExtension(), hybridModeView(), hybridTheme, blockLayerExtension()]
+    ? [
+        markdownEnterExtension(),
+        hybridModeView(),
+        hybridTheme,
+        blockLayerExtension(),
+        footnoteNumberingPlugin(),
+      ]
     : [sourceTheme, highlightActiveLine()]
 }
 

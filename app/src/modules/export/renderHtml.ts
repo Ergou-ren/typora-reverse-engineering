@@ -7,6 +7,7 @@ import { decodeHTML } from 'entities'
 import { sharedMarkdownExtensions } from '../markdown/parserConfig'
 import { alertTypeFromLine, type AlertType } from '../markdown/alertInfo'
 import { t, type Key } from '../../i18n'
+import { normalizeFootnoteId, footnoteRefId, footnoteDefId } from '../markdown/footnoteInfo'
 
 export interface RenderOptions {
   renderMath?: (tex: string, displayMode: boolean) => string
@@ -118,6 +119,12 @@ interface Ctx {
   opts: RenderOptions
   usesMath: boolean
   usesMermaid: boolean
+  /** Normalized footnote id → 1-based display number. Pre-computed before rendering. */
+  fnIdToNumber: Map<string, number>
+  /** Normalized footnote id → raw body text (after the `[^id]:` marker). */
+  fnDefContent: Map<string, string>
+  /** Normalized ids in number order (for building the footnote section). */
+  fnNumberedIds: string[]
 }
 
 function text(node: SyntaxNode, ctx: Ctx): string {
@@ -536,6 +543,26 @@ function renderInline(node: SyntaxNode, ctx: Ctx, out: string[]): void {
       else out.push('<span class="math inline">' + escapeText(tex) + '</span>')
       return
     }
+    case 'FootnoteRef': {
+      const raw = ctx.src.slice(node.from, node.to)
+      const rawId = footnoteRefId(raw)
+      if (!rawId) {
+        out.push(escapeText(raw))
+        return
+      }
+      const id = normalizeFootnoteId(rawId)
+      const num = ctx.fnIdToNumber.get(id)
+      if (num === undefined) {
+        // Undefined reference (no matching definition): render as plain text.
+        out.push(escapeText(raw))
+        return
+      }
+      const fnId = escapeAttr(id)
+      out.push(
+        `<sup class="footnote-ref"><a href="#fn-${fnId}" id="fnref-${fnId}">${num}</a></sup>`,
+      )
+      return
+    }
     default:
       // Unknown inline: recurse to not lose content.
       renderInlineChildren(node, ctx, out)
@@ -876,6 +903,9 @@ function renderBlock(node: SyntaxNode, ctx: Ctx, out: string[]): void {
     case 'FrontMatter':
       // Omitted from output; title extracted separately.
       return
+    case 'FootnoteDefinition':
+      // Omitted from inline output; rendered as the footnote section at the end.
+      return
     case 'BlockMath': {
       const content = child(node, 'BlockMathContent')
       const tex = content ? text(content, ctx).replace(/\n$/, '') : ''
@@ -948,10 +978,92 @@ function extractFrontMatterTitle(tree: Tree, src: string): string | null {
 
 export function renderHtml(source: string, opts: RenderOptions = {}): RenderResult {
   const tree = exportParser.parse(source)
-  const ctx: Ctx = { src: source, defs: new Map(), opts, usesMath: false, usesMermaid: false }
+
+  // ---- Pass 1: collect footnote refs (in order) and definitions ----
+  // Two sub-passes: first collect definitions, then walk refs (only number
+  // refs whose definition exists — per spec, undefined refs render as plain
+  // text; unreferenced definitions are omitted from the footnote section).
+  const fnDefContent = new Map<string, string>()
+  tree.iterate({
+    enter(node) {
+      if (node.name === 'FootnoteDefinition') {
+        const markNode = node.node.getChild('FootnoteDefinitionMark')
+        if (markNode) {
+          const rawMark = source.slice(markNode.from, markNode.to)
+          const rawId = footnoteDefId(rawMark)
+          if (rawId) {
+            const id = normalizeFootnoteId(rawId)
+            if (!fnDefContent.has(id)) {
+              fnDefContent.set(id, source.slice(markNode.to, node.to))
+            }
+          }
+        }
+        return false
+      }
+    },
+  })
+
+  const fnIdToNumber = new Map<string, number>()
+  const fnNumberedIds: string[] = []
+  let nextFnNumber = 1
+
+  tree.iterate({
+    enter(node) {
+      if (node.name === 'FootnoteRef') {
+        const raw = source.slice(node.from, node.to)
+        const rawId = footnoteRefId(raw)
+        if (rawId) {
+          const id = normalizeFootnoteId(rawId)
+          // Only assign a number when there is a definition (spec: undefined
+          // refs show as plain text).
+          if (!fnIdToNumber.has(id) && fnDefContent.has(id)) {
+            fnIdToNumber.set(id, nextFnNumber++)
+            fnNumberedIds.push(id)
+          }
+        }
+        return false
+      }
+    },
+  })
+
+  const ctx: Ctx = {
+    src: source,
+    defs: new Map(),
+    opts,
+    usesMath: false,
+    usesMermaid: false,
+    fnIdToNumber,
+    fnDefContent,
+    fnNumberedIds,
+  }
   collectDefinitions(tree, ctx)
   const title = extractFrontMatterTitle(tree, source)
   const out: string[] = []
   renderBlocks(tree.topNode, ctx, out)
+
+  // ---- Footnote section ----
+  if (fnNumberedIds.length > 0) {
+    out.push('<section class="footnotes">\n<ol>\n')
+    for (const id of fnNumberedIds) {
+      const rawContent = fnDefContent.get(id) ?? ''
+      const bodyText = rawContent.replace(/^[ \t]/, '') // strip optional leading space
+      // Render inline content of the definition.
+      const defTree = exportParser.parse(bodyText)
+      const defCtx: Ctx = { ...ctx, src: bodyText }
+      const bodyParts: string[] = []
+      renderBlocks(defTree.topNode, defCtx, bodyParts)
+      if (defCtx.usesMath) ctx.usesMath = true
+      if (defCtx.usesMermaid) ctx.usesMermaid = true
+      // bodyParts may contain a <p> wrapper; unwrap it for single-paragraph defs.
+      let bodyHtml = bodyParts.join('')
+      const singleParagraph = /^<p>([\s\S]*)<\/p>\n?$/.exec(bodyHtml.trim())
+      if (singleParagraph) bodyHtml = singleParagraph[1]
+      const fnId = escapeAttr(id)
+      const backref = `<a href="#fnref-${fnId}" class="footnote-backref">↩</a>`
+      out.push(`<li id="fn-${fnId}"><p>${bodyHtml} ${backref}</p></li>\n`)
+    }
+    out.push('</ol>\n</section>\n')
+  }
+
   return { body: out.join(''), title, usesMath: ctx.usesMath, usesMermaid: ctx.usesMermaid }
 }

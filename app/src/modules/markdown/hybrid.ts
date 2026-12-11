@@ -9,6 +9,8 @@ import { resolveImageSrc, type ImageSrc } from './images'
 import { eligibleRanges, anyIntersects, intersectsInclusive, type SelRange } from './eligibility'
 import { alertTypeFromLine, type AlertType } from './alertInfo'
 import { t, type Key } from '../../i18n'
+import { footnoteNumberingField } from './footnoteNumbering'
+import { normalizeFootnoteId, footnoteRefId, footnoteDefId } from './footnoteInfo'
 
 export interface HiddenRange {
   from: number
@@ -38,6 +40,8 @@ export type WidgetDescriptor =
       data: { alt: string; src: ImageSrc; rawDest: string; block: boolean }
     }
   | { from: number; to: number; kind: 'alertHeader'; data: { type: AlertType; title: string } }
+  | { from: number; to: number; kind: 'footnoteRef'; data: { number: number } }
+  | { from: number; to: number; kind: 'footnoteDefMark'; data: { number: number } }
 
 export interface HybridDecorations {
   hidden: HiddenRange[]
@@ -81,6 +85,12 @@ export function computeHybridDecorations(
   // reveal nothing.
   const sel: readonly SelRange[] = eligibleRanges(state)
   const tree = syntaxTree(state)
+
+  // Footnote numbering (debounced; may be empty on first render).
+  const fnNumbering = state.field(footnoteNumberingField, false) ?? {
+    idToNumber: new Map<string, number>(),
+    defPositions: new Map<string, number>(),
+  }
 
   // QuoteMark positions that belong to the first line of an alert blockquote
   // and are covered by an alertHeader widget — handleQuoteMark skips them.
@@ -256,6 +266,39 @@ export function computeHybridDecorations(
     }
   }
 
+  function handleFootnoteRef(n: SyntaxNode): void {
+    if (anyIntersects(sel, n)) return // cursor inside: show raw source
+    const raw = state.doc.sliceString(n.from, n.to)
+    const rawId = footnoteRefId(raw)
+    if (!rawId) return
+    const id = normalizeFootnoteId(rawId)
+    // If the numbering hasn't been computed yet, show the id as a placeholder.
+    const num = fnNumbering.idToNumber.get(id) ?? 0
+    widgets.push({ from: n.from, to: n.to, kind: 'footnoteRef', data: { number: num } })
+  }
+
+  function handleFootnoteDefinition(n: SyntaxNode): void {
+    const markNode = n.getChild('FootnoteDefinitionMark')
+    if (!markNode) return
+    const rawMark = state.doc.sliceString(markNode.from, markNode.to)
+    const rawId = footnoteDefId(rawMark)
+    if (!rawId) return
+    const id = normalizeFootnoteId(rawId)
+    const num = fnNumbering.idToNumber.get(id) ?? 0
+    // Add a line class to the whole definition line.
+    pushLine(n.from, 'wb-footnote-def')
+    // Replace the `[^id]:` marker with a styled number, unless cursor is on
+    // this line (reveal the raw marker text).
+    if (!lineTouched(n.from)) {
+      widgets.push({
+        from: markNode.from,
+        to: markNode.to,
+        kind: 'footnoteDefMark',
+        data: { number: num },
+      })
+    }
+  }
+
   function handleListMark(n: SyntaxNode): void {
     const item = n.parent
     const list = item?.parent
@@ -416,6 +459,12 @@ export function computeHybridDecorations(
           return
         } else if (name === 'Image') {
           handleImage(node.node)
+          return false
+        } else if (name === 'FootnoteRef') {
+          handleFootnoteRef(node.node)
+          return false
+        } else if (name === 'FootnoteDefinition') {
+          handleFootnoteDefinition(node.node)
           return false
         } else if (name === 'Table') {
           handleTable(node.node)

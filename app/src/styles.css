@@ -2266,3 +2266,23 @@ th.wb-table-cell {
   background: var(--notice-bg);
   color: var(--notice-text);
 }
+
+/* ---- Footnote hybrid decorations (ADR 0012 §2.3) ---- */
+.wb-footnote-def {
+  color: var(--ink-2);
+}
+.wb-footnote-ref {
+  color: var(--footnote-ref);
+  font-size: 0.75em;
+  vertical-align: super;
+  line-height: 0;
+  cursor: default;
+  user-select: none;
+}
+.wb-footnote-def-mark {
+  color: var(--footnote-def-mark);
+  font-size: 0.85em;
+  font-weight: 600;
+  user-select: none;
+  margin-right: 0.25em;
+}
