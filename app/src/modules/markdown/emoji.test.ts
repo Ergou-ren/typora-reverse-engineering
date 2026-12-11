@@ -1,14 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import { loadEmojiNames, loadedEmojiNames, emojiNamesRequested, looksLikeShortcode } from './emoji'
 
-// Order matters: the first test runs before anything loads the table.
+// One lifecycle test: emoji.ts keeps a process-wide cache, so separate tests
+// here would only pass in declaration order.
 describe('emoji name table (ADR 0012 §2.2)', () => {
-  it('is absent until a caller asks for it', () => {
+  it('starts absent, loads the real gemoji table on first call, then reuses it', async () => {
     expect(loadedEmojiNames()).toBeNull()
     expect(emojiNamesRequested()).toBe(false)
-  })
 
-  it('loads the real gemoji table on first call', async () => {
     const names = await loadEmojiNames()
     expect(names).not.toBeNull()
     // Every name GitHub accepts is present; the count only guards against a
@@ -19,13 +18,10 @@ describe('emoji name table (ADR 0012 §2.2)', () => {
     expect(names!.get('warning')).toBe('⚠️')
     // No numeric names, which is why a clock time stays literal.
     expect(names!.get('30')).toBeUndefined()
+
     expect(loadedEmojiNames()).toBe(names)
     expect(emojiNamesRequested()).toBe(true)
-  })
-
-  it('reuses the loaded table', async () => {
-    const first = loadedEmojiNames()
-    expect(await loadEmojiNames()).toBe(first)
+    expect(await loadEmojiNames()).toBe(names)
   })
 })
 

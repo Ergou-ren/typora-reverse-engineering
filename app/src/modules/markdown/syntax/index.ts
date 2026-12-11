@@ -214,6 +214,10 @@ function parseHighlight(cx: InlineContext, next: number, pos: number): number {
 // digits, `_`, `+`, `-`. Whether the name exists is decided by the name table,
 // which loads on demand — the parser only recognizes the shape, so a name it
 // does not know still parses and stays literal text.
+// HYPHEN/UNDERSCORE are shared with footnote ids (below), so they are declared
+// here first — a function may only read a `const` after its declaration.
+const HYPHEN = 45 // -
+const UNDERSCORE = 95 // _
 const COLON = 58
 const PLUS = 43
 
@@ -264,8 +268,6 @@ const FootnoteDefinitionParser = {
 const L_BRACKET = 91 // [
 const CARET = 94 // ^
 const R_BRACKET = 93 // ]
-const HYPHEN = 45 // -
-const UNDERSCORE = 95 // _
 
 function isFootnoteIdChar(ch: number): boolean {
   return (

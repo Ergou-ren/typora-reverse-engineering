@@ -330,8 +330,15 @@ export function hybridModeView() {
     class {
       decorations: DecorationSet
 
+      /** Set by destroy(): a lazy load can resolve after the card is closed. */
+      dead = false
+
       constructor(view: EditorView) {
         this.decorations = this.rebuild(view, view.state, view.visibleRanges)
+      }
+
+      destroy(): void {
+        this.dead = true
       }
 
       update(update: ViewUpdate) {
@@ -358,9 +365,14 @@ export function hybridModeView() {
         ranges: readonly { from: number; to: number }[],
       ): DecorationSet {
         const built = buildDecorations(state, ranges)
-        // gemoji loads on the first shortcode; recompute once it lands.
+        // gemoji loads on the first shortcode; recompute once it lands. The
+        // view may be gone by then (card closed while the chunk loads).
         if (built.unresolvedEmoji && !loadedEmojiNames() && !emojiNamesRequested()) {
-          void loadEmojiNames().then(() => setTimeout(() => view.dispatch({}), 0))
+          void loadEmojiNames().then(() => {
+            setTimeout(() => {
+              if (!this.dead) view.dispatch({})
+            }, 0)
+          })
         }
         return built.decorations
       }

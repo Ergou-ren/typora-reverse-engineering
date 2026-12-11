@@ -2,7 +2,7 @@
 // ADR 0012 §2.2 / Issue #53: table cells render shortcodes like the rest of
 // the hybrid view. Both the cell renderer and gemoji are lazily loaded, so the
 // grid refreshes itself once they arrive.
-import { describe, it, expect, afterEach, vi } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
@@ -12,7 +12,40 @@ import { fullyParsed } from '../testSupport'
 import { blockLayerExtension } from './field'
 import './table' // registers the table block renderer
 
+// Drive the name table instead of loading the real one: emoji.ts caches it
+// process-wide, so a real load would make the "raw text first" assertion
+// depend on which file ran first in the worker.
+const table = vi.hoisted(() => ({
+  names: null as ReadonlyMap<string, string> | null,
+  pending: null as Promise<ReadonlyMap<string, string> | null> | null,
+  resolve: null as ((names: ReadonlyMap<string, string> | null) => void) | null,
+}))
+
+vi.mock('../emoji', () => ({
+  loadedEmojiNames: () => table.names,
+  emojiNamesRequested: () => table.pending !== null,
+  loadEmojiNames: () => {
+    table.pending ??= new Promise((resolve) => {
+      table.resolve = resolve
+    })
+    return table.pending
+  },
+  looksLikeShortcode: (text: string) => /:[a-z0-9_+-]+:/.test(text),
+}))
+
+function provideNames(entries: [string, string][] = [['smile', '😄']]): void {
+  const names = new Map(entries)
+  table.names = names
+  table.resolve?.(names)
+}
+
 const views: EditorView[] = []
+
+beforeEach(() => {
+  table.names = null
+  table.pending = null
+  table.resolve = null
+})
 
 afterEach(() => {
   while (views.length > 0) views.pop()!.destroy()
@@ -46,8 +79,11 @@ describe('emoji in table cells (ADR 0012 §2.2)', () => {
   it('replaces a known name and leaves the unknown one, once loaded', async () => {
     const view = mountGrid(DOC)
     await vi.waitFor(() => expect(cell(view, 1, 0)).not.toBeNull())
-    // Lazy renderer + lazy name table are both in flight: raw text first.
+    // Cell renderer and name table are both lazy: raw text first.
     expect(cell(view, 1, 0)?.textContent).toBe(':smile:')
+    // The refresh is requested when a cell first renders with a shortcode.
+    await vi.waitFor(() => expect(table.pending).not.toBeNull())
+    provideNames()
     await vi.waitFor(() => expect(cell(view, 1, 0)?.textContent).toBe('😄'))
     expect(cell(view, 1, 1)?.textContent).toBe(':nope:')
     expect(cell(view, 0, 0)?.textContent).toBe('h')
