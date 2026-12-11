@@ -96,6 +96,94 @@ body {
   border-left: 3px solid var(--rule);
   color: var(--ink-soft);
 }
+
+/* GFM alert blocks (ADR 0012 §2.3) — matching GitHub's class names */
+.wb-export .markdown-alert {
+  margin: 1em 0;
+  padding: 6px 16px;
+  border-left: 4px solid;
+  border-radius: 0 4px 4px 0;
+}
+
+.wb-export .markdown-alert-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  font-weight: 700;
+  font-size: 0.9em;
+  letter-spacing: 0.01em;
+  margin: 0 0 4px;
+}
+
+.wb-export .markdown-alert-title::before {
+  display: inline-block;
+  font-style: normal;
+}
+
+.wb-export .markdown-alert-note {
+  border-left-color: var(--alert-note-border);
+  background-color: var(--alert-note-bg);
+}
+
+.wb-export .markdown-alert-note .markdown-alert-title {
+  color: var(--alert-note-title);
+}
+
+.wb-export .markdown-alert-note .markdown-alert-title::before {
+  content: 'ℹ';
+}
+
+.wb-export .markdown-alert-tip {
+  border-left-color: var(--alert-tip-border);
+  background-color: var(--alert-tip-bg);
+}
+
+.wb-export .markdown-alert-tip .markdown-alert-title {
+  color: var(--alert-tip-title);
+}
+
+.wb-export .markdown-alert-tip .markdown-alert-title::before {
+  content: '✦';
+}
+
+.wb-export .markdown-alert-important {
+  border-left-color: var(--alert-important-border);
+  background-color: var(--alert-important-bg);
+}
+
+.wb-export .markdown-alert-important .markdown-alert-title {
+  color: var(--alert-important-title);
+}
+
+.wb-export .markdown-alert-important .markdown-alert-title::before {
+  content: '◆';
+}
+
+.wb-export .markdown-alert-warning {
+  border-left-color: var(--alert-warning-border);
+  background-color: var(--alert-warning-bg);
+}
+
+.wb-export .markdown-alert-warning .markdown-alert-title {
+  color: var(--alert-warning-title);
+}
+
+.wb-export .markdown-alert-warning .markdown-alert-title::before {
+  content: '⚠';
+}
+
+.wb-export .markdown-alert-caution {
+  border-left-color: var(--alert-caution-border);
+  background-color: var(--alert-caution-bg);
+}
+
+.wb-export .markdown-alert-caution .markdown-alert-title {
+  color: var(--alert-caution-title);
+}
+
+.wb-export .markdown-alert-caution .markdown-alert-title::before {
+  content: '✖';
+}
 .wb-export ul,
 .wb-export ol {
   margin: 0.7em 0;

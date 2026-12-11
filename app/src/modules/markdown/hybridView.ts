@@ -173,6 +173,37 @@ class FenceHeaderWidget extends WidgetType {
   }
 }
 
+class AlertHeaderWidget extends WidgetType {
+  constructor(
+    readonly alertType: string,
+    readonly title: string,
+  ) {
+    super()
+  }
+  eq(other: AlertHeaderWidget): boolean {
+    return (
+      other instanceof AlertHeaderWidget &&
+      other.alertType === this.alertType &&
+      other.title === this.title
+    )
+  }
+  toDOM(): HTMLElement {
+    const wrap = document.createElement('span')
+    wrap.className = `wb-alert-header wb-alert-header-${this.alertType}`
+    const icon = document.createElement('span')
+    icon.className = 'wb-alert-icon'
+    icon.setAttribute('aria-hidden', 'true')
+    wrap.appendChild(icon)
+    const label = document.createElement('span')
+    label.textContent = this.title
+    wrap.appendChild(label)
+    return wrap
+  }
+  ignoreEvent(): boolean {
+    return true
+  }
+}
+
 function widgetFor(d: WidgetDescriptor): WidgetType {
   switch (d.kind) {
     case 'bullet':
@@ -185,6 +216,8 @@ function widgetFor(d: WidgetDescriptor): WidgetType {
       return new InlineMathWidget(d.data.tex, katexLoaded())
     case 'fenceHeader':
       return new FenceHeaderWidget(d.data.lang)
+    case 'alertHeader':
+      return new AlertHeaderWidget(d.data.type, d.data.title)
   }
 }
 

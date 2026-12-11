@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { renderHtml } from './renderHtml'
 import { normalizeHtml } from './normalizeHtml'
+import { setLocale, resetLocaleForTests } from '../../i18n'
 
 describe('renderHtml — workbench extensions', () => {
   it('inline math falls back to a math span without renderMath', () => {
@@ -125,5 +126,76 @@ describe('rawHtml option', () => {
     const out = renderHtml('a <b>c</b> d\n', { rawHtml: 'escape' }).body
     expect(out).toContain('&lt;b&gt;c&lt;/b&gt;')
     expect(out).not.toContain('<b>')
+  })
+})
+
+describe('GFM alert export', () => {
+  beforeAll(() => setLocale('en'))
+  afterAll(() => resetLocaleForTests())
+  it('NOTE alert emits the correct wrapper and title', () => {
+    const r = renderHtml('> [!NOTE]\n> body text\n')
+    expect(r.body).toBe(
+      '<div class="markdown-alert markdown-alert-note">\n' +
+        '<p class="markdown-alert-title">Note</p>\n' +
+        '<p>body text</p>\n' +
+        '</div>\n',
+    )
+  })
+
+  it('TIP alert', () => {
+    const r = renderHtml('> [!TIP]\n> tip content\n')
+    expect(r.body).toContain('markdown-alert-tip')
+    expect(r.body).toContain('<p class="markdown-alert-title">Tip</p>')
+  })
+
+  it('IMPORTANT alert', () => {
+    const r = renderHtml('> [!IMPORTANT]\n> pay attention\n')
+    expect(r.body).toContain('markdown-alert-important')
+    expect(r.body).toContain('<p class="markdown-alert-title">Important</p>')
+  })
+
+  it('WARNING alert', () => {
+    const r = renderHtml('> [!WARNING]\n> watch out\n')
+    expect(r.body).toContain('markdown-alert-warning')
+    expect(r.body).toContain('<p class="markdown-alert-title">Warning</p>')
+  })
+
+  it('CAUTION alert', () => {
+    const r = renderHtml('> [!CAUTION]\n> be careful\n')
+    expect(r.body).toContain('markdown-alert-caution')
+    expect(r.body).toContain('<p class="markdown-alert-title">Caution</p>')
+  })
+
+  it('case-insensitive marker recognition', () => {
+    const r = renderHtml('> [!warning]\n> lowercase\n')
+    expect(r.body).toContain('markdown-alert-warning')
+    expect(r.body).not.toContain('<blockquote>')
+  })
+
+  it('alert body supports inline formatting', () => {
+    const r = renderHtml('> [!IMPORTANT]\n> **bold** and _italic_\n')
+    expect(r.body).toContain('markdown-alert-important')
+    expect(r.body).toContain('<strong>bold</strong>')
+    expect(r.body).toContain('<em>italic</em>')
+  })
+
+  it('non-alert blockquote still uses blockquote tag', () => {
+    const r = renderHtml('> plain blockquote\n')
+    expect(r.body).toBe('<blockquote>\n<p>plain blockquote</p>\n</blockquote>\n')
+    expect(r.body).not.toContain('markdown-alert')
+  })
+
+  it('non-standard marker [!INFO] renders as plain blockquote', () => {
+    const r = renderHtml('> [!INFO]\n> body\n')
+    expect(r.body).not.toContain('markdown-alert')
+    expect(r.body).toContain('<blockquote>')
+  })
+
+  it('nested blockquote with [!NOTE] is not treated as an alert', () => {
+    // Outer blockquote is plain; inner starts with [!NOTE] but nesting
+    // disqualifies it.
+    const r = renderHtml('> outer\n> > [!NOTE]\n> > inner\n')
+    expect(r.body).not.toContain('markdown-alert')
+    expect(r.body).toContain('<blockquote>')
   })
 })
