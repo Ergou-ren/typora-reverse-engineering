@@ -199,3 +199,83 @@ describe('GFM alert export', () => {
     expect(r.body).toContain('<blockquote>')
   })
 })
+
+describe('footnote export', () => {
+  it('inline ref renders as superscript link', () => {
+    const r = renderHtml('Text[^1] here.\n\n[^1]: The note.\n')
+    expect(r.body).toContain('<sup class="footnote-ref"><a href="#fn-1" id="fnref-1">1</a></sup>')
+  })
+
+  it('definition renders in a footnotes section at end', () => {
+    const r = renderHtml('Text[^1] here.\n\n[^1]: The note.\n')
+    expect(r.body).toContain('<section class="footnotes">')
+    expect(r.body).toContain('<li id="fn-1">')
+    expect(r.body).toContain('The note.')
+    expect(r.body).toContain('<a href="#fnref-1" class="footnote-backref">↩</a>')
+  })
+
+  it('numbering follows first-occurrence order of refs, not definition order', () => {
+    // [^b] appears first in body text, so it gets number 1
+    const r = renderHtml('First[^b] then[^a].\n\n[^a]: Alpha.\n[^b]: Beta.\n')
+    expect(r.body).toContain('<a href="#fn-b" id="fnref-b">1</a>')
+    expect(r.body).toContain('<a href="#fn-a" id="fnref-a">2</a>')
+    // Beta is ref 1, so it comes first in the footnote list
+    const betaPos = r.body.indexOf('Beta.')
+    const alphaPos = r.body.indexOf('Alpha.')
+    expect(betaPos).toBeLessThan(alphaPos)
+  })
+
+  it('same id referenced multiple times gets the same number', () => {
+    const r = renderHtml('First[^x] and again[^x].\n\n[^x]: Content.\n')
+    const matches = [...r.body.matchAll(/id="fnref-x"/g)]
+    // Both refs share the same id attribute (HTML spec allows one id, but
+    // CommonMark implementations typically reuse it; we emit it both times)
+    expect(matches.length).toBeGreaterThanOrEqual(1)
+    expect(r.body).toContain('<a href="#fn-x"')
+  })
+
+  it('definition written before ref still gets the right number', () => {
+    // Definition first, ref second — number is 1 because it's the only ref
+    const r = renderHtml('[^note]: Content.\n\nSee footnote[^note].\n')
+    expect(r.body).toContain('<a href="#fn-note" id="fnref-note">1</a>')
+    expect(r.body).toContain('<li id="fn-note">')
+  })
+
+  it('undefined ref renders as plain text', () => {
+    const r = renderHtml('Text[^missing] here.\n')
+    // No definition → plain text, no footnote-ref superscript
+    expect(r.body).toContain('[^missing]')
+    expect(r.body).not.toContain('<sup class="footnote-ref">')
+    expect(r.body).not.toContain('<section class="footnotes">')
+  })
+
+  it('definition with no corresponding ref is omitted from the section', () => {
+    const r = renderHtml('No refs here.\n\n[^unused]: This is unused.\n')
+    // No refs → no section
+    expect(r.body).not.toContain('<section class="footnotes">')
+  })
+
+  it('inline formatting inside definition body is rendered', () => {
+    const r = renderHtml('Text[^1].\n\n[^1]: With **bold** and `code`.\n')
+    expect(r.body).toContain('<strong>bold</strong>')
+    expect(r.body).toContain('<code>code</code>')
+  })
+
+  it('multiple footnotes produce ordered list with correct ids', () => {
+    const r = renderHtml('A[^a] B[^b] C[^c].\n\n[^a]: First.\n[^b]: Second.\n[^c]: Third.\n')
+    const aIdx = r.body.indexOf('id="fn-a"')
+    const bIdx = r.body.indexOf('id="fn-b"')
+    const cIdx = r.body.indexOf('id="fn-c"')
+    expect(aIdx).toBeLessThan(bIdx)
+    expect(bIdx).toBeLessThan(cIdx)
+  })
+
+  it('case-insensitive id matching: [^Note] and [^note] are the same ref', () => {
+    const r = renderHtml('[^Note] and [^note].\n\n[^note]: Content.\n')
+    // Both should link to fn-note (normalized)
+    expect(r.body).toContain('<a href="#fn-note"')
+    // Only one definition in the footnote section
+    const matches = [...r.body.matchAll(/id="fn-note"/g)]
+    expect(matches.length).toBe(1)
+  })
+})

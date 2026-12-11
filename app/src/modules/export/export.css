@@ -298,3 +298,38 @@ body {
     page-break-after: avoid;
   }
 }
+
+/* ---- Footnotes (ADR 0012 §2.3) ---- */
+.wb-export .footnote-ref {
+  font-size: 0.75em;
+  vertical-align: super;
+  line-height: 0;
+}
+.wb-export .footnote-ref a {
+  color: var(--footnote-ref);
+  text-decoration: none;
+}
+.wb-export .footnote-ref a:hover {
+  text-decoration: underline;
+}
+.wb-export .footnotes {
+  margin-top: 2em;
+  padding-top: 1em;
+  border-top: 1px solid var(--border);
+  font-size: 0.875em;
+  color: var(--ink-2);
+}
+.wb-export .footnotes ol {
+  padding-left: 1.5em;
+}
+.wb-export .footnotes li {
+  margin-bottom: 0.4em;
+}
+.wb-export .footnote-backref {
+  color: var(--footnote-ref);
+  text-decoration: none;
+  margin-left: 0.3em;
+}
+.wb-export .footnote-backref:hover {
+  text-decoration: underline;
+}

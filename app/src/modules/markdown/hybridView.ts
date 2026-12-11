@@ -204,6 +204,42 @@ class AlertHeaderWidget extends WidgetType {
   }
 }
 
+class FootnoteRefWidget extends WidgetType {
+  constructor(readonly number: number) {
+    super()
+  }
+  eq(other: FootnoteRefWidget): boolean {
+    return other instanceof FootnoteRefWidget && other.number === this.number
+  }
+  toDOM(): HTMLElement {
+    const sup = document.createElement('sup')
+    sup.className = 'wb-footnote-ref'
+    sup.textContent = this.number > 0 ? String(this.number) : '?'
+    return sup
+  }
+  ignoreEvent(): boolean {
+    return true
+  }
+}
+
+class FootnoteDefMarkWidget extends WidgetType {
+  constructor(readonly number: number) {
+    super()
+  }
+  eq(other: FootnoteDefMarkWidget): boolean {
+    return other instanceof FootnoteDefMarkWidget && other.number === this.number
+  }
+  toDOM(): HTMLElement {
+    const span = document.createElement('span')
+    span.className = 'wb-footnote-def-mark'
+    span.textContent = this.number > 0 ? `${this.number}.` : '?.'
+    return span
+  }
+  ignoreEvent(): boolean {
+    return true
+  }
+}
+
 function widgetFor(d: WidgetDescriptor): WidgetType {
   switch (d.kind) {
     case 'bullet':
@@ -218,6 +254,10 @@ function widgetFor(d: WidgetDescriptor): WidgetType {
       return new FenceHeaderWidget(d.data.lang)
     case 'alertHeader':
       return new AlertHeaderWidget(d.data.type, d.data.title)
+    case 'footnoteRef':
+      return new FootnoteRefWidget(d.data.number)
+    case 'footnoteDefMark':
+      return new FootnoteDefMarkWidget(d.data.number)
   }
 }
 

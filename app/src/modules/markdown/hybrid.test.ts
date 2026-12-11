@@ -3,6 +3,8 @@ import { EditorState, EditorSelection, type SelectionRange } from '@codemirror/s
 import { markdown } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
 import { computeHybridDecorations } from './hybrid'
+import { sharedMarkdownExtensions } from './parserConfig'
+import { footnoteNumberingField, setFootnoteNumberingEffect } from './footnoteNumbering'
 
 function setup(doc: string, ranges: readonly { from: number; to?: number }[]) {
   const selRanges: SelectionRange[] = ranges.map((r) =>
@@ -266,5 +268,102 @@ describe('GFM alert hybrid decorations', () => {
     expect(result.hidden.some((h) => h.from === 0)).toBe(false)
     // Widget still present
     expect(result.widgets.some((w) => w.kind === 'alertHeader')).toBe(true)
+  })
+})
+
+// --- Footnote hybrid decorations (ADR 0012 §2.3) ---
+// Uses the full workbench parser config so FootnoteRef and FootnoteDefinition
+// nodes are recognized. The footnoteNumberingField is pre-populated via a
+// StateEffect to avoid depending on the debounce timer.
+
+function setupFn(
+  doc: string,
+  caretPositions: readonly number[],
+  numbering: Record<string, number> = {},
+) {
+  const selRanges = caretPositions.map((p) => EditorSelection.cursor(p))
+  const baseState = EditorState.create({
+    doc,
+    selection: EditorSelection.create(selRanges),
+    extensions: [
+      EditorState.allowMultipleSelections.of(true),
+      markdown({ extensions: sharedMarkdownExtensions }),
+      footnoteNumberingField,
+    ],
+  })
+  // Pre-populate numbering so widgets show real numbers, not 0.
+  return baseState.update({
+    effects: setFootnoteNumberingEffect.of({
+      idToNumber: new Map(Object.entries(numbering)),
+      defPositions: new Map(),
+    }),
+  }).state
+}
+
+function computeFn(state: EditorState) {
+  return computeHybridDecorations(state, [{ from: 0, to: state.doc.length }])
+}
+
+describe('footnote hybrid decorations', () => {
+  it('footnoteRef widget replaces [^id] when caret is away', () => {
+    // "[^1] text" — caret at end
+    const doc = '[^1] text'
+    const state = setupFn(doc, [doc.length], { '1': 1 })
+    const result = computeFn(state)
+    const widget = result.widgets.find((w) => w.kind === 'footnoteRef')
+    expect(widget).toBeDefined()
+    expect(widget!.from).toBe(0)
+    expect(widget!.to).toBe(4) // length of "[^1]"
+    expect(
+      (widget as Extract<(typeof result.widgets)[number], { kind: 'footnoteRef' }>).data.number,
+    ).toBe(1)
+  })
+
+  it('footnoteRef is revealed (no widget) when caret is inside the ref', () => {
+    const doc = '[^1] text'
+    const state = setupFn(doc, [2], { '1': 1 }) // caret inside [^1]
+    const result = computeFn(state)
+    expect(result.widgets.some((w) => w.kind === 'footnoteRef')).toBe(false)
+  })
+
+  it('footnoteDefMark widget replaces [^id]: marker when caret is away', () => {
+    // Caret is on the second line, away from the definition on line 1.
+    const doc = '[^1]: content\n\nsome text'
+    const state = setupFn(doc, [doc.length], { '1': 1 })
+    const result = computeFn(state)
+    const widget = result.widgets.find((w) => w.kind === 'footnoteDefMark')
+    expect(widget).toBeDefined()
+    // Marker text is "[^1]:" = 5 chars starting at pos 0
+    expect(widget!.from).toBe(0)
+    expect(widget!.to).toBe(5)
+    expect(
+      (widget as Extract<(typeof result.widgets)[number], { kind: 'footnoteDefMark' }>).data.number,
+    ).toBe(1)
+  })
+
+  it('footnoteDefMark is revealed when caret is on the definition line', () => {
+    const doc = '[^1]: content\n\nsome text'
+    const state = setupFn(doc, [3], { '1': 1 }) // caret inside marker on line 1
+    const result = computeFn(state)
+    expect(result.widgets.some((w) => w.kind === 'footnoteDefMark')).toBe(false)
+  })
+
+  it('wb-footnote-def line class is applied to definition lines', () => {
+    const doc = '[^1]: content\n\nsome text'
+    const state = setupFn(doc, [doc.length], { '1': 1 })
+    const result = computeFn(state)
+    expect(result.lines.some((l) => l.class === 'wb-footnote-def')).toBe(true)
+  })
+
+  it('footnoteRef widget shows number 0 when numbering is not yet computed', () => {
+    const doc = '[^1] text'
+    // Empty numbering — debounce has not fired yet
+    const state = setupFn(doc, [doc.length], {})
+    const result = computeFn(state)
+    const widget = result.widgets.find((w) => w.kind === 'footnoteRef')
+    expect(widget).toBeDefined()
+    expect(
+      (widget as Extract<(typeof result.widgets)[number], { kind: 'footnoteRef' }>).data.number,
+    ).toBe(0)
   })
 })
