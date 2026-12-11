@@ -13,7 +13,7 @@ import { computeHybridDecorations, toggleTaskAt, type WidgetDescriptor } from '.
 import { docPathField } from './docState'
 import { blockReplacedRanges } from './blocks/field'
 import { renderMathInto, katexLoaded } from './mathrender'
-import { emojiNamesRequested, loadEmojiNames, loadedEmojiNames } from './emoji'
+import { loadEmojiNames, loadedEmojiNames } from './emoji'
 import { platform } from '../../platform'
 import type { EditorState } from '@codemirror/state'
 
@@ -284,12 +284,12 @@ function widgetFor(d: WidgetDescriptor): WidgetType {
 function buildDecorations(
   state: EditorState,
   ranges: readonly { from: number; to: number }[],
-): { decorations: DecorationSet; unresolvedEmoji: boolean } {
+): { decorations: DecorationSet; tableNotLoaded: boolean } {
   const docPath = state.field(docPathField, false) ?? null
   const winFrom = Math.min(...ranges.map((r) => r.from))
   const winTo = Math.max(...ranges.map((r) => r.to))
   const skipRanges = blockReplacedRanges(state, { from: winFrom, to: winTo })
-  const { hidden, marks, lines, widgets, unresolvedEmoji } = computeHybridDecorations(
+  const { hidden, marks, lines, widgets, tableNotLoaded } = computeHybridDecorations(
     state,
     ranges,
     { docPath, skipRanges, emojiNames: loadedEmojiNames() },
@@ -322,7 +322,7 @@ function buildDecorations(
   })
   const builder = new RangeSetBuilder<Decoration>()
   for (const r of all) builder.add(r.from, r.to, r.deco)
-  return { decorations: builder.finish(), unresolvedEmoji }
+  return { decorations: builder.finish(), tableNotLoaded }
 }
 
 export function hybridModeView() {
@@ -332,6 +332,9 @@ export function hybridModeView() {
 
       /** Set by destroy(): a lazy load can resolve after the card is closed. */
       dead = false
+      /** One subscription per view: gemoji loads once and every view that saw a
+       * shortcode recomputes when it arrives. */
+      waitingForNames = false
 
       constructor(view: EditorView) {
         this.decorations = this.rebuild(view, view.state, view.visibleRanges)
@@ -365,10 +368,14 @@ export function hybridModeView() {
         ranges: readonly { from: number; to: number }[],
       ): DecorationSet {
         const built = buildDecorations(state, ranges)
-        // gemoji loads on the first shortcode; recompute once it lands. The
+        // gemoji loads on the first shortcode. Every view that saw one while
+        // the table was missing subscribes and recomputes when it arrives;
+        // loadEmojiNames() itself is cached, so the load happens once. The
         // view may be gone by then (card closed while the chunk loads).
-        if (built.unresolvedEmoji && !loadedEmojiNames() && !emojiNamesRequested()) {
-          void loadEmojiNames().then(() => {
+        if (built.tableNotLoaded && !this.waitingForNames) {
+          this.waitingForNames = true
+          void loadEmojiNames().then((names) => {
+            if (!names) return // load failed: the source stays as written
             setTimeout(() => {
               if (!this.dead) view.dispatch({})
             }, 0)

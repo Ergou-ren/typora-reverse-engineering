@@ -23,7 +23,6 @@ const table = vi.hoisted(() => ({
 
 vi.mock('../emoji', () => ({
   loadedEmojiNames: () => table.names,
-  emojiNamesRequested: () => table.pending !== null,
   loadEmojiNames: () => {
     table.pending ??= new Promise((resolve) => {
       table.resolve = resolve
@@ -87,5 +86,17 @@ describe('emoji in table cells (ADR 0012 §2.2)', () => {
     await vi.waitFor(() => expect(cell(view, 1, 0)?.textContent).toBe('😄'))
     expect(cell(view, 1, 1)?.textContent).toBe(':nope:')
     expect(cell(view, 0, 0)?.textContent).toBe('h')
+  })
+
+  it('refreshes every view that rendered a shortcode, not only the first', async () => {
+    const first = mountGrid(DOC)
+    await vi.waitFor(() => expect(cell(first, 1, 0)).not.toBeNull())
+    await vi.waitFor(() => expect(table.pending).not.toBeNull())
+    // Mounted while the load is still pending: this view must subscribe too.
+    const second = mountGrid(DOC)
+    await vi.waitFor(() => expect(cell(second, 1, 0)).not.toBeNull())
+    provideNames()
+    await vi.waitFor(() => expect(cell(first, 1, 0)?.textContent).toBe('😄'))
+    await vi.waitFor(() => expect(cell(second, 1, 0)?.textContent).toBe('😄'))
   })
 })

@@ -512,6 +512,7 @@ describe('emoji hybrid decorations (ADR 0012 §2.2)', () => {
     expect(result.hidden).toHaveLength(0)
     expect(result.marks).toHaveLength(0)
     expect(result.unresolvedEmoji).toBe(false)
+    expect(result.tableNotLoaded).toBe(false)
   })
 
   it('reveals the source when the caret is inside', () => {
@@ -525,12 +526,21 @@ describe('emoji hybrid decorations (ADR 0012 §2.2)', () => {
     expect(result.hidden).toHaveLength(0)
     expect(result.marks).toHaveLength(0)
     expect(result.unresolvedEmoji).toBe(true)
+    // The table is there; only the name is unknown — nothing to load.
+    expect(result.tableNotLoaded).toBe(false)
   })
 
   it('asks for the name table when it is not loaded yet', () => {
     const result = computeEmoji(setupMarks('x :smile: y', [{ from: 0 }]), null)
     expect(result.widgets).toHaveLength(0)
     expect(result.unresolvedEmoji).toBe(true)
+    expect(result.tableNotLoaded).toBe(true)
+  })
+
+  it('does not ask for the table when nothing looks like a shortcode', () => {
+    const result = computeEmoji(setupMarks('plain text', [{ from: 0 }]), null)
+    expect(result.unresolvedEmoji).toBe(false)
+    expect(result.tableNotLoaded).toBe(false)
   })
 
   it('is not interpreted inside inline code or a fenced code block', () => {

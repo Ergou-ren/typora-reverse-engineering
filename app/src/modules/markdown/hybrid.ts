@@ -50,9 +50,12 @@ export interface HybridDecorations {
   marks: MarkRange[]
   lines: LineClass[]
   widgets: WidgetDescriptor[]
-  /** A shortcode was seen whose name did not resolve — the caller loads the
-   * name table and recomputes when it arrives. */
+  /** A shortcode was seen but not rendered: the name is unknown, or the name
+   * table was not available. Rendering concern only. */
   unresolvedEmoji: boolean
+  /** A shortcode was seen while the name table was unavailable — the caller
+   * loads it and recomputes when it arrives. */
+  tableNotLoaded: boolean
 }
 
 export interface HybridOptions {
@@ -87,6 +90,7 @@ export function computeHybridDecorations(
   const lines: LineClass[] = []
   const widgets: WidgetDescriptor[] = []
   let unresolvedEmoji = false
+  let tableNotLoaded = false
   // Selection-reveal eligibility (R05RT-18/19): a range is eligible iff it
   // is empty, OR it sits on one line without covering that whole line.
   // Ineligible ranges (select-all, full-line triple-click, multi-line)
@@ -424,6 +428,7 @@ export function computeHybridDecorations(
   }
 
   function handleEmoji(n: SyntaxNode): void {
+    if (!opts.emojiNames) tableNotLoaded = true
     const emoji = opts.emojiNames?.get(state.doc.sliceString(n.from + 1, n.to - 1))
     if (!emoji) {
       // Unknown name, or the table is not loaded yet: the source stays as
@@ -606,7 +611,7 @@ export function computeHybridDecorations(
     })
   }
 
-  return { hidden, marks, lines, widgets, unresolvedEmoji }
+  return { hidden, marks, lines, widgets, unresolvedEmoji, tableNotLoaded }
 }
 
 /**

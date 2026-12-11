@@ -274,7 +274,7 @@ function ensureCellRenderer(view: EditorView): void {
     cellRenderer = mod.renderCellHtml
     // Re-render every unfocused cell now that real rendering exists.
     for (const el of Array.from(view.dom.querySelectorAll<HTMLElement>('.wb-table-cell'))) {
-      if (document.activeElement !== el) syncCellDisplay(el)
+      if (document.activeElement !== el) syncCellDisplay(el, view)
     }
   })
 }
@@ -284,24 +284,25 @@ function cellIsFocused(el: HTMLElement): boolean {
 }
 
 // gemoji loads on demand (ADR 0012 §2.2). Cells keep shortcodes literal until
-// the name table lands, so re-render the grids once it does — same pattern as
-// the lazy cell renderer above. Runs at most once per session.
-let emojiRefreshRequested = false
+// the name table lands, so each editor that showed one re-renders its own grids
+// when it arrives. Keyed by view: the load is cached in emoji.ts, so every view
+// subscribes once and the load still happens once.
+const emojiWaits = new WeakMap<EditorView, true>()
 
-function requestEmojiNames(): void {
-  if (emojiRefreshRequested) return
-  emojiRefreshRequested = true
+function requestEmojiNames(view: EditorView): void {
+  if (emojiWaits.has(view)) return
+  emojiWaits.set(view, true)
   void loadEmojiNames().then((names) => {
-    if (!names) return
-    for (const el of Array.from(document.querySelectorAll<HTMLElement>('.wb-table-cell'))) {
-      if (document.activeElement !== el) syncCellDisplay(el)
+    if (!names) return // load failed: the source stays as written
+    for (const el of Array.from(view.dom.querySelectorAll<HTMLElement>('.wb-table-cell'))) {
+      if (document.activeElement !== el) syncCellDisplay(el, view)
     }
   })
 }
 
 /** Shows the cell in its unfocused (rendered) or focused (raw) form. Until
  * the lazy renderer arrives, unfocused cells show raw text (phase-1 style). */
-function syncCellDisplay(el: HTMLElement): void {
+function syncCellDisplay(el: HTMLElement, view: EditorView): void {
   const raw = el.dataset.rawText ?? ''
   if (cellIsFocused(el)) {
     if (!el.dataset.rawShown) {
@@ -317,7 +318,7 @@ function syncCellDisplay(el: HTMLElement): void {
   }
   const html = cellRenderer(raw)
   if (el.innerHTML !== html) el.innerHTML = html
-  if (!loadedEmojiNames() && looksLikeShortcode(raw)) requestEmojiNames()
+  if (!loadedEmojiNames() && looksLikeShortcode(raw)) requestEmojiNames(view)
 }
 
 function attachCellHandlers(el: HTMLElement, live: Live): void {
@@ -375,7 +376,7 @@ function attachCellHandlers(el: HTMLElement, live: Live): void {
   })
   el.addEventListener('focusout', () => {
     commitCell(el, live)
-    syncCellDisplay(el)
+    syncCellDisplay(el, live.view)
   })
   // Links in the rendered view must not navigate — clicking focuses.
   el.addEventListener('click', (e) => {
@@ -423,7 +424,7 @@ class TableWidget extends WidgetType {
         el.dataset.col = String(c)
         const cell = rowOf(model, row)?.cells[c]
         el.dataset.rawText = cell && !cell.missing ? cell.text : ''
-        syncCellDisplay(el)
+        syncCellDisplay(el, view)
         attachCellHandlers(el, live)
         tr.appendChild(el)
       }
@@ -435,7 +436,7 @@ class TableWidget extends WidgetType {
     return wrap
   }
 
-  updateDOM(dom: HTMLElement, _view: EditorView): boolean {
+  updateDOM(dom: HTMLElement, view: EditorView): boolean {
     const wrap = dom as LiveElement
     const table = wrap.querySelector('.wb-table-grid') as HTMLElement | null
     const live = wrap._wbLive
@@ -469,7 +470,7 @@ class TableWidget extends WidgetType {
             }
           }
         } else {
-          syncCellDisplay(el)
+          syncCellDisplay(el, view)
         }
       }
     })

@@ -22,7 +22,6 @@ const table = vi.hoisted(() => ({
 
 vi.mock('./emoji', () => ({
   loadedEmojiNames: () => table.names,
-  emojiNamesRequested: () => table.pending !== null,
   loadEmojiNames: () => {
     table.pending ??= new Promise((resolve) => {
       table.resolve = resolve
@@ -37,6 +36,11 @@ function provideNames(entries: [string, string][] = [['smile', '😄']]): void {
   const names = new Map(entries)
   table.names = names
   table.resolve?.(names)
+}
+
+/** The chunk failed to load: emoji.ts resolves to null and never retries. */
+function failNames(): void {
+  table.resolve?.(null)
 }
 
 const views: EditorView[] = []
@@ -87,10 +91,31 @@ describe('emoji in the hybrid view (ADR 0012 §2.2)', () => {
     expect(text()).toBe('x 😄 y')
   })
 
+  it('recomputes in every view that saw a shortcode, not only the first', async () => {
+    const first = mount('a :smile:')
+    // Mounted while the load is still pending: this view must subscribe too.
+    const second = mount('b :smile:')
+    expect(first.text()).toBe('a :smile:')
+    expect(second.text()).toBe('b :smile:')
+    provideNames()
+    await vi.waitFor(() => expect(first.text()).toBe('a 😄'))
+    await vi.waitFor(() => expect(second.text()).toBe('b 😄'))
+  })
+
   it('leaves a shortcode inside inline code alone', () => {
     provideNames()
     const { text } = mount('x `:smile:` y')
     expect(text()).toBe('x :smile: y')
+  })
+
+  it('keeps the source and stops waiting when the table fails to load', async () => {
+    const { view, text } = mount('x :smile: y')
+    const dispatch = vi.spyOn(view, 'dispatch')
+    failNames()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(text()).toBe('x :smile: y')
+    // No retry, no dispatch loop: the source just stays as written.
+    expect(dispatch).not.toHaveBeenCalled()
   })
 
   it('does not dispatch into a view destroyed while the table loads', async () => {

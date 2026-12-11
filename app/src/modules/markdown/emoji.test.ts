@@ -1,12 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { loadEmojiNames, loadedEmojiNames, emojiNamesRequested, looksLikeShortcode } from './emoji'
+import { loadEmojiNames, loadedEmojiNames, looksLikeShortcode } from './emoji'
 
 // One lifecycle test: emoji.ts keeps a process-wide cache, so separate tests
 // here would only pass in declaration order.
 describe('emoji name table (ADR 0012 §2.2)', () => {
   it('starts absent, loads the real gemoji table on first call, then reuses it', async () => {
     expect(loadedEmojiNames()).toBeNull()
-    expect(emojiNamesRequested()).toBe(false)
 
     const names = await loadEmojiNames()
     expect(names).not.toBeNull()
@@ -20,7 +19,6 @@ describe('emoji name table (ADR 0012 §2.2)', () => {
     expect(names!.get('30')).toBeUndefined()
 
     expect(loadedEmojiNames()).toBe(names)
-    expect(emojiNamesRequested()).toBe(true)
     expect(await loadEmojiNames()).toBe(names)
   })
 })

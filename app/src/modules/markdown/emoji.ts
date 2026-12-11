@@ -10,11 +10,6 @@ export function loadedEmojiNames(): EmojiNames | null {
   return names
 }
 
-/** True once a load has been started, so callers trigger it only once. */
-export function emojiNamesRequested(): boolean {
-  return pending !== null
-}
-
 // Same name characters as the parser (`syntax/index.ts`): lowercase letters,
 // digits, `_`, `+`, `-` between two colons. A match only means the *shape* is
 // there — the name may still be unknown, and the text may be inside code.
