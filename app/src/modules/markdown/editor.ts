@@ -25,6 +25,7 @@ import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { hybridModeView } from './hybridView'
 import { markdownEnterExtension } from './enter'
 import { footnoteNumberingPlugin } from './footnoteNumbering'
+import { linkDefinitionsPlugin } from './linkRefs'
 import { docPathField } from './docState'
 import { bindingsForScopes, type BindingTable } from '../../commands/keymap'
 import { runCommand, cmdLog, menuOwnedKeys, type Scope } from '../../commands'
@@ -156,6 +157,7 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
       EditorState.languageData.of(() => [{ closeBrackets: { brackets: ['(', '[', '{'] } }]),
       docPathField,
       markdown({ extensions: sharedMarkdownExtensions, codeLanguages: languages }),
+      linkDefinitionsPlugin,
       syntaxHighlighting(workbenchHighlight),
       search({ top: true, createPanel: createSearchPanel }),
       ...(opts.imageImport ? [imageImportExtension(opts.imageImport)] : []),

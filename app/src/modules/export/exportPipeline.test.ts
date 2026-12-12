@@ -232,3 +232,24 @@ describe('sanitize ordering (PDF path)', () => {
     expect(result.body).toContain('<style>')
   })
 })
+
+describe('embedded export with reference images and raw-space image paths (Issue #55)', () => {
+  it('embeds local images referenced via definition or raw-space path', async () => {
+    const readPaths: string[] = []
+    const d = deps({
+      docPath: '/docs/note.md',
+      readLocalImage: async (imagePath) => {
+        readPaths.push(imagePath)
+        return { bytes: new Uint8Array([1, 2, 3]), mime: 'image/png' }
+      },
+    })
+    const md = ['![raw](assets/my image.png)', '', '![ref][IMG]', '', '[img]: assets/red.png'].join(
+      '\n',
+    )
+    const result = await runPipeline(md, 'embedded', d)
+    expect(readPaths).toEqual(['/docs/assets/my image.png', '/docs/assets/red.png'])
+    expect(result.warnings).toEqual([])
+    expect(result.body).toContain('src="data:image/png;base64,AQID" alt="raw"')
+    expect(result.body).toContain('src="data:image/png;base64,AQID" alt="ref"')
+  })
+})

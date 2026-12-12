@@ -121,6 +121,20 @@ body {
   text-underline-offset: 2px;
 }
 
+/* Undefined reference links/images stay plain text in hybrid mode (ADR 0012 §2.4),
+   overriding lezer's unconditional tags.link / tags.processingInstruction coloring. */
+.cm-line .wb-link-plain,
+.cm-line .wb-link-plain span {
+  color: inherit;
+}
+
+/* Link reference definition lines (ADR 0012 §2.4): muted, not hidden. */
+.cm-line.wb-link-def {
+  color: var(--ink-faint);
+  font-size: 0.9em;
+  opacity: 0.72;
+}
+
 .cm-content.wb-link-hover-mod,
 .cm-content.wb-link-hover-mod * {
   cursor: pointer !important;

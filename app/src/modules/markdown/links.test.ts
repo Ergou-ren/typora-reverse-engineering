@@ -13,6 +13,7 @@ import {
   type LinkHit,
 } from './links'
 import { createMarkdownEditor, toggleMode } from './editor'
+import { LINK_DEFS_IDLE_MS } from './linkRefs'
 import { MarkdownCard } from './card'
 import { formatPdfExcerpt } from '../pdf/excerpt'
 import { installDispatcher } from '../../commands/dispatcher'
@@ -358,6 +359,58 @@ describe('linkDestAtPos', () => {
     // Images and inline code are never treated as links.
     expect(linkDestAtPos(state, doc.indexOf('pic.png'))).toBeNull()
     expect(linkDestAtPos(state, doc.indexOf('a.md'))).toBeNull()
+  })
+
+  it('resolves full, collapsed, and shortcut reference links (including after-ref and case-insensitive defs)', () => {
+    const doc = [
+      'Open [Paper][MY  REF] or [Col][] or [Short] or [**Bold**][my ref].',
+      'Missing [Nope][missing] and [Lonely] and ![Pic][img].',
+      '',
+      '[my ref]: ../refs/paper.pdf#page=7',
+      '[COL]: https://example.com/collapsed',
+      '[short]: ./sibling.md',
+      '[img]: assets/red.png',
+      '[evil]: javascript:alert(1)',
+      '[angle]: <../refs/my paper.pdf#page=2>',
+      '',
+      'Bad [Click][evil] and [Ang][angle].',
+    ].join('\n')
+    const state = stateFor(doc)
+
+    expect(linkDestAtPos(state, doc.indexOf('Paper'))).toEqual({
+      rawDest: '../refs/paper.pdf#page=7',
+      source: 'inline',
+    })
+    expect(linkDestAtPos(state, doc.indexOf('Col'))).toEqual({
+      rawDest: 'https://example.com/collapsed',
+      source: 'inline',
+    })
+    expect(linkDestAtPos(state, doc.indexOf('Short'))).toEqual({
+      rawDest: './sibling.md',
+      source: 'inline',
+    })
+    expect(linkDestAtPos(state, doc.indexOf('Bold'))).toEqual({
+      rawDest: '../refs/paper.pdf#page=7',
+      source: 'inline',
+    })
+    // Undefined references and reference images return null.
+    expect(linkDestAtPos(state, doc.indexOf('Nope'))).toBeNull()
+    expect(linkDestAtPos(state, doc.indexOf('Lonely'))).toBeNull()
+    expect(linkDestAtPos(state, doc.indexOf('Pic'))).toBeNull()
+    // Disallowed scheme still extracts rawDest so parseMarkdownLinkTarget blocks it.
+    expect(linkDestAtPos(state, doc.indexOf('Click'))).toEqual({
+      rawDest: 'javascript:alert(1)',
+      source: 'inline',
+    })
+    // Angle-bracketed definition URL resolves cleanly, both via reference and on the def URL itself.
+    expect(linkDestAtPos(state, doc.indexOf('Ang'))).toEqual({
+      rawDest: '<../refs/my paper.pdf#page=2>',
+      source: 'inline',
+    })
+    expect(linkDestAtPos(state, doc.indexOf('my paper.pdf'))).toEqual({
+      rawDest: '<../refs/my paper.pdf#page=2>',
+      source: 'inline',
+    })
   })
 })
 
@@ -988,6 +1041,215 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
         { path: 'D:/Archive/manual.pdf', page: 5 },
         { path: 'C:/Docs/guide.md' },
       ])
+    } finally {
+      card.dispose()
+      host.remove()
+    }
+  })
+
+  it('Cmd+click opens reference link definition in hybrid and source mode, ignores undefined refs, and refreshes after debounce', () => {
+    vi.useFakeTimers()
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const opened: LinkHit[] = []
+    const doc = [
+      'Read [Guide][MY  REF] and [Later][late] now.',
+      '',
+      '[my ref]: https://example.com/ref-guide',
+    ].join('\n')
+    const refPos = doc.indexOf('Guide')
+    const laterPos = doc.indexOf('Later')
+
+    const view = createMarkdownEditor({
+      parent: host,
+      doc,
+      initialMode: 'hybrid',
+      initialTable: [],
+      onDocChanged: () => {},
+      onOpenLink: (hit) => opened.push(hit),
+      os: 'mac',
+    })
+
+    let mockPos = refPos
+    vi.spyOn(view, 'posAtCoords').mockImplementation(() => mockPos)
+    vi.spyOn(
+      view as unknown as {
+        posAndSideAtCoords: (coords: { x: number; y: number }) => { pos: number; assoc: -1 | 1 }
+      },
+      'posAndSideAtCoords',
+    ).mockImplementation(() => ({ pos: mockPos, assoc: 1 }))
+    const origGetClientRects = Range.prototype.getClientRects
+    if (!origGetClientRects) {
+      Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+    }
+
+    try {
+      // Hovering defined ref link with Cmd enables pointer cursor.
+      view.dom.dispatchEvent(
+        new MouseEvent('mousemove', { clientX: 50, clientY: 10, metaKey: true, bubbles: true }),
+      )
+      expect(view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(true)
+
+      // Cmd+click on defined ref link in hybrid mode opens its definition URL.
+      const ev1 = new MouseEvent('mousedown', {
+        button: 0,
+        metaKey: true,
+        clientX: 50,
+        clientY: 10,
+        bubbles: true,
+        cancelable: true,
+      })
+      view.contentDOM.dispatchEvent(ev1)
+      expect(ev1.defaultPrevented).toBe(true)
+      expect(opened).toEqual([{ rawDest: 'https://example.com/ref-guide', source: 'inline' }])
+
+      // Undefined ref link does not activate hover or open on Cmd+click.
+      mockPos = laterPos
+      view.dom.dispatchEvent(
+        new MouseEvent('mousemove', { clientX: 50, clientY: 10, metaKey: true, bubbles: true }),
+      )
+      expect(view.contentDOM.classList.contains('wb-link-hover-mod')).toBe(false)
+      const ev2 = new MouseEvent('mousedown', {
+        button: 0,
+        metaKey: true,
+        clientX: 50,
+        clientY: 10,
+        bubbles: true,
+        cancelable: true,
+      })
+      view.contentDOM.dispatchEvent(ev2)
+      expect(opened).toHaveLength(1)
+
+      // Works in source mode too.
+      toggleMode(view, 'hybrid')
+      mockPos = refPos
+      const ev3 = new MouseEvent('mousedown', {
+        button: 0,
+        metaKey: true,
+        clientX: 50,
+        clientY: 10,
+        bubbles: true,
+        cancelable: true,
+      })
+      view.contentDOM.dispatchEvent(ev3)
+      expect(ev3.defaultPrevented).toBe(true)
+      expect(opened).toHaveLength(2)
+
+      // Add definition for [late]: before debounce expires it still does not open;
+      // after debounce expires Cmd+click opens it.
+      view.dispatch({
+        changes: { from: view.state.doc.length, insert: '\n[LATE]: ../refs/late.pdf#page=4' },
+      })
+      mockPos = laterPos
+      view.contentDOM.dispatchEvent(
+        new MouseEvent('mousedown', {
+          button: 0,
+          metaKey: true,
+          clientX: 50,
+          clientY: 10,
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+      expect(opened).toHaveLength(2)
+
+      vi.advanceTimersByTime(LINK_DEFS_IDLE_MS + 20)
+      view.contentDOM.dispatchEvent(
+        new MouseEvent('mousedown', {
+          button: 0,
+          metaKey: true,
+          clientX: 50,
+          clientY: 10,
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+      expect(opened).toEqual([
+        { rawDest: 'https://example.com/ref-guide', source: 'inline' },
+        { rawDest: 'https://example.com/ref-guide', source: 'inline' },
+        { rawDest: '../refs/late.pdf#page=4', source: 'inline' },
+      ])
+    } finally {
+      if (!origGetClientRects) {
+        delete (Range.prototype as { getClientRects?: unknown }).getClientRects
+      }
+      view.destroy()
+      host.remove()
+      vi.useRealTimers()
+    }
+  })
+
+  it('MarkdownCard enforces links.ts protocol checks on reference link definitions', async () => {
+    const externalOpened: string[] = []
+    const localOpened: Array<{ path: string; page?: number }> = []
+    const errors: string[] = []
+    const ctx: CardContext = {
+      platform: {
+        ...browserPlatform,
+        os: 'mac',
+        openExternalUrl: async (url) => {
+          externalOpened.push(url)
+        },
+      },
+      showError: (msg) => errors.push(msg),
+      showStatus: () => {},
+      openLink: async (target) => {
+        localOpened.push(target)
+      },
+    }
+
+    const doc = [
+      '[Safe][ext] and [Paper][pdf] and [Bad][js]',
+      '',
+      '[EXT]: https://example.com/safe',
+      '[pdf]: ../refs/doc.pdf#page=3',
+      '[js]: javascript:alert(1)',
+    ].join('\n')
+
+    const card = new MarkdownCard(ctx, { path: '/ws/notes/a.md', text: doc })
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    card.mount(host)
+
+    const cmdClick = (needle: string) => {
+      const pos = doc.indexOf(needle)
+      const spy = vi.spyOn(card.view, 'posAtCoords').mockReturnValue(pos)
+      const sideSpy = vi
+        .spyOn(
+          card.view as unknown as {
+            posAndSideAtCoords: (coords: { x: number; y: number }) => { pos: number; assoc: -1 | 1 }
+          },
+          'posAndSideAtCoords',
+        )
+        .mockReturnValue({ pos, assoc: 1 })
+      try {
+        card.view.contentDOM.dispatchEvent(
+          new MouseEvent('mousedown', {
+            button: 0,
+            metaKey: true,
+            clientX: 10,
+            clientY: 10,
+            bubbles: true,
+            cancelable: true,
+          }),
+        )
+      } finally {
+        spy.mockRestore()
+        sideSpy.mockRestore()
+      }
+    }
+
+    try {
+      cmdClick('Safe')
+      await vi.waitFor(() => expect(externalOpened).toEqual(['https://example.com/safe']))
+      cmdClick('Paper')
+      await vi.waitFor(() => expect(localOpened).toEqual([{ path: '/ws/refs/doc.pdf', page: 3 }]))
+      // Disallowed scheme (`javascript:`) is silently blocked — never opens external or local.
+      cmdClick('Bad')
+      await new Promise((r) => setTimeout(r, 20))
+      expect(externalOpened).toEqual(['https://example.com/safe'])
+      expect(localOpened).toEqual([{ path: '/ws/refs/doc.pdf', page: 3 }])
+      expect(errors).toEqual([])
     } finally {
       card.dispose()
       host.remove()

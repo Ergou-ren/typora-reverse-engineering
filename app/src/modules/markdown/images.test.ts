@@ -33,6 +33,16 @@ describe('resolveImageSrc', () => {
       path: '/Users/x/docs/assets/my image.png',
     })
   })
+  it('resolves raw-space local paths (R10I-06) and encodes spaces in remote https URLs', () => {
+    expect(resolveImageSrc('assets/my image.png', DOC)).toEqual({
+      kind: 'local',
+      path: '/Users/x/docs/assets/my image.png',
+    })
+    expect(resolveImageSrc('https://example.com/my image.png', DOC)).toEqual({
+      kind: 'remote',
+      url: 'https://example.com/my%20image.png',
+    })
+  })
   it('https is remote', () => {
     expect(resolveImageSrc('https://example.com/a.png', DOC)).toEqual({
       kind: 'remote',

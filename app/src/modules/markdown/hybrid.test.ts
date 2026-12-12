@@ -5,6 +5,7 @@ import { GFM } from '@lezer/markdown'
 import { computeHybridDecorations } from './hybrid'
 import { sharedMarkdownExtensions } from './parserConfig'
 import { footnoteNumberingField, setFootnoteNumberingEffect } from './footnoteNumbering'
+import { linkDefinitionsField } from './linkRefs'
 
 function setup(doc: string, ranges: readonly { from: number; to?: number }[]) {
   const selRanges: SelectionRange[] = ranges.map((r) =>
@@ -561,5 +562,190 @@ describe('emoji hybrid decorations (ADR 0012 §2.2)', () => {
   it('keeps a clock time literal', () => {
     const result = computeEmoji(setupMarks('at 10:30:45 today', [{ from: 0 }]))
     expect(result.widgets).toHaveLength(0)
+  })
+})
+
+describe('reference links, reference images, and raw-space images (ADR 0012 §2.4, R10)', () => {
+  function setupRefs(doc: string, caret: number) {
+    return EditorState.create({
+      doc,
+      selection: EditorSelection.create([EditorSelection.cursor(caret)]),
+      extensions: [
+        EditorState.allowMultipleSelections.of(true),
+        markdown({ extensions: sharedMarkdownExtensions }),
+        linkDefinitionsField,
+      ],
+    })
+  }
+
+  function computeRefs(state: EditorState, docPath: string | null = '/docs/note.md') {
+    return computeHybridDecorations(state, [{ from: 0, to: state.doc.length }], { docPath })
+  }
+
+  it('renders defined full, collapsed, and shortcut reference links with definition after reference and case-insensitive ids', () => {
+    const doc = [
+      'x [Full Text][MY  ID] and [Col][] and [Short] y',
+      '',
+      '[my id]: https://example.com/full "title"',
+      '[col]: https://example.com/col',
+      '[SHORT]: https://example.com/short',
+    ].join('\n')
+    const idle = computeRefs(setupRefs(doc, 0))
+
+    // [Full Text][MY  ID]
+    const fullOpen = doc.indexOf('[Full Text]')
+    const fullClose = doc.indexOf('][MY  ID]')
+    const fullEnd = fullClose + '][MY  ID]'.length
+    expect(
+      idle.marks.some(
+        (m) => m.class === 'wb-link' && m.from === fullOpen + 1 && m.to === fullClose,
+      ),
+    ).toBe(true)
+    expect(hasHidden(idle, fullOpen, fullOpen + 1)).toBe(true)
+    expect(hasHidden(idle, fullClose, fullEnd)).toBe(true)
+
+    // [Col][]
+    const colOpen = doc.indexOf('[Col][]')
+    const colClose = colOpen + '[Col'.length
+    expect(
+      idle.marks.some((m) => m.class === 'wb-link' && m.from === colOpen + 1 && m.to === colClose),
+    ).toBe(true)
+    expect(hasHidden(idle, colOpen, colOpen + 1)).toBe(true)
+    expect(hasHidden(idle, colClose, colOpen + '[Col][]'.length)).toBe(true)
+
+    // [Short]
+    const shortOpen = doc.indexOf('[Short]')
+    const shortClose = shortOpen + '[Short'.length
+    expect(
+      idle.marks.some(
+        (m) => m.class === 'wb-link' && m.from === shortOpen + 1 && m.to === shortClose,
+      ),
+    ).toBe(true)
+    expect(hasHidden(idle, shortOpen, shortOpen + 1)).toBe(true)
+    expect(hasHidden(idle, shortClose, shortOpen + '[Short]'.length)).toBe(true)
+
+    // Caret inside [Full Text][MY  ID] reveals all brackets and label.
+    const revealed = computeRefs(setupRefs(doc, fullOpen + 3))
+    expect(revealed.hidden.filter((h) => h.from >= fullOpen && h.to <= fullEnd)).toHaveLength(0)
+
+    // Definition lines get wb-link-def and are not hidden.
+    const def1Start = doc.indexOf('[my id]:')
+    const def2Start = doc.indexOf('[col]:')
+    const def3Start = doc.indexOf('[SHORT]:')
+    expect(idle.lines.some((l) => l.from === def1Start && l.class === 'wb-link-def')).toBe(true)
+    expect(idle.lines.some((l) => l.from === def2Start && l.class === 'wb-link-def')).toBe(true)
+    expect(idle.lines.some((l) => l.from === def3Start && l.class === 'wb-link-def')).toBe(true)
+    expect(idle.hidden.some((h) => h.from >= def1Start)).toBe(false)
+  })
+
+  it('keeps undefined reference links and images as plain text while preserving inner formatting', () => {
+    const doc = 'x [text][missing] and [**bold**][nope] and [lonely] and ![alt][noimg] y'
+    const result = computeRefs(setupRefs(doc, 0))
+    expect(result.marks.filter((m) => m.class === 'wb-link')).toHaveLength(0)
+    expect(result.widgets.filter((w) => w.kind === 'image')).toHaveLength(0)
+    // Inner **bold** inside undefined reference link still renders bold.
+    expect(result.marks.some((m) => m.class === 'wb-strong')).toBe(true)
+    // Undefined links and image get wb-link-plain so lezer tags.link does not color them.
+    const plainMarks = result.marks.filter((m) => m.class === 'wb-link-plain')
+    expect(plainMarks).toHaveLength(4)
+    // No bracket marks hidden for the undefined links.
+    const textOpen = doc.indexOf('[text][missing]')
+    expect(result.hidden.some((h) => h.from === textOpen)).toBe(false)
+  })
+
+  it('styles multi-line LinkReference definition lines as wb-link-def', () => {
+    const doc = '[multi]:\n  https://example.com\n  "Title"\n\n[multi]'
+    const result = computeRefs(setupRefs(doc, doc.length))
+    const l1 = 0
+    const l2 = doc.indexOf('  https://example.com')
+    const l3 = doc.indexOf('  "Title"')
+    expect(result.lines.some((l) => l.from === l1 && l.class === 'wb-link-def')).toBe(true)
+    expect(result.lines.some((l) => l.from === l2 && l.class === 'wb-link-def')).toBe(true)
+    expect(result.lines.some((l) => l.from === l3 && l.class === 'wb-link-def')).toBe(true)
+  })
+
+  it('renders defined reference images (R10I-11) and reveals raw syntax on caret entry', () => {
+    const doc = [
+      'intro',
+      '',
+      '![ref][IMG]',
+      '',
+      'inline ![alt][] and ![pic] end',
+      '',
+      '[img]: assets/red.png',
+      '[alt]: <assets/my image.png>',
+      '[PIC]: <https://example.com/my image.png>',
+    ].join('\n')
+    const idle = computeRefs(setupRefs(doc, 0))
+    const imgs = idle.widgets.filter((w) => w.kind === 'image')
+    expect(imgs).toHaveLength(3)
+
+    if (imgs[0].kind === 'image') {
+      expect(imgs[0].data.alt).toBe('ref')
+      expect(imgs[0].data.src).toEqual({ kind: 'local', path: '/docs/assets/red.png' })
+      expect(imgs[0].data.block).toBe(true)
+    }
+    if (imgs[1].kind === 'image') {
+      expect(imgs[1].data.alt).toBe('alt')
+      expect(imgs[1].data.src).toEqual({ kind: 'local', path: '/docs/assets/my image.png' })
+      expect(imgs[1].data.block).toBe(false)
+    }
+    if (imgs[2].kind === 'image') {
+      expect(imgs[2].data.alt).toBe('pic')
+      expect(imgs[2].data.src).toEqual({
+        kind: 'remote',
+        url: 'https://example.com/my%20image.png',
+      })
+      expect(imgs[2].data.block).toBe(false)
+    }
+
+    // Caret inside ![ref][IMG] reveals raw source (no widget for that image).
+    const refImgPos = doc.indexOf('![ref][IMG]')
+    const revealed = computeRefs(setupRefs(doc, refImgPos + 4))
+    expect(revealed.widgets.some((w) => w.kind === 'image' && w.from === refImgPos)).toBe(false)
+  })
+
+  it('renders raw-space image paths (R10I-06) and other R10 path forms', () => {
+    const doc = [
+      'intro',
+      '',
+      '![示例](assets/red.png)',
+      '',
+      '![abs](/tmp/red.png)',
+      '',
+      '![file](file:///tmp/red.png)',
+      '',
+      '![enc](assets/my%20image.png)',
+      '',
+      '![raw](assets/my image.png)',
+      '',
+      '![angle](<assets/my image.png>)',
+      '',
+      '![titled](assets/red.png "title here")',
+      '',
+      'in line ![inline](assets/my image.png) end',
+    ].join('\n')
+    const idle = computeRefs(setupRefs(doc, 0))
+    const imgs = idle.widgets.filter((w) => w.kind === 'image')
+    expect(imgs).toHaveLength(8)
+
+    const byAlt = new Map(
+      imgs.map((w) => (w.kind === 'image' ? [w.data.alt, w.data] : (['', null] as const))),
+    )
+    expect(byAlt.get('示例')?.src).toEqual({ kind: 'local', path: '/docs/assets/red.png' })
+    expect(byAlt.get('abs')?.src).toEqual({ kind: 'local', path: '/tmp/red.png' })
+    expect(byAlt.get('file')?.src).toEqual({ kind: 'local', path: '/tmp/red.png' })
+    expect(byAlt.get('enc')?.src).toEqual({ kind: 'local', path: '/docs/assets/my image.png' })
+    expect(byAlt.get('raw')?.src).toEqual({ kind: 'local', path: '/docs/assets/my image.png' })
+    expect(byAlt.get('raw')?.block).toBe(true)
+    expect(byAlt.get('angle')?.src).toEqual({ kind: 'local', path: '/docs/assets/my image.png' })
+    expect(byAlt.get('titled')?.src).toEqual({ kind: 'local', path: '/docs/assets/red.png' })
+    expect(byAlt.get('inline')?.src).toEqual({ kind: 'local', path: '/docs/assets/my image.png' })
+    expect(byAlt.get('inline')?.block).toBe(false)
+
+    // Caret inside ![raw](assets/my image.png) reveals raw source.
+    const rawPos = doc.indexOf('![raw]')
+    const revealed = computeRefs(setupRefs(doc, rawPos + 10))
+    expect(revealed.widgets.some((w) => w.kind === 'image' && w.from === rawPos)).toBe(false)
   })
 })

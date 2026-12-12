@@ -289,3 +289,86 @@ describe('Emoji shortcode (ADR 0012 §2.2)', () => {
     expect(nodesOf(tree, 'Link')).toHaveLength(1)
   })
 })
+
+describe('Raw-space image paths (R10I-06, ADR 0012 §2.4)', () => {
+  it('parses unbracketed image paths with spaces ending in common image extensions', () => {
+    const exts = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'PNG', 'JPEG', 'WebP']
+    for (const ext of exts) {
+      const doc = `![alt](assets/my image.${ext})`
+      const tree = parse(doc)
+      const imgs = nodesOf(tree, 'Image')
+      const urls = nodesOf(tree, 'URL')
+      expect(imgs).toEqual([{ from: 0, to: doc.length }])
+      expect(urls).toHaveLength(1)
+      expect(doc.slice(urls[0].from, urls[0].to)).toBe(`assets/my image.${ext}`)
+    }
+  })
+
+  it('supports balanced parentheses, empty alt, formatted alt, and images inside links', () => {
+    const d1 = '![pic](assets/photo (1).png)'
+    const t1 = parse(d1)
+    expect(nodesOf(t1, 'Image')).toEqual([{ from: 0, to: d1.length }])
+    expect(d1.slice(nodesOf(t1, 'URL')[0].from, nodesOf(t1, 'URL')[0].to)).toBe(
+      'assets/photo (1).png',
+    )
+
+    const d2 = '![](my image.png)'
+    expect(nodesOf(parse(d2), 'Image')).toEqual([{ from: 0, to: d2.length }])
+
+    const d3 = '![*em* alt](my image.png)'
+    const t3 = parse(d3)
+    expect(nodesOf(t3, 'Image')).toEqual([{ from: 0, to: d3.length }])
+    expect(nodesOf(t3, 'Emphasis')).toHaveLength(1)
+
+    const d4 = '[![alt](my image.png)](https://example.com)'
+    const t4 = parse(d4)
+    expect(nodesOf(t4, 'Link')).toEqual([{ from: 0, to: d4.length }])
+    expect(nodesOf(t4, 'Image')).toEqual([{ from: 1, to: 21 }])
+  })
+
+  it('trims leading/trailing spaces inside parens', () => {
+    const doc = '![alt]( my image.png )'
+    const tree = parse(doc)
+    expect(nodesOf(tree, 'Image')).toEqual([{ from: 0, to: doc.length }])
+    const url = nodesOf(tree, 'URL')[0]
+    expect(doc.slice(url.from, url.to)).toBe('my image.png')
+  })
+
+  it('rejects paths containing quotes, non-image extensions, newlines, and links', () => {
+    // Quotes disqualify the raw-space image rule.
+    expect(nodesOf(parse('![alt](assets/my image.png "title")'), 'URL')).toHaveLength(0)
+    expect(nodesOf(parse("![alt](assets/my image.png 'title')"), 'URL')).toHaveLength(0)
+    expect(nodesOf(parse("![alt](bob's image.png)"), 'URL')).toHaveLength(0)
+
+    // Standard image with a quoted title whose title ends in .png still uses standard LinkEnd.
+    const std = '![alt](a.png "b.png")'
+    const stdTree = parse(std)
+    expect(std.slice(nodesOf(stdTree, 'URL')[0].from, nodesOf(stdTree, 'URL')[0].to)).toBe('a.png')
+    expect(nodesOf(stdTree, 'LinkTitle')).toHaveLength(1)
+
+    // Non-image extensions and query strings are not matched.
+    expect(nodesOf(parse('![alt](my doc.pdf)'), 'URL')).toHaveLength(0)
+    expect(nodesOf(parse('![alt](my file.txt)'), 'URL')).toHaveLength(0)
+    expect(nodesOf(parse('![alt](my image.png?v=1)'), 'URL')).toHaveLength(0)
+
+    // Applies ONLY to images, never links.
+    expect(nodesOf(parse('[link](assets/my image.png)'), 'URL')).toHaveLength(0)
+
+    // Multiline or unclosed parens do not match.
+    expect(nodesOf(parse('![alt](my\nimage.png)'), 'URL')).toHaveLength(0)
+    expect(nodesOf(parse('![alt](my image.png'), 'URL')).toHaveLength(0)
+
+    // Code spans/blocks stay code.
+    expect(nodesOf(parse('`![alt](my image.png)`'), 'Image')).toHaveLength(0)
+    expect(nodesOf(parse('```\n![alt](my image.png)\n```'), 'Image')).toHaveLength(0)
+  })
+
+  it('keeps angle-bracketed paths with titles handled by standard LinkEnd', () => {
+    const doc = '![alt](<assets/my image.png> "caption")'
+    const tree = parse(doc)
+    expect(nodesOf(tree, 'Image')).toEqual([{ from: 0, to: doc.length }])
+    const url = nodesOf(tree, 'URL')[0]
+    expect(doc.slice(url.from, url.to)).toBe('<assets/my image.png>')
+    expect(nodesOf(tree, 'LinkTitle')).toHaveLength(1)
+  })
+})
