@@ -316,3 +316,70 @@ describe('highlight, superscript and subscript export (ADR 0012 §2.2)', () => {
     expect(renderHtml('\\==x==\n').body).toBe('<p>==x==</p>\n')
   })
 })
+
+describe('emoji shortcode export (ADR 0012 §2.2)', () => {
+  const names = new Map([
+    ['smile', '😄'],
+    ['+1', '👍'],
+    ['warning', '⚠️'],
+  ])
+  const body = (source: string, opts: Parameters<typeof renderHtml>[1] = {}) =>
+    renderHtml(source, { emojiNames: names, ...opts }).body
+
+  it('known names become the emoji character', () => {
+    expect(body('a :smile: b\n')).toBe('<p>a 😄 b</p>\n')
+    expect(body(':+1: :warning:\n')).toBe('<p>👍 ⚠️</p>\n')
+  })
+
+  it('an empty table entry does not delete the shortcode', () => {
+    expect(renderHtml(':smile:\n', { emojiNames: new Map([['smile', '']]) }).body).toBe(
+      '<p>:smile:</p>\n',
+    )
+  })
+
+  it('unknown names stay as written, without markup', () => {
+    expect(body('a :nope: b\n')).toBe('<p>a :nope: b</p>\n')
+    // Name table absent: every shortcode stays literal.
+    expect(renderHtml('a :smile: b\n').body).toBe('<p>a :smile: b</p>\n')
+    expect(renderHtml(':smile:\n', { emojiNames: null }).body).toBe('<p>:smile:</p>\n')
+  })
+
+  it('a clock time is not a shortcode', () => {
+    expect(body('at 10:30:45 today\n')).toBe('<p>at 10:30:45 today</p>\n')
+  })
+
+  it('is not interpreted inside inline code or code blocks', () => {
+    expect(body('`:smile:`\n')).toBe('<p><code>:smile:</code></p>\n')
+    expect(body('```\n:smile:\n```\n')).toBe('<pre><code>:smile:\n</code></pre>\n')
+    expect(body('    :smile:\n')).toBe('<pre><code>:smile:\n</code></pre>\n')
+  })
+
+  it('nests inside emphasis, links, headings and highlight', () => {
+    expect(body('**:smile:**\n')).toBe('<p><strong>😄</strong></p>\n')
+    expect(body('[x :smile:](u)\n')).toBe('<p><a href="u">x 😄</a></p>\n')
+    expect(body('# :smile:\n')).toBe('<h1>😄</h1>\n')
+    expect(body('a ==:smile:== b\n')).toBe('<p>a <mark>😄</mark> b</p>\n')
+  })
+
+  it('table cells are rendered too', () => {
+    const table = '| a | b |\n| --- | --- |\n| :smile: | :nope: |\n'
+    const html = body(table)
+    expect(html).toContain('<td>😄</td>')
+    expect(html).toContain('<td>:nope:</td>')
+  })
+
+  it('links, URLs and image paths are left alone', () => {
+    expect(body('[a](https://x.y/:smile:)\n')).toBe('<p><a href="https://x.y/:smile:">a</a></p>\n')
+    expect(body('![:smile:](a.png)\n')).toBe('<p><img src="a.png" alt=":smile:" /></p>\n')
+  })
+
+  it('an escaped opening colon is not a shortcode', () => {
+    expect(body('\\:smile:\n')).toBe('<p>:smile:</p>\n')
+  })
+
+  it('escapes raw HTML in the escaping context', () => {
+    expect(body(':smile: <b>x</b>\n', { rawHtml: 'escape' })).toBe(
+      '<p>😄 &lt;b&gt;x&lt;/b&gt;</p>\n',
+    )
+  })
+})

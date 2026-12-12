@@ -230,3 +230,62 @@ describe('FrontMatter', () => {
     expect(nodesOf(parse('  ---\ntitle: x\n---'), 'FrontMatter')).toHaveLength(0)
   })
 })
+
+describe('Emoji shortcode (ADR 0012 §2.2)', () => {
+  it(':smile: spans both colons', () => {
+    const nodes = nodesOf(parse(':smile:'), 'Emoji')
+    expect(nodes).toHaveLength(1)
+    expect(nodes[0]).toEqual({ from: 0, to: 7 })
+  })
+
+  it('digits, _, + and - are name characters', () => {
+    for (const doc of [':+1:', ':a_b:', ':a-b:', ':100:']) {
+      expect(nodesOf(parse(doc), 'Emoji')).toHaveLength(1)
+    }
+  })
+
+  it('parses the shape even for names that are not in the table', () => {
+    // Whether the name exists is decided by the name table, not the parser.
+    expect(nodesOf(parse(':no_such_emoji:'), 'Emoji')).toHaveLength(1)
+    expect(nodesOf(parse('10:30:45'), 'Emoji')).toEqual([{ from: 2, to: 6 }])
+  })
+
+  it('uppercase, spaces and empty names are not shortcodes', () => {
+    expect(nodesOf(parse(':Smile:'), 'Emoji')).toHaveLength(0)
+    expect(nodesOf(parse(':a b:'), 'Emoji')).toHaveLength(0)
+    expect(nodesOf(parse('::'), 'Emoji')).toHaveLength(0)
+  })
+
+  it('an unclosed colon is not a shortcode', () => {
+    expect(nodesOf(parse(':smile'), 'Emoji')).toHaveLength(0)
+    expect(nodesOf(parse('a : b'), 'Emoji')).toHaveLength(0)
+  })
+
+  it('does not cross a line break', () => {
+    expect(nodesOf(parse(':a\nb:'), 'Emoji')).toHaveLength(0)
+  })
+
+  it('two shortcodes on one line both parse', () => {
+    const nodes = nodesOf(parse('a :smile: b :+1:'), 'Emoji')
+    expect(nodes).toEqual([
+      { from: 2, to: 9 },
+      { from: 12, to: 16 },
+    ])
+  })
+
+  it('is not interpreted inside inline code or a fenced code block', () => {
+    expect(nodesOf(parse('`:smile:`'), 'Emoji')).toHaveLength(0)
+    expect(nodesOf(parse('```\n:smile:\n```'), 'Emoji')).toHaveLength(0)
+  })
+
+  it('an escaped opening colon is not a shortcode', () => {
+    expect(nodesOf(parse('\\:smile:'), 'Emoji')).toHaveLength(0)
+  })
+
+  it('nests inside emphasis and links', () => {
+    const tree = parse('**:smile:** and [:+1:](https://x.y)')
+    expect(nodesOf(tree, 'Emoji')).toHaveLength(2)
+    expect(nodesOf(tree, 'StrongEmphasis')).toHaveLength(1)
+    expect(nodesOf(tree, 'Link')).toHaveLength(1)
+  })
+})

@@ -14,6 +14,7 @@ import type { ChangeSpec, Text } from '@codemirror/state'
 import { WidgetType, type EditorView } from '@codemirror/view'
 import { registerBlockRenderer } from './registry'
 import { parseTable, cellEdit, addRowChange, type TableModel } from './tableModel'
+import { loadEmojiNames, loadedEmojiNames, looksLikeShortcode } from '../emoji'
 
 interface Live {
   model: TableModel
@@ -265,26 +266,62 @@ export function handleCellKey(el: HTMLElement, e: KeyboardEvent, live: Live): bo
 type CellRenderer = (text: string) => string
 let cellRenderer: CellRenderer | null = null
 let cellRendererLoading = false
+/** Every view that rendered cells while the renderer was loading. All of them
+ * re-render when it arrives — a second card opened during the load must not be
+ * left on raw text. */
+const cellViewsWaiting = new Set<EditorView>()
 
 function ensureCellRenderer(view: EditorView): void {
-  if (cellRenderer || cellRendererLoading) return
+  if (cellRenderer) return
+  cellViewsWaiting.add(view)
+  if (cellRendererLoading) return
   cellRendererLoading = true
-  void import('./cellRender').then((mod) => {
-    cellRenderer = mod.renderCellHtml
-    // Re-render every unfocused cell now that real rendering exists.
-    for (const el of Array.from(view.dom.querySelectorAll<HTMLElement>('.wb-table-cell'))) {
-      if (document.activeElement !== el) syncCellDisplay(el)
-    }
-  })
+  void import('./cellRender')
+    .then((mod) => {
+      cellRenderer = mod.renderCellHtml
+      // Re-render every unfocused cell now that real rendering exists.
+      for (const v of cellViewsWaiting) refreshCells(v)
+      cellViewsWaiting.clear()
+    })
+    .catch(() => {
+      // Leave the renderer unset; the next table render retries.
+      cellRendererLoading = false
+      cellViewsWaiting.clear()
+    })
+}
+
+/** Re-renders the unfocused cells of one view. Skipped once the view is gone:
+ * EditorView.destroy() removes the DOM, so no parent means the card is closed.
+ * A view inside a detached container still has a parent and is refreshed. */
+function refreshCells(view: EditorView): void {
+  if (!view.dom.parentNode) return
+  for (const el of Array.from(view.dom.querySelectorAll<HTMLElement>('.wb-table-cell'))) {
+    if (document.activeElement !== el) syncCellDisplay(el, view)
+  }
 }
 
 function cellIsFocused(el: HTMLElement): boolean {
   return document.activeElement === el
 }
 
+// gemoji loads on demand (ADR 0012 §2.2). Cells keep shortcodes literal until
+// the name table lands, so each editor that showed one re-renders its own grids
+// when it arrives. Keyed by view: the load is cached in emoji.ts, so every view
+// subscribes once and the load still happens once.
+const emojiWaits = new WeakMap<EditorView, true>()
+
+function requestEmojiNames(view: EditorView): void {
+  if (emojiWaits.has(view)) return
+  emojiWaits.set(view, true)
+  void loadEmojiNames().then((names) => {
+    if (!names) return // load failed: the source stays as written
+    refreshCells(view)
+  })
+}
+
 /** Shows the cell in its unfocused (rendered) or focused (raw) form. Until
  * the lazy renderer arrives, unfocused cells show raw text (phase-1 style). */
-function syncCellDisplay(el: HTMLElement): void {
+function syncCellDisplay(el: HTMLElement, view: EditorView): void {
   const raw = el.dataset.rawText ?? ''
   if (cellIsFocused(el)) {
     if (!el.dataset.rawShown) {
@@ -294,6 +331,10 @@ function syncCellDisplay(el: HTMLElement): void {
     return
   }
   delete el.dataset.rawShown
+  // Ask for the name table before the renderer check: a view can render its
+  // cells while the lazy cellRenderer is still loading, and it must still
+  // subscribe to the emoji load.
+  if (!loadedEmojiNames() && looksLikeShortcode(raw)) requestEmojiNames(view)
   if (!cellRenderer) {
     if ((el.textContent ?? '') !== raw) el.textContent = raw
     return
@@ -357,7 +398,7 @@ function attachCellHandlers(el: HTMLElement, live: Live): void {
   })
   el.addEventListener('focusout', () => {
     commitCell(el, live)
-    syncCellDisplay(el)
+    syncCellDisplay(el, live.view)
   })
   // Links in the rendered view must not navigate — clicking focuses.
   el.addEventListener('click', (e) => {
@@ -405,7 +446,7 @@ class TableWidget extends WidgetType {
         el.dataset.col = String(c)
         const cell = rowOf(model, row)?.cells[c]
         el.dataset.rawText = cell && !cell.missing ? cell.text : ''
-        syncCellDisplay(el)
+        syncCellDisplay(el, view)
         attachCellHandlers(el, live)
         tr.appendChild(el)
       }
@@ -417,7 +458,7 @@ class TableWidget extends WidgetType {
     return wrap
   }
 
-  updateDOM(dom: HTMLElement, _view: EditorView): boolean {
+  updateDOM(dom: HTMLElement, view: EditorView): boolean {
     const wrap = dom as LiveElement
     const table = wrap.querySelector('.wb-table-grid') as HTMLElement | null
     const live = wrap._wbLive
@@ -451,7 +492,7 @@ class TableWidget extends WidgetType {
             }
           }
         } else {
-          syncCellDisplay(el)
+          syncCellDisplay(el, view)
         }
       }
     })

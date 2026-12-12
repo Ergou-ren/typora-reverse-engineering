@@ -10,6 +10,7 @@ import { buildExportDocument, exportTitle } from './exportDocument'
 import { sanitizeForAppDom, sanitizeForHtmlExport } from './sanitize'
 import { buildExportCss } from './exportCss'
 import { getSettings } from '../../settings/store'
+import { loadEmojiNames } from '../markdown/emoji'
 
 async function makeRenderMath(): Promise<(tex: string, displayMode: boolean) => string> {
   const katex = (await import('katex')).default
@@ -24,14 +25,16 @@ async function makeRenderMath(): Promise<(tex: string, displayMode: boolean) => 
 }
 
 async function makeDeps(source: string, docPath: string | null): Promise<ExportDeps> {
-  const [highlight, renderMath, { renderMermaid }] = await Promise.all([
+  const [highlight, renderMath, { renderMermaid }, emojiNames] = await Promise.all([
     prepareHighlight(source),
     makeRenderMath(),
     import('../markdown/mermaidrender'),
+    loadEmojiNames(),
   ])
   return {
     highlight,
     renderMath,
+    emojiNames,
     docPath,
     localImageUrl: (path) => platform.localImageUrl(path),
     readLocalImage: async (imagePath) => {

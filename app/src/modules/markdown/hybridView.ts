@@ -13,6 +13,7 @@ import { computeHybridDecorations, toggleTaskAt, type WidgetDescriptor } from '.
 import { docPathField } from './docState'
 import { blockReplacedRanges } from './blocks/field'
 import { renderMathInto, katexLoaded } from './mathrender'
+import { loadEmojiNames, loadedEmojiNames } from './emoji'
 import { platform } from '../../platform'
 import type { EditorState } from '@codemirror/state'
 
@@ -240,6 +241,24 @@ class FootnoteDefMarkWidget extends WidgetType {
   }
 }
 
+class EmojiWidget extends WidgetType {
+  constructor(readonly emoji: string) {
+    super()
+  }
+  eq(other: EmojiWidget): boolean {
+    return other instanceof EmojiWidget && other.emoji === this.emoji
+  }
+  toDOM(): HTMLElement {
+    const span = document.createElement('span')
+    span.className = 'wb-emoji'
+    span.textContent = this.emoji
+    return span
+  }
+  ignoreEvent(): boolean {
+    return true
+  }
+}
+
 function widgetFor(d: WidgetDescriptor): WidgetType {
   switch (d.kind) {
     case 'bullet':
@@ -258,21 +277,24 @@ function widgetFor(d: WidgetDescriptor): WidgetType {
       return new FootnoteRefWidget(d.data.number)
     case 'footnoteDefMark':
       return new FootnoteDefMarkWidget(d.data.number)
+    case 'emoji':
+      return new EmojiWidget(d.data.emoji)
   }
 }
 
 function buildDecorations(
   state: EditorState,
   ranges: readonly { from: number; to: number }[],
-): DecorationSet {
+): { decorations: DecorationSet; tableNotLoaded: boolean } {
   const docPath = state.field(docPathField, false) ?? null
   const winFrom = Math.min(...ranges.map((r) => r.from))
   const winTo = Math.max(...ranges.map((r) => r.to))
   const skipRanges = blockReplacedRanges(state, { from: winFrom, to: winTo })
-  const { hidden, marks, lines, widgets } = computeHybridDecorations(state, ranges, {
-    docPath,
-    skipRanges,
-  })
+  const { hidden, marks, lines, widgets, tableNotLoaded } = computeHybridDecorations(
+    state,
+    ranges,
+    { docPath, skipRanges, emojiNames: loadedEmojiNames() },
+  )
   const all: { from: number; to: number; deco: Decoration }[] = []
   for (const h of hidden) {
     if (h.from < h.to) all.push({ from: h.from, to: h.to, deco: Decoration.replace({}) })
@@ -301,7 +323,7 @@ function buildDecorations(
   })
   const builder = new RangeSetBuilder<Decoration>()
   for (const r of all) builder.add(r.from, r.to, r.deco)
-  return builder.finish()
+  return { decorations: builder.finish(), tableNotLoaded }
 }
 
 export function hybridModeView() {
@@ -309,8 +331,18 @@ export function hybridModeView() {
     class {
       decorations: DecorationSet
 
+      /** Set by destroy(): a lazy load can resolve after the card is closed. */
+      dead = false
+      /** One subscription per view: gemoji loads once and every view that saw a
+       * shortcode recomputes when it arrives. */
+      waitingForNames = false
+
       constructor(view: EditorView) {
-        this.decorations = buildDecorations(view.state, view.visibleRanges)
+        this.decorations = this.rebuild(view, view.state, view.visibleRanges)
+      }
+
+      destroy(): void {
+        this.dead = true
       }
 
       update(update: ViewUpdate) {
@@ -327,8 +359,30 @@ export function hybridModeView() {
           update.viewportChanged ||
           update.transactions.length > 0
         ) {
-          this.decorations = buildDecorations(update.state, update.view.visibleRanges)
+          this.decorations = this.rebuild(update.view, update.state, update.view.visibleRanges)
         }
+      }
+
+      private rebuild(
+        view: EditorView,
+        state: EditorState,
+        ranges: readonly { from: number; to: number }[],
+      ): DecorationSet {
+        const built = buildDecorations(state, ranges)
+        // gemoji loads on the first shortcode. Every view that saw one while
+        // the table was missing subscribes and recomputes when it arrives;
+        // loadEmojiNames() itself is cached, so the load happens once. The
+        // view may be gone by then (card closed while the chunk loads).
+        if (built.tableNotLoaded && !this.waitingForNames) {
+          this.waitingForNames = true
+          void loadEmojiNames().then((names) => {
+            if (!names) return // load failed: the source stays as written
+            setTimeout(() => {
+              if (!this.dead) view.dispatch({})
+            }, 0)
+          })
+        }
+        return built.decorations
       }
     },
     {

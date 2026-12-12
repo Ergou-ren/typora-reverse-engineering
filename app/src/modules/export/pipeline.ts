@@ -5,6 +5,7 @@ import { t } from '../../i18n'
 import { renderHtml } from './renderHtml'
 import { unescapeHtml } from './exportDocument'
 import { resolveImageSrc } from '../markdown/images'
+import type { EmojiNames } from '../markdown/emoji'
 
 export type ExportMode = 'html' | 'embedded' | 'pdf'
 
@@ -12,6 +13,8 @@ export interface ExportDeps {
   /** renderHtml hooks */
   highlight: (code: string, lang: string) => string | null
   renderMath: (tex: string, displayMode: boolean) => string
+  /** Shortcode name table; null leaves every `:name:` literal. */
+  emojiNames?: EmojiNames | null
   /** document path for resolving relative images; null when untitled */
   docPath: string | null
   /** builds a URL the webview can load for a local absolute path (PDF mode) */
@@ -79,6 +82,7 @@ export async function runPipeline(
     renderHtml(source, {
       highlight: deps.highlight,
       renderMath: deps.renderMath,
+      emojiNames: deps.emojiNames,
       resolveImage: (dest) => {
         dests.push(dest)
         return dest
@@ -120,6 +124,7 @@ export async function runPipeline(
   const rendered = renderHtml(source, {
     highlight: deps.highlight,
     renderMath: deps.renderMath,
+    emojiNames: deps.emojiNames,
     resolveImage,
   })
 

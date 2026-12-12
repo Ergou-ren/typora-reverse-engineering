@@ -8,11 +8,14 @@ import { sharedMarkdownExtensions } from '../markdown/parserConfig'
 import { alertTypeFromLine, type AlertType } from '../markdown/alertInfo'
 import { t, type Key } from '../../i18n'
 import { normalizeFootnoteId, footnoteRefId, footnoteDefId } from '../markdown/footnoteInfo'
+import type { EmojiNames } from '../markdown/emoji'
 
 export interface RenderOptions {
   renderMath?: (tex: string, displayMode: boolean) => string
   resolveImage?: (dest: string) => string
   highlight?: (code: string, lang: string) => string | null
+  /** Shortcode name table (ADR 0012 §2.2); unknown names stay literal. */
+  emojiNames?: EmojiNames | null
   /** 'pass' (default): raw HTML passes through per CommonMark. 'escape':
    * raw HTML renders as escaped text — for contexts where the output is
    * displayed but must not carry markup. */
@@ -551,6 +554,15 @@ function renderInline(node: SyntaxNode, ctx: Ctx, out: string[]): void {
       if ((ctx.opts.rawHtml ?? 'pass') === 'escape') out.push(escapeText(text(node, ctx)))
       else out.push(text(node, ctx))
       return
+    case 'Emoji': {
+      // `:name:` → the emoji character when the name is in the table; an
+      // unknown name stays as written (ADR 0012 §2.2).
+      const raw = text(node, ctx)
+      const emoji = ctx.opts.emojiNames?.get(raw.slice(1, -1))
+      // `||`: an empty entry must not delete the shortcode silently.
+      out.push(escapeText(emoji || raw))
+      return
+    }
     case 'InlineMath': {
       const marks = children(node, 'InlineMathMark')
       const from = marks.length ? marks[0].to : node.from + 1
