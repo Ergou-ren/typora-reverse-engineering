@@ -1,7 +1,11 @@
 // Pure image destination resolution: markdown URL text → what to do with it.
 
 export type ImageSrc =
+  /** Decoded POSIX filesystem path (spaces preserved raw for Rust file reads;
+   * callers building a URL — e.g. `platform.localImageUrl` or HTML export's
+   * `escapeUrl` — apply URL encoding at the URL boundary). */
   | { kind: 'local'; path: string }
+  /** Ready-to-use `https://` URL with raw spaces percent-encoded as `%20`. */
   | { kind: 'remote'; url: string }
   | { kind: 'unresolved'; reason: string }
 
@@ -38,7 +42,7 @@ export function resolveImageSrc(dest: string, docPath: string | null): ImageSrc 
   if (d.startsWith('<') && d.endsWith('>') && d.length >= 2) {
     d = d.slice(1, -1)
   }
-  if (/^https:\/\//i.test(d)) return { kind: 'remote', url: d }
+  if (/^https:\/\//i.test(d)) return { kind: 'remote', url: d.replace(/ /g, '%20') }
   if (/^http:\/\//i.test(d)) return { kind: 'unresolved', reason: 'plain http is not loaded' }
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(d) && !/^file:\/\//i.test(d)) {
     return { kind: 'unresolved', reason: 'unsupported URL scheme' }

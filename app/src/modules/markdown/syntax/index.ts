@@ -3,11 +3,11 @@
 // no CodeMirror view imports — so the exporter (ADR 0006) can reuse this exact
 // module. Rules per ADR 0006 §2.2 and ADR 0012 §2.2.
 import {
+  InlineContext,
   Subscript,
   Superscript,
   type MarkdownConfig,
   type BlockContext,
-  type InlineContext,
   type Line,
   type DelimiterType,
 } from '@lezer/markdown'
@@ -138,6 +138,7 @@ const BlockMathParser = {
 }
 
 const DOLLAR = 36
+// Shared between parseInlineMath and parseSpaceImageEnd below.
 const BACKSLASH = 92
 const NEWLINE = 10
 
@@ -292,6 +293,77 @@ function parseFootnoteRef(cx: InlineContext, next: number, pos: number): number 
   return cx.addElement(cx.elt('FootnoteRef', pos, i + 1, marks))
 }
 
+// ---- Raw-space inline image paths (R10I-06, ADR 0012 §2.4) ----
+// Standard CommonMark rejects spaces in unbracketed destinations, so lezer's
+// LinkEnd falls back to a shortcut reference image `![alt]`. For images only
+// (never links), when `(...)` contains a space, no quotes, and ends with a
+// common image extension (case-insensitive), treat the whole inner slice as
+// the image URL. Produces the exact same Image AST shape as standard inline
+// images so both hybrid view and HTML export handle it identically.
+// Reuses BACKSLASH (declared above for parseInlineMath) and R_BRACKET (footnote ref).
+const SPACE = 32
+const DQUOTE = 34 // "
+const SQUOTE = 39 // '
+const L_PAREN = 40 // (
+const R_PAREN = 41 // )
+const LT = 60 // <
+const SPACE_IMAGE_EXT_RE = /\.(?:png|jpe?g|gif|webp|svg|bmp|avif)$/i
+
+function parseSpaceImageEnd(cx: InlineContext, next: number, pos: number): number {
+  if (next !== R_BRACKET || cx.char(pos + 1) !== L_PAREN) return -1
+  const imgIdx = cx.findOpeningDelimiter(InlineContext.imageStart)
+  if (imgIdx === null) return -1
+  // Only apply when the closest open bracket delimiter is `![`, not `[`.
+  const linkIdx = cx.findOpeningDelimiter(InlineContext.linkStart)
+  if (linkIdx !== null && linkIdx > imgIdx) return -1
+
+  let closeParen = -1
+  let parenDepth = 0
+  let escaped = false
+  for (let i = pos + 2; i < cx.end; i++) {
+    const ch = cx.char(i)
+    if (ch < 32 || ch === 127) return -1
+    if (ch === DQUOTE || ch === SQUOTE) return -1
+    if (escaped) {
+      escaped = false
+      continue
+    }
+    if (ch === BACKSLASH) {
+      escaped = true
+      continue
+    }
+    if (ch === L_PAREN) {
+      parenDepth++
+    } else if (ch === R_PAREN) {
+      if (parenDepth === 0) {
+        closeParen = i
+        break
+      }
+      parenDepth--
+    }
+  }
+  if (closeParen < 0) return -1
+
+  let urlFrom = pos + 2
+  while (urlFrom < closeParen && cx.char(urlFrom) === SPACE) urlFrom++
+  let urlTo = closeParen
+  while (urlTo > urlFrom && cx.char(urlTo - 1) === SPACE) urlTo--
+  if (urlFrom >= urlTo || cx.char(urlFrom) === LT) return -1
+
+  const dest = cx.slice(urlFrom, urlTo)
+  if (!dest.includes(' ') || !SPACE_IMAGE_EXT_RE.test(dest)) return -1
+
+  const openDelim = cx.getDelimiterAt(imgIdx)
+  if (!openDelim) return -1
+  const content = cx.takeContent(imgIdx)
+  content.unshift(cx.elt('LinkMark', openDelim.from, openDelim.to))
+  content.push(cx.elt('LinkMark', pos, pos + 1))
+  content.push(cx.elt('LinkMark', pos + 1, pos + 2))
+  content.push(cx.elt('URL', urlFrom, urlTo))
+  content.push(cx.elt('LinkMark', closeParen, closeParen + 1))
+  return cx.addElement(cx.elt('Image', openDelim.from, closeParen + 1, content))
+}
+
 export const workbenchSyntaxExtensions: MarkdownConfig[] = [
   // Pandoc-style `X^2^` / `H~2~O` (ADR 0012 §2.2). Subscript rejects `~~`, so
   // GFM strikethrough keeps working.
@@ -321,6 +393,7 @@ export const workbenchSyntaxExtensions: MarkdownConfig[] = [
       { name: 'Highlight', parse: parseHighlight, after: 'Emphasis' },
       { name: 'Emoji', parse: parseEmoji, after: 'Emphasis' },
       { name: 'FootnoteRef', parse: parseFootnoteRef, before: 'Link' },
+      { name: 'SpaceImageEnd', parse: parseSpaceImageEnd, before: 'LinkEnd' },
     ],
   },
 ]

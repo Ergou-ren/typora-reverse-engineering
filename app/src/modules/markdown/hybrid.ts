@@ -11,6 +11,7 @@ import { alertTypeFromLine, type AlertType } from './alertInfo'
 import { t, type Key } from '../../i18n'
 import { footnoteNumberingField } from './footnoteNumbering'
 import { normalizeFootnoteId, footnoteRefId, footnoteDefId } from './footnoteInfo'
+import { linkDefinitionsField, parseLinkOrImageNode, EMPTY_LINK_REFS } from './linkRefs'
 import type { EmojiNames } from './emoji'
 
 export interface HiddenRange {
@@ -101,6 +102,9 @@ export function computeHybridDecorations(
     idToNumber: new Map<string, number>(),
     defPositions: new Map<string, number>(),
   }
+
+  // Link reference definitions (debounced cache; O(1) lookup, never walks doc).
+  const linkRefs = state.field(linkDefinitionsField, false) ?? EMPTY_LINK_REFS
 
   // QuoteMark positions that belong to the first line of an alert blockquote
   // and are covered by an alertHeader widget — handleQuoteMark skips them.
@@ -352,16 +356,23 @@ export function computeHybridDecorations(
   }
 
   function handleImage(n: SyntaxNode): void {
-    if (anyIntersects(sel, n)) return // revealed: raw source only
-    const urlNode = n.getChild('URL')
-    if (!urlNode) return
-    const rawDest = state.doc.sliceString(urlNode.from, urlNode.to)
-    // Alt text: between the first ![ mark and the closing ] mark.
-    const linkMarks = n.getChildren('LinkMark')
-    let alt = ''
-    if (linkMarks.length >= 2) {
-      alt = state.doc.sliceString(linkMarks[0].to, linkMarks[1].from)
+    const parsed = parseLinkOrImageNode(n, state.doc)
+    if (!parsed) return
+    let rawDest: string | null = null
+    if (parsed.kind === 'inline') {
+      rawDest = parsed.rawDest
+    } else {
+      const def = linkRefs.get(parsed.normalizedLabel)
+      if (!def) {
+        // Undefined reference image: render as plain text (ADR 0012 §2.4).
+        marks.push({ from: n.from, to: n.to, class: 'wb-link-plain' })
+        return
+      }
+      rawDest = def.rawDest
     }
+    if (rawDest === null) return
+    if (anyIntersects(sel, n)) return // revealed: raw source only
+    const alt = state.doc.sliceString(parsed.open.to, parsed.close.from)
     // Block display when the image is alone on its line.
     const line = state.doc.lineAt(n.from)
     const before = state.doc.sliceString(line.from, n.from).trim()
@@ -378,6 +389,10 @@ export function computeHybridDecorations(
         block,
       },
     })
+  }
+
+  function handleLinkReference(n: SyntaxNode): void {
+    for (const l of blockLineRange(n)) pushLine(l.from, 'wb-link-def')
   }
 
   function handleTable(n: SyntaxNode): void {
@@ -486,6 +501,9 @@ export function computeHybridDecorations(
         } else if (name === 'FootnoteDefinition') {
           handleFootnoteDefinition(node.node)
           return false
+        } else if (name === 'LinkReference') {
+          handleLinkReference(node.node)
+          return false
         } else if (name === 'Table') {
           handleTable(node.node)
         } else {
@@ -555,27 +573,24 @@ export function computeHybridDecorations(
         } else if (n.name === 'Emoji') {
           handleEmoji(n)
         } else if (n.name === 'Link') {
-          const linkMarks = n.getChildren('LinkMark')
-          // Inline links: [label](dest "title") — LinkMark sequence [, ], (, )
-          if (linkMarks.length >= 2) {
-            const openBracket = linkMarks[0]
-            const closeBracket = linkMarks[1]
-            if (openBracket.to <= closeBracket.from) {
-              marks.push({
-                from: openBracket.to,
-                to: closeBracket.from,
-                class: 'wb-link',
-              })
-            }
-            if (!anyIntersects(sel, n)) {
-              hidden.push({ from: openBracket.from, to: openBracket.to })
-              // Hide the `](url)` / `](url "title")` tail when this is an
-              // inline link (a `(` mark immediately after `]`).
-              const paren = linkMarks[2]
-              if (paren && paren.from === closeBracket.to) {
-                hidden.push({ from: closeBracket.from, to: n.to })
-              } else {
-                hidden.push({ from: closeBracket.from, to: closeBracket.to })
+          const parsed = parseLinkOrImageNode(n, state.doc)
+          if (parsed) {
+            if (parsed.kind === 'ref' && !linkRefs.has(parsed.normalizedLabel)) {
+              // Undefined reference link: display as plain text (ADR 0012 §2.4).
+              marks.push({ from: n.from, to: n.to, class: 'wb-link-plain' })
+            } else {
+              if (parsed.open.to <= parsed.close.from) {
+                marks.push({
+                  from: parsed.open.to,
+                  to: parsed.close.from,
+                  class: 'wb-link',
+                })
+              }
+              if (!anyIntersects(sel, n)) {
+                hidden.push({ from: parsed.open.from, to: parsed.open.to })
+                // Hide everything from `]` through the end of the Link:
+                // `](url "title")`, `][id]`, `][]`, or `]`.
+                hidden.push({ from: parsed.close.from, to: n.to })
               }
             }
           }

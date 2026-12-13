@@ -7,6 +7,7 @@ import { syntaxTree } from '@codemirror/language'
 import { registerKeyInterceptor } from '../../commands/dispatcher'
 import type { PlatformOS } from '../../platform/types'
 import { normalizeWindowsVerbatimPath } from '../../platform/windowsPath'
+import { linkDefinitionsField, parseLinkOrImageNode } from './linkRefs'
 
 export type LinkDestSource = 'inline' | 'autolink'
 
@@ -246,8 +247,12 @@ export async function parseMarkdownLinkTarget(
 /**
  * Extracts the raw Markdown link destination and its syntactic source
  * (`'inline'` vs `'autolink'`) at document offset `pos`, or `null` when `pos`
- * is not inside an inline link, autolink, or GFM bare URL. Excludes images and
- * code blocks/spans.
+ * is not inside an inline link, defined reference link, autolink, or GFM bare
+ * URL. Excludes images and code blocks/spans.
+ *
+ * Reference-link lookup reads `linkDefinitionsField` (installed once by
+ * `editor.ts` via `linkDefinitionsPlugin`) in O(1) and never falls back to a
+ * whole-document tree walk when the field is absent.
  */
 export function linkDestAtPos(state: EditorState, pos: number): LinkHit | null {
   if (pos < 0 || pos >= state.doc.length) return null
@@ -256,6 +261,7 @@ export function linkDestAtPos(state: EditorState, pos: number): LinkHit | null {
   let urlCandidate: ReturnType<typeof tree.resolveInner> | null = null
   let linkNode: ReturnType<typeof tree.resolveInner> | null = null
   let autolinkNode: ReturnType<typeof tree.resolveInner> | null = null
+  let inLinkReference = false
 
   while (cur) {
     const name = cur.name
@@ -270,13 +276,19 @@ export function linkDestAtPos(state: EditorState, pos: number): LinkHit | null {
     if (name === 'Link' && !linkNode) linkNode = cur
     else if (name === 'Autolink' && !autolinkNode) autolinkNode = cur
     else if (name === 'URL' && !urlCandidate) urlCandidate = cur
+    else if (name === 'LinkReference') inLinkReference = true
     cur = cur.parent
   }
 
   if (linkNode) {
     if (pos >= linkNode.to) return null
-    const url = linkNode.getChild('URL')
-    return url ? { rawDest: state.doc.sliceString(url.from, url.to), source: 'inline' } : null
+    const parsed = parseLinkOrImageNode(linkNode, state.doc)
+    if (!parsed) return null
+    if (parsed.kind === 'inline') {
+      return parsed.rawDest !== null ? { rawDest: parsed.rawDest, source: 'inline' } : null
+    }
+    const def = state.field(linkDefinitionsField, false)?.get(parsed.normalizedLabel)
+    return def ? { rawDest: def.rawDest, source: 'inline' } : null
   }
   if (autolinkNode) {
     if (pos >= autolinkNode.to) return null
@@ -290,7 +302,7 @@ export function linkDestAtPos(state: EditorState, pos: number): LinkHit | null {
     if (pos >= urlCandidate.to) return null
     return {
       rawDest: state.doc.sliceString(urlCandidate.from, urlCandidate.to),
-      source: 'autolink',
+      source: inLinkReference ? 'inline' : 'autolink',
     }
   }
   return null

@@ -383,3 +383,56 @@ describe('emoji shortcode export (ADR 0012 §2.2)', () => {
     )
   })
 })
+
+describe('reference links, reference images, and raw-space image paths (ADR 0012 §2.4, R10)', () => {
+  it('resolves reference links and images with definitions after refs, mixed case, and collapsed whitespace', () => {
+    const md = [
+      '[Full][MY  ID], [Col][], [Short], ![Alt][IMG], ![ColImg][], ![ShortImg]',
+      '',
+      '[my id]: https://example.com/full "Full Title"',
+      '[COL]: https://example.com/col',
+      '[short]: https://example.com/short',
+      '[img]: assets/red.png "Red"',
+      '[colimg]: <assets/my image.png>',
+      '[SHORTIMG]: assets/other.webp',
+    ].join('\n')
+    const html = renderHtml(md).body
+    expect(html).toContain('<a href="https://example.com/full" title="Full Title">Full</a>')
+    expect(html).toContain('<a href="https://example.com/col">Col</a>')
+    expect(html).toContain('<a href="https://example.com/short">Short</a>')
+    expect(html).toContain('<img src="assets/red.png" alt="Alt" title="Red" />')
+    expect(html).toContain('<img src="assets/my%20image.png" alt="ColImg" />')
+    expect(html).toContain('<img src="assets/other.webp" alt="ShortImg" />')
+  })
+
+  it('renders undefined reference links and images as plain text', () => {
+    const html = renderHtml('[text][missing] [lonely] ![alt][noimg]\n').body
+    expect(html).toBe('<p>[text][missing] [lonely] ![alt][noimg]</p>\n')
+  })
+
+  it('encodes spaces as %20 for unbracketed raw-space image paths (R10I-06)', () => {
+    expect(renderHtml('![raw](assets/my image.png)\n').body).toBe(
+      '<p><img src="assets/my%20image.png" alt="raw" /></p>\n',
+    )
+    expect(renderHtml('![pic](assets/photo (1).JPG)\n').body).toBe(
+      '<p><img src="assets/photo%20(1).JPG" alt="pic" /></p>\n',
+    )
+  })
+
+  it('does not apply raw-space path rule to links, quoted paths, or non-image extensions', () => {
+    expect(renderHtml('[link](assets/my image.png)\n').body).toBe(
+      '<p>[link](assets/my image.png)</p>\n',
+    )
+    expect(renderHtml('![alt](assets/my image.png "title")\n').body).toBe(
+      '<p>![alt](assets/my image.png "title")</p>\n',
+    )
+    expect(renderHtml('![alt](assets/my doc.txt)\n').body).toBe(
+      '<p>![alt](assets/my doc.txt)</p>\n',
+    )
+  })
+
+  it('does not confuse empty inline image ![]() with a reference definition', () => {
+    const html = renderHtml('![alt]()\n\n[alt]: assets/red.png\n').body
+    expect(html).toBe('<p><img src="" alt="alt" /></p>\n')
+  })
+})

@@ -8,6 +8,7 @@ import { sharedMarkdownExtensions } from '../markdown/parserConfig'
 import { alertTypeFromLine, type AlertType } from '../markdown/alertInfo'
 import { t, type Key } from '../../i18n'
 import { normalizeFootnoteId, footnoteRefId, footnoteDefId } from '../markdown/footnoteInfo'
+import { normalizeLinkLabel as normalizeLabel } from '../markdown/linkRefInfo'
 import type { EmojiNames } from '../markdown/emoji'
 
 export interface RenderOptions {
@@ -68,22 +69,7 @@ function escapeUrl(s: string): string {
 }
 
 /** CommonMark label normalization: Unicode case fold + collapse whitespace. */
-const CASE_FOLD_MULTI: Record<string, string> = {
-  ß: 'ss',
-  ẞ: 'ss',
-  ﬀ: 'ff',
-  ﬁ: 'fi',
-  ﬂ: 'fl',
-  ﬃ: 'ffi',
-  ﬄ: 'ffl',
-  ﬅ: 'st',
-  ﬆ: 'st',
-}
-
-export function normalizeLabel(label: string): string {
-  const folded = label.replace(/[ßẞﬀﬁﬂﬃﬄﬅﬆ]/g, (c) => CASE_FOLD_MULTI[c])
-  return folded.trim().replace(/\s+/g, ' ').toLowerCase()
-}
+export { normalizeLabel }
 
 interface Def {
   dest: string
@@ -425,10 +411,13 @@ function renderImage(node: SyntaxNode, ctx: Ctx, out: string[]): void {
     if (altTo > pos) alt += ctx.src.slice(pos, altTo)
   }
   const resolve = ctx.opts.resolveImage ?? ((d: string) => d)
+  const hasParens = kids.some(
+    (k, i) => i > closeIdx && closeIdx >= 0 && k.name === 'LinkMark' && text(k, ctx) === '(',
+  )
   let dest = ''
   let title: string | null = null
-  if (urlNode) {
-    dest = parseLinkDestination(text(urlNode, ctx))
+  if (urlNode || hasParens) {
+    dest = urlNode ? parseLinkDestination(text(urlNode, ctx)) : ''
     if (titleNode) title = parseLinkTitle(text(titleNode, ctx))
   } else {
     const labelNode = child(node, 'LinkLabel')
