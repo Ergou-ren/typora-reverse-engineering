@@ -32,6 +32,8 @@ let activeEditorOpts: EditorHtmlSanitizeOptions | null = null
 const DANGEROUS_STYLE_FN_RE = /\b(?:url|expression|image-set|cross-fade)\s*\(/i
 // eslint-disable-next-line no-control-regex -- intentional: reject control chars in CSS/URLs
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/
+// eslint-disable-next-line no-control-regex -- intentional: strip whitespace & ASCII control chars (incl. DEL) before scheme checks
+const STRIP_SCHEME_NOISE_RE = /[\s\u0000-\u0020\u007f]+/g
 
 /**
  * Filters a `style` attribute value to ADR 0013 §2.1's 10 allowed properties.
@@ -66,8 +68,7 @@ export function sanitizeEditorStyle(raw: string): string {
 function sanitizeEditorHref(raw: string): string | null {
   const trimmed = raw.trim()
   if (!trimmed || CONTROL_CHAR_RE.test(trimmed)) return null
-  // eslint-disable-next-line no-control-regex -- intentional: strip whitespace/control chars before scheme check
-  const cleaned = trimmed.replace(/[\s\u0000-\u0020\u007f]+/g, '')
+  const cleaned = trimmed.replace(STRIP_SCHEME_NOISE_RE, '')
   // 2+ chars before `:` matches links.ts so Windows drive letters (`C:/...`) are not schemes.
   const schemeMatch = /^([a-zA-Z][a-zA-Z0-9+.-]+):/.exec(cleaned)
   if (schemeMatch) {
@@ -139,8 +140,7 @@ function getPurify(): Sanitizer {
     if (!(node instanceof Element)) return
     for (const attr of Array.from(node.attributes)) {
       const name = attr.name.toLowerCase()
-      // eslint-disable-next-line no-control-regex -- intentional: strip control chars before scheme check
-      const v = attr.value.trim().replace(/[\s-`\u0000-\u0020]+/g, '')
+      const v = attr.value.trim().replace(STRIP_SCHEME_NOISE_RE, '')
       if (/^javascript:/i.test(v)) node.removeAttribute(attr.name)
       else if (/^data:/i.test(v) && !/^data:image\//i.test(v)) node.removeAttribute(attr.name)
       else if (

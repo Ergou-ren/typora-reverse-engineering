@@ -104,19 +104,31 @@ export function findInlineHtmlSpans(container: SyntaxNode, doc: Text): InlineHtm
     } else if (info.kind === 'open') {
       stack.push({ tag: info.tag, from: c.from, to: c.to })
     } else {
-      // Match against the nearest open tag with the same name on this line.
-      for (let i = stack.length - 1; i >= 0; i--) {
-        if (stack[i].tag === info.tag) {
-          const open = stack[i]
-          stack.length = i
-          matched.push({ from: open.from, to: c.to, tag: info.tag, voidTag: false })
-          break
+      // Strict nesting: only match when the top of the stack has the same tag.
+      // If a matching open tag sits deeper under unclosed inner tags (crossed
+      // nesting like `<kbd>text<strong>more</kbd></strong>`), discard the
+      // crossed entries without emitting a broken span so raw text stays intact.
+      const top = stack[stack.length - 1]
+      if (top && top.tag === info.tag) {
+        stack.pop()
+        matched.push({ from: top.from, to: c.to, tag: info.tag, voidTag: false })
+      } else {
+        for (let i = stack.length - 2; i >= 0; i--) {
+          if (stack[i].tag === info.tag) {
+            stack.length = i
+            break
+          }
         }
       }
     }
   }
 
   if (matched.length <= 1) return matched
+  // Spans produced by strict stack pairing form a laminar family (disjoint or
+  // strictly nested). Sorting by `from` ascending then `to` descending ensures
+  // any outer span always precedes inner spans (even with identical `from`),
+  // so `s.from >= lastEnd` keeps only outermost spans without advancing
+  // `lastEnd` on a shorter inner span.
   matched.sort((a, b) => a.from - b.from || b.to - a.to)
   const outermost: InlineHtmlSpan[] = []
   let lastEnd = -1

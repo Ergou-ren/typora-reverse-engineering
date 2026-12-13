@@ -267,6 +267,8 @@ class InlineHtmlWidget extends WidgetType {
   get lineBreaks(): number {
     return (this.html.match(/<br\b/gi) ?? []).length
   }
+  // Relies on deterministic output from `sanitizeForEditorHtml` (DOMPurify).
+  // Re-verify if the sanitizer implementation or version changes.
   eq(other: InlineHtmlWidget): boolean {
     return other instanceof InlineHtmlWidget && other.html === this.html
   }
@@ -276,8 +278,10 @@ class InlineHtmlWidget extends WidgetType {
     // `this.html` was already filtered by `sanitizeForEditorHtml`
     // (DOMPurify strict allowlist + style/href/src hooks; ADR 0013 §2.2).
     span.innerHTML = this.html
-    // Plain clicks on `<a href>` must never navigate the privileged webview;
-    // Mod+click is intercepted by `markdownLinkExtension` (`links.ts`).
+    // Prevent native browser navigation on every `<a href>` click (both plain
+    // clicks and Mod+clicks): `markdownLinkExtension` opens links on `mousedown`
+    // (which fires before `click`), while omitting `preventDefault()` on
+    // Mod+click would let WebKit also navigate the webview natively.
     span.addEventListener('click', (e) => {
       if ((e.target as Element | null)?.closest?.('a[href]')) {
         e.preventDefault()

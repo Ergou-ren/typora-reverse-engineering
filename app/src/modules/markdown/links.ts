@@ -426,9 +426,11 @@ export function markdownLinkExtension(opts: MarkdownLinkOptions): Extension {
 
   const clickHandler = EditorView.domEventHandlers({
     click(event) {
-      // Plain clicks on rendered inline HTML `<a href>` must never navigate.
+      // Never let `<a href>` inside rendered inline HTML navigate the webview;
+      // return `true` so no downstream CM6 click handler re-handles it.
       if (inlineHtmlAnchorHref(event.target) !== null) {
         event.preventDefault()
+        return true
       }
       return false
     },

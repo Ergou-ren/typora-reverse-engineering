@@ -211,11 +211,12 @@ describe('sanitizeForHtmlExport (A6 default HTML export)', () => {
     expect(out).not.toMatch(/javascript:/i)
   })
 
-  it('neutralizes entity-encoded and whitespace-obfuscated javascript: links in HTML export', () => {
+  it('neutralizes entity-encoded, DEL, and whitespace-obfuscated javascript: links in HTML export', () => {
     const dirty =
       '<a href="java&#x73;cript:alert(1)">e1</a>' +
       '<a href="&#106;avascript:alert(1)">e2</a>' +
       '<a href="  JaVa\t\nScRiPt:alert(1)">e3</a>' +
+      '<a href="java\u007fscript:alert(1)">e4</a>' +
       '<kbd>Ctrl</kbd><sup><strong>bold</strong></sup><br>'
     const out = sanitizeForHtmlExport(dirty)
     expect(out).not.toMatch(/javascript:/i)
@@ -223,6 +224,9 @@ describe('sanitizeForHtmlExport (A6 default HTML export)', () => {
     expect(out).toContain('<kbd>Ctrl</kbd>')
     expect(out).toContain('<sup><strong>bold</strong></sup>')
     expect(out).toContain('<br>')
+    expect(sanitizeForAppDom('<a href="java\u007fscript:alert(1)">e5</a>')).not.toContain(
+      'alert(1)',
+    )
   })
 })
 
@@ -326,6 +330,7 @@ describe('sanitizeForEditorHtml (ADR 0013 §2.1–§2.2)', () => {
       '<a href="javascript:alert(1)">js1</a>',
       '<a href="JaVaScRiPt:alert(1)">js2</a>',
       '<a href="  javascript:\t\nalert(1)">js3</a>',
+      '<a href="java\u007fscript:alert(1)">js_del</a>',
       '<a href="java&#x73;cript:alert(1)">js4</a>',
       '<a href="&#106;avascript:alert(1)">js5</a>',
       '<a href="data:text/html,<script>alert(1)</script>">data</a>',

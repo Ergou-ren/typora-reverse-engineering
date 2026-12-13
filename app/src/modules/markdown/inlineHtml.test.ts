@@ -82,9 +82,10 @@ describe('findInlineHtmlSpans', () => {
       '<kbd>C</kbd>',
     ])
 
-    const d2 = 'a <span style="color:red">hi <b>there</b></span> end'
+    const d2 = 'a <span style="color:red">hi <b>there</b></span> <mark>after</mark> end'
     expect(collectAllSpans(d2).map((s) => d2.slice(s.from, s.to))).toEqual([
       '<span style="color:red">hi <b>there</b></span>',
+      '<mark>after</mark>',
     ])
 
     const d3 = 'a <br> b <wbr> c <img src="x.png" width="20"> d'
@@ -128,6 +129,13 @@ describe('findInlineHtmlSpans', () => {
     // Overlapping Markdown emphasis and HTML tag live in different AST parents -> no match.
     const overlap = '**a <kbd>b** c</kbd>'
     expect(collectAllSpans(overlap)).toEqual([])
+
+    // Crossed/misnested tags stay raw (no broken boundary / dangling closer),
+    // and following valid spans still match.
+    const crossed = 'a <kbd>text<strong>more</kbd></strong> <mark>ok</mark>'
+    expect(collectAllSpans(crossed).map((s) => crossed.slice(s.from, s.to))).toEqual([
+      '<mark>ok</mark>',
+    ])
 
     // Disallowed tags stay raw text.
     const disallowed = 'a <script>alert(1)</script> <video>v</video> <kbd>ok</kbd>'
@@ -287,6 +295,17 @@ describe('hybridModeView + markdownLinkExtension inline HTML integration', () =>
       })
       guideAnchor.dispatchEvent(cmdDown)
       expect(cmdDown.defaultPrevented).toBe(true)
+      expect(opened).toEqual([{ rawDest: 'https://example.com/guide', source: 'autolink' }])
+
+      // Subsequent browser `click` event for the same Mod+click must still
+      // prevent default so WebKit does not also navigate the webview natively.
+      const cmdClick = new MouseEvent('click', {
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      guideAnchor.dispatchEvent(cmdClick)
+      expect(cmdClick.defaultPrevented).toBe(true)
       expect(opened).toEqual([{ rawDest: 'https://example.com/guide', source: 'autolink' }])
 
       // Unclosed/cross-line HTML did not break subsequent bold or <mark>.
