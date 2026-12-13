@@ -13,17 +13,20 @@ import {
   type LinkHit,
 } from './links'
 import { createMarkdownEditor, toggleMode } from './editor'
-import { LINK_DEFS_IDLE_MS } from './linkRefs'
+import { LINK_DEFS_IDLE_MS, linkDefinitionsField } from './linkRefs'
 import { MarkdownCard } from './card'
 import { formatPdfExcerpt } from '../pdf/excerpt'
 import { installDispatcher } from '../../commands/dispatcher'
 import { browserPlatform } from '../../platform/browser'
 import type { CardContext } from '../../shell/types'
 
-function stateFor(doc: string): EditorState {
+function stateFor(doc: string, withLinkDefs = true): EditorState {
   return EditorState.create({
     doc,
-    extensions: [markdown({ extensions: sharedMarkdownExtensions })],
+    extensions: [
+      markdown({ extensions: sharedMarkdownExtensions }),
+      ...(withLinkDefs ? [linkDefinitionsField] : []),
+    ],
   })
 }
 
@@ -411,6 +414,17 @@ describe('linkDestAtPos', () => {
       rawDest: '<../refs/my paper.pdf#page=2>',
       source: 'inline',
     })
+  })
+
+  it('returns null for reference links without walking the tree when linkDefinitionsField is not installed', () => {
+    const doc =
+      'Inline [ok](https://example.com) and ref [Paper][ref].\n\n[ref]: https://ref.example'
+    const state = stateFor(doc, false)
+    expect(linkDestAtPos(state, doc.indexOf('ok'))).toEqual({
+      rawDest: 'https://example.com',
+      source: 'inline',
+    })
+    expect(linkDestAtPos(state, doc.indexOf('Paper'))).toBeNull()
   })
 })
 

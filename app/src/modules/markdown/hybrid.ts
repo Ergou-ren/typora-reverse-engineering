@@ -11,12 +11,7 @@ import { alertTypeFromLine, type AlertType } from './alertInfo'
 import { t, type Key } from '../../i18n'
 import { footnoteNumberingField } from './footnoteNumbering'
 import { normalizeFootnoteId, footnoteRefId, footnoteDefId } from './footnoteInfo'
-import {
-  linkDefinitionsField,
-  parseLinkOrImageNode,
-  EMPTY_LINK_REFS,
-  type LinkRefMap,
-} from './linkRefs'
+import { linkDefinitionsField, parseLinkOrImageNode, EMPTY_LINK_REFS } from './linkRefs'
 import type { EmojiNames } from './emoji'
 
 export interface HiddenRange {
@@ -69,8 +64,6 @@ export interface HybridOptions {
   skipRanges?: readonly SelRange[]
   /** Shortcode name table; null while it is not loaded (ADR 0012 §2.2). */
   emojiNames?: EmojiNames | null
-  /** Override for cached link reference definitions (tests). */
-  linkDefs?: LinkRefMap
 }
 
 const HEADING_RE = /^ATXHeading([1-6])$/
@@ -111,7 +104,7 @@ export function computeHybridDecorations(
   }
 
   // Link reference definitions (debounced cache; O(1) lookup, never walks doc).
-  const linkRefs = opts.linkDefs ?? state.field(linkDefinitionsField, false) ?? EMPTY_LINK_REFS
+  const linkRefs = state.field(linkDefinitionsField, false) ?? EMPTY_LINK_REFS
 
   // QuoteMark positions that belong to the first line of an alert blockquote
   // and are covered by an alertHeader widget — handleQuoteMark skips them.

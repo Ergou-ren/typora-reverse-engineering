@@ -138,6 +138,7 @@ const BlockMathParser = {
 }
 
 const DOLLAR = 36
+// Shared between parseInlineMath and parseSpaceImageEnd below.
 const BACKSLASH = 92
 const NEWLINE = 10
 
@@ -299,6 +300,7 @@ function parseFootnoteRef(cx: InlineContext, next: number, pos: number): number 
 // common image extension (case-insensitive), treat the whole inner slice as
 // the image URL. Produces the exact same Image AST shape as standard inline
 // images so both hybrid view and HTML export handle it identically.
+// Reuses BACKSLASH (declared above for parseInlineMath) and R_BRACKET (footnote ref).
 const SPACE = 32
 const DQUOTE = 34 // "
 const SQUOTE = 39 // '

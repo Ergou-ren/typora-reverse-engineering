@@ -7,12 +7,7 @@ import { syntaxTree } from '@codemirror/language'
 import { registerKeyInterceptor } from '../../commands/dispatcher'
 import type { PlatformOS } from '../../platform/types'
 import { normalizeWindowsVerbatimPath } from '../../platform/windowsPath'
-import {
-  collectLinkDefinitions,
-  linkDefinitionsField,
-  linkDefinitionsPlugin,
-  parseLinkOrImageNode,
-} from './linkRefs'
+import { linkDefinitionsField, parseLinkOrImageNode } from './linkRefs'
 
 export type LinkDestSource = 'inline' | 'autolink'
 
@@ -254,6 +249,10 @@ export async function parseMarkdownLinkTarget(
  * (`'inline'` vs `'autolink'`) at document offset `pos`, or `null` when `pos`
  * is not inside an inline link, defined reference link, autolink, or GFM bare
  * URL. Excludes images and code blocks/spans.
+ *
+ * Reference-link lookup reads `linkDefinitionsField` (installed once by
+ * `editor.ts` via `linkDefinitionsPlugin`) in O(1) and never falls back to a
+ * whole-document tree walk when the field is absent.
  */
 export function linkDestAtPos(state: EditorState, pos: number): LinkHit | null {
   if (pos < 0 || pos >= state.doc.length) return null
@@ -288,8 +287,7 @@ export function linkDestAtPos(state: EditorState, pos: number): LinkHit | null {
     if (parsed.kind === 'inline') {
       return parsed.rawDest !== null ? { rawDest: parsed.rawDest, source: 'inline' } : null
     }
-    const defs = state.field(linkDefinitionsField, false) ?? collectLinkDefinitions(tree, state.doc)
-    const def = defs.get(parsed.normalizedLabel)
+    const def = state.field(linkDefinitionsField, false)?.get(parsed.normalizedLabel)
     return def ? { rawDest: def.rawDest, source: 'inline' } : null
   }
   if (autolinkNode) {
@@ -419,5 +417,5 @@ export function markdownLinkExtension(opts: MarkdownLinkOptions): Extension {
     },
   })
 
-  return [linkDefinitionsPlugin, hoverPlugin, clickHandler]
+  return [hoverPlugin, clickHandler]
 }

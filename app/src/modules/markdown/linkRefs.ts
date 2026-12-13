@@ -206,7 +206,7 @@ const linkDefinitionsViewPlugin = ViewPlugin.define((view: EditorView) => {
 })
 
 /**
- * Singleton extension (deduplicated by CM6 when installed in multiple places)
- * providing the cached `linkDefinitionsField` and its debounced updater.
+ * Extension providing the cached `linkDefinitionsField` and its debounced
+ * updater. Installed once by `createMarkdownEditor` (`editor.ts`).
  */
 export const linkDefinitionsPlugin: Extension = [linkDefinitionsField, linkDefinitionsViewPlugin]
