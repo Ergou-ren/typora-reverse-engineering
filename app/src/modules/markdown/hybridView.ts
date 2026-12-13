@@ -14,6 +14,7 @@ import { docPathField } from './docState'
 import { blockReplacedRanges } from './blocks/field'
 import { renderMathInto, katexLoaded } from './mathrender'
 import { loadEmojiNames, loadedEmojiNames } from './emoji'
+import { loadInlineHtmlRenderer, loadedInlineHtmlRenderer } from './inlineHtml'
 import { platform } from '../../platform'
 import type { EditorState } from '@codemirror/state'
 
@@ -259,6 +260,42 @@ class EmojiWidget extends WidgetType {
   }
 }
 
+class InlineHtmlWidget extends WidgetType {
+  constructor(readonly html: string) {
+    super()
+  }
+  get lineBreaks(): number {
+    return (this.html.match(/<br\b/gi) ?? []).length
+  }
+  eq(other: InlineHtmlWidget): boolean {
+    return other instanceof InlineHtmlWidget && other.html === this.html
+  }
+  toDOM(view: EditorView): HTMLElement {
+    const span = document.createElement('span')
+    span.className = 'wb-inline-html'
+    // `this.html` was already filtered by `sanitizeForEditorHtml`
+    // (DOMPurify strict allowlist + style/href/src hooks; ADR 0013 §2.2).
+    span.innerHTML = this.html
+    // Plain clicks on `<a href>` must never navigate the privileged webview;
+    // Mod+click is intercepted by `markdownLinkExtension` (`links.ts`).
+    span.addEventListener('click', (e) => {
+      if ((e.target as Element | null)?.closest?.('a[href]')) {
+        e.preventDefault()
+      }
+    })
+    // Re-measure line height when inline `<img>` finishes loading (never
+    // insert/remove child nodes after toDOM returns).
+    for (const img of Array.from(span.querySelectorAll('img'))) {
+      img.loading = 'lazy'
+      img.addEventListener('load', () => view.requestMeasure())
+    }
+    return span
+  }
+  ignoreEvent(event: Event): boolean {
+    return event.type !== 'mousedown' && event.type !== 'click' && event.type !== 'mousemove'
+  }
+}
+
 function widgetFor(d: WidgetDescriptor): WidgetType {
   switch (d.kind) {
     case 'bullet':
@@ -279,22 +316,35 @@ function widgetFor(d: WidgetDescriptor): WidgetType {
       return new FootnoteDefMarkWidget(d.data.number)
     case 'emoji':
       return new EmojiWidget(d.data.emoji)
+    case 'inlineHtml':
+      return new InlineHtmlWidget(d.data.html)
   }
 }
 
 function buildDecorations(
   state: EditorState,
   ranges: readonly { from: number; to: number }[],
-): { decorations: DecorationSet; tableNotLoaded: boolean } {
+): {
+  decorations: DecorationSet
+  tableNotLoaded: boolean
+  inlineHtmlRendererNotLoaded: boolean
+} {
   const docPath = state.field(docPathField, false) ?? null
   const winFrom = Math.min(...ranges.map((r) => r.from))
   const winTo = Math.max(...ranges.map((r) => r.to))
   const skipRanges = blockReplacedRanges(state, { from: winFrom, to: winTo })
-  const { hidden, marks, lines, widgets, tableNotLoaded } = computeHybridDecorations(
-    state,
-    ranges,
-    { docPath, skipRanges, emojiNames: loadedEmojiNames() },
-  )
+  const emojiNames = loadedEmojiNames()
+  const htmlRenderer = loadedInlineHtmlRenderer()
+  const { hidden, marks, lines, widgets, tableNotLoaded, inlineHtmlRendererNotLoaded } =
+    computeHybridDecorations(state, ranges, {
+      docPath,
+      skipRanges,
+      emojiNames,
+      renderInlineHtml: htmlRenderer
+        ? (raw, voidTag) =>
+            htmlRenderer(raw, voidTag, docPath, (p) => platform.localImageUrl(p), emojiNames)
+        : null,
+    })
   const all: { from: number; to: number; deco: Decoration }[] = []
   for (const h of hidden) {
     if (h.from < h.to) all.push({ from: h.from, to: h.to, deco: Decoration.replace({}) })
@@ -323,7 +373,7 @@ function buildDecorations(
   })
   const builder = new RangeSetBuilder<Decoration>()
   for (const r of all) builder.add(r.from, r.to, r.deco)
-  return { decorations: builder.finish(), tableNotLoaded }
+  return { decorations: builder.finish(), tableNotLoaded, inlineHtmlRendererNotLoaded }
 }
 
 export function hybridModeView() {
@@ -336,6 +386,8 @@ export function hybridModeView() {
       /** One subscription per view: gemoji loads once and every view that saw a
        * shortcode recomputes when it arrives. */
       waitingForNames = false
+      /** One subscription per view for the lazy inline HTML renderer chunk. */
+      waitingForInlineHtml = false
 
       constructor(view: EditorView) {
         this.decorations = this.rebuild(view, view.state, view.visibleRanges)
@@ -377,6 +429,15 @@ export function hybridModeView() {
           this.waitingForNames = true
           void loadEmojiNames().then((names) => {
             if (!names) return // load failed: the source stays as written
+            setTimeout(() => {
+              if (!this.dead) view.dispatch({})
+            }, 0)
+          })
+        }
+        if (built.inlineHtmlRendererNotLoaded && !this.waitingForInlineHtml) {
+          this.waitingForInlineHtml = true
+          void loadInlineHtmlRenderer().then((fn) => {
+            if (!fn) return // load failed: inline HTML stays as written
             setTimeout(() => {
               if (!this.dead) view.dispatch({})
             }, 0)

@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest'
-import { sanitizeForAppDom, sanitizeForHtmlExport } from './sanitize'
+import {
+  sanitizeEditorStyle,
+  sanitizeForAppDom,
+  sanitizeForEditorHtml,
+  sanitizeForHtmlExport,
+} from './sanitize'
 import { htmlExportSanitizer } from './exportRun'
 import { runPipeline, type ExportDeps } from './pipeline'
 
@@ -204,5 +209,180 @@ describe('sanitizeForHtmlExport (A6 default HTML export)', () => {
     const out = sanitizeForHtmlExport(html)
     expect(out).toContain('href="matrix:r/room:example.org"')
     expect(out).not.toMatch(/javascript:/i)
+  })
+
+  it('neutralizes entity-encoded and whitespace-obfuscated javascript: links in HTML export', () => {
+    const dirty =
+      '<a href="java&#x73;cript:alert(1)">e1</a>' +
+      '<a href="&#106;avascript:alert(1)">e2</a>' +
+      '<a href="  JaVa\t\nScRiPt:alert(1)">e3</a>' +
+      '<kbd>Ctrl</kbd><sup><strong>bold</strong></sup><br>'
+    const out = sanitizeForHtmlExport(dirty)
+    expect(out).not.toMatch(/javascript:/i)
+    expect(out).not.toContain('alert(1)')
+    expect(out).toContain('<kbd>Ctrl</kbd>')
+    expect(out).toContain('<sup><strong>bold</strong></sup>')
+    expect(out).toContain('<br>')
+  })
+})
+
+describe('sanitizeForEditorHtml (ADR 0013 §2.1–§2.2)', () => {
+  it('allows ADR 0013 inline tags in inline mode and strips block/disallowed tags', () => {
+    const inline =
+      '<kbd>Ctrl</kbd>+<kbd>C</kbd> H<sub>2</sub>O X<sup>2</sup> <mark>hi</mark> ' +
+      '<span style="color: red">s</span> <b>b</b> <strong>st</strong> <i>i</i> <em>em</em> ' +
+      '<u>u</u> <s>s</s> <del>d</del> <ins>in</ins> <small>sm</small> <abbr title="Hyper">HTML</abbr> ' +
+      '<code>c</code> <q>q</q> <cite>ci</cite> <var>x</var> <samp>out</samp> <br><wbr>' +
+      '<a href="https://example.com" title="Ex">link</a>'
+    const out = sanitizeForEditorHtml(inline, { mode: 'inline' })
+    for (const tag of [
+      '<kbd>',
+      '<sub>',
+      '<sup>',
+      '<mark>',
+      '<span',
+      '<b>',
+      '<strong>',
+      '<i>',
+      '<em>',
+      '<u>',
+      '<s>',
+      '<del>',
+      '<ins>',
+      '<small>',
+      '<abbr',
+      '<code>',
+      '<q>',
+      '<cite>',
+      '<var>',
+      '<samp>',
+      '<br>',
+      '<wbr>',
+      '<a ',
+    ]) {
+      expect(out).toContain(tag)
+    }
+    // Block tags and media/active tags are excluded in inline mode.
+    const blocked = sanitizeForEditorHtml(
+      '<div>d</div><details><summary>s</summary></details><video src="a.mp4"></video><audio src="a.mp3"></audio>',
+      { mode: 'inline' },
+    )
+    expect(blocked).not.toMatch(/<(?:div|details|summary|video|audio)\b/i)
+  })
+
+  it('allows ADR 0013 block tags in default all mode while still stripping video/audio/iframe/svg/style/script', () => {
+    const html =
+      '<details open><summary>More</summary><p align="center">Body</p></details>' +
+      '<table><tr><th colspan="2" rowspan="1">H</th></tr></table>' +
+      '<video src="a.mp4"></video><audio src="a.mp3"></audio><iframe src="https://evil"></iframe>' +
+      '<svg onload="alert(1)"><rect/></svg><style>body{display:none}</style><script>alert(1)</script>'
+    const out = sanitizeForEditorHtml(html)
+    expect(out).toContain('<details open="">')
+    expect(out).toContain('<summary>More</summary>')
+    expect(out).toContain('colspan="2"')
+    expect(out).not.toMatch(/<(?:video|audio|iframe|svg|rect|style|script)\b/i)
+    expect(out).not.toContain('alert(1)')
+    expect(out).not.toContain('display:none')
+  })
+
+  it('strips disallowed attributes (id, class, data-*, aria-*, on*)', () => {
+    const out = sanitizeForEditorHtml(
+      '<span id="x" class="evil" data-foo="bar" aria-label="a" onclick="alert(1)" title="ok">hi</span>',
+      { mode: 'inline' },
+    )
+    expect(out).toBe('<span title="ok">hi</span>')
+  })
+
+  it('filters style to the 10 allowed CSS properties and blocks position/z-index/transform/url/escapes', () => {
+    expect(
+      sanitizeEditorStyle(
+        'color: red; position: fixed; top: 0; z-index: 9999; transform: scale(5); font-weight: 700',
+      ),
+    ).toBe('color: red; font-weight: 700')
+    expect(sanitizeEditorStyle('background-color: url(https://evil.example/a.png)')).toBe('')
+    expect(sanitizeEditorStyle('background-color: u/**/rl(https://evil.example/a.png)')).toBe('')
+    expect(sanitizeEditorStyle('background-color: \\75rl(https://evil.example/a.png)')).toBe('')
+    expect(sanitizeEditorStyle('po/**/sition: fixed; width: 50%; max-width: 300px')).toBe(
+      'width: 50%; max-width: 300px',
+    )
+    expect(sanitizeEditorStyle('color: red; background-color: expression(alert(1))')).toBe(
+      'color: red',
+    )
+
+    // Empty filtered style removes the attribute completely.
+    const out = sanitizeForEditorHtml('<span style="position:fixed;z-index:999">hi</span>', {
+      mode: 'inline',
+    })
+    expect(out).toBe('<span>hi</span>')
+  })
+
+  it('neutralizes all ADR 0013 §2.2 malicious XSS vectors', () => {
+    const attacks = [
+      '<script>alert(1)</script>',
+      '<SCRIPT>alert(1)</SCRIPT>',
+      '<span><script>alert(1)</script>safe</span>',
+      '<img src="x" onerror="alert(1)">',
+      '<img src="https://example.com/a.png" onload="alert(1)">',
+      '<a href="javascript:alert(1)">js1</a>',
+      '<a href="JaVaScRiPt:alert(1)">js2</a>',
+      '<a href="  javascript:\t\nalert(1)">js3</a>',
+      '<a href="java&#x73;cript:alert(1)">js4</a>',
+      '<a href="&#106;avascript:alert(1)">js5</a>',
+      '<a href="data:text/html,<script>alert(1)</script>">data</a>',
+      '<a href="vbscript:msgbox(1)">vbs</a>',
+      '<a href="file:///etc/passwd">file</a>',
+      '<svg onload="alert(1)"><script>alert(1)</script></svg>',
+      '<style>body{display:none}</style>',
+      '<span style="position:fixed;inset:0">cover</span>',
+    ]
+    for (const input of attacks) {
+      const out = sanitizeForEditorHtml(input, { mode: 'inline' })
+      expect(out).not.toMatch(/<script|<svg|<style/i)
+      expect(out).not.toMatch(/\bon[a-z]+\s*=/i)
+      expect(out).not.toMatch(/javascript:|vbscript:|data:|file:/i)
+      expect(out).not.toMatch(/position\s*:/i)
+    }
+  })
+
+  it('enforces <img src> resolution and blocks http: and raw smuggled wbimg: URLs', () => {
+    // Without resolveImgSrc: only https:// survives.
+    expect(
+      sanitizeForEditorHtml('<img src="https://example.com/my img.png" width="48">', {
+        mode: 'inline',
+      }),
+    ).toBe('<img src="https://example.com/my%20img.png" width="48">')
+    expect(
+      sanitizeForEditorHtml('<img src="http://evil.example/a.png" alt="x">', { mode: 'inline' }),
+    ).toBe('<img alt="x">')
+    expect(
+      sanitizeForEditorHtml('<img src="wbimg://localhost/%2Fetc%2Fpasswd" alt="x">', {
+        mode: 'inline',
+      }),
+    ).toBe('<img alt="x">')
+
+    // With resolveImgSrc: local paths rewrite to wbimg://, unsupported schemes stripped.
+    const resolveImgSrc = (raw: string) =>
+      raw === 'assets/red.png' ? 'wbimg://localhost/%2Fdocs%2Fassets%2Fred.png' : null
+    expect(
+      sanitizeForEditorHtml('<img src="assets/red.png" width="60" alt="red">', {
+        mode: 'inline',
+        resolveImgSrc,
+      }),
+    ).toBe('<img src="wbimg://localhost/%2Fdocs%2Fassets%2Fred.png" width="60" alt="red">')
+    expect(
+      sanitizeForEditorHtml('<img src="wbimg://localhost/%2Fetc%2Fpasswd" alt="bad">', {
+        mode: 'inline',
+        resolveImgSrc,
+      }),
+    ).toBe('<img alt="bad">')
+  })
+
+  it('does not leak editor hooks into sanitizeForAppDom or sanitizeForHtmlExport', () => {
+    sanitizeForEditorHtml('<span style="position:fixed">x</span>', { mode: 'inline' })
+    const appOut = sanitizeForAppDom('<span class="katex" style="height:0.5em">x</span>')
+    expect(appOut).toContain('class="katex"')
+    expect(appOut).toContain('height:0.5em')
+    const expOut = sanitizeForHtmlExport('<video controls src="a.mp4"></video>')
+    expect(expOut).toContain('<video')
   })
 })

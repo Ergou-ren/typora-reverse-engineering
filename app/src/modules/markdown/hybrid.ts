@@ -12,7 +12,8 @@ import { t, type Key } from '../../i18n'
 import { footnoteNumberingField } from './footnoteNumbering'
 import { normalizeFootnoteId, footnoteRefId, footnoteDefId } from './footnoteInfo'
 import { linkDefinitionsField, parseLinkOrImageNode, EMPTY_LINK_REFS } from './linkRefs'
-import type { EmojiNames } from './emoji'
+import { findInlineHtmlSpans } from './inlineHtml'
+import { looksLikeShortcode, type EmojiNames } from './emoji'
 
 export interface HiddenRange {
   from: number
@@ -45,6 +46,7 @@ export type WidgetDescriptor =
   | { from: number; to: number; kind: 'footnoteRef'; data: { number: number } }
   | { from: number; to: number; kind: 'footnoteDefMark'; data: { number: number } }
   | { from: number; to: number; kind: 'emoji'; data: { emoji: string } }
+  | { from: number; to: number; kind: 'inlineHtml'; data: { html: string } }
 
 export interface HybridDecorations {
   hidden: HiddenRange[]
@@ -56,6 +58,9 @@ export interface HybridDecorations {
    * trigger: load the table, then recompute. Unknown names are not reported
    * here — they stay literal and need no reload. */
   tableNotLoaded: boolean
+  /** An allowed inline HTML construct was seen while `renderInlineHtml` was
+   * null/undefined — lazy-load trigger for `inlineHtmlRender.ts`. */
+  inlineHtmlRendererNotLoaded: boolean
 }
 
 export interface HybridOptions {
@@ -64,12 +69,17 @@ export interface HybridOptions {
   skipRanges?: readonly SelRange[]
   /** Shortcode name table; null while it is not loaded (ADR 0012 §2.2). */
   emojiNames?: EmojiNames | null
+  /** Lazily loaded inline HTML renderer (`inlineHtmlRender.ts`); null while
+   * not loaded (ADR 0013 §2.1). */
+  renderInlineHtml?: ((raw: string, voidTag: boolean) => string) | null
 }
 
 const HEADING_RE = /^ATXHeading([1-6])$/
 const SETEXT_RE = /^SetextHeading([12])$/
 const INLINE_RE =
   /^(StrongEmphasis|Emphasis|InlineCode|Strikethrough|Link|ATXHeading[1-6]|InlineMath|Highlight|Superscript|Subscript|Emoji)$/
+const INLINE_HTML_CONTAINER_RE =
+  /^(Paragraph|ATXHeading[1-6]|SetextHeading[12]|Task|StrongEmphasis|Emphasis|Link|Strikethrough|Highlight|Superscript|Subscript)$/
 
 /**
  * Computes hybrid-mode decorations for the given document ranges.
@@ -90,6 +100,7 @@ export function computeHybridDecorations(
   const lines: LineClass[] = []
   const widgets: WidgetDescriptor[] = []
   let tableNotLoaded = false
+  let inlineHtmlRendererNotLoaded = false
   // Selection-reveal eligibility (R05RT-18/19): a range is eligible iff it
   // is empty, OR it sits on one line without covering that whole line.
   // Ineligible ranges (select-all, full-line triple-click, multi-line)
@@ -410,8 +421,33 @@ export function computeHybridDecorations(
   }
 
   const skip = opts.skipRanges ?? []
+  const inlineHtmlReplaced: SelRange[] = []
   function inSkip(from: number, to: number): boolean {
-    return skip.some((s) => s.from <= from && to <= s.to)
+    return (
+      skip.some((s) => s.from <= from && to <= s.to) ||
+      inlineHtmlReplaced.some((s) => s.from <= from && to <= s.to)
+    )
+  }
+
+  function handleInlineHtmlContainer(container: SyntaxNode, range: SelRange): void {
+    const spans = findInlineHtmlSpans(container, state.doc)
+    for (const span of spans) {
+      if (span.to < range.from || span.from > range.to) continue
+      if (inlineHtmlReplaced.some((s) => s.from === span.from && s.to === span.to)) continue
+      if (anyIntersects(sel, span)) continue // cursor inside: reveal raw source
+      if (!opts.renderInlineHtml) {
+        inlineHtmlRendererNotLoaded = true
+        continue
+      }
+      const raw = state.doc.sliceString(span.from, span.to)
+      if (!opts.emojiNames && !span.voidTag && looksLikeShortcode(raw)) {
+        tableNotLoaded = true
+      }
+      const html = opts.renderInlineHtml(raw, span.voidTag)
+      if (html === '') continue
+      widgets.push({ from: span.from, to: span.to, kind: 'inlineHtml', data: { html } })
+      inlineHtmlReplaced.push({ from: span.from, to: span.to })
+    }
   }
 
   function handleFrontMatter(n: SyntaxNode): void {
@@ -457,8 +493,25 @@ export function computeHybridDecorations(
       enter(node) {
         const name = node.name
 
-        // Nothing inside a block-layer replacement gets inline decorations.
-        if (skip.length > 0 && inSkip(node.from, node.to)) return false
+        // Nothing inside a block-layer or inline-HTML replacement gets inner decorations.
+        if (inSkip(node.from, node.to)) return false
+
+        // HTML comments: dim raw source, never hide (ADR 0013 §2.1).
+        if (name === 'Comment') {
+          marks.push({ from: node.from, to: node.to, class: 'wb-html-comment' })
+          return false
+        }
+        if (name === 'CommentBlock') {
+          for (const l of blockLineRange(node.node)) pushLine(l.from, 'wb-html-comment')
+          return false
+        }
+
+        // Inline HTML spans among direct children of this container are
+        // matched before descending so inner Markdown inside active spans is
+        // skipped via `inlineHtmlReplaced`.
+        if (INLINE_HTML_CONTAINER_RE.test(name) && !insideCode(node.node)) {
+          handleInlineHtmlContainer(node.node, range)
+        }
 
         // Block-level handling first.
         if (name === 'FencedCode') {
@@ -621,7 +674,7 @@ export function computeHybridDecorations(
     })
   }
 
-  return { hidden, marks, lines, widgets, tableNotLoaded }
+  return { hidden, marks, lines, widgets, tableNotLoaded, inlineHtmlRendererNotLoaded }
 }
 
 /**

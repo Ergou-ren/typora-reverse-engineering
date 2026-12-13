@@ -327,6 +327,19 @@ export interface MarkdownLinkOptions {
 }
 
 /**
+ * Extracts a non-empty `href` when `target` is inside a rendered inline HTML
+ * anchor (`.wb-inline-html a[href]`) that is still attached to the document
+ * (ADR 0013 §2.1).
+ */
+function inlineHtmlAnchorHref(target: EventTarget | null): string | null {
+  if (!(target instanceof Element)) return null
+  const anchor = target.closest('.wb-inline-html a[href]')
+  if (!anchor || !anchor.isConnected) return null
+  const href = anchor.getAttribute('href')
+  return href !== null && href.trim() !== '' ? href : null
+}
+
+/**
  * CM6 extension enabling Mod+click (Cmd+click on macOS, Ctrl+click on
  * Windows/Linux) to open links in both hybrid and source mode, and showing a
  * pointer cursor while hovering a link with Mod held. Plain clicks remain
@@ -337,6 +350,7 @@ export function markdownLinkExtension(opts: MarkdownLinkOptions): Extension {
   const hoverPlugin = ViewPlugin.fromClass(
     class {
       private lastCoords: { x: number; y: number } | null = null
+      private lastTarget: EventTarget | null = null
       private hovering = false
       private readonly onMouseMove: (e: MouseEvent) => void
       private readonly onMouseLeave: () => void
@@ -347,10 +361,12 @@ export function markdownLinkExtension(opts: MarkdownLinkOptions): Extension {
       constructor(private readonly view: EditorView) {
         this.onMouseMove = (e) => {
           this.lastCoords = { x: e.clientX, y: e.clientY }
+          this.lastTarget = e.target
           this.updateHover(isLinkModifier(e, os))
         }
         this.onMouseLeave = () => {
           this.lastCoords = null
+          this.lastTarget = null
           this.setHovering(false)
         }
         this.onModKey = (e) => {
@@ -387,6 +403,10 @@ export function markdownLinkExtension(opts: MarkdownLinkOptions): Extension {
           this.setHovering(false)
           return
         }
+        if (inlineHtmlAnchorHref(this.lastTarget) !== null) {
+          this.setHovering(true)
+          return
+        }
         const pos = this.view.posAtCoords(this.lastCoords)
         this.setHovering(pos !== null && linkDestAtPos(this.view.state, pos) !== null)
       }
@@ -405,8 +425,23 @@ export function markdownLinkExtension(opts: MarkdownLinkOptions): Extension {
   )
 
   const clickHandler = EditorView.domEventHandlers({
+    click(event) {
+      // Plain clicks on rendered inline HTML `<a href>` must never navigate.
+      if (inlineHtmlAnchorHref(event.target) !== null) {
+        event.preventDefault()
+      }
+      return false
+    },
     mousedown(event, view) {
       if (event.button !== 0 || !isLinkModifier(event, os)) return false
+      const htmlHref = inlineHtmlAnchorHref(event.target)
+      if (htmlHref !== null) {
+        event.preventDefault()
+        // DOM `getAttribute('href')` is already HTML-decoded, so pass `'autolink'`
+        // to avoid double-decoding entities or eating literal backslashes.
+        opts.onOpenLink({ rawDest: htmlHref, source: 'autolink' })
+        return true
+      }
       const pos = view.posAtCoords({ x: event.clientX, y: event.clientY })
       if (pos === null) return false
       const hit = linkDestAtPos(view.state, pos)

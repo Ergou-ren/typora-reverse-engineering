@@ -135,6 +135,68 @@ body {
   opacity: 0.72;
 }
 
+/* Inline HTML hybrid rendering & comments (ADR 0013 §2.1, Issue #56) */
+.wb-inline-html kbd {
+  font-family: var(--mono-font);
+  font-size: 0.84em;
+  padding: 0.1em 0.38em;
+  border: 1px solid var(--line-2);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--paper-raised);
+  color: var(--ink);
+}
+
+.wb-inline-html mark {
+  background: var(--mark-bg);
+  color: inherit;
+  border-radius: 2px;
+}
+
+.wb-inline-html sup,
+.wb-inline-html sub {
+  font-size: 0.75em;
+  line-height: 0;
+}
+
+.wb-inline-html sup {
+  vertical-align: super;
+}
+
+.wb-inline-html sub {
+  vertical-align: sub;
+}
+
+.wb-inline-html code,
+.wb-inline-html samp {
+  font-family: var(--mono-font);
+  font-size: 0.86em;
+  background: var(--code-bg);
+  border-radius: 3px;
+  padding: 0.08em 0.25em;
+}
+
+.wb-inline-html a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-soft);
+  text-underline-offset: 2px;
+}
+
+.wb-inline-html img {
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+  border-radius: 4px;
+}
+
+.cm-line .wb-html-comment,
+.cm-line .wb-html-comment span,
+.cm-line.wb-html-comment {
+  color: var(--ink-faint);
+  opacity: 0.72;
+}
+
 .cm-content.wb-link-hover-mod,
 .cm-content.wb-link-hover-mod * {
   cursor: pointer !important;

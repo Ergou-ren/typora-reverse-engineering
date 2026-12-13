@@ -586,6 +586,55 @@ a == b == c
 **L7 中文输入法（P1）**
 - 在 `[完整写法][MY  REF]` 的文字里或定义行里用中文拼音输入法组字：候选框位置正常，组字期间不闪烁或异常跳变，确认上屏后装饰正常刷新。
 
+### M. 内联 HTML 的安全渲染（v0.5，Issue #56）
+
+准备：在工作区目录下放一张本地图片 `assets/red.png`，同目录新建一个 Markdown 文档输入以下内容：
+
+```markdown
+普通段落。
+
+快捷键 <kbd>⌘</kbd>+<kbd>K</kbd>，化学式 H<sub>2</sub>O，上标含 Markdown：X<sup>**2**</sup>，<mark>内联高亮</mark>，<span style="color: #a65a2e; position: fixed; z-index: 9999">安全样式</span>。
+
+换行测试第一行<br>换行测试第二行。
+
+链接与图片：<a href="https://example.com">示例链接</a>，<img src="assets/red.png" width="48" alt="红图">。
+
+注释 <!-- 这是一条注释 --> 与独立注释：
+
+<!-- 独立注释行 -->
+
+不允许与恶意输入：<script>alert(1)</script>、<video src="a.mp4">视频</video>、<img src="x" onerror="alert(1)">、<a href="javascript:alert(1)">坏链接</a>、<a href="java&#x73;cript:alert(1)">实体坏链接</a>、<svg onload="alert(1)"><rect/></svg>、<style>body{display:none}</style>。
+
+未闭合与跨行：<kbd>未闭合 **粗体** <mark>后面正常</mark>
+
+<kbd>跨行一
+跨行二</kbd> 后面 **依然粗体** 与 <mark>依然高亮</mark>。
+```
+
+**M1 允许的内联标签渲染与光标揭示（P0）**
+- 光标在"普通段落"时：`<kbd>` 渲染为按键样式，`<sub>`/`<sup>`/`<mark>`/`<span>` 正确渲染，`X<sup>**2**</sup>` 内的 `**2**` 渲染为粗体上标，`<br>` 产生可见换行，`<img src="assets/red.png" width="48">` 按 48px 宽度显示本地图片。
+- 光标移入任意一个内联 HTML 构造（点击或方向键逐格移动）：恢复显示原文；移出后重新渲染；左右方向键逐字符步进不跳字。
+- `<span style="color: #a65a2e; position: fixed; z-index: 9999">` 只保留文字颜色，不发生 `position: fixed` 遮挡应用界面。
+
+**M2 `<a href>` 链接交互与安全（P0）**
+- 单击渲染后的 `<a href="https://example.com">示例链接</a>`：不会让应用页面跳转，而是把光标放进源码揭示原文。
+- 按住 ⌘（Windows/Linux 为 Ctrl）悬停在示例链接上指针变为手形；⌘点击后在浏览器中打开 `https://example.com`。
+- `<a href="javascript:alert(1)">坏链接</a>` 与 `<a href="java&#x73;cript:alert(1)">实体坏链接</a>` 不带可点击 `href`，⌘点击无脚本执行。
+
+**M3 恶意与不允许标签（P0）**
+- `<script>`、`<video>`、`<svg>`、`<style>` 保持原文显示，不执行、不渲染，应用标题和样式不受任何影响。
+- `<img src="x" onerror="alert(1)">` 不弹窗、不执行脚本。
+- 行内 `<!-- 这是一条注释 -->` 与独立注释行均变淡显示原文，不隐藏。
+
+**M4 未闭合与跨行内联 HTML（P0）**
+- `<kbd>未闭合 **粗体** <mark>后面正常</mark>`：`<kbd>` 保持原文，后面的 `**粗体**` 与 `<mark>后面正常</mark>` 正常渲染。
+- `<kbd>跨行一\n跨行二</kbd>`：保持原文不崩溃，后面的 `**依然粗体**` 与 `<mark>依然高亮</mark>` 正常渲染。
+
+**M5 导出 HTML、深色模式、源码模式与输入法（P0）**
+- 导出默认 HTML：`<kbd>`、`<sub>`、`<sup>`（含内部 `<strong>`）、`<mark>`、`<br>` 与编辑器一致；`<script>`、`onerror`、`javascript:`（含实体变形）均被过滤。
+- 切换深色模式：`<kbd>`、`<mark>`、链接与注释在深色主题下清晰可读。
+- 切换源码模式（⌘/）再切回混合模式：撤销与选区正常；中文输入法在 `<kbd>`/`<span>` 内部组字正常、不闪烁。
+
 ## 3. 性能抽查（P1，在空闲机器上做）
 
 ```sh

@@ -8,6 +8,93 @@
 // is therefore created lazily on first use so merely importing this module
 // (e.g. from the table renderer in Node tests) never crashes.
 import createDOMPurify from 'dompurify'
+import {
+  EDITOR_ALL_HTML_TAGS,
+  EDITOR_ALLOWED_STYLE_PROPS,
+  EDITOR_HTML_ALLOWED_ATTR,
+  EDITOR_INLINE_HTML_TAG_LIST,
+} from './editorHtmlAllowlist'
+
+export interface EditorHtmlSanitizeOptions {
+  /** 'inline' limits tags to ADR 0013 inline tags; 'all' (default) allows both
+   * inline and block tags from ADR 0013 §2.1. */
+  mode?: 'inline' | 'all'
+  /** Resolves `<img src>` (e.g. via `images.ts` + `platform.localImageUrl`).
+   * Returning `null` strips the `src` attribute. When omitted, only `https://`
+   * URLs survive. */
+  resolveImgSrc?: (rawSrc: string) => string | null
+}
+
+// Synchronous hook context set only while `sanitizeForEditorHtml` is running
+// so `sanitizeForAppDom` and `sanitizeForHtmlExport` are completely unaffected.
+let activeEditorOpts: EditorHtmlSanitizeOptions | null = null
+
+const DANGEROUS_STYLE_FN_RE = /\b(?:url|expression|image-set|cross-fade)\s*\(/i
+// eslint-disable-next-line no-control-regex -- intentional: reject control chars in CSS/URLs
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/
+
+/**
+ * Filters a `style` attribute value to ADR 0013 §2.1's 10 allowed properties.
+ * Strips CSS comments first and rejects backslashes (CSS escapes), braces,
+ * control characters, `@` rules, and `url(...)` / `expression(...)` functions.
+ */
+export function sanitizeEditorStyle(raw: string): string {
+  const withoutComments = raw.replace(/\/\*[\s\S]*?\*\//g, '')
+  const kept: string[] = []
+  for (const part of withoutComments.split(';')) {
+    const colon = part.indexOf(':')
+    if (colon < 0) continue
+    const prop = part.slice(0, colon).trim().toLowerCase()
+    if (!EDITOR_ALLOWED_STYLE_PROPS.has(prop)) continue
+    const val = part.slice(colon + 1).trim()
+    if (!val) continue
+    if (
+      CONTROL_CHAR_RE.test(val) ||
+      val.includes('\\') ||
+      val.includes('{') ||
+      val.includes('}') ||
+      val.includes('@') ||
+      DANGEROUS_STYLE_FN_RE.test(val)
+    ) {
+      continue
+    }
+    kept.push(`${prop}: ${val}`)
+  }
+  return kept.join('; ')
+}
+
+function sanitizeEditorHref(raw: string): string | null {
+  const trimmed = raw.trim()
+  if (!trimmed || CONTROL_CHAR_RE.test(trimmed)) return null
+  // eslint-disable-next-line no-control-regex -- intentional: strip whitespace/control chars before scheme check
+  const cleaned = trimmed.replace(/[\s\u0000-\u0020\u007f]+/g, '')
+  // 2+ chars before `:` matches links.ts so Windows drive letters (`C:/...`) are not schemes.
+  const schemeMatch = /^([a-zA-Z][a-zA-Z0-9+.-]+):/.exec(cleaned)
+  if (schemeMatch) {
+    const scheme = schemeMatch[1].toLowerCase()
+    if (scheme !== 'http' && scheme !== 'https') return null
+  }
+  return trimmed
+}
+
+function sanitizeEditorImgSrc(
+  raw: string,
+  resolveImgSrc?: (rawSrc: string) => string | null,
+): string | null {
+  const trimmed = raw.trim()
+  if (!trimmed || CONTROL_CHAR_RE.test(trimmed)) return null
+  if (resolveImgSrc) {
+    const resolved = resolveImgSrc(trimmed)
+    if (!resolved) return null
+    const r = resolved.trim()
+    if (CONTROL_CHAR_RE.test(r)) return null
+    // Defense-in-depth: only allow https: remote URLs or our own wbimg: protocol.
+    if (/^(?:https|wbimg):\/\//i.test(r)) return r
+    return null
+  }
+  if (/^https:\/\//i.test(trimmed)) return trimmed.replace(/ /g, '%20')
+  return null
+}
 
 interface Sanitizer {
   sanitize(html: string, config: object): string
@@ -62,6 +149,27 @@ function getPurify(): Sanitizer {
         !(node.tagName === 'IMG' && name === 'src')
       ) {
         node.removeAttribute(attr.name)
+      }
+    }
+    if (activeEditorOpts !== null) {
+      if (node.hasAttribute('style')) {
+        const cleanStyle = sanitizeEditorStyle(node.getAttribute('style') ?? '')
+        if (cleanStyle) node.setAttribute('style', cleanStyle)
+        else node.removeAttribute('style')
+      }
+      if (node.hasAttribute('href')) {
+        const cleanHref =
+          node.tagName === 'A' ? sanitizeEditorHref(node.getAttribute('href') ?? '') : null
+        if (cleanHref !== null) node.setAttribute('href', cleanHref)
+        else node.removeAttribute('href')
+      }
+      if (node.hasAttribute('src')) {
+        const cleanSrc =
+          node.tagName === 'IMG'
+            ? sanitizeEditorImgSrc(node.getAttribute('src') ?? '', activeEditorOpts.resolveImgSrc)
+            : null
+        if (cleanSrc !== null) node.setAttribute('src', cleanSrc)
+        else node.removeAttribute('src')
       }
     }
   })
@@ -143,4 +251,26 @@ export function sanitizeForHtmlExport(html: string): string {
       /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix):|file:\/\/|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
     ADD_ATTR: ['disabled', 'checked', 'type', 'open', 'controls'],
   })
+}
+
+/**
+ * Strict allowlist sanitizer for HTML rendered inside the editor webview
+ * (ADR 0013 §2.1 & §2.2). Unlike `sanitizeForAppDom` (forbid-list), this uses
+ * DOMPurify's `ALLOWED_TAGS` / `ALLOWED_ATTR` allowlist plus hooks restricting
+ * `style`, `<a href>`, and `<img src>`.
+ */
+export function sanitizeForEditorHtml(html: string, opts: EditorHtmlSanitizeOptions = {}): string {
+  const allowedTags = opts.mode === 'inline' ? EDITOR_INLINE_HTML_TAG_LIST : EDITOR_ALL_HTML_TAGS
+  activeEditorOpts = opts
+  try {
+    return getPurify().sanitize(html, {
+      ALLOWED_TAGS: [...allowedTags],
+      ALLOWED_ATTR: [...EDITOR_HTML_ALLOWED_ATTR],
+      ALLOW_DATA_ATTR: false,
+      ALLOW_ARIA_ATTR: false,
+      ALLOWED_URI_REGEXP: /^(?:https?:|file:\/\/|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
+    })
+  } finally {
+    activeEditorOpts = null
+  }
 }
