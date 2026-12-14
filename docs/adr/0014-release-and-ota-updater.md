@@ -1,7 +1,7 @@
 # ADR 0014：macOS 自动发布与客户端 OTA 更新
 
 日期：2026-12-14  
-状态：草案（待负责人审阅确认；前置 4 项关键决策已于 2026-12-14 由负责人确认，见 Issue #88）  
+状态：已接受（负责人 2026-12-14 确认）  
 相关：[ADR 0001](0001-desktop-stack-and-product-direction.md) 第 6 节（性能预算）；[ADR 0002](0002-commands-and-keybindings.md)（命令注册）；[ADR 0003](0003-unsaved-content-recovery.md)（未保存内容恢复）；[路线图](../roadmap.md)；Issue #88
 
 ## 1. 背景
