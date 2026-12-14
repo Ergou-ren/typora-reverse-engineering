@@ -423,10 +423,17 @@ export function computeHybridDecorations(
   const skip = opts.skipRanges ?? []
   const inlineHtmlReplaced: SelRange[] = []
   function inSkip(from: number, to: number): boolean {
-    return (
-      skip.some((s) => s.from <= from && to <= s.to) ||
-      inlineHtmlReplaced.some((s) => s.from <= from && to <= s.to)
-    )
+    if (skip.length > 0 && skip.some((s) => s.from <= from && to <= s.to)) return true
+    if (inlineHtmlReplaced.length > 0) {
+      // Spans are appended in document order; scanning from the tail breaks on
+      // the first earlier span for O(1) cost on nodes after the last HTML span.
+      for (let i = inlineHtmlReplaced.length - 1; i >= 0; i--) {
+        const s = inlineHtmlReplaced[i]
+        if (s.from <= from && to <= s.to) return true
+        if (s.to <= from) break
+      }
+    }
+    return false
   }
 
   function handleInlineHtmlContainer(container: SyntaxNode, range: SelRange): void {

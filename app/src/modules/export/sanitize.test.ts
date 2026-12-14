@@ -384,13 +384,25 @@ describe('sanitizeForEditorHtml (ADR 0013 §2.1–§2.2)', () => {
         resolveImgSrc,
       }),
     ).toBe('<img alt="bad">')
-    // `file://` URLs are stripped by ALLOWED_URI_REGEXP before reaching the hook.
+    // Owner decision (ADR 0013 §2.1): `<img src="file://...">` passes through
+    // `resolveImgSrc` to `wbimg://` (still gated by Rust path grants), while
+    // `<a href="file://...">` and unresolved `file://` images are stripped.
     expect(
-      sanitizeForEditorHtml('<img src="file:///etc/passwd" alt="file">', {
+      sanitizeForEditorHtml('<img src="file:///Users/me/a.png" alt="file">', {
+        mode: 'inline',
+        resolveImgSrc: (raw) =>
+          raw === 'file:///Users/me/a.png' ? 'wbimg://localhost/%2FUsers%2Fme%2Fa.png' : null,
+      }),
+    ).toBe('<img src="wbimg://localhost/%2FUsers%2Fme%2Fa.png" alt="file">')
+    expect(
+      sanitizeForEditorHtml('<img src="file:///Users/me/a.png" alt="file">', { mode: 'inline' }),
+    ).toBe('<img alt="file">')
+    expect(
+      sanitizeForEditorHtml('<a href="file:///etc/passwd">secret</a>', {
         mode: 'inline',
         resolveImgSrc: () => 'wbimg://localhost/%2Fetc%2Fpasswd',
       }),
-    ).toBe('<img alt="file">')
+    ).toBe('<a>secret</a>')
   })
 
   it('does not leak editor hooks into sanitizeForAppDom or sanitizeForHtmlExport', () => {

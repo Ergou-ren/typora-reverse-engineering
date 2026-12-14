@@ -55,13 +55,33 @@ export function classifyInlineHtmlTag(raw: string): ClassifiedHtmlTag | null {
   return { kind: 'open', tag }
 }
 
+function subtreeHasTaint(node: SyntaxNode, doc: Text): boolean {
+  for (let c = node.firstChild; c; c = c.nextSibling) {
+    if (c.name === 'Comment') return true
+    if (c.name === 'HTMLTag') {
+      if (classifyInlineHtmlTag(doc.sliceString(c.from, c.to)) === null) return true
+    } else if (c.firstChild && subtreeHasTaint(c, doc)) {
+      return true
+    }
+  }
+  return false
+}
+
 /**
  * Finds outermost matched inline HTML spans among the direct `HTMLTag`
  * children of `container`, staying strictly within single lines:
  * - Void tags (`<br>`, `<wbr>`, `<img>`) match immediately.
- * - Paired tags (`<kbd>…</kbd>`, `<sup>…</sup>`, …) match via a per-line stack.
- * - Unclosed tags, stray closing tags, cross-line tags, and disallowed tags
- *   produce no span and stay raw text without breaking later constructs.
+ * - Paired tags (`<kbd>…</kbd>`, `<sup>…</sup>`, …) match via a per-line strict
+ *   stack.
+ * - Unclosed tags, stray closing tags, crossed tags, cross-line tags, and
+ *   disallowed tags produce no span and stay raw text without breaking later
+ *   constructs.
+ * - If any disallowed `HTMLTag` (e.g. `<Enter>`, `<script>`, `<video>`, `<foo>`)
+ *   or inline `Comment` appears while outer tags are open on the stack, those
+ *   outer tags are tainted and left as raw source so disallowed content and
+ *   comments are never swallowed (ADR 0013 §2.1). Already-closed clean inner
+ *   spans (e.g. `<b>x</b>` in `<span><b>x</b> <foo></span>`) may still render
+ *   individually.
  * - Because only siblings of the same AST container are paired, a span never
  *   partially overlaps any enclosing or sibling Markdown node.
  */
@@ -76,12 +96,23 @@ export function findInlineHtmlSpans(container: SyntaxNode, doc: Text): InlineHtm
   }
   if (!hasHtmlTag) return []
 
-  const stack: { tag: string; from: number; to: number }[] = []
+  const stack: { tag: string; from: number; to: number; tainted: boolean }[] = []
   const matched: InlineHtmlSpan[] = []
   let currentLine = -1
 
+  function taintStack(): void {
+    for (const entry of stack) entry.tainted = true
+  }
+
   for (let c = container.firstChild; c; c = c.nextSibling) {
-    if (c.name !== 'HTMLTag') continue
+    if (c.name === 'Comment') {
+      if (stack.length > 0) taintStack()
+      continue
+    }
+    if (c.name !== 'HTMLTag') {
+      if (stack.length > 0 && subtreeHasTaint(c, doc)) taintStack()
+      continue
+    }
     const startLine = doc.lineAt(c.from).number
     const endLine = doc.lineAt(c.to).number
     if (startLine !== endLine) {
@@ -98,20 +129,28 @@ export function findInlineHtmlSpans(container: SyntaxNode, doc: Text): InlineHtm
       currentLine = startLine
     }
     const info = classifyInlineHtmlTag(doc.sliceString(c.from, c.to))
-    if (!info) continue
+    if (!info) {
+      // Disallowed tag (e.g. <Enter>, <script>, <video>, <foo>): keep raw and
+      // taint any enclosing open tags so this tag is never swallowed.
+      if (stack.length > 0) taintStack()
+      continue
+    }
     if (info.kind === 'void') {
       matched.push({ from: c.from, to: c.to, tag: info.tag, voidTag: true })
     } else if (info.kind === 'open') {
-      stack.push({ tag: info.tag, from: c.from, to: c.to })
+      stack.push({ tag: info.tag, from: c.from, to: c.to, tainted: false })
     } else {
       // Strict nesting: only match when the top of the stack has the same tag.
       // If a matching open tag sits deeper under unclosed inner tags (crossed
       // nesting like `<kbd>text<strong>more</kbd></strong>`), discard the
-      // crossed entries without emitting a broken span so raw text stays intact.
+      // crossed entries and taint any outer open tags without emitting a broken
+      // span so raw text stays intact.
       const top = stack[stack.length - 1]
       if (top && top.tag === info.tag) {
         stack.pop()
-        matched.push({ from: top.from, to: c.to, tag: info.tag, voidTag: false })
+        if (!top.tainted) {
+          matched.push({ from: top.from, to: c.to, tag: info.tag, voidTag: false })
+        }
       } else {
         for (let i = stack.length - 2; i >= 0; i--) {
           if (stack[i].tag === info.tag) {
@@ -119,6 +158,7 @@ export function findInlineHtmlSpans(container: SyntaxNode, doc: Text): InlineHtm
             break
           }
         }
+        if (stack.length > 0) taintStack()
       }
     }
   }

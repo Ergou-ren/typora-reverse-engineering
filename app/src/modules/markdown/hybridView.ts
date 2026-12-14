@@ -326,6 +326,9 @@ function widgetFor(d: WidgetDescriptor): WidgetType {
   }
 }
 
+// Stable reference so `renderInlineHtml`'s LRU cache hits across rebuilds.
+const resolveLocalImageUrl = (path: string): string | null => platform.localImageUrl(path)
+
 function buildDecorations(
   state: EditorState,
   ranges: readonly { from: number; to: number }[],
@@ -346,8 +349,7 @@ function buildDecorations(
       skipRanges,
       emojiNames,
       renderInlineHtml: htmlRenderer
-        ? (raw, voidTag) =>
-            htmlRenderer(raw, voidTag, docPath, (p) => platform.localImageUrl(p), emojiNames)
+        ? (raw, voidTag) => htmlRenderer(raw, voidTag, docPath, resolveLocalImageUrl, emojiNames)
         : null,
     })
   const all: { from: number; to: number; deco: Decoration }[] = []

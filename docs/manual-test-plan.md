@@ -605,6 +605,8 @@ a == b == c
 
 不允许与恶意输入：<script>alert(1)</script>、<video src="a.mp4">视频</video>、<img src="x" onerror="alert(1)">、<a href="javascript:alert(1)">坏链接</a>、<a href="java&#x73;cript:alert(1)">实体坏链接</a>、<svg onload="alert(1)"><rect/></svg>、<style>body{display:none}</style>。
 
+白名单外内容不吞掉原文：<kbd>Ctrl</kbd>+<kbd><Enter></kbd>、<span>a <script>alert(1)</script> b</span>、<span>x <foo>bar</foo> y</span>、<span>a <!-- c --> b</span>、<img src="http://example.com/a.png">。
+
 未闭合与跨行：<kbd>未闭合 **粗体** <mark>后面正常</mark>
 
 <kbd>跨行一
@@ -623,6 +625,7 @@ a == b == c
 
 **M3 恶意与不允许标签（P0）**
 - `<script>`、`<video>`、`<svg>`、`<style>` 保持原文显示，不执行、不渲染，应用标题和样式不受任何影响。
+- `<kbd>Ctrl</kbd>+<kbd><Enter></kbd>` 只渲染 `<kbd>Ctrl</kbd>`，`<kbd><Enter></kbd>` 保持原文不吞掉 "Enter"；`<span>a <script>alert(1)</script> b</span>`、`<span>x <foo>bar</foo> y</span>`、`<span>a <!-- c --> b</span>`（其中注释变淡显示）、`<img src="http://example.com/a.png">` 全部保持原文，不出现空白或吞字。
 - `<img src="x" onerror="alert(1)">` 不弹窗、不执行脚本。
 - 行内 `<!-- 这是一条注释 -->` 与独立注释行均变淡显示原文，不隐藏。
 

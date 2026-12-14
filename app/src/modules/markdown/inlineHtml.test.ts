@@ -6,7 +6,8 @@ import { markdown } from '@codemirror/lang-markdown'
 import { syntaxTree } from '@codemirror/language'
 import { sharedMarkdownExtensions } from './parserConfig'
 import { classifyInlineHtmlTag, findInlineHtmlSpans } from './inlineHtml'
-import { renderInlineHtml } from './inlineHtmlRender'
+import { clearInlineHtmlCache, renderInlineHtml } from './inlineHtmlRender'
+import * as renderHtmlMod from '../export/renderHtml'
 import { computeHybridDecorations } from './hybrid'
 import { hybridModeView } from './hybridView'
 import { docPathField, setDocPath } from './docState'
@@ -148,29 +149,90 @@ describe('findInlineHtmlSpans', () => {
       '<kbd>c</kbd>',
     ])
 
-    // Disallowed tags stay raw text.
+    // Disallowed tags stay raw text; enclosing tags containing disallowed tags
+    // or comments are tainted and stay raw so content is never swallowed.
     const disallowed = 'a <script>alert(1)</script> <video>v</video> <kbd>ok</kbd>'
     expect(collectAllSpans(disallowed).map((s) => disallowed.slice(s.from, s.to))).toEqual([
       '<kbd>ok</kbd>',
+    ])
+
+    const kbdEnter = '<kbd>Ctrl</kbd>+<kbd><Enter></kbd>'
+    expect(collectAllSpans(kbdEnter).map((s) => kbdEnter.slice(s.from, s.to))).toEqual([
+      '<kbd>Ctrl</kbd>',
+    ])
+
+    for (const raw of [
+      '<span>a <script>alert(1)</script> b</span>',
+      '<span>see <video src="x.mp4"></video> here</span>',
+      '<span>x <foo>bar</foo> y</span>',
+      '<span>a <!-- c --> b</span>',
+      '<span>**a <foo> b**</span>',
+      '<span>**a <!-- c --> b**</span>',
+    ]) {
+      expect(collectAllSpans(raw)).toEqual([])
+    }
+
+    // Clean inner paired tags inside a tainted outer tag may still render
+    // individually while the outer tag stays raw.
+    const cleanInner = '<span><b>x</b> <foo>bar</foo></span>'
+    expect(collectAllSpans(cleanInner).map((s) => cleanInner.slice(s.from, s.to))).toEqual([
+      '<b>x</b>',
     ])
   })
 })
 
 describe('renderInlineHtml', () => {
   it('renders inner Markdown and sanitizes output per ADR 0013', () => {
+    clearInlineHtmlCache()
     expect(testRenderer('<sup>**粗**</sup>', false)).toBe('<sup><strong>粗</strong></sup>')
     expect(testRenderer('<kbd>Ctrl</kbd>', false)).toBe('<kbd>Ctrl</kbd>')
     expect(testRenderer('<br>', true)).toBe('<br>')
     expect(testRenderer('<img src="assets/red.png" width="48" onerror="alert(1)">', true)).toBe(
       '<img src="wbimg://localhost/%2Fdocs%2Fassets%2Fred.png" width="48">',
     )
+    // Owner decision (ADR 0013 §2.1): `<img src="file://...">` resolves to wbimg://.
+    expect(testRenderer('<img src="file:///Users/me/a.png" width="40">', true)).toBe(
+      '<img src="wbimg://localhost/%2FUsers%2Fme%2Fa.png" width="40">',
+    )
+    // Images whose `src` was stripped (http:, disallowed scheme, untitled relative)
+    // return '' so the editor keeps raw source visible instead of an empty <img>.
+    expect(testRenderer('<img src="http://evil.example/a.png">', true)).toBe('')
+    expect(testRenderer('<img src="javascript:alert(1)">', true)).toBe('')
+    expect(
+      renderInlineHtml(
+        '<img src="assets/red.png">',
+        true,
+        null,
+        (p) => `wbimg://localhost/${encodeURIComponent(p)}`,
+        null,
+      ),
+    ).toBe('')
     expect(testRenderer('<a href="javascript:alert(1)" onclick="alert(2)">bad</a>', false)).toBe(
       '<a>bad</a>',
     )
+    expect(testRenderer('<a href="file:///etc/passwd">secret</a>', false)).toBe('<a>secret</a>')
     expect(testRenderer('<span style="position:fixed;color:red">hi</span>', false)).toBe(
       '<span style="color: red">hi</span>',
     )
     expect(testRenderer('<span><script>alert(1)</script>ok</span>', false)).toBe('<span>ok</span>')
+  })
+
+  it('memoizes repeated renders in the LRU cache without re-running renderHtml', () => {
+    clearInlineHtmlCache()
+    const spy = vi.spyOn(renderHtmlMod, 'renderHtml')
+    try {
+      const first = testRenderer('<sup>**cached**</sup>', false)
+      const second = testRenderer('<sup>**cached**</sup>', false)
+      expect(first).toBe('<sup><strong>cached</strong></sup>')
+      expect(second).toBe(first)
+      expect(spy).toHaveBeenCalledTimes(1)
+
+      // Different raw input misses the cache.
+      testRenderer('<sup>**other**</sup>', false)
+      expect(spy).toHaveBeenCalledTimes(2)
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
 
@@ -225,6 +287,37 @@ describe('computeHybridDecorations inline HTML', () => {
     expect(res.marks.some((m) => m.class === 'wb-html-comment')).toBe(true)
     expect(res.lines.some((l) => l.class === 'wb-html-comment')).toBe(true)
     expect(res.widgets.filter((w) => w.kind === 'inlineHtml')).toHaveLength(0)
+  })
+
+  it('keeps disallowed inner tags, inline comments inside spans, and stripped images as raw text', () => {
+    const doc = [
+      '<kbd>Ctrl</kbd>+<kbd><Enter></kbd>',
+      '<span>a <script>alert(1)</script> b</span>',
+      '<span>see <video src="x.mp4"></video> here</span>',
+      '<span>x <foo>bar</foo> y</span>',
+      '<span>a <!-- c --> b</span>',
+      '<img src="http://example.com/a.png">',
+    ].join('\n\n')
+    const res = computeHybridDecorations(stateFor(doc, doc.length), [{ from: 0, to: doc.length }], {
+      docPath: '/docs/note.md',
+      renderInlineHtml: testRenderer,
+    })
+    // Only `<kbd>Ctrl</kbd>` renders; every tainted construct and stripped `<img>` stays raw.
+    const htmlWidgets = res.widgets.filter((w) => w.kind === 'inlineHtml')
+    expect(htmlWidgets).toHaveLength(1)
+    if (htmlWidgets[0].kind === 'inlineHtml') {
+      expect(htmlWidgets[0].data.html).toBe('<kbd>Ctrl</kbd>')
+    }
+    // Comment inside `<span>a <!-- c --> b</span>` stays visible and dimmed.
+    const commentPos = doc.indexOf('<!-- c -->')
+    expect(
+      res.marks.some(
+        (m) =>
+          m.class === 'wb-html-comment' &&
+          m.from === commentPos &&
+          m.to === commentPos + '<!-- c -->'.length,
+      ),
+    ).toBe(true)
   })
 
   it('handles unclosed and cross-line HTML without breaking following Markdown', () => {
