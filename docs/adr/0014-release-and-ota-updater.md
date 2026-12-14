@@ -53,6 +53,6 @@
 
 ## 4. 代价
 
-- 未公证应用首次从 `.dmg` 拖入 `/Applications` 打开时，macOS Gatekeeper 会拦截，需要在"系统设置 → 隐私与安全性"手动点"仍要打开"（或执行 `xattr -dr com.apple.quarantine /Applications/Workbench.app`）。
-- 未公证（ad-hoc 签名）应用通过 OTA 覆盖自身重启后，系统权限或 Gatekeeper 放行行为随 macOS 版本可能存在差异，需在 Issue #88 验收时通过真机双版本实测确认。
+- 未公证应用首次从 `.dmg` 拖入 `/Applications` 打开时，macOS Gatekeeper 会拦截，需要在"系统设置 → 隐私与安全性"手动点"仍要打开"（或执行 `xattr -dr com.apple.quarantine /Applications/Workbench.app`）。实测补充：若带隔离属性首次尝试启动后再仅移除顶层属性，macOS 可能仍将其置于 App Translocation 临时路径运行，需递归清理 `xattr -dr` 后重新启动（通过系统设置"仍要打开"放行的普通用户不会遇到）。
+- 未公证（ad-hoc 签名）应用通过 OTA 覆盖自身重启的表现已于 2026-12-14 在 Apple Silicon macOS 上通过双版本实测确认（`v0.5.0-alpha.1` → `v0.5.0-alpha.2`，见 Issue #88 报告）：OTA 替换重启后不会重新触发 Gatekeeper 拦截，会话与已保存文档完整恢复；但若使用 `sudo` 安装导致 `.app` 属主为 `root`，OTA 替换阶段会弹出 macOS 管理员密码授权框（常规拖拽至 `/Applications` 为当前用户属主，不会触发）。
 - 新增 Rust 插件依赖 `tauri-plugin-updater` 与 `tauri-plugin-process`（MIT / Apache-2.0），会略微增加二进制体积与编译时间。
