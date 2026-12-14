@@ -276,7 +276,8 @@ class InlineHtmlWidget extends WidgetType {
     const span = document.createElement('span')
     span.className = 'wb-inline-html'
     // `this.html` was already filtered by `sanitizeForEditorHtml`
-    // (DOMPurify strict allowlist + style/href/src hooks; ADR 0013 §2.2).
+    // (DOMPurify strict allowlist + style/href/src hooks; ADR 0013 §2.2),
+    // with CSP blocking inline scripts as a second line of defense.
     span.innerHTML = this.html
     // Prevent native browser navigation on every `<a href>` click (both plain
     // clicks and Mod+clicks): `markdownLinkExtension` opens links on `mousedown`

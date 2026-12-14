@@ -131,10 +131,21 @@ describe('findInlineHtmlSpans', () => {
     expect(collectAllSpans(overlap)).toEqual([])
 
     // Crossed/misnested tags stay raw (no broken boundary / dangling closer),
-    // and following valid spans still match.
+    // and earlier/later valid spans of the same tag name remain intact.
     const crossed = 'a <kbd>text<strong>more</kbd></strong> <mark>ok</mark>'
     expect(collectAllSpans(crossed).map((s) => crossed.slice(s.from, s.to))).toEqual([
       '<mark>ok</mark>',
+    ])
+    const repeated = '<kbd>a</kbd> <kbd>b</kbd> <kbd>c</kbd>'
+    expect(collectAllSpans(repeated).map((s) => repeated.slice(s.from, s.to))).toEqual([
+      '<kbd>a</kbd>',
+      '<kbd>b</kbd>',
+      '<kbd>c</kbd>',
+    ])
+    const mixedCrossed = '<kbd>a</kbd> <kbd><b>x</kbd> <kbd>c</kbd>'
+    expect(collectAllSpans(mixedCrossed).map((s) => mixedCrossed.slice(s.from, s.to))).toEqual([
+      '<kbd>a</kbd>',
+      '<kbd>c</kbd>',
     ])
 
     // Disallowed tags stay raw text.

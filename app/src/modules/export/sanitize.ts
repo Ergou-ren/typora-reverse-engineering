@@ -268,7 +268,10 @@ export function sanitizeForEditorHtml(html: string, opts: EditorHtmlSanitizeOpti
       ALLOWED_ATTR: [...EDITOR_HTML_ALLOWED_ATTR],
       ALLOW_DATA_ATTR: false,
       ALLOW_ARIA_ATTR: false,
-      ALLOWED_URI_REGEXP: /^(?:https?:|file:\/\/|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
+      // Only allow http(s) and relative/POSIX paths through DOMPurify's initial
+      // URI check (never `file://`); our `afterSanitizeAttributes` hook then
+      // validates `<a href>` and rewrites local `<img src>` to `wbimg://`.
+      ALLOWED_URI_REGEXP: /^(?:https?:|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
     })
   } finally {
     activeEditorOpts = null

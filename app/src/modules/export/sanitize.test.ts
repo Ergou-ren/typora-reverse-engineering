@@ -304,6 +304,10 @@ describe('sanitizeForEditorHtml (ADR 0013 §2.1–§2.2)', () => {
       ),
     ).toBe('color: red; font-weight: 700')
     expect(sanitizeEditorStyle('background-color: url(https://evil.example/a.png)')).toBe('')
+    expect(
+      sanitizeEditorStyle("background-color: transparent url('https://evil.example/pixel.gif')"),
+    ).toBe('')
+    expect(sanitizeEditorStyle('background-color: #fff3b0')).toBe('background-color: #fff3b0')
     expect(sanitizeEditorStyle('background-color: u/**/rl(https://evil.example/a.png)')).toBe('')
     expect(sanitizeEditorStyle('background-color: \\75rl(https://evil.example/a.png)')).toBe('')
     expect(sanitizeEditorStyle('po/**/sition: fixed; width: 50%; max-width: 300px')).toBe(
@@ -380,6 +384,13 @@ describe('sanitizeForEditorHtml (ADR 0013 §2.1–§2.2)', () => {
         resolveImgSrc,
       }),
     ).toBe('<img alt="bad">')
+    // `file://` URLs are stripped by ALLOWED_URI_REGEXP before reaching the hook.
+    expect(
+      sanitizeForEditorHtml('<img src="file:///etc/passwd" alt="file">', {
+        mode: 'inline',
+        resolveImgSrc: () => 'wbimg://localhost/%2Fetc%2Fpasswd',
+      }),
+    ).toBe('<img alt="file">')
   })
 
   it('does not leak editor hooks into sanitizeForAppDom or sanitizeForHtmlExport', () => {
