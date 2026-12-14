@@ -809,6 +809,34 @@ export class CardManager {
   }
 
   /**
+   * Pre-restart guard for OTA updates (ADR 0014 §2.4): prompts every dirty
+   * card one by one, cleans up recovery sessions, and flushes session state.
+   * Returns `false` if the user cancels on any dirty card.
+   */
+  async prepareForRestart(): Promise<boolean> {
+    if (this.leaveInProgress) return false
+    this.leaveInProgress = true
+    try {
+      for (const card of [...this.cards]) {
+        const proceed = await this.promptIfDirty(card)
+        if (!proceed) return false
+      }
+      for (const card of this.cards) {
+        if (isMarkdownCard(card)) await card.recEndSessionForLeave()
+        else await card.flush?.()
+      }
+      try {
+        this.deps.beforeFinishLeave?.()
+      } catch {
+        /* session flush must never block restart */
+      }
+      return true
+    } finally {
+      this.leaveInProgress = false
+    }
+  }
+
+  /**
    * Restores a session (ADR 0004 §2.8): loads the focused card first and
    * publishes the layout immediately (missing cards fill in as their reads
    * complete in the background), then focuses it. Files that no longer

@@ -214,6 +214,7 @@ const zh = {
   // ---- preferences window ----
   'menu.preferences': '偏好设置…',
   'cmd.app.preferences': '偏好设置…',
+  'cmd.app.checkForUpdates': '检查更新…',
   'prefs.title': '偏好设置',
   'prefs.general': '通用',
   'prefs.shelfMotion': '调度区与动效',
@@ -308,6 +309,22 @@ const zh = {
   'alert.important': '重要',
   'alert.warning': '警告',
   'alert.caution': '小心',
+
+  // ---- OTA updater (ADR 0014) ----
+  'updater.upToDate': '当前已是最新版本',
+  'updater.available': '发现新版本 v{version}，点击左下角更新按钮下载安装',
+  'updater.availableWithNotes': '发现新版本 v{version}：{notes}',
+  'updater.checkFailed': '检查更新失败：{error}',
+  'updater.downloadFailed': '下载更新失败：{error}',
+  'updater.installFailed': '安装更新失败：{error}',
+  'updater.restartDeferred': 'v{version} 已下载，保存后点击左下角按钮即可安装并重启',
+  'updater.btn.available': '发现新版本 v{version}（点击更新）',
+  'updater.btn.availableWithNotes': '发现新版本 v{version}（点击更新）\n{notes}',
+  'updater.btn.downloading': '正在下载更新 v{version}…',
+  'updater.btn.downloadingPct': '正在下载更新 v{version}（{percent}%）…',
+  'updater.btn.ready': 'v{version} 已下载，点击安装并重启',
+  'updater.btn.installing': '正在安装 v{version} 并重启…',
+  'updater.btn.retry': '更新失败，点击重试：{error}',
 }
 
 export default zh

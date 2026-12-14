@@ -6,6 +6,7 @@ mod session;
 mod settings;
 #[cfg(target_os = "macos")]
 mod snapshot;
+mod updater;
 mod wbfile;
 mod workspace;
 
@@ -828,10 +829,13 @@ pub fn run() {
     START.set(Instant::now()).ok();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Grants::new())
         .manage(AllowExit(AtomicBool::new(false)))
         .manage(MenuFocusState::default())
         .manage(workspace::WatcherState::new())
+        .manage(updater::UpdaterState::default())
         .setup(|app| {
             use tauri::Manager;
             let app_data = app
@@ -915,6 +919,9 @@ pub fn run() {
             metadata::metadata_import_annotations,
             metadata::metadata_cleanup_candidates,
             metadata::metadata_cleanup_documents,
+            updater::updater_check,
+            updater::updater_download,
+            updater::updater_install_and_restart,
             #[cfg(target_os = "macos")]
             snapshot::snapshot_rect
         ])

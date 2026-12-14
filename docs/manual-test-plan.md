@@ -638,6 +638,36 @@ a == b == c
 - 切换深色模式：`<kbd>`、`<mark>`、链接与注释在深色主题下清晰可读。
 - 切换源码模式（⌘/）再切回混合模式：撤销与选区正常；中文输入法在 `<kbd>`/`<span>` 内部组字正常、不闪烁。
 
+### U. macOS 自动发布与 OTA 自动更新（v0.5，Issue #88，ADR 0014）
+
+> 仅在 Apple Silicon macOS 真机上测试；端到端验证需要两个递增版本标签（例如 `v0.5.0-alpha.1` → `v0.5.0-alpha.2`），并确保仓库已配置 `TAURI_SIGNING_PRIVATE_KEY` 与 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` Secrets。
+
+**U1 GitHub Actions 自动构建与 Release 产物（P0）**
+- 将 `app/package.json`、`app/src-tauri/tauri.conf.json`、`app/src-tauri/Cargo.toml` 版本同步为 `0.5.0-alpha.1`，推送标签 `v0.5.0-alpha.1`。
+- 预期：`.github/workflows/release.yml` 自动运行并在 GitHub Release 页面上传 4 个文件：`Workbench_0.5.0-alpha.1_aarch64.dmg`、`Workbench_0.5.0-alpha.1_aarch64.app.tar.gz`、`Workbench_0.5.0-alpha.1_aarch64.app.tar.gz.sig`、`latest.json`。
+- 打开 `https://github.com/Ergou-ren/typora-reverse-engineering/releases/latest/download/latest.json`：返回 HTTP 200，JSON 包含 `version`、`platforms["darwin-aarch64"].url` 和非空 `signature`。
+
+**U2 安装旧版 `.dmg` 与未公证首次放行（P0）**
+- 下载 `Workbench_0.5.0-alpha.1_aarch64.dmg`，双击挂载并将 `Workbench.app` 拖入 `/Applications`。
+- 首次启动（未公证包）按 macOS Gatekeeper 提示在"系统设置 → 隐私与安全性"点击"仍要打开"（或 `xattr -dr com.apple.quarantine /Applications/Workbench.app`）。
+- 预期：应用正常打开，菜单"关于 Workbench"显示 `0.5.0-alpha.1`，左侧图标栏（`.wb-iconrail`）左下角不显示更新按钮，冷启动耗时仍在 ADR 0001 §6 预算内（≤ 0.5s）。
+
+**U3 后台自动检测与手动菜单检查（P0）**
+- 推送并发布第二个递增版本 `v0.5.0-alpha.2`（三处版本号同步）。
+- 重新启动已安装的 `0.5.0-alpha.1`：等待约 3–5 秒，左侧图标栏最左下角自动出现带圆点标记的下载图标（即使左侧栏折叠也可见）；悬停提示显示 `0.5.0-alpha.2` 与更新说明摘要。
+- 在当前已是最新版时点击应用菜单"Workbench → 检查更新…"（或命令面板执行"检查更新…"）：弹出提示"当前已是最新版本"。
+
+**U4 未保存文档保护与 OTA 下载、验签、安装、重启（P0）**
+- 在已安装的 `0.5.0-alpha.1` 中打开一篇 Markdown 文档并做未保存修改（标题栏出现已编辑标记）。
+- 点击左下角下载图标：按钮进入下载中状态并显示进度百分比；下载与 minisign 验签完成后，弹出未保存修改确认框（保存 / 不保存 / 取消）。
+- 先点"取消"：不重启，未保存内容完整保留；左下角按钮保持就绪状态，悬停提示点击即可安装并重启。
+- 再次点击左下角按钮并在弹窗中选择"保存"（不会重复下载）：文档成功落盘，随后应用自动替换并重启；重启后"关于 Workbench"显示 `0.5.0-alpha.2`，记录未公证包覆盖重启后 macOS 权限/Gatekeeper 实际表现。
+
+**U5 断网、异常端点与签名校验失败处理（P0）**
+- 断开网络后启动旧版应用：后台检查静默失败，不弹窗、不显示错误按钮，不影响写作。
+- 断网状态下手动点击菜单"检查更新…"：弹出明确错误提示，左下角显示重试图标；恢复网络后点击重试图标可正常检出更新。
+- 若更新包或 `.sig` 签名被篡改：下载阶段验签失败，弹窗提示错误并切换为重试图标，不安装、不破坏当前已安装应用。
+
 ## 3. 性能抽查（P1，在空闲机器上做）
 
 ```sh

@@ -219,6 +219,7 @@ const en: typeof zh = {
   // ---- preferences window ----
   'menu.preferences': 'Preferences…',
   'cmd.app.preferences': 'Preferences…',
+  'cmd.app.checkForUpdates': 'Check for Updates…',
   'prefs.title': 'Preferences',
   'prefs.general': 'General',
   'prefs.shelfMotion': 'Shelf & Motion',
@@ -313,6 +314,23 @@ const en: typeof zh = {
   'alert.important': 'Important',
   'alert.warning': 'Warning',
   'alert.caution': 'Caution',
+
+  // ---- OTA updater (ADR 0014) ----
+  'updater.upToDate': 'Workbench is up to date',
+  'updater.available': 'Update v{version} available — click the bottom-left button to update',
+  'updater.availableWithNotes': 'Update v{version} available: {notes}',
+  'updater.checkFailed': 'Failed to check for updates: {error}',
+  'updater.downloadFailed': 'Failed to download update: {error}',
+  'updater.installFailed': 'Failed to install update: {error}',
+  'updater.restartDeferred':
+    'v{version} is ready — click the bottom-left button when ready to install and restart',
+  'updater.btn.available': 'Update available: v{version} (click to update)',
+  'updater.btn.availableWithNotes': 'Update available: v{version} (click to update)\n{notes}',
+  'updater.btn.downloading': 'Downloading update v{version}…',
+  'updater.btn.downloadingPct': 'Downloading update v{version} ({percent}%)…',
+  'updater.btn.ready': 'v{version} downloaded — click to install and restart',
+  'updater.btn.installing': 'Installing v{version} and restarting…',
+  'updater.btn.retry': 'Update failed — click to retry: {error}',
 }
 
 export default en
