@@ -598,4 +598,42 @@ describe('shell excerpt and link services (ADR 0004 §2.3, ADR 0009 §2.5)', () 
     expect(second).toBe(first)
     expect(m.cards).toHaveLength(1)
   })
+
+  it('prepareForRestart prompts dirty cards, aborts on cancel, and flushes session on proceed', async () => {
+    let flushed = 0
+    const ended: string[] = []
+    const p = fakePlatform({
+      endRecoverySession: async (id) => {
+        ended.push(id)
+      },
+    })
+    const m = new CardManager({
+      platform: p,
+      showError: () => {},
+      showStatus: () => {},
+      beforeFinishLeave: () => {
+        flushed++
+      },
+    })
+    const card = await m.open('/docs/a.md')
+    expect(card).not.toBeNull()
+    if (card && isMarkdownCard(card)) {
+      card.view.dispatch({ changes: { from: 0, insert: 'edited ' } })
+    }
+    expect(card?.dirty()).toBe(true)
+
+    // Cancel aborts restart without ending recovery sessions or flushing.
+    p.unsavedChoices.push('cancel')
+    expect(await m.prepareForRestart()).toBe(false)
+    expect(ended).toEqual([])
+    expect(flushed).toBe(0)
+    expect(p.files.get('/docs/a.md')).toBe('aaa')
+
+    // Save writes the dirty card, ends recovery session, flushes session, and proceeds.
+    p.unsavedChoices.push('save')
+    expect(await m.prepareForRestart()).toBe(true)
+    expect(p.files.get('/docs/a.md')).toBe('edited aaa')
+    expect(ended).toHaveLength(1)
+    expect(flushed).toBe(1)
+  })
 })

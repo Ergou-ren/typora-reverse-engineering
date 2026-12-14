@@ -1,0 +1,186 @@
+name: Release (macOS)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Version tag to release (e.g. v0.5.0; defaults to current ref tag)'
+        required: false
+        default: ''
+        type: string
+      draft:
+        description: 'Create GitHub Release as draft (note: drafts are not served by releases/latest)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Resolve release tag
+        id: tag
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          tag="${INPUT_TAG:-$REF_NAME}"
+          if [[ "$tag" != v* ]]; then
+            echo "Release tag must start with 'v' (got: '$tag'). Push a v* tag or pass the tag input."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: app/.nvmrc
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+        with:
+          toolchain: 1.96.0
+          targets: aarch64-apple-darwin
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: app/src-tauri -> target
+
+      - name: Verify version consistency across tag and manifests
+        id: version
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          version="$(node app/scripts/release.mjs verify-version "$RELEASE_TAG")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Verify Tauri updater signing secret
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "TAURI_SIGNING_PRIVATE_KEY secret is required to sign OTA updater artifacts."
+            exit 1
+          fi
+
+      # Optional Apple Developer notarization API key (ADR 0014 §2.2).
+      # Left inactive when secrets are unset; once configured, Tauri CLI picks
+      # up APPLE_CERTIFICATE* and APPLE_API_* automatically without code changes.
+      - name: Prepare optional Apple notarization key
+        shell: bash
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          if [ -n "$APPLE_API_KEY_P8" ]; then
+            key_path="${RUNNER_TEMP}/apple-api-key.p8"
+            printf '%s' "$APPLE_API_KEY_P8" > "$key_path"
+            chmod 600 "$key_path"
+            echo "APPLE_API_KEY_PATH=$key_path" >> "$GITHUB_ENV"
+          fi
+
+      - name: Install dependencies and verify frontend
+        working-directory: app
+        run: |
+          npm ci
+          npm run lint
+          npm run format:check
+          npm test
+
+      - name: Build signed macOS Apple Silicon DMG and OTA updater bundle
+        working-directory: app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Reserved optional Apple signing & notarization secrets (ADR 0014 §2.2)
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: npm run tauri build -- --target aarch64-apple-darwin --config src-tauri/tauri.release.conf.json
+
+      - name: Stage release artifacts and generate latest.json
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          bundle_dir="app/src-tauri/target/aarch64-apple-darwin/release/bundle"
+          stage_dir="${RUNNER_TEMP}/release-assets"
+          mkdir -p "$stage_dir"
+
+          dmg_src="$(find "$bundle_dir/dmg" -maxdepth 1 -name '*.dmg' | head -n 1)"
+          tar_src="$(find "$bundle_dir/macos" -maxdepth 1 -name '*.app.tar.gz' | head -n 1)"
+          sig_src="$(find "$bundle_dir/macos" -maxdepth 1 -name '*.app.tar.gz.sig' | head -n 1)"
+
+          if [ -z "$dmg_src" ] || [ -z "$tar_src" ] || [ -z "$sig_src" ]; then
+            echo "Missing expected bundle artifacts in $bundle_dir"
+            ls -la "$bundle_dir/dmg" "$bundle_dir/macos" || true
+            exit 1
+          fi
+
+          dmg_name="Workbench_${RELEASE_VERSION}_aarch64.dmg"
+          tar_name="Workbench_${RELEASE_VERSION}_aarch64.app.tar.gz"
+          sig_name="Workbench_${RELEASE_VERSION}_aarch64.app.tar.gz.sig"
+
+          cp "$dmg_src" "$stage_dir/$dmg_name"
+          cp "$tar_src" "$stage_dir/$tar_name"
+          cp "$sig_src" "$stage_dir/$sig_name"
+
+          archive_url="https://github.com/${REPO}/releases/download/${RELEASE_TAG}/${tar_name}"
+          node app/scripts/release.mjs build-latest-json \
+            --version "$RELEASE_VERSION" \
+            --archive-url "$archive_url" \
+            --sig-file "$stage_dir/$sig_name" \
+            --notes "Workbench ${RELEASE_TAG}" \
+            --out "$stage_dir/latest.json"
+
+          ls -la "$stage_dir"
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+          IS_DRAFT: ${{ inputs.draft }}
+        run: |
+          set -euo pipefail
+          stage_dir="${RUNNER_TEMP}/release-assets"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$stage_dir"/* --clobber
+          else
+            draft_flag=()
+            if [ "$IS_DRAFT" = "true" ]; then
+              draft_flag+=(--draft)
+            fi
+            gh release create "$RELEASE_TAG" "$stage_dir"/* \
+              --verify-tag \
+              --title "Workbench ${RELEASE_TAG}" \
+              --generate-notes \
+              "${draft_flag[@]}"
+          fi
+
+      - name: Clean up temporary notarization key
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/apple-api-key.p8"

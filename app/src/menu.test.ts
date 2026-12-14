@@ -198,4 +198,25 @@ describe('format menu (ADR 0012 §2.2)', () => {
       uninstall()
     }
   })
+
+  it('places app.checkForUpdates in the app submenu without a hardcoded accelerator (ADR 0014)', () => {
+    registerCommand({
+      id: 'app.checkForUpdates',
+      title: 'Check for Updates…',
+      titleKey: 'cmd.app.checkForUpdates',
+      scope: 'global',
+      run: () => true,
+    })
+    setLocale('zh')
+    const zhSpec = buildMenuSpec(['global'])
+    const zhItem = findItemById(zhSpec, 'app.checkForUpdates')
+    expect(zhItem?.title).toBe('检查更新…')
+    expect(zhItem?.accelerator).toBeNull()
+
+    setLocale('en')
+    const enSpec = buildMenuSpec(['global'])
+    const enItem = findItemById(enSpec, 'app.checkForUpdates')
+    expect(enItem?.title).toBe('Check for Updates…')
+    expect(enItem?.accelerator).toBeNull()
+  })
 })

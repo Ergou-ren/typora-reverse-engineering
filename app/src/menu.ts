@@ -66,6 +66,7 @@ export function buildMenuSpec(scopes: readonly Scope[] = activeScopes()): MenuSp
         title: t('menu.app'),
         items: [
           { kind: 'predefined', name: 'about', title: t('menu.about') },
+          item('app.checkForUpdates'),
           { kind: 'separator' },
           item('app.preferences'),
           { kind: 'separator' },

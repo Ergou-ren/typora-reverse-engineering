@@ -117,4 +117,12 @@ describe('browserPlatform metadata fallback', () => {
     await browserPlatform.metadataAnnotationDelete(created.id)
     expect(await browserPlatform.metadataAnnotationsList(first.id)).toEqual([])
   })
+
+  it('provides no-op/reject updater fallbacks in browserPlatform', async () => {
+    expect(await browserPlatform.updaterCheck()).toBeNull()
+    await expect(browserPlatform.updaterDownload()).rejects.toThrow(/browser/)
+    await expect(browserPlatform.updaterInstallAndRestart()).rejects.toThrow(/browser/)
+    const unsub = browserPlatform.onUpdaterProgress(() => {})
+    expect(() => unsub()).not.toThrow()
+  })
 })

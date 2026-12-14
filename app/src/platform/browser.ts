@@ -268,4 +268,10 @@ export const browserPlatform: Platform = {
       regexSkipped: false,
     }
   },
+  updaterCheck: async () => null,
+  updaterDownload: () =>
+    Promise.reject(new Error('Updates are not available in the browser fallback')),
+  updaterInstallAndRestart: () =>
+    Promise.reject(new Error('Updates are not available in the browser fallback')),
+  onUpdaterProgress: noopUnsub,
 }
