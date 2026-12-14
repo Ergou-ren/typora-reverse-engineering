@@ -106,6 +106,7 @@ jobs:
 
       - name: Build signed macOS Apple Silicon DMG and OTA updater bundle
         working-directory: app
+        shell: bash
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -115,7 +116,22 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: npm run tauri build -- --target aarch64-apple-darwin --config src-tauri/tauri.release.conf.json
+        run: |
+          # Tauri CLI checks env var presence (`var_os().is_some()`), so empty
+          # strings from unset GitHub Secrets would trigger `security import`.
+          for var in \
+            TAURI_SIGNING_PRIVATE_KEY_PASSWORD \
+            APPLE_CERTIFICATE \
+            APPLE_CERTIFICATE_PASSWORD \
+            APPLE_SIGNING_IDENTITY \
+            APPLE_API_KEY \
+            APPLE_API_ISSUER \
+            APPLE_API_KEY_PATH; do
+            if [ -z "${!var:-}" ]; then
+              unset "$var"
+            fi
+          done
+          npm run tauri build -- --target aarch64-apple-darwin --config src-tauri/tauri.release.conf.json
 
       - name: Stage release artifacts and generate latest.json
         shell: bash
@@ -168,16 +184,17 @@ jobs:
           stage_dir="${RUNNER_TEMP}/release-assets"
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "$stage_dir"/* --clobber
-          else
-            draft_flag=()
-            if [ "$IS_DRAFT" = "true" ]; then
-              draft_flag+=(--draft)
-            fi
+          elif [ "$IS_DRAFT" = "true" ]; then
             gh release create "$RELEASE_TAG" "$stage_dir"/* \
               --verify-tag \
               --title "Workbench ${RELEASE_TAG}" \
               --generate-notes \
-              "${draft_flag[@]}"
+              --draft
+          else
+            gh release create "$RELEASE_TAG" "$stage_dir"/* \
+              --verify-tag \
+              --title "Workbench ${RELEASE_TAG}" \
+              --generate-notes
           fi
 
       - name: Clean up temporary notarization key
