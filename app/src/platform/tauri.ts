@@ -16,6 +16,8 @@ import type {
   PdfTextPageInput,
   PdfSearchOptions,
   PdfSearchResponse,
+  UpdateInfo,
+  UpdateProgressEvent,
 } from './types'
 import { detectPlatformOS } from './os'
 
@@ -316,6 +318,10 @@ export const tauriPlatform: Platform = {
     invoke<void>('metadata_pdf_text_upsert_batch', { documentId, pages }),
   metadataSearchPdf: (query, options: PdfSearchOptions) =>
     invoke<PdfSearchResponse>('metadata_search_pdf', { query, options }),
+  updaterCheck: () => invoke<UpdateInfo | null>('updater_check'),
+  updaterDownload: () => invoke<void>('updater_download'),
+  updaterInstallAndRestart: () => invoke<void>('updater_install_and_restart'),
+  onUpdaterProgress: (cb) => subscribeEvent<UpdateProgressEvent>('updater-progress', cb),
   onFsChanged: (cb) => {
     let active = true
     let unlisten: (() => void) | null = null

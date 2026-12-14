@@ -49,6 +49,7 @@ export interface ShellCommandHooks {
   toggleSidebar?: () => void
   togglePalette?: () => void
   focusSearch?: () => void
+  checkForUpdates?: () => void
 }
 
 export function registerShellCommands(hooks: ShellCommandHooks): void {
@@ -354,6 +355,18 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
     keywords: ['preferences', 'settings', 'pianshe', 'shezhi', 'xuanxiang'],
     run: () => {
       void platform.openPreferences(t('prefs.title'))
+      return true
+    },
+  })
+  registerCommand({
+    id: 'app.checkForUpdates',
+    title: 'Check for Updates…',
+    titleKey: 'cmd.app.checkForUpdates',
+    scope: 'global',
+    palette: true,
+    keywords: ['update', 'updates', 'upgrade', 'gengxin', 'jiancha', 'shengji'],
+    run: () => {
+      hooks.checkForUpdates?.()
       return true
     },
   })

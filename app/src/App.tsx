@@ -33,6 +33,7 @@ import { markdownModuleDefinition } from './modules/markdown/module'
 import { registerShellCommands } from './shell/shellCommands'
 import { runTypingBench } from './perf/bench'
 import { WorkspaceController } from './shell/workspaceController'
+import { UpdaterController } from './shell/updaterController'
 import { Sidebar } from './shell/Sidebar'
 import { Stage } from './shell/stage/Stage'
 import { getUi, setUi, showToast } from './shell/uiStore'
@@ -86,6 +87,7 @@ export default function App() {
   const [shell, setShell] = useState<{
     manager: CardManager
     controller: WorkspaceController
+    updater: UpdaterController
   } | null>(null)
   const [debugPerf, setDebugPerf] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -145,8 +147,14 @@ export default function App() {
       noticeReload: () => controller.noticeReload(),
       noticeKeepMine: () => controller.noticeKeepMine(),
     }
+    const updater = new UpdaterController({
+      platform,
+      prepareForRestart: () => manager.prepareForRestart(),
+      showToast,
+      t,
+    })
     // oxlint-disable-next-line -- shell objects exist only inside the mounted effect
-    setShell({ manager, controller })
+    setShell({ manager, controller, updater })
 
     // Title strip / native edited dot follow the cards' events. The native
     // dot is on when ANY card is dirty.
@@ -204,6 +212,9 @@ export default function App() {
           sidebarPanel: 'search',
           searchFocusVersion: getUi().searchFocusVersion + 1,
         })
+      },
+      checkForUpdates: () => {
+        void updater.checkForUpdates({ manual: true })
       },
     })
 
@@ -347,6 +358,10 @@ export default function App() {
 
       await manager.recoverOrphans(() => destroyed)
 
+      if (!destroyed && !dev.bench) {
+        updater.scheduleStartupCheck()
+      }
+
       if (dev.bench && isMarkdownCard(manager.focused)) {
         stats.reset()
         const statsTimer = setInterval(() => {
@@ -375,6 +390,7 @@ export default function App() {
       unsubscribeLocale?.()
       saverRef?.dispose()
       saverRef = null
+      updater.dispose()
       controller.dispose()
       for (const c of manager.cards) c.dispose()
       managerRef = null
@@ -394,7 +410,13 @@ export default function App() {
         </span>
       </div>
       <div className="wb-body">
-        {shell && <Sidebar controller={shell.controller} manager={shell.manager} />}
+        {shell && (
+          <Sidebar
+            controller={shell.controller}
+            manager={shell.manager}
+            onUpdateAction={() => void shell.updater.triggerButtonAction()}
+          />
+        )}
         <div className="wb-stage">
           {shell && <Stage manager={shell.manager} />}
           {debugPerf && (

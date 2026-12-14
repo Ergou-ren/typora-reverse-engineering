@@ -665,8 +665,64 @@ th.wb-table-cell {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-top: 6px;
+  padding: 6px 0 8px;
   gap: 4px;
+}
+
+.wb-iconrail-bottom {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.wb-update-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0;
+}
+
+.wb-update-btn.wb-update-available,
+.wb-update-btn.wb-update-ready {
+  color: var(--accent);
+  background: var(--accent-soft-panel);
+}
+
+.wb-update-btn.wb-update-downloading,
+.wb-update-btn.wb-update-installing {
+  color: var(--accent);
+  cursor: progress;
+  opacity: 0.85;
+}
+
+.wb-update-btn.wb-update-error {
+  color: var(--code-invalid);
+}
+
+.wb-update-icon {
+  display: block;
+  flex: none;
+}
+
+.wb-update-badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.wb-update-pct {
+  font-family: var(--font-ui);
+  font-size: 9px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .wb-railbtn {

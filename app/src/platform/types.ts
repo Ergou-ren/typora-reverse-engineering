@@ -188,6 +188,14 @@ export interface Platform {
   metadataPdfTextUpsertBatch(documentId: string, pages: PdfTextPageInput[]): Promise<void>
   /** Searches indexed PDF page text (FTS5) and PDF annotations (quotes + notes). */
   metadataSearchPdf(query: string, options: PdfSearchOptions): Promise<PdfSearchResponse>
+  /** Checks for an OTA update via Rust `tauri-plugin-updater` (ADR 0014). */
+  updaterCheck(): Promise<UpdateInfo | null>
+  /** Downloads & verifies the pending update package (emits `onUpdaterProgress`). */
+  updaterDownload(): Promise<void>
+  /** Installs the verified update package and restarts the app. */
+  updaterInstallAndRestart(): Promise<void>
+  /** Subscribes to throttled download progress events from Rust. */
+  onUpdaterProgress(cb: (payload: UpdateProgressEvent) => void): () => void
 }
 
 export interface WorkspaceFileEntry {
@@ -355,4 +363,17 @@ export interface PdfSearchResponse {
   truncated: boolean
   regexSkipped: boolean
   notice?: string
+}
+
+export interface UpdateInfo {
+  currentVersion: string
+  version: string
+  body: string | null
+  date: string | null
+}
+
+export interface UpdateProgressEvent {
+  downloaded: number
+  total: number | null
+  percent: number | null
 }
