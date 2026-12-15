@@ -43,6 +43,8 @@ export function OutlinePanel(props: { manager: CardManager }) {
 
   const [currentLine, setCurrentLine] = useState(1)
 
+  const cardMode = card && isMarkdownCard(card) ? card.mode : null
+
   // Scroll-follow: listen on the real scroll container, throttled by rAF.
   useEffect(() => {
     if (!card || !isMarkdownCard(card)) return
@@ -80,7 +82,7 @@ export function OutlinePanel(props: { manager: CardManager }) {
       scroller.removeEventListener('scroll', onScroll)
       if (raf) cancelAnimationFrame(raf)
     }
-  }, [card])
+  }, [card, cardMode])
 
   if (!card) {
     return <div className="wb-outlineempty">{t('outline.notDocument')}</div>

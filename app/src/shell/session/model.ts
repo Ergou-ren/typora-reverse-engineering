@@ -6,7 +6,9 @@ import type { StageNode } from '../stage/splitTree'
 export interface SessionCardState {
   kind: string
   path: string
-  mode?: 'hybrid' | 'source'
+  mode?: 'hybrid' | 'source' | 'split'
+  /** Split-pane width ratio in `[0.2, 0.8]` for markdown split mode. */
+  splitRatio?: number
   /** 1-based line at the top of the viewport when saved (markdown cards). */
   scrollTopLine?: number
   /** Document offset of the selection head when saved (markdown cards). */
@@ -54,10 +56,17 @@ export function parseSession(text: string): Session | null {
     if (typeof card.path !== 'string') continue
     const kind = typeof card.kind === 'string' && card.kind.length > 0 ? card.kind : 'markdown'
     if (kind === 'markdown') {
+      const mode: 'hybrid' | 'source' | 'split' =
+        card.mode === 'source' ? 'source' : card.mode === 'split' ? 'split' : 'hybrid'
+      const splitRatio =
+        typeof card.splitRatio === 'number' && Number.isFinite(card.splitRatio)
+          ? Math.min(0.8, Math.max(0.2, card.splitRatio))
+          : undefined
       cards[ref] = {
         kind,
         path: card.path,
-        mode: card.mode === 'source' ? 'source' : 'hybrid',
+        mode,
+        ...(splitRatio !== undefined ? { splitRatio } : {}),
         scrollTopLine: typeof card.scrollTopLine === 'number' ? card.scrollTopLine : 1,
         selectionHead: typeof card.selectionHead === 'number' ? card.selectionHead : 0,
       }

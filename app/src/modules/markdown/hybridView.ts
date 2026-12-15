@@ -58,8 +58,13 @@ class CheckboxWidget extends WidgetType {
     box.className = 'wb-checkbox'
     box.checked = this.checked
     box.tabIndex = -1
+    if (view.state.readOnly) {
+      box.disabled = true
+      return box
+    }
     box.addEventListener('mousedown', (e) => {
       e.preventDefault() // don't move the caret
+      if (view.state.readOnly) return
       const pos = view.posAtDOM(box)
       const change = toggleTaskAt(view.state.doc, pos)
       if (!change) return
@@ -183,26 +188,34 @@ class FenceHeaderWidget extends WidgetType {
     header.className = 'wb-fence-header'
     header.contentEditable = 'false'
 
+    const readOnly = view.state.readOnly
     const token = fenceLanguageToken(this.lang)
     const langBtn = document.createElement('button')
     langBtn.type = 'button'
     langBtn.className = token
       ? 'wb-fence-header-lang wb-fence-lang-btn'
       : 'wb-fence-header-lang wb-fence-lang-btn wb-fence-lang-empty'
-    langBtn.setAttribute('aria-haspopup', 'listbox')
-    langBtn.setAttribute('aria-expanded', 'false')
-    langBtn.setAttribute('aria-label', t('codeblock.languageAria'))
+    if (readOnly) {
+      langBtn.disabled = true
+      langBtn.classList.add('wb-fence-lang-readonly')
+    } else {
+      langBtn.setAttribute('aria-haspopup', 'listbox')
+      langBtn.setAttribute('aria-expanded', 'false')
+      langBtn.setAttribute('aria-label', t('codeblock.languageAria'))
+    }
 
     const langText = document.createElement('span')
     langText.className = 'wb-fence-lang-text'
-    langText.textContent = token || t('codeblock.selectLanguage')
+    langText.textContent = token || (readOnly ? '' : t('codeblock.selectLanguage'))
     langBtn.appendChild(langText)
 
-    const langCaret = document.createElement('span')
-    langCaret.className = 'wb-fence-lang-caret'
-    langCaret.setAttribute('aria-hidden', 'true')
-    langCaret.textContent = '▾'
-    langBtn.appendChild(langCaret)
+    if (!readOnly) {
+      const langCaret = document.createElement('span')
+      langCaret.className = 'wb-fence-lang-caret'
+      langCaret.setAttribute('aria-hidden', 'true')
+      langCaret.textContent = '▾'
+      langBtn.appendChild(langCaret)
+    }
 
     langBtn.addEventListener('mousedown', (e) => {
       e.preventDefault() // keep caret off the opening fence line

@@ -1,7 +1,7 @@
 // Tiny external store so React re-renders only on meaningful status changes,
 // never per keystroke.
 export interface StatusState {
-  mode: 'hybrid' | 'source'
+  mode: 'hybrid' | 'source' | 'split'
   fileName: string | null
   dirty: boolean
   words: number

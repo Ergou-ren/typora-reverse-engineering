@@ -477,7 +477,7 @@ describe('FakeCard generic shell lifecycle', () => {
     })
     const bottomBar = container.querySelector('.wb-card-bottombar')
     expect(bottomBar).not.toBeNull()
-    expect(bottomBar!.querySelectorAll('.wb-modebtn').length).toBe(2)
+    expect(bottomBar!.querySelectorAll('.wb-modebtn').length).toBe(3)
     expect(bottomBar!.querySelector('.wb-card-words')).not.toBeNull()
     expect(bottomBar!.querySelector('.wb-card-savestate')).not.toBeNull()
 

@@ -72,7 +72,11 @@ function toggleMarkCommand(
   }
 }
 
-export function markdownCommands(opts: { getMode: () => EditorMode; onToggleMode: () => void }): {
+export function markdownCommands(opts: {
+  getMode: () => EditorMode
+  onToggleMode: () => void
+  onToggleSplitMode?: () => void
+}): {
   commands: Command[]
   bindings: Binding[]
 } {
@@ -84,6 +88,17 @@ export function markdownCommands(opts: { getMode: () => EditorMode; onToggleMode
       scope: SCOPE,
       run: () => {
         opts.onToggleMode()
+        return true
+      },
+    },
+    {
+      id: 'editor.toggleSplitMode',
+      title: 'Toggle Split Preview',
+      titleKey: 'cmd.editor.toggleSplitMode' as const,
+      scope: SCOPE,
+      run: () => {
+        if (!opts.onToggleSplitMode) return false
+        opts.onToggleSplitMode()
         return true
       },
     },
@@ -186,6 +201,7 @@ export function markdownCommands(opts: { getMode: () => EditorMode; onToggleMode
 
   const bindings: Binding[] = [
     { key: 'Mod-/', command: 'editor.toggleSourceMode' },
+    { key: 'Alt-Mod-/', command: 'editor.toggleSplitMode' },
     { key: 'Mod-z', command: 'editor.undo' },
     { key: 'Mod-Shift-z', command: 'editor.redo' },
     { key: 'Alt-Shift-Mod-v', command: 'editor.pasteAsPlainText' },

@@ -36,6 +36,9 @@ export function captureSession(
         kind: card.kind,
         path,
         mode: card.mode,
+        ...(card.mode === 'split' || Math.abs(card.splitRatio - 0.5) > 0.0001
+          ? { splitRatio: card.splitRatio }
+          : {}),
         scrollTopLine,
         selectionHead: card.view.state.selection.main.head,
       }

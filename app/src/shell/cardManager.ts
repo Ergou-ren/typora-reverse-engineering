@@ -28,7 +28,7 @@ export interface CardManagerDeps {
   platform: Platform
   showError: (msg: string) => void
   showStatus: (msg: string) => void
-  initialMode?: 'hybrid' | 'source'
+  initialMode?: 'hybrid' | 'source' | 'split'
   onOpened?: (path: string, bytes: number, ms: number) => void
   /** Called synchronously before finishLeave so session state can flush. */
   beforeFinishLeave?: () => void
@@ -191,7 +191,7 @@ export class CardManager {
     this.deps = deps
   }
 
-  initialMode: 'hybrid' | 'source' | undefined = undefined
+  initialMode: 'hybrid' | 'source' | 'split' | undefined = undefined
 
   /** Structural/focus changes only: open, close, collapse, swap, replace,
    * focus, ratio, shelf ops. Per the v0.3 perf rule, Stage/Shelf subscribe
@@ -893,6 +893,7 @@ export class CardManager {
         card = await this.createCardFromKind(kindDef, {
           path: state.path,
           initialMode: state.mode,
+          splitRatio: state.splitRatio,
           restore: true,
         })
       } catch {

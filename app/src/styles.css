@@ -1518,9 +1518,17 @@ th.wb-table-cell {
   overflow: hidden;
   display: flex;
 }
+.wb-markdown-root {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+}
 .wb-card-content .wb-editor-scroll {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   overflow-y: auto;
 }
 .wb-card-content .wb-editor-column {
@@ -1528,12 +1536,76 @@ th.wb-table-cell {
   margin: 0 auto;
   padding: 12px 24px 40vh;
 }
+
+/* Split preview + source mode (Issue #105). */
+.wb-split-editor {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  width: 100%;
+  height: 100%;
+}
+.wb-split-pane {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.wb-split-preview {
+  flex: 1 1 0%;
+}
+.wb-split-editor .wb-editor-column {
+  max-width: none;
+  padding: 12px 18px 40vh;
+}
+.wb-split-divider {
+  flex: 0 0 5px;
+  position: relative;
+  cursor: col-resize;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.wb-split-divider::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 1px;
+  background: var(--line);
+  transition: background-color 120ms ease;
+}
+.wb-split-divider:hover::after,
+.wb-split-divider.dragging::after {
+  left: 1px;
+  width: 3px;
+  background: var(--accent);
+}
+body.wb-resizing-col,
+body.wb-resizing-col * {
+  cursor: col-resize !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+.wb-table-readonly .wb-table-cell {
+  cursor: text;
+}
+.wb-fence-lang-readonly {
+  cursor: default;
+  pointer-events: none;
+}
+
 /* Narrow cards (§4.4 container queries). */
 @container (max-width: 520px) {
   .wb-card-content .wb-editor-column {
     padding-left: 10px;
     padding-right: 10px;
     font-size: 14px;
+  }
+  .wb-split-editor .wb-editor-column {
+    padding-left: 8px;
+    padding-right: 8px;
   }
   .wb-card-titlebar {
     padding: 0 5px;
