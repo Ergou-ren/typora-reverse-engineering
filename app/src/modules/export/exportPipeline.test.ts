@@ -7,7 +7,7 @@ import {
   collapseFontSrcs,
 } from './exportDocument'
 import { fencedLanguages, makeHighlightHook, loadLanguageSupports } from './highlight'
-import { buildExportCss } from './exportCss'
+import { buildExportCss, transformExportTokens } from './exportCss'
 
 function deps(overrides: Partial<ExportDeps> = {}): ExportDeps {
   return {
@@ -205,6 +205,94 @@ describe('export css', () => {
     expect(css).toContain('--paper: #f3efe7')
     expect(css).toContain('.wb-export')
     expect(css).not.toContain('@font-face')
+  })
+
+  it('emits screen-only prefers-color-scheme: dark fallback with all dark tokens (Issue #83)', async () => {
+    const css = await buildExportCss(false)
+    const mediaMatch = css.match(
+      /@media screen and \(prefers-color-scheme: dark\)\s*\{\s*:root:not\(\[data-theme='light'\]\)\s*\{([\s\S]*?)\}\s*\}/,
+    )
+    expect(mediaMatch).toBeTruthy()
+    const darkMediaBody = mediaMatch![1]
+
+    for (const expected of [
+      'color-scheme: dark;',
+      '--paper: #26221c;',
+      '--paper-raised: #2e2922;',
+      '--ink: #e8e0d2;',
+      '--ink-soft: #b3a892;',
+      '--ink-2: #c5bba8;',
+      '--rule: #453e33;',
+      '--line-2: #4a4437;',
+      '--code-bg: #332d24;',
+      '--mark-bg: #6a5a20;',
+      '--alert-note-bg: rgba(208, 138, 86, 0.1);',
+      '--alert-note-border: #d08a56;',
+      '--alert-note-title: #d08a56;',
+      '--alert-tip-bg: rgba(168, 180, 106, 0.1);',
+      '--alert-important-bg: rgba(176, 144, 212, 0.1);',
+      '--alert-warning-bg: rgba(216, 160, 74, 0.1);',
+      '--alert-caution-bg: rgba(224, 96, 80, 0.1);',
+      '--footnote-ref: #7cb4d8;',
+    ]) {
+      expect(darkMediaBody).toContain(expected)
+    }
+
+    // Explicit [data-theme='dark'] stays screen-scoped so printing stays light.
+    expect(css).toMatch(/@media screen\s*\{\s*\[data-theme='dark'\]\s*\{/)
+    // <mark> inherits dark/light ink instead of UA black text on dark highlight.
+    expect(css).toMatch(/\.wb-export mark\s*\{[^}]*color:\s*inherit;/)
+    // Footnotes separator uses defined --rule token (not undefined --border).
+    expect(css).not.toContain('var(--border)')
+    expect(css).toMatch(/\.wb-export \.footnotes\s*\{[^}]*var\(--rule\)/)
+  })
+
+  it('PDF export CSS strips dark theme overrides and forces light tokens for dark app roots', async () => {
+    const css = await buildExportCss(false, { followSystemDark: false })
+    expect(css).not.toContain('prefers-color-scheme: dark')
+    expect(css).not.toContain('--mark-bg: #6a5a20')
+    expect(css).not.toContain('--paper: #26221c')
+    expect(css).toContain(":root,\n:root[data-theme='dark'] {")
+    expect(css).toContain('--mark-bg: #f2dc8f')
+    expect(css).toContain('--paper: #f3efe7')
+  })
+
+  it('transformExportTokens handles double-quoted selectors and leaves comment :root untouched', () => {
+    const sample = [
+      '/* mentions :root in comment */',
+      ':root { --paper: #fff; --mark-bg: #ff0; }',
+      '[data-theme="dark"] { --paper: #111; --mark-bg: #550; }',
+    ].join('\n')
+
+    const htmlCss = transformExportTokens(sample, true)
+    expect(htmlCss).toContain('@media screen and (prefers-color-scheme: dark)')
+    expect(htmlCss).toContain('--mark-bg: #550;')
+    expect(htmlCss).toContain('/* mentions :root in comment */')
+
+    const pdfCss = transformExportTokens(sample, false)
+    expect(pdfCss).toContain('/* mentions :root in comment */')
+    expect(pdfCss).toContain(":root,\n:root[data-theme='dark'] { --paper: #fff; --mark-bg: #ff0; }")
+    expect(pdfCss).not.toContain('--mark-bg: #550')
+  })
+
+  it('exported HTML document embeds dark media fallback for highlight, alerts, and footnotes', async () => {
+    const md = [
+      'Here is ==highlighted== text[^1].',
+      '',
+      '> [!NOTE]',
+      '> Alert content.',
+      '',
+      '[^1]: Footnote body.',
+    ].join('\n')
+    const r = await runPipeline(md, 'html', deps())
+    const css = await buildExportCss(r.usesMath)
+    const doc = buildExportDocument({ body: r.body, title: 'Dark Test', css })
+
+    expect(doc).toContain('<html lang="en">')
+    expect(doc).toContain('@media screen and (prefers-color-scheme: dark)')
+    expect(doc).toContain('<mark>highlighted</mark>')
+    expect(doc).toContain('markdown-alert-note')
+    expect(doc).toContain('class="footnotes"')
   })
 })
 

@@ -1,8 +1,10 @@
 /* Export document styles (ADR 0006 §2.3): reproduces the hybrid-mode
- * reading experience. Variables come from tokens.css (prepended verbatim
- * by exportCss.ts so they cannot drift). */
+ * reading experience. Variables come from tokens.css (prepended by
+ * exportCss.ts, with dark tokens wired to prefers-color-scheme on screen,
+ * so they cannot drift). */
 html {
   background: var(--paper);
+  color-scheme: light;
 }
 body {
   margin: 0;
@@ -277,9 +279,13 @@ body {
   margin: 18mm 16mm;
 }
 @media print {
+  html,
+  body {
+    background: white;
+    color-scheme: light;
+  }
   body {
     padding: 0;
-    background: white;
   }
   .wb-export {
     max-width: none;
@@ -315,7 +321,7 @@ body {
 .wb-export .footnotes {
   margin-top: 2em;
   padding-top: 1em;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--rule);
   font-size: 0.875em;
   color: var(--ink-2);
 }
@@ -337,6 +343,7 @@ body {
 /* ---- Highlight, superscript, subscript (ADR 0012 §2.2) ---- */
 .wb-export mark {
   background: var(--mark-bg);
+  color: inherit;
   border-radius: 2px;
 }
 .wb-export sup,
