@@ -402,7 +402,6 @@ export default function App() {
   return (
     <div className="wb-app">
       <div className="wb-titlestrip" data-tauri-drag-region>
-        <span className="wb-titlestrip-leftspace" />
         <span className="wb-titlestrip-name">
           {focused?.title() ?? t('card.untitled')}
           {focusedPath && <span className="wb-titlestrip-path"> — {focusedPath}</span>}
