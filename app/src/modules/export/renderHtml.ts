@@ -482,19 +482,7 @@ function rewriteRawHtmlImgSrcs(raw: string, resolveImage: (dest: string) => stri
       lt + 4 < len &&
       /[\s/>]/.test(raw[lt + 4])
     ) {
-      let quote: string | null = null
-      let gt = -1
-      for (let k = lt + 4; k < len; k++) {
-        const ch = raw[k]
-        if (quote) {
-          if (ch === quote) quote = null
-        } else if (ch === '"' || ch === "'") {
-          quote = ch
-        } else if (ch === '>') {
-          gt = k
-          break
-        }
-      }
+      const gt = findTagClose(raw, lt + 4)
       if (gt < 0) break
       const tag = raw.slice(lt, gt + 1)
       const rewritten = rewriteImgTagSrc(tag, resolveImage)
@@ -505,9 +493,33 @@ function rewriteRawHtmlImgSrcs(raw: string, resolveImage: (dest: string) => stri
       i = gt + 1
       continue
     }
+    // Skip any other HTML tag/declaration respecting quoted attribute values so
+    // attribute text like `title="<img src='assets/a.png'>"` is never rewritten.
+    const nextCh = raw[lt + 1]
+    if (nextCh && /[a-zA-Z/!?]/.test(nextCh)) {
+      const gt = findTagClose(raw, lt + 2)
+      if (gt < 0) break
+      i = gt + 1
+      continue
+    }
     i = lt + 1
   }
   return last === 0 ? raw : out + raw.slice(last)
+}
+
+function findTagClose(raw: string, start: number): number {
+  let quote: string | null = null
+  for (let k = start; k < raw.length; k++) {
+    const ch = raw[k]
+    if (quote) {
+      if (ch === quote) quote = null
+    } else if (ch === '"' || ch === "'") {
+      quote = ch
+    } else if (ch === '>') {
+      return k
+    }
+  }
+  return -1
 }
 
 function rewriteImgTagSrc(tag: string, resolveImage: (dest: string) => string): string {

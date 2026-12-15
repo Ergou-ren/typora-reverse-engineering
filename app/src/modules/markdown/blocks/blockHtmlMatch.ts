@@ -134,7 +134,12 @@ export function analyzeHtmlBlockTags(raw: string): HtmlBlockTagAnalysis {
     let selfClose = false
     if (!isClose) {
       let back = gt - 1
-      while (back >= pos && (raw[back] === ' ' || raw[back] === '\t' || raw[back] === '\n')) back--
+      while (
+        back >= pos &&
+        (raw[back] === ' ' || raw[back] === '\t' || raw[back] === '\n' || raw[back] === '\r')
+      ) {
+        back--
+      }
       if (back >= pos && raw[back] === '/') selfClose = true
     }
 

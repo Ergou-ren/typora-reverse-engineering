@@ -428,6 +428,45 @@ describe('renderBlockHtml sanitization & XSS defense (ADR 0013 §2.1–§2.2)', 
     expect(
       renderBlockHtml('<img src="assets/red.png" width="200">', false, null, localImg, null),
     ).toBe('')
+
+    // Regression: attribute values containing `>` or `src=` must not fool
+    // emptiness detection when `src` or `<script>` is stripped.
+    expect(
+      renderBlockHtml(
+        '<img src="http://blocked.example/a.png" alt="copy src=foo" width="200">',
+        false,
+        '/docs/note.md',
+        localImg,
+        null,
+      ),
+    ).toBe('')
+    expect(
+      renderBlockHtml(
+        '<div title="a>b"><script>alert(1)</script></div>',
+        false,
+        '/docs/note.md',
+        localImg,
+        null,
+      ),
+    ).toBe('')
+    expect(
+      renderBlockHtml(
+        '<img src="http://blocked.example/a.png" alt="a>b">',
+        false,
+        '/docs/note.md',
+        localImg,
+        null,
+      ),
+    ).toBe('')
+    // Valid <img> whose alt contains `>` must still render (not treated as empty).
+    const validGtImg = renderBlockHtml(
+      '<img alt="a>b" src="https://example.com/a.png">',
+      false,
+      '/docs/note.md',
+      localImg,
+      null,
+    )
+    expect(validGtImg).toContain('src="https://example.com/a.png"')
   })
 })
 
@@ -620,6 +659,58 @@ describe('DOM interaction: <details> toggle, reveal, links, empty fallback, and 
       expect(blockReplacedRanges(view.state)).toHaveLength(0)
     } finally {
       cleanup()
+    }
+  })
+
+  it('restores native raw source for an empty-after-sanitization block even after edits above shifted its offset before mount', async () => {
+    // 1. Create state with an empty-after-sanitization block (widget captures initial lineFrom).
+    let state = mkState('top\n\n<div><script>alert(1)</script></div>\n\nbottom\n')
+    expect(blockReplacedRanges(state)).toHaveLength(1)
+    // 2. Insert text above the block BEFORE mounting EditorView: RangeSet.map
+    //    shifts the existing BlockHtmlWidget without recreating it, so its
+    //    captured `this.lineFrom` is now stale while the real offset moved.
+    const prefix = 'shifted header line '.repeat(10)
+    state = fullyParsed(state.update({ changes: { from: 0, insert: prefix } }).state)
+    const shiftedBlock = state.field(blockField).blocks[0]
+    expect(shiftedBlock.lineFrom).toBeGreaterThan(prefix.length)
+
+    // 3. Mount EditorView so toDOM runs for the first time at the shifted offset.
+    const parent = document.createElement('div')
+    document.body.appendChild(parent)
+    const view = new EditorView({ state, parent })
+    try {
+      await new Promise((r) => setTimeout(r, 25))
+      // Live posAtDOM resolves the real shifted range -> replacement cleared!
+      expect(blockReplacedRanges(view.state)).toHaveLength(0)
+      expect(view.dom.querySelector('.wb-blockhtml')).toBeNull()
+    } finally {
+      view.destroy()
+      parent.remove()
+    }
+  })
+
+  it('isolates lastGoodPreview cache per EditorView so split cards at identical offsets never leak previews', () => {
+    const docA = 'top\n\n<div>Alpha card</div>\n\nbottom\n'
+    const docB = 'top\n\n<div>Beta card</div>\n\nbottom\n'
+    const a = mountView(docA)
+    const b = mountView(docB)
+    try {
+      // View A rendered at offset 5 -> populates View A's preview cache with "Alpha card".
+      expect(a.view.dom.querySelector('.wb-blockhtml')?.textContent).toContain('Alpha card')
+
+      // Reveal View B at the exact same offset 5 and type an uncached edit
+      // before View B has cached anything for the edited source.
+      clearBlockHtmlCache()
+      const blockB = b.view.state.field(blockField).blocks[0]
+      b.view.dispatch({ selection: { anchor: blockB.from + 6 } })
+      b.view.dispatch({ changes: { from: docB.indexOf('Beta') + 4, insert: 'X' } })
+
+      const previewB = b.view.dom.querySelector('.wb-blockhtml-preview')
+      // View B must NEVER show View A's "Alpha card" content.
+      expect(previewB?.textContent ?? '').not.toContain('Alpha card')
+    } finally {
+      a.cleanup()
+      b.cleanup()
     }
   })
 })

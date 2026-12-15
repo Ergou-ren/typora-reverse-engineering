@@ -290,4 +290,28 @@ describe('block HTML export image resolution (Issue #57)', () => {
     const html = await runPipeline(md, 'html', d)
     expect(html.body).toContain('<img src="assets/red.png" width="200" alt="red">')
   })
+
+  it('does not rewrite <img src> appearing inside quoted attribute values of other HTML tags', async () => {
+    const readPaths: string[] = []
+    const d = deps({
+      docPath: '/docs/note.md',
+      readLocalImage: async (imagePath) => {
+        readPaths.push(imagePath)
+        return { bytes: new Uint8Array([7, 8, 9]), mime: 'image/png' }
+      },
+    })
+    const md =
+      '<div title="<img src=\'assets/ignored.png\'>"><img src="assets/real.png" width="120"></div>\n'
+
+    const embedded = await runPipeline(md, 'embedded', d)
+    expect(readPaths).toEqual(['/docs/assets/real.png'])
+    expect(embedded.warnings).toEqual([])
+    expect(embedded.body).toContain('title="<img src=\'assets/ignored.png\'>"')
+    expect(embedded.body).toContain('src="data:image/png;base64,BwgJ"')
+
+    const pdf = await runPipeline(md, 'pdf', d)
+    expect(pdf.body).toContain('title="<img src=\'assets/ignored.png\'>"')
+    expect(pdf.body).toContain(encodeURIComponent('/docs/assets/real.png'))
+    expect(pdf.body).not.toContain(encodeURIComponent('/docs/assets/ignored.png'))
+  })
 })

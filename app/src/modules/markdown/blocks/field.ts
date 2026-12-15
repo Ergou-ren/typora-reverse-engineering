@@ -417,10 +417,9 @@ export const blockField = StateField.define<BlockLayerState>({
 })
 
 function mapSpan(span: ScanSpan, changes: ChangeDesc): ScanSpan {
-  return {
-    from: changes.mapPos(span.from, 1),
-    to: changes.mapPos(span.to, -1),
-  }
+  const from = changes.mapPos(span.from, 1)
+  const to = changes.mapPos(span.to, -1)
+  return from <= to ? { from, to } : { from: to, to: from }
 }
 
 /**

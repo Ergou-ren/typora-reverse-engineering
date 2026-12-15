@@ -32,20 +32,30 @@ export function clearBlockHtmlCache(): void {
 }
 
 const IMG_TAG_RE = /<img\b/i
-const IMG_WITH_SRC_RE = /<img\b[^>]*\bsrc\s*=/i
-const HR_TAG_RE = /<hr\b/i
-const HTML_TAG_RE = /<[^>]*>/g
 
 /**
  * Returns true when sanitized block HTML has no visible content (no
  * non-whitespace text, no surviving `<img src=...>`, and no `<hr>`).
- * Per ADR 0013 §2.1, blocks whose filtered content is empty fall back to raw
- * source rather than rendering an invisible empty box.
+ * Uses an inert `<template>` element so attribute values containing `>` or
+ * `src=` (e.g. `alt="a>b"`, `alt="copy src=foo"`, `title="a>b"`) are parsed
+ * with real HTML semantics rather than regexes. Per ADR 0013 §2.1, blocks
+ * whose filtered content is empty fall back to raw source.
  */
 export function isVisiblyEmptyBlockHtml(sanitized: string): boolean {
   if (!sanitized.trim()) return true
-  if (IMG_WITH_SRC_RE.test(sanitized) || HR_TAG_RE.test(sanitized)) return false
-  return sanitized.replace(HTML_TAG_RE, '').trim() === ''
+  if (typeof document !== 'undefined') {
+    const tpl = document.createElement('template')
+    tpl.innerHTML = sanitized
+    const root = tpl.content
+    if ((root.textContent ?? '').trim() !== '') return false
+    if (root.querySelector('hr')) return false
+    const imgs = root.querySelectorAll('img')
+    for (let i = 0; i < imgs.length; i++) {
+      if ((imgs[i].getAttribute('src') ?? '').trim() !== '') return false
+    }
+    return true
+  }
+  return false
 }
 
 function cacheKey(

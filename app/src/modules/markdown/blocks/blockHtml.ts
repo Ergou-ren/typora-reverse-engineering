@@ -29,44 +29,61 @@ function docPathKey(docPath: string | null): string {
   return docPath ?? '\0untitled'
 }
 
-// Tracks the last non-empty rendered preview HTML per block start position so
+// Tracks the last non-empty rendered preview HTML per (view, block start) so
 // typing inside a revealed HTML block never flickers while the debounced render
-// settles (same pattern as `mermaid.ts`).
-const lastGoodPreview = new Map<number, string>()
+// settles, without cross-contaminating separate split cards at identical offsets.
+const lastGoodPreviewByView = new WeakMap<EditorView, Map<number, string>>()
 
-function rememberPreview(lineFrom: number, html: string): void {
-  if (lastGoodPreview.size >= 100) {
-    const oldest = lastGoodPreview.keys().next().value
-    if (oldest !== undefined) lastGoodPreview.delete(oldest)
+function previewCacheFor(view: EditorView): Map<number, string> {
+  let map = lastGoodPreviewByView.get(view)
+  if (!map) {
+    map = new Map<number, string>()
+    lastGoodPreviewByView.set(view, map)
   }
-  lastGoodPreview.set(lineFrom, html)
+  return map
+}
+
+function rememberPreview(view: EditorView, lineFrom: number, html: string): void {
+  const map = previewCacheFor(view)
+  if (map.size >= 100) {
+    const oldest = map.keys().next().value
+    if (oldest !== undefined) map.delete(oldest)
+  }
+  map.set(lineFrom, html)
 }
 
 // Deduplicate chunk-ready dispatches per view.
 const pendingRendererViews = new WeakSet<EditorView>()
 const pendingEmojiViews = new WeakSet<EditorView>()
-const pendingEmptySpans = new WeakMap<EditorView, { from: number; to: number }[]>()
+const pendingEmptyItems = new WeakMap<EditorView, { div: HTMLElement; rawLen: number }[]>()
 
-function scheduleEmptyRebuild(view: EditorView, span: { from: number; to: number }): void {
-  const existing = pendingEmptySpans.get(view)
+function scheduleEmptyRebuild(view: EditorView, div: HTMLElement, rawLen: number): void {
+  const existing = pendingEmptyItems.get(view)
   if (existing) {
-    existing.push(span)
+    existing.push({ div, rawLen })
     return
   }
-  pendingEmptySpans.set(view, [span])
+  pendingEmptyItems.set(view, [{ div, rawLen }])
   setTimeout(() => {
-    const spans = pendingEmptySpans.get(view)
-    pendingEmptySpans.delete(view)
-    if (!spans || !view.dom.isConnected) return
+    const items = pendingEmptyItems.get(view)
+    pendingEmptyItems.delete(view)
+    if (!items || !view.dom.isConnected) return
     const docLen = view.state.doc.length
-    view.dispatch({
-      effects: spans.map((s) =>
+    const effects = []
+    for (const item of items) {
+      if (!item.div.isConnected) continue
+      const pos = view.posAtDOM(item.div)
+      if (pos < 0) continue
+      effects.push(
         blockHtmlReadyEffect.of({
-          from: Math.min(s.from, docLen),
-          to: Math.min(s.to, docLen),
+          from: Math.min(pos, docLen),
+          to: Math.min(pos + item.rawLen, docLen),
         }),
-      ),
-    })
+      )
+    }
+    if (effects.length > 0) {
+      view.dispatch({ effects })
+    }
   }, 0)
 }
 
@@ -104,10 +121,11 @@ const previewTimers = new WeakMap<EditorView, ReturnType<typeof setTimeout>>()
 
 function schedulePreviewRender(
   view: EditorView,
+  div: HTMLElement,
   raw: string,
   multiBlock: boolean,
   docPath: string | null,
-  lineFrom: number,
+  fallbackLineFrom: number,
 ): void {
   const existing = previewTimers.get(view)
   if (existing !== undefined) clearTimeout(existing)
@@ -123,14 +141,16 @@ function schedulePreviewRender(
       resolveLocalImageUrl,
       loadedEmojiNames(),
     )
-    if (html) rememberPreview(lineFrom, html)
-    else lastGoodPreview.delete(lineFrom)
-    const clamped = Math.min(lineFrom, view.state.doc.length)
+    const docLen = view.state.doc.length
+    const liveEnd = div.isConnected ? view.posAtDOM(div) : -1
+    const from =
+      liveEnd >= 0 ? Math.max(0, liveEnd - raw.length) : Math.min(fallbackLineFrom, docLen)
+    const to = liveEnd >= 0 ? Math.min(liveEnd, docLen) : Math.min(from + raw.length, docLen)
+    const keyLineFrom = view.state.doc.lineAt(Math.min(from, docLen)).from
+    if (html) rememberPreview(view, keyLineFrom, html)
+    else previewCacheFor(view).delete(keyLineFrom)
     view.dispatch({
-      effects: blockHtmlReadyEffect.of({
-        from: clamped,
-        to: Math.min(clamped + raw.length, view.state.doc.length),
-      }),
+      effects: blockHtmlReadyEffect.of({ from, to }),
     })
   }, 150)
   previewTimers.set(view, timer)
@@ -250,15 +270,15 @@ class BlockHtmlWidget extends WidgetType {
         emojiNames,
       )
       if (html === undefined) {
-        schedulePreviewRender(view, this.raw, this.multiBlock, this.docPath, this.lineFrom)
-        const prior = lastGoodPreview.get(this.lineFrom)
+        schedulePreviewRender(view, div, this.raw, this.multiBlock, this.docPath, this.lineFrom)
+        const prior = previewCacheFor(view).get(this.lineFrom)
         if (!prior) {
           div.style.display = 'none'
           return div
         }
         html = prior
       } else if (html) {
-        rememberPreview(this.lineFrom, html)
+        rememberPreview(view, this.lineFrom, html)
       } else {
         div.style.display = 'none'
         return div
@@ -273,7 +293,8 @@ class BlockHtmlWidget extends WidgetType {
       )
       if (!html) {
         // Filtered content is visibly empty (ADR 0013 §2.1): show raw source
-        // immediately and schedule a rebuild so CM restores native raw lines.
+        // immediately and schedule a rebuild using the widget's live DOM pos
+        // so CM restores native raw lines even if edits shifted the block.
         emptyByData.set(this.blockData, docPathKey(this.docPath))
         div.className = 'wb-blockhtml wb-blockhtml-raw'
         div.textContent = this.raw
@@ -282,13 +303,10 @@ class BlockHtmlWidget extends WidgetType {
           e.preventDefault()
           revealAtWidget(view, div)
         })
-        scheduleEmptyRebuild(view, {
-          from: this.lineFrom,
-          to: this.lineFrom + this.raw.length,
-        })
+        scheduleEmptyRebuild(view, div, this.raw.length)
         return div
       }
-      rememberPreview(this.lineFrom, html)
+      rememberPreview(view, this.lineFrom, html)
     }
 
     // `html` was strictly filtered by `sanitizeForEditorHtml` (ADR 0013 §2.2),
