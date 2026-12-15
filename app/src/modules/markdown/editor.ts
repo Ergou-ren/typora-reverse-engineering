@@ -13,6 +13,7 @@ import { languages } from '@codemirror/language-data'
 import { search } from '@codemirror/search'
 import { createSearchPanel } from './find'
 import { imageImportExtension, type ImageImportOptions } from './imageImport'
+import { pasteUrlExtension } from './pasteUrl'
 import { markdownLinkExtension, type LinkHit } from './links'
 import type { PlatformOS } from '../../platform/types'
 import { sharedMarkdownExtensions } from './parserConfig'
@@ -156,11 +157,19 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
       keymap.of(closeBracketsKeymap),
       EditorState.languageData.of(() => [{ closeBrackets: { brackets: ['(', '[', '{'] } }]),
       docPathField,
-      markdown({ extensions: sharedMarkdownExtensions, codeLanguages: languages }),
+      markdown({
+        extensions: sharedMarkdownExtensions,
+        codeLanguages: languages,
+        // Disable @codemirror/lang-markdown's built-in pasteURLAsLink (it does
+        // not reject spaces/newlines, allows xmpp:/www., and lacks IME/math/
+        // frontmatter/table-widget guards); pasteUrlExtension handles Issue #59.
+        pasteURLAsLink: false,
+      }),
       linkDefinitionsPlugin,
       syntaxHighlighting(workbenchHighlight),
       search({ top: true, createPanel: createSearchPanel }),
       ...(opts.imageImport ? [imageImportExtension(opts.imageImport)] : []),
+      pasteUrlExtension(),
       ...(opts.onOpenLink
         ? [markdownLinkExtension({ onOpenLink: opts.onOpenLink, os: opts.os })]
         : []),
