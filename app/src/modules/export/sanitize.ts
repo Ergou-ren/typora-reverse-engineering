@@ -8,6 +8,137 @@
 // is therefore created lazily on first use so merely importing this module
 // (e.g. from the table renderer in Node tests) never crashes.
 import createDOMPurify from 'dompurify'
+import {
+  EDITOR_ALL_HTML_TAGS,
+  EDITOR_ALLOWED_STYLE_PROPS,
+  EDITOR_HTML_ALLOWED_ATTR,
+  EDITOR_INLINE_HTML_TAG_LIST,
+} from './editorHtmlAllowlist'
+
+export interface EditorHtmlSanitizeOptions {
+  /** 'inline' limits tags to ADR 0013 inline tags; 'all' (default) allows both
+   * inline and block tags from ADR 0013 §2.1. */
+  mode?: 'inline' | 'all'
+  /** Resolves `<img src>` (e.g. via `images.ts` + `platform.localImageUrl`).
+   * Returning `null` strips the `src` attribute. When omitted, only `https://`
+   * URLs survive. */
+  resolveImgSrc?: (rawSrc: string) => string | null
+}
+
+// Synchronous hook context set only while `sanitizeForEditorHtml` or
+// `sanitizeForHtmlExport` is running so other entry points stay isolated.
+let activeEditorOpts: EditorHtmlSanitizeOptions | null = null
+let activeHtmlExport = false
+
+const DANGEROUS_STYLE_FN_RE = /\b(?:url|expression|image-set|cross-fade)\s*\(/i
+// eslint-disable-next-line no-control-regex -- intentional: reject control chars in CSS/URLs
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/
+// eslint-disable-next-line no-control-regex -- intentional: strip whitespace & ASCII control chars (incl. DEL) before scheme checks
+const STRIP_SCHEME_NOISE_RE = /[\s\u0000-\u0020\u007f]+/g
+
+const VALID_CSS_PROP_RE = /^(?:--[a-z0-9-]+|[a-z-]+)$/
+const EXPORT_FORBID_STYLE_PROPS = new Set(['z-index'])
+const EXPORT_FORBID_POSITION_RE = /^(?:fixed|(?:-[a-z0-9]+-)?sticky)\b/i
+const EXPORT_FORBID_DISPLAY_RE = /^none\b/i
+const EXPORT_FORBID_VISIBILITY_RE = /^(?:hidden|collapse)\b/i
+
+/**
+ * Filters a `style` attribute value for default standalone HTML export
+ * (ADR 0006 §2.3, revised 2026-12-14). Rejects non-standard/escaped property
+ * names, drops layout-hijacking / page-hiding declarations
+ * (`position: fixed|sticky|-webkit-sticky`, `z-index`, `display: none`,
+ * `visibility: hidden|collapse`) and dangerous functions (`url()`,
+ * `expression()`, etc.) while keeping benign authoring & KaTeX layout styles.
+ */
+export function sanitizeExportStyle(raw: string): string {
+  const withoutComments = raw.replace(/\/\*[\s\S]*?\*\//g, '')
+  const kept: string[] = []
+  for (const part of withoutComments.split(';')) {
+    const colon = part.indexOf(':')
+    if (colon < 0) continue
+    const prop = part.slice(0, colon).trim().toLowerCase()
+    const val = part.slice(colon + 1).trim()
+    if (!VALID_CSS_PROP_RE.test(prop) || !val) continue
+    if (
+      CONTROL_CHAR_RE.test(val) ||
+      val.includes('\\') ||
+      val.includes('{') ||
+      val.includes('}') ||
+      val.includes('@') ||
+      DANGEROUS_STYLE_FN_RE.test(val)
+    ) {
+      continue
+    }
+    if (EXPORT_FORBID_STYLE_PROPS.has(prop)) continue
+    if (prop === 'position' && EXPORT_FORBID_POSITION_RE.test(val)) continue
+    if (prop === 'display' && EXPORT_FORBID_DISPLAY_RE.test(val)) continue
+    if (prop === 'visibility' && EXPORT_FORBID_VISIBILITY_RE.test(val)) continue
+    kept.push(`${prop}: ${val}`)
+  }
+  return kept.join('; ')
+}
+
+/**
+ * Filters a `style` attribute value to ADR 0013 §2.1's 10 allowed properties.
+ * Strips CSS comments first and rejects backslashes (CSS escapes), braces,
+ * control characters, `@` rules, and `url(...)` / `expression(...)` functions.
+ */
+export function sanitizeEditorStyle(raw: string): string {
+  const withoutComments = raw.replace(/\/\*[\s\S]*?\*\//g, '')
+  const kept: string[] = []
+  for (const part of withoutComments.split(';')) {
+    const colon = part.indexOf(':')
+    if (colon < 0) continue
+    const prop = part.slice(0, colon).trim().toLowerCase()
+    if (!EDITOR_ALLOWED_STYLE_PROPS.has(prop)) continue
+    const val = part.slice(colon + 1).trim()
+    if (!val) continue
+    if (
+      CONTROL_CHAR_RE.test(val) ||
+      val.includes('\\') ||
+      val.includes('{') ||
+      val.includes('}') ||
+      val.includes('@') ||
+      DANGEROUS_STYLE_FN_RE.test(val)
+    ) {
+      continue
+    }
+    kept.push(`${prop}: ${val}`)
+  }
+  return kept.join('; ')
+}
+
+function sanitizeEditorHref(raw: string): string | null {
+  const trimmed = raw.trim()
+  if (!trimmed || CONTROL_CHAR_RE.test(trimmed)) return null
+  const cleaned = trimmed.replace(STRIP_SCHEME_NOISE_RE, '')
+  // 2+ chars before `:` matches links.ts so Windows drive letters (`C:/...`) are not schemes.
+  const schemeMatch = /^([a-zA-Z][a-zA-Z0-9+.-]+):/.exec(cleaned)
+  if (schemeMatch) {
+    const scheme = schemeMatch[1].toLowerCase()
+    if (scheme !== 'http' && scheme !== 'https') return null
+  }
+  return trimmed
+}
+
+function sanitizeEditorImgSrc(
+  raw: string,
+  resolveImgSrc?: (rawSrc: string) => string | null,
+): string | null {
+  const trimmed = raw.trim()
+  if (!trimmed || CONTROL_CHAR_RE.test(trimmed)) return null
+  if (resolveImgSrc) {
+    const resolved = resolveImgSrc(trimmed)
+    if (!resolved) return null
+    const r = resolved.trim()
+    if (CONTROL_CHAR_RE.test(r)) return null
+    // Defense-in-depth: only allow https: remote URLs or our own wbimg: protocol.
+    if (/^(?:https|wbimg):\/\//i.test(r)) return r
+    return null
+  }
+  if (/^https:\/\//i.test(trimmed)) return trimmed.replace(/ /g, '%20')
+  return null
+}
 
 interface Sanitizer {
   sanitize(html: string, config: object): string
@@ -52,8 +183,7 @@ function getPurify(): Sanitizer {
     if (!(node instanceof Element)) return
     for (const attr of Array.from(node.attributes)) {
       const name = attr.name.toLowerCase()
-      // eslint-disable-next-line no-control-regex -- intentional: strip control chars before scheme check
-      const v = attr.value.trim().replace(/[\s-`\u0000-\u0020]+/g, '')
+      const v = attr.value.trim().replace(STRIP_SCHEME_NOISE_RE, '')
       if (/^javascript:/i.test(v)) node.removeAttribute(attr.name)
       else if (/^data:/i.test(v) && !/^data:image\//i.test(v)) node.removeAttribute(attr.name)
       else if (
@@ -63,6 +193,31 @@ function getPurify(): Sanitizer {
       ) {
         node.removeAttribute(attr.name)
       }
+    }
+    if (activeEditorOpts !== null) {
+      if (node.hasAttribute('style')) {
+        const cleanStyle = sanitizeEditorStyle(node.getAttribute('style') ?? '')
+        if (cleanStyle) node.setAttribute('style', cleanStyle)
+        else node.removeAttribute('style')
+      }
+      if (node.hasAttribute('href')) {
+        const cleanHref =
+          node.tagName === 'A' ? sanitizeEditorHref(node.getAttribute('href') ?? '') : null
+        if (cleanHref !== null) node.setAttribute('href', cleanHref)
+        else node.removeAttribute('href')
+      }
+      if (node.hasAttribute('src')) {
+        const cleanSrc =
+          node.tagName === 'IMG'
+            ? sanitizeEditorImgSrc(node.getAttribute('src') ?? '', activeEditorOpts.resolveImgSrc)
+            : null
+        if (cleanSrc !== null) node.setAttribute('src', cleanSrc)
+        else node.removeAttribute('src')
+      }
+    } else if (activeHtmlExport && node.hasAttribute('style')) {
+      const cleanStyle = sanitizeExportStyle(node.getAttribute('style') ?? '')
+      if (cleanStyle) node.setAttribute('style', cleanStyle)
+      else node.removeAttribute('style')
     }
   })
   purify = instance
@@ -110,37 +265,71 @@ export function sanitizeForAppDom(html: string): string {
 
 /**
  * Sanitizes HTML written to standalone `.html` files for viewing in a browser
- * (default when `export.keepRawHtml` is false; ADR 0006 §2.3).
+ * (default when `export.keepRawHtml` is false; ADR 0006 §2.3, revised 2026-12-14).
  *
  * Broader than `sanitizeForAppDom`: preserves harmless authoring HTML such as
  * tables, `<details>`/`<summary>`, `<img width/height>`, `<audio>`/`<video>`,
- * and KaTeX MathML, while stripping active content (`<script>`, `<iframe>`,
- * `<object>`, `<embed>`, `<form>`, `<meta>`, `<base>`, `<link>`, `on*` event
- * handlers, `javascript:` URLs, and non-image `data:` URLs).
+ * `<svg>`, and KaTeX MathML/styles, while stripping document `<style>` blocks,
+ * layout-hijacking inline `style` declarations (`position: fixed|sticky`,
+ * `z-index`, `display: none`, `visibility: hidden|collapse`, `url()`), and
+ * active content (`<script>`, `<iframe>`, `<object>`, `<embed>`, `<form>`,
+ * `<meta>`, `<base>`, `<link>`, `on*`, `javascript:`, non-image `data:`).
+ * Trusted Mermaid SVGs (which may carry `<style>`) are spliced afterwards.
  */
 export function sanitizeForHtmlExport(html: string): string {
-  return getPurify().sanitize(html, {
-    USE_PROFILES: { html: true, svg: true, mathMl: true },
-    FORBID_TAGS: [
-      'script',
-      'iframe',
-      'frame',
-      'frameset',
-      'object',
-      'embed',
-      'applet',
-      'form',
-      'meta',
-      'base',
-      'link',
-    ],
-    FORBID_ATTR: ['srcdoc', 'formaction', 'xlink:href', 'action'],
-    // DOMPurify's default URI allowlist strips `file:`; allow `file://` here
-    // (narrowed to `<img src>` by `afterSanitizeAttributes` above) so local
-    // Markdown `![x](file:///...)` images survive non-embedded HTML export
-    // without re-enabling `javascript:` or other active schemes.
-    ALLOWED_URI_REGEXP:
-      /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix):|file:\/\/|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
-    ADD_ATTR: ['disabled', 'checked', 'type', 'open', 'controls'],
-  })
+  activeHtmlExport = true
+  try {
+    return getPurify().sanitize(html, {
+      USE_PROFILES: { html: true, svg: true, mathMl: true },
+      FORBID_TAGS: [
+        'script',
+        'style',
+        'iframe',
+        'frame',
+        'frameset',
+        'object',
+        'embed',
+        'applet',
+        'form',
+        'meta',
+        'base',
+        'link',
+      ],
+      FORBID_ATTR: ['srcdoc', 'formaction', 'xlink:href', 'action'],
+      // DOMPurify's default URI allowlist strips `file:`; allow `file://` here
+      // (narrowed to `<img src>` by `afterSanitizeAttributes` above) so local
+      // Markdown `![x](file:///...)` images survive non-embedded HTML export
+      // without re-enabling `javascript:` or other active schemes.
+      ALLOWED_URI_REGEXP:
+        /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix):|file:\/\/|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
+      ADD_ATTR: ['disabled', 'checked', 'type', 'open', 'controls'],
+    })
+  } finally {
+    activeHtmlExport = false
+  }
+}
+
+/**
+ * Strict allowlist sanitizer for HTML rendered inside the editor webview
+ * (ADR 0013 §2.1 & §2.2). Unlike `sanitizeForAppDom` (forbid-list), this uses
+ * DOMPurify's `ALLOWED_TAGS` / `ALLOWED_ATTR` allowlist plus hooks restricting
+ * `style`, `<a href>`, and `<img src>`.
+ */
+export function sanitizeForEditorHtml(html: string, opts: EditorHtmlSanitizeOptions = {}): string {
+  const allowedTags = opts.mode === 'inline' ? EDITOR_INLINE_HTML_TAG_LIST : EDITOR_ALL_HTML_TAGS
+  activeEditorOpts = opts
+  try {
+    return getPurify().sanitize(html, {
+      ALLOWED_TAGS: [...allowedTags],
+      ALLOWED_ATTR: [...EDITOR_HTML_ALLOWED_ATTR],
+      ALLOW_DATA_ATTR: false,
+      ALLOW_ARIA_ATTR: false,
+      // Allow http(s), file:// (narrowed strictly to <img src> via resolveImgSrc
+      // -> wbimg:// + Rust path grants; <a href="file://..."> is stripped by
+      // sanitizeEditorHref and URL_ATTRS), and relative/POSIX paths (ADR 0013 §2.1).
+      ALLOWED_URI_REGEXP: /^(?:https?:|file:\/\/|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
+    })
+  } finally {
+    activeEditorOpts = null
+  }
 }

@@ -350,3 +350,15 @@ body {
 .wb-export sub {
   vertical-align: sub;
 }
+
+/* ---- Inline HTML (ADR 0013 §2.1) ---- */
+.wb-export kbd {
+  font-family: var(--mono-font);
+  font-size: 0.84em;
+  padding: 0.1em 0.38em;
+  border: 1px solid var(--line-2);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--paper-raised);
+  color: var(--ink);
+}
