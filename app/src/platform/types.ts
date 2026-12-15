@@ -25,6 +25,8 @@ export interface Platform {
   readonly os: PlatformOS
   readTextFile(path: string): Promise<string>
   writeTextFile(path: string, text: string): Promise<void>
+  /** Reads plain text from the system clipboard, or null if unavailable. */
+  readClipboardText(): Promise<string | null>
   /** Opens a native file picker; returns the chosen path or null. */
   openMarkdownDialog(title?: string): Promise<string | null>
   /** Opens a native save picker; returns the chosen path or null. */

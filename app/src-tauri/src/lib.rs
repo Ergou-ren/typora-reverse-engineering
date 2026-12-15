@@ -416,6 +416,35 @@ fn set_mode(f: &std::fs::File, mode: u32) {
 #[cfg(not(unix))]
 fn set_mode(_f: &std::fs::File, _mode: u32) {}
 
+/// Reads plain text from the system clipboard without triggering WKWebView
+/// paste confirmation popovers (used by `editor.pasteAsPlainText`, Issue #58).
+#[tauri::command]
+async fn read_clipboard_text(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel::<Option<String>>();
+        app.run_on_main_thread(move || {
+            use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
+            let text = unsafe {
+                let pb = NSPasteboard::generalPasteboard();
+                pb.stringForType(NSPasteboardTypeString)
+                    .map(|s| s.to_string())
+            };
+            let _ = tx.send(text);
+        })
+        .map_err(|e| format!("read clipboard: {e}"))?;
+        tauri::async_runtime::spawn_blocking(move || rx.recv())
+            .await
+            .map_err(|e| format!("read clipboard join: {e}"))?
+            .map_err(|_| "clipboard channel dropped".to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Ok(None)
+    }
+}
+
 #[tauri::command]
 fn startup_elapsed_ms() -> u64 {
     START
@@ -865,6 +894,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             read_text_file,
             write_text_file,
+            read_clipboard_text,
             open_external_url,
             is_path_granted,
             startup_elapsed_ms,

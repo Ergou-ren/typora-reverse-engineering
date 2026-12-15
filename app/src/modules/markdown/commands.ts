@@ -89,6 +89,45 @@ export function markdownCommands(opts: { getMode: () => EditorMode; onToggleMode
     },
     cmCommand('editor.undo', 'Undo', undo as never, 'cmd.editor.undo', true),
     cmCommand('editor.redo', 'Redo', redo as never, 'cmd.editor.redo', true),
+    {
+      id: 'editor.pasteAsPlainText',
+      title: 'Paste as Plain Text',
+      titleKey: 'cmd.editor.pasteAsPlainText' as const,
+      scope: SCOPE,
+      widgetSafe: true,
+      run(ctx) {
+        const view = ctx.editor
+        if (!view || view.state.readOnly) return false
+        const active = document.activeElement
+        const inTableCell = tableCellFocused(ctx) && active instanceof HTMLElement
+        void platform.readClipboardText().then((text) => {
+          if (!text) return
+          if (inTableCell && active.isConnected) {
+            const flat = text.replace(/\r?\n/g, ' ')
+            const sel = window.getSelection()
+            if (!sel || sel.rangeCount === 0) return
+            const range = sel.getRangeAt(0)
+            range.deleteContents()
+            const node = document.createTextNode(flat)
+            range.insertNode(node)
+            range.setStartAfter(node)
+            range.collapse(true)
+            sel.removeAllRanges()
+            sel.addRange(range)
+            active.dispatchEvent(new Event('input', { bubbles: true }))
+            return
+          }
+          if (!view.dom.isConnected || view.state.readOnly) return
+          view.dispatch({
+            ...view.state.replaceSelection(text),
+            userEvent: 'input.paste',
+            scrollIntoView: true,
+          })
+          view.focus()
+        })
+        return true
+      },
+    },
     cmCommand('editor.indentMore', 'Indent More', indentMore as never),
     cmCommand('editor.indentLess', 'Indent Less', indentLess as never),
     {
@@ -149,6 +188,7 @@ export function markdownCommands(opts: { getMode: () => EditorMode; onToggleMode
     { key: 'Mod-/', command: 'editor.toggleSourceMode' },
     { key: 'Mod-z', command: 'editor.undo' },
     { key: 'Mod-Shift-z', command: 'editor.redo' },
+    { key: 'Alt-Shift-Mod-v', command: 'editor.pasteAsPlainText' },
     { key: 'Mod-]', command: 'editor.indentMore' },
     { key: 'Mod-[', command: 'editor.indentLess' },
     { key: 'Alt-ArrowUp', command: 'editor.moveLineUp' },

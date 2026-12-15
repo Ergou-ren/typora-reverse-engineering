@@ -103,6 +103,7 @@ export function buildMenuSpec(scopes: readonly Scope[] = activeScopes()): MenuSp
           { kind: 'predefined', name: 'cut', title: t('menu.cut') },
           { kind: 'predefined', name: 'copy', title: t('menu.copy') },
           { kind: 'predefined', name: 'paste', title: t('menu.paste') },
+          item('editor.pasteAsPlainText'),
           { kind: 'predefined', name: 'select_all', title: t('menu.selectAll') },
           { kind: 'separator' },
           item('find.open'),

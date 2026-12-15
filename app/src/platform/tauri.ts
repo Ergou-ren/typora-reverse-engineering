@@ -214,6 +214,22 @@ export const tauriPlatform: Platform = {
     const bytes = buf.subarray(1 + mimeLen)
     return { bytes, mime }
   },
+  readClipboardText: async () => {
+    try {
+      const text = await invoke<string | null>('read_clipboard_text')
+      if (text !== null) return text
+    } catch {
+      // Fall through to browser clipboard API on non-macOS or if native read fails.
+    }
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+        return await navigator.clipboard.readText()
+      }
+    } catch {
+      // Clipboard read unavailable or denied.
+    }
+    return null
+  },
   deleteRecovery: (id) => invoke<void>('recovery_delete', { id }),
   listOrphanedRecovery: () => invoke<OrphanedRecovery[]>('recovery_list_orphaned'),
   readRecovery: (id) => invoke<{ text: string; path: string | null }>('recovery_read', { id }),

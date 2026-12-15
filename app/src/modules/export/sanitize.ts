@@ -25,10 +25,12 @@ export interface EditorHtmlSanitizeOptions {
   resolveImgSrc?: (rawSrc: string) => string | null
 }
 
-// Synchronous hook context set only while `sanitizeForEditorHtml` or
-// `sanitizeForHtmlExport` is running so other entry points stay isolated.
+// Synchronous hook context set only while `sanitizeForEditorHtml`,
+// `sanitizeForHtmlExport`, or `sanitizeForRichPaste` is running so other entry
+// points stay isolated.
 let activeEditorOpts: EditorHtmlSanitizeOptions | null = null
 let activeHtmlExport = false
+let activeRichPaste = false
 
 const DANGEROUS_STYLE_FN_RE = /\b(?:url|expression|image-set|cross-fade)\s*\(/i
 // eslint-disable-next-line no-control-regex -- intentional: reject control chars in CSS/URLs
@@ -174,9 +176,9 @@ function getPurify(): Sanitizer {
   // data: URLs limited to images. Hooks run per node during sanitization.
   instance.addHook('uponSanitizeElement', (node) => {
     if (node instanceof Element && node.tagName === 'INPUT') {
-      const type = node.getAttribute('type')
+      const type = node.getAttribute('type')?.toLowerCase()
       const disabled = node.hasAttribute('disabled')
-      if (type !== 'checkbox' || !disabled) node.remove()
+      if (type !== 'checkbox' || (!activeRichPaste && !disabled)) node.remove()
     }
   })
   instance.addHook('afterSanitizeAttributes', (node) => {
@@ -331,5 +333,76 @@ export function sanitizeForEditorHtml(html: string, opts: EditorHtmlSanitizeOpti
     })
   } finally {
     activeEditorOpts = null
+  }
+}
+
+/**
+ * Sanitizes clipboard HTML before Turndown converts it to Markdown text
+ * (ADR 0013 §2.3). Output NEVER enters the live app DOM — it only feeds
+ * Turndown's detached parser so plain Markdown is inserted into CodeMirror.
+ *
+ * Strips scripts, styles, iframes, comments, Office conditional blocks, event
+ * handlers, and `javascript:` / non-image `data:` URLs while preserving
+ * structural/formatting tags, checkboxes (even without `disabled`), and
+ * `<img src>` attributes so remote `https:`, `data:image/*`, and skipped local
+ * images can be classified accurately.
+ */
+export function sanitizeForRichPaste(html: string): string {
+  // Strip Word/Office conditional comment blocks (`<!--[if ...]>...<![endif]-->`)
+  // and stray HTML comments before DOMPurify parses them.
+  const preCleaned = html.replace(/<!--[\s\S]*?-->/g, '')
+  activeRichPaste = true
+  try {
+    return getPurify().sanitize(preCleaned, {
+      USE_PROFILES: { html: true },
+      FORBID_TAGS: [
+        'script',
+        'style',
+        'iframe',
+        'frame',
+        'frameset',
+        'object',
+        'embed',
+        'applet',
+        'form',
+        'meta',
+        'base',
+        'link',
+        'noscript',
+        'template',
+        'button',
+        'select',
+        'textarea',
+        'audio',
+        'video',
+        'svg',
+        'math',
+      ],
+      FORBID_ATTR: ['srcdoc', 'formaction', 'xlink:href', 'action', 'id'],
+      ALLOW_DATA_ATTR: false,
+      ADD_ATTR: [
+        'disabled',
+        'checked',
+        'type',
+        'align',
+        'colspan',
+        'rowspan',
+        'start',
+        'class',
+        'style',
+        'role',
+        'aria-checked',
+        'data-language',
+        'data-checked',
+        'data-type',
+      ],
+      // Allow http(s), mailto, data:image/*, and file:// (narrowed strictly to
+      // `<img src>` by `afterSanitizeAttributes` above so skipped local Word
+      // images are counted for the user status notice).
+      ALLOWED_URI_REGEXP:
+        /^(?:(?:https?|mailto):|data:image\/|file:\/\/|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
+    })
+  } finally {
+    activeRichPaste = false
   }
 }
