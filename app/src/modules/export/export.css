@@ -351,7 +351,7 @@ body {
   vertical-align: sub;
 }
 
-/* ---- Inline HTML (ADR 0013 §2.1) ---- */
+/* ---- Inline & Block HTML (ADR 0013 §2.1) ---- */
 .wb-export kbd {
   font-family: var(--mono-font);
   font-size: 0.84em;
@@ -361,4 +361,45 @@ body {
   border-radius: 4px;
   background: var(--paper-raised);
   color: var(--ink);
+}
+.wb-export details {
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin: 1em 0;
+  background: var(--paper-raised);
+}
+.wb-export summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink);
+}
+.wb-export details[open] > summary {
+  margin-bottom: 8px;
+}
+.wb-export figure {
+  margin: 1em 0;
+  text-align: center;
+}
+.wb-export figcaption {
+  margin-top: 6px;
+  font-size: 0.88em;
+  color: var(--ink-soft);
+}
+.wb-export caption {
+  caption-side: top;
+  margin-bottom: 6px;
+  font-size: 0.9em;
+  color: var(--ink-soft);
+  text-align: left;
+}
+.wb-export dl {
+  margin: 0.7em 0;
+}
+.wb-export dt {
+  font-weight: 700;
+}
+.wb-export dd {
+  margin: 2px 0 6px 1.4em;
+  color: var(--ink-soft);
 }

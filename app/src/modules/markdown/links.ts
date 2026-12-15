@@ -327,13 +327,13 @@ export interface MarkdownLinkOptions {
 }
 
 /**
- * Extracts a non-empty `href` when `target` is inside a rendered inline HTML
- * anchor (`.wb-inline-html a[href]`) that is still attached to the document
- * (ADR 0013 §2.1).
+ * Extracts a non-empty `href` when `target` is inside a rendered inline or
+ * block HTML anchor (`.wb-inline-html a[href], .wb-blockhtml a[href]`) that is
+ * still attached to the document (ADR 0013 §2.1).
  */
-function inlineHtmlAnchorHref(target: EventTarget | null): string | null {
+function renderedHtmlAnchorHref(target: EventTarget | null): string | null {
   if (!(target instanceof Element)) return null
-  const anchor = target.closest('.wb-inline-html a[href]')
+  const anchor = target.closest('.wb-inline-html a[href], .wb-blockhtml a[href]')
   if (!anchor || !anchor.isConnected) return null
   const href = anchor.getAttribute('href')
   return href !== null && href.trim() !== '' ? href : null
@@ -403,7 +403,7 @@ export function markdownLinkExtension(opts: MarkdownLinkOptions): Extension {
           this.setHovering(false)
           return
         }
-        if (inlineHtmlAnchorHref(this.lastTarget) !== null) {
+        if (renderedHtmlAnchorHref(this.lastTarget) !== null) {
           this.setHovering(true)
           return
         }
@@ -426,9 +426,9 @@ export function markdownLinkExtension(opts: MarkdownLinkOptions): Extension {
 
   const clickHandler = EditorView.domEventHandlers({
     click(event) {
-      // Never let `<a href>` inside rendered inline HTML navigate the webview;
-      // return `true` so no downstream CM6 click handler re-handles it.
-      if (inlineHtmlAnchorHref(event.target) !== null) {
+      // Never let `<a href>` inside rendered inline or block HTML navigate the
+      // webview; return `true` so no downstream CM6 click handler re-handles it.
+      if (renderedHtmlAnchorHref(event.target) !== null) {
         event.preventDefault()
         return true
       }
@@ -436,7 +436,7 @@ export function markdownLinkExtension(opts: MarkdownLinkOptions): Extension {
     },
     mousedown(event, view) {
       if (event.button !== 0 || !isLinkModifier(event, os)) return false
-      const htmlHref = inlineHtmlAnchorHref(event.target)
+      const htmlHref = renderedHtmlAnchorHref(event.target)
       if (htmlHref !== null) {
         event.preventDefault()
         // DOM `getAttribute('href')` is already HTML-decoded, so pass `'autolink'`

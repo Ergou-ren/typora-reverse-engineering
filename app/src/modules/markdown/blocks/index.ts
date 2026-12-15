@@ -3,11 +3,13 @@
 import './blockMath'
 import './mermaid'
 import './table'
+import './blockHtml'
 export {
   blockLayerExtension,
   blockField,
   blockReplacedRanges,
   mathRenderReadyEffect,
+  blockHtmlReadyEffect,
   setScanRecorder,
 } from './field'
 export { scanSpans, expandToTopLevel, mergeBlocks, type ScanSpan } from './scan'
