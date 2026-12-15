@@ -42,6 +42,7 @@ const zh = {
   'cmd.search.focus': '在工作区中搜索',
   'cmd.editor.undo': '撤销',
   'cmd.editor.redo': '重做',
+  'cmd.editor.pasteAsPlainText': '粘贴为纯文本',
   'cmd.editor.toggleSourceMode': '切换源码模式',
   'cmd.editor.moveLineUp': '上移一行',
   'cmd.editor.moveLineDown': '下移一行',
@@ -180,6 +181,9 @@ const zh = {
   // ---- export status ----
   'export.done': '已导出到 {file}{warnings}',
   'export.warnEmbed': '无法内嵌图片：{file}',
+  'paste.htmlTooLarge': '剪贴板 HTML 超过 2 MB，已粘贴为纯文本',
+  'paste.skippedImages.one': '有 {count} 张图片未能粘贴',
+  'paste.skippedImages.other': '有 {count} 张图片未能粘贴',
 
   // ---- count units (plural pairs — `.one` is picked when count === 1) ----
   'unit.words.one': '{count} 字',

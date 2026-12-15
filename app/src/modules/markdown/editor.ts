@@ -14,6 +14,7 @@ import { search } from '@codemirror/search'
 import { createSearchPanel } from './find'
 import { imageImportExtension, type ImageImportOptions } from './imageImport'
 import { pasteUrlExtension } from './pasteUrl'
+import { richPasteExtension } from './richPaste'
 import { markdownLinkExtension, type LinkHit } from './links'
 import type { PlatformOS } from '../../platform/types'
 import { sharedMarkdownExtensions } from './parserConfig'
@@ -170,6 +171,10 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
       search({ top: true, createPanel: createSearchPanel }),
       ...(opts.imageImport ? [imageImportExtension(opts.imageImport)] : []),
       pasteUrlExtension(),
+      richPasteExtension({
+        imageImport: opts.imageImport,
+        showStatus: opts.imageImport?.showStatus,
+      }),
       ...(opts.onOpenLink
         ? [markdownLinkExtension({ onOpenLink: opts.onOpenLink, os: opts.os })]
         : []),

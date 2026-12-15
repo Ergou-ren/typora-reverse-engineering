@@ -42,6 +42,7 @@ const en: typeof zh = {
   'cmd.search.focus': 'Search in Workspace',
   'cmd.editor.undo': 'Undo',
   'cmd.editor.redo': 'Redo',
+  'cmd.editor.pasteAsPlainText': 'Paste as Plain Text',
   'cmd.editor.toggleSourceMode': 'Toggle Source Mode',
   'cmd.editor.moveLineUp': 'Move Line Up',
   'cmd.editor.moveLineDown': 'Move Line Down',
@@ -182,6 +183,9 @@ const en: typeof zh = {
   // ---- export status ----
   'export.done': 'Exported to {file}{warnings}',
   'export.warnEmbed': 'could not embed image: {file}',
+  'paste.htmlTooLarge': 'Clipboard HTML exceeds 2 MB — pasted as plain text',
+  'paste.skippedImages.one': '{count} image could not be pasted',
+  'paste.skippedImages.other': '{count} images could not be pasted',
 
   // ---- count units (plural pairs — `.one` is picked when count === 1) ----
   'unit.words.one': '{count} word',

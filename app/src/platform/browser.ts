@@ -88,6 +88,16 @@ export const browserPlatform: Platform = {
     Promise.reject(new Error('image import is not available in the browser fallback')),
   readDocImage: () =>
     Promise.reject(new Error('local image reading is not available in the browser fallback')),
+  readClipboardText: async () => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+        return await navigator.clipboard.readText()
+      }
+    } catch {
+      // Clipboard API unavailable or permission denied.
+    }
+    return null
+  },
   onWindowBlur: () => () => {},
   openFolderDialog: async () => null,
   listDir: async () => [],
