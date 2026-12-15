@@ -27,6 +27,8 @@ export interface Platform {
   writeTextFile(path: string, text: string): Promise<void>
   /** Reads plain text from the system clipboard, or null if unavailable. */
   readClipboardText(): Promise<string | null>
+  /** Writes plain text to the system clipboard; returns true on success. */
+  writeClipboardText(text: string): Promise<boolean>
   /** Opens a native file picker; returns the chosen path or null. */
   openMarkdownDialog(title?: string): Promise<string | null>
   /** Opens a native save picker; returns the chosen path or null. */

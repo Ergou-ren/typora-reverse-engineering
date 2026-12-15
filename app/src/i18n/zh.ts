@@ -314,6 +314,16 @@ const zh = {
   'alert.warning': '警告',
   'alert.caution': '小心',
 
+  // ---- code block header chrome (Issue #60) ----
+  'codeblock.selectLanguage': '选择语言',
+  'codeblock.copy': '复制',
+  'codeblock.copied': '已复制',
+  'codeblock.searchLanguage': '搜索语言…',
+  'codeblock.plainText': '纯文本',
+  'codeblock.noLanguageMatch': '未找到匹配的语言',
+  'codeblock.copyAria': '复制代码块',
+  'codeblock.languageAria': '选择代码块语言',
+
   // ---- OTA updater (ADR 0014) ----
   'updater.upToDate': '当前已是最新版本',
   'updater.available': '发现新版本 v{version}，点击左下角更新按钮下载安装',

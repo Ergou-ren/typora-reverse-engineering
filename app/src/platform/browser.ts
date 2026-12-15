@@ -98,6 +98,17 @@ export const browserPlatform: Platform = {
     }
     return null
   },
+  writeClipboardText: async (text) => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+        return true
+      }
+    } catch {
+      // Clipboard API unavailable or permission denied.
+    }
+    return false
+  },
   onWindowBlur: () => () => {},
   openFolderDialog: async () => null,
   listDir: async () => [],

@@ -445,6 +445,37 @@ async fn read_clipboard_text(app: tauri::AppHandle) -> Result<Option<String>, St
     }
 }
 
+/// Writes plain text to the system clipboard on macOS via `NSPasteboard`
+/// directly so WKWebView does not reject async clipboard writes (Issue #60).
+#[tauri::command]
+async fn write_clipboard_text(app: tauri::AppHandle, text: String) -> Result<bool, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel::<bool>();
+        app.run_on_main_thread(move || {
+            use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
+            use objc2_foundation::NSString;
+            let ok = unsafe {
+                let pb = NSPasteboard::generalPasteboard();
+                pb.clearContents();
+                let ns_text = NSString::from_str(&text);
+                pb.setString_forType(&ns_text, NSPasteboardTypeString)
+            };
+            let _ = tx.send(ok);
+        })
+        .map_err(|e| format!("write clipboard: {e}"))?;
+        tauri::async_runtime::spawn_blocking(move || rx.recv())
+            .await
+            .map_err(|e| format!("write clipboard join: {e}"))?
+            .map_err(|_| "clipboard channel dropped".to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, text);
+        Ok(false)
+    }
+}
+
 #[tauri::command]
 fn startup_elapsed_ms() -> u64 {
     START
@@ -895,6 +926,7 @@ pub fn run() {
             read_text_file,
             write_text_file,
             read_clipboard_text,
+            write_clipboard_text,
             open_external_url,
             is_path_granted,
             startup_elapsed_ms,

@@ -319,6 +319,16 @@ const en: typeof zh = {
   'alert.warning': 'Warning',
   'alert.caution': 'Caution',
 
+  // ---- code block header chrome (Issue #60) ----
+  'codeblock.selectLanguage': 'Select language',
+  'codeblock.copy': 'Copy',
+  'codeblock.copied': 'Copied',
+  'codeblock.searchLanguage': 'Search language…',
+  'codeblock.plainText': 'Plain Text',
+  'codeblock.noLanguageMatch': 'No matching language',
+  'codeblock.copyAria': 'Copy code block',
+  'codeblock.languageAria': 'Select code block language',
+
   // ---- OTA updater (ADR 0014) ----
   'updater.upToDate': 'Workbench is up to date',
   'updater.available': 'Update v{version} available — click the bottom-left button to update',
