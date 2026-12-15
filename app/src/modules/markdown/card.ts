@@ -9,7 +9,22 @@ import type { EditorView, ViewUpdate } from '@codemirror/view'
 import { Transaction, Text } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
 import { history } from '@codemirror/commands'
-import { createMarkdownEditor, toggleMode, historyCompartment, type EditorMode } from './editor'
+import {
+  createMarkdownEditor,
+  createPreviewEditor,
+  setEditorViewMode,
+  historyCompartment,
+  type EditorMode,
+  type SinglePaneMode,
+} from './editor'
+import {
+  DEFAULT_SPLIT_RATIO,
+  clampSplitRatio,
+  createScrollSyncController,
+  isRemoteSyncTransaction,
+  syncChanges,
+  type ScrollSyncController,
+} from './splitSync'
 import { markdownFindCapability } from './find'
 import { countWords, updateWordCount } from './wordcount'
 import { setDocPath } from './docState'
@@ -56,13 +71,24 @@ export class MarkdownCard implements CardInstance {
   readonly kind = 'markdown'
   readonly find: CardFindCapability
   view: EditorView
+  /** Lazily created read-only live-preview EditorView (only exists in `'split'` mode). */
+  previewView: EditorView | null = null
   filePath: string | null = null
   savedDoc: Text = Text.empty
   mode: EditorMode
+  splitRatio: number
   lastLoadedBytes = 0
 
+  private lastSingleMode: SinglePaneMode = 'hybrid'
   private ctx: CardContext
+  private rootEl: HTMLElement | null = null
   private scrollEl: HTMLElement | null = null
+  private dividerEl: HTMLElement | null = null
+  private previewScrollEl: HTMLElement | null = null
+  private previewDispose: (() => void) | null = null
+  private previewClickCleanup: (() => void) | null = null
+  private dividerDragCleanup: (() => void) | null = null
+  private scrollSync: ScrollSyncController | null = null
   private listeners = new Set<(e: CardEvent) => void>()
   private idleTimer: ReturnType<typeof setTimeout> | null = null
   private disposed = false
@@ -87,6 +113,8 @@ export class MarkdownCard implements CardInstance {
   constructor(ctx: CardContext, input: CardInput) {
     this.ctx = ctx
     this.mode = input.initialMode ?? 'hybrid'
+    this.lastSingleMode = this.mode === 'source' ? 'source' : 'hybrid'
+    this.splitRatio = clampSplitRatio(input.splitRatio ?? DEFAULT_SPLIT_RATIO)
     ensureTableSubscription()
     this.scheduler = createRecoveryScheduler({
       now: () => performance.now(),
@@ -97,7 +125,7 @@ export class MarkdownCard implements CardInstance {
     this.view = createMarkdownEditor({
       parent: document.createElement('div'), // detached; mount() re-parents
       doc: '',
-      initialMode: this.mode,
+      initialMode: this.mode === 'hybrid' ? 'hybrid' : 'source',
       initialTable: currentTable(),
       onDocChanged: (update) => this.onDocChanged(update),
       onSyntaxTreeChanged: () => this.onSyntaxTreeChanged(),
@@ -122,30 +150,44 @@ export class MarkdownCard implements CardInstance {
     this.find = markdownFindCapability(this.view)
     liveViews.add(this.view)
     registerCardView(this.view, this)
+    this.ensureLayoutShell()
     if (input.text !== undefined || input.path) {
       this.load(input.text ?? '', input.path ?? null, input.savedText)
     } else {
       this.recBeginSessionCycle()
     }
+    if (this.mode === 'split') {
+      this.activateSplitPane()
+    }
+  }
+
+  private ensureLayoutShell(): void {
+    if (this.rootEl && this.scrollEl) return
+    const root = document.createElement('div')
+    root.className = 'wb-markdown-root'
+    const scroll = document.createElement('div')
+    scroll.className = 'wb-editor-scroll'
+    const column = document.createElement('div')
+    column.className = 'wb-editor-column'
+    column.appendChild(this.view.dom)
+    scroll.appendChild(column)
+    root.appendChild(scroll)
+    this.rootEl = root
+    this.scrollEl = scroll
   }
 
   // ---- CardInstance ----
 
   mount(container: HTMLElement): void {
-    if (!this.scrollEl) {
-      const scroll = document.createElement('div')
-      scroll.className = 'wb-editor-scroll'
-      const column = document.createElement('div')
-      column.className = 'wb-editor-column'
-      column.appendChild(this.view.dom)
-      scroll.appendChild(column)
-      this.scrollEl = scroll
+    this.ensureLayoutShell()
+    if (this.rootEl) container.appendChild(this.rootEl)
+    if (this.mode === 'split' && this.scrollSync) {
+      requestAnimationFrame(() => this.scrollSync?.syncFromSource())
     }
-    container.appendChild(this.scrollEl)
   }
 
   unmount(): void {
-    this.scrollEl?.remove()
+    this.rootEl?.remove()
   }
 
   focus(): void {
@@ -207,15 +249,18 @@ export class MarkdownCard implements CardInstance {
   mountBottomBar(el: HTMLElement): () => void {
     const hybridBtn = document.createElement('button')
     hybridBtn.type = 'button'
-    hybridBtn.addEventListener('click', () => {
-      if (this.mode !== 'hybrid') this.toggleMode()
-    })
+    hybridBtn.dataset.mode = 'hybrid'
+    hybridBtn.addEventListener('click', () => this.setMode('hybrid'))
 
     const sourceBtn = document.createElement('button')
     sourceBtn.type = 'button'
-    sourceBtn.addEventListener('click', () => {
-      if (this.mode !== 'source') this.toggleMode()
-    })
+    sourceBtn.dataset.mode = 'source'
+    sourceBtn.addEventListener('click', () => this.setMode('source'))
+
+    const splitBtn = document.createElement('button')
+    splitBtn.type = 'button'
+    splitBtn.dataset.mode = 'split'
+    splitBtn.addEventListener('click', () => this.setMode('split'))
 
     const wordsEl = document.createElement('span')
     wordsEl.className = 'wb-card-words'
@@ -231,12 +276,14 @@ export class MarkdownCard implements CardInstance {
       hybridBtn.textContent = t('card.modeHybrid')
       sourceBtn.className = `wb-modebtn ${this.mode === 'source' ? 'active' : ''}`
       sourceBtn.textContent = t('card.modeSource')
+      splitBtn.className = `wb-modebtn ${this.mode === 'split' ? 'active' : ''}`
+      splitBtn.textContent = t('card.modeSplit')
       wordsEl.textContent = tn('unit.words', this.wordCount)
       saveEl.textContent = this.dirtyCached ? t('card.unsaved') : t('card.saved')
     }
 
     sync()
-    el.replaceChildren(hybridBtn, sourceBtn, wordsEl, spacer, saveEl)
+    el.replaceChildren(hybridBtn, sourceBtn, splitBtn, wordsEl, spacer, saveEl)
 
     const unsubCard = this.onChange((e) => {
       if (e.type === 'mode' || e.type === 'words' || e.type === 'dirty') sync()
@@ -271,9 +318,11 @@ export class MarkdownCard implements CardInstance {
     if (this.disposed) return
     this.disposed = true
     if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.teardownSplitPane()
     liveViews.delete(this.view)
     this.view.destroy()
-    this.scrollEl?.remove()
+    this.rootEl?.remove()
+    this.rootEl = null
     this.scrollEl = null
     this.listeners.clear()
     // End the recovery session; nothing remains to recover for this card.
@@ -318,6 +367,9 @@ export class MarkdownCard implements CardInstance {
         scroller.scrollTo({ top: Math.max(0, target), behavior: 'smooth' })
       },
     })
+    if (this.mode === 'split' && this.scrollSync) {
+      this.scrollSync.scrollPreviewToLine(line, 'smooth')
+    }
     this.view.focus()
   }
 
@@ -331,11 +383,221 @@ export class MarkdownCard implements CardInstance {
     for (const l of this.listeners) l({ type })
   }
 
-  // ---- mode ----
+  // ---- mode & split layout ----
 
-  toggleMode(): void {
-    this.mode = toggleMode(this.view, this.mode)
+  setMode(next: EditorMode): void {
+    if (this.disposed || next === this.mode) return
+    if (next === 'split') {
+      this.lastSingleMode = this.mode === 'source' ? 'source' : 'hybrid'
+      if (this.mode !== 'source') setEditorViewMode(this.view, 'source')
+      this.activateSplitPane()
+      this.mode = 'split'
+      this.emit('mode')
+      return
+    }
+    if (this.mode === 'split') {
+      this.teardownSplitPane()
+      if (next === 'hybrid') setEditorViewMode(this.view, 'hybrid')
+      // When leaving split to 'source', this.view already runs source extensions.
+      this.lastSingleMode = next
+      this.mode = next
+      this.emit('mode')
+      return
+    }
+    setEditorViewMode(this.view, next)
+    this.lastSingleMode = next
+    this.mode = next
     this.emit('mode')
+  }
+
+  /** Toggles between single-pane hybrid and source modes (`⌘/`); when in split
+   * mode, exits split back to single-pane hybrid mode. */
+  toggleMode(): void {
+    if (this.mode === 'hybrid') this.setMode('source')
+    else this.setMode('hybrid')
+  }
+
+  /** Enters split mode, or exits back to the single-pane mode active before entering (`⌥⌘/`). */
+  toggleSplitMode(): void {
+    if (this.mode === 'split') this.setMode(this.lastSingleMode)
+    else this.setMode('split')
+  }
+
+  setSplitRatio(ratio: number, emitEvent = true): void {
+    const clamped = clampSplitRatio(ratio)
+    const changed = Math.abs(clamped - this.splitRatio) > 0.0001
+    this.splitRatio = clamped
+    this.applySplitRatioToDom()
+    if (changed && emitEvent) this.emit('mode')
+  }
+
+  private applySplitRatioToDom(): void {
+    if (!this.scrollEl || this.mode !== 'split') return
+    this.scrollEl.style.flex = `0 0 ${(this.splitRatio * 100).toFixed(2)}%`
+    if (this.dividerEl) {
+      this.dividerEl.setAttribute('aria-valuenow', String(Math.round(this.splitRatio * 100)))
+    }
+  }
+
+  private activateSplitPane(): void {
+    this.ensureLayoutShell()
+    if (this.previewView || !this.rootEl || !this.scrollEl) return
+
+    const previewScroll = document.createElement('div')
+    previewScroll.className = 'wb-editor-scroll wb-split-pane wb-split-preview'
+    const previewCol = document.createElement('div')
+    previewCol.className = 'wb-editor-column'
+    previewScroll.appendChild(previewCol)
+
+    const created = createPreviewEditor({
+      parent: previewCol,
+      doc: this.view.state.doc,
+      docPath: this.filePath,
+      onOpenLink: (hit) => {
+        void this.handleOpenLink(hit)
+      },
+      os: this.ctx.platform.os,
+    })
+    this.previewView = created.view
+    this.previewDispose = created.dispose
+
+    const divider = document.createElement('div')
+    divider.className = 'wb-split-divider'
+    divider.setAttribute('role', 'separator')
+    divider.setAttribute('aria-orientation', 'vertical')
+    divider.setAttribute('aria-valuemin', '20')
+    divider.setAttribute('aria-valuemax', '80')
+    divider.setAttribute('aria-valuenow', String(Math.round(this.splitRatio * 100)))
+    divider.setAttribute('aria-label', t('split.dividerAria'))
+
+    const onDividerMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0 || !this.rootEl) return
+      e.preventDefault()
+      const root = this.rootEl
+      const startRect = root.getBoundingClientRect()
+      if (startRect.width <= 0) return
+      divider.classList.add('dragging')
+      document.body.classList.add('wb-resizing-col')
+
+      const onMove = (ev: MouseEvent) => {
+        const nextRatio = clampSplitRatio((ev.clientX - startRect.left) / startRect.width)
+        this.splitRatio = nextRatio
+        if (this.scrollEl) {
+          this.scrollEl.style.flex = `0 0 ${(nextRatio * 100).toFixed(2)}%`
+        }
+        divider.setAttribute('aria-valuenow', String(Math.round(nextRatio * 100)))
+      }
+      const onUp = () => {
+        cleanup()
+        this.emit('mode')
+      }
+      const cleanup = () => {
+        divider.classList.remove('dragging')
+        document.body.classList.remove('wb-resizing-col')
+        window.removeEventListener('mousemove', onMove)
+        window.removeEventListener('mouseup', onUp)
+        this.dividerDragCleanup = null
+      }
+      this.dividerDragCleanup = cleanup
+      window.addEventListener('mousemove', onMove)
+      window.addEventListener('mouseup', onUp)
+    }
+    divider.addEventListener('mousedown', onDividerMouseDown)
+    divider.addEventListener('dblclick', (e) => {
+      e.preventDefault()
+      this.setSplitRatio(DEFAULT_SPLIT_RATIO)
+    })
+
+    // Click in preview locates the corresponding source line (while keeping
+    // text selection, `<details>` toggle, links, and copy button untouched).
+    const onPreviewClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+      const sel = window.getSelection()
+      if (sel && !sel.isCollapsed) return
+      const target = e.target instanceof Element ? e.target : null
+      if (target?.closest('summary, a[href], button, input')) return
+      const pv = this.previewView
+      if (!pv) return
+      let pos: number | null = null
+      try {
+        pos = pv.posAtCoords({ x: e.clientX, y: e.clientY })
+      } catch {
+        pos = null
+      }
+      if (pos === null && target) {
+        try {
+          pos = pv.posAtDOM(target)
+        } catch {
+          pos = null
+        }
+      }
+      if (pos === null) return
+      const clampedPos = Math.max(0, Math.min(pos, pv.state.doc.length))
+      const lineNo = pv.state.doc.lineAt(clampedPos).number
+      this.locateSourceLineFromPreview(lineNo)
+    }
+    created.view.dom.addEventListener('click', onPreviewClick)
+    this.previewClickCleanup = () => created.view.dom.removeEventListener('click', onPreviewClick)
+
+    this.rootEl.classList.add('wb-split-editor')
+    this.scrollEl.classList.add('wb-split-pane', 'wb-split-source')
+    this.scrollEl.style.flex = `0 0 ${(this.splitRatio * 100).toFixed(2)}%`
+    this.dividerEl = divider
+    this.previewScrollEl = previewScroll
+    this.rootEl.append(divider, previewScroll)
+
+    this.scrollSync = createScrollSyncController(
+      this.view,
+      this.scrollEl,
+      created.view,
+      previewScroll,
+    )
+    if (this.rootEl.isConnected) {
+      requestAnimationFrame(() => this.scrollSync?.syncFromSource())
+    }
+  }
+
+  private teardownSplitPane(): void {
+    this.dividerDragCleanup?.()
+    this.dividerDragCleanup = null
+    this.scrollSync?.dispose()
+    this.scrollSync = null
+    this.previewClickCleanup?.()
+    this.previewClickCleanup = null
+    this.previewDispose?.()
+    this.previewDispose = null
+    this.previewView = null
+    this.dividerEl?.remove()
+    this.dividerEl = null
+    this.previewScrollEl?.remove()
+    this.previewScrollEl = null
+    if (this.rootEl) this.rootEl.classList.remove('wb-split-editor')
+    if (this.scrollEl) {
+      this.scrollEl.classList.remove('wb-split-pane', 'wb-split-source')
+      this.scrollEl.style.flex = ''
+    }
+  }
+
+  private locateSourceLineFromPreview(lineNo: number): void {
+    const doc = this.view.state.doc
+    const clampedLine = Math.max(1, Math.min(lineNo, doc.lines))
+    const pos = doc.line(clampedLine).from
+    this.view.dispatch({ selection: { anchor: pos } })
+    const scroller = this.scrollEl
+    if (scroller && scroller.clientHeight > 0) {
+      this.view.requestMeasure({
+        read: (v) => v.coordsAtPos(pos),
+        write: (coords) => {
+          if (!coords) return
+          const rect = scroller.getBoundingClientRect()
+          if (coords.top < rect.top + 16 || coords.bottom > rect.bottom - 16) {
+            const target = scroller.scrollTop + (coords.top - rect.top) - rect.height / 2
+            scroller.scrollTo({ top: Math.max(0, target), behavior: 'smooth' })
+          }
+        },
+      })
+    }
+    this.view.focus()
   }
 
   // ---- document lifecycle ----
@@ -352,6 +614,13 @@ export class MarkdownCard implements CardInstance {
         effects: [setDocPath.of(path), historyCompartment.reconfigure([])],
       })
       this.view.dispatch({ effects: historyCompartment.reconfigure(history()) })
+      if (this.previewView) {
+        this.previewView.dispatch({
+          changes: { from: 0, to: this.previewView.state.doc.length, insert: text },
+          effects: setDocPath.of(path),
+          annotations: Transaction.addToHistory.of(false),
+        })
+      }
     } finally {
       this.bulkLoading = false
     }
@@ -385,7 +654,15 @@ export class MarkdownCard implements CardInstance {
       const isNewPath = this.filePath !== path
       this.filePath = path
       this.savedDoc = this.view.state.doc
-      if (isNewPath) this.view.dispatch({ effects: setDocPath.of(path) })
+      if (isNewPath) {
+        this.view.dispatch({ effects: setDocPath.of(path) })
+        if (this.previewView) {
+          this.previewView.dispatch({
+            effects: setDocPath.of(path),
+            annotations: Transaction.addToHistory.of(false),
+          })
+        }
+      }
       // Unconditional: a snapshot write may still be in flight — the delete
       // must land after it in the chain; delete is a no-op when no files exist.
       this.recEnqueue(async () => {
@@ -450,6 +727,12 @@ export class MarkdownCard implements CardInstance {
 
   private onDocChanged(update: ViewUpdate): void {
     if (this.bulkLoading) return
+    if (
+      this.previewView &&
+      !update.transactions.some((tr) => isRemoteSyncTransaction(tr, 'preview'))
+    ) {
+      syncChanges(this.previewView, update.changes, 'source')
+    }
     stats.keystrokes++
     this.wordCount = updateWordCount(
       this.wordCount,
@@ -559,6 +842,12 @@ export class MarkdownCard implements CardInstance {
         changes: { from: 0, to: this.view.state.doc.length, insert: recoveredText },
         annotations: Transaction.addToHistory.of(false),
       })
+      if (this.previewView) {
+        this.previewView.dispatch({
+          changes: { from: 0, to: this.previewView.state.doc.length, insert: recoveredText },
+          annotations: Transaction.addToHistory.of(false),
+        })
+      }
     } finally {
       this.bulkLoading = false
     }

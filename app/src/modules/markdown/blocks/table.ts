@@ -426,9 +426,10 @@ class TableWidget extends WidgetType {
 
   toDOM(view: EditorView): HTMLElement {
     ensureCellRenderer(view)
+    const readOnly = view.state.readOnly
     const live: Live = { model: this.model, view }
     const wrap = document.createElement('div') as LiveElement
-    wrap.className = 'wb-table'
+    wrap.className = readOnly ? 'wb-table wb-table-readonly' : 'wb-table'
     wrap._wbLive = live
     const table = document.createElement('table')
     table.className = 'wb-table-grid'
@@ -438,7 +439,7 @@ class TableWidget extends WidgetType {
       const tr = document.createElement('tr')
       for (let c = 0; c < model.columnCount; c++) {
         const el = document.createElement(header ? 'th' : 'td')
-        setCellEditable(el)
+        if (!readOnly) setCellEditable(el)
         el.className = 'wb-table-cell'
         const align = alignOf(c)
         if (align !== 'none') el.style.textAlign = align
@@ -447,7 +448,7 @@ class TableWidget extends WidgetType {
         const cell = rowOf(model, row)?.cells[c]
         el.dataset.rawText = cell && !cell.missing ? cell.text : ''
         syncCellDisplay(el, view)
-        attachCellHandlers(el, live)
+        if (!readOnly) attachCellHandlers(el, live)
         tr.appendChild(el)
       }
       return tr
@@ -472,13 +473,14 @@ class TableWidget extends WidgetType {
     // Rewrite only cells whose text differs — during typing none do (the
     // user typed it there); after undo/redo the reverted cells do, with
     // focus kept and the caret clamped.
+    const readOnly = view.state.readOnly
     const allRows = [this.model.header, ...this.model.rows]
     table.querySelectorAll<HTMLElement>('[data-row][data-col]').forEach((el) => {
       const cell = allRows[Number(el.dataset.row)]?.cells[Number(el.dataset.col)]
       if (!cell) return
       const want = cell.missing ? '' : cell.text
       if ((el.dataset.rawText ?? '') !== want) {
-        const focused = document.activeElement === el
+        const focused = !readOnly && document.activeElement === el
         const offset = focused ? (window.getSelection()?.anchorOffset ?? 0) : 0
         el.dataset.rawText = want
         if (focused) {

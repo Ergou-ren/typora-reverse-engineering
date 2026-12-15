@@ -150,6 +150,7 @@ export function buildMenuSpec(scopes: readonly Scope[] = activeScopes()): MenuSp
         title: t('menu.view'),
         items: [
           item('editor.toggleSourceMode'),
+          item('editor.toggleSplitMode'),
           item('card.collapse'),
           item('view.toggleSidebar'),
           { kind: 'separator' },

@@ -1,7 +1,7 @@
 export interface DevConfig {
   openPath: string | null
   bench: boolean
-  mode: 'hybrid' | 'source' | null
+  mode: 'hybrid' | 'source' | 'split' | null
   debugCommands: boolean
   /** Dev-only workspace folder (`WORKBENCH_WORKSPACE`). */
   workspace: string | null

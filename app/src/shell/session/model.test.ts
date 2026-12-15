@@ -100,6 +100,21 @@ describe('parseSession', () => {
     )
     expect(s2?.sidebar.homeTab).toBe('files')
   })
+  it('parses markdown split mode and clamps splitRatio while keeping legacy sessions valid', () => {
+    const s = parseSession(
+      sessionJson({
+        cards: {
+          c1: { kind: 'markdown', path: '/ws/a.md', mode: 'split', splitRatio: 0.35 },
+          c2: { kind: 'markdown', path: '/ws/b.md', mode: 'split', splitRatio: 0.95 },
+          c3: { kind: 'markdown', path: '/ws/c.md', mode: 'split', splitRatio: 0.05 },
+        },
+      }),
+    )
+    expect(s?.cards.c1.mode).toBe('split')
+    expect(s?.cards.c1.splitRatio).toBe(0.35)
+    expect(s?.cards.c2.splitRatio).toBe(0.8)
+    expect(s?.cards.c3.splitRatio).toBe(0.2)
+  })
 })
 
 describe('treeRefs', () => {

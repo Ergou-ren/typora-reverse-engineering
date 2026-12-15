@@ -1,5 +1,5 @@
 import { searchFlashField } from './searchFlash'
-import { EditorState, Compartment, Prec, type Extension } from '@codemirror/state'
+import { EditorState, Compartment, Prec, type Extension, type Text } from '@codemirror/state'
 import {
   EditorView,
   keymap,
@@ -29,6 +29,7 @@ import { markdownEnterExtension } from './enter'
 import { footnoteNumberingPlugin } from './footnoteNumbering'
 import { linkDefinitionsPlugin } from './linkRefs'
 import { docPathField } from './docState'
+import { previewOnlyFacet } from './eligibility'
 import { bindingsForScopes, type BindingTable } from '../../commands/keymap'
 import { runCommand, cmdLog, menuOwnedKeys, type Scope } from '../../commands'
 import { cardForView } from '../../shell/cardViews'
@@ -37,7 +38,8 @@ export const hybridCompartment = new Compartment()
 export const keymapCompartment = new Compartment()
 export const historyCompartment = new Compartment()
 
-export type EditorMode = 'hybrid' | 'source'
+export type EditorMode = 'hybrid' | 'source' | 'split'
+export type SinglePaneMode = 'hybrid' | 'source'
 
 // Own highlight style built from palette tokens — no underlined headings,
 // no cold blues. Applies in both modes (source mode shows punctuation muted).
@@ -97,7 +99,7 @@ const sourceTheme = EditorView.theme({
   },
 })
 
-export function modeExtension(mode: EditorMode): Extension {
+export function modeExtension(mode: SinglePaneMode): Extension {
   return mode === 'hybrid'
     ? [
         markdownEnterExtension(),
@@ -146,6 +148,7 @@ export interface CreateEditorOptions {
 
 export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
   const mode = opts.initialMode ?? 'hybrid'
+  const viewMode: SinglePaneMode = mode === 'hybrid' ? 'hybrid' : 'source'
   const state = EditorState.create({
     doc: opts.doc,
     extensions: [
@@ -179,7 +182,7 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
         ? [markdownLinkExtension({ onOpenLink: opts.onOpenLink, os: opts.os })]
         : []),
       blockArrowKeys(),
-      hybridCompartment.of(modeExtension(mode)),
+      hybridCompartment.of(modeExtension(viewMode)),
       EditorView.lineWrapping,
       EditorView.updateListener.of((u) => {
         if (u.docChanged) {
@@ -193,16 +196,83 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
   const view = new EditorView({ state, parent: opts.parent })
   // KaTeX lazy-loads on first math node; when it arrives, rebuild decorations.
   onKatexReady(() => {
-    view.dispatch({ effects: mathRenderReadyEffect.of(undefined) })
+    if (view.dom.isConnected) {
+      view.dispatch({ effects: mathRenderReadyEffect.of(undefined) })
+    }
   })
   return view
 }
 
-export function toggleMode(view: EditorView, current: EditorMode): EditorMode {
-  const next: EditorMode = current === 'hybrid' ? 'source' : 'hybrid'
-  view.dispatch({
-    effects: hybridCompartment.reconfigure(modeExtension(next)),
+export interface CreatePreviewEditorOptions {
+  parent: HTMLElement
+  /** Shared immutable CM6 `Text` rope from the source view (O(1), no `doc.toString()`). */
+  doc: Text
+  docPath: string | null
+  onOpenLink?: (hit: LinkHit) => void
+  os?: PlatformOS
+}
+
+/**
+ * Lazily creates the read-only live-preview CM6 `EditorView` for split mode
+ * (Issue #105). Reuses the full hybrid decoration and block-layer pipeline with
+ * `previewOnlyFacet` enabled so clicking or selecting text never reveals raw
+ * Markdown syntax. Returns both the view and a dispose guard for async hooks.
+ */
+export function createPreviewEditor(opts: CreatePreviewEditorOptions): {
+  view: EditorView
+  dispose: () => void
+} {
+  const state = EditorState.create({
+    doc: opts.doc,
+    extensions: [
+      EditorState.readOnly.of(true),
+      EditorView.editable.of(false),
+      previewOnlyFacet.of(true),
+      docPathField.init(() => opts.docPath),
+      markdown({
+        extensions: sharedMarkdownExtensions,
+        codeLanguages: languages,
+        pasteURLAsLink: false,
+      }),
+      linkDefinitionsPlugin,
+      syntaxHighlighting(workbenchHighlight),
+      hybridModeView(),
+      hybridTheme,
+      blockLayerExtension(),
+      footnoteNumberingPlugin(),
+      ...(opts.onOpenLink
+        ? [markdownLinkExtension({ onOpenLink: opts.onOpenLink, os: opts.os })]
+        : []),
+      EditorView.lineWrapping,
+    ],
   })
+  const view = new EditorView({ state, parent: opts.parent })
+  let dead = false
+  onKatexReady(() => {
+    if (!dead && view.dom.isConnected) {
+      view.dispatch({ effects: mathRenderReadyEffect.of(undefined) })
+    }
+  })
+  return {
+    view,
+    dispose() {
+      if (dead) return
+      dead = true
+      view.destroy()
+    },
+  }
+}
+
+/** Switches a single `EditorView` between hybrid and source extensions. */
+export function setEditorViewMode(view: EditorView, target: SinglePaneMode): void {
+  view.dispatch({
+    effects: hybridCompartment.reconfigure(modeExtension(target)),
+  })
+}
+
+export function toggleMode(view: EditorView, current: EditorMode): SinglePaneMode {
+  const next: SinglePaneMode = current === 'hybrid' ? 'source' : 'hybrid'
+  setEditorViewMode(view, next)
   return next
 }
 

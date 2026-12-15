@@ -120,7 +120,7 @@ export const tauriPlatform: Platform = {
     const cfg: DevConfig = {
       openPath: c.open_path,
       bench: c.bench,
-      mode: c.mode === 'source' || c.mode === 'hybrid' ? c.mode : null,
+      mode: c.mode === 'source' || c.mode === 'hybrid' || c.mode === 'split' ? c.mode : null,
       debugCommands: c.debug_commands,
       workspace: c.workspace,
       lang: c.lang,
