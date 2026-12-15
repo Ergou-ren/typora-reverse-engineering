@@ -8,10 +8,10 @@ import { stats } from '../../perf/stats'
 import type { EditorView, ViewUpdate } from '@codemirror/view'
 import { Transaction, Text } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
-import { history } from '@codemirror/commands'
+import { history, undo as cmUndo, redo as cmRedo } from '@codemirror/commands'
 import {
   createMarkdownEditor,
-  createPreviewEditor,
+  createSplitHybridEditor,
   setEditorViewMode,
   historyCompartment,
   type EditorMode,
@@ -21,10 +21,13 @@ import {
   DEFAULT_SPLIT_RATIO,
   clampSplitRatio,
   createScrollSyncController,
-  isRemoteSyncTransaction,
-  syncChanges,
+  createSplitSyncBridge,
+  splitHistoryIsolationFilter,
+  splitSyncOrigin,
   type ScrollSyncController,
+  type SplitSyncBridge,
 } from './splitSync'
+import { focusedTableCell } from './blocks/table'
 import { markdownFindCapability } from './find'
 import { countWords, updateWordCount } from './wordcount'
 import { setDocPath } from './docState'
@@ -71,7 +74,7 @@ export class MarkdownCard implements CardInstance {
   readonly kind = 'markdown'
   readonly find: CardFindCapability
   view: EditorView
-  /** Lazily created read-only live-preview EditorView (only exists in `'split'` mode). */
+  /** Lazily created editable right-pane hybrid EditorView (only exists in `'split'` mode). */
   previewView: EditorView | null = null
   filePath: string | null = null
   savedDoc: Text = Text.empty
@@ -80,13 +83,16 @@ export class MarkdownCard implements CardInstance {
   lastLoadedBytes = 0
 
   private lastSingleMode: SinglePaneMode = 'hybrid'
+  private activeViewRef: EditorView
   private ctx: CardContext
   private rootEl: HTMLElement | null = null
   private scrollEl: HTMLElement | null = null
   private dividerEl: HTMLElement | null = null
   private previewScrollEl: HTMLElement | null = null
   private previewDispose: (() => void) | null = null
-  private previewClickCleanup: (() => void) | null = null
+  private sourceFocusCleanup: (() => void) | null = null
+  private previewFocusCleanup: (() => void) | null = null
+  private splitBridge: SplitSyncBridge | null = null
   private dividerDragCleanup: (() => void) | null = null
   private scrollSync: ScrollSyncController | null = null
   private listeners = new Set<(e: CardEvent) => void>()
@@ -129,25 +135,22 @@ export class MarkdownCard implements CardInstance {
       initialTable: currentTable(),
       onDocChanged: (update) => this.onDocChanged(update),
       onSyntaxTreeChanged: () => this.onSyntaxTreeChanged(),
-      imageImport: {
-        // Untitled documents must be saved first — the save anchors the
-        // assets/ folder location. Cancel ⇒ null ⇒ nothing inserted.
-        ensureDocPath: async () => {
-          if (this.filePath) return this.filePath
-          const ok = await this.saveAs()
-          return ok ? this.filePath : null
-        },
-        importImage: (docPath, bytes, fileName, mime) =>
-          this.ctx.platform.importImage(docPath, bytes, fileName, mime),
-        showError: (msg) => ctx.showError(msg),
-        showStatus: (msg) => ctx.showStatus(msg),
-      },
+      imageImport: this.makeImageImportOptions(),
       onOpenLink: (hit) => {
         void this.handleOpenLink(hit)
       },
       os: this.ctx.platform.os,
+      extraExtensions: [
+        splitHistoryIsolationFilter(() => this.splitBridge?.getLastEditOrigin() ?? null),
+      ],
     })
-    this.find = markdownFindCapability(this.view)
+    this.activeViewRef = this.view
+    const onSourceFocusIn = () => {
+      this.activeViewRef = this.view
+    }
+    this.view.dom.addEventListener('focusin', onSourceFocusIn)
+    this.sourceFocusCleanup = () => this.view.dom.removeEventListener('focusin', onSourceFocusIn)
+    this.find = markdownFindCapability(() => this.activeEditor())
     liveViews.add(this.view)
     registerCardView(this.view, this)
     this.ensureLayoutShell()
@@ -190,21 +193,91 @@ export class MarkdownCard implements CardInstance {
     this.rootEl?.remove()
   }
 
-  focus(): void {
-    this.view.focus()
+  /** Returns the currently active `EditorView` (right hybrid pane when focused
+   * in split mode, otherwise the left/primary `this.view`). */
+  activeEditor(): EditorView {
+    if (this.mode === 'split' && this.previewView) {
+      const active = typeof document !== 'undefined' ? document.activeElement : null
+      if (active && this.previewView.dom.contains(active)) return this.previewView
+      if (active && this.view.dom.contains(active)) return this.view
+      if (this.activeViewRef === this.previewView) return this.previewView
+    }
+    return this.view
   }
 
-  /** Inserts `text` at the current cursor/selection as a single undoable edit. */
+  /** Unified undo (ADR 0015 §3.2): always runs on `this.view`'s single history
+   * stack, syncs the inverse `ChangeSet` to `previewView` when in split mode,
+   * and preserves focus in whichever pane is active. */
+  undo(): boolean {
+    if (this.disposed) return false
+    if (this.splitBridge && !this.view.composing && !this.previewView?.composing) {
+      this.splitBridge.flushPending()
+    }
+    const active = this.activeEditor()
+    const ok = cmUndo(this.view)
+    if (
+      ok &&
+      active === this.previewView &&
+      this.previewView &&
+      !focusedTableCell(this.previewView.dom)
+    ) {
+      this.previewView.focus()
+    }
+    return ok
+  }
+
+  /** Unified redo (ADR 0015 §3.2): runs on `this.view`'s single history stack
+   * and preserves focus in whichever pane is active. */
+  redo(): boolean {
+    if (this.disposed) return false
+    if (this.splitBridge && !this.view.composing && !this.previewView?.composing) {
+      this.splitBridge.flushPending()
+    }
+    const active = this.activeEditor()
+    const ok = cmRedo(this.view)
+    if (
+      ok &&
+      active === this.previewView &&
+      this.previewView &&
+      !focusedTableCell(this.previewView.dom)
+    ) {
+      this.previewView.focus()
+    }
+    return ok
+  }
+
+  focus(): void {
+    this.activeEditor().focus()
+  }
+
+  /** Inserts `text` at the current cursor/selection of the active pane as a single undoable edit. */
   insertTextAtCursor(text: string): void {
     if (this.disposed) return
-    const sel = this.view.state.selection.main
-    const visible = this.view.dom.isConnected && this.view.dom.clientHeight > 0
-    this.view.dispatch({
+    const target = this.activeEditor()
+    const sel = target.state.selection.main
+    const visible = target.dom.isConnected && target.dom.clientHeight > 0
+    target.dispatch({
       changes: { from: sel.from, to: sel.to, insert: text },
       selection: { anchor: sel.from + text.length },
       scrollIntoView: visible,
       userEvent: 'input',
     })
+  }
+
+  private makeImageImportOptions() {
+    return {
+      // Untitled documents must be saved first — the save anchors the
+      // assets/ folder location. Cancel ⇒ null ⇒ nothing inserted.
+      ensureDocPath: async () => {
+        if (this.filePath) return this.filePath
+        const ok = await this.saveAs()
+        return ok ? this.filePath : null
+      },
+      importImage: (docPath: string, bytes: Uint8Array, fileName: string | null, mime: string) =>
+        this.ctx.platform.importImage(docPath, bytes, fileName, mime),
+      showError: (msg: string) => this.ctx.showError(msg),
+      showStatus: (msg: string) => this.ctx.showStatus(msg),
+    }
   }
 
   private async handleOpenLink(hit: LinkHit): Promise<void> {
@@ -319,6 +392,8 @@ export class MarkdownCard implements CardInstance {
     this.disposed = true
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.teardownSplitPane()
+    this.sourceFocusCleanup?.()
+    this.sourceFocusCleanup = null
     liveViews.delete(this.view)
     this.view.destroy()
     this.rootEl?.remove()
@@ -449,10 +524,15 @@ export class MarkdownCard implements CardInstance {
     previewCol.className = 'wb-editor-column'
     previewScroll.appendChild(previewCol)
 
-    const created = createPreviewEditor({
+    const created = createSplitHybridEditor({
       parent: previewCol,
       doc: this.view.state.doc,
       docPath: this.filePath,
+      initialTable: currentTable(),
+      onDocChanged: (update) => this.onPreviewDocChanged(update),
+      onUndo: () => this.undo(),
+      onRedo: () => this.redo(),
+      imageImport: this.makeImageImportOptions(),
       onOpenLink: (hit) => {
         void this.handleOpenLink(hit)
       },
@@ -460,6 +540,26 @@ export class MarkdownCard implements CardInstance {
     })
     this.previewView = created.view
     this.previewDispose = created.dispose
+    liveViews.add(created.view)
+    registerCardView(created.view, this)
+
+    const onPreviewFocusIn = () => {
+      this.activeViewRef = created.view
+    }
+    created.view.dom.addEventListener('focusin', onPreviewFocusIn)
+    this.previewFocusCleanup = () =>
+      created.view.dom.removeEventListener('focusin', onPreviewFocusIn)
+
+    this.splitBridge = createSplitSyncBridge({
+      sourceView: this.view,
+      previewView: created.view,
+      onLocalEdit: (origin) => {
+        if (origin === 'source') this.scrollSync?.syncFromSource()
+        else this.scrollSync?.syncFromPreview()
+      },
+      isPreviewActive: () => this.activeEditor() === created.view,
+      isPreviewTableCellFocused: () => Boolean(focusedTableCell(created.view.dom)),
+    })
 
     const divider = document.createElement('div')
     divider.className = 'wb-split-divider'
@@ -508,37 +608,6 @@ export class MarkdownCard implements CardInstance {
       this.setSplitRatio(DEFAULT_SPLIT_RATIO)
     })
 
-    // Click in preview locates the corresponding source line (while keeping
-    // text selection, `<details>` toggle, links, and copy button untouched).
-    const onPreviewClick = (e: MouseEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
-      const sel = window.getSelection()
-      if (sel && !sel.isCollapsed) return
-      const target = e.target instanceof Element ? e.target : null
-      if (target?.closest('summary, a[href], button, input')) return
-      const pv = this.previewView
-      if (!pv) return
-      let pos: number | null = null
-      try {
-        pos = pv.posAtCoords({ x: e.clientX, y: e.clientY })
-      } catch {
-        pos = null
-      }
-      if (pos === null && target) {
-        try {
-          pos = pv.posAtDOM(target)
-        } catch {
-          pos = null
-        }
-      }
-      if (pos === null) return
-      const clampedPos = Math.max(0, Math.min(pos, pv.state.doc.length))
-      const lineNo = pv.state.doc.lineAt(clampedPos).number
-      this.locateSourceLineFromPreview(lineNo)
-    }
-    created.view.dom.addEventListener('click', onPreviewClick)
-    this.previewClickCleanup = () => created.view.dom.removeEventListener('click', onPreviewClick)
-
     this.rootEl.classList.add('wb-split-editor')
     this.scrollEl.classList.add('wb-split-pane', 'wb-split-source')
     this.scrollEl.style.flex = `0 0 ${(this.splitRatio * 100).toFixed(2)}%`
@@ -562,8 +631,14 @@ export class MarkdownCard implements CardInstance {
     this.dividerDragCleanup = null
     this.scrollSync?.dispose()
     this.scrollSync = null
-    this.previewClickCleanup?.()
-    this.previewClickCleanup = null
+    this.splitBridge?.dispose()
+    this.splitBridge = null
+    this.previewFocusCleanup?.()
+    this.previewFocusCleanup = null
+    if (this.previewView) {
+      liveViews.delete(this.previewView)
+    }
+    this.activeViewRef = this.view
     this.previewDispose?.()
     this.previewDispose = null
     this.previewView = null
@@ -578,28 +653,6 @@ export class MarkdownCard implements CardInstance {
     }
   }
 
-  private locateSourceLineFromPreview(lineNo: number): void {
-    const doc = this.view.state.doc
-    const clampedLine = Math.max(1, Math.min(lineNo, doc.lines))
-    const pos = doc.line(clampedLine).from
-    this.view.dispatch({ selection: { anchor: pos } })
-    const scroller = this.scrollEl
-    if (scroller && scroller.clientHeight > 0) {
-      this.view.requestMeasure({
-        read: (v) => v.coordsAtPos(pos),
-        write: (coords) => {
-          if (!coords) return
-          const rect = scroller.getBoundingClientRect()
-          if (coords.top < rect.top + 16 || coords.bottom > rect.bottom - 16) {
-            const target = scroller.scrollTop + (coords.top - rect.top) - rect.height / 2
-            scroller.scrollTo({ top: Math.max(0, target), behavior: 'smooth' })
-          }
-        },
-      })
-    }
-    this.view.focus()
-  }
-
   // ---- document lifecycle ----
 
   /** Loads text into the card (= the old setDocument): not undoable, and
@@ -607,6 +660,7 @@ export class MarkdownCard implements CardInstance {
    * recovery restore — the saved version is what's on disk. */
   load(text: string, path: string | null, savedText?: string): void {
     this.bulkLoading = true
+    this.splitBridge?.reset()
     try {
       this.view.dispatch({
         changes: { from: 0, to: this.view.state.doc.length, insert: text },
@@ -618,7 +672,7 @@ export class MarkdownCard implements CardInstance {
         this.previewView.dispatch({
           changes: { from: 0, to: this.previewView.state.doc.length, insert: text },
           effects: setDocPath.of(path),
-          annotations: Transaction.addToHistory.of(false),
+          annotations: [splitSyncOrigin.of('source'), Transaction.addToHistory.of(false)],
         })
       }
     } finally {
@@ -727,12 +781,7 @@ export class MarkdownCard implements CardInstance {
 
   private onDocChanged(update: ViewUpdate): void {
     if (this.bulkLoading) return
-    if (
-      this.previewView &&
-      !update.transactions.some((tr) => isRemoteSyncTransaction(tr, 'preview'))
-    ) {
-      syncChanges(this.previewView, update.changes, 'source')
-    }
+    this.splitBridge?.handleSourceUpdate(update)
     stats.keystrokes++
     this.wordCount = updateWordCount(
       this.wordCount,
@@ -752,6 +801,11 @@ export class MarkdownCard implements CardInstance {
     }
     this.scheduleIdleWork()
     this.scheduler.noteChange()
+  }
+
+  private onPreviewDocChanged(update: ViewUpdate): void {
+    if (this.bulkLoading) return
+    this.splitBridge?.handlePreviewUpdate(update)
   }
 
   private onSyntaxTreeChanged(): void {
@@ -837,6 +891,7 @@ export class MarkdownCard implements CardInstance {
    * the card is dirty exactly by the unsaved changes. No duplicate card. */
   applyRecoveredText(orphanId: string, recoveredText: string, diskText: string): void {
     this.bulkLoading = true
+    this.splitBridge?.reset()
     try {
       this.view.dispatch({
         changes: { from: 0, to: this.view.state.doc.length, insert: recoveredText },
@@ -845,7 +900,7 @@ export class MarkdownCard implements CardInstance {
       if (this.previewView) {
         this.previewView.dispatch({
           changes: { from: 0, to: this.previewView.state.doc.length, insert: recoveredText },
-          annotations: Transaction.addToHistory.of(false),
+          annotations: [splitSyncOrigin.of('source'), Transaction.addToHistory.of(false)],
         })
       }
     } finally {

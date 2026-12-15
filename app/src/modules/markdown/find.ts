@@ -307,11 +307,14 @@ function findCommand(
   }
 }
 
-export function markdownFindCapability(view: EditorView): CardFindCapability {
+export function markdownFindCapability(
+  viewOrGetter: EditorView | (() => EditorView),
+): CardFindCapability {
+  const getView = typeof viewOrGetter === 'function' ? viewOrGetter : () => viewOrGetter
   return {
-    open: () => openPanel(view, false),
-    next: () => findNext(view),
-    previous: () => findPrevious(view),
+    open: () => openPanel(getView(), false),
+    next: () => findNext(getView()),
+    previous: () => findPrevious(getView()),
   }
 }
 

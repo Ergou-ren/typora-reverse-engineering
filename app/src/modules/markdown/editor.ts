@@ -144,6 +144,8 @@ export interface CreateEditorOptions {
   imageImport?: ImageImportOptions
   onOpenLink?: (hit: LinkHit) => void
   os?: PlatformOS
+  /** Optional extra extensions (e.g. split-view history isolation filter). */
+  extraExtensions?: readonly Extension[]
 }
 
 export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
@@ -183,6 +185,7 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
         : []),
       blockArrowKeys(),
       hybridCompartment.of(modeExtension(viewMode)),
+      ...(opts.extraExtensions ?? []),
       EditorView.lineWrapping,
       EditorView.updateListener.of((u) => {
         if (u.docChanged) {
@@ -244,6 +247,102 @@ export function createPreviewEditor(opts: CreatePreviewEditorOptions): {
         ? [markdownLinkExtension({ onOpenLink: opts.onOpenLink, os: opts.os })]
         : []),
       EditorView.lineWrapping,
+    ],
+  })
+  const view = new EditorView({ state, parent: opts.parent })
+  let dead = false
+  onKatexReady(() => {
+    if (!dead && view.dom.isConnected) {
+      view.dispatch({ effects: mathRenderReadyEffect.of(undefined) })
+    }
+  })
+  return {
+    view,
+    dispose() {
+      if (dead) return
+      dead = true
+      view.destroy()
+    },
+  }
+}
+
+export interface CreateSplitHybridEditorOptions {
+  parent: HTMLElement
+  /** Shared immutable CM6 `Text` rope from the source view (O(1), no `doc.toString()`). */
+  doc: Text
+  docPath: string | null
+  initialTable: BindingTable
+  onDocChanged: (update: ViewUpdate) => void
+  onUndo: () => boolean
+  onRedo: () => boolean
+  imageImport?: ImageImportOptions
+  onOpenLink?: (hit: LinkHit) => void
+  os?: PlatformOS
+}
+
+/**
+ * Lazily creates the editable right-pane hybrid `EditorView` for Phase 2 split
+ * mode (Issue #106, ADR 0015). Mounts the full hybrid editing pipeline
+ * (formatting, tables, checkboxes, code block language picker & copy, math,
+ * Mermaid, HTML blocks, paste, search, and command keymaps) WITHOUT a local
+ * `history()` instance — all edits sync to the left source view's unified undo
+ * stack, and native `beforeinput` `historyUndo`/`historyRedo` events delegate
+ * directly to `onUndo`/`onRedo`.
+ */
+export function createSplitHybridEditor(opts: CreateSplitHybridEditorOptions): {
+  view: EditorView
+  dispose: () => void
+} {
+  const state = EditorState.create({
+    doc: opts.doc,
+    extensions: [
+      searchFlashField,
+      EditorState.allowMultipleSelections.of(true),
+      // No `history()` here (ADR 0015 §3.2): intercept native browser/WKWebView
+      // `historyUndo` / `historyRedo` beforeinput events so they route to the
+      // unified history stack in the source view.
+      EditorView.domEventHandlers({
+        beforeinput(e) {
+          if (e.inputType === 'historyUndo') {
+            e.preventDefault()
+            return opts.onUndo()
+          }
+          if (e.inputType === 'historyRedo') {
+            e.preventDefault()
+            return opts.onRedo()
+          }
+          return false
+        },
+      }),
+      keymapCompartment.of(generatedKeymapExtension(opts.initialTable)),
+      keymap.of(standardKeymap),
+      closeBrackets(),
+      keymap.of(closeBracketsKeymap),
+      EditorState.languageData.of(() => [{ closeBrackets: { brackets: ['(', '[', '{'] } }]),
+      docPathField.init(() => opts.docPath),
+      markdown({
+        extensions: sharedMarkdownExtensions,
+        codeLanguages: languages,
+        pasteURLAsLink: false,
+      }),
+      linkDefinitionsPlugin,
+      syntaxHighlighting(workbenchHighlight),
+      search({ top: true, createPanel: createSearchPanel }),
+      ...(opts.imageImport ? [imageImportExtension(opts.imageImport)] : []),
+      pasteUrlExtension(),
+      richPasteExtension({
+        imageImport: opts.imageImport,
+        showStatus: opts.imageImport?.showStatus,
+      }),
+      ...(opts.onOpenLink
+        ? [markdownLinkExtension({ onOpenLink: opts.onOpenLink, os: opts.os })]
+        : []),
+      blockArrowKeys(),
+      modeExtension('hybrid'),
+      EditorView.lineWrapping,
+      EditorView.updateListener.of((u) => {
+        if (u.docChanged) opts.onDocChanged(u)
+      }),
     ],
   })
   const view = new EditorView({ state, parent: opts.parent })

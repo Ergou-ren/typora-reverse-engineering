@@ -223,7 +223,7 @@ export default function App() {
     })
 
     uninstallDispatcher = initCommandsSync(() => ({
-      editor: isMarkdownCard(manager.focused) ? manager.focused.view : null,
+      editor: isMarkdownCard(manager.focused) ? manager.focused.activeEditor() : null,
       card: manager.focused,
     }))
 
@@ -325,7 +325,7 @@ export default function App() {
 
       unsubscribeMenu = platform.onMenuCommand((id) => {
         const cmd = getCommand(id)
-        const view = isMarkdownCard(manager.focused) ? manager.focused.view : null
+        const view = isMarkdownCard(manager.focused) ? manager.focused.activeEditor() : null
         if (
           cmd &&
           cmd.scope !== 'global' &&
@@ -448,7 +448,10 @@ export default function App() {
             const focusedNow = shell.manager.focused
             void runCommand(
               id,
-              { editor: isMarkdownCard(focusedNow) ? focusedNow.view : null, card: focusedNow },
+              {
+                editor: isMarkdownCard(focusedNow) ? focusedNow.activeEditor() : null,
+                card: focusedNow,
+              },
               activeScopes(),
             )
           }}

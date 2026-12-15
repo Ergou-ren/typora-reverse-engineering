@@ -25,7 +25,7 @@ import {
 import { browserPlatform } from '../../platform/browser'
 import { coreDefaultBindings } from '../../commands/defaults'
 import { mergeBindings } from '../../commands/keymap'
-import { initCommandsSync, registerModule } from '../../commands'
+import { initCommandsSync, registerModule, runCommand } from '../../commands'
 import { buildMenuSpec } from '../../menu'
 import { setLocale } from '../../i18n'
 
@@ -387,5 +387,394 @@ describe('MarkdownCard split mode lifecycle, sync, divider, and commands', () =>
     )
     expect(hasMenuItem).toBe(true)
     uninstall()
+  })
+})
+
+describe('Phase 2 bidirectional split editing (Issue #106, ADR 0015)', () => {
+  it('syncs edits bidirectionally with single text/dirty/wordCount authority and zero echo loops', () => {
+    const card = makeCard('# Title\n\nAlpha\n', { initialMode: 'split' })
+    mountedCards.push(card)
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    card.mount(host)
+
+    const pv = card.previewView!
+    expect(pv.state.readOnly).toBe(false)
+
+    // Spy on dispatch counts to verify zero echo loops
+    const origSourceDispatch = card.view.dispatch.bind(card.view)
+    const origPreviewDispatch = pv.dispatch.bind(pv)
+    let sourceDispatches = 0
+    let previewDispatches = 0
+    card.view.dispatch = ((...args: Parameters<typeof card.view.dispatch>) => {
+      sourceDispatches++
+      return origSourceDispatch(...args)
+    }) as typeof card.view.dispatch
+    pv.dispatch = ((...args: Parameters<typeof pv.dispatch>) => {
+      previewDispatches++
+      return origPreviewDispatch(...args)
+    }) as typeof pv.dispatch
+
+    // Right pane edit -> left source view updates once, no echo back to right pane
+    pv.dispatch({
+      changes: { from: pv.state.doc.length, insert: 'Beta\n' },
+      userEvent: 'input.type',
+    })
+    expect(card.view.state.doc.toString()).toBe('# Title\n\nAlpha\nBeta\n')
+    expect(pv.state.doc.toString()).toBe('# Title\n\nAlpha\nBeta\n')
+    expect(previewDispatches).toBe(1)
+    expect(sourceDispatches).toBe(1)
+    expect(card.dirtyExact()).toBe(true)
+    expect(card.wordCount).toBe(4) // `#`, `Title`, `Alpha`, `Beta`
+
+    // Left pane edit -> right hybrid view updates once, no echo back to left pane
+    sourceDispatches = 0
+    previewDispatches = 0
+    card.view.dispatch({
+      changes: { from: 0, to: 1, insert: '##' },
+      userEvent: 'input.type',
+    })
+    expect(card.view.state.doc.toString()).toBe('## Title\n\nAlpha\nBeta\n')
+    expect(pv.state.doc.toString()).toBe('## Title\n\nAlpha\nBeta\n')
+    expect(sourceDispatches).toBe(1)
+    expect(previewDispatches).toBe(1)
+  })
+
+  it('maintains a unified single undo/redo stack with strict global reverse order across alternating panes', () => {
+    const initial = 'Start\n'
+    const card = makeCard(initial, { initialMode: 'split' })
+    mountedCards.push(card)
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    card.mount(host)
+
+    const pv = card.previewView!
+
+    // Alternating edits within <10ms (well inside CM6 500ms newGroupDelay):
+    // Left A -> Right B -> Left C
+    card.view.dispatch({
+      changes: { from: card.view.state.doc.length, insert: 'A' },
+      userEvent: 'input.type',
+    })
+    pv.dispatch({
+      changes: { from: pv.state.doc.length, insert: 'B' },
+      userEvent: 'input.type',
+    })
+    card.view.dispatch({
+      changes: { from: card.view.state.doc.length, insert: 'C' },
+      userEvent: 'input.type',
+    })
+    expect(card.view.state.doc.toString()).toBe('Start\nABC')
+    expect(pv.state.doc.toString()).toBe('Start\nABC')
+
+    // Focus right pane and undo via unified card.undo(): must undo C -> B -> A
+    pv.dom.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    expect(card.activeEditor()).toBe(pv)
+
+    expect(card.undo()).toBe(true)
+    expect(card.view.state.doc.toString()).toBe('Start\nAB')
+    expect(pv.state.doc.toString()).toBe('Start\nAB')
+    expect(card.activeEditor()).toBe(pv)
+
+    expect(card.undo()).toBe(true)
+    expect(card.view.state.doc.toString()).toBe('Start\nA')
+    expect(pv.state.doc.toString()).toBe('Start\nA')
+    expect(card.activeEditor()).toBe(pv)
+
+    // Switch focus to left pane and undo A -> back to initial
+    card.view.focus()
+    expect(card.activeEditor()).toBe(card.view)
+    expect(card.undo()).toBe(true)
+    expect(card.view.state.doc.toString()).toBe(initial)
+    expect(pv.state.doc.toString()).toBe(initial)
+    expect(card.dirtyExact()).toBe(false)
+
+    // Redo restores A -> B -> C in exact order across both panes
+    expect(card.redo()).toBe(true)
+    expect(pv.state.doc.toString()).toBe('Start\nA')
+    expect(card.redo()).toBe(true)
+    expect(pv.state.doc.toString()).toBe('Start\nAB')
+    expect(card.redo()).toBe(true)
+    expect(pv.state.doc.toString()).toBe('Start\nABC')
+  })
+
+  it('groups consecutive burst typing in the right pane into one undo step and routes editor.undo/redo + beforeinput', () => {
+    const card = makeCard('Hello ', { initialMode: 'split' })
+    mountedCards.push(card)
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    card.mount(host)
+
+    const pv = card.previewView!
+    pv.dom.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+
+    // Rapid single-char typing in right pane -> grouped into 1 undo step
+    for (const ch of 'world') {
+      pv.dispatch({
+        changes: { from: pv.state.doc.length, insert: ch },
+        userEvent: 'input.type',
+      })
+    }
+    expect(card.view.state.doc.toString()).toBe('Hello world')
+    expect(pv.state.doc.toString()).toBe('Hello world')
+
+    // Command-system editor.undo routes through card.undo()
+    const md = markdownCommands({
+      getMode: () => card.mode,
+      onToggleMode: () => card.toggleMode(),
+      onToggleSplitMode: () => card.toggleSplitMode(),
+    })
+    const uninstall = initCommandsSync(() => ({ editor: card.activeEditor(), card }))
+    registerModule(md.commands, md.bindings)
+    try {
+      expect(runCommand('editor.undo', { editor: pv, card }, ['module:markdown', 'global'])).toBe(
+        true,
+      )
+      expect(card.view.state.doc.toString()).toBe('Hello ')
+      expect(pv.state.doc.toString()).toBe('Hello ')
+
+      expect(runCommand('editor.redo', { editor: pv, card }, ['module:markdown', 'global'])).toBe(
+        true,
+      )
+      expect(card.view.state.doc.toString()).toBe('Hello world')
+      expect(pv.state.doc.toString()).toBe('Hello world')
+
+      // Native WKWebView/browser beforeinput historyUndo/historyRedo on right pane
+      const undoEv = new InputEvent('beforeinput', {
+        inputType: 'historyUndo',
+        cancelable: true,
+        bubbles: true,
+      })
+      pv.contentDOM.dispatchEvent(undoEv)
+      expect(undoEv.defaultPrevented).toBe(true)
+      expect(card.view.state.doc.toString()).toBe('Hello ')
+      expect(pv.state.doc.toString()).toBe('Hello ')
+
+      const redoEv = new InputEvent('beforeinput', {
+        inputType: 'historyRedo',
+        cancelable: true,
+        bubbles: true,
+      })
+      pv.contentDOM.dispatchEvent(redoEv)
+      expect(redoEv.defaultPrevented).toBe(true)
+      expect(card.view.state.doc.toString()).toBe('Hello world')
+    } finally {
+      uninstall()
+    }
+  })
+
+  it('defers remote sync during IME composing and flushes atomically on compositionend', async () => {
+    const card = makeCard('Prefix ', { initialMode: 'split' })
+    mountedCards.push(card)
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    card.mount(host)
+
+    const pv = card.previewView!
+    let previewComposing = false
+    Object.defineProperty(pv, 'composing', {
+      configurable: true,
+      get: () => previewComposing,
+    })
+
+    // Right pane enters IME composition: intermediate pinyin must NOT sync to left yet
+    previewComposing = true
+    pv.dispatch({ changes: { from: 7, insert: 'n' }, userEvent: 'input.type' })
+    pv.dispatch({ changes: { from: 7, to: 8, insert: 'ni' }, userEvent: 'input.type' })
+    pv.dispatch({ changes: { from: 7, to: 9, insert: '你好' }, userEvent: 'input.type' })
+    expect(card.view.state.doc.toString()).toBe('Prefix ')
+
+    // Composition ends -> atomic ChangeSet flushes to left and is 1 undoable step
+    previewComposing = false
+    pv.contentDOM.dispatchEvent(new Event('compositionend', { bubbles: true }))
+    await new Promise((r) => setTimeout(r, 15))
+    expect(card.view.state.doc.toString()).toBe('Prefix 你好')
+    expect(pv.state.doc.toString()).toBe('Prefix 你好')
+
+    expect(card.undo()).toBe(true)
+    expect(card.view.state.doc.toString()).toBe('Prefix ')
+    expect(pv.state.doc.toString()).toBe('Prefix ')
+
+    // Cancelled composition (net empty ChangeSet) must not touch left or create undo entry
+    previewComposing = true
+    pv.dispatch({ changes: { from: 7, insert: 'ni' }, userEvent: 'input.type' })
+    pv.dispatch({ changes: { from: 7, to: 9, insert: '' }, userEvent: 'input.type' })
+    previewComposing = false
+    pv.contentDOM.dispatchEvent(new Event('compositionend', { bubbles: true }))
+    await new Promise((r) => setTimeout(r, 15))
+    expect(card.view.state.doc.toString()).toBe('Prefix ')
+    expect(card.undo()).toBe(false)
+
+    // Symmetric test: sourceView composing defers updates into previewView
+    let sourceComposing = true
+    Object.defineProperty(card.view, 'composing', {
+      configurable: true,
+      get: () => sourceComposing,
+    })
+    card.view.dispatch({ changes: { from: 7, insert: 's' }, userEvent: 'input.type' })
+    card.view.dispatch({ changes: { from: 7, to: 8, insert: '世界' }, userEvent: 'input.type' })
+    expect(pv.state.doc.toString()).toBe('Prefix ')
+    sourceComposing = false
+    card.view.contentDOM.dispatchEvent(new Event('compositionend', { bubbles: true }))
+    await new Promise((r) => setTimeout(r, 15))
+    expect(pv.state.doc.toString()).toBe('Prefix 世界')
+  })
+
+  it('supports right-pane checkbox toggle, table cell/structural editing, and code block language switching with 1-step undo', () => {
+    const doc = [
+      '# Split Hybrid',
+      '',
+      '- [ ] ship phase 2',
+      '',
+      '| ColA | ColB |',
+      '| --- | --- |',
+      '| v1 | v2 |',
+      '',
+      '```js',
+      'const x = 1',
+      '```',
+      '',
+    ].join('\n')
+    const card = makeCard(doc, { initialMode: 'split' })
+    mountedCards.push(card)
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    card.mount(host)
+
+    const pv = card.previewView!
+
+    // 1) Checkbox toggle in right pane syncs `- [x]` to left source and undoes in 1 step
+    const checkbox = pv.dom.querySelector<HTMLInputElement>('.wb-checkbox')!
+    expect(checkbox).toBeTruthy()
+    expect(checkbox.disabled).toBe(false)
+    checkbox.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+    expect(card.view.state.doc.toString()).toContain('- [x] ship phase 2')
+    expect(pv.state.doc.toString()).toContain('- [x] ship phase 2')
+    expect(card.undo()).toBe(true)
+    expect(card.view.state.doc.toString()).toContain('- [ ] ship phase 2')
+
+    // 2) Right-pane table is editable (not readonly), cell input syncs to left source
+    const tableWrap = pv.dom.querySelector<HTMLElement>('.wb-table')!
+    expect(tableWrap).toBeTruthy()
+    expect(tableWrap.classList.contains('wb-table-readonly')).toBe(false)
+    const cells = Array.from(pv.dom.querySelectorAll<HTMLElement>('.wb-table-cell'))
+    expect(cells.length).toBe(4)
+    const cell = cells[2] // 'v1'
+    expect(cell.contentEditable === 'plaintext-only' || cell.contentEditable === 'true').toBe(true)
+    // jsdom does not treat contentEditable="plaintext-only" as focusable without tabIndex
+    cell.tabIndex = 0
+    cell.focus()
+    expect(document.activeElement).toBe(cell)
+    expect(card.activeEditor()).toBe(pv)
+    cell.textContent = 'updated'
+    cell.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(card.view.state.doc.toString()).toContain('| updated | v2 |')
+
+    // Table structural command routed via activeEditor() inserts a row and syncs to left
+    const md = markdownCommands({
+      getMode: () => card.mode,
+      onToggleMode: () => card.toggleMode(),
+      onToggleSplitMode: () => card.toggleSplitMode(),
+    })
+    const uninstall = initCommandsSync(() => ({ editor: card.activeEditor(), card }))
+    registerModule(md.commands, md.bindings)
+    try {
+      expect(
+        runCommand('table.insertRowBelow', { editor: card.activeEditor(), card }, [
+          'module:markdown',
+          'global',
+        ]),
+      ).toBe(true)
+      const pipeLines = card.view.state.doc
+        .toString()
+        .split('\n')
+        .filter((l) => l.startsWith('|'))
+      expect(pipeLines.length).toBe(4) // header + delim + 2 body rows
+    } finally {
+      uninstall()
+    }
+
+    // Left-pane pipe table edit refreshes right-pane table cleanly
+    const v2Pos = card.view.state.doc.toString().indexOf('v2')
+    card.view.dispatch({
+      changes: { from: v2Pos, to: v2Pos + 2, insert: 'fromLeft' },
+      userEvent: 'input.type',
+    })
+    expect(pv.state.doc.toString()).toContain('fromLeft')
+
+    // 3) Code block language picker in right pane is interactive and syncs fence info string
+    const langBtn = pv.dom.querySelector<HTMLButtonElement>('.wb-fence-lang-btn')!
+    expect(langBtn).toBeTruthy()
+    expect(langBtn.classList.contains('wb-fence-lang-readonly')).toBe(false)
+    langBtn.click()
+    const picker = document.body.querySelector<HTMLElement>('.wb-lang-picker')
+    expect(picker).toBeTruthy()
+    const filterInput = picker!.querySelector<HTMLInputElement>('.wb-lang-picker-input')!
+    filterInput.value = 'typescript'
+    filterInput.dispatchEvent(new Event('input', { bubbles: true }))
+    filterInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    expect(card.view.state.doc.toString()).toContain('```typescript')
+    expect(pv.state.doc.toString()).toContain('```typescript')
+    expect(card.undo()).toBe(true)
+    expect(card.view.state.doc.toString()).toContain('```js')
+  })
+
+  it('routes formatting, insertTextAtCursor, and find panel (Cmd+F) to activeEditor() without stealing focus', () => {
+    const card = makeCard('Hello target world\n', { initialMode: 'split' })
+    mountedCards.push(card)
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    card.mount(host)
+
+    const pv = card.previewView!
+    const md = markdownCommands({
+      getMode: () => card.mode,
+      onToggleMode: () => card.toggleMode(),
+      onToggleSplitMode: () => card.toggleSplitMode(),
+    })
+    const uninstall = initCommandsSync(() => ({ editor: card.activeEditor(), card }))
+    registerModule(md.commands, md.bindings)
+
+    try {
+      // Focus right pane: activeEditor() switches to previewView and stays there
+      pv.dom.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+      expect(card.activeEditor()).toBe(pv)
+
+      // Format command acts on right pane's selection and syncs to left source
+      const start = pv.state.doc.toString().indexOf('target')
+      pv.dispatch({ selection: { anchor: start, head: start + 'target'.length } })
+      expect(
+        runCommand('editor.toggleHighlight', { editor: card.activeEditor(), card }, [
+          'module:markdown',
+          'global',
+        ]),
+      ).toBe(true)
+      expect(card.view.state.doc.toString()).toBe('Hello ==target== world\n')
+      expect(pv.state.doc.toString()).toBe('Hello ==target== world\n')
+
+      // insertTextAtCursor acts on right pane's cursor and syncs to left
+      pv.dispatch({ selection: { anchor: 0 } })
+      card.insertTextAtCursor('Lead ')
+      expect(card.view.state.doc.toString()).toBe('Lead Hello ==target== world\n')
+
+      // Find capability opens search panel in the focused (right) pane
+      expect(card.find.open()).toBe(true)
+      expect(pv.dom.querySelector('.wb-search-panel')).not.toBeNull()
+      expect(card.view.dom.querySelector('.wb-search-panel')).toBeNull()
+
+      // Switch focus to left pane -> Find opens search panel in left pane
+      card.view.focus()
+      expect(card.activeEditor()).toBe(card.view)
+      expect(card.find.open()).toBe(true)
+      expect(card.view.dom.querySelector('.wb-search-panel')).not.toBeNull()
+
+      // Exiting split resets activeEditor() back to card.view
+      pv.focus()
+      expect(card.activeEditor()).toBe(pv)
+      card.setMode('hybrid')
+      expect(card.activeEditor()).toBe(card.view)
+    } finally {
+      uninstall()
+    }
   })
 })
