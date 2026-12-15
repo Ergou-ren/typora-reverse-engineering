@@ -132,4 +132,47 @@ describe('Shelf preference demos', () => {
     act(() => handler!({ kind: 'swap' }))
     expect(getUi().toast).toBe(t('shelf.empty'))
   })
+
+  it('hovering a thumbnail never triggers captureSnapshot, and clicking clears hover preview and skips duplicate swapIn recapture (Issue #79)', async () => {
+    const focused = {
+      kind: 'markdown' as const,
+      title: () => 'active.md',
+      path: () => '/ws/active.md',
+    }
+    const manager = makeManager(['c1'])
+    ;(manager as unknown as { focused: unknown }).focused = focused
+    const stage = document.createElement('div')
+    Object.defineProperty(stage, 'clientHeight', { value: 600 })
+    stage.classList.add('wb-swapping')
+
+    let swappingClearedBeforeCapture = false
+    manager.captureSnapshot = vi.fn(async () => {
+      swappingClearedBeforeCapture = !stage.classList.contains('wb-swapping')
+    })
+
+    act(() => {
+      root = createRoot(container)
+      root.render(<Shelf manager={manager} stageRef={{ current: stage }} />)
+    })
+
+    // Hover thumbnail slot -> preview popup appears, captureSnapshot is NOT called.
+    const slot = container.querySelector('.wb-shelfslot') as HTMLElement
+    expect(slot).toBeTruthy()
+    act(() => {
+      slot.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    expect(container.querySelector('.wb-shelfpreview')).toBeTruthy()
+    expect(manager.captureSnapshot).not.toHaveBeenCalled()
+
+    // Click thumbnail -> preview clears, wb-swapping is cleared before capture,
+    // captureSnapshot runs once, and swapIn receives skipOutgoingSnapshot: true.
+    await act(async () => {
+      slot.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(container.querySelector('.wb-shelfpreview')).toBeNull()
+    expect(swappingClearedBeforeCapture).toBe(true)
+    expect(manager.captureSnapshot).toHaveBeenCalledTimes(1)
+    expect(manager.captureSnapshot).toHaveBeenCalledWith(focused)
+    expect(manager.swapIn).toHaveBeenCalledWith('c1', { skipOutgoingSnapshot: true })
+  })
 })

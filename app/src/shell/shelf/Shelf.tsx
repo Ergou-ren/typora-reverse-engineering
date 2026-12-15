@@ -168,6 +168,9 @@ export function Shelf(props: {
 
   // ---- swap ----
   async function doSwap(cardId: string, slotIndex: number) {
+    if (graceTimer.current) clearTimeout(graceTimer.current)
+    if (peekTimer.current) clearTimeout(peekTimer.current)
+    setHovered(null)
     setSuppressHover(true)
     const stage = props.stageRef.current
     const focused = manager.focused
@@ -175,16 +178,21 @@ export function Shelf(props: {
       await manager.swapIn(cardId)
       return
     }
+    // Clear any in-flight swap layers / `wb-swapping` hidden state BEFORE
+    // capturing the outgoing card so the snapshot is never blank or polluted.
+    cancelSwapAnimation()
+    stage.classList.remove('wb-swapping')
     const outHost = manager.hostFor(focused)
     const outFrame = outHost?.closest('[data-card-id]') as HTMLElement | null
     const stageRect = outFrame?.getBoundingClientRect()
     const thumbEl = rootRef.current?.querySelectorAll('.wb-shelfslot')[slotIndex]
     const thumbRect = thumbEl?.getBoundingClientRect()
     const inSnap = manager.snapshots.get(cardId)
-    // capture the outgoing card before it leaves
+    // Capture the outgoing card cleanly (CardManager hides shelf/preview
+    // overlays during capture), then skip the duplicate recapture in swapIn.
     await manager.captureSnapshot(focused)
+    if (manager.focused !== focused || !manager.shelf.includes(cardId)) return
     const outSnap = manager.snapshots.get(manager.cardId(focused))
-    cancelSwapAnimation()
     stage.classList.add('wb-swapping')
     void (async () => {
       if (stageRect && thumbRect && inSnap && outSnap && swapVariant !== 'none') {
@@ -200,7 +208,7 @@ export function Shelf(props: {
       }
       stage.classList.remove('wb-swapping')
     })()
-    await manager.swapIn(cardId)
+    await manager.swapIn(cardId, { skipOutgoingSnapshot: true })
   }
 
   useEffect(() => {

@@ -28,6 +28,7 @@ function layer(
   rect: { left: number; top: number; width: number; height: number },
 ): HTMLImageElement {
   const img = document.createElement('img')
+  img.className = 'wb-swaplayer'
   img.src = url
   img.draggable = false
   Object.assign(img.style, {

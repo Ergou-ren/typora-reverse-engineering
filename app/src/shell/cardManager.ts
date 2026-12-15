@@ -185,6 +185,7 @@ export class CardManager {
   private suspended = new Map<CardInstance, SuspendedState>()
   private suspendTimers = new Map<CardInstance, ReturnType<typeof setTimeout>>()
   private leaveInProgress = false
+  private snapshotDepth = 0
 
   constructor(deps: CardManagerDeps) {
     this.deps = deps
@@ -596,6 +597,30 @@ export class CardManager {
     this.onShelfPeek?.()
   }
 
+  /** Hides floating overlays (shelf, hover preview, edge bar, toast, swap
+   * layers) via `html.wb-snapshotting` and waits for WebKit to commit a clean
+   * frame before `WKWebView.takeSnapshotWithConfiguration` captures the card
+   * rect (Issue #79). Reference-counted for overlapping captures. */
+  private async withOverlaysHiddenForSnapshot<T>(fn: () => Promise<T>): Promise<T> {
+    const root = typeof document !== 'undefined' ? document.documentElement : null
+    if (root && this.snapshotDepth === 0) {
+      root.classList.add('wb-snapshotting')
+    }
+    this.snapshotDepth++
+    try {
+      if (typeof requestAnimationFrame === 'function') {
+        await nextPaint()
+        await nextPaint()
+      }
+      return await fn()
+    } finally {
+      this.snapshotDepth--
+      if (root && this.snapshotDepth === 0) {
+        root.classList.remove('wb-snapshotting')
+      }
+    }
+  }
+
   /** Captures the card's current frame as a PNG object URL (§5.3: static,
    * at the card's actual size). Prefers the card's own `snapshot()` (ADR 0004
    * §2.9, e.g. PDF canvas) before falling back to Rust webview capture. */
@@ -632,13 +657,10 @@ export class CardManager {
       const rect = (frame ?? host)?.getBoundingClientRect()
       const stage = document.querySelector('.wb-stage-inner')?.getBoundingClientRect()
       if (!rect || !stage || rect.width < 2 || rect.height < 2) throw new Error('no rect')
-      // snapshot_rect is webview-relative: the stage is the webview content
-      // below the titlebar, so add the stage origin.
-      const bytes = await this.deps.platform.snapshotRect(
-        rect.left,
-        rect.top,
-        rect.width,
-        rect.height,
+      // snapshot_rect is webview-relative; hide floating shelf/preview/toast
+      // chrome for two paint frames so WKWebView captures only card content.
+      const bytes = await this.withOverlaysHiddenForSnapshot(() =>
+        this.deps.platform.snapshotRect(rect.left, rect.top, rect.width, rect.height),
       )
       if (!bytes || bytes.byteLength < 8) throw new Error('empty snapshot')
       const old = this.snapshots.get(id)
@@ -666,7 +688,7 @@ export class CardManager {
 
   /** Swap (§4.2): the shelf card takes the focused card's stage position;
    * the swapped-out card takes the thumbnail's slot — shelf order stable. */
-  async swapIn(shelfCardId: string): Promise<void> {
+  async swapIn(shelfCardId: string, opts: { skipOutgoingSnapshot?: boolean } = {}): Promise<void> {
     const card = this.byId(shelfCardId)
     if (!card || !this.shelf.includes(shelfCardId)) return
     this.resumeIfSuspended(card)
@@ -679,8 +701,11 @@ export class CardManager {
       return
     }
     const currentId = this.cardId(current)
-    // Snapshot the outgoing card first for the shelf thumbnail.
-    await this.captureSnapshot(current)
+    // Snapshot the outgoing card first for the shelf thumbnail (unless the
+    // caller — e.g. Shelf.doSwap — already captured it cleanly pre-animation).
+    if (!opts.skipOutgoingSnapshot) {
+      await this.captureSnapshot(current)
+    }
     this.tree = replaceLeaf(this.tree, currentId, shelfCardId)
     this.shelf = shelfModel.swap(this.shelf, shelfCardId, currentId)
     const stageRoot = document.querySelector('.wb-stage-inner')
