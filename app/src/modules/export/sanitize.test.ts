@@ -239,12 +239,26 @@ describe('sanitizeForHtmlExport (A6 default HTML export)', () => {
       ),
     ).toBe('color: #a65a2e; height: 0.9474em; top: -3.113em; vertical-align: -0.0833em')
     expect(sanitizeExportStyle('position: sticky !important; display: none !important')).toBe('')
+    expect(
+      sanitizeExportStyle('position: -webkit-sticky; position: -webkit-sticky !important'),
+    ).toBe('')
+    // Backslash CSS escapes in property names must not bypass the blocklist.
+    expect(
+      sanitizeExportStyle(
+        'po\\73 ition: fixed; z-\\69 ndex: 9999; dis\\70 lay: none; vis\\69 bility: hidden; color: #a65a2e',
+      ),
+    ).toBe('color: #a65a2e')
     expect(sanitizeExportStyle('po/**/sition: fixed; color: green; margin-right: 0.05em')).toBe(
       'color: green; margin-right: 0.05em',
     )
-    expect(sanitizeExportStyle('position: relative; width: 50%')).toBe(
-      'position: relative; width: 50%',
+    expect(sanitizeExportStyle('--custom-accent: #a65a2e; position: relative; width: 50%')).toBe(
+      '--custom-accent: #a65a2e; position: relative; width: 50%',
     )
+    expect(
+      sanitizeForHtmlExport(
+        '<span style="po\\73 ition: fixed; z-\\69 ndex: 9999; dis\\70 lay: none; position: -webkit-sticky">safe</span>',
+      ),
+    ).toBe('<span>safe</span>')
 
     // Document <style> is stripped, benign inline styles survive, and spoofing
     // class="katex" cannot bypass inline style filtering.

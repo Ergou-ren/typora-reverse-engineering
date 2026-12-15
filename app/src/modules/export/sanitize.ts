@@ -36,15 +36,17 @@ const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/
 // eslint-disable-next-line no-control-regex -- intentional: strip whitespace & ASCII control chars (incl. DEL) before scheme checks
 const STRIP_SCHEME_NOISE_RE = /[\s\u0000-\u0020\u007f]+/g
 
+const VALID_CSS_PROP_RE = /^(?:--[a-z0-9-]+|[a-z-]+)$/
 const EXPORT_FORBID_STYLE_PROPS = new Set(['z-index'])
-const EXPORT_FORBID_POSITION_RE = /^(?:fixed|sticky)\b/i
+const EXPORT_FORBID_POSITION_RE = /^(?:fixed|(?:-[a-z0-9]+-)?sticky)\b/i
 const EXPORT_FORBID_DISPLAY_RE = /^none\b/i
 const EXPORT_FORBID_VISIBILITY_RE = /^(?:hidden|collapse)\b/i
 
 /**
  * Filters a `style` attribute value for default standalone HTML export
- * (ADR 0006 §2.3, revised 2026-12-14). Drops layout-hijacking / page-hiding
- * declarations (`position: fixed|sticky`, `z-index`, `display: none`,
+ * (ADR 0006 §2.3, revised 2026-12-14). Rejects non-standard/escaped property
+ * names, drops layout-hijacking / page-hiding declarations
+ * (`position: fixed|sticky|-webkit-sticky`, `z-index`, `display: none`,
  * `visibility: hidden|collapse`) and dangerous functions (`url()`,
  * `expression()`, etc.) while keeping benign authoring & KaTeX layout styles.
  */
@@ -56,7 +58,7 @@ export function sanitizeExportStyle(raw: string): string {
     if (colon < 0) continue
     const prop = part.slice(0, colon).trim().toLowerCase()
     const val = part.slice(colon + 1).trim()
-    if (!prop || !val) continue
+    if (!VALID_CSS_PROP_RE.test(prop) || !val) continue
     if (
       CONTROL_CHAR_RE.test(val) ||
       val.includes('\\') ||
