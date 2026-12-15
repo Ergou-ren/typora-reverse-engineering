@@ -25,15 +25,56 @@ export interface EditorHtmlSanitizeOptions {
   resolveImgSrc?: (rawSrc: string) => string | null
 }
 
-// Synchronous hook context set only while `sanitizeForEditorHtml` is running
-// so `sanitizeForAppDom` and `sanitizeForHtmlExport` are completely unaffected.
+// Synchronous hook context set only while `sanitizeForEditorHtml` or
+// `sanitizeForHtmlExport` is running so other entry points stay isolated.
 let activeEditorOpts: EditorHtmlSanitizeOptions | null = null
+let activeHtmlExport = false
 
 const DANGEROUS_STYLE_FN_RE = /\b(?:url|expression|image-set|cross-fade)\s*\(/i
 // eslint-disable-next-line no-control-regex -- intentional: reject control chars in CSS/URLs
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/
 // eslint-disable-next-line no-control-regex -- intentional: strip whitespace & ASCII control chars (incl. DEL) before scheme checks
 const STRIP_SCHEME_NOISE_RE = /[\s\u0000-\u0020\u007f]+/g
+
+const EXPORT_FORBID_STYLE_PROPS = new Set(['z-index'])
+const EXPORT_FORBID_POSITION_RE = /^(?:fixed|sticky)\b/i
+const EXPORT_FORBID_DISPLAY_RE = /^none\b/i
+const EXPORT_FORBID_VISIBILITY_RE = /^(?:hidden|collapse)\b/i
+
+/**
+ * Filters a `style` attribute value for default standalone HTML export
+ * (ADR 0006 §2.3, revised 2026-12-14). Drops layout-hijacking / page-hiding
+ * declarations (`position: fixed|sticky`, `z-index`, `display: none`,
+ * `visibility: hidden|collapse`) and dangerous functions (`url()`,
+ * `expression()`, etc.) while keeping benign authoring & KaTeX layout styles.
+ */
+export function sanitizeExportStyle(raw: string): string {
+  const withoutComments = raw.replace(/\/\*[\s\S]*?\*\//g, '')
+  const kept: string[] = []
+  for (const part of withoutComments.split(';')) {
+    const colon = part.indexOf(':')
+    if (colon < 0) continue
+    const prop = part.slice(0, colon).trim().toLowerCase()
+    const val = part.slice(colon + 1).trim()
+    if (!prop || !val) continue
+    if (
+      CONTROL_CHAR_RE.test(val) ||
+      val.includes('\\') ||
+      val.includes('{') ||
+      val.includes('}') ||
+      val.includes('@') ||
+      DANGEROUS_STYLE_FN_RE.test(val)
+    ) {
+      continue
+    }
+    if (EXPORT_FORBID_STYLE_PROPS.has(prop)) continue
+    if (prop === 'position' && EXPORT_FORBID_POSITION_RE.test(val)) continue
+    if (prop === 'display' && EXPORT_FORBID_DISPLAY_RE.test(val)) continue
+    if (prop === 'visibility' && EXPORT_FORBID_VISIBILITY_RE.test(val)) continue
+    kept.push(`${prop}: ${val}`)
+  }
+  return kept.join('; ')
+}
 
 /**
  * Filters a `style` attribute value to ADR 0013 §2.1's 10 allowed properties.
@@ -171,6 +212,10 @@ function getPurify(): Sanitizer {
         if (cleanSrc !== null) node.setAttribute('src', cleanSrc)
         else node.removeAttribute('src')
       }
+    } else if (activeHtmlExport && node.hasAttribute('style')) {
+      const cleanStyle = sanitizeExportStyle(node.getAttribute('style') ?? '')
+      if (cleanStyle) node.setAttribute('style', cleanStyle)
+      else node.removeAttribute('style')
     }
   })
   purify = instance
@@ -218,39 +263,48 @@ export function sanitizeForAppDom(html: string): string {
 
 /**
  * Sanitizes HTML written to standalone `.html` files for viewing in a browser
- * (default when `export.keepRawHtml` is false; ADR 0006 §2.3).
+ * (default when `export.keepRawHtml` is false; ADR 0006 §2.3, revised 2026-12-14).
  *
  * Broader than `sanitizeForAppDom`: preserves harmless authoring HTML such as
  * tables, `<details>`/`<summary>`, `<img width/height>`, `<audio>`/`<video>`,
- * and KaTeX MathML, while stripping active content (`<script>`, `<iframe>`,
- * `<object>`, `<embed>`, `<form>`, `<meta>`, `<base>`, `<link>`, `on*` event
- * handlers, `javascript:` URLs, and non-image `data:` URLs).
+ * `<svg>`, and KaTeX MathML/styles, while stripping document `<style>` blocks,
+ * layout-hijacking inline `style` declarations (`position: fixed|sticky`,
+ * `z-index`, `display: none`, `visibility: hidden|collapse`, `url()`), and
+ * active content (`<script>`, `<iframe>`, `<object>`, `<embed>`, `<form>`,
+ * `<meta>`, `<base>`, `<link>`, `on*`, `javascript:`, non-image `data:`).
+ * Trusted Mermaid SVGs (which may carry `<style>`) are spliced afterwards.
  */
 export function sanitizeForHtmlExport(html: string): string {
-  return getPurify().sanitize(html, {
-    USE_PROFILES: { html: true, svg: true, mathMl: true },
-    FORBID_TAGS: [
-      'script',
-      'iframe',
-      'frame',
-      'frameset',
-      'object',
-      'embed',
-      'applet',
-      'form',
-      'meta',
-      'base',
-      'link',
-    ],
-    FORBID_ATTR: ['srcdoc', 'formaction', 'xlink:href', 'action'],
-    // DOMPurify's default URI allowlist strips `file:`; allow `file://` here
-    // (narrowed to `<img src>` by `afterSanitizeAttributes` above) so local
-    // Markdown `![x](file:///...)` images survive non-embedded HTML export
-    // without re-enabling `javascript:` or other active schemes.
-    ALLOWED_URI_REGEXP:
-      /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix):|file:\/\/|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
-    ADD_ATTR: ['disabled', 'checked', 'type', 'open', 'controls'],
-  })
+  activeHtmlExport = true
+  try {
+    return getPurify().sanitize(html, {
+      USE_PROFILES: { html: true, svg: true, mathMl: true },
+      FORBID_TAGS: [
+        'script',
+        'style',
+        'iframe',
+        'frame',
+        'frameset',
+        'object',
+        'embed',
+        'applet',
+        'form',
+        'meta',
+        'base',
+        'link',
+      ],
+      FORBID_ATTR: ['srcdoc', 'formaction', 'xlink:href', 'action'],
+      // DOMPurify's default URI allowlist strips `file:`; allow `file://` here
+      // (narrowed to `<img src>` by `afterSanitizeAttributes` above) so local
+      // Markdown `![x](file:///...)` images survive non-embedded HTML export
+      // without re-enabling `javascript:` or other active schemes.
+      ALLOWED_URI_REGEXP:
+        /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix):|file:\/\/|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
+      ADD_ATTR: ['disabled', 'checked', 'type', 'open', 'controls'],
+    })
+  } finally {
+    activeHtmlExport = false
+  }
 }
 
 /**

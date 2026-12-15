@@ -634,7 +634,7 @@ a == b == c
 - `<kbd>跨行一\n跨行二</kbd>`：保持原文不崩溃，后面的 `**依然粗体**` 与 `<mark>依然高亮</mark>` 正常渲染。
 
 **M5 导出 HTML、深色模式、源码模式与输入法（P0）**
-- 导出默认 HTML：`<kbd>`、`<sub>`、`<sup>`（含内部 `<strong>`）、`<mark>`、`<br>` 与编辑器一致；`<script>`、`onerror`、`javascript:`（含实体变形）均被过滤。
+- 导出默认 HTML：`<kbd>`、`<sub>`、`<sup>`（含内部 `<strong>`）、`<mark>`、`<br>` 与编辑器一致；`<script>`、`<style>body{display:none}</style>`、`onerror`、`javascript:`（含实体变形）以及 `position: fixed`/`z-index` 等危险行内样式均被过滤，导出页面正常显示（不出现整页空白），且文档中的 KaTeX 公式与 Mermaid 图表样式不受影响。
 - 切换深色模式：`<kbd>`、`<mark>`、链接与注释在深色主题下清晰可读。
 - 切换源码模式（⌘/）再切回混合模式：撤销与选区正常；中文输入法在 `<kbd>`/`<span>` 内部组字正常、不闪烁。
 

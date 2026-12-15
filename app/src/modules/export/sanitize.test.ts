@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   sanitizeEditorStyle,
+  sanitizeExportStyle,
   sanitizeForAppDom,
   sanitizeForEditorHtml,
   sanitizeForHtmlExport,
@@ -227,6 +228,67 @@ describe('sanitizeForHtmlExport (A6 default HTML export)', () => {
     expect(sanitizeForAppDom('<a href="java\u007fscript:alert(1)">e5</a>')).not.toContain(
       'alert(1)',
     )
+  })
+
+  it('strips document <style> tags and dangerous inline styles while preserving KaTeX, benign styles, and Mermaid SVG <style> (ADR 0006 §2.3 / Issue #87)', async () => {
+    // sanitizeExportStyle strips layout-hijacking / hiding / url() declarations
+    // while keeping harmless authoring and KaTeX layout properties.
+    expect(
+      sanitizeExportStyle(
+        'color: #a65a2e; position: fixed; z-index: 9999; display: none; visibility: hidden; background-image: url(https://evil/x.png); height: 0.9474em; top: -3.113em; vertical-align: -0.0833em',
+      ),
+    ).toBe('color: #a65a2e; height: 0.9474em; top: -3.113em; vertical-align: -0.0833em')
+    expect(sanitizeExportStyle('position: sticky !important; display: none !important')).toBe('')
+    expect(sanitizeExportStyle('po/**/sition: fixed; color: green; margin-right: 0.05em')).toBe(
+      'color: green; margin-right: 0.05em',
+    )
+    expect(sanitizeExportStyle('position: relative; width: 50%')).toBe(
+      'position: relative; width: 50%',
+    )
+
+    // Document <style> is stripped, benign inline styles survive, and spoofing
+    // class="katex" cannot bypass inline style filtering.
+    const dirty =
+      '<style>body{display:none}</style>' +
+      '<p>visible</p>' +
+      '<span style="color: #a65a2e; position: fixed; z-index: 9999">safe</span>' +
+      '<div class="katex"><span style="position: fixed; z-index: 9999; height: 1em">math</span></div>'
+    const out = sanitizeForHtmlExport(dirty)
+    expect(out).not.toMatch(/<style/i)
+    expect(out).not.toContain('display:none')
+    expect(out).toContain('<p>visible</p>')
+    expect(out).toContain('color: #a65a2e')
+    expect(out).not.toMatch(/position\s*:\s*fixed/i)
+    expect(out).not.toMatch(/z-index/i)
+    expect(out).toContain('height: 1em')
+
+    // Full pipeline: document <style> is stripped BEFORE trusted Mermaid SVG
+    // (which carries its own <style>) is spliced in, so Mermaid keeps styling.
+    const md = '<style>body{display:none}</style>\n\n```mermaid\ngraph TD; A-->B\n```\n'
+    const baseDeps: ExportDeps = {
+      highlight: () => null,
+      renderMath: (tex) => tex,
+      docPath: '/docs/a.md',
+      localImageUrl: () => null,
+      readLocalImage: async () => null,
+      renderMermaid: async () => ({
+        ok: true,
+        svg: '<svg class="mermaid"><style>.node{fill:#fff}</style><rect/></svg>',
+      }),
+    }
+    const exported = await runPipeline(md, 'html', {
+      ...baseDeps,
+      sanitizeBody: htmlExportSanitizer(false),
+    })
+    expect(exported.body).not.toContain('body{display:none}')
+    expect(exported.body).toContain('<svg class="mermaid"><style>.node{fill:#fff}</style>')
+
+    // export.keepRawHtml=true still passes raw <style> through untouched.
+    const raw = await runPipeline(md, 'html', {
+      ...baseDeps,
+      sanitizeBody: htmlExportSanitizer(true),
+    })
+    expect(raw.body).toContain('<style>body{display:none}</style>')
   })
 })
 

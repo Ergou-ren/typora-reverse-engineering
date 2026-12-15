@@ -44,7 +44,7 @@ v0.2 要支持导出 HTML 和 PDF，退出标准要求"导出的 HTML 和编辑�
 - Mermaid 在导出时渲染成内联 SVG。Mermaid 需要浏览器环境，所以这一步在应用里完成；以后的发布功能如果在服务器上运行，需要另行处理（比如用无头浏览器），这里不展开。
 - 图片默认保留原来的相对路径，HTML 导出到原文档旁边时可以直接显示。另外提供一个"把图片嵌进 HTML"的选项，通过只读 Rust 命令读取已授权文档目录（或与文档共享同一已授权工作区根目录）内的本地图片并转成 base64 `data:image/...`，生成可以单独发送的文件（无需放宽 CSP `connect-src`）；`https:` 远程图片保持原样。
 - 代码块的语法高亮在导出时预先生成，复用编辑器的高亮规则。
-- **脚本与危险 HTML 过滤（负责人决定，2026-12-06，Issue #13）**：HTML 文件导出默认过滤 `<script>`、`<iframe>`、`<object>`、`<embed>`、`on*` 事件属性、`javascript:` 及非图片 `data:` 链接，同时保留表格、`<details>`/`<summary>`、图片尺寸等常用无害 HTML；偏好设置"通用"页提供开关 `export.keepRawHtml`（"导出 HTML 时保留原始 HTML"，默认关闭），打开后按 CommonMark 原始 HTML 透传导出。PDF 导出因正文进入应用特权 DOM，始终强制走更严格的 `sanitizeForAppDom`，不受该开关影响。
+- **脚本与危险 HTML 过滤（负责人决定，2026-12-06 Issue #13；2026-12-14 修订，Issue #87 / PR #86）**：HTML 文件导出默认过滤 `<script>`、`<style>`、`<iframe>`、`<object>`、`<embed>`、`on*` 事件属性、`javascript:` 及非图片 `data:` 链接，并对行内 `style` 过滤布局劫持/隐藏页面与外部资源声明（`position: fixed`/`sticky`、`z-index`、`display: none`、`visibility: hidden`/`collapse`、`url()`、`expression()` 等），同时保留 KaTeX 行内样式以及表格、`<details>`/`<summary>`、图片尺寸、`<audio>`/`<video>`、`<svg>` 等常用无害 HTML（Mermaid 渲染生成的内联 SVG 含 `<style>`，在正文过滤之后拼接，不受影响）；偏好设置"通用"页提供开关 `export.keepRawHtml`（"导出 HTML 时保留原始 HTML"，默认关闭），打开后按 CommonMark 原始 HTML 透传导出。PDF 导出因正文进入应用特权 DOM，始终强制走更严格的 `sanitizeForAppDom`，不受该开关影响。
 
 ### 2.4 PDF 导出
 
