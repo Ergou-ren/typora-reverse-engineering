@@ -664,6 +664,196 @@ body {
   text-align: left;
 }
 
+/* Block HTML hybrid rendering (ADR 0013 §2.1, ADR 0008, Issue #57) */
+.wb-blockhtml {
+  display: block;
+  margin: 6px 0;
+  padding: 2px 0;
+  cursor: default;
+  color: var(--ink);
+  overflow-x: auto;
+}
+
+.wb-blockhtml-preview {
+  padding: 8px 12px;
+  border: 1px dashed var(--rule);
+  border-radius: 6px;
+  background: transparent;
+}
+
+.wb-blockhtml-raw {
+  font-family: var(--mono-font);
+  font-size: 0.86em;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+  padding: 4px 0;
+}
+
+.wb-blockhtml > :first-child {
+  margin-top: 0;
+}
+
+.wb-blockhtml > :last-child {
+  margin-bottom: 0;
+}
+
+.wb-blockhtml details {
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 8px 12px;
+  background: var(--paper-raised);
+}
+
+.wb-blockhtml summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink);
+  user-select: none;
+}
+
+.wb-blockhtml details[open] > summary {
+  margin-bottom: 8px;
+}
+
+.wb-blockhtml figure {
+  margin: 8px 0;
+  text-align: center;
+}
+
+.wb-blockhtml figcaption {
+  margin-top: 6px;
+  font-size: 0.88em;
+  color: var(--ink-soft);
+}
+
+.wb-blockhtml table {
+  border-collapse: collapse;
+  margin: 4px 0;
+  max-width: 100%;
+}
+
+.wb-blockhtml caption {
+  caption-side: top;
+  margin-bottom: 6px;
+  font-size: 0.9em;
+  color: var(--ink-soft);
+  text-align: left;
+}
+
+.wb-blockhtml th,
+.wb-blockhtml td {
+  border: 1px solid var(--rule);
+  padding: 6px 12px;
+  text-align: left;
+}
+
+.wb-blockhtml th {
+  background: var(--paper-raised);
+  font-weight: 700;
+}
+
+.wb-blockhtml blockquote {
+  margin: 6px 0;
+  padding: 2px 0 2px 16px;
+  border-left: 3px solid var(--rule);
+  color: var(--ink-soft);
+}
+
+.wb-blockhtml pre {
+  background: var(--code-bg);
+  border-radius: 6px;
+  padding: 10px 14px;
+  overflow-x: auto;
+  font-family: var(--mono-font);
+  font-size: 0.85em;
+  line-height: 1.5;
+  margin: 6px 0;
+}
+
+.wb-blockhtml pre code {
+  background: none;
+  padding: 0;
+  font-size: 1em;
+}
+
+.wb-blockhtml code,
+.wb-blockhtml samp {
+  font-family: var(--mono-font);
+  font-size: 0.86em;
+  background: var(--code-bg);
+  border-radius: 3px;
+  padding: 0.08em 0.25em;
+}
+
+.wb-blockhtml kbd {
+  font-family: var(--mono-font);
+  font-size: 0.84em;
+  padding: 0.1em 0.38em;
+  border: 1px solid var(--line-2);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--paper-raised);
+  color: var(--ink);
+}
+
+.wb-blockhtml mark {
+  background: var(--mark-bg);
+  color: inherit;
+  border-radius: 2px;
+}
+
+.wb-blockhtml sup,
+.wb-blockhtml sub {
+  font-size: 0.75em;
+  line-height: 0;
+}
+
+.wb-blockhtml sup {
+  vertical-align: super;
+}
+
+.wb-blockhtml sub {
+  vertical-align: sub;
+}
+
+.wb-blockhtml hr {
+  border: none;
+  border-top: 1px solid var(--rule);
+  margin: 12px 0;
+}
+
+.wb-blockhtml ul,
+.wb-blockhtml ol {
+  margin: 6px 0;
+  padding-left: 1.6em;
+}
+
+.wb-blockhtml dl {
+  margin: 6px 0;
+}
+
+.wb-blockhtml dt {
+  font-weight: 700;
+}
+
+.wb-blockhtml dd {
+  margin: 2px 0 6px 1.4em;
+  color: var(--ink-soft);
+}
+
+.wb-blockhtml a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-soft);
+  text-underline-offset: 2px;
+}
+
+.wb-blockhtml img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+
 /* Tables: editable grid replacing the table source (phase 1). */
 .wb-table {
   display: block;

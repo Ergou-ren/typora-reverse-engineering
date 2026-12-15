@@ -443,6 +443,127 @@ function renderImage(node: SyntaxNode, ctx: Ctx, out: string[]): void {
   out.push(s + ' />')
 }
 
+const RAW_IMG_PRESENT_RE = /<img\b/i
+
+/**
+ * Rewrites `src` attributes on `<img>` tags inside raw HTML blocks/tags via
+ * `resolveImage` (used by `embedded` and `pdf` export modes so local HTML
+ * `<img src="assets/...">` resolves identically to Markdown images). Skips
+ * HTML comments and returns the original text unchanged whenever `resolveImage`
+ * returns the same string (preserving verbatim HTML in normal `html` export).
+ */
+function rewriteRawHtmlImgSrcs(raw: string, resolveImage: (dest: string) => string): string {
+  if (!RAW_IMG_PRESENT_RE.test(raw)) return raw
+  const len = raw.length
+  let out = ''
+  let last = 0
+  let i = 0
+  while (i < len) {
+    const lt = raw.indexOf('<', i)
+    if (lt < 0) break
+    if (raw.startsWith('<!--', lt)) {
+      const end = raw.indexOf('-->', lt + 4)
+      if (end < 0) break
+      i = end + 3
+      continue
+    }
+    // Skip raw-text `<script>` / `<style>` elements so JS/CSS strings are never rewritten.
+    const rawElem = /^<(script|style)(?=[\s/>])/i.exec(raw.slice(lt, lt + 10))
+    if (rawElem) {
+      const closeRe = new RegExp(`</${rawElem[1]}\\s*>`, 'i')
+      const closeMatch = closeRe.exec(raw.slice(lt + rawElem[0].length))
+      if (!closeMatch) break
+      i = lt + rawElem[0].length + closeMatch.index + closeMatch[0].length
+      continue
+    }
+    // Check if this starts an `<img` tag (followed by whitespace, `/`, or `>`).
+    if (
+      raw.slice(lt + 1, lt + 4).toLowerCase() === 'img' &&
+      lt + 4 < len &&
+      /[\s/>]/.test(raw[lt + 4])
+    ) {
+      const gt = findTagClose(raw, lt + 4)
+      if (gt < 0) break
+      const tag = raw.slice(lt, gt + 1)
+      const rewritten = rewriteImgTagSrc(tag, resolveImage)
+      if (rewritten !== tag) {
+        out += raw.slice(last, lt) + rewritten
+        last = gt + 1
+      }
+      i = gt + 1
+      continue
+    }
+    // Skip any other HTML tag/declaration respecting quoted attribute values so
+    // attribute text like `title="<img src='assets/a.png'>"` is never rewritten.
+    const nextCh = raw[lt + 1]
+    if (nextCh && /[a-zA-Z/!?]/.test(nextCh)) {
+      const gt = findTagClose(raw, lt + 2)
+      if (gt < 0) break
+      i = gt + 1
+      continue
+    }
+    i = lt + 1
+  }
+  return last === 0 ? raw : out + raw.slice(last)
+}
+
+function findTagClose(raw: string, start: number): number {
+  let quote: string | null = null
+  for (let k = start; k < raw.length; k++) {
+    const ch = raw[k]
+    if (quote) {
+      if (ch === quote) quote = null
+    } else if (ch === '"' || ch === "'") {
+      quote = ch
+    } else if (ch === '>') {
+      return k
+    }
+  }
+  return -1
+}
+
+function rewriteImgTagSrc(tag: string, resolveImage: (dest: string) => string): string {
+  // Scan attributes after `<img`
+  const len = tag.length
+  let i = 4
+  while (i < len - 1) {
+    while (i < len - 1 && /[\s/]/.test(tag[i])) i++
+    if (i >= len - 1) break
+    const nameStart = i
+    while (i < len - 1 && !/[\s=/>]/.test(tag[i])) i++
+    const name = tag.slice(nameStart, i).toLowerCase()
+    while (i < len - 1 && /\s/.test(tag[i])) i++
+    if (tag[i] !== '=') continue
+    i++ // skip `=`
+    while (i < len - 1 && /\s/.test(tag[i])) i++
+    const valStart = i
+    let rawVal = ''
+    let valEnd = i
+    if (tag[i] === '"' || tag[i] === "'") {
+      const q = tag[i]
+      i++
+      const innerStart = i
+      while (i < len - 1 && tag[i] !== q) i++
+      rawVal = tag.slice(innerStart, i)
+      if (tag[i] === q) i++
+      valEnd = i
+    } else {
+      while (i < len - 1 && !/[\s>]/.test(tag[i]) && !(tag[i] === '/' && tag[i + 1] === '>')) i++
+      rawVal = tag.slice(valStart, i)
+      valEnd = i
+    }
+    if (name === 'src' && rawVal !== '') {
+      const decoded = decodeHTML(rawVal)
+      const resolved = resolveImage(decoded)
+      if (resolved !== decoded) {
+        return tag.slice(0, valStart) + '"' + escapeAttr(resolved) + '"' + tag.slice(valEnd)
+      }
+      return tag
+    }
+  }
+  return tag
+}
+
 function renderInline(node: SyntaxNode, ctx: Ctx, out: string[]): void {
   switch (node.name) {
     case 'Emphasis':
@@ -536,7 +657,14 @@ function renderInline(node: SyntaxNode, ctx: Ctx, out: string[]): void {
       out.push(escapeText(raw.slice(1)))
       return
     }
-    case 'HTMLTag':
+    case 'HTMLTag': {
+      // Inline raw HTML passes through verbatim (CommonMark semantics); in
+      // embedded/pdf export modes rewrite local `<img src>` via `resolveImage`.
+      const raw = text(node, ctx)
+      if ((ctx.opts.rawHtml ?? 'pass') === 'escape') out.push(escapeText(raw))
+      else out.push(ctx.opts.resolveImage ? rewriteRawHtmlImgSrcs(raw, ctx.opts.resolveImage) : raw)
+      return
+    }
     case 'Comment':
     case 'ProcessingInstruction':
       // Inline raw HTML passes through verbatim (CommonMark semantics).
@@ -905,7 +1033,16 @@ function renderBlock(node: SyntaxNode, ctx: Ctx, out: string[]): void {
       out.push('<pre><code>' + escapeText(code) + '</code></pre>\n')
       return
     }
-    case 'HTMLBlock':
+    case 'HTMLBlock': {
+      const raw = rawBlockText(node, ctx)
+      if ((ctx.opts.rawHtml ?? 'pass') === 'escape') {
+        out.push('<p>' + escapeText(raw) + '</p>\n')
+      } else {
+        const html = ctx.opts.resolveImage ? rewriteRawHtmlImgSrcs(raw, ctx.opts.resolveImage) : raw
+        out.push(html + '\n')
+      }
+      return
+    }
     case 'CommentBlock':
     case 'ProcessingInstructionBlock': {
       const raw = rawBlockText(node, ctx)

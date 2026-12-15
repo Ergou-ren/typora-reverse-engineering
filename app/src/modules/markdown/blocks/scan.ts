@@ -57,6 +57,7 @@ export function scanSpans(
   const found: Block[] = []
   for (const span of spans) {
     scanned?.push({ ...span })
+    let skipUntil = -1
     tree.iterate({
       from: span.from,
       to: span.to,
@@ -65,8 +66,32 @@ export function scanSpans(
         const parent = node.node.parent
         const isTop = !parent || parent.name === 'Document' || parent.name === 'TopNode'
         if (!isTop) return false
+        if (node.from < skipUntil) return false
         const renderer = rendererForNode(node.name)
         if (!renderer) return true // descend no further needed at top level
+        if (renderer.matchNode) {
+          const matched = renderer.matchNode(state, node.node)
+          if (!matched) return false
+          const firstLine = state.doc.lineAt(matched.from)
+          const lastLine = state.doc.lineAt(Math.max(matched.to - 1, matched.from))
+          // Drop any earlier inner blocks covered by a backward-expanded
+          // multi-block container (e.g. a BlockMath/Table inside `<details>`).
+          for (let i = found.length - 1; i >= 0; i--) {
+            if (found[i].from < matched.to && matched.from < found[i].to) {
+              found.splice(i, 1)
+            }
+          }
+          found.push({
+            kind: renderer.kind,
+            from: matched.from,
+            to: matched.to,
+            lineFrom: firstLine.from,
+            lineTo: lastLine.to,
+            data: matched.data,
+          })
+          skipUntil = Math.max(skipUntil, matched.to)
+          return false
+        }
         const from = node.from
         const to = node.to
         if (renderer.match && !renderer.match(state, from, to)) return true
@@ -84,7 +109,7 @@ export function scanSpans(
       },
     })
   }
-  found.sort((a, b) => a.from - b.from)
+  found.sort((a, b) => a.from - b.from || b.to - a.to)
   return found
 }
 
@@ -99,17 +124,22 @@ export function mergeBlocks(
   scanResults: Block[],
   scanSpansList: readonly ScanSpan[],
 ): Block[] {
-  // Drop mapped blocks overlapping any scan span — the scan results are
-  // authoritative there.
+  // Drop mapped blocks overlapping any scan span or newly discovered block
+  // (a multi-block HTML container discovered via forward/backward pairing can
+  // extend beyond the initial scan span).
   const survivors = mapped.filter(
-    (b) => !scanSpansList.some((s) => b.from <= s.to && s.from <= b.to),
+    (b) =>
+      !scanSpansList.some((s) => b.from <= s.to && s.from <= b.to) &&
+      !scanResults.some((r) => b.from <= r.to && r.from <= b.to),
   )
   const all = [...survivors, ...scanResults]
-  all.sort((a, b) => a.from - b.from)
-  // Drop exact duplicates (same kind overlapping) — scan wins.
+  all.sort((a, b) => a.from - b.from || b.to - a.to)
+  // Drop duplicates and any inner block enclosed/overlapped by a wider block
+  // (CM6 forbids overlapping replacement decorations).
   const out: Block[] = []
   for (const b of all) {
     const prev = out[out.length - 1]
+    if (prev && b.from < prev.to) continue
     if (prev && prev.kind === b.kind && prev.from === b.from && prev.to === b.to) continue
     out.push(b)
   }

@@ -653,6 +653,88 @@ a == b == c
 - 将主窗口拖动到新位置后退出（⌘Q）并重启：主窗口在拖动后的位置恢复。
 - 按 ⌘, 打开偏好设置窗口：用鼠标拖动偏好设置窗口顶部标题栏移动正常。
 
+### O. 块级 HTML 的安全渲染（v0.5，Issue #57）
+
+准备：在工作区目录下放一张本地图片 `assets/red.png`，同目录新建一个 Markdown 文档输入以下内容：
+
+```markdown
+普通段落。
+
+<details>
+<summary>点击展开（含 Markdown）</summary>
+
+这里有 **加粗**、一个 <a href="https://example.com">示例链接</a> 和列表：
+
+- 第一项
+- 第二项
+
+</details>
+
+<details open>
+<summary>默认展开的纯 HTML</summary>
+<p>纯 HTML 段落内容。</p>
+</details>
+
+<img src="assets/red.png" width="180" alt="宽度 180px">
+
+<div align="center">
+<img src="assets/red.png" width="120" alt="居中图片">
+<p>居中说明文字</p>
+</div>
+
+<table>
+<caption>季度汇总</caption>
+<thead><tr><th colspan="2">指标</th></tr></thead>
+<tbody><tr><td>活跃度</td><td align="right">98%</td></tr></tbody>
+</table>
+
+<div style="color: #a65a2e; position: fixed; z-index: 9999">安全样式块</div>
+
+<script>document.title="HACKED"</script>
+
+<style>body{display:none}</style>
+
+<iframe src="https://example.com"></iframe>
+
+<video src="demo.mp4">
+不支持视频
+</video>
+
+<div>
+<script>document.title="HACKED2"</script>
+</div>
+
+<img src="http://example.com/blocked.png" width="100">
+```
+
+**O1 `<details>`/`<summary>` 交互与光标揭示（P0）**
+- 光标在"普通段落"时：第一块 `<details>` 默认折叠，点击 `<summary>` 可以正常展开并看到内部渲染好的 **加粗**、链接和列表，再点一次可以收起，**点击 `<summary>` 不展开源码**；滚动高度自然更新无跳动。
+- 第二块 `<details open>` 默认展开，点击 `<summary>` 可收起/再展开。
+- 点击 `<details>` 展开后的正文区域（`<summary>` 之外）或用 ↑/↓ 方向键移入块内：整块展开为可编辑的原始 HTML/Markdown 源码，下方显示虚线边框实时预览；移出后恢复为渲染块。
+
+**O2 `<img width>`、`<div align>` 与 `<table>` 渲染（P0）**
+- `<img src="assets/red.png" width="180">` 正常显示本地图片，宽度为 180px；`<div align="center">` 里的图片（120px）与说明文字居中对齐。
+- `<table>` 正确渲染表头、`colspan="2"`、`caption` 与右对齐单元格。
+- 单击图片、`<div align>` 或 `<table>`，或用方向键移入：展开为源码并可在编辑后离开立即更新渲染。
+- 在未保存的未命名文档中输入 `<img src="assets/red.png" width="180">`：保持源码显示（不显示破损空框）；保存文档到含 `assets/red.png` 的目录后，图片自动解析渲染。
+
+**O3 `<a href>` 链接与恶意/白名单外输入（P0）**
+- 单击块内 `<a href="https://example.com">`：不导航应用页面，展开该块源码。
+- 按住 ⌘（Windows/Linux 为 Ctrl）悬停在块内链接上指针变为手形；⌘点击后在浏览器中打开 `https://example.com`，不展开源码。
+- `<div style="color: #a65a2e; position: fixed; z-index: 9999">` 只保留文字颜色，不遮挡应用界面。
+- `<script>`、`<style>`、`<iframe>`、`<video>` 全部保持原文显示，不执行、不渲染，窗口标题和样式不受影响。
+- `<div><script>...</script></div>`（过滤后内容为空）与 `<img src="http://example.com/blocked.png" width="100">`（非 `https:` 被剥离 `src`）保持原文显示，不出现空白占位块。
+
+**O4 导出 HTML / PDF、深色模式、源码模式与输入法（P0）**
+- 导出默认 HTML：`<details>`/`<summary>`、`<img width>`、`<div align>`、`<table>` 显示与编辑器一致，`<details>` 在浏览器中可正常展开收起；`<script>`、`<style>`、`<iframe>`、`position: fixed`/`z-index` 均被过滤。
+- 导出"嵌入图片"HTML：`<img src="assets/red.png" width="180">` 等 HTML 图片转为 `data:image/...` 内嵌，独立打开可显示。
+- 导出 PDF（打印预览）：本地 HTML 图片与表格/折叠块均正确渲染。
+- 切换深色模式：`<details>` 边框与底色、`<table>` 线条、链接、实时预览边框在深色主题下清晰可读。
+- 切换源码模式（⌘/）再切回混合模式：撤销与选区正常；在展开的块级 HTML 内用中文输入法组字不闪烁、不丢失字符。
+
+**O5 10MB 含大量 HTML 块文档性能（P1）**
+- 用含大量 `<details>`/`<div align>`/`<table>` 的 10MB 文档测试打开与打字（`WORKBENCH_BENCH=1`）：打开时间 ≤ 1 秒，打字 p95 ≤ 16 毫秒，与普通 10MB 文档持平。
+
 ### U. macOS 自动发布与 OTA 自动更新（v0.5，Issue #88，ADR 0014）
 
 > 仅在 Apple Silicon macOS 真机上测试；端到端验证需要两个递增版本标签（例如 `v0.5.0-alpha.1` → `v0.5.0-alpha.2`），并确保仓库已配置 `TAURI_SIGNING_PRIVATE_KEY` 与 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` Secrets。

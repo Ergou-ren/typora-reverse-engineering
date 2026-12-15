@@ -46,9 +46,12 @@ function enterOrPlace(
 function verticalEntry(view: EditorView, forward: boolean): boolean {
   const pos = singleCaret(view)
   if (pos === null) return false
-  const replaced = replacedBlockList(view.state)
-  if (replaced.length === 0) return false
   const target = view.moveVertically(view.state.selection.main, forward)
+  const replaced = replacedBlockList(view.state, {
+    from: Math.min(pos, target.head),
+    to: Math.max(pos, target.head),
+  })
+  if (replaced.length === 0) return false
   for (const b of replaced) {
     if (forward && b.lineFrom > pos && b.lineFrom <= target.head) {
       return enterOrPlace(view, b, 'down')
@@ -63,7 +66,10 @@ function verticalEntry(view: EditorView, forward: boolean): boolean {
 function horizontalEntry(view: EditorView, forward: boolean): boolean {
   const pos = singleCaret(view)
   if (pos === null) return false
-  const replaced = replacedBlockList(view.state)
+  const replaced = replacedBlockList(view.state, {
+    from: Math.max(0, pos - 1),
+    to: Math.min(view.state.doc.length, pos + 1),
+  })
   for (const b of replaced) {
     // Caret at the line end right before the block: right-arrow would jump
     // over it — step onto the block start instead.

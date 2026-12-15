@@ -253,3 +253,65 @@ describe('embedded export with reference images and raw-space image paths (Issue
     expect(result.body).toContain('src="data:image/png;base64,AQID" alt="ref"')
   })
 })
+
+describe('block HTML export image resolution (Issue #57)', () => {
+  it('embeds local <img src> inside HTML blocks and inline HTML in embedded mode', async () => {
+    const readPaths: string[] = []
+    const d = deps({
+      docPath: '/docs/note.md',
+      readLocalImage: async (imagePath) => {
+        readPaths.push(imagePath)
+        return { bytes: new Uint8Array([1, 2, 3]), mime: 'image/png' }
+      },
+    })
+    const md = [
+      '<img src="assets/red.png" width="200" alt="red">',
+      '',
+      '<div align="center">',
+      '<img src="assets/my image.png" width="50%">',
+      '</div>',
+      '',
+      '<script>const s = "<img src=\\"assets/ignored.png\\">"</script>',
+      '',
+    ].join('\n')
+    const embedded = await runPipeline(md, 'embedded', d)
+    expect(readPaths).toEqual(['/docs/assets/red.png', '/docs/assets/my image.png'])
+    expect(embedded.warnings).toEqual([])
+    expect(embedded.body).toContain('<img src="data:image/png;base64,AQID" width="200" alt="red">')
+    expect(embedded.body).toContain('<img src="data:image/png;base64,AQID" width="50%">')
+    expect(embedded.body).toContain('assets/ignored.png')
+
+    // PDF mode rewrites local HTML <img> to wbimg://.
+    const pdf = await runPipeline(md, 'pdf', d)
+    expect(pdf.body).toContain(encodeURIComponent('/docs/assets/red.png'))
+    expect(pdf.body).toContain(encodeURIComponent('/docs/assets/my image.png'))
+
+    // Normal HTML mode leaves relative paths untouched.
+    const html = await runPipeline(md, 'html', d)
+    expect(html.body).toContain('<img src="assets/red.png" width="200" alt="red">')
+  })
+
+  it('does not rewrite <img src> appearing inside quoted attribute values of other HTML tags', async () => {
+    const readPaths: string[] = []
+    const d = deps({
+      docPath: '/docs/note.md',
+      readLocalImage: async (imagePath) => {
+        readPaths.push(imagePath)
+        return { bytes: new Uint8Array([7, 8, 9]), mime: 'image/png' }
+      },
+    })
+    const md =
+      '<div title="<img src=\'assets/ignored.png\'>"><img src="assets/real.png" width="120"></div>\n'
+
+    const embedded = await runPipeline(md, 'embedded', d)
+    expect(readPaths).toEqual(['/docs/assets/real.png'])
+    expect(embedded.warnings).toEqual([])
+    expect(embedded.body).toContain('title="<img src=\'assets/ignored.png\'>"')
+    expect(embedded.body).toContain('src="data:image/png;base64,BwgJ"')
+
+    const pdf = await runPipeline(md, 'pdf', d)
+    expect(pdf.body).toContain('title="<img src=\'assets/ignored.png\'>"')
+    expect(pdf.body).toContain(encodeURIComponent('/docs/assets/real.png'))
+    expect(pdf.body).not.toContain(encodeURIComponent('/docs/assets/ignored.png'))
+  })
+})

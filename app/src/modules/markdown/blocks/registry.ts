@@ -5,6 +5,7 @@
 // view.requestMeasure() after async rendering changes their height.
 import type { EditorState } from '@codemirror/state'
 import type { WidgetType } from '@codemirror/view'
+import type { SyntaxNode } from '@lezer/common'
 
 export interface Block {
   kind: string
@@ -28,8 +29,24 @@ export interface BlockRenderer {
    * absent every node with this name matches.
    */
   match?(state: EditorState, from: number, to: number): boolean
+  /**
+   * Optional custom node matcher returning the matched document range and
+   * extracted data (used by `blockHtml` to pair split multi-block HTML
+   * containers such as `<details>...\n\nMarkdown\n\n</details>`). When
+   * provided, supersedes `match` and `extract`.
+   */
+  matchNode?(
+    state: EditorState,
+    node: SyntaxNode,
+  ): { from: number; to: number; data: Record<string, unknown> } | null
   /** Extract renderer data from the node's source text. */
   extract(state: EditorState, from: number, to: number): Record<string, unknown>
+  /**
+   * Optional gate checked before replacing an unrevealed block (default: true).
+   * When false, the block stays native raw source lines (e.g. block HTML whose
+   * sanitized output is visibly empty per ADR 0013 §2.1).
+   */
+  shouldReplace?(state: EditorState, block: Block): boolean
   /** Where the caret lands when the rendered widget is clicked. */
   contentStart(state: EditorState, block: Block): number
   /** Rendered replacement widget for the hidden state. */
