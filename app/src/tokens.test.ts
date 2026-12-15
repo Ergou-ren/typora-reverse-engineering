@@ -19,12 +19,21 @@ function definedVars(text: string): Map<string, number> {
 describe('theme tokens', () => {
   const tokens = css('./tokens.css')
   const styles = css('./styles.css')
+  const exportStyles = css('./modules/export/export.css')
   const defined = definedVars(tokens)
 
   it('no undefined variables referenced in styles.css', () => {
     const missing = new Set<string>()
     for (const m of styles.matchAll(/var\((--[\w-]+)/g)) {
       if (!defined.has(m[1]) && !RUNTIME_VARS.has(m[1])) missing.add(m[1])
+    }
+    expect([...missing]).toEqual([])
+  })
+
+  it('no undefined variables referenced in export.css', () => {
+    const missing = new Set<string>()
+    for (const m of exportStyles.matchAll(/var\((--[\w-]+)/g)) {
+      if (!defined.has(m[1])) missing.add(m[1])
     }
     expect([...missing]).toEqual([])
   })
@@ -57,6 +66,24 @@ describe('theme tokens', () => {
       '--pdf-hl-blue-solid',
       '--pdf-hl-pink-solid',
       '--pdf-hl-flash',
+      '--alert-note-bg',
+      '--alert-note-border',
+      '--alert-note-title',
+      '--alert-tip-bg',
+      '--alert-tip-border',
+      '--alert-tip-title',
+      '--alert-important-bg',
+      '--alert-important-border',
+      '--alert-important-title',
+      '--alert-warning-bg',
+      '--alert-warning-border',
+      '--alert-warning-title',
+      '--alert-caution-bg',
+      '--alert-caution-border',
+      '--alert-caution-title',
+      '--footnote-ref',
+      '--footnote-def-mark',
+      '--mark-bg',
     ]) {
       expect(darkVars.has(core), `dark theme missing ${core}`).toBe(true)
     }

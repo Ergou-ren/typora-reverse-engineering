@@ -106,6 +106,6 @@ export async function buildPdfHtml(
   deps.sanitizeBody = sanitizeForAppDom
   const result = await runPipeline(source, 'pdf', deps)
   const title = exportTitle(result.title, result.body, fileStemOf(docPath))
-  const css = await buildExportCss(result.usesMath)
+  const css = await buildExportCss(result.usesMath, { followSystemDark: false })
   return { html: buildExportDocument({ body: result.body, title, css }), warnings: result.warnings }
 }

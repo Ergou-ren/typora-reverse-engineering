@@ -52,9 +52,48 @@ export function loadKatexCss(): Promise<string> {
   return katexCssCache
 }
 
+const DARK_THEME_BLOCK_RE = /\[data-theme=['"]dark['"]\]\s*\{([^}]*)\}/g
+
+export interface ExportCssOptions {
+  /** When true (default, HTML export), keep `[data-theme='dark']` scoped to
+   *  `@media screen` and emit `@media screen and (prefers-color-scheme: dark)`
+   *  for `:root:not([data-theme='light'])` derived from `tokens.css`.
+   *  When false (PDF export), strip dark overrides and extend `:root` to
+   *  `:root, :root[data-theme='dark']` so printing from a dark app stays light. */
+  followSystemDark?: boolean
+}
+
+/** Adapts raw `tokens.css` for HTML or PDF export without duplicating values. */
+export function transformExportTokens(rawTokens: string, followSystemDark = true): string {
+  const darkDecls: string[] = []
+  const replaced = rawTokens.replace(DARK_THEME_BLOCK_RE, (_match, body: string) => {
+    const trimmed = body.trim()
+    if (!trimmed) return ''
+    darkDecls.push(trimmed)
+    if (!followSystemDark) return ''
+    return `@media screen {\n  [data-theme='dark'] {\n    color-scheme: dark;\n    ${trimmed}\n  }\n}`
+  })
+
+  if (!followSystemDark) {
+    return replaced.replace(/:root(?=\s*\{)/g, ":root,\n:root[data-theme='dark']")
+  }
+
+  if (darkDecls.length === 0) return replaced
+
+  const mediaBlock =
+    '@media screen and (prefers-color-scheme: dark) {\n' +
+    "  :root:not([data-theme='light']) {\n" +
+    '    color-scheme: dark;\n' +
+    darkDecls.map((d) => '    ' + d).join('\n') +
+    '\n  }\n' +
+    '}'
+  return replaced + '\n' + mediaBlock
+}
+
 /** The full export CSS. `usesMath` pulls in KaTeX styles. */
-export async function buildExportCss(usesMath: boolean): Promise<string> {
-  let css = tokensCss + '\n' + exportCssText
+export async function buildExportCss(usesMath: boolean, opts?: ExportCssOptions): Promise<string> {
+  const followSystemDark = opts?.followSystemDark ?? true
+  let css = transformExportTokens(tokensCss, followSystemDark) + '\n' + exportCssText
   if (usesMath) css += '\n' + (await loadKatexCss())
   return css
 }

@@ -84,7 +84,8 @@
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
    [data-theme="dark"] on the root; `system` follows prefers-color-scheme
-   live through the settings wire. Exports/PDF always use light. */
+   live through the settings wire. HTML exports derive a screen-only
+   prefers-color-scheme fallback from this block; PDF/print always uses light. */
 [data-theme='dark'] {
   --paper: #26221c;
   --paper-raised: #2e2922;
