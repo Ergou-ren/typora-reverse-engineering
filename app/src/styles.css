@@ -25,20 +25,12 @@ body {
 .wb-titlestrip {
   height: 40px;
   flex: none;
-  -webkit-app-region: drag;
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
-}
-
-.wb-titlestrip-leftspace {
-  /* traffic lights overlay the left area */
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 300px;
-  height: 100%;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .wb-editor-scroll {
@@ -263,13 +255,6 @@ body {
 }
 
 /* ---- title strip document name ---- */
-.wb-titlestrip {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  position: relative;
-}
-
 .wb-titlestrip-name {
   font-family: var(--chrome-font);
   font-size: 13px;
