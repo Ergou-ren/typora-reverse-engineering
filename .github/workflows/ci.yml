@@ -166,21 +166,39 @@ jobs:
         with:
           workspaces: app/src-tauri -> target
 
-      - name: Frontend checks
+      # Keep each gate command in its own step on Windows so pwsh cannot mask a
+      # failed native command's $LASTEXITCODE with a subsequent passing command.
+      - name: Frontend install (npm ci)
         working-directory: app
-        run: |
-          npm ci
-          npm run lint
-          npm run format:check
-          npm test
-          npm run build
+        run: npm ci
 
-      - name: Rust checks
+      - name: Frontend lint
+        working-directory: app
+        run: npm run lint
+
+      - name: Frontend format check
+        working-directory: app
+        run: npm run format:check
+
+      - name: Frontend test
+        working-directory: app
+        run: npm test
+
+      - name: Frontend build
+        working-directory: app
+        run: npm run build
+
+      - name: Rust format check
         working-directory: app/src-tauri
-        run: |
-          cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
+        run: cargo fmt --check
+
+      - name: Rust clippy
+        working-directory: app/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Rust test
+        working-directory: app/src-tauri
+        run: cargo test
 
       - name: Stress concurrent first launch test
         if: github.event_name == 'workflow_dispatch' && inputs.stress_first_launch_iterations != '0'

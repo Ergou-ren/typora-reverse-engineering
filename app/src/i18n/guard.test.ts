@@ -16,8 +16,24 @@ function walk(dir: string, out: string[] = []): string[] {
   return out
 }
 
-const srcDir = join(__dirname, '..')
-const files = walk(srcDir).filter((f) => !f.includes(join('i18n') + '/'))
+function splitPathSegments(filePath: string): string[] {
+  return filePath.split(/[\\/]+/).filter(Boolean)
+}
+
+function isInI18nDir(filePath: string, rootDir: string): boolean {
+  const rootSegs = splitPathSegments(rootDir)
+  const fileSegs = splitPathSegments(filePath)
+  if (fileSegs.length <= rootSegs.length + 1) return false
+  for (let i = 0; i < rootSegs.length; i++) {
+    if (fileSegs[i] !== rootSegs[i]) return false
+  }
+  return fileSegs[rootSegs.length] === 'i18n'
+}
+
+function baseFileName(filePath: string): string {
+  const segs = splitPathSegments(filePath)
+  return segs[segs.length - 1] ?? ''
+}
 
 /** Files allowed to contain CJK outside the packs, with reasons. */
 const ALLOW: Record<string, string> = {
@@ -25,6 +41,13 @@ const ALLOW: Record<string, string> = {
   // translated by design.
   'sampleDoc.ts': 'document content',
 }
+
+function isAllowedFile(filePath: string): boolean {
+  return Boolean(ALLOW[baseFileName(filePath)])
+}
+
+const srcDir = join(__dirname, '..')
+const files = walk(srcDir).filter((f) => !isInI18nDir(f, srcDir))
 
 function stripCommentsAndBlankStrings(text: string): string {
   return text
@@ -34,11 +57,30 @@ function stripCommentsAndBlankStrings(text: string): string {
 }
 
 describe('i18n guard', () => {
+  it('excludes src/i18n and matches ALLOW on Windows and POSIX paths', () => {
+    const winRoot = 'D:\\repo\\app\\src'
+    expect(isInI18nDir('D:\\repo\\app\\src\\i18n\\zh.ts', winRoot)).toBe(true)
+    expect(isInI18nDir('D:\\repo\\app\\src\\i18n\\en.ts', winRoot)).toBe(true)
+    expect(isInI18nDir('D:\\repo\\app\\src\\i18n-extra\\foo.ts', winRoot)).toBe(false)
+    expect(isInI18nDir('D:\\repo\\app\\src\\App.tsx', winRoot)).toBe(false)
+    expect(isInI18nDir('D:\\repo\\app\\src\\i18n.ts', winRoot)).toBe(false)
+    expect(isAllowedFile('D:\\repo\\app\\src\\sampleDoc.ts')).toBe(true)
+    expect(isAllowedFile('D:\\repo\\app\\src\\App.tsx')).toBe(false)
+
+    const posixRoot = '/repo/app/src'
+    expect(isInI18nDir('/repo/app/src/i18n/zh.ts', posixRoot)).toBe(true)
+    expect(isInI18nDir('/repo/app/src/i18n/en.ts', posixRoot)).toBe(true)
+    expect(isInI18nDir('/repo/app/src/i18n-extra/foo.ts', posixRoot)).toBe(false)
+    expect(isInI18nDir('/repo/app/src/App.tsx', posixRoot)).toBe(false)
+    expect(isInI18nDir('/repo/app/src/i18n.ts', posixRoot)).toBe(false)
+    expect(isAllowedFile('/repo/app/src/sampleDoc.ts')).toBe(true)
+    expect(isAllowedFile('/repo/app/src/App.tsx')).toBe(false)
+  })
+
   it('no CJK string literals outside src/i18n', () => {
     const offenders: string[] = []
     for (const f of files) {
-      const base = f.split('/').pop() ?? ''
-      if (ALLOW[base]) continue
+      if (isAllowedFile(f)) continue
       const text = stripCommentsAndBlankStrings(readFileSync(f, 'utf8'))
       const lines = text.split('\n')
       lines.forEach((line, i) => {
