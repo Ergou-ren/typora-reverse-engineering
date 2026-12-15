@@ -636,4 +636,122 @@ describe('shell excerpt and link services (ADR 0004 §2.3, ADR 0009 §2.5)', () 
     expect(ended).toHaveLength(1)
     expect(flushed).toBe(1)
   })
+
+  it('hides floating shelf overlays via html.wb-snapshotting during captureSnapshot and cleans up on success or error (Issue #79)', async () => {
+    const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0])
+    const seenSnapshotting: boolean[] = []
+    let shouldFail = false
+    const p = fakePlatform({
+      snapshotRect: async () => {
+        seenSnapshotting.push(document.documentElement.classList.contains('wb-snapshotting'))
+        if (shouldFail) throw new Error('snapshot error')
+        return pngBytes
+      },
+    })
+    const m = makeManager(p)
+    const a = (await m.open('/docs/a.md'))!
+    const b = (await m.open('/docs/b.md'))!
+
+    // Mount stage + card frames with non-zero rects so captureSnapshot hits snapshotRect.
+    const stage = document.createElement('div')
+    stage.className = 'wb-stage-inner'
+    stage.getBoundingClientRect = () => new DOMRect(200, 40, 800, 600)
+    document.body.appendChild(stage)
+    const frames = new Map<CardInstance, HTMLDivElement>()
+    for (const [card, left] of [
+      [a, 200],
+      [b, 600],
+    ] as const) {
+      const frame = document.createElement('div')
+      frame.dataset.cardId = m.cardId(card)
+      frame.getBoundingClientRect = () => new DOMRect(left, 40, 400, 600)
+      frame.appendChild(m.hostFor(card)!)
+      stage.appendChild(frame)
+      frames.set(card, frame)
+    }
+
+    const origCreate = URL.createObjectURL
+    const origRevoke = URL.revokeObjectURL
+    let urlSeq = 0
+    URL.createObjectURL = () => `blob:test-${++urlSeq}`
+    URL.revokeObjectURL = () => {}
+    try {
+      // Collapse card a -> captures with wb-snapshotting active, then cleans up.
+      await m.collapse(a)
+      expect(seenSnapshotting).toEqual([true])
+      expect(document.documentElement.classList.contains('wb-snapshotting')).toBe(false)
+      expect(m.snapshots.get(m.cardId(a))?.url).toBe('blob:test-1')
+
+      // swapIn with skipOutgoingSnapshot: true must NOT recapture outgoing card b.
+      await m.swapIn(m.cardId(a), { skipOutgoingSnapshot: true })
+      expect(seenSnapshotting).toEqual([true])
+      // Simulate <Stage> re-adopting swapped-in card a's host into its stage frame.
+      frames.get(a)!.appendChild(m.hostFor(a)!)
+
+      // Default swapIn (without skipOutgoingSnapshot) captures outgoing card a cleanly.
+      await m.swapIn(m.cardId(b))
+      expect(seenSnapshotting).toEqual([true, true])
+      expect(document.documentElement.classList.contains('wb-snapshotting')).toBe(false)
+
+      // Snapshot failure still removes wb-snapshotting in finally.
+      frames.get(b)!.appendChild(m.hostFor(b)!)
+      shouldFail = true
+      await m.captureSnapshot(b)
+      expect(seenSnapshotting).toEqual([true, true, true])
+      expect(document.documentElement.classList.contains('wb-snapshotting')).toBe(false)
+    } finally {
+      URL.createObjectURL = origCreate
+      URL.revokeObjectURL = origRevoke
+    }
+  })
+
+  it('keeps html.wb-snapshotting active across overlapping captureSnapshot calls until the last finishes (Issue #79)', async () => {
+    const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0])
+    const resolvers: (() => void)[] = []
+    const p = fakePlatform({
+      snapshotRect: () =>
+        new Promise<Uint8Array<ArrayBuffer>>((resolve) => {
+          resolvers.push(() => resolve(pngBytes))
+        }),
+    })
+    const m = makeManager(p)
+    const a = (await m.open('/docs/a.md'))!
+    const b = (await m.open('/docs/b.md'))!
+    const stage = document.createElement('div')
+    stage.className = 'wb-stage-inner'
+    stage.getBoundingClientRect = () => new DOMRect(200, 40, 800, 600)
+    document.body.appendChild(stage)
+    for (const card of [a, b]) {
+      const frame = document.createElement('div')
+      frame.dataset.cardId = m.cardId(card)
+      frame.getBoundingClientRect = () => new DOMRect(200, 40, 400, 600)
+      frame.appendChild(m.hostFor(card)!)
+      stage.appendChild(frame)
+    }
+
+    const origCreate = URL.createObjectURL
+    const origRevoke = URL.revokeObjectURL
+    URL.createObjectURL = () => 'blob:overlap'
+    URL.revokeObjectURL = () => {}
+    try {
+      const p1 = m.captureSnapshot(a)
+      const p2 = m.captureSnapshot(b)
+      // Wait for both calls to pass the two rAF frames into snapshotRect.
+      await new Promise((r) => setTimeout(r, 80))
+      expect(resolvers).toHaveLength(2)
+      expect(document.documentElement.classList.contains('wb-snapshotting')).toBe(true)
+
+      resolvers[0]()
+      await p1
+      // Still active while p2 is in flight!
+      expect(document.documentElement.classList.contains('wb-snapshotting')).toBe(true)
+
+      resolvers[1]()
+      await p2
+      expect(document.documentElement.classList.contains('wb-snapshotting')).toBe(false)
+    } finally {
+      URL.createObjectURL = origCreate
+      URL.revokeObjectURL = origRevoke
+    }
+  })
 })

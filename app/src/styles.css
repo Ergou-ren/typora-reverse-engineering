@@ -1557,6 +1557,18 @@ th.wb-table-cell {
   opacity: 0;
 }
 
+/* Hide floating shelf/preview/toast overlays while WKWebView captures a card
+   snapshot so thumbnails never bake in shelf chrome or nested previews (Issue #79). */
+.wb-snapshotting .wb-shelf,
+.wb-snapshotting .wb-shelfedge,
+.wb-snapshotting .wb-shelfpreview,
+.wb-snapshotting .wb-swaplayer,
+.wb-snapshotting .wb-toast {
+  visibility: hidden !important;
+  transition: none !important;
+  animation: none !important;
+}
+
 .wb-shelfedge {
   position: absolute;
   right: 0;
