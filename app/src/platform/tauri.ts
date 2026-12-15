@@ -230,6 +230,23 @@ export const tauriPlatform: Platform = {
     }
     return null
   },
+  writeClipboardText: async (text) => {
+    try {
+      const ok = await invoke<boolean>('write_clipboard_text', { text })
+      if (ok) return true
+    } catch {
+      // Fall through to browser clipboard API on non-macOS or if native write fails.
+    }
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+        return true
+      }
+    } catch {
+      // Clipboard write unavailable or denied.
+    }
+    return false
+  },
   deleteRecovery: (id) => invoke<void>('recovery_delete', { id }),
   listOrphanedRecovery: () => invoke<OrphanedRecovery[]>('recovery_list_orphaned'),
   readRecovery: (id) => invoke<{ text: string; path: string | null }>('recovery_read', { id }),

@@ -16,6 +16,15 @@ import { renderMathInto, katexLoaded } from './mathrender'
 import { loadEmojiNames, loadedEmojiNames } from './emoji'
 import { loadInlineHtmlRenderer, loadedInlineHtmlRenderer } from './inlineHtml'
 import { platform } from '../../platform'
+import { getLocale, onLocaleChange, t } from '../../i18n'
+import {
+  closeActiveLanguagePicker,
+  closeLanguagePickerIn,
+  extractFencedCodeContent,
+  fenceLanguageToken,
+  openLanguagePicker,
+  rewriteFenceLanguage,
+} from './codeBlock'
 import type { EditorState } from '@codemirror/state'
 
 class BulletWidget extends WidgetType {
@@ -154,21 +163,121 @@ class InlineMathWidget extends WidgetType {
   }
 }
 
+const COPIED_FEEDBACK_MS = 1500
+const fenceCopyTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>()
+
 class FenceHeaderWidget extends WidgetType {
-  constructor(readonly lang: string) {
+  constructor(
+    readonly lang: string,
+    readonly locale: string,
+  ) {
     super()
   }
   eq(other: FenceHeaderWidget): boolean {
-    return other instanceof FenceHeaderWidget && other.lang === this.lang
+    return (
+      other instanceof FenceHeaderWidget && other.lang === this.lang && other.locale === this.locale
+    )
   }
-  toDOM(): HTMLElement {
-    const span = document.createElement('span')
-    span.className = 'wb-fence-header'
-    const label = document.createElement('span')
-    label.className = 'wb-fence-header-lang'
-    label.textContent = this.lang
-    span.appendChild(label)
-    return span
+  toDOM(view: EditorView): HTMLElement {
+    const header = document.createElement('span')
+    header.className = 'wb-fence-header'
+    header.contentEditable = 'false'
+
+    const token = fenceLanguageToken(this.lang)
+    const langBtn = document.createElement('button')
+    langBtn.type = 'button'
+    langBtn.className = token
+      ? 'wb-fence-header-lang wb-fence-lang-btn'
+      : 'wb-fence-header-lang wb-fence-lang-btn wb-fence-lang-empty'
+    langBtn.setAttribute('aria-haspopup', 'listbox')
+    langBtn.setAttribute('aria-expanded', 'false')
+    langBtn.setAttribute('aria-label', t('codeblock.languageAria'))
+
+    const langText = document.createElement('span')
+    langText.className = 'wb-fence-lang-text'
+    langText.textContent = token || t('codeblock.selectLanguage')
+    langBtn.appendChild(langText)
+
+    const langCaret = document.createElement('span')
+    langCaret.className = 'wb-fence-lang-caret'
+    langCaret.setAttribute('aria-hidden', 'true')
+    langCaret.textContent = '▾'
+    langBtn.appendChild(langCaret)
+
+    langBtn.addEventListener('mousedown', (e) => {
+      e.preventDefault() // keep caret off the opening fence line
+      e.stopPropagation()
+    })
+    langBtn.addEventListener('click', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (!header.isConnected || view.state.readOnly) return
+      openLanguagePicker({
+        view,
+        anchor: langBtn,
+        currentLang: this.lang,
+        onSelect: (selectedTag) => {
+          if (!header.isConnected || view.state.readOnly) return
+          const pos = view.posAtDOM(header)
+          const change = rewriteFenceLanguage(view.state, pos, selectedTag)
+          if (!change) return
+          view.dispatch({ changes: change, userEvent: 'input.complete' })
+        },
+      })
+    })
+
+    const copyBtn = document.createElement('button')
+    copyBtn.type = 'button'
+    copyBtn.className = 'wb-fence-copy-btn'
+    copyBtn.setAttribute('aria-label', t('codeblock.copyAria'))
+
+    // Both labels are pre-created and toggled via CSS class so the widget
+    // never mutates its child list after toDOM returns.
+    const copyLabel = document.createElement('span')
+    copyLabel.className = 'wb-fence-copy-label'
+    copyLabel.textContent = t('codeblock.copy')
+    copyBtn.appendChild(copyLabel)
+
+    const copiedLabel = document.createElement('span')
+    copiedLabel.className = 'wb-fence-copied-label'
+    copiedLabel.textContent = t('codeblock.copied')
+    copyBtn.appendChild(copiedLabel)
+
+    copyBtn.addEventListener('mousedown', (e) => {
+      e.preventDefault() // keep caret off the opening fence line
+      e.stopPropagation()
+    })
+    copyBtn.addEventListener('click', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (!header.isConnected) return
+      const pos = view.posAtDOM(header)
+      const content = extractFencedCodeContent(view.state, pos)
+      if (content === null) return
+      void platform.writeClipboardText(content).then((ok) => {
+        if (!ok || !copyBtn.isConnected) return
+        const prev = fenceCopyTimers.get(header)
+        if (prev !== undefined) clearTimeout(prev)
+        copyBtn.classList.add('is-copied')
+        const timer = setTimeout(() => {
+          fenceCopyTimers.delete(header)
+          copyBtn.classList.remove('is-copied')
+        }, COPIED_FEEDBACK_MS)
+        fenceCopyTimers.set(header, timer)
+      })
+    })
+
+    header.appendChild(langBtn)
+    header.appendChild(copyBtn)
+    return header
+  }
+  destroy(dom: HTMLElement): void {
+    const prev = fenceCopyTimers.get(dom)
+    if (prev !== undefined) {
+      clearTimeout(prev)
+      fenceCopyTimers.delete(dom)
+    }
+    closeLanguagePickerIn(dom)
   }
   ignoreEvent(): boolean {
     return true
@@ -312,7 +421,7 @@ function widgetFor(d: WidgetDescriptor): WidgetType {
     case 'inlineMath':
       return new InlineMathWidget(d.data.tex, katexLoaded())
     case 'fenceHeader':
-      return new FenceHeaderWidget(d.data.lang)
+      return new FenceHeaderWidget(d.data.lang, getLocale())
     case 'alertHeader':
       return new AlertHeaderWidget(d.data.type, d.data.title)
     case 'footnoteRef':
@@ -390,6 +499,8 @@ export function hybridModeView() {
 
       /** Set by destroy(): a lazy load can resolve after the card is closed. */
       dead = false
+      private readonly view: EditorView
+      private readonly offLocale: () => void
       /** One subscription per view: gemoji loads once and every view that saw a
        * shortcode recomputes when it arrives. */
       waitingForNames = false
@@ -397,11 +508,17 @@ export function hybridModeView() {
       waitingForInlineHtml = false
 
       constructor(view: EditorView) {
+        this.view = view
+        this.offLocale = onLocaleChange(() => {
+          if (!this.dead) view.dispatch({})
+        })
         this.decorations = this.rebuild(view, view.state, view.visibleRanges)
       }
 
       destroy(): void {
         this.dead = true
+        this.offLocale()
+        closeActiveLanguagePicker(this.view)
       }
 
       update(update: ViewUpdate) {
