@@ -80,6 +80,10 @@ const md = markdownCommands({
     const c = focusedCard()
     if (isMarkdownCard(c)) c.toggleSplitMode()
   },
+  onCycleSplitLayout: () => {
+    const c = focusedCard()
+    if (isMarkdownCard(c)) c.cycleSplitLayout()
+  },
 })
 registerModule(md.commands, md.bindings)
 // Register lightweight PDF command descriptors at startup so the Preferences

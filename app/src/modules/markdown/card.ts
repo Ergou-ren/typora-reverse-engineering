@@ -3,7 +3,7 @@
 // path, saved version, mode, idle work, and its own recovery session
 // (ADR 0003's session granularity is per-card). Shell-visible state changes
 // are emitted as CardEvents; the card never touches shell state directly.
-import { t, tn, onLocaleChange } from '../../i18n'
+import { t, tn, onLocaleChange, type Key } from '../../i18n'
 import { stats } from '../../perf/stats'
 import type { EditorView, ViewUpdate } from '@codemirror/view'
 import { Transaction, Text } from '@codemirror/state'
@@ -20,11 +20,16 @@ import {
 import {
   DEFAULT_SPLIT_RATIO,
   clampSplitRatio,
+  computeDividerRatio,
   createScrollSyncController,
   createSplitSyncBridge,
+  isVerticalSplitLayout,
+  nextSplitLayout,
+  normalizeSplitLayout,
   splitHistoryIsolationFilter,
   splitSyncOrigin,
   type ScrollSyncController,
+  type SplitLayout,
   type SplitSyncBridge,
 } from './splitSync'
 import { focusedTableCell } from './blocks/table'
@@ -56,6 +61,20 @@ function baseName(path: string): string {
   return path.split('/').pop() ?? path
 }
 
+const SPLIT_LAYOUT_LABEL_KEYS: Record<SplitLayout, Key> = {
+  'left-right': 'split.layout.left-right',
+  'top-bottom': 'split.layout.top-bottom',
+  'right-left': 'split.layout.right-left',
+  'bottom-top': 'split.layout.bottom-top',
+}
+
+const SPLIT_LAYOUT_TIP_KEYS: Record<SplitLayout, Key> = {
+  'left-right': 'split.tip.left-right',
+  'top-bottom': 'split.tip.top-bottom',
+  'right-left': 'split.tip.right-left',
+  'bottom-top': 'split.tip.bottom-top',
+}
+
 const IDLE_DEBOUNCE_MS = 300
 
 // The generated CM keymap is per-view but the binding table is global:
@@ -80,6 +99,7 @@ export class MarkdownCard implements CardInstance {
   savedDoc: Text = Text.empty
   mode: EditorMode
   splitRatio: number
+  splitLayout: SplitLayout
   lastLoadedBytes = 0
 
   private lastSingleMode: SinglePaneMode = 'hybrid'
@@ -121,6 +141,7 @@ export class MarkdownCard implements CardInstance {
     this.mode = input.initialMode ?? 'hybrid'
     this.lastSingleMode = this.mode === 'source' ? 'source' : 'hybrid'
     this.splitRatio = clampSplitRatio(input.splitRatio ?? DEFAULT_SPLIT_RATIO)
+    this.splitLayout = normalizeSplitLayout(input.splitLayout)
     ensureTableSubscription()
     this.scheduler = createRecoveryScheduler({
       now: () => performance.now(),
@@ -333,7 +354,10 @@ export class MarkdownCard implements CardInstance {
     const splitBtn = document.createElement('button')
     splitBtn.type = 'button'
     splitBtn.dataset.mode = 'split'
-    splitBtn.addEventListener('click', () => this.setMode('split'))
+    splitBtn.addEventListener('click', () => {
+      if (this.mode === 'split') this.cycleSplitLayout()
+      else this.setMode('split')
+    })
 
     const wordsEl = document.createElement('span')
     wordsEl.className = 'wb-card-words'
@@ -350,7 +374,19 @@ export class MarkdownCard implements CardInstance {
       sourceBtn.className = `wb-modebtn ${this.mode === 'source' ? 'active' : ''}`
       sourceBtn.textContent = t('card.modeSource')
       splitBtn.className = `wb-modebtn ${this.mode === 'split' ? 'active' : ''}`
-      splitBtn.textContent = t('card.modeSplit')
+      splitBtn.dataset.splitLayout = this.splitLayout
+      if (this.mode === 'split') {
+        const label = `${t('card.modeSplit')} · ${t(SPLIT_LAYOUT_LABEL_KEYS[this.splitLayout])}`
+        const tip = t(SPLIT_LAYOUT_TIP_KEYS[this.splitLayout])
+        splitBtn.textContent = label
+        splitBtn.title = tip
+        splitBtn.setAttribute('aria-label', `${label} — ${tip}`)
+      } else {
+        splitBtn.textContent = t('card.modeSplit')
+        splitBtn.removeAttribute('title')
+        splitBtn.removeAttribute('aria-label')
+      }
+      if (this.mode === 'split') this.applySplitLayoutToDom()
       wordsEl.textContent = tn('unit.words', this.wordCount)
       saveEl.textContent = this.dirtyCached ? t('card.unsaved') : t('card.saved')
     }
@@ -498,6 +534,39 @@ export class MarkdownCard implements CardInstance {
     else this.setMode('split')
   }
 
+  /** Sets the relative source/preview split orientation without destroying or
+   * reparenting either CM6 view (Issue #110). */
+  setSplitLayout(layout: SplitLayout, emitEvent = true): void {
+    const normalized = normalizeSplitLayout(layout)
+    const changed = normalized !== this.splitLayout
+    this.splitLayout = normalized
+    if (this.mode === 'split' && this.previewView) {
+      this.dividerDragCleanup?.()
+      this.applySplitLayoutToDom()
+      this.view.requestMeasure()
+      this.previewView.requestMeasure()
+      const previewActive = this.activeEditor() === this.previewView
+      requestAnimationFrame(() => {
+        if (this.disposed || this.mode !== 'split') return
+        if (previewActive) this.scrollSync?.syncFromPreview()
+        else this.scrollSync?.syncFromSource()
+      })
+    }
+    if (changed && emitEvent) this.emit('mode')
+  }
+
+  /** Enters split mode (restoring remembered layout without advancing) when in
+   * a single-pane mode, or advances clockwise through the 4 split layouts when
+   * already in split mode (`left-right → top-bottom → right-left → bottom-top`). */
+  cycleSplitLayout(): void {
+    if (this.disposed) return
+    if (this.mode !== 'split') {
+      this.setMode('split')
+      return
+    }
+    this.setSplitLayout(nextSplitLayout(this.splitLayout))
+  }
+
   setSplitRatio(ratio: number, emitEvent = true): void {
     const clamped = clampSplitRatio(ratio)
     const changed = Math.abs(clamped - this.splitRatio) > 0.0001
@@ -510,6 +579,21 @@ export class MarkdownCard implements CardInstance {
     if (!this.scrollEl || this.mode !== 'split') return
     this.scrollEl.style.flex = `0 0 ${(this.splitRatio * 100).toFixed(2)}%`
     if (this.dividerEl) {
+      this.dividerEl.setAttribute('aria-valuenow', String(Math.round(this.splitRatio * 100)))
+    }
+  }
+
+  private applySplitLayoutToDom(): void {
+    if (!this.rootEl || !this.scrollEl || !this.previewView) return
+    this.rootEl.dataset.splitLayout = this.splitLayout
+    this.scrollEl.style.flex = `0 0 ${(this.splitRatio * 100).toFixed(2)}%`
+    if (this.dividerEl) {
+      const vertical = isVerticalSplitLayout(this.splitLayout)
+      this.dividerEl.setAttribute('aria-orientation', vertical ? 'horizontal' : 'vertical')
+      this.dividerEl.setAttribute(
+        'aria-label',
+        vertical ? t('split.dividerAriaVertical') : t('split.dividerAria'),
+      )
       this.dividerEl.setAttribute('aria-valuenow', String(Math.round(this.splitRatio * 100)))
     }
   }
@@ -564,23 +648,23 @@ export class MarkdownCard implements CardInstance {
     const divider = document.createElement('div')
     divider.className = 'wb-split-divider'
     divider.setAttribute('role', 'separator')
-    divider.setAttribute('aria-orientation', 'vertical')
     divider.setAttribute('aria-valuemin', '20')
     divider.setAttribute('aria-valuemax', '80')
-    divider.setAttribute('aria-valuenow', String(Math.round(this.splitRatio * 100)))
-    divider.setAttribute('aria-label', t('split.dividerAria'))
 
     const onDividerMouseDown = (e: MouseEvent) => {
       if (e.button !== 0 || !this.rootEl) return
       e.preventDefault()
       const root = this.rootEl
       const startRect = root.getBoundingClientRect()
-      if (startRect.width <= 0) return
+      const layout = this.splitLayout
+      const vertical = isVerticalSplitLayout(layout)
+      if (vertical ? startRect.height <= 0 : startRect.width <= 0) return
+      const bodyClass = vertical ? 'wb-resizing-row' : 'wb-resizing-col'
       divider.classList.add('dragging')
-      document.body.classList.add('wb-resizing-col')
+      document.body.classList.add(bodyClass)
 
       const onMove = (ev: MouseEvent) => {
-        const nextRatio = clampSplitRatio((ev.clientX - startRect.left) / startRect.width)
+        const nextRatio = computeDividerRatio(layout, startRect, ev)
         this.splitRatio = nextRatio
         if (this.scrollEl) {
           this.scrollEl.style.flex = `0 0 ${(nextRatio * 100).toFixed(2)}%`
@@ -593,7 +677,7 @@ export class MarkdownCard implements CardInstance {
       }
       const cleanup = () => {
         divider.classList.remove('dragging')
-        document.body.classList.remove('wb-resizing-col')
+        document.body.classList.remove('wb-resizing-col', 'wb-resizing-row')
         window.removeEventListener('mousemove', onMove)
         window.removeEventListener('mouseup', onUp)
         this.dividerDragCleanup = null
@@ -610,10 +694,10 @@ export class MarkdownCard implements CardInstance {
 
     this.rootEl.classList.add('wb-split-editor')
     this.scrollEl.classList.add('wb-split-pane', 'wb-split-source')
-    this.scrollEl.style.flex = `0 0 ${(this.splitRatio * 100).toFixed(2)}%`
     this.dividerEl = divider
     this.previewScrollEl = previewScroll
     this.rootEl.append(divider, previewScroll)
+    this.applySplitLayoutToDom()
 
     this.scrollSync = createScrollSyncController(
       this.view,
@@ -631,6 +715,9 @@ export class MarkdownCard implements CardInstance {
     this.dividerDragCleanup = null
     this.scrollSync?.dispose()
     this.scrollSync = null
+    if (this.splitBridge && !this.view.composing && !this.previewView?.composing) {
+      this.splitBridge.flushPending()
+    }
     this.splitBridge?.dispose()
     this.splitBridge = null
     this.previewFocusCleanup?.()
@@ -646,7 +733,10 @@ export class MarkdownCard implements CardInstance {
     this.dividerEl = null
     this.previewScrollEl?.remove()
     this.previewScrollEl = null
-    if (this.rootEl) this.rootEl.classList.remove('wb-split-editor')
+    if (this.rootEl) {
+      this.rootEl.classList.remove('wb-split-editor')
+      delete this.rootEl.dataset.splitLayout
+    }
     if (this.scrollEl) {
       this.scrollEl.classList.remove('wb-split-pane', 'wb-split-source')
       this.scrollEl.style.flex = ''
@@ -703,6 +793,9 @@ export class MarkdownCard implements CardInstance {
 
   async saveTo(path: string): Promise<boolean> {
     try {
+      if (this.splitBridge && !this.view.composing && !this.previewView?.composing) {
+        this.splitBridge.flushPending()
+      }
       const text = this.view.state.doc.toString()
       await this.ctx.platform.writeTextFile(path, text)
       const isNewPath = this.filePath !== path

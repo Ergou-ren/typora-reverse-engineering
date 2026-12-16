@@ -12,17 +12,27 @@ import { createPreviewEditor } from './editor'
 import { MarkdownCard } from './card'
 import { markdownCommands } from './commands'
 import {
+  DEFAULT_SPLIT_LAYOUT,
   DEFAULT_SPLIT_RATIO,
+  SPLIT_LAYOUT_CYCLE,
   clampSplitRatio,
+  computeDividerRatio,
   computeScrollAnchor,
   isRemoteSyncTransaction,
+  isVerticalSplitLayout,
+  nextSplitLayout,
+  normalizeSplitLayout,
   splitSyncOrigin,
   syncChanges,
   targetScrollTopForAnchor,
   type LineBlockMetrics,
   type ScrollSurface,
+  type SplitLayout,
 } from './splitSync'
 import { browserPlatform } from '../../platform/browser'
+import { captureSession } from '../../shell/session/save'
+import { parseSession } from '../../shell/session/model'
+import type { CardManager } from '../../shell/cardManager'
 import { coreDefaultBindings } from '../../commands/defaults'
 import { mergeBindings } from '../../commands/keymap'
 import { initCommandsSync, registerModule, runCommand } from '../../commands'
@@ -73,7 +83,11 @@ function makeFakeSurface(opts: {
 
 function makeCard(
   text: string,
-  opts: { initialMode?: 'hybrid' | 'source' | 'split'; splitRatio?: number } = {},
+  opts: {
+    initialMode?: 'hybrid' | 'source' | 'split'
+    splitRatio?: number
+    splitLayout?: SplitLayout
+  } = {},
 ): MarkdownCard {
   const card = new MarkdownCard(
     {
@@ -86,6 +100,7 @@ function makeCard(
       text,
       initialMode: opts.initialMode,
       splitRatio: opts.splitRatio,
+      splitLayout: opts.splitLayout,
     },
   )
   return card
@@ -776,5 +791,282 @@ describe('Phase 2 bidirectional split editing (Issue #106, ADR 0015)', () => {
     } finally {
       uninstall()
     }
+  })
+})
+
+describe('4-state split layout cycling and divider drag (Issue #110)', () => {
+  it('cycles split layouts clockwise, normalizes invalid values, and maps divider coordinates in all 4 layouts', () => {
+    expect(DEFAULT_SPLIT_LAYOUT).toBe('left-right')
+    expect(SPLIT_LAYOUT_CYCLE).toEqual(['left-right', 'top-bottom', 'right-left', 'bottom-top'])
+
+    // Full 4-state clockwise cycle + 5th wrap-around
+    let cur: SplitLayout = 'left-right'
+    const seq: SplitLayout[] = []
+    for (let i = 0; i < 4; i++) {
+      cur = nextSplitLayout(cur)
+      seq.push(cur)
+    }
+    expect(seq).toEqual(['top-bottom', 'right-left', 'bottom-top', 'left-right'])
+
+    // Normalization of valid & invalid inputs
+    for (const valid of SPLIT_LAYOUT_CYCLE) {
+      expect(normalizeSplitLayout(valid)).toBe(valid)
+    }
+    expect(normalizeSplitLayout(undefined)).toBe('left-right')
+    expect(normalizeSplitLayout(null)).toBe('left-right')
+    expect(normalizeSplitLayout('diagonal')).toBe('left-right')
+    expect(normalizeSplitLayout(42)).toBe('left-right')
+
+    // Orientation predicate
+    expect(isVerticalSplitLayout('left-right')).toBe(false)
+    expect(isVerticalSplitLayout('right-left')).toBe(false)
+    expect(isVerticalSplitLayout('top-bottom')).toBe(true)
+    expect(isVerticalSplitLayout('bottom-top')).toBe(true)
+
+    // Divider ratio computation (forward, reverse, clamping, and zero-size safety)
+    const rect = { left: 100, right: 1100, top: 50, bottom: 550, width: 1000, height: 500 }
+    // left-right: source on left -> clientX=400 is 30% from left
+    expect(computeDividerRatio('left-right', rect, { clientX: 400, clientY: 200 })).toBeCloseTo(0.3)
+    // right-left: source on right -> clientX=400 is 70% from right
+    expect(computeDividerRatio('right-left', rect, { clientX: 400, clientY: 200 })).toBeCloseTo(0.7)
+    // top-bottom: source on top -> clientY=200 is 30% from top
+    expect(computeDividerRatio('top-bottom', rect, { clientX: 500, clientY: 200 })).toBeCloseTo(0.3)
+    // bottom-top: source on bottom -> clientY=200 is 70% from bottom
+    expect(computeDividerRatio('bottom-top', rect, { clientX: 500, clientY: 200 })).toBeCloseTo(0.7)
+
+    // Clamping to [0.2, 0.8]
+    expect(computeDividerRatio('left-right', rect, { clientX: 110, clientY: 0 })).toBe(0.2)
+    expect(computeDividerRatio('left-right', rect, { clientX: 1090, clientY: 0 })).toBe(0.8)
+    expect(computeDividerRatio('bottom-top', rect, { clientX: 0, clientY: 540 })).toBe(0.2)
+    expect(computeDividerRatio('bottom-top', rect, { clientX: 0, clientY: 60 })).toBe(0.8)
+
+    // Zero-dimension rect falls back safely to 0.5
+    const zero = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 }
+    expect(computeDividerRatio('left-right', zero, { clientX: 50, clientY: 50 })).toBe(0.5)
+    expect(computeDividerRatio('top-bottom', zero, { clientX: 50, clientY: 50 })).toBe(0.5)
+  })
+
+  it('cycles 4 split layouts via bottom bar without destroying previewView or losing edits/undo stack', () => {
+    setLocale('zh')
+    const card = makeCard('Initial\n')
+    mountedCards.push(card)
+    const host = document.createElement('div')
+    const bar = document.createElement('div')
+    document.body.append(host, bar)
+    card.mount(host)
+    const unmountBar = card.mountBottomBar(bar)
+
+    const splitBtn = bar.querySelector<HTMLButtonElement>('button[data-mode="split"]')!
+    expect(splitBtn.textContent).toBe('分屏')
+
+    // 1st click from hybrid enters split in default 'left-right' without advancing
+    splitBtn.click()
+    expect(card.mode).toBe('split')
+    expect(card.splitLayout).toBe('left-right')
+    expect(splitBtn.textContent).toBe('分屏 · 左右')
+    expect(splitBtn.dataset.splitLayout).toBe('left-right')
+    expect(splitBtn.title).toContain('左源码')
+
+    const root = host.querySelector<HTMLElement>('.wb-split-editor')!
+    const divider = host.querySelector<HTMLElement>('.wb-split-divider')!
+    const initialPreviewView = card.previewView!
+    const initialChildren = Array.from(root.children)
+    expect(root.dataset.splitLayout).toBe('left-right')
+    expect(divider.getAttribute('aria-orientation')).toBe('vertical')
+
+    // Make an edit in left pane before cycling
+    card.view.dispatch({
+      changes: { from: card.view.state.doc.length, insert: 'Left1\n' },
+      userEvent: 'input.type',
+    })
+
+    // 2nd click -> top-bottom
+    splitBtn.click()
+    expect(card.splitLayout).toBe('top-bottom')
+    expect(splitBtn.textContent).toBe('分屏 · 上下')
+    expect(root.dataset.splitLayout).toBe('top-bottom')
+    expect(divider.getAttribute('aria-orientation')).toBe('horizontal')
+    expect(card.previewView).toBe(initialPreviewView)
+    expect(Array.from(root.children)).toEqual(initialChildren)
+
+    // Edit in right pane while in top-bottom
+    initialPreviewView.dispatch({
+      changes: { from: initialPreviewView.state.doc.length, insert: 'Right2\n' },
+      userEvent: 'input.type',
+    })
+
+    // 3rd click -> right-left
+    splitBtn.click()
+    expect(card.splitLayout).toBe('right-left')
+    expect(splitBtn.textContent).toBe('分屏 · 右左')
+    expect(root.dataset.splitLayout).toBe('right-left')
+    expect(divider.getAttribute('aria-orientation')).toBe('vertical')
+    expect(card.previewView).toBe(initialPreviewView)
+
+    // 4th click -> bottom-top
+    splitBtn.click()
+    expect(card.splitLayout).toBe('bottom-top')
+    expect(splitBtn.textContent).toBe('分屏 · 下上')
+    expect(root.dataset.splitLayout).toBe('bottom-top')
+    expect(divider.getAttribute('aria-orientation')).toBe('horizontal')
+    expect(card.previewView).toBe(initialPreviewView)
+
+    // Unified undo/redo stack & bidirectional sync remain completely intact across layout cycles
+    expect(card.view.state.doc.toString()).toBe('Initial\nLeft1\nRight2\n')
+    expect(initialPreviewView.state.doc.toString()).toBe('Initial\nLeft1\nRight2\n')
+    expect(card.undo()).toBe(true)
+    expect(card.view.state.doc.toString()).toBe('Initial\nLeft1\n')
+    expect(initialPreviewView.state.doc.toString()).toBe('Initial\nLeft1\n')
+    expect(card.undo()).toBe(true)
+    expect(card.view.state.doc.toString()).toBe('Initial\n')
+    expect(card.redo()).toBe(true)
+    expect(card.redo()).toBe(true)
+    expect(initialPreviewView.state.doc.toString()).toBe('Initial\nLeft1\nRight2\n')
+
+    // 5th click -> wraps back to left-right
+    splitBtn.click()
+    expect(card.splitLayout).toBe('left-right')
+    expect(splitBtn.textContent).toBe('分屏 · 左右')
+    expect(card.previewView).toBe(initialPreviewView)
+
+    // Leaving split and re-entering remembers last layout without advancing
+    card.setSplitLayout('bottom-top')
+    card.toggleSplitMode() // exits split -> hybrid
+    expect(card.mode).toBe('hybrid')
+    expect(splitBtn.textContent).toBe('分屏')
+    card.toggleSplitMode() // re-enters split -> restores 'bottom-top'
+    expect(card.mode).toBe('split')
+    expect(card.splitLayout).toBe('bottom-top')
+    expect(splitBtn.textContent).toBe('分屏 · 下上')
+    expect(host.querySelector<HTMLElement>('.wb-split-editor')?.dataset.splitLayout).toBe(
+      'bottom-top',
+    )
+
+    // English locale labels update cleanly (query live divider recreated on re-enter)
+    setLocale('en')
+    const liveDivider = host.querySelector<HTMLElement>('.wb-split-divider')!
+    expect(splitBtn.textContent).toBe('Split · B/T')
+    expect(liveDivider.getAttribute('aria-label')).toContain('height')
+    setLocale('zh')
+
+    unmountBar()
+  })
+
+  it('supports reversed/vertical divider dragging with body cursor classes and double-click reset', () => {
+    const card = makeCard('Line 1\nLine 2\n', {
+      initialMode: 'split',
+      splitLayout: 'bottom-top',
+    })
+    mountedCards.push(card)
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    card.mount(host)
+
+    const root = host.querySelector<HTMLElement>('.wb-split-editor')!
+    const divider = host.querySelector<HTMLElement>('.wb-split-divider')!
+    root.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        right: 800,
+        top: 100,
+        bottom: 600,
+        width: 800,
+        height: 500,
+        x: 0,
+        y: 100,
+        toJSON: () => ({}),
+      }) as DOMRect
+
+    // Vertical drag in bottom-top: clientY=250 -> (600 - 250) / 500 = 0.70
+    divider.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }))
+    expect(document.body.classList.contains('wb-resizing-row')).toBe(true)
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 400, clientY: 250 }))
+    expect(card.splitRatio).toBeCloseTo(0.7)
+    expect(divider.getAttribute('aria-valuenow')).toBe('70')
+    window.dispatchEvent(new MouseEvent('mouseup'))
+    expect(document.body.classList.contains('wb-resizing-row')).toBe(false)
+
+    // Double-click resets to 50%
+    divider.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    expect(card.splitRatio).toBe(0.5)
+
+    // Switch to right-left and verify reversed horizontal drag + wb-resizing-col
+    card.setSplitLayout('right-left')
+    divider.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }))
+    expect(document.body.classList.contains('wb-resizing-col')).toBe(true)
+    // clientX=600 on width=800 -> (800 - 600) / 800 = 0.25
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 600, clientY: 300 }))
+    expect(card.splitRatio).toBeCloseTo(0.25)
+    window.dispatchEvent(new MouseEvent('mouseup'))
+    expect(document.body.classList.contains('wb-resizing-col')).toBe(false)
+  })
+
+  it('registers editor.cycleSplitLayout without default keybinding and works in both single and split modes', () => {
+    const card = makeCard('Doc\n')
+    mountedCards.push(card)
+    const md = markdownCommands({
+      getMode: () => card.mode,
+      onToggleMode: () => card.toggleMode(),
+      onToggleSplitMode: () => card.toggleSplitMode(),
+      onCycleSplitLayout: () => card.cycleSplitLayout(),
+    })
+    expect(md.commands.some((c) => c.id === 'editor.cycleSplitLayout')).toBe(true)
+    // No forced default keybinding
+    expect(md.bindings.some((b) => b.command === 'editor.cycleSplitLayout')).toBe(false)
+
+    const uninstall = initCommandsSync(() => ({ editor: card.activeEditor(), card }))
+    registerModule(md.commands, md.bindings)
+    try {
+      // Single-pane: enters split in 'left-right' without skipping
+      expect(
+        runCommand('editor.cycleSplitLayout', { editor: card.view, card }, [
+          'module:markdown',
+          'global',
+        ]),
+      ).toBe(true)
+      expect(card.mode).toBe('split')
+      expect(card.splitLayout).toBe('left-right')
+
+      // Already in split: cycles to 'top-bottom'
+      expect(
+        runCommand('editor.cycleSplitLayout', { editor: card.view, card }, [
+          'module:markdown',
+          'global',
+        ]),
+      ).toBe(true)
+      expect(card.splitLayout).toBe('top-bottom')
+    } finally {
+      uninstall()
+    }
+  })
+
+  it('persists and restores splitLayout through captureSession and parseSession', () => {
+    const card = makeCard('# Persisted\n', {
+      initialMode: 'split',
+      splitRatio: 0.36,
+      splitLayout: 'right-left',
+    })
+    mountedCards.push(card)
+    const fakeManager = {
+      cards: [card],
+      cardId: () => 'c1',
+      tree: { type: 'leaf', cardId: 'c1' },
+      shelf: [],
+      focused: card,
+    } as unknown as CardManager
+    const captured = captureSession(fakeManager, { x: 0, y: 0, w: 1200, h: 800 })
+    expect(captured.cards.c1.mode).toBe('split')
+    expect(captured.cards.c1.splitLayout).toBe('right-left')
+    expect(captured.cards.c1.splitRatio).toBeCloseTo(0.36)
+
+    const parsed = parseSession(JSON.stringify(captured))
+    expect(parsed?.cards.c1.splitLayout).toBe('right-left')
+    expect(parsed?.cards.c1.splitRatio).toBeCloseTo(0.36)
+
+    // Non-split card with remembered non-default splitLayout still persists splitLayout
+    card.setMode('hybrid')
+    const capturedHybrid = captureSession(fakeManager, { x: 0, y: 0, w: 1200, h: 800 })
+    expect(capturedHybrid.cards.c1.mode).toBe('hybrid')
+    expect(capturedHybrid.cards.c1.splitLayout).toBe('right-left')
   })
 })

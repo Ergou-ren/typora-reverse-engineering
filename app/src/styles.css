@@ -1537,13 +1537,25 @@ th.wb-table-cell {
   padding: 12px 24px 40vh;
 }
 
-/* Split preview + source mode (Issue #105). */
+/* Split preview + source mode (Issues #105, #106, #110). */
 .wb-split-editor {
   display: flex;
   flex-direction: row;
   align-items: stretch;
   width: 100%;
   height: 100%;
+}
+.wb-split-editor[data-split-layout='left-right'] {
+  flex-direction: row;
+}
+.wb-split-editor[data-split-layout='top-bottom'] {
+  flex-direction: column;
+}
+.wb-split-editor[data-split-layout='right-left'] {
+  flex-direction: row-reverse;
+}
+.wb-split-editor[data-split-layout='bottom-top'] {
+  flex-direction: column-reverse;
 }
 .wb-split-pane {
   min-width: 0;
@@ -1557,6 +1569,10 @@ th.wb-table-cell {
 .wb-split-editor .wb-editor-column {
   max-width: none;
   padding: 12px 18px 40vh;
+}
+.wb-split-editor[data-split-layout='top-bottom'] .wb-editor-column,
+.wb-split-editor[data-split-layout='bottom-top'] .wb-editor-column {
+  padding: 12px 18px 20vh;
 }
 .wb-split-editor .wb-search-row {
   flex-wrap: wrap;
@@ -1589,9 +1605,37 @@ th.wb-table-cell {
   width: 3px;
   background: var(--accent);
 }
+.wb-split-editor[data-split-layout='top-bottom'] > .wb-split-divider,
+.wb-split-editor[data-split-layout='bottom-top'] > .wb-split-divider {
+  cursor: row-resize;
+}
+.wb-split-editor[data-split-layout='top-bottom'] > .wb-split-divider::after,
+.wb-split-editor[data-split-layout='bottom-top'] > .wb-split-divider::after {
+  top: 2px;
+  bottom: auto;
+  left: 0;
+  right: 0;
+  width: auto;
+  height: 1px;
+}
+.wb-split-editor[data-split-layout='top-bottom'] > .wb-split-divider:hover::after,
+.wb-split-editor[data-split-layout='top-bottom'] > .wb-split-divider.dragging::after,
+.wb-split-editor[data-split-layout='bottom-top'] > .wb-split-divider:hover::after,
+.wb-split-editor[data-split-layout='bottom-top'] > .wb-split-divider.dragging::after {
+  top: 1px;
+  left: 0;
+  width: auto;
+  height: 3px;
+}
 body.wb-resizing-col,
 body.wb-resizing-col * {
   cursor: col-resize !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+body.wb-resizing-row,
+body.wb-resizing-row * {
+  cursor: row-resize !important;
   user-select: none !important;
   -webkit-user-select: none !important;
 }

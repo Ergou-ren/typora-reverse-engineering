@@ -2,13 +2,16 @@
 // stage split tree, shelf order, focus, per-card file/mode/scroll/selection,
 // sidebar state and window geometry. Pure — unit-tested without the shell.
 import type { StageNode } from '../stage/splitTree'
+import { normalizeSplitLayout, type SplitLayout } from '../../modules/markdown/splitSync'
 
 export interface SessionCardState {
   kind: string
   path: string
   mode?: 'hybrid' | 'source' | 'split'
-  /** Split-pane width ratio in `[0.2, 0.8]` for markdown split mode. */
+  /** Split-pane width/height ratio in `[0.2, 0.8]` for markdown split mode. */
   splitRatio?: number
+  /** Relative source/preview pane placement for markdown split mode (Issue #110). */
+  splitLayout?: SplitLayout
   /** 1-based line at the top of the viewport when saved (markdown cards). */
   scrollTopLine?: number
   /** Document offset of the selection head when saved (markdown cards). */
@@ -62,11 +65,16 @@ export function parseSession(text: string): Session | null {
         typeof card.splitRatio === 'number' && Number.isFinite(card.splitRatio)
           ? Math.min(0.8, Math.max(0.2, card.splitRatio))
           : undefined
+      const splitLayout =
+        card.splitLayout !== undefined || mode === 'split'
+          ? normalizeSplitLayout(card.splitLayout)
+          : undefined
       cards[ref] = {
         kind,
         path: card.path,
         mode,
         ...(splitRatio !== undefined ? { splitRatio } : {}),
+        ...(splitLayout !== undefined ? { splitLayout } : {}),
         scrollTopLine: typeof card.scrollTopLine === 'number' ? card.scrollTopLine : 1,
         selectionHead: typeof card.selectionHead === 'number' ? card.selectionHead : 0,
       }
