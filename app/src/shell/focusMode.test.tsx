@@ -15,7 +15,7 @@ import {
   currentTable,
 } from '../commands'
 import { registerKeyInterceptor } from '../commands/dispatcher'
-import { buildMenuSpec } from '../menu'
+import { buildMenuSpec, syncFocusModeMenuChecked } from '../menu'
 import { platform } from '../platform'
 import { setLocale, resetLocaleForTests } from '../i18n'
 import { getUi, setUi } from './uiStore'
@@ -177,23 +177,41 @@ describe('focus mode (Issue #63)', () => {
       expect(zhItem && 'accelerator' in zhItem ? zhItem.accelerator : null).toBe(
         toAccelerator(expectedKey),
       )
+      expect(zhItem && 'checked' in zhItem ? zhItem.checked : null).toBe(false)
 
       setLocale('en')
       const enSpec = buildMenuSpec(['global'])
       const enView = enSpec.submenus.find((s) => s.title === 'View')
       const enItem = enView?.items.find((i) => i.kind === 'command' && i.id === 'view.focusMode')
       expect(enItem && 'title' in enItem ? enItem.title : null).toBe('Focus Mode')
+      expect(enItem && 'checked' in enItem ? enItem.checked : null).toBe(false)
 
-      // Running the command toggles uiStore.focusMode on and off.
-      expect(isFocusMode()).toBe(false)
-      expect(
-        runCommand('view.focusMode', { editor: null, card: manager.focused }, ['global']),
-      ).toBe(true)
-      expect(isFocusMode()).toBe(true)
-      expect(
-        runCommand('view.focusMode', { editor: null, card: manager.focused }, ['global']),
-      ).toBe(true)
-      expect(isFocusMode()).toBe(false)
+      // Running the command toggles uiStore.focusMode and syncs menu checked state.
+      const setMenuItemChecked = vi.fn(async () => {})
+      const unsubMenu = syncFocusModeMenuChecked({ setMenuItemChecked })
+      try {
+        expect(isFocusMode()).toBe(false)
+        expect(
+          runCommand('view.focusMode', { editor: null, card: manager.focused }, ['global']),
+        ).toBe(true)
+        expect(isFocusMode()).toBe(true)
+        expect(setMenuItemChecked).toHaveBeenNthCalledWith(1, 'view.focusMode', true)
+
+        const activeSpec = buildMenuSpec(['global'])
+        const activeView = activeSpec.submenus.find((s) => s.title === 'View')
+        const activeItem = activeView?.items.find(
+          (i) => i.kind === 'command' && i.id === 'view.focusMode',
+        )
+        expect(activeItem && 'checked' in activeItem ? activeItem.checked : null).toBe(true)
+
+        expect(
+          runCommand('view.focusMode', { editor: null, card: manager.focused }, ['global']),
+        ).toBe(true)
+        expect(isFocusMode()).toBe(false)
+        expect(setMenuItemChecked).toHaveBeenNthCalledWith(2, 'view.focusMode', false)
+      } finally {
+        unsubMenu()
+      }
     } finally {
       uninstall()
     }

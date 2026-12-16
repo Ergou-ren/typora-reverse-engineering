@@ -790,6 +790,8 @@ enum MenuItemSpec {
         id: String,
         title: String,
         accelerator: Option<String>,
+        #[serde(default)]
+        checked: Option<bool>,
     },
     Predefined {
         name: String,
@@ -841,7 +843,7 @@ fn predefined_item(
 
 #[tauri::command]
 fn set_menu(app: tauri::AppHandle, spec: MenuSpec) -> Result<(), String> {
-    use tauri::menu::{Menu, MenuItem, MenuItemKind, Submenu};
+    use tauri::menu::{CheckMenuItem, Menu, MenuItem, MenuItemKind, Submenu};
     let mut submenus: Vec<Submenu<tauri::Wry>> = Vec::new();
     for sub in &spec.submenus {
         let submenu = Submenu::new(&app, &sub.title, true).map_err(|e| format!("submenu: {e}"))?;
@@ -851,12 +853,35 @@ fn set_menu(app: tauri::AppHandle, spec: MenuSpec) -> Result<(), String> {
                     id,
                     title,
                     accelerator,
+                    checked,
                 } => {
-                    let mi =
-                        MenuItem::with_id(&app, id.as_str(), title, true, accelerator.as_deref())
+                    let kind = match checked {
+                        Some(is_checked) => {
+                            let mi = CheckMenuItem::with_id(
+                                &app,
+                                id.as_str(),
+                                title,
+                                true,
+                                *is_checked,
+                                accelerator.as_deref(),
+                            )
+                            .map_err(|e| format!("check menu item {id}: {e}"))?;
+                            MenuItemKind::Check(mi)
+                        }
+                        None => {
+                            let mi = MenuItem::with_id(
+                                &app,
+                                id.as_str(),
+                                title,
+                                true,
+                                accelerator.as_deref(),
+                            )
                             .map_err(|e| format!("menu item {id}: {e}"))?;
+                            MenuItemKind::MenuItem(mi)
+                        }
+                    };
                     submenu
-                        .append(&MenuItemKind::MenuItem(mi))
+                        .append(&kind)
                         .map_err(|e| format!("append {id}: {e}"))?;
                 }
                 MenuItemSpec::Predefined { name, title } => {
@@ -882,6 +907,41 @@ fn set_menu(app: tauri::AppHandle, spec: MenuSpec) -> Result<(), String> {
         menu.append(sub).map_err(|e| format!("menu append: {e}"))?;
     }
     app.set_menu(menu).map_err(|e| format!("set menu: {e}"))?;
+    Ok(())
+}
+
+fn find_check_menu_item(
+    items: &[tauri::menu::MenuItemKind<tauri::Wry>],
+    id: &str,
+) -> Option<tauri::menu::CheckMenuItem<tauri::Wry>> {
+    for kind in items {
+        match kind {
+            tauri::menu::MenuItemKind::Check(check) if check.id().as_ref() == id => {
+                return Some(check.clone());
+            }
+            tauri::menu::MenuItemKind::Submenu(sub) => {
+                if let Ok(children) = sub.items() {
+                    if let Some(found) = find_check_menu_item(&children, id) {
+                        return Some(found);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+#[tauri::command]
+fn set_menu_item_checked(app: tauri::AppHandle, id: String, checked: bool) -> Result<(), String> {
+    let Some(menu) = app.menu() else {
+        return Ok(());
+    };
+    let items = menu.items().map_err(|e| format!("menu items: {e}"))?;
+    if let Some(item) = find_check_menu_item(&items, &id) {
+        item.set_checked(checked)
+            .map_err(|e| format!("set checked {id}: {e}"))?;
+    }
     Ok(())
 }
 
@@ -942,6 +1002,7 @@ pub fn run() {
             settings::settings_get,
             settings::settings_set,
             set_menu,
+            set_menu_item_checked,
             set_document_state,
             confirm_dialog,
             confirm_unsaved,
@@ -1006,6 +1067,18 @@ pub fn run() {
                 .unwrap_or_else(|e| e.into_inner())
                 .on_menu_command(&event.id().0, live_prefs_focused, Instant::now());
             if !forwardable {
+                // Native CheckMenuItem flips its checkmark automatically on
+                // click; revert it when the event is dropped so the menu stays
+                // in sync with main-window state.
+                if let Some(menu) = app.menu() {
+                    if let Ok(items) = menu.items() {
+                        if let Some(check) = find_check_menu_item(&items, &event.id().0) {
+                            if let Ok(cur) = check.is_checked() {
+                                let _ = check.set_checked(!cur);
+                            }
+                        }
+                    }
+                }
                 // ⌘W (`card.close`) while preferences is active targets the
                 // preferences window itself: close it instead of forwarding to
                 // the main window's card manager. Decide by command id, not by
@@ -1553,6 +1626,46 @@ mod tests {
             "//attacker.evil/docs/paper.pdf",
             unc_grants.iter()
         ));
+    }
+
+    #[test]
+    fn menu_item_spec_deserializes_optional_checked_flag() {
+        let json = r#"{
+            "submenus": [{
+                "title": "View",
+                "items": [
+                    { "kind": "command", "id": "view.toggleSidebar", "title": "Toggle Sidebar", "accelerator": "CmdOrCtrl+\\" },
+                    { "kind": "command", "id": "view.focusMode", "title": "Focus Mode", "accelerator": "CmdOrCtrl+.", "checked": true },
+                    { "kind": "command", "id": "view.otherCheck", "title": "Other", "accelerator": null, "checked": false },
+                    { "kind": "separator" }
+                ]
+            }]
+        }"#;
+        let spec: MenuSpec = serde_json::from_str(json).expect("MenuSpec parses");
+        assert_eq!(spec.submenus.len(), 1);
+        let items = &spec.submenus[0].items;
+        assert_eq!(items.len(), 4);
+        match &items[0] {
+            MenuItemSpec::Command { id, checked, .. } => {
+                assert_eq!(id, "view.toggleSidebar");
+                assert_eq!(*checked, None);
+            }
+            _ => panic!("expected command"),
+        }
+        match &items[1] {
+            MenuItemSpec::Command { id, checked, .. } => {
+                assert_eq!(id, "view.focusMode");
+                assert_eq!(*checked, Some(true));
+            }
+            _ => panic!("expected check command"),
+        }
+        match &items[2] {
+            MenuItemSpec::Command { id, checked, .. } => {
+                assert_eq!(id, "view.otherCheck");
+                assert_eq!(*checked, Some(false));
+            }
+            _ => panic!("expected unchecked command"),
+        }
     }
 }
 

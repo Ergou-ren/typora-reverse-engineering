@@ -25,7 +25,7 @@ import {
 import { getCommand } from './commands/registry'
 import { registerKeyInterceptor } from './commands/dispatcher'
 import { focusedTableCell } from './modules/markdown/blocks/table'
-import { buildMenuSpec } from './menu'
+import { buildMenuSpec, syncFocusModeMenuChecked } from './menu'
 import { wireSettings } from './settings/wire'
 import { subscribeSettings, getSettings, motionScale } from './settings/store'
 import { CardManager } from './shell/cardManager'
@@ -125,6 +125,7 @@ export default function App() {
     let unsubscribeBlur: (() => void) | null = null
     let unsubscribeManager: (() => void) | null = null
     let unsubscribeMenuScope: (() => void) | null = null
+    let unsubscribeMenuUi: (() => void) | null = null
     let unsubscribeCardEvents: (() => void) | null = null
     let unsubscribeLocale: (() => void) | null = null
 
@@ -341,6 +342,7 @@ export default function App() {
         const nextKind = manager.focused?.kind ?? null
         if (nextKind !== lastMenuCardKind) installMenu()
       })
+      unsubscribeMenuUi = syncFocusModeMenuChecked()
       installMenu()
       menuReady = true
 
@@ -415,6 +417,7 @@ export default function App() {
       uninstallDispatcher?.()
       unsubscribeManager?.()
       unsubscribeMenuScope?.()
+      unsubscribeMenuUi?.()
       unsubscribeCardEvents?.()
       unsubscribeLocale?.()
       saverRef?.dispose()

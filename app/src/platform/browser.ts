@@ -69,6 +69,7 @@ export const browserPlatform: Platform = {
   emitAppEvent: async () => {},
   onAppEvent: () => () => {},
   setMenu: async () => {},
+  setMenuItemChecked: async () => {},
   onMenuCommand: () => () => {},
   localImageUrl: () => null,
   pdfFileUrl: () => null,

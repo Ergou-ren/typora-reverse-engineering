@@ -152,6 +152,8 @@ export const tauriPlatform: Platform = {
     }
   },
   setMenu: (spec: MenuSpec) => invoke<void>('set_menu', { spec }),
+  setMenuItemChecked: (id: string, checked: boolean) =>
+    invoke<void>('set_menu_item_checked', { id, checked }),
   localImageUrl: (path) => `wbimg://localhost/${encodeURIComponent(path)}`,
   pdfFileUrl: (path) => `wbfile://localhost/${encodeURIComponent(path)}`,
   setDocumentState: (title, edited) => invoke<void>('set_document_state', { title, edited }),
