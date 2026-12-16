@@ -17,6 +17,7 @@ import { loadEmojiNames, loadedEmojiNames } from './emoji'
 import { loadInlineHtmlRenderer, loadedInlineHtmlRenderer } from './inlineHtml'
 import { platform } from '../../platform'
 import { getLocale, onLocaleChange, t } from '../../i18n'
+import { createDomIcon } from '../../ui/domIcons'
 import {
   closeActiveLanguagePicker,
   closeLanguagePickerIn,
@@ -114,7 +115,12 @@ class ImageWidget extends WidgetType {
     if (this.url === null) {
       const span = document.createElement('span')
       span.className = 'wb-image-broken'
-      span.textContent = `🖻 ${this.alt || 'image'}${this.unresolved ? ` — ${this.unresolved}` : ''}`
+      span.append(
+        createDomIcon('image-off', { size: 14 }),
+        document.createTextNode(
+          `${this.alt || 'image'}${this.unresolved ? ` — ${this.unresolved}` : ''}`,
+        ),
+      )
       return span
     }
     // The wrapper always contains the image frame, fallback placeholder, and
@@ -140,7 +146,10 @@ class ImageWidget extends WidgetType {
 
     const fallback = document.createElement('span')
     fallback.className = 'wb-image-broken'
-    fallback.textContent = `🖻 ${this.alt || 'image'}`
+    fallback.append(
+      createDomIcon('image-off', { size: 14 }),
+      document.createTextNode(this.alt || 'image'),
+    )
     fallback.style.display = 'none'
 
     const caption = this.standalone && this.title !== null ? document.createElement('span') : null
@@ -269,7 +278,7 @@ class FenceHeaderWidget extends WidgetType {
       const langCaret = document.createElement('span')
       langCaret.className = 'wb-fence-lang-caret'
       langCaret.setAttribute('aria-hidden', 'true')
-      langCaret.textContent = '▾'
+      langCaret.appendChild(createDomIcon('chevron-down', { size: 12 }))
       langBtn.appendChild(langCaret)
     }
 

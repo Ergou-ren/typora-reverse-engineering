@@ -11,6 +11,7 @@ import type { EditorState } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
 import type { SyntaxNode } from '@lezer/common'
 import { t } from '../../i18n'
+import { createDomIcon } from '../../ui/domIcons'
 import { closeActiveLanguagePicker } from './codeBlock'
 import {
   decodeMarkdownTitle,
@@ -347,7 +348,7 @@ export function openImageResizeMenu(opts: {
     const check = document.createElement('span')
     check.className = 'wb-image-menu-check'
     check.setAttribute('aria-hidden', 'true')
-    check.textContent = isActive ? '✓' : ''
+    if (isActive) check.appendChild(createDomIcon('check', { size: 12 }))
     btn.appendChild(check)
 
     const label = document.createElement('span')

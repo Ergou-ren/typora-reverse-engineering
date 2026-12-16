@@ -2,6 +2,7 @@
 // case/regex/word toggles, debounced on-demand Markdown scanning merged with
 // SQLite FTS5 & annotation search for opened PDFs.
 import { t, tn } from '../../i18n'
+import { Icon, MessageSquare } from '../../ui/Icon'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { platform } from '../../platform'
 import { flashAt } from '../../modules/markdown/searchFlash'
@@ -309,16 +310,7 @@ export function SearchPanel(props: { manager: CardManager }) {
 }
 
 function AnnotationIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path
-        d="M3.5 2.5h9a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H7l-3.5 2.5V3.5a1 1 0 0 1 1-1Z"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
+  return <Icon icon={MessageSquare} size={12} />
 }
 
 function HighlightedLine(props: { line: string; ranges: MatchRange[] }) {

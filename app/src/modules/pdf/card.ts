@@ -3,6 +3,7 @@
 // TextLayer with NFKC copy normalization, zoom modes, PDF outline, shelf
 // suspend/resume, canvas snapshot, and debounced reading_state persistence.
 import { t, onLocaleChange, type Key } from '../../i18n'
+import { createDomIcon } from '../../ui/domIcons'
 import type {
   AnnotationAnchorV1,
   AnnotationColor,
@@ -676,8 +677,8 @@ export class PdfCard implements CardInstance {
 
     const zoomOutBtn = document.createElement('button')
     zoomOutBtn.type = 'button'
-    zoomOutBtn.className = 'wb-modebtn'
-    zoomOutBtn.textContent = '−'
+    zoomOutBtn.className = 'wb-modebtn wb-pdf-zoombtn'
+    zoomOutBtn.appendChild(createDomIcon('minus', { size: 13 }))
     zoomOutBtn.addEventListener('click', () => this.zoomOut())
 
     const zoomPct = document.createElement('span')
@@ -685,8 +686,8 @@ export class PdfCard implements CardInstance {
 
     const zoomInBtn = document.createElement('button')
     zoomInBtn.type = 'button'
-    zoomInBtn.className = 'wb-modebtn'
-    zoomInBtn.textContent = '+'
+    zoomInBtn.className = 'wb-modebtn wb-pdf-zoombtn'
+    zoomInBtn.appendChild(createDomIcon('plus', { size: 13 }))
     zoomInBtn.addEventListener('click', () => this.zoomIn())
 
     const fitWidthBtn = document.createElement('button')
@@ -706,7 +707,9 @@ export class PdfCard implements CardInstance {
             ? t('pdf.loading')
             : '—'
       zoomOutBtn.title = t('pdf.zoomOut')
+      zoomOutBtn.setAttribute('aria-label', t('pdf.zoomOut'))
       zoomInBtn.title = t('pdf.zoomIn')
+      zoomInBtn.setAttribute('aria-label', t('pdf.zoomIn'))
       zoomPct.textContent = formatZoomPercent(this.effectiveScale)
       fitWidthBtn.textContent = t('pdf.fitWidth')
       fitWidthBtn.className = `wb-modebtn ${this.zoomMode.kind === 'fit-width' ? 'active' : ''}`

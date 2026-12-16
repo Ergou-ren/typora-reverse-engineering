@@ -2,6 +2,7 @@
 // auto-hide edge hint, Dock-magnify hover, preview card, click-to-swap and
 // the ⌃Tab switcher. All geometry comes from the pure shelfModel.
 import { t } from '../../i18n'
+import { CardKindIcon, Icon, X } from '../../ui/Icon'
 import { stats } from '../../perf/stats'
 import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from 'react'
 import type { CardManager } from '../cardManager'
@@ -349,7 +350,7 @@ export function Shelf(props: {
         {shelfIds.map((id, i) => {
           const card = manager.byId(id)
           const snap = manager.snapshots.get(id)
-          const t = transforms[i]
+          const tr = transforms[i]
           const isSel = selected === i
           return (
             <div
@@ -368,27 +369,32 @@ export function Shelf(props: {
               <div
                 className={`wb-shelfthumb ${isSel ? 'selected' : ''}`}
                 style={{
-                  transform: `translateY(${t.shiftY}px) translateX(${t.shiftX}px) scale(${t.scale}) rotateY(${t.tiltDeg}deg)`,
+                  transform: `translateY(${tr.shiftY}px) translateX(${tr.shiftX}px) scale(${tr.scale}) rotateY(${tr.tiltDeg}deg)`,
                 }}
               >
                 {snap ? (
                   <img src={snap.url} alt="" draggable={false} />
                 ) : (
                   <div className="wb-shelftile">
-                    <span className="wb-shelftile-icon">{card?.kind === 'pdf' ? '◫' : '▤'}</span>
+                    <span className="wb-shelftile-icon">
+                      <CardKindIcon kind={card?.kind} size={14} />
+                    </span>
                     <span className="wb-shelftile-title">{card?.title() ?? ''}</span>
                   </div>
                 )}
-                <span className="wb-shelfbadge">{card?.kind === 'pdf' ? '◫' : '▤'}</span>
+                <span className="wb-shelfbadge">
+                  <CardKindIcon kind={card?.kind} size={10} />
+                </span>
                 {isSel && (
                   <button
                     className="wb-shelfclose"
+                    aria-label={t('card.closeTip')}
                     onClick={(e) => {
                       e.stopPropagation()
                       void manager.closeShelfCard(id)
                     }}
                   >
-                    ×
+                    <Icon icon={X} size={11} />
                   </button>
                 )}
               </div>
@@ -405,7 +411,7 @@ export function Shelf(props: {
           }}
         >
           <div className="wb-shelfpreview-head">
-            <span>{selectedCard.kind === 'pdf' ? '◫' : '▤'}</span>
+            <CardKindIcon kind={selectedCard.kind} size={14} />
             <span className="wb-shelfpreview-title">{selectedCard.title()}</span>
           </div>
           <div className="wb-shelfpreview-meta">
@@ -421,7 +427,8 @@ export function Shelf(props: {
             />
           ) : (
             <div className="wb-shelfpreview-img wb-shelfpreview-tile">
-              {selectedCard.kind === 'pdf' ? '◫' : '▤'} {selectedCard.title()}
+              <CardKindIcon kind={selectedCard.kind} size={16} />
+              <span>{selectedCard.title()}</span>
             </div>
           )}
           <div className="wb-shelfpreview-hint">

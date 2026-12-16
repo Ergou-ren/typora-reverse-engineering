@@ -11,6 +11,7 @@ import { subscribeUi, getUi } from '../uiStore'
 import { containsCard } from '../focusMode'
 import { stats } from '../../perf/stats'
 import { Shelf } from '../shelf/Shelf'
+import { ArrowRightToLine, CardKindIcon, Icon, X } from '../../ui/Icon'
 
 const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
 
@@ -122,7 +123,9 @@ function CardFrame(props: {
       onMouseLeave={() => setHover(false)}
     >
       <div className="wb-card-titlebar">
-        <span className="wb-card-icon">{card.kind === 'pdf' ? '◫' : '▤'}</span>
+        <span className="wb-card-icon">
+          <CardKindIcon kind={card.kind} size={14} />
+        </span>
         <span className="wb-card-title">{card.title()}</span>
         {dirty && <span className="wb-card-dirtydot" />}
         <span className="wb-card-titlespace" />
@@ -130,24 +133,26 @@ function CardFrame(props: {
           <button
             className="wb-card-collapse"
             title={t('card.collapseTip')}
+            aria-label={t('card.collapseTip')}
             onClick={(e) => {
               e.stopPropagation()
               void manager.collapse(card)
             }}
           >
-            ⇥
+            <Icon icon={ArrowRightToLine} size={14} />
           </button>
         )}
         {(hover || focused) && (
           <button
             className="wb-card-close"
             title={t('card.closeTip')}
+            aria-label={t('card.closeTip')}
             onClick={(e) => {
               e.stopPropagation()
               void manager.close(card)
             }}
           >
-            ×
+            <Icon icon={X} size={14} />
           </button>
         )}
       </div>

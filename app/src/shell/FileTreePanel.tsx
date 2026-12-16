@@ -10,6 +10,7 @@ import type { CardManager } from './cardManager'
 import { normalizePath } from './cardManager'
 import { platform } from '../platform'
 import { runCommand, activeScopes } from '../commands'
+import { BookOpen, ChevronDown, ChevronRight, FileText, Icon } from '../ui/Icon'
 
 export function FileTreePanel(props: { controller: WorkspaceController; manager: CardManager }) {
   const ui = useSyncExternalStore(subscribeUi, getUi)
@@ -66,32 +67,18 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
           >
             {row.isDir ? (
               <span className="wb-treecaret">
-                {props.controller.tree.isExpanded(row.path) ? '▾' : '▸'}
+                <Icon
+                  icon={props.controller.tree.isExpanded(row.path) ? ChevronDown : ChevronRight}
+                  size={13}
+                />
               </span>
             ) : /\.pdf$/i.test(row.name) ? (
               <span className="wb-treeicon wb-treeicon-pdf" aria-hidden="true">
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="none">
-                  <path
-                    d="M3.5 1.75h5.75L12.5 5v9.25h-9V1.75Z"
-                    stroke="currentColor"
-                    strokeWidth="1.2"
-                    strokeLinejoin="round"
-                  />
-                  <path d="M9 1.75V5.25h3.5" stroke="currentColor" strokeWidth="1.2" />
-                  <path d="M5.5 9.5h5M5.5 11.75h3.25" stroke="currentColor" strokeWidth="1.2" />
-                </svg>
+                <Icon icon={BookOpen} size={13} />
               </span>
             ) : (
               <span className="wb-treeicon wb-treeicon-md" aria-hidden="true">
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="none">
-                  <path
-                    d="M3.5 2h9v12h-9V2Z"
-                    stroke="currentColor"
-                    strokeWidth="1.15"
-                    strokeLinejoin="round"
-                  />
-                  <path d="M5.5 6h5M5.5 8.5h5M5.5 11h3" stroke="currentColor" strokeWidth="1.15" />
-                </svg>
+                <Icon icon={FileText} size={13} />
               </span>
             )}
             <span className="wb-treename">{row.name}</span>
