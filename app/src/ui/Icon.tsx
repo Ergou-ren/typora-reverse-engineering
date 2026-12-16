@@ -1,0 +1,71 @@
+// Unified React icon layer backed by `lucide-react` (ISC, Issue #68).
+// All UI icons default to 16px, strokeWidth 1.75, and inherit token colors via
+// `currentColor` so light and dark themes stay consistent automatically.
+import {
+  ArrowRightToLine,
+  BookOpen,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  FileText,
+  House,
+  MessageSquare,
+  Plus,
+  RotateCw,
+  Search,
+  X,
+  type LucideIcon,
+} from 'lucide-react'
+
+export const ICON_SIZE = 16
+export const ICON_STROKE_WIDTH = 1.75
+
+export interface IconProps {
+  icon: LucideIcon
+  size?: number
+  strokeWidth?: number
+  className?: string
+}
+
+export function Icon({
+  icon: Glyph,
+  size = ICON_SIZE,
+  strokeWidth = ICON_STROKE_WIDTH,
+  className,
+}: IconProps) {
+  return (
+    <Glyph
+      size={size}
+      strokeWidth={strokeWidth}
+      className={className ? `wb-icon ${className}` : 'wb-icon'}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function CardKindIcon({
+  kind,
+  size = 14,
+  className,
+}: {
+  kind?: string
+  size?: number
+  className?: string
+}) {
+  return <Icon icon={kind === 'pdf' ? BookOpen : FileText} size={size} className={className} />
+}
+
+export {
+  ArrowRightToLine,
+  BookOpen,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  FileText,
+  House,
+  MessageSquare,
+  Plus,
+  RotateCw,
+  Search,
+  X,
+}

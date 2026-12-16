@@ -9,6 +9,7 @@ import { syntaxTree } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import type { SyntaxNode } from '@lezer/common'
 import { t } from '../../i18n'
+import { createDomIcon } from '../../ui/domIcons'
 
 export interface LanguageOption {
   /** Canonical Markdown fence tag inserted after ``` (empty string for plain text). */
@@ -452,7 +453,12 @@ export function openLanguagePicker(opts: OpenLanguagePickerOptions): void {
 
       const nameSpan = document.createElement('span')
       nameSpan.className = 'wb-lang-picker-name'
-      nameSpan.textContent = opt.name
+      if (isCurrent) {
+        nameSpan.appendChild(
+          createDomIcon('check', { size: 12, className: 'wb-lang-picker-check' }),
+        )
+      }
+      nameSpan.appendChild(document.createTextNode(opt.name))
       btn.appendChild(nameSpan)
 
       if (opt.tag) {

@@ -11,6 +11,7 @@ import { FileTreePanel } from './FileTreePanel'
 import { OutlinePanel } from './OutlinePanel'
 import { AnnotationsPanel } from './AnnotationsPanel'
 import { SearchPanel } from './search/SearchPanel'
+import { Download, House, Icon, Plus, RotateCw, Search } from '../ui/Icon'
 
 function updaterTooltip(state: UpdaterState): string {
   switch (state.status) {
@@ -38,47 +39,6 @@ function updaterTooltip(state: UpdaterState): string {
   }
 }
 
-function DownloadIcon() {
-  return (
-    <svg
-      className="wb-update-icon"
-      viewBox="0 0 16 16"
-      width="16"
-      height="16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M8 2.5v7.5" />
-      <path d="M4.75 7.25L8 10.5l3.25-3.25" />
-      <path d="M3 13h10" />
-    </svg>
-  )
-}
-
-function RetryIcon() {
-  return (
-    <svg
-      className="wb-update-icon"
-      viewBox="0 0 16 16"
-      width="16"
-      height="16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M13 8a5 5 0 1 1-1.35-3.42" />
-      <path d="M13 2.75v2.75h-2.75" />
-    </svg>
-  )
-}
-
 export function Sidebar(props: {
   controller: WorkspaceController
   manager: CardManager
@@ -97,24 +57,26 @@ export function Sidebar(props: {
         <button
           className={`wb-railbtn ${ui.sidebarOpen && ui.sidebarPanel === 'home' ? 'active' : ''}`}
           title={t('sidebar.home')}
+          aria-label={t('sidebar.home')}
           onClick={() =>
             ui.sidebarPanel === 'home'
               ? setUi({ sidebarOpen: !ui.sidebarOpen })
               : setUi({ sidebarPanel: 'home', sidebarOpen: true })
           }
         >
-          ⌂
+          <Icon icon={House} size={16} />
         </button>
         <button
           className={`wb-railbtn ${ui.sidebarOpen && ui.sidebarPanel === 'search' ? 'active' : ''}`}
           title={t('sidebar.search')}
+          aria-label={t('sidebar.search')}
           onClick={() =>
             ui.sidebarPanel === 'search'
               ? setUi({ sidebarOpen: !ui.sidebarOpen })
               : setUi({ sidebarPanel: 'search', sidebarOpen: true })
           }
         >
-          ⌕
+          <Icon icon={Search} size={16} />
         </button>
         {showUpdateBtn && (
           <div className="wb-iconrail-bottom">
@@ -125,7 +87,11 @@ export function Sidebar(props: {
               disabled={updateBusy}
               onClick={() => props.onUpdateAction?.()}
             >
-              {updater.status === 'error' ? <RetryIcon /> : <DownloadIcon />}
+              <Icon
+                icon={updater.status === 'error' ? RotateCw : Download}
+                size={16}
+                className="wb-update-icon"
+              />
               {(updater.status === 'available' || updater.status === 'ready') && (
                 <span className="wb-update-badge" aria-hidden="true" />
               )}
@@ -180,9 +146,10 @@ export function Sidebar(props: {
                 <button
                   className="wb-newdoc"
                   title={t('sidebar.newDocument')}
+                  aria-label={t('sidebar.newDocument')}
                   onClick={() => void props.manager.openUntitled('', { prompt: true })}
                 >
-                  +
+                  <Icon icon={Plus} size={15} />
                 </button>
               </div>
             </>
