@@ -16,6 +16,8 @@ export interface Settings {
   'export.keepRawHtml': boolean
   'editor.focusParagraph': boolean
   'editor.typewriterMode': boolean
+  'editor.fontSize': '14' | '15' | '16' | '17' | '18' | '20'
+  'editor.lineWidth': 'narrow' | 'standard' | 'wide' | 'full'
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -28,6 +30,8 @@ export const DEFAULT_SETTINGS: Settings = {
   'export.keepRawHtml': false,
   'editor.focusParagraph': false,
   'editor.typewriterMode': false,
+  'editor.fontSize': '16',
+  'editor.lineWidth': 'standard',
 }
 
 let current: Settings = { ...DEFAULT_SETTINGS }
@@ -53,6 +57,8 @@ export function sanitizeSettings(raw: unknown): Settings {
     'shelf.displayMode': ['autoHide', 'float', 'floatAvoid'],
     'shelf.hoverEffect': ['dock', 'fan', 'pull'],
     'motion.swap': ['morph', 'stage', 'flip', 'fade', 'none'],
+    'editor.fontSize': ['14', '15', '16', '17', '18', '20'],
+    'editor.lineWidth': ['narrow', 'standard', 'wide', 'full'],
   }
   for (const [key, allowed] of Object.entries(enums)) {
     const v = r[key]
@@ -152,6 +158,40 @@ export function applyThemeToDocument(
   const onChange = () => apply()
   mq?.addEventListener?.('change', onChange)
   return () => mq?.removeEventListener?.('change', onChange)
+}
+
+// ---------- editor typography (Issue #67) ----------
+
+const EDITOR_LINE_WIDTH_MAP: Record<Settings['editor.lineWidth'], string> = {
+  narrow: '620px',
+  standard: '720px',
+  wide: '880px',
+  full: '100%',
+}
+
+export function resolveEditorFontSize(setting: Settings['editor.fontSize']): string {
+  return `${setting}px`
+}
+
+export function resolveEditorLineWidth(setting: Settings['editor.lineWidth']): string {
+  return EDITOR_LINE_WIDTH_MAP[setting] ?? EDITOR_LINE_WIDTH_MAP.standard
+}
+
+/** Applies the editor font size and measure (max line width) CSS custom
+ * properties onto the document root so all open Markdown editors update live
+ * without remounting or per-keystroke overhead. */
+export function applyTypographyToDocument(
+  settings: Pick<Settings, 'editor.fontSize' | 'editor.lineWidth'>,
+  doc: Document = document,
+): void {
+  doc.documentElement.style.setProperty(
+    '--editor-font-size',
+    resolveEditorFontSize(settings['editor.fontSize']),
+  )
+  doc.documentElement.style.setProperty(
+    '--editor-line-width',
+    resolveEditorLineWidth(settings['editor.lineWidth']),
+  )
 }
 
 // ---------- motion ----------

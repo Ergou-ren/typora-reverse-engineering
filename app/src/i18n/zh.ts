@@ -353,6 +353,20 @@ const zh = {
   'image.resize.100': '100%',
   'image.resize.original': '原始大小',
 
+  // ---- editor typography preferences (Issue #67) ----
+  'prefs.editorFontSize': '编辑区字号',
+  'prefs.editorFontSize.14': '14 px（紧凑）',
+  'prefs.editorFontSize.15': '15 px',
+  'prefs.editorFontSize.16': '16 px（默认）',
+  'prefs.editorFontSize.17': '17 px',
+  'prefs.editorFontSize.18': '18 px',
+  'prefs.editorFontSize.20': '20 px（大号）',
+  'prefs.editorLineWidth': '编辑区行宽',
+  'prefs.editorLineWidth.narrow': '窄（620 px）',
+  'prefs.editorLineWidth.standard': '标准（720 px）',
+  'prefs.editorLineWidth.wide': '宽（880 px）',
+  'prefs.editorLineWidth.full': '全宽',
+
   // ---- OTA updater (ADR 0014) ----
   'updater.upToDate': '当前已是最新版本',
   'updater.available': '发现新版本 v{version}，点击左下角更新按钮下载安装',

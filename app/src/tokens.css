@@ -9,8 +9,11 @@
   --rule: #ddd3c2;
   --code-bg: #eae3d4;
   --chrome-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-  --doc-font: 'Iowan Old Style', 'Palatino', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
-  --mono-font: ui-monospace, 'SF Mono', Menlo, monospace;
+  --doc-font:
+    'Charter', 'Iowan Old Style', 'Palatino', 'Palatino Linotype', Georgia, 'PingFang SC',
+    'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', serif;
+  --mono-font:
+    ui-monospace, 'SF Mono', Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', monospace;
   --code-keyword: #8c4a32;
   --code-string: #6d7436;
   --code-comment: #a2917d;
@@ -55,6 +58,13 @@
   --text-xl: 15px;
   --text-2xl: 16px;
   --text-doc: 17px;
+
+  /* Editor reading & writing typography (Issue #67, §10.2) */
+  --editor-font-size: 16px;
+  --editor-line-height: 1.75;
+  --editor-line-width: 720px;
+  --editor-source-font-size: 14px;
+  --editor-source-line-height: 1.65;
 
   /* Spacing & chrome dimensions (§10.3) */
   --space-0-5: 2px;

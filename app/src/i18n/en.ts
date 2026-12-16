@@ -358,6 +358,20 @@ const en: typeof zh = {
   'image.resize.100': '100%',
   'image.resize.original': 'Original size',
 
+  // ---- editor typography preferences (Issue #67) ----
+  'prefs.editorFontSize': 'Editor font size',
+  'prefs.editorFontSize.14': '14 px (Compact)',
+  'prefs.editorFontSize.15': '15 px',
+  'prefs.editorFontSize.16': '16 px (Default)',
+  'prefs.editorFontSize.17': '17 px',
+  'prefs.editorFontSize.18': '18 px',
+  'prefs.editorFontSize.20': '20 px (Large)',
+  'prefs.editorLineWidth': 'Editor line width',
+  'prefs.editorLineWidth.narrow': 'Narrow (620 px)',
+  'prefs.editorLineWidth.standard': 'Standard (720 px)',
+  'prefs.editorLineWidth.wide': 'Wide (880 px)',
+  'prefs.editorLineWidth.full': 'Full width',
+
   // ---- OTA updater (ADR 0014) ----
   'updater.upToDate': 'Pica is up to date',
   'updater.available': 'Update v{version} available — click the bottom-left button to update',
