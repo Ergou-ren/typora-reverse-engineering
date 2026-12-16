@@ -108,6 +108,76 @@ describe('hybridEnter', () => {
     expect(r.handled).toBe(false)
   })
 
+  it('already-closed empty fence returns false on the opening line', () => {
+    expect(run(hybridEnter, mk('```\n```', EditorSelection.cursor(3))).handled).toBe(false)
+    expect(run(hybridEnter, mk('```js\n\n```', EditorSelection.cursor(5))).handled).toBe(false)
+  })
+
+  it('bare fence typed above an existing bare fenced block auto-closes (Issue #65)', () => {
+    const doc = '```\n\n```\nconst x = 1\n```'
+    const r = run(hybridEnter, mk(doc, EditorSelection.cursor(3)))
+    expect(r.handled).toBe(true)
+    expect(r.doc).toBe('```\n\n```\n\n```\nconst x = 1\n```')
+    expect(r.head).toBe(4)
+  })
+
+  it('bare fence typed directly above (0 blank lines) an existing bare block auto-closes', () => {
+    const doc = '```\n```\nconst x = 1\n```'
+    const r = run(hybridEnter, mk(doc, EditorSelection.cursor(3)))
+    expect(r.handled).toBe(true)
+    expect(r.doc).toBe('```\n\n```\n```\nconst x = 1\n```')
+    expect(r.head).toBe(4)
+  })
+
+  it('bare or info-string fence typed above an existing language-tagged block auto-closes', () => {
+    const docBare = '```\n\n```js\nconst x = 1\n```'
+    const rBare = run(hybridEnter, mk(docBare, EditorSelection.cursor(3)))
+    expect(rBare.handled).toBe(true)
+    expect(rBare.doc).toBe('```\n\n```\n\n```js\nconst x = 1\n```')
+    expect(rBare.head).toBe(4)
+
+    const docTagged = '```py\n\n```js\nconst x = 1\n```'
+    const rTagged = run(hybridEnter, mk(docTagged, EditorSelection.cursor(5)))
+    expect(rTagged.handled).toBe(true)
+    expect(rTagged.doc).toBe('```py\n\n```\n\n```js\nconst x = 1\n```')
+    expect(rTagged.head).toBe(6)
+  })
+
+  it('cascaded fence stealing across bare block then language-tagged block auto-closes', () => {
+    const doc = '```\n\n```\na\n```\n\n```js\nb\n```'
+    const r = run(hybridEnter, mk(doc, EditorSelection.cursor(3)))
+    expect(r.handled).toBe(true)
+    expect(r.doc).toBe('```\n\n```\n\n```\na\n```\n\n```js\nb\n```')
+  })
+
+  it('tilde fence above tilde block and mixed backtick/tilde fences behave accurately', () => {
+    const tildeDoc = '~~~\n\n~~~\nfoo\n~~~'
+    const rTilde = run(hybridEnter, mk(tildeDoc, EditorSelection.cursor(3)))
+    expect(rTilde.handled).toBe(true)
+    expect(rTilde.doc).toBe('~~~\n\n~~~\n\n~~~\nfoo\n~~~')
+
+    const mixedDoc = '~~~\n\n```js\nfoo\n```'
+    const rMixed = run(hybridEnter, mk(mixedDoc, EditorSelection.cursor(3)))
+    expect(rMixed.handled).toBe(true)
+    expect(rMixed.doc).toBe('~~~\n\n~~~\n\n```js\nfoo\n```')
+  })
+
+  it('longer 4-backtick fence above 3-backtick block auto-closes with 4 backticks, and closed tutorial block does not false-trigger', () => {
+    const fourAboveThree = '````\n\n```js\nx\n```'
+    const rFour = run(hybridEnter, mk(fourAboveThree, EditorSelection.cursor(4)))
+    expect(rFour.handled).toBe(true)
+    expect(rFour.doc).toBe('````\n\n````\n\n```js\nx\n```')
+
+    // Legitimate already-closed 4-backtick block documenting a 3-backtick block inside.
+    const tutorialDoc = '````md\n```js\nconst x = 1\n```\n````'
+    expect(run(hybridEnter, mk(tutorialDoc, EditorSelection.cursor(6))).handled).toBe(false)
+  })
+
+  it('unrelated unclosed language-tagged block below does not false-trigger on a closed block', () => {
+    const doc = '```py\nprint(1)\n```\n\n```js\nconst x = 1'
+    expect(run(hybridEnter, mk(doc, EditorSelection.cursor(5))).handled).toBe(false)
+  })
+
   it('multiple cursors in two paragraphs', () => {
     const state = mk(
       'aaa\n\nbbb',
