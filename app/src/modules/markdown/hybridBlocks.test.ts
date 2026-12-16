@@ -68,6 +68,37 @@ describe('code blocks', () => {
     const codeStart = d.indexOf('    indented')
     expect(lineClasses(result, codeStart).join(' ')).toContain('wb-codeblock')
   })
+  it('adjacent fenced code blocks (0 blank lines) keep wb-codeblock-last and wb-codeblock-first across caret states (Issue #114)', () => {
+    const d = '```js\na\n```\n```py\nb\n```'
+    const firstClose = d.indexOf('```\n```py')
+    const secondOpen = d.indexOf('```py')
+    const secondBody = d.indexOf('\nb\n') + 1
+
+    // Caret off boundary lines: closing fence + opening fence both carry boundary classes
+    const off = compute(setup(d, secondBody))
+    expect(lineClasses(off, firstClose).join(' ')).toContain('wb-codeblock-last')
+    expect(lineClasses(off, firstClose).join(' ')).toContain('wb-fence-close')
+    expect(lineClasses(off, secondOpen).join(' ')).toContain('wb-codeblock-first')
+    expect(
+      off.widgets.some(
+        (w) => w.kind === 'fenceHeader' && w.from === secondOpen && w.data.lang === 'py',
+      ),
+    ).toBe(true)
+
+    // Caret on first closing fence: stays wb-codeblock-last adjacent to wb-codeblock-first
+    const onFirstClose = compute(setup(d, firstClose + 1))
+    expect(lineClasses(onFirstClose, firstClose).join(' ')).toContain('wb-codeblock-last')
+    expect(lineClasses(onFirstClose, firstClose).join(' ')).not.toContain('wb-fence-close')
+    expect(lineClasses(onFirstClose, secondOpen).join(' ')).toContain('wb-codeblock-first')
+
+    // Caret on second opening fence: stays wb-codeblock-first adjacent to wb-codeblock-last
+    const onSecondOpen = compute(setup(d, secondOpen + 1))
+    expect(lineClasses(onSecondOpen, firstClose).join(' ')).toContain('wb-codeblock-last')
+    expect(lineClasses(onSecondOpen, secondOpen).join(' ')).toContain('wb-codeblock-first')
+    expect(
+      onSecondOpen.widgets.some((w) => w.kind === 'fenceHeader' && w.from === secondOpen),
+    ).toBe(false)
+  })
 })
 
 describe('blockquotes', () => {

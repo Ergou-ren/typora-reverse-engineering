@@ -135,4 +135,35 @@ describe('theme tokens', () => {
     expect(closeRule).not.toContain('linear-gradient')
     expect(closeRule).not.toContain('border-bottom')
   })
+
+  it('adjacent code blocks use CM6-safe transparent border-top gap without vertical margin (Issue #114)', () => {
+    const blockRule = styles.match(/(?:^|\n)\.wb-codeblock\s*\{([^}]+)\}/)?.[1] ?? ''
+    const firstRule = styles.match(/(?:^|\n)\.wb-codeblock-first\s*\{([^}]+)\}/)?.[1] ?? ''
+    const adjacentRule =
+      styles.match(/\.wb-codeblock-last\s*\+\s*\.wb-codeblock-first\s*\{([^}]+)\}/)?.[1] ?? ''
+    const lastRule = styles.match(/(?:^|\n)\.wb-codeblock-last\s*\{([^}]+)\}/)?.[1] ?? ''
+
+    // Transparent border-top + padding-box clip on first line, widened when adjacent
+    expect(firstRule).toMatch(/border-top\s*:\s*[1-9]\d*(?:\.\d+)?px\s+solid\s+transparent/)
+    expect(firstRule).toMatch(/background-clip\s*:\s*padding-box/)
+    expect(firstRule).toMatch(/border-top-left-radius\s*:\s*6px\s+12px/)
+    expect(firstRule).toMatch(/border-top-right-radius\s*:\s*6px\s+12px/)
+
+    expect(adjacentRule).toMatch(/border-top(?:-width)?\s*:\s*12px/)
+    expect(adjacentRule).toMatch(/border-top-left-radius\s*:\s*6px\s+18px/)
+    expect(adjacentRule).toMatch(/border-top-right-radius\s*:\s*6px\s+18px/)
+
+    // Never add vertical margin on .cm-line codeblock classes (breaks CM6 HeightMap)
+    for (const [name, rule] of [
+      ['.wb-codeblock', blockRule],
+      ['.wb-codeblock-first', firstRule],
+      ['.wb-codeblock-last + .wb-codeblock-first', adjacentRule],
+      ['.wb-codeblock-last', lastRule],
+    ]) {
+      expect(rule, `${name} must not set margin`).not.toMatch(/\bmargin(?:-top|-bottom)?\s*:/)
+    }
+
+    // Never add border-bottom on .wb-codeblock-last (compresses .wb-fence-close under border-box)
+    expect(lastRule).not.toMatch(/\bborder-bottom(?:-width|-style|-color)?\s*:/)
+  })
 })
