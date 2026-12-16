@@ -587,9 +587,10 @@ body {
   );
 }
 
-/* Fence chrome: opening line becomes a clean header bar with language picker
-   on the left and copy button on the right (Issue #60 / #112); no bottom border
-   under the header and no rule on the closing line. */
+/* Fence chrome: opening line becomes a header bar with language picker on the
+   left and copy button on the right (Issue #60 / #112); keeps the subtle
+   header divider above the code body while removing the bottom rule on the
+   closing line. */
 .wb-fence-header {
   display: inline-flex;
   align-items: center;
@@ -599,8 +600,9 @@ body {
   width: 100%;
   min-height: 1.65em;
   margin-top: 4px;
-  margin-bottom: 2px;
-  padding: 0;
+  margin-bottom: 4px;
+  padding: 0 0 4px;
+  border-bottom: 1px solid var(--rule);
   font-family: var(--font-ui);
   user-select: none;
 }
@@ -612,7 +614,6 @@ body {
   gap: 4px;
   border: none;
   border-radius: 5px;
-  background: var(--codeblock-btn-bg);
   color: var(--codeblock-btn-fg);
   font-family: var(--font-ui);
   font-size: 0.72rem;
@@ -623,6 +624,14 @@ body {
   transition:
     background-color 120ms ease,
     color 120ms ease;
+}
+
+.wb-fence-header-lang {
+  background: var(--codeblock-btn-bg);
+}
+
+.wb-fence-copy-btn {
+  background: transparent;
 }
 
 .wb-fence-header-lang:hover,

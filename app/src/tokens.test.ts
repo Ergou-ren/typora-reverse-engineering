@@ -97,7 +97,7 @@ describe('theme tokens', () => {
     expect(tokens).not.toMatch(/#4a7ddb/i)
   })
 
-  it('codeblock preview styles follow Issue #112 (lighter bg, no bottom borders, top margin, pill buttons)', () => {
+  it('codeblock preview styles follow Issue #112 (lighter bg, header divider kept, no bottom rule, lang pill & transparent copy)', () => {
     // Light & dark themes both define all 4 codeblock preview tokens (count >= 2)
     for (const v of [
       '--codeblock-bg',
@@ -112,13 +112,18 @@ describe('theme tokens', () => {
     expect(blockRule).toContain('var(--codeblock-bg)')
 
     const headerRule = styles.match(/\.wb-fence-header\s*\{([^}]+)\}/)?.[1] ?? ''
-    expect(headerRule).not.toContain('border-bottom')
+    expect(headerRule).toMatch(/border-bottom\s*:\s*1px solid var\(--rule\)/)
     expect(headerRule).toMatch(/margin-top\s*:\s*[1-9]\d*(?:\.\d+)?px/)
 
-    const btnRule =
+    const btnSharedRule =
       styles.match(/\.wb-fence-header-lang,\s*\.wb-fence-copy-btn\s*\{([^}]+)\}/)?.[1] ?? ''
-    expect(btnRule).toContain('var(--codeblock-btn-bg)')
-    expect(btnRule).toContain('var(--codeblock-btn-fg)')
+    expect(btnSharedRule).toContain('var(--codeblock-btn-fg)')
+
+    const langBtnRule = styles.match(/\}\s*\.wb-fence-header-lang\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(langBtnRule).toContain('var(--codeblock-btn-bg)')
+
+    const copyBtnRule = styles.match(/\}\s*\.wb-fence-copy-btn\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(copyBtnRule).toMatch(/background\s*:\s*transparent/)
 
     const btnHoverRule =
       styles.match(
