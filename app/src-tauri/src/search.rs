@@ -363,16 +363,21 @@ mod tests {
         assert_eq!(&text[a..b], "match");
     }
 
+    use std::collections::HashSet;
     use std::fs;
+    use std::sync::atomic::AtomicU64;
+
+    static SEQ: AtomicU64 = AtomicU64::new(0);
 
     fn tempdir() -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "wbsearch-test-{}-{}",
+            "wbsearch-test-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
-                .as_nanos()
+                .as_nanos(),
+            SEQ.fetch_add(1, Ordering::Relaxed),
         ));
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -503,5 +508,15 @@ mod tests {
         });
         assert_eq!(visited.load(Ordering::SeqCst), 0);
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn tempdir_generates_unique_paths_in_tight_loop() {
+        let dirs: Vec<PathBuf> = (0..100).map(|_| tempdir()).collect();
+        let unique: HashSet<&PathBuf> = dirs.iter().collect();
+        assert_eq!(unique.len(), 100);
+        for d in dirs {
+            fs::remove_dir_all(d).ok();
+        }
     }
 }
