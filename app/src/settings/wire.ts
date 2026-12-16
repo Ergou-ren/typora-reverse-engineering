@@ -4,8 +4,14 @@
 // (including edits made in the preferences window). Called by both the
 // main window and the preferences window.
 
-import { startSettings, subscribeSettings, getSettings, setSettings } from './store'
-import { applyThemeToDocument } from './store'
+import {
+  startSettings,
+  subscribeSettings,
+  getSettings,
+  setSettings,
+  applyThemeToDocument,
+  applyTypographyToDocument,
+} from './store'
 import { applyLocaleSetting } from '../i18n'
 let stop: (() => void) | null = null
 
@@ -27,10 +33,12 @@ export async function wireSettings(): Promise<void> {
 
   let stopTheme = applyThemeToDocument(getSettings().theme)
   applyLocaleSetting(getSettings().language)
+  applyTypographyToDocument(getSettings())
   const unsub = subscribeSettings(() => {
     stopTheme()
     stopTheme = applyThemeToDocument(getSettings().theme)
     applyLocaleSetting(getSettings().language)
+    applyTypographyToDocument(getSettings())
     // diagrams re-render with the new palette (no-op when never loaded)
     void import('../modules/markdown/mermaidrender')
       .then((m) => m.reinitializeMermaidTheme())

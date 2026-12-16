@@ -78,22 +78,24 @@ const workbenchHighlight = HighlightStyle.define([
   { tag: tags.invalid, color: 'var(--code-invalid)' },
 ])
 
-const docFont = '"Charter", "Iowan Old Style", Georgia, "PingFang SC", serif'
-const monoFont = '"SF Mono", Menlo, "PingFang SC", monospace'
-
 const hybridTheme = EditorView.theme({
   '.cm-scroller, .cm-content': {
-    fontFamily: docFont,
-    fontSize: '17px',
-    lineHeight: '1.65',
+    fontFamily: 'var(--doc-font)',
+    fontSize: 'var(--editor-font-size)',
+    lineHeight: 'var(--editor-line-height)',
+    fontKerning: 'normal',
+    fontFeatureSettings: '"kern" 1, "liga" 1',
+    textRendering: 'optimizeLegibility',
+    lineBreak: 'strict',
+    overflowWrap: 'break-word',
   },
 })
 
 const sourceTheme = EditorView.theme({
   '.cm-scroller, .cm-content': {
-    fontFamily: monoFont,
-    fontSize: '14px',
-    lineHeight: '1.6',
+    fontFamily: 'var(--mono-font)',
+    fontSize: 'var(--editor-source-font-size)',
+    lineHeight: 'var(--editor-source-line-height)',
   },
   '.cm-activeLine': {
     backgroundColor: 'var(--active-line-bg)',

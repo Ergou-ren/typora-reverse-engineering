@@ -35,7 +35,12 @@ function findLiteralFontSizes(text: string): string[] {
   for (const m of clean.matchAll(/font-size\s*:\s*([^;}\n]+)/g)) {
     const val = m[1].trim()
     // Allow token references and Markdown-relative `em` font sizes (e.g. 1.55em).
-    if (val.startsWith('var(--text-') || /^\d+(?:\.\d+)?em$/.test(val) || val === 'inherit') {
+    if (
+      val.startsWith('var(--text-') ||
+      val.startsWith('var(--editor-') ||
+      /^\d+(?:\.\d+)?em$/.test(val) ||
+      val === 'inherit'
+    ) {
       continue
     }
     hits.push(val)
@@ -322,5 +327,32 @@ describe('theme tokens', () => {
     const rawRule = styles.match(/(?:^|\n)\.wb-blockhtml-raw\s*\{([^}]+)\}/)?.[1] ?? ''
     expect(containerRule).toMatch(/white-space\s*:\s*normal/)
     expect(rawRule).toMatch(/white-space\s*:\s*pre-wrap/)
+  })
+
+  it('editor typography uses tokens, keeps export.css aligned, and avoids vertical margin on heading .cm-line rules (Issue #67)', () => {
+    for (const v of [
+      '--editor-font-size',
+      '--editor-line-height',
+      '--editor-line-width',
+      '--editor-source-font-size',
+      '--editor-source-line-height',
+    ]) {
+      expect(defined.has(v), `missing token ${v}`).toBe(true)
+    }
+
+    const cardCol = styles.match(/\.wb-card-content\s+\.wb-editor-column\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(cardCol).toContain('var(--editor-line-width)')
+
+    // Headings on .cm-line must never use vertical margin (breaks CM6 HeightMap)
+    for (const h of ['.wb-h1', '.wb-h2', '.wb-h3', '.wb-h4', '.wb-h5', '.wb-h6']) {
+      const rule = styles.match(new RegExp(`(?:^|\\n)\\${h}\\s*\\{([^}]+)\\}`))?.[1] ?? ''
+      expect(rule, `${h} must not set margin`).not.toMatch(/\bmargin(?:-top|-bottom)?\s*:/)
+    }
+
+    // Export CSS consumes the same editor typography tokens (ADR 0006)
+    const exportRoot = exportStyles.match(/(?:^|\n)\.wb-export\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(exportRoot).toContain('var(--editor-line-width)')
+    expect(exportRoot).toContain('var(--editor-font-size)')
+    expect(exportRoot).toContain('var(--editor-line-height)')
   })
 })

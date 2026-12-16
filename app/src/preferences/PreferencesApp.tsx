@@ -176,6 +176,32 @@ function GeneralSection() {
           onChange={(v) => void setSettings({ theme: v })}
         />
       </Row>
+      <Row label={t('prefs.editorFontSize')}>
+        <Select
+          value={s['editor.fontSize']}
+          options={[
+            { value: '14', label: t('prefs.editorFontSize.14') },
+            { value: '15', label: t('prefs.editorFontSize.15') },
+            { value: '16', label: t('prefs.editorFontSize.16') },
+            { value: '17', label: t('prefs.editorFontSize.17') },
+            { value: '18', label: t('prefs.editorFontSize.18') },
+            { value: '20', label: t('prefs.editorFontSize.20') },
+          ]}
+          onChange={(v) => void setSettings({ 'editor.fontSize': v })}
+        />
+      </Row>
+      <Row label={t('prefs.editorLineWidth')}>
+        <Select
+          value={s['editor.lineWidth']}
+          options={[
+            { value: 'narrow', label: t('prefs.editorLineWidth.narrow') },
+            { value: 'standard', label: t('prefs.editorLineWidth.standard') },
+            { value: 'wide', label: t('prefs.editorLineWidth.wide') },
+            { value: 'full', label: t('prefs.editorLineWidth.full') },
+          ]}
+          onChange={(v) => void setSettings({ 'editor.lineWidth': v })}
+        />
+      </Row>
       <Row label={t('prefs.exportKeepRawHtml')}>
         <input
           type="checkbox"

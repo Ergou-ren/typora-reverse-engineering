@@ -3,6 +3,9 @@ import {
   sanitizeSettings,
   DEFAULT_SETTINGS,
   resolveTheme,
+  resolveEditorFontSize,
+  resolveEditorLineWidth,
+  applyTypographyToDocument,
   motionScale,
   layoutDurations,
   effectiveSwap,
@@ -24,6 +27,8 @@ describe('sanitizeSettings', () => {
       'export.keepRawHtml': true,
       'editor.focusParagraph': true,
       'editor.typewriterMode': true,
+      'editor.fontSize': '18',
+      'editor.lineWidth': 'wide',
     })
     expect(out.theme).toBe('dark')
     expect(out['motion.swap']).toBe('stage') // invalid ⇒ default
@@ -31,6 +36,8 @@ describe('sanitizeSettings', () => {
     expect(out['export.keepRawHtml']).toBe(true)
     expect(out['editor.focusParagraph']).toBe(true)
     expect(out['editor.typewriterMode']).toBe(true)
+    expect(out['editor.fontSize']).toBe('18')
+    expect(out['editor.lineWidth']).toBe('wide')
   })
   it('drops wrong-typed values', () => {
     const out = sanitizeSettings({
@@ -39,12 +46,16 @@ describe('sanitizeSettings', () => {
       'export.keepRawHtml': 1,
       'editor.focusParagraph': 'true',
       'editor.typewriterMode': 1,
+      'editor.fontSize': 18,
+      'editor.lineWidth': 'gigantic',
     })
     expect(out.language).toBe('system')
     expect(out['motion.slow']).toBe(false)
     expect(out['export.keepRawHtml']).toBe(false)
     expect(out['editor.focusParagraph']).toBe(false)
     expect(out['editor.typewriterMode']).toBe(false)
+    expect(out['editor.fontSize']).toBe('16')
+    expect(out['editor.lineWidth']).toBe('standard')
   })
 })
 
@@ -74,6 +85,32 @@ describe('motion helpers', () => {
     expect(layoutDurations('fade').openIn).toBe(200)
     expect(layoutDurations('morph').openIn).toBe(300)
     expect(layoutDurations('flip').closeOut).toBe(200)
+  })
+})
+
+describe('editor typography helpers (Issue #67)', () => {
+  it('resolves font size and line width CSS values', () => {
+    expect(resolveEditorFontSize('14')).toBe('14px')
+    expect(resolveEditorFontSize('16')).toBe('16px')
+    expect(resolveEditorFontSize('20')).toBe('20px')
+    expect(resolveEditorLineWidth('narrow')).toBe('620px')
+    expect(resolveEditorLineWidth('standard')).toBe('720px')
+    expect(resolveEditorLineWidth('wide')).toBe('880px')
+    expect(resolveEditorLineWidth('full')).toBe('100%')
+  })
+
+  it('writes CSS custom properties to documentElement without touching unrelated styles', () => {
+    const props = new Map<string, string>()
+    const fakeDoc = {
+      documentElement: {
+        style: {
+          setProperty: (k: string, v: string) => props.set(k, v),
+        },
+      },
+    } as unknown as Document
+    applyTypographyToDocument({ 'editor.fontSize': '18', 'editor.lineWidth': 'narrow' }, fakeDoc)
+    expect(props.get('--editor-font-size')).toBe('18px')
+    expect(props.get('--editor-line-width')).toBe('620px')
   })
 })
 

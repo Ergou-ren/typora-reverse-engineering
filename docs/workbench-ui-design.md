@@ -366,8 +366,9 @@
 | Token | 值 | 用途 |
 |---|---|---|
 | `--font-ui` | `-apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif` | 界面字体，基础字号 `--text-ui`（13px） |
-| `--doc-font` | `'Iowan Old Style', 'Palatino', 'Palatino Linotype', 'Book Antiqua', Georgia, serif` | 文档正文，`--text-doc`（17px），Markdown 标题与行内元素相对正文使用 `em` |
-| `--mono-font` | `ui-monospace, 'SF Mono', Menlo, monospace` | 源码、代码块、快捷键徽标 |
+| `--doc-font` | `'Charter', 'Iowan Old Style', 'Palatino', 'Palatino Linotype', Georgia, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', serif` | 文档正文（西文衬线 + 中文无衬线混排，配 `text-autospace` / `line-break: strict` / `hanging-punctuation: allow-end`，不改写原文） |
+| `--editor-font-size` / `--editor-line-height` / `--editor-line-width` | 默认 `16px` / `1.75` / `720px`（偏好设置可选字号 `14–20px`、行宽 `620/720/880px/100%`） | 编辑区与导出 HTML 共用的阅读排版基准，Markdown H1–H6 与行内元素相对正文使用 `em` |
+| `--mono-font` | `ui-monospace, 'SF Mono', Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', monospace` | 源码、代码块、快捷键徽标 |
 | `--text-3xs` ～ `--text-2xs` | `8px` / `9px` | 调度区缩略图徽标等极小标签 |
 | `--text-xs` ～ `--text-xs-plus` | `10px` / `10.5px` | 快捷键提示、行号、弱辅助信息 |
 | `--text-sm` ～ `--text-sm-plus` | `11px` / `11.5px` | 底栏、控件按钮、次级标签、说明文字 |
