@@ -37,6 +37,7 @@ function fakePlatform(overrides: Partial<Platform> = {}): Platform & {
     readKeybindings: async () => ({ path: '/kb.json', text: null }),
     openKeybindingsFile: async () => '/kb.json',
     setMenu: async () => {},
+    setMenuItemChecked: async () => {},
     onMenuCommand: () => () => {},
     localImageUrl: () => null,
     setDocumentState: async () => {},

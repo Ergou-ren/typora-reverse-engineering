@@ -23,8 +23,9 @@ import {
   setFocusedCardScope,
 } from './commands'
 import { getCommand } from './commands/registry'
+import { registerKeyInterceptor } from './commands/dispatcher'
 import { focusedTableCell } from './modules/markdown/blocks/table'
-import { buildMenuSpec } from './menu'
+import { buildMenuSpec, syncFocusModeMenuChecked } from './menu'
 import { wireSettings } from './settings/wire'
 import { subscribeSettings, getSettings, motionScale } from './settings/store'
 import { CardManager } from './shell/cardManager'
@@ -36,7 +37,12 @@ import { WorkspaceController } from './shell/workspaceController'
 import { UpdaterController } from './shell/updaterController'
 import { Sidebar } from './shell/Sidebar'
 import { Stage } from './shell/stage/Stage'
-import { getUi, setUi, showToast } from './shell/uiStore'
+import { getUi, setUi, showToast, subscribeUi } from './shell/uiStore'
+import {
+  createFocusModeEscapeInterceptor,
+  focusModeBannerText,
+  toggleFocusMode,
+} from './shell/focusMode'
 import { listSupportedExtensions } from './shell/modules'
 import { Palette } from './shell/palette/Palette'
 import { parseSession } from './shell/session/model'
@@ -102,6 +108,7 @@ export default function App() {
   const [, localeRerender] = useState(0)
   const paletteFocusReturn = useRef<HTMLElement | null>(null)
   const status = useSyncExternalStore(subscribeStatus, getStatus)
+  const focusMode = useSyncExternalStore(subscribeUi, () => getUi().focusMode)
   useSyncExternalStore(
     (cb) => shell?.manager.onChange(cb) ?? (() => {}),
     () => shell?.manager.focused ?? null,
@@ -111,12 +118,14 @@ export default function App() {
   useEffect(() => {
     let destroyed = false
     let uninstallDispatcher: (() => void) | null = null
+    let unregisterFocusEsc: (() => void) | null = null
     let unsubscribeTable: (() => void) | null = null
     let unsubscribeMenu: (() => void) | null = null
     let unsubscribeClose: (() => void) | null = null
     let unsubscribeBlur: (() => void) | null = null
     let unsubscribeManager: (() => void) | null = null
     let unsubscribeMenuScope: (() => void) | null = null
+    let unsubscribeMenuUi: (() => void) | null = null
     let unsubscribeCardEvents: (() => void) | null = null
     let unsubscribeLocale: (() => void) | null = null
 
@@ -169,6 +178,7 @@ export default function App() {
     let lastNativeTitle: string | null = null
     let lastNativeDirty: boolean | null = null
     const pushCardState = () => {
+      if (!manager.stageTree && getUi().focusMode) setUi({ focusMode: false })
       const card = manager.focused
       setFocusedCardScope(card ? (`card:${card.kind}` as Scope) : null)
       const anyDirty = manager.anyDirty()
@@ -206,7 +216,14 @@ export default function App() {
         }
       },
       openFolder: () => void controller.openFolder(),
-      toggleSidebar: () => setUi({ sidebarOpen: !getUi().sidebarOpen }),
+      toggleSidebar: () => {
+        const ui = getUi()
+        if (ui.focusMode) setUi({ focusMode: false, sidebarOpen: true })
+        else setUi({ sidebarOpen: !ui.sidebarOpen })
+      },
+      toggleFocusMode: () => {
+        toggleFocusMode(manager)
+      },
       togglePalette: () => {
         if (!paletteOpenRef.current) {
           paletteFocusReturn.current = document.activeElement as HTMLElement | null
@@ -216,6 +233,7 @@ export default function App() {
       },
       focusSearch: () => {
         setUi({
+          focusMode: false,
           sidebarOpen: true,
           sidebarPanel: 'search',
           searchFocusVersion: getUi().searchFocusVersion + 1,
@@ -230,6 +248,9 @@ export default function App() {
       editor: isMarkdownCard(manager.focused) ? manager.focused.activeEditor() : null,
       card: manager.focused,
     }))
+    unregisterFocusEsc = registerKeyInterceptor(
+      createFocusModeEscapeInterceptor({ isPaletteOpen: () => paletteOpenRef.current }),
+    )
 
     void (async () => {
       await wireSettings()
@@ -321,6 +342,7 @@ export default function App() {
         const nextKind = manager.focused?.kind ?? null
         if (nextKind !== lastMenuCardKind) installMenu()
       })
+      unsubscribeMenuUi = syncFocusModeMenuChecked()
       installMenu()
       menuReady = true
 
@@ -391,9 +413,11 @@ export default function App() {
       window.removeEventListener('error', onWindowError)
       window.removeEventListener('unhandledrejection', onUnhandledRejection)
       unsubscribeTable?.()
+      unregisterFocusEsc?.()
       uninstallDispatcher?.()
       unsubscribeManager?.()
       unsubscribeMenuScope?.()
+      unsubscribeMenuUi?.()
       unsubscribeCardEvents?.()
       unsubscribeLocale?.()
       saverRef?.dispose()
@@ -407,14 +431,21 @@ export default function App() {
 
   const focused = shell?.manager.focused ?? null
   const focusedPath = focused?.path() ?? null
+  const focusBanner = focusMode ? focusModeBannerText(currentTable(), platform.os) : null
   return (
-    <div className="wb-app">
+    <div className={focusMode ? 'wb-app wb-focus-mode' : 'wb-app'}>
       <div className="wb-titlestrip" data-tauri-drag-region>
-        <span className="wb-titlestrip-name">
-          {focused?.title() ?? t('card.untitled')}
-          {focusedPath && <span className="wb-titlestrip-path"> — {focusedPath}</span>}
-          {focused?.dirty() && <span className="wb-titlestrip-edited"> — {t('card.edited')}</span>}
-        </span>
+        {focusBanner ? (
+          <span className="wb-titlestrip-name wb-titlestrip-focus">{focusBanner}</span>
+        ) : (
+          <span className="wb-titlestrip-name">
+            {focused?.title() ?? t('card.untitled')}
+            {focusedPath && <span className="wb-titlestrip-path"> — {focusedPath}</span>}
+            {focused?.dirty() && (
+              <span className="wb-titlestrip-edited"> — {t('card.edited')}</span>
+            )}
+          </span>
+        )}
       </div>
       <div className="wb-body">
         {shell && (
@@ -465,7 +496,8 @@ export default function App() {
           }}
           actions={{
             newDocument: () => void shell.manager.openUntitled('', { prompt: true }),
-            openPanel: (panel) => setUi({ sidebarOpen: true, sidebarPanel: panel }),
+            openPanel: (panel) =>
+              setUi({ focusMode: false, sidebarOpen: true, sidebarPanel: panel }),
           }}
         />
       )}

@@ -12,7 +12,14 @@ export interface DevConfig {
 export type PlatformOS = 'mac' | 'windows' | 'linux'
 
 export type MenuItemSpec =
-  | { kind: 'command'; id: string; title: string; accelerator: string | null }
+  | {
+      kind: 'command'
+      id: string
+      title: string
+      accelerator: string | null
+      /** When defined, renders as a native CheckMenuItem with this checked state. */
+      checked?: boolean
+    }
   | { kind: 'predefined'; name: string; title?: string }
   | { kind: 'separator' }
 
@@ -65,6 +72,8 @@ export interface Platform {
   onAppEvent(name: string, cb: (payload: unknown) => void): () => void
   /** Installs the native menu from a spec. */
   setMenu(spec: MenuSpec): Promise<void>
+  /** Updates the checked state of an existing CheckMenuItem in place. */
+  setMenuItemChecked(id: string, checked: boolean): Promise<void>
   /** Subscribes to menu item clicks; callback receives the command id. */
   onMenuCommand(cb: (id: string) => void): () => void
   /** Builds a wbimg: URL for a local absolute image path; null when unsupported. */

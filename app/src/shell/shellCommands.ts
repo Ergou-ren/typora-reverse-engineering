@@ -8,6 +8,7 @@ import type { CardManager } from './cardManager'
 import { shelfSwitcherApi } from './shelf/switcherApi'
 import type { CardInstance } from './types'
 import { isMarkdownCard } from './markdownGuard'
+import { getUi, setUi, showToast } from './uiStore'
 
 function registerSharedFindCommands(): void {
   registerCommand({
@@ -47,6 +48,7 @@ export interface ShellCommandHooks {
   openFolder?: () => void
   runBench?: () => void
   toggleSidebar?: () => void
+  toggleFocusMode?: () => void
   togglePalette?: () => void
   focusSearch?: () => void
   checkForUpdates?: () => void
@@ -260,6 +262,18 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
       return true
     },
   })
+  registerCommand({
+    id: 'view.focusMode',
+    title: 'Focus Mode',
+    titleKey: 'cmd.view.focusMode',
+    palette: true,
+    keywords: ['focus', 'zhuanzhu', 'zhuanzhumoshi', 'zen'],
+    scope: 'global',
+    run: () => {
+      hooks.toggleFocusMode?.()
+      return true
+    },
+  })
 
   registerCommand({
     id: 'card.collapse',
@@ -270,7 +284,10 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
     scope: 'global',
     run: () => {
       const m = hooks.manager()
-      if (m.focused) void m.collapse(m.focused)
+      if (m.focused) {
+        if (getUi().focusMode) setUi({ focusMode: false })
+        void m.collapse(m.focused)
+      }
       return true
     },
   })
@@ -292,6 +309,10 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
     titleKey: 'cmd.shelf.next',
     scope: 'global',
     run: () => {
+      if (getUi().focusMode) {
+        showToast(t('focus.shelfDisabled'))
+        return true
+      }
       shelfSwitcherApi.next(false)
       return true
     },
@@ -303,6 +324,10 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
     titleKey: 'cmd.shelf.previous',
     scope: 'global',
     run: () => {
+      if (getUi().focusMode) {
+        showToast(t('focus.shelfDisabled'))
+        return true
+      }
       shelfSwitcherApi.next(true)
       return true
     },

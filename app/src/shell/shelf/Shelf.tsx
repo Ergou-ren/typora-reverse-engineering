@@ -3,7 +3,7 @@
 // the ⌃Tab switcher. All geometry comes from the pure shelfModel.
 import { t } from '../../i18n'
 import { stats } from '../../perf/stats'
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from 'react'
 import type { CardManager } from '../cardManager'
 import {
   overlapFor,
@@ -14,7 +14,7 @@ import {
 } from './shelfModel'
 import { runSwapAnimation, cancelSwapAnimation } from './swapAnimation'
 import { reducer, initialSwitcher, type SwitcherState } from './tabSwitcher'
-import { showToast } from '../uiStore'
+import { getUi, showToast, subscribeUi } from '../uiStore'
 import { registerKeyInterceptor } from '../../commands/dispatcher'
 import { useSettings, motionScale } from '../../settings/store'
 import { platform } from '../../platform'
@@ -30,6 +30,7 @@ export function Shelf(props: {
   // oxlint-disable-next-line -- bench-only counter
   stats.shelfRenders++
   const [, force] = useState(0)
+  const focusMode = useSyncExternalStore(subscribeUi, () => getUi().focusMode)
   const appSettings = useSettings()
   const displayMode = appSettings['shelf.displayMode'] // autoHide | float | floatAvoid
   const hoverEffect = appSettings['shelf.hoverEffect'] // dock | fan | pull
@@ -70,6 +71,7 @@ export function Shelf(props: {
   }, [switcher.active])
 
   const peek = useCallback(() => {
+    if (getUi().focusMode) return
     reveal()
     if (peekTimer.current) clearTimeout(peekTimer.current)
     peekTimer.current = setTimeout(() => scheduleRetract(), 1400)
@@ -97,13 +99,13 @@ export function Shelf(props: {
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
       if (suppressHover) setSuppressHover(false)
-      if (empty) return
+      if (empty || focusMode) return
       const nearEdge = window.innerWidth - e.clientX <= 14
       if (nearEdge) reveal()
     }
     window.addEventListener('mousemove', onMove)
     return () => window.removeEventListener('mousemove', onMove)
-  }, [empty, reveal, suppressHover])
+  }, [empty, focusMode, reveal, suppressHover])
 
   // ---- ⌃Tab switcher (§5.5) ----
   const dispatch = useCallback(
@@ -152,9 +154,23 @@ export function Shelf(props: {
     }
   }, [switcher.active, shelfIds.length, empty, dispatch, reveal])
 
+  // Cancel any active shelf overlay/switcher when focus mode activates.
+  useEffect(() => {
+    return subscribeUi(() => {
+      if (!getUi().focusMode) return
+      dispatch({ type: 'escape' })
+      setRevealed(false)
+      setHovered(null)
+    })
+  }, [dispatch])
+
   // expose for the command table (shelf.next / shelf.previous)
   useEffect(() => {
     shelfSwitcherApi.next = (backwards: boolean) => {
+      if (getUi().focusMode) {
+        showToast(t('focus.shelfDisabled'))
+        return
+      }
       if (empty) {
         showToast(t('shelf.empty'))
         return
@@ -286,7 +302,7 @@ export function Shelf(props: {
   const alwaysShown = displayMode !== 'autoHide'
   const shown = alwaysShown || revealed
 
-  if (empty) return null
+  if (empty || focusMode) return null
 
   // ---- geometry ----
   const stageH = props.stageRef.current?.clientHeight ?? 600

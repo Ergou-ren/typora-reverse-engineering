@@ -11,6 +11,7 @@ export const coreDefaultBindings: Binding[] = [
   { key: 'Mod-,', command: 'app.preferences' },
   { key: 'Mod-Shift-o', command: 'workspace.openFolder' },
   { key: 'Mod-\\', command: 'view.toggleSidebar' },
+  { key: 'Mod-.', command: 'view.focusMode' },
   { key: 'Mod-k', command: 'palette.toggle' },
   { key: 'Mod-Shift-f', command: 'search.focus' },
   { key: 'Mod-f', command: 'find.open' },

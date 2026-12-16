@@ -180,4 +180,22 @@ describe('theme tokens', () => {
     expect(tableGrid).not.toMatch(/max-width\s*:\s*100%/)
     expect(tableCell).toMatch(/overflow-wrap\s*:\s*break-word/)
   })
+
+  it('focus mode CSS keeps hidden split branches mounted without display:none and uses spec margins (Issue #63)', () => {
+    const stageRule = styles.match(/\.wb-focus-mode\s+\.wb-stage\s*\{([^}]+)\}/)?.[1] ?? ''
+    const hiddenRule =
+      styles.match(
+        /\.wb-focus-mode\s+\.wb-split-a\.wb-focus-hidden,\s*\.wb-focus-mode\s+\.wb-split-b\.wb-focus-hidden\s*\{([^}]+)\}/,
+      )?.[1] ?? ''
+    const cardRule =
+      styles.match(
+        /\.wb-focus-mode\s+\.wb-card,\s*\.wb-focus-mode\s+\.wb-card\.focused\s*\{([^}]+)\}/,
+      )?.[1] ?? ''
+
+    expect(stageRule).toContain('max(24px, 12vw)')
+    expect(hiddenRule).toMatch(/visibility\s*:\s*hidden/)
+    expect(hiddenRule).not.toMatch(/display\s*:\s*none/)
+    expect(cardRule).toMatch(/border-color\s*:\s*transparent/)
+    expect(cardRule).toMatch(/box-shadow\s*:\s*none/)
+  })
 })

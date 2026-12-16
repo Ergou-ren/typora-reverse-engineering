@@ -14,7 +14,8 @@ import { bindingsForScopes } from './commands/keymap'
 import { commandTitle } from './commands/registry'
 import { t } from './i18n'
 import { platform } from './platform'
-import type { MenuItemSpec, MenuSpec } from './platform/types'
+import type { MenuItemSpec, MenuSpec, Platform } from './platform/types'
+import { getUi, subscribeUi } from './shell/uiStore'
 
 /**
  * Returns the normalized key that may be installed as a native menu
@@ -41,17 +42,19 @@ function commandItem(
   scopes: readonly Scope[],
   owned: Set<string>,
   commandId: string,
-  titleOverride?: string,
+  opts?: { title?: string; checked?: boolean },
 ): MenuItemSpec {
   const cmd = getCommand(commandId)
-  const title = titleOverride ?? (cmd ? commandTitle(cmd) : commandId)
+  const title = opts?.title ?? (cmd ? commandTitle(cmd) : commandId)
   let accelerator: string | null = null
   const key = menuAcceleratorKeyForCommand(table, commandId, scopes)
   if (key) {
     accelerator = toAccelerator(key)
     if (accelerator) owned.add(key)
   }
-  return { kind: 'command', id: commandId, title, accelerator }
+  return opts?.checked !== undefined
+    ? { kind: 'command', id: commandId, title, accelerator, checked: opts.checked }
+    : { kind: 'command', id: commandId, title, accelerator }
 }
 
 export function buildMenuSpec(scopes: readonly Scope[] = activeScopes()): MenuSpec {
@@ -59,7 +62,8 @@ export function buildMenuSpec(scopes: readonly Scope[] = activeScopes()): MenuSp
   // browser fallback the menu is a no-op and the webview must handle everything.
   const table = currentTable()
   const owned = new Set<string>()
-  const item = (id: string, title?: string) => commandItem(table, scopes, owned, id, title)
+  const item = (id: string, opts?: { title?: string; checked?: boolean }) =>
+    commandItem(table, scopes, owned, id, opts)
   const spec: MenuSpec = {
     submenus: [
       {
@@ -156,6 +160,7 @@ export function buildMenuSpec(scopes: readonly Scope[] = activeScopes()): MenuSp
           { kind: 'separator' },
           item('card.collapse'),
           item('view.toggleSidebar'),
+          item('view.focusMode', { checked: getUi().focusMode }),
           { kind: 'separator' },
           item('keybindings.openFile'),
           item('keybindings.reload'),
@@ -174,4 +179,20 @@ export function buildMenuSpec(scopes: readonly Scope[] = activeScopes()): MenuSp
   }
   if (platform.kind === 'tauri') setMenuOwnedKeys(owned)
   return spec
+}
+
+/**
+ * Keeps the native `view.focusMode` CheckMenuItem synchronized with `uiStore`
+ * without rebuilding the entire menu bar or reacting to unrelated UI updates.
+ */
+export function syncFocusModeMenuChecked(
+  p: Pick<Platform, 'setMenuItemChecked'> = platform,
+): () => void {
+  let last = getUi().focusMode
+  return subscribeUi(() => {
+    const next = getUi().focusMode
+    if (next === last) return
+    last = next
+    void p.setMenuItemChecked('view.focusMode', next).catch((e) => console.warn('[menu]', e))
+  })
 }

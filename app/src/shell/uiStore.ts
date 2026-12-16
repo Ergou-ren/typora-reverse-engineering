@@ -16,6 +16,8 @@ export interface UiState {
   notice: { kind: NoticeKind; cardId: string | null } | null
   /** Transient toast at the bottom center of the stage. */
   toast: string | null
+  /** Transient focus mode (workbench-ui-design §8): never persisted to session.json. */
+  focusMode: boolean
   /** Status-bar transient message mirror is in the status store; this only
    * covers sidebar/workspace concerns. */
 }
@@ -30,6 +32,7 @@ let state: UiState = {
   workspaceFilesVersion: 0,
   notice: null,
   toast: null,
+  focusMode: false,
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null

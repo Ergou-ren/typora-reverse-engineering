@@ -298,6 +298,33 @@ describe('tauriPlatform metadata-document-updated ordering & hub', () => {
     unsub()
     expect(unlistenSpy).toHaveBeenCalledTimes(1)
   })
+
+  it('forwards setMenu checked items and setMenuItemChecked to Rust IPC commands', async () => {
+    const spec = {
+      submenus: [
+        {
+          title: 'View',
+          items: [
+            {
+              kind: 'command' as const,
+              id: 'view.focusMode',
+              title: 'Focus Mode',
+              accelerator: 'CmdOrCtrl+.',
+              checked: true,
+            },
+          ],
+        },
+      ],
+    }
+    await tauriPlatform.setMenu(spec)
+    expect(harness.invokeMock).toHaveBeenCalledWith('set_menu', { spec })
+
+    await tauriPlatform.setMenuItemChecked('view.focusMode', false)
+    expect(harness.invokeMock).toHaveBeenCalledWith('set_menu_item_checked', {
+      id: 'view.focusMode',
+      checked: false,
+    })
+  })
 })
 
 describe('detectPlatformOS & tauriPlatform.os', () => {

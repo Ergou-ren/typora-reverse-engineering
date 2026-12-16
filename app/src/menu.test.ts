@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from 'vitest'
-import { buildMenuSpec, menuAcceleratorKeyForCommand } from './menu'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { buildMenuSpec, menuAcceleratorKeyForCommand, syncFocusModeMenuChecked } from './menu'
+import { setUi } from './shell/uiStore'
 import { registerCommand } from './commands/registry'
 import {
   initCommandsSync,
@@ -15,6 +16,7 @@ import { setLocale, resetLocaleForTests } from './i18n'
 
 beforeEach(() => {
   resetLocaleForTests()
+  setUi({ focusMode: false })
   registerCommand({
     id: 'file.save',
     title: 'Save',
@@ -22,6 +24,10 @@ beforeEach(() => {
     scope: 'global',
     run: () => true,
   })
+})
+
+afterEach(() => {
+  setUi({ focusMode: false })
 })
 
 function findItemByTitle(title: string) {
@@ -218,5 +224,51 @@ describe('format menu (ADR 0012 §2.2)', () => {
     const enItem = findItemById(enSpec, 'app.checkForUpdates')
     expect(enItem?.title).toBe('Check for Updates…')
     expect(enItem?.accelerator).toBeNull()
+  })
+})
+
+describe('focus mode menu checkmark state (Issue #63)', () => {
+  it('reflects uiStore.focusMode in buildMenuSpec checked flag and omits checked on regular items', () => {
+    setUi({ focusMode: false })
+    const offSpec = buildMenuSpec(['global'])
+    expect(findItemById(offSpec, 'view.focusMode')?.checked).toBe(false)
+    expect(findItemById(offSpec, 'view.toggleSidebar')?.checked).toBeUndefined()
+
+    setUi({ focusMode: true })
+    const onSpec = buildMenuSpec(['global'])
+    expect(findItemById(onSpec, 'view.focusMode')?.checked).toBe(true)
+    expect(findItemById(onSpec, 'view.toggleSidebar')?.checked).toBeUndefined()
+  })
+
+  it('syncFocusModeMenuChecked updates only when focusMode changes and stops on unsubscribe', () => {
+    setUi({ focusMode: false, sidebarOpen: true, toast: null })
+    const setMenuItemChecked = vi.fn(async () => {})
+    const unsub = syncFocusModeMenuChecked({ setMenuItemChecked })
+    try {
+      // Unrelated UI updates must not touch the native menu.
+      setUi({ toast: 'hello' })
+      setUi({ sidebarOpen: false })
+      setUi({ treeVersion: 1 })
+      expect(setMenuItemChecked).not.toHaveBeenCalled()
+
+      // Entering and exiting focus mode syncs exact boolean state.
+      setUi({ focusMode: true })
+      expect(setMenuItemChecked).toHaveBeenCalledTimes(1)
+      expect(setMenuItemChecked).toHaveBeenNthCalledWith(1, 'view.focusMode', true)
+
+      // Unrelated updates while in focus mode stay silent.
+      setUi({ toast: 'still in focus mode' })
+      expect(setMenuItemChecked).toHaveBeenCalledTimes(1)
+
+      setUi({ focusMode: false })
+      expect(setMenuItemChecked).toHaveBeenCalledTimes(2)
+      expect(setMenuItemChecked).toHaveBeenNthCalledWith(2, 'view.focusMode', false)
+    } finally {
+      unsub()
+    }
+
+    // No further calls after unsubscribe.
+    setUi({ focusMode: true })
+    expect(setMenuItemChecked).toHaveBeenCalledTimes(2)
   })
 })
