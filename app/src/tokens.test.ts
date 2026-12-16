@@ -166,4 +166,18 @@ describe('theme tokens', () => {
     // Never add border-bottom on .wb-codeblock-last (compresses .wb-fence-close under border-box)
     expect(lastRule).not.toMatch(/\bborder-bottom(?:-width|-style|-color)?\s*:/)
   })
+
+  it('wide table styles keep horizontal scroll inside .wb-table and wrap cells cleanly (Issue #62)', () => {
+    const cmContent = styles.match(/(?:^|\n)\.cm-content\s*\{([^}]+)\}/)?.[1] ?? ''
+    const tableWrap = styles.match(/(?:^|\n)\.wb-table\s*\{([^}]+)\}/)?.[1] ?? ''
+    const tableGrid = styles.match(/(?:^|\n)\.wb-table-grid\s*\{([^}]+)\}/)?.[1] ?? ''
+    const tableCell = styles.match(/(?:^|\n)\.wb-table-cell\s*\{([^}]+)\}/)?.[1] ?? ''
+
+    expect(cmContent).toMatch(/min-width\s*:\s*0/)
+    expect(tableWrap).toMatch(/overflow-x\s*:\s*auto/)
+    expect(tableWrap).toMatch(/max-width\s*:\s*100%/)
+    expect(tableGrid).toMatch(/table-layout\s*:\s*fixed/)
+    expect(tableGrid).not.toMatch(/max-width\s*:\s*100%/)
+    expect(tableCell).toMatch(/overflow-wrap\s*:\s*break-word/)
+  })
 })

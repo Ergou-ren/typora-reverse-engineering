@@ -25,6 +25,12 @@ import {
   openLanguagePicker,
   rewriteFenceLanguage,
 } from './codeBlock'
+import {
+  applyImageWidthLayout,
+  closeActiveImageResizeMenu,
+  closeImageResizeMenuIn,
+  wireImageResizeControls,
+} from './imageResize'
 import type { EditorState } from '@codemirror/state'
 
 class BulletWidget extends WidgetType {
@@ -83,9 +89,12 @@ class CheckboxWidget extends WidgetType {
 class ImageWidget extends WidgetType {
   constructor(
     readonly alt: string,
+    readonly title: string | null,
     readonly url: string | null,
     readonly unresolved: string | null,
     readonly block: boolean,
+    readonly standalone: boolean,
+    readonly locale: string,
   ) {
     super()
   }
@@ -93,9 +102,12 @@ class ImageWidget extends WidgetType {
     return (
       other instanceof ImageWidget &&
       other.alt === this.alt &&
+      other.title === this.title &&
       other.url === this.url &&
       other.unresolved === this.unresolved &&
-      other.block === this.block
+      other.block === this.block &&
+      other.standalone === this.standalone &&
+      other.locale === this.locale
     )
   }
   toDOM(view: EditorView): HTMLElement {
@@ -105,29 +117,62 @@ class ImageWidget extends WidgetType {
       span.textContent = `🖻 ${this.alt || 'image'}${this.unresolved ? ` — ${this.unresolved}` : ''}`
       return span
     }
-    // The wrapper always contains both the img and the error placeholder;
-    // the error handler only toggles display styles. Never insert or remove
-    // nodes here — CM6 observes childList mutations inside the widget and
-    // would re-read them as document edits, corrupting the source.
+    // The wrapper always contains the image frame, fallback placeholder, and
+    // optional caption; the error handler only toggles display styles. Never
+    // insert or remove nodes after toDOM returns — CM6 observes childList
+    // mutations inside the widget and would re-read them as document edits.
     const wrap = document.createElement(this.block ? 'div' : 'span')
     wrap.className = this.block ? 'wb-image-wrap wb-image-block' : 'wb-image-wrap'
+    const frame = document.createElement('span')
+    frame.className = 'wb-image-frame'
+    frame.contentEditable = 'false'
     const img = document.createElement('img')
     img.className = 'wb-image'
     img.alt = this.alt
+    if (this.title !== null) img.title = this.title
     img.loading = 'lazy'
     img.src = this.url
+    const handle = document.createElement('span')
+    handle.className = 'wb-image-resize-handle'
+    handle.setAttribute('aria-label', t('image.resize.handleAria'))
+    frame.appendChild(img)
+    frame.appendChild(handle)
+
     const fallback = document.createElement('span')
     fallback.className = 'wb-image-broken'
     fallback.textContent = `🖻 ${this.alt || 'image'}`
     fallback.style.display = 'none'
+
+    const caption = this.standalone && this.title !== null ? document.createElement('span') : null
+    if (caption) {
+      caption.className = 'wb-image-caption'
+      caption.textContent = this.title
+    }
+
     img.addEventListener('load', () => view.requestMeasure())
     img.addEventListener('error', () => {
-      img.style.display = 'none'
+      frame.style.display = 'none'
+      if (caption) caption.style.display = 'none'
       fallback.style.display = ''
     })
-    wrap.appendChild(img)
+
+    wireImageResizeControls({
+      view,
+      host: wrap,
+      frame,
+      img,
+      handle,
+      currentWidth: null,
+      isMarkdown: true,
+    })
+
+    wrap.appendChild(frame)
     wrap.appendChild(fallback)
+    if (caption) wrap.appendChild(caption)
     return wrap
+  }
+  destroy(dom: HTMLElement): void {
+    closeImageResizeMenuIn(dom)
   }
   ignoreEvent(): boolean {
     return true
@@ -135,12 +180,23 @@ class ImageWidget extends WidgetType {
 }
 
 function imageWidget(d: Extract<WidgetDescriptor, { kind: 'image' }>): ImageWidget {
-  const { alt, src, block } = d.data
-  if (src.kind === 'remote') return new ImageWidget(alt, src.url, null, block)
-  if (src.kind === 'local') {
-    return new ImageWidget(alt, platform.localImageUrl(src.path), null, block)
+  const { alt, title, src, block, standalone } = d.data
+  const locale = getLocale()
+  if (src.kind === 'remote') {
+    return new ImageWidget(alt, title, src.url, null, block, standalone, locale)
   }
-  return new ImageWidget(alt, null, src.reason, block)
+  if (src.kind === 'local') {
+    return new ImageWidget(
+      alt,
+      title,
+      platform.localImageUrl(src.path),
+      null,
+      block,
+      standalone,
+      locale,
+    )
+  }
+  return new ImageWidget(alt, title, null, src.reason, block, standalone, locale)
 }
 
 class InlineMathWidget extends WidgetType {
@@ -383,7 +439,10 @@ class EmojiWidget extends WidgetType {
 }
 
 class InlineHtmlWidget extends WidgetType {
-  constructor(readonly html: string) {
+  constructor(
+    readonly html: string,
+    readonly locale: string,
+  ) {
     super()
   }
   get lineBreaks(): number {
@@ -392,7 +451,9 @@ class InlineHtmlWidget extends WidgetType {
   // Relies on deterministic output from `sanitizeForEditorHtml` (DOMPurify).
   // Re-verify if the sanitizer implementation or version changes.
   eq(other: InlineHtmlWidget): boolean {
-    return other instanceof InlineHtmlWidget && other.html === this.html
+    return (
+      other instanceof InlineHtmlWidget && other.html === this.html && other.locale === this.locale
+    )
   }
   toDOM(view: EditorView): HTMLElement {
     const span = document.createElement('span')
@@ -416,9 +477,40 @@ class InlineHtmlWidget extends WidgetType {
       img.loading = 'lazy'
       img.addEventListener('load', () => view.requestMeasure())
     }
+    // Single inline `<img>` tag (e.g. a resized inline Markdown image) gets
+    // drag-resize + right-click preset controls before toDOM returns.
+    if (span.childNodes.length === 1 && span.firstElementChild?.tagName === 'IMG') {
+      const img = span.firstElementChild as HTMLImageElement
+      const widthAttr = img.getAttribute('width')
+      const frame = document.createElement('span')
+      frame.className = 'wb-image-frame'
+      frame.contentEditable = 'false'
+      const handle = document.createElement('span')
+      handle.className = 'wb-image-resize-handle'
+      handle.setAttribute('aria-label', t('image.resize.handleAria'))
+      img.classList.add('wb-image')
+      span.replaceChild(frame, img)
+      frame.appendChild(img)
+      frame.appendChild(handle)
+      applyImageWidthLayout(frame, img, widthAttr)
+      wireImageResizeControls({
+        view,
+        host: span,
+        frame,
+        img,
+        handle,
+        currentWidth: widthAttr,
+        isMarkdown: false,
+      })
+    }
     return span
   }
+  destroy(dom: HTMLElement): void {
+    closeImageResizeMenuIn(dom)
+  }
   ignoreEvent(event: Event): boolean {
+    if (event.type === 'contextmenu') return true
+    if ((event.target as Element | null)?.closest?.('.wb-image-resize-handle')) return true
     return event.type !== 'mousedown' && event.type !== 'click' && event.type !== 'mousemove'
   }
 }
@@ -444,7 +536,7 @@ function widgetFor(d: WidgetDescriptor): WidgetType {
     case 'emoji':
       return new EmojiWidget(d.data.emoji)
     case 'inlineHtml':
-      return new InlineHtmlWidget(d.data.html)
+      return new InlineHtmlWidget(d.data.html, getLocale())
   }
 }
 
@@ -532,6 +624,7 @@ export function hybridModeView() {
         this.dead = true
         this.offLocale()
         closeActiveLanguagePicker(this.view)
+        closeActiveImageResizeMenu(this.view)
       }
 
       update(update: ViewUpdate) {
