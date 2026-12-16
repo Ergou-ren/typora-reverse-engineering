@@ -486,38 +486,49 @@ export function setAlignChange(model: TableModel, col: number, align: Align): Ch
 
 // ---------- format table ----------
 
+function charDisplayWidth(cp: number): number {
+  if (cp === 0xfe0f) return 0 // variation selector
+  if (
+    (cp >= 0x0300 && cp <= 0x036f) ||
+    (cp >= 0x1ab0 && cp <= 0x1aff) ||
+    (cp >= 0x1dc0 && cp <= 0x1dff) ||
+    (cp >= 0x20d0 && cp <= 0x20ff) ||
+    (cp >= 0xfe20 && cp <= 0xfe2f)
+  ) {
+    return 0
+  }
+  if (
+    cp >= 0x1100 &&
+    (cp <= 0x115f ||
+      cp === 0x2329 ||
+      cp === 0x232a ||
+      (cp >= 0x2e80 && cp <= 0xa4cf && cp !== 0x303f) ||
+      (cp >= 0xac00 && cp <= 0xd7a3) ||
+      (cp >= 0xf900 && cp <= 0xfaff) ||
+      (cp >= 0xfe30 && cp <= 0xfe6f) ||
+      (cp >= 0xff00 && cp <= 0xff60) ||
+      (cp >= 0xffe0 && cp <= 0xffe6) ||
+      (cp >= 0x20000 && cp <= 0x3fffd))
+  ) {
+    return 2
+  }
+  return 1
+}
+
 /** Display width: CJK/fullwidth count 2, combining marks 0. */
 export function displayWidth(s: string): number {
   let w = 0
+  for (const ch of s) w += charDisplayWidth(ch.codePointAt(0)!)
+  return w
+}
+
+/** Display width capped at `limit` half-width units — O(limit) on huge cells. */
+export function boundedDisplayWidth(s: string, limit: number): number {
+  if (limit <= 0) return 0
+  let w = 0
   for (const ch of s) {
-    const cp = ch.codePointAt(0)!
-    if (cp === 0xfe0f) continue // variation selector
-    if (
-      (cp >= 0x0300 && cp <= 0x036f) ||
-      (cp >= 0x1ab0 && cp <= 0x1aff) ||
-      (cp >= 0x1dc0 && cp <= 0x1dff) ||
-      (cp >= 0x20d0 && cp <= 0x20ff) ||
-      (cp >= 0xfe20 && cp <= 0xfe2f)
-    ) {
-      continue
-    }
-    if (
-      cp >= 0x1100 &&
-      (cp <= 0x115f ||
-        cp === 0x2329 ||
-        cp === 0x232a ||
-        (cp >= 0x2e80 && cp <= 0xa4cf && cp !== 0x303f) ||
-        (cp >= 0xac00 && cp <= 0xd7a3) ||
-        (cp >= 0xf900 && cp <= 0xfaff) ||
-        (cp >= 0xfe30 && cp <= 0xfe6f) ||
-        (cp >= 0xff00 && cp <= 0xff60) ||
-        (cp >= 0xffe0 && cp <= 0xffe6) ||
-        (cp >= 0x20000 && cp <= 0x3fffd))
-    ) {
-      w += 2
-    } else {
-      w += 1
-    }
+    w += charDisplayWidth(ch.codePointAt(0)!)
+    if (w >= limit) return limit
   }
   return w
 }
