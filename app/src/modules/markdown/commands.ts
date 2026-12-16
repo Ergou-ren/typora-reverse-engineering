@@ -102,8 +102,32 @@ export function markdownCommands(opts: {
         return true
       },
     },
-    cmCommand('editor.undo', 'Undo', undo as never, 'cmd.editor.undo', true),
-    cmCommand('editor.redo', 'Redo', redo as never, 'cmd.editor.redo', true),
+    {
+      id: 'editor.undo',
+      title: 'Undo',
+      titleKey: 'cmd.editor.undo' as const,
+      scope: SCOPE,
+      widgetSafe: true,
+      run(ctx) {
+        const card = ctx.card as { undo?: () => boolean } | null
+        if (card?.undo) return card.undo()
+        if (!ctx.editor) return false
+        return undo(ctx.editor)
+      },
+    },
+    {
+      id: 'editor.redo',
+      title: 'Redo',
+      titleKey: 'cmd.editor.redo' as const,
+      scope: SCOPE,
+      widgetSafe: true,
+      run(ctx) {
+        const card = ctx.card as { redo?: () => boolean } | null
+        if (card?.redo) return card.redo()
+        if (!ctx.editor) return false
+        return redo(ctx.editor)
+      },
+    },
     {
       id: 'editor.pasteAsPlainText',
       title: 'Paste as Plain Text',

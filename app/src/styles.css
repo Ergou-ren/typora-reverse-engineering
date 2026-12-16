@@ -1558,6 +1558,13 @@ th.wb-table-cell {
   max-width: none;
   padding: 12px 18px 40vh;
 }
+.wb-split-editor .wb-search-row {
+  flex-wrap: wrap;
+}
+.wb-split-editor .wb-search-input {
+  flex: 1 1 110px;
+  min-width: 80px;
+}
 .wb-split-divider {
   flex: 0 0 5px;
   position: relative;

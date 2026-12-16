@@ -1,10 +1,18 @@
-// Split-view incremental ChangeSet sync channel and line-anchor scroll sync
-// (Issue #105; designed so Phase 2 Issue #106 / ADR 0015 can reuse the same
-// `splitSyncOrigin` annotation and `syncChanges` channel bidirectionally).
+// Split-view bidirectional incremental ChangeSet sync channel, unified undo
+// history isolation, IME composition queueing, and line-anchor scroll sync
+// (Issues #105 & #106, ADR 0015).
 // Strict O(log N) contract: never calls `doc.toString()`, never walks the
 // whole document, and never triggers React re-renders.
-import { Annotation, Transaction, type ChangeSet, type StateEffect } from '@codemirror/state'
-import type { EditorView } from '@codemirror/view'
+import {
+  Annotation,
+  EditorState,
+  Transaction,
+  type ChangeSet,
+  type Extension,
+  type StateEffect,
+} from '@codemirror/state'
+import { isolateHistory } from '@codemirror/commands'
+import type { EditorView, ViewUpdate } from '@codemirror/view'
 
 export type SplitSyncOrigin = 'source' | 'preview'
 
@@ -51,6 +59,248 @@ export function syncChanges(
     annotations: [splitSyncOrigin.of(origin), Transaction.addToHistory.of(false)],
   })
   return true
+}
+
+/**
+ * Source-view transaction filter (ADR 0015 §3.2): when the preceding edit
+ * originated from the right hybrid pane (`'preview'`), seal that undo group
+ * before applying a local `'source'` edit so alternating Left → Right → Left
+ * edits always undo strictly in global reverse order even within CM6's 500ms
+ * `newGroupDelay` window.
+ */
+export function splitHistoryIsolationFilter(
+  getLastEditOrigin: () => SplitSyncOrigin | null,
+): Extension {
+  return EditorState.transactionFilter.of((tr) => {
+    if (
+      !tr.docChanged ||
+      isRemoteSyncTransaction(tr) ||
+      tr.annotation(Transaction.addToHistory) === false ||
+      tr.isUserEvent('undo') ||
+      tr.isUserEvent('redo')
+    ) {
+      return tr
+    }
+    if (getLastEditOrigin() === 'preview') {
+      return [{ annotations: isolateHistory.of('before') }, tr]
+    }
+    return tr
+  })
+}
+
+export interface SplitSyncBridgeOptions {
+  sourceView: EditorView
+  previewView: EditorView
+  /** Fired after a local edit (or undo/redo sync) propagates from `origin`. */
+  onLocalEdit?: (origin: SplitSyncOrigin) => void
+  /** True when the right hybrid pane is the active editor (for undo/redo caret mapping). */
+  isPreviewActive?: () => boolean
+  /** True when a table cell inside `previewView` currently owns DOM focus. */
+  isPreviewTableCellFocused?: () => boolean
+}
+
+export interface SplitSyncBridge {
+  handleSourceUpdate(update: ViewUpdate): void
+  handlePreviewUpdate(update: ViewUpdate): void
+  /** Flushes any IME-queued `ChangeSet`s once neither pane is composing. */
+  flushPending(): boolean
+  /** Most recent non-undo edit origin (for `splitHistoryIsolationFilter`). */
+  getLastEditOrigin(): SplitSyncOrigin | null
+  /** Clears pending queues and resets edit origin (called on bulk reload/recovery). */
+  reset(): void
+  dispose(): void
+}
+
+function extractUserEvent(update: ViewUpdate): string | undefined {
+  for (const tr of update.transactions) {
+    const ev = tr.annotation(Transaction.userEvent)
+    if (ev) return ev
+  }
+  return undefined
+}
+
+function isUndoOrRedoUpdate(update: ViewUpdate): boolean {
+  return update.transactions.some((tr) => tr.isUserEvent('undo') || tr.isUserEvent('redo'))
+}
+
+function isAllRemoteFrom(update: ViewUpdate, origin: SplitSyncOrigin): boolean {
+  return (
+    update.transactions.length > 0 &&
+    update.transactions.every((tr) => isRemoteSyncTransaction(tr, origin))
+  )
+}
+
+function lastChangedPos(changes: ChangeSet): number | null {
+  let pos: number | null = null
+  changes.iterChanges((_fromA, _toA, _fromB, toB) => {
+    pos = toB
+  })
+  return pos
+}
+
+/**
+ * Bidirectional incremental `ChangeSet` bridge between the left source pane
+ * (`sourceView`, sole text & history authority) and the right editable hybrid
+ * pane (`previewView`, no local `history()`). Enforces ADR 0015:
+ * - Echo prevention via `splitSyncOrigin`
+ * - Unified single undo/redo stack with cross-pane `isolateHistory` boundaries
+ * - IME composition isolation: defers remote dispatches via `ChangeSet.compose`
+ *   while either pane has `view.composing === true` and flushes atomically on
+ *   `compositionend`.
+ */
+export function createSplitSyncBridge(opts: SplitSyncBridgeOptions): SplitSyncBridge {
+  const { sourceView, previewView, onLocalEdit, isPreviewActive, isPreviewTableCellFocused } = opts
+  let pendingToPreview: ChangeSet | null = null
+  let pendingToPreviewUndoRedo = false
+  let pendingToSource: ChangeSet | null = null
+  let pendingToSourceUserEvent: string | undefined
+  let lastEditOrigin: SplitSyncOrigin | null = null
+  let flushTimer: ReturnType<typeof setTimeout> | null = null
+  let disposed = false
+
+  const dispatchToPreview = (changes: ChangeSet, isUndoRedo: boolean) => {
+    if (changes.empty) return
+    let selection: { anchor: number } | undefined
+    let scrollIntoView = false
+    if (isUndoRedo && isPreviewActive?.() && !isPreviewTableCellFocused?.()) {
+      const pos = lastChangedPos(changes)
+      if (pos !== null) {
+        selection = { anchor: Math.max(0, Math.min(pos, changes.newLength)) }
+        scrollIntoView = previewView.dom.isConnected && previewView.dom.clientHeight > 0
+      }
+    }
+    previewView.dispatch({
+      changes,
+      ...(selection ? { selection, scrollIntoView } : {}),
+      annotations: [splitSyncOrigin.of('source'), Transaction.addToHistory.of(false)],
+    })
+  }
+
+  const dispatchToSource = (changes: ChangeSet, userEvent: string) => {
+    if (changes.empty) return
+    const shouldIsolate = lastEditOrigin !== 'preview'
+    lastEditOrigin = 'preview'
+    const annotations = [
+      splitSyncOrigin.of('preview'),
+      Transaction.userEvent.of(userEvent),
+      ...(shouldIsolate ? [isolateHistory.of('before')] : []),
+    ]
+    // Intentionally omit `Transaction.addToHistory.of(false)` so right-pane
+    // edits are recorded on `sourceView`'s unified history stack.
+    sourceView.dispatch({
+      changes,
+      annotations,
+    })
+  }
+
+  const flushPending = (): boolean => {
+    if (disposed || sourceView.composing || previewView.composing) return false
+    let flushed = false
+    if (pendingToSource) {
+      const changes = pendingToSource
+      const ev = pendingToSourceUserEvent ?? 'input'
+      pendingToSource = null
+      pendingToSourceUserEvent = undefined
+      if (!changes.empty) {
+        dispatchToSource(changes, ev)
+        onLocalEdit?.('preview')
+        flushed = true
+      }
+    }
+    if (pendingToPreview) {
+      const changes = pendingToPreview
+      const wasUndoRedo = pendingToPreviewUndoRedo
+      pendingToPreview = null
+      pendingToPreviewUndoRedo = false
+      if (!changes.empty) {
+        dispatchToPreview(changes, wasUndoRedo)
+        onLocalEdit?.('source')
+        flushed = true
+      }
+    }
+    return flushed
+  }
+
+  const scheduleCompositionFlush = () => {
+    if (disposed) return
+    if (flushTimer !== null) clearTimeout(flushTimer)
+    flushTimer = setTimeout(() => {
+      flushTimer = null
+      flushPending()
+    }, 0)
+  }
+
+  sourceView.contentDOM.addEventListener('compositionend', scheduleCompositionFlush)
+  previewView.contentDOM.addEventListener('compositionend', scheduleCompositionFlush)
+
+  return {
+    handleSourceUpdate(update: ViewUpdate) {
+      if (disposed || !update.docChanged) return
+      if (isAllRemoteFrom(update, 'preview')) return
+      const undoRedo = isUndoOrRedoUpdate(update)
+      lastEditOrigin = undoRedo ? null : 'source'
+      if (sourceView.composing || previewView.composing) {
+        pendingToPreview = pendingToPreview
+          ? pendingToPreview.compose(update.changes)
+          : update.changes
+        if (undoRedo) pendingToPreviewUndoRedo = true
+        return
+      }
+      const changes = pendingToPreview ? pendingToPreview.compose(update.changes) : update.changes
+      const wasUndoRedo = pendingToPreviewUndoRedo || undoRedo
+      pendingToPreview = null
+      pendingToPreviewUndoRedo = false
+      if (!changes.empty) {
+        dispatchToPreview(changes, wasUndoRedo)
+        onLocalEdit?.('source')
+      }
+    },
+
+    handlePreviewUpdate(update: ViewUpdate) {
+      if (disposed || !update.docChanged) return
+      if (isAllRemoteFrom(update, 'source')) return
+      const userEvent = extractUserEvent(update) ?? 'input'
+      if (previewView.composing || sourceView.composing) {
+        pendingToSource = pendingToSource ? pendingToSource.compose(update.changes) : update.changes
+        if (!pendingToSourceUserEvent) pendingToSourceUserEvent = userEvent
+        return
+      }
+      const changes = pendingToSource ? pendingToSource.compose(update.changes) : update.changes
+      const ev = pendingToSourceUserEvent ?? userEvent
+      pendingToSource = null
+      pendingToSourceUserEvent = undefined
+      if (!changes.empty) {
+        dispatchToSource(changes, ev)
+        onLocalEdit?.('preview')
+      }
+    },
+
+    flushPending,
+
+    getLastEditOrigin() {
+      return lastEditOrigin
+    },
+
+    reset() {
+      pendingToPreview = null
+      pendingToPreviewUndoRedo = false
+      pendingToSource = null
+      pendingToSourceUserEvent = undefined
+      lastEditOrigin = null
+      if (flushTimer !== null) {
+        clearTimeout(flushTimer)
+        flushTimer = null
+      }
+    },
+
+    dispose() {
+      if (disposed) return
+      disposed = true
+      this.reset()
+      sourceView.contentDOM.removeEventListener('compositionend', scheduleCompositionFlush)
+      previewView.contentDOM.removeEventListener('compositionend', scheduleCompositionFlush)
+    },
+  }
 }
 
 // ---- Pure line-anchor scroll mapping (testable without DOM) ----
@@ -153,6 +403,8 @@ export function makeViewScrollSurface(view: EditorView, scroller: HTMLElement): 
 export interface ScrollSyncController {
   /** Aligns preview scroll to match the source pane's current viewport top. */
   syncFromSource(): void
+  /** Aligns source scroll to match the preview pane's current viewport top. */
+  syncFromPreview(): void
   /** Aligns preview scroll to bring `line` (1-based) to the center of the preview pane. */
   scrollPreviewToLine(line: number, behavior?: ScrollBehavior): void
   dispose(): void
@@ -228,6 +480,9 @@ export function createScrollSyncController(
   return {
     syncFromSource() {
       scheduleSync('source')
+    },
+    syncFromPreview() {
+      scheduleSync('preview')
     },
     scrollPreviewToLine(line: number, behavior: ScrollBehavior = 'smooth') {
       if (disposed || previewScroller.clientHeight <= 0) return
