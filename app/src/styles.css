@@ -81,7 +81,7 @@ body {
   font-family: var(--mono-font);
   font-size: 0.86em;
   background: var(--code-bg);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   padding: 0.08em 0.25em;
 }
 
@@ -92,7 +92,7 @@ body {
 
 .wb-mark {
   background: var(--mark-bg);
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
 }
 
 .wb-sup,
@@ -137,7 +137,7 @@ body {
   padding: 0.1em 0.38em;
   border: 1px solid var(--line-2);
   border-bottom-width: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--paper-raised);
   color: var(--ink);
 }
@@ -145,7 +145,7 @@ body {
 .wb-inline-html mark {
   background: var(--mark-bg);
   color: inherit;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
 }
 
 .wb-inline-html sup,
@@ -167,7 +167,7 @@ body {
   font-family: var(--mono-font);
   font-size: 0.86em;
   background: var(--code-bg);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   padding: 0.08em 0.25em;
 }
 
@@ -182,7 +182,7 @@ body {
   max-width: 100%;
   height: auto;
   vertical-align: middle;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 
 .cm-line .wb-html-comment,
@@ -232,12 +232,12 @@ body {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--space-3-5);
   height: 26px;
   padding: 0 12px;
   border-top: 1px solid var(--rule);
   background: var(--paper-raised);
-  font-size: 11px;
+  font-size: var(--text-sm);
   color: var(--ink-soft);
   font-family: var(--chrome-font);
   white-space: nowrap;
@@ -260,7 +260,7 @@ body {
 /* ---- title strip document name ---- */
 .wb-titlestrip-name {
   font-family: var(--chrome-font);
-  font-size: 13px;
+  font-size: var(--text-ui);
   color: var(--ink-soft);
   pointer-events: none;
   padding-left: 120px; /* balance the traffic lights so the name is centered */
@@ -303,8 +303,8 @@ body {
 }
 
 .wb-codeblock-last {
-  border-bottom-left-radius: 6px;
-  border-bottom-right-radius: 6px;
+  border-bottom-left-radius: var(--radius-md);
+  border-bottom-right-radius: var(--radius-md);
   padding-bottom: 4px;
 }
 
@@ -466,7 +466,7 @@ body {
 .wb-image {
   max-width: 100%;
   height: auto;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 
 .wb-image-wrap {
@@ -486,7 +486,7 @@ body {
   display: inline-block;
   max-width: 100%;
   line-height: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   user-select: none;
   -webkit-user-select: none;
 }
@@ -508,13 +508,13 @@ body {
   bottom: 4px;
   width: 14px;
   height: 14px;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   border: 1.5px solid var(--accent);
   box-shadow: var(--shadow-focus);
   cursor: nwse-resize;
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dur-fast) ease;
   touch-action: none;
 }
 
@@ -527,7 +527,7 @@ body {
   height: 6px;
   border-right: 1.5px solid var(--accent);
   border-bottom: 1.5px solid var(--accent);
-  border-bottom-right-radius: 1px;
+  border-bottom-right-radius: var(--radius-2xs);
 }
 
 .wb-image-frame:hover .wb-image-resize-handle,
@@ -541,13 +541,13 @@ body {
   right: 0;
   bottom: 20px;
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--surface);
   border: 1px solid var(--line-2);
   box-shadow: var(--shadow-focus);
   color: var(--ink);
   font-family: var(--font-ui);
-  font-size: 0.72rem;
+  font-size: var(--text-sm-plus);
   line-height: 1.3;
   white-space: nowrap;
   pointer-events: none;
@@ -568,7 +568,7 @@ body {
   color: var(--ink-faint);
   background: var(--code-bg);
   border: 1px dashed var(--rule);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   padding: 0.35em 0.8em;
 }
 
@@ -584,28 +584,28 @@ body {
   min-width: 144px;
   background: var(--surface);
   border: 1px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: var(--radius-card);
   box-shadow: var(--shadow-focus);
   padding: 5px;
   font-family: var(--font-ui);
   color: var(--ink);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0-5);
   outline: none;
 }
 
 .wb-image-menu-item {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   width: 100%;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--radius-input);
   background: transparent;
   color: var(--ink);
   font-family: var(--font-ui);
-  font-size: 0.78rem;
+  font-size: var(--text-md-plus);
   text-align: left;
   padding: 5px 8px;
   cursor: pointer;
@@ -626,7 +626,7 @@ body {
   width: 12px;
   flex-shrink: 0;
   text-align: center;
-  font-size: 0.74rem;
+  font-size: var(--text-md);
 }
 
 .wb-image-menu-sep {
@@ -639,23 +639,23 @@ body {
 .wb-search-panel {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   padding: 6px 10px;
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: var(--text-ui);
   background: var(--paper-raised);
   border-bottom: 1px solid var(--ink-faint);
 }
 .wb-search-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 .wb-search-input {
   flex: 0 1 220px;
   padding: 3px 7px;
   border: 1px solid var(--ink-faint);
-  border-radius: 5px;
+  border-radius: var(--radius-input);
   background: var(--paper);
   color: var(--ink);
   font: inherit;
@@ -667,12 +667,12 @@ body {
 .wb-search-count {
   min-width: 44px;
   color: var(--ink-soft);
-  font-size: 12px;
+  font-size: var(--text-md);
   text-align: right;
 }
 .wb-search-btn {
   border: 1px solid var(--ink-faint);
-  border-radius: 5px;
+  border-radius: var(--radius-input);
   background: var(--paper);
   color: var(--ink);
   padding: 2px 8px;
@@ -687,14 +687,14 @@ body {
   align-items: center;
   gap: 3px;
   color: var(--ink-soft);
-  font-size: 12px;
+  font-size: var(--text-md);
   cursor: pointer;
 }
 .wb-search-close {
   margin-left: auto;
   border: none;
   background: none;
-  font-size: 16px;
+  font-size: var(--text-2xl);
   color: var(--ink-soft);
 }
 
@@ -706,7 +706,7 @@ body {
   text-align: center;
   overflow-x: auto;
   cursor: default;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--paper-raised);
 }
 
@@ -757,7 +757,7 @@ body {
   align-items: center;
   justify-content: space-between;
   vertical-align: middle;
-  gap: 8px;
+  gap: var(--gap);
   width: 100%;
   min-height: 1.65em;
   margin-top: 4px;
@@ -772,19 +772,19 @@ body {
 .wb-fence-copy-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   border: none;
-  border-radius: 5px;
+  border-radius: var(--radius-input);
   color: var(--codeblock-btn-fg);
   font-family: var(--font-ui);
-  font-size: 0.72rem;
+  font-size: var(--text-sm-plus);
   line-height: 1.4;
   letter-spacing: 0.02em;
   padding: 2px 8px;
   cursor: pointer;
   transition:
-    background-color 120ms ease,
-    color 120ms ease;
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
 }
 
 .wb-fence-header-lang {
@@ -818,7 +818,7 @@ body {
 }
 
 .wb-fence-lang-caret {
-  font-size: 0.65rem;
+  font-size: var(--text-xs-plus);
   color: inherit;
   opacity: 0.72;
 }
@@ -847,25 +847,25 @@ body {
   width: 224px;
   background: var(--surface);
   border: 1px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: var(--radius-card);
   box-shadow: var(--shadow-focus);
   padding: 6px;
   font-family: var(--font-ui);
   color: var(--ink);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .wb-lang-picker-input {
   width: 100%;
   box-sizing: border-box;
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: var(--radius-input);
   background: var(--surface-2);
   color: var(--ink);
   font-family: var(--font-ui);
-  font-size: 0.78rem;
+  font-size: var(--text-md-plus);
   padding: 5px 8px;
   outline: none;
 }
@@ -890,14 +890,14 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--gap);
   width: 100%;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--radius-input);
   background: transparent;
   color: var(--ink);
   font-family: var(--font-ui);
-  font-size: 0.78rem;
+  font-size: var(--text-md-plus);
   text-align: left;
   padding: 5px 8px;
   cursor: pointer;
@@ -921,7 +921,7 @@ body {
 
 .wb-lang-picker-tag {
   font-family: var(--mono-font);
-  font-size: 0.68rem;
+  font-size: var(--text-sm);
   color: var(--ink-3);
   flex-shrink: 0;
 }
@@ -933,7 +933,7 @@ body {
 .wb-lang-picker-empty {
   padding: 10px 8px;
   text-align: center;
-  font-size: 0.76rem;
+  font-size: var(--text-md);
   color: var(--ink-3);
 }
 
@@ -954,7 +954,7 @@ body {
   margin: 4px 0;
   text-align: center;
   cursor: default;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--paper-raised);
 }
 
@@ -971,7 +971,7 @@ body {
 .wb-mermaid-pending {
   padding: 18px 0;
   font-family: var(--chrome-font);
-  font-size: 12px;
+  font-size: var(--text-md);
   color: var(--ink-faint);
 }
 
@@ -991,13 +991,14 @@ body {
   padding: 2px 0;
   cursor: default;
   color: var(--ink);
+  white-space: normal;
   overflow-x: auto;
 }
 
 .wb-blockhtml-preview {
   padding: 8px 12px;
   border: 1px dashed var(--rule);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: transparent;
 }
 
@@ -1019,7 +1020,7 @@ body {
 
 .wb-blockhtml details {
   border: 1px solid var(--rule);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   padding: 8px 12px;
   background: var(--paper-raised);
 }
@@ -1081,7 +1082,7 @@ body {
 
 .wb-blockhtml pre {
   background: var(--code-bg);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   padding: 10px 14px;
   overflow-x: auto;
   font-family: var(--mono-font);
@@ -1101,7 +1102,7 @@ body {
   font-family: var(--mono-font);
   font-size: 0.86em;
   background: var(--code-bg);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   padding: 0.08em 0.25em;
 }
 
@@ -1111,7 +1112,7 @@ body {
   padding: 0.1em 0.38em;
   border: 1px solid var(--line-2);
   border-bottom-width: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--paper-raised);
   color: var(--ink);
 }
@@ -1119,7 +1120,7 @@ body {
 .wb-blockhtml mark {
   background: var(--mark-bg);
   color: inherit;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
 }
 
 .wb-blockhtml sup,
@@ -1171,7 +1172,7 @@ body {
 .wb-blockhtml img {
   max-width: 100%;
   height: auto;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 
 /* Tables: editable grid replacing the table source (ADR 0008 §2.4, Issue #62). */
@@ -1235,7 +1236,7 @@ th.wb-table-cell {
   flex-direction: column;
   align-items: center;
   padding: 6px 0 8px;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .wb-iconrail-bottom {
@@ -1243,7 +1244,7 @@ th.wb-table-cell {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .wb-update-btn {
@@ -1289,7 +1290,7 @@ th.wb-table-cell {
 
 .wb-update-pct {
   font-family: var(--font-ui);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
@@ -1298,10 +1299,10 @@ th.wb-table-cell {
   width: 34px;
   height: 34px;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--radius-btn);
   background: transparent;
   color: var(--ink-2);
-  font-size: 17px;
+  font-size: var(--text-doc);
   cursor: pointer;
   position: relative;
 }
@@ -1322,7 +1323,7 @@ th.wb-table-cell {
   top: 6px;
   bottom: 6px;
   width: 2px;
-  border-radius: 1px;
+  border-radius: var(--radius-2xs);
   background: var(--accent);
 }
 
@@ -1332,7 +1333,7 @@ th.wb-table-cell {
   background: var(--sidebar);
   border-right: 1px solid var(--line);
   overflow: hidden;
-  transition: width 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: width var(--dur-panel) var(--ease-standard);
 }
 
 .wb-sidebar.collapsed {
@@ -1346,13 +1347,13 @@ th.wb-table-cell {
   display: flex;
   flex-direction: column;
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: var(--text-ui);
   color: var(--ink);
 }
 
 .wb-hometabs {
   display: flex;
-  gap: 4px;
+  gap: var(--space-1);
   padding: 8px 10px 6px;
   flex: none;
 }
@@ -1360,11 +1361,11 @@ th.wb-table-cell {
 .wb-hometabs button {
   flex: 1;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   padding: 4px 0;
   background: transparent;
   color: var(--ink-2);
-  font-size: 12.5px;
+  font-size: var(--text-md-plus);
   cursor: pointer;
 }
 
@@ -1387,7 +1388,7 @@ th.wb-table-cell {
   padding: 6px 10px;
   border-top: 1px solid var(--line);
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: var(--text-md);
 }
 
 .wb-wsname {
@@ -1400,9 +1401,9 @@ th.wb-table-cell {
   border: none;
   background: transparent;
   color: var(--ink-2);
-  font-size: 16px;
+  font-size: var(--text-2xl);
   cursor: pointer;
-  border-radius: 5px;
+  border-radius: var(--radius-input);
   width: 22px;
   height: 22px;
   line-height: 1;
@@ -1440,7 +1441,7 @@ th.wb-table-cell {
 .wb-treerow {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   padding: 2.5px 8px 2.5px 0;
   cursor: pointer;
   white-space: nowrap;
@@ -1460,7 +1461,7 @@ th.wb-table-cell {
   width: 14px;
   flex: none;
   color: var(--ink-3);
-  font-size: 10px;
+  font-size: var(--text-xs);
   text-align: center;
 }
 
@@ -1482,18 +1483,18 @@ th.wb-table-cell {
 .wb-outlineempty {
   padding: 18px 12px;
   color: var(--ink-3);
-  font-size: 12.5px;
+  font-size: var(--text-md-plus);
   text-align: center;
 }
 
 .wb-openfolder {
   border: 1px solid var(--line-2);
   background: var(--surface);
-  border-radius: 7px;
+  border-radius: var(--radius-btn);
   padding: 5px 12px;
   color: var(--ink);
   cursor: pointer;
-  font-size: 12.5px;
+  font-size: var(--text-md-plus);
 }
 
 .wb-openfolder:hover {
@@ -1509,7 +1510,7 @@ th.wb-table-cell {
 .wb-outlinerow {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   padding: 2.5px 8px 2.5px 0;
   cursor: pointer;
   white-space: nowrap;
@@ -1526,7 +1527,7 @@ th.wb-table-cell {
 
 .wb-outlinerow-page {
   flex: none;
-  font-size: 11px;
+  font-size: var(--text-sm);
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
@@ -1546,23 +1547,23 @@ th.wb-table-cell {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2-5);
   margin-top: var(--gap);
   padding: 5px 12px;
   background: var(--accent-soft-panel);
   border: 1px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: var(--radius-card);
   font-family: var(--font-ui);
-  font-size: 12.5px;
+  font-size: var(--text-md-plus);
   color: var(--ink);
 }
 
 .wb-noticebar button {
   border: 1px solid var(--line-2);
   background: var(--surface);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   padding: 2px 8px;
-  font-size: 12px;
+  font-size: var(--text-md);
   color: var(--ink);
   cursor: pointer;
 }
@@ -1573,7 +1574,7 @@ th.wb-table-cell {
 
 .wb-titlestrip-path {
   color: var(--ink-faint);
-  font-size: 11px;
+  font-size: var(--text-sm);
 }
 
 /* ---- v0.3 step 3a: stage, splits, card chrome, toast, empty state ---- */
@@ -1620,7 +1621,7 @@ th.wb-table-cell {
 .wb-gutter {
   flex: 0 0 8px;
   background: transparent;
-  transition: background 120ms;
+  transition: background var(--dur-fast);
   z-index: 5;
 }
 .wb-gutter.row {
@@ -1642,22 +1643,22 @@ th.wb-table-cell {
   min-width: 0;
   min-height: 0;
   background: var(--surface);
-  border-radius: 8px;
+  border-radius: var(--radius-card);
   overflow: hidden;
   border: 1px solid var(--card-border);
 }
 .wb-card.focused {
   border-color: var(--accent-soft);
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-card-focus);
 }
 
 .wb-card-titlebar {
   flex: 0 0 34px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   padding: 0 8px;
-  font-size: 12px;
+  font-size: var(--text-md);
   color: var(--ink-3);
   border-bottom: 1px solid var(--card-border);
   user-select: none;
@@ -1666,7 +1667,7 @@ th.wb-table-cell {
   color: var(--ink);
 }
 .wb-card-icon {
-  font-size: 12px;
+  font-size: var(--text-md);
   opacity: 0.7;
 }
 .wb-card-title {
@@ -1688,10 +1689,10 @@ th.wb-table-cell {
 .wb-card-close {
   border: none;
   background: transparent;
-  font-size: 14px;
+  font-size: var(--text-lg);
   width: 20px;
   height: 20px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   color: var(--ink-3);
   line-height: 1;
@@ -1767,14 +1768,14 @@ th.wb-table-cell {
 /* Paragraph focus & typewriter writing modes (Issue #64). */
 .wb-focus-paragraph .cm-line.wb-dimmed {
   opacity: 0.34;
-  transition: opacity 140ms ease;
+  transition: opacity var(--dur-fast-2) ease;
 }
 .wb-focus-paragraph .wb-table:not(:focus-within),
 .wb-focus-paragraph .wb-mermaid:not(.wb-mermaid-preview),
 .wb-focus-paragraph .wb-blockmath:not(.wb-blockmath-preview),
 .wb-focus-paragraph .wb-blockhtml:not(.wb-blockhtml-preview) {
   opacity: 0.34;
-  transition: opacity 140ms ease;
+  transition: opacity var(--dur-fast-2) ease;
 }
 .wb-pane-inactive .wb-focus-paragraph .cm-line.wb-dimmed,
 .wb-pane-inactive .wb-focus-paragraph .wb-table:not(:focus-within),
@@ -1817,7 +1818,7 @@ th.wb-table-cell {
   left: 2px;
   width: 1px;
   background: var(--line);
-  transition: background-color 120ms ease;
+  transition: background-color var(--dur-fast) ease;
 }
 .wb-split-divider:hover::after,
 .wb-split-divider.dragging::after {
@@ -1872,7 +1873,7 @@ body.wb-resizing-row * {
   .wb-card-content .wb-editor-column {
     padding-left: 10px;
     padding-right: 10px;
-    font-size: 14px;
+    font-size: var(--text-lg);
   }
   .wb-split-editor .wb-editor-column {
     padding-left: 8px;
@@ -1887,9 +1888,9 @@ body.wb-resizing-row * {
   flex: 0 0 28px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--gap);
   padding: 0 10px;
-  font-size: 11px;
+  font-size: var(--text-sm);
   color: var(--ink-3);
   border-top: 1px solid var(--card-border);
   user-select: none;
@@ -1897,9 +1898,9 @@ body.wb-resizing-row * {
 .wb-modebtn {
   border: none;
   background: transparent;
-  font-size: 11px;
+  font-size: var(--text-sm);
   padding: 2px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   color: var(--ink-3);
 }
@@ -1911,16 +1912,16 @@ body.wb-resizing-row * {
   margin-left: 4px;
 }
 .wb-card-savestate {
-  font-size: 11px;
+  font-size: var(--text-sm);
 }
 
 .wb-noticebar {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--gap);
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: var(--text-md);
   background: var(--notice-bg);
   color: var(--notice-text);
   border-bottom: 1px solid var(--line);
@@ -1931,9 +1932,9 @@ body.wb-resizing-row * {
 .wb-notice-btn {
   border: 1px solid var(--line-2);
   background: var(--surface-translucent);
-  font-size: 11px;
+  font-size: var(--text-sm);
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   cursor: pointer;
 }
 
@@ -1944,9 +1945,9 @@ body.wb-resizing-row * {
   transform: translateX(-50%);
   background: var(--toast-bg);
   color: var(--toast-text);
-  font-size: 12px;
+  font-size: var(--text-md);
   padding: 7px 14px;
-  border-radius: 8px;
+  border-radius: var(--radius-card);
   max-width: 70%;
   z-index: 40;
   pointer-events: none;
@@ -1965,13 +1966,13 @@ body.wb-resizing-row * {
   color: var(--ink-3);
 }
 .wb-empty-hint {
-  font-size: 13px;
+  font-size: var(--text-ui);
   margin-bottom: 14px;
 }
 .wb-empty-actions button {
-  font-size: 13px;
+  font-size: var(--text-ui);
   padding: 6px 16px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--line-2);
   background: var(--surface);
   cursor: pointer;
@@ -1981,7 +1982,7 @@ body.wb-resizing-row * {
   position: absolute;
   bottom: 4px;
   right: 8px;
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--ink-3);
   z-index: 30;
   pointer-events: none;
@@ -2013,7 +2014,7 @@ body.wb-resizing-row * {
 }
 .wb-focus-mode .wb-titlestrip-focus {
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: var(--text-md);
   letter-spacing: 0.01em;
 }
 .wb-focus-mode .wb-stage {
@@ -2075,10 +2076,10 @@ body.wb-resizing-row * {
 .wb-card-collapse {
   border: none;
   background: transparent;
-  font-size: 13px;
+  font-size: var(--text-ui);
   width: 20px;
   height: 20px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   color: var(--ink-3);
   line-height: 1;
@@ -2112,7 +2113,7 @@ body.wb-resizing-row * {
   transform: translateY(-50%);
   width: 5px;
   height: 56px;
-  border-radius: 3px 0 0 3px;
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
   background: var(--hover);
   z-index: 45;
 }
@@ -2125,8 +2126,8 @@ body.wb-resizing-row * {
   transform: translateY(-50%) translateX(110%);
   opacity: 0;
   transition:
-    transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    opacity 280ms;
+    transform var(--dur-layout) var(--ease-standard),
+    opacity var(--dur-layout);
   z-index: 46;
   perspective: 360px;
 }
@@ -2145,14 +2146,14 @@ body.wb-resizing-row * {
   position: relative;
   width: 62px;
   height: 44px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--line-2);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
   transform-style: preserve-3d;
-  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: transform var(--dur-base) var(--ease-standard);
 }
 .wb-shelfthumb img {
   width: 100%;
@@ -2171,9 +2172,9 @@ body.wb-resizing-row * {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  font-size: 8px;
+  font-size: var(--text-3xs);
   color: var(--ink-3);
-  gap: 2px;
+  gap: var(--space-0-5);
 }
 .wb-shelftile-title {
   max-width: 56px;
@@ -2187,12 +2188,12 @@ body.wb-resizing-row * {
   top: 0;
   width: 16px;
   height: 16px;
-  font-size: 9px;
+  font-size: var(--text-2xs);
   display: flex;
   align-items: center;
   justify-content: center;
   background: var(--surface-translucent);
-  border-radius: 0 0 6px 0;
+  border-radius: 0 0 var(--radius-md) 0;
 }
 .wb-shelfclose {
   position: absolute;
@@ -2202,8 +2203,8 @@ body.wb-resizing-row * {
   height: 16px;
   border: none;
   background: var(--surface-translucent-strong);
-  border-radius: 0 0 0 6px;
-  font-size: 11px;
+  border-radius: 0 0 0 var(--radius-md);
+  font-size: var(--text-sm);
   line-height: 1;
   cursor: pointer;
   padding: 0;
@@ -2215,13 +2216,13 @@ body.wb-resizing-row * {
   width: 360px;
   background: var(--surface);
   border: 1px solid var(--line-2);
-  border-radius: 10px;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-popover);
   padding: 10px 12px;
   z-index: 44;
   pointer-events: none;
-  transition: top 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  animation: wb-preview-in 160ms ease-out;
+  transition: top var(--dur-move) var(--ease-standard);
+  animation: wb-preview-in var(--dur-enter) ease-out;
 }
 @keyframes wb-preview-in {
   from {
@@ -2233,8 +2234,8 @@ body.wb-resizing-row * {
 }
 .wb-shelfpreview-head {
   display: flex;
-  gap: 6px;
-  font-size: 13px;
+  gap: var(--space-1-5);
+  font-size: var(--text-ui);
   font-weight: 600;
   align-items: center;
 }
@@ -2244,7 +2245,7 @@ body.wb-resizing-row * {
   white-space: nowrap;
 }
 .wb-shelfpreview-meta {
-  font-size: 11px;
+  font-size: var(--text-sm);
   color: var(--ink-3);
   margin: 3px 0 8px;
   overflow: hidden;
@@ -2256,7 +2257,7 @@ body.wb-resizing-row * {
   max-height: 240px;
   object-fit: cover;
   object-position: top left;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--line);
   display: block;
 }
@@ -2266,11 +2267,11 @@ body.wb-resizing-row * {
   align-items: center;
   justify-content: center;
   color: var(--ink-3);
-  font-size: 13px;
+  font-size: var(--text-ui);
   background: var(--hover);
 }
 .wb-shelfpreview-hint {
-  font-size: 11px;
+  font-size: var(--text-sm);
   color: var(--ink-3);
   margin-top: 8px;
 }
@@ -2303,15 +2304,15 @@ body.wb-resizing-row * {
   flex-direction: column;
   background: var(--paper-raised);
   border: 1px solid var(--line-2);
-  border-radius: 10px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-modal);
   overflow: hidden;
 }
 .wb-palinput {
   border: none;
   outline: none;
   background: transparent;
-  font-size: 15px;
+  font-size: var(--text-xl);
   padding: 12px 16px;
   border-bottom: 1px solid var(--line-2);
   color: inherit;
@@ -2321,7 +2322,7 @@ body.wb-resizing-row * {
   padding: 6px 0;
 }
 .wb-palgroup {
-  font-size: 11px;
+  font-size: var(--text-sm);
   color: var(--ink-3);
   padding: 6px 16px 2px;
   user-select: none;
@@ -2330,16 +2331,16 @@ body.wb-resizing-row * {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: 12px;
+  gap: var(--space-3);
   padding: 6px 16px;
   cursor: default;
-  font-size: 13.5px;
+  font-size: var(--text-ui-plus);
 }
 .wb-palitem.selected {
   background: var(--accent-soft-panel);
 }
 .wb-paldetail {
-  font-size: 11px;
+  font-size: var(--text-sm);
   color: var(--ink-3);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2350,7 +2351,7 @@ body.wb-resizing-row * {
 .wb-palempty {
   padding: 18px 16px;
   color: var(--ink-3);
-  font-size: 13px;
+  font-size: var(--text-ui);
 }
 
 /* v0.3 step 5 — workspace search panel (§6.3) */
@@ -2358,7 +2359,7 @@ body.wb-resizing-row * {
   display: flex;
   flex-direction: column;
   height: 100%;
-  font-size: 13px;
+  font-size: var(--text-ui);
 }
 .wb-searchbar {
   padding: 8px;
@@ -2368,23 +2369,23 @@ body.wb-resizing-row * {
   width: 100%;
   box-sizing: border-box;
   padding: 5px 8px;
-  font-size: 13px;
+  font-size: var(--text-ui);
   border: 1px solid var(--line-2);
-  border-radius: 5px;
+  border-radius: var(--radius-input);
   background: var(--paper-raised);
   color: inherit;
   outline: none;
 }
 .wb-searchtoggles {
   display: flex;
-  gap: 4px;
+  gap: var(--space-1);
   margin-top: 6px;
 }
 .wb-searchtoggle {
-  font-size: 11px;
+  font-size: var(--text-sm);
   padding: 2px 7px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: inherit;
   cursor: default;
@@ -2395,19 +2396,19 @@ body.wb-resizing-row * {
 }
 .wb-searchsummary {
   padding: 6px 10px;
-  font-size: 11px;
+  font-size: var(--text-sm);
   color: var(--ink-3);
   border-bottom: 1px solid var(--line-2);
 }
 .wb-searchhint {
   padding: 5px 10px;
-  font-size: 11px;
+  font-size: var(--text-sm);
   color: var(--ink-3);
   border-bottom: 1px solid var(--line-2);
 }
 .wb-searchnotice {
   padding: 5px 10px;
-  font-size: 11px;
+  font-size: var(--text-sm);
   background: var(--notice-bg);
   color: var(--notice-text);
   border-bottom: 1px solid var(--line-2);
@@ -2417,7 +2418,7 @@ body.wb-resizing-row * {
   color: var(--ink-3);
 }
 .wb-searcherror {
-  color: #b33;
+  color: var(--danger);
 }
 .wb-searchresults {
   overflow-y: auto;
@@ -2428,7 +2429,7 @@ body.wb-resizing-row * {
 }
 .wb-searchfilename {
   font-weight: 600;
-  font-size: 12px;
+  font-size: var(--text-md);
   padding: 4px 10px 2px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2436,15 +2437,15 @@ body.wb-resizing-row * {
 }
 .wb-searchfilepath {
   font-weight: 400;
-  font-size: 10.5px;
+  font-size: var(--text-xs-plus);
   color: var(--ink-3);
 }
 .wb-searchmatch {
   display: flex;
-  gap: 8px;
+  gap: var(--gap);
   padding: 1.5px 10px;
   cursor: default;
-  font-size: 12px;
+  font-size: var(--text-md);
   line-height: 1.5;
 }
 .wb-searchmatch:hover {
@@ -2452,7 +2453,7 @@ body.wb-resizing-row * {
 }
 .wb-searchlineno {
   color: var(--ink-3);
-  font-size: 10.5px;
+  font-size: var(--text-xs-plus);
   min-width: 34px;
   text-align: right;
   white-space: nowrap;
@@ -2474,25 +2475,25 @@ body.wb-resizing-row * {
   flex: 1;
 }
 .wb-searchhit {
-  background: rgba(220, 170, 60, 0.45);
+  background: var(--search-hit-bg);
   color: inherit;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
 }
 .wb-searchmore {
-  font-size: 10.5px;
+  font-size: var(--text-xs-plus);
   color: var(--ink-3);
   padding: 1px 10px 4px 46px;
 }
 @keyframes wb-searchflash-anim {
   0% {
-    background-color: rgba(220, 170, 60, 0.3);
+    background-color: var(--search-flash-bg);
   }
   100% {
     background-color: transparent;
   }
 }
 .wb-searchflash {
-  animation: wb-searchflash-anim 0.9s ease-out;
+  animation: wb-searchflash-anim var(--dur-flash) ease-out;
 }
 
 /* ---------- preferences window ---------- */
@@ -2502,7 +2503,7 @@ body.wb-resizing-row * {
   font-family: var(--font-ui);
   background: var(--paper);
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-ui);
 }
 .prefs-nav {
   width: 168px;
@@ -2511,16 +2512,16 @@ body.wb-resizing-row * {
   border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0-5);
 }
 .prefs-navitem {
   text-align: left;
   padding: 6px 10px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--ink-2);
-  font-size: 13px;
+  font-size: var(--text-ui);
   cursor: pointer;
 }
 .prefs-navitem:hover {
@@ -2537,13 +2538,13 @@ body.wb-resizing-row * {
   overflow-y: auto;
 }
 .prefs-section h2 {
-  font-size: 15px;
+  font-size: var(--text-xl);
   margin: 0 0 16px;
 }
 .prefs-row {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--space-3-5);
   margin-bottom: 14px;
 }
 .prefs-label {
@@ -2552,17 +2553,17 @@ body.wb-resizing-row * {
   flex-shrink: 0;
 }
 .prefs-select {
-  font-size: 13px;
+  font-size: var(--text-ui);
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--line-2);
   background: var(--surface);
   color: var(--ink);
 }
 .prefs-button {
-  font-size: 12.5px;
+  font-size: var(--text-md-plus);
   padding: 5px 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--line-2);
   background: var(--surface);
   color: var(--ink);
@@ -2573,12 +2574,12 @@ body.wb-resizing-row * {
 }
 .prefs-button.small {
   padding: 2px 8px;
-  font-size: 11.5px;
+  font-size: var(--text-sm-plus);
 }
 .prefs-cleanup {
   align-items: center;
   display: flex;
-  gap: 10px;
+  gap: var(--space-2-5);
 }
 
 .prefs-cleanup-count {
@@ -2587,26 +2588,26 @@ body.wb-resizing-row * {
 
 .prefs-cleanup-message {
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--text-md);
 }
 
 .prefs-demos {
   display: flex;
-  gap: 10px;
+  gap: var(--space-2-5);
 }
 .prefs-kb-search {
   width: 100%;
   box-sizing: border-box;
   padding: 6px 10px;
   margin-bottom: 14px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--line-2);
   background: var(--surface);
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-ui);
 }
 .prefs-kb-scope {
-  font-size: 11px;
+  font-size: var(--text-sm);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -2616,7 +2617,7 @@ body.wb-resizing-row * {
 .prefs-kb-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2-5);
   padding: 5px 4px;
   border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
@@ -2627,24 +2628,24 @@ body.wb-resizing-row * {
 }
 .prefs-kb-modified {
   margin-left: 6px;
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--accent);
   border: 1px solid var(--accent-soft);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   padding: 0 4px;
 }
 .prefs-kb-keys {
   flex: 1;
   display: flex;
-  gap: 6px;
+  gap: var(--space-1-5);
   flex-wrap: wrap;
 }
 .prefs-kb-key {
   font-family: var(--mono-font);
-  font-size: 11.5px;
+  font-size: var(--text-sm-plus);
   background: var(--surface-2);
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   padding: 1px 6px;
 }
 .prefs-kb-key.conflict {
@@ -2656,25 +2657,25 @@ body.wb-resizing-row * {
 }
 .prefs-kb-actions {
   display: flex;
-  gap: 6px;
+  gap: var(--space-1-5);
   align-items: center;
 }
 .prefs-kb-recording {
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--text-md);
 }
 .prefs-kb-error {
   width: 100%;
   color: var(--code-invalid);
-  font-size: 11.5px;
+  font-size: var(--text-sm-plus);
 }
 .prefs-kb-conflict {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--gap);
   color: var(--code-invalid);
-  font-size: 11.5px;
+  font-size: var(--text-sm-plus);
 }
 .prefs-kb-conflict > span {
   flex: 1;
@@ -2683,10 +2684,10 @@ body.wb-resizing-row * {
   width: 100%;
   box-sizing: border-box;
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--notice-bg);
   color: var(--notice-text);
-  font-size: 11.5px;
+  font-size: var(--text-sm-plus);
 }
 
 /* float-and-dodge shelf (§5.2): dimmed, shrunk to 90%, indented right 58%
@@ -2699,11 +2700,11 @@ body.wb-resizing-row * {
 /* slow motion (§9): --wb-motion-scale is 1 or 3, set from settings */
 .wb-shelf {
   transition:
-    transform calc(280ms * var(--wb-motion-scale, 1)) cubic-bezier(0.2, 0.8, 0.2, 1),
-    opacity calc(280ms * var(--wb-motion-scale, 1));
+    transform calc(var(--dur-layout) * var(--wb-motion-scale, 1)) var(--ease-standard),
+    opacity calc(var(--dur-layout) * var(--wb-motion-scale, 1));
 }
 .wb-shelfthumb {
-  transition: transform calc(240ms * var(--wb-motion-scale, 1)) cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+  transition: transform calc(var(--dur-base) * var(--wb-motion-scale, 1)) var(--ease-standard) !important;
 }
 .prefs-kb-capture {
   position: absolute;
@@ -2731,8 +2732,8 @@ body.wb-resizing-row * {
   display: inline-block;
   margin-right: 6px;
   padding: 0 4px;
-  border-radius: 3px;
-  font-size: 10px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.03em;
   background: var(--accent-soft-panel);
@@ -2765,7 +2766,7 @@ body.wb-resizing-row * {
   flex-direction: column;
   align-items: center;
   padding: 20px 24px;
-  gap: 16px;
+  gap: var(--space-4);
   width: max-content;
   min-width: 100%;
 }
@@ -2785,19 +2786,19 @@ body.wb-resizing-row * {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--gap);
   padding: 32px;
   text-align: center;
   color: var(--ink-2);
   background: var(--surface);
 }
 .wb-pdf-state-title {
-  font-size: 14px;
+  font-size: var(--text-lg);
   font-weight: 600;
   color: var(--ink);
 }
 .wb-pdf-state-msg {
-  font-size: 12.5px;
+  font-size: var(--text-md-plus);
   color: var(--ink-soft);
   max-width: 420px;
   line-height: 1.5;
@@ -2805,9 +2806,9 @@ body.wb-resizing-row * {
 .wb-pdf-pagebtn {
   border: none;
   background: transparent;
-  font-size: 11px;
+  font-size: var(--text-sm);
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
@@ -2818,10 +2819,10 @@ body.wb-resizing-row * {
 }
 .wb-pdf-pageinput {
   width: 52px;
-  font-size: 11px;
+  font-size: var(--text-sm);
   padding: 1px 5px;
   border: 1px solid var(--accent);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--ink);
   font-variant-numeric: tabular-nums;
@@ -2846,11 +2847,11 @@ body.wb-resizing-row * {
 }
 .wb-pdf-highlight-rect {
   position: absolute;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
   mix-blend-mode: multiply;
   transition:
-    outline-color 140ms ease,
-    box-shadow 140ms ease;
+    outline-color var(--dur-fast-2) ease,
+    box-shadow var(--dur-fast-2) ease;
 }
 .wb-pdf-highlight-rect[data-color='yellow'] {
   background: var(--pdf-hl-yellow);
@@ -2896,7 +2897,7 @@ body.wb-resizing-row * {
   }
 }
 .wb-pdf-highlight-rect.wb-pdf-highlight-flash {
-  animation: wb-pdf-hl-flash-anim 900ms ease-out;
+  animation: wb-pdf-hl-flash-anim var(--dur-flash) ease-out;
 }
 @media (prefers-reduced-motion: reduce) {
   .wb-pdf-highlight-rect.wb-pdf-highlight-flash {
@@ -2913,11 +2914,11 @@ body.wb-resizing-row * {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1-5);
   padding: 5px 8px;
   background: var(--surface);
   border: 1px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: var(--radius-card);
   box-shadow: var(--shadow-focus);
   user-select: none;
 }
@@ -2929,7 +2930,7 @@ body.wb-resizing-row * {
   padding: 0;
   cursor: pointer;
   flex: none;
-  transition: transform 120ms ease;
+  transition: transform var(--dur-fast) ease;
 }
 .wb-pdf-swatch:hover {
   transform: scale(1.14);
@@ -2961,9 +2962,9 @@ body.wb-resizing-row * {
   border: none;
   background: transparent;
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--text-md);
   padding: 3px 7px;
-  border-radius: 5px;
+  border-radius: var(--radius-input);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -2983,11 +2984,11 @@ body.wb-resizing-row * {
   padding: 10px;
   background: var(--surface);
   border: 1px solid var(--line-2);
-  border-radius: 9px;
+  border-radius: var(--radius-9);
   box-shadow: var(--shadow-focus);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--gap);
 }
 .wb-pdf-annot-pophead {
   display: flex;
@@ -3004,9 +3005,9 @@ body.wb-resizing-row * {
   border: none;
   background: transparent;
   color: var(--code-invalid);
-  font-size: 12px;
+  font-size: var(--text-md);
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   white-space: nowrap;
   flex: none;
@@ -3022,11 +3023,11 @@ body.wb-resizing-row * {
   box-sizing: border-box;
   padding: 6px 8px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--paper-raised);
   color: var(--ink);
   font-family: var(--font-ui);
-  font-size: 12.5px;
+  font-size: var(--text-md-plus);
   line-height: 1.45;
   outline: none;
 }
@@ -3037,15 +3038,15 @@ body.wb-resizing-row * {
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 .wb-pdf-annot-btn {
   border: 1px solid var(--line-2);
   background: var(--surface);
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--text-md);
   padding: 3px 10px;
-  border-radius: 5px;
+  border-radius: var(--radius-input);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -3071,17 +3072,17 @@ body.wb-resizing-row * {
 }
 .wb-annots-pagehdr {
   padding: 5px 10px 3px;
-  font-size: 11px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
 .wb-annots-item {
   display: flex;
-  gap: 8px;
+  gap: var(--gap);
   padding: 6px 10px;
   cursor: pointer;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   margin: 0 4px;
 }
 .wb-annots-item:hover {
@@ -3089,7 +3090,7 @@ body.wb-resizing-row * {
 }
 .wb-annots-bar {
   width: 3px;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
   flex: none;
   align-self: stretch;
   min-height: 16px;
@@ -3114,7 +3115,7 @@ body.wb-resizing-row * {
   gap: 3px;
 }
 .wb-annots-quote {
-  font-size: 12.5px;
+  font-size: var(--text-md-plus);
   color: var(--ink);
   line-height: 1.4;
   display: -webkit-box;
@@ -3124,7 +3125,7 @@ body.wb-resizing-row * {
   word-break: break-word;
 }
 .wb-annots-note {
-  font-size: 12px;
+  font-size: var(--text-md);
   color: var(--ink-2);
   line-height: 1.4;
   white-space: pre-wrap;
@@ -3134,9 +3135,9 @@ body.wb-resizing-row * {
   display: inline-flex;
   align-items: center;
   align-self: flex-start;
-  font-size: 10.5px;
+  font-size: var(--text-xs-plus);
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--notice-bg);
   color: var(--notice-text);
 }
