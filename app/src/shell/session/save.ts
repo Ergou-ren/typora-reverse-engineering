@@ -39,6 +39,9 @@ export function captureSession(
         ...(card.mode === 'split' || Math.abs(card.splitRatio - 0.5) > 0.0001
           ? { splitRatio: card.splitRatio }
           : {}),
+        ...(card.mode === 'split' || card.splitLayout !== 'left-right'
+          ? { splitLayout: card.splitLayout }
+          : {}),
         scrollTopLine,
         selectionHead: card.view.state.selection.main.head,
       }

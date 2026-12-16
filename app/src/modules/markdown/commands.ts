@@ -76,6 +76,7 @@ export function markdownCommands(opts: {
   getMode: () => EditorMode
   onToggleMode: () => void
   onToggleSplitMode?: () => void
+  onCycleSplitLayout?: () => void
 }): {
   commands: Command[]
   bindings: Binding[]
@@ -99,6 +100,17 @@ export function markdownCommands(opts: {
       run: () => {
         if (!opts.onToggleSplitMode) return false
         opts.onToggleSplitMode()
+        return true
+      },
+    },
+    {
+      id: 'editor.cycleSplitLayout',
+      title: 'Cycle Split Layout',
+      titleKey: 'cmd.editor.cycleSplitLayout' as const,
+      scope: SCOPE,
+      run: () => {
+        if (!opts.onCycleSplitLayout) return false
+        opts.onCycleSplitLayout()
         return true
       },
     },

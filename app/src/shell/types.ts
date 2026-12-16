@@ -38,8 +38,10 @@ export interface CardInput {
   savedText?: string
   /** dev-configured or restored initial mode for markdown cards. */
   initialMode?: 'hybrid' | 'source' | 'split'
-  /** Restored split pane width ratio in `[0.2, 0.8]` for markdown split mode. */
+  /** Restored split pane width/height ratio in `[0.2, 0.8]` for markdown split mode. */
   splitRatio?: number
+  /** Restored relative pane orientation for markdown split mode (Issue #110). */
+  splitLayout?: 'left-right' | 'top-bottom' | 'right-left' | 'bottom-top'
   /** True when recreating a card during session restore; file-backed readers
    * fail fast if the file is missing/inaccessible so restoreSession drops it. */
   restore?: boolean

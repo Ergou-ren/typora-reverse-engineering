@@ -894,6 +894,7 @@ export class CardManager {
           path: state.path,
           initialMode: state.mode,
           splitRatio: state.splitRatio,
+          splitLayout: state.splitLayout,
           restore: true,
         })
       } catch {

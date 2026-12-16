@@ -112,8 +112,29 @@ describe('parseSession', () => {
     )
     expect(s?.cards.c1.mode).toBe('split')
     expect(s?.cards.c1.splitRatio).toBe(0.35)
+    expect(s?.cards.c1.splitLayout).toBe('left-right')
     expect(s?.cards.c2.splitRatio).toBe(0.8)
     expect(s?.cards.c3.splitRatio).toBe(0.2)
+  })
+  it('parses all 4 splitLayout values and falls back invalid/legacy values to left-right', () => {
+    const s = parseSession(
+      sessionJson({
+        cards: {
+          lr: { kind: 'markdown', path: '/ws/1.md', mode: 'split', splitLayout: 'left-right' },
+          tb: { kind: 'markdown', path: '/ws/2.md', mode: 'split', splitLayout: 'top-bottom' },
+          rl: { kind: 'markdown', path: '/ws/3.md', mode: 'split', splitLayout: 'right-left' },
+          bt: { kind: 'markdown', path: '/ws/4.md', mode: 'hybrid', splitLayout: 'bottom-top' },
+          bad: { kind: 'markdown', path: '/ws/5.md', mode: 'split', splitLayout: 'diagonal' },
+          legacy: { kind: 'markdown', path: '/ws/6.md', mode: 'split' },
+        },
+      }),
+    )
+    expect(s?.cards.lr.splitLayout).toBe('left-right')
+    expect(s?.cards.tb.splitLayout).toBe('top-bottom')
+    expect(s?.cards.rl.splitLayout).toBe('right-left')
+    expect(s?.cards.bt.splitLayout).toBe('bottom-top')
+    expect(s?.cards.bad.splitLayout).toBe('left-right')
+    expect(s?.cards.legacy.splitLayout).toBe('left-right')
   })
 })
 

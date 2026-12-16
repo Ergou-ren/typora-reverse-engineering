@@ -23,10 +23,75 @@ export const DEFAULT_SPLIT_RATIO = 0.5
 export const MIN_SPLIT_RATIO = 0.2
 export const MAX_SPLIT_RATIO = 0.8
 
+/** Relative placement of the source pane vs. the hybrid preview pane in split mode (Issue #110). */
+export type SplitLayout = 'left-right' | 'top-bottom' | 'right-left' | 'bottom-top'
+
+export const DEFAULT_SPLIT_LAYOUT: SplitLayout = 'left-right'
+
+export const SPLIT_LAYOUT_CYCLE: readonly SplitLayout[] = [
+  'left-right',
+  'top-bottom',
+  'right-left',
+  'bottom-top',
+]
+
 /** Clamps a split divider ratio into `[0.2, 0.8]`, defaulting to `0.5` when invalid. */
 export function clampSplitRatio(ratio: number): number {
   if (!Number.isFinite(ratio)) return DEFAULT_SPLIT_RATIO
   return Math.min(MAX_SPLIT_RATIO, Math.max(MIN_SPLIT_RATIO, ratio))
+}
+
+/** Validates a persisted/external split layout value, falling back to `'left-right'`. */
+export function normalizeSplitLayout(value: unknown): SplitLayout {
+  return typeof value === 'string' && (SPLIT_LAYOUT_CYCLE as readonly string[]).includes(value)
+    ? (value as SplitLayout)
+    : DEFAULT_SPLIT_LAYOUT
+}
+
+/** Advances split layout clockwise: `left-right → top-bottom → right-left → bottom-top → left-right`. */
+export function nextSplitLayout(current: SplitLayout): SplitLayout {
+  const idx = SPLIT_LAYOUT_CYCLE.indexOf(current)
+  return SPLIT_LAYOUT_CYCLE[(idx + 1) % SPLIT_LAYOUT_CYCLE.length]
+}
+
+/** True when source and preview are stacked vertically (`top-bottom` or `bottom-top`). */
+export function isVerticalSplitLayout(layout: SplitLayout): boolean {
+  return layout === 'top-bottom' || layout === 'bottom-top'
+}
+
+export interface DividerRect {
+  left: number
+  right: number
+  top: number
+  bottom: number
+  width: number
+  height: number
+}
+
+/**
+ * Computes the clamped source-pane ratio (`[0.2, 0.8]`) from pointer coordinates
+ * for any of the four split layouts, reversing coordinates for `right-left` and
+ * `bottom-top` so dragging always tracks the mouse naturally.
+ */
+export function computeDividerRatio(
+  layout: SplitLayout,
+  rect: DividerRect,
+  pointer: { clientX: number; clientY: number },
+): number {
+  if (isVerticalSplitLayout(layout)) {
+    if (rect.height <= 0) return DEFAULT_SPLIT_RATIO
+    const raw =
+      layout === 'top-bottom'
+        ? (pointer.clientY - rect.top) / rect.height
+        : (rect.bottom - pointer.clientY) / rect.height
+    return clampSplitRatio(raw)
+  }
+  if (rect.width <= 0) return DEFAULT_SPLIT_RATIO
+  const raw =
+    layout === 'left-right'
+      ? (pointer.clientX - rect.left) / rect.width
+      : (rect.right - pointer.clientX) / rect.width
+  return clampSplitRatio(raw)
 }
 
 /** True when `tr` originated from the peer split pane rather than a local edit. */
