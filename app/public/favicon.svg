@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="pica-fav-bg" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#faf7f0" />
+      <stop offset="100%" stop-color="#efe9dc" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" ry="14" fill="url(#pica-fav-bg)" stroke="#e2dccf" stroke-width="2" />
+  <path
+    d="M 27 16
+       L 40.5 16
+       L 40.5 20
+       L 37.5 20
+       L 37.5 48
+       L 33.5 48
+       L 33.5 20
+       L 30.5 20
+       L 30.5 48
+       L 26.5 48
+       L 26.5 34.5
+       A 9.25 9.25 0 0 1 26.5 16
+       Z"
+    fill="#2e2923"
+  />
+  <rect x="44" y="13" width="3.5" height="38" rx="1" fill="#a65a2e" />
+</svg>

@@ -155,9 +155,9 @@ jobs:
             exit 1
           fi
 
-          dmg_name="Workbench_${RELEASE_VERSION}_aarch64.dmg"
-          tar_name="Workbench_${RELEASE_VERSION}_aarch64.app.tar.gz"
-          sig_name="Workbench_${RELEASE_VERSION}_aarch64.app.tar.gz.sig"
+          dmg_name="Pica_${RELEASE_VERSION}_aarch64.dmg"
+          tar_name="Pica_${RELEASE_VERSION}_aarch64.app.tar.gz"
+          sig_name="Pica_${RELEASE_VERSION}_aarch64.app.tar.gz.sig"
 
           cp "$dmg_src" "$stage_dir/$dmg_name"
           cp "$tar_src" "$stage_dir/$tar_name"
@@ -168,7 +168,7 @@ jobs:
             --version "$RELEASE_VERSION" \
             --archive-url "$archive_url" \
             --sig-file "$stage_dir/$sig_name" \
-            --notes "Workbench ${RELEASE_TAG}" \
+            --notes "Pica ${RELEASE_TAG}" \
             --out "$stage_dir/latest.json"
 
           ls -la "$stage_dir"
@@ -187,13 +187,13 @@ jobs:
           elif [ "$IS_DRAFT" = "true" ]; then
             gh release create "$RELEASE_TAG" "$stage_dir"/* \
               --verify-tag \
-              --title "Workbench ${RELEASE_TAG}" \
+              --title "Pica ${RELEASE_TAG}" \
               --generate-notes \
               --draft
           else
             gh release create "$RELEASE_TAG" "$stage_dir"/* \
               --verify-tag \
-              --title "Workbench ${RELEASE_TAG}" \
+              --title "Pica ${RELEASE_TAG}" \
               --generate-notes
           fi
 

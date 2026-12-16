@@ -372,7 +372,7 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   })
   registerCommand({
     id: 'app.quit',
-    title: 'Quit Workbench',
+    title: 'Quit Pica',
     titleKey: 'cmd.app.quit',
     scope: 'global',
     run: () => {

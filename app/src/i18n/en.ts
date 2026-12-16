@@ -3,15 +3,15 @@ import type zh from './zh'
 // English pack — typed as `typeof zh` so a missing key is a compile error.
 const en: typeof zh = {
   // ---- native menu ----
-  'menu.app': 'Workbench',
+  'menu.app': 'Pica',
   'menu.file': 'File',
   'menu.edit': 'Edit',
   'menu.format': 'Format',
   'menu.table': 'Table',
   'menu.view': 'View',
   'menu.window': 'Window',
-  'menu.about': 'About Workbench',
-  'menu.hide': 'Hide Workbench',
+  'menu.about': 'About Pica',
+  'menu.hide': 'Hide Pica',
   'menu.hideOthers': 'Hide Others',
   'menu.showAll': 'Show All',
   'menu.cut': 'Cut',
@@ -34,7 +34,7 @@ const en: typeof zh = {
   'cmd.view.toggleSidebar': 'Toggle Sidebar',
   'cmd.card.collapse': 'Collapse Card',
   'cmd.card.close': 'Close Card',
-  'cmd.app.quit': 'Quit Workbench',
+  'cmd.app.quit': 'Quit Pica',
   'cmd.dev.bench': 'Dev: Run Typing Bench',
   'cmd.shelf.next': 'Shelf: Next Card',
   'cmd.shelf.previous': 'Shelf: Previous Card',
@@ -221,7 +221,7 @@ const en: typeof zh = {
   'dialog.unsaved.dontSave': "Don't Save",
   'dialog.unsaved.cancel': 'Cancel',
   'dialog.recovery.message':
-    '“{title}” has unsaved changes from {time} that were not saved when Workbench last quit.',
+    '“{title}” has unsaved changes from {time} that were not saved when Pica last quit.',
   'dialog.recovery.diskChanged':
     '\n\nThe file was changed on disk since then. Saving the recovered version will overwrite those changes.',
   'dialog.recovery.recover': 'Recover',
@@ -355,7 +355,7 @@ const en: typeof zh = {
   'image.resize.original': 'Original size',
 
   // ---- OTA updater (ADR 0014) ----
-  'updater.upToDate': 'Workbench is up to date',
+  'updater.upToDate': 'Pica is up to date',
   'updater.available': 'Update v{version} available — click the bottom-left button to update',
   'updater.availableWithNotes': 'Update v{version} available: {notes}',
   'updater.checkFailed': 'Failed to check for updates: {error}',
