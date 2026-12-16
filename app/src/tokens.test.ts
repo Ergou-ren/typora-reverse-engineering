@@ -84,6 +84,10 @@ describe('theme tokens', () => {
       '--footnote-ref',
       '--footnote-def-mark',
       '--mark-bg',
+      '--codeblock-bg',
+      '--codeblock-btn-bg',
+      '--codeblock-btn-hover-bg',
+      '--codeblock-btn-fg',
     ]) {
       expect(darkVars.has(core), `dark theme missing ${core}`).toBe(true)
     }
@@ -91,5 +95,39 @@ describe('theme tokens', () => {
 
   it('no cold-blue hex in tokens (spec: warm palette)', () => {
     expect(tokens).not.toMatch(/#4a7ddb/i)
+  })
+
+  it('codeblock preview styles follow Issue #112 (lighter bg, no bottom borders, top margin, pill buttons)', () => {
+    // Light & dark themes both define all 4 codeblock preview tokens (count >= 2)
+    for (const v of [
+      '--codeblock-bg',
+      '--codeblock-btn-bg',
+      '--codeblock-btn-hover-bg',
+      '--codeblock-btn-fg',
+    ]) {
+      expect(defined.get(v), `expected light + dark definition for ${v}`).toBeGreaterThanOrEqual(2)
+    }
+
+    const blockRule = styles.match(/\.wb-codeblock\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(blockRule).toContain('var(--codeblock-bg)')
+
+    const headerRule = styles.match(/\.wb-fence-header\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(headerRule).not.toContain('border-bottom')
+    expect(headerRule).toMatch(/margin-top\s*:\s*[1-9]\d*(?:\.\d+)?px/)
+
+    const btnRule =
+      styles.match(/\.wb-fence-header-lang,\s*\.wb-fence-copy-btn\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(btnRule).toContain('var(--codeblock-btn-bg)')
+    expect(btnRule).toContain('var(--codeblock-btn-fg)')
+
+    const btnHoverRule =
+      styles.match(
+        /\.wb-fence-header-lang:hover,\s*\.wb-fence-copy-btn:hover\s*\{([^}]+)\}/,
+      )?.[1] ?? ''
+    expect(btnHoverRule).toContain('var(--codeblock-btn-hover-bg)')
+
+    const closeRule = styles.match(/\.wb-fence-close\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(closeRule).not.toContain('linear-gradient')
+    expect(closeRule).not.toContain('border-bottom')
   })
 })

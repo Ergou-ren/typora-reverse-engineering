@@ -275,7 +275,7 @@ body {
 .wb-codeblock {
   font-family: var(--mono-font);
   font-size: 0.85em;
-  background: var(--code-bg);
+  background: var(--codeblock-bg);
   padding-left: 12px;
   padding-right: 12px;
   line-height: 1.55;
@@ -587,8 +587,9 @@ body {
   );
 }
 
-/* Fence chrome: opening line becomes a header bar with language picker on the
-   left and copy button on the right; the closing line becomes a thin rule. */
+/* Fence chrome: opening line becomes a clean header bar with language picker
+   on the left and copy button on the right (Issue #60 / #112); no bottom border
+   under the header and no rule on the closing line. */
 .wb-fence-header {
   display: inline-flex;
   align-items: center;
@@ -597,8 +598,9 @@ body {
   gap: 8px;
   width: 100%;
   min-height: 1.65em;
-  padding: 0 0 2px;
-  border-bottom: 1px solid var(--rule);
+  margin-top: 4px;
+  margin-bottom: 2px;
+  padding: 0;
   font-family: var(--font-ui);
   user-select: none;
 }
@@ -609,21 +611,30 @@ body {
   align-items: center;
   gap: 4px;
   border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--ink-soft);
+  border-radius: 5px;
+  background: var(--codeblock-btn-bg);
+  color: var(--codeblock-btn-fg);
   font-family: var(--font-ui);
   font-size: 0.72rem;
   line-height: 1.4;
   letter-spacing: 0.02em;
-  padding: 2px 6px;
+  padding: 2px 8px;
   cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
 }
 
 .wb-fence-header-lang:hover,
 .wb-fence-copy-btn:hover {
-  background: var(--hover);
+  background: var(--codeblock-btn-hover-bg);
   color: var(--ink);
+}
+
+.wb-fence-header-lang:active,
+.wb-fence-copy-btn:active {
+  background: var(--codeblock-btn-hover-bg);
+  transform: translateY(0.5px);
 }
 
 .wb-fence-header-lang:focus-visible,
@@ -638,7 +649,8 @@ body {
 
 .wb-fence-lang-caret {
   font-size: 0.65rem;
-  color: var(--ink-faint);
+  color: inherit;
+  opacity: 0.72;
 }
 
 .wb-fence-copied-label {
@@ -646,6 +658,7 @@ body {
 }
 
 .wb-fence-copy-btn.is-copied {
+  background: var(--accent-soft-panel);
   color: var(--accent);
 }
 
@@ -755,14 +768,7 @@ body {
 }
 
 .wb-fence-close {
-  background-image: linear-gradient(
-    to bottom,
-    transparent calc(50% - 0.5px),
-    var(--rule) calc(50% - 0.5px),
-    var(--rule) calc(50% + 0.5px),
-    transparent calc(50% + 0.5px)
-  );
-  height: 0.9em;
+  height: 0.6em;
 }
 
 /* KaTeX error rendering uses the palette's invalid-token color, not the
