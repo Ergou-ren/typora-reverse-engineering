@@ -16,6 +16,7 @@ import {
 import type { Command, Binding } from '../../commands/types'
 import type { EditorMode } from './editor'
 import { platform } from '../../platform'
+import { getSettings, setSettings } from '../../settings/store'
 import { findCommands } from './find'
 import { tableCommands, tableBindings, delegateToTable, tableCellFocused } from './tableCommands'
 import { toggleInlineMark } from './inlineMarks'
@@ -111,6 +112,34 @@ export function markdownCommands(opts: {
       run: () => {
         if (!opts.onCycleSplitLayout) return false
         opts.onCycleSplitLayout()
+        return true
+      },
+    },
+    {
+      id: 'editor.toggleFocusParagraph',
+      title: 'Focus Paragraph Mode',
+      titleKey: 'cmd.editor.toggleFocusParagraph' as const,
+      scope: SCOPE,
+      palette: true,
+      keywords: ['focus', 'paragraph', 'duanluo', 'jujiao'],
+      widgetSafe: true,
+      run: () => {
+        const next = !getSettings()['editor.focusParagraph']
+        void setSettings({ 'editor.focusParagraph': next })
+        return true
+      },
+    },
+    {
+      id: 'editor.toggleTypewriterMode',
+      title: 'Typewriter Mode',
+      titleKey: 'cmd.editor.toggleTypewriterMode' as const,
+      scope: SCOPE,
+      palette: true,
+      keywords: ['typewriter', 'center', 'daziji'],
+      widgetSafe: true,
+      run: () => {
+        const next = !getSettings()['editor.typewriterMode']
+        void setSettings({ 'editor.typewriterMode': next })
         return true
       },
     },

@@ -22,6 +22,8 @@ fn defaults() -> Map<String, Value> {
     m.insert("motion.swap".into(), json!("stage"));
     m.insert("motion.slow".into(), json!(false));
     m.insert("export.keepRawHtml".into(), json!(false));
+    m.insert("editor.focusParagraph".into(), json!(false));
+    m.insert("editor.typewriterMode".into(), json!(false));
     m
 }
 
@@ -37,7 +39,12 @@ fn valid_values(key: &str) -> Option<&'static [&'static str]> {
 }
 
 fn bool_keys() -> &'static [&'static str] {
-    &["motion.slow", "export.keepRawHtml"]
+    &[
+        "motion.slow",
+        "export.keepRawHtml",
+        "editor.focusParagraph",
+        "editor.typewriterMode",
+    ]
 }
 
 fn known_keys() -> &'static [&'static str] {
@@ -49,6 +56,8 @@ fn known_keys() -> &'static [&'static str] {
         "motion.swap",
         "motion.slow",
         "export.keepRawHtml",
+        "editor.focusParagraph",
+        "editor.typewriterMode",
     ]
 }
 
@@ -194,6 +203,8 @@ mod tests {
         assert_eq!(values["motion.swap"], json!("stage"));
         assert_eq!(values["motion.slow"], json!(false));
         assert_eq!(values["export.keepRawHtml"], json!(false));
+        assert_eq!(values["editor.focusParagraph"], json!(false));
+        assert_eq!(values["editor.typewriterMode"], json!(false));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -233,13 +244,21 @@ mod tests {
         let dir = tempdir();
         let raw = json!({
             "version": 1,
-            "values": { "motion.slow": "yes", "language": 42, "export.keepRawHtml": 1 }
+            "values": {
+                "motion.slow": "yes",
+                "language": 42,
+                "export.keepRawHtml": 1,
+                "editor.focusParagraph": "true",
+                "editor.typewriterMode": 1
+            }
         });
         fs::write(settings_path(&dir), raw.to_string()).unwrap();
         let read = read_settings(&dir);
         assert_eq!(read["motion.slow"], json!(false));
         assert_eq!(read["language"], json!("system"));
         assert_eq!(read["export.keepRawHtml"], json!(false));
+        assert_eq!(read["editor.focusParagraph"], json!(false));
+        assert_eq!(read["editor.typewriterMode"], json!(false));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -271,6 +290,10 @@ mod tests {
         assert!(valid_entry("export.keepRawHtml", &json!(true)));
         assert!(valid_entry("export.keepRawHtml", &json!(false)));
         assert!(!valid_entry("export.keepRawHtml", &json!("true")));
+        assert!(valid_entry("editor.focusParagraph", &json!(true)));
+        assert!(!valid_entry("editor.focusParagraph", &json!("yes")));
+        assert!(valid_entry("editor.typewriterMode", &json!(true)));
+        assert!(!valid_entry("editor.typewriterMode", &json!(1)));
         assert!(!valid_entry("unknown.key", &json!("x")));
     }
 }
