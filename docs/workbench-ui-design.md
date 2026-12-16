@@ -352,42 +352,65 @@
 | `--accent` | `#a65a2e` | 强调色：焦点、今天、未保存、选中 |
 | `--accent-soft` | `#f2e2d4` | 强调色的浅底：选中项、搜索闪烁 |
 | `--hover` | `rgba(90, 70, 40, 0.07)` | 悬停底色 |
-| `--ok` | `#4f8a5b` | 运行中的状态 |
+| `--ok` | `#4f8a5b`（深色 `#74b381`） | 运行中 / 成功状态 |
+| `--danger` | `#b33`（深色 `#e06050`） | 错误与危险提示 |
+| `--search-hit-bg` / `--search-flash-bg` | `rgba(220, 170, 60, 0.45)` / `0.3`（深色 `0.35` / `0.25`） | 搜索命中高亮与跳转闪烁 |
+| `--active-line-bg` | `rgba(166, 90, 46, 0.06)`（深色 `rgba(208, 138, 86, 0.09)`） | 源码模式当前行底色 |
 | `--term-bg` / `--term-line` / `--term-ink` / `--term-dim` | `#26221e` / `#3a342d` / `#e8e1d5` / `#958c7b` | 终端的背景、边框、文字、次要文字 |
 | `--term-green` / `--term-blue` / `--term-amber` | `#a3c78d` / `#92b5d3` / `#e2b273` | 终端提示符、路径、警告；SSH 标签使用蓝色 |
 
-深色主题还没有设计。所有颜色都必须通过 token 引用，不允许在组件里硬编码颜色值。目前 `prototype/src/App.css` 里还有 167 处硬编码颜色，正式改版时需要先把它们替换成 token。
+所有颜色、阴影、字号、圆角和动效时长均在 `app/src/tokens.css` 统一定义（浅色在 `:root`，深色在 `[data-theme='dark']` 成对维护），组件样式一律通过 CSS 变量引用，由 `app/src/tokens.test.ts` 自动守卫拦截直接写死的值。
 
-### 10.2 字体
+### 10.2 字体与字号阶梯
 
-| Token | 字体栈 | 用途 |
+| Token | 值 | 用途 |
 |---|---|---|
-| `--font-ui` | `-apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif` | 界面，基础字号 13px |
-| `--font-doc` | `Charter, "Iowan Old Style", "Songti SC", Georgia, serif` | 文档正文，16.5px，行高 1.75；H1 30px，H2 21px，H3 17.5px |
-| `--font-mono` | `ui-monospace, "SF Mono", Menlo, monospace` | 终端 12.5px、源码 13px、行内代码 |
+| `--font-ui` | `-apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif` | 界面字体，基础字号 `--text-ui`（13px） |
+| `--doc-font` | `'Iowan Old Style', 'Palatino', 'Palatino Linotype', 'Book Antiqua', Georgia, serif` | 文档正文，`--text-doc`（17px），Markdown 标题与行内元素相对正文使用 `em` |
+| `--mono-font` | `ui-monospace, 'SF Mono', Menlo, monospace` | 源码、代码块、快捷键徽标 |
+| `--text-3xs` ～ `--text-2xs` | `8px` / `9px` | 调度区缩略图徽标等极小标签 |
+| `--text-xs` ～ `--text-xs-plus` | `10px` / `10.5px` | 快捷键提示、行号、弱辅助信息 |
+| `--text-sm` ～ `--text-sm-plus` | `11px` / `11.5px` | 底栏、控件按钮、次级标签、说明文字 |
+| `--text-md` ～ `--text-md-plus` | `12px` / `12.5px` | 卡片标题栏、侧边栏树项、表单控件、搜索结果 |
+| `--text-ui` ～ `--text-ui-plus` | `13px` / `13.5px` | 界面主文案、命令面板项、偏好设置主体 |
+| `--text-lg` ～ `--text-2xl` | `14px` / `15px` / `16px` | 源码编辑、命令面板输入、空态/弹层标题与大图标 |
 
-### 10.3 尺寸、圆角与阴影
+### 10.3 间距、尺寸、圆角与阴影
 
-| 项目 | 值 |
-|---|---|
-| 卡片间距 `--gap` | 8px |
-| 卡片圆角 `--radius` | 10px；缩略图 6px；弹层 12px；按钮 6 到 7px |
-| 标题栏、卡片标题栏、卡片底栏 | 40px、34px、28px |
-| 图标栏、侧边面板、浮动调度区 | 44px、256px、84px（浮层，距右边缘 6px） |
-| 普通阴影 `--shadow` | `0 1px 2px rgba(60,45,25,.05), 0 3px 12px rgba(60,45,25,.05)` |
-| 焦点阴影 `--shadow-focus` | `0 1px 2px rgba(60,45,25,.08), 0 10px 28px rgba(60,45,25,.11)` |
-| 弹层阴影 | `0 18px 50px rgba(46,35,20,.22)` 到 `.25` |
+| 类别 | Token | 值 |
+|---|---|---|
+| 间距阶梯 | `--space-0-5` / `--space-1` / `--space-1-5` / `--space-2`（`--gap`） / `--space-2-5` / `--space-3` / `--space-3-5` / `--space-4` / `--space-5` / `--space-6` | `2px` / `4px` / `6px` / `8px` / `10px` / `12px` / `14px` / `16px` / `20px` / `24px` |
+| 框架尺寸 | `--chrome-titlebar-h` / `--chrome-card-titlebar-h` / `--chrome-card-footer-h` / `--chrome-iconrail-w` / `--chrome-sidebar-w` / `--chrome-shelf-w` | `40px` / `34px` / `28px` / `44px` / `256px` / `84px` |
+| 圆角阶梯 | `--radius-2xs` / `--radius-xs` / `--radius-sm` / `--radius-control` / `--radius-input` / `--radius-md` / `--radius-btn` / `--radius-card` / `--radius-9` / `--radius` / `--radius-popover` / `--radius-pill` | `1px` / `2px` / `3px` / `4px` / `5px` / `6px` / `7px` / `8px` / `9px` / `10px` / `12px` / `9999px`（正圆 `50%` 与 CM6 代码块椭圆角 `6px 12px`/`6px 18px` 为合法特例） |
+| 阴影（浅/深成对） | `--shadow` / `--shadow-focus` / `--shadow-card-focus` / `--shadow-sm` / `--shadow-md` / `--shadow-popover` / `--shadow-modal` / `--shadow-lift` | 卡片默认、焦点强调、缩略图、拖拽/动画浮层、悬浮预览、命令面板/弹窗、前台调度抬升 |
 
 ### 10.4 动效
 
-| 名称 | 时长 | 用途 |
-|---|---|---|
-| 快速 | 120 到 140ms | 预览内容淡入、按钮状态 |
-| 基础 | 200 到 240ms | 悬停效果、面板收起、淡入淡出 |
-| 布局 | 300 到 380ms | 卡片换位置、平滑变形 |
-| 编排 | 460 到 560ms | 前台调度式这类分阶段的动画 |
+| 名称 | Token | 时长 | 用途 |
+|---|---|---|---|
+| 快速 | `--dur-fast` / `--dur-fast-2` | `120ms` / `140ms` | 按钮悬停、淡入淡出、段落聚焦过渡 |
+| 进入与位移 | `--dur-enter` / `--dur-move` | `160ms` / `180ms` | 预览浮层入场与纵向位置跟随 |
+| 基础 | `--dur-panel` / `--dur-base` | `220ms` / `240ms` | 侧边面板收起、缩略图交互 |
+| 布局 | `--dur-layout` / `--dur-morph` | `280ms` / `380ms` | 调度区显隐、卡片换位与平滑变形 |
+| 编排与反馈 | `--dur-stage-out` / `--dur-stage-in` / `--dur-flash` | `460ms` / `560ms` / `900ms` | 前台调度式分段动画、搜索定位高亮闪烁 |
 
-缓动曲线：默认 `cubic-bezier(0.2, 0.8, 0.2, 1)`；前台调度式的抬起和落下用 `cubic-bezier(0.3, 0.7, 0.2, 1)`；缩回调度区用 `cubic-bezier(0.5, 0, 0.2, 1)`。
+缓动曲线：`--ease-standard`（`cubic-bezier(0.2, 0.8, 0.2, 1)`）；前台调度式的抬起和落下用 `--ease-stage-lift`（`cubic-bezier(0.3, 0.7, 0.2, 1)`）；缩回调度区用 `--ease-stage-drop`（`cubic-bezier(0.5, 0, 0.2, 1)`）。受偏好设置慢动作开关控制时乘以 `--wb-motion-scale`，系统开启「减少动态效果」时关闭过渡。
+
+### 10.5 组件样式
+
+后续所有界面打磨任务（#67–#71 等）统一按以下标准样式构建基础控件，不再引入零散的私有外观：
+
+| 组件 | 背景与边框 | 文字与字号 | 圆角与内边距 | 交互状态（悬停 / 聚焦 / 选中 / 禁用） |
+|---|---|---|---|---|
+| **按钮（次级/描边）** | `background: var(--surface)`，`border: 1px solid var(--line-2)` | `color: var(--ink)`，`font-size: var(--text-md)` | `border-radius: var(--radius-md)`，`padding: 5px 10px`（紧凑图标按钮 `var(--radius-control)`） | 悬停 `background: var(--hover)`；聚焦 `border-color: var(--accent)`；危险动作文字 `var(--danger)`；禁用 `opacity: 0.45`，`pointer-events: none` |
+| **按钮（主操作）** | `background: var(--accent)`，`border: 1px solid var(--accent)` | `color: var(--surface)`，`font-size: var(--text-md)`，`font-weight: 500` | `border-radius: var(--radius-md)`，`padding: 5px 12px` | 悬停降低透明度至 `0.9`；聚焦外环使用 `var(--accent-soft)`；禁用 `opacity: 0.45` |
+| **按钮（幽灵/图标）** | `background: transparent`，`border: 1px solid transparent` | `color: var(--ink-2)`，图标尺寸 `15–16px` | `border-radius: var(--radius-control)`（图标栏 `var(--radius-btn)`） | 悬停 `background: var(--hover)`、`color: var(--ink)`；激活 `background: var(--accent-soft-panel)`、`color: var(--accent)` |
+| **输入框** | `background: var(--surface)`，`border: 1px solid var(--line-2)` | `color: var(--ink)`，占位符 `var(--ink-3)`，`font-size: var(--text-md)`（命令面板 `var(--text-xl)`） | `border-radius: var(--radius-input)` 或 `var(--radius-md)`，`padding: 5px 8px` | 聚焦 `border-color: var(--accent)`，`outline: none`；校验错误边框 `var(--danger)` |
+| **开关（切换 / 分段）** | 分段容器 `background: var(--surface-2)`，`border: 1px solid var(--line)`；复选/开关 `accent-color: var(--accent)` | 未选 `var(--ink-2)`，已选 `var(--ink)`，`font-size: var(--text-md)` | 容器 `var(--radius-md)`，选项 `var(--radius-control)` | 选中项 `background: var(--surface)` + `border-color: var(--line-2)` 或 `var(--accent-soft-panel)` + `color: var(--accent)`；过渡时长 `var(--dur-fast)` |
+| **下拉选择** | `background: var(--surface)`，`border: 1px solid var(--line-2)` | `color: var(--ink)`，`font-size: var(--text-md)` | `border-radius: var(--radius-md)`，`padding: 4px 8px` | 悬停 `border-color: var(--ink-3)`；聚焦 `border-color: var(--accent)`；展开菜单遵守「弹层」与「列表项」规范 |
+| **弹层（菜单 / 气泡 / 命令面板）** | `background: var(--paper-raised)` 或 `var(--surface)`，`border: 1px solid var(--line-2)` | 主文 `var(--ink)`，说明 `var(--ink-3)` | 小弹层 `var(--radius-card)`，大弹层/面板 `var(--radius)` 或 `var(--radius-popover)`；阴影 `var(--shadow-popover)` / `var(--shadow-modal)` | 遮罩层用 `var(--hover)`；入场动效 `var(--dur-enter)` + `var(--ease-standard)` |
+| **提示条（Notice / Toast）** | 卡片内提醒 `var(--notice-bg)` + `1px solid var(--line-2)`；底部 Toast `var(--toast-bg)` | 提醒文字 `var(--notice-text)`，Toast 文字 `var(--toast-text)`，`font-size: var(--text-md)`；错误用 `var(--danger)` | 卡片内条顶/底平铺无圆角，Toast `var(--radius-card)` + `var(--shadow-focus)`，`padding: 8px 14px` | Toast 默认 `pointer-events: none` 不抢焦点，卡片内操作按钮遵守「按钮（次级/描边）」规范 |
+| **列表项（文件树 / 大纲 / 搜索 / 命令）** | 常态透明背景 | 主文案 `var(--ink)`，次要路径/行号/快捷键 `var(--ink-3)`，`font-size: var(--text-md)`～`var(--text-ui)` | `border-radius: var(--radius-input)`～`var(--radius-md)`，单行高 `26–32px`，横向间距 `var(--space-1-5)`～`var(--gap)` | 悬停 `background: var(--hover)`；选中/键盘高亮 `background: var(--accent-soft-panel)` + `color: var(--accent)`（或主文 `var(--ink)`）；超长文字单行省略 |
 
 ## 11. 规划中的模块
 

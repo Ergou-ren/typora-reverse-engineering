@@ -18,6 +18,11 @@ export interface SwapAnimInput {
 const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
 let running: { cancel: () => void } | null = null
 
+function tokenValue(name: string, fallback: string): string {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  return value || fallback
+}
+
 export function cancelSwapAnimation(): void {
   running?.cancel()
   running = null
@@ -39,10 +44,10 @@ function layer(
     height: `${rect.height}px`,
     objectFit: 'cover',
     objectPosition: 'top left',
-    borderRadius: '8px',
+    borderRadius: 'var(--radius-card)',
     zIndex: '80',
     pointerEvents: 'none',
-    boxShadow: '0 4px 18px rgba(0,0,0,0.18)',
+    boxShadow: 'var(--shadow-md)',
     transformOrigin: 'top left',
   } satisfies Partial<CSSStyleDeclaration>)
   return img
@@ -200,17 +205,19 @@ export function runSwapAnimation(input: SwapAnimInput): Promise<void> {
   const sxIn = input.stageRect.width / input.thumbRect.width
   const syIn = input.stageRect.height / input.thumbRect.height
   const lift = 2.1
+  const shadowBase = tokenValue('--shadow-md', 'var(--shadow-md)')
+  const shadowLift = tokenValue('--shadow-lift', 'var(--shadow-lift)')
   const inAnim = inEl.animate(
     [
-      { transform: 'translate(0px, 0px) scale(1)', boxShadow: '0 4px 18px rgba(0,0,0,0.18)' },
+      { transform: 'translate(0px, 0px) scale(1)', boxShadow: shadowBase },
       {
         transform: `translate(0px, 0px) scale(${lift})`,
-        boxShadow: '0 12px 40px rgba(0,0,0,0.35)',
+        boxShadow: shadowLift,
         offset: 0.3,
       },
       {
         transform: `translate(${input.stageRect.left - input.thumbRect.left}px, ${input.stageRect.top - input.thumbRect.top}px) scale(${sxIn}, ${syIn})`,
-        boxShadow: '0 4px 18px rgba(0,0,0,0.18)',
+        boxShadow: shadowBase,
       },
     ],
     { duration: durIn, easing: EASE, fill: 'forwards' },

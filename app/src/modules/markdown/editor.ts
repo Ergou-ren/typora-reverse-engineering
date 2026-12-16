@@ -96,7 +96,7 @@ const sourceTheme = EditorView.theme({
     lineHeight: '1.6',
   },
   '.cm-activeLine': {
-    backgroundColor: 'rgba(166, 90, 46, 0.06)',
+    backgroundColor: 'var(--active-line-bg)',
   },
 })
 

@@ -16,6 +16,65 @@ function definedVars(text: string): Map<string, number> {
   return counts
 }
 
+function stripCssComments(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\//g, '')
+}
+
+function findHardcodedColors(text: string): string[] {
+  const clean = stripCssComments(text)
+  const hits: string[] = []
+  for (const m of clean.matchAll(/(#(?:[0-9a-fA-F]{3,8})\b|rgba?\([^)]*\)|hsla?\([^)]*\))/g)) {
+    hits.push(m[1])
+  }
+  return hits
+}
+
+function findLiteralFontSizes(text: string): string[] {
+  const clean = stripCssComments(text)
+  const hits: string[] = []
+  for (const m of clean.matchAll(/font-size\s*:\s*([^;}\n]+)/g)) {
+    const val = m[1].trim()
+    // Allow token references and Markdown-relative `em` font sizes (e.g. 1.55em).
+    if (val.startsWith('var(--text-') || /^\d+(?:\.\d+)?em$/.test(val) || val === 'inherit') {
+      continue
+    }
+    hits.push(val)
+  }
+  return hits
+}
+
+const ALLOWED_LITERAL_RADII = new Set(['0', '50%', '9999px', '6px 12px', '6px 18px'])
+
+function findLiteralBorderRadii(text: string): string[] {
+  const clean = stripCssComments(text)
+  const hits: string[] = []
+  for (const m of clean.matchAll(
+    /border(?:-(?:top|bottom)-(?:left|right))?-radius\s*:\s*([^;}\n]+)/g,
+  )) {
+    const val = m[1].trim()
+    if (ALLOWED_LITERAL_RADII.has(val) || /^\d+(?:\.\d+)?em$/.test(val)) continue
+    // Disallow any literal px/rem token in border-radius (must use var(--radius...)).
+    if (/\b\d+(?:\.\d+)?(?:px|rem)\b/.test(val)) {
+      hits.push(val)
+    }
+  }
+  return hits
+}
+
+function findLiteralDurations(text: string): string[] {
+  const clean = stripCssComments(text)
+  const hits: string[] = []
+  for (const m of clean.matchAll(/\b(\d+(?:\.\d+)?ms)\b/g)) {
+    hits.push(m[1])
+  }
+  for (const decl of clean.matchAll(/(?:transition|animation)\s*:[^;}\n]+/g)) {
+    for (const m of decl[0].matchAll(/\b(\d+(?:\.\d+)?s)\b/g)) {
+      hits.push(m[1])
+    }
+  }
+  return hits
+}
+
 describe('theme tokens', () => {
   const tokens = css('./tokens.css')
   const styles = css('./styles.css')
@@ -88,6 +147,17 @@ describe('theme tokens', () => {
       '--codeblock-btn-bg',
       '--codeblock-btn-hover-bg',
       '--codeblock-btn-fg',
+      '--ok',
+      '--danger',
+      '--search-hit-bg',
+      '--search-flash-bg',
+      '--active-line-bg',
+      '--shadow-card-focus',
+      '--shadow-sm',
+      '--shadow-md',
+      '--shadow-popover',
+      '--shadow-modal',
+      '--shadow-lift',
     ]) {
       expect(darkVars.has(core), `dark theme missing ${core}`).toBe(true)
     }
@@ -104,6 +174,17 @@ describe('theme tokens', () => {
       '--codeblock-btn-bg',
       '--codeblock-btn-hover-bg',
       '--codeblock-btn-fg',
+      '--ok',
+      '--danger',
+      '--search-hit-bg',
+      '--search-flash-bg',
+      '--active-line-bg',
+      '--shadow-card-focus',
+      '--shadow-sm',
+      '--shadow-md',
+      '--shadow-popover',
+      '--shadow-modal',
+      '--shadow-lift',
     ]) {
       expect(defined.get(v), `expected light + dark definition for ${v}`).toBeGreaterThanOrEqual(2)
     }
@@ -197,5 +278,49 @@ describe('theme tokens', () => {
     expect(hiddenRule).not.toMatch(/display\s*:\s*none/)
     expect(cardRule).toMatch(/border-color\s*:\s*transparent/)
     expect(cardRule).toMatch(/box-shadow\s*:\s*none/)
+  })
+
+  it('forbids hardcoded colors, literal px/rem font sizes, border radii, and motion durations in styles.css (Issue #66)', () => {
+    expect(findHardcodedColors(styles)).toEqual([])
+    expect(findLiteralFontSizes(styles)).toEqual([])
+    expect(findLiteralBorderRadii(styles)).toEqual([])
+    expect(findLiteralDurations(styles)).toEqual([])
+  })
+
+  it('style rule guards reject newly introduced hardcoded values while allowing documented exceptions (Issue #66)', () => {
+    expect(findHardcodedColors('.x { color: #b33; background: rgba(0, 0, 0, 0.2); }')).toEqual([
+      '#b33',
+      'rgba(0, 0, 0, 0.2)',
+    ])
+    expect(findHardcodedColors('/* #fff rgba(1,2,3,0.4) */ .x { color: var(--ink); }')).toEqual([])
+
+    expect(findLiteralFontSizes('.a { font-size: 13px; } .b { font-size: 0.78rem; }')).toEqual([
+      '13px',
+      '0.78rem',
+    ])
+    expect(
+      findLiteralFontSizes('.h1 { font-size: 1.55em; } .ui { font-size: var(--text-ui); }'),
+    ).toEqual([])
+
+    expect(
+      findLiteralBorderRadii('.a { border-radius: 6px; } .b { border-top-left-radius: 4px; }'),
+    ).toEqual(['6px', '4px'])
+    expect(
+      findLiteralBorderRadii(
+        '.dot { border-radius: 50%; } .pill { border-radius: 9999px; } .code { border-top-left-radius: 6px 12px; border-top-right-radius: 6px 18px; } .card { border-radius: var(--radius-card); }',
+      ),
+    ).toEqual([])
+
+    expect(
+      findLiteralDurations('.a { transition: opacity 150ms ease; animation: x 0.4s linear; }'),
+    ).toEqual(['150ms', '0.4s'])
+    expect(findLiteralDurations('.a { transition: opacity var(--dur-fast) ease; }')).toEqual([])
+  })
+
+  it('block HTML container resets white-space to normal while raw editing keeps pre-wrap (Issue #66)', () => {
+    const containerRule = styles.match(/(?:^|\n)\.wb-blockhtml\s*\{([^}]+)\}/)?.[1] ?? ''
+    const rawRule = styles.match(/(?:^|\n)\.wb-blockhtml-raw\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(containerRule).toMatch(/white-space\s*:\s*normal/)
+    expect(rawRule).toMatch(/white-space\s*:\s*pre-wrap/)
   })
 })
