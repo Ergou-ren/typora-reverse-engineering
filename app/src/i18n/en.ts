@@ -342,6 +342,14 @@ const en: typeof zh = {
   'codeblock.copyAria': 'Copy code block',
   'codeblock.languageAria': 'Select code block language',
 
+  // ---- image resize & caption (Issue #61) ----
+  'image.resize.handleAria': 'Drag to resize image',
+  'image.resize.menuAria': 'Image size',
+  'image.resize.25': '25%',
+  'image.resize.50': '50%',
+  'image.resize.100': '100%',
+  'image.resize.original': 'Original size',
+
   // ---- OTA updater (ADR 0014) ----
   'updater.upToDate': 'Workbench is up to date',
   'updater.available': 'Update v{version} available — click the bottom-left button to update',

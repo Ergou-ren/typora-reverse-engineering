@@ -337,6 +337,14 @@ const zh = {
   'codeblock.copyAria': '复制代码块',
   'codeblock.languageAria': '选择代码块语言',
 
+  // ---- image resize & caption (Issue #61) ----
+  'image.resize.handleAria': '拖动缩放图片',
+  'image.resize.menuAria': '图片大小',
+  'image.resize.25': '25%',
+  'image.resize.50': '50%',
+  'image.resize.100': '100%',
+  'image.resize.original': '原始大小',
+
   // ---- OTA updater (ADR 0014) ----
   'updater.upToDate': '当前已是最新版本',
   'updater.available': '发现新版本 v{version}，点击左下角更新按钮下载安装',
