@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Warm paper card gradient aligned with Pica's paper palette (#f3efe7 -> #faf7f0) -->
+    <linearGradient id="pica-paper" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#faf7f0" />
+      <stop offset="58%" stop-color="#f6f2ea" />
+      <stop offset="100%" stop-color="#efe9dc" />
+    </linearGradient>
+
+    <!-- Subtle top highlight for tactile letterpress card depth -->
+    <linearGradient id="pica-bevel" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.85" />
+      <stop offset="16%" stop-color="#ffffff" stop-opacity="0.15" />
+      <stop offset="84%" stop-color="#cfc6b5" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#bfb4a0" stop-opacity="0.55" />
+    </linearGradient>
+
+    <!-- Deep ink pilcrow gradient -->
+    <linearGradient id="pica-ink" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#352f29" />
+      <stop offset="100%" stop-color="#28231e" />
+    </linearGradient>
+
+    <!-- Terracotta copper vertical caret gradient -->
+    <linearGradient id="pica-caret" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#b96838" />
+      <stop offset="50%" stop-color="#a65a2e" />
+      <stop offset="100%" stop-color="#8d4922" />
+    </linearGradient>
+
+    <!-- Soft ambient shadow within macOS Big Sur+ safe margin -->
+    <filter id="pica-shadow" x="-12%" y="-10%" width="124%" height="128%">
+      <feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#2e2923" flood-opacity="0.18" />
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#2e2923" flood-opacity="0.10" />
+    </filter>
+  </defs>
+
+  <!-- macOS Big Sur+ 824x824 centered squircle tile with 100px safe margin -->
+  <g filter="url(#pica-shadow)">
+    <rect
+      x="100"
+      y="100"
+      width="824"
+      height="824"
+      rx="186"
+      ry="186"
+      fill="url(#pica-paper)"
+      stroke="#e2dccf"
+      stroke-width="4"
+    />
+    <rect
+      x="104"
+      y="104"
+      width="816"
+      height="816"
+      rx="182"
+      ry="182"
+      fill="none"
+      stroke="url(#pica-bevel)"
+      stroke-width="6"
+    />
+  </g>
+
+  <!-- Architectural geometric pilcrow (¶) + terracotta copper caret -->
+  <g transform="translate(512 512) scale(1.12) translate(-512 -512)">
+    <path
+      d="M 456 336
+         L 598 336
+         Q 604 336 604 342
+         L 604 370
+         Q 604 376 598 376
+         L 570 376
+         L 570 682
+         Q 570 688 564 688
+         L 536 688
+         Q 530 688 530 682
+         L 530 376
+         L 496 376
+         L 496 682
+         Q 496 688 490 688
+         L 462 688
+         Q 456 688 456 682
+         L 456 534
+         A 99 99 0 0 1 456 336
+         Z"
+      fill="url(#pica-ink)"
+    />
+
+    <rect
+      x="644"
+      y="296"
+      width="24"
+      height="432"
+      rx="5"
+      ry="5"
+      fill="url(#pica-caret)"
+      stroke="#7c3e1b"
+      stroke-opacity="0.35"
+      stroke-width="2"
+    />
+  </g>
+</svg>
