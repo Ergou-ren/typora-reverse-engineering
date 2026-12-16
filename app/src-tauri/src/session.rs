@@ -252,15 +252,20 @@ pub fn window_geometry(app: tauri::AppHandle) -> Result<(i32, i32, i32, i32), St
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static SEQ: AtomicU64 = AtomicU64::new(0);
 
     fn tempdir() -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "wbsession-test-{}-{}",
+            "wbsession-test-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
-                .as_nanos()
+                .as_nanos(),
+            SEQ.fetch_add(1, Ordering::Relaxed),
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -491,5 +496,15 @@ mod tests {
             h: 600,
         };
         assert_eq!(clamp_geometry(win, &mons), win);
+    }
+
+    #[test]
+    fn tempdir_generates_unique_paths_in_tight_loop() {
+        let dirs: Vec<PathBuf> = (0..100).map(|_| tempdir()).collect();
+        let unique: HashSet<&PathBuf> = dirs.iter().collect();
+        assert_eq!(unique.len(), 100);
+        for d in dirs {
+            std::fs::remove_dir_all(d).ok();
+        }
     }
 }
