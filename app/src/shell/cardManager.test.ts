@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Card manager: open/dedupe/close decisions, dirty-open prompt flow, quit
 // iteration, orphan recovery — all with injected fakes.
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { undo } from '@codemirror/commands'
 import { CardManager, normalizePath } from './cardManager'
 import { isMarkdownCard } from './markdownGuard'
@@ -738,8 +738,12 @@ describe('shell excerpt and link services (ADR 0004 §2.3, ADR 0009 §2.5)', () 
       const p1 = m.captureSnapshot(a)
       const p2 = m.captureSnapshot(b)
       // Wait for both calls to pass the two rAF frames into snapshotRect.
-      await new Promise((r) => setTimeout(r, 80))
-      expect(resolvers).toHaveLength(2)
+      await vi.waitFor(
+        () => {
+          expect(resolvers).toHaveLength(2)
+        },
+        { timeout: 2000, interval: 10 },
+      )
       expect(document.documentElement.classList.contains('wb-snapshotting')).toBe(true)
 
       resolvers[0]()

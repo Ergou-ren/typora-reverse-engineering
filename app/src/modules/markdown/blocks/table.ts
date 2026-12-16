@@ -14,6 +14,7 @@ import type { ChangeSpec, Text } from '@codemirror/state'
 import { WidgetType, type EditorView } from '@codemirror/view'
 import { registerBlockRenderer } from './registry'
 import { parseTable, cellEdit, addRowChange, type TableModel } from './tableModel'
+import { computeColumnWidths, totalTableWidth } from './tableLayout'
 import { loadEmojiNames, loadedEmojiNames, looksLikeShortcode } from '../emoji'
 
 interface Live {
@@ -37,10 +38,98 @@ function cellAtPos(table: HTMLElement, row: number, col: number): HTMLElement | 
   return table.querySelector(`[data-row="${row}"][data-col="${col}"]`)
 }
 
+const CELL_SCROLL_PAD = 16
+
+/** Keeps a table cell visible inside its horizontal `.wb-table` wrapper and
+ * vertical editor scroll container without horizontally scrolling the document. */
+export function ensureCellVisible(el: HTMLElement): void {
+  const wrap = el.closest('.wb-table') as HTMLElement | null
+  if (wrap && wrap.scrollWidth > wrap.clientWidth) {
+    const wrapRect = wrap.getBoundingClientRect()
+    const cellRect = el.getBoundingClientRect()
+    if (cellRect.left < wrapRect.left + CELL_SCROLL_PAD) {
+      wrap.scrollLeft = Math.max(
+        0,
+        wrap.scrollLeft - (wrapRect.left + CELL_SCROLL_PAD - cellRect.left),
+      )
+    } else if (cellRect.right > wrapRect.right - CELL_SCROLL_PAD) {
+      // If a cell is wider than the viewport, align its left edge rather than
+      // scrolling the start of the cell out of view.
+      const delta = cellRect.right - (wrapRect.right - CELL_SCROLL_PAD)
+      const maxLeftShift = Math.max(0, cellRect.left - (wrapRect.left + CELL_SCROLL_PAD))
+      wrap.scrollLeft += Math.min(delta, maxLeftShift)
+    }
+  }
+
+  const scroller = el.closest('.wb-editor-scroll, .wb-split-pane') as HTMLElement | null
+  if (scroller && scroller.scrollHeight > scroller.clientHeight) {
+    const sRect = scroller.getBoundingClientRect()
+    const cellRect = el.getBoundingClientRect()
+    if (cellRect.top < sRect.top + CELL_SCROLL_PAD) {
+      scroller.scrollTop = Math.max(
+        0,
+        scroller.scrollTop - (sRect.top + CELL_SCROLL_PAD - cellRect.top),
+      )
+    } else if (cellRect.bottom > sRect.bottom - CELL_SCROLL_PAD) {
+      const delta = cellRect.bottom - (sRect.bottom - CELL_SCROLL_PAD)
+      const maxTopShift = Math.max(0, cellRect.top - (sRect.top + CELL_SCROLL_PAD))
+      scroller.scrollTop += Math.min(delta, maxTopShift)
+    }
+  } else if (!scroller) {
+    el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }
+}
+
+function applyColumnWidths(table: HTMLElement, widths: readonly number[]): boolean {
+  let changed = false
+  const first = table.firstElementChild
+  let colgroup: HTMLElement | null =
+    first && first.tagName === 'COLGROUP' ? (first as HTMLElement) : table.querySelector('colgroup')
+  if (widths.length === 0) {
+    if (colgroup) {
+      colgroup.remove()
+      changed = true
+    }
+    if (table.style.width !== '') {
+      table.style.width = ''
+      changed = true
+    }
+    return changed
+  }
+  if (!colgroup) {
+    colgroup = document.createElement('colgroup')
+    colgroup.className = 'wb-table-colgroup'
+    table.insertBefore(colgroup, table.firstChild)
+    changed = true
+  }
+  while (colgroup.children.length > widths.length) {
+    colgroup.lastElementChild?.remove()
+    changed = true
+  }
+  while (colgroup.children.length < widths.length) {
+    colgroup.appendChild(document.createElement('col'))
+    changed = true
+  }
+  for (let c = 0; c < widths.length; c++) {
+    const col = colgroup.children[c] as HTMLElement
+    const w = `${widths[c]}px`
+    if (col.style.width !== w) {
+      col.style.width = w
+      changed = true
+    }
+  }
+  const total = `${totalTableWidth(widths)}px`
+  if (table.style.width !== total) {
+    table.style.width = total
+    changed = true
+  }
+  return changed
+}
+
 function focusCell(table: HTMLElement, row: number, col: number, atStart = false): boolean {
   const el = cellAtPos(table, row, col)
   if (!el) return false
-  el.focus()
+  el.focus({ preventScroll: true })
   const sel = window.getSelection()
   if (sel) {
     const range = document.createRange()
@@ -49,6 +138,7 @@ function focusCell(table: HTMLElement, row: number, col: number, atStart = false
     sel.removeAllRanges()
     sel.addRange(range)
   }
+  ensureCellVisible(el)
   return true
 }
 
@@ -394,11 +484,13 @@ function attachCellHandlers(el: HTMLElement, live: Live): void {
       if (sel && el.firstChild) {
         sel.collapse(el.firstChild, (el.textContent ?? '').length)
       }
+      live.view.requestMeasure()
     }
   })
   el.addEventListener('focusout', () => {
     commitCell(el, live)
     syncCellDisplay(el, live.view)
+    live.view.requestMeasure()
   })
   // Links in the rendered view must not navigate — clicking focuses.
   el.addEventListener('click', (e) => {
@@ -434,6 +526,7 @@ class TableWidget extends WidgetType {
     const table = document.createElement('table')
     table.className = 'wb-table-grid'
     const model = this.model
+    applyColumnWidths(table, computeColumnWidths(model))
     const alignOf = (c: number) => model.align[c] ?? 'none'
     const buildRow = (row: number, header: boolean) => {
       const tr = document.createElement('tr')
@@ -475,12 +568,21 @@ class TableWidget extends WidgetType {
     // focus kept and the caret clamped.
     const readOnly = view.state.readOnly
     const allRows = [this.model.header, ...this.model.rows]
+    const prevRows = [live.model.header, ...live.model.rows]
+    let contentChanged = false
+    let focusedRow: number | undefined
     table.querySelectorAll<HTMLElement>('[data-row][data-col]').forEach((el) => {
-      const cell = allRows[Number(el.dataset.row)]?.cells[Number(el.dataset.col)]
+      const r = Number(el.dataset.row)
+      const c = Number(el.dataset.col)
+      const cell = allRows[r]?.cells[c]
       if (!cell) return
       const want = cell.missing ? '' : cell.text
+      const prevCell = prevRows[r]?.cells[c]
+      const prevWant = !prevCell || prevCell.missing ? '' : prevCell.text
+      if (prevWant !== want) contentChanged = true
+      const focused = !readOnly && document.activeElement === el
+      if (focused) focusedRow = r
       if ((el.dataset.rawText ?? '') !== want) {
-        const focused = !readOnly && document.activeElement === el
         const offset = focused ? (window.getSelection()?.anchorOffset ?? 0) : 0
         el.dataset.rawText = want
         if (focused) {
@@ -498,6 +600,10 @@ class TableWidget extends WidgetType {
         }
       }
     })
+    if (contentChanged) {
+      const widths = computeColumnWidths(this.model, { includeRow: focusedRow })
+      if (applyColumnWidths(table, widths)) view.requestMeasure()
+    }
     // Rebind: handlers read through the live box, so swapping the model is
     // enough — positions for the next keystroke are current.
     live.model = this.model

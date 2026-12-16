@@ -155,6 +155,9 @@ export function buildMenuSpec(scopes: readonly Scope[] = activeScopes()): MenuSp
         items: [
           item('editor.toggleSourceMode'),
           item('editor.toggleSplitMode'),
+          item('editor.toggleFocusParagraph'),
+          item('editor.toggleTypewriterMode'),
+          { kind: 'separator' },
           item('card.collapse'),
           item('view.toggleSidebar'),
           item('view.focusMode', { checked: getUi().focusMode }),

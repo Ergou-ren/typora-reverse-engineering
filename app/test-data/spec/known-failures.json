@@ -70,6 +70,56 @@
     "reason": "parser-interaction limitation: when [foo][bar] is undefined, CommonMark re-parses so [bar][baz] can form a link; lezer fixes the link structure without checking definitions (renderer-side undefinition can't reparse)"
   },
   {
+    "example": 572,
+    "section": "Images",
+    "reason": "方言差异（ADR 0012）: standalone image in its own paragraph with a title renders as <figure> with <figcaption>"
+  },
+  {
+    "example": 573,
+    "section": "Images",
+    "reason": "方言差异（ADR 0012）: standalone image in its own paragraph with a title renders as <figure> with <figcaption>"
+  },
+  {
+    "example": 576,
+    "section": "Images",
+    "reason": "方言差异（ADR 0012）: standalone image in its own paragraph with a title renders as <figure> with <figcaption>"
+  },
+  {
+    "example": 577,
+    "section": "Images",
+    "reason": "方言差异（ADR 0012）: standalone image in its own paragraph with a title renders as <figure> with <figcaption>"
+  },
+  {
+    "example": 584,
+    "section": "Images",
+    "reason": "方言差异（ADR 0012）: standalone image in its own paragraph with a title renders as <figure> with <figcaption>"
+  },
+  {
+    "example": 585,
+    "section": "Images",
+    "reason": "方言差异（ADR 0012）: standalone image in its own paragraph with a title renders as <figure> with <figcaption>"
+  },
+  {
+    "example": 586,
+    "section": "Images",
+    "reason": "方言差异（ADR 0012）: standalone image in its own paragraph with a title renders as <figure> with <figcaption>"
+  },
+  {
+    "example": 588,
+    "section": "Images",
+    "reason": "方言差异（ADR 0012）: standalone image in its own paragraph with a title renders as <figure> with <figcaption>"
+  },
+  {
+    "example": 589,
+    "section": "Images",
+    "reason": "方言差异（ADR 0012）: standalone image in its own paragraph with a title renders as <figure> with <figcaption>"
+  },
+  {
+    "example": 591,
+    "section": "Images",
+    "reason": "方言差异（ADR 0012）: standalone image in its own paragraph with a title renders as <figure> with <figcaption>"
+  },
+  {
     "example": 602,
     "section": "Autolinks",
     "reason": "deliberate dialect difference: GFM extended autolinks are always active in our dialect, so the bare URL inside the brackets linkifies"

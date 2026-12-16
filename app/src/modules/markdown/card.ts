@@ -14,9 +14,12 @@ import {
   createSplitHybridEditor,
   setEditorViewMode,
   historyCompartment,
+  reconfigureWritingModes,
   type EditorMode,
   type SinglePaneMode,
 } from './editor'
+import { writingModesExtension } from './writingModes'
+import { getSettings, subscribeSettings } from '../../settings/store'
 import {
   DEFAULT_SPLIT_RATIO,
   clampSplitRatio,
@@ -80,12 +83,37 @@ const IDLE_DEBOUNCE_MS = 300
 // The generated CM keymap is per-view but the binding table is global:
 // reconfigure every live markdown view when the table changes.
 const liveViews = new Set<EditorView>()
+const liveCards = new Set<MarkdownCard>()
 let tableSubscribed = false
+let settingsSubscribed = false
+let lastFocusParagraph = false
+let lastTypewriterMode = false
+
 function ensureTableSubscription(): void {
   if (tableSubscribed) return
   tableSubscribed = true
   subscribeTable(() => {
     for (const v of liveViews) reconfigureKeymap(v, currentTable())
+  })
+}
+
+function ensureSettingsSubscription(): void {
+  if (settingsSubscribed) return
+  settingsSubscribed = true
+  const initial = getSettings()
+  lastFocusParagraph = initial['editor.focusParagraph']
+  lastTypewriterMode = initial['editor.typewriterMode']
+  subscribeSettings(() => {
+    const s = getSettings()
+    if (
+      s['editor.focusParagraph'] === lastFocusParagraph &&
+      s['editor.typewriterMode'] === lastTypewriterMode
+    ) {
+      return
+    }
+    lastFocusParagraph = s['editor.focusParagraph']
+    lastTypewriterMode = s['editor.typewriterMode']
+    for (const card of liveCards) card.applyWritingModes()
   })
 }
 
@@ -143,6 +171,7 @@ export class MarkdownCard implements CardInstance {
     this.splitRatio = clampSplitRatio(input.splitRatio ?? DEFAULT_SPLIT_RATIO)
     this.splitLayout = normalizeSplitLayout(input.splitLayout)
     ensureTableSubscription()
+    ensureSettingsSubscription()
     this.scheduler = createRecoveryScheduler({
       now: () => performance.now(),
       setTimer: (cb, ms) => setTimeout(cb, ms),
@@ -161,18 +190,20 @@ export class MarkdownCard implements CardInstance {
         void this.handleOpenLink(hit)
       },
       os: this.ctx.platform.os,
+      initialWritingModes: this.makeWritingModesExtension(),
       extraExtensions: [
         splitHistoryIsolationFilter(() => this.splitBridge?.getLastEditOrigin() ?? null),
       ],
     })
     this.activeViewRef = this.view
     const onSourceFocusIn = () => {
-      this.activeViewRef = this.view
+      this.setActivePane(this.view)
     }
     this.view.dom.addEventListener('focusin', onSourceFocusIn)
     this.sourceFocusCleanup = () => this.view.dom.removeEventListener('focusin', onSourceFocusIn)
     this.find = markdownFindCapability(() => this.activeEditor())
     liveViews.add(this.view)
+    liveCards.add(this)
     registerCardView(this.view, this)
     this.ensureLayoutShell()
     if (input.text !== undefined || input.path) {
@@ -198,6 +229,29 @@ export class MarkdownCard implements CardInstance {
     root.appendChild(scroll)
     this.rootEl = root
     this.scrollEl = scroll
+    root.classList.toggle('wb-typewriter-mode', getSettings()['editor.typewriterMode'])
+  }
+
+  private makeWritingModesExtension() {
+    const s = getSettings()
+    return writingModesExtension({
+      focusParagraph: s['editor.focusParagraph'],
+      typewriterMode: s['editor.typewriterMode'],
+      isActiveView: (v) => this.activeEditor() === v,
+      getScrollContainer: (v) =>
+        (v === this.previewView ? this.previewScrollEl : this.scrollEl) ?? scrollContainerOf(v.dom),
+    })
+  }
+
+  applyWritingModes(): void {
+    if (this.disposed) return
+    const s = getSettings()
+    this.rootEl?.classList.toggle('wb-typewriter-mode', s['editor.typewriterMode'])
+    const ext = this.makeWritingModesExtension()
+    reconfigureWritingModes(this.view, ext)
+    if (this.previewView) {
+      reconfigureWritingModes(this.previewView, ext)
+    }
   }
 
   // ---- CardInstance ----
@@ -212,6 +266,14 @@ export class MarkdownCard implements CardInstance {
 
   unmount(): void {
     this.rootEl?.remove()
+  }
+
+  private setActivePane(view: EditorView): void {
+    this.activeViewRef = view
+    if (this.scrollEl && this.previewScrollEl) {
+      this.scrollEl.classList.toggle('wb-pane-inactive', view !== this.view)
+      this.previewScrollEl.classList.toggle('wb-pane-inactive', view !== this.previewView)
+    }
   }
 
   /** Returns the currently active `EditorView` (right hybrid pane when focused
@@ -430,6 +492,7 @@ export class MarkdownCard implements CardInstance {
     this.teardownSplitPane()
     this.sourceFocusCleanup?.()
     this.sourceFocusCleanup = null
+    liveCards.delete(this)
     liveViews.delete(this.view)
     this.view.destroy()
     this.rootEl?.remove()
@@ -621,6 +684,7 @@ export class MarkdownCard implements CardInstance {
         void this.handleOpenLink(hit)
       },
       os: this.ctx.platform.os,
+      initialWritingModes: this.makeWritingModesExtension(),
     })
     this.previewView = created.view
     this.previewDispose = created.dispose
@@ -628,7 +692,7 @@ export class MarkdownCard implements CardInstance {
     registerCardView(created.view, this)
 
     const onPreviewFocusIn = () => {
-      this.activeViewRef = created.view
+      this.setActivePane(created.view)
     }
     created.view.dom.addEventListener('focusin', onPreviewFocusIn)
     this.previewFocusCleanup = () =>
@@ -697,6 +761,7 @@ export class MarkdownCard implements CardInstance {
     this.dividerEl = divider
     this.previewScrollEl = previewScroll
     this.rootEl.append(divider, previewScroll)
+    this.setActivePane(this.view)
     this.applySplitLayoutToDom()
 
     this.scrollSync = createScrollSyncController(
@@ -738,7 +803,7 @@ export class MarkdownCard implements CardInstance {
       delete this.rootEl.dataset.splitLayout
     }
     if (this.scrollEl) {
-      this.scrollEl.classList.remove('wb-split-pane', 'wb-split-source')
+      this.scrollEl.classList.remove('wb-split-pane', 'wb-split-source', 'wb-pane-inactive')
       this.scrollEl.style.flex = ''
     }
   }

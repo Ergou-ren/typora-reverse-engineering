@@ -5,9 +5,16 @@
 // Blocks whose filtered content is empty fall back to native raw source lines.
 import { WidgetType, type EditorView } from '@codemirror/view'
 import { platform } from '../../../platform'
+import { t } from '../../../i18n'
 import { anyIntersects } from '../eligibility'
 import { docPathField } from '../docState'
 import { loadEmojiNames, loadedEmojiNames, looksLikeShortcode } from '../emoji'
+import { parseStandaloneImgTag } from '../images'
+import {
+  applyImageWidthLayout,
+  closeImageResizeMenuIn,
+  wireImageResizeControls,
+} from '../imageResize'
 import { blockHtmlReadyEffect } from './field'
 import { registerBlockRenderer } from './registry'
 import {
@@ -192,6 +199,8 @@ function wireInteractiveElements(div: HTMLElement, view: EditorView, preview: bo
     div.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return
       const target = e.target as Element | null
+      // Dragging the image resize handle must not reveal raw HTML source.
+      if (target?.closest?.('.wb-image-resize-handle')) return
       // Mod+click on `<a href>` is handled by `links.ts` — do not reveal.
       if (target?.closest?.('a[href]') && (e.metaKey || e.ctrlKey)) return
       // Clicking `<summary>` (or a closed summary-less `<details>`) toggles
@@ -312,8 +321,52 @@ class BlockHtmlWidget extends WidgetType {
     // `html` was strictly filtered by `sanitizeForEditorHtml` (ADR 0013 §2.2),
     // with CSP blocking inline scripts as a second line of defense.
     div.innerHTML = html
+    // Standalone single `<img>` HTML blocks (including resized Markdown images,
+    // ADR 0013 §2.4) get the shared resize handle, right-click preset menu,
+    // and standalone caption (ADR 0012 §2.4) before toDOM returns.
+    const standaloneImg = parseStandaloneImgTag(this.raw)
+    if (standaloneImg && div.childElementCount === 1 && div.firstElementChild?.tagName === 'IMG') {
+      const img = div.firstElementChild as HTMLImageElement
+      const widthAttr = img.getAttribute('width')
+      const wrap = document.createElement('div')
+      wrap.className = 'wb-image-wrap wb-image-block wb-blockhtml-img'
+      const frame = document.createElement('span')
+      frame.className = 'wb-image-frame'
+      frame.contentEditable = 'false'
+      const handle = document.createElement('span')
+      handle.className = 'wb-image-resize-handle'
+      handle.setAttribute('aria-label', t('image.resize.handleAria'))
+      if (this.preview) handle.style.display = 'none'
+      img.classList.add('wb-image')
+      div.replaceChild(wrap, img)
+      frame.appendChild(img)
+      frame.appendChild(handle)
+      wrap.appendChild(frame)
+      if (standaloneImg.title !== null) {
+        const caption = document.createElement('span')
+        caption.className = 'wb-image-caption'
+        caption.textContent = standaloneImg.title
+        wrap.appendChild(caption)
+      }
+      applyImageWidthLayout(frame, img, widthAttr)
+      if (!this.preview) {
+        wireImageResizeControls({
+          view,
+          host: div,
+          frame,
+          img,
+          handle,
+          currentWidth: widthAttr,
+          isMarkdown: false,
+        })
+      }
+    }
     wireInteractiveElements(div, view, this.preview)
     return div
+  }
+
+  destroy(dom: HTMLElement): void {
+    closeImageResizeMenuIn(dom)
   }
 
   ignoreEvent(event: Event): boolean {

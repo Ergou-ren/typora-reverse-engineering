@@ -3,7 +3,7 @@ import { detectPlatformOS } from './os'
 
 const moduleLoad = performance.now()
 
-export const SAMPLE_DOC = `# Welcome to Workbench
+export const SAMPLE_DOC = `# Welcome to Pica
 
 This is a **clean-room** Markdown editor skeleton. It hides *inline syntax* while you read, and reveals it when your caret steps inside — try clicking inside the **bold** words in this sentence.
 

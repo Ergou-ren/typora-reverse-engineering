@@ -61,20 +61,20 @@ serde = { version = "=1.0.229" }
   it('builds a valid darwin-aarch64 latest.json manifest and rejects invalid inputs', () => {
     const manifest = buildLatestJson({
       version: '0.5.0',
-      notes: '  Workbench v0.5.0  ',
+      notes: '  Pica v0.5.0  ',
       pubDate: '2026-12-14T08:00:00Z',
       archiveUrl:
-        'https://github.com/Ergou-ren/typora-reverse-engineering/releases/download/v0.5.0/Workbench_0.5.0_aarch64.app.tar.gz',
+        'https://github.com/Ergou-ren/typora-reverse-engineering/releases/download/v0.5.0/Pica_0.5.0_aarch64.app.tar.gz',
       signature: '  dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZQ==\n',
     })
     expect(manifest).toEqual({
       version: '0.5.0',
-      notes: 'Workbench v0.5.0',
+      notes: 'Pica v0.5.0',
       pub_date: '2026-12-14T08:00:00Z',
       platforms: {
         'darwin-aarch64': {
           signature: 'dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZQ==',
-          url: 'https://github.com/Ergou-ren/typora-reverse-engineering/releases/download/v0.5.0/Workbench_0.5.0_aarch64.app.tar.gz',
+          url: 'https://github.com/Ergou-ren/typora-reverse-engineering/releases/download/v0.5.0/Pica_0.5.0_aarch64.app.tar.gz',
         },
       },
     })

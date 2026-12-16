@@ -9,6 +9,7 @@ import { alertTypeFromLine, type AlertType } from '../markdown/alertInfo'
 import { t, type Key } from '../../i18n'
 import { normalizeFootnoteId, footnoteRefId, footnoteDefId } from '../markdown/footnoteInfo'
 import { normalizeLinkLabel as normalizeLabel } from '../markdown/linkRefInfo'
+import { parseStandaloneImgTag } from '../markdown/images'
 import type { EmojiNames } from '../markdown/emoji'
 
 export interface RenderOptions {
@@ -384,7 +385,13 @@ function renderInlineRange(
   if (to > pos) out.push(gapText(ctx, pos, to, afterQuote))
 }
 
-function renderImage(node: SyntaxNode, ctx: Ctx, out: string[]): void {
+interface ResolvedImageData {
+  dest: string
+  alt: string
+  title: string | null
+}
+
+function resolveImageData(node: SyntaxNode, ctx: Ctx): ResolvedImageData | null {
   const kids = children(node)
   const urlNode = child(node, 'URL')
   const titleNode = child(node, 'LinkTitle')
@@ -410,7 +417,6 @@ function renderImage(node: SyntaxNode, ctx: Ctx, out: string[]): void {
     }
     if (altTo > pos) alt += ctx.src.slice(pos, altTo)
   }
-  const resolve = ctx.opts.resolveImage ?? ((d: string) => d)
   const hasParens = kids.some(
     (k, i) => i > closeIdx && closeIdx >= 0 && k.name === 'LinkMark' && text(k, ctx) === '(',
   )
@@ -433,14 +439,52 @@ function renderImage(node: SyntaxNode, ctx: Ctx, out: string[]): void {
       dest = def.dest
       title = def.title
     } else {
-      // Undefined reference — literal.
-      out.push(renderTextGap(text(node, ctx)))
-      return
+      return null
     }
   }
-  let s = '<img src="' + escapeUrl(resolve(dest)) + '" alt="' + escapeAttr(alt) + '"'
-  if (title !== null) s += ' title="' + escapeAttr(decodePunctuation(title)) + '"'
-  out.push(s + ' />')
+  return { dest, alt, title }
+}
+
+function formatImgTag(data: ResolvedImageData, ctx: Ctx): string {
+  const resolve = ctx.opts.resolveImage ?? ((d: string) => d)
+  let s = '<img src="' + escapeUrl(resolve(data.dest)) + '" alt="' + escapeAttr(data.alt) + '"'
+  if (data.title !== null) s += ' title="' + escapeAttr(decodePunctuation(data.title)) + '"'
+  return s + ' />'
+}
+
+function renderImage(node: SyntaxNode, ctx: Ctx, out: string[]): void {
+  const data = resolveImageData(node, ctx)
+  if (!data) {
+    // Undefined reference — literal.
+    out.push(renderTextGap(text(node, ctx)))
+    return
+  }
+  out.push(formatImgTag(data, ctx))
+}
+
+/**
+ * Returns the sole `Image` child when `paragraph` contains only a single
+ * image (and optional whitespace / QuoteMark), otherwise null (ADR 0012 §2.4).
+ */
+function findStandaloneParagraphImage(paragraph: SyntaxNode, ctx: Ctx): SyntaxNode | null {
+  let imageNode: SyntaxNode | null = null
+  let pos = paragraph.from
+  for (let c = paragraph.firstChild; c; c = c.nextSibling) {
+    if (c.from > pos && ctx.src.slice(pos, c.from).trim() !== '') return null
+    if (c.name === 'Image') {
+      if (imageNode) return null
+      imageNode = c
+      pos = c.to
+      continue
+    }
+    if (c.name === 'QuoteMark') {
+      pos = c.to
+      continue
+    }
+    return null
+  }
+  if (paragraph.to > pos && ctx.src.slice(pos, paragraph.to).trim() !== '') return null
+  return imageNode
 }
 
 const RAW_IMG_PRESENT_RE = /<img\b/i
@@ -920,6 +964,25 @@ function renderAlertBody(blockquote: SyntaxNode, ctx: Ctx, out: string[]): void 
 function renderBlock(node: SyntaxNode, ctx: Ctx, out: string[]): void {
   switch (node.name) {
     case 'Paragraph': {
+      // Standalone image with non-empty title exports as <figure> with
+      // <figcaption> (ADR 0012 §2.4).
+      const soloImage = findStandaloneParagraphImage(node, ctx)
+      if (soloImage) {
+        const data = resolveImageData(soloImage, ctx)
+        if (data && data.title !== null) {
+          const decodedTitle = decodePunctuation(data.title)
+          if (decodedTitle !== '') {
+            out.push(
+              '<figure>' +
+                formatImgTag(data, ctx) +
+                '<figcaption>' +
+                escapeText(decodedTitle) +
+                '</figcaption></figure>\n',
+            )
+            return
+          }
+        }
+      }
       const inner: string[] = []
       renderInlineChildren(node, ctx, inner)
       out.push('<p>' + inner.join('').replace(/[ \t\n]+$/, '') + '</p>\n')
@@ -1039,7 +1102,18 @@ function renderBlock(node: SyntaxNode, ctx: Ctx, out: string[]): void {
         out.push('<p>' + escapeText(raw) + '</p>\n')
       } else {
         const html = ctx.opts.resolveImage ? rewriteRawHtmlImgSrcs(raw, ctx.opts.resolveImage) : raw
-        out.push(html + '\n')
+        const parsedImg = parseStandaloneImgTag(html)
+        if (parsedImg && parsedImg.title !== null) {
+          out.push(
+            '<figure>' +
+              html.trim() +
+              '<figcaption>' +
+              escapeText(parsedImg.title) +
+              '</figcaption></figure>\n',
+          )
+        } else {
+          out.push(html + '\n')
+        }
       }
       return
     }
