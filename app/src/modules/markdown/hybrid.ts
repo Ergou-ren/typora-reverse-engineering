@@ -5,7 +5,7 @@
 import type { EditorState, Text } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
 import type { SyntaxNode } from '@lezer/common'
-import { resolveImageSrc, type ImageSrc } from './images'
+import { decodeMarkdownTitle, parseMarkdownTitle, resolveImageSrc, type ImageSrc } from './images'
 import { eligibleRanges, anyIntersects, intersectsInclusive, type SelRange } from './eligibility'
 import { alertTypeFromLine, type AlertType } from './alertInfo'
 import { t, type Key } from '../../i18n'
@@ -40,7 +40,14 @@ export type WidgetDescriptor =
       from: number
       to: number
       kind: 'image'
-      data: { alt: string; src: ImageSrc; rawDest: string; block: boolean }
+      data: {
+        alt: string
+        title: string | null
+        src: ImageSrc
+        rawDest: string
+        block: boolean
+        standalone: boolean
+      }
     }
   | { from: number; to: number; kind: 'alertHeader'; data: { type: AlertType; title: string } }
   | { from: number; to: number; kind: 'footnoteRef'; data: { number: number } }
@@ -366,12 +373,38 @@ export function computeHybridDecorations(
     }
   }
 
+  function isStandaloneImageInParagraph(imgNode: SyntaxNode): boolean {
+    const para = imgNode.parent
+    if (!para || para.name !== 'Paragraph') return false
+    let pos = para.from
+    for (let c = para.firstChild; c; c = c.nextSibling) {
+      if (c.from > pos && state.doc.sliceString(pos, c.from).trim() !== '') return false
+      if (c.from === imgNode.from && c.to === imgNode.to && c.name === 'Image') {
+        pos = c.to
+        continue
+      }
+      if (c.name === 'QuoteMark') {
+        pos = c.to
+        continue
+      }
+      return false
+    }
+    if (para.to > pos && state.doc.sliceString(pos, para.to).trim() !== '') return false
+    return true
+  }
+
   function handleImage(n: SyntaxNode): void {
     const parsed = parseLinkOrImageNode(n, state.doc)
     if (!parsed) return
     let rawDest: string | null = null
+    let title: string | null = null
     if (parsed.kind === 'inline') {
       rawDest = parsed.rawDest
+      const titleNode = n.getChild('LinkTitle')
+      if (titleNode) {
+        const decoded = parseMarkdownTitle(state.doc.sliceString(titleNode.from, titleNode.to))
+        title = decoded !== '' ? decoded : null
+      }
     } else {
       const def = linkRefs.get(parsed.normalizedLabel)
       if (!def) {
@@ -380,24 +413,32 @@ export function computeHybridDecorations(
         return
       }
       rawDest = def.rawDest
+      if (def.title !== null) {
+        const decoded = decodeMarkdownTitle(def.title)
+        title = decoded !== '' ? decoded : null
+      }
     }
     if (rawDest === null) return
     if (anyIntersects(sel, n)) return // revealed: raw source only
     const alt = state.doc.sliceString(parsed.open.to, parsed.close.from)
-    // Block display when the image is alone on its line.
+    // Block display when the image is alone on its line; caption applies only
+    // when the image occupies its own paragraph (ADR 0012 §2.4).
     const line = state.doc.lineAt(n.from)
     const before = state.doc.sliceString(line.from, n.from).trim()
     const after = state.doc.sliceString(n.to, line.to).trim()
     const block = before === '' && after === ''
+    const standalone = isStandaloneImageInParagraph(n)
     widgets.push({
       from: n.from,
       to: n.to,
       kind: 'image',
       data: {
         alt,
+        title,
         src: resolveImageSrc(rawDest, opts.docPath),
         rawDest,
         block,
+        standalone,
       },
     })
   }
