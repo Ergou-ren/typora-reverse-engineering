@@ -37,6 +37,7 @@ import { cardForView } from '../../shell/cardViews'
 export const hybridCompartment = new Compartment()
 export const keymapCompartment = new Compartment()
 export const historyCompartment = new Compartment()
+export const writingModesCompartment = new Compartment()
 
 export type EditorMode = 'hybrid' | 'source' | 'split'
 export type SinglePaneMode = 'hybrid' | 'source'
@@ -144,6 +145,8 @@ export interface CreateEditorOptions {
   imageImport?: ImageImportOptions
   onOpenLink?: (hit: LinkHit) => void
   os?: PlatformOS
+  /** Initial writing-mode extension (paragraph focus / typewriter mode). */
+  initialWritingModes?: Extension
   /** Optional extra extensions (e.g. split-view history isolation filter). */
   extraExtensions?: readonly Extension[]
 }
@@ -185,6 +188,7 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
         : []),
       blockArrowKeys(),
       hybridCompartment.of(modeExtension(viewMode)),
+      writingModesCompartment.of(opts.initialWritingModes ?? []),
       ...(opts.extraExtensions ?? []),
       EditorView.lineWrapping,
       EditorView.updateListener.of((u) => {
@@ -213,6 +217,8 @@ export interface CreatePreviewEditorOptions {
   docPath: string | null
   onOpenLink?: (hit: LinkHit) => void
   os?: PlatformOS
+  /** Initial writing-mode extension (paragraph focus / typewriter mode). */
+  initialWritingModes?: Extension
 }
 
 /**
@@ -278,6 +284,8 @@ export interface CreateSplitHybridEditorOptions {
   imageImport?: ImageImportOptions
   onOpenLink?: (hit: LinkHit) => void
   os?: PlatformOS
+  /** Initial writing-mode extension (paragraph focus / typewriter mode). */
+  initialWritingModes?: Extension
 }
 
 /**
@@ -339,6 +347,7 @@ export function createSplitHybridEditor(opts: CreateSplitHybridEditorOptions): {
         : []),
       blockArrowKeys(),
       modeExtension('hybrid'),
+      writingModesCompartment.of(opts.initialWritingModes ?? []),
       EditorView.lineWrapping,
       EditorView.updateListener.of((u) => {
         if (u.docChanged) opts.onDocChanged(u)
@@ -378,5 +387,11 @@ export function toggleMode(view: EditorView, current: EditorMode): SinglePaneMod
 export function reconfigureKeymap(view: EditorView, table: BindingTable): void {
   view.dispatch({
     effects: keymapCompartment.reconfigure(generatedKeymapExtension(table)),
+  })
+}
+
+export function reconfigureWritingModes(view: EditorView, ext: Extension): void {
+  view.dispatch({
+    effects: writingModesCompartment.reconfigure(ext),
   })
 }

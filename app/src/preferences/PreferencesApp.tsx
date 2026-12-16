@@ -183,6 +183,20 @@ function GeneralSection() {
           onChange={(e) => void setSettings({ 'export.keepRawHtml': e.target.checked })}
         />
       </Row>
+      <Row label={t('prefs.focusParagraph')}>
+        <input
+          type="checkbox"
+          checked={s['editor.focusParagraph']}
+          onChange={(e) => void setSettings({ 'editor.focusParagraph': e.target.checked })}
+        />
+      </Row>
+      <Row label={t('prefs.typewriterMode')}>
+        <input
+          type="checkbox"
+          checked={s['editor.typewriterMode']}
+          onChange={(e) => void setSettings({ 'editor.typewriterMode': e.target.checked })}
+        />
+      </Row>
       <MetadataCleanupRow />
     </div>
   )

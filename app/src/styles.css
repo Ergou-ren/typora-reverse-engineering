@@ -1601,6 +1601,37 @@ th.wb-table-cell {
 .wb-split-editor[data-split-layout='bottom-top'] .wb-editor-column {
   padding: 12px 18px 20vh;
 }
+
+/* Paragraph focus & typewriter writing modes (Issue #64). */
+.wb-focus-mode .cm-line.wb-dimmed {
+  opacity: 0.34;
+  transition: opacity 140ms ease;
+}
+.wb-focus-mode .wb-table:not(:focus-within),
+.wb-focus-mode .wb-mermaid:not(.wb-mermaid-preview),
+.wb-focus-mode .wb-blockmath:not(.wb-blockmath-preview),
+.wb-focus-mode .wb-blockhtml:not(.wb-blockhtml-preview) {
+  opacity: 0.34;
+  transition: opacity 140ms ease;
+}
+.wb-pane-inactive .wb-focus-mode .cm-line.wb-dimmed,
+.wb-pane-inactive .wb-focus-mode .wb-table:not(:focus-within),
+.wb-pane-inactive .wb-focus-mode .wb-mermaid:not(.wb-mermaid-preview),
+.wb-pane-inactive .wb-focus-mode .wb-blockmath:not(.wb-blockmath-preview),
+.wb-pane-inactive .wb-focus-mode .wb-blockhtml:not(.wb-blockhtml-preview) {
+  opacity: 1;
+}
+.wb-markdown-root.wb-typewriter-mode .wb-editor-column {
+  padding-top: 40vh;
+  padding-bottom: 45vh;
+}
+.wb-markdown-root.wb-typewriter-mode.wb-split-editor[data-split-layout='top-bottom']
+  .wb-editor-column,
+.wb-markdown-root.wb-typewriter-mode.wb-split-editor[data-split-layout='bottom-top']
+  .wb-editor-column {
+  padding-top: 22vh;
+  padding-bottom: 22vh;
+}
 .wb-split-editor .wb-search-row {
   flex-wrap: wrap;
 }

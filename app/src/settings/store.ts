@@ -14,6 +14,8 @@ export interface Settings {
   'motion.swap': 'morph' | 'stage' | 'flip' | 'fade' | 'none'
   'motion.slow': boolean
   'export.keepRawHtml': boolean
+  'editor.focusParagraph': boolean
+  'editor.typewriterMode': boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -24,6 +26,8 @@ export const DEFAULT_SETTINGS: Settings = {
   'motion.swap': 'stage',
   'motion.slow': false,
   'export.keepRawHtml': false,
+  'editor.focusParagraph': false,
+  'editor.typewriterMode': false,
 }
 
 let current: Settings = { ...DEFAULT_SETTINGS }
@@ -60,6 +64,12 @@ export function sanitizeSettings(raw: unknown): Settings {
   if (typeof r['export.keepRawHtml'] === 'boolean') {
     out['export.keepRawHtml'] = r['export.keepRawHtml']
   }
+  if (typeof r['editor.focusParagraph'] === 'boolean') {
+    out['editor.focusParagraph'] = r['editor.focusParagraph']
+  }
+  if (typeof r['editor.typewriterMode'] === 'boolean') {
+    out['editor.typewriterMode'] = r['editor.typewriterMode']
+  }
   return out
 }
 
@@ -92,6 +102,11 @@ export function __setSettingsForTest(patch: Partial<Settings>): void {
 /** Merges a patch into settings.json via Rust; the echoed settings-changed
  * event updates every window. Returns the validated result. */
 export async function setSettings(patch: Partial<Settings>): Promise<Settings> {
+  if (platform.kind === 'browser') {
+    current = sanitizeSettings({ ...current, ...patch })
+    emit()
+    return current
+  }
   const raw = await platform.settingsSet(JSON.stringify(patch))
   const parsed = sanitizeSettings(JSON.parse(raw))
   // apply immediately in this window too (the event also arrives, dedupe ok)

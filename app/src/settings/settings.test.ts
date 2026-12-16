@@ -22,21 +22,29 @@ describe('sanitizeSettings', () => {
       'motion.swap': 'neon',
       'motion.slow': true,
       'export.keepRawHtml': true,
+      'editor.focusParagraph': true,
+      'editor.typewriterMode': true,
     })
     expect(out.theme).toBe('dark')
     expect(out['motion.swap']).toBe('stage') // invalid ⇒ default
     expect(out['motion.slow']).toBe(true)
     expect(out['export.keepRawHtml']).toBe(true)
+    expect(out['editor.focusParagraph']).toBe(true)
+    expect(out['editor.typewriterMode']).toBe(true)
   })
   it('drops wrong-typed values', () => {
     const out = sanitizeSettings({
       language: 42,
       'motion.slow': 'yes',
       'export.keepRawHtml': 1,
+      'editor.focusParagraph': 'true',
+      'editor.typewriterMode': 1,
     })
     expect(out.language).toBe('system')
     expect(out['motion.slow']).toBe(false)
     expect(out['export.keepRawHtml']).toBe(false)
+    expect(out['editor.focusParagraph']).toBe(false)
+    expect(out['editor.typewriterMode']).toBe(false)
   })
 })
 
