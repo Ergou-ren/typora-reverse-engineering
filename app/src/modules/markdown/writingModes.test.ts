@@ -18,6 +18,7 @@ import { splitSyncOrigin } from './splitSync'
 import { markdownCommands } from './commands'
 import { registerCommand } from '../../commands/registry'
 import { buildMenuSpec } from '../../menu'
+import { commandItems } from '../../shell/palette/paletteModel'
 import { __setSettingsForTest, getSettings } from '../../settings/store'
 import { setLocale } from '../../i18n'
 
@@ -230,7 +231,7 @@ describe('EditorView integration: focus dimming, typewriter centering, IME & spl
       parent: host,
     })
     try {
-      expect(view.dom.classList.contains('wb-focus-mode')).toBe(true)
+      expect(view.dom.classList.contains('wb-focus-paragraph')).toBe(true)
       const dimmed = () =>
         Array.from(view.dom.querySelectorAll('.cm-line.wb-dimmed')).map((el) => el.textContent)
       expect(dimmed()).toContain('Alpha paragraph')
@@ -361,13 +362,17 @@ describe('EditorView integration: focus dimming, typewriter centering, IME & spl
     expect(md.bindings.some((b) => b.command === 'editor.toggleFocusParagraph')).toBe(false)
     expect(md.bindings.some((b) => b.command === 'editor.toggleTypewriterMode')).toBe(false)
 
-    // Both appear in View menu (`显示` in zh)
+    // Both appear in View menu (`显示` in zh) and Command Palette (`palette: true`)
     const spec = buildMenuSpec(['module:markdown', 'global'])
     const allIds = spec.submenus.flatMap((s) =>
       s.items.map((i) => (i.kind === 'command' ? i.id : null)),
     )
     expect(allIds).toContain('editor.toggleFocusParagraph')
     expect(allIds).toContain('editor.toggleTypewriterMode')
+
+    const paletteIds = commandItems(md.commands, () => null).map((i) => i.id)
+    expect(paletteIds).toContain('cmd:editor.toggleFocusParagraph')
+    expect(paletteIds).toContain('cmd:editor.toggleTypewriterMode')
 
     // Toggle both on independently and simultaneously
     const focusCmd = md.commands.find((c) => c.id === 'editor.toggleFocusParagraph')!

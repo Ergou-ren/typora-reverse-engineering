@@ -120,6 +120,8 @@ export function markdownCommands(opts: {
       title: 'Focus Paragraph Mode',
       titleKey: 'cmd.editor.toggleFocusParagraph' as const,
       scope: SCOPE,
+      palette: true,
+      keywords: ['focus', 'paragraph', 'duanluo', 'jujiao'],
       widgetSafe: true,
       run: () => {
         const next = !getSettings()['editor.focusParagraph']
@@ -132,6 +134,8 @@ export function markdownCommands(opts: {
       title: 'Typewriter Mode',
       titleKey: 'cmd.editor.toggleTypewriterMode' as const,
       scope: SCOPE,
+      palette: true,
+      keywords: ['typewriter', 'center', 'daziji'],
       widgetSafe: true,
       run: () => {
         const next = !getSettings()['editor.typewriterMode']

@@ -356,7 +356,7 @@ function paragraphFocusExtension(): Extension {
     },
   )
 
-  return [EditorView.editorAttributes.of({ class: 'wb-focus-mode' }), plugin]
+  return [EditorView.editorAttributes.of({ class: 'wb-focus-paragraph' }), plugin]
 }
 
 function defaultScrollContainer(view: EditorView): HTMLElement | null {
