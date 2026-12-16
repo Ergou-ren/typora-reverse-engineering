@@ -153,6 +153,7 @@ export function buildMenuSpec(scopes: readonly Scope[] = activeScopes()): MenuSp
           item('editor.toggleSplitMode'),
           item('card.collapse'),
           item('view.toggleSidebar'),
+          item('view.focusMode'),
           { kind: 'separator' },
           item('keybindings.openFile'),
           item('keybindings.reload'),

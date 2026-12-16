@@ -8,6 +8,7 @@ import type { CardManager } from '../cardManager'
 import type { CardInstance } from '../types'
 import type { StageNode, SplitNode } from './splitTree'
 import { subscribeUi, getUi } from '../uiStore'
+import { containsCard } from '../focusMode'
 import { stats } from '../../perf/stats'
 import { Shelf } from '../shelf/Shelf'
 
@@ -115,6 +116,7 @@ function CardFrame(props: {
       ref={frameRef}
       className={`wb-card ${focused ? 'focused' : ''}`}
       data-card-id={manager.cardId(card)}
+      data-card-kind={card.kind}
       onMouseDownCapture={() => manager.focusCard(card)}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
@@ -172,8 +174,10 @@ function SplitView(props: {
   manager: CardManager
   node: StageNode
   onRatio: (splitId: string, ratio: number) => void
+  focusMode: boolean
+  focusedId: string | null
 }) {
-  const { node, manager } = props
+  const { node, manager, focusMode, focusedId } = props
   if (node.type === 'leaf') {
     const card = manager.byId(node.cardId)
     if (!card) return null
@@ -183,15 +187,25 @@ function SplitView(props: {
       </div>
     )
   }
-  return <SplitContainer manager={manager} node={node} onRatio={props.onRatio} />
+  return (
+    <SplitContainer
+      manager={manager}
+      node={node}
+      onRatio={props.onRatio}
+      focusMode={focusMode}
+      focusedId={focusedId}
+    />
+  )
 }
 
 function SplitContainer(props: {
   manager: CardManager
   node: SplitNode
   onRatio: (splitId: string, ratio: number) => void
+  focusMode: boolean
+  focusedId: string | null
 }) {
-  const { node, manager, onRatio } = props
+  const { node, manager, onRatio, focusMode, focusedId } = props
   const ref = useRef<HTMLDivElement>(null)
 
   const startDrag = (e: React.MouseEvent) => {
@@ -218,19 +232,44 @@ function SplitContainer(props: {
 
   const aPct = `${node.ratio * 100}%`
   const bPct = `${(1 - node.ratio) * 100}%`
+  // In focus mode, hide non-focused branches via CSS without unmounting them
+  // so sibling cards preserve their DOM hosts, scroll positions, and split tree.
+  const hideB = focusMode && focusedId !== null && containsCard(node.a, focusedId)
+  const hideA = focusMode && focusedId !== null && !hideB && containsCard(node.b, focusedId)
+  const hideGutter = hideA || hideB
   return (
     <div ref={ref} className={`wb-split ${node.dir}`} data-split-id={node.id}>
-      <div className="wb-split-a" style={{ flexBasis: aPct }}>
-        <SplitView manager={manager} node={node.a} onRatio={onRatio} />
+      <div
+        className={`wb-split-a${hideA ? ' wb-focus-hidden' : ''}${hideB ? ' wb-focus-keep' : ''}`}
+        style={{ flexBasis: aPct }}
+        aria-hidden={hideA || undefined}
+      >
+        <SplitView
+          manager={manager}
+          node={node.a}
+          onRatio={onRatio}
+          focusMode={focusMode}
+          focusedId={focusedId}
+        />
       </div>
       <div
-        className={`wb-gutter ${node.dir}`}
+        className={`wb-gutter ${node.dir}${hideGutter ? ' wb-focus-hidden' : ''}`}
         onMouseDown={startDrag}
         role="separator"
         aria-orientation={node.dir === 'row' ? 'vertical' : 'horizontal'}
       />
-      <div className="wb-split-b" style={{ flexBasis: bPct }}>
-        <SplitView manager={manager} node={node.b} onRatio={onRatio} />
+      <div
+        className={`wb-split-b${hideB ? ' wb-focus-hidden' : ''}${hideA ? ' wb-focus-keep' : ''}`}
+        style={{ flexBasis: bPct }}
+        aria-hidden={hideB || undefined}
+      >
+        <SplitView
+          manager={manager}
+          node={node.b}
+          onRatio={onRatio}
+          focusMode={focusMode}
+          focusedId={focusedId}
+        />
       </div>
     </div>
   )
@@ -239,7 +278,7 @@ function SplitContainer(props: {
 export function Stage(props: { manager: CardManager }) {
   // oxlint-disable-next-line -- bench-only counter, not reactive state
   stats.stageRenders++
-  useSyncExternalStore(subscribeUi, getUi)
+  const ui = useSyncExternalStore(subscribeUi, getUi)
   const { manager } = props
   const rootRef = useRef<HTMLDivElement>(null)
   const prevRects = useRef<Map<string, DOMRect>>(new Map())
@@ -249,6 +288,7 @@ export function Stage(props: { manager: CardManager }) {
   useEffect(() => manager.onChange(() => force((n) => n + 1)), [manager])
 
   const tree = manager.stageTree
+  const focusedId = manager.focused ? manager.cardId(manager.focused) : null
 
   const onRatio = (splitId: string, ratio: number) => {
     manager.setSplitRatio(splitId, ratio)
@@ -308,10 +348,16 @@ export function Stage(props: { manager: CardManager }) {
           </div>
         </div>
       ) : (
-        <SplitView manager={manager} node={tree} onRatio={onRatio} />
+        <SplitView
+          manager={manager}
+          node={tree}
+          onRatio={onRatio}
+          focusMode={ui.focusMode}
+          focusedId={focusedId}
+        />
       )}
       <Shelf manager={manager} stageRef={rootRef} />
-      {getUi().toast && <div className="wb-toast">{getUi().toast}</div>}
+      {ui.toast && <div className="wb-toast">{ui.toast}</div>}
     </div>
   )
 }
