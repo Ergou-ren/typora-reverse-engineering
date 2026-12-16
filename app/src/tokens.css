@@ -80,6 +80,12 @@
 
   /* Highlight `==文字==` (ADR 0012 §2.2) */
   --mark-bg: #f2dc8f;
+
+  /* Code block preview chrome (Issue #112) — lighter wash & distinct button pills */
+  --codeblock-bg: #f6f2ea;
+  --codeblock-btn-bg: rgba(90, 70, 40, 0.06);
+  --codeblock-btn-hover-bg: rgba(90, 70, 40, 0.12);
+  --codeblock-btn-fg: #8a8072;
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -157,4 +163,10 @@
 
   /* Highlight `==文字==` — dark theme */
   --mark-bg: #6a5a20;
+
+  /* Code block preview chrome — dark theme (Issue #112) */
+  --codeblock-bg: #312c24;
+  --codeblock-btn-bg: rgba(230, 210, 170, 0.07);
+  --codeblock-btn-hover-bg: rgba(230, 210, 170, 0.14);
+  --codeblock-btn-fg: #9a907e;
 }
