@@ -2,6 +2,7 @@
 // panel's CSS classes and row layout, minus the replace row and regex toggle
 // (PDFs are read-only and document find is plain text).
 import { t } from '../../i18n'
+import { createDomIcon } from '../../ui/domIcons'
 
 export interface PdfFindPanelState {
   query: string
@@ -45,15 +46,17 @@ export function createPdfFindPanel(
 
   const prevBtn = document.createElement('button')
   prevBtn.type = 'button'
-  prevBtn.textContent = '↑'
+  prevBtn.appendChild(createDomIcon('arrow-up', { size: 14 }))
   prevBtn.title = t('find.prevMatch')
-  prevBtn.className = 'wb-search-btn'
+  prevBtn.setAttribute('aria-label', t('find.prevMatch'))
+  prevBtn.className = 'wb-search-btn wb-search-iconbtn'
 
   const nextBtn = document.createElement('button')
   nextBtn.type = 'button'
-  nextBtn.textContent = '↓'
+  nextBtn.appendChild(createDomIcon('arrow-down', { size: 14 }))
   nextBtn.title = t('find.nextMatch')
-  nextBtn.className = 'wb-search-btn'
+  nextBtn.setAttribute('aria-label', t('find.nextMatch'))
+  nextBtn.className = 'wb-search-btn wb-search-iconbtn'
 
   const caseBox = document.createElement('input')
   caseBox.type = 'checkbox'
@@ -72,9 +75,10 @@ export function createPdfFindPanel(
 
   const closeBtn = document.createElement('button')
   closeBtn.type = 'button'
-  closeBtn.textContent = '×'
+  closeBtn.appendChild(createDomIcon('x', { size: 14 }))
   closeBtn.title = t('find.close')
-  closeBtn.className = 'wb-search-btn wb-search-close'
+  closeBtn.setAttribute('aria-label', t('find.close'))
+  closeBtn.className = 'wb-search-btn wb-search-iconbtn wb-search-close'
 
   const row = document.createElement('div')
   row.className = 'wb-search-row'

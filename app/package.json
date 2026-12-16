@@ -30,6 +30,7 @@
     "entities": "9.0.0",
     "gemoji": "8.1.0",
     "katex": "0.19.1",
+    "lucide-react": "1.89.0",
     "mermaid": "12.4.0",
     "pdfjs-dist": "6.5.438",
     "react": "19.3.1",

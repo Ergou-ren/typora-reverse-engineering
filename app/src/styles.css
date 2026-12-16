@@ -561,8 +561,15 @@ body {
   color: var(--ink-soft);
 }
 
+.wb-icon {
+  display: block;
+  flex-shrink: 0;
+}
+
 .wb-image-broken {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
   font-family: var(--chrome-font);
   font-size: 0.82em;
   color: var(--ink-faint);
@@ -623,10 +630,11 @@ body {
 }
 
 .wb-image-menu-check {
-  width: 12px;
+  width: 14px;
   flex-shrink: 0;
-  text-align: center;
-  font-size: var(--text-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .wb-image-menu-sep {
@@ -681,6 +689,12 @@ body {
 }
 .wb-search-btn:hover {
   border-color: var(--accent);
+}
+.wb-search-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 6px;
 }
 .wb-search-toggle {
   display: flex;
@@ -818,7 +832,8 @@ body {
 }
 
 .wb-fence-lang-caret {
-  font-size: var(--text-xs-plus);
+  display: inline-flex;
+  align-items: center;
   color: inherit;
   opacity: 0.72;
 }
@@ -908,15 +923,17 @@ body {
   color: var(--accent);
 }
 
-.wb-lang-picker-item.is-current .wb-lang-picker-name::before {
-  content: '✓ ';
-  color: var(--accent);
-}
-
 .wb-lang-picker-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.wb-lang-picker-check {
+  color: var(--accent);
 }
 
 .wb-lang-picker-tag {
@@ -1302,7 +1319,10 @@ th.wb-table-cell {
   border-radius: var(--radius-btn);
   background: transparent;
   color: var(--ink-2);
-  font-size: var(--text-doc);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
   cursor: pointer;
   position: relative;
 }
@@ -1401,12 +1421,14 @@ th.wb-table-cell {
   border: none;
   background: transparent;
   color: var(--ink-2);
-  font-size: var(--text-2xl);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
   cursor: pointer;
   border-radius: var(--radius-input);
   width: 22px;
   height: 22px;
-  line-height: 1;
 }
 
 .wb-newdoc:hover {
@@ -1459,10 +1481,12 @@ th.wb-table-cell {
 
 .wb-treecaret {
   width: 14px;
+  height: 14px;
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--ink-3);
-  font-size: var(--text-xs);
-  text-align: center;
 }
 
 .wb-treename {
@@ -1667,7 +1691,10 @@ th.wb-table-cell {
   color: var(--ink);
 }
 .wb-card-icon {
-  font-size: var(--text-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
   opacity: 0.7;
 }
 .wb-card-title {
@@ -1689,13 +1716,14 @@ th.wb-table-cell {
 .wb-card-close {
   border: none;
   background: transparent;
-  font-size: var(--text-lg);
   width: 20px;
   height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border-radius: var(--radius-control);
   cursor: pointer;
   color: var(--ink-3);
-  line-height: 1;
   padding: 0;
 }
 .wb-card-close:hover {
@@ -2076,13 +2104,14 @@ body.wb-resizing-row * {
 .wb-card-collapse {
   border: none;
   background: transparent;
-  font-size: var(--text-ui);
   width: 20px;
   height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border-radius: var(--radius-control);
   cursor: pointer;
   color: var(--ink-3);
-  line-height: 1;
   padding: 0;
 }
 .wb-card-collapse:hover {
@@ -2203,9 +2232,11 @@ body.wb-resizing-row * {
   height: 16px;
   border: none;
   background: var(--surface-translucent-strong);
+  color: var(--ink-2);
   border-radius: 0 0 0 var(--radius-md);
-  font-size: var(--text-sm);
-  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
   padding: 0;
 }
@@ -2266,6 +2297,7 @@ body.wb-resizing-row * {
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: var(--space-1-5);
   color: var(--ink-3);
   font-size: var(--text-ui);
   background: var(--hover);
@@ -2833,6 +2865,11 @@ body.wb-resizing-row * {
   text-align: center;
   font-variant-numeric: tabular-nums;
   color: var(--ink-2);
+}
+.wb-pdf-zoombtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 /* ---- v0.4: PDF highlights, selection toolbar, note popover, annotations panel ---- */

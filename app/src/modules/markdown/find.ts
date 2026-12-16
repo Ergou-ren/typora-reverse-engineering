@@ -2,6 +2,7 @@
 // registered through the module system (ADR 0002) — the upstream
 // searchKeymap is never installed literally.
 import { t } from '../../i18n'
+import { createDomIcon } from '../../ui/domIcons'
 import {
   SearchQuery,
   setSearchQuery,
@@ -73,13 +74,17 @@ export function createSearchPanel(view: EditorView): Panel {
   count.className = 'wb-search-count'
 
   const prevBtn = document.createElement('button')
-  prevBtn.textContent = '↑'
+  prevBtn.type = 'button'
+  prevBtn.appendChild(createDomIcon('arrow-up', { size: 14 }))
   prevBtn.title = t('find.prevMatch')
-  prevBtn.className = 'wb-search-btn'
+  prevBtn.setAttribute('aria-label', t('find.prevMatch'))
+  prevBtn.className = 'wb-search-btn wb-search-iconbtn'
   const nextBtn = document.createElement('button')
-  nextBtn.textContent = '↓'
+  nextBtn.type = 'button'
+  nextBtn.appendChild(createDomIcon('arrow-down', { size: 14 }))
   nextBtn.title = t('find.nextMatch')
-  nextBtn.className = 'wb-search-btn'
+  nextBtn.setAttribute('aria-label', t('find.nextMatch'))
+  nextBtn.className = 'wb-search-btn wb-search-iconbtn'
 
   const caseBox = document.createElement('input')
   caseBox.type = 'checkbox'
@@ -99,9 +104,11 @@ export function createSearchPanel(view: EditorView): Panel {
   }
 
   const closeBtn = document.createElement('button')
-  closeBtn.textContent = '×'
+  closeBtn.type = 'button'
+  closeBtn.appendChild(createDomIcon('x', { size: 14 }))
   closeBtn.title = t('find.close')
-  closeBtn.className = 'wb-search-btn wb-search-close'
+  closeBtn.setAttribute('aria-label', t('find.close'))
+  closeBtn.className = 'wb-search-btn wb-search-iconbtn wb-search-close'
 
   const findRow = document.createElement('div')
   findRow.className = 'wb-search-row'
