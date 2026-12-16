@@ -282,9 +282,21 @@ body {
 }
 
 .wb-codeblock-first {
-  border-top-left-radius: 6px;
-  border-top-right-radius: 6px;
+  border-top: 6px solid transparent;
+  background-clip: padding-box;
+  border-top-left-radius: 6px 12px;
+  border-top-right-radius: 6px 12px;
   padding-top: 4px;
+}
+
+/* Adjacent code blocks with 0 blank lines (Issue #114): widen the transparent
+   border-top instead of adding vertical margin on .cm-line so CodeMirror's
+   getBoundingClientRect().height stays exact and .wb-fence-close (height: 0.6em)
+   is never compressed by border-bottom under global border-box. */
+.wb-codeblock-last + .wb-codeblock-first {
+  border-top-width: 12px;
+  border-top-left-radius: 6px 18px;
+  border-top-right-radius: 6px 18px;
 }
 
 .wb-codeblock-last {
