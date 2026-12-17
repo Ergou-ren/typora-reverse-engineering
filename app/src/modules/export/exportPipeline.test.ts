@@ -202,13 +202,14 @@ describe('highlight prepass', () => {
 describe('export css', () => {
   it('includes the design tokens so values cannot drift', async () => {
     const css = await buildExportCss(false)
-    expect(css).toContain('--paper: #f3efe7')
+    expect(css).toContain('--surface: #ffffff')
+    expect(css).toContain('--accent: #2563eb')
     expect(css).toContain('.wb-export')
     expect(css).not.toContain('@font-face')
   })
 
-  it('emits screen-only prefers-color-scheme: dark fallback with all dark tokens (Issue #83)', async () => {
-    const css = await buildExportCss(false)
+  it('emits screen-only prefers-color-scheme: dark fallback with all warm dark tokens (Issue #83)', async () => {
+    const css = await buildExportCss(false, { palette: 'warm' })
     const mediaMatch = css.match(
       /@media screen and \(prefers-color-scheme: dark\)\s*\{\s*:root:not\(\[data-theme='light'\]\)\s*\{([\s\S]*?)\}\s*\}/,
     )
@@ -247,14 +248,51 @@ describe('export css', () => {
     expect(css).toMatch(/\.wb-export \.footnotes\s*\{[^}]*var\(--rule\)/)
   })
 
-  it('PDF export CSS strips dark theme overrides and forces light tokens for dark app roots', async () => {
-    const css = await buildExportCss(false, { followSystemDark: false })
+  it('PDF export CSS strips dark theme overrides and forces light tokens for dark app roots (warm palette)', async () => {
+    const css = await buildExportCss(false, { followSystemDark: false, palette: 'warm' })
     expect(css).not.toContain('prefers-color-scheme: dark')
     expect(css).not.toContain('--mark-bg: #6a5a20')
     expect(css).not.toContain('--paper: #26221c')
+    expect(css).not.toContain('--accent: #2563eb')
     expect(css).toContain(":root,\n:root[data-theme='dark'] {")
     expect(css).toContain('--mark-bg: #f2dc8f')
     expect(css).toContain('--paper: #f3efe7')
+  })
+
+  it('default pure palette HTML export emits Pure White base with True Black screen dark fallback and strips warm dark tokens (Issue #132)', async () => {
+    const css = await buildExportCss(false)
+    expect(css).toContain('--surface: #ffffff;')
+    expect(css).toContain('--accent: #2563eb;')
+    expect(css).not.toMatch(/\[data-palette=['"]pure['"]\]\s*\{/)
+    expect(css).not.toContain('--paper: #26221c;')
+
+    const mediaMatch =
+      /@media screen and \(prefers-color-scheme: dark\)\s*\{\s*:root:not\(\[data-theme='light'\]\)\s*\{([\s\S]*?)\}\s*\}/.exec(
+        css,
+      )
+    expect(mediaMatch).toBeTruthy()
+    const darkMediaBody = mediaMatch![1]
+    for (const expected of [
+      'color-scheme: dark;',
+      '--paper: #0e0e11;',
+      '--surface: #121215;',
+      '--ink: #ededf0;',
+      '--accent: #60a5fa;',
+      '--codeblock-bg: #18181d;',
+    ]) {
+      expect(darkMediaBody).toContain(expected)
+    }
+    expect(darkMediaBody).not.toContain('--paper: #26221c;')
+  })
+
+  it('default pure palette PDF export keeps Pure White light tokens and overrides dark pure app roots (Issue #132)', async () => {
+    const css = await buildExportCss(false, { followSystemDark: false })
+    expect(css).not.toContain('prefers-color-scheme: dark')
+    expect(css).not.toContain('--paper: #0e0e11;')
+    expect(css).not.toContain('--paper: #26221c;')
+    expect(css).toContain(":root[data-palette='pure'][data-theme='dark'],")
+    expect(css).toContain('--surface: #ffffff;')
+    expect(css).toContain('--accent: #2563eb;')
   })
 
   it('transformExportTokens handles double-quoted selectors and leaves comment :root untouched', () => {

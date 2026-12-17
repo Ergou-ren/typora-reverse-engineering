@@ -277,3 +277,197 @@
   --codeblock-btn-fg: #aea492;
   --dialog-backdrop: rgba(0, 0, 0, 0.52);
 }
+
+/* Pure White palette (Issue #132 — 1A): crisp neutral white surface with
+   cobalt-blue accent, zero warm tint. Activated via [data-palette='pure']. */
+[data-palette='pure'] {
+  --paper: #f5f5f7;
+  --paper-raised: #fafafa;
+  --ink: #18181b;
+  --ink-soft: #52525b;
+  --ink-faint: #71717d;
+  --accent: #2563eb;
+  --accent-soft: #5b82d6;
+  --rule: #e4e4ea;
+  --code-bg: #f0f1f5;
+  --code-keyword: #7c3aed;
+  --code-string: #15803d;
+  --code-comment: #636a75;
+  --code-number: #c2410c;
+  --code-type: #0369a1;
+  --code-invalid: #c81e1e;
+
+  --sidebar: #f2f2f5;
+  --surface: #ffffff;
+  --surface-2: #f7f7f9;
+  --ink-2: #4a4a55;
+  --ink-3: #63636e;
+  --ink-4: #b4b4c0;
+  --line: #e5e5ea;
+  --line-2: #d1d1db;
+  --accent-soft-panel: #eff6ff;
+  --hover: rgba(24, 24, 27, 0.06);
+  --ok: #15803d;
+  --danger: #c81e1e;
+  --selection-bg: rgba(37, 99, 235, 0.18);
+  --selection-bg-unfocused: rgba(37, 99, 235, 0.1);
+  --search-match-bg: rgba(250, 204, 21, 0.34);
+  --search-match-selected-bg: rgba(37, 99, 235, 0.24);
+  --search-hit-bg: rgba(250, 204, 21, 0.42);
+  --search-flash-bg: rgba(250, 204, 21, 0.28);
+  --active-line-bg: rgba(37, 99, 235, 0.05);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 3px 12px rgba(0, 0, 0, 0.05);
+  --shadow-focus: 0 1px 2px rgba(0, 0, 0, 0.07), 0 10px 28px rgba(0, 0, 0, 0.1);
+  --shadow-card-focus: 0 2px 12px rgba(0, 0, 0, 0.08);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.1);
+  --shadow-md: 0 4px 18px rgba(0, 0, 0, 0.16);
+  --shadow-popover: 0 8px 30px rgba(0, 0, 0, 0.16);
+  --shadow-modal: 0 12px 40px rgba(0, 0, 0, 0.24);
+  --shadow-lift: 0 12px 40px rgba(0, 0, 0, 0.3);
+  --card-border: rgba(24, 24, 27, 0.09);
+  --notice-bg: #fef9e7;
+  --notice-text: #854d0e;
+  --surface-translucent: rgba(255, 255, 255, 0.86);
+  --surface-translucent-strong: rgba(255, 255, 255, 0.94);
+  --toast-bg: rgba(24, 24, 27, 0.92);
+  --toast-text: #f4f4f6;
+  --pdf-page-bg: #ffffff;
+  --pdf-page-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  --pdf-hl-yellow: rgba(250, 204, 21, 0.42);
+  --pdf-hl-green: rgba(74, 222, 128, 0.36);
+  --pdf-hl-blue: rgba(96, 165, 250, 0.36);
+  --pdf-hl-pink: rgba(244, 114, 182, 0.36);
+  --pdf-hl-yellow-solid: #ca8a04;
+  --pdf-hl-green-solid: #16a34a;
+  --pdf-hl-blue-solid: #2563eb;
+  --pdf-hl-pink-solid: #db2777;
+  --pdf-hl-flash: rgba(37, 99, 235, 0.4);
+
+  /* GFM alert block colors — Pure White */
+  --alert-note-bg: rgba(37, 99, 235, 0.06);
+  --alert-note-border: #3b82f6;
+  --alert-note-title: #1d4ed8;
+  --alert-tip-bg: rgba(21, 128, 61, 0.06);
+  --alert-tip-border: #22c55e;
+  --alert-tip-title: #166534;
+  --alert-important-bg: rgba(124, 58, 237, 0.06);
+  --alert-important-border: #8b5cf6;
+  --alert-important-title: #6d28d9;
+  --alert-warning-bg: rgba(202, 138, 4, 0.08);
+  --alert-warning-border: #eab308;
+  --alert-warning-title: #854d0e;
+  --alert-caution-bg: rgba(200, 30, 30, 0.06);
+  --alert-caution-border: #ef4444;
+  --alert-caution-title: #b91c1c;
+
+  /* Footnote colors — Pure White */
+  --footnote-ref: #2563eb;
+  --footnote-def-mark: #2563eb;
+
+  /* Highlight `==文字==` — Pure White */
+  --mark-bg: #fef08a;
+
+  /* Code block preview chrome — Pure White */
+  --codeblock-bg: #f7f8fa;
+  --codeblock-btn-bg: rgba(24, 24, 27, 0.06);
+  --codeblock-btn-hover-bg: rgba(24, 24, 27, 0.12);
+  --codeblock-btn-fg: #5c5c68;
+  --dialog-backdrop: rgba(24, 24, 27, 0.24);
+}
+
+/* True Black palette (Issue #132 — 1A): deep neutral obsidian dark layers
+   with luminous cobalt-blue accent. Activated via [data-palette='pure'][data-theme='dark']. */
+[data-palette='pure'][data-theme='dark'] {
+  --paper: #0e0e11;
+  --paper-raised: #16161b;
+  --ink: #ededf0;
+  --ink-soft: #a6a6b5;
+  --ink-faint: #7a7a8a;
+  --accent: #60a5fa;
+  --accent-soft: #3b82f6;
+  --rule: #272730;
+  --code-bg: #202027;
+  --code-keyword: #c084fc;
+  --code-string: #4ade80;
+  --code-comment: #9098a3;
+  --code-number: #fb923c;
+  --code-type: #38bdf8;
+  --code-invalid: #f87171;
+
+  --sidebar: #16161b;
+  --surface: #121215;
+  --surface-2: #1c1c22;
+  --ink-2: #b8b8c4;
+  --ink-3: #9292a1;
+  --ink-4: #5d5d6b;
+  --line: #24242c;
+  --line-2: #3a3a47;
+  --accent-soft-panel: #17253d;
+  --hover: rgba(255, 255, 255, 0.07);
+  --ok: #4ade80;
+  --danger: #f87171;
+  --selection-bg: rgba(96, 165, 250, 0.28);
+  --selection-bg-unfocused: rgba(96, 165, 250, 0.16);
+  --search-match-bg: rgba(234, 179, 8, 0.28);
+  --search-match-selected-bg: rgba(96, 165, 250, 0.36);
+  --search-hit-bg: rgba(234, 179, 8, 0.34);
+  --search-flash-bg: rgba(234, 179, 8, 0.24);
+  --active-line-bg: rgba(96, 165, 250, 0.08);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 3px 14px rgba(0, 0, 0, 0.45);
+  --shadow-focus: 0 1px 2px rgba(0, 0, 0, 0.55), 0 10px 30px rgba(0, 0, 0, 0.6);
+  --shadow-card-focus: 0 2px 14px rgba(0, 0, 0, 0.5);
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.52);
+  --shadow-md: 0 4px 20px rgba(0, 0, 0, 0.58);
+  --shadow-popover: 0 8px 32px rgba(0, 0, 0, 0.62);
+  --shadow-modal: 0 12px 44px rgba(0, 0, 0, 0.7);
+  --shadow-lift: 0 12px 44px rgba(0, 0, 0, 0.76);
+  --card-border: rgba(255, 255, 255, 0.1);
+  --notice-bg: #292211;
+  --notice-text: #facc15;
+  --surface-translucent: rgba(18, 18, 21, 0.86);
+  --surface-translucent-strong: rgba(18, 18, 21, 0.94);
+  --toast-bg: rgba(10, 10, 12, 0.95);
+  --toast-text: #ededf0;
+  --pdf-page-bg: #ffffff;
+  --pdf-page-shadow: 0 2px 14px rgba(0, 0, 0, 0.6);
+  --pdf-hl-yellow: rgba(250, 204, 21, 0.46);
+  --pdf-hl-green: rgba(74, 222, 128, 0.42);
+  --pdf-hl-blue: rgba(96, 165, 250, 0.42);
+  --pdf-hl-pink: rgba(244, 114, 182, 0.42);
+  --pdf-hl-yellow-solid: #facc15;
+  --pdf-hl-green-solid: #4ade80;
+  --pdf-hl-blue-solid: #60a5fa;
+  --pdf-hl-pink-solid: #f472b6;
+  --pdf-hl-flash: rgba(96, 165, 250, 0.55);
+
+  /* GFM alert block colors — True Black */
+  --alert-note-bg: rgba(96, 165, 250, 0.09);
+  --alert-note-border: #3b82f6;
+  --alert-note-title: #93c5fd;
+  --alert-tip-bg: rgba(74, 222, 128, 0.09);
+  --alert-tip-border: #22c55e;
+  --alert-tip-title: #4ade80;
+  --alert-important-bg: rgba(192, 132, 252, 0.09);
+  --alert-important-border: #a855f7;
+  --alert-important-title: #c084fc;
+  --alert-warning-bg: rgba(250, 204, 21, 0.09);
+  --alert-warning-border: #eab308;
+  --alert-warning-title: #facc15;
+  --alert-caution-bg: rgba(248, 113, 113, 0.09);
+  --alert-caution-border: #ef4444;
+  --alert-caution-title: #fca5a5;
+
+  /* Footnote colors — True Black */
+  --footnote-ref: #60a5fa;
+  --footnote-def-mark: #60a5fa;
+
+  /* Highlight `==文字==` — True Black */
+  --mark-bg: #5c4b14;
+
+  /* Code block preview chrome — True Black */
+  --codeblock-bg: #18181d;
+  --codeblock-btn-bg: rgba(255, 255, 255, 0.08);
+  --codeblock-btn-hover-bg: rgba(255, 255, 255, 0.14);
+  --codeblock-btn-fg: #9e9ead;
+  --dialog-backdrop: rgba(0, 0, 0, 0.64);
+}

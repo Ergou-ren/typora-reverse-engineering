@@ -77,7 +77,9 @@ export async function exportToHtml(
   deps.sanitizeBody = htmlExportSanitizer(getSettings()['export.keepRawHtml'])
   const result = await runPipeline(source, mode, deps)
   const title = exportTitle(result.title, result.body, fileStemOf(docPath))
-  const css = await buildExportCss(result.usesMath)
+  const css = await buildExportCss(result.usesMath, {
+    palette: getSettings()['theme.palette'],
+  })
   const document_ = buildExportDocument({ body: result.body, title, css })
 
   const stem = fileStemOf(docPath) ?? 'Untitled'
@@ -106,6 +108,9 @@ export async function buildPdfHtml(
   deps.sanitizeBody = sanitizeForAppDom
   const result = await runPipeline(source, 'pdf', deps)
   const title = exportTitle(result.title, result.body, fileStemOf(docPath))
-  const css = await buildExportCss(result.usesMath, { followSystemDark: false })
+  const css = await buildExportCss(result.usesMath, {
+    followSystemDark: false,
+    palette: getSettings()['theme.palette'],
+  })
   return { html: buildExportDocument({ body: result.body, title, css }), warnings: result.warnings }
 }

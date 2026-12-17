@@ -361,7 +361,19 @@
 | `--term-bg` / `--term-line` / `--term-ink` / `--term-dim` | `#26221e` / `#3a342d` / `#e8e1d5` / `#958c7b` | 终端的背景、边框、文字、次要文字 |
 | `--term-green` / `--term-blue` / `--term-amber` | `#a3c78d` / `#92b5d3` / `#e2b273` | 终端提示符、路径、警告；SSH 标签使用蓝色 |
 
-所有颜色、阴影、字号、圆角和动效时长均在 `app/src/tokens.css` 统一定义（浅色在 `:root`，深色在 `[data-theme='dark']` 成对维护），组件样式一律通过 CSS 变量引用，由 `app/src/tokens.test.ts` 自动守卫拦截直接写死的值。
+所有颜色、阴影、字号、圆角和动效时长均在 `app/src/tokens.css` 统一定义，按「配色方案（`data-palette="warm|pure"`）× 明暗外观（`data-theme="light|dark"`）」正交组织为 4 套完整主题块（新装与缺省配置默认为**素白 + 浅色** `theme: 'light'`、`theme.palette: 'pure'`，`app/index.html` 首屏预设 `data-palette="pure" data-theme="light"` 防止冷启动闪烁），组件样式一律通过 CSS 变量引用，由 `app/src/tokens.test.ts` 自动守卫拦截写死色值并校验全部 `4 × 64 = 256` 对 WCAG 2.1 AA 对比度。
+
+#### 10.1.1 素白（Pure White）与曜黑（True Black）核心色板（`[data-palette='pure']`，Issue #132）
+
+| Token | 素白（`pure` 浅色） | 曜黑（`pure` 深色） | 用途 |
+|---|---|---|---|
+| `--paper` / `--sidebar` | `#f5f5f7` / `#f2f2f5` | `#0e0e11` / `#16161b` | 窗口舞台与图标栏/侧栏 |
+| `--surface` / `--surface-2` | `#ffffff` / `#f7f7f9` | `#121215` / `#1c1c22` | 卡片主编辑面与次级表面 |
+| `--ink` / `--ink-2` / `--ink-3` | `#18181b` / `#4a4a55` / `#63636e` | `#ededf0` / `#b8b8c4` / `#9292a1` | 正文、次要、说明文字层级（均 ≥ 4.5:1） |
+| `--line` / `--line-2` | `#e5e5ea` / `#d1d1db` | `#24242c` / `#3a3a47` | 分隔线与焦点/控件描边 |
+| `--accent` / `--accent-soft-panel` | `#2563eb` / `#eff6ff` | `#60a5fa` / `#17253d` | 清透钴蓝强调与激活态浅底 |
+| `--codeblock-bg` / `--code-bg` | `#f7f8fa` / `#f0f1f5` | `#18181d` / `#202027` | 围栏代码块与行内代码底色 |
+| `--ok` / `--danger` | `#15803d` / `#c81e1e` | `#4ade80` / `#f87171` | 成功与危险/报错语义 |
 
 ### 10.2 字体与字号阶梯
 

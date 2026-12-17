@@ -3,6 +3,8 @@ import {
   sanitizeSettings,
   DEFAULT_SETTINGS,
   resolveTheme,
+  applyPaletteToDocument,
+  applyThemeToDocument,
   resolveEditorFontSize,
   resolveEditorLineWidth,
   applyTypographyToDocument,
@@ -22,6 +24,7 @@ describe('sanitizeSettings', () => {
   it('accepts valid values and drops invalid enum values', () => {
     const out = sanitizeSettings({
       theme: 'dark',
+      'theme.palette': 'warm',
       'motion.swap': 'neon',
       'motion.slow': true,
       'export.keepRawHtml': true,
@@ -31,6 +34,7 @@ describe('sanitizeSettings', () => {
       'editor.lineWidth': 'wide',
     })
     expect(out.theme).toBe('dark')
+    expect(out['theme.palette']).toBe('warm')
     expect(out['motion.swap']).toBe('stage') // invalid ⇒ default
     expect(out['motion.slow']).toBe(true)
     expect(out['export.keepRawHtml']).toBe(true)
@@ -42,6 +46,7 @@ describe('sanitizeSettings', () => {
   it('drops wrong-typed values', () => {
     const out = sanitizeSettings({
       language: 42,
+      'theme.palette': 'cyber',
       'motion.slow': 'yes',
       'export.keepRawHtml': 1,
       'editor.focusParagraph': 'true',
@@ -50,6 +55,7 @@ describe('sanitizeSettings', () => {
       'editor.lineWidth': 'gigantic',
     })
     expect(out.language).toBe('system')
+    expect(out['theme.palette']).toBe('pure')
     expect(out['motion.slow']).toBe(false)
     expect(out['export.keepRawHtml']).toBe(false)
     expect(out['editor.focusParagraph']).toBe(false)
@@ -67,6 +73,48 @@ describe('resolveTheme', () => {
   it('system follows prefers-color-scheme', () => {
     expect(resolveTheme('system', true)).toBe('dark')
     expect(resolveTheme('system', false)).toBe('light')
+  })
+
+  it('applies orthogonal data-theme and data-palette and pairs system mode live (Issue #132)', () => {
+    const dataset: Record<string, string | undefined> = {}
+    const fakeDoc = { documentElement: { dataset } } as unknown as Document
+    const listeners = new Set<() => void>()
+    const fakeMq = {
+      matches: false,
+      addEventListener: (_type: string, cb: () => void) => {
+        listeners.add(cb)
+      },
+      removeEventListener: (_type: string, cb: () => void) => {
+        listeners.delete(cb)
+      },
+    } as unknown as MediaQueryList
+
+    const changes: string[] = []
+    const stop = applyThemeToDocument(
+      'system',
+      fakeDoc,
+      fakeMq,
+      (resolved) => changes.push(resolved),
+      'pure',
+    )
+    expect(dataset.theme).toBe('light')
+    expect(dataset.palette).toBe('pure')
+    expect(changes).toEqual([])
+
+    // Live OS switch to dark pairs pure -> True Black and fires callback
+    ;(fakeMq as unknown as { matches: boolean }).matches = true
+    for (const cb of listeners) cb()
+    expect(dataset.theme).toBe('dark')
+    expect(dataset.palette).toBe('pure')
+    expect(changes).toEqual(['dark'])
+
+    // Switching palette back to warm preserves current resolved theme
+    applyPaletteToDocument('warm', fakeDoc)
+    expect(dataset.palette).toBe('warm')
+    expect(dataset.theme).toBe('dark')
+
+    stop()
+    expect(listeners.size).toBe(0)
   })
 })
 

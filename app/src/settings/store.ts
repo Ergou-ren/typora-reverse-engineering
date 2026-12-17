@@ -6,9 +6,12 @@
 import { useSyncExternalStore } from 'react'
 import { platform } from '../platform'
 
+export type ThemePalette = 'warm' | 'pure'
+
 export interface Settings {
   language: 'system' | 'zh' | 'en'
   theme: 'system' | 'light' | 'dark'
+  'theme.palette': ThemePalette
   'shelf.displayMode': 'autoHide' | 'float' | 'floatAvoid'
   'shelf.hoverEffect': 'dock' | 'fan' | 'pull'
   'motion.swap': 'morph' | 'stage' | 'flip' | 'fade' | 'none'
@@ -22,7 +25,8 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   language: 'system',
-  theme: 'system',
+  theme: 'light',
+  'theme.palette': 'pure',
   'shelf.displayMode': 'autoHide',
   'shelf.hoverEffect': 'dock',
   'motion.swap': 'stage',
@@ -54,6 +58,7 @@ export function sanitizeSettings(raw: unknown): Settings {
   const enums: Record<string, string[]> = {
     language: ['system', 'zh', 'en'],
     theme: ['system', 'light', 'dark'],
+    'theme.palette': ['warm', 'pure'],
     'shelf.displayMode': ['autoHide', 'float', 'floatAvoid'],
     'shelf.hoverEffect': ['dock', 'fan', 'pull'],
     'motion.swap': ['morph', 'stage', 'flip', 'fade', 'none'],
@@ -140,8 +145,14 @@ export function resolveTheme(setting: Settings['theme'], prefersDark: boolean): 
   return prefersDark ? 'dark' : 'light'
 }
 
+/** Applies the active color palette (`warm` or `pure`) to the document root. */
+export function applyPaletteToDocument(palette: ThemePalette, doc: Document = document): void {
+  doc.documentElement.dataset.palette = palette
+}
+
 /** Applies the resolved theme to the document root and keeps following
- * prefers-color-scheme while the setting is `system`. Returns an
+ * prefers-color-scheme while the setting is `system`. When `palette` is
+ * provided, updates `data-palette` in the same pass. Returns an
  * unsubscribe. */
 export function applyThemeToDocument(
   setting: Settings['theme'],
@@ -150,7 +161,9 @@ export function applyThemeToDocument(
     ? window.matchMedia('(prefers-color-scheme: dark)')
     : null,
   onResolvedChange?: (resolved: ResolvedTheme) => void,
+  palette?: ThemePalette,
 ): () => void {
+  if (palette) applyPaletteToDocument(palette, doc)
   let last: ResolvedTheme | null = null
   const apply = () => {
     const resolved = resolveTheme(setting, mq?.matches ?? false)
