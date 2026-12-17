@@ -6,6 +6,9 @@ import { t } from '../i18n'
 import { groupAnnotationsByPage } from './annotationsModel'
 import type { CardManager } from './cardManager'
 import { getUi, subscribeUi } from './uiStore'
+import { BookOpen, MessageSquare } from '../ui/Icon'
+import { EmptyState } from '../ui/EmptyState'
+import { activeScopes, runCommand } from '../commands'
 
 export function AnnotationsPanel(props: { manager: CardManager }) {
   useSES(subscribeUi, getUi)
@@ -25,12 +28,35 @@ export function AnnotationsPanel(props: { manager: CardManager }) {
   }, [card])
 
   if (!card || card.kind !== 'pdf' || typeof card.annotations !== 'function') {
-    return <div className="wb-outlineempty">{t('annotations.notPdf')}</div>
+    return (
+      <EmptyState
+        variant="panel"
+        className="wb-outlineempty"
+        icon={BookOpen}
+        description={t('annotations.notPdf')}
+        action={{
+          label: t('cmd.file.open'),
+          onClick: () => runCommand('file.open', { editor: null, card: null }, activeScopes()),
+        }}
+      />
+    )
   }
 
   const items = card.annotations()
   if (items.length === 0) {
-    return <div className="wb-outlineempty">{t('annotations.empty')}</div>
+    return (
+      <EmptyState
+        variant="panel"
+        className="wb-outlineempty"
+        icon={MessageSquare}
+        description={t('annotations.empty')}
+        action={{
+          label: t('cmd.metadata.importAnnotations'),
+          onClick: () =>
+            runCommand('metadata.importAnnotations', { editor: null, card: null }, activeScopes()),
+        }}
+      />
+    )
   }
 
   const groups = groupAnnotationsByPage(items)

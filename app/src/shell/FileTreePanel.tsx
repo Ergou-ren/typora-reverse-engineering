@@ -10,7 +10,8 @@ import type { CardManager } from './cardManager'
 import { normalizePath } from './cardManager'
 import { platform } from '../platform'
 import { runCommand, activeScopes } from '../commands'
-import { BookOpen, ChevronDown, ChevronRight, FileText, Icon } from '../ui/Icon'
+import { BookOpen, ChevronDown, ChevronRight, FileText, FolderOpen, Icon } from '../ui/Icon'
+import { EmptyState } from '../ui/EmptyState'
 
 export function FileTreePanel(props: { controller: WorkspaceController; manager: CardManager }) {
   const ui = useSyncExternalStore(subscribeUi, getUi)
@@ -18,20 +19,37 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
 
   if (!ui.workspaceRoot) {
     return (
-      <div className="wb-treeempty">
-        <button
-          className="wb-openfolder"
-          onClick={() => {
-            runCommand('workspace.openFolder', { editor: null, card: null }, activeScopes())
-          }}
-        >
-          {t('cmd.workspace.openFolder')}
-        </button>
-      </div>
+      <EmptyState
+        variant="panel"
+        className="wb-treeempty"
+        icon={FolderOpen}
+        title={t('empty.files.title')}
+        description={t('empty.files.desc')}
+        action={{
+          label: t('cmd.workspace.openFolder'),
+          onClick: () =>
+            runCommand('workspace.openFolder', { editor: null, card: null }, activeScopes()),
+        }}
+      />
     )
   }
 
   const rows = props.controller.tree.rows()
+  if (rows.length === 0) {
+    return (
+      <EmptyState
+        variant="panel"
+        className="wb-treeempty"
+        icon={FileText}
+        title={t('empty.files.folderEmptyTitle')}
+        description={t('empty.files.folderEmptyDesc')}
+        action={{
+          label: t('stage.newDocument'),
+          onClick: () => void props.manager.openUntitled(),
+        }}
+      />
+    )
+  }
   const os = platform.os
   const rawFocusedPath = props.manager.focused?.path() ?? null
   const focusedPath = rawFocusedPath ? normalizePath(rawFocusedPath, os) : null

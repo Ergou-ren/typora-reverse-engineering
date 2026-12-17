@@ -367,6 +367,18 @@ const zh = {
   'prefs.editorLineWidth.wide': '宽（880 px）',
   'prefs.editorLineWidth.full': '全宽',
 
+  // ---- empty states (Issue #69) ----
+  'empty.stage.title': '暂无打开的文档',
+  'empty.files.title': '尚未打开文件夹',
+  'empty.files.desc': '打开本地文件夹即可在侧栏浏览与切换文档。',
+  'empty.files.folderEmptyTitle': '当前文件夹为空',
+  'empty.files.folderEmptyDesc': '这里还没有 Markdown 或 PDF 文档。',
+  'empty.search.noResultsTitle': '未找到匹配结果',
+  'empty.search.noResultsDesc': '换个关键词，或调整大小写与正则选项后再试。',
+  'empty.search.clearQuery': '清除搜索',
+  'empty.outline.noHeadings': '当前文档还没有标题，添加 # 标题后将自动生成大纲。',
+  'empty.outline.switchHybrid': '切换到实时预览',
+
   // ---- OTA updater (ADR 0014) ----
   'updater.upToDate': '当前已是最新版本',
   'updater.available': '发现新版本 v{version}，点击左下角更新按钮下载安装',
