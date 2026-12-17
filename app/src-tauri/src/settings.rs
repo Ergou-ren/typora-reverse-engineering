@@ -25,7 +25,7 @@ fn defaults() -> Map<String, Value> {
     m.insert("export.keepRawHtml".into(), json!(false));
     m.insert("editor.focusParagraph".into(), json!(false));
     m.insert("editor.typewriterMode".into(), json!(false));
-    m.insert("editor.fontSize".into(), json!("16"));
+    m.insert("editor.fontSize".into(), json!("14"));
     m.insert("editor.lineWidth".into(), json!("standard"));
     m.insert("editor.tabSize".into(), json!("2"));
     m
@@ -39,7 +39,7 @@ fn valid_values(key: &str) -> Option<&'static [&'static str]> {
         "shelf.displayMode" => Some(&["autoHide", "float", "floatAvoid"]),
         "shelf.hoverEffect" => Some(&["dock", "fan", "pull"]),
         "motion.swap" => Some(&["morph", "stage", "flip", "fade", "none"]),
-        "editor.fontSize" => Some(&["14", "15", "16", "17", "18", "20"]),
+        "editor.fontSize" => Some(&["12", "13", "14", "15", "16", "17", "18", "20"]),
         "editor.lineWidth" => Some(&["narrow", "standard", "wide", "full"]),
         "editor.tabSize" => Some(&["2", "4", "8"]),
         _ => None,
@@ -218,7 +218,7 @@ mod tests {
         assert_eq!(values["export.keepRawHtml"], json!(false));
         assert_eq!(values["editor.focusParagraph"], json!(false));
         assert_eq!(values["editor.typewriterMode"], json!(false));
-        assert_eq!(values["editor.fontSize"], json!("16"));
+        assert_eq!(values["editor.fontSize"], json!("14"));
         assert_eq!(values["editor.lineWidth"], json!("standard"));
         assert_eq!(values["editor.tabSize"], json!("2"));
         let _ = fs::remove_dir_all(&dir);
@@ -294,7 +294,7 @@ mod tests {
         assert_eq!(read["export.keepRawHtml"], json!(false));
         assert_eq!(read["editor.focusParagraph"], json!(false));
         assert_eq!(read["editor.typewriterMode"], json!(false));
-        assert_eq!(read["editor.fontSize"], json!("16"));
+        assert_eq!(read["editor.fontSize"], json!("14"));
         assert_eq!(read["editor.lineWidth"], json!("standard"));
         assert_eq!(read["editor.tabSize"], json!("2"));
         let _ = fs::remove_dir_all(&dir);
@@ -337,10 +337,14 @@ mod tests {
         assert!(!valid_entry("editor.focusParagraph", &json!("yes")));
         assert!(valid_entry("editor.typewriterMode", &json!(true)));
         assert!(!valid_entry("editor.typewriterMode", &json!(1)));
+        assert!(valid_entry("editor.fontSize", &json!("12")));
+        assert!(valid_entry("editor.fontSize", &json!("13")));
+        assert!(valid_entry("editor.fontSize", &json!("14")));
         assert!(valid_entry("editor.fontSize", &json!("16")));
         assert!(valid_entry("editor.fontSize", &json!("20")));
+        assert!(!valid_entry("editor.fontSize", &json!("11")));
         assert!(!valid_entry("editor.fontSize", &json!("99")));
-        assert!(!valid_entry("editor.fontSize", &json!(16)));
+        assert!(!valid_entry("editor.fontSize", &json!(14)));
         assert!(valid_entry("editor.lineWidth", &json!("narrow")));
         assert!(valid_entry("editor.lineWidth", &json!("full")));
         assert!(!valid_entry("editor.lineWidth", &json!("huge")));

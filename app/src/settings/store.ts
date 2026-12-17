@@ -19,7 +19,7 @@ export interface Settings {
   'export.keepRawHtml': boolean
   'editor.focusParagraph': boolean
   'editor.typewriterMode': boolean
-  'editor.fontSize': '14' | '15' | '16' | '17' | '18' | '20'
+  'editor.fontSize': '12' | '13' | '14' | '15' | '16' | '17' | '18' | '20'
   'editor.lineWidth': 'narrow' | 'standard' | 'wide' | 'full'
   'editor.tabSize': '2' | '4' | '8'
 }
@@ -35,7 +35,7 @@ export const DEFAULT_SETTINGS: Settings = {
   'export.keepRawHtml': false,
   'editor.focusParagraph': false,
   'editor.typewriterMode': false,
-  'editor.fontSize': '16',
+  'editor.fontSize': '14',
   'editor.lineWidth': 'standard',
   'editor.tabSize': '2',
 }
@@ -64,7 +64,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     'shelf.displayMode': ['autoHide', 'float', 'floatAvoid'],
     'shelf.hoverEffect': ['dock', 'fan', 'pull'],
     'motion.swap': ['morph', 'stage', 'flip', 'fade', 'none'],
-    'editor.fontSize': ['14', '15', '16', '17', '18', '20'],
+    'editor.fontSize': ['12', '13', '14', '15', '16', '17', '18', '20'],
     'editor.lineWidth': ['narrow', 'standard', 'wide', 'full'],
     'editor.tabSize': ['2', '4', '8'],
   }

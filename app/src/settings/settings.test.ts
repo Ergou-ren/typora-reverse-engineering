@@ -66,7 +66,7 @@ describe('sanitizeSettings', () => {
     expect(out['export.keepRawHtml']).toBe(false)
     expect(out['editor.focusParagraph']).toBe(false)
     expect(out['editor.typewriterMode']).toBe(false)
-    expect(out['editor.fontSize']).toBe('16')
+    expect(out['editor.fontSize']).toBe('14')
     expect(out['editor.lineWidth']).toBe('standard')
     expect(out['editor.tabSize']).toBe('2')
   })
@@ -145,6 +145,8 @@ describe('motion helpers', () => {
 
 describe('editor typography helpers (Issue #67)', () => {
   it('resolves font size and line width CSS values', () => {
+    expect(resolveEditorFontSize('12')).toBe('12px')
+    expect(resolveEditorFontSize('13')).toBe('13px')
     expect(resolveEditorFontSize('14')).toBe('14px')
     expect(resolveEditorFontSize('16')).toBe('16px')
     expect(resolveEditorFontSize('20')).toBe('20px')

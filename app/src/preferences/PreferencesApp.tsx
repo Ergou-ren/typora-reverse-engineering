@@ -190,6 +190,8 @@ function GeneralSection() {
         <Select
           value={s['editor.fontSize']}
           options={[
+            { value: '12', label: t('prefs.editorFontSize.12') },
+            { value: '13', label: t('prefs.editorFontSize.13') },
             { value: '14', label: t('prefs.editorFontSize.14') },
             { value: '15', label: t('prefs.editorFontSize.15') },
             { value: '16', label: t('prefs.editorFontSize.16') },
