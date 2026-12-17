@@ -243,4 +243,78 @@ describe('dispatcher widget safety', () => {
     focusedCard.remove()
     uninstall()
   })
+
+  it('does not intercept Tab / Shift-Tab on focused card chrome controls or outside the focused card (Issue #133)', () => {
+    registerCommand({
+      id: 'test.indentMore',
+      title: 'indent more',
+      scope: 'module:markdown',
+      run: () => (ran.push('indentMore'), true),
+    })
+    registerCommand({
+      id: 'test.indentLess',
+      title: 'indent less',
+      scope: 'module:markdown',
+      run: () => (ran.push('indentLess'), true),
+    })
+
+    const focusedCard = document.createElement('div')
+    focusedCard.className = 'wb-card focused'
+    const btn = document.createElement('button')
+    btn.className = 'wb-modebtn'
+    const select = document.createElement('select')
+    const input = document.createElement('input')
+    const link = document.createElement('a')
+    link.href = '#top'
+    const divider = document.createElement('div')
+    divider.tabIndex = 0
+    focusedCard.append(btn, select, input, link, divider)
+
+    const unfocusedCard = document.createElement('div')
+    unfocusedCard.className = 'wb-card'
+    const unfocusedDiv = document.createElement('div')
+    unfocusedCard.appendChild(unfocusedDiv)
+
+    const sidebar = document.createElement('div')
+    sidebar.className = 'wb-sidebar'
+    const sidebarBtn = document.createElement('button')
+    sidebar.appendChild(sidebarBtn)
+
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    const dialogBtn = document.createElement('button')
+    dialog.appendChild(dialogBtn)
+
+    document.body.append(focusedCard, unfocusedCard, sidebar, dialog)
+
+    const uninstall = installDispatcher({
+      getTable: () => [
+        { key: 'Tab', command: 'test.indentMore', scope: 'module:markdown', source: 'module' },
+        {
+          key: 'Shift-Tab',
+          command: 'test.indentLess',
+          scope: 'module:markdown',
+          source: 'module',
+        },
+      ],
+      getActiveScopes: () => ['card:markdown', 'module:markdown', 'global'],
+      getContext: () => ({ editor: null, card: null }),
+    })
+
+    try {
+      for (const el of [btn, select, input, link, divider, unfocusedDiv, sidebarBtn, dialogBtn]) {
+        const tabEv = keydownOn(el, 'Tab')
+        const shiftTabEv = keydownOn(el, 'Tab', { shiftKey: true })
+        expect(tabEv.defaultPrevented).toBe(false)
+        expect(shiftTabEv.defaultPrevented).toBe(false)
+      }
+      expect(ran).toEqual([])
+    } finally {
+      focusedCard.remove()
+      unfocusedCard.remove()
+      sidebar.remove()
+      dialog.remove()
+      uninstall()
+    }
+  })
 })

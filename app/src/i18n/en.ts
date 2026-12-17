@@ -47,6 +47,8 @@ const en: typeof zh = {
   'cmd.editor.toggleSourceMode': 'Toggle Source Mode',
   'cmd.editor.toggleSplitMode': 'Toggle Split Preview',
   'cmd.editor.cycleSplitLayout': 'Cycle Split Layout',
+  'cmd.editor.indentMore': 'Indent More',
+  'cmd.editor.indentLess': 'Indent Less',
   'cmd.editor.moveLineUp': 'Move Line Up',
   'cmd.editor.moveLineDown': 'Move Line Down',
   'cmd.editor.insertBlankLine': 'Insert Blank Line',
