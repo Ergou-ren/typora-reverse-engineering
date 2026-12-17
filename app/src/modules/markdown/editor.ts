@@ -183,7 +183,7 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
       pasteUrlExtension(),
       richPasteExtension({
         imageImport: opts.imageImport,
-        showStatus: opts.imageImport?.showStatus,
+        notify: opts.imageImport?.notify,
       }),
       ...(opts.onOpenLink
         ? [markdownLinkExtension({ onOpenLink: opts.onOpenLink, os: opts.os })]
@@ -342,7 +342,7 @@ export function createSplitHybridEditor(opts: CreateSplitHybridEditorOptions): {
       pasteUrlExtension(),
       richPasteExtension({
         imageImport: opts.imageImport,
-        showStatus: opts.imageImport?.showStatus,
+        notify: opts.imageImport?.notify,
       }),
       ...(opts.onOpenLink
         ? [markdownLinkExtension({ onOpenLink: opts.onOpenLink, os: opts.os })]

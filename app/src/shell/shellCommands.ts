@@ -8,7 +8,7 @@ import type { CardManager } from './cardManager'
 import { shelfSwitcherApi } from './shelf/switcherApi'
 import type { CardInstance } from './types'
 import { isMarkdownCard } from './markdownGuard'
-import { getUi, setUi, showToast } from './uiStore'
+import { getUi, notify, setUi, type NotifyFn } from './uiStore'
 
 function registerSharedFindCommands(): void {
   registerCommand({
@@ -44,7 +44,7 @@ registerSharedFindCommands()
 
 export interface ShellCommandHooks {
   manager: () => CardManager
-  showError: (msg: string) => void
+  notify: NotifyFn
   openFolder?: () => void
   runBench?: () => void
   toggleSidebar?: () => void
@@ -70,7 +70,10 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
           const path = await platform.openMarkdownDialog(t('dialog.openFile'))
           if (path) await hooks.manager().open(path)
         } catch (e) {
-          hooks.showError(t('error.open', { error: e instanceof Error ? e.message : String(e) }))
+          hooks.notify(
+            'error',
+            t('error.open', { error: e instanceof Error ? e.message : String(e) }),
+          )
         }
       })()
       return true
@@ -126,10 +129,11 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
             } else {
               const { exportToHtml } = await import('../modules/export/exportRun')
               const outcome = await exportToHtml(card.view, card.path(), mode)
-              if (outcome.ok && outcome.message) hooks.showError(outcome.message)
+              if (outcome.ok && outcome.message) hooks.notify('success', outcome.message)
             }
           } catch (e) {
-            hooks.showError(
+            hooks.notify(
+              'error',
               t('error.export', { error: e instanceof Error ? e.message : String(e) }),
             )
           }
@@ -166,9 +170,10 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
           )
           if (!target) return
           await platform.writeTextFile(target, `${JSON.stringify(payload, null, 2)}\n`)
-          hooks.showError(t('export.done', { file: target, warnings: '' }))
+          hooks.notify('success', t('export.done', { file: target, warnings: '' }))
         } catch (e) {
-          hooks.showError(
+          hooks.notify(
+            'error',
             t('error.annotations', { error: e instanceof Error ? e.message : String(e) }),
           )
         }
@@ -192,14 +197,16 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
           const json = await platform.readTextFile(path)
           const result = await platform.metadataImportAnnotations(json)
           await platform.emitAppEvent('metadata-annotations-imported', result)
-          hooks.showError(
+          hooks.notify(
+            'success',
             t('annotations.importResult', {
               imported: result.imported,
               pending: result.pending,
             }),
           )
         } catch (e) {
-          hooks.showError(
+          hooks.notify(
+            'error',
             t('error.annotations', { error: e instanceof Error ? e.message : String(e) }),
           )
         }
@@ -219,7 +226,8 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
           const path = await platform.openKeybindingsFile()
           await hooks.manager().open(path)
         } catch (e) {
-          hooks.showError(
+          hooks.notify(
+            'error',
             t('error.keybindings', { error: e instanceof Error ? e.message : String(e) }),
           )
         }
@@ -310,7 +318,7 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
     scope: 'global',
     run: () => {
       if (getUi().focusMode) {
-        showToast(t('focus.shelfDisabled'))
+        notify('info', t('focus.shelfDisabled'))
         return true
       }
       shelfSwitcherApi.next(false)
@@ -325,7 +333,7 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
     scope: 'global',
     run: () => {
       if (getUi().focusMode) {
-        showToast(t('focus.shelfDisabled'))
+        notify('info', t('focus.shelfDisabled'))
         return true
       }
       shelfSwitcherApi.next(true)

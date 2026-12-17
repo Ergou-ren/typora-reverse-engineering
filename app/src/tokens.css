@@ -172,6 +172,7 @@
   --codeblock-btn-bg: rgba(90, 70, 40, 0.06);
   --codeblock-btn-hover-bg: rgba(90, 70, 40, 0.12);
   --codeblock-btn-fg: #8a8072;
+  --dialog-backdrop: rgba(46, 41, 35, 0.22);
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -266,4 +267,5 @@
   --codeblock-btn-bg: rgba(230, 210, 170, 0.07);
   --codeblock-btn-hover-bg: rgba(230, 210, 170, 0.14);
   --codeblock-btn-fg: #9a907e;
+  --dialog-backdrop: rgba(0, 0, 0, 0.52);
 }

@@ -358,8 +358,7 @@ export class MarkdownCard implements CardInstance {
       },
       importImage: (docPath: string, bytes: Uint8Array, fileName: string | null, mime: string) =>
         this.ctx.platform.importImage(docPath, bytes, fileName, mime),
-      showError: (msg: string) => this.ctx.showError(msg),
-      showStatus: (msg: string) => this.ctx.showStatus(msg),
+      notify: this.ctx.notify,
     }
   }
 
@@ -374,7 +373,8 @@ export class MarkdownCard implements CardInstance {
       try {
         await this.ctx.platform.openExternalUrl(target.url)
       } catch (e) {
-        this.ctx.showError(
+        this.ctx.notify(
+          'error',
           t('error.linkOpenFailed', { error: e instanceof Error ? e.message : String(e) }),
         )
       }
@@ -390,7 +390,7 @@ export class MarkdownCard implements CardInstance {
       return
     }
     if (target.kind === 'unresolved' && target.reason === 'untitled') {
-      this.ctx.showStatus(t('error.linkUntitled'))
+      this.ctx.notify('warning', t('error.linkUntitled'))
     }
   }
 
@@ -890,7 +890,10 @@ export class MarkdownCard implements CardInstance {
       if (isNewPath) this.emit('path')
       return true
     } catch (e) {
-      this.ctx.showError(t('error.save', { error: e instanceof Error ? e.message : String(e) }))
+      this.ctx.notify(
+        'error',
+        t('error.save', { error: e instanceof Error ? e.message : String(e) }),
+      )
       return false
     }
   }
@@ -908,7 +911,10 @@ export class MarkdownCard implements CardInstance {
         t('dialog.saveAs'),
       )
     } catch (e) {
-      this.ctx.showError(t('error.save', { error: e instanceof Error ? e.message : String(e) }))
+      this.ctx.notify(
+        'error',
+        t('error.save', { error: e instanceof Error ? e.message : String(e) }),
+      )
       return false
     }
     if (path) return this.saveTo(path)

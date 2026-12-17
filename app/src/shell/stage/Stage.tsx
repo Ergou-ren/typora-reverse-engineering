@@ -11,7 +11,8 @@ import { subscribeUi, getUi } from '../uiStore'
 import { containsCard } from '../focusMode'
 import { stats } from '../../perf/stats'
 import { Shelf } from '../shelf/Shelf'
-import { ArrowRightToLine, CardKindIcon, Icon, X } from '../../ui/Icon'
+import { ArrowRightToLine, CardKindIcon, Icon, TriangleAlert, X } from '../../ui/Icon'
+import { ToastStack } from '../../ui/ToastStack'
 
 const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
 
@@ -157,16 +158,29 @@ function CardFrame(props: {
         )}
       </div>
       {props.noticeKind && (
-        <div className="wb-noticebar">
+        <div
+          className="wb-noticebar"
+          role={props.noticeKind === 'deleted' ? 'alert' : 'status'}
+          aria-live={props.noticeKind === 'deleted' ? 'assertive' : 'polite'}
+        >
+          <span className="wb-notice-icon" aria-hidden="true">
+            <Icon icon={TriangleAlert} size={14} />
+          </span>
           <span className="wb-notice-text">{props.noticeText}</span>
-          {props.noticeKind === 'changed' && (
-            <button className="wb-notice-btn" onClick={props.controller!.reload}>
-              {t('notice.reload')}
+          <div className="wb-notice-actions">
+            <button type="button" className="wb-btn wb-notice-btn" onClick={props.controller!.keep}>
+              {props.noticeKind === 'changed' ? t('notice.keepMine') : t('notice.dismiss')}
             </button>
-          )}
-          <button className="wb-notice-btn" onClick={props.controller!.keep}>
-            {props.noticeKind === 'changed' ? t('notice.keepMine') : t('notice.dismiss')}
-          </button>
+            {props.noticeKind === 'changed' && (
+              <button
+                type="button"
+                className="wb-btn wb-btn-primary wb-notice-btn"
+                onClick={props.controller!.reload}
+              >
+                {t('notice.reload')}
+              </button>
+            )}
+          </div>
         </div>
       )}
       <div className="wb-card-content" ref={contentRef} />
@@ -362,7 +376,7 @@ export function Stage(props: { manager: CardManager }) {
         />
       )}
       <Shelf manager={manager} stageRef={rootRef} />
-      {ui.toast && <div className="wb-toast">{ui.toast}</div>}
+      <ToastStack />
     </div>
   )
 }

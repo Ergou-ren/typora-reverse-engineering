@@ -15,7 +15,7 @@ import {
 } from './shelfModel'
 import { runSwapAnimation, cancelSwapAnimation } from './swapAnimation'
 import { reducer, initialSwitcher, type SwitcherState } from './tabSwitcher'
-import { getUi, showToast, subscribeUi } from '../uiStore'
+import { getUi, notify, subscribeUi } from '../uiStore'
 import { registerKeyInterceptor } from '../../commands/dispatcher'
 import { useSettings, motionScale } from '../../settings/store'
 import { platform } from '../../platform'
@@ -169,11 +169,11 @@ export function Shelf(props: {
   useEffect(() => {
     shelfSwitcherApi.next = (backwards: boolean) => {
       if (getUi().focusMode) {
-        showToast(t('focus.shelfDisabled'))
+        notify('info', t('focus.shelfDisabled'))
         return
       }
       if (empty) {
-        showToast(t('shelf.empty'))
+        notify('info', t('shelf.empty'))
         return
       }
       reveal()
@@ -271,7 +271,7 @@ export function Shelf(props: {
       stopWalk()
       setHovered(null)
       if (shelfIds.length === 0) {
-        showToast(t('shelf.empty'))
+        notify('info', t('shelf.empty'))
         return
       }
       reveal()

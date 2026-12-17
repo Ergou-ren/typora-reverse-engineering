@@ -429,7 +429,7 @@ export class PdfCard implements CardInstance {
     const documentId = this.docId
     const filePath = this.filePath
     if (!documentId || !filePath) {
-      this.ctx.showError(t('pdf.annotations.notReady'))
+      this.ctx.notify('warning', t('pdf.annotations.notReady'))
       return
     }
     void (async () => {
@@ -444,9 +444,12 @@ export class PdfCard implements CardInstance {
         )
         if (!target) return
         await this.ctx.platform.writeTextFile(target, `${JSON.stringify(payload, null, 2)}\n`)
-        this.ctx.showStatus(t('export.done', { file: target, warnings: '' }))
+        this.ctx.notify('success', t('export.done', { file: target, warnings: '' }))
       } catch (e) {
-        this.ctx.showError(t('error.export', { error: e instanceof Error ? e.message : String(e) }))
+        this.ctx.notify(
+          'error',
+          t('error.export', { error: e instanceof Error ? e.message : String(e) }),
+        )
       }
     })()
   }
@@ -2174,7 +2177,7 @@ export class PdfCard implements CardInstance {
 
     if (ann && this.unlocatedIds.has(ann.id)) {
       this.jumpToPage(targetPage)
-      this.ctx.showStatus(t('pdf.annot.unlocatedToast'))
+      this.ctx.notify('warning', t('pdf.annot.unlocatedToast'))
       this.hideSelectionToolbar()
       this.openAnnotationPopover({ mode: 'edit', annotationId: ann.id })
       return
@@ -2539,7 +2542,7 @@ export class PdfCard implements CardInstance {
     if (!this.filePath) return
     const targetPath = this.ctx.lastMarkdownCardPath?.()
     if (targetPath === undefined) {
-      this.ctx.showStatus(t('pdf.excerpt.noMarkdownCard'))
+      this.ctx.notify('warning', t('pdf.excerpt.noMarkdownCard'))
       return
     }
     const { markdown, usedAbsolutePath } = formatPdfExcerpt({
@@ -2552,11 +2555,11 @@ export class PdfCard implements CardInstance {
     })
     const inserted = this.ctx.insertIntoLastMarkdownCard?.(markdown) ?? false
     if (!inserted) {
-      this.ctx.showStatus(t('pdf.excerpt.noMarkdownCard'))
+      this.ctx.notify('warning', t('pdf.excerpt.noMarkdownCard'))
       return
     }
     if (usedAbsolutePath) {
-      this.ctx.showStatus(t('pdf.excerpt.untitledNotice'))
+      this.ctx.notify('info', t('pdf.excerpt.untitledNotice'))
     }
   }
 
@@ -2803,7 +2806,8 @@ export class PdfCard implements CardInstance {
         return saved
       } catch (err) {
         if (!this.disposed) {
-          this.ctx.showError(
+          this.ctx.notify(
+            'error',
             t('pdf.annot.saveFailed', { error: err instanceof Error ? err.message : String(err) }),
           )
         }
@@ -2844,7 +2848,8 @@ export class PdfCard implements CardInstance {
         return saved
       } catch (err) {
         if (!this.disposed) {
-          this.ctx.showError(
+          this.ctx.notify(
+            'error',
             t('pdf.annot.saveFailed', { error: err instanceof Error ? err.message : String(err) }),
           )
         }
@@ -2869,7 +2874,8 @@ export class PdfCard implements CardInstance {
         return true
       } catch (err) {
         if (!this.disposed) {
-          this.ctx.showError(
+          this.ctx.notify(
+            'error',
             t('pdf.annot.deleteFailed', {
               error: err instanceof Error ? err.message : String(err),
             }),

@@ -6,6 +6,7 @@
 import { t, intlLocale } from '../i18n'
 import { stats } from '../perf/stats'
 import type { Platform, PlatformOS } from '../platform/types'
+import type { NotifyFn } from './uiStore'
 import { normalizeWindowsVerbatimPath } from '../platform/windowsPath'
 import { nextPaint } from '../perf'
 import type { CardInstance, CardContext, CardEvent, CardInput, SuspendedState } from './types'
@@ -26,8 +27,7 @@ import {
 
 export interface CardManagerDeps {
   platform: Platform
-  showError: (msg: string) => void
-  showStatus: (msg: string) => void
+  notify: NotifyFn
   initialMode?: 'hybrid' | 'source' | 'split'
   onOpened?: (path: string, bytes: number, ms: number) => void
   /** Called synchronously before finishLeave so session state can flush. */
@@ -292,7 +292,7 @@ export class CardManager {
       granted = false
     }
     if (!granted) {
-      this.deps.showError(t('error.linkUnauthorized', { path: normalized }))
+      this.deps.notify('error', t('error.linkUnauthorized', { path: normalized }))
       return
     }
     const card = await this.open(normalized)
@@ -304,8 +304,7 @@ export class CardManager {
   private ctx(): CardContext {
     return {
       platform: this.deps.platform,
-      showError: this.deps.showError,
-      showStatus: this.deps.showStatus,
+      notify: this.deps.notify,
       lastMarkdownCardPath: () => {
         const md = this.lastMarkdownCard
         return md ? md.path() : undefined
@@ -500,7 +499,7 @@ export class CardManager {
     canonical = normalizePath(canonical, os)
     const kind = await loadModuleForPath(canonical)
     if (!kind) {
-      this.deps.showError(t('error.noCardKind', { file: baseName(canonical, os) }))
+      this.deps.notify('error', t('error.noCardKind', { file: baseName(canonical, os) }))
       return null
     }
     for (const c of this.cards) {
@@ -520,7 +519,10 @@ export class CardManager {
     try {
       card = await this.createCardFromKind(kind, { path: canonical })
     } catch (e) {
-      this.deps.showError(t('error.open', { error: e instanceof Error ? e.message : String(e) }))
+      this.deps.notify(
+        'error',
+        t('error.open', { error: e instanceof Error ? e.message : String(e) }),
+      )
       return null
     }
     if (mode === 'replace' && this.focused && this.tree) {
@@ -827,7 +829,10 @@ export class CardManager {
       }
       await this.deps.platform.finishLeave(kind)
     } catch (e) {
-      this.deps.showError(t('error.close', { error: e instanceof Error ? e.message : String(e) }))
+      this.deps.notify(
+        'error',
+        t('error.close', { error: e instanceof Error ? e.message : String(e) }),
+      )
     } finally {
       this.leaveInProgress = false
     }

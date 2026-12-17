@@ -191,8 +191,7 @@ function fakePlatform(overrides: Partial<Platform> = {}): Platform & {
 function makeManager(platform: Platform): CardManager {
   return new CardManager({
     platform,
-    showError: () => {},
-    showStatus: () => {},
+    notify: () => {},
   })
 }
 
@@ -445,7 +444,7 @@ describe('FakeCard generic shell lifecycle', () => {
     const ctrl = new WorkspaceController({
       platform: p,
       manager: m,
-      showStatus: () => {},
+      notify: () => {},
       fileExtensions: listSupportedExtensions,
     })
 

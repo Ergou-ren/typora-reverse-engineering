@@ -3,6 +3,7 @@
 // the host wires platform access, doc-path resolution and error reporting
 // through the callbacks in ImageImportOptions.
 import { t } from '../../i18n'
+import type { NotifyFn } from '../../shell/uiStore'
 import { EditorView } from '@codemirror/view'
 import type { Extension } from '@codemirror/state'
 
@@ -69,8 +70,7 @@ export interface ImageImportOptions {
     fileName: string | null,
     mime: string,
   ) => Promise<string>
-  showError: (msg: string) => void
-  showStatus?: (msg: string) => void
+  notify: NotifyFn
 }
 
 /** Builds the import extension: paste + drop handlers importing images into
@@ -91,7 +91,8 @@ export function imageImportExtension(opts: ImageImportOptions): Extension {
         const name = isPaste ? pastedImageName(new Date(), file.type) : file.name || null
         pending.push({ bytes, type: file.type, name })
       } catch (e) {
-        opts.showError(
+        opts.notify(
+          'error',
           t('error.imageImport', { error: e instanceof Error ? e.message : String(e) }),
         )
       }
@@ -103,14 +104,15 @@ export function imageImportExtension(opts: ImageImportOptions): Extension {
     for (const { bytes, type, name } of pending) {
       try {
         if (!name) {
-          opts.showError(t('error.imageType', { type }))
+          opts.notify('error', t('error.imageType', { type }))
           continue
         }
         const rel = await opts.importImage(docPath, bytes, name, type)
         const alt = isPaste ? '' : name ? altFromFileName(name) : ''
         snippets.push(imageMarkdown(rel, alt))
       } catch (e) {
-        opts.showError(
+        opts.notify(
+          'error',
           t('error.imageImport', { error: e instanceof Error ? e.message : String(e) }),
         )
       }
@@ -150,7 +152,7 @@ export function imageImportExtension(opts: ImageImportOptions): Extension {
       if (all.length === 0) return false // text drag — fall through untouched
       const images = all.filter((f) => f.type.startsWith('image/'))
       if (images.length === 0) {
-        opts.showStatus?.('Only images can be dropped')
+        opts.notify('warning', t('error.imageDropOnly'))
         event.preventDefault()
         return true
       }

@@ -9,6 +9,7 @@ import { EditorView } from '@codemirror/view'
 import { syntaxTree } from '@codemirror/language'
 import { imageMarkdown, pastedImageName, type ImageImportOptions } from './imageImport'
 import { t, tn } from '../../i18n'
+import type { NotifyFn } from '../../shell/uiStore'
 
 /** ADR 0013 §2.3: HTML above 2 MiB falls back to plain-text paste. */
 export const MAX_RICH_PASTE_BYTES = 2 * 1024 * 1024
@@ -28,7 +29,7 @@ export interface HtmlToMarkdownResult {
 
 export interface RichPasteOptions {
   imageImport?: ImageImportOptions
-  showStatus?: (msg: string) => void
+  notify?: NotifyFn
 }
 
 type TurndownConstructor = typeof TurndownService
@@ -673,7 +674,7 @@ export function richPasteExtension(opts: RichPasteOptions = {}): Extension {
     }
 
     if (skippedImages > 0) {
-      opts.showStatus?.(tn('paste.skippedImages', skippedImages))
+      opts.notify?.('warning', tn('paste.skippedImages', skippedImages))
     }
   }
 
@@ -691,7 +692,7 @@ export function richPasteExtension(opts: RichPasteOptions = {}): Extension {
       if (!html || !html.trim()) return false
       if (!canRichPasteAt(view.state)) return false
       if (exceedsRichPasteLimit(html)) {
-        opts.showStatus?.(t('paste.htmlTooLarge'))
+        opts.notify?.('warning', t('paste.htmlTooLarge'))
         return false
       }
       const plain = cd.getData('text/plain')

@@ -145,7 +145,7 @@ describe('htmlToMarkdown — fixed fixtures (Issue #58, ADR 0013 §2.3)', () => 
         expect(fileName).toMatch(/^image-\d{8}-\d{6}\.png$/)
         return 'assets/image-20261215-150000.png'
       },
-      showError: () => {},
+      notify: () => {},
     })
     expect(imported.skippedImages).toBe(0)
     expect(imported.markdown).toBe(
@@ -341,8 +341,7 @@ describe('richPasteExtension & editor.pasteAsPlainText in EditorView', () => {
       imageImport: {
         ensureDocPath: opts.ensureDocPath ?? (async () => '/docs/note.md'),
         importImage: opts.importImage ?? (async () => 'assets/image-test.png'),
-        showError: () => {},
-        showStatus: (m) => opts.statuses?.push(m),
+        notify: (_level, m) => opts.statuses?.push(m),
       },
     })
   }

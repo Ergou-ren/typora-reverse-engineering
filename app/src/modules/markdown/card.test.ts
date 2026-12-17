@@ -67,7 +67,7 @@ function makeCard(
   platform: Platform,
   input: { path: string | null; text: string } = { path: null, text: '' },
 ) {
-  const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+  const ctx: CardContext = { platform, notify: () => {} }
   return new MarkdownCard(ctx, input as never)
 }
 

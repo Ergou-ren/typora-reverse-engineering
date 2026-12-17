@@ -1607,37 +1607,6 @@ th.wb-table-cell {
   font-weight: 600;
 }
 
-/* in-card external-change notice bar (warm palette, thin, non-modal) */
-
-.wb-noticebar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2-5);
-  margin-top: var(--gap);
-  padding: 5px 12px;
-  background: var(--accent-soft-panel);
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius-card);
-  font-family: var(--font-ui);
-  font-size: var(--text-md-plus);
-  color: var(--ink);
-}
-
-.wb-noticebar button {
-  border: 1px solid var(--line-2);
-  background: var(--surface);
-  border-radius: var(--radius-md);
-  padding: 2px 8px;
-  font-size: var(--text-md);
-  color: var(--ink);
-  cursor: pointer;
-}
-
-.wb-noticebar button:hover {
-  color: var(--accent);
-}
-
 .wb-titlestrip-path {
   color: var(--ink-faint);
   font-size: var(--text-sm);
@@ -1985,43 +1954,248 @@ body.wb-resizing-row * {
   font-size: var(--text-sm);
 }
 
+/* Standard component buttons (§10.5) */
+.wb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1-5);
+  padding: 5px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    opacity var(--dur-fast) ease;
+}
+.wb-btn:hover {
+  background: var(--hover);
+}
+.wb-btn:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+.wb-btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface);
+}
+.wb-btn-primary:hover {
+  background: var(--accent);
+  opacity: 0.9;
+}
+.wb-btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--surface);
+}
+.wb-btn-danger:hover {
+  background: var(--danger);
+  opacity: 0.9;
+}
+
 .wb-noticebar {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: var(--gap);
-  padding: 4px 10px;
+  padding: 6px 10px;
   font-size: var(--text-md);
   background: var(--notice-bg);
   color: var(--notice-text);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--line-2);
+}
+.wb-notice-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: var(--alert-warning-title);
 }
 .wb-notice-text {
   flex: 1;
+  min-width: 0;
+}
+.wb-notice-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  flex-shrink: 0;
 }
 .wb-notice-btn {
-  border: 1px solid var(--line-2);
-  background: var(--surface-translucent);
-  font-size: var(--text-sm);
   padding: 2px 8px;
+  font-size: var(--text-sm);
   border-radius: var(--radius-control);
-  cursor: pointer;
 }
 
-.wb-toast {
+/* Unified 4-level notification stack (Issue #70, §10.5) */
+.wb-toast-stack {
   position: absolute;
-  bottom: 18px;
+  bottom: 42px;
   left: 50%;
   transform: translateX(-50%);
-  background: var(--toast-bg);
-  color: var(--toast-text);
-  font-size: var(--text-md);
-  padding: 7px 14px;
-  border-radius: var(--radius-card);
-  max-width: 70%;
-  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gap);
+  max-width: min(520px, 82%);
+  z-index: 60;
   pointer-events: none;
+}
+.wb-toast-item {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap);
+  width: max-content;
+  max-width: 100%;
+  padding: 8px 10px 8px 12px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--line-2);
+  background: var(--paper-raised);
+  color: var(--ink);
+  box-shadow: var(--shadow-popover);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  line-height: 1.45;
+  animation: wb-preview-in var(--dur-enter) var(--ease-standard);
+}
+.wb-toast-info {
+  border-color: var(--line-2);
+}
+.wb-toast-info .wb-toast-icon {
+  color: var(--accent);
+}
+.wb-toast-success {
+  border-color: var(--ok);
+}
+.wb-toast-success .wb-toast-icon {
+  color: var(--ok);
+}
+.wb-toast-warning {
+  border-color: var(--alert-warning-border);
+}
+.wb-toast-warning .wb-toast-icon {
+  color: var(--alert-warning-title);
+}
+.wb-toast-error {
+  border-color: var(--alert-caution-border);
+  background: var(--paper-raised);
+}
+.wb-toast-error .wb-toast-icon {
+  color: var(--danger);
+}
+.wb-toast-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.wb-toast-msg {
+  flex: 1;
+  min-width: 0;
   white-space: pre-wrap;
+  word-break: break-word;
+}
+.wb-toast-close {
+  border: none;
+  background: transparent;
+  color: var(--ink-3);
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-control);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.wb-toast-close:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* Unified in-app confirmation dialog (Issue #70, §10.5) */
+.wb-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--dialog-backdrop);
+  backdrop-filter: blur(2px);
+  z-index: 320;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.wb-dialog {
+  width: min(420px, 92vw);
+  background: var(--paper-raised);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-popover);
+  box-shadow: var(--shadow-modal);
+  padding: 18px 20px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  font-family: var(--font-ui);
+  color: var(--ink);
+  animation: wb-preview-in var(--dur-enter) var(--ease-standard);
+}
+.wb-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+.wb-dialog-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-md);
+  flex-shrink: 0;
+}
+.wb-dialog-icon-default {
+  background: var(--accent-soft-panel);
+  color: var(--accent);
+}
+.wb-dialog-icon-danger {
+  background: var(--alert-caution-bg);
+  color: var(--danger);
+}
+.wb-dialog-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+}
+.wb-dialog-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.wb-dialog-message {
+  margin: 0;
+  font-size: var(--text-ui);
+  line-height: 1.5;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+}
+.wb-dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--gap);
 }
 
 .wb-empty {
@@ -2171,7 +2345,7 @@ body.wb-resizing-row * {
 .wb-snapshotting .wb-shelfedge,
 .wb-snapshotting .wb-shelfpreview,
 .wb-snapshotting .wb-swaplayer,
-.wb-snapshotting .wb-toast {
+.wb-snapshotting .wb-toast-stack {
   visibility: hidden !important;
   transition: none !important;
   animation: none !important;

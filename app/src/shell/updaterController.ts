@@ -3,6 +3,7 @@
 // callbacks so all state transitions are testable without Tauri.
 import type { Key } from '../i18n'
 import type { Platform, UpdateInfo } from '../platform/types'
+import type { NotifyFn } from './uiStore'
 import { getUpdaterState, setUpdaterState, type UpdaterState } from './updaterStore'
 
 export const STARTUP_CHECK_DELAY_MS = 3000
@@ -15,7 +16,7 @@ export interface UpdaterControllerDeps {
   /** Prompts for unsaved changes and flushes recovery/session state; returns
    * false if the user cancelled so no forced restart happens. */
   prepareForRestart: () => Promise<boolean>
-  showToast: (msg: string, ms?: number) => void
+  notify: NotifyFn
   t: (key: Key, vars?: Record<string, string | number>) => string
 }
 
@@ -95,7 +96,8 @@ export class UpdaterController {
         }
         if (manual) {
           const summary = summarizeReleaseNotes(info.body)
-          this.deps.showToast(
+          this.deps.notify(
+            'info',
             summary
               ? this.deps.t('updater.availableWithNotes', {
                   version: info.version,
@@ -110,7 +112,7 @@ export class UpdaterController {
 
       setUpdaterState({ status: 'idle' })
       if (manual) {
-        this.deps.showToast(this.deps.t('updater.upToDate'), 4000)
+        this.deps.notify('success', this.deps.t('updater.upToDate'), 4000)
       }
       return null
     } catch (err) {
@@ -123,7 +125,7 @@ export class UpdaterController {
           phase: 'check',
           message,
         })
-        this.deps.showToast(this.deps.t('updater.checkFailed', { error: message }), 5000)
+        this.deps.notify('error', this.deps.t('updater.checkFailed', { error: message }))
       } else {
         // Background checks must fail silently so offline/transient errors
         // never disturb writing (ADR 0014 §2.4).
@@ -189,7 +191,7 @@ export class UpdaterController {
         phase: 'download',
         message,
       })
-      this.deps.showToast(this.deps.t('updater.downloadFailed', { error: message }), 5000)
+      this.deps.notify('error', this.deps.t('updater.downloadFailed', { error: message }))
       return
     } finally {
       unsubscribe()
@@ -213,7 +215,7 @@ export class UpdaterController {
         phase: 'install',
         message,
       })
-      this.deps.showToast(this.deps.t('updater.installFailed', { error: message }), 5000)
+      this.deps.notify('error', this.deps.t('updater.installFailed', { error: message }))
       return
     }
 
@@ -222,7 +224,11 @@ export class UpdaterController {
       // User cancelled on an unsaved document: keep `ready` so the next click
       // restarts without re-downloading.
       setUpdaterState({ status: 'ready', info })
-      this.deps.showToast(this.deps.t('updater.restartDeferred', { version: info.version }), 4000)
+      this.deps.notify(
+        'info',
+        this.deps.t('updater.restartDeferred', { version: info.version }),
+        4000,
+      )
       return
     }
 
@@ -238,7 +244,7 @@ export class UpdaterController {
         phase: 'install',
         message,
       })
-      this.deps.showToast(this.deps.t('updater.installFailed', { error: message }), 5000)
+      this.deps.notify('error', this.deps.t('updater.installFailed', { error: message }))
     }
   }
 }

@@ -382,6 +382,16 @@ const zh = {
   'updater.btn.ready': 'v{version} 已下载，点击安装并重启',
   'updater.btn.installing': '正在安装 v{version} 并重启…',
   'updater.btn.retry': '更新失败，点击重试：{error}',
+
+  // ---- unified notifications & in-app dialogs (Issue #70) ----
+  'error.imageDropOnly': '只能拖入图片文件',
+  'notify.dismiss': '关闭提示',
+  'notify.regionAria': '应用提示',
+  'dialog.cancel': '取消',
+  'dialog.confirm': '确认',
+  'notice.reloadConfirmTitle': '从磁盘重新加载？',
+  'notice.reloadConfirmMessage': '当前文档包含尚未保存的修改，重新加载将丢弃这些修改。',
+  'notice.reloadConfirmAction': '放弃修改并重新加载',
 }
 
 export default zh

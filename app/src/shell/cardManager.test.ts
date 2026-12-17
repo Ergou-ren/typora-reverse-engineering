@@ -81,8 +81,7 @@ function fakePlatform(overrides: Partial<Platform> = {}): Platform & {
 function makeManager(platform: Platform): CardManager {
   return new CardManager({
     platform,
-    showError: () => {},
-    showStatus: () => {},
+    notify: () => {},
   })
 }
 
@@ -561,8 +560,9 @@ describe('shell excerpt and link services (ADR 0004 §2.3, ADR 0009 §2.5)', () 
     registerFakePdfModule(located)
     const m = new CardManager({
       platform: p,
-      showError: (msg) => errors.push(msg),
-      showStatus: () => {},
+      notify: (level, msg) => {
+        if (level === 'error') errors.push(msg)
+      },
     })
 
     // Unauthorized path is rejected cleanly without creating a card.
@@ -610,8 +610,7 @@ describe('shell excerpt and link services (ADR 0004 §2.3, ADR 0009 §2.5)', () 
     })
     const m = new CardManager({
       platform: p,
-      showError: () => {},
-      showStatus: () => {},
+      notify: () => {},
       beforeFinishLeave: () => {
         flushed++
       },

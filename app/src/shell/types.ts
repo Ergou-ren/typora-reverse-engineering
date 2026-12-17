@@ -8,14 +8,14 @@ export interface CardEvent {
 }
 
 import type { AnnotationColor, AnnotationKind, Platform } from '../platform/types'
+import type { NotifyFn } from './uiStore'
 
 /** What the shell hands a card at creation. The platform is injected (not
  * imported) so cards are testable with fakes; built-in modules use the same
  * interface third-party plugins will. */
 export interface CardContext {
   platform: Platform
-  showError(msg: string): void
-  showStatus(msg: string): void
+  notify: NotifyFn
   /** Returns the file path of the most recently focused Markdown card (`null`
    * if untitled), or `undefined` when no Markdown card is open. */
   lastMarkdownCardPath?(): string | null | undefined
