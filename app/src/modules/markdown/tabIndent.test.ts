@@ -7,9 +7,11 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { EditorState, EditorSelection } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import { createMarkdownEditor } from './editor'
+import { indentUnit } from '@codemirror/language'
+import { createMarkdownEditor, reconfigureIndent } from './editor'
 import { MarkdownCard } from './card'
 import { markdownCommands } from './commands'
+import { __setSettingsForTest } from '../../settings/store'
 import { coreDefaultBindings } from '../../commands/defaults'
 import { formatKey, mergeBindings, normalizeKey, type BindingTable } from '../../commands/keymap'
 import {
@@ -62,16 +64,18 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
   beforeEach(() => {
     resetLocaleForTests()
     setLocale('zh')
+    __setSettingsForTest({})
   })
 
   afterEach(() => {
     setFocusedCardScope(null)
+    __setSettingsForTest({})
     while (cleanups.length > 0) cleanups.pop()!()
   })
 
   function mountEditor(
     doc: string,
-    opts: { mode?: 'hybrid' | 'source'; readOnly?: boolean } = {},
+    opts: { mode?: 'hybrid' | 'source'; readOnly?: boolean; initialTabSize?: number } = {},
   ): EditorView {
     const table = setupMarkdownTable()
     const host = document.createElement('div')
@@ -81,6 +85,7 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
       doc,
       initialMode: opts.mode ?? 'hybrid',
       initialTable: table,
+      initialTabSize: opts.initialTabSize,
       onDocChanged: () => {},
       extraExtensions: opts.readOnly ? [EditorState.readOnly.of(true)] : [],
     })
@@ -331,5 +336,104 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
     const lines = view.state.doc.toString().split('\n')
     expect(lines.some((l) => l.startsWith('  |'))).toBe(false)
     expect(lines.filter((l) => l.startsWith('|')).length).toBe(4)
+  })
+
+  it('respects initialTabSize (2 / 4 / 8) for Tab/Shift-Tab, Mod-]/Mod-[, tabSize, and indentUnit (Issue #136)', () => {
+    for (const width of [2, 4, 8] as const) {
+      const spaces = ' '.repeat(width)
+      const view = mountEditor('item', { mode: 'hybrid', initialTabSize: width })
+      expect(view.state.tabSize).toBe(width)
+      expect(view.state.facet(indentUnit)).toBe(spaces)
+
+      view.dispatch({ selection: { anchor: 4 } })
+      expect(keydownOn(view.contentDOM, 'Tab').defaultPrevented).toBe(true)
+      expect(view.state.doc.toString()).toBe(`${spaces}item`)
+
+      expect(keydownOn(view.contentDOM, 'Tab', { shiftKey: true }).defaultPrevented).toBe(true)
+      expect(view.state.doc.toString()).toBe('item')
+
+      expect(keydownOn(view.contentDOM, ']', { metaKey: true }).defaultPrevented).toBe(true)
+      expect(view.state.doc.toString()).toBe(`${spaces}item`)
+
+      expect(keydownOn(view.contentDOM, '[', { metaKey: true }).defaultPrevented).toBe(true)
+      expect(view.state.doc.toString()).toBe('item')
+    }
+  })
+
+  it('live-reconfigures open single and split MarkdownCards via settings without recreating views (Issue #136)', () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const md = markdownCommands({ getMode: () => 'split', onToggleMode: () => {} })
+    registerModule(md.commands, md.bindings)
+    let activeCard: MarkdownCard | null = null
+    const uninstall = initCommandsSync(() => ({
+      editor: activeCard?.activeEditor() ?? null,
+      card: activeCard,
+    }))
+    setFocusedCardScope('card:markdown')
+
+    const card = new MarkdownCard(
+      { platform: browserPlatform, notify: () => {} },
+      {
+        path: '/docs/tabsize.md',
+        text: 'line one\n| A | B |\n| --- | --- |\n| 1 | 2 |',
+        initialMode: 'split',
+      },
+    )
+    card.mount(host)
+    activeCard = card
+    cleanups.push(() => {
+      card.dispose()
+      uninstall()
+      host.remove()
+    })
+
+    const leftView = card.view
+    const rightView = card.previewView!
+    expect(leftView.state.tabSize).toBe(2)
+    expect(rightView.state.tabSize).toBe(2)
+
+    // Switch setting live to 4 spaces -> both panes update in place without view recreation.
+    __setSettingsForTest({ 'editor.tabSize': '4' })
+    expect(card.view).toBe(leftView)
+    expect(card.previewView).toBe(rightView)
+    expect(leftView.state.tabSize).toBe(4)
+    expect(leftView.state.facet(indentUnit)).toBe('    ')
+    expect(rightView.state.tabSize).toBe(4)
+    expect(rightView.state.facet(indentUnit)).toBe('    ')
+
+    // Tab in right hybrid pane inserts 4 spaces and syncs to left source pane; single undo reverts.
+    rightView.dispatch({ selection: { anchor: 0 } })
+    expect(keydownOn(rightView.contentDOM, 'Tab').defaultPrevented).toBe(true)
+    expect(leftView.state.doc.line(1).text).toBe('    line one')
+    expect(rightView.state.doc.line(1).text).toBe('    line one')
+    expect(card.undo()).toBe(true)
+    expect(leftView.state.doc.line(1).text).toBe('line one')
+
+    // Switch live to 8 spaces -> left source pane inserts 8 spaces.
+    __setSettingsForTest({ 'editor.tabSize': '8' })
+    expect(leftView.state.tabSize).toBe(8)
+    expect(rightView.state.tabSize).toBe(8)
+    leftView.dispatch({ selection: { anchor: 0 } })
+    expect(keydownOn(leftView.contentDOM, 'Tab').defaultPrevented).toBe(true)
+    expect(leftView.state.doc.line(1).text).toBe('        line one')
+    expect(rightView.state.doc.line(1).text).toBe('        line one')
+
+    // Reconfiguring to 4 and pressing Shift-Tab on a 2-space-indented line removes both spaces and consumes event.
+    const partialView = mountEditor('  partial', { mode: 'hybrid', initialTabSize: 2 })
+    reconfigureIndent(partialView, 4)
+    expect(partialView.state.tabSize).toBe(4)
+    partialView.dispatch({ selection: { anchor: 2 } })
+    const dedentEv = keydownOn(partialView.contentDOM, 'Tab', { shiftKey: true })
+    expect(dedentEv.defaultPrevented).toBe(true)
+    expect(partialView.state.doc.toString()).toBe('partial')
+
+    // Table cell Tab priority remains unaffected after tabSize reconfiguration.
+    rightView.dispatch({ selection: { anchor: 0 } })
+    const cells = Array.from(rightView.dom.querySelectorAll<HTMLElement>('.wb-table-cell'))
+    expect(cells.length).toBeGreaterThanOrEqual(4)
+    const tableTabEv = keydownOn(cells[2], 'Tab')
+    expect(tableTabEv.defaultPrevented).toBe(true)
+    expect(cells[3].contains(window.getSelection()?.anchorNode ?? null)).toBe(true)
   })
 })
