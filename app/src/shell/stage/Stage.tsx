@@ -11,8 +11,10 @@ import { subscribeUi, getUi } from '../uiStore'
 import { containsCard } from '../focusMode'
 import { stats } from '../../perf/stats'
 import { Shelf } from '../shelf/Shelf'
-import { ArrowRightToLine, CardKindIcon, Icon, TriangleAlert, X } from '../../ui/Icon'
+import { ArrowRightToLine, CardKindIcon, FileText, Icon, TriangleAlert, X } from '../../ui/Icon'
+import { EmptyState } from '../../ui/EmptyState'
 import { ToastStack } from '../../ui/ToastStack'
+import { activeScopes, runCommand } from '../../commands'
 
 const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
 
@@ -359,12 +361,21 @@ export function Stage(props: { manager: CardManager }) {
     <div className="wb-stage-inner" ref={rootRef}>
       {!tree ? (
         <div className="wb-empty">
-          <div className="wb-empty-box">
-            <p className="wb-empty-hint">{t('stage.emptyHint')}</p>
-            <div className="wb-empty-actions">
-              <button onClick={() => void manager.openUntitled()}>{t('stage.newDocument')}</button>
-            </div>
-          </div>
+          <EmptyState
+            variant="stage"
+            icon={FileText}
+            title={t('empty.stage.title')}
+            description={t('stage.emptyHint')}
+            action={{
+              label: t('stage.newDocument'),
+              variant: 'primary',
+              onClick: () => void manager.openUntitled(),
+            }}
+            secondaryAction={{
+              label: t('cmd.file.open'),
+              onClick: () => runCommand('file.open', { editor: null, card: null }, activeScopes()),
+            }}
+          />
         </div>
       ) : (
         <SplitView

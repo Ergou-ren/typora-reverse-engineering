@@ -372,6 +372,19 @@ const en: typeof zh = {
   'prefs.editorLineWidth.wide': 'Wide (880 px)',
   'prefs.editorLineWidth.full': 'Full width',
 
+  // ---- empty states (Issue #69) ----
+  'empty.stage.title': 'No document open',
+  'empty.files.title': 'No folder open',
+  'empty.files.desc': 'Open a local folder to browse and switch between documents.',
+  'empty.files.folderEmptyTitle': 'Folder is empty',
+  'empty.files.folderEmptyDesc': 'No Markdown or PDF documents found in this folder yet.',
+  'empty.search.noResultsTitle': 'No matches found',
+  'empty.search.noResultsDesc': 'Try a different keyword or adjust case and regex options.',
+  'empty.search.clearQuery': 'Clear Search',
+  'empty.outline.noHeadings':
+    'No headings in this document yet. Add a # heading to build an outline.',
+  'empty.outline.switchHybrid': 'Switch to Live Preview',
+
   // ---- OTA updater (ADR 0014) ----
   'updater.upToDate': 'Pica is up to date',
   'updater.available': 'Update v{version} available — click the bottom-left button to update',
