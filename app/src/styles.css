@@ -1,3 +1,11 @@
+:root {
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -13,6 +21,14 @@ body {
   background: var(--paper);
   color: var(--ink);
   font-family: var(--chrome-font);
+}
+
+::selection {
+  background: var(--selection-bg);
+}
+
+input[type='checkbox'] {
+  accent-color: var(--accent);
 }
 
 .wb-app {
@@ -51,6 +67,48 @@ body {
 
 .cm-editor.cm-focused {
   outline: none;
+}
+
+.cm-editor .cm-selectionBackground {
+  background: var(--selection-bg-unfocused) !important;
+}
+
+.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+  background: var(--selection-bg) !important;
+}
+
+.cm-editor .cm-cursor,
+.cm-editor .cm-dropCursor {
+  border-left-color: var(--accent);
+}
+
+.cm-editor .cm-searchMatch {
+  background-color: var(--search-match-bg);
+  border-radius: var(--radius-xs);
+}
+
+.cm-editor .cm-searchMatch.cm-searchMatch-selected {
+  background-color: var(--search-match-selected-bg);
+  outline: 1px solid var(--accent);
+}
+
+.cm-editor .cm-panels {
+  background-color: var(--paper-raised);
+  color: var(--ink);
+}
+
+.cm-editor .cm-panels-top {
+  border-bottom: none;
+}
+
+.cm-editor .cm-panels-bottom {
+  border-top: 1px solid var(--line);
+}
+
+.cm-editor .cm-tooltip {
+  background-color: var(--surface);
+  border: 1px solid var(--line-2);
+  color: var(--ink);
 }
 
 .cm-content {
@@ -401,14 +459,23 @@ body {
   background-color: var(--alert-caution-bg);
 }
 
-/* Alert header widget — replaces the first line (`> [!NOTE]`) */
+/* Alert header widget — replaces the first line (`> [!NOTE]`). Keep inline-flex
+   (never block `display: flex`) so CM6's surrounding inline `.cm-widgetBuffer`
+   elements stay on the same line box instead of forcing empty lines above/below. */
+.wb-alert:has(.wb-alert-header) {
+  padding-top: 0.36em;
+  padding-bottom: 0.12em;
+  line-height: 1.35;
+}
+
 .wb-alert-header {
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  vertical-align: middle;
   gap: 0.4em;
-  width: 100%;
   font-weight: 600;
   font-size: 0.88em;
+  line-height: 1.35;
   letter-spacing: 0.01em;
   user-select: none;
 }
@@ -467,6 +534,7 @@ body {
 .wb-checkbox {
   appearance: none;
   -webkit-appearance: none;
+  position: relative;
   width: 1.15em;
   height: 1.15em;
   margin: 0 0.45em 0 0.1em;
@@ -482,10 +550,20 @@ body {
 }
 
 .wb-checkbox:checked {
-  background: var(--accent)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3.2 3.2L13 5' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
-    center / 0.85em no-repeat;
+  background: var(--accent);
   border-color: var(--accent);
+}
+
+.wb-checkbox:checked::after {
+  content: '';
+  position: absolute;
+  left: 0.3em;
+  top: 0.12em;
+  width: 0.32em;
+  height: 0.6em;
+  border: solid var(--surface);
+  border-width: 0 2px 2px 0;
+  transform: rotate(42deg);
 }
 
 .wb-hr {
@@ -693,7 +771,7 @@ body {
   font-family: var(--font-ui);
   font-size: var(--text-ui);
   background: var(--paper-raised);
-  border-bottom: 1px solid var(--ink-faint);
+  border-bottom: 1px solid var(--line);
 }
 .wb-search-row {
   display: flex;
@@ -712,6 +790,9 @@ body {
 .wb-search-input:focus {
   outline: none;
   border-color: var(--accent);
+}
+.wb-search-input::placeholder {
+  color: var(--ink-3);
 }
 .wb-search-count {
   min-width: 44px;
@@ -2453,7 +2534,7 @@ body.wb-resizing-row * {
   width: 5px;
   height: 56px;
   border-radius: var(--radius-sm) 0 0 var(--radius-sm);
-  background: var(--hover);
+  background: var(--line-2);
   z-index: 45;
 }
 
@@ -2631,7 +2712,7 @@ body.wb-resizing-row * {
 .wb-palbackdrop {
   position: fixed;
   inset: 0;
-  background: var(--hover);
+  background: var(--dialog-backdrop);
   z-index: 300;
   display: flex;
   justify-content: center;
@@ -2645,6 +2726,7 @@ body.wb-resizing-row * {
   display: flex;
   flex-direction: column;
   background: var(--paper-raised);
+  color: var(--ink);
   border: 1px solid var(--line-2);
   border-radius: var(--radius);
   box-shadow: var(--shadow-modal);
@@ -2658,6 +2740,9 @@ body.wb-resizing-row * {
   padding: 12px 16px;
   border-bottom: 1px solid var(--line-2);
   color: inherit;
+}
+.wb-palinput::placeholder {
+  color: var(--ink-3);
 }
 .wb-pallist {
   overflow-y: auto;
@@ -2717,6 +2802,9 @@ body.wb-resizing-row * {
   background: var(--paper-raised);
   color: inherit;
   outline: none;
+}
+.wb-searchinput::placeholder {
+  color: var(--ink-3);
 }
 .wb-searchtoggles {
   display: flex;
@@ -2947,6 +3035,9 @@ body.wb-resizing-row * {
   background: var(--surface);
   color: var(--ink);
   font-size: var(--text-ui);
+}
+.prefs-kb-search::placeholder {
+  color: var(--ink-3);
 }
 .prefs-kb-scope {
   font-size: var(--text-sm);
@@ -3380,6 +3471,9 @@ body.wb-resizing-row * {
 }
 .wb-pdf-annot-textarea:focus {
   border-color: var(--accent);
+}
+.wb-pdf-annot-textarea::placeholder {
+  color: var(--ink-3);
 }
 .wb-pdf-annot-popactions {
   display: flex;

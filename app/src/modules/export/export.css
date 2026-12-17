@@ -12,6 +12,9 @@ body {
   background: var(--paper);
   color: var(--ink);
 }
+::selection {
+  background: var(--selection-bg);
+}
 .wb-export {
   max-width: var(--editor-line-width);
   margin: 0 auto;
@@ -141,8 +144,17 @@ body {
   gap: 0.4em;
   font-weight: 700;
   font-size: 0.9em;
+  line-height: 1.4;
   letter-spacing: 0.01em;
   margin: 0 0 4px;
+}
+
+.wb-export .markdown-alert > p:last-child {
+  margin-bottom: 0;
+}
+
+.wb-export .markdown-alert-title + p {
+  margin-top: 0;
 }
 
 .wb-export .markdown-alert-title::before {
