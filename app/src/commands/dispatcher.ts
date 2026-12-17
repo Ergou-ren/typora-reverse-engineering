@@ -78,13 +78,18 @@ export function installDispatcher(opts: DispatcherOptions): () => void {
     // Outside any CM editor, scope-restricted card/module commands only run
     // when the event target is inside the focused card frame (`.wb-card.focused`),
     // so sidebar/search inputs never leak shortcuts like Alt+ArrowUp into a
-    // focused Markdown card. Plain unmodified keys inside text inputs stay local.
+    // focused Markdown card. Plain unmodified keys inside interactive controls
+    // (inputs, buttons, selects, links, focusable chrome) stay local so Tab /
+    // Shift-Tab / Enter / Space keep native focus traversal and activation.
     const targetEl = event.target instanceof HTMLElement ? event.target : null
     const inEditor = targetEl !== null && targetEl.closest('.cm-editor') !== null
     const inNested = event.target instanceof Node && targetInNestedEditable(event.target)
     const inFocusedCard = targetEl !== null && targetEl.closest('.wb-card.focused') !== null
-    const inTextInput =
-      event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
+    const inInteractiveControl =
+      targetEl !== null &&
+      targetEl.closest(
+        'input, textarea, select, button, a[href], [role="button"], [role="tab"], [role="menuitem"], [tabindex]:not([tabindex="-1"])',
+      ) !== null
     const hasNonShiftMod = event.metaKey || event.ctrlKey || event.altKey
     const scopeRank = (scope: Scope): number => {
       const idx = scopes.indexOf(scope)
@@ -101,7 +106,7 @@ export function installDispatcher(opts: DispatcherOptions): () => void {
           return getCommand(e.command)?.widgetSafe === true
         }
         if (!inFocusedCard) return false
-        if (inTextInput && !hasNonShiftMod) return false
+        if (inInteractiveControl && !hasNonShiftMod) return false
         return scopes.includes(e.scope)
       })
       .sort((a, b) => scopeRank(a.scope) - scopeRank(b.scope))

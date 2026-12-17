@@ -208,8 +208,28 @@ export function markdownCommands(opts: {
         return true
       },
     },
-    cmCommand('editor.indentMore', 'Indent More', indentMore as never),
-    cmCommand('editor.indentLess', 'Indent Less', indentLess as never),
+    {
+      id: 'editor.indentMore',
+      title: 'Indent More',
+      titleKey: 'cmd.editor.indentMore' as const,
+      scope: SCOPE,
+      run(ctx) {
+        const view = ctx.editor
+        if (!view || view.composing || view.state.readOnly) return false
+        return indentMore(view)
+      },
+    },
+    {
+      id: 'editor.indentLess',
+      title: 'Indent Less',
+      titleKey: 'cmd.editor.indentLess' as const,
+      scope: SCOPE,
+      run(ctx) {
+        const view = ctx.editor
+        if (!view || view.composing || view.state.readOnly) return false
+        return indentLess(view)
+      },
+    },
     {
       id: 'editor.moveLineUp',
       title: 'Move Line Up',
@@ -271,7 +291,9 @@ export function markdownCommands(opts: {
     { key: 'Mod-Shift-z', command: 'editor.redo' },
     { key: 'Alt-Shift-Mod-v', command: 'editor.pasteAsPlainText' },
     { key: 'Mod-]', command: 'editor.indentMore' },
+    { key: 'Tab', command: 'editor.indentMore' },
     { key: 'Mod-[', command: 'editor.indentLess' },
+    { key: 'Shift-Tab', command: 'editor.indentLess' },
     { key: 'Alt-ArrowUp', command: 'editor.moveLineUp' },
     { key: 'Alt-ArrowDown', command: 'editor.moveLineDown' },
     { key: 'Shift-Alt-ArrowUp', command: 'editor.copyLineUp' },
