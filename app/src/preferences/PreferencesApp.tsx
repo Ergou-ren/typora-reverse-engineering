@@ -212,6 +212,17 @@ function GeneralSection() {
           onChange={(v) => void setSettings({ 'editor.lineWidth': v })}
         />
       </Row>
+      <Row label={t('prefs.editorTabSize')}>
+        <Select
+          value={s['editor.tabSize']}
+          options={[
+            { value: '2', label: t('prefs.editorTabSize.2') },
+            { value: '4', label: t('prefs.editorTabSize.4') },
+            { value: '8', label: t('prefs.editorTabSize.8') },
+          ]}
+          onChange={(v) => void setSettings({ 'editor.tabSize': v })}
+        />
+      </Row>
       <Row label={t('prefs.exportKeepRawHtml')}>
         <input
           type="checkbox"

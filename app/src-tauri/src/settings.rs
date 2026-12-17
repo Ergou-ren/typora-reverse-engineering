@@ -27,6 +27,7 @@ fn defaults() -> Map<String, Value> {
     m.insert("editor.typewriterMode".into(), json!(false));
     m.insert("editor.fontSize".into(), json!("16"));
     m.insert("editor.lineWidth".into(), json!("standard"));
+    m.insert("editor.tabSize".into(), json!("2"));
     m
 }
 
@@ -40,6 +41,7 @@ fn valid_values(key: &str) -> Option<&'static [&'static str]> {
         "motion.swap" => Some(&["morph", "stage", "flip", "fade", "none"]),
         "editor.fontSize" => Some(&["14", "15", "16", "17", "18", "20"]),
         "editor.lineWidth" => Some(&["narrow", "standard", "wide", "full"]),
+        "editor.tabSize" => Some(&["2", "4", "8"]),
         _ => None,
     }
 }
@@ -67,6 +69,7 @@ fn known_keys() -> &'static [&'static str] {
         "editor.typewriterMode",
         "editor.fontSize",
         "editor.lineWidth",
+        "editor.tabSize",
     ]
 }
 
@@ -217,6 +220,7 @@ mod tests {
         assert_eq!(values["editor.typewriterMode"], json!(false));
         assert_eq!(values["editor.fontSize"], json!("16"));
         assert_eq!(values["editor.lineWidth"], json!("standard"));
+        assert_eq!(values["editor.tabSize"], json!("2"));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -228,12 +232,18 @@ mod tests {
         values.insert("theme.palette".into(), json!("warm"));
         values.insert("editor.fontSize".into(), json!("18"));
         values.insert("editor.lineWidth".into(), json!("wide"));
+        values.insert("editor.tabSize".into(), json!("4"));
         write_atomic(&dir, &values).unwrap();
         let read = read_settings(&dir);
         assert_eq!(read["theme"], json!("dark"));
         assert_eq!(read["theme.palette"], json!("warm"));
         assert_eq!(read["editor.fontSize"], json!("18"));
         assert_eq!(read["editor.lineWidth"], json!("wide"));
+        assert_eq!(read["editor.tabSize"], json!("4"));
+        values.insert("editor.tabSize".into(), json!("8"));
+        write_atomic(&dir, &values).unwrap();
+        let read8 = read_settings(&dir);
+        assert_eq!(read8["editor.tabSize"], json!("8"));
         assert_eq!(read["language"], json!("system")); // untouched default
         let _ = fs::remove_dir_all(&dir);
     }
@@ -244,7 +254,7 @@ mod tests {
         let mut values = defaults();
         values.insert("theme".into(), json!("dark"));
         write_atomic(&dir, &values).unwrap();
-        // corrupt the file with an invalid enum + unknown key
+        // corrupt the file with an invalid enum + unknown key + missing editor.tabSize
         let raw = json!({
             "version": 1,
             "values": { "theme": "neon", "theme.palette": "cyber", "hacked": true, "motion.slow": true }
@@ -254,6 +264,7 @@ mod tests {
         assert_eq!(read["theme"], json!("light")); // invalid ⇒ default
         assert_eq!(read["theme.palette"], json!("pure")); // invalid ⇒ default
         assert_eq!(read["motion.slow"], json!(true)); // valid survives
+        assert_eq!(read["editor.tabSize"], json!("2")); // missing legacy key ⇒ default
         assert!(!read.contains_key("hacked"));
         let _ = fs::remove_dir_all(&dir);
     }
@@ -271,7 +282,8 @@ mod tests {
                 "editor.focusParagraph": "true",
                 "editor.typewriterMode": 1,
                 "editor.fontSize": 18,
-                "editor.lineWidth": "extra-huge"
+                "editor.lineWidth": "extra-huge",
+                "editor.tabSize": 4
             }
         });
         fs::write(settings_path(&dir), raw.to_string()).unwrap();
@@ -284,6 +296,7 @@ mod tests {
         assert_eq!(read["editor.typewriterMode"], json!(false));
         assert_eq!(read["editor.fontSize"], json!("16"));
         assert_eq!(read["editor.lineWidth"], json!("standard"));
+        assert_eq!(read["editor.tabSize"], json!("2"));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -331,6 +344,13 @@ mod tests {
         assert!(valid_entry("editor.lineWidth", &json!("narrow")));
         assert!(valid_entry("editor.lineWidth", &json!("full")));
         assert!(!valid_entry("editor.lineWidth", &json!("huge")));
+        assert!(valid_entry("editor.tabSize", &json!("2")));
+        assert!(valid_entry("editor.tabSize", &json!("4")));
+        assert!(valid_entry("editor.tabSize", &json!("8")));
+        assert!(!valid_entry("editor.tabSize", &json!("3")));
+        assert!(!valid_entry("editor.tabSize", &json!("0")));
+        assert!(!valid_entry("editor.tabSize", &json!("16")));
+        assert!(!valid_entry("editor.tabSize", &json!(4)));
         assert!(!valid_entry("unknown.key", &json!("x")));
     }
 }

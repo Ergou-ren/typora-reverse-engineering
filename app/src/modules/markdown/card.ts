@@ -15,11 +15,17 @@ import {
   setEditorViewMode,
   historyCompartment,
   reconfigureWritingModes,
+  reconfigureIndent,
   type EditorMode,
   type SinglePaneMode,
 } from './editor'
 import { writingModesExtension } from './writingModes'
-import { getSettings, subscribeSettings } from '../../settings/store'
+import {
+  getSettings,
+  resolveEditorTabSize,
+  subscribeSettings,
+  type Settings,
+} from '../../settings/store'
 import {
   DEFAULT_SPLIT_RATIO,
   clampSplitRatio,
@@ -88,6 +94,7 @@ let tableSubscribed = false
 let settingsSubscribed = false
 let lastFocusParagraph = false
 let lastTypewriterMode = false
+let lastTabSize: Settings['editor.tabSize'] = '2'
 
 function ensureTableSubscription(): void {
   if (tableSubscribed) return
@@ -103,17 +110,23 @@ function ensureSettingsSubscription(): void {
   const initial = getSettings()
   lastFocusParagraph = initial['editor.focusParagraph']
   lastTypewriterMode = initial['editor.typewriterMode']
+  lastTabSize = initial['editor.tabSize']
   subscribeSettings(() => {
     const s = getSettings()
-    if (
-      s['editor.focusParagraph'] === lastFocusParagraph &&
-      s['editor.typewriterMode'] === lastTypewriterMode
-    ) {
-      return
+    const writingChanged =
+      s['editor.focusParagraph'] !== lastFocusParagraph ||
+      s['editor.typewriterMode'] !== lastTypewriterMode
+    const indentChanged = s['editor.tabSize'] !== lastTabSize
+    if (!writingChanged && !indentChanged) return
+    if (writingChanged) {
+      lastFocusParagraph = s['editor.focusParagraph']
+      lastTypewriterMode = s['editor.typewriterMode']
+      for (const card of liveCards) card.applyWritingModes()
     }
-    lastFocusParagraph = s['editor.focusParagraph']
-    lastTypewriterMode = s['editor.typewriterMode']
-    for (const card of liveCards) card.applyWritingModes()
+    if (indentChanged) {
+      lastTabSize = s['editor.tabSize']
+      for (const card of liveCards) card.applyIndentSettings()
+    }
   })
 }
 
@@ -191,6 +204,7 @@ export class MarkdownCard implements CardInstance {
       },
       os: this.ctx.platform.os,
       initialWritingModes: this.makeWritingModesExtension(),
+      initialTabSize: resolveEditorTabSize(getSettings()['editor.tabSize']),
       extraExtensions: [
         splitHistoryIsolationFilter(() => this.splitBridge?.getLastEditOrigin() ?? null),
       ],
@@ -251,6 +265,15 @@ export class MarkdownCard implements CardInstance {
     reconfigureWritingModes(this.view, ext)
     if (this.previewView) {
       reconfigureWritingModes(this.previewView, ext)
+    }
+  }
+
+  applyIndentSettings(): void {
+    if (this.disposed) return
+    const width = resolveEditorTabSize(getSettings()['editor.tabSize'])
+    reconfigureIndent(this.view, width)
+    if (this.previewView) {
+      reconfigureIndent(this.previewView, width)
     }
   }
 
@@ -685,6 +708,7 @@ export class MarkdownCard implements CardInstance {
       },
       os: this.ctx.platform.os,
       initialWritingModes: this.makeWritingModesExtension(),
+      initialTabSize: resolveEditorTabSize(getSettings()['editor.tabSize']),
     })
     this.previewView = created.view
     this.previewDispose = created.dispose

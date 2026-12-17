@@ -371,6 +371,10 @@ const zh = {
   'prefs.editorLineWidth.standard': '标准（720 px）',
   'prefs.editorLineWidth.wide': '宽（880 px）',
   'prefs.editorLineWidth.full': '全宽',
+  'prefs.editorTabSize': 'Tab 缩进空格数',
+  'prefs.editorTabSize.2': '2 个空格（默认）',
+  'prefs.editorTabSize.4': '4 个空格',
+  'prefs.editorTabSize.8': '8 个空格',
 
   // ---- empty states (Issue #69) ----
   'empty.stage.title': '暂无打开的文档',

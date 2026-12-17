@@ -21,6 +21,7 @@ export interface Settings {
   'editor.typewriterMode': boolean
   'editor.fontSize': '14' | '15' | '16' | '17' | '18' | '20'
   'editor.lineWidth': 'narrow' | 'standard' | 'wide' | 'full'
+  'editor.tabSize': '2' | '4' | '8'
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -36,6 +37,7 @@ export const DEFAULT_SETTINGS: Settings = {
   'editor.typewriterMode': false,
   'editor.fontSize': '16',
   'editor.lineWidth': 'standard',
+  'editor.tabSize': '2',
 }
 
 let current: Settings = { ...DEFAULT_SETTINGS }
@@ -64,6 +66,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     'motion.swap': ['morph', 'stage', 'flip', 'fade', 'none'],
     'editor.fontSize': ['14', '15', '16', '17', '18', '20'],
     'editor.lineWidth': ['narrow', 'standard', 'wide', 'full'],
+    'editor.tabSize': ['2', '4', '8'],
   }
   for (const [key, allowed] of Object.entries(enums)) {
     const v = r[key]
@@ -192,6 +195,12 @@ export function resolveEditorFontSize(setting: Settings['editor.fontSize']): str
 
 export function resolveEditorLineWidth(setting: Settings['editor.lineWidth']): string {
   return EDITOR_LINE_WIDTH_MAP[setting] ?? EDITOR_LINE_WIDTH_MAP.standard
+}
+
+export function resolveEditorTabSize(setting: Settings['editor.tabSize']): 2 | 4 | 8 {
+  if (setting === '4') return 4
+  if (setting === '8') return 8
+  return 2
 }
 
 /** Applies the editor font size and measure (max line width) CSS custom

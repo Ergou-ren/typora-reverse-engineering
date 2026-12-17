@@ -21,7 +21,7 @@ import { sharedMarkdownExtensions } from './parserConfig'
 import { blockLayerExtension, mathRenderReadyEffect } from './blocks'
 import { blockArrowKeys } from './blocks/arrowKeys'
 import { onKatexReady } from './mathrender'
-import { syntaxHighlighting, HighlightStyle, syntaxTree } from '@codemirror/language'
+import { syntaxHighlighting, HighlightStyle, syntaxTree, indentUnit } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { hybridModeView } from './hybridView'
@@ -38,6 +38,12 @@ export const hybridCompartment = new Compartment()
 export const keymapCompartment = new Compartment()
 export const historyCompartment = new Compartment()
 export const writingModesCompartment = new Compartment()
+export const indentCompartment = new Compartment()
+
+export function indentExtension(tabSize: number): Extension {
+  const width: 2 | 4 | 8 = tabSize === 4 ? 4 : tabSize === 8 ? 8 : 2
+  return [indentUnit.of(' '.repeat(width)), EditorState.tabSize.of(width)]
+}
 
 export type EditorMode = 'hybrid' | 'source' | 'split'
 export type SinglePaneMode = 'hybrid' | 'source'
@@ -149,6 +155,8 @@ export interface CreateEditorOptions {
   os?: PlatformOS
   /** Initial writing-mode extension (paragraph focus / typewriter mode). */
   initialWritingModes?: Extension
+  /** Initial Tab indentation width in spaces (2, 4, or 8; default 2). */
+  initialTabSize?: number
   /** Optional extra extensions (e.g. split-view history isolation filter). */
   extraExtensions?: readonly Extension[]
 }
@@ -161,6 +169,7 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
     extensions: [
       searchFlashField,
       EditorState.allowMultipleSelections.of(true),
+      indentCompartment.of(indentExtension(opts.initialTabSize ?? 2)),
       historyCompartment.of(history()),
       keymapCompartment.of(generatedKeymapExtension(opts.initialTable)),
       keymap.of(standardKeymap),
@@ -221,6 +230,8 @@ export interface CreatePreviewEditorOptions {
   os?: PlatformOS
   /** Initial writing-mode extension (paragraph focus / typewriter mode). */
   initialWritingModes?: Extension
+  /** Initial Tab display width in spaces (2, 4, or 8; default 2). */
+  initialTabSize?: number
 }
 
 /**
@@ -239,6 +250,7 @@ export function createPreviewEditor(opts: CreatePreviewEditorOptions): {
       EditorState.readOnly.of(true),
       EditorView.editable.of(false),
       previewOnlyFacet.of(true),
+      indentCompartment.of(indentExtension(opts.initialTabSize ?? 2)),
       docPathField.init(() => opts.docPath),
       markdown({
         extensions: sharedMarkdownExtensions,
@@ -288,6 +300,8 @@ export interface CreateSplitHybridEditorOptions {
   os?: PlatformOS
   /** Initial writing-mode extension (paragraph focus / typewriter mode). */
   initialWritingModes?: Extension
+  /** Initial Tab display width in spaces (2, 4, or 8; default 2). */
+  initialTabSize?: number
 }
 
 /**
@@ -308,6 +322,7 @@ export function createSplitHybridEditor(opts: CreateSplitHybridEditorOptions): {
     extensions: [
       searchFlashField,
       EditorState.allowMultipleSelections.of(true),
+      indentCompartment.of(indentExtension(opts.initialTabSize ?? 2)),
       // No `history()` here (ADR 0015 §3.2): intercept native browser/WKWebView
       // `historyUndo` / `historyRedo` beforeinput events so they route to the
       // unified history stack in the source view.
@@ -395,5 +410,11 @@ export function reconfigureKeymap(view: EditorView, table: BindingTable): void {
 export function reconfigureWritingModes(view: EditorView, ext: Extension): void {
   view.dispatch({
     effects: writingModesCompartment.reconfigure(ext),
+  })
+}
+
+export function reconfigureIndent(view: EditorView, tabSize: number): void {
+  view.dispatch({
+    effects: indentCompartment.reconfigure(indentExtension(tabSize)),
   })
 }

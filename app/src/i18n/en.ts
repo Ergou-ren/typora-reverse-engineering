@@ -376,6 +376,10 @@ const en: typeof zh = {
   'prefs.editorLineWidth.standard': 'Standard (720 px)',
   'prefs.editorLineWidth.wide': 'Wide (880 px)',
   'prefs.editorLineWidth.full': 'Full width',
+  'prefs.editorTabSize': 'Tab indent size',
+  'prefs.editorTabSize.2': '2 spaces (default)',
+  'prefs.editorTabSize.4': '4 spaces',
+  'prefs.editorTabSize.8': '8 spaces',
 
   // ---- empty states (Issue #69) ----
   'empty.stage.title': 'No document open',

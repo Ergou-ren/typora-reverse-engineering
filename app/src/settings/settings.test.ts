@@ -7,6 +7,7 @@ import {
   applyThemeToDocument,
   resolveEditorFontSize,
   resolveEditorLineWidth,
+  resolveEditorTabSize,
   applyTypographyToDocument,
   motionScale,
   layoutDurations,
@@ -32,6 +33,7 @@ describe('sanitizeSettings', () => {
       'editor.typewriterMode': true,
       'editor.fontSize': '18',
       'editor.lineWidth': 'wide',
+      'editor.tabSize': '4',
     })
     expect(out.theme).toBe('dark')
     expect(out['theme.palette']).toBe('warm')
@@ -42,6 +44,9 @@ describe('sanitizeSettings', () => {
     expect(out['editor.typewriterMode']).toBe(true)
     expect(out['editor.fontSize']).toBe('18')
     expect(out['editor.lineWidth']).toBe('wide')
+    expect(out['editor.tabSize']).toBe('4')
+    expect(sanitizeSettings({ 'editor.tabSize': '8' })['editor.tabSize']).toBe('8')
+    expect(sanitizeSettings({ 'editor.tabSize': '3' })['editor.tabSize']).toBe('2')
   })
   it('drops wrong-typed values', () => {
     const out = sanitizeSettings({
@@ -53,6 +58,7 @@ describe('sanitizeSettings', () => {
       'editor.typewriterMode': 1,
       'editor.fontSize': 18,
       'editor.lineWidth': 'gigantic',
+      'editor.tabSize': 4,
     })
     expect(out.language).toBe('system')
     expect(out['theme.palette']).toBe('pure')
@@ -62,6 +68,7 @@ describe('sanitizeSettings', () => {
     expect(out['editor.typewriterMode']).toBe(false)
     expect(out['editor.fontSize']).toBe('16')
     expect(out['editor.lineWidth']).toBe('standard')
+    expect(out['editor.tabSize']).toBe('2')
   })
 })
 
@@ -145,6 +152,14 @@ describe('editor typography helpers (Issue #67)', () => {
     expect(resolveEditorLineWidth('standard')).toBe('720px')
     expect(resolveEditorLineWidth('wide')).toBe('880px')
     expect(resolveEditorLineWidth('full')).toBe('100%')
+  })
+
+  it('resolves editor.tabSize to numeric space counts with safe fallback (Issue #136)', () => {
+    expect(DEFAULT_SETTINGS['editor.tabSize']).toBe('2')
+    expect(resolveEditorTabSize('2')).toBe(2)
+    expect(resolveEditorTabSize('4')).toBe(4)
+    expect(resolveEditorTabSize('8')).toBe(8)
+    expect(resolveEditorTabSize('invalid' as never)).toBe(2)
   })
 
   it('writes CSS custom properties to documentElement without touching unrelated styles', () => {
