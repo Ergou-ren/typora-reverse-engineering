@@ -401,6 +401,17 @@ const en: typeof zh = {
   'updater.btn.ready': 'v{version} downloaded — click to install and restart',
   'updater.btn.installing': 'Installing v{version} and restarting…',
   'updater.btn.retry': 'Update failed — click to retry: {error}',
+
+  // ---- unified notifications & in-app dialogs (Issue #70) ----
+  'error.imageDropOnly': 'Only images can be dropped',
+  'notify.dismiss': 'Dismiss notification',
+  'notify.regionAria': 'Notifications',
+  'dialog.cancel': 'Cancel',
+  'dialog.confirm': 'Confirm',
+  'notice.reloadConfirmTitle': 'Reload from disk?',
+  'notice.reloadConfirmMessage':
+    'This document has unsaved edits. Reloading from disk will discard them.',
+  'notice.reloadConfirmAction': 'Discard & Reload',
 }
 
 export default en

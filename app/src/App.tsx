@@ -37,12 +37,13 @@ import { WorkspaceController } from './shell/workspaceController'
 import { UpdaterController } from './shell/updaterController'
 import { Sidebar } from './shell/Sidebar'
 import { Stage } from './shell/stage/Stage'
-import { getUi, setUi, showToast, subscribeUi } from './shell/uiStore'
+import { getUi, notify, setUi, subscribeUi } from './shell/uiStore'
 import {
   createFocusModeEscapeInterceptor,
   focusModeBannerText,
   toggleFocusMode,
 } from './shell/focusMode'
+import { ConfirmDialog, createConfirmDialogKeyInterceptor } from './ui/ConfirmDialog'
 import { listSupportedExtensions } from './shell/modules'
 import { Palette } from './shell/palette/Palette'
 import { parseSession } from './shell/session/model'
@@ -118,6 +119,7 @@ export default function App() {
   useEffect(() => {
     let destroyed = false
     let uninstallDispatcher: (() => void) | null = null
+    let unregisterDialogKey: (() => void) | null = null
     let unregisterFocusEsc: (() => void) | null = null
     let unsubscribeTable: (() => void) | null = null
     let unsubscribeMenu: (() => void) | null = null
@@ -129,23 +131,22 @@ export default function App() {
     let unsubscribeCardEvents: (() => void) | null = null
     let unsubscribeLocale: (() => void) | null = null
 
-    const showErrorTimed = (msg: string) => showToast(msg, 5000)
     const onWindowError = (e: ErrorEvent) => {
       if (e.error instanceof Error && e.error.stack) {
-        showErrorTimed(`uncaught: ${e.message} :: ${e.error.stack.slice(0, 600)}`)
+        notify('error', `uncaught: ${e.message} :: ${e.error.stack.slice(0, 600)}`)
       } else {
-        showErrorTimed(`uncaught: ${e.message}`)
+        notify('error', `uncaught: ${e.message}`)
       }
     }
     const onUnhandledRejection = (e: PromiseRejectionEvent) =>
-      showErrorTimed(
+      notify(
+        'error',
         `rejection: ${e.reason instanceof Error ? e.reason.message : String(e.reason)}`,
       )
 
     const manager = new CardManager({
       platform,
-      showError: showErrorTimed,
-      showStatus: showErrorTimed,
+      notify,
       onOpened: (_path, bytes, ms) => {
         logPerf('open', `${bytes}B`, `${ms}ms`)
         setStatus({ openMs: ms, openBytes: bytes })
@@ -157,7 +158,7 @@ export default function App() {
     const controller = new WorkspaceController({
       platform,
       manager,
-      showStatus: showErrorTimed,
+      notify,
       fileExtensions: listSupportedExtensions,
     })
     manager.controller = {
@@ -167,7 +168,7 @@ export default function App() {
     const updater = new UpdaterController({
       platform,
       prepareForRestart: () => manager.prepareForRestart(),
-      showToast,
+      notify,
       t,
     })
     // oxlint-disable-next-line -- shell objects exist only inside the mounted effect
@@ -208,7 +209,7 @@ export default function App() {
 
     registerShellCommands({
       manager: () => manager,
-      showError: showErrorTimed,
+      notify,
       runBench: () => {
         if (isMarkdownCard(manager.focused)) {
           stats.reset()
@@ -248,6 +249,7 @@ export default function App() {
       editor: isMarkdownCard(manager.focused) ? manager.focused.activeEditor() : null,
       card: manager.focused,
     }))
+    unregisterDialogKey = registerKeyInterceptor(createConfirmDialogKeyInterceptor())
     unregisterFocusEsc = registerKeyInterceptor(
       createFocusModeEscapeInterceptor({ isPaletteOpen: () => paletteOpenRef.current }),
     )
@@ -300,7 +302,7 @@ export default function App() {
             })
             if (session.workspaceRoot) void controller.setRoot(session.workspaceRoot)
             const missing = await manager.restoreSession(session)
-            if (missing > 0) showToast(tn('unit.filesNotRestored', missing))
+            if (missing > 0) notify('warning', tn('unit.filesNotRestored', missing))
             restoredCard = manager.focused
           }
         } catch (e) {
@@ -413,6 +415,7 @@ export default function App() {
       window.removeEventListener('error', onWindowError)
       window.removeEventListener('unhandledrejection', onUnhandledRejection)
       unsubscribeTable?.()
+      unregisterDialogKey?.()
       unregisterFocusEsc?.()
       uninstallDispatcher?.()
       unsubscribeManager?.()
@@ -501,6 +504,7 @@ export default function App() {
           }}
         />
       )}
+      <ConfirmDialog />
     </div>
   )
 }

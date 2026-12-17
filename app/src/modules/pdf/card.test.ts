@@ -216,7 +216,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       destMap: { ch1: 1, sec11: 12 },
     })
     let loadedUrl = ''
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(
       ctx,
       { path: '/docs/book.pdf' },
@@ -275,7 +275,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       onAppEvent: (name) => (name === 'metadata-annotations-imported' ? unsubImports : noopUnsub),
     })
     const { doc, stats } = createFakeDocument({ numPages: 5 })
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(ctx, { path: '/docs/dispose.pdf' }, { loadPdf: async () => doc })
     card.mount(host)
     await flushMicrotasks(10)
@@ -299,7 +299,7 @@ describe('PdfCard lifecycle and virtualization', () => {
   it('suspends releasing pdf.js document and resumes preserving page, zoom, and scroll', async () => {
     const { platform, savedStates } = createFakePlatform()
     const createdStats: FakeDocStats[] = []
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(
       ctx,
       { path: '/docs/paper.pdf' },
@@ -367,7 +367,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       zoom: { kind: 'scale', scale: 1.25 },
       scrollTop: 0,
     })
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(
       ctx,
       { path: '/docs/restored.pdf' },
@@ -396,7 +396,7 @@ describe('PdfCard lifecycle and virtualization', () => {
 
   it('shows clear in-card errors for encrypted or corrupt PDFs without throwing', async () => {
     const { platform } = createFakePlatform()
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
 
     const encrypted = new PdfCard(
       ctx,
@@ -462,8 +462,7 @@ describe('PdfCard lifecycle and virtualization', () => {
 
     const mgr = new CardManager({
       platform,
-      showError: () => {},
-      showStatus: () => {},
+      notify: () => {},
     })
     const card = (await mgr.open('/docs/a.pdf')) as PdfCard
     await flushMicrotasks(10)
@@ -491,7 +490,7 @@ describe('PdfCard lifecycle and virtualization', () => {
 
   it('aborts in-flight loadPdf signal on suspend and dispose', async () => {
     const { platform } = createFakePlatform()
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const signals: (AbortSignal | undefined)[] = []
 
     const card = new PdfCard(
@@ -527,7 +526,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       zoom: { kind: 'fit-width' },
       scrollTop: 50000,
     })
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(
       ctx,
       { path: '/docs/stale-scroll.pdf' },
@@ -553,7 +552,7 @@ describe('PdfCard lifecycle and virtualization', () => {
         2: { width: 1200, height: 800 },
       },
     })
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(ctx, { path: '/docs/mixed.pdf' }, { loadPdf: async () => doc })
     card.mount(host)
     await flushMicrotasks(20)
@@ -613,8 +612,7 @@ describe('PdfCard lifecycle and virtualization', () => {
 
     const mgr = new CardManager({
       platform,
-      showError: () => {},
-      showStatus: () => {},
+      notify: () => {},
       suspendDelayMs: 500,
     })
 
@@ -682,7 +680,7 @@ describe('PdfCard lifecycle and virtualization', () => {
 
     const signals: (AbortSignal | undefined)[] = []
     let loadCount = 0
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(
       ctx,
       { path: '/docs/overflow.pdf' },
@@ -765,8 +763,7 @@ describe('PdfCard lifecycle and virtualization', () => {
 
     const mgr = new CardManager({
       platform,
-      showError: () => {},
-      showStatus: () => {},
+      notify: () => {},
     })
     const session: Session = {
       version: 1,
@@ -804,7 +801,7 @@ describe('PdfCard lifecycle and virtualization', () => {
   it('preserves fullwidth punctuation on copy while still normalizing Kangxi radicals', async () => {
     const { platform } = createFakePlatform()
     const { doc } = createFakeDocument({ numPages: 2 })
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(ctx, { path: '/docs/cjk.pdf' }, { loadPdf: async () => doc })
     card.mount(host)
     await flushMicrotasks(10)
@@ -848,7 +845,7 @@ describe('PdfCard lifecycle and virtualization', () => {
 
   it('ignores .wb-stashhost scroll-to-0 resets across shelf stash and hibernation, while stage scroll to top still updates to page 1', async () => {
     const { platform, savedStates } = createFakePlatform()
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(
       ctx,
       { path: '/docs/shelf-hibernation.pdf' },
@@ -952,7 +949,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       },
     })
     const events: string[] = []
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(ctx, { path: '/docs/annot.pdf' }, { loadPdf: async () => doc })
     card.onChange((ev) => events.push(ev.type))
     card.mount(host)
@@ -1133,7 +1130,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       },
     })
 
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(ctx, { path: '/docs/moved.pdf' }, { loadPdf: async () => doc })
     card.mount(host)
     await flushMicrotasks(12)
@@ -1176,7 +1173,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       metadataResolveDocument: async () => ({ id: 'same-doc', possiblyOutdated: false }),
     })
     const { doc } = createFakeDocument({ numPages: 1 })
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(ctx, { path: '/docs/new.pdf' }, { loadPdf: async () => doc })
     card.mount(host)
     await flushMicrotasks(12)
@@ -1258,7 +1255,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       })
 
       const { doc } = createFakeDocument({ numPages: 2 })
-      const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+      const ctx: CardContext = { platform, notify: () => {} }
       const card = new PdfCard(
         ctx,
         { path: '/tmp/wb-i7/archive/renamed-paper.pdf' },
@@ -1323,7 +1320,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       })
 
       const { doc } = createFakeDocument({ numPages: 2 })
-      const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+      const ctx: CardContext = { platform, notify: () => {} }
       const card = new PdfCard(
         ctx,
         { path: '/tmp/wb-i7/archive/renamed-paper.pdf' },
@@ -1392,7 +1389,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       return page
     }
 
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(ctx, { path: '/docs/multiline.pdf' }, { loadPdf: async () => doc })
     card.mount(host)
     await flushMicrotasks(12)
@@ -1499,7 +1496,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       },
     })
 
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(ctx, { path: '/docs/delayed.pdf' }, { loadPdf: async () => doc })
     card.mount(host)
     // Document finishes loading while metadataAnnotationsList is still pending!
@@ -1563,7 +1560,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       return page
     }
 
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(ctx, { path: '/docs/del-race.pdf' }, { loadPdf: async () => doc })
     card.mount(host)
     await flushMicrotasks(16)
@@ -1671,7 +1668,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       })
 
       const card2 = new PdfCard(
-        { platform: p2, showError: () => {}, showStatus: () => {} },
+        { platform: p2, notify: () => {} },
         { path: '/docs/del-batch.pdf' },
         { loadPdf: async () => doc2 },
       )
@@ -1738,7 +1735,7 @@ describe('PdfCard lifecycle and virtualization', () => {
         return page
       }
 
-      const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+      const ctx: CardContext = { platform, notify: () => {} }
       const card = new PdfCard(ctx, { path: '/docs/edit-a.pdf' }, { loadPdf: async () => doc })
       card.mount(host)
       await flushMicrotasks(16)
@@ -1823,7 +1820,7 @@ describe('PdfCard lifecycle and virtualization', () => {
         },
       })
 
-      const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+      const ctx: CardContext = { platform, notify: () => {} }
       const card = new PdfCard(ctx, { path: '/docs/edit-b.pdf' }, { loadPdf: async () => doc })
       card.mount(host)
       await flushMicrotasks(20)
@@ -1875,7 +1872,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     })
 
     const { doc } = createFakeDocument({ numPages: 5, pageWidth: 600, pageHeight: 800 })
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(ctx, { path: '/docs/scroll-draft.pdf' }, { loadPdf: async () => doc })
     card.mount(host)
     await flushMicrotasks(16)
@@ -1948,8 +1945,7 @@ describe('PdfCard lifecycle and virtualization', () => {
 
     const ctx: CardContext = {
       platform,
-      showError: () => {},
-      showStatus: (msg) => statuses.push(msg),
+      notify: (_level, msg) => statuses.push(msg),
     }
     const card = new PdfCard(ctx, { path: '/docs/unloc.pdf' }, { loadPdf: async () => doc })
     card.mount(host)
@@ -2016,7 +2012,7 @@ describe('PdfCard lifecycle and virtualization', () => {
 
     const { doc } = createFakeDocument({ numPages: 1, pageWidth: 600, pageHeight: 800 })
     const card = new PdfCard(
-      { platform, showError: () => {}, showStatus: () => {} },
+      { platform, notify: () => {} },
       { path: '/docs/narrow.pdf' },
       { loadPdf: async () => doc },
     )
@@ -2078,7 +2074,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       },
     })
     const card1 = new PdfCard(
-      { platform, showError: () => {}, showStatus: () => {} },
+      { platform, notify: () => {} },
       { path: '/docs/persist-unloc.pdf' },
       { loadPdf: async () => docMissing },
     )
@@ -2101,7 +2097,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     // 2. Reopen same replaced PDF (possiblyOutdated = false): must still show unlocated and NOT draw stale highlight.
     outdated = false
     const card2 = new PdfCard(
-      { platform, showError: () => {}, showStatus: () => {} },
+      { platform, notify: () => {} },
       { path: '/docs/persist-unloc.pdf' },
       { loadPdf: async () => docMissing },
     )
@@ -2127,7 +2123,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       },
     })
     const card3 = new PdfCard(
-      { platform, showError: () => {}, showStatus: () => {} },
+      { platform, notify: () => {} },
       { path: '/docs/persist-unloc.pdf' },
       { loadPdf: async () => docRestored },
     )
@@ -2248,7 +2244,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       },
     })
 
-    const mgr = new CardManager({ platform, showError: () => {}, showStatus: () => {} })
+    const mgr = new CardManager({ platform, notify: () => {} })
     const card = (await mgr.open('/docs/close-drain.pdf')) as PdfCard
     await flushMicrotasks(20)
     // Relocation upsert #1 is now paused in flight.
@@ -2351,7 +2347,7 @@ describe('PdfCard lifecycle and virtualization', () => {
 
     const { doc } = createFakeDocument({ numPages: 1 })
     const staleCard = new PdfCard(
-      { platform, showError: () => {}, showStatus: () => {} },
+      { platform, notify: () => {} },
       { path: '/docs/copy-a.pdf' },
       { loadPdf: async () => doc },
     )
@@ -2442,7 +2438,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       return page
     }
 
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(ctx, { path: '/docs/rotated90.pdf' }, { loadPdf: async () => doc })
     card.mount(host)
     await flushMicrotasks(12)
@@ -2543,7 +2539,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     host.appendChild(frame)
 
     const card = new PdfCard(
-      { platform, showError: () => {}, showStatus: () => {} },
+      { platform, notify: () => {} },
       { path: '/docs/cmd-save.pdf' },
       { loadPdf: async () => doc },
     )
@@ -2632,8 +2628,7 @@ describe('PdfCard lifecycle and virtualization', () => {
 
     const ctx: CardContext = {
       platform,
-      showError: () => {},
-      showStatus: (m) => statuses.push(m),
+      notify: (_level, m) => statuses.push(m),
       lastMarkdownCardPath: () => mdPath,
       insertIntoLastMarkdownCard: (text) => {
         if (mdPath === undefined) return false
@@ -2719,7 +2714,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     })
     const { doc } = createFakeDocument({ numPages: 20, pageWidth: 600, pageHeight: 800 })
     const card = new PdfCard(
-      { platform, showError: () => {}, showStatus: () => {} },
+      { platform, notify: () => {} },
       { path: '/docs/delayed-jump.pdf' },
       { loadPdf: () => loadPromise },
     )
@@ -2760,7 +2755,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     }
 
     const card = new PdfCard(
-      { platform, showError: () => {}, showStatus: () => {} },
+      { platform, notify: () => {} },
       { path: '/docs/getpage1-race.pdf' },
       { loadPdf: async () => doc },
     )
@@ -2794,8 +2789,7 @@ describe('PdfCard lifecycle and virtualization', () => {
 
     const ctx: CardContext = {
       platform,
-      showError: () => {},
-      showStatus: () => {},
+      notify: () => {},
       lastMarkdownCardPath: () => '/ws/notes/reading.md',
       insertIntoLastMarkdownCard: (text) => {
         inserted.push(text)
@@ -2933,7 +2927,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     const host1 = document.createElement('div')
     document.body.appendChild(host1)
     const card1 = new PdfCard(
-      { platform, showError: () => {}, showStatus: () => {} },
+      { platform, notify: () => {} },
       { path: '/ws/book.pdf' },
       {
         loadPdf: make5PageLoader('v1'),
@@ -2957,7 +2951,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     document.body.appendChild(host2)
     const batchesBeforeReopen = batches.length
     const card2 = new PdfCard(
-      { platform, showError: () => {}, showStatus: () => {} },
+      { platform, notify: () => {} },
       { path: '/ws/book.pdf' },
       {
         loadPdf: make5PageLoader('v1'),
@@ -3022,7 +3016,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     const cardHost = document.createElement('div')
     document.body.appendChild(cardHost)
     const card = new PdfCard(
-      { platform, showError: () => {}, showStatus: () => {} },
+      { platform, notify: () => {} },
       { path: '/ws/search-target.pdf' },
       { loadPdf: loader },
     )
@@ -3062,7 +3056,7 @@ describe('PdfCard lifecycle and virtualization', () => {
         5: [{ str: 'final target', rect: [72, 700, 220, 714], hasEOL: true }],
       },
     })
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(
       ctx,
       { path: '/docs/find.pdf' },
@@ -3150,7 +3144,7 @@ describe('PdfCard lifecycle and virtualization', () => {
         1: [{ str: 'target at the right edge', rect: [500, 700, 580, 714], hasEOL: true }],
       },
     })
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(
       ctx,
       { path: '/docs/find-horizontal.pdf' },
@@ -3203,7 +3197,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       return originalGetPage(pageNumber)
     }
 
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(
       ctx,
       { path: '/docs/find-rotated.pdf' },
@@ -3244,7 +3238,7 @@ describe('PdfCard lifecycle and virtualization', () => {
       },
     })
     const yieldResolvers: Array<() => void> = []
-    const ctx: CardContext = { platform, showError: () => {}, showStatus: () => {} }
+    const ctx: CardContext = { platform, notify: () => {} }
     const card = new PdfCard(
       ctx,
       { path: '/docs/find-cancel.pdf' },
@@ -3349,7 +3343,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     const cardHost = document.createElement('div')
     document.body.appendChild(cardHost)
     const card = new PdfCard(
-      { platform, showError: () => {}, showStatus: () => {} },
+      { platform, notify: () => {} },
       { path: '/ws/suspended.pdf' },
       { loadPdf: loader, yieldExtraction: () => Promise.resolve(), extractionBatchSize: 2 },
     )
@@ -3427,7 +3421,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     const host1 = document.createElement('div')
     document.body.appendChild(host1)
     const card1 = new PdfCard(
-      { platform, showError: () => {}, showStatus: () => {} },
+      { platform, notify: () => {} },
       { path: '/ws/partial-fail.pdf' },
       { loadPdf: loader, yieldExtraction: () => Promise.resolve(), extractionBatchSize: 8 },
     )
@@ -3453,7 +3447,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     const host2 = document.createElement('div')
     document.body.appendChild(host2)
     const card2 = new PdfCard(
-      { platform, showError: () => {}, showStatus: () => {} },
+      { platform, notify: () => {} },
       { path: '/ws/partial-fail.pdf' },
       { loadPdf: loader, yieldExtraction: () => Promise.resolve(), extractionBatchSize: 8 },
     )
@@ -3554,7 +3548,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     const cardHost = document.createElement('div')
     document.body.appendChild(cardHost)
     const card = new PdfCard(
-      { platform, showError: () => {}, showStatus: () => {} },
+      { platform, notify: () => {} },
       { path },
       { loadPdf: loader, yieldExtraction: () => Promise.resolve() },
     )
@@ -3693,7 +3687,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     const cardHost = document.createElement('div')
     document.body.appendChild(cardHost)
     const card = new PdfCard(
-      { platform, showError: () => {}, showStatus: () => {} },
+      { platform, notify: () => {} },
       { path },
       { loadPdf: loader, yieldExtraction: () => Promise.resolve() },
     )
@@ -3792,7 +3786,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     const cardHost = document.createElement('div')
     document.body.appendChild(cardHost)
     const card = new PdfCard(
-      { platform, showError: () => {}, showStatus: () => {} },
+      { platform, notify: () => {} },
       { path },
       { loadPdf: loader, yieldExtraction: () => Promise.resolve() },
     )
@@ -3931,7 +3925,7 @@ describe('PdfCard lifecycle and virtualization', () => {
     const cardHost = document.createElement('div')
     document.body.appendChild(cardHost)
     const card = new PdfCard(
-      { platform, showError: () => {}, showStatus: () => {} },
+      { platform, notify: () => {} },
       { path },
       { loadPdf: loader, yieldExtraction: () => Promise.resolve() },
     )

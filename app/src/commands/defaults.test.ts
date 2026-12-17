@@ -13,7 +13,7 @@ import { pdfCommands } from '../modules/pdf/commands'
 const markdown = markdownCommands({ getMode: () => 'hybrid', onToggleMode: () => {} })
 const pdf = pdfCommands()
 for (const c of [...markdown.commands, ...pdf.commands]) registerCommand(c)
-registerShellCommands({ manager: () => ({}) as never, showError: () => {} })
+registerShellCommands({ manager: () => ({}) as never, notify: () => {} })
 
 const commandIds = new Set(listCommands().map((c) => c.id))
 const commandScopes = new Map(listCommands().map((c) => [c.id, c.scope]))

@@ -44,7 +44,7 @@ function makeDeps(overrides: Partial<UpdaterControllerDeps['platform']> = {}) {
   const controller = new UpdaterController({
     platform,
     prepareForRestart,
-    showToast: (msg) => toasts.push(msg),
+    notify: (_level, msg) => toasts.push(msg),
     t,
   })
   return {
@@ -328,7 +328,7 @@ describe('app.checkForUpdates command registration', () => {
     const checkForUpdates = vi.fn()
     registerShellCommands({
       manager: () => ({ focused: null }) as unknown as CardManager,
-      showError: () => {},
+      notify: () => {},
       checkForUpdates,
     })
     const cmd = getCommand('app.checkForUpdates')

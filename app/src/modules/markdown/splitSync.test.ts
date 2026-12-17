@@ -92,8 +92,7 @@ function makeCard(
   const card = new MarkdownCard(
     {
       platform: browserPlatform,
-      showError: () => {},
-      showStatus: () => {},
+      notify: () => {},
     },
     {
       path: '/docs/demo.md',

@@ -1,6 +1,36 @@
-// Shell UI state (sidebar, workspace, notices) — external store like the
-// status store so React re-renders only on meaningful changes.
+// Shell UI state (sidebar, workspace, notices, notifications, in-app dialog)
+// — external store so React re-renders only on meaningful changes.
 export type NoticeKind = 'changed' | 'deleted'
+
+/** Semantic notification severity (Issue #70):
+ * - `info` / `success` / `warning` auto-dismiss with `role="status"`
+ * - `error` persists until explicitly dismissed by the user with `role="alert"` */
+export type NotifyLevel = 'info' | 'success' | 'warning' | 'error'
+
+export type NotifyFn = (level: NotifyLevel, message: string, ms?: number) => void
+
+export interface NotificationItem {
+  id: number
+  level: NotifyLevel
+  message: string
+}
+
+export interface ConfirmDialogOptions {
+  title: string
+  message: string
+  confirmLabel?: string
+  cancelLabel?: string
+  tone?: 'default' | 'danger'
+}
+
+export interface ConfirmDialogState {
+  id: number
+  title: string
+  message: string
+  confirmLabel?: string
+  cancelLabel?: string
+  tone: 'default' | 'danger'
+}
 
 export interface UiState {
   sidebarOpen: boolean
@@ -14,12 +44,21 @@ export interface UiState {
   workspaceFilesVersion: number
   /** External-change notice, or null. */
   notice: { kind: NoticeKind; cardId: string | null } | null
-  /** Transient toast at the bottom center of the stage. */
+  /** Active notification stack (Issue #70). */
+  notifications: NotificationItem[]
+  /** Mirror of the newest active notification message (for legacy callers/tests). */
   toast: string | null
+  /** Active in-app confirmation dialog, or null (Issue #70). */
+  confirmDialog: ConfirmDialogState | null
   /** Transient focus mode (workbench-ui-design §8): never persisted to session.json. */
   focusMode: boolean
-  /** Status-bar transient message mirror is in the status store; this only
-   * covers sidebar/workspace concerns. */
+}
+
+const MAX_NOTIFICATIONS = 4
+const DEFAULT_DURATIONS: Record<Exclude<NotifyLevel, 'error'>, number> = {
+  info: 3500,
+  success: 3500,
+  warning: 5000,
 }
 
 let state: UiState = {
@@ -31,25 +70,152 @@ let state: UiState = {
   treeVersion: 0,
   workspaceFilesVersion: 0,
   notice: null,
+  notifications: [],
   toast: null,
+  confirmDialog: null,
   focusMode: false,
 }
 
-let toastTimer: ReturnType<typeof setTimeout> | null = null
-/** Transient stage toast (errors, "Reloaded from disk", exports). */
-export function showToast(msg: string, ms = 4000): void {
-  if (toastTimer) clearTimeout(toastTimer)
-  setUi({ toast: msg })
-  toastTimer = setTimeout(() => setUi({ toast: null }), ms)
-}
+let nextNotificationId = 1
+const notificationTimers = new Map<number, ReturnType<typeof setTimeout>>()
+
+let nextDialogId = 1
+let pendingDialogResolve: ((confirmed: boolean) => void) | null = null
 
 const listeners = new Set<() => void>()
+
+function emit(): void {
+  for (const l of listeners) l()
+}
+
+function clearTimer(id: number): void {
+  const timer = notificationTimers.get(id)
+  if (timer !== undefined) {
+    clearTimeout(timer)
+    notificationTimers.delete(id)
+  }
+}
+
+/** Pushes a semantic notification onto the stack (Issue #70).
+ * Errors persist until the user dismisses them; all other levels auto-dismiss. */
+export function notify(level: NotifyLevel, message: string, ms?: number): number {
+  const id = nextNotificationId++
+  const item: NotificationItem = { id, level, message }
+  let next = [...state.notifications, item]
+
+  while (next.length > MAX_NOTIFICATIONS) {
+    // Prefer evicting the oldest non-error notification before dropping an error.
+    const evictIdx = next.findIndex((n) => n.level !== 'error')
+    const idx = evictIdx >= 0 ? evictIdx : 0
+    const [removed] = next.splice(idx, 1)
+    if (removed) clearTimer(removed.id)
+  }
+
+  state = {
+    ...state,
+    notifications: next,
+    toast: message,
+  }
+  emit()
+
+  if (level !== 'error') {
+    const duration = ms ?? DEFAULT_DURATIONS[level]
+    if (duration > 0) {
+      notificationTimers.set(
+        id,
+        setTimeout(() => {
+          notificationTimers.delete(id)
+          dismissNotification(id)
+        }, duration),
+      )
+    }
+  }
+  return id
+}
+
+export function notifyInfo(message: string, ms?: number): number {
+  return notify('info', message, ms)
+}
+
+export function notifySuccess(message: string, ms?: number): number {
+  return notify('success', message, ms)
+}
+
+export function notifyWarning(message: string, ms?: number): number {
+  return notify('warning', message, ms)
+}
+
+export function notifyError(message: string): number {
+  return notify('error', message)
+}
+
+export function dismissNotification(id: number): void {
+  clearTimer(id)
+  const next = state.notifications.filter((n) => n.id !== id)
+  if (next.length === state.notifications.length) return
+  state = {
+    ...state,
+    notifications: next,
+    toast: next.length > 0 ? next[next.length - 1].message : null,
+  }
+  emit()
+}
+
+export function clearNotifications(): void {
+  for (const timer of notificationTimers.values()) clearTimeout(timer)
+  notificationTimers.clear()
+  if (state.notifications.length === 0 && state.toast === null) return
+  state = { ...state, notifications: [], toast: null }
+  emit()
+}
+
+/** Opens the unified in-app confirmation dialog (macOS order: Cancel left,
+ * Confirm right). Resolves to `true` when confirmed, `false` when cancelled. */
+export function openConfirmDialog(opts: ConfirmDialogOptions): Promise<boolean> {
+  if (pendingDialogResolve) {
+    const prev = pendingDialogResolve
+    pendingDialogResolve = null
+    prev(false)
+  }
+  const id = nextDialogId++
+  state = {
+    ...state,
+    confirmDialog: {
+      id,
+      title: opts.title,
+      message: opts.message,
+      confirmLabel: opts.confirmLabel,
+      cancelLabel: opts.cancelLabel,
+      tone: opts.tone ?? 'default',
+    },
+  }
+  emit()
+  return new Promise<boolean>((resolve) => {
+    pendingDialogResolve = resolve
+  })
+}
+
+export function resolveConfirmDialog(confirmed: boolean): void {
+  const resolve = pendingDialogResolve
+  pendingDialogResolve = null
+  if (state.confirmDialog !== null) {
+    state = { ...state, confirmDialog: null }
+    emit()
+  }
+  resolve?.(confirmed)
+}
 
 export function getUi(): UiState {
   return state
 }
 
 export function setUi(patch: Partial<UiState>): void {
+  // Keep legacy `setUi({ toast: null })` callers/tests clearing the stack cleanly.
+  if (patch.toast === null && patch.notifications === undefined && state.notifications.length > 0) {
+    for (const timer of notificationTimers.values()) clearTimeout(timer)
+    notificationTimers.clear()
+    patch = { ...patch, notifications: [] }
+  }
   let changed = false
   for (const key of Object.keys(patch) as (keyof UiState)[]) {
     if (state[key] !== patch[key]) {
@@ -59,7 +225,7 @@ export function setUi(patch: Partial<UiState>): void {
   }
   if (!changed) return
   state = { ...state, ...patch }
-  for (const l of listeners) l()
+  emit()
 }
 
 export function subscribeUi(l: () => void): () => void {

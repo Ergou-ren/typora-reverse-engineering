@@ -604,8 +604,7 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
           externalOpened.push(url)
         },
       },
-      showError: () => {},
-      showStatus: (msg) => statuses.push(msg),
+      notify: (_level, msg) => statuses.push(msg),
       openLink: async (target) => {
         localOpened.push(target)
       },
@@ -725,8 +724,7 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
         ...browserPlatform,
         os: 'mac',
       },
-      showError: () => {},
-      showStatus: () => {},
+      notify: () => {},
       openLink: async (target) => {
         localOpened.push(target)
       },
@@ -891,8 +889,7 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
             opened.push(url)
           },
         },
-        showError: () => {},
-        showStatus: () => {},
+        notify: () => {},
       }
       const doc = 'Visit [Example](https://example.com/guide) now.'
       const linkPos = doc.indexOf('Example')
@@ -1002,8 +999,7 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
         ...browserPlatform,
         os: 'windows',
       },
-      showError: () => {},
-      showStatus: () => {},
+      notify: () => {},
       openLink: async (target) => {
         localOpened.push(target)
       },
@@ -1205,8 +1201,9 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
           externalOpened.push(url)
         },
       },
-      showError: (msg) => errors.push(msg),
-      showStatus: () => {},
+      notify: (level, msg) => {
+        if (level === 'error') errors.push(msg)
+      },
       openLink: async (target) => {
         localOpened.push(target)
       },

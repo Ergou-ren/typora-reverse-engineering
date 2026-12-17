@@ -157,7 +157,7 @@ describe('focus mode (Issue #63)', () => {
     const { manager } = makeFakeManager()
     registerShellCommands({
       manager: () => manager,
-      showError: () => {},
+      notify: () => {},
       toggleFocusMode: () => {
         toggleFocusMode(manager)
       },
@@ -302,7 +302,7 @@ describe('focus mode (Issue #63)', () => {
 
     registerShellCommands({
       manager: () => manager,
-      showError: () => {},
+      notify: () => {},
       toggleFocusMode: () => {
         toggleFocusMode(manager)
       },

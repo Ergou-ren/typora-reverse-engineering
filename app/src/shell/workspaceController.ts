@@ -8,13 +8,13 @@ import type { CardInstance } from './types'
 import { isMarkdownCard } from './markdownGuard'
 import { createTreeModel, type TreeModel } from './fileTree'
 import { decideExternalChange } from './externalChanges'
-import { getUi, setUi, showToast } from './uiStore'
+import { getUi, openConfirmDialog, setUi, type NotifyFn } from './uiStore'
 import { normalizePath } from './cardManager'
 
 export interface WorkspaceControllerDeps {
   platform: Platform
   manager: CardManager
-  showStatus: (msg: string) => void
+  notify: NotifyFn
   fileExtensions: () => string[]
 }
 
@@ -160,7 +160,7 @@ export class WorkspaceController {
       const pos = card.view.state.doc.line(line).from
       card.view.dispatch({ selection: { anchor: pos } })
       card.locate({ line })
-      showToast(t('toast.reloadedFromDisk'))
+      this.deps.notify('success', t('toast.reloadedFromDisk'))
       if (getUi().notice?.cardId === id) setUi({ notice: null })
     } catch (e) {
       console.warn('[workspace] reload', e)
@@ -173,7 +173,17 @@ export class WorkspaceController {
     const n = getUi().notice
     if (!n?.cardId) return
     const card = this.deps.manager.byId(n.cardId)
-    if (card) await this.reloadInPlace(card)
+    if (!card) return
+    if (isMarkdownCard(card) && card.dirtyExact()) {
+      const confirmed = await openConfirmDialog({
+        title: t('notice.reloadConfirmTitle'),
+        message: t('notice.reloadConfirmMessage'),
+        confirmLabel: t('notice.reloadConfirmAction'),
+        tone: 'danger',
+      })
+      if (!confirmed) return
+    }
+    await this.reloadInPlace(card)
   }
 
   noticeKeepMine(): void {
