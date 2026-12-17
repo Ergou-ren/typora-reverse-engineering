@@ -17,6 +17,7 @@ fn defaults() -> Map<String, Value> {
     let mut m = Map::new();
     m.insert("language".into(), json!("system"));
     m.insert("theme".into(), json!("system"));
+    m.insert("theme.palette".into(), json!("warm"));
     m.insert("shelf.displayMode".into(), json!("autoHide"));
     m.insert("shelf.hoverEffect".into(), json!("dock"));
     m.insert("motion.swap".into(), json!("stage"));
@@ -33,6 +34,7 @@ fn valid_values(key: &str) -> Option<&'static [&'static str]> {
     match key {
         "language" => Some(&["system", "zh", "en"]),
         "theme" => Some(&["system", "light", "dark"]),
+        "theme.palette" => Some(&["warm", "pure"]),
         "shelf.displayMode" => Some(&["autoHide", "float", "floatAvoid"]),
         "shelf.hoverEffect" => Some(&["dock", "fan", "pull"]),
         "motion.swap" => Some(&["morph", "stage", "flip", "fade", "none"]),
@@ -55,6 +57,7 @@ fn known_keys() -> &'static [&'static str] {
     &[
         "language",
         "theme",
+        "theme.palette",
         "shelf.displayMode",
         "shelf.hoverEffect",
         "motion.swap",
@@ -204,6 +207,7 @@ mod tests {
         let values = read_settings(&dir);
         assert_eq!(values["language"], json!("system"));
         assert_eq!(values["theme"], json!("system"));
+        assert_eq!(values["theme.palette"], json!("warm"));
         assert_eq!(values["shelf.displayMode"], json!("autoHide"));
         assert_eq!(values["shelf.hoverEffect"], json!("dock"));
         assert_eq!(values["motion.swap"], json!("stage"));
@@ -221,11 +225,13 @@ mod tests {
         let dir = tempdir();
         let mut values = defaults();
         values.insert("theme".into(), json!("dark"));
+        values.insert("theme.palette".into(), json!("pure"));
         values.insert("editor.fontSize".into(), json!("18"));
         values.insert("editor.lineWidth".into(), json!("wide"));
         write_atomic(&dir, &values).unwrap();
         let read = read_settings(&dir);
         assert_eq!(read["theme"], json!("dark"));
+        assert_eq!(read["theme.palette"], json!("pure"));
         assert_eq!(read["editor.fontSize"], json!("18"));
         assert_eq!(read["editor.lineWidth"], json!("wide"));
         assert_eq!(read["language"], json!("system")); // untouched default
@@ -241,11 +247,12 @@ mod tests {
         // corrupt the file with an invalid enum + unknown key
         let raw = json!({
             "version": 1,
-            "values": { "theme": "neon", "hacked": true, "motion.slow": true }
+            "values": { "theme": "neon", "theme.palette": "cyber", "hacked": true, "motion.slow": true }
         });
         fs::write(settings_path(&dir), raw.to_string()).unwrap();
         let read = read_settings(&dir);
         assert_eq!(read["theme"], json!("system")); // invalid ⇒ default
+        assert_eq!(read["theme.palette"], json!("warm")); // invalid ⇒ default
         assert_eq!(read["motion.slow"], json!(true)); // valid survives
         assert!(!read.contains_key("hacked"));
         let _ = fs::remove_dir_all(&dir);
@@ -259,6 +266,7 @@ mod tests {
             "values": {
                 "motion.slow": "yes",
                 "language": 42,
+                "theme.palette": 123,
                 "export.keepRawHtml": 1,
                 "editor.focusParagraph": "true",
                 "editor.typewriterMode": 1,
@@ -270,6 +278,7 @@ mod tests {
         let read = read_settings(&dir);
         assert_eq!(read["motion.slow"], json!(false));
         assert_eq!(read["language"], json!("system"));
+        assert_eq!(read["theme.palette"], json!("warm"));
         assert_eq!(read["export.keepRawHtml"], json!(false));
         assert_eq!(read["editor.focusParagraph"], json!(false));
         assert_eq!(read["editor.typewriterMode"], json!(false));
@@ -301,6 +310,10 @@ mod tests {
     fn valid_entry_checks() {
         assert!(valid_entry("theme", &json!("dark")));
         assert!(!valid_entry("theme", &json!("blue")));
+        assert!(valid_entry("theme.palette", &json!("warm")));
+        assert!(valid_entry("theme.palette", &json!("pure")));
+        assert!(!valid_entry("theme.palette", &json!("mono")));
+        assert!(!valid_entry("theme.palette", &json!(1)));
         assert!(valid_entry("motion.slow", &json!(true)));
         assert!(!valid_entry("motion.slow", &json!("true")));
         assert!(valid_entry("export.keepRawHtml", &json!(true)));

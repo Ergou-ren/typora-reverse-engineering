@@ -38,12 +38,17 @@ export async function wireSettings(): Promise<void> {
       .catch(() => {})
   }
 
-  let stopTheme = applyThemeToDocument(getSettings().theme, document, undefined, refreshMermaid)
+  const applyAppearance = () => {
+    const s = getSettings()
+    return applyThemeToDocument(s.theme, document, undefined, refreshMermaid, s['theme.palette'])
+  }
+
+  let stopTheme = applyAppearance()
   applyLocaleSetting(getSettings().language)
   applyTypographyToDocument(getSettings())
   const unsub = subscribeSettings(() => {
     stopTheme()
-    stopTheme = applyThemeToDocument(getSettings().theme, document, undefined, refreshMermaid)
+    stopTheme = applyAppearance()
     applyLocaleSetting(getSettings().language)
     applyTypographyToDocument(getSettings())
     refreshMermaid()

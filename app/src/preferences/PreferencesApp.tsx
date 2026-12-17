@@ -176,6 +176,16 @@ function GeneralSection() {
           onChange={(v) => void setSettings({ theme: v })}
         />
       </Row>
+      <Row label={t('prefs.palette')}>
+        <Select
+          value={s['theme.palette']}
+          options={[
+            { value: 'warm', label: t('prefs.palette.warm') },
+            { value: 'pure', label: t('prefs.palette.pure') },
+          ]}
+          onChange={(v) => void setSettings({ 'theme.palette': v })}
+        />
+      </Row>
       <Row label={t('prefs.editorFontSize')}>
         <Select
           value={s['editor.fontSize']}

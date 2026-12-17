@@ -102,25 +102,64 @@ describe('theme tokens', () => {
     expect([...missing]).toEqual([])
   })
 
-  it('light and dark define the same token set', () => {
-    const darkBlock = tokens.match(/\[data-theme='dark'\]\s*\{([^}]+)\}/)
-    expect(darkBlock).toBeTruthy()
-    const darkVars = new Set([...darkBlock![1].matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]))
-    // every dark-settable token in the base set that has a dark override —
-    // require at least the core surface/ink tokens
-    for (const core of [
+  it('all four theme blocks define the complete core token set (Issue #132)', () => {
+    const pureDarkMatch = tokens.match(/\[data-palette='pure'\]\[data-theme='dark'\]\s*\{([^}]+)\}/)
+    const pureLightMatch = tokens.match(/(?:^|\n)\[data-palette='pure'\]\s*\{([^}]+)\}/)
+    const warmDarkMatch = tokens.match(/(?:^|\n)\[data-theme='dark'\]\s*\{([^}]+)\}/)
+    const warmLightSrc = tokens
+      .replace(/\[data-palette='pure'\]\[data-theme='dark'\]\s*\{[^}]+\}/, '')
+      .replace(/\[data-palette='pure'\]\s*\{[^}]+\}/, '')
+      .replace(/\[data-theme='dark'\]\s*\{[^}]+\}/, '')
+
+    expect(warmDarkMatch).toBeTruthy()
+    expect(pureLightMatch).toBeTruthy()
+    expect(pureDarkMatch).toBeTruthy()
+
+    const varsOf = (body: string) =>
+      new Set([...stripCssComments(body).matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]))
+
+    const blocks: readonly [string, Set<string>][] = [
+      ['warm-light', varsOf(warmLightSrc)],
+      ['warm-dark', varsOf(warmDarkMatch![1])],
+      ['pure-light', varsOf(pureLightMatch![1])],
+      ['pure-dark', varsOf(pureDarkMatch![1])],
+    ]
+
+    const requiredCore = [
       '--paper',
+      '--paper-raised',
       '--ink',
       '--ink-soft',
+      '--ink-faint',
       '--accent',
+      '--accent-soft',
+      '--rule',
+      '--code-bg',
+      '--code-keyword',
+      '--code-string',
+      '--code-comment',
+      '--code-number',
+      '--code-type',
+      '--code-invalid',
       '--sidebar',
       '--surface',
+      '--surface-2',
+      '--ink-2',
+      '--ink-3',
+      '--ink-4',
       '--line',
+      '--line-2',
+      '--accent-soft-panel',
+      '--hover',
       '--card-border',
       '--notice-bg',
       '--notice-text',
       '--surface-translucent',
+      '--surface-translucent-strong',
       '--toast-bg',
+      '--toast-text',
+      '--pdf-page-bg',
+      '--pdf-page-shadow',
       '--pdf-hl-yellow',
       '--pdf-hl-green',
       '--pdf-hl-blue',
@@ -152,6 +191,7 @@ describe('theme tokens', () => {
       '--codeblock-btn-bg',
       '--codeblock-btn-hover-bg',
       '--codeblock-btn-fg',
+      '--dialog-backdrop',
       '--ok',
       '--danger',
       '--selection-bg',
@@ -161,19 +201,33 @@ describe('theme tokens', () => {
       '--search-hit-bg',
       '--search-flash-bg',
       '--active-line-bg',
+      '--shadow',
+      '--shadow-focus',
       '--shadow-card-focus',
       '--shadow-sm',
       '--shadow-md',
       '--shadow-popover',
       '--shadow-modal',
       '--shadow-lift',
-    ]) {
-      expect(darkVars.has(core), `dark theme missing ${core}`).toBe(true)
+    ]
+
+    for (const [themeName, varSet] of blocks) {
+      for (const core of requiredCore) {
+        expect(varSet.has(core), `${themeName} theme missing ${core}`).toBe(true)
+      }
     }
   })
 
-  it('no cold-blue hex in tokens (spec: warm palette)', () => {
-    expect(tokens).not.toMatch(/#4a7ddb/i)
+  it('no cold-blue hex in warm palette blocks while pure palette uses cobalt accents (Issue #132)', () => {
+    const warmOnly = tokens
+      .replace(/\[data-palette='pure'\]\[data-theme='dark'\]\s*\{[^}]+\}/g, '')
+      .replace(/\[data-palette='pure'\]\s*\{[^}]+\}/g, '')
+    expect(warmOnly).not.toMatch(/#4a7ddb/i)
+    expect(warmOnly).not.toMatch(/#2563eb/i)
+    expect(tokens).toMatch(/\[data-palette='pure'\]\s*\{[^}]*--accent:\s*#2563eb/i)
+    expect(tokens).toMatch(
+      /\[data-palette='pure'\]\[data-theme='dark'\]\s*\{[^}]*--accent:\s*#60a5fa/i,
+    )
   })
 
   it('codeblock preview styles follow Issue #112 (lighter bg, header divider kept, no bottom rule, lang pill & transparent copy)', () => {
@@ -385,7 +439,7 @@ describe('theme tokens', () => {
     expect(exportStyles).toMatch(/::selection\s*\{[^}]*var\(--selection-bg\)/)
   })
 
-  it('meets WCAG 2.1 AA contrast ratios across light and dark theme token pairs (Issue #71)', () => {
+  it('meets WCAG 2.1 AA contrast ratios across all 4 theme blocks (4 × 64 = 256 pairs, Issues #71 & #132)', () => {
     type Rgba = [number, number, number, number]
 
     const parseThemeMap = (block: string): Map<string, string> => {
@@ -396,10 +450,21 @@ describe('theme tokens', () => {
       return map
     }
 
-    const darkMatch = tokens.match(/\[data-theme='dark'\]\s*\{([^}]+)\}/)
-    expect(darkMatch).toBeTruthy()
-    const lightVars = parseThemeMap(tokens.replace(/\[data-theme='dark'\]\s*\{[^}]+\}/, ''))
-    const darkVars = new Map([...lightVars, ...parseThemeMap(darkMatch![1])])
+    const pureDarkMatch = tokens.match(/\[data-palette='pure'\]\[data-theme='dark'\]\s*\{([^}]+)\}/)
+    const pureLightMatch = tokens.match(/(?:^|\n)\[data-palette='pure'\]\s*\{([^}]+)\}/)
+    const warmDarkMatch = tokens.match(/(?:^|\n)\[data-theme='dark'\]\s*\{([^}]+)\}/)
+    expect(warmDarkMatch).toBeTruthy()
+    expect(pureLightMatch).toBeTruthy()
+    expect(pureDarkMatch).toBeTruthy()
+
+    const warmLightSrc = tokens
+      .replace(/\[data-palette='pure'\]\[data-theme='dark'\]\s*\{[^}]+\}/, '')
+      .replace(/\[data-palette='pure'\]\s*\{[^}]+\}/, '')
+      .replace(/\[data-theme='dark'\]\s*\{[^}]+\}/, '')
+    const warmLightVars = parseThemeMap(warmLightSrc)
+    const warmDarkVars = new Map([...warmLightVars, ...parseThemeMap(warmDarkMatch![1])])
+    const pureLightVars = new Map([...warmLightVars, ...parseThemeMap(pureLightMatch![1])])
+    const pureDarkVars = new Map([...pureLightVars, ...parseThemeMap(pureDarkMatch![1])])
 
     const parseColor = (raw: string): Rgba => {
       const s = raw.trim()
@@ -539,8 +604,10 @@ describe('theme tokens', () => {
     ]
 
     for (const [themeName, vars] of [
-      ['light', lightVars],
-      ['dark', darkVars],
+      ['warm-light', warmLightVars],
+      ['warm-dark', warmDarkVars],
+      ['pure-light', pureLightVars],
+      ['pure-dark', pureDarkVars],
     ] as const) {
       for (const [fg, bg, min, base] of pairs) {
         const ratio = contrastRatio(vars, fg, bg, base)
