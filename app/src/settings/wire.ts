@@ -31,18 +31,22 @@ export async function wireSettings(): Promise<void> {
     // non-persistent contexts
   }
 
-  let stopTheme = applyThemeToDocument(getSettings().theme)
-  applyLocaleSetting(getSettings().language)
-  applyTypographyToDocument(getSettings())
-  const unsub = subscribeSettings(() => {
-    stopTheme()
-    stopTheme = applyThemeToDocument(getSettings().theme)
-    applyLocaleSetting(getSettings().language)
-    applyTypographyToDocument(getSettings())
+  const refreshMermaid = () => {
     // diagrams re-render with the new palette (no-op when never loaded)
     void import('../modules/markdown/mermaidrender')
       .then((m) => m.reinitializeMermaidTheme())
       .catch(() => {})
+  }
+
+  let stopTheme = applyThemeToDocument(getSettings().theme, document, undefined, refreshMermaid)
+  applyLocaleSetting(getSettings().language)
+  applyTypographyToDocument(getSettings())
+  const unsub = subscribeSettings(() => {
+    stopTheme()
+    stopTheme = applyThemeToDocument(getSettings().theme, document, undefined, refreshMermaid)
+    applyLocaleSetting(getSettings().language)
+    applyTypographyToDocument(getSettings())
+    refreshMermaid()
   })
   stop = () => {
     unsub()

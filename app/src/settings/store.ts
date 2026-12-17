@@ -149,10 +149,14 @@ export function applyThemeToDocument(
   mq: MediaQueryList | null = typeof window !== 'undefined' && window.matchMedia
     ? window.matchMedia('(prefers-color-scheme: dark)')
     : null,
+  onResolvedChange?: (resolved: ResolvedTheme) => void,
 ): () => void {
+  let last: ResolvedTheme | null = null
   const apply = () => {
     const resolved = resolveTheme(setting, mq?.matches ?? false)
     doc.documentElement.dataset.theme = resolved
+    if (last !== null && resolved !== last) onResolvedChange?.(resolved)
+    last = resolved
   }
   apply()
   const onChange = () => apply()

@@ -154,6 +154,10 @@ describe('theme tokens', () => {
       '--codeblock-btn-fg',
       '--ok',
       '--danger',
+      '--selection-bg',
+      '--selection-bg-unfocused',
+      '--search-match-bg',
+      '--search-match-selected-bg',
       '--search-hit-bg',
       '--search-flash-bg',
       '--active-line-bg',
@@ -181,6 +185,10 @@ describe('theme tokens', () => {
       '--codeblock-btn-fg',
       '--ok',
       '--danger',
+      '--selection-bg',
+      '--selection-bg-unfocused',
+      '--search-match-bg',
+      '--search-match-selected-bg',
       '--search-hit-bg',
       '--search-flash-bg',
       '--active-line-bg',
@@ -354,5 +362,193 @@ describe('theme tokens', () => {
     expect(exportRoot).toContain('var(--editor-line-width)')
     expect(exportRoot).toContain('var(--editor-font-size)')
     expect(exportRoot).toContain('var(--editor-line-height)')
+  })
+
+  it('dark theme declares color-scheme, token-based CM6 selection/search highlights, and dialog backdrop (Issue #71)', () => {
+    expect(styles).toMatch(/:root\s*\{[^}]*color-scheme\s*:\s*light/)
+    expect(styles).toMatch(/\[data-theme='dark'\]\s*\{[^}]*color-scheme\s*:\s*dark/)
+    expect(styles).toMatch(
+      /\.cm-editor\s+\.cm-selectionBackground\s*\{[^}]*var\(--selection-bg-unfocused\)/,
+    )
+    expect(styles).toMatch(
+      /\.cm-selectionLayer\s+\.cm-selectionBackground\s*\{[^}]*var\(--selection-bg\)/,
+    )
+    expect(styles).toMatch(/\.cm-editor\s+\.cm-searchMatch\s*\{[^}]*var\(--search-match-bg\)/)
+    expect(styles).toMatch(
+      /\.cm-editor\s+\.cm-searchMatch\.cm-searchMatch-selected\s*\{[^}]*var\(--search-match-selected-bg\)/,
+    )
+    expect(styles).toMatch(/\.cm-editor\s+\.cm-panels\s*\{[^}]*var\(--paper-raised\)/)
+    expect(styles).toMatch(/\.cm-editor\s+\.cm-panels-top\s*\{[^}]*border-bottom\s*:\s*none/)
+    expect(styles).toMatch(/\.wb-palbackdrop\s*\{[^}]*background\s*:\s*var\(--dialog-backdrop\)/)
+    expect(styles).toMatch(/\.wb-alert-header\s*\{[^}]*display\s*:\s*inline-flex/)
+    expect(styles).not.toMatch(/\.wb-checkbox:checked\s*\{[^}]*stroke='white'/)
+    expect(exportStyles).toMatch(/::selection\s*\{[^}]*var\(--selection-bg\)/)
+  })
+
+  it('meets WCAG 2.1 AA contrast ratios across light and dark theme token pairs (Issue #71)', () => {
+    type Rgba = [number, number, number, number]
+
+    const parseThemeMap = (block: string): Map<string, string> => {
+      const map = new Map<string, string>()
+      for (const m of stripCssComments(block).matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
+        map.set(m[1], m[2].trim())
+      }
+      return map
+    }
+
+    const darkMatch = tokens.match(/\[data-theme='dark'\]\s*\{([^}]+)\}/)
+    expect(darkMatch).toBeTruthy()
+    const lightVars = parseThemeMap(tokens.replace(/\[data-theme='dark'\]\s*\{[^}]+\}/, ''))
+    const darkVars = new Map([...lightVars, ...parseThemeMap(darkMatch![1])])
+
+    const parseColor = (raw: string): Rgba => {
+      const s = raw.trim()
+      if (s.startsWith('#')) {
+        let hex = s.slice(1)
+        if (hex.length === 3) {
+          hex = hex
+            .split('')
+            .map((c) => c + c)
+            .join('')
+        }
+        return [
+          parseInt(hex.slice(0, 2), 16),
+          parseInt(hex.slice(2, 4), 16),
+          parseInt(hex.slice(4, 6), 16),
+          1,
+        ]
+      }
+      const m = s.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/)
+      if (!m) throw new Error(`Unsupported color token format: ${raw}`)
+      return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] !== undefined ? Number(m[4]) : 1]
+    }
+
+    const composite = (fg: Rgba, bg: Rgba): Rgba => {
+      const a = fg[3]
+      return [
+        fg[0] * a + bg[0] * (1 - a),
+        fg[1] * a + bg[1] * (1 - a),
+        fg[2] * a + bg[2] * (1 - a),
+        1,
+      ]
+    }
+
+    const relLuminance = ([r, g, b]: Rgba): number => {
+      const linear = (c: number) => {
+        const s = c / 255
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+      }
+      return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+    }
+
+    const contrastRatio = (
+      vars: Map<string, string>,
+      fgToken: string,
+      bgToken: string,
+      baseBgToken?: string,
+    ): number => {
+      const rawFg = vars.get(fgToken)
+      const rawBg = vars.get(bgToken)
+      if (!rawFg) throw new Error(`Missing fg token ${fgToken}`)
+      if (!rawBg) throw new Error(`Missing bg token ${bgToken}`)
+      let bg = parseColor(rawBg)
+      if (bg[3] < 1) {
+        const rawBase = baseBgToken ? vars.get(baseBgToken) : undefined
+        if (!rawBase) throw new Error(`Translucent bg ${bgToken} requires baseBgToken`)
+        bg = composite(bg, parseColor(rawBase))
+      }
+      let fg = parseColor(rawFg)
+      if (fg[3] < 1) fg = composite(fg, bg)
+      const l1 = relLuminance(fg)
+      const l2 = relLuminance(bg)
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+    }
+
+    // [fgToken, bgToken, minRatio, optionalBaseBgForTranslucentBg]
+    const pairs: readonly [string, string, number, string?][] = [
+      // Body & primary text across all surfaces (WCAG AA >= 4.5:1)
+      ['--ink', '--surface', 4.5],
+      ['--ink', '--paper', 4.5],
+      ['--ink', '--paper-raised', 4.5],
+      ['--ink', '--sidebar', 4.5],
+      ['--ink', '--code-bg', 4.5],
+      ['--ink', '--codeblock-bg', 4.5],
+      ['--ink', '--mark-bg', 4.5],
+      ['--ink', '--selection-bg', 4.5, '--surface'],
+      ['--ink', '--search-match-bg', 4.5, '--surface'],
+      ['--ink', '--search-match-selected-bg', 4.5, '--surface'],
+      ['--ink', '--search-hit-bg', 4.5, '--sidebar'],
+      ['--ink', '--accent-soft-panel', 4.5],
+      // Secondary & muted UI text (WCAG AA >= 4.5:1)
+      ['--ink-2', '--surface', 4.5],
+      ['--ink-2', '--sidebar', 4.5],
+      ['--ink-2', '--paper', 4.5],
+      ['--ink-2', '--paper-raised', 4.5],
+      ['--ink-soft', '--surface', 4.5],
+      ['--ink-soft', '--paper', 4.5],
+      ['--ink-soft', '--paper-raised', 4.5],
+      ['--ink-3', '--surface', 4.5],
+      ['--ink-3', '--sidebar', 4.5],
+      ['--ink-3', '--paper', 4.5],
+      ['--ink-3', '--paper-raised', 4.5],
+      ['--ink-3', '--surface-2', 4.5],
+      // Syntax marks & subtle UI boundaries (WCAG AA non-text / large >= 3.0:1)
+      ['--ink-faint', '--surface', 3.0],
+      ['--ink-faint', '--paper', 3.0],
+      ['--ink-faint', '--code-bg', 3.0],
+      ['--ink-faint', '--codeblock-bg', 3.0],
+      // Links, active states, primary & danger buttons (WCAG AA >= 4.5:1)
+      ['--accent', '--surface', 4.5],
+      ['--accent', '--paper', 4.5],
+      ['--accent', '--paper-raised', 4.5],
+      ['--accent', '--sidebar', 4.5],
+      ['--accent', '--accent-soft-panel', 4.5],
+      ['--surface', '--accent', 4.5],
+      ['--surface', '--danger', 4.5],
+      ['--accent-soft', '--surface', 3.0],
+      ['--ok', '--paper-raised', 3.0],
+      ['--danger', '--surface', 4.5],
+      ['--danger', '--sidebar', 4.5],
+      ['--danger', '--paper-raised', 4.5],
+      // Syntax highlighting & codeblock chrome (WCAG AA >= 4.5:1)
+      ['--code-keyword', '--codeblock-bg', 4.5],
+      ['--code-string', '--codeblock-bg', 4.5],
+      ['--code-comment', '--codeblock-bg', 4.5],
+      ['--code-number', '--codeblock-bg', 4.5],
+      ['--code-type', '--codeblock-bg', 4.5],
+      ['--code-invalid', '--codeblock-bg', 4.5],
+      ['--code-invalid', '--surface', 4.5],
+      ['--code-invalid', '--paper', 4.5],
+      ['--codeblock-btn-fg', '--codeblock-bg', 4.5],
+      ['--codeblock-btn-fg', '--codeblock-btn-bg', 4.5, '--codeblock-bg'],
+      // Notice bars, toasts, GFM alerts (editor & export), footnotes (WCAG AA >= 4.5:1)
+      ['--notice-text', '--notice-bg', 4.5],
+      ['--toast-text', '--toast-bg', 4.5, '--paper'],
+      ['--alert-note-title', '--alert-note-bg', 4.5, '--surface'],
+      ['--alert-tip-title', '--alert-tip-bg', 4.5, '--surface'],
+      ['--alert-important-title', '--alert-important-bg', 4.5, '--surface'],
+      ['--alert-warning-title', '--alert-warning-bg', 4.5, '--surface'],
+      ['--alert-caution-title', '--alert-caution-bg', 4.5, '--surface'],
+      ['--alert-note-title', '--alert-note-bg', 4.5, '--paper'],
+      ['--alert-tip-title', '--alert-tip-bg', 4.5, '--paper'],
+      ['--alert-important-title', '--alert-important-bg', 4.5, '--paper'],
+      ['--alert-warning-title', '--alert-warning-bg', 4.5, '--paper'],
+      ['--alert-caution-title', '--alert-caution-bg', 4.5, '--paper'],
+      ['--footnote-ref', '--surface', 4.5],
+      ['--footnote-ref', '--paper', 4.5],
+    ]
+
+    for (const [themeName, vars] of [
+      ['light', lightVars],
+      ['dark', darkVars],
+    ] as const) {
+      for (const [fg, bg, min, base] of pairs) {
+        const ratio = contrastRatio(vars, fg, bg, base)
+        expect(
+          ratio,
+          `${themeName}: ${fg} (${vars.get(fg)}) on ${bg} (${vars.get(bg)}${base ? ` over ${base}` : ''}) = ${ratio.toFixed(2)}:1 < ${min}:1`,
+        ).toBeGreaterThanOrEqual(min)
+      }
+    }
   })
 })
