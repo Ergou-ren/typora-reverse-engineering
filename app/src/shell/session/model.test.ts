@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { parseSession, remapTree, treeRefs } from './model'
+import { captureSession } from './save'
+import { getUi, setUi } from '../uiStore'
+import type { CardManager } from '../cardManager'
 import type { StageNode } from '../stage/splitTree'
 
 const tree: StageNode = {
@@ -135,6 +138,45 @@ describe('parseSession', () => {
     expect(s?.cards.bt.splitLayout).toBe('bottom-top')
     expect(s?.cards.bad.splitLayout).toBe('left-right')
     expect(s?.cards.legacy.splitLayout).toBe('left-right')
+  })
+  it('parses, clamps, and captures sidebar.width while keeping legacy sessions compatible (Issue #138)', () => {
+    const legacy = parseSession(sessionJson())
+    expect(legacy?.sidebar.width).toBe(256)
+
+    const valid = parseSession(
+      sessionJson({ sidebar: { open: true, panel: 'home', homeTab: 'files', width: 340 } }),
+    )
+    expect(valid?.sidebar.width).toBe(340)
+
+    const tooSmall = parseSession(
+      sessionJson({ sidebar: { open: true, panel: 'home', homeTab: 'files', width: 80 } }),
+    )
+    expect(tooSmall?.sidebar.width).toBe(160)
+
+    const tooLarge = parseSession(
+      sessionJson({ sidebar: { open: true, panel: 'home', homeTab: 'files', width: 999 } }),
+    )
+    expect(tooLarge?.sidebar.width).toBe(480)
+
+    const invalid = parseSession(
+      sessionJson({ sidebar: { open: true, panel: 'home', homeTab: 'files', width: 'wide' } }),
+    )
+    expect(invalid?.sidebar.width).toBe(256)
+
+    const prev = getUi().sidebarWidth
+    try {
+      setUi({ sidebarWidth: 332 })
+      const fakeManager = {
+        cards: [],
+        tree: null,
+        shelf: [],
+        focused: null,
+      } as unknown as CardManager
+      const captured = captureSession(fakeManager, { x: 0, y: 0, w: 1200, h: 800 })
+      expect(captured.sidebar.width).toBe(332)
+    } finally {
+      setUi({ sidebarWidth: prev })
+    }
   })
 })
 

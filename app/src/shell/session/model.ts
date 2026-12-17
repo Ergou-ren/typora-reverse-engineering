@@ -2,6 +2,7 @@
 // stage split tree, shelf order, focus, per-card file/mode/scroll/selection,
 // sidebar state and window geometry. Pure — unit-tested without the shell.
 import type { StageNode } from '../stage/splitTree'
+import { clampSidebarWidth, SIDEBAR_DEFAULT_WIDTH } from '../sidebarResize'
 import { normalizeSplitLayout, type SplitLayout } from '../../modules/markdown/splitSync'
 
 export interface SessionCardState {
@@ -32,6 +33,8 @@ export interface Session {
     open: boolean
     panel: 'home' | 'search'
     homeTab: 'files' | 'outline' | 'annotations'
+    /** Optional expanded sidebar width in px (Issue #138); defaults to 256. */
+    width?: number
   }
   stage: StageNode | null
   shelf: string[]
@@ -86,6 +89,10 @@ export function parseSession(text: string): Session | null {
     }
   }
   const sidebar = (s.sidebar ?? {}) as Record<string, unknown>
+  const sidebarWidth =
+    typeof sidebar.width === 'number' && Number.isFinite(sidebar.width)
+      ? clampSidebarWidth(sidebar.width)
+      : SIDEBAR_DEFAULT_WIDTH
   return {
     version: 1,
     workspaceRoot: typeof s.workspaceRoot === 'string' ? s.workspaceRoot : null,
@@ -98,6 +105,7 @@ export function parseSession(text: string): Session | null {
           : sidebar.homeTab === 'annotations'
             ? 'annotations'
             : 'files',
+      width: sidebarWidth,
     },
     stage: validateNode(s.stage) ?? null,
     shelf: Array.isArray(s.shelf)

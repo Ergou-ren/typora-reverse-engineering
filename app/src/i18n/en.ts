@@ -124,6 +124,7 @@ const en: typeof zh = {
   'sidebar.annotations': 'Annotations',
   'sidebar.newDocument': 'New Markdown Document',
   'sidebar.noFolder': 'No folder',
+  'sidebar.resizeHandle': 'Resize sidebar',
   'outline.notDocument': 'The current card is not a document — no outline',
   'outline.sourceMode': 'Outline is hidden in source mode',
   'outline.noOutline': 'This document has no outline',

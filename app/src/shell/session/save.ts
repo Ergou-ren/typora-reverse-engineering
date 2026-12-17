@@ -55,7 +55,12 @@ export function captureSession(
   return {
     version: 1,
     workspaceRoot: ui.workspaceRoot,
-    sidebar: { open: ui.sidebarOpen, panel: ui.sidebarPanel, homeTab: ui.homeTab },
+    sidebar: {
+      open: ui.sidebarOpen,
+      panel: ui.sidebarPanel,
+      homeTab: ui.homeTab,
+      width: ui.sidebarWidth,
+    },
     stage: manager.tree,
     shelf: [...manager.shelf],
     focused: manager.focused ? manager.cardId(manager.focused) : null,
