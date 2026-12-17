@@ -33,7 +33,7 @@ function palette(): Record<string, string> {
     accent: v('--accent') || '#934c22',
     rule: v('--rule') || '#ddd3c2',
     line2: v('--line-2') || '#d3cbbc',
-    chromeFont: v('--chrome-font') || 'system-ui',
+    uiFont: v('--font-ui') || 'system-ui',
   }
 }
 
@@ -49,7 +49,7 @@ function initWithPalette(api: MermaidApi): void {
     themeVariables: {
       darkMode: isDark,
       background: pal.paperRaised,
-      fontFamily: pal.chromeFont,
+      fontFamily: pal.uiFont,
       primaryColor: pal.paperRaised,
       primaryTextColor: pal.ink,
       primaryBorderColor: pal.ink3,

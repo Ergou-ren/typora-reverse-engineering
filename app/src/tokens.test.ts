@@ -418,6 +418,144 @@ describe('theme tokens', () => {
     expect(exportRoot).toContain('var(--editor-line-height)')
   })
 
+  it('enforces 7 integer UI --text-* tokens (8–14px), removes --chrome-font/--text-doc, and aligns editor/export 14px typography 1:1 (Issue #137)', () => {
+    const cleanTokens = stripCssComments(tokens)
+    const cleanStyles = stripCssComments(styles)
+    const cleanExport = stripCssComments(exportStyles)
+    const mermaidSrc = css('./modules/markdown/mermaidrender.ts')
+
+    // 1. UI text scale: strictly 7 integer steps (8–14px), zero half-pixel tokens, no --text-doc / --chrome-font
+    const textTokens = new Map<string, string>()
+    for (const m of cleanTokens.matchAll(/(--text-[\w-]+)\s*:\s*([^;]+);/g)) {
+      textTokens.set(m[1], m[2].trim())
+    }
+    expect(Object.fromEntries(textTokens)).toEqual({
+      '--text-3xs': '8px',
+      '--text-2xs': '9px',
+      '--text-xs': '10px',
+      '--text-sm': '11px',
+      '--text-md': '12px',
+      '--text-ui': '13px',
+      '--text-lg': '14px',
+    })
+    for (const [name, val] of textTokens) {
+      expect(val, `${name} must be an integer px value`).toMatch(/^\d+px$/)
+    }
+    expect(cleanTokens).not.toContain('--chrome-font')
+    expect(cleanStyles).not.toContain('--chrome-font')
+    expect(cleanExport).not.toContain('--chrome-font')
+    expect(mermaidSrc).not.toContain('--chrome-font')
+
+    // 2. Editor 14px baseline & linked source font size
+    expect(cleanTokens).toMatch(/--editor-font-size\s*:\s*14px\s*;/)
+    expect(cleanTokens).toMatch(/--editor-line-height\s*:\s*1\.72\s*;/)
+    expect(cleanTokens).toMatch(
+      /--editor-source-font-size\s*:\s*calc\(\s*var\(--editor-font-size\)\s*-\s*1px\s*\)\s*;/,
+    )
+
+    // Helper to extract a standalone rule body (preceded by start or `}`, never `,`)
+    const ruleBody = (src: string, selector: string): string => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')
+      return src.match(new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]+)\\}`))?.[1] ?? ''
+    }
+    const propFloat = (body: string, prop: string): number => {
+      const m = body.match(new RegExp(`${prop}\\s*:\\s*([\\d.]+)`))
+      return m ? parseFloat(m[1]) : NaN
+    }
+
+    // 3. H1–H6 1:1 alignment between styles.css and export.css
+    const headingExpectations: readonly [number, number, number][] = [
+      [1, 1.85, 1.28],
+      [2, 1.5, 1.32],
+      [3, 1.29, 1.38],
+      [4, 1.14, 1.42],
+      [5, 1, 1.45],
+      [6, 1, 1.45],
+    ]
+    for (const [lvl, em, lh] of headingExpectations) {
+      const edRule = ruleBody(cleanStyles, `.wb-h${lvl}`)
+      const exRule = ruleBody(cleanExport, `.wb-export h${lvl}`)
+      expect(propFloat(edRule, 'font-size'), `.wb-h${lvl} font-size`).toBeCloseTo(em, 4)
+      expect(propFloat(exRule, 'font-size'), `.wb-export h${lvl} font-size`).toBeCloseTo(em, 4)
+      expect(propFloat(edRule, 'line-height'), `.wb-h${lvl} line-height`).toBeCloseTo(lh, 4)
+      expect(propFloat(exRule, 'line-height'), `.wb-export h${lvl} line-height`).toBeCloseTo(lh, 4)
+    }
+    // H5 inherits --ink (700); H6 is 600 + --ink-soft
+    expect(ruleBody(cleanStyles, '.wb-h5')).not.toMatch(/\bcolor\s*:/)
+    expect(ruleBody(cleanExport, '.wb-export h5')).not.toMatch(/\bcolor\s*:/)
+    for (const [label, body] of [
+      ['.wb-h6', ruleBody(cleanStyles, '.wb-h6')],
+      ['.wb-export h6', ruleBody(cleanExport, '.wb-export h6')],
+    ]) {
+      expect(propFloat(body, 'font-weight'), `${label} weight`).toBe(600)
+      expect(body, `${label} color`).toMatch(/color\s*:\s*var\(--ink-soft\)/)
+    }
+    expect(cleanStyles).toMatch(
+      /\.cm-line\s+\.wb-h6[\s\S]*?font-weight\s*:\s*600[\s\S]*?color\s*:\s*var\(--ink-soft\)/,
+    )
+
+    // 4. Inline code, kbd, sup/sub, codeblock 1:1 alignment
+    expect(propFloat(ruleBody(cleanStyles, '.wb-code'), 'font-size')).toBeCloseTo(0.9, 4)
+    expect(propFloat(ruleBody(cleanExport, '.wb-export code'), 'font-size')).toBeCloseTo(0.9, 4)
+    expect(propFloat(ruleBody(cleanStyles, '.wb-inline-html kbd'), 'font-size')).toBeCloseTo(
+      0.86,
+      4,
+    )
+    expect(propFloat(ruleBody(cleanExport, '.wb-export kbd'), 'font-size')).toBeCloseTo(0.86, 4)
+    expect(propFloat(ruleBody(cleanStyles, '.wb-footnote-ref'), 'font-size')).toBeCloseTo(0.78, 4)
+    expect(propFloat(ruleBody(cleanExport, '.wb-export .footnote-ref'), 'font-size')).toBeCloseTo(
+      0.78,
+      4,
+    )
+    expect(propFloat(ruleBody(cleanStyles, '.wb-codeblock'), 'font-size')).toBeCloseTo(0.92, 4)
+    expect(propFloat(ruleBody(cleanExport, '.wb-export pre'), 'font-size')).toBeCloseTo(0.92, 4)
+    expect(
+      cleanStyles.match(/\.wb-fence-header-lang,\s*\.wb-fence-copy-btn\s*\{([^}]+)\}/)?.[1] ?? '',
+    ).toMatch(/font-size\s*:\s*var\(--text-sm\)/)
+
+    // 5. GFM alert title 1:1 alignment
+    for (const [label, body] of [
+      ['.wb-alert-header', ruleBody(cleanStyles, '.wb-alert-header')],
+      [
+        '.wb-export .markdown-alert-title',
+        ruleBody(cleanExport, '.wb-export .markdown-alert-title'),
+      ],
+    ]) {
+      expect(propFloat(body, 'font-size'), `${label} font-size`).toBeCloseTo(0.93, 4)
+      expect(propFloat(body, 'font-weight'), `${label} font-weight`).toBe(600)
+      expect(propFloat(body, 'line-height'), `${label} line-height`).toBeCloseTo(1.35, 4)
+    }
+
+    // 6. Table & th 1:1 alignment
+    for (const [label, body] of [
+      ['.wb-table-grid', ruleBody(cleanStyles, '.wb-table-grid')],
+      ['.wb-blockhtml table', ruleBody(cleanStyles, '.wb-blockhtml table')],
+      ['.wb-export table', ruleBody(cleanExport, '.wb-export table')],
+    ]) {
+      expect(propFloat(body, 'font-size'), `${label} font-size`).toBeCloseTo(0.93, 4)
+      expect(propFloat(body, 'line-height'), `${label} line-height`).toBeCloseTo(1.55, 4)
+    }
+    for (const [label, body] of [
+      ['th.wb-table-cell', ruleBody(cleanStyles, 'th.wb-table-cell')],
+      ['.wb-blockhtml th', ruleBody(cleanStyles, '.wb-blockhtml th')],
+      ['.wb-export th', ruleBody(cleanExport, '.wb-export th')],
+    ]) {
+      expect(propFloat(body, 'font-weight'), `${label} font-weight`).toBe(600)
+    }
+
+    // 7. Caption & footnote 1:1 alignment
+    for (const [label, body] of [
+      ['.wb-image-caption', ruleBody(cleanStyles, '.wb-image-caption')],
+      ['.wb-blockhtml figcaption', ruleBody(cleanStyles, '.wb-blockhtml figcaption')],
+      ['.wb-export figcaption', ruleBody(cleanExport, '.wb-export figcaption')],
+      ['.wb-footnote-def', ruleBody(cleanStyles, '.wb-footnote-def')],
+      ['.wb-export .footnotes', ruleBody(cleanExport, '.wb-export .footnotes')],
+    ]) {
+      expect(propFloat(body, 'font-size'), `${label} font-size`).toBeCloseTo(0.86, 4)
+      expect(propFloat(body, 'line-height'), `${label} line-height`).toBeCloseTo(1.45, 4)
+    }
+  })
+
   it('dark theme declares color-scheme, token-based CM6 selection/search highlights, and dialog backdrop (Issue #71)', () => {
     expect(styles).toMatch(/:root\s*\{[^}]*color-scheme\s*:\s*light/)
     expect(styles).toMatch(/\[data-theme='dark'\]\s*\{[^}]*color-scheme\s*:\s*dark/)

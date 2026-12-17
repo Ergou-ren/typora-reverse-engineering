@@ -375,20 +375,22 @@
 | `--codeblock-bg` / `--code-bg` | `#f7f8fa` / `#f0f1f5` | `#18181d` / `#202027` | 围栏代码块与行内代码底色 |
 | `--ok` / `--danger` | `#15803d` / `#c81e1e` | `#4ade80` / `#f87171` | 成功与危险/报错语义 |
 
-### 10.2 字体与字号阶梯
+### 10.2 字体与字号阶梯（14px 正文基准，Issue #137）
 
 | Token | 值 | 用途 |
 |---|---|---|
-| `--font-ui` | `-apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif` | 界面字体，基础字号 `--text-ui`（13px） |
+| `--font-ui` | `-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', 'Segoe UI', system-ui, sans-serif` | 统一界面字体栈（合并原 `--chrome-font`），基础字号 `--text-ui`（13px） |
 | `--doc-font` | `'Charter', 'Iowan Old Style', 'Palatino', 'Palatino Linotype', Georgia, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', serif` | 文档正文（西文衬线 + 中文无衬线混排，配 `text-autospace` / `line-break: strict` / `hanging-punctuation: allow-end`，不改写原文） |
-| `--editor-font-size` / `--editor-line-height` / `--editor-line-width` | 默认 `16px` / `1.75` / `720px`（偏好设置可选字号 `14–20px`、行宽 `620/720/880px/100%`） | 编辑区与导出 HTML 共用的阅读排版基准，Markdown H1–H6 与行内元素相对正文使用 `em` |
+| `--editor-font-size` / `--editor-line-height` / `--editor-line-width` | 默认 `14px` / `1.72` / `720px`（偏好设置可选字号 `12 / 13 / 14(默认) / 15 / 16 / 17 / 18 / 20px`、行宽 `620/720/880px/100%`） | 编辑区与导出 HTML 1:1 共用的阅读排版基准：H1–H6 相对正文 `1.85 / 1.50 / 1.29 / 1.14 / 1.00(700 --ink) / 1.00(600 --ink-soft) em`；行内代码 `0.90em`、`<kbd>` `0.86em`、`sup/sub` `0.78em`；代码块 `0.92em`；GFM 提示块标题 `0.93em / 600 / lh 1.35`；表格 `0.93em`（`th` 统一 `600`）；图注与脚注 `0.86em / lh 1.45` |
+| `--editor-source-font-size` / `--editor-source-line-height` | `calc(var(--editor-font-size) - 1px)`（默认 `13px`，随正文联动） / `1.65` | 源码模式与分屏源码栏等宽编辑字号 |
 | `--mono-font` | `ui-monospace, 'SF Mono', Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', monospace` | 源码、代码块、快捷键徽标 |
-| `--text-3xs` ～ `--text-2xs` | `8px` / `9px` | 调度区缩略图徽标等极小标签 |
-| `--text-xs` ～ `--text-xs-plus` | `10px` / `10.5px` | 快捷键提示、行号、弱辅助信息 |
-| `--text-sm` ～ `--text-sm-plus` | `11px` / `11.5px` | 底栏、控件按钮、次级标签、说明文字 |
-| `--text-md` ～ `--text-md-plus` | `12px` / `12.5px` | 卡片标题栏、侧边栏树项、表单控件、搜索结果 |
-| `--text-ui` ～ `--text-ui-plus` | `13px` / `13.5px` | 界面主文案、命令面板项、偏好设置主体 |
-| `--text-lg` ～ `--text-2xl` | `14px` / `15px` / `16px` | 源码编辑、命令面板输入、空态/弹层标题与大图标 |
+| `--text-3xs` / `--text-2xs` / `--text-xs` | `8px` / `9px` / `10px` | 调度区缩略图徽标、更新进度百分比、命令面板徽章、快捷键「已修改」、性能监测行 |
+| `--text-sm` | `11px` | 卡片底栏、状态栏、路径、搜索路径/行号、代码块头部按钮、快捷键键帽、分组头、PDF 页码 |
+| `--text-md` | `12px` | 卡片顶栏、侧栏 Tab、语言选择器、按钮、Toast、通知条、搜索命中、PDF 批注 |
+| `--text-ui` | `13px` | 侧边栏文件树/大纲、顶条文件名、偏好设置正文/下拉、弹窗正文、查找输入、命令面板项 |
+| `--text-lg` | `14px` | 确认弹窗标题、偏好设置 H2、命令面板输入框、舞台空状态标题、PDF 状态标题 |
+
+全部 UI 字号令牌严格收束为上述 7 档整数阶梯（`8 / 9 / 10 / 11 / 12 / 13 / 14px`），零半像素令牌，且面板/弹层标题上限不超过 14px 正文基准，由 `app/src/tokens.test.ts` 自动守卫。
 
 ### 10.3 间距、尺寸、圆角与阴影
 
@@ -420,7 +422,7 @@
 | **按钮（次级/描边）** | `background: var(--surface)`，`border: 1px solid var(--line-2)` | `color: var(--ink)`，`font-size: var(--text-md)` | `border-radius: var(--radius-md)`，`padding: 5px 10px`（紧凑图标按钮 `var(--radius-control)`） | 悬停 `background: var(--hover)`；聚焦 `border-color: var(--accent)`；危险动作文字 `var(--danger)`；禁用 `opacity: 0.45`，`pointer-events: none` |
 | **按钮（主操作）** | `background: var(--accent)`，`border: 1px solid var(--accent)` | `color: var(--surface)`，`font-size: var(--text-md)`，`font-weight: 500` | `border-radius: var(--radius-md)`，`padding: 5px 12px` | 悬停降低透明度至 `0.9`；聚焦外环使用 `var(--accent-soft)`；禁用 `opacity: 0.45` |
 | **按钮（幽灵/图标）** | `background: transparent`，`border: 1px solid transparent` | `color: var(--ink-2)`，图标尺寸 `15–16px` | `border-radius: var(--radius-control)`（图标栏 `var(--radius-btn)`） | 悬停 `background: var(--hover)`、`color: var(--ink)`；激活 `background: var(--accent-soft-panel)`、`color: var(--accent)` |
-| **输入框** | `background: var(--surface)`，`border: 1px solid var(--line-2)` | `color: var(--ink)`，占位符 `var(--ink-3)`，`font-size: var(--text-md)`（命令面板 `var(--text-xl)`） | `border-radius: var(--radius-input)` 或 `var(--radius-md)`，`padding: 5px 8px` | 聚焦 `border-color: var(--accent)`，`outline: none`；校验错误边框 `var(--danger)` |
+| **输入框** | `background: var(--surface)`，`border: 1px solid var(--line-2)` | `color: var(--ink)`，占位符 `var(--ink-3)`，`font-size: var(--text-md)`（命令面板 `var(--text-lg)`） | `border-radius: var(--radius-input)` 或 `var(--radius-md)`，`padding: 5px 8px` | 聚焦 `border-color: var(--accent)`，`outline: none`；校验错误边框 `var(--danger)` |
 | **开关（切换 / 分段）** | 分段容器 `background: var(--surface-2)`，`border: 1px solid var(--line)`；复选/开关 `accent-color: var(--accent)` | 未选 `var(--ink-2)`，已选 `var(--ink)`，`font-size: var(--text-md)` | 容器 `var(--radius-md)`，选项 `var(--radius-control)` | 选中项 `background: var(--surface)` + `border-color: var(--line-2)` 或 `var(--accent-soft-panel)` + `color: var(--accent)`；过渡时长 `var(--dur-fast)` |
 | **下拉选择** | `background: var(--surface)`，`border: 1px solid var(--line-2)` | `color: var(--ink)`，`font-size: var(--text-md)` | `border-radius: var(--radius-md)`，`padding: 4px 8px` | 悬停 `border-color: var(--ink-3)`；聚焦 `border-color: var(--accent)`；展开菜单遵守「弹层」与「列表项」规范 |
 | **弹层（菜单 / 气泡 / 命令面板）** | `background: var(--paper-raised)` 或 `var(--surface)`，`border: 1px solid var(--line-2)` | 主文 `var(--ink)`，说明 `var(--ink-3)` | 小弹层 `var(--radius-card)`，大弹层/面板 `var(--radius)` 或 `var(--radius-popover)`；阴影 `var(--shadow-popover)` / `var(--shadow-modal)` | 遮罩层用 `var(--hover)`；入场动效 `var(--dur-enter)` + `var(--ease-standard)` |

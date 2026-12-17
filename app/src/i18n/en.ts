@@ -363,11 +363,13 @@ const en: typeof zh = {
   'image.resize.100': '100%',
   'image.resize.original': 'Original size',
 
-  // ---- editor typography preferences (Issue #67) ----
+  // ---- editor typography preferences (Issue #67 / #137) ----
   'prefs.editorFontSize': 'Editor font size',
-  'prefs.editorFontSize.14': '14 px (Compact)',
+  'prefs.editorFontSize.12': '12 px (Compact)',
+  'prefs.editorFontSize.13': '13 px',
+  'prefs.editorFontSize.14': '14 px (Default)',
   'prefs.editorFontSize.15': '15 px',
-  'prefs.editorFontSize.16': '16 px (Default)',
+  'prefs.editorFontSize.16': '16 px',
   'prefs.editorFontSize.17': '17 px',
   'prefs.editorFontSize.18': '18 px',
   'prefs.editorFontSize.20': '20 px (Large)',

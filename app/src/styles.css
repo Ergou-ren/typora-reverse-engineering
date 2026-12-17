@@ -20,7 +20,7 @@ body,
 body {
   background: var(--paper);
   color: var(--ink);
-  font-family: var(--chrome-font);
+  font-family: var(--font-ui);
 }
 
 ::selection {
@@ -139,7 +139,7 @@ input[type='checkbox'] {
 
 .wb-code {
   font-family: var(--mono-font);
-  font-size: 0.86em;
+  font-size: 0.9em;
   background: var(--code-bg);
   border-radius: var(--radius-sm);
   padding: 0.12em 0.34em;
@@ -157,7 +157,7 @@ input[type='checkbox'] {
 
 .wb-sup,
 .wb-sub {
-  font-size: 0.75em;
+  font-size: 0.78em;
   line-height: 0;
 }
 
@@ -193,7 +193,7 @@ input[type='checkbox'] {
 /* Inline HTML hybrid rendering & comments (ADR 0013 §2.1, Issue #56) */
 .wb-inline-html kbd {
   font-family: var(--mono-font);
-  font-size: 0.84em;
+  font-size: 0.86em;
   padding: 0.1em 0.38em;
   border: 1px solid var(--line-2);
   border-bottom-width: 2px;
@@ -210,7 +210,7 @@ input[type='checkbox'] {
 
 .wb-inline-html sup,
 .wb-inline-html sub {
-  font-size: 0.75em;
+  font-size: 0.78em;
   line-height: 0;
 }
 
@@ -225,7 +225,7 @@ input[type='checkbox'] {
 .wb-inline-html code,
 .wb-inline-html samp {
   font-family: var(--mono-font);
-  font-size: 0.86em;
+  font-size: 0.9em;
   background: var(--code-bg);
   border-radius: var(--radius-sm);
   padding: 0.08em 0.25em;
@@ -278,20 +278,20 @@ input[type='checkbox'] {
   letter-spacing: -0.02em;
 }
 .wb-h2 {
-  font-size: 1.48em;
+  font-size: 1.5em;
   line-height: 1.32;
   padding-top: 0.55em;
   padding-bottom: 0.2em;
 }
 .wb-h3 {
-  font-size: 1.24em;
+  font-size: 1.29em;
   line-height: 1.38;
   padding-top: 0.45em;
   padding-bottom: 0.15em;
   letter-spacing: -0.01em;
 }
 .wb-h4 {
-  font-size: 1.1em;
+  font-size: 1.14em;
   line-height: 1.42;
   padding-top: 0.35em;
   padding-bottom: 0.1em;
@@ -301,13 +301,20 @@ input[type='checkbox'] {
   line-height: 1.45;
   padding-top: 0.28em;
   padding-bottom: 0.08em;
-  color: var(--ink-2);
 }
 .wb-h6 {
-  font-size: 0.92em;
+  font-size: 1em;
+  font-weight: 600;
   line-height: 1.45;
   padding-top: 0.24em;
   padding-bottom: 0.06em;
+  color: var(--ink-soft);
+}
+/* Override Lezer's unconditional tags.heading (700 / --ink) inside H6 so H6
+   stays visually distinct from H5 in hybrid mode (Issue #137). */
+.cm-line .wb-h6,
+.cm-line .wb-h6 span:not(.wb-link):not(.wb-strong) {
+  font-weight: 600;
   color: var(--ink-soft);
 }
 .cm-content > .cm-line:first-child.wb-h1,
@@ -331,7 +338,7 @@ input[type='checkbox'] {
   background: var(--paper-raised);
   font-size: var(--text-sm);
   color: var(--ink-soft);
-  font-family: var(--chrome-font);
+  font-family: var(--font-ui);
   white-space: nowrap;
   overflow: hidden;
 }
@@ -351,7 +358,7 @@ input[type='checkbox'] {
 
 /* ---- title strip document name ---- */
 .wb-titlestrip-name {
-  font-family: var(--chrome-font);
+  font-family: var(--font-ui);
   font-size: var(--text-ui);
   color: var(--ink-soft);
   pointer-events: none;
@@ -369,7 +376,7 @@ input[type='checkbox'] {
 /* ---- hybrid block decorations ---- */
 .wb-codeblock {
   font-family: var(--mono-font);
-  font-size: 0.85em;
+  font-size: 0.92em;
   background: var(--codeblock-bg);
   padding-left: 16px;
   padding-right: 16px;
@@ -474,7 +481,7 @@ input[type='checkbox'] {
   vertical-align: middle;
   gap: 0.4em;
   font-weight: 600;
-  font-size: 0.88em;
+  font-size: 0.93em;
   line-height: 1.35;
   letter-spacing: 0.01em;
   user-select: none;
@@ -666,7 +673,7 @@ input[type='checkbox'] {
   box-shadow: var(--shadow-focus);
   color: var(--ink);
   font-family: var(--font-ui);
-  font-size: var(--text-sm-plus);
+  font-size: var(--text-sm);
   line-height: 1.3;
   white-space: nowrap;
   pointer-events: none;
@@ -675,7 +682,7 @@ input[type='checkbox'] {
 .wb-image-caption {
   display: block;
   margin-top: 6px;
-  font-size: 0.88em;
+  font-size: 0.86em;
   line-height: 1.45;
   color: var(--ink-soft);
 }
@@ -689,7 +696,7 @@ input[type='checkbox'] {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
-  font-family: var(--chrome-font);
+  font-family: var(--font-ui);
   font-size: 0.82em;
   color: var(--ink-faint);
   background: var(--code-bg);
@@ -700,7 +707,7 @@ input[type='checkbox'] {
 
 .wb-table-raw {
   font-family: var(--mono-font);
-  font-size: 0.85em;
+  font-size: 0.92em;
 }
 
 /* Floating image size context menu (mounted on document.body, Issue #61). */
@@ -731,7 +738,7 @@ input[type='checkbox'] {
   background: transparent;
   color: var(--ink);
   font-family: var(--font-ui);
-  font-size: var(--text-md-plus);
+  font-size: var(--text-md);
   text-align: left;
   padding: 5px 8px;
   cursor: pointer;
@@ -830,7 +837,7 @@ input[type='checkbox'] {
   margin-left: auto;
   border: none;
   background: none;
-  font-size: var(--text-2xl);
+  font-size: var(--text-lg);
   color: var(--ink-soft);
 }
 
@@ -913,7 +920,7 @@ input[type='checkbox'] {
   border-radius: var(--radius-input);
   color: var(--codeblock-btn-fg);
   font-family: var(--font-ui);
-  font-size: var(--text-sm-plus);
+  font-size: var(--text-sm);
   line-height: 1.4;
   letter-spacing: 0.02em;
   padding: 2px 8px;
@@ -1002,7 +1009,7 @@ input[type='checkbox'] {
   background: var(--surface-2);
   color: var(--ink);
   font-family: var(--font-ui);
-  font-size: var(--text-md-plus);
+  font-size: var(--text-md);
   padding: 5px 8px;
   outline: none;
 }
@@ -1034,7 +1041,7 @@ input[type='checkbox'] {
   background: transparent;
   color: var(--ink);
   font-family: var(--font-ui);
-  font-size: var(--text-md-plus);
+  font-size: var(--text-md);
   text-align: left;
   padding: 5px 8px;
   cursor: pointer;
@@ -1109,7 +1116,7 @@ input[type='checkbox'] {
 
 .wb-mermaid-pending {
   padding: 18px 0;
-  font-family: var(--chrome-font);
+  font-family: var(--font-ui);
   font-size: var(--text-md);
   color: var(--ink-faint);
 }
@@ -1182,7 +1189,8 @@ input[type='checkbox'] {
 
 .wb-blockhtml figcaption {
   margin-top: 6px;
-  font-size: 0.88em;
+  font-size: 0.86em;
+  line-height: 1.45;
   color: var(--ink-soft);
 }
 
@@ -1190,6 +1198,8 @@ input[type='checkbox'] {
   border-collapse: collapse;
   margin: 4px 0;
   max-width: 100%;
+  font-size: 0.93em;
+  line-height: 1.55;
 }
 
 .wb-blockhtml caption {
@@ -1209,7 +1219,7 @@ input[type='checkbox'] {
 
 .wb-blockhtml th {
   background: var(--paper-raised);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .wb-blockhtml blockquote {
@@ -1225,8 +1235,8 @@ input[type='checkbox'] {
   padding: 10px 14px;
   overflow-x: auto;
   font-family: var(--mono-font);
-  font-size: 0.85em;
-  line-height: 1.5;
+  font-size: 0.92em;
+  line-height: 1.6;
   margin: 6px 0;
 }
 
@@ -1239,7 +1249,7 @@ input[type='checkbox'] {
 .wb-blockhtml code,
 .wb-blockhtml samp {
   font-family: var(--mono-font);
-  font-size: 0.86em;
+  font-size: 0.9em;
   background: var(--code-bg);
   border-radius: var(--radius-sm);
   padding: 0.08em 0.25em;
@@ -1247,7 +1257,7 @@ input[type='checkbox'] {
 
 .wb-blockhtml kbd {
   font-family: var(--mono-font);
-  font-size: 0.84em;
+  font-size: 0.86em;
   padding: 0.1em 0.38em;
   border: 1px solid var(--line-2);
   border-bottom-width: 2px;
@@ -1264,7 +1274,7 @@ input[type='checkbox'] {
 
 .wb-blockhtml sup,
 .wb-blockhtml sub {
-  font-size: 0.75em;
+  font-size: 0.78em;
   line-height: 0;
 }
 
@@ -1329,7 +1339,7 @@ input[type='checkbox'] {
 .wb-table-grid {
   border-collapse: collapse;
   table-layout: fixed;
-  font-size: 0.92em;
+  font-size: 0.93em;
   line-height: 1.55;
 }
 
@@ -1508,7 +1518,7 @@ th.wb-table-cell {
   padding: 4px 0;
   background: transparent;
   color: var(--ink-2);
-  font-size: var(--text-md-plus);
+  font-size: var(--text-md);
   cursor: pointer;
 }
 
@@ -1630,7 +1640,7 @@ th.wb-table-cell {
 .wb-outlineempty {
   padding: 18px 12px;
   color: var(--ink-3);
-  font-size: var(--text-md-plus);
+  font-size: var(--text-md);
   text-align: center;
 }
 
@@ -1641,7 +1651,7 @@ th.wb-table-cell {
   padding: 5px 12px;
   color: var(--ink);
   cursor: pointer;
-  font-size: var(--text-md-plus);
+  font-size: var(--text-md);
 }
 
 .wb-openfolder:hover {
@@ -2334,7 +2344,7 @@ body.wb-resizing-row * {
 }
 .wb-emptystate-stage .wb-emptystate-title {
   color: var(--ink);
-  font-size: var(--text-xl);
+  font-size: var(--text-lg);
 }
 .wb-emptystate-desc {
   margin: 0;
@@ -2736,7 +2746,7 @@ body.wb-resizing-row * {
   border: none;
   outline: none;
   background: transparent;
-  font-size: var(--text-xl);
+  font-size: var(--text-lg);
   padding: 12px 16px;
   border-bottom: 1px solid var(--line-2);
   color: inherit;
@@ -2761,7 +2771,7 @@ body.wb-resizing-row * {
   gap: var(--space-3);
   padding: 6px 16px;
   cursor: default;
-  font-size: var(--text-ui-plus);
+  font-size: var(--text-ui);
 }
 .wb-palitem.selected {
   background: var(--accent-soft-panel);
@@ -2867,7 +2877,7 @@ body.wb-resizing-row * {
 }
 .wb-searchfilepath {
   font-weight: 400;
-  font-size: var(--text-xs-plus);
+  font-size: var(--text-sm);
   color: var(--ink-3);
 }
 .wb-searchmatch {
@@ -2883,7 +2893,7 @@ body.wb-resizing-row * {
 }
 .wb-searchlineno {
   color: var(--ink-3);
-  font-size: var(--text-xs-plus);
+  font-size: var(--text-sm);
   min-width: 34px;
   text-align: right;
   white-space: nowrap;
@@ -2910,7 +2920,7 @@ body.wb-resizing-row * {
   border-radius: var(--radius-xs);
 }
 .wb-searchmore {
-  font-size: var(--text-xs-plus);
+  font-size: var(--text-sm);
   color: var(--ink-3);
   padding: 1px 10px 4px 46px;
 }
@@ -2968,7 +2978,7 @@ body.wb-resizing-row * {
   overflow-y: auto;
 }
 .prefs-section h2 {
-  font-size: var(--text-xl);
+  font-size: var(--text-lg);
   margin: 0 0 16px;
 }
 .prefs-row {
@@ -2991,7 +3001,7 @@ body.wb-resizing-row * {
   color: var(--ink);
 }
 .prefs-button {
-  font-size: var(--text-md-plus);
+  font-size: var(--text-md);
   padding: 5px 12px;
   border-radius: var(--radius-md);
   border: 1px solid var(--line-2);
@@ -3004,7 +3014,7 @@ body.wb-resizing-row * {
 }
 .prefs-button.small {
   padding: 2px 8px;
-  font-size: var(--text-sm-plus);
+  font-size: var(--text-sm);
 }
 .prefs-cleanup {
   align-items: center;
@@ -3075,7 +3085,7 @@ body.wb-resizing-row * {
 }
 .prefs-kb-key {
   font-family: var(--mono-font);
-  font-size: var(--text-sm-plus);
+  font-size: var(--text-sm);
   background: var(--surface-2);
   border: 1px solid var(--line-2);
   border-radius: var(--radius-control);
@@ -3100,7 +3110,7 @@ body.wb-resizing-row * {
 .prefs-kb-error {
   width: 100%;
   color: var(--code-invalid);
-  font-size: var(--text-sm-plus);
+  font-size: var(--text-sm);
 }
 .prefs-kb-conflict {
   width: 100%;
@@ -3108,7 +3118,7 @@ body.wb-resizing-row * {
   align-items: center;
   gap: var(--gap);
   color: var(--code-invalid);
-  font-size: var(--text-sm-plus);
+  font-size: var(--text-sm);
 }
 .prefs-kb-conflict > span {
   flex: 1;
@@ -3120,7 +3130,7 @@ body.wb-resizing-row * {
   border-radius: var(--radius-control);
   background: var(--notice-bg);
   color: var(--notice-text);
-  font-size: var(--text-sm-plus);
+  font-size: var(--text-sm);
 }
 
 /* float-and-dodge shelf (§5.2): dimmed, shrunk to 90%, indented right 58%
@@ -3231,7 +3241,7 @@ body.wb-resizing-row * {
   color: var(--ink);
 }
 .wb-pdf-state-msg {
-  font-size: var(--text-md-plus);
+  font-size: var(--text-md);
   color: var(--ink-soft);
   max-width: 420px;
   line-height: 1.5;
@@ -3465,7 +3475,7 @@ body.wb-resizing-row * {
   background: var(--paper-raised);
   color: var(--ink);
   font-family: var(--font-ui);
-  font-size: var(--text-md-plus);
+  font-size: var(--text-md);
   line-height: 1.45;
   outline: none;
 }
@@ -3556,7 +3566,7 @@ body.wb-resizing-row * {
   gap: 3px;
 }
 .wb-annots-quote {
-  font-size: var(--text-md-plus);
+  font-size: var(--text-md);
   color: var(--ink);
   line-height: 1.4;
   display: -webkit-box;
@@ -3576,7 +3586,7 @@ body.wb-resizing-row * {
   display: inline-flex;
   align-items: center;
   align-self: flex-start;
-  font-size: var(--text-xs-plus);
+  font-size: var(--text-sm);
   padding: 1px 5px;
   border-radius: var(--radius-control);
   background: var(--notice-bg);
@@ -3586,10 +3596,12 @@ body.wb-resizing-row * {
 /* ---- Footnote hybrid decorations (ADR 0012 §2.3) ---- */
 .wb-footnote-def {
   color: var(--ink-2);
+  font-size: 0.86em;
+  line-height: 1.45;
 }
 .wb-footnote-ref {
   color: var(--footnote-ref);
-  font-size: 0.75em;
+  font-size: 0.78em;
   vertical-align: super;
   line-height: 0;
   cursor: default;
@@ -3597,7 +3609,7 @@ body.wb-resizing-row * {
 }
 .wb-footnote-def-mark {
   color: var(--footnote-def-mark);
-  font-size: 0.85em;
+  font-size: 1em;
   font-weight: 600;
   user-select: none;
   margin-right: 0.25em;

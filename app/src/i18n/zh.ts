@@ -358,11 +358,13 @@ const zh = {
   'image.resize.100': '100%',
   'image.resize.original': '原始大小',
 
-  // ---- editor typography preferences (Issue #67) ----
+  // ---- editor typography preferences (Issue #67 / #137) ----
   'prefs.editorFontSize': '编辑区字号',
-  'prefs.editorFontSize.14': '14 px（紧凑）',
+  'prefs.editorFontSize.12': '12 px（紧凑）',
+  'prefs.editorFontSize.13': '13 px',
+  'prefs.editorFontSize.14': '14 px（默认）',
   'prefs.editorFontSize.15': '15 px',
-  'prefs.editorFontSize.16': '16 px（默认）',
+  'prefs.editorFontSize.16': '16 px',
   'prefs.editorFontSize.17': '17 px',
   'prefs.editorFontSize.18': '18 px',
   'prefs.editorFontSize.20': '20 px（大号）',
