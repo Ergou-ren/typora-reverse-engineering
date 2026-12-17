@@ -25,8 +25,8 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   language: 'system',
-  theme: 'system',
-  'theme.palette': 'warm',
+  theme: 'light',
+  'theme.palette': 'pure',
   'shelf.displayMode': 'autoHide',
   'shelf.hoverEffect': 'dock',
   'motion.swap': 'stage',

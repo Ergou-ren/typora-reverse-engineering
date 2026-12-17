@@ -16,8 +16,8 @@ const VERSION: u32 = 1;
 fn defaults() -> Map<String, Value> {
     let mut m = Map::new();
     m.insert("language".into(), json!("system"));
-    m.insert("theme".into(), json!("system"));
-    m.insert("theme.palette".into(), json!("warm"));
+    m.insert("theme".into(), json!("light"));
+    m.insert("theme.palette".into(), json!("pure"));
     m.insert("shelf.displayMode".into(), json!("autoHide"));
     m.insert("shelf.hoverEffect".into(), json!("dock"));
     m.insert("motion.swap".into(), json!("stage"));
@@ -206,8 +206,8 @@ mod tests {
         let dir = tempdir();
         let values = read_settings(&dir);
         assert_eq!(values["language"], json!("system"));
-        assert_eq!(values["theme"], json!("system"));
-        assert_eq!(values["theme.palette"], json!("warm"));
+        assert_eq!(values["theme"], json!("light"));
+        assert_eq!(values["theme.palette"], json!("pure"));
         assert_eq!(values["shelf.displayMode"], json!("autoHide"));
         assert_eq!(values["shelf.hoverEffect"], json!("dock"));
         assert_eq!(values["motion.swap"], json!("stage"));
@@ -225,13 +225,13 @@ mod tests {
         let dir = tempdir();
         let mut values = defaults();
         values.insert("theme".into(), json!("dark"));
-        values.insert("theme.palette".into(), json!("pure"));
+        values.insert("theme.palette".into(), json!("warm"));
         values.insert("editor.fontSize".into(), json!("18"));
         values.insert("editor.lineWidth".into(), json!("wide"));
         write_atomic(&dir, &values).unwrap();
         let read = read_settings(&dir);
         assert_eq!(read["theme"], json!("dark"));
-        assert_eq!(read["theme.palette"], json!("pure"));
+        assert_eq!(read["theme.palette"], json!("warm"));
         assert_eq!(read["editor.fontSize"], json!("18"));
         assert_eq!(read["editor.lineWidth"], json!("wide"));
         assert_eq!(read["language"], json!("system")); // untouched default
@@ -251,8 +251,8 @@ mod tests {
         });
         fs::write(settings_path(&dir), raw.to_string()).unwrap();
         let read = read_settings(&dir);
-        assert_eq!(read["theme"], json!("system")); // invalid ⇒ default
-        assert_eq!(read["theme.palette"], json!("warm")); // invalid ⇒ default
+        assert_eq!(read["theme"], json!("light")); // invalid ⇒ default
+        assert_eq!(read["theme.palette"], json!("pure")); // invalid ⇒ default
         assert_eq!(read["motion.slow"], json!(true)); // valid survives
         assert!(!read.contains_key("hacked"));
         let _ = fs::remove_dir_all(&dir);
@@ -278,7 +278,7 @@ mod tests {
         let read = read_settings(&dir);
         assert_eq!(read["motion.slow"], json!(false));
         assert_eq!(read["language"], json!("system"));
-        assert_eq!(read["theme.palette"], json!("warm"));
+        assert_eq!(read["theme.palette"], json!("pure"));
         assert_eq!(read["export.keepRawHtml"], json!(false));
         assert_eq!(read["editor.focusParagraph"], json!(false));
         assert_eq!(read["editor.typewriterMode"], json!(false));
@@ -293,7 +293,7 @@ mod tests {
         let raw = json!({ "version": 99, "values": { "theme": "dark" } });
         fs::write(settings_path(&dir), raw.to_string()).unwrap();
         let read = read_settings(&dir);
-        assert_eq!(read["theme"], json!("system"));
+        assert_eq!(read["theme"], json!("light"));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -302,7 +302,8 @@ mod tests {
         let dir = tempdir();
         fs::write(settings_path(&dir), "{{{").unwrap();
         let read = read_settings(&dir);
-        assert_eq!(read["theme"], json!("system"));
+        assert_eq!(read["theme"], json!("light"));
+        assert_eq!(read["theme.palette"], json!("pure"));
         let _ = fs::remove_dir_all(&dir);
     }
 

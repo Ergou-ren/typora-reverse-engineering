@@ -437,6 +437,8 @@ describe('theme tokens', () => {
     expect(styles).toMatch(/\.wb-alert-header\s*\{[^}]*display\s*:\s*inline-flex/)
     expect(styles).not.toMatch(/\.wb-checkbox:checked\s*\{[^}]*stroke='white'/)
     expect(exportStyles).toMatch(/::selection\s*\{[^}]*var\(--selection-bg\)/)
+    const indexHtml = css('../index.html')
+    expect(indexHtml).toMatch(/<html[^>]*data-palette="pure"[^>]*data-theme="light"/)
   })
 
   it('meets WCAG 2.1 AA contrast ratios across all 4 theme blocks (4 × 64 = 256 pairs, Issues #71 & #132)', () => {

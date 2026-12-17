@@ -24,7 +24,7 @@ describe('sanitizeSettings', () => {
   it('accepts valid values and drops invalid enum values', () => {
     const out = sanitizeSettings({
       theme: 'dark',
-      'theme.palette': 'pure',
+      'theme.palette': 'warm',
       'motion.swap': 'neon',
       'motion.slow': true,
       'export.keepRawHtml': true,
@@ -34,7 +34,7 @@ describe('sanitizeSettings', () => {
       'editor.lineWidth': 'wide',
     })
     expect(out.theme).toBe('dark')
-    expect(out['theme.palette']).toBe('pure')
+    expect(out['theme.palette']).toBe('warm')
     expect(out['motion.swap']).toBe('stage') // invalid ⇒ default
     expect(out['motion.slow']).toBe(true)
     expect(out['export.keepRawHtml']).toBe(true)
@@ -55,7 +55,7 @@ describe('sanitizeSettings', () => {
       'editor.lineWidth': 'gigantic',
     })
     expect(out.language).toBe('system')
-    expect(out['theme.palette']).toBe('warm')
+    expect(out['theme.palette']).toBe('pure')
     expect(out['motion.slow']).toBe(false)
     expect(out['export.keepRawHtml']).toBe(false)
     expect(out['editor.focusParagraph']).toBe(false)

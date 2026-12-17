@@ -361,7 +361,7 @@
 | `--term-bg` / `--term-line` / `--term-ink` / `--term-dim` | `#26221e` / `#3a342d` / `#e8e1d5` / `#958c7b` | 终端的背景、边框、文字、次要文字 |
 | `--term-green` / `--term-blue` / `--term-amber` | `#a3c78d` / `#92b5d3` / `#e2b273` | 终端提示符、路径、警告；SSH 标签使用蓝色 |
 
-所有颜色、阴影、字号、圆角和动效时长均在 `app/src/tokens.css` 统一定义，按「配色方案（`data-palette="warm|pure"`）× 明暗外观（`data-theme="light|dark"`）」正交组织为 4 套完整主题块，组件样式一律通过 CSS 变量引用，由 `app/src/tokens.test.ts` 自动守卫拦截写死色值并校验全部 `4 × 64 = 256` 对 WCAG 2.1 AA 对比度。
+所有颜色、阴影、字号、圆角和动效时长均在 `app/src/tokens.css` 统一定义，按「配色方案（`data-palette="warm|pure"`）× 明暗外观（`data-theme="light|dark"`）」正交组织为 4 套完整主题块（新装与缺省配置默认为**素白 + 浅色** `theme: 'light'`、`theme.palette: 'pure'`，`app/index.html` 首屏预设 `data-palette="pure" data-theme="light"` 防止冷启动闪烁），组件样式一律通过 CSS 变量引用，由 `app/src/tokens.test.ts` 自动守卫拦截写死色值并校验全部 `4 × 64 = 256` 对 WCAG 2.1 AA 对比度。
 
 #### 10.1.1 素白（Pure White）与曜黑（True Black）核心色板（`[data-palette='pure']`，Issue #132）
 

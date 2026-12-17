@@ -64,8 +64,8 @@ export interface ExportCssOptions {
    *  When false (PDF export), strip dark overrides and extend `:root` to
    *  `:root, :root[data-theme='dark']` so printing from a dark app stays light. */
   followSystemDark?: boolean
-  /** Active color palette to emit (`'warm'` default or `'pure'` for Pure White
-   *  / True Black). Only the selected palette's light/dark tokens are emitted. */
+  /** Active color palette to emit (`'pure'` default or `'warm'` for Warm Paper).
+   *  Only the selected palette's light/dark tokens are emitted. */
   palette?: ThemePalette
 }
 
@@ -79,7 +79,7 @@ export function transformExportTokens(
       ? { followSystemDark: followSystemDarkOrOpts }
       : followSystemDarkOrOpts
   const followSystemDark = opts.followSystemDark ?? true
-  const palette: ThemePalette = opts.palette ?? 'warm'
+  const palette: ThemePalette = opts.palette ?? 'pure'
 
   const pureDarkDecls: string[] = []
   const pureLightDecls: string[] = []
@@ -113,7 +113,7 @@ export function transformExportTokens(
     )
   }
 
-  const darkDecls = palette === 'pure' ? pureDarkDecls : warmDarkDecls
+  const darkDecls = palette === 'pure' && pureDarkDecls.length > 0 ? pureDarkDecls : warmDarkDecls
   if (darkDecls.length === 0) return base
 
   const screenDarkBlock =
@@ -138,7 +138,7 @@ export function transformExportTokens(
 /** The full export CSS. `usesMath` pulls in KaTeX styles. */
 export async function buildExportCss(usesMath: boolean, opts?: ExportCssOptions): Promise<string> {
   const followSystemDark = opts?.followSystemDark ?? true
-  const palette = opts?.palette ?? 'warm'
+  const palette = opts?.palette ?? 'pure'
   let css = transformExportTokens(tokensCss, { followSystemDark, palette }) + '\n' + exportCssText
   if (usesMath) css += '\n' + (await loadKatexCss())
   return css
