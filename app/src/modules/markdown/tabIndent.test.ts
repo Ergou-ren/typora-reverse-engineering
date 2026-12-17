@@ -11,7 +11,7 @@ import { createMarkdownEditor } from './editor'
 import { MarkdownCard } from './card'
 import { markdownCommands } from './commands'
 import { coreDefaultBindings } from '../../commands/defaults'
-import { formatKey, mergeBindings, type BindingTable } from '../../commands/keymap'
+import { formatKey, mergeBindings, normalizeKey, type BindingTable } from '../../commands/keymap'
 import {
   initCommandsSync,
   registerModule,
@@ -22,6 +22,7 @@ import {
 } from '../../commands'
 import { buildRows } from '../../preferences/keybindingsModel'
 import { t, setLocale, resetLocaleForTests } from '../../i18n'
+import { platform } from '../../platform'
 import { browserPlatform } from '../../platform/browser'
 
 // jsdom lacks Range.prototype.getClientRects used by CM6 layout measurement ticks.
@@ -195,16 +196,27 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
     expect(t('cmd.editor.indentMore')).toBe('Indent More')
     expect(t('cmd.editor.indentLess')).toBe('Indent Less')
 
+    const macTable = setupMarkdownTable()
+    const macRows = buildRows(listCommands(), macTable, macTable)
+    const macMore = macRows.find((r) => r.commandId === 'editor.indentMore')
+    const macLess = macRows.find((r) => r.commandId === 'editor.indentLess')
+    expect(macMore?.keys.map((k) => formatKey(k, 'mac'))).toEqual(
+      expect.arrayContaining(['⌘]', '⇥']),
+    )
+    expect(macLess?.keys.map((k) => formatKey(k, 'mac'))).toEqual(
+      expect.arrayContaining(['⌘[', '⇧⇥']),
+    )
+
     const uninstall = initCommandsSync(() => ({ editor: view, card: null }))
     cleanups.push(uninstall)
     const rows = buildRows(listCommands(), currentTable(), defaultTable())
     const moreRow = rows.find((r) => r.commandId === 'editor.indentMore')
     const lessRow = rows.find((r) => r.commandId === 'editor.indentLess')
-    expect(moreRow?.keys.map((k) => formatKey(k, 'mac'))).toEqual(
-      expect.arrayContaining(['⌘]', '⇥']),
+    expect(moreRow?.keys).toEqual(
+      expect.arrayContaining([normalizeKey('Mod-]', platform.os), 'Tab']),
     )
-    expect(lessRow?.keys.map((k) => formatKey(k, 'mac'))).toEqual(
-      expect.arrayContaining(['⌘[', '⇧⇥']),
+    expect(lessRow?.keys).toEqual(
+      expect.arrayContaining([normalizeKey('Mod-[', platform.os), 'Shift-Tab']),
     )
   })
 
