@@ -38,6 +38,7 @@ import { UpdaterController } from './shell/updaterController'
 import { Sidebar } from './shell/Sidebar'
 import { Stage } from './shell/stage/Stage'
 import { getUi, notify, setUi, subscribeUi } from './shell/uiStore'
+import { clampSidebarWidth, SIDEBAR_DEFAULT_WIDTH } from './shell/sidebarResize'
 import {
   createFocusModeEscapeInterceptor,
   focusModeBannerText,
@@ -297,6 +298,10 @@ export default function App() {
             }
             setUi({
               sidebarOpen: session.sidebar.open,
+              sidebarWidth: clampSidebarWidth(
+                session.sidebar.width ?? SIDEBAR_DEFAULT_WIDTH,
+                window.innerWidth,
+              ),
               sidebarPanel: session.sidebar.panel,
               homeTab: session.sidebar.homeTab,
             })

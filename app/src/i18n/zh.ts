@@ -124,6 +124,7 @@ const zh = {
   'sidebar.annotations': '批注',
   'sidebar.newDocument': '新建 Markdown 文档',
   'sidebar.noFolder': '未打开文件夹',
+  'sidebar.resizeHandle': '调整侧边栏宽度',
   'outline.notDocument': '当前卡片不是文档，没有大纲',
   'outline.sourceMode': '源码模式下不显示大纲',
   'outline.noOutline': '此文档没有目录',

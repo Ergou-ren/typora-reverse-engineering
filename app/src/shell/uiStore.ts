@@ -1,5 +1,7 @@
 // Shell UI state (sidebar, workspace, notices, notifications, in-app dialog)
 // — external store so React re-renders only on meaningful changes.
+import { SIDEBAR_DEFAULT_WIDTH } from './sidebarResize'
+
 export type NoticeKind = 'changed' | 'deleted'
 
 /** Semantic notification severity (Issue #70):
@@ -34,6 +36,8 @@ export interface ConfirmDialogState {
 
 export interface UiState {
   sidebarOpen: boolean
+  /** Expanded sidebar width in px (Issue #138); preserved across collapses. */
+  sidebarWidth: number
   homeTab: 'files' | 'outline' | 'annotations'
   sidebarPanel: 'home' | 'search'
   /** Bumped to focus the search input (search.focus). */
@@ -63,6 +67,7 @@ const DEFAULT_DURATIONS: Record<Exclude<NotifyLevel, 'error'>, number> = {
 
 let state: UiState = {
   sidebarOpen: true,
+  sidebarWidth: SIDEBAR_DEFAULT_WIDTH,
   homeTab: 'files',
   sidebarPanel: 'home',
   searchFocusVersion: 0,

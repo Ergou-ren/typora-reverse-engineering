@@ -1,8 +1,22 @@
 // Icon rail + side panel per workbench-ui-design §3/§6.1–6.2. Only the Home
 // panel exists in v0.3 step 2 — search/sessions/bookmarks land later.
 import { t } from '../i18n'
-import { useSyncExternalStore } from 'react'
+import {
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react'
 import { getUi, setUi, subscribeUi } from './uiStore'
+import {
+  clampSidebarWidth,
+  maxSidebarWidth,
+  resolveSidebarDrag,
+  SIDEBAR_KEY_STEP,
+  SIDEBAR_MIN_WIDTH,
+} from './sidebarResize'
 import { getUpdaterState, subscribeUpdater, type UpdaterState } from './updaterStore'
 import { summarizeReleaseNotes } from './updaterController'
 import type { WorkspaceController } from './workspaceController'
@@ -51,9 +65,143 @@ export function Sidebar(props: {
   const updateBusy = updater.status === 'downloading' || updater.status === 'installing'
   const updateTip = showUpdateBtn ? updaterTooltip(updater) : ''
 
+  const iconRailRef = useRef<HTMLDivElement>(null)
+  const sidebarRef = useRef<HTMLDivElement>(null)
+  const resizerRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<{
+    pointerId: number
+    originX: number
+    open: boolean
+    latestWidth: number | null
+  } | null>(null)
+
+  // Clamp persisted/expanded sidebar width when the window narrows so the stage
+  // always keeps at least STAGE_MIN_WIDTH.
+  useEffect(() => {
+    let rafId: number | null = null
+    const onResize = () => {
+      if (rafId !== null) return
+      rafId = requestAnimationFrame(() => {
+        rafId = null
+        const cur = getUi().sidebarWidth
+        const clamped = clampSidebarWidth(cur, window.innerWidth)
+        if (clamped !== cur) setUi({ sidebarWidth: clamped })
+      })
+    }
+    window.addEventListener('resize', onResize, { passive: true })
+    return () => {
+      window.removeEventListener('resize', onResize)
+      if (rafId !== null) cancelAnimationFrame(rafId)
+      document.body.classList.remove('wb-resizing-col')
+    }
+  }, [])
+
+  const onResizerPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const railRect = iconRailRef.current?.getBoundingClientRect()
+    const originX = railRect && railRect.width > 0 ? railRect.right : 44
+    const cur = getUi()
+    dragRef.current = {
+      pointerId: e.pointerId,
+      originX,
+      open: cur.sidebarOpen,
+      latestWidth: cur.sidebarOpen ? cur.sidebarWidth : null,
+    }
+    sidebarRef.current?.classList.add('resizing')
+    resizerRef.current?.classList.add('dragging')
+    document.body.classList.add('wb-resizing-col')
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId)
+    } catch {
+      /* jsdom or synthetic pointer without active pointerId */
+    }
+  }
+
+  const onResizerPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current
+    if (!drag || e.pointerId !== drag.pointerId) return
+    const rawWidth = e.clientX - drag.originX
+    const next = resolveSidebarDrag(rawWidth, window.innerWidth)
+    const sidebarEl = sidebarRef.current
+    const resizerEl = resizerRef.current
+    if (next.open && next.width !== null) {
+      drag.latestWidth = next.width
+      if (sidebarEl) sidebarEl.style.setProperty('--sidebar-w', `${next.width}px`)
+      if (resizerEl) resizerEl.setAttribute('aria-valuenow', String(next.width))
+      if (!drag.open) {
+        drag.open = true
+        setUi({ sidebarOpen: true })
+      }
+    } else {
+      if (resizerEl) resizerEl.setAttribute('aria-valuenow', '0')
+      if (drag.open) {
+        drag.open = false
+        setUi({ sidebarOpen: false })
+      }
+    }
+  }
+
+  const finishResizerDrag = (e: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) => {
+    const drag = dragRef.current
+    if (!drag || e.pointerId !== drag.pointerId) return
+    dragRef.current = null
+    const sidebarEl = sidebarRef.current
+    sidebarEl?.classList.remove('resizing')
+    resizerRef.current?.classList.remove('dragging')
+    document.body.classList.remove('wb-resizing-col')
+    try {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId)
+      }
+    } catch {
+      /* best effort */
+    }
+    if (!cancelled && drag.open && drag.latestWidth !== null) {
+      setUi({ sidebarWidth: drag.latestWidth })
+    } else if (sidebarEl) {
+      // Collapsed or cancelled: restore CSS var to the preserved expanded width
+      // so the next ⌘\ / icon-rail toggle expands cleanly to pre-collapse width.
+      sidebarEl.style.setProperty('--sidebar-w', `${getUi().sidebarWidth}px`)
+    }
+  }
+
+  const onResizerKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const cur = getUi()
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      setUi({ sidebarOpen: !cur.sidebarOpen })
+      return
+    }
+    if (e.key === 'ArrowRight') {
+      e.preventDefault()
+      if (!cur.sidebarOpen) {
+        setUi({ sidebarOpen: true })
+      } else {
+        setUi({
+          sidebarWidth: clampSidebarWidth(cur.sidebarWidth + SIDEBAR_KEY_STEP, window.innerWidth),
+        })
+      }
+      return
+    }
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault()
+      if (!cur.sidebarOpen) return
+      const next = cur.sidebarWidth - SIDEBAR_KEY_STEP
+      if (next < SIDEBAR_MIN_WIDTH) {
+        setUi({ sidebarOpen: false })
+      } else {
+        setUi({ sidebarWidth: clampSidebarWidth(next, window.innerWidth) })
+      }
+    }
+  }
+
+  const sidebarStyle = { '--sidebar-w': `${ui.sidebarWidth}px` } as CSSProperties
+  const maxWidth = maxSidebarWidth(typeof window !== 'undefined' ? window.innerWidth : undefined)
+
   return (
     <>
-      <div className="wb-iconrail">
+      <div ref={iconRailRef} className="wb-iconrail">
         <button
           className={`wb-railbtn ${ui.sidebarOpen && ui.sidebarPanel === 'home' ? 'active' : ''}`}
           title={t('sidebar.home')}
@@ -102,7 +250,11 @@ export function Sidebar(props: {
           </div>
         )}
       </div>
-      <div className={`wb-sidebar ${ui.sidebarOpen ? '' : 'collapsed'}`}>
+      <div
+        ref={sidebarRef}
+        className={`wb-sidebar ${ui.sidebarOpen ? '' : 'collapsed'}`}
+        style={sidebarStyle}
+      >
         <div className="wb-sidebar-inner">
           {ui.sidebarPanel === 'search' ? (
             <div className="wb-panelbody">
@@ -156,6 +308,22 @@ export function Sidebar(props: {
           )}
         </div>
       </div>
+      <div
+        ref={resizerRef}
+        className="wb-sidebar-resizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={t('sidebar.resizeHandle')}
+        aria-valuemin={SIDEBAR_MIN_WIDTH}
+        aria-valuemax={maxWidth}
+        aria-valuenow={ui.sidebarOpen ? ui.sidebarWidth : 0}
+        tabIndex={0}
+        onPointerDown={onResizerPointerDown}
+        onPointerMove={onResizerPointerMove}
+        onPointerUp={(e) => finishResizerDrag(e, false)}
+        onPointerCancel={(e) => finishResizerDrag(e, true)}
+        onKeyDown={onResizerKeyDown}
+      />
     </>
   )
 }

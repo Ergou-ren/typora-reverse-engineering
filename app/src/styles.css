@@ -1481,12 +1481,16 @@ th.wb-table-cell {
 }
 
 .wb-sidebar {
-  width: 256px;
+  width: var(--sidebar-w, 256px);
   flex: none;
   background: var(--sidebar);
   border-right: 1px solid var(--line);
   overflow: hidden;
   transition: width var(--dur-panel) var(--ease-standard);
+}
+
+.wb-sidebar.resizing {
+  transition: none;
 }
 
 .wb-sidebar.collapsed {
@@ -1495,13 +1499,42 @@ th.wb-table-cell {
 }
 
 .wb-sidebar-inner {
-  width: 256px;
+  width: var(--sidebar-w, 256px);
   height: 100%;
   display: flex;
   flex-direction: column;
   font-family: var(--font-ui);
   font-size: var(--text-ui);
   color: var(--ink);
+}
+
+.wb-sidebar-resizer {
+  position: relative;
+  flex: none;
+  width: 6px;
+  margin-left: -3px;
+  margin-right: -3px;
+  cursor: col-resize;
+  z-index: 20;
+  touch-action: none;
+  outline: none;
+}
+
+.wb-sidebar-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  background: transparent;
+  transition: background-color var(--dur-fast) ease;
+}
+
+.wb-sidebar-resizer:hover::after,
+.wb-sidebar-resizer:focus-visible::after,
+.wb-sidebar-resizer.dragging::after {
+  background: var(--accent);
 }
 
 .wb-hometabs {
@@ -2439,6 +2472,10 @@ body.wb-resizing-row * {
   width: 0;
   border-right: none;
   visibility: hidden;
+  pointer-events: none;
+}
+.wb-focus-mode .wb-sidebar-resizer {
+  display: none;
   pointer-events: none;
 }
 .wb-focus-mode .wb-titlestrip-focus {
