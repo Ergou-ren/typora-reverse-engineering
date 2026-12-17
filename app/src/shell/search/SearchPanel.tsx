@@ -2,7 +2,9 @@
 // case/regex/word toggles, debounced on-demand Markdown scanning merged with
 // SQLite FTS5 & annotation search for opened PDFs.
 import { t, tn } from '../../i18n'
-import { Icon, MessageSquare } from '../../ui/Icon'
+import { FolderOpen, Icon, MessageSquare, Search } from '../../ui/Icon'
+import { EmptyState } from '../../ui/EmptyState'
+import { activeScopes, runCommand } from '../../commands'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { platform } from '../../platform'
 import { flashAt } from '../../modules/markdown/searchFlash'
@@ -154,6 +156,8 @@ export function SearchPanel(props: { manager: CardManager }) {
   )
   const totals = countTotals(results)
   const showRegexPdfNotice = (opts.regex || Boolean(pdfMeta?.regexSkipped)) && !error
+  const searchSettled =
+    trimmedQuery.length > 0 && !error && (root ? done !== null : pdfMeta !== null)
 
   const openAt = (file: FileResult, match: LineMatch): void => {
     const range: MatchRange = match.ranges[0] ?? { start: 0, end: 0 }
@@ -228,8 +232,18 @@ export function SearchPanel(props: { manager: CardManager }) {
           {t('search.regexExcludesPdf')}
         </div>
       )}
-      {!root && !query.trim() && (
-        <div className="wb-searchempty">{t('search.openFolderFirst')}</div>
+      {!root && !trimmedQuery && (
+        <EmptyState
+          variant="panel"
+          className="wb-searchempty"
+          icon={FolderOpen}
+          description={t('search.openFolderFirst')}
+          action={{
+            label: t('cmd.workspace.openFolder'),
+            onClick: () =>
+              runCommand('workspace.openFolder', { editor: null, card: null }, activeScopes()),
+          }}
+        />
       )}
       {error ? (
         <div className="wb-searchsummary" role="alert">
@@ -240,7 +254,7 @@ export function SearchPanel(props: { manager: CardManager }) {
           </span>
         </div>
       ) : (
-        query.trim() &&
+        trimmedQuery &&
         (root || results.length > 0 || pdfMeta) && (
           <div className="wb-searchsummary">
             {t('search.summary', {
@@ -250,6 +264,22 @@ export function SearchPanel(props: { manager: CardManager }) {
             {(done?.truncated || pdfMeta?.truncated) && t('search.truncated')}
           </div>
         )
+      )}
+      {searchSettled && results.length === 0 && (
+        <EmptyState
+          variant="panel"
+          className="wb-searchempty"
+          icon={Search}
+          title={t('empty.search.noResultsTitle')}
+          description={t('empty.search.noResultsDesc')}
+          action={{
+            label: t('empty.search.clearQuery'),
+            onClick: () => {
+              setQuery('')
+              inputRef.current?.focus()
+            },
+          }}
+        />
       )}
       <div className="wb-searchresults">
         {results.map((r) => (

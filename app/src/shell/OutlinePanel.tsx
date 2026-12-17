@@ -9,6 +9,9 @@ import { scrollContainerOf } from '../modules/markdown/card'
 import { currentHeadingIndex } from '../modules/markdown/outline'
 import { isMarkdownCard } from './markdownGuard'
 import type { StructureNode } from './types'
+import { ListTree } from '../ui/Icon'
+import { EmptyState } from '../ui/EmptyState'
+import { activeScopes, runCommand } from '../commands'
 
 interface FlatOutlineRow {
   node: StructureNode
@@ -85,17 +88,49 @@ export function OutlinePanel(props: { manager: CardManager }) {
   }, [card, cardMode])
 
   if (!card) {
-    return <div className="wb-outlineempty">{t('outline.notDocument')}</div>
+    return (
+      <EmptyState
+        variant="panel"
+        className="wb-outlineempty"
+        icon={ListTree}
+        description={t('outline.notDocument')}
+        action={{
+          label: t('cmd.file.open'),
+          onClick: () => runCommand('file.open', { editor: null, card: null }, activeScopes()),
+        }}
+      />
+    )
   }
   if (isMarkdownCard(card) && card.mode === 'source') {
-    return <div className="wb-outlineempty">{t('outline.sourceMode')}</div>
+    return (
+      <EmptyState
+        variant="panel"
+        className="wb-outlineempty"
+        icon={ListTree}
+        description={t('outline.sourceMode')}
+        action={{
+          label: t('empty.outline.switchHybrid'),
+          onClick: () =>
+            runCommand('editor.toggleSourceMode', { editor: card.view, card }, activeScopes()),
+        }}
+      />
+    )
   }
   const headings: StructureNode[] = card.structure?.() ?? []
   if (headings.length === 0) {
     return (
-      <div className="wb-outlineempty">
-        {card.kind === 'pdf' ? t('outline.noOutline') : t('outline.notDocument')}
-      </div>
+      <EmptyState
+        variant="panel"
+        className="wb-outlineempty"
+        icon={ListTree}
+        description={
+          card.kind === 'pdf'
+            ? t('outline.noOutline')
+            : isMarkdownCard(card)
+              ? t('empty.outline.noHeadings')
+              : t('outline.notDocument')
+        }
+      />
     )
   }
   const rows = flattenStructure(headings)
