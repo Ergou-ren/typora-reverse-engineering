@@ -4,10 +4,29 @@
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
 type SvgChildSpec =
-  ['path', { d: string }] | ['line', { x1: string; y1: string; x2: string; y2: string }]
+  | ['path', { d: string }]
+  | ['line', { x1: string; y1: string; x2: string; y2: string }]
+  | ['rect', { x: string; y: string; width: string; height: string; rx?: string; ry?: string }]
 
 export type DomIconName =
-  'arrow-up' | 'arrow-down' | 'x' | 'chevron-down' | 'image-off' | 'check' | 'minus' | 'plus'
+  | 'arrow-up'
+  | 'arrow-down'
+  | 'x'
+  | 'chevron-down'
+  | 'image-off'
+  | 'check'
+  | 'minus'
+  | 'plus'
+  | 'align-left'
+  | 'align-center'
+  | 'align-right'
+  | 'rows-2-plus-bottom'
+  | 'columns-2-plus-right'
+  | 'panel-bottom-close'
+  | 'panel-right-close'
+  | 'table-properties'
+  | 'copy'
+  | 'trash'
 
 const DOM_ICON_NODES: Record<DomIconName, readonly SvgChildSpec[]> = {
   'arrow-up': [
@@ -36,6 +55,70 @@ const DOM_ICON_NODES: Record<DomIconName, readonly SvgChildSpec[]> = {
   plus: [
     ['path', { d: 'M5 12h14' }],
     ['path', { d: 'M12 5v14' }],
+  ],
+  'align-left': [
+    ['path', { d: 'M21 5H3' }],
+    ['path', { d: 'M15 12H3' }],
+    ['path', { d: 'M17 19H3' }],
+  ],
+  'align-center': [
+    ['path', { d: 'M21 5H3' }],
+    ['path', { d: 'M17 12H7' }],
+    ['path', { d: 'M19 19H5' }],
+  ],
+  'align-right': [
+    ['path', { d: 'M21 5H3' }],
+    ['path', { d: 'M21 12H9' }],
+    ['path', { d: 'M21 19H7' }],
+  ],
+  'rows-2-plus-bottom': [
+    ['path', { d: 'M12 22v-6' }],
+    [
+      'path',
+      {
+        d: 'M18.464 21H19a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h.535',
+      },
+    ],
+    ['path', { d: 'M21 12H3' }],
+    ['path', { d: 'M9 19h6' }],
+  ],
+  'columns-2-plus-right': [
+    ['path', { d: 'M12 3v18' }],
+    ['path', { d: 'M16 12h6' }],
+    ['path', { d: 'M19 15V9' }],
+    [
+      'path',
+      {
+        d: 'M21 5.536V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-.535',
+      },
+    ],
+  ],
+  'panel-bottom-close': [
+    ['rect', { width: '18', height: '18', x: '3', y: '3', rx: '2' }],
+    ['path', { d: 'M3 15h18' }],
+    ['path', { d: 'm15 8-3 3-3-3' }],
+  ],
+  'panel-right-close': [
+    ['rect', { width: '18', height: '18', x: '3', y: '3', rx: '2' }],
+    ['path', { d: 'M15 3v18' }],
+    ['path', { d: 'm8 9 3 3-3 3' }],
+  ],
+  'table-properties': [
+    ['path', { d: 'M15 3v18' }],
+    ['rect', { width: '18', height: '18', x: '3', y: '3', rx: '2' }],
+    ['path', { d: 'M21 9H3' }],
+    ['path', { d: 'M21 15H3' }],
+  ],
+  copy: [
+    ['rect', { width: '14', height: '14', x: '8', y: '8', rx: '2', ry: '2' }],
+    ['path', { d: 'M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2' }],
+  ],
+  trash: [
+    ['path', { d: 'M10 11v6' }],
+    ['path', { d: 'M14 11v6' }],
+    ['path', { d: 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6' }],
+    ['path', { d: 'M3 6h18' }],
+    ['path', { d: 'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2' }],
   ],
 }
 

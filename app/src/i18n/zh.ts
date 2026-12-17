@@ -77,6 +77,8 @@ const zh = {
   'cmd.table.alignRight': '右对齐',
   'cmd.table.alignNone': '清除对齐',
   'cmd.table.format': '格式化表格',
+  'cmd.table.copyMarkdown': '复制表格 Markdown',
+  'cmd.table.deleteTable': '删除表格',
   'cmd.pdf.zoomIn': 'PDF：放大',
   'cmd.pdf.zoomOut': 'PDF：缩小',
   'cmd.pdf.zoomFit': 'PDF：适合宽度 / 页面',
@@ -416,6 +418,15 @@ const zh = {
   'notice.reloadConfirmTitle': '从磁盘重新加载？',
   'notice.reloadConfirmMessage': '当前文档包含尚未保存的修改，重新加载将丢弃这些修改。',
   'notice.reloadConfirmAction': '放弃修改并重新加载',
+
+  // ---- table floating toolbar & divider inserters (Issue #140) ----
+  'table.toolbar.aria': '表格工具栏',
+  'table.toolbar.needCellFocus': '点击单元格后可用',
+  'table.toolbar.cannotDeleteHeader': '不能删除表头行',
+  'table.toolbar.cannotDeleteLastColumn': '至少保留一列',
+  'table.plus.insertRow': '在此处插入行',
+  'table.plus.insertColumn': '在此处插入列',
+  'table.copiedMarkdown': '已复制表格 Markdown',
 }
 
 export default zh
