@@ -18,6 +18,23 @@ import {
   type Align,
   type TableModel,
 } from './tableModel'
+import { getTableLayoutStore, predictedTableKeyAfterOp, tableKeyForModel } from './tableLayoutStore'
+import type { TableStructuralOp } from './tableResizeState'
+
+/** Shifts manual column/row size overrides in `TableLayoutStore` right before a
+ * structural edit dispatches so the rebuilt TableWidget picks up the shifted
+ * indices synchronously without flashing (Issue #141). */
+export function shiftTableLayoutsBeforeOp(
+  view: EditorView,
+  model: TableModel,
+  op: TableStructuralOp,
+): void {
+  const store = getTableLayoutStore(view)
+  const oldKey = tableKeyForModel(view.state, model)
+  if (!oldKey || !store.hasOverrides(oldKey)) return
+  const newKey = predictedTableKeyAfterOp(view.state, model, op)
+  store.applyStructuralShift(oldKey, newKey, op)
+}
 
 export type RefocusCellFn = (
   view: EditorView,
@@ -47,7 +64,9 @@ export function executeCopyTableMarkdown(view: EditorView, model: TableModel): b
  * transaction so single-step undo restores it byte-for-byte. */
 export function executeDeleteTable(view: EditorView, model: TableModel): boolean {
   if (view.state.readOnly) return false
+  const oldKey = tableKeyForModel(view.state, model)
   const plan = deleteTableChange(model, view.state.doc)
+  if (oldKey) getTableLayoutStore(view).deleteTable(oldKey)
   view.dispatch({
     changes: plan.changes,
     selection: { anchor: plan.anchor },
@@ -113,6 +132,7 @@ export function executeInsertRow(
   const changes = insertRowChange(model, row, where)
   if (isEmptyChange(changes)) return false
   const { from, to } = model
+  shiftTableLayoutsBeforeOp(view, model, { kind: 'insertRow', row, where })
   view.dispatch({
     changes,
     userEvent: 'input.table.insertRow',
@@ -138,6 +158,7 @@ export function executeDeleteRow(
   if (isEmptyChange(changes)) return false
   const { from, to } = model
   const rowsBefore = model.rows.length
+  shiftTableLayoutsBeforeOp(view, model, { kind: 'deleteRow', row })
   view.dispatch({
     changes,
     userEvent: 'delete.tableRow',
@@ -161,6 +182,7 @@ export function executeInsertColumn(
   const changes = insertColumnChange(model, col, where, view.state.doc)
   if (isEmptyChange(changes)) return false
   const { from, to } = model
+  shiftTableLayoutsBeforeOp(view, model, { kind: 'insertCol', col, where })
   view.dispatch({
     changes,
     userEvent: 'input.table.insertCol',
@@ -185,6 +207,7 @@ export function executeDeleteColumn(
   const changes = deleteColumnChange(model, col, view.state.doc)
   if (isEmptyChange(changes)) return false
   const { from, to } = model
+  shiftTableLayoutsBeforeOp(view, model, { kind: 'deleteCol', col })
   view.dispatch({
     changes,
     userEvent: 'delete.tableCol',
