@@ -12,7 +12,9 @@ import {
   executeDeleteRow,
   executeDeleteTable,
   executeFormatTable,
+  shiftTableLayoutsBeforeOp,
 } from './blocks/tableActions'
+import type { TableStructuralOp } from './blocks/tableResizeState'
 import {
   insertRowChange,
   insertColumnChange,
@@ -50,6 +52,7 @@ function structural(
   /** Where the focus goes after the edit, given the pre-edit position. */
   focusTo: (f: Focus) => { row: number; col: number },
   titleKey?: import('../../i18n').Key,
+  layoutOp?: (f: Focus) => TableStructuralOp | null,
 ): Command {
   return {
     id,
@@ -63,6 +66,8 @@ function structural(
       const changes = spec(f)
       if (!changes || (Array.isArray(changes) && changes.length === 0)) return false
       const { from, to } = f.model
+      const op = layoutOp?.(f)
+      if (op) shiftTableLayoutsBeforeOp(f.view, f.model, op)
       f.view.dispatch({ changes, userEvent: 'input.type' })
       const target = focusTo(f)
       refocusCell(f.view, from, to, target.row, target.col)
@@ -111,6 +116,7 @@ export function tableCommands(): Command[] {
         col: f.col,
       }),
       'cmd.table.insertRowAbove',
+      (f) => ({ kind: 'insertRow', row: f.row, where: 'above' }),
     ),
     structural(
       'table.insertRowBelow',
@@ -118,6 +124,7 @@ export function tableCommands(): Command[] {
       (f) => insertRowChange(f.model, f.row, 'below'),
       (f) => ({ row: f.row + 1, col: f.col }),
       'cmd.table.insertRowBelow',
+      (f) => ({ kind: 'insertRow', row: f.row, where: 'below' }),
     ),
     {
       id: 'table.deleteRow',
@@ -137,6 +144,7 @@ export function tableCommands(): Command[] {
       (f) => insertColumnChange(f.model, f.col, 'left', f.view.state.doc),
       (f) => ({ row: f.row, col: f.col }),
       'cmd.table.insertColumnLeft',
+      (f) => ({ kind: 'insertCol', col: f.col, where: 'left' }),
     ),
     structural(
       'table.insertColumnRight',
@@ -144,6 +152,7 @@ export function tableCommands(): Command[] {
       (f) => insertColumnChange(f.model, f.col, 'right', f.view.state.doc),
       (f) => ({ row: f.row, col: f.col + 1 }),
       'cmd.table.insertColumnRight',
+      (f) => ({ kind: 'insertCol', col: f.col, where: 'right' }),
     ),
     {
       id: 'table.deleteColumn',
@@ -166,6 +175,7 @@ export function tableCommands(): Command[] {
       },
       (f) => ({ row: f.row - 1, col: f.col }),
       'cmd.table.moveRowUp',
+      (f) => ({ kind: 'moveRow', row: f.row, dir: 'up' }),
     ),
     structural(
       'table.moveRowDown',
@@ -176,6 +186,7 @@ export function tableCommands(): Command[] {
       },
       (f) => ({ row: f.row + 1, col: f.col }),
       'cmd.table.moveRowDown',
+      (f) => ({ kind: 'moveRow', row: f.row, dir: 'down' }),
     ),
     structural(
       'table.moveColumnLeft',
@@ -183,6 +194,7 @@ export function tableCommands(): Command[] {
       (f) => (f.col < 1 ? null : moveColumnChange(f.model, f.col, 'left', f.view.state.doc)),
       (f) => ({ row: f.row, col: f.col - 1 }),
       'cmd.table.moveColumnLeft',
+      (f) => ({ kind: 'moveCol', col: f.col, dir: 'left' }),
     ),
     structural(
       'table.moveColumnRight',
@@ -193,6 +205,7 @@ export function tableCommands(): Command[] {
           : moveColumnChange(f.model, f.col, 'right', f.view.state.doc),
       (f) => ({ row: f.row, col: f.col + 1 }),
       'cmd.table.moveColumnRight',
+      (f) => ({ kind: 'moveCol', col: f.col, dir: 'right' }),
     ),
     align('left', 'Left', 'cmd.table.alignLeft'),
     align('center', 'Center', 'cmd.table.alignCenter'),

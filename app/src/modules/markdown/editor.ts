@@ -232,6 +232,8 @@ export interface CreatePreviewEditorOptions {
   initialWritingModes?: Extension
   /** Initial Tab display width in spaces (2, 4, or 8; default 2). */
   initialTabSize?: number
+  /** Optional extra extensions (e.g. shared TableLayoutStore facet). */
+  extraExtensions?: readonly Extension[]
 }
 
 /**
@@ -302,6 +304,8 @@ export interface CreateSplitHybridEditorOptions {
   initialWritingModes?: Extension
   /** Initial Tab display width in spaces (2, 4, or 8; default 2). */
   initialTabSize?: number
+  /** Optional extra extensions (e.g. shared TableLayoutStore facet). */
+  extraExtensions?: readonly Extension[]
 }
 
 /**
@@ -365,6 +369,7 @@ export function createSplitHybridEditor(opts: CreateSplitHybridEditorOptions): {
       blockArrowKeys(),
       modeExtension('hybrid'),
       writingModesCompartment.of(opts.initialWritingModes ?? []),
+      ...(opts.extraExtensions ?? []),
       EditorView.lineWrapping,
       EditorView.updateListener.of((u) => {
         if (u.docChanged) opts.onDocChanged(u)

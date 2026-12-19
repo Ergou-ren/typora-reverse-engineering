@@ -30,6 +30,12 @@ export interface TableChromeHost {
   getView: () => EditorView
   refocusCell: RefocusCellFn
   commitActiveCell: () => void
+  /** Phase 2 (#141): whether this table currently has any manual col/row overrides. */
+  hasLayoutOverrides?: () => boolean
+  /** Phase 2 (#141): clears all manual col/row overrides for this table. */
+  onResetSizes?: () => void
+  /** Phase 2 (#141): true while a column/row drag resize is active (suppresses `+` hover). */
+  isResizing?: () => boolean
 }
 
 export interface TableChromeController {
@@ -48,6 +54,7 @@ type ToolbarAction =
   | 'deleteColumn'
   | 'format'
   | 'copyMarkdown'
+  | 'resetSizes'
   | 'deleteTable'
 
 interface RowInsertTarget {
@@ -83,7 +90,18 @@ function withHint(label: string, hint: string): string {
 }
 
 export function attachTableChrome(host: TableChromeHost): TableChromeController {
-  const { wrap, scrollBox, table, getModel, getView, refocusCell, commitActiveCell } = host
+  const {
+    wrap,
+    scrollBox,
+    table,
+    getModel,
+    getView,
+    refocusCell,
+    commitActiveCell,
+    hasLayoutOverrides,
+    onResetSizes,
+    isResizing,
+  } = host
 
   // ---- 1. Floating toolbar (mounted as direct child of `.wb-table`, outside `.wb-table-scroll`) ----
   const toolbar = document.createElement('div')
@@ -142,10 +160,31 @@ export function attachTableChrome(host: TableChromeHost): TableChromeController 
   addSep()
   addButton('format', 'table-properties', 'cmd.table.format')
   addButton('copyMarkdown', 'copy', 'cmd.table.copyMarkdown')
-  // Extensible mount slot reserved for Phase 2 (#141) "Reset column/row sizes".
+  // Phase 2 (#141): mount the "Reset column widths & row heights" button inside
+  // the reserved `.wb-table-tb-reset-slot` — visible only when overrides exist.
   const resetSlot = document.createElement('span')
   resetSlot.className = 'wb-table-tb-reset-slot'
   resetSlot.hidden = true
+  const resetBtn = document.createElement('button')
+  resetBtn.type = 'button'
+  resetBtn.tabIndex = -1
+  resetBtn.className = 'wb-table-tb-btn'
+  resetBtn.dataset.action = 'resetSizes'
+  const resetLabel = t('table.toolbar.resetSizes')
+  resetBtn.title = resetLabel
+  resetBtn.setAttribute('aria-label', resetLabel)
+  resetBtn.appendChild(createDomIcon('rotate-ccw', { size: 14 }))
+  resetBtn.addEventListener('mousedown', (e) => {
+    e.preventDefault()
+  })
+  resetBtn.addEventListener('click', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (resetBtn.disabled) return
+    runToolbarAction('resetSizes')
+  })
+  resetSlot.appendChild(resetBtn)
+  buttons.set('resetSizes', resetBtn)
   toolbar.appendChild(resetSlot)
   addButton('deleteTable', 'trash', 'cmd.table.deleteTable', { danger: true })
 
@@ -242,6 +281,13 @@ export function attachTableChrome(host: TableChromeHost): TableChromeController 
       btn.setAttribute('aria-label', label)
     }
 
+    const hasOverrides = Boolean(hasLayoutOverrides?.())
+    resetSlot.hidden = !hasOverrides
+    const resetTip = t('table.toolbar.resetSizes')
+    resetBtn.disabled = !hasOverrides
+    resetBtn.title = resetTip
+    resetBtn.setAttribute('aria-label', resetTip)
+
     // Keep `+` button tooltips synced with current locale as well.
     rowPlusBtn.title = t('table.plus.insertRow')
     rowPlusBtn.setAttribute('aria-label', t('table.plus.insertRow'))
@@ -295,6 +341,11 @@ export function attachTableChrome(host: TableChromeHost): TableChromeController 
       }
       case 'copyMarkdown': {
         executeCopyTableMarkdown(view, model)
+        return
+      }
+      case 'resetSizes': {
+        onResetSizes?.()
+        refreshToolbar(fc)
         return
       }
       case 'deleteTable': {
@@ -433,6 +484,10 @@ export function attachTableChrome(host: TableChromeHost): TableChromeController 
   }
 
   function evaluatePointer(clientX: number, clientY: number, target: EventTarget | null): void {
+    if (isResizing?.()) {
+      hidePlus()
+      return
+    }
     if (target instanceof Node) {
       if (toolbar.contains(target)) {
         hidePlus()
@@ -633,6 +688,10 @@ export function attachTableChrome(host: TableChromeHost): TableChromeController 
   }
 
   const onWrapPointerMove = (e: PointerEvent) => {
+    if (isResizing?.()) {
+      hidePlus()
+      return
+    }
     if (toolbar.contains(e.target as Node)) {
       hidePlus()
       return
