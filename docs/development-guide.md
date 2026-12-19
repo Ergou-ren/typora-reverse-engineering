@@ -133,9 +133,31 @@ src/perf/            性能测量工具
 
 1. 启动到可以编辑的时间，看状态栏或控制台里的 `[perf] startup-to-editable`；
 2. 打开 `fixtures-perf/1mb.md` 和 `10mb.md` 的时间（`WORKBENCH_OPEN`）；
-3. 打字基准的 p50 和 p95（`WORKBENCH_BENCH=1`）。
+3. 打字基准的 `typing`（仅编辑器同步 dispatch）与 `paint`（含排版与绘制提交）p50 / p95（`WORKBENCH_BENCH=1`）。
 
-注意，目前的打字基准只测量编辑器处理按键的时间，不包括浏览器的排版和绘制。
+### 5.1 Release 构建基准测量方法（Issue #72）
+
+里程碑收尾验证 ADR 0001 第 6 节性能预算时，在空闲 Apple Silicon macOS 机器上按以下可重复步骤执行：
+
+1. **生成基准文档与 Release 包**：
+   ```sh
+   cd app
+   npm run gen-fixtures                       # 生成 fixtures-perf/{1mb,10mb,blocks-heavy-10mb}.md
+   npm run tauri build -- --bundles app       # 产出 app/src-tauri/target/release/bundle/macos/Pica.app
+   ```
+2. **冷启动、文档打开与打字/绘制延迟**：
+   - 运行 `WORKBENCH_DEBUG_CMDS=1 WORKBENCH_OPEN=<文档路径> app/src-tauri/target/release/bundle/macos/Pica.app/Contents/MacOS/workbench` 读取底部 `.wb-perfline` 中的 `startup <ms>`（从 Rust `main()` 启动至首帧 `nextPaint()` 并聚焦编辑器）与 `open <bytes>B <ms>`；冷启动与 1MB / 10MB 打开各测 3 轮取中位数。
+   - 追加 `WORKBENCH_BENCH=1` 运行 `app/src/perf/bench.ts`：每帧执行 1 次单字符插入、共 200 帧，同时记录：
+     - `typing p50/p95/max`：同步 `EditorView.dispatch()` 耗时；
+     - `paint p50/p95/max`：在同一 `requestAnimationFrame` 内通过 `MessageChannel` 投递的 post-rAF 宏任务回读 `performance.now() - t0`，覆盖同步 dispatch + WebKit 样式重算、排版、绘制与帧提交的真实端到端工作耗时；
+     - `snap main`：一次真实自动恢复快照的主线程耗时（`doc.toString()` + IPC 同步发送部分）；
+     - 分屏模式下追加 `WORKBENCH_MODE=split` 可同时测左源码栏与右混合栏。
+3. **空闲 CPU 与多进程内存（含 WebKit 独立进程）**：
+   - 使用 `WORKBENCH_DEBUG_CMDS=1 WORKBENCH_OPEN=<文档>`（不开启 `WORKBENCH_BENCH=1`，避免自动打字污染空载态）打开单个文档并静置 4 秒等待首次渲染与语法树稳定；
+   - 通过启动前后快照对比识别本次实例派生的全部 WebKit XPC 进程，统计 **4 类进程**：主进程（`workbench` / `Pica`）、`com.apple.WebKit.WebContent`、`com.apple.WebKit.Networking`、`com.apple.WebKit.GPU`（同时记录不含 GPU 的 3 进程小计便于横向对比）；
+   - 使用 macOS `proc_pid_rusage(pid, RUSAGE_INFO_V4)` 采样各进程 **Physical Footprint**（`ri_phys_footprint`，与「活动监视器」内存列口径一致，并辅以 `ps` RSS 参考）与连续 5 秒窗口内的 CPU 占用率 `((Δri_user_time + Δri_system_time) / Δwall) * 100%`；
+   - 测量 PDF 参考指标时，同样以 `WORKBENCH_DEBUG_CMDS=1 WORKBENCH_OPEN=<pdf 路径>` 记录 `open <ms>`、4 进程 Physical Footprint 与空闲 CPU。
+4. **记录归档**：将结果追加到 `docs/roadmap.md` 第 4 节；若有超出 ADR 0001 第 6 节预算的项，分别登记修复 Issue 挂至对应父任务下。
 
 ## 6. 测试规约
 

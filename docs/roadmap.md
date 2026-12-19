@@ -237,6 +237,7 @@
 | 2026-12-05 | v0.1 骨架 | Debug | 513–624 ms | 93 ms | 623 ms | 2–3 ms | Apple Silicon；10MB 打开时间是把字数统计移出打开流程之前测的 |
 | 2026-12-05 | v0.1 快捷键与菜单 | Debug | 754–951 ms | — | 641 ms | 2 ms | 测量时机器负载很高（WindowServer 约 46%、其他进程约 66% CPU），启动数字不可靠；启动流程已不再等待快捷键文件和菜单的读取。需要在空闲机器和 Release 构建上重新测量（v0.1 任务 6） |
 | 2026-12-05 | v0.1 生命周期与块级元素 | Debug | — | — | 658 ms | 4 ms | 机器负载高；以块级元素为主的 10MB 文档：打开 716 ms，打字 p95 4 ms |
+| 2026-12-19 | v0.5 写作体验与界面打磨（`#72`） | Release (`Pica.app` 14.58 MiB) | 461 ms（纯文）/ 545 ms（含公式表稳态中位，首轮冷缓存 1119 ms） | 79 ms（3 轮 75–97 ms） | 150 ms（3 轮 144–159 ms；块密集 221 ms；分屏 143 ms） | dispatch 2.0–4.0 ms；**含排版绘制 paint 4.0–5.0 ms**（常规/1MB/10MB/分屏双栏/20×30 宽表全达标） | Apple M4 16 GB，macOS 26.4.1；空闲 CPU **0.08%–0.41%**（4 进程合计）；单文档空载 Physical Footprint **149.3 MiB**（Main 46.1 + WebContent 73.7 + Networking 5.8 + GPU 23.7；不含 GPU 为 125.6 MiB；含 KaTeX 惰性包 159.3–174.4 MiB；10MB 静置 259.5 MiB）；10MB 自动恢复快照主线程 12.0 ms（极端块密集 23.0 ms）；PDF 参考：`basic-cjk-vector.pdf`（69 KB）open 12 ms / 197.7 MiB，`large-320p.pdf`（320 页）open 9 ms / 238.8 MiB |
 
 ## 5. ADR 清单
 
