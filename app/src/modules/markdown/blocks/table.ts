@@ -16,12 +16,18 @@ import { registerBlockRenderer } from './registry'
 import { parseTable, cellEdit, addRowChange, type TableModel } from './tableModel'
 import { computeColumnWidths, totalTableWidth } from './tableLayout'
 import { attachTableChrome, type TableChromeController } from './tableChrome'
+import { applyRowHeights, attachTableResize, type TableResizeController } from './tableResize'
+import { getTableLayoutStore, tableKeyForModel } from './tableLayoutStore'
+import { resolveEffectiveColumnWidths } from './tableResizeState'
 import { loadEmojiNames, loadedEmojiNames, looksLikeShortcode } from '../emoji'
 
 interface Live {
   model: TableModel
   view: EditorView
+  tableKey?: string
   chrome?: TableChromeController
+  resize?: TableResizeController
+  unsubscribeLayout?: () => void
 }
 
 interface LiveElement extends HTMLElement {
@@ -520,6 +526,19 @@ function attachCellHandlers(el: HTMLElement, live: Live): void {
   })
 }
 
+function applyTableLayoutForLive(live: Live, table: HTMLElement, focusedRow?: number): boolean {
+  const store = getTableLayoutStore(live.view)
+  const ov = store.get(live.tableKey ?? '')
+  const effectiveWidths = resolveEffectiveColumnWidths(
+    computeColumnWidths(live.model, { includeRow: focusedRow }),
+    ov,
+  )
+  const colsChanged = applyColumnWidths(table, effectiveWidths)
+  const rowsChanged = applyRowHeights(table, ov)
+  live.chrome?.refreshToolbar()
+  return colsChanged || rowsChanged
+}
+
 class TableWidget extends WidgetType {
   constructor(readonly model: TableModel) {
     super()
@@ -544,7 +563,10 @@ class TableWidget extends WidgetType {
   toDOM(view: EditorView): HTMLElement {
     ensureCellRenderer(view)
     const readOnly = view.state.readOnly
-    const live: Live = { model: this.model, view }
+    const model = this.model
+    const store = getTableLayoutStore(view)
+    const tableKey = tableKeyForModel(view.state, model)
+    const live: Live = { model, view, tableKey }
     const wrap = document.createElement('div') as LiveElement
     wrap.className = readOnly ? 'wb-table wb-table-readonly' : 'wb-table'
     wrap._wbLive = live
@@ -552,8 +574,8 @@ class TableWidget extends WidgetType {
     scrollBox.className = 'wb-table-scroll'
     const table = document.createElement('table')
     table.className = 'wb-table-grid'
-    const model = this.model
-    applyColumnWidths(table, computeColumnWidths(model))
+    const initialOv = store.get(tableKey)
+    applyColumnWidths(table, resolveEffectiveColumnWidths(computeColumnWidths(model), initialOv))
     const alignOf = (c: number) => model.align[c] ?? 'none'
     const buildRow = (row: number, header: boolean) => {
       const tr = document.createElement('tr')
@@ -575,9 +597,34 @@ class TableWidget extends WidgetType {
     }
     table.appendChild(buildRow(0, true))
     for (let r = 1; r <= model.rows.length; r++) table.appendChild(buildRow(r, false))
+    applyRowHeights(table, initialOv)
     scrollBox.appendChild(table)
     wrap.appendChild(scrollBox)
+    live.unsubscribeLayout = store.subscribe(() => {
+      if (!wrap.isConnected) return
+      if (live.resize?.isDragging()) return
+      const changed = applyTableLayoutForLive(live, table)
+      if (changed) live.view.requestMeasure()
+    })
     if (!readOnly) {
+      live.resize = attachTableResize({
+        wrap,
+        scrollBox,
+        table,
+        getView: () => live.view,
+        onCommitColWidth: (col, px) => {
+          if (live.tableKey) getTableLayoutStore(live.view).setColWidth(live.tableKey, col, px)
+        },
+        onResetColWidth: (col) => {
+          if (live.tableKey) getTableLayoutStore(live.view).resetColWidth(live.tableKey, col)
+        },
+        onCommitRowHeight: (row, px) => {
+          if (live.tableKey) getTableLayoutStore(live.view).setRowHeight(live.tableKey, row, px)
+        },
+        onDragStateChange: (isDragging) => {
+          if (isDragging) live.chrome?.hidePlus()
+        },
+      })
       live.chrome = attachTableChrome({
         wrap,
         scrollBox,
@@ -595,6 +642,13 @@ class TableWidget extends WidgetType {
             commitCell(active, live)
           }
         },
+        hasLayoutOverrides: () =>
+          Boolean(live.tableKey && getTableLayoutStore(live.view).hasOverrides(live.tableKey)),
+        onResetSizes: () => {
+          if (live.tableKey) getTableLayoutStore(live.view).resetTable(live.tableKey)
+          live.view.requestMeasure()
+        },
+        isResizing: () => Boolean(live.resize?.isDragging()),
       })
     }
     return wrap
@@ -652,9 +706,24 @@ class TableWidget extends WidgetType {
         }
       }
     })
+    // Re-key manual layout overrides smoothly when header text is edited in place.
+    const store = getTableLayoutStore(view)
+    const nextKey = tableKeyForModel(view.state, this.model)
+    if (live.tableKey && nextKey && live.tableKey !== nextKey) {
+      store.rekey(live.tableKey, nextKey)
+      live.tableKey = nextKey
+    } else if (!live.tableKey && nextKey) {
+      live.tableKey = nextKey
+    }
     if (contentChanged) {
-      const widths = computeColumnWidths(this.model, { includeRow: focusedRow })
-      if (applyColumnWidths(table, widths)) view.requestMeasure()
+      const ov = store.get(live.tableKey ?? '')
+      const widths = resolveEffectiveColumnWidths(
+        computeColumnWidths(this.model, { includeRow: focusedRow }),
+        ov,
+      )
+      const colsChanged = applyColumnWidths(table, widths)
+      const rowsChanged = applyRowHeights(table, ov)
+      if (colsChanged || rowsChanged) view.requestMeasure()
     }
     // Rebind: handlers read through the live box, so swapping the model is
     // enough — positions for the next keystroke are current.
@@ -665,7 +734,10 @@ class TableWidget extends WidgetType {
   }
 
   destroy(dom: HTMLElement): void {
-    ;(dom as LiveElement)._wbLive?.chrome?.destroy()
+    const live = (dom as LiveElement)._wbLive
+    live?.unsubscribeLayout?.()
+    live?.resize?.destroy()
+    live?.chrome?.destroy()
   }
 
   ignoreEvent(): boolean {

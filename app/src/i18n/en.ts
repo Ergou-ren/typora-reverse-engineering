@@ -427,11 +427,12 @@ const en: typeof zh = {
     'This document has unsaved edits. Reloading from disk will discard them.',
   'notice.reloadConfirmAction': 'Discard & Reload',
 
-  // ---- table floating toolbar & divider inserters (Issue #140) ----
+  // ---- table floating toolbar & divider inserters (Issues #140, #141) ----
   'table.toolbar.aria': 'Table toolbar',
   'table.toolbar.needCellFocus': 'Click a cell first',
   'table.toolbar.cannotDeleteHeader': 'Header row cannot be deleted',
   'table.toolbar.cannotDeleteLastColumn': 'At least one column is required',
+  'table.toolbar.resetSizes': 'Reset column widths & row heights',
   'table.plus.insertRow': 'Insert row here',
   'table.plus.insertColumn': 'Insert column here',
   'table.copiedMarkdown': 'Copied table Markdown',

@@ -1461,6 +1461,15 @@ input[type='checkbox'] {
   flex-shrink: 0;
 }
 
+.wb-table-tb-reset-slot {
+  display: inline-flex;
+  align-items: center;
+}
+
+.wb-table-tb-reset-slot[hidden] {
+  display: none;
+}
+
 /* Shared divider `+` row/column inserter buttons & 2px preview line (Issue #140).
    Mounted on the outer left/top margin so interior cell borders stay free for
    Phase 2 (#141) drag-resize handles. */
@@ -1519,6 +1528,36 @@ input[type='checkbox'] {
 
 .wb-table-insert-line.is-visible {
   opacity: 1;
+}
+
+/* Shared drag-resize guide line & border hover cursors (Issue #141). */
+.wb-table-resize-guide {
+  position: absolute;
+  z-index: 19;
+  border-radius: var(--radius-2xs);
+  background: var(--accent-soft);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease;
+}
+
+.wb-table-resize-guide.is-visible {
+  opacity: 0.72;
+}
+
+.wb-table-resize-guide.is-dragging {
+  background: var(--accent);
+  opacity: 1;
+}
+
+.wb-table-grid[data-resize-cursor='col'],
+.wb-table-grid[data-resize-cursor='col'] .wb-table-cell {
+  cursor: col-resize;
+}
+
+.wb-table-grid[data-resize-cursor='row'],
+.wb-table-grid[data-resize-cursor='row'] .wb-table-cell {
+  cursor: row-resize;
 }
 
 .wb-table-grid {

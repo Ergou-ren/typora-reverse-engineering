@@ -5913,4 +5913,68 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn markdown_document_reading_state_roundtrip() {
+        let dir = testdir("markdown-reading-state-roundtrip");
+        let md = dir.join("tables.md");
+        let original_bytes = b"| Name | Role | Note |\n| --- | --- | --- |\n| Alice | Dev | ok |\n";
+        std::fs::write(&md, original_bytes).unwrap();
+        let grants = Grants::new();
+        grants.grant(&md);
+
+        let st = MetadataState::open(dir.clone());
+        assert!(st.is_available());
+
+        // Resolving kind="markdown" identifies by granted path and skips content hashing.
+        let (res, _canon, file) =
+            resolve_document_checked(&st, &grants, md.to_str().unwrap(), "markdown").unwrap();
+        assert!(!res.id.is_empty());
+        assert!(!res.possibly_outdated);
+        assert!(
+            file.is_none(),
+            "markdown documents must skip content-hash file opening"
+        );
+
+        let payload = json!({
+            "version": 1,
+            "tableLayouts": {
+                "h:name|role|note#0": {
+                    "cols": { "0": 180, "2": 320 },
+                    "rows": { "1": 64 }
+                }
+            }
+        });
+        st.reading_state_set_sync(res.id.clone(), payload.clone())
+            .unwrap();
+
+        let loaded = st.reading_state_get_sync(res.id.clone()).unwrap();
+        assert_eq!(loaded, Some(payload));
+
+        // Original `.md` bytes remain untouched.
+        assert_eq!(std::fs::read(&md).unwrap(), original_bytes);
+
+        // Removing the missing & aged document cascades to `reading_state`.
+        std::fs::remove_file(&md).unwrap();
+        {
+            let conn = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
+            let old = now_ms() - METADATA_CLEANUP_AGE_MS - 1000;
+            conn.execute(
+                "UPDATE documents SET last_opened_at = ?1 WHERE id = ?2",
+                (old, &res.id),
+            )
+            .unwrap();
+        }
+        let tx = st.sender().unwrap();
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::CleanupRun {
+            document_ids: vec![res.id.clone()],
+            reply: reply_tx,
+        })
+        .unwrap();
+        assert_eq!(reply_rx.recv().unwrap().unwrap(), 1);
+        assert_eq!(st.reading_state_get_sync(res.id).unwrap(), None);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

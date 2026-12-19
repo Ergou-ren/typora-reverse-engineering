@@ -42,6 +42,12 @@ import {
   type SplitSyncBridge,
 } from './splitSync'
 import { focusedTableCell } from './blocks/table'
+import {
+  allTableKeysInState,
+  createTableLayoutStore,
+  tableLayoutStoreExtension,
+  type TableLayoutStore,
+} from './blocks/tableLayoutStore'
 import { markdownFindCapability } from './find'
 import { countWords, updateWordCount } from './wordcount'
 import { setDocPath } from './docState'
@@ -85,6 +91,7 @@ const SPLIT_LAYOUT_TIP_KEYS: Record<SplitLayout, Key> = {
 }
 
 const IDLE_DEBOUNCE_MS = 300
+const TABLE_LAYOUT_PERSIST_DEBOUNCE_MS = 300
 
 // The generated CM keymap is per-view but the binding table is global:
 // reconfigure every live markdown view when the table changes.
@@ -177,6 +184,13 @@ export class MarkdownCard implements CardInstance {
   private recChain: Promise<unknown> = Promise.resolve()
   private scheduler: RecoveryScheduler
 
+  // ---- table layout sidecar persistence (ADR 0005, Issue #141) ----
+  private readonly tableLayouts: TableLayoutStore
+  private metadataDocId: string | null = null
+  private metadataLoadSeq = 0
+  private metadataPersistTimer: ReturnType<typeof setTimeout> | null = null
+  private metadataWriteChain: Promise<void> = Promise.resolve()
+
   constructor(ctx: CardContext, input: CardInput) {
     this.ctx = ctx
     this.mode = input.initialMode ?? 'hybrid'
@@ -185,6 +199,9 @@ export class MarkdownCard implements CardInstance {
     this.splitLayout = normalizeSplitLayout(input.splitLayout)
     ensureTableSubscription()
     ensureSettingsSubscription()
+    this.tableLayouts = createTableLayoutStore({
+      onMutate: () => this.scheduleTableLayoutsPersist(),
+    })
     this.scheduler = createRecoveryScheduler({
       now: () => performance.now(),
       setTimer: (cb, ms) => setTimeout(cb, ms),
@@ -206,6 +223,7 @@ export class MarkdownCard implements CardInstance {
       initialWritingModes: this.makeWritingModesExtension(),
       initialTabSize: resolveEditorTabSize(getSettings()['editor.tabSize']),
       extraExtensions: [
+        tableLayoutStoreExtension(this.tableLayouts),
         splitHistoryIsolationFilter(() => this.splitBridge?.getLastEditOrigin() ?? null),
       ],
     })
@@ -510,7 +528,13 @@ export class MarkdownCard implements CardInstance {
 
   dispose(): void {
     if (this.disposed) return
+    if (this.metadataPersistTimer !== null) {
+      clearTimeout(this.metadataPersistTimer)
+      this.metadataPersistTimer = null
+      this.enqueueTableLayoutsPersist()
+    }
     this.disposed = true
+    this.metadataLoadSeq++
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.teardownSplitPane()
     this.sourceFocusCleanup?.()
@@ -709,6 +733,7 @@ export class MarkdownCard implements CardInstance {
       os: this.ctx.platform.os,
       initialWritingModes: this.makeWritingModesExtension(),
       initialTabSize: resolveEditorTabSize(getSettings()['editor.tabSize']),
+      extraExtensions: [tableLayoutStoreExtension(this.tableLayouts)],
     })
     this.previewView = created.view
     this.previewDispose = created.dispose
@@ -867,6 +892,16 @@ export class MarkdownCard implements CardInstance {
     this.lastLoadedBytes = new Blob([text]).size
     this.savedDoc =
       savedText !== undefined ? this.view.state.toText(savedText) : this.view.state.doc
+    if (this.metadataPersistTimer !== null) {
+      clearTimeout(this.metadataPersistTimer)
+      this.metadataPersistTimer = null
+    }
+    this.metadataDocId = null
+    this.metadataLoadSeq++
+    this.tableLayouts.clearAll(false)
+    if (path) {
+      void this.loadTableLayoutsForPath(path)
+    }
     this.scheduleIdleWork()
     // New document, new session: the old document is clean at this point or
     // the user just chose what to do with it.
@@ -897,6 +932,17 @@ export class MarkdownCard implements CardInstance {
             effects: setDocPath.of(path),
             annotations: Transaction.addToHistory.of(false),
           })
+        }
+        if (this.metadataPersistTimer !== null) {
+          clearTimeout(this.metadataPersistTimer)
+          this.metadataPersistTimer = null
+        }
+        this.metadataDocId = null
+        this.metadataLoadSeq++
+        if (this.tableLayouts.hasAnyOverrides()) {
+          this.enqueueTableLayoutsPersist()
+        } else {
+          void this.loadTableLayoutsForPath(path)
         }
       }
       // Unconditional: a snapshot write may still be in flight — the delete
@@ -943,6 +989,75 @@ export class MarkdownCard implements CardInstance {
     }
     if (path) return this.saveTo(path)
     return false
+  }
+
+  // ---- table layout sidecar persistence (ADR 0005, Issue #141) ----
+
+  private currentTableKeysForPruning(): Set<string> | undefined {
+    if (this.mode === 'split' && this.previewView) {
+      return allTableKeysInState(this.previewView.state)
+    }
+    return allTableKeysInState(this.view.state)
+  }
+
+  private async loadTableLayoutsForPath(path: string): Promise<void> {
+    const plat = this.ctx.platform
+    if (
+      typeof plat.metadataResolveDocument !== 'function' ||
+      typeof plat.metadataReadingStateGet !== 'function'
+    ) {
+      return
+    }
+    const seq = ++this.metadataLoadSeq
+    try {
+      const ref = await plat.metadataResolveDocument(path, 'markdown')
+      if (this.disposed || seq !== this.metadataLoadSeq || this.filePath !== path) return
+      this.metadataDocId = ref.id
+      const raw = await plat.metadataReadingStateGet(ref.id)
+      if (this.disposed || seq !== this.metadataLoadSeq || this.filePath !== path) return
+      this.tableLayouts.hydrateFromPersistence(raw)
+    } catch {
+      // Metadata unavailable or ungranted path — degrade silently to in-memory state.
+    }
+  }
+
+  private scheduleTableLayoutsPersist(): void {
+    if (this.disposed || !this.filePath) return
+    if (this.metadataPersistTimer !== null) clearTimeout(this.metadataPersistTimer)
+    this.metadataPersistTimer = setTimeout(() => {
+      this.metadataPersistTimer = null
+      this.enqueueTableLayoutsPersist()
+    }, TABLE_LAYOUT_PERSIST_DEBOUNCE_MS)
+  }
+
+  private enqueueTableLayoutsPersist(): void {
+    const path = this.filePath
+    const plat = this.ctx.platform
+    if (
+      !path ||
+      typeof plat.metadataResolveDocument !== 'function' ||
+      typeof plat.metadataReadingStateSet !== 'function'
+    ) {
+      return
+    }
+    const validKeys = this.currentTableKeysForPruning()
+    const payload = this.tableLayouts.snapshotForPersistence(validKeys)
+    const cachedDocId = this.metadataDocId
+    this.metadataWriteChain = this.metadataWriteChain.then(async () => {
+      try {
+        let docId = cachedDocId
+        if (!docId) {
+          const ref = await plat.metadataResolveDocument(path, 'markdown')
+          docId = ref.id
+          if (!this.disposed && this.filePath === path) {
+            this.metadataDocId = docId
+          }
+        }
+        await plat.metadataReadingStateSet(docId, payload)
+      } catch {
+        // Metadata unavailable or ungranted path — degrade silently to in-memory state.
+      }
+    })
   }
 
   // ---- idle work ----
