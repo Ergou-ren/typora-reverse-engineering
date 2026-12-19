@@ -7,14 +7,18 @@ import type { CommandContext } from '../../commands/types'
 import type { EditorView } from '@codemirror/view'
 import { focusedTableCell, refocusCell } from './blocks/table'
 import {
+  executeCopyTableMarkdown,
+  executeDeleteColumn,
+  executeDeleteRow,
+  executeDeleteTable,
+  executeFormatTable,
+} from './blocks/tableActions'
+import {
   insertRowChange,
-  deleteRowChange,
   insertColumnChange,
-  deleteColumnChange,
   moveRowChange,
   moveColumnChange,
   setAlignChange,
-  formatTableChange,
   insertTableText,
   type Align,
   type TableModel,
@@ -55,9 +59,9 @@ function structural(
     widgetSafe: true,
     run(ctx) {
       const f = focus(ctx)
-      if (!f) return false
+      if (!f || f.view.state.readOnly) return false
       const changes = spec(f)
-      if (!changes) return false
+      if (!changes || (Array.isArray(changes) && changes.length === 0)) return false
       const { from, to } = f.model
       f.view.dispatch({ changes, userEvent: 'input.type' })
       const target = focusTo(f)
@@ -123,14 +127,8 @@ export function tableCommands(): Command[] {
       widgetSafe: true,
       run(ctx) {
         const f = focus(ctx)
-        if (!f || f.row === 0) return false // header can't be deleted
-        const rowsBefore = f.model.rows.length
-        if (rowsBefore === 0) return false
-        const { from, to } = f.model
-        f.view.dispatch({ changes: deleteRowChange(f.model, f.row), userEvent: 'input.type' })
-        const row = Math.min(f.row, rowsBefore - 1) // stay, or the new last row
-        refocusCell(f.view, from, to, row, f.col)
-        return true
+        if (!f) return false
+        return executeDeleteRow(f.view, f.model, f.row, f.col, refocusCell)
       },
     },
     structural(
@@ -155,15 +153,8 @@ export function tableCommands(): Command[] {
       widgetSafe: true,
       run(ctx) {
         const f = focus(ctx)
-        if (!f || f.model.columnCount <= 1) return false
-        const { from, to } = f.model
-        f.view.dispatch({
-          changes: deleteColumnChange(f.model, f.col, f.view.state.doc),
-          userEvent: 'input.type',
-        })
-        const col = Math.min(f.col, f.model.columnCount - 2)
-        refocusCell(f.view, from, to, f.row, col)
-        return true
+        if (!f) return false
+        return executeDeleteColumn(f.view, f.model, f.row, f.col, refocusCell)
       },
     },
     structural(
@@ -216,13 +207,31 @@ export function tableCommands(): Command[] {
       run(ctx) {
         const f = focus(ctx)
         if (!f) return false
-        const { from, to } = f.model
-        f.view.dispatch({
-          changes: formatTableChange(f.model, f.view.state.doc),
-          userEvent: 'input.type',
-        })
-        refocusCell(f.view, from, to, f.row, f.col)
-        return true
+        return executeFormatTable(f.view, f.model, { row: f.row, col: f.col }, refocusCell)
+      },
+    },
+    {
+      id: 'table.copyMarkdown',
+      title: 'Copy Table Markdown',
+      titleKey: 'cmd.table.copyMarkdown',
+      scope: SCOPE,
+      widgetSafe: true,
+      run(ctx) {
+        const f = focus(ctx)
+        if (!f) return false
+        return executeCopyTableMarkdown(f.view, f.model)
+      },
+    },
+    {
+      id: 'table.deleteTable',
+      title: 'Delete Table',
+      titleKey: 'cmd.table.deleteTable',
+      scope: SCOPE,
+      widgetSafe: true,
+      run(ctx) {
+        const f = focus(ctx)
+        if (!f) return false
+        return executeDeleteTable(f.view, f.model)
       },
     },
     {

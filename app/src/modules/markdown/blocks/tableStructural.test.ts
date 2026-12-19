@@ -4,6 +4,7 @@ import {
   parseTable,
   insertRowChange,
   deleteRowChange,
+  deleteTableChange,
   insertColumnChange,
   deleteColumnChange,
   moveRowChange,
@@ -43,6 +44,10 @@ const SIMPLE = `| a | b |
 | 3 | 4 |`
 
 describe('row transforms', () => {
+  it('insert row above the header is a no-op (preserves GFM header/delimiter)', () => {
+    const out = applyToModel(SIMPLE, (m) => insertRowChange(m, 0, 'above'))
+    expect(out).toBe(SIMPLE)
+  })
   it('insert row above a body row', () => {
     const out = applyToModel(SIMPLE, (m) => insertRowChange(m, 1, 'above'))
     expect(out).toBe(`| a | b |
@@ -231,5 +236,59 @@ describe('insertTableText', () => {
     expect(m).not.toBeNull()
     expect(m.columnCount).toBe(3)
     expect(m.rows.length).toBe(2)
+  })
+})
+
+describe('deleteTableChange (Issue #140)', () => {
+  function deleteFirstTable(src: string): { out: string; anchor: number } {
+    const doc = Text.of(src.split('\n'))
+    const start = src.indexOf('|')
+    const lines = src.slice(start).split('\n')
+    let len = 0
+    for (let i = 0; i < lines.length; i++) {
+      if (!lines[i].trim().startsWith('|')) break
+      len += lines[i].length + (i > 0 ? 1 : 0)
+    }
+    const model = parseTable(doc, start, start + len)!
+    expect(model).not.toBeNull()
+    const plan = deleteTableChange(model, doc)
+    return { out: apply(src, plan.changes), anchor: plan.anchor }
+  }
+
+  it('deletes a standalone table at doc start/end leaving empty doc', () => {
+    expect(deleteFirstTable(SIMPLE)).toEqual({ out: '', anchor: 0 })
+    expect(deleteFirstTable(`${SIMPLE}\n`)).toEqual({ out: '', anchor: 0 })
+  })
+
+  it('deletes a table at doc start followed by a blank line and paragraph without stray blank lines', () => {
+    const src = `${SIMPLE}\n\nNext paragraph\n`
+    expect(deleteFirstTable(src)).toEqual({ out: 'Next paragraph\n', anchor: 0 })
+  })
+
+  it('deletes a table at doc end preceded by a blank line cleanly', () => {
+    const src = `Intro\n\n${SIMPLE}\n`
+    const res = deleteFirstTable(src)
+    expect(res.out).toBe('Intro\n')
+    expect(res.anchor).toBe('Intro\n'.length)
+
+    const srcNoTrailing = `Intro\n\n${SIMPLE}`
+    const res2 = deleteFirstTable(srcNoTrailing)
+    expect(res2.out).toBe('Intro')
+    expect(res2.anchor).toBe('Intro'.length)
+  })
+
+  it('deletes a table between two paragraphs and converges double blank lines into one', () => {
+    const src = `Para 1\n\n${SIMPLE}\n\nPara 2\n`
+    const res = deleteFirstTable(src)
+    expect(res.out).toBe('Para 1\n\nPara 2\n')
+    expect(res.anchor).toBe('Para 1\n'.length)
+  })
+
+  it('deletes the first of two adjacent tables cleanly', () => {
+    const second = '| x | y |\n| --- | --- |\n| 9 | 8 |\n'
+    const src = `${SIMPLE}\n\n${second}`
+    const res = deleteFirstTable(src)
+    expect(res.out).toBe(second)
+    expect(res.anchor).toBe(0)
   })
 })

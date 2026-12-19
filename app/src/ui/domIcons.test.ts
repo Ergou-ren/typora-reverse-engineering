@@ -14,6 +14,16 @@ describe('DOM SVG icon builder (Issue #68)', () => {
     'check',
     'minus',
     'plus',
+    'align-left',
+    'align-center',
+    'align-right',
+    'rows-2-plus-bottom',
+    'columns-2-plus-right',
+    'panel-bottom-close',
+    'panel-right-close',
+    'table-properties',
+    'copy',
+    'trash',
   ]
 
   it('creates CSP-safe SVG elements with unified viewBox, currentColor, and 1.75 strokeWidth', () => {

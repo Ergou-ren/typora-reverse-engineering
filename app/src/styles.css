@@ -120,7 +120,8 @@ input[type='checkbox'] {
   hanging-punctuation: allow-end;
 }
 
-.cm-scroller {
+.cm-scroller,
+.wb-editor-column .cm-editor > .cm-scroller {
   overflow: visible;
 }
 
@@ -1324,16 +1325,200 @@ input[type='checkbox'] {
   border-radius: var(--radius-control);
 }
 
-/* Tables: editable grid replacing the table source (ADR 0008 §2.4, Issue #62). */
+/* Tables: editable grid replacing the table source (ADR 0008 §2.4, Issues #62, #140).
+   Two-layer container: outer `.wb-table` keeps `overflow: visible` for the
+   floating toolbar & outer `+` inserters; inner `.wb-table-scroll` owns
+   horizontal scrolling for wide tables. */
 .wb-table {
+  position: relative;
   display: block;
   width: 100%;
   max-width: 100%;
-  margin: 10px 0;
+  margin: 12px 0;
+  padding: 0;
+  overflow: visible;
+  cursor: default;
+}
+
+.wb-table-scroll {
+  width: 100%;
+  max-width: 100%;
   padding: 0 0 2px;
   overflow-x: auto;
   overflow-y: hidden;
-  cursor: default;
+}
+
+/* Floating table toolbar (Issue #140, scheme 2A): pinned above `.wb-table`
+   (never obscuring row 0) and unaffected by `.wb-table-scroll` horizontal scroll. */
+.wb-table-toolbar {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 10px);
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  max-width: 100%;
+  padding: 3px 4px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  font-family: var(--font-ui);
+  user-select: none;
+  -webkit-user-select: none;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(2px);
+  transition:
+    opacity var(--dur-fast) ease,
+    transform var(--dur-fast) ease;
+}
+
+/* Invisible hover bridge between toolbar and table top edge so moving the
+   pointer up from the table never loses `:hover`. */
+.wb-table-toolbar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 12px;
+}
+
+.wb-table-toolbar.wb-table-toolbar-bottom {
+  top: calc(100% + 8px);
+  bottom: auto;
+  transform: translateY(-2px);
+}
+
+.wb-table-toolbar.wb-table-toolbar-bottom::after {
+  top: auto;
+  bottom: 100%;
+  height: 10px;
+}
+
+.wb-table:hover > .wb-table-toolbar,
+.wb-table:focus-within > .wb-table-toolbar {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+.wb-table-tb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-table-tb-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.wb-table-tb-btn:active:not(:disabled) {
+  background: var(--hover);
+  transform: translateY(0.5px);
+}
+
+.wb-table-tb-btn.is-active {
+  background: var(--accent-soft-panel);
+  color: var(--accent);
+}
+
+.wb-table-tb-btn.is-active:hover:not(:disabled) {
+  background: var(--accent-soft-panel);
+  color: var(--accent);
+}
+
+.wb-table-tb-btn.wb-table-tb-danger:hover:not(:disabled) {
+  background: var(--alert-caution-bg);
+  color: var(--danger);
+}
+
+.wb-table-tb-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+.wb-table-tb-sep {
+  display: inline-block;
+  width: 1px;
+  height: 14px;
+  margin: 0 2px;
+  background: var(--line);
+  flex-shrink: 0;
+}
+
+/* Shared divider `+` row/column inserter buttons & 2px preview line (Issue #140).
+   Mounted on the outer left/top margin so interior cell borders stay free for
+   Phase 2 (#141) drag-resize handles. */
+.wb-table-plus-btn {
+  position: absolute;
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink-2);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--dur-fast) ease,
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-table-plus-row {
+  transform: translateY(-50%);
+}
+
+.wb-table-plus-col {
+  transform: translateX(-50%);
+}
+
+.wb-table-plus-btn.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.wb-table-plus-btn:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface);
+}
+
+.wb-table-insert-line {
+  position: absolute;
+  z-index: 18;
+  border-radius: var(--radius-2xs);
+  background: var(--accent);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease;
+}
+
+.wb-table-insert-line.is-visible {
+  opacity: 1;
 }
 
 .wb-table-grid {

@@ -77,6 +77,8 @@ const en: typeof zh = {
   'cmd.table.alignRight': 'Align Right',
   'cmd.table.alignNone': 'Clear Alignment',
   'cmd.table.format': 'Format Table',
+  'cmd.table.copyMarkdown': 'Copy Table Markdown',
+  'cmd.table.deleteTable': 'Delete Table',
   'cmd.pdf.zoomIn': 'PDF: Zoom In',
   'cmd.pdf.zoomOut': 'PDF: Zoom Out',
   'cmd.pdf.zoomFit': 'PDF: Fit Width / Page',
@@ -424,6 +426,15 @@ const en: typeof zh = {
   'notice.reloadConfirmMessage':
     'This document has unsaved edits. Reloading from disk will discard them.',
   'notice.reloadConfirmAction': 'Discard & Reload',
+
+  // ---- table floating toolbar & divider inserters (Issue #140) ----
+  'table.toolbar.aria': 'Table toolbar',
+  'table.toolbar.needCellFocus': 'Click a cell first',
+  'table.toolbar.cannotDeleteHeader': 'Header row cannot be deleted',
+  'table.toolbar.cannotDeleteLastColumn': 'At least one column is required',
+  'table.plus.insertRow': 'Insert row here',
+  'table.plus.insertColumn': 'Insert column here',
+  'table.copiedMarkdown': 'Copied table Markdown',
 }
 
 export default en

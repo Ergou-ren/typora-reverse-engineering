@@ -232,7 +232,8 @@ function emptyRowText(cols: number): string {
   return '|' + '  |'.repeat(cols)
 }
 
-/** Insert an empty body row above/below `row` (0 = header). */
+/** Insert an empty body row above/below `row` (0 = header). Inserting above the
+ * GFM header (`row === 0, where === 'above'`) is forbidden and returns `[]`. */
 export function insertRowChange(
   model: TableModel,
   row: number,
@@ -240,6 +241,7 @@ export function insertRowChange(
 ): ChangeSpec {
   const r = rowOf(model, row)
   if (!r) return []
+  if (where === 'above' && row === 0) return []
   const text = emptyRowText(model.columnCount)
   if (where === 'below') {
     // Below the header means below the delimiter row — the first body
@@ -247,10 +249,6 @@ export function insertRowChange(
     const anchor = row === 0 ? model.delimiter.lineTo : r.lineTo
     return { from: anchor, to: anchor, insert: '\n' + text }
   }
-  // Above the header is not meaningful — above row 0 inserts above the
-  // first body row instead? No: rows are header(0) + body(1..); inserting
-  // above the header is not allowed, caller guards. Insert a fresh line
-  // before this row's line start.
   return { from: r.lineFrom, to: r.lineFrom, insert: text + '\n' }
 }
 
@@ -589,4 +587,95 @@ export function formatTableChange(model: TableModel, doc: Text): ChangeSpec {
  * caller supplies surrounding context. */
 export function insertTableText(): string {
   return '|  |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |'
+}
+
+export interface DeleteTablePlan {
+  changes: ChangeSpec
+  anchor: number
+}
+
+/**
+ * Deletes the whole table range `[model.from, model.to]` and converges extra
+ * adjacent blank lines so surrounding paragraphs stay cleanly separated.
+ * Returns the single atomic `ChangeSpec` (single-step undo restores byte-for-byte)
+ * and the target caret `anchor` in the post-edit document.
+ */
+export function deleteTableChange(model: TableModel, doc: Text): DeleteTablePlan {
+  const startLine = doc.lineAt(Math.min(Math.max(model.from, 0), doc.length)).number
+  const endLine = doc.lineAt(Math.min(Math.max(model.to - 1, model.from), doc.length)).number
+  const first = doc.line(startLine)
+  const last = doc.line(endLine)
+
+  const hasPrev = startLine > 1
+  const hasNext = endLine < doc.lines
+  const prevLine = hasPrev ? doc.line(startLine - 1) : null
+  const nextLine = hasNext ? doc.line(endLine + 1) : null
+  const prevBlank = prevLine !== null && prevLine.text.trim() === ''
+  const nextBlank = nextLine !== null && nextLine.text.trim() === ''
+
+  // Entire document is this table (plus optional single trailing newline).
+  if (!hasPrev && (!hasNext || (endLine + 1 === doc.lines && nextBlank))) {
+    return { changes: { from: 0, to: doc.length }, anchor: 0 }
+  }
+
+  // Table starts at line 1 and content follows.
+  if (!hasPrev) {
+    if (nextBlank && endLine + 1 < doc.lines) {
+      // Remove table + its newline + one separating blank line.
+      return { changes: { from: 0, to: doc.line(endLine + 1).to + 1 }, anchor: 0 }
+    }
+    return { changes: { from: 0, to: Math.min(last.to + 1, doc.length) }, anchor: 0 }
+  }
+
+  // Table is at the end of the document (no trailing line after endLine).
+  if (!hasNext) {
+    if (prevBlank && startLine - 1 === 1) {
+      return { changes: { from: 0, to: doc.length }, anchor: 0 }
+    }
+    if (prevBlank && startLine > 2) {
+      const beforeBlank = doc.line(startLine - 2)
+      return {
+        changes: { from: beforeBlank.to, to: doc.length },
+        anchor: beforeBlank.to,
+      }
+    }
+    return {
+      changes: { from: prevLine!.to, to: doc.length },
+      anchor: prevLine!.to,
+    }
+  }
+
+  // Table followed only by a trailing empty line at EOF (`...\n| table |\n`).
+  if (endLine + 1 === doc.lines && nextBlank) {
+    if (prevBlank && startLine - 1 === 1) {
+      return { changes: { from: 0, to: doc.length }, anchor: 0 }
+    }
+    if (prevBlank) {
+      // Remove the blank line above + table + table's newline, leaving the
+      // preceding paragraph with its single trailing newline.
+      return {
+        changes: { from: prevLine!.from, to: last.to + 1 },
+        anchor: prevLine!.from,
+      }
+    }
+    return {
+      changes: { from: first.from, to: last.to + 1 },
+      anchor: first.from,
+    }
+  }
+
+  // Table in the middle of the document with content both above and below.
+  if (prevBlank && nextBlank) {
+    // Collapse the two surrounding blank lines into a single blank separator,
+    // landing the caret on that blank line.
+    return {
+      changes: { from: prevLine!.from, to: last.to + 1 },
+      anchor: prevLine!.from,
+    }
+  }
+
+  return {
+    changes: { from: first.from, to: last.to + 1 },
+    anchor: first.from,
+  }
 }

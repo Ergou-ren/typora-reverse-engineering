@@ -15,11 +15,13 @@ import { WidgetType, type EditorView } from '@codemirror/view'
 import { registerBlockRenderer } from './registry'
 import { parseTable, cellEdit, addRowChange, type TableModel } from './tableModel'
 import { computeColumnWidths, totalTableWidth } from './tableLayout'
+import { attachTableChrome, type TableChromeController } from './tableChrome'
 import { loadEmojiNames, loadedEmojiNames, looksLikeShortcode } from '../emoji'
 
 interface Live {
   model: TableModel
   view: EditorView
+  chrome?: TableChromeController
 }
 
 interface LiveElement extends HTMLElement {
@@ -40,10 +42,11 @@ function cellAtPos(table: HTMLElement, row: number, col: number): HTMLElement | 
 
 const CELL_SCROLL_PAD = 16
 
-/** Keeps a table cell visible inside its horizontal `.wb-table` wrapper and
- * vertical editor scroll container without horizontally scrolling the document. */
+/** Keeps a table cell visible inside its horizontal `.wb-table-scroll` wrapper
+ * (falling back to `.wb-table`) and vertical editor scroll container without
+ * horizontally scrolling the document. */
 export function ensureCellVisible(el: HTMLElement): void {
-  const wrap = el.closest('.wb-table') as HTMLElement | null
+  const wrap = (el.closest('.wb-table-scroll') ?? el.closest('.wb-table')) as HTMLElement | null
   if (wrap && wrap.scrollWidth > wrap.clientWidth) {
     const wrapRect = wrap.getBoundingClientRect()
     const cellRect = el.getBoundingClientRect()
@@ -486,11 +489,30 @@ function attachCellHandlers(el: HTMLElement, live: Live): void {
       }
       live.view.requestMeasure()
     }
+    live.chrome?.refreshToolbar({
+      row: Number(el.dataset.row),
+      col: Number(el.dataset.col),
+    })
   })
-  el.addEventListener('focusout', () => {
+  el.addEventListener('focusout', (e) => {
     commitCell(el, live)
     syncCellDisplay(el, live.view)
     live.view.requestMeasure()
+    const nextEl = (e as FocusEvent).relatedTarget
+    const table = gridTable(el)
+    if (
+      table &&
+      nextEl instanceof HTMLElement &&
+      table.contains(nextEl) &&
+      nextEl.classList.contains('wb-table-cell')
+    ) {
+      live.chrome?.refreshToolbar({
+        row: Number(nextEl.dataset.row),
+        col: Number(nextEl.dataset.col),
+      })
+    } else {
+      live.chrome?.refreshToolbar(null)
+    }
   })
   // Links in the rendered view must not navigate — clicking focuses.
   el.addEventListener('click', (e) => {
@@ -506,6 +528,9 @@ class TableWidget extends WidgetType {
     if (!(other instanceof TableWidget)) return false
     if (shapeOf(other.model) !== shapeOf(this.model)) return false
     if (other.model.from !== this.model.from || other.model.to !== this.model.to) return false
+    for (let c = 0; c < this.model.columnCount; c++) {
+      if ((this.model.align[c] ?? 'none') !== (other.model.align[c] ?? 'none')) return false
+    }
     const a = [this.model.header, ...this.model.rows]
     const b = [other.model.header, ...other.model.rows]
     for (let r = 0; r < a.length; r++) {
@@ -523,6 +548,8 @@ class TableWidget extends WidgetType {
     const wrap = document.createElement('div') as LiveElement
     wrap.className = readOnly ? 'wb-table wb-table-readonly' : 'wb-table'
     wrap._wbLive = live
+    const scrollBox = document.createElement('div')
+    scrollBox.className = 'wb-table-scroll'
     const table = document.createElement('table')
     table.className = 'wb-table-grid'
     const model = this.model
@@ -548,7 +575,28 @@ class TableWidget extends WidgetType {
     }
     table.appendChild(buildRow(0, true))
     for (let r = 1; r <= model.rows.length; r++) table.appendChild(buildRow(r, false))
-    wrap.appendChild(table)
+    scrollBox.appendChild(table)
+    wrap.appendChild(scrollBox)
+    if (!readOnly) {
+      live.chrome = attachTableChrome({
+        wrap,
+        scrollBox,
+        table,
+        getModel: () => live.model,
+        getView: () => live.view,
+        refocusCell,
+        commitActiveCell: () => {
+          const active = document.activeElement
+          if (
+            active instanceof HTMLElement &&
+            table.contains(active) &&
+            active.classList.contains('wb-table-cell')
+          ) {
+            commitCell(active, live)
+          }
+        },
+      })
+    }
     return wrap
   }
 
@@ -557,16 +605,17 @@ class TableWidget extends WidgetType {
     const table = wrap.querySelector('.wb-table-grid') as HTMLElement | null
     const live = wrap._wbLive
     if (!table || !live) return false
+    const readOnly = view.state.readOnly
+    if (wrap.classList.contains('wb-table-readonly') !== readOnly) return false
     // Shape change (rows/cols added or removed): recreate from scratch.
     const trs = table.querySelectorAll('tr')
     if (trs.length !== this.model.rows.length + 1) return false
     if ((trs[0]?.querySelectorAll('[data-col]').length ?? 0) !== this.model.columnCount) {
       return false
     }
-    // Rewrite only cells whose text differs — during typing none do (the
-    // user typed it there); after undo/redo the reverted cells do, with
-    // focus kept and the caret clamped.
-    const readOnly = view.state.readOnly
+    // Rewrite only cells whose text or alignment differs — during typing none
+    // do (the user typed it there); after undo/redo or alignment edits the
+    // changed cells refresh in place with focus kept and caret clamped.
     const allRows = [this.model.header, ...this.model.rows]
     const prevRows = [live.model.header, ...live.model.rows]
     let contentChanged = false
@@ -576,6 +625,9 @@ class TableWidget extends WidgetType {
       const c = Number(el.dataset.col)
       const cell = allRows[r]?.cells[c]
       if (!cell) return
+      const wantAlign = this.model.align[c] ?? 'none'
+      const cssAlign = wantAlign === 'none' ? '' : wantAlign
+      if (el.style.textAlign !== cssAlign) el.style.textAlign = cssAlign
       const want = cell.missing ? '' : cell.text
       const prevCell = prevRows[r]?.cells[c]
       const prevWant = !prevCell || prevCell.missing ? '' : prevCell.text
@@ -607,7 +659,13 @@ class TableWidget extends WidgetType {
     // Rebind: handlers read through the live box, so swapping the model is
     // enough — positions for the next keystroke are current.
     live.model = this.model
+    live.view = view
+    live.chrome?.refreshToolbar()
     return true
+  }
+
+  destroy(dom: HTMLElement): void {
+    ;(dom as LiveElement)._wbLive?.chrome?.destroy()
   }
 
   ignoreEvent(): boolean {

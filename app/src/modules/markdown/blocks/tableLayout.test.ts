@@ -305,7 +305,7 @@ describe('ensureCellVisible & Tab navigation on wide tables', () => {
   it('Tab and Shift+Tab navigate across a 20-column table and keep the focused cell visible', () => {
     const src = makeWideTable(20, 2)
     const view = mountHybridView(src)
-    const wrap = view.dom.querySelector<HTMLElement>('.wb-table')!
+    const wrap = view.dom.querySelector<HTMLElement>('.wb-table-scroll')!
     Object.defineProperty(wrap, 'clientWidth', { value: 600, configurable: true })
     Object.defineProperty(wrap, 'scrollWidth', { value: 1800, configurable: true })
     wrap.scrollLeft = 0

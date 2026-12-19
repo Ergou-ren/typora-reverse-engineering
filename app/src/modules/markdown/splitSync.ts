@@ -241,14 +241,18 @@ export function createSplitSyncBridge(opts: SplitSyncBridgeOptions): SplitSyncBr
     })
   }
 
-  const dispatchToSource = (changes: ChangeSet, userEvent: string) => {
+  const dispatchToSource = (changes: ChangeSet, userEvent: string, isolateFull = false) => {
     if (changes.empty) return
     const shouldIsolate = lastEditOrigin !== 'preview'
     lastEditOrigin = 'preview'
     const annotations = [
       splitSyncOrigin.of('preview'),
       Transaction.userEvent.of(userEvent),
-      ...(shouldIsolate ? [isolateHistory.of('before')] : []),
+      ...(isolateFull
+        ? [isolateHistory.of('full')]
+        : shouldIsolate
+          ? [isolateHistory.of('before')]
+          : []),
     ]
     // Intentionally omit `Transaction.addToHistory.of(false)` so right-pane
     // edits are recorded on `sourceView`'s unified history stack.
@@ -325,6 +329,7 @@ export function createSplitSyncBridge(opts: SplitSyncBridgeOptions): SplitSyncBr
       if (disposed || !update.docChanged) return
       if (isAllRemoteFrom(update, 'source')) return
       const userEvent = extractUserEvent(update) ?? 'input'
+      const isolateFull = update.transactions.some((tr) => tr.annotation(isolateHistory) === 'full')
       if (previewView.composing || sourceView.composing) {
         pendingToSource = pendingToSource ? pendingToSource.compose(update.changes) : update.changes
         if (!pendingToSourceUserEvent) pendingToSourceUserEvent = userEvent
@@ -335,7 +340,7 @@ export function createSplitSyncBridge(opts: SplitSyncBridgeOptions): SplitSyncBr
       pendingToSource = null
       pendingToSourceUserEvent = undefined
       if (!changes.empty) {
-        dispatchToSource(changes, ev)
+        dispatchToSource(changes, ev, isolateFull)
         onLocalEdit?.('preview')
       }
     },

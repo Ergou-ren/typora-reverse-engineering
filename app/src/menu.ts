@@ -148,6 +148,8 @@ export function buildMenuSpec(scopes: readonly Scope[] = activeScopes()): MenuSp
           item('table.alignNone'),
           { kind: 'separator' },
           item('table.format'),
+          item('table.copyMarkdown'),
+          item('table.deleteTable'),
         ],
       },
       {
