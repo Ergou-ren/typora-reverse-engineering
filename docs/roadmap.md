@@ -179,7 +179,7 @@
 
 **范围**：EPUB 卡片；目录；高亮和批注；摘录到 Markdown；全文搜索；阅读位置。尽量复用 v0.4 的批注、元数据库、搜索、摘录和文档身份规则。
 
-**开始前需要**：新 ADR：解析和渲染库（候选 foliate-js、epub.js，见 [远期模块概要](future-modules.md) 第 5 节）、在沙箱 iframe 里显示书的内容并禁止脚本（涉及 CSP）、批注在书里的位置怎么记录。
+**设计**：[ADR 0016](adr/0016-epub-reader.md)（已接受：`1A + 2A + 3A + 4B`，Rust `zip`/`quick-xml` 解析 + `wbepub:` 只读协议与无脚本沙箱 iframe + `anchor_json` v2 CFI/quote 双锚点 + `metadata.sqlite` schema v4 `epub_text`/`epub_text_fts`）。
 
 ### v0.7 本地终端
 
@@ -258,3 +258,4 @@
 | 0013 | HTML 的显示与粘贴 | v0.5 | 已接受 |
 | 0014 | macOS 自动发布与客户端 OTA 更新 | v0.5（Issue #88，高优先级插队） | 已接受 |
 | 0015 | 分屏模式双视图双向编辑与同步语义 | v0.5（Issue #106，高优先级插队） | 已接受 |
+| 0016 | EPUB 阅读器、沙箱安全隔离与全文检索 | v0.6（父任务 #44） | 已接受 |
