@@ -314,7 +314,7 @@ fn byte_offset_to_utf16(s: &str, byte_idx: usize) -> usize {
 /// Builds a display snippet around the first match in `text` (clipped on
 /// Unicode char boundaries) and converts highlight ranges to UTF-16 code-unit
 /// offsets for JS rendering.
-fn build_snippet(
+pub(crate) fn build_snippet(
     text: &str,
     orig_ranges: &[(usize, usize)],
 ) -> (String, Vec<(usize, usize)>, bool, bool) {
@@ -372,7 +372,7 @@ fn build_snippet(
 /// Extracts alphanumeric tokens and constructs a safe FTS5 MATCH expression.
 /// Returns `None` when the query contains CJK (where `unicode61` does not
 /// segment mid-compound substrings) or has no indexable alphanumeric tokens.
-fn build_fts5_query(norm_query: &str, whole_word: bool) -> Option<String> {
+pub(crate) fn build_fts5_query(norm_query: &str, whole_word: bool) -> Option<String> {
     if contains_cjk(norm_query) {
         return None;
     }
@@ -456,7 +456,7 @@ fn longest_case_invariant_segment(s: &str) -> Option<&str> {
 
 /// Extracts a safe SQL `instr(p.text, ?)` prefilter substring for the fallback
 /// scan path so SQLite filters non-matching pages before rows reach Rust.
-fn sql_scan_prefilter(norm_query: &str, case_sensitive: bool) -> Option<&str> {
+pub(crate) fn sql_scan_prefilter(norm_query: &str, case_sensitive: bool) -> Option<&str> {
     if norm_query.is_empty() {
         return None;
     }
@@ -467,7 +467,7 @@ fn sql_scan_prefilter(norm_query: &str, case_sensitive: bool) -> Option<&str> {
 }
 
 #[inline]
-fn is_search_cancelled(generation: u64, latest_generation: &AtomicU64) -> bool {
+pub(crate) fn is_search_cancelled(generation: u64, latest_generation: &AtomicU64) -> bool {
     latest_generation.load(Ordering::Acquire) != generation
 }
 

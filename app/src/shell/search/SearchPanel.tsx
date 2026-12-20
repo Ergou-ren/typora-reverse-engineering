@@ -1,6 +1,6 @@
-// Workspace search panel (§6.3, ADR 0005 §2.5, ADR 0009 §2.6): input +
-// case/regex/word toggles, debounced on-demand Markdown scanning merged with
-// SQLite FTS5 & annotation search for opened PDFs.
+// Workspace search panel (§6.3, ADR 0005 §2.5, ADR 0009 §2.6, ADR 0016 §2.4):
+// input + case/regex/word toggles, debounced on-demand Markdown scanning merged
+// with SQLite FTS5 & annotation search for opened PDFs and EPUBs.
 import { t, tn } from '../../i18n'
 import { FolderOpen, Icon, MessageSquare, Search } from '../../ui/Icon'
 import { EmptyState } from '../../ui/EmptyState'
@@ -19,6 +19,7 @@ import {
   clipLine,
   fileDisplayName,
   pdfResultsToFileResults,
+  epubResultsToFileResults,
   searchRegexError,
   type FileResult,
   type LineMatch,
@@ -38,8 +39,12 @@ export function SearchPanel(props: { manager: CardManager }) {
   })
   const [diskResults, setDiskResults] = useState<FileResult[]>([])
   const [pdfResults, setPdfResults] = useState<FileResult[]>([])
+  const [epubResults, setEpubResults] = useState<FileResult[]>([])
   const [done, setDone] = useState<{ truncated: boolean } | null>(null)
   const [pdfMeta, setPdfMeta] = useState<{ truncated: boolean; regexSkipped: boolean } | null>(null)
+  const [epubMeta, setEpubMeta] = useState<{ truncated: boolean; regexSkipped: boolean } | null>(
+    null,
+  )
   const [error, setError] = useState<
     { kind: 'regex'; reason: string } | { kind: 'backend'; message: string } | null
   >(null)
@@ -88,7 +93,9 @@ export function SearchPanel(props: { manager: CardManager }) {
       if (p.requestId !== activeRequest.current) return
       setDiskResults([])
       setPdfResults([])
+      setEpubResults([])
       setPdfMeta(null)
+      setEpubMeta(null)
       setDone(null)
       setError({ kind: 'backend', message: p.error })
     })
@@ -107,8 +114,10 @@ export function SearchPanel(props: { manager: CardManager }) {
       activeRequest.current = id
       setDiskResults([])
       setPdfResults([])
+      setEpubResults([])
       setDone(null)
       setPdfMeta(null)
+      setEpubMeta(null)
       setError(null)
       if (!trimmed) return
       const invalidReason = searchRegexError(trimmed, opts)
@@ -131,6 +140,14 @@ export function SearchPanel(props: { manager: CardManager }) {
           setPdfMeta({ truncated: res.truncated, regexSkipped: res.regexSkipped })
         })
         .catch(() => {})
+      void platform
+        .metadataSearchEpub(trimmed, opts)
+        .then((res) => {
+          if (activeRequest.current !== id) return
+          setEpubResults(epubResultsToFileResults(res.results))
+          setEpubMeta({ truncated: res.truncated, regexSkipped: res.regexSkipped })
+        })
+        .catch(() => {})
     }, 200)
     return () => {
       if (debounceTimer.current) clearTimeout(debounceTimer.current)
@@ -151,13 +168,16 @@ export function SearchPanel(props: { manager: CardManager }) {
   }, [trimmedQuery, opts, props.manager])
 
   const results = useMemo(
-    () => (error ? [] : mergeResults(openResults, diskResults, pdfResults)),
-    [error, openResults, diskResults, pdfResults],
+    () => (error ? [] : mergeResults(openResults, diskResults, pdfResults, epubResults)),
+    [error, openResults, diskResults, pdfResults, epubResults],
   )
   const totals = countTotals(results)
-  const showRegexPdfNotice = (opts.regex || Boolean(pdfMeta?.regexSkipped)) && !error
+  const showRegexPdfNotice =
+    (opts.regex || Boolean(pdfMeta?.regexSkipped) || Boolean(epubMeta?.regexSkipped)) && !error
   const searchSettled =
-    trimmedQuery.length > 0 && !error && (root ? done !== null : pdfMeta !== null)
+    trimmedQuery.length > 0 &&
+    !error &&
+    (root ? done !== null : pdfMeta !== null && epubMeta !== null)
 
   const openAt = (file: FileResult, match: LineMatch): void => {
     const range: MatchRange = match.ranges[0] ?? { start: 0, end: 0 }
@@ -170,6 +190,23 @@ export function SearchPanel(props: { manager: CardManager }) {
         } else {
           card.locate?.({
             page: match.lineNumber,
+            searchHighlight: {
+              query: query.trim(),
+              caseSensitive: opts.caseSensitive,
+              wholeWord: opts.wholeWord,
+            },
+          })
+        }
+        card.focus()
+        return
+      }
+      if (file.source === 'epub') {
+        const spineIndex = match.spineIndex ?? Math.max(0, match.lineNumber - 1)
+        if (match.matchKind === 'annotation' && match.annotationId) {
+          card.locate?.({ annotationId: match.annotationId, spineIndex })
+        } else {
+          card.locate?.({
+            spineIndex,
             searchHighlight: {
               query: query.trim(),
               caseSensitive: opts.caseSensitive,
@@ -255,13 +292,14 @@ export function SearchPanel(props: { manager: CardManager }) {
         </div>
       ) : (
         trimmedQuery &&
-        (root || results.length > 0 || pdfMeta) && (
+        (root || results.length > 0 || pdfMeta || epubMeta) && (
           <div className="wb-searchsummary">
             {t('search.summary', {
               files: tn('unit.files', totals.files),
               matches: tn('unit.matches', totals.matches),
             })}
-            {(done?.truncated || pdfMeta?.truncated) && t('search.truncated')}
+            {(done?.truncated || pdfMeta?.truncated || epubMeta?.truncated) &&
+              t('search.truncated')}
           </div>
         )
       )}
@@ -300,15 +338,26 @@ export function SearchPanel(props: { manager: CardManager }) {
                       clippedEnd: Boolean(m.clippedEnd),
                     }
               const isPdf = r.source === 'pdf'
-              const isAnnot = isPdf && m.matchKind === 'annotation'
+              const isEpub = r.source === 'epub'
+              const isAnnot = (isPdf || isEpub) && m.matchKind === 'annotation'
+              const epubChapterLabel = isEpub
+                ? m.chapterTitle || t('search.epubChapter', { chapter: (m.spineIndex ?? 0) + 1 })
+                : ''
               return (
                 <div
                   key={i}
                   className={`wb-searchmatch ${isAnnot ? 'wb-searchmatch-annot' : ''}`}
                   onClick={() => openAt(r, m)}
                 >
-                  <span className="wb-searchlineno">
-                    {isPdf ? t('search.pdfPage', { page: m.lineNumber }) : m.lineNumber}
+                  <span
+                    className={isEpub ? 'wb-searchlineno wb-searchchapter' : 'wb-searchlineno'}
+                    title={isEpub ? epubChapterLabel : undefined}
+                  >
+                    {isPdf
+                      ? t('search.pdfPage', { page: m.lineNumber })
+                      : isEpub
+                        ? epubChapterLabel
+                        : m.lineNumber}
                   </span>
                   {isAnnot && (
                     <span

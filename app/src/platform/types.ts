@@ -207,6 +207,10 @@ export interface Platform {
   metadataPdfTextUpsertBatch(documentId: string, pages: PdfTextPageInput[]): Promise<void>
   /** Searches indexed PDF page text (FTS5) and PDF annotations (quotes + notes). */
   metadataSearchPdf(query: string, options: PdfSearchOptions): Promise<PdfSearchResponse>
+  /** Triggers background plain-text extraction and FTS5 indexing for an EPUB document. */
+  metadataEpubIndexDocument(documentId: string, path: string): Promise<void>
+  /** Searches indexed EPUB chapter text (FTS5) and EPUB annotations (quotes + notes). */
+  metadataSearchEpub(query: string, options: PdfSearchOptions): Promise<EpubSearchResponse>
   /** Checks for an OTA update via Rust `tauri-plugin-updater` (ADR 0014). */
   updaterCheck(): Promise<UpdateInfo | null>
   /** Downloads & verifies the pending update package (emits `onUpdaterProgress`). */
@@ -379,6 +383,35 @@ export interface PdfSearchDocumentResult {
 
 export interface PdfSearchResponse {
   results: PdfSearchDocumentResult[]
+  truncated: boolean
+  regexSkipped: boolean
+  notice?: string
+}
+
+export interface EpubSearchMatch {
+  kind: 'chapter' | 'annotation'
+  /** 0-based EPUB spine index. */
+  spineIndex: number
+  /** Chapter label from TOC/spine (may be empty). */
+  chapterTitle: string
+  snippet: string
+  /** UTF-16 code-unit highlight spans `[start, end]` inside `snippet`. */
+  ranges: [number, number][]
+  clippedStart: boolean
+  clippedEnd: boolean
+  annotationId?: string
+  annotationField?: 'quote' | 'note'
+}
+
+export interface EpubSearchDocumentResult {
+  documentId: string
+  path: string
+  matches: EpubSearchMatch[]
+  totalInFile: number
+}
+
+export interface EpubSearchResponse {
+  results: EpubSearchDocumentResult[]
   truncated: boolean
   regexSkipped: boolean
   notice?: string

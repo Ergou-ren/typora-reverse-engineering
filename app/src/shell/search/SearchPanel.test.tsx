@@ -183,6 +183,11 @@ describe('SearchPanel PDF & Markdown integration', () => {
       truncated: false,
       regexSkipped: true,
     })
+    const epubSpy = vi.spyOn(platform, 'metadataSearchEpub').mockResolvedValue({
+      results: [],
+      truncated: false,
+      regexSkipped: true,
+    })
     const fakeManager = { cards: [], open: vi.fn() } as unknown as CardManager
 
     container = document.createElement('div')
@@ -214,6 +219,7 @@ describe('SearchPanel PDF & Markdown integration', () => {
       })
       expect(searchSpy).not.toHaveBeenCalled()
       expect(pdfSpy).not.toHaveBeenCalled()
+      expect(epubSpy).not.toHaveBeenCalled()
       expect(container.querySelector('[role="alert"]')?.textContent).toBe(
         t('search.invalidRegex', {
           reason: searchRegexError(bad, { caseSensitive: false, regex: true, wholeWord: false })!,
@@ -232,6 +238,156 @@ describe('SearchPanel PDF & Markdown integration', () => {
     expect(container.querySelector('[role="alert"]')).toBeNull()
     expect(searchSpy).toHaveBeenCalledTimes(1)
     expect(pdfSpy).toHaveBeenCalledTimes(1)
+    expect(epubSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('merges EPUB chapter and annotation hits with Markdown results, renders chapter titles with fallback, and locates EPUB matches on click', async () => {
+    vi.useFakeTimers()
+    const locateSpy = vi.fn<(loc: CardLocation) => void>()
+    const focusSpy = vi.fn()
+    const fakeEpubCard: CardInstance = {
+      kind: 'epub',
+      mount: () => {},
+      unmount: () => {},
+      focus: focusSpy,
+      path: () => '/ws/books/distributed.epub',
+      title: () => 'distributed.epub',
+      dirty: () => false,
+      dispose: () => {},
+      locate: locateSpy,
+      onChange: () => () => {},
+    }
+    const openSpy = vi.fn(async () => fakeEpubCard)
+    const fakeManager = {
+      cards: [
+        {
+          kind: 'markdown',
+          path: () => '/ws/notes.md',
+          view: { state: { doc: { toString: () => 'consensus study notes' } } },
+        },
+      ],
+      open: openSpy,
+    } as unknown as CardManager
+
+    vi.spyOn(platform, 'searchWorkspace').mockResolvedValue(undefined)
+    vi.spyOn(platform, 'metadataSearchPdf').mockResolvedValue({
+      results: [],
+      truncated: false,
+      regexSkipped: false,
+    })
+    const epubSearchSpy = vi
+      .spyOn(platform, 'metadataSearchEpub')
+      .mockImplementation(async (_q, opts) => {
+        if (opts.regex) {
+          return {
+            results: [],
+            truncated: false,
+            regexSkipped: true,
+            notice: 'regex search does not include EPUB',
+          }
+        }
+        return {
+          results: [
+            {
+              documentId: 'epub-doc-1',
+              path: '/ws/books/distributed.epub',
+              totalInFile: 2,
+              matches: [
+                {
+                  kind: 'chapter',
+                  spineIndex: 1,
+                  chapterTitle: 'Chapter 2: Consensus',
+                  snippet: 'Practical consensus protocols in production',
+                  ranges: [[10, 19]],
+                  clippedStart: false,
+                  clippedEnd: false,
+                },
+                {
+                  kind: 'annotation',
+                  spineIndex: 3,
+                  chapterTitle: '',
+                  snippet: 'Important consensus proof note',
+                  ranges: [[10, 19]],
+                  clippedStart: false,
+                  clippedEnd: false,
+                  annotationId: 'epub-ann-3',
+                  annotationField: 'note',
+                },
+              ],
+            },
+          ],
+          truncated: false,
+          regexSkipped: false,
+        }
+      })
+
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => {
+      root!.render(<SearchPanel manager={fakeManager} />)
+    })
+
+    const input = container.querySelector<HTMLInputElement>('.wb-searchinput')!
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    act(() => {
+      setValue.call(input, 'consensus')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+
+    expect(epubSearchSpy).toHaveBeenCalledWith('consensus', {
+      caseSensitive: false,
+      regex: false,
+      wholeWord: false,
+    })
+
+    // Open Markdown hit + 2 EPUB hits.
+    const fileSections = Array.from(container.querySelectorAll<HTMLElement>('.wb-searchfile'))
+    expect(fileSections.map((el) => el.dataset.source)).toEqual(['open', 'epub'])
+    const epubRows = Array.from(fileSections[1].querySelectorAll<HTMLElement>('.wb-searchmatch'))
+    expect(epubRows).toHaveLength(2)
+    expect(epubRows[0].querySelector('.wb-searchchapter')?.textContent).toBe('Chapter 2: Consensus')
+    expect(epubRows[0].querySelector('.wb-searchannoticon')).toBeNull()
+    expect(epubRows[0].querySelector('.wb-searchhit')?.textContent).toBe('consensus')
+
+    // Empty chapterTitle falls back to localized chapter number ("Ch.4" for spineIndex 3).
+    expect(epubRows[1].querySelector('.wb-searchchapter')?.textContent).toBe('Ch.4')
+    expect(epubRows[1].querySelector('.wb-searchannoticon')).not.toBeNull()
+
+    // Click chapter hit -> locate with spineIndex + searchHighlight.
+    await act(async () => {
+      epubRows[0].click()
+      await Promise.resolve()
+    })
+    expect(openSpy).toHaveBeenCalledWith('/ws/books/distributed.epub', { mode: 'split' })
+    expect(locateSpy).toHaveBeenCalledWith({
+      spineIndex: 1,
+      searchHighlight: { query: 'consensus', caseSensitive: false, wholeWord: false },
+    })
+    expect(focusSpy).toHaveBeenCalled()
+
+    // Click annotation hit -> locate with annotationId + spineIndex.
+    await act(async () => {
+      epubRows[1].click()
+      await Promise.resolve()
+    })
+    expect(locateSpy).toHaveBeenCalledWith({ annotationId: 'epub-ann-3', spineIndex: 3 })
+
+    // Regex mode omits EPUB results and displays notice.
+    const regexBtn = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('.wb-searchtoggle'),
+    )[1]
+    await act(async () => {
+      regexBtn.click()
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    expect(container.querySelector('.wb-searchnotice')?.textContent).toBe(
+      t('search.regexExcludesPdf'),
+    )
+    expect(container.querySelectorAll('.wb-searchfile[data-source="epub"]')).toHaveLength(0)
   })
 
   it('turns a Rust search-error event into the error state and ignores stale requests', async () => {

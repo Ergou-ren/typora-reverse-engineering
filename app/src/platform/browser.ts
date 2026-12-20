@@ -334,6 +334,18 @@ export const browserPlatform: Platform = {
       regexSkipped: false,
     }
   },
+  metadataEpubIndexDocument: async () => {},
+  metadataSearchEpub: async (_query, options) => {
+    if (options.regex) {
+      return {
+        results: [],
+        truncated: false,
+        regexSkipped: true,
+        notice: 'regex search does not include EPUB',
+      }
+    }
+    return { results: [], truncated: false, regexSkipped: false }
+  },
   updaterCheck: async () => null,
   updaterDownload: () =>
     Promise.reject(new Error('Updates are not available in the browser fallback')),

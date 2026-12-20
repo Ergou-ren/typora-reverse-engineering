@@ -3162,6 +3162,12 @@ body.wb-resizing-row * {
   user-select: none;
   padding-top: 1px;
 }
+.wb-searchchapter {
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
 .wb-searchannoticon {
   display: inline-flex;
   align-items: center;
