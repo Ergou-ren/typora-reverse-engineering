@@ -154,11 +154,11 @@ fn strip_css_at_imports(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'@'
-            && bytes.len() >= i + 7
-            && input[i..i + 7].eq_ignore_ascii_case("@import")
+        if bytes
+            .get(i..i + 7)
+            .is_some_and(|s| s.eq_ignore_ascii_case(b"@import"))
         {
-            // Skip until `;` or newline/EOF
+            // Skip until `;` or newline/EOF (ASCII bytes are always valid UTF-8 boundaries).
             i += 7;
             while i < bytes.len() && bytes[i] != b';' && bytes[i] != b'\n' {
                 i += 1;
@@ -176,12 +176,17 @@ fn strip_css_at_imports(input: &str) -> String {
 }
 
 fn strip_dangerous_css_functions(input: &str) -> String {
-    let lower = input.to_ascii_lowercase();
+    let bytes = input.as_bytes();
     let mut out = String::with_capacity(input.len());
     let mut i = 0;
-    while i < input.len() {
-        let rest = &lower[i..];
-        if rest.starts_with("expression(") || rest.starts_with("javascript:") {
+    while i < bytes.len() {
+        let is_expr = bytes
+            .get(i..i + 11)
+            .is_some_and(|s| s.eq_ignore_ascii_case(b"expression("));
+        let is_js = bytes
+            .get(i..i + 11)
+            .is_some_and(|s| s.eq_ignore_ascii_case(b"javascript:"));
+        if is_expr || is_js {
             // Replace token prefix with harmless identifier
             out.push_str("blocked_");
             i += 1;
@@ -195,10 +200,14 @@ fn strip_dangerous_css_functions(input: &str) -> String {
 }
 
 fn rewrite_css_urls(input: &str, css_dir: &str, enc_epub: &str, url_base: &str) -> String {
+    let bytes = input.as_bytes();
     let mut out = String::with_capacity(input.len());
     let mut i = 0;
-    while i < input.len() {
-        if input.len() >= i + 4 && input[i..i + 4].eq_ignore_ascii_case("url(") {
+    while i < bytes.len() {
+        if bytes
+            .get(i..i + 4)
+            .is_some_and(|s| s.eq_ignore_ascii_case(b"url("))
+        {
             let start = i + 4;
             if let Some(rel_end) = input[start..].find(')') {
                 let raw_inner = input[start..start + rel_end].trim();
@@ -595,5 +604,33 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sanitizes_multibyte_chinese_css_without_panicking() {
+        let css = r#"/* 中文注释 */
+@a中文 { color: red; }
+@import "https://evil.example/中文.css";
+body {
+  font-family: "宋体", "思源黑体", serif;
+  background-image: url("../images/背景.png");
+  list-style-image: url("https://evil.example/追踪.png");
+  width: expression(alert(1));
+}
+"#;
+        let out_bytes = sanitize_epub_css_bytes(
+            css.as_bytes(),
+            "/books/测试.epub",
+            "OEBPS/styles/中文.css",
+            "wbepub://localhost",
+        );
+        let out = String::from_utf8(out_bytes).unwrap();
+        assert!(out.contains("宋体"));
+        assert!(out.contains("思源黑体"));
+        assert!(!out.contains("evil.example"));
+        assert!(!out.contains("@import"));
+        assert!(!out.contains("expression("));
+        assert!(out.contains("wbepub://localhost/"));
+        assert!(out.contains("OEBPS%2Fimages%2F"));
     }
 }

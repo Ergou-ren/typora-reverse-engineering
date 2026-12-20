@@ -95,6 +95,8 @@ describe('EPUB XHTML chapter sanitizer', () => {
   <svg onload="window.__EPUB_XSS__ = true" viewBox="0 0 10 10">
     <image href="../images/vec.png"/>
     <image href="https://evil.example/svg-ext.png"/>
+    <use id="use-local" href="#shape1"/>
+    <use id="use-ext" href="https://evil.example/sprite.svg#x"/>
   </svg>
   <iframe src="https://evil.example/frame.html"></iframe>
   <object data="https://evil.example/x.swf"></object>
@@ -150,6 +152,8 @@ describe('EPUB XHTML chapter sanitizer', () => {
       'wbepub://localhost/%2Fbooks%2Fdemo.epub/OEBPS%2Fimages%2Fvec.png',
     )
     expect(svgImages[1].hasAttribute('href')).toBe(false)
+    expect(res.bodyHtml).not.toContain('sprite.svg')
+    expect(host.querySelector('#use-ext')?.getAttribute('href') ?? null).toBeNull()
 
     expect(host.querySelector('#js-link')?.hasAttribute('href')).toBe(false)
     expect(host.querySelector('#anchor-link')?.getAttribute('data-epub-link')).toBe('anchor')

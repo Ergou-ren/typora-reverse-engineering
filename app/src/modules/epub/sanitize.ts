@@ -334,6 +334,17 @@ export function sanitizeEpubChapter(
       continue
     }
 
+    if (tag === 'use') {
+      // SVG <use>: allow same-document `#id` references only; strip external/cross-file hrefs.
+      const rawHref = el.getAttribute('href') ?? el.getAttribute('xlink:href')
+      el.removeAttribute('href')
+      el.removeAttribute('xlink:href')
+      if (rawHref !== null && rawHref.trim().startsWith('#')) {
+        el.setAttribute('href', rawHref.trim())
+      }
+      continue
+    }
+
     if (tag === 'a') {
       const rawHref = el.getAttribute('href')
       if (rawHref === null) continue
