@@ -1,4 +1,11 @@
-import type { AnnotationRecord, PdfSearchDocumentResult, PdfSearchMatch, Platform } from './types'
+import type {
+  AnnotationRecord,
+  EpubBookMeta,
+  EpubChapterContent,
+  PdfSearchDocumentResult,
+  PdfSearchMatch,
+  Platform,
+} from './types'
 import { detectPlatformOS } from './os'
 
 const moduleLoad = performance.now()
@@ -30,6 +37,28 @@ const browserMetaPaths = new Map<string, string>()
 const browserReadingStates = new Map<string, unknown>()
 const browserAnnotations = new Map<string, AnnotationRecord>()
 const browserPdfText = new Map<string, Map<number, string>>()
+const browserMockEpubs = new Map<
+  string,
+  { meta: EpubBookMeta; chapters: Map<number, EpubChapterContent>; assets?: Map<string, string> }
+>()
+
+/** Registers an in-memory EPUB fixture for browser/test environments. */
+export function registerBrowserMockEpub(
+  path: string,
+  meta: EpubBookMeta,
+  chapters: EpubChapterContent[],
+  assets?: Record<string, string>,
+): void {
+  browserMockEpubs.set(path, {
+    meta,
+    chapters: new Map(chapters.map((c) => [c.spineIndex, c])),
+    assets: assets ? new Map(Object.entries(assets)) : undefined,
+  })
+}
+
+export function clearBrowserMockEpubs(): void {
+  browserMockEpubs.clear()
+}
 let browserMetaSeq = 0
 let browserAnnotSeq = 0
 
@@ -73,6 +102,21 @@ export const browserPlatform: Platform = {
   onMenuCommand: () => () => {},
   localImageUrl: () => null,
   pdfFileUrl: () => null,
+  epubOpen: async (path) => {
+    const mock = browserMockEpubs.get(path)
+    if (mock) return mock.meta
+    throw new Error('EPUB reading is not available in the browser fallback')
+  },
+  epubReadChapter: async (path, spineIndex) => {
+    const mock = browserMockEpubs.get(path)
+    const ch = mock?.chapters.get(spineIndex)
+    if (ch) return ch
+    throw new Error(`EPUB chapter ${spineIndex} is not available in the browser fallback`)
+  },
+  epubAssetUrl: (epubPath, entryPath) => {
+    const mock = browserMockEpubs.get(epubPath)
+    return mock?.assets?.get(entryPath) ?? null
+  },
   setDocumentState: async () => {},
   confirmDialog: async () => false,
   confirmUnsaved: async () => 'cancel',

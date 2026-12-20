@@ -381,3 +381,64 @@ describe('detectPlatformOS & tauriPlatform.os', () => {
     }
   })
 })
+
+describe('tauriPlatform EPUB bridge (ADR 0016)', () => {
+  beforeEach(() => {
+    harness.reset()
+    harness.invokeMock.mockClear()
+  })
+
+  it('invokes epub_open and epub_read_chapter with exact parameters', async () => {
+    harness.setInvokeImpl(async (cmd) => {
+      if (cmd === 'epub_open') {
+        return {
+          path: '/books/test.epub',
+          title: 'Test',
+          authors: [],
+          language: null,
+          identifier: null,
+          coverHref: null,
+          spine: [],
+          toc: [],
+        }
+      }
+      return {
+        spineIndex: 0,
+        href: 'OEBPS/ch1.xhtml',
+        mediaType: 'application/xhtml+xml',
+        xhtml: '',
+      }
+    })
+
+    const meta = await tauriPlatform.epubOpen('/books/test.epub')
+    expect(meta.title).toBe('Test')
+    expect(harness.invokeMock).toHaveBeenCalledWith('epub_open', { path: '/books/test.epub' })
+
+    const ch = await tauriPlatform.epubReadChapter('/books/test.epub', 0)
+    expect(ch.href).toBe('OEBPS/ch1.xhtml')
+    expect(harness.invokeMock).toHaveBeenCalledWith('epub_read_chapter', {
+      path: '/books/test.epub',
+      spineIndex: 0,
+    })
+  })
+
+  it('builds percent-encoded wbepub asset URLs for macOS/Linux and Windows', async () => {
+    try {
+      vi.stubGlobal('navigator', {
+        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15',
+      })
+      expect(tauriPlatform.epubAssetUrl('/books/my book.epub', 'OEBPS/images/fig 1.png')).toBe(
+        'wbepub://localhost/%2Fbooks%2Fmy%20book.epub/OEBPS%2Fimages%2Ffig%201.png',
+      )
+
+      vi.stubGlobal('navigator', {
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/120.0.0.0',
+      })
+      expect(tauriPlatform.epubAssetUrl('C:\\Books\\a.epub', 'OEBPS/img.png')).toBe(
+        'http://wbepub.localhost/C%3A%5CBooks%5Ca.epub/OEBPS%2Fimg.png',
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
