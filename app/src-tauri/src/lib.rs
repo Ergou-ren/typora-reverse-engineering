@@ -1,3 +1,4 @@
+mod epub;
 mod import_image;
 mod metadata;
 mod recovery;
@@ -7,6 +8,7 @@ mod settings;
 #[cfg(target_os = "macos")]
 mod snapshot;
 mod updater;
+mod wbepub;
 mod wbfile;
 mod workspace;
 
@@ -979,6 +981,9 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("wbfile", |ctx, request, responder| {
             wbfile::handle_request(ctx.app_handle().clone(), request, responder);
         })
+        .register_asynchronous_uri_scheme_protocol("wbepub", |ctx, request, responder| {
+            wbepub::handle_request(ctx.app_handle().clone(), request, responder);
+        })
         .manage(SearchState {
             current: Mutex::new(None),
         })
@@ -1045,6 +1050,8 @@ pub fn run() {
             updater::updater_check,
             updater::updater_download,
             updater::updater_install_and_restart,
+            epub::epub_open,
+            epub::epub_read_chapter,
             #[cfg(target_os = "macos")]
             snapshot::snapshot_rect
         ])

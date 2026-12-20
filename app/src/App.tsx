@@ -315,6 +315,12 @@ export default function App() {
         }
       }
       let card = restoredCard
+      if (dev.debugCommands && dev.openPath?.toLowerCase().endsWith('.epub')) {
+        void import('./modules/epub/smokeHarness').then((m) =>
+          m.mountEpubSecuritySmokeHarness(dev.openPath!),
+        )
+        return
+      }
       if (!card) {
         card = dev.openPath
           ? await manager.open(dev.openPath, { mode: 'split' })

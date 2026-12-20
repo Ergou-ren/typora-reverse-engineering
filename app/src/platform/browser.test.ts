@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest'
-import { browserPlatform } from './browser'
+import { browserPlatform, clearBrowserMockEpubs, registerBrowserMockEpub } from './browser'
 import { tauriPlatform } from './tauri'
 
 describe('platform openExternalUrl & isPathGranted', () => {
@@ -124,5 +124,58 @@ describe('browserPlatform metadata fallback', () => {
     await expect(browserPlatform.updaterInstallAndRestart()).rejects.toThrow(/browser/)
     const unsub = browserPlatform.onUpdaterProgress(() => {})
     expect(() => unsub()).not.toThrow()
+  })
+
+  it('supports mock EPUB fixtures and rejects unknown EPUBs in browserPlatform', async () => {
+    clearBrowserMockEpubs()
+    expect(browserPlatform.epubAssetUrl('/books/missing.epub', 'OEBPS/a.png')).toBeNull()
+    await expect(browserPlatform.epubOpen('/books/missing.epub')).rejects.toThrow(/browser/)
+    await expect(browserPlatform.epubReadChapter('/books/missing.epub', 0)).rejects.toThrow(
+      /browser/,
+    )
+
+    registerBrowserMockEpub(
+      '/books/demo.epub',
+      {
+        path: '/books/demo.epub',
+        title: 'Demo EPUB',
+        authors: ['Author'],
+        language: 'en',
+        identifier: 'id-1',
+        coverHref: 'OEBPS/cover.png',
+        spine: [
+          {
+            spineIndex: 0,
+            idref: 'ch1',
+            href: 'OEBPS/ch1.xhtml',
+            mediaType: 'application/xhtml+xml',
+            title: 'Ch 1',
+          },
+        ],
+        toc: [
+          { title: 'Ch 1', href: 'OEBPS/ch1.xhtml', spineIndex: 0, fragment: null, children: [] },
+        ],
+      },
+      [
+        {
+          spineIndex: 0,
+          href: 'OEBPS/ch1.xhtml',
+          mediaType: 'application/xhtml+xml',
+          xhtml: '<html><body><p>Hello</p></body></html>',
+        },
+      ],
+      { 'OEBPS/cover.png': 'data:image/png;base64,AA==' },
+    )
+    try {
+      const meta = await browserPlatform.epubOpen('/books/demo.epub')
+      expect(meta.title).toBe('Demo EPUB')
+      const ch = await browserPlatform.epubReadChapter('/books/demo.epub', 0)
+      expect(ch.xhtml).toContain('Hello')
+      expect(browserPlatform.epubAssetUrl('/books/demo.epub', 'OEBPS/cover.png')).toBe(
+        'data:image/png;base64,AA==',
+      )
+    } finally {
+      clearBrowserMockEpubs()
+    }
   })
 })

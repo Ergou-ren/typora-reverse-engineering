@@ -18,6 +18,8 @@ import type {
   PdfSearchResponse,
   UpdateInfo,
   UpdateProgressEvent,
+  EpubBookMeta,
+  EpubChapterContent,
 } from './types'
 import { detectPlatformOS } from './os'
 
@@ -156,6 +158,13 @@ export const tauriPlatform: Platform = {
     invoke<void>('set_menu_item_checked', { id, checked }),
   localImageUrl: (path) => `wbimg://localhost/${encodeURIComponent(path)}`,
   pdfFileUrl: (path) => `wbfile://localhost/${encodeURIComponent(path)}`,
+  epubOpen: (path) => invoke<EpubBookMeta>('epub_open', { path }),
+  epubReadChapter: (path, spineIndex) =>
+    invoke<EpubChapterContent>('epub_read_chapter', { path, spineIndex }),
+  epubAssetUrl: (epubPath, entryPath) => {
+    const base = detectPlatformOS() === 'windows' ? 'http://wbepub.localhost' : 'wbepub://localhost'
+    return `${base}/${encodeURIComponent(epubPath)}/${encodeURIComponent(entryPath)}`
+  },
   setDocumentState: (title, edited) => invoke<void>('set_document_state', { title, edited }),
   confirmDialog: (message, confirmLabel, cancelLabel) =>
     invoke<boolean>('confirm_dialog', { message, confirmLabel, cancelLabel }),

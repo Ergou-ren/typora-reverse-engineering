@@ -80,6 +80,12 @@ export interface Platform {
   localImageUrl(path: string): string | null
   /** Builds a wbfile: URL for a local absolute PDF path; null when unsupported. */
   pdfFileUrl(path: string): string | null
+  /** Opens a granted `.epub` archive and returns its metadata, spine, and TOC (ADR 0016). */
+  epubOpen(path: string): Promise<EpubBookMeta>
+  /** Streams a single EPUB chapter's XHTML by 0-based spine index (ADR 0016). */
+  epubReadChapter(path: string, spineIndex: number): Promise<EpubChapterContent>
+  /** Builds a read-only `wbepub:` asset URL for an entry inside a granted `.epub`; null when unsupported. */
+  epubAssetUrl(epubPath: string, entryPath: string): string | null
   /** Sets the native window title and document-edited indicator. */
   setDocumentState(title: string, edited: boolean): Promise<void>
   /** Shows the unsaved-changes dialog; resolves to the user's choice. */
@@ -389,4 +395,38 @@ export interface UpdateProgressEvent {
   downloaded: number
   total: number | null
   percent: number | null
+}
+
+export interface EpubSpineItem {
+  spineIndex: number
+  idref: string
+  href: string
+  mediaType: string
+  title: string
+}
+
+export interface EpubTocItem {
+  title: string
+  href: string
+  spineIndex: number | null
+  fragment: string | null
+  children: EpubTocItem[]
+}
+
+export interface EpubBookMeta {
+  path: string
+  title: string
+  authors: string[]
+  language: string | null
+  identifier: string | null
+  coverHref: string | null
+  spine: EpubSpineItem[]
+  toc: EpubTocItem[]
+}
+
+export interface EpubChapterContent {
+  spineIndex: number
+  href: string
+  mediaType: string
+  xhtml: string
 }
