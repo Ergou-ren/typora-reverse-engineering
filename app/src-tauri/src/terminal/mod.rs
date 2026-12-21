@@ -598,6 +598,77 @@ impl Drop for TerminalManager {
     }
 }
 
+/// One-shot Windows ConPTY startup handshake filter.
+///
+/// `portable-pty 0.9.0` creates ConPTY with `PSUEDOCONSOLE_INHERIT_CURSOR`, so
+/// ConPTY immediately emits a single `ESC [ 6 n` (Device Status Report) and
+/// blocks all subsequent output until the host responds with `ESC [ 1 ; 1 R`.
+/// Stripping that initial query before it enters the 1 MiB ring buffer both
+/// unblocks headless/non-xterm consumers and prevents `terminal_attach` replays
+/// from re-triggering spurious `\x1b[1;1R` replies in xterm.js.
+#[cfg(any(windows, test))]
+struct ConPtyStartupHandshake {
+    pending: bool,
+    carry: Vec<u8>,
+    scanned: usize,
+}
+
+#[cfg(any(windows, test))]
+impl ConPtyStartupHandshake {
+    const DSR_QUERY: &'static [u8] = b"\x1b[6n";
+    #[cfg(windows)]
+    const CPR_REPLY: &'static [u8] = b"\x1b[1;1R";
+    const MAX_SCAN_BYTES: usize = 4096;
+
+    fn new() -> Self {
+        Self {
+            pending: true,
+            carry: Vec::new(),
+            scanned: 0,
+        }
+    }
+
+    fn process(&mut self, chunk: &[u8]) -> (Vec<u8>, bool) {
+        if !self.pending {
+            return (chunk.to_vec(), false);
+        }
+
+        let mut buf = Vec::with_capacity(self.carry.len() + chunk.len());
+        buf.extend_from_slice(&self.carry);
+        buf.extend_from_slice(chunk);
+        self.carry.clear();
+
+        if let Some(pos) = buf
+            .windows(Self::DSR_QUERY.len())
+            .position(|w| w == Self::DSR_QUERY)
+        {
+            self.pending = false;
+            let mut stripped = Vec::with_capacity(buf.len() - Self::DSR_QUERY.len());
+            stripped.extend_from_slice(&buf[..pos]);
+            stripped.extend_from_slice(&buf[pos + Self::DSR_QUERY.len()..]);
+            return (stripped, true);
+        }
+
+        self.scanned = self.scanned.saturating_add(chunk.len());
+        if self.scanned >= Self::MAX_SCAN_BYTES {
+            self.pending = false;
+            return (buf, false);
+        }
+
+        // Hold back a trailing partial prefix of `\x1b[6n` (1..=3 bytes) across reads.
+        for prefix_len in (1..Self::DSR_QUERY.len()).rev() {
+            if buf.len() >= prefix_len && buf.ends_with(&Self::DSR_QUERY[..prefix_len]) {
+                let split = buf.len() - prefix_len;
+                self.carry.extend_from_slice(&buf[split..]);
+                buf.truncate(split);
+                break;
+            }
+        }
+
+        (buf, false)
+    }
+}
+
 /// Spawns the reader + ~16ms coalescing batcher pipeline connected by a bounded
 /// `sync_channel` so high-volume output applies kernel-level backpressure.
 fn start_output_pipeline(session: Arc<TerminalSession>, mut reader: Box<dyn Read + Send>) {
@@ -608,6 +679,8 @@ fn start_output_pipeline(session: Arc<TerminalSession>, mut reader: Box<dyn Read
         .name(format!("pty-read-{}", session.id))
         .spawn(move || {
             let mut buf = [0u8; READ_CHUNK_BYTES];
+            #[cfg(windows)]
+            let mut conpty_handshake = ConPtyStartupHandshake::new();
             loop {
                 match reader.read(&mut buf) {
                     Ok(0) => break,
@@ -615,7 +688,21 @@ fn start_output_pipeline(session: Arc<TerminalSession>, mut reader: Box<dyn Read
                         if reader_session.killing.load(Ordering::Relaxed) {
                             break;
                         }
-                        if tx.send(buf[..n].to_vec()).is_err() {
+                        #[cfg(windows)]
+                        let payload = {
+                            let (filtered, reply_cpr) = conpty_handshake.process(&buf[..n]);
+                            if reply_cpr {
+                                let _ = reader_session.write(ConPtyStartupHandshake::CPR_REPLY);
+                            }
+                            if filtered.is_empty() {
+                                continue;
+                            }
+                            filtered
+                        };
+                        #[cfg(not(windows))]
+                        let payload = buf[..n].to_vec();
+
+                        if tx.send(payload).is_err() {
                             break;
                         }
                     }
@@ -1101,6 +1188,27 @@ mod tests {
             return (true, stat.starts_with('Z'));
         }
         (true, false)
+    }
+
+    #[test]
+    fn conpty_startup_handshake_strips_initial_dsr_once_including_split_reads() {
+        // Exact single-chunk DSR.
+        let mut h1 = ConPtyStartupHandshake::new();
+        assert_eq!(h1.process(b"\x1b[6n"), (Vec::new(), true));
+        // One-shot: subsequent app-emitted DSR must pass through untouched.
+        assert_eq!(h1.process(b"\x1b[6n"), (b"\x1b[6n".to_vec(), false));
+
+        // Split across two reads with surrounding text.
+        let mut h2 = ConPtyStartupHandshake::new();
+        assert_eq!(h2.process(b"pre\x1b["), (b"pre".to_vec(), false));
+        assert_eq!(h2.process(b"6npost"), (b"post".to_vec(), true));
+        assert_eq!(h2.process(b"\x1b[6n"), (b"\x1b[6n".to_vec(), false));
+
+        // Non-DSR stream eventually disables handshake and flushes held bytes.
+        let mut h3 = ConPtyStartupHandshake::new();
+        let plain = vec![b'x'; ConPtyStartupHandshake::MAX_SCAN_BYTES];
+        assert_eq!(h3.process(&plain), (plain.clone(), false));
+        assert_eq!(h3.process(b"\x1b[6n"), (b"\x1b[6n".to_vec(), false));
     }
 
     #[test]
