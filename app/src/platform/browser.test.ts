@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest'
-import { browserPlatform, clearBrowserMockEpubs, registerBrowserMockEpub } from './browser'
+import {
+  browserPlatform,
+  clearBrowserMockEpubs,
+  clearBrowserMockTerminals,
+  emitBrowserMockTerminalOutput,
+  exitBrowserMockTerminal,
+  registerBrowserMockEpub,
+  setBrowserMockTerminalForeground,
+} from './browser'
 import { tauriPlatform } from './tauri'
 
 describe('platform openExternalUrl & isPathGranted', () => {
@@ -176,6 +184,67 @@ describe('browserPlatform metadata fallback', () => {
       )
     } finally {
       clearBrowserMockEpubs()
+    }
+  })
+
+  it('provides full in-memory terminal session mock in browserPlatform', async () => {
+    clearBrowserMockTerminals()
+    const decoder = new TextDecoder()
+    const stream1: string[] = []
+    try {
+      const info = await browserPlatform.terminalSpawn(
+        { cwd: '/workspace/demo', cols: 100, rows: 30 },
+        (ev) => {
+          if (ev.kind === 'data') stream1.push(decoder.decode(ev.data))
+        },
+      )
+      expect(info.running).toBe(true)
+      expect(info.cwd).toBe('/workspace/demo')
+      expect(info.cols).toBe(100)
+      expect(info.rows).toBe(30)
+      expect(await browserPlatform.terminalList()).toHaveLength(1)
+
+      await browserPlatform.terminalWrite(info.sessionId, 'echo hi\n')
+      emitBrowserMockTerminalOutput(info.sessionId, 'hi\n')
+      expect(stream1.join('')).toBe('echo hi\nhi\n')
+
+      await browserPlatform.terminalResize(info.sessionId, 999, 0)
+      const resized = (await browserPlatform.terminalList())[0]
+      expect(resized.cols).toBe(500)
+      expect(resized.rows).toBe(1)
+
+      expect(await browserPlatform.terminalHasForegroundProcess(info.sessionId)).toEqual({
+        hasForegroundProcess: false,
+      })
+      setBrowserMockTerminalForeground(info.sessionId, {
+        hasForegroundProcess: true,
+        processName: 'cargo',
+      })
+      expect(await browserPlatform.terminalHasForegroundProcess(info.sessionId)).toEqual({
+        hasForegroundProcess: true,
+        processName: 'cargo',
+      })
+
+      // Attach replays history and switches live output subscription.
+      const stream2: Array<{ kind: string; val: string | number | null }> = []
+      const attached = await browserPlatform.terminalAttach(info.sessionId, (ev) => {
+        if (ev.kind === 'data') stream2.push({ kind: 'data', val: decoder.decode(ev.data) })
+        else stream2.push({ kind: 'exit', val: ev.exitCode })
+      })
+      expect(decoder.decode(attached.snapshot)).toBe('echo hi\nhi\n')
+
+      exitBrowserMockTerminal(info.sessionId, 0)
+      expect(stream2).toEqual([{ kind: 'exit', val: 0 }])
+      expect((await browserPlatform.terminalList())[0].running).toBe(false)
+      expect(await browserPlatform.terminalHasForegroundProcess(info.sessionId)).toEqual({
+        hasForegroundProcess: false,
+      })
+
+      await browserPlatform.terminalKill(info.sessionId)
+      expect(await browserPlatform.terminalList()).toEqual([])
+      await expect(browserPlatform.terminalWrite(info.sessionId, 'x')).rejects.toThrow(/not found/)
+    } finally {
+      clearBrowserMockTerminals()
     }
   })
 })

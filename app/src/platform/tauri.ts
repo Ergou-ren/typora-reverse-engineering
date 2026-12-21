@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen, emit as emitEvent, listen as listenEvent } from '@tauri-apps/api/event'
 import type {
   Platform,
@@ -23,6 +23,11 @@ import type {
   UpdateProgressEvent,
   EpubBookMeta,
   EpubChapterContent,
+  TerminalSpawnOptions,
+  TerminalSessionInfo,
+  TerminalOutputEvent,
+  TerminalAttachResult,
+  TerminalForegroundInfo,
 } from './types'
 import { detectPlatformOS } from './os'
 
@@ -33,6 +38,42 @@ interface RustDevConfig {
   debug_commands: boolean
   workspace: string | null
   lang: string | null
+}
+
+type RustTerminalOutputEvent =
+  { kind: 'data'; dataBase64: string } | { kind: 'exit'; exitCode: number | null }
+
+interface RustTerminalAttachResult {
+  sessionId: string
+  snapshotBase64: string
+  running: boolean
+  exitCode: number | null
+  cols: number
+  rows: number
+}
+
+function decodeBase64ToBytes(b64: string): Uint8Array {
+  if (!b64) return new Uint8Array(0)
+  const bin = atob(b64)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) {
+    out[i] = bin.charCodeAt(i)
+  }
+  return out
+}
+
+function createTerminalChannel(
+  onOutput: (event: TerminalOutputEvent) => void,
+): Channel<RustTerminalOutputEvent> {
+  const channel = new Channel<RustTerminalOutputEvent>()
+  channel.onmessage = (msg) => {
+    if (msg.kind === 'data') {
+      onOutput({ kind: 'data', data: decodeBase64ToBytes(msg.dataBase64) })
+    } else {
+      onOutput({ kind: 'exit', exitCode: msg.exitCode })
+    }
+  }
+  return channel
 }
 
 // Unsubscribing before `listen()` resolves must still tear the listener down,
@@ -377,6 +418,32 @@ export const tauriPlatform: Platform = {
   updaterDownload: () => invoke<void>('updater_download'),
   updaterInstallAndRestart: () => invoke<void>('updater_install_and_restart'),
   onUpdaterProgress: (cb) => subscribeEvent<UpdateProgressEvent>('updater-progress', cb),
+  terminalSpawn: (opts: TerminalSpawnOptions, onOutput) =>
+    invoke<TerminalSessionInfo>('terminal_spawn', {
+      opts,
+      onOutput: createTerminalChannel(onOutput),
+    }),
+  terminalAttach: async (sessionId, onOutput): Promise<TerminalAttachResult> => {
+    const r = await invoke<RustTerminalAttachResult>('terminal_attach', {
+      sessionId,
+      onOutput: createTerminalChannel(onOutput),
+    })
+    return {
+      sessionId: r.sessionId,
+      snapshot: decodeBase64ToBytes(r.snapshotBase64),
+      running: r.running,
+      exitCode: r.exitCode,
+      cols: r.cols,
+      rows: r.rows,
+    }
+  },
+  terminalWrite: (sessionId, data) => invoke<void>('terminal_write', { sessionId, data }),
+  terminalResize: (sessionId, cols, rows) =>
+    invoke<void>('terminal_resize', { sessionId, cols, rows }),
+  terminalHasForegroundProcess: (sessionId) =>
+    invoke<TerminalForegroundInfo>('terminal_has_foreground_process', { sessionId }),
+  terminalKill: (sessionId) => invoke<void>('terminal_kill', { sessionId }),
+  terminalList: () => invoke<TerminalSessionInfo[]>('terminal_list'),
   onFsChanged: (cb) => {
     let active = true
     let unlisten: (() => void) | null = null

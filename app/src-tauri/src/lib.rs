@@ -7,6 +7,7 @@ mod session;
 mod settings;
 #[cfg(target_os = "macos")]
 mod snapshot;
+mod terminal;
 mod updater;
 mod wbepub;
 mod wbfile;
@@ -987,6 +988,7 @@ pub fn run() {
         .manage(SearchState {
             current: Mutex::new(None),
         })
+        .manage(terminal::TerminalManager::new())
         .invoke_handler(tauri::generate_handler![
             read_text_file,
             write_text_file,
@@ -1054,6 +1056,13 @@ pub fn run() {
             updater::updater_install_and_restart,
             epub::epub_open,
             epub::epub_read_chapter,
+            terminal::terminal_spawn,
+            terminal::terminal_attach,
+            terminal::terminal_write,
+            terminal::terminal_resize,
+            terminal::terminal_has_foreground_process,
+            terminal::terminal_kill,
+            terminal::terminal_list,
             #[cfg(target_os = "macos")]
             snapshot::snapshot_rect
         ])
@@ -1134,8 +1143,8 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building Workbench");
-    app.run(|app, event| {
-        if let tauri::RunEvent::ExitRequested { api, .. } = event {
+    app.run(|app, event| match event {
+        tauri::RunEvent::ExitRequested { api, .. } => {
             let allow = app.state::<AllowExit>();
             if allow.0.load(Ordering::SeqCst) {
                 return;
@@ -1144,6 +1153,10 @@ pub fn run() {
             use tauri::Emitter;
             let _ = app.emit("close-requested", "quit");
         }
+        tauri::RunEvent::Exit => {
+            app.state::<terminal::TerminalManager>().kill_all();
+        }
+        _ => {}
     });
 }
 
@@ -1792,6 +1805,13 @@ async fn finish_leave(
     kind: String,
 ) -> Result<(), String> {
     allow_exit.0.store(true, Ordering::SeqCst);
+    let app_for_cleanup = app.clone();
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        app_for_cleanup
+            .state::<terminal::TerminalManager>()
+            .kill_all();
+    })
+    .await;
     if kind == "quit" {
         app.exit(0);
     } else {

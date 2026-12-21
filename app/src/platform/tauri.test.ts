@@ -77,6 +77,9 @@ vi.mock('@tauri-apps/api/event', () => ({
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: harness.invokeMock,
+  Channel: class MockChannel<T = unknown> {
+    onmessage: ((message: T) => void) | null = null
+  },
 }))
 
 import { tauriPlatform } from './tauri'
@@ -440,5 +443,118 @@ describe('tauriPlatform EPUB bridge (ADR 0016)', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('tauriPlatform terminal PTY bridge (ADR 0010)', () => {
+  beforeEach(() => {
+    harness.reset()
+    harness.invokeMock.mockClear()
+  })
+
+  it('wires all 7 terminal commands and decodes Channel/snapshot base64 payloads', async () => {
+    let spawnChannel: { onmessage: ((msg: unknown) => void) | null } | null = null
+    let attachChannel: { onmessage: ((msg: unknown) => void) | null } | null = null
+
+    harness.setInvokeImpl(async (cmd, args) => {
+      switch (cmd) {
+        case 'terminal_spawn':
+          spawnChannel = (args?.onOutput ?? null) as {
+            onmessage: ((msg: unknown) => void) | null
+          } | null
+          return {
+            sessionId: 'term-1',
+            title: 'zsh',
+            cwd: '/tmp',
+            shell: '/bin/zsh',
+            running: true,
+            exitCode: null,
+            cols: 80,
+            rows: 24,
+          }
+        case 'terminal_attach':
+          attachChannel = (args?.onOutput ?? null) as {
+            onmessage: ((msg: unknown) => void) | null
+          } | null
+          return {
+            sessionId: 'term-1',
+            // "hello" in base64
+            snapshotBase64: 'aGVsbG8=',
+            running: true,
+            exitCode: null,
+            cols: 120,
+            rows: 40,
+          }
+        case 'terminal_has_foreground_process':
+          return { hasForegroundProcess: true, processName: 'vim' }
+        case 'terminal_list':
+          return [
+            {
+              sessionId: 'term-1',
+              title: 'zsh',
+              cwd: '/tmp',
+              shell: '/bin/zsh',
+              running: true,
+              exitCode: null,
+              cols: 120,
+              rows: 40,
+            },
+          ]
+        default:
+          return undefined
+      }
+    })
+
+    const events1: Array<{ kind: string; text?: string; exitCode?: number | null }> = []
+    const decoder = new TextDecoder()
+    const spawned = await tauriPlatform.terminalSpawn({ cwd: '/tmp', cols: 80, rows: 24 }, (ev) => {
+      if (ev.kind === 'data') {
+        events1.push({ kind: 'data', text: decoder.decode(ev.data) })
+      } else {
+        events1.push({ kind: 'exit', exitCode: ev.exitCode })
+      }
+    })
+    expect(spawned.sessionId).toBe('term-1')
+    expect(spawnChannel).not.toBeNull()
+
+    // Simulate Rust pushing a UTF-8 batch ("hi!") and an exit event over the Tauri Channel.
+    spawnChannel!.onmessage?.({ kind: 'data', dataBase64: 'aGkh' })
+    spawnChannel!.onmessage?.({ kind: 'exit', exitCode: 0 })
+    expect(events1).toEqual([
+      { kind: 'data', text: 'hi!' },
+      { kind: 'exit', exitCode: 0 },
+    ])
+
+    await tauriPlatform.terminalWrite('term-1', 'ls\n')
+    expect(harness.invokeMock).toHaveBeenCalledWith('terminal_write', {
+      sessionId: 'term-1',
+      data: 'ls\n',
+    })
+
+    await tauriPlatform.terminalResize('term-1', 120, 40)
+    expect(harness.invokeMock).toHaveBeenCalledWith('terminal_resize', {
+      sessionId: 'term-1',
+      cols: 120,
+      rows: 40,
+    })
+
+    const events2: string[] = []
+    const attached = await tauriPlatform.terminalAttach('term-1', (ev) => {
+      if (ev.kind === 'data') events2.push(decoder.decode(ev.data))
+    })
+    expect(decoder.decode(attached.snapshot)).toBe('hello')
+    expect(attachChannel).not.toBeNull()
+    attachChannel!.onmessage?.({ kind: 'data', dataBase64: 'b2s=' })
+    expect(events2).toEqual(['ok'])
+
+    const fg = await tauriPlatform.terminalHasForegroundProcess('term-1')
+    expect(fg).toEqual({ hasForegroundProcess: true, processName: 'vim' })
+
+    const list = await tauriPlatform.terminalList()
+    expect(list).toHaveLength(1)
+    expect(list[0].sessionId).toBe('term-1')
+
+    await tauriPlatform.terminalKill('term-1')
+    expect(harness.invokeMock).toHaveBeenCalledWith('terminal_kill', { sessionId: 'term-1' })
   })
 })

@@ -225,6 +225,26 @@ export interface Platform {
   updaterInstallAndRestart(): Promise<void>
   /** Subscribes to throttled download progress events from Rust. */
   onUpdaterProgress(cb: (payload: UpdateProgressEvent) => void): () => void
+  /** Spawns a local PTY terminal session in Rust (ADR 0010). */
+  terminalSpawn(
+    opts: TerminalSpawnOptions,
+    onOutput: (event: TerminalOutputEvent) => void,
+  ): Promise<TerminalSessionInfo>
+  /** Re-attaches to an existing terminal session, returning its 1 MiB replay snapshot. */
+  terminalAttach(
+    sessionId: string,
+    onOutput: (event: TerminalOutputEvent) => void,
+  ): Promise<TerminalAttachResult>
+  /** Writes UTF-8 input to a running terminal session's PTY stdin. */
+  terminalWrite(sessionId: string, data: string): Promise<void>
+  /** Resizes a running terminal session's PTY dimensions. */
+  terminalResize(sessionId: string, cols: number, rows: number): Promise<void>
+  /** Checks whether the session currently has an active foreground child process. */
+  terminalHasForegroundProcess(sessionId: string): Promise<TerminalForegroundInfo>
+  /** Terminates a terminal session's process tree, reaps it, and removes it. */
+  terminalKill(sessionId: string): Promise<void>
+  /** Lists all running and exited-uncleaned terminal sessions. */
+  terminalList(): Promise<TerminalSessionInfo[]>
 }
 
 export interface WorkspaceFileEntry {
@@ -485,4 +505,38 @@ export interface EpubChapterContent {
   href: string
   mediaType: string
   xhtml: string
+}
+
+export interface TerminalSpawnOptions {
+  cwd?: string | null
+  cols?: number
+  rows?: number
+}
+
+export interface TerminalSessionInfo {
+  sessionId: string
+  title: string
+  cwd: string
+  shell: string
+  running: boolean
+  exitCode: number | null
+  cols: number
+  rows: number
+}
+
+export type TerminalOutputEvent =
+  { kind: 'data'; data: Uint8Array } | { kind: 'exit'; exitCode: number | null }
+
+export interface TerminalAttachResult {
+  sessionId: string
+  snapshot: Uint8Array
+  running: boolean
+  exitCode: number | null
+  cols: number
+  rows: number
+}
+
+export interface TerminalForegroundInfo {
+  hasForegroundProcess: boolean
+  processName?: string
 }

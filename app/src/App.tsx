@@ -326,6 +326,10 @@ export default function App() {
         }
       }
       let card = restoredCard
+      if (dev.debugCommands && dev.openPath?.toLowerCase().endsWith('.pty-smoke')) {
+        void import('./platform/terminalSmoke').then((m) => m.runTerminalPtySmoke(dev.openPath!))
+        return
+      }
       if (!card) {
         card = dev.openPath
           ? await manager.open(dev.openPath, { mode: 'split' })
