@@ -23,8 +23,13 @@ export interface CardContext {
    * one undoable edit, restoring it from the shelf if needed, and focuses it. */
   insertIntoLastMarkdownCard?(text: string): boolean
   /** Opens a resolved local document link through the shell (verifying grant
-   * authorization first) and optionally jumps to a 1-based page. */
-  openLink?(target: { path: string; page?: number }): Promise<void>
+   * authorization first) and optionally jumps to a PDF page or EPUB spine/CFI. */
+  openLink?(target: {
+    path: string
+    page?: number
+    spineIndex?: number
+    cfi?: string
+  }): Promise<void>
 }
 
 /** Creation input. `path` null ⇒ untitled / not file-backed; `text` is

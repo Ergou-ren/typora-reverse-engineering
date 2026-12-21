@@ -4,6 +4,7 @@
 // and `--pdf-hl-*` tokens so all four themes (Warm Paper Light/Dark, Pure White,
 // True Black) stay visually unified.
 import { t } from '../../i18n'
+import { createDomIcon } from '../../ui/domIcons'
 import type { AnnotationAnchorV2, AnnotationColor, AnnotationRecord } from '../../platform/types'
 import { EPUB_ANNOTATION_COLORS } from './annotations'
 import { EPUB_HIGHLIGHT_ATTR } from './cfi'
@@ -27,7 +28,7 @@ export interface EpubAnnotationOverlayCallbacks {
     patch: { color: AnnotationColor; note: string },
   ): void | Promise<void>
   onDeleteAnnotation(record: AnnotationRecord<AnnotationAnchorV2>): void | Promise<void>
-  /** Optional hook reserved for Task 4 (#152) "Excerpt to Markdown". */
+  /** Optional hook for Task 4 (#153) "Excerpt to Markdown". */
   onExcerpt?(anchor: AnnotationAnchorV2): void
   onDismiss?(): void
 }
@@ -77,6 +78,13 @@ mark[${EPUB_HIGHLIGHT_ATTR}][data-color="pink"] { background: ${pink}; }
 }
 mark[${EPUB_HIGHLIGHT_ATTR}].wb-epub-hl-flash {
   animation: wb-epub-hl-flash-kf 1.3s ease-out;
+}
+@keyframes wb-epub-jump-flash-kf {
+  0% { background: ${flash}; box-shadow: 0 0 0 3px ${flash}; border-radius: 3px; }
+  100% { background: transparent; box-shadow: 0 0 0 0 transparent; }
+}
+.wb-epub-jump-flash {
+  animation: wb-epub-jump-flash-kf 1.4s ease-out;
 }
 `.trim()
 }
@@ -242,7 +250,10 @@ export class EpubAnnotationOverlay {
       excerptBtn.type = 'button'
       excerptBtn.className = 'wb-pdf-selbtn'
       excerptBtn.dataset.action = 'excerpt'
-      excerptBtn.textContent = t('pdf.annot.excerptToMarkdown')
+      const label = t('pdf.annot.excerptToMarkdown')
+      excerptBtn.title = label
+      excerptBtn.appendChild(createDomIcon('quote', { size: 12 }))
+      excerptBtn.appendChild(document.createTextNode(label))
       excerptBtn.addEventListener('click', () => {
         this.hideToolbar()
         this.callbacks.onExcerpt?.(anchor)

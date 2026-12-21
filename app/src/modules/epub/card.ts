@@ -43,7 +43,8 @@ import {
   highlightFindMatchesInDocument,
   type EpubFindMatch,
 } from './documentFind'
-import { EPUB_HIGHLIGHT_ATTR, rangeFromEpubCfi } from './cfi'
+import { EPUB_HIGHLIGHT_ATTR, parseEpubCfi, rangeFromEpubCfi } from './cfi'
+import { formatEpubExcerpt } from './excerpt'
 import {
   applyEpubHighlight,
   buildEpubAnnotationAnchor,
@@ -311,6 +312,7 @@ export class EpubCard implements CardInstance {
         onCreateNote: (anchor, color, note) => this.createAnnotation(anchor, color, note),
         onUpdateAnnotation: (record, patch) => this.updateAnnotation(record, patch),
         onDeleteAnnotation: (record) => this.deleteAnnotation(record),
+        onExcerpt: (anchor) => this.excerptSelectionToMarkdown(anchor),
       })
       root.addEventListener('mousedown', (e) => {
         if (!this.overlay?.containsTarget(e.target as Node | null)) {
@@ -412,7 +414,10 @@ export class EpubCard implements CardInstance {
         active.handle.scrollToFragment(this.pendingFragment)
         this.pendingFragment = null
       } else if (this.pendingCfi && !this.pendingAnnotationId) {
-        this.scrollToCfiInDoc(active.doc, this.pendingCfi)
+        const jumped = this.scrollToCfiInDoc(active.doc, this.pendingCfi, true)
+        if (!jumped) {
+          active.handle.setScrollFraction(0)
+        }
         this.pendingCfi = null
       } else if (this.pendingScrollFraction !== null) {
         active.handle.setScrollFraction(this.pendingScrollFraction)
@@ -434,14 +439,20 @@ export class EpubCard implements CardInstance {
     const targetAnnot = location.annotationId
       ? this.annotationRecords.find((a) => a.id === location.annotationId)
       : undefined
+    const cfiSpine =
+      location.spineIndex === undefined && location.cfi
+        ? (parseEpubCfi(location.cfi)?.spineIndex ?? undefined)
+        : undefined
     const targetSpine =
       targetAnnot !== undefined
         ? targetAnnot.anchorJson.spineIndex
         : location.spineIndex !== undefined
           ? location.spineIndex
-          : location.page !== undefined
-            ? Math.max(0, location.page - 1)
-            : this.spineIndex
+          : cfiSpine !== undefined
+            ? cfiSpine
+            : location.page !== undefined
+              ? Math.max(0, location.page - 1)
+              : this.spineIndex
 
     this.pendingAnnotationId = location.annotationId ?? null
     this.goToChapter(targetSpine, {
@@ -926,7 +937,10 @@ export class EpubCard implements CardInstance {
           handle.scrollToFragment(this.pendingFragment)
           this.pendingFragment = null
         } else if (this.pendingCfi) {
-          this.scrollToCfiInDoc(doc, this.pendingCfi)
+          const jumped = this.scrollToCfiInDoc(doc, this.pendingCfi, true)
+          if (!jumped) {
+            handle.setScrollFraction(0)
+          }
           this.pendingCfi = null
         } else if (this.pendingScrollFraction !== null) {
           handle.setScrollFraction(this.pendingScrollFraction)
@@ -1451,18 +1465,65 @@ export class EpubCard implements CardInstance {
     }
   }
 
-  private scrollToCfiInDoc(doc: Document, cfi: string): boolean {
+  private excerptSelectionToMarkdown(anchor: AnnotationAnchorV2): void {
+    if (!this.filePath) return
+    const active = this.mountedChapters.get(anchor.spineIndex)
+    active?.doc?.defaultView?.getSelection()?.removeAllRanges()
+
+    const targetPath = this.ctx.lastMarkdownCardPath?.()
+    if (targetPath === undefined) {
+      this.ctx.notify('warning', t('epub.excerpt.noMarkdownCard'))
+      return
+    }
+    const { markdown, usedAbsolutePath } = formatEpubExcerpt({
+      text: anchor.quote.exact,
+      epubPath: this.filePath,
+      spineIndex: anchor.spineIndex,
+      chapterTitle: anchor.chapterTitle || this.meta?.spine[anchor.spineIndex]?.title || '',
+      cfi: anchor.cfi,
+      targetMarkdownPath: targetPath,
+      chapterFallback: (n) => t('epub.chapterFallback', { n }),
+      linkLabel: (file, chapter) => t('epub.excerpt.linkLabel', { file, chapter }),
+      os: this.ctx.platform.os,
+    })
+    const inserted = this.ctx.insertIntoLastMarkdownCard?.(markdown) ?? false
+    if (!inserted) {
+      this.ctx.notify('warning', t('epub.excerpt.noMarkdownCard'))
+      return
+    }
+    if (usedAbsolutePath) {
+      this.ctx.notify('info', t('epub.excerpt.untitledNotice'))
+    }
+  }
+
+  private scrollToCfiInDoc(doc: Document, cfi: string, flash = false): boolean {
     const range = rangeFromEpubCfi(doc, cfi)
     if (!range) return false
-    const el =
+    const startEl =
       range.startContainer.nodeType === 1
         ? (range.startContainer as Element)
         : range.startContainer.parentElement
-    if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      return true
+    if (!startEl) return false
+    if (typeof startEl.scrollIntoView === 'function') {
+      startEl.scrollIntoView({ block: 'center', behavior: 'smooth' })
     }
-    return false
+    if (flash) {
+      const targetEl =
+        (startEl.closest?.(
+          'p, li, blockquote, h1, h2, h3, h4, h5, h6, pre, td, th, div',
+        ) as HTMLElement | null) ?? (startEl as HTMLElement)
+      if (targetEl && targetEl !== doc.body && targetEl !== doc.documentElement) {
+        targetEl.classList.remove('wb-epub-jump-flash')
+        void targetEl.offsetWidth
+        targetEl.classList.add('wb-epub-jump-flash')
+        setTimeout(() => {
+          if (!this.disposed) {
+            targetEl.classList.remove('wb-epub-jump-flash')
+          }
+        }, 1450)
+      }
+    }
+    return true
   }
 
   private revealAnnotationInChapter(

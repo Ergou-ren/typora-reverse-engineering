@@ -421,11 +421,15 @@ export class MarkdownCard implements CardInstance {
       }
       return
     }
-    if (target.kind === 'pdf' || target.kind === 'markdown') {
+    if (target.kind === 'pdf' || target.kind === 'epub' || target.kind === 'markdown') {
       if (this.ctx.openLink) {
         await this.ctx.openLink({
           path: target.path,
           ...(target.kind === 'pdf' && target.page !== undefined ? { page: target.page } : {}),
+          ...(target.kind === 'epub' && target.spineIndex !== undefined
+            ? { spineIndex: target.spineIndex }
+            : {}),
+          ...(target.kind === 'epub' && target.cfi ? { cfi: target.cfi } : {}),
         })
       }
       return

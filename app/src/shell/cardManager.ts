@@ -280,10 +280,16 @@ export class CardManager {
   }
 
   /**
-   * Opens a resolved local document link (`.md` or `.pdf`) after verifying
-   * path authorization through the platform, and optionally jumps to `page`.
+   * Opens a resolved local document link (`.md`, `.pdf`, or `.epub`) after
+   * verifying path authorization through the platform, and optionally jumps to
+   * a PDF page or EPUB chapter / CFI location.
    */
-  async openLink(target: { path: string; page?: number }): Promise<void> {
+  async openLink(target: {
+    path: string
+    page?: number
+    spineIndex?: number
+    cfi?: string
+  }): Promise<void> {
     const normalized = normalizePath(target.path, this.deps.platform.os)
     let granted = false
     try {
@@ -296,8 +302,15 @@ export class CardManager {
       return
     }
     const card = await this.open(normalized)
-    if (card && target.page !== undefined) {
-      card.locate?.({ page: target.page })
+    if (
+      card &&
+      (target.page !== undefined || target.spineIndex !== undefined || target.cfi !== undefined)
+    ) {
+      card.locate?.({
+        ...(target.page !== undefined ? { page: target.page } : {}),
+        ...(target.spineIndex !== undefined ? { spineIndex: target.spineIndex } : {}),
+        ...(target.cfi !== undefined ? { cfi: target.cfi } : {}),
+      })
     }
   }
 

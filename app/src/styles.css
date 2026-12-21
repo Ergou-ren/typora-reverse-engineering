@@ -3674,6 +3674,9 @@ body.wb-resizing-row * {
   background: var(--line);
 }
 .wb-pdf-selbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   border: none;
   background: transparent;
   color: var(--ink);
