@@ -185,7 +185,7 @@
   --term-ansi-blue: #2f5b7c;
   --term-ansi-magenta: #7c3b7a;
   --term-ansi-cyan: #21666c;
-  --term-ansi-white: #6c6356;
+  --term-ansi-white: #e8e0d2;
   --term-ansi-bright-black: #665d51;
   --term-ansi-bright-red: #b53428;
   --term-ansi-bright-green: #427834;
@@ -193,7 +193,7 @@
   --term-ansi-bright-blue: #38688c;
   --term-ansi-bright-magenta: #8c458a;
   --term-ansi-bright-cyan: #27737a;
-  --term-ansi-bright-white: #4d453b;
+  --term-ansi-bright-white: #faf7f0;
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -427,7 +427,7 @@
   --term-ansi-blue: #1d4ed8;
   --term-ansi-magenta: #7e22ce;
   --term-ansi-cyan: #0e7490;
-  --term-ansi-white: #52525b;
+  --term-ansi-white: #e4e4e7;
   --term-ansi-bright-black: #52525b;
   --term-ansi-bright-red: #c81e1e;
   --term-ansi-bright-green: #166534;
@@ -435,7 +435,7 @@
   --term-ansi-bright-blue: #2563eb;
   --term-ansi-bright-magenta: #6b21a8;
   --term-ansi-bright-cyan: #155e75;
-  --term-ansi-bright-white: #3f3f46;
+  --term-ansi-bright-white: #ffffff;
 }
 
 /* True Black palette (Issue #132 — 1A): deep neutral obsidian dark layers

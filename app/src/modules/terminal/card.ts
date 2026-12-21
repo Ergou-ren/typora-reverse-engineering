@@ -19,6 +19,7 @@ import {
 import type { TerminalControllableCard } from './commands'
 import { classifyTerminalKey, formatBracketedPaste, isSafeWebLinkUrl } from './keyPolicy'
 import {
+  readTerminalColorScheme,
   readTerminalTheme,
   resolveTerminalFontFamily,
   subscribeTerminalTheme,
@@ -32,6 +33,7 @@ export interface TerminalLike {
   options: {
     theme?: ITheme
     fontFamily?: string
+    minimumContrastRatio?: number
   }
   readonly unicode: { activeVersion: string }
   open(parent: HTMLElement): void
@@ -78,18 +80,24 @@ export function handleTerminalWebLink(
   return true
 }
 
-function defaultCreateTerminal(opts: {
+export const TERMINAL_MINIMUM_CONTRAST_RATIO = 4.5
+
+export function defaultCreateTerminal(opts: {
   theme: ITheme
   fontFamily: string
   onWebLink: (event: MouseEvent, uri: string) => void
 }): { term: TerminalLike; fitAddon: FitAddonLike } {
   // Decision 1A: xterm.js 6.x built-in DOM renderer ONLY (no WebGL addon, zero CSP changes).
+  // Issue #171: enable per-cell WCAG AA minimumContrastRatio so light-theme 256-color/ANSI
+  // text stays readable against each cell's actual background while preserving crisp white
+  // foregrounds on colored Powerline/p10k segments.
   const term = new Terminal({
     allowProposedApi: true,
     cursorBlink: true,
     fontFamily: opts.fontFamily,
     fontSize: 13,
     lineHeight: 1.35,
+    minimumContrastRatio: TERMINAL_MINIMUM_CONTRAST_RATIO,
     scrollback: 5000,
     theme: opts.theme,
   })
@@ -549,7 +557,8 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     const bufferedBeforeId: TerminalOutputEvent[] = []
     const promise = (async (): Promise<string | null> => {
       try {
-        const info = await this.backend.spawn({ cwd: this.cwd, cols, rows }, (ev) => {
+        const colorScheme = readTerminalColorScheme()
+        const info = await this.backend.spawn({ cwd: this.cwd, cols, rows, colorScheme }, (ev) => {
           if (!activeId) {
             bufferedBeforeId.push(ev)
             return

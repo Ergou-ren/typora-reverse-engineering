@@ -8,7 +8,14 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { ITheme } from '@xterm/xterm'
-import { TerminalCard, handleTerminalWebLink, type FitAddonLike, type TerminalLike } from './card'
+import {
+  TerminalCard,
+  TERMINAL_MINIMUM_CONTRAST_RATIO,
+  defaultCreateTerminal,
+  handleTerminalWebLink,
+  type FitAddonLike,
+  type TerminalLike,
+} from './card'
 import type {
   TerminalBackend,
   TerminalForegroundStatus,
@@ -138,7 +145,7 @@ function createFakeTerminalFactory(): {
 
 interface FakeBackendHarness {
   backend: TerminalBackend
-  spawnCalls: { cwd?: string; cols: number; rows: number }[]
+  spawnCalls: { cwd?: string; cols: number; rows: number; colorScheme?: 'light' | 'dark' }[]
   writeCalls: { sessionId: string; data: string }[]
   resizeCalls: { sessionId: string; cols: number; rows: number }[]
   killCalls: string[]
@@ -257,7 +264,9 @@ describe('TerminalCard', () => {
     card.mount(host)
     await flushMicrotasks()
 
-    expect(fakeBackend.spawnCalls).toEqual([{ cwd: '/tmp/project', cols: 80, rows: 24 }])
+    expect(fakeBackend.spawnCalls).toEqual([
+      { cwd: '/tmp/project', cols: 80, rows: 24, colorScheme: 'light' },
+    ])
     expect(card.getSessionId()).toBe('pty-1')
     expect(card.title()).toBe('zsh #1')
 
@@ -375,7 +384,8 @@ describe('TerminalCard', () => {
     expect(exitBar.hidden).toBe(false)
     expect(exitBar.textContent).toContain('130')
 
-    // Click Restart -> clears banner & spawns pty-2
+    // Click Restart after switching to dark theme -> clears banner, spawns pty-2 with dark colorScheme
+    document.documentElement.dataset.theme = 'dark'
     const restartBtn = host.querySelector('[data-terminal-action="restart"]') as HTMLButtonElement
     restartBtn.click()
     await flushMicrotasks()
@@ -383,6 +393,8 @@ describe('TerminalCard', () => {
     expect(exitBar.hidden).toBe(true)
     expect(card.getSessionId()).toBe('pty-2')
     expect(instances[0].clearedCount).toBe(1)
+    expect(fakeBackend.spawnCalls[0]?.colorScheme).toBe('light')
+    expect(fakeBackend.spawnCalls[1]?.colorScheme).toBe('dark')
 
     // Click Close -> calls ctx.requestClose
     const closeBtn = host.querySelector('[data-terminal-action="close"]') as HTMLButtonElement
@@ -414,6 +426,17 @@ describe('TerminalCard', () => {
     expect(fakeBackend.attachCalls).toEqual(['pty-1'])
     expect(instances[1].writes).toEqual(['replayed line 1\r\nreplayed line 2\r\n'])
     card.dispose()
+  })
+
+  it('enforces minimumContrastRatio: 4.5 in defaultCreateTerminal (Issue #171)', () => {
+    const { term } = defaultCreateTerminal({
+      theme: { background: '#fafafa', foreground: '#18181b' },
+      fontFamily: 'monospace',
+      onWebLink: () => {},
+    })
+    expect(term.options.minimumContrastRatio).toBe(TERMINAL_MINIMUM_CONTRAST_RATIO)
+    expect(term.options.minimumContrastRatio).toBe(4.5)
+    term.dispose()
   })
 
   it('enforces WebLinks strict http/https allowlist and Cmd/Ctrl+click guard', () => {

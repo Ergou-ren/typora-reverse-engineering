@@ -507,15 +507,24 @@ describe('tauriPlatform terminal PTY bridge (ADR 0010)', () => {
 
     const events1: Array<{ kind: string; text?: string; exitCode?: number | null }> = []
     const decoder = new TextDecoder()
-    const spawned = await tauriPlatform.terminalSpawn({ cwd: '/tmp', cols: 80, rows: 24 }, (ev) => {
-      if (ev.kind === 'data') {
-        events1.push({ kind: 'data', text: decoder.decode(ev.data) })
-      } else {
-        events1.push({ kind: 'exit', exitCode: ev.exitCode })
-      }
-    })
+    const spawned = await tauriPlatform.terminalSpawn(
+      { cwd: '/tmp', cols: 80, rows: 24, colorScheme: 'light' },
+      (ev) => {
+        if (ev.kind === 'data') {
+          events1.push({ kind: 'data', text: decoder.decode(ev.data) })
+        } else {
+          events1.push({ kind: 'exit', exitCode: ev.exitCode })
+        }
+      },
+    )
     expect(spawned.sessionId).toBe('term-1')
     expect(spawnChannel).not.toBeNull()
+    expect(harness.invokeMock).toHaveBeenCalledWith(
+      'terminal_spawn',
+      expect.objectContaining({
+        opts: { cwd: '/tmp', cols: 80, rows: 24, colorScheme: 'light' },
+      }),
+    )
 
     // Simulate Rust pushing a UTF-8 batch ("hi!") and an exit event over the Tauri Channel.
     spawnChannel!.onmessage?.({ kind: 'data', dataBase64: 'aGkh' })
