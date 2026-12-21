@@ -546,10 +546,10 @@ async fn open_markdown_dialog(
 ) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     let (tx, rx) = std::sync::mpsc::channel();
-    let mut builder = app
-        .dialog()
-        .file()
-        .add_filter("Documents", &["md", "markdown", "mdown", "txt", "pdf"]);
+    let mut builder = app.dialog().file().add_filter(
+        "Documents",
+        &["md", "markdown", "mdown", "txt", "pdf", "epub"],
+    );
     if let Some(t) = &title {
         builder = builder.set_title(t);
     }

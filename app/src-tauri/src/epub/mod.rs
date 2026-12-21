@@ -1338,4 +1338,96 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn validates_committed_clean_room_epub_fixtures_and_security_defenses() {
+        let fixture_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("fixtures")
+            .join("epub");
+
+        // 1. EPUB 3 CJK fixture: nested Nav TOC, PNG/SVG figures, FTS5 plain-text extraction.
+        let epub3_path = fixture_dir.join("sample-epub3-cjk.epub");
+        let epub3_file = File::open(&epub3_path).expect("open sample-epub3-cjk.epub");
+        let meta3 = parse_epub_archive(epub3_file, epub3_path.to_str().unwrap()).unwrap();
+        assert_eq!(meta3.title, "分布式系统设计与工程笔记");
+        assert_eq!(meta3.spine.len(), 4);
+        assert_eq!(meta3.toc.len(), 4);
+        assert_eq!(meta3.toc[0].children.len(), 2);
+        assert_eq!(
+            meta3.toc[0].children[0].fragment.as_deref(),
+            Some("sec-rsm")
+        );
+
+        let extracted3 = crate::metadata::epub_search::extract_epub_chapters_from_reader(
+            File::open(&epub3_path).unwrap(),
+            epub3_path.to_str().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(extracted3.len(), 4);
+        assert!(extracted3[0].text.contains("分布式共识算法"));
+        assert!(extracted3[3].text.contains("pica-epub3-acceptance-token"));
+
+        // 2. EPUB 2 NCX fixture: OPF 2.0 + nested navMap backward compatibility.
+        let epub2_path = fixture_dir.join("sample-epub2-ncx.epub");
+        let meta2 = parse_epub_archive(
+            File::open(&epub2_path).expect("open sample-epub2-ncx.epub"),
+            epub2_path.to_str().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(meta2.title, "EPUB 2 Classic Compatibility Guide");
+        assert_eq!(meta2.spine.len(), 2);
+        assert_eq!(meta2.toc.len(), 2);
+        assert_eq!(meta2.toc[0].children.len(), 1);
+        assert_eq!(
+            meta2.toc[0].children[0].fragment.as_deref(),
+            Some("ncx-sec")
+        );
+
+        let extracted2 = crate::metadata::epub_search::extract_epub_chapters_from_reader(
+            File::open(&epub2_path).unwrap(),
+            epub2_path.to_str().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(extracted2.len(), 2);
+        assert!(extracted2[1].text.contains("pica-epub2-ncx-token"));
+
+        // 3. Security regression fixture: CSS sanitization strips @import/remote url,
+        //    FTS5 extraction strips <script>/<style>, and traversal paths are rejected.
+        let sec_path = fixture_dir.join("security-malicious.epub");
+        let meta_sec = parse_epub_archive(
+            File::open(&sec_path).expect("open security-malicious.epub"),
+            sec_path.to_str().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(meta_sec.spine.len(), 1);
+
+        let mut sec_zip = ZipArchive::new(File::open(&sec_path).unwrap()).unwrap();
+        let raw_css =
+            read_zip_entry_bounded(&mut sec_zip, "OEBPS/styles/evil.css", MAX_ASSET_BYTES).unwrap();
+        let clean_css = String::from_utf8(crate::wbepub::sanitize_epub_css_bytes(
+            &raw_css,
+            sec_path.to_str().unwrap(),
+            "OEBPS/styles/evil.css",
+            "wbepub://localhost",
+        ))
+        .unwrap();
+        assert!(!clean_css.contains("@import"));
+        assert!(!clean_css.contains("example.invalid"));
+        assert!(clean_css.contains(".safe-note"));
+
+        assert!(normalize_zip_entry_path("../../../../etc/passwd").is_err());
+
+        let extracted_sec = crate::metadata::epub_search::extract_epub_chapters_from_reader(
+            File::open(&sec_path).unwrap(),
+            sec_path.to_str().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(extracted_sec.len(), 1);
+        assert!(extracted_sec[0]
+            .text
+            .contains("Benign body text must remain readable"));
+        assert!(!extracted_sec[0].text.contains("__picaPwn"));
+        assert!(!extracted_sec[0].text.contains("inline-tracker.png"));
+    }
 }

@@ -1224,6 +1224,21 @@ def greet(name):
 - 分别在 Markdown 实时预览（混合）、纯源码与分屏双栏中，普通点击 `.epub#spine=N&cfi=...` 链接仍为放置光标；按住 `⌘` 悬停显示指针光标，`⌘+点击`（Windows/Linux 为 `Ctrl+点击`）：打开或切换聚焦至目标 EPUB 卡片，精准跳至目标章节与摘录段落并呈现短暂定位闪烁反馈。
 - 手动构造一条无效 `cfi` 的 `.epub#spine=N&cfi=epubcfi(/6/4!/4/999)` 链接并 `⌘+点击`：平滑退回目标章节顶部不报错；指向未授权路径的 `.epub` 链接触发权限错误提示，绝不静默打开。
 
+### AO. EPUB Clean-room 测试样例、⌘O 单文件打开与 Release 验收（v0.6，Issue #154）
+
+准备：使用仓库内置 Clean-room 样例 `app/fixtures/epub/`（可通过 `node app/scripts/gen-epub-fixtures.mjs` 确定性重建）：
+- `sample-epub3-cjk.epub`（EPUB 3 嵌套 Nav 目录、中英混排、本地 PNG/SVG 插图、跨章链接）
+- `sample-epub2-ncx.epub`（EPUB 2 经典 OPF 2 + `toc.ncx` 嵌套目录）
+- `security-malicious.epub`（含内联 `<script>`、`onerror`/`onload`、`javascript:` 链接、远程 `https://example.invalid/` 图片/CSS `@import`、`<iframe>`、路径穿越 `../../../../etc/passwd` 与合法本地 PNG）
+
+**AO1 `⌘O` 单文件对话框与 EPUB 2/3 安全回归（P0）**
+- 按 `⌘O`（打开文件）定位至 `app/fixtures/epub/`：系统文件对话框过滤器默认可选 `.epub` 文件；分别打开 `sample-epub3-cjk.epub` 与 `sample-epub2-ncx.epub`，核对两者的嵌套大纲、本地插图、四套主题融合、4 色高亮批注、摘录回跳与全局搜索（`⇧⌘F` 搜 `pica-epub3-acceptance-token` / `pica-epub2-ncx-token`）均全链通过。
+- 打开 `security-malicious.epub`：合法本地 PNG 与正文正常可读；控制台与 WebKit Inspector 确认零脚本执行（`window.__picaPwn === undefined`）、零 `https://example.invalid` 外部网络请求、零越界文件读取。
+
+**AO2 Release 构建性能零退化与 EPUB 内存验收（P0）**
+- 使用 macOS Release `Pica.app` 复测冷启动、空载 Physical Footprint、10MB Markdown 打开与打字 `paint p95`：不打开 EPUB 时与 v0.5 基线持平且全部满足 ADR 0001 §6 预算。
+- 打开 `sample-epub3-cjk.epub` 与合成 50 章含图 EPUB，核对首章渲染、切章、后台 FTS5 索引零阻塞及收进调度区休眠后 Physical Footprint 稳定健康。
+
 ## 3. 性能抽查（P1，在空闲机器上做）
 
 ```sh
