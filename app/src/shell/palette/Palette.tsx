@@ -161,6 +161,9 @@ export function Palette(props: PaletteProps) {
                     {item.group === 'files' && /\.pdf$/i.test(item.title) && (
                       <span className="wb-palbadge">PDF</span>
                     )}
+                    {item.group === 'files' && /\.epub$/i.test(item.title) && (
+                      <span className="wb-palbadge">EPUB</span>
+                    )}
                     {item.title}
                   </span>
                   {item.detail && <span className="wb-paldetail">{item.detail}</span>}

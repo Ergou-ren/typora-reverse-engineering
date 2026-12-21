@@ -90,7 +90,7 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
                   size={13}
                 />
               </span>
-            ) : /\.pdf$/i.test(row.name) ? (
+            ) : /\.(pdf|epub)$/i.test(row.name) ? (
               <span className="wb-treeicon wb-treeicon-pdf" aria-hidden="true">
                 <Icon icon={BookOpen} size={13} />
               </span>

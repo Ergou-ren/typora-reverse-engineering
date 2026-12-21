@@ -1,0 +1,1008 @@
+// EPUB reader card (ADR 0004 §2.3–2.4, ADR 0005, ADR 0016, Issue #149).
+//
+// Owns its DOM host: chapter viewport with ±1 iframe virtualization window,
+// in-card find panel, bottom bar controls, theme sync, metadata reading_state
+// persistence, and shelf hibernation. Designed with clean chapter-ready hooks
+// so Task 3 (#150) can layer CFI/quote highlights and annotations without
+// rewriting the reader shell.
+import type {
+  CardContext,
+  CardEvent,
+  CardFindCapability,
+  CardInput,
+  CardInstance,
+  CardLocation,
+  StructureNode,
+  SuspendedState,
+} from '../../shell/types'
+import type { EpubBookMeta, EpubTocItem } from '../../platform/types'
+import { t } from '../../i18n'
+import { createDomIcon } from '../../ui/domIcons'
+import { subscribeSettings } from '../../settings/store'
+import { createPdfFindPanel, type PdfFindPanel, type PdfFindPanelState } from '../pdf/findPanel'
+import { stepMatchIndex } from '../pdf/documentFind'
+import { sanitizeEpubChapter, type SanitizedEpubChapter } from './sanitize'
+import {
+  mountEpubSandboxFrame,
+  readCurrentPicaThemeVars,
+  type EpubLinkClick,
+  type EpubSandboxFrameHandle,
+  type EpubThemeVars,
+} from './sandboxFrame'
+import {
+  clearFindHighlightsInDocument,
+  extractChapterPlainText,
+  findMatchesInChapterText,
+  highlightFindMatchesInDocument,
+  type EpubFindMatch,
+} from './documentFind'
+
+export const EPUB_MIN_FONT_SCALE = 0.8
+export const EPUB_MAX_FONT_SCALE = 1.8
+export const EPUB_FONT_SCALE_STEP = 0.1
+export const EPUB_DEFAULT_FONT_SCALE = 1.0
+const EPUB_BASE_FONT_PX = 16
+const WINDOW_RADIUS = 1
+const READING_STATE_DEBOUNCE_MS = 350
+
+export interface EpubReadingState {
+  v: 1
+  spineIndex: number
+  cfi: string | null
+  scrollFraction: number
+  fontScale: number
+}
+
+export interface EpubCardDeps {
+  /** Pre-opened metadata passed by `epubModuleDefinition` during session restore. */
+  preloadedMeta?: EpubBookMeta
+}
+
+interface MountedChapter {
+  spineIndex: number
+  slotEl: HTMLDivElement
+  handle: EpubSandboxFrameHandle
+  doc: Document | null
+}
+
+type ChapterReadyListener = (spineIndex: number, doc: Document, iframe: HTMLIFrameElement) => void
+
+export function clampEpubFontScale(raw: number): number {
+  if (!Number.isFinite(raw)) return EPUB_DEFAULT_FONT_SCALE
+  const clamped = Math.min(EPUB_MAX_FONT_SCALE, Math.max(EPUB_MIN_FONT_SCALE, raw))
+  return Math.round(clamped * 100) / 100
+}
+
+function parseReadingState(raw: unknown): Partial<EpubReadingState> | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const out: Partial<EpubReadingState> = {}
+  if (typeof r.spineIndex === 'number' && Number.isInteger(r.spineIndex) && r.spineIndex >= 0) {
+    out.spineIndex = r.spineIndex
+  }
+  if (typeof r.cfi === 'string' || r.cfi === null) {
+    out.cfi = r.cfi
+  }
+  if (typeof r.scrollFraction === 'number' && Number.isFinite(r.scrollFraction)) {
+    out.scrollFraction = Math.min(1, Math.max(0, r.scrollFraction))
+  }
+  if (typeof r.fontScale === 'number' && Number.isFinite(r.fontScale)) {
+    out.fontScale = clampEpubFontScale(r.fontScale)
+  }
+  return out
+}
+
+function fileBaseName(path: string | null): string {
+  if (!path) return 'EPUB'
+  return path.split(/[\\/]/).pop() ?? path
+}
+
+function tocToStructure(items: readonly EpubTocItem[]): StructureNode[] {
+  return items.map((item) => {
+    const node: StructureNode = {
+      title: item.title,
+      spineIndex: item.spineIndex ?? undefined,
+      fragment: item.fragment ?? undefined,
+    }
+    if (item.children.length > 0) {
+      node.children = tocToStructure(item.children)
+    }
+    return node
+  })
+}
+
+function classifyEpubError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err ?? '')
+  if (/drm|encrypted/i.test(msg)) return t('epub.errorDrm')
+  if (/not found|no such file|access denied|not granted/i.test(msg)) return t('epub.errorMissing')
+  if (/invalid epub|invalid opf|container\.xml|archive/i.test(msg)) return t('epub.errorCorrupt')
+  if (/browser fallback/i.test(msg)) return t('epub.errorUnsupported')
+  return t('epub.errorGeneric', { error: msg || 'unknown' })
+}
+
+export class EpubCard implements CardInstance {
+  readonly kind = 'epub' as const
+
+  private readonly ctx: CardContext
+  private readonly filePath: string | null
+  private readonly preloadedMeta: EpubBookMeta | null
+
+  private root: HTMLDivElement | null = null
+  private stageEl: HTMLDivElement | null = null
+  private statusEl: HTMLDivElement | null = null
+
+  private meta: EpubBookMeta | null = null
+  private documentId: string | null = null
+  private unsubMetaUpdate: (() => void) | null = null
+  private unsubSettings: (() => void) | null = null
+  private themeObserver: MutationObserver | null = null
+
+  private spineIndex = 0
+  private cfi: string | null = null
+  private scrollFraction = 0
+  private fontScale = EPUB_DEFAULT_FONT_SCALE
+  private pendingFragment: string | null = null
+  private pendingScrollFraction: number | null = null
+  private pendingLocation: CardLocation | null = null
+
+  private mountedChapters = new Map<number, MountedChapter>()
+  private sanitizedCache = new Map<number, SanitizedEpubChapter>()
+  private plainTextCache = new Map<number, string>()
+  private windowGen = 0
+  private loadStarted = false
+  private loaded = false
+  private suspended = false
+  private disposed = false
+
+  private saveTimer: ReturnType<typeof setTimeout> | null = null
+  private pendingSaveState: EpubReadingState | null = null
+
+  private findPanel: PdfFindPanel | null = null
+  private findState: PdfFindPanelState = { query: '', caseSensitive: false, wholeWord: false }
+  private findMatches: EpubFindMatch[] = []
+  private findActiveIndex = -1
+  private findGen = 0
+
+  private readonly listeners = new Set<(event: CardEvent) => void>()
+  private readonly uiListeners = new Set<() => void>()
+  private readonly chapterReadyListeners = new Set<ChapterReadyListener>()
+
+  readonly find: CardFindCapability = {
+    open: () => this.openFind(),
+    next: () => this.stepFind(1),
+    previous: () => this.stepFind(-1),
+  }
+
+  constructor(ctx: CardContext, input: CardInput, deps: EpubCardDeps = {}) {
+    this.ctx = ctx
+    this.filePath = input.path
+    this.preloadedMeta = deps.preloadedMeta ?? null
+  }
+
+  path(): string | null {
+    return this.filePath
+  }
+
+  title(): string {
+    return this.meta?.title || fileBaseName(this.filePath)
+  }
+
+  dirty(): boolean {
+    return false
+  }
+
+  /** Exposed for Task 3 (#150) annotation/highlight integration. */
+  getDocumentId(): string | null {
+    return this.documentId
+  }
+
+  /** Exposed for Task 3 (#150) & tests. */
+  getBookMeta(): EpubBookMeta | null {
+    return this.meta
+  }
+
+  /** Exposed for OutlinePanel / Task 3 / tests. */
+  getCurrentSpineIndex(): number {
+    return this.spineIndex
+  }
+
+  /** Exposed for tests & bottom bar. */
+  getFontScale(): number {
+    return this.fontScale
+  }
+
+  /** Exposed for Task 3 (#150): active chapter iframe + contentDocument if mounted. */
+  getActiveChapter(): { spineIndex: number; doc: Document; iframe: HTMLIFrameElement } | null {
+    const ch = this.mountedChapters.get(this.spineIndex)
+    if (!ch?.doc) return null
+    return { spineIndex: ch.spineIndex, doc: ch.doc, iframe: ch.handle.iframe }
+  }
+
+  /** Exposed for Task 3 (#150): notified whenever a chapter iframe finishes loading. */
+  onChapterReady(listener: ChapterReadyListener): () => void {
+    this.chapterReadyListeners.add(listener)
+    return () => this.chapterReadyListeners.delete(listener)
+  }
+
+  /** Exposed for tests: returns currently mounted spine indices in the ±1 window. */
+  mountedSpineIndices(): number[] {
+    return Array.from(this.mountedChapters.keys()).sort((a, b) => a - b)
+  }
+
+  structure(): StructureNode[] {
+    if (!this.meta) return []
+    if (this.meta.toc.length > 0) {
+      return tocToStructure(this.meta.toc)
+    }
+    return this.meta.spine.map((s) => ({
+      title: s.title || t('epub.chapterFallback', { n: s.spineIndex + 1 }),
+      spineIndex: s.spineIndex,
+    }))
+  }
+
+  mount(container: HTMLElement): void {
+    if (this.disposed) return
+    if (!this.root) {
+      const root = document.createElement('div')
+      root.className = 'wb-epub-root'
+      root.tabIndex = -1
+
+      const stage = document.createElement('div')
+      stage.className = 'wb-epub-stage'
+
+      const status = document.createElement('div')
+      status.className = 'wb-epub-status'
+      status.textContent = t('epub.loading')
+
+      root.append(status, stage)
+      this.root = root
+      this.stageEl = stage
+      this.statusEl = status
+    }
+
+    if (this.root.parentElement !== container) {
+      container.appendChild(this.root)
+    }
+
+    this.attachThemeWatchers()
+
+    if (this.suspended) {
+      this.suspended = false
+      if (this.loaded && this.meta) {
+        this.hideStatus()
+        this.syncChapterWindow()
+      }
+      return
+    }
+
+    if (!this.loadStarted) {
+      this.loadStarted = true
+      void this.loadBook()
+    } else if (this.loaded && this.meta) {
+      this.hideStatus()
+      this.syncChapterWindow()
+    }
+  }
+
+  unmount(): void {
+    this.root?.remove()
+  }
+
+  focus(): void {
+    this.root?.focus({ preventScroll: true })
+  }
+
+  zoomIn(): void {
+    this.setFontScale(this.fontScale + EPUB_FONT_SCALE_STEP)
+  }
+
+  zoomOut(): void {
+    this.setFontScale(this.fontScale - EPUB_FONT_SCALE_STEP)
+  }
+
+  zoomReset(): void {
+    this.setFontScale(EPUB_DEFAULT_FONT_SCALE)
+  }
+
+  setFontScale(scale: number): void {
+    const next = clampEpubFontScale(scale)
+    if (next === this.fontScale) return
+    this.fontScale = next
+    this.applyThemeToMountedChapters()
+    this.scheduleReadingStateSave()
+    this.emitUi()
+  }
+
+  prevChapter(): boolean {
+    if (!this.meta || this.spineIndex <= 0) return false
+    this.goToChapter(this.spineIndex - 1)
+    return true
+  }
+
+  nextChapter(): boolean {
+    if (!this.meta || this.spineIndex >= this.meta.spine.length - 1) return false
+    this.goToChapter(this.spineIndex + 1)
+    return true
+  }
+
+  goToChapter(
+    targetIndex: number,
+    opts?: { fragment?: string | null; scrollFraction?: number | null; cfi?: string | null },
+  ): void {
+    if (!this.meta || this.meta.spine.length === 0) return
+    const clamped = Math.min(this.meta.spine.length - 1, Math.max(0, Math.floor(targetIndex)))
+    const sameChapter = clamped === this.spineIndex
+    this.spineIndex = clamped
+    this.cfi = opts?.cfi ?? null
+    this.pendingFragment = opts?.fragment ?? null
+    this.pendingScrollFraction = opts?.scrollFraction ?? (sameChapter ? null : 0)
+    if (opts?.scrollFraction !== undefined && opts?.scrollFraction !== null) {
+      this.scrollFraction = Math.min(1, Math.max(0, opts.scrollFraction))
+    } else if (!sameChapter) {
+      this.scrollFraction = 0
+    }
+
+    if (!sameChapter) {
+      this.syncChapterWindow()
+    }
+    const active = this.mountedChapters.get(clamped)
+    if (active?.doc) {
+      if (this.pendingFragment) {
+        active.handle.scrollToFragment(this.pendingFragment)
+        this.pendingFragment = null
+      } else if (this.pendingScrollFraction !== null) {
+        active.handle.setScrollFraction(this.pendingScrollFraction)
+        this.pendingScrollFraction = null
+      }
+      this.refreshActiveChapterFindHighlights()
+    }
+
+    this.scheduleReadingStateSave()
+    this.emit({ type: 'structure' })
+    this.emitUi()
+  }
+
+  locate(location: CardLocation): void {
+    if (!this.loaded || !this.meta) {
+      this.pendingLocation = location
+      return
+    }
+    const targetSpine =
+      location.spineIndex !== undefined
+        ? location.spineIndex
+        : location.page !== undefined
+          ? Math.max(0, location.page - 1)
+          : this.spineIndex
+
+    this.goToChapter(targetSpine, {
+      fragment: location.fragment ?? null,
+      scrollFraction: location.fraction ?? null,
+      cfi: location.cfi ?? null,
+    })
+
+    if (location.searchHighlight?.query) {
+      this.findState = {
+        query: location.searchHighlight.query,
+        caseSensitive: Boolean(location.searchHighlight.caseSensitive),
+        wholeWord: Boolean(location.searchHighlight.wholeWord),
+      }
+      this.openFind(true)
+      void this.runFindQuery(this.findState, targetSpine)
+    }
+  }
+
+  suspend(): SuspendedState {
+    const state = this.snapshotReadingState()
+    this.suspended = true
+    this.windowGen++
+    this.destroyAllMountedChapters()
+    void this.flush()
+    return state
+  }
+
+  resume(state: SuspendedState): void {
+    const parsed = parseReadingState(state)
+    if (parsed) {
+      if (parsed.spineIndex !== undefined) this.spineIndex = parsed.spineIndex
+      if (parsed.cfi !== undefined) this.cfi = parsed.cfi
+      if (parsed.scrollFraction !== undefined) {
+        this.scrollFraction = parsed.scrollFraction
+        this.pendingScrollFraction = parsed.scrollFraction
+      }
+      if (parsed.fontScale !== undefined) this.fontScale = parsed.fontScale
+    }
+    this.suspended = false
+    if (this.loaded && this.meta && this.root?.isConnected) {
+      this.hideStatus()
+      this.syncChapterWindow()
+    }
+    this.emitUi()
+  }
+
+  snapshot(): Promise<ImageBitmap | null> {
+    // Returning null delegates to CardManager's native WKWebView.takeSnapshot
+    // on macOS and unified BookOpen reader tile fallback elsewhere.
+    return Promise.resolve(null)
+  }
+
+  async flush(): Promise<void> {
+    if (this.saveTimer !== null) {
+      clearTimeout(this.saveTimer)
+      this.saveTimer = null
+    }
+    const payload = this.pendingSaveState
+    this.pendingSaveState = null
+    if (!payload || !this.documentId) return
+    try {
+      await this.ctx.platform.metadataReadingStateSet(this.documentId, payload)
+    } catch {
+      // Metadata sidecar failure must never interrupt reading.
+    }
+  }
+
+  dispose(): void {
+    if (this.disposed) return
+    this.disposed = true
+    this.windowGen++
+    this.findGen++
+    void this.flush()
+    this.detachThemeWatchers()
+    this.unsubMetaUpdate?.()
+    this.unsubMetaUpdate = null
+    this.closeFind()
+    this.destroyAllMountedChapters()
+    this.sanitizedCache.clear()
+    this.plainTextCache.clear()
+    this.root?.remove()
+    this.root = null
+    this.stageEl = null
+    this.statusEl = null
+    this.listeners.clear()
+    this.uiListeners.clear()
+    this.chapterReadyListeners.clear()
+  }
+
+  onChange(listener: (event: CardEvent) => void): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  mountBottomBar(el: HTMLElement): () => void {
+    const nav = document.createElement('div')
+    nav.className = 'wb-epub-bar-nav'
+
+    const prevBtn = document.createElement('button')
+    prevBtn.type = 'button'
+    prevBtn.className = 'wb-epub-bar-btn'
+    prevBtn.title = t('epub.prevChapter')
+    prevBtn.setAttribute('aria-label', t('epub.prevChapter'))
+    prevBtn.appendChild(createDomIcon('chevron-left', { size: 13 }))
+    prevBtn.addEventListener('click', () => this.prevChapter())
+
+    const chapterLabel = document.createElement('span')
+    chapterLabel.className = 'wb-epub-bar-chapter'
+
+    const progressLabel = document.createElement('span')
+    progressLabel.className = 'wb-epub-bar-progress'
+
+    const nextBtn = document.createElement('button')
+    nextBtn.type = 'button'
+    nextBtn.className = 'wb-epub-bar-btn'
+    nextBtn.title = t('epub.nextChapter')
+    nextBtn.setAttribute('aria-label', t('epub.nextChapter'))
+    nextBtn.appendChild(createDomIcon('chevron-right', { size: 13 }))
+    nextBtn.addEventListener('click', () => this.nextChapter())
+
+    nav.append(prevBtn, chapterLabel, progressLabel, nextBtn)
+
+    const zoom = document.createElement('div')
+    zoom.className = 'wb-epub-bar-zoom'
+
+    const zoomOutBtn = document.createElement('button')
+    zoomOutBtn.type = 'button'
+    zoomOutBtn.className = 'wb-epub-bar-btn'
+    zoomOutBtn.title = t('epub.zoomOut')
+    zoomOutBtn.setAttribute('aria-label', t('epub.zoomOut'))
+    zoomOutBtn.appendChild(createDomIcon('minus', { size: 13 }))
+    zoomOutBtn.addEventListener('click', () => this.zoomOut())
+
+    const zoomResetBtn = document.createElement('button')
+    zoomResetBtn.type = 'button'
+    zoomResetBtn.className = 'wb-epub-bar-pct'
+    zoomResetBtn.title = t('epub.zoomReset')
+    zoomResetBtn.addEventListener('click', () => this.zoomReset())
+
+    const zoomInBtn = document.createElement('button')
+    zoomInBtn.type = 'button'
+    zoomInBtn.className = 'wb-epub-bar-btn'
+    zoomInBtn.title = t('epub.zoomIn')
+    zoomInBtn.setAttribute('aria-label', t('epub.zoomIn'))
+    zoomInBtn.appendChild(createDomIcon('plus', { size: 13 }))
+    zoomInBtn.addEventListener('click', () => this.zoomIn())
+
+    zoom.append(zoomOutBtn, zoomResetBtn, zoomInBtn)
+
+    el.replaceChildren(nav, zoom)
+
+    const sync = () => {
+      const total = this.meta?.spine.length ?? 0
+      const cur = total > 0 ? this.spineIndex + 1 : 0
+      const spineItem = this.meta?.spine[this.spineIndex]
+      const chapTitle = spineItem?.title || (total > 0 ? t('epub.chapterFallback', { n: cur }) : '')
+      chapterLabel.textContent = chapTitle
+      chapterLabel.title = chapTitle
+      progressLabel.textContent = total > 0 ? `${cur} / ${total}` : ''
+      prevBtn.disabled = total === 0 || this.spineIndex <= 0
+      nextBtn.disabled = total === 0 || this.spineIndex >= total - 1
+      zoomResetBtn.textContent = `${Math.round(this.fontScale * 100)}%`
+      zoomOutBtn.disabled = this.fontScale <= EPUB_MIN_FONT_SCALE
+      zoomInBtn.disabled = this.fontScale >= EPUB_MAX_FONT_SCALE
+    }
+    sync()
+    this.uiListeners.add(sync)
+    return () => {
+      this.uiListeners.delete(sync)
+      el.replaceChildren()
+    }
+  }
+
+  private emit(event: CardEvent): void {
+    for (const fn of Array.from(this.listeners)) fn(event)
+  }
+
+  private emitUi(): void {
+    for (const fn of Array.from(this.uiListeners)) fn()
+  }
+
+  private currentThemeVars(): EpubThemeVars {
+    return readCurrentPicaThemeVars({
+      fontSizePx: Math.round(EPUB_BASE_FONT_PX * this.fontScale),
+    })
+  }
+
+  private attachThemeWatchers(): void {
+    if (!this.unsubSettings) {
+      this.unsubSettings = subscribeSettings(() => {
+        // Defer one microtask so `applyThemeToDocument` has updated attributes.
+        queueMicrotask(() => this.applyThemeToMountedChapters())
+      })
+    }
+    if (!this.themeObserver && typeof MutationObserver !== 'undefined') {
+      this.themeObserver = new MutationObserver(() => {
+        this.applyThemeToMountedChapters()
+      })
+      this.themeObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-theme', 'data-palette', 'style'],
+      })
+    }
+  }
+
+  private detachThemeWatchers(): void {
+    this.unsubSettings?.()
+    this.unsubSettings = null
+    this.themeObserver?.disconnect()
+    this.themeObserver = null
+  }
+
+  private applyThemeToMountedChapters(): void {
+    if (this.disposed) return
+    const vars = this.currentThemeVars()
+    for (const ch of this.mountedChapters.values()) {
+      ch.handle.updateTheme(vars)
+    }
+  }
+
+  private showError(message: string): void {
+    if (!this.statusEl) return
+    this.statusEl.hidden = false
+    this.statusEl.className = 'wb-epub-status wb-epub-error'
+    this.statusEl.replaceChildren()
+
+    const titleEl = document.createElement('div')
+    titleEl.className = 'wb-epub-error-title'
+    titleEl.textContent = t('epub.errorTitle')
+
+    const descEl = document.createElement('div')
+    descEl.className = 'wb-epub-error-desc'
+    descEl.textContent = message
+
+    this.statusEl.append(titleEl, descEl)
+  }
+
+  private hideStatus(): void {
+    if (!this.statusEl) return
+    this.statusEl.hidden = true
+  }
+
+  private async loadBook(): Promise<void> {
+    if (!this.filePath) {
+      this.showError(t('epub.errorMissing'))
+      return
+    }
+
+    try {
+      const meta = this.preloadedMeta ?? (await this.ctx.platform.epubOpen(this.filePath))
+      if (this.disposed) return
+      this.meta = meta
+      this.loaded = true
+
+      // Resolve ADR 0005 metadata identity & hydrate persisted reading_state.
+      await this.hydrateMetadataAndReadingState()
+      if (this.disposed) return
+
+      this.emit({ type: 'title' })
+      this.emit({ type: 'structure' })
+      this.emitUi()
+
+      if (this.pendingLocation) {
+        const loc = this.pendingLocation
+        this.pendingLocation = null
+        this.hideStatus()
+        this.locate(loc)
+        return
+      }
+
+      if (!this.suspended) {
+        this.hideStatus()
+        this.syncChapterWindow()
+      }
+    } catch (err) {
+      if (this.disposed) return
+      this.showError(classifyEpubError(err))
+      this.emitUi()
+    }
+  }
+
+  private async hydrateMetadataAndReadingState(): Promise<void> {
+    if (!this.filePath || !this.meta) return
+    try {
+      this.unsubMetaUpdate = this.ctx.platform.onMetadataDocumentUpdated((ev) => {
+        if (this.disposed) return
+        if (ev.previousId === this.documentId || ev.id === this.documentId) {
+          this.documentId = ev.id
+        }
+      })
+      const resolved = await this.ctx.platform.metadataResolveDocument(this.filePath, 'epub')
+      if (this.disposed) return
+      this.documentId = resolved.id
+
+      const saved = await this.ctx.platform.metadataReadingStateGet(resolved.id)
+      if (this.disposed) return
+      const parsed = parseReadingState(saved)
+      if (parsed && !this.pendingLocation) {
+        if (parsed.spineIndex !== undefined && this.meta.spine.length > 0) {
+          this.spineIndex = Math.min(this.meta.spine.length - 1, Math.max(0, parsed.spineIndex))
+        }
+        if (parsed.cfi !== undefined) this.cfi = parsed.cfi
+        if (parsed.scrollFraction !== undefined) {
+          this.scrollFraction = parsed.scrollFraction
+          this.pendingScrollFraction = parsed.scrollFraction
+        }
+        if (parsed.fontScale !== undefined) {
+          this.fontScale = parsed.fontScale
+        }
+      }
+    } catch {
+      // Silent in-memory degradation when metadata sidecar is unavailable.
+    }
+  }
+
+  private snapshotReadingState(): EpubReadingState {
+    const active = this.mountedChapters.get(this.spineIndex)
+    if (active?.doc) {
+      this.scrollFraction = active.handle.getScrollFraction()
+    }
+    return {
+      v: 1,
+      spineIndex: this.spineIndex,
+      cfi: this.cfi,
+      scrollFraction: Math.round(this.scrollFraction * 10000) / 10000,
+      fontScale: this.fontScale,
+    }
+  }
+
+  private scheduleReadingStateSave(): void {
+    if (this.disposed || !this.documentId) return
+    this.pendingSaveState = this.snapshotReadingState()
+    if (this.saveTimer !== null) clearTimeout(this.saveTimer)
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null
+      void this.flush()
+    }, READING_STATE_DEBOUNCE_MS)
+  }
+
+  private syncChapterWindow(): void {
+    if (this.disposed || this.suspended || !this.meta || !this.stageEl) return
+    const total = this.meta.spine.length
+    if (total === 0) return
+
+    const minIdx = Math.max(0, this.spineIndex - WINDOW_RADIUS)
+    const maxIdx = Math.min(total - 1, this.spineIndex + WINDOW_RADIUS)
+    const wanted = new Set<number>()
+    for (let i = minIdx; i <= maxIdx; i++) wanted.add(i)
+
+    // Evict out-of-window chapters to release iframe DOM & decoded images.
+    for (const [idx, mounted] of Array.from(this.mountedChapters.entries())) {
+      if (!wanted.has(idx)) {
+        mounted.handle.destroy()
+        mounted.slotEl.remove()
+        this.mountedChapters.delete(idx)
+      }
+    }
+
+    // Update active class on already-mounted slots.
+    for (const [idx, mounted] of this.mountedChapters.entries()) {
+      mounted.slotEl.classList.toggle('is-active', idx === this.spineIndex)
+    }
+
+    // Mount missing chapters, prioritizing the active chapter first.
+    const order = [this.spineIndex]
+    for (const idx of wanted) {
+      if (idx !== this.spineIndex) order.push(idx)
+    }
+    const gen = ++this.windowGen
+    for (const idx of order) {
+      if (this.mountedChapters.has(idx)) continue
+      void this.mountChapterSlot(idx, gen)
+    }
+  }
+
+  private async loadSanitizedChapter(spineIdx: number): Promise<SanitizedEpubChapter | null> {
+    const cached = this.sanitizedCache.get(spineIdx)
+    if (cached) return cached
+    if (!this.filePath) return null
+
+    const raw = await this.ctx.platform.epubReadChapter(this.filePath, spineIdx)
+    const sanitized = sanitizeEpubChapter(raw.xhtml, {
+      chapterHref: raw.href,
+      resolveAssetUrl: (entryPath) => this.ctx.platform.epubAssetUrl(this.filePath!, entryPath),
+    })
+    this.sanitizedCache.set(spineIdx, sanitized)
+    if (!this.plainTextCache.has(spineIdx)) {
+      this.plainTextCache.set(spineIdx, extractChapterPlainText(sanitized.bodyHtml))
+    }
+    return sanitized
+  }
+
+  private async mountChapterSlot(spineIdx: number, gen: number): Promise<void> {
+    if (this.disposed || this.suspended || !this.stageEl || !this.meta) return
+    try {
+      const sanitized = await this.loadSanitizedChapter(spineIdx)
+      if (!sanitized || this.disposed || this.suspended || !this.stageEl) return
+      // Re-check whether `spineIdx` is still inside the active ±1 window.
+      if (gen !== this.windowGen && Math.abs(spineIdx - this.spineIndex) > WINDOW_RADIUS) {
+        return
+      }
+      if (this.mountedChapters.has(spineIdx)) return
+
+      const slotEl = document.createElement('div')
+      slotEl.className = 'wb-epub-chapter-slot'
+      slotEl.dataset.spineIndex = String(spineIdx)
+      slotEl.classList.toggle('is-active', spineIdx === this.spineIndex)
+
+      const spineItem = this.meta.spine[spineIdx]
+      const handle = mountEpubSandboxFrame(slotEl, {
+        chapter: sanitized,
+        theme: this.currentThemeVars(),
+        os: this.ctx.platform.os,
+        title: spineItem?.title || this.title(),
+        onLinkClick: (link) => this.handleChapterLinkClick(link),
+        onScroll: (frac) => {
+          if (spineIdx !== this.spineIndex) return
+          this.scrollFraction = frac
+          this.scheduleReadingStateSave()
+        },
+        forwardShortcuts: true,
+      })
+
+      const entry: MountedChapter = {
+        spineIndex: spineIdx,
+        slotEl,
+        handle,
+        doc: null,
+      }
+      this.mountedChapters.set(spineIdx, entry)
+      this.stageEl.appendChild(slotEl)
+
+      const doc = await handle.ready
+      if (this.disposed || this.mountedChapters.get(spineIdx) !== entry) return
+      entry.doc = doc
+      // Cache exact rendered DOM text for find offset consistency.
+      this.plainTextCache.set(spineIdx, doc.body?.textContent ?? '')
+
+      if (spineIdx === this.spineIndex) {
+        if (this.pendingFragment) {
+          handle.scrollToFragment(this.pendingFragment)
+          this.pendingFragment = null
+        } else if (this.pendingScrollFraction !== null) {
+          handle.setScrollFraction(this.pendingScrollFraction)
+          this.pendingScrollFraction = null
+        }
+        this.refreshActiveChapterFindHighlights()
+      }
+
+      for (const listener of Array.from(this.chapterReadyListeners)) {
+        listener(spineIdx, doc, handle.iframe)
+      }
+    } catch (err) {
+      if (this.disposed || spineIdx !== this.spineIndex) return
+      this.showError(classifyEpubError(err))
+    }
+  }
+
+  private destroyAllMountedChapters(): void {
+    for (const mounted of this.mountedChapters.values()) {
+      mounted.handle.destroy()
+      mounted.slotEl.remove()
+    }
+    this.mountedChapters.clear()
+  }
+
+  private handleChapterLinkClick(link: EpubLinkClick): void {
+    if (link.kind === 'anchor') {
+      const active = this.mountedChapters.get(this.spineIndex)
+      active?.handle.scrollToFragment(link.fragment)
+      return
+    }
+    if (link.kind === 'internal') {
+      if (!this.meta) return
+      const target = this.meta.spine.find((s) => s.href === link.href)
+      if (target) {
+        this.goToChapter(target.spineIndex, { fragment: link.fragment })
+      }
+      return
+    }
+    if (link.kind === 'external') {
+      void this.ctx.platform.openExternalUrl(link.url).catch((err) => {
+        this.ctx.notify('error', err instanceof Error ? err.message : String(err))
+      })
+    }
+  }
+
+  // ---- In-book Find (⌘F / ⌘G / ⇧⌘G) ----
+
+  private openFind(skipFocus = false): boolean {
+    if (!this.root || this.disposed) return false
+    if (!this.findPanel) {
+      this.findPanel = createPdfFindPanel(this.findState, {
+        onQueryChange: (next) => {
+          this.findState = next
+          void this.runFindQuery(next)
+        },
+        onNext: () => {
+          this.stepFind(1)
+        },
+        onPrevious: () => {
+          this.stepFind(-1)
+        },
+        onClose: () => {
+          this.closeFind()
+        },
+      })
+      this.findPanel.dom.classList.add('wb-epub-find-panel')
+      this.root.appendChild(this.findPanel.dom)
+    } else {
+      this.findPanel.input.value = this.findState.query
+    }
+    if (!skipFocus) this.findPanel.focusInput()
+    if (this.findState.query.trim()) {
+      void this.runFindQuery(this.findState)
+    } else {
+      this.findPanel.setCount(0, 0, false)
+    }
+    return true
+  }
+
+  private closeFind(): void {
+    this.findGen++
+    this.findMatches = []
+    this.findActiveIndex = -1
+    for (const ch of this.mountedChapters.values()) {
+      if (ch.doc) clearFindHighlightsInDocument(ch.doc)
+    }
+    if (this.findPanel) {
+      this.findPanel.dom.remove()
+      this.findPanel = null
+      this.focus()
+    }
+  }
+
+  private async runFindQuery(state: PdfFindPanelState, preferSpine?: number): Promise<void> {
+    const gen = ++this.findGen
+    const query = state.query.trim()
+    if (!query || !this.meta || !this.filePath) {
+      this.findMatches = []
+      this.findActiveIndex = -1
+      for (const ch of this.mountedChapters.values()) {
+        if (ch.doc) clearFindHighlightsInDocument(ch.doc)
+      }
+      this.findPanel?.setCount(0, 0, false)
+      return
+    }
+
+    const matches: EpubFindMatch[] = []
+    for (let i = 0; i < this.meta.spine.length; i++) {
+      if (gen !== this.findGen || this.disposed) return
+      let text = this.plainTextCache.get(i)
+      if (text === undefined) {
+        try {
+          const sanitized = await this.loadSanitizedChapter(i)
+          if (gen !== this.findGen || this.disposed) return
+          text =
+            this.plainTextCache.get(i) ??
+            (sanitized ? extractChapterPlainText(sanitized.bodyHtml) : '')
+        } catch {
+          text = ''
+        }
+      }
+      if (!text) continue
+      const chapterHits = findMatchesInChapterText(i, text, query, {
+        caseSensitive: state.caseSensitive,
+        wholeWord: state.wholeWord,
+      })
+      matches.push(...chapterHits)
+    }
+
+    if (gen !== this.findGen || this.disposed) return
+    this.findMatches = matches
+    if (matches.length === 0) {
+      this.findActiveIndex = -1
+      for (const ch of this.mountedChapters.values()) {
+        if (ch.doc) clearFindHighlightsInDocument(ch.doc)
+      }
+      this.findPanel?.setCount(0, 0, true)
+      return
+    }
+
+    const startSpine = preferSpine ?? this.spineIndex
+    const firstAtOrAfter = matches.findIndex((m) => m.spineIndex >= startSpine)
+    this.findActiveIndex = firstAtOrAfter >= 0 ? firstAtOrAfter : 0
+    this.activateCurrentFindMatch()
+  }
+
+  private stepFind(direction: 1 | -1): boolean {
+    if (!this.findPanel) {
+      if (!this.findState.query.trim()) return this.openFind()
+      this.openFind(true)
+    }
+    if (this.findMatches.length === 0) {
+      if (this.findState.query.trim()) {
+        void this.runFindQuery(this.findState)
+        return true
+      }
+      return false
+    }
+    this.findActiveIndex = stepMatchIndex(this.findActiveIndex, this.findMatches.length, direction)
+    this.activateCurrentFindMatch()
+    return true
+  }
+
+  private activateCurrentFindMatch(): void {
+    const match = this.findMatches[this.findActiveIndex]
+    if (!match) return
+    this.findPanel?.setCount(this.findActiveIndex + 1, this.findMatches.length, true)
+    if (match.spineIndex !== this.spineIndex) {
+      this.goToChapter(match.spineIndex)
+    } else {
+      this.refreshActiveChapterFindHighlights()
+    }
+  }
+
+  private refreshActiveChapterFindHighlights(): void {
+    const active = this.mountedChapters.get(this.spineIndex)
+    if (!active?.doc) return
+    const query = this.findState.query.trim()
+    if (!query || this.findMatches.length === 0) {
+      clearFindHighlightsInDocument(active.doc)
+      return
+    }
+    const activeMatch = this.findMatches[this.findActiveIndex]
+    const activeLocalIdx =
+      activeMatch && activeMatch.spineIndex === this.spineIndex ? activeMatch.localIndex : -1
+    highlightFindMatchesInDocument(active.doc, query, activeLocalIdx, {
+      caseSensitive: this.findState.caseSensitive,
+      wholeWord: this.findState.wholeWord,
+    })
+  }
+}

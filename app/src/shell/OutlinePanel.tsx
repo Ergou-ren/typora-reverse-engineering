@@ -124,7 +124,7 @@ export function OutlinePanel(props: { manager: CardManager }) {
         className="wb-outlineempty"
         icon={ListTree}
         description={
-          card.kind === 'pdf'
+          card.kind === 'pdf' || card.kind === 'epub'
             ? t('outline.noOutline')
             : isMarkdownCard(card)
               ? t('empty.outline.noHeadings')
@@ -134,18 +134,31 @@ export function OutlinePanel(props: { manager: CardManager }) {
     )
   }
   const rows = flattenStructure(headings)
-  const active = isMarkdownCard(card) ? currentHeadingIndex(headings, currentLine) : -1
+  const epubSpine =
+    card.kind === 'epub'
+      ? (card as { getCurrentSpineIndex?: () => number }).getCurrentSpineIndex?.()
+      : undefined
+  const active = isMarkdownCard(card)
+    ? currentHeadingIndex(headings, currentLine)
+    : epubSpine !== undefined
+      ? rows.findIndex((r) => r.node.spineIndex === epubSpine)
+      : -1
 
   return (
     <div className="wb-outline">
       {rows.map(({ node: h, depth }, i) => (
         <div
-          key={`${h.page ?? h.line ?? ''}-${depth}-${i}`}
+          key={`${h.page ?? h.spineIndex ?? h.line ?? ''}-${h.fragment ?? ''}-${depth}-${i}`}
           className={`wb-outlinerow ${i === active ? 'current' : ''}`}
           style={{ paddingLeft: 10 + Math.min(depth, 6) * 14 }}
           onClick={() => {
-            if (h.page !== undefined) card.locate?.({ page: h.page })
-            else if (h.line !== undefined) card.locate?.({ line: h.line })
+            if (h.spineIndex !== undefined) {
+              card.locate?.({ spineIndex: h.spineIndex, fragment: h.fragment })
+            } else if (h.page !== undefined) {
+              card.locate?.({ page: h.page })
+            } else if (h.line !== undefined) {
+              card.locate?.({ line: h.line })
+            }
           }}
         >
           <span className="wb-outlinerow-title">{h.title}</span>

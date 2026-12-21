@@ -9,10 +9,12 @@ import type { PlatformOS } from './types'
 import { registerShellCommands } from '../shell/shellCommands'
 import { markdownCommands } from '../modules/markdown/commands'
 import { pdfCommands } from '../modules/pdf/commands'
+import { epubCommands } from '../modules/epub/commands'
 
 const markdown = markdownCommands({ getMode: () => 'hybrid', onToggleMode: () => {} })
 const pdf = pdfCommands()
-for (const c of [...markdown.commands, ...pdf.commands]) registerCommand(c)
+const epub = epubCommands()
+for (const c of [...markdown.commands, ...pdf.commands, ...epub.commands]) registerCommand(c)
 registerShellCommands({ manager: () => ({}) as never, notify: () => {} })
 
 const commandIds = new Set(listCommands().map((c) => c.id))
@@ -23,7 +25,7 @@ describe('default bindings (ADR 0002 §2.5)', () => {
     it(`merge without conflicts on ${os}`, () => {
       const { table, warnings } = mergeBindings({
         core: coreDefaultBindings,
-        modules: [...markdown.bindings, ...pdf.bindings],
+        modules: [...markdown.bindings, ...pdf.bindings, ...epub.bindings],
         user: [],
         os,
         commandIds,

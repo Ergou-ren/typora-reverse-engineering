@@ -1,15 +1,22 @@
-// No-script sandboxed iframe base for EPUB chapter rendering (ADR 0016 §2.2, Issue #148).
+// Sandboxed iframe base for EPUB chapter rendering (ADR 0016 §2.2, amended 2026-12-21).
 //
-// Defense layer 2:
-// - Always mounts `<iframe sandbox="allow-same-origin">` — NEVER `allow-scripts`,
-//   `allow-top-navigation`, `allow-popups`, or `allow-forms`.
-// - Always injects a strict `<meta http-equiv="Content-Security-Policy">` as the
-//   very first element inside `<head>` (`default-src 'none'; script-src 'none'; ...`).
-// - Synchronizes Pica's active theme CSS variables (Warm Paper / Pure White /
-//   Ink Dark / True Black) + typography scale into the iframe document.
-// - Host code retains direct `iframe.contentDocument` access for text selection,
-//   highlights, CFI anchoring, and link click interception without running any
-//   script inside the book document.
+// Defense-in-depth layers:
+// - Layer 1 (sanitize.ts): DOMPurify + CSS sanitizer strip all `<script>`, `on*`,
+//   `javascript:` URIs, external resources, and active elements before insertion.
+// - Layer 2 (sandboxFrame.ts):
+//   * Mounts `<iframe sandbox="allow-same-origin allow-scripts">` — NEVER
+//     `allow-top-navigation`, `allow-popups`, `allow-forms`, `allow-modals`, or
+//     `allow-downloads`. `allow-scripts` is required solely because macOS WKWebView's
+//     `JSEventListener` drops parent-realm `contentDocument.addEventListener(...)`
+//     callbacks when `SandboxScripts` is set on the target document.
+//   * Injects a strict `<meta http-equiv="Content-Security-Policy">` as the very
+//     first element inside `<head>` (`default-src 'none'; script-src 'none';
+//     connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; ...`)
+//     so WebKit/Chromium engine-level CSP still blocks 100% of book `<script>`,
+//     inline `on*` handlers, `eval()`, and external network requests while allowing
+//     host-realm event listeners (`click`, `keydown`, `scroll`, `mouseup`).
+// - Layer 3 (wbepub.rs): Read-only `wbepub:` protocol only serves `image/*`,
+//   `font/*`, and sanitized `text/css` — never JS/HTML/XHTML.
 import type { PlatformOS } from '../../platform/types'
 import type { SanitizedEpubChapter } from './sanitize'
 
@@ -38,6 +45,10 @@ export interface MountEpubSandboxOptions {
   os?: PlatformOS
   title?: string
   onLinkClick?: (link: EpubLinkClick) => void
+  onScroll?: (scrollFraction: number, scrollTop: number) => void
+  /** Forward modifier/Escape shortcuts from the iframe document to the host
+   * ADR 0002 dispatcher without hijacking native copy (`Mod-c`) or select-all. */
+  forwardShortcuts?: boolean
 }
 
 export interface EpubSandboxFrameHandle {
@@ -48,6 +59,12 @@ export interface EpubSandboxFrameHandle {
   updateTheme(vars: EpubThemeVars): void
   /** Reads the currently selected plain text inside the sandboxed iframe. */
   getSelectionText(): string
+  /** Reads the normalized vertical scroll fraction `[0, 1]` of the chapter. */
+  getScrollFraction(): number
+  /** Scrolls the chapter to a normalized vertical fraction `[0, 1]`. */
+  setScrollFraction(fraction: number): void
+  /** Scrolls an anchor `#id` or `[name=...]` into view inside the chapter. */
+  scrollToFragment(fragment: string): boolean
   /** Tears down listeners and removes the iframe from DOM. */
   destroy(): void
 }
@@ -138,6 +155,8 @@ function themeVarsToCss(vars: EpubThemeVars): string {
     'pre, code { font-family: var(--pica-epub-font-mono); background: var(--pica-epub-code-bg); }',
     'hr, table, th, td { border-color: var(--pica-epub-rule); }',
     'blockquote { color: var(--pica-epub-ink-soft); border-left: 3px solid var(--pica-epub-rule); margin-left: 0; padding-left: 1em; }',
+    'mark.pica-epub-find-hit { background: rgba(250, 204, 21, 0.35); color: inherit; border-radius: 2px; padding: 0 1px; }',
+    'mark.pica-epub-find-hit.is-active { background: var(--pica-epub-accent); color: var(--pica-epub-bg); }',
   ].join('\n')
 }
 
@@ -155,14 +174,14 @@ export function readCurrentPicaThemeVars(overrides?: Partial<EpubThemeVars>): Ep
     return v || fallback
   }
   return {
-    bg: overrides?.bg ?? pick('--bg', DEFAULT_THEME_VARS.bg),
+    bg: overrides?.bg ?? pick('--paper', DEFAULT_THEME_VARS.bg),
     ink: overrides?.ink ?? pick('--ink', DEFAULT_THEME_VARS.ink),
     inkSoft: overrides?.inkSoft ?? pick('--ink-soft', DEFAULT_THEME_VARS.inkSoft),
     accent: overrides?.accent ?? pick('--accent', DEFAULT_THEME_VARS.accent),
     rule: overrides?.rule ?? pick('--rule', DEFAULT_THEME_VARS.rule),
     codeBg: overrides?.codeBg ?? pick('--code-bg', DEFAULT_THEME_VARS.codeBg),
-    fontBody: overrides?.fontBody ?? pick('--font-body', DEFAULT_THEME_VARS.fontBody),
-    fontMono: overrides?.fontMono ?? pick('--font-mono', DEFAULT_THEME_VARS.fontMono),
+    fontBody: overrides?.fontBody ?? pick('--doc-font', DEFAULT_THEME_VARS.fontBody),
+    fontMono: overrides?.fontMono ?? pick('--mono-font', DEFAULT_THEME_VARS.fontMono),
     fontSizePx: overrides?.fontSizePx ?? DEFAULT_THEME_VARS.fontSizePx,
     lineHeight: overrides?.lineHeight ?? DEFAULT_THEME_VARS.lineHeight,
     maxWidthPx: overrides?.maxWidthPx ?? DEFAULT_THEME_VARS.maxWidthPx,
@@ -210,8 +229,11 @@ export function mountEpubSandboxFrame(
 ): EpubSandboxFrameHandle {
   const iframe = document.createElement('iframe')
   iframe.className = 'wb-epub-frame'
-  // Hard security invariant (ADR 0016 §2.2): ONLY `allow-same-origin`, NEVER `allow-scripts`.
-  iframe.setAttribute('sandbox', 'allow-same-origin')
+  // ADR 0016 §2.2 (Option A amendment): `allow-scripts` is required on macOS WKWebView
+  // so host-realm `contentDocument.addEventListener` callbacks are not dropped by WebKit,
+  // while `<meta CSP script-src 'none'>` + DOMPurify + `wbepub:` MIME allowlist block
+  // all book script execution and `sandbox` keeps navigation/forms/popups/modals disabled.
+  iframe.setAttribute('sandbox', 'allow-same-origin allow-scripts')
   iframe.setAttribute('referrerpolicy', 'no-referrer')
   if (options.title || options.chapter.title) {
     iframe.title = options.title ?? options.chapter.title
@@ -219,10 +241,63 @@ export function mountEpubSandboxFrame(
 
   let destroyed = false
   let boundDoc: Document | null = null
+  let boundWin: Window | null = null
+
+  const readScrollFraction = (): number => {
+    const doc = iframe.contentDocument
+    const el = doc?.scrollingElement ?? doc?.documentElement ?? doc?.body
+    if (!el) return 0
+    const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
+    if (maxScroll <= 0) return 0
+    return Math.min(1, Math.max(0, el.scrollTop / maxScroll))
+  }
+
+  const onDocScroll = () => {
+    if (destroyed || !options.onScroll) return
+    const doc = iframe.contentDocument
+    const el = doc?.scrollingElement ?? doc?.documentElement ?? doc?.body
+    options.onScroll(readScrollFraction(), el?.scrollTop ?? 0)
+  }
+
+  const onDocKeyDown = (event: KeyboardEvent) => {
+    if (destroyed || options.forwardShortcuts === false) return
+    if (event.defaultPrevented || event.isComposing) return
+    const lowerKey = event.key.toLowerCase()
+    const primaryMod = event.metaKey || event.ctrlKey
+    // Preserve native clipboard copy & select-all inside the EPUB iframe.
+    if (primaryMod && !event.altKey && !event.shiftKey && (lowerKey === 'c' || lowerKey === 'a')) {
+      return
+    }
+    const shouldForward = event.metaKey || event.ctrlKey || event.altKey || event.key === 'Escape'
+    if (!shouldForward) return
+
+    const forwarded = new KeyboardEvent('keydown', {
+      key: event.key,
+      code: event.code,
+      keyCode: event.keyCode,
+      which: event.which,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      shiftKey: event.shiftKey,
+      altKey: event.altKey,
+      repeat: event.repeat,
+      bubbles: true,
+      cancelable: true,
+    })
+    iframe.dispatchEvent(forwarded)
+    if (forwarded.defaultPrevented) {
+      event.preventDefault()
+      event.stopPropagation()
+    }
+  }
 
   const onDocClick = (event: MouseEvent) => {
-    const target = event.target as Element | null
-    const anchor = target?.closest?.('a[data-epub-link]') as HTMLAnchorElement | null
+    const rawTarget = event.target as (Node & { closest?: Element['closest'] }) | null
+    const targetEl =
+      rawTarget && typeof rawTarget.closest === 'function'
+        ? rawTarget
+        : (rawTarget?.parentElement ?? null)
+    const anchor = targetEl?.closest?.('a[data-epub-link]') as HTMLAnchorElement | null
     if (!anchor) return
     event.preventDefault()
     event.stopPropagation()
@@ -240,11 +315,24 @@ export function mountEpubSandboxFrame(
     }
   }
 
+  const unbindDocument = () => {
+    boundDoc?.removeEventListener('click', onDocClick)
+    boundDoc?.removeEventListener('keydown', onDocKeyDown)
+    boundDoc?.removeEventListener('scroll', onDocScroll)
+    boundWin?.removeEventListener('scroll', onDocScroll)
+    boundDoc = null
+    boundWin = null
+  }
+
   const bindDocument = (doc: Document) => {
     if (boundDoc === doc) return
-    boundDoc?.removeEventListener('click', onDocClick)
+    unbindDocument()
     boundDoc = doc
+    boundWin = iframe.contentWindow
     doc.addEventListener('click', onDocClick)
+    doc.addEventListener('keydown', onDocKeyDown)
+    doc.addEventListener('scroll', onDocScroll, { passive: true })
+    boundWin?.addEventListener('scroll', onDocScroll, { passive: true })
   }
 
   const srcdoc = buildSandboxSrcdoc(options.chapter, {
@@ -285,11 +373,45 @@ export function mountEpubSandboxFrame(
       if (destroyed) return ''
       return iframe.contentWindow?.getSelection?.()?.toString() ?? ''
     },
+    getScrollFraction(): number {
+      if (destroyed) return 0
+      return readScrollFraction()
+    },
+    setScrollFraction(fraction: number) {
+      if (destroyed) return
+      const clamped = Math.min(1, Math.max(0, Number.isFinite(fraction) ? fraction : 0))
+      const doc = iframe.contentDocument
+      const el = doc?.scrollingElement ?? doc?.documentElement ?? doc?.body
+      if (!el) return
+      const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
+      el.scrollTop = Math.round(maxScroll * clamped)
+    },
+    scrollToFragment(fragment: string): boolean {
+      if (destroyed || !fragment) return false
+      const doc = iframe.contentDocument
+      if (!doc) return false
+      let decoded = fragment
+      try {
+        decoded = decodeURIComponent(fragment)
+      } catch {
+        // use raw fragment
+      }
+      const target =
+        doc.getElementById(decoded) ??
+        doc.getElementById(fragment) ??
+        doc.querySelector(
+          `[name="${CSS.escape ? CSS.escape(decoded) : decoded.replace(/"/g, '\\"')}"]`,
+        )
+      if (target && typeof target.scrollIntoView === 'function') {
+        target.scrollIntoView({ block: 'start', behavior: 'smooth' })
+        return true
+      }
+      return false
+    },
     destroy() {
       if (destroyed) return
       destroyed = true
-      boundDoc?.removeEventListener('click', onDocClick)
-      boundDoc = null
+      unbindDocument()
       iframe.remove()
     },
   }

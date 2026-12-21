@@ -58,7 +58,13 @@ export function CardKindIcon({
   size?: number
   className?: string
 }) {
-  return <Icon icon={kind === 'pdf' ? BookOpen : FileText} size={size} className={className} />
+  return (
+    <Icon
+      icon={kind === 'pdf' || kind === 'epub' ? BookOpen : FileText}
+      size={size}
+      className={className}
+    />
+  )
 }
 
 export {
