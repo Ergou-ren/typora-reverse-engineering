@@ -9,6 +9,9 @@ import type {
   PdfSearchDocumentResult,
   PdfSearchMatch,
   Platform,
+  TerminalForegroundInfo,
+  TerminalOutputEvent,
+  TerminalSessionInfo,
 } from './types'
 import { detectPlatformOS } from './os'
 
@@ -65,6 +68,95 @@ export function clearBrowserMockEpubs(): void {
 }
 let browserMetaSeq = 0
 let browserAnnotSeq = 0
+let browserTermSeq = 0
+
+const MOCK_RING_CAP = 1024 * 1024
+const MOCK_MAX_WRITE_BYTES = 1024 * 1024
+const textEncoder = new TextEncoder()
+
+interface BrowserMockTerminalSession {
+  sessionId: string
+  title: string
+  cwd: string
+  shell: string
+  running: boolean
+  exitCode: number | null
+  cols: number
+  rows: number
+  foreground: TerminalForegroundInfo
+  ring: Uint8Array
+  onOutput: ((event: TerminalOutputEvent) => void) | null
+}
+
+const browserMockTerminals = new Map<string, BrowserMockTerminalSession>()
+
+function appendMockRing(session: BrowserMockTerminalSession, chunk: Uint8Array): void {
+  if (chunk.length === 0) return
+  if (chunk.length >= MOCK_RING_CAP) {
+    session.ring = chunk.slice(chunk.length - MOCK_RING_CAP)
+    return
+  }
+  const combinedLen = session.ring.length + chunk.length
+  if (combinedLen <= MOCK_RING_CAP) {
+    const next = new Uint8Array(combinedLen)
+    next.set(session.ring, 0)
+    next.set(chunk, session.ring.length)
+    session.ring = next
+  } else {
+    const drop = combinedLen - MOCK_RING_CAP
+    const next = new Uint8Array(MOCK_RING_CAP)
+    next.set(session.ring.subarray(drop), 0)
+    next.set(chunk, session.ring.length - drop)
+    session.ring = next
+  }
+}
+
+function toSessionInfo(s: BrowserMockTerminalSession): TerminalSessionInfo {
+  return {
+    sessionId: s.sessionId,
+    title: s.title,
+    cwd: s.cwd,
+    shell: s.shell,
+    running: s.running,
+    exitCode: s.exitCode,
+    cols: s.cols,
+    rows: s.rows,
+  }
+}
+
+/** Clears all in-memory mock terminal sessions (browser/test environments). */
+export function clearBrowserMockTerminals(): void {
+  browserMockTerminals.clear()
+  browserTermSeq = 0
+}
+
+/** Sets mock foreground child process state for a browser terminal session. */
+export function setBrowserMockTerminalForeground(
+  sessionId: string,
+  info: TerminalForegroundInfo,
+): void {
+  const s = browserMockTerminals.get(sessionId)
+  if (s) s.foreground = info
+}
+
+/** Emits synthetic PTY output to a mock terminal session and appends to its replay buffer. */
+export function emitBrowserMockTerminalOutput(sessionId: string, data: string | Uint8Array): void {
+  const s = browserMockTerminals.get(sessionId)
+  if (!s) return
+  const bytes = typeof data === 'string' ? textEncoder.encode(data) : new Uint8Array(data)
+  appendMockRing(s, bytes)
+  s.onOutput?.({ kind: 'data', data: bytes })
+}
+
+/** Marks a mock terminal session as exited and delivers an `exit` event. */
+export function exitBrowserMockTerminal(sessionId: string, exitCode: number | null): void {
+  const s = browserMockTerminals.get(sessionId)
+  if (!s) return
+  s.running = false
+  s.exitCode = exitCode
+  s.foreground = { hasForegroundProcess: false }
+  s.onOutput?.({ kind: 'exit', exitCode })
+}
 
 export const browserPlatform: Platform = {
   listWorkspaceFiles: async () => [],
@@ -388,4 +480,72 @@ export const browserPlatform: Platform = {
   updaterInstallAndRestart: () =>
     Promise.reject(new Error('Updates are not available in the browser fallback')),
   onUpdaterProgress: noopUnsub,
+  terminalSpawn: async (opts, onOutput) => {
+    const sessionId = `mock-term-${++browserTermSeq}`
+    const cols = Math.min(500, Math.max(2, Math.trunc(opts.cols ?? 80)))
+    const rows = Math.min(200, Math.max(1, Math.trunc(opts.rows ?? 24)))
+    const cwd = opts.cwd?.trim() || '/mock/home'
+    const session: BrowserMockTerminalSession = {
+      sessionId,
+      title: 'sh',
+      cwd,
+      shell: '/bin/sh',
+      running: true,
+      exitCode: null,
+      cols,
+      rows,
+      foreground: { hasForegroundProcess: false },
+      ring: new Uint8Array(0),
+      onOutput,
+    }
+    browserMockTerminals.set(sessionId, session)
+    return toSessionInfo(session)
+  },
+  terminalAttach: async (sessionId, onOutput) => {
+    const s = browserMockTerminals.get(sessionId)
+    if (!s) throw new Error(`terminal session not found: ${sessionId}`)
+    s.onOutput = onOutput
+    return {
+      sessionId: s.sessionId,
+      snapshot: new Uint8Array(s.ring),
+      running: s.running,
+      exitCode: s.exitCode,
+      cols: s.cols,
+      rows: s.rows,
+    }
+  },
+  terminalWrite: async (sessionId, data) => {
+    const s = browserMockTerminals.get(sessionId)
+    if (!s) throw new Error(`terminal session not found: ${sessionId}`)
+    if (!s.running) throw new Error(`terminal session \`${sessionId}\` is not writable`)
+    const bytes = textEncoder.encode(data)
+    if (bytes.length > MOCK_MAX_WRITE_BYTES) {
+      throw new Error(`terminal write exceeds ${MOCK_MAX_WRITE_BYTES} byte limit`)
+    }
+    appendMockRing(s, bytes)
+    s.onOutput?.({ kind: 'data', data: bytes })
+  },
+  terminalResize: async (sessionId, cols, rows) => {
+    const s = browserMockTerminals.get(sessionId)
+    if (!s) throw new Error(`terminal session not found: ${sessionId}`)
+    s.cols = Math.min(500, Math.max(2, Math.trunc(cols)))
+    s.rows = Math.min(200, Math.max(1, Math.trunc(rows)))
+  },
+  terminalHasForegroundProcess: async (sessionId) => {
+    const s = browserMockTerminals.get(sessionId)
+    if (!s) throw new Error(`terminal session not found: ${sessionId}`)
+    return s.running ? { ...s.foreground } : { hasForegroundProcess: false }
+  },
+  terminalKill: async (sessionId) => {
+    const s = browserMockTerminals.get(sessionId)
+    if (s) {
+      s.running = false
+      s.onOutput = null
+      browserMockTerminals.delete(sessionId)
+    }
+  },
+  terminalList: async () =>
+    Array.from(browserMockTerminals.values())
+      .map(toSessionInfo)
+      .sort((a, b) => a.sessionId.localeCompare(b.sessionId)),
 }
