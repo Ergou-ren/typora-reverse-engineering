@@ -12,7 +12,9 @@ import type {
   SearchErrorEvent,
   MetadataDocumentRef,
   MetadataDocumentUpdatedEvent,
+  AnnotationAnchorV2,
   AnnotationRecord,
+  AnnotationUpsertInput,
   PdfTextPageInput,
   PdfSearchOptions,
   PdfSearchResponse,
@@ -349,6 +351,10 @@ export const tauriPlatform: Platform = {
     invoke<AnnotationRecord[]>('metadata_annotations_list', { documentId }),
   metadataAnnotationUpsert: (annotation) =>
     invoke<AnnotationRecord>('metadata_annotation_upsert', { annotation }),
+  metadataEpubAnnotationsList: (documentId) =>
+    invoke<AnnotationRecord<AnnotationAnchorV2>[]>('metadata_annotations_list', { documentId }),
+  metadataEpubAnnotationUpsert: (annotation: AnnotationUpsertInput<AnnotationAnchorV2>) =>
+    invoke<AnnotationRecord<AnnotationAnchorV2>>('metadata_annotation_upsert', { annotation }),
   metadataAnnotationDelete: (id) => invoke<void>('metadata_annotation_delete', { id }),
   metadataExportAnnotations: (documentId) =>
     invoke<import('./types').AnnotationExportFile>('metadata_export_annotations', { documentId }),

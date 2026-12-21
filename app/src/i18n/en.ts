@@ -135,12 +135,17 @@ const en: typeof zh = {
   'outline.notDocument': 'The current card is not a document — no outline',
   'outline.sourceMode': 'Outline is hidden in source mode',
   'outline.noOutline': 'This document has no outline',
-  'annotations.notPdf': 'The current card is not a PDF — no annotations',
+  'annotations.notPdf': 'The current card is not a PDF or EPUB — no annotations',
   'annotations.empty': 'No annotations yet. Select text in the PDF to highlight or add a note.',
+  'annotations.epubEmpty':
+    'No annotations yet. Select text in the EPUB to highlight or add a note.',
   'annotations.pageHeader': 'Page {page}',
+  'annotations.chapterHeader': 'Chapter {chapter}',
   'annotations.unlocated': 'Could not locate',
   'annotations.unlocatedTip':
     'PDF content changed and this annotation could not be relocated by quote',
+  'annotations.epubUnlocatedTip':
+    'EPUB content changed and this annotation could not be relocated by quote',
   'annotations.importResult': 'Imported {imported}; {pending} not yet matched to a document',
 
   // ---- palette ----

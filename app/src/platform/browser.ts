@@ -1,5 +1,9 @@
 import type {
+  AnnotationAnchor,
+  AnnotationAnchorV1,
+  AnnotationAnchorV2,
   AnnotationRecord,
+  AnnotationUpsertInput,
   EpubBookMeta,
   EpubChapterContent,
   PdfSearchDocumentResult,
@@ -35,7 +39,7 @@ const noopUnsub = (): (() => void) => () => {}
 const browserMetaDocs = new Map<string, string>()
 const browserMetaPaths = new Map<string, string>()
 const browserReadingStates = new Map<string, unknown>()
-const browserAnnotations = new Map<string, AnnotationRecord>()
+const browserAnnotations = new Map<string, AnnotationRecord<AnnotationAnchor>>()
 const browserPdfText = new Map<string, Map<number, string>>()
 const browserMockEpubs = new Map<
   string,
@@ -197,7 +201,10 @@ export const browserPlatform: Platform = {
   },
   metadataAnnotationsList: async (documentId) =>
     Array.from(browserAnnotations.values())
-      .filter((a) => a.documentId === documentId)
+      .filter(
+        (a): a is AnnotationRecord<AnnotationAnchorV1> =>
+          a.documentId === documentId && a.anchorJson.v === 1,
+      )
       .sort(
         (a, b) =>
           a.pageIndex - b.pageIndex || a.createdAt - b.createdAt || a.id.localeCompare(b.id),
@@ -207,6 +214,35 @@ export const browserPlatform: Platform = {
     const id = input.id ?? `ann${(++browserAnnotSeq).toString(16).padStart(12, '0')}`
     const prev = browserAnnotations.get(id)
     const rec: AnnotationRecord = {
+      id,
+      documentId: input.documentId,
+      kind: input.kind,
+      color: input.color,
+      pageIndex: input.pageIndex,
+      anchorJson: input.anchorJson,
+      note: input.note,
+      unlocated: input.unlocated ?? prev?.unlocated ?? false,
+      createdAt: prev?.createdAt ?? now,
+      updatedAt: now,
+    }
+    browserAnnotations.set(id, rec)
+    return rec
+  },
+  metadataEpubAnnotationsList: async (documentId) =>
+    Array.from(browserAnnotations.values())
+      .filter(
+        (a): a is AnnotationRecord<AnnotationAnchorV2> =>
+          a.documentId === documentId && a.anchorJson.v === 2,
+      )
+      .sort(
+        (a, b) =>
+          a.pageIndex - b.pageIndex || a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+      ),
+  metadataEpubAnnotationUpsert: async (input: AnnotationUpsertInput<AnnotationAnchorV2>) => {
+    const now = Date.now()
+    const id = input.id ?? `ann${(++browserAnnotSeq).toString(16).padStart(12, '0')}`
+    const prev = browserAnnotations.get(id)
+    const rec: AnnotationRecord<AnnotationAnchorV2> = {
       id,
       documentId: input.documentId,
       kind: input.kind,

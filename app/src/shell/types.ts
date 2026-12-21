@@ -67,8 +67,14 @@ export interface CardAnnotationItem {
   id: string
   kind: AnnotationKind
   color: AnnotationColor
-  /** 1-based PDF page number. */
+  /** 1-based PDF page number (or 1-based EPUB chapter index `spineIndex + 1`). */
   page: number
+  /** 0-based EPUB spine index when the card is an EPUB reader. */
+  spineIndex?: number
+  /** Human-readable chapter title for EPUB annotations (optional). */
+  chapterTitle?: string
+  /** EPUB Canonical Fragment Identifier for precise scroll/highlight jump. */
+  cfi?: string
   quote: string
   note: string
   /** True when the underlying file changed and quote relocation failed. */
@@ -86,6 +92,7 @@ export type CardLocation = {
   page?: number
   /** 0-based EPUB spine index — what `locate` consumes for EPUB reader cards. */
   spineIndex?: number
+  /** EPUB CFI string for precise chapter-internal location. */
   cfi?: string
   fragment?: string
   fraction?: number

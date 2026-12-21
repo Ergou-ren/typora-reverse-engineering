@@ -153,4 +153,88 @@ describe('AnnotationsPanel', () => {
     })
     expect(container.textContent).toContain(t('annotations.empty'))
   })
+
+  it('groups EPUB annotations by chapter title (with fallback) and locates with spineIndex, cfi, and annotationId', () => {
+    const locateSpy = vi.fn()
+    let list: CardAnnotationItem[] = [
+      {
+        id: 'epub-ann-2',
+        kind: 'note',
+        color: 'green',
+        page: 4,
+        spineIndex: 3,
+        chapterTitle: '',
+        cfi: 'epubcfi(/6/8!/4/2,/1:0,/1:12)',
+        quote: 'Unlabeled chapter quote',
+        note: 'Verify proof',
+        unlocated: true,
+      },
+      {
+        id: 'epub-ann-1',
+        kind: 'highlight',
+        color: 'yellow',
+        page: 2,
+        spineIndex: 1,
+        chapterTitle: 'Chapter 2: Consensus',
+        cfi: 'epubcfi(/6/4!/4/6,/1:4,/1:20)',
+        quote: 'Raft leader election',
+        note: '',
+      },
+    ]
+    const listeners = new Set<(ev: CardEvent) => void>()
+    const epubCard: CardInstance = {
+      kind: 'epub',
+      mount: () => {},
+      unmount: () => {},
+      focus: () => {},
+      path: () => '/ws/book.epub',
+      title: () => 'book.epub',
+      dirty: () => false,
+      dispose: () => {},
+      annotations: () => list,
+      locate: (loc) => locateSpy(loc),
+      onChange: (cb) => {
+        listeners.add(cb)
+        return () => listeners.delete(cb)
+      },
+    }
+
+    const mgr = makeFakeManager(epubCard)
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => {
+      root!.render(<AnnotationsPanel manager={mgr as unknown as CardManager} />)
+    })
+
+    const headers = Array.from(container.querySelectorAll('.wb-annots-pagehdr')).map(
+      (e) => e.textContent,
+    )
+    expect(headers).toEqual([
+      'Chapter 2: Consensus',
+      t('annotations.chapterHeader', { chapter: 4 }),
+    ])
+
+    const item1 = container.querySelector<HTMLDivElement>('[data-annotation-id="epub-ann-1"]')!
+    act(() => {
+      item1.click()
+    })
+    expect(locateSpy).toHaveBeenCalledWith({
+      spineIndex: 1,
+      cfi: 'epubcfi(/6/4!/4/6,/1:4,/1:20)',
+      annotationId: 'epub-ann-1',
+    })
+
+    const unlocatedBadge = container.querySelector<HTMLElement>('.wb-annots-unlocated')
+    expect(unlocatedBadge?.textContent).toBe(t('annotations.unlocated'))
+    expect(unlocatedBadge?.title).toBe(t('annotations.epubUnlocatedTip'))
+
+    // Empty state for EPUB uses EPUB-specific text and omits the PDF-only import button.
+    list = []
+    act(() => {
+      for (const l of listeners) l({ type: 'annotations' })
+    })
+    expect(container.textContent).toContain(t('annotations.epubEmpty'))
+    expect(container.textContent).not.toContain(t('cmd.metadata.importAnnotations'))
+  })
 })

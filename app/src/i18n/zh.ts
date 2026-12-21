@@ -135,11 +135,14 @@ const zh = {
   'outline.notDocument': '当前卡片不是文档，没有大纲',
   'outline.sourceMode': '源码模式下不显示大纲',
   'outline.noOutline': '此文档没有目录',
-  'annotations.notPdf': '当前卡片不是 PDF，没有批注',
+  'annotations.notPdf': '当前卡片不是 PDF 或 EPUB，没有批注',
   'annotations.empty': '暂无批注。选中 PDF 中的文字可添加高亮或批注。',
+  'annotations.epubEmpty': '暂无批注。选中 EPUB 中的文字可添加高亮或批注。',
   'annotations.pageHeader': '第 {page} 页',
+  'annotations.chapterHeader': '第 {chapter} 章',
   'annotations.unlocated': '未能定位',
   'annotations.unlocatedTip': '原 PDF 内容已变化，无法按原文重新定位此批注',
+  'annotations.epubUnlocatedTip': '原 EPUB 内容已变化，无法按原文重新定位此批注',
   'annotations.importResult': '导入了 {imported} 条，{pending} 条暂未匹配到文档',
 
   // ---- palette ----

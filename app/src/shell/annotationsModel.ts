@@ -2,10 +2,14 @@ import type { CardAnnotationItem } from './types'
 
 export interface AnnotationPageGroup {
   page: number
+  /** 0-based EPUB spine index when items come from an EPUB reader card. */
+  spineIndex?: number
+  /** First non-empty chapter title in this group (EPUB annotations). */
+  chapterTitle?: string
   items: CardAnnotationItem[]
 }
 
-/** Pure grouping helper: groups annotations by ascending 1-based page number. */
+/** Pure grouping helper: groups annotations by ascending 1-based page/chapter number. */
 export function groupAnnotationsByPage(
   items: readonly CardAnnotationItem[],
 ): AnnotationPageGroup[] {
@@ -20,5 +24,16 @@ export function groupAnnotationsByPage(
   }
   return Array.from(byPage.entries())
     .sort((a, b) => a[0] - b[0])
-    .map(([page, list]) => ({ page, items: list }))
+    .map(([page, list]) => {
+      const spineIndex = list.find((i) => i.spineIndex !== undefined)?.spineIndex
+      const chapterTitle = list.find(
+        (i) => i.chapterTitle && i.chapterTitle.trim().length > 0,
+      )?.chapterTitle
+      return {
+        page,
+        ...(spineIndex !== undefined ? { spineIndex } : {}),
+        ...(chapterTitle ? { chapterTitle } : {}),
+        items: list,
+      }
+    })
 }

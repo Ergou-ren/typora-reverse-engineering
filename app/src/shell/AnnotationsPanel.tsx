@@ -27,7 +27,11 @@ export function AnnotationsPanel(props: { manager: CardManager }) {
     })
   }, [card])
 
-  if (!card || card.kind !== 'pdf' || typeof card.annotations !== 'function') {
+  if (
+    !card ||
+    (card.kind !== 'pdf' && card.kind !== 'epub') ||
+    typeof card.annotations !== 'function'
+  ) {
     return (
       <EmptyState
         variant="panel"
@@ -42,6 +46,7 @@ export function AnnotationsPanel(props: { manager: CardManager }) {
     )
   }
 
+  const isEpub = card.kind === 'epub'
   const items = card.annotations()
   if (items.length === 0) {
     return (
@@ -49,12 +54,20 @@ export function AnnotationsPanel(props: { manager: CardManager }) {
         variant="panel"
         className="wb-outlineempty"
         icon={MessageSquare}
-        description={t('annotations.empty')}
-        action={{
-          label: t('cmd.metadata.importAnnotations'),
-          onClick: () =>
-            runCommand('metadata.importAnnotations', { editor: null, card: null }, activeScopes()),
-        }}
+        description={isEpub ? t('annotations.epubEmpty') : t('annotations.empty')}
+        action={
+          isEpub
+            ? undefined
+            : {
+                label: t('cmd.metadata.importAnnotations'),
+                onClick: () =>
+                  runCommand(
+                    'metadata.importAnnotations',
+                    { editor: null, card: null },
+                    activeScopes(),
+                  ),
+              }
+        }
       />
     )
   }
@@ -66,21 +79,36 @@ export function AnnotationsPanel(props: { manager: CardManager }) {
       {groups.map((group) => (
         <div key={group.page} className="wb-annots-group">
           <div className="wb-annots-pagehdr">
-            {t('annotations.pageHeader', { page: group.page })}
+            {isEpub
+              ? group.chapterTitle || t('annotations.chapterHeader', { chapter: group.page })
+              : t('annotations.pageHeader', { page: group.page })}
           </div>
           {group.items.map((item) => (
             <div
               key={item.id}
               className="wb-annots-item"
               data-annotation-id={item.id}
-              onClick={() => card.locate?.({ page: item.page, annotationId: item.id })}
+              onClick={() =>
+                isEpub
+                  ? card.locate?.({
+                      spineIndex: item.spineIndex ?? Math.max(0, item.page - 1),
+                      ...(item.cfi ? { cfi: item.cfi } : {}),
+                      annotationId: item.id,
+                    })
+                  : card.locate?.({ page: item.page, annotationId: item.id })
+              }
             >
               <span className="wb-annots-bar" data-color={item.color} />
               <div className="wb-annots-body">
                 <div className="wb-annots-quote">{item.quote}</div>
                 {item.note.trim().length > 0 && <div className="wb-annots-note">{item.note}</div>}
                 {item.unlocated && (
-                  <span className="wb-annots-unlocated" title={t('annotations.unlocatedTip')}>
+                  <span
+                    className="wb-annots-unlocated"
+                    title={
+                      isEpub ? t('annotations.epubUnlocatedTip') : t('annotations.unlocatedTip')
+                    }
+                  >
                     {t('annotations.unlocated')}
                   </span>
                 )}
