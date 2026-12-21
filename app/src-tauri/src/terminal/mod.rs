@@ -1445,11 +1445,12 @@ mod tests {
             .spawn_with_spec(spec, 80, 24, collector.sink())
             .expect("spawn interactive shell");
 
-        // Wait for shell to be ready.
+        // Wait for shell to actually execute a command (split the token so TTY
+        // command-line echo cannot prematurely match `wait_for_contains`).
         #[cfg(windows)]
-        let ready_cmd = "echo PICA_FG_READY\r\n";
+        let ready_cmd = "echo PICA_FG_^READY\r\n";
         #[cfg(not(windows))]
-        let ready_cmd = "echo PICA_FG_READY\n";
+        let ready_cmd = "printf '%s%s\\n' PICA_FG_ READY\n";
         mgr.inner.write(&info.session_id, ready_cmd).unwrap();
         assert!(collector.wait_for_contains("PICA_FG_READY", Duration::from_secs(10)));
 
@@ -1464,11 +1465,12 @@ mod tests {
             "idle shell should not report foreground process: {idle:?}"
         );
 
-        // Launch a short foreground child process (~2s).
+        // Launch a short foreground child process (~2s); split the completion
+        // token so TTY command-line echo cannot match before the child exits.
         #[cfg(windows)]
-        let fg_cmd = "ping -n 4 127.0.0.1 > nul && echo PICA_FG_DONE\r\n";
+        let fg_cmd = "ping -n 3 127.0.0.1 > nul && echo PICA_FG_^DONE\r\n";
         #[cfg(not(windows))]
-        let fg_cmd = "sleep 2 && echo PICA_FG_DONE\n";
+        let fg_cmd = "sleep 2 && printf '%s%s\\n' PICA_FG_ DONE\n";
         mgr.inner.write(&info.session_id, fg_cmd).unwrap();
 
         let deadline = Instant::now() + Duration::from_secs(5);
