@@ -347,6 +347,8 @@ const en: typeof zh = {
   'pdf.annot.saveFailed': 'Failed to save annotation: {error}',
   'pdf.annot.deleteFailed': 'Failed to delete annotation: {error}',
   'pdf.annot.unlocatedToast': 'Annotation could not be relocated; jumped to its last known page',
+  'epub.annot.unlocatedToast':
+    'Annotation could not be relocated; jumped to its last known chapter',
   'pdf.annotations.notReady': 'PDF metadata is not ready yet; annotations cannot be exported',
   'pdf.excerpt.linkLabel': '{file}, p. {page}',
   'pdf.excerpt.noMarkdownCard': 'Open a Markdown document first',

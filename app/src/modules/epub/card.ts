@@ -6,6 +6,7 @@
 // so Task 3 (#150) can layer CFI/quote highlights and annotations without
 // rewriting the reader shell.
 import type {
+  CardAnnotationItem,
   CardContext,
   CardEvent,
   CardFindCapability,
@@ -15,7 +16,13 @@ import type {
   StructureNode,
   SuspendedState,
 } from '../../shell/types'
-import type { EpubBookMeta, EpubTocItem } from '../../platform/types'
+import type {
+  AnnotationAnchorV2,
+  AnnotationColor,
+  AnnotationRecord,
+  EpubBookMeta,
+  EpubTocItem,
+} from '../../platform/types'
 import { t } from '../../i18n'
 import { createDomIcon } from '../../ui/domIcons'
 import { subscribeSettings } from '../../settings/store'
@@ -36,6 +43,19 @@ import {
   highlightFindMatchesInDocument,
   type EpubFindMatch,
 } from './documentFind'
+import { EPUB_HIGHLIGHT_ATTR, rangeFromEpubCfi } from './cfi'
+import {
+  applyEpubHighlight,
+  buildEpubAnnotationAnchor,
+  clearEpubHighlights,
+  flashEpubHighlight,
+  isEpubAnchorV2,
+  relocateEpubAnnotationAcrossChapters,
+  resolveEpubAnnotationInChapter,
+  updateEpubHighlightColor,
+  type EpubChapterSnapshot,
+} from './annotations'
+import { EpubAnnotationOverlay, iframeRectToHostRect, syncEpubHighlightTheme } from './annotationUi'
 
 export const EPUB_MIN_FONT_SCALE = 0.8
 export const EPUB_MAX_FONT_SCALE = 1.8
@@ -63,6 +83,7 @@ interface MountedChapter {
   slotEl: HTMLDivElement
   handle: EpubSandboxFrameHandle
   doc: Document | null
+  cleanupAnnotations: (() => void) | null
 }
 
 type ChapterReadyListener = (spineIndex: number, doc: Document, iframe: HTMLIFrameElement) => void
@@ -133,6 +154,10 @@ export class EpubCard implements CardInstance {
 
   private meta: EpubBookMeta | null = null
   private documentId: string | null = null
+  private possiblyOutdated = false
+  private annotationRecords: AnnotationRecord<AnnotationAnchorV2>[] = []
+  private readonly relocatingIds = new Set<string>()
+  private overlay: EpubAnnotationOverlay | null = null
   private unsubMetaUpdate: (() => void) | null = null
   private unsubSettings: (() => void) | null = null
   private themeObserver: MutationObserver | null = null
@@ -143,6 +168,8 @@ export class EpubCard implements CardInstance {
   private fontScale = EPUB_DEFAULT_FONT_SCALE
   private pendingFragment: string | null = null
   private pendingScrollFraction: number | null = null
+  private pendingCfi: string | null = null
+  private pendingAnnotationId: string | null = null
   private pendingLocation: CardLocation | null = null
 
   private mountedChapters = new Map<number, MountedChapter>()
@@ -229,6 +256,27 @@ export class EpubCard implements CardInstance {
     return Array.from(this.mountedChapters.keys()).sort((a, b) => a - b)
   }
 
+  /** Exposed for Task 3 (#150) & tests. */
+  getAnnotationRecords(): readonly AnnotationRecord<AnnotationAnchorV2>[] {
+    return this.annotationRecords
+  }
+
+  annotations(): CardAnnotationItem[] {
+    return this.annotationRecords.map((a) => ({
+      id: a.id,
+      kind: a.kind,
+      color: a.color,
+      page: a.anchorJson.spineIndex + 1,
+      spineIndex: a.anchorJson.spineIndex,
+      chapterTitle:
+        a.anchorJson.chapterTitle || this.meta?.spine[a.anchorJson.spineIndex]?.title || '',
+      cfi: a.anchorJson.cfi,
+      quote: a.anchorJson.quote.exact,
+      note: a.note,
+      unlocated: a.unlocated,
+    }))
+  }
+
   structure(): StructureNode[] {
     if (!this.meta) return []
     if (this.meta.toc.length > 0) {
@@ -258,6 +306,17 @@ export class EpubCard implements CardInstance {
       this.root = root
       this.stageEl = stage
       this.statusEl = status
+      this.overlay = new EpubAnnotationOverlay(root, {
+        onCreateHighlight: (anchor, color) => this.createAnnotation(anchor, color, ''),
+        onCreateNote: (anchor, color, note) => this.createAnnotation(anchor, color, note),
+        onUpdateAnnotation: (record, patch) => this.updateAnnotation(record, patch),
+        onDeleteAnnotation: (record) => this.deleteAnnotation(record),
+      })
+      root.addEventListener('mousedown', (e) => {
+        if (!this.overlay?.containsTarget(e.target as Node | null)) {
+          this.overlay?.hideAll()
+        }
+      })
     }
 
     if (this.root.parentElement !== container) {
@@ -332,9 +391,11 @@ export class EpubCard implements CardInstance {
     if (!this.meta || this.meta.spine.length === 0) return
     const clamped = Math.min(this.meta.spine.length - 1, Math.max(0, Math.floor(targetIndex)))
     const sameChapter = clamped === this.spineIndex
+    this.overlay?.hideAll()
     this.spineIndex = clamped
     this.cfi = opts?.cfi ?? null
     this.pendingFragment = opts?.fragment ?? null
+    this.pendingCfi = opts?.cfi ?? null
     this.pendingScrollFraction = opts?.scrollFraction ?? (sameChapter ? null : 0)
     if (opts?.scrollFraction !== undefined && opts?.scrollFraction !== null) {
       this.scrollFraction = Math.min(1, Math.max(0, opts.scrollFraction))
@@ -350,6 +411,9 @@ export class EpubCard implements CardInstance {
       if (this.pendingFragment) {
         active.handle.scrollToFragment(this.pendingFragment)
         this.pendingFragment = null
+      } else if (this.pendingCfi && !this.pendingAnnotationId) {
+        this.scrollToCfiInDoc(active.doc, this.pendingCfi)
+        this.pendingCfi = null
       } else if (this.pendingScrollFraction !== null) {
         active.handle.setScrollFraction(this.pendingScrollFraction)
         this.pendingScrollFraction = null
@@ -367,18 +431,33 @@ export class EpubCard implements CardInstance {
       this.pendingLocation = location
       return
     }
+    const targetAnnot = location.annotationId
+      ? this.annotationRecords.find((a) => a.id === location.annotationId)
+      : undefined
     const targetSpine =
-      location.spineIndex !== undefined
-        ? location.spineIndex
-        : location.page !== undefined
-          ? Math.max(0, location.page - 1)
-          : this.spineIndex
+      targetAnnot !== undefined
+        ? targetAnnot.anchorJson.spineIndex
+        : location.spineIndex !== undefined
+          ? location.spineIndex
+          : location.page !== undefined
+            ? Math.max(0, location.page - 1)
+            : this.spineIndex
 
+    this.pendingAnnotationId = location.annotationId ?? null
     this.goToChapter(targetSpine, {
       fragment: location.fragment ?? null,
       scrollFraction: location.fraction ?? null,
-      cfi: location.cfi ?? null,
+      cfi: targetAnnot?.anchorJson.cfi ?? location.cfi ?? null,
     })
+
+    if (location.annotationId) {
+      const active = this.mountedChapters.get(this.spineIndex)
+      if (active?.doc) {
+        this.revealAnnotationInChapter(active.doc, active.handle.iframe, location.annotationId)
+        this.pendingAnnotationId = null
+        this.pendingCfi = null
+      }
+    }
 
     if (location.searchHighlight?.query) {
       this.findState = {
@@ -395,6 +474,7 @@ export class EpubCard implements CardInstance {
     const state = this.snapshotReadingState()
     this.suspended = true
     this.windowGen++
+    this.overlay?.hideAll()
     this.destroyAllMountedChapters()
     void this.flush()
     return state
@@ -450,9 +530,13 @@ export class EpubCard implements CardInstance {
     this.unsubMetaUpdate?.()
     this.unsubMetaUpdate = null
     this.closeFind()
+    this.overlay?.dispose()
+    this.overlay = null
     this.destroyAllMountedChapters()
     this.sanitizedCache.clear()
     this.plainTextCache.clear()
+    this.relocatingIds.clear()
+    this.annotationRecords = []
     this.root?.remove()
     this.root = null
     this.stageEl = null
@@ -590,6 +674,9 @@ export class EpubCard implements CardInstance {
     const vars = this.currentThemeVars()
     for (const ch of this.mountedChapters.values()) {
       ch.handle.updateTheme(vars)
+      if (ch.doc && this.root) {
+        syncEpubHighlightTheme(ch.doc, this.root)
+      }
     }
   }
 
@@ -660,12 +747,20 @@ export class EpubCard implements CardInstance {
       this.unsubMetaUpdate = this.ctx.platform.onMetadataDocumentUpdated((ev) => {
         if (this.disposed) return
         if (ev.previousId === this.documentId || ev.id === this.documentId) {
+          const changed = ev.id !== this.documentId
           this.documentId = ev.id
+          if (ev.possiblyOutdated) this.possiblyOutdated = true
+          if (changed || ev.possiblyOutdated) {
+            void this.loadAnnotations(ev.id, this.possiblyOutdated)
+          }
         }
       })
       const resolved = await this.ctx.platform.metadataResolveDocument(this.filePath, 'epub')
       if (this.disposed) return
       this.documentId = resolved.id
+      this.possiblyOutdated = resolved.possiblyOutdated
+      await this.loadAnnotations(resolved.id, resolved.possiblyOutdated)
+      if (this.disposed) return
 
       const saved = await this.ctx.platform.metadataReadingStateGet(resolved.id)
       if (this.disposed) return
@@ -725,6 +820,8 @@ export class EpubCard implements CardInstance {
     // Evict out-of-window chapters to release iframe DOM & decoded images.
     for (const [idx, mounted] of Array.from(this.mountedChapters.entries())) {
       if (!wanted.has(idx)) {
+        mounted.cleanupAnnotations?.()
+        mounted.cleanupAnnotations = null
         mounted.handle.destroy()
         mounted.slotEl.remove()
         this.mountedChapters.delete(idx)
@@ -790,6 +887,7 @@ export class EpubCard implements CardInstance {
         onLinkClick: (link) => this.handleChapterLinkClick(link),
         onScroll: (frac) => {
           if (spineIdx !== this.spineIndex) return
+          this.overlay?.hideAll()
           this.scrollFraction = frac
           this.scheduleReadingStateSave()
         },
@@ -801,6 +899,7 @@ export class EpubCard implements CardInstance {
         slotEl,
         handle,
         doc: null,
+        cleanupAnnotations: null,
       }
       this.mountedChapters.set(spineIdx, entry)
       this.stageEl.appendChild(slotEl)
@@ -810,11 +909,25 @@ export class EpubCard implements CardInstance {
       entry.doc = doc
       // Cache exact rendered DOM text for find offset consistency.
       this.plainTextCache.set(spineIdx, doc.body?.textContent ?? '')
+      if (this.root) {
+        syncEpubHighlightTheme(doc, this.root)
+      }
+      entry.cleanupAnnotations = this.attachChapterAnnotationListeners(spineIdx, doc, handle.iframe)
+      this.renderChapterAnnotations(spineIdx, doc)
 
       if (spineIdx === this.spineIndex) {
-        if (this.pendingFragment) {
+        if (this.pendingAnnotationId) {
+          this.revealAnnotationInChapter(doc, handle.iframe, this.pendingAnnotationId)
+          this.pendingAnnotationId = null
+          this.pendingCfi = null
+          this.pendingFragment = null
+          this.pendingScrollFraction = null
+        } else if (this.pendingFragment) {
           handle.scrollToFragment(this.pendingFragment)
           this.pendingFragment = null
+        } else if (this.pendingCfi) {
+          this.scrollToCfiInDoc(doc, this.pendingCfi)
+          this.pendingCfi = null
         } else if (this.pendingScrollFraction !== null) {
           handle.setScrollFraction(this.pendingScrollFraction)
           this.pendingScrollFraction = null
@@ -833,6 +946,8 @@ export class EpubCard implements CardInstance {
 
   private destroyAllMountedChapters(): void {
     for (const mounted of this.mountedChapters.values()) {
+      mounted.cleanupAnnotations?.()
+      mounted.cleanupAnnotations = null
       mounted.handle.destroy()
       mounted.slotEl.remove()
     }
@@ -1004,5 +1119,381 @@ export class EpubCard implements CardInstance {
       caseSensitive: this.findState.caseSensitive,
       wholeWord: this.findState.wholeWord,
     })
+  }
+
+  // ---- Annotations, CFI/quote dual-anchor relocation & overlay UI (Issue #150) ----
+
+  private sortAnnotationRecords(): void {
+    this.annotationRecords.sort(
+      (a, b) => a.pageIndex - b.pageIndex || a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+    )
+  }
+
+  private chapterTitleFor(spineIdx: number): string {
+    const title = this.meta?.spine[spineIdx]?.title
+    if (title && title.trim().length > 0) return title
+    return t('epub.chapterFallback', { n: spineIdx + 1 })
+  }
+
+  private async loadAnnotations(docId: string, possiblyOutdated: boolean): Promise<void> {
+    try {
+      const list = await this.ctx.platform.metadataEpubAnnotationsList(docId)
+      if (this.disposed || this.documentId !== docId) return
+      this.annotationRecords = list.filter((r) => isEpubAnchorV2(r.anchorJson))
+      this.sortAnnotationRecords()
+      this.possiblyOutdated = possiblyOutdated
+      this.emit({ type: 'annotations' })
+
+      for (const [idx, ch] of this.mountedChapters.entries()) {
+        if (ch.doc) {
+          this.renderChapterAnnotations(idx, ch.doc)
+        }
+      }
+      if (this.pendingAnnotationId) {
+        const active = this.mountedChapters.get(this.spineIndex)
+        if (active?.doc) {
+          this.revealAnnotationInChapter(active.doc, active.handle.iframe, this.pendingAnnotationId)
+          this.pendingAnnotationId = null
+          this.pendingCfi = null
+        }
+      }
+    } catch {
+      // Metadata sidecar failure must never interrupt reading.
+    }
+  }
+
+  private renderChapterAnnotations(spineIdx: number, doc: Document): void {
+    if (this.disposed) return
+    if (this.root) syncEpubHighlightTheme(doc, this.root)
+    clearEpubHighlights(doc)
+
+    const chapTitle = this.chapterTitleFor(spineIdx)
+    const chapterAnnots = this.annotationRecords.filter((r) => r.anchorJson.spineIndex === spineIdx)
+    for (const rec of chapterAnnots) {
+      if (rec.unlocated && !this.possiblyOutdated) continue
+      const res = resolveEpubAnnotationInChapter(doc, spineIdx, chapTitle, rec.anchorJson, {
+        preferQuote: this.possiblyOutdated || rec.unlocated,
+      })
+      if (res.status === 'located') {
+        applyEpubHighlight(doc, res.range, rec.id, rec.color)
+      } else if (res.status === 'relocated') {
+        applyEpubHighlight(doc, res.range, rec.id, rec.color)
+        if (
+          res.cfi !== rec.anchorJson.cfi ||
+          res.spineIndex !== rec.anchorJson.spineIndex ||
+          rec.unlocated
+        ) {
+          void this.persistRelocatedAnnotation(rec, {
+            spineIndex: res.spineIndex,
+            chapterTitle: res.chapterTitle,
+            cfi: res.cfi,
+            unlocated: false,
+          })
+        }
+      } else {
+        void this.relocateAnnotationAcrossNeighbors(rec, spineIdx, doc)
+      }
+    }
+  }
+
+  private async buildChapterSnapshot(spineIdx: number): Promise<EpubChapterSnapshot | null> {
+    if (!this.meta || spineIdx < 0 || spineIdx >= this.meta.spine.length) return null
+    const mounted = this.mountedChapters.get(spineIdx)
+    if (mounted?.doc) {
+      return {
+        spineIndex: spineIdx,
+        chapterTitle: this.chapterTitleFor(spineIdx),
+        doc: mounted.doc,
+      }
+    }
+    try {
+      const sanitized = await this.loadSanitizedChapter(spineIdx)
+      if (!sanitized || this.disposed) return null
+      const parser = new DOMParser()
+      const parsed = parser.parseFromString(
+        `<!DOCTYPE html><html><body>${sanitized.bodyHtml}</body></html>`,
+        'text/html',
+      )
+      return {
+        spineIndex: spineIdx,
+        chapterTitle: this.chapterTitleFor(spineIdx),
+        doc: parsed,
+      }
+    } catch {
+      return null
+    }
+  }
+
+  private async relocateAnnotationAcrossNeighbors(
+    rec: AnnotationRecord<AnnotationAnchorV2>,
+    currentSpine: number,
+    currentDoc: Document,
+  ): Promise<void> {
+    if (this.disposed || this.relocatingIds.has(rec.id)) return
+    this.relocatingIds.add(rec.id)
+    try {
+      const chapters = new Map<number, EpubChapterSnapshot>()
+      chapters.set(currentSpine, {
+        spineIndex: currentSpine,
+        chapterTitle: this.chapterTitleFor(currentSpine),
+        doc: currentDoc,
+      })
+      for (const neighborIdx of [currentSpine - 1, currentSpine + 1]) {
+        const snap = await this.buildChapterSnapshot(neighborIdx)
+        if (snap) chapters.set(neighborIdx, snap)
+      }
+      if (this.disposed) return
+      const res = relocateEpubAnnotationAcrossChapters(rec.anchorJson, chapters, {
+        possiblyOutdated: true,
+      })
+      if (res.status === 'relocated' || res.status === 'located') {
+        await this.persistRelocatedAnnotation(rec, {
+          spineIndex: res.spineIndex,
+          chapterTitle: res.chapterTitle,
+          cfi: res.cfi,
+          unlocated: false,
+        })
+        const targetMounted = this.mountedChapters.get(res.spineIndex)
+        if (targetMounted?.doc) {
+          this.renderChapterAnnotations(res.spineIndex, targetMounted.doc)
+        }
+      } else if (!rec.unlocated) {
+        await this.persistRelocatedAnnotation(rec, {
+          spineIndex: rec.anchorJson.spineIndex,
+          chapterTitle: rec.anchorJson.chapterTitle,
+          cfi: rec.anchorJson.cfi,
+          unlocated: true,
+        })
+      }
+    } finally {
+      this.relocatingIds.delete(rec.id)
+    }
+  }
+
+  private async persistRelocatedAnnotation(
+    rec: AnnotationRecord<AnnotationAnchorV2>,
+    next: { spineIndex: number; chapterTitle: string; cfi: string; unlocated: boolean },
+  ): Promise<void> {
+    if (this.disposed || !this.documentId) return
+    const live = this.annotationRecords.find((a) => a.id === rec.id)
+    if (!live) return
+    const nextAnchor: AnnotationAnchorV2 = {
+      ...live.anchorJson,
+      spineIndex: next.spineIndex,
+      chapterTitle: next.chapterTitle,
+      cfi: next.cfi,
+    }
+    try {
+      const saved = await this.ctx.platform.metadataEpubAnnotationUpsert({
+        id: live.id,
+        documentId: this.documentId,
+        kind: live.kind,
+        color: live.color,
+        pageIndex: next.spineIndex,
+        anchorJson: nextAnchor,
+        note: live.note,
+        unlocated: next.unlocated,
+      })
+      if (this.disposed) return
+      const idx = this.annotationRecords.findIndex((a) => a.id === saved.id)
+      if (idx >= 0) this.annotationRecords[idx] = saved
+      this.sortAnnotationRecords()
+      this.emit({ type: 'annotations' })
+    } catch {
+      // Sidecar write errors must not interrupt reading.
+    }
+  }
+
+  private attachChapterAnnotationListeners(
+    spineIdx: number,
+    doc: Document,
+    iframe: HTMLIFrameElement,
+  ): () => void {
+    const onMouseUp = () => {
+      if (this.disposed || spineIdx !== this.spineIndex || !this.root) return
+      const sel = doc.defaultView?.getSelection()
+      if (!sel || sel.isCollapsed || sel.rangeCount === 0) return
+      const range = sel.getRangeAt(0)
+      if (range.collapsed || !range.toString().trim()) return
+
+      const anchor = buildEpubAnnotationAnchor({
+        spineIndex: spineIdx,
+        chapterTitle: this.chapterTitleFor(spineIdx),
+        range,
+        doc,
+      })
+      if (!anchor) return
+      const innerRect = range.getBoundingClientRect()
+      const hostRect = iframeRectToHostRect(innerRect, iframe, this.root)
+      this.overlay?.showSelectionToolbar(anchor, hostRect)
+    }
+
+    const onSelectionChange = () => {
+      if (this.disposed || spineIdx !== this.spineIndex) return
+      const sel = doc.defaultView?.getSelection()
+      if (!sel || sel.isCollapsed) {
+        this.overlay?.hideToolbar()
+      }
+    }
+
+    const onClick = (e: MouseEvent) => {
+      if (this.disposed || spineIdx !== this.spineIndex || !this.root) return
+      const sel = doc.defaultView?.getSelection()
+      if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return
+
+      const target = e.target as Element | null
+      const mark = target?.closest?.(`mark[${EPUB_HIGHLIGHT_ATTR}]`) as HTMLElement | null
+      if (mark) {
+        const id = mark.getAttribute(EPUB_HIGHLIGHT_ATTR)
+        const rec = id ? this.annotationRecords.find((a) => a.id === id) : undefined
+        if (rec) {
+          const hostRect = iframeRectToHostRect(mark.getBoundingClientRect(), iframe, this.root)
+          this.overlay?.showEditPopover(rec, hostRect)
+          return
+        }
+      }
+
+      if (this.overlay?.isOpen()) {
+        this.overlay.hideAll()
+      }
+    }
+
+    doc.addEventListener('mouseup', onMouseUp)
+    doc.addEventListener('selectionchange', onSelectionChange)
+    doc.addEventListener('click', onClick)
+    return () => {
+      doc.removeEventListener('mouseup', onMouseUp)
+      doc.removeEventListener('selectionchange', onSelectionChange)
+      doc.removeEventListener('click', onClick)
+    }
+  }
+
+  private async createAnnotation(
+    anchor: AnnotationAnchorV2,
+    color: AnnotationColor,
+    note: string,
+  ): Promise<void> {
+    if (this.disposed || !this.documentId) return
+    const active = this.mountedChapters.get(anchor.spineIndex)
+    active?.doc?.defaultView?.getSelection()?.removeAllRanges()
+
+    try {
+      const saved = await this.ctx.platform.metadataEpubAnnotationUpsert({
+        documentId: this.documentId,
+        kind: note.trim().length > 0 ? 'note' : 'highlight',
+        color,
+        pageIndex: anchor.spineIndex,
+        anchorJson: anchor,
+        note,
+        unlocated: false,
+      })
+      if (this.disposed) return
+      this.annotationRecords.push(saved)
+      this.sortAnnotationRecords()
+
+      if (active?.doc) {
+        const range = rangeFromEpubCfi(active.doc, saved.anchorJson.cfi)
+        if (range && !range.collapsed) {
+          applyEpubHighlight(active.doc, range, saved.id, saved.color)
+        }
+      }
+      this.emit({ type: 'annotations' })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      this.ctx.notify('error', t('pdf.annot.saveFailed', { error: message }))
+    }
+  }
+
+  private async updateAnnotation(
+    record: AnnotationRecord<AnnotationAnchorV2>,
+    patch: { color: AnnotationColor; note: string },
+  ): Promise<void> {
+    if (this.disposed || !this.documentId) return
+    try {
+      const saved = await this.ctx.platform.metadataEpubAnnotationUpsert({
+        id: record.id,
+        documentId: this.documentId,
+        kind: patch.note.trim().length > 0 ? 'note' : 'highlight',
+        color: patch.color,
+        pageIndex: record.pageIndex,
+        anchorJson: record.anchorJson,
+        note: patch.note,
+        unlocated: record.unlocated,
+      })
+      if (this.disposed) return
+      const idx = this.annotationRecords.findIndex((a) => a.id === saved.id)
+      if (idx >= 0) this.annotationRecords[idx] = saved
+      const ch = this.mountedChapters.get(saved.anchorJson.spineIndex)
+      if (ch?.doc) {
+        updateEpubHighlightColor(ch.doc, saved.id, saved.color)
+      }
+      this.emit({ type: 'annotations' })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      this.ctx.notify('error', t('pdf.annot.saveFailed', { error: message }))
+    }
+  }
+
+  private async deleteAnnotation(record: AnnotationRecord<AnnotationAnchorV2>): Promise<void> {
+    if (this.disposed) return
+    try {
+      await this.ctx.platform.metadataAnnotationDelete(record.id)
+      if (this.disposed) return
+      this.annotationRecords = this.annotationRecords.filter((a) => a.id !== record.id)
+      const ch = this.mountedChapters.get(record.anchorJson.spineIndex)
+      if (ch?.doc) {
+        clearEpubHighlights(ch.doc, record.id)
+      }
+      this.emit({ type: 'annotations' })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      this.ctx.notify('error', t('pdf.annot.deleteFailed', { error: message }))
+    }
+  }
+
+  private scrollToCfiInDoc(doc: Document, cfi: string): boolean {
+    const range = rangeFromEpubCfi(doc, cfi)
+    if (!range) return false
+    const el =
+      range.startContainer.nodeType === 1
+        ? (range.startContainer as Element)
+        : range.startContainer.parentElement
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      return true
+    }
+    return false
+  }
+
+  private revealAnnotationInChapter(
+    doc: Document,
+    iframe: HTMLIFrameElement,
+    annotationId: string,
+  ): void {
+    const rec = this.annotationRecords.find((a) => a.id === annotationId)
+    if (!rec) return
+    if (rec.unlocated) {
+      this.ctx.notify('info', t('epub.annot.unlocatedToast'))
+      if (this.root) {
+        const w = this.root.clientWidth || 640
+        this.overlay?.showEditPopover(rec, {
+          left: Math.round(w * 0.5) - 60,
+          top: 24,
+          right: Math.round(w * 0.5) + 60,
+          bottom: 48,
+        })
+      }
+      return
+    }
+    const flashed = flashEpubHighlight(doc, annotationId)
+    if (!flashed) {
+      this.scrollToCfiInDoc(doc, rec.anchorJson.cfi)
+    } else if (this.root) {
+      const mark = doc.querySelector<HTMLElement>(`mark[${EPUB_HIGHLIGHT_ATTR}="${annotationId}"]`)
+      if (mark && iframe) {
+        // Keep focus crisp without auto-popping the edit dialog on sidebar jump.
+        mark.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+      }
+    }
   }
 }

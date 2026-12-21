@@ -19,8 +19,10 @@ export function isTransparentHighlightElement(el: Element): boolean {
   return (
     el.hasAttribute(EPUB_HIGHLIGHT_ATTR) ||
     el.hasAttribute(EPUB_FIND_HIGHLIGHT_ATTR) ||
+    el.hasAttribute('data-find-index') ||
     el.classList.contains('wb-epub-hl') ||
-    el.classList.contains('wb-epub-find-hit')
+    el.classList.contains('wb-epub-find-hit') ||
+    el.classList.contains('pica-epub-find-hit')
   )
 }
 

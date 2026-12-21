@@ -340,6 +340,7 @@ const zh = {
   'pdf.annot.saveFailed': '保存批注失败：{error}',
   'pdf.annot.deleteFailed': '删除批注失败：{error}',
   'pdf.annot.unlocatedToast': '此批注未能重新定位，已跳转到原页码',
+  'epub.annot.unlocatedToast': '此批注未能重新定位，已跳转到原章节',
   'pdf.annotations.notReady': 'PDF 元数据尚未准备好，暂时不能导出批注',
   'pdf.excerpt.linkLabel': '{file}，第 {page} 页',
   'pdf.excerpt.noMarkdownCard': '先打开一个 Markdown 文档',
