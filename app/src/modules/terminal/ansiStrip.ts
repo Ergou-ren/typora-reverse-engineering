@@ -29,7 +29,10 @@ const CSI_RE = new RegExp(`(?:${ESC}\\[|${C1_CSI})[0-?]*[ -/]*[@-~]`, 'g')
 const ESC_SHORT_RE = new RegExp(`${ESC}(?:[()*+][0-9A-Za-z]|[@-Z\\\\\\-_]|[=>78])`, 'g')
 
 // Remaining C0/C1 control characters and isolated CR (strictly preserves \n and \t).
-const STRAY_CTRL_RE = new RegExp('[\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f]', 'g')
+const STRAY_CTRL_RE = new RegExp(
+  `[${String.fromCharCode(0x00)}-${String.fromCharCode(0x08)}${String.fromCharCode(0x0b)}-${String.fromCharCode(0x1f)}${String.fromCharCode(0x7f)}-${String.fromCharCode(0x9f)}]`,
+  'g',
+)
 
 /**
  * Strips ANSI CSI, SGR color, OSC (hyperlinks/titles), DCS/APC, and stray

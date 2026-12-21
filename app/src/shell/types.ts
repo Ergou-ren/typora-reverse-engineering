@@ -21,7 +21,12 @@ export interface CardContext {
   lastMarkdownCardPath?(): string | null | undefined
   /** Inserts text at the cursor of the most recently focused Markdown card as
    * one undoable edit, restoring it from the shelf if needed, and focuses it. */
-  insertIntoLastMarkdownCard?(text: string): boolean
+  insertIntoLastMarkdownCard?(text: string, opts?: { asBlock?: boolean }): boolean
+  /** Sends Markdown code text to the most recently active running local
+   * terminal (or spawns a new one if none is running) using ADR 0010 4A safest
+   * policy: never auto-executes; multi-line confirms via ConfirmDialog +
+   * Bracketed Paste. */
+  sendToTerminal?(code: string): Promise<boolean>
   /** Opens a resolved local document link through the shell (verifying grant
    * authorization first) and optionally jumps to a PDF page or EPUB spine/CFI. */
   openLink?(target: {

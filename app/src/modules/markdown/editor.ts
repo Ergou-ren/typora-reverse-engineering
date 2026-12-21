@@ -28,7 +28,7 @@ import { hybridModeView } from './hybridView'
 import { markdownEnterExtension } from './enter'
 import { footnoteNumberingPlugin } from './footnoteNumbering'
 import { linkDefinitionsPlugin } from './linkRefs'
-import { docPathField } from './docState'
+import { docPathField, sendToTerminalFacet, type SendToTerminalHandler } from './docState'
 import { previewOnlyFacet } from './eligibility'
 import { bindingsForScopes, type BindingTable } from '../../commands/keymap'
 import { runCommand, cmdLog, menuOwnedKeys, type Scope } from '../../commands'
@@ -152,6 +152,7 @@ export interface CreateEditorOptions {
   onSyntaxTreeChanged?: () => void
   imageImport?: ImageImportOptions
   onOpenLink?: (hit: LinkHit) => void
+  onSendToTerminal?: SendToTerminalHandler
   os?: PlatformOS
   /** Initial writing-mode extension (paragraph focus / typewriter mode). */
   initialWritingModes?: Extension
@@ -197,6 +198,7 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
       ...(opts.onOpenLink
         ? [markdownLinkExtension({ onOpenLink: opts.onOpenLink, os: opts.os })]
         : []),
+      ...(opts.onSendToTerminal ? [sendToTerminalFacet.of(opts.onSendToTerminal)] : []),
       blockArrowKeys(),
       hybridCompartment.of(modeExtension(viewMode)),
       writingModesCompartment.of(opts.initialWritingModes ?? []),
@@ -299,6 +301,7 @@ export interface CreateSplitHybridEditorOptions {
   onRedo: () => boolean
   imageImport?: ImageImportOptions
   onOpenLink?: (hit: LinkHit) => void
+  onSendToTerminal?: SendToTerminalHandler
   os?: PlatformOS
   /** Initial writing-mode extension (paragraph focus / typewriter mode). */
   initialWritingModes?: Extension
@@ -366,6 +369,7 @@ export function createSplitHybridEditor(opts: CreateSplitHybridEditorOptions): {
       ...(opts.onOpenLink
         ? [markdownLinkExtension({ onOpenLink: opts.onOpenLink, os: opts.os })]
         : []),
+      ...(opts.onSendToTerminal ? [sendToTerminalFacet.of(opts.onSendToTerminal)] : []),
       blockArrowKeys(),
       modeExtension('hybrid'),
       writingModesCompartment.of(opts.initialWritingModes ?? []),

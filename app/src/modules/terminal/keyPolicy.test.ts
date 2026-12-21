@@ -102,6 +102,8 @@ describe('Bracketed Paste and WebLinks URL allowlist', () => {
     expect(formatBracketedPaste('safe\x1b[201~rm -rf /\x1b[200~tail')).toBe(
       '\x1b[200~saferm -rf /tail\x1b[201~',
     )
+    // Also defeats C1 CSI and nested obfuscation via unified sendToTerminal sanitizer.
+    expect(formatBracketedPaste('a\x1b[20\x1b[201~1~b\u009b201~c')).toBe('\x1b[200~abc\x1b[201~')
   })
 
   it('allows only http: and https: URLs and rejects file:, javascript:, data:, and invalid URLs', () => {

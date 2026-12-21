@@ -20,6 +20,8 @@ export interface NotificationItem {
 export interface ConfirmDialogOptions {
   title: string
   message: string
+  /** Optional monospace code preview rendered below `message` (e.g. multi-line terminal paste). */
+  codePreview?: string
   confirmLabel?: string
   cancelLabel?: string
   tone?: 'default' | 'danger'
@@ -29,6 +31,7 @@ export interface ConfirmDialogState {
   id: number
   title: string
   message: string
+  codePreview?: string
   confirmLabel?: string
   cancelLabel?: string
   tone: 'default' | 'danger'
@@ -189,6 +192,7 @@ export function openConfirmDialog(opts: ConfirmDialogOptions): Promise<boolean> 
       id,
       title: opts.title,
       message: opts.message,
+      codePreview: opts.codePreview,
       confirmLabel: opts.confirmLabel,
       cancelLabel: opts.cancelLabel,
       tone: opts.tone ?? 'default',

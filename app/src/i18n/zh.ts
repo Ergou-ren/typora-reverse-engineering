@@ -56,6 +56,7 @@ const zh = {
   'cmd.editor.toggleHighlight': '高亮',
   'cmd.editor.toggleSuperscript': '上标',
   'cmd.editor.toggleSubscript': '下标',
+  'cmd.editor.sendCodeBlockToTerminal': '将代码块发送到终端',
   'cmd.find.open': '查找…',
   'cmd.editor.toggleFocusParagraph': '段落聚焦模式',
   'cmd.editor.toggleTypewriterMode': '打字机模式',
@@ -93,6 +94,7 @@ const zh = {
   'cmd.terminal.new': '新建本地终端',
   'cmd.terminal.clear': '终端：清屏',
   'cmd.terminal.copySelection': '终端：复制选中内容',
+  'cmd.terminal.insertSelectionToMarkdown': '终端：将选中输出插入到 Markdown',
   'cmd.terminal.paste': '终端：粘贴',
   'cmd.terminal.restart': '终端：重新启动会话',
   'cmd.metadata.exportAllAnnotations': '导出全部 PDF 批注…',
@@ -389,6 +391,9 @@ const zh = {
   'codeblock.noLanguageMatch': '未找到匹配的语言',
   'codeblock.copyAria': '复制代码块',
   'codeblock.languageAria': '选择代码块语言',
+  'codeblock.sendToTerminal': '发送到终端',
+  'codeblock.sendToTerminalAria': '将代码块发送到终端',
+  'codeblock.notInCodeBlock': '请先将光标置于围栏代码块内',
 
   // ---- image resize & caption (Issue #61) ----
   'image.resize.handleAria': '拖动缩放图片',
@@ -477,6 +482,19 @@ const zh = {
   'terminal.closeConfirmMessageNamed': '终端仍有运行中的进程（{process}），确定结束并关闭？',
   'terminal.closeConfirmAction': '结束并关闭',
   'terminal.spawnFailed': '启动本地终端失败：{error}',
+  'terminal.sendEmpty': '代码块为空，未发送内容',
+  'terminal.sendMultiTitle': '粘贴多行代码到终端？',
+  'terminal.sendMultiMessage':
+    '将 {lines} 行代码粘贴到终端输入缓冲区？在终端按下回车前不会执行任何命令。',
+  'terminal.sendMoreLines': '…… 其余 {count} 行已折叠',
+  'terminal.sendMultiConfirm': '粘贴到终端',
+  'terminal.sentToSession': '已填入终端「{title}」，核对后按回车执行',
+  'terminal.selectionBarAria': '终端选区操作',
+  'terminal.selectionCopy': '复制',
+  'terminal.selectionInsertMarkdown': '插入到 Markdown',
+  'terminal.insertEmptySelection': '请先在终端中选中输出内容',
+  'terminal.insertNoMarkdownCard': '请先打开一篇 Markdown 文档后再插入终端输出',
+  'terminal.insertedToMarkdown': '已将终端输出插入到 Markdown',
 
   // ---- sidebar sessions panel (ADR 0010 §2.3, Issue #163) ----
   'sessions.title': '本地终端',

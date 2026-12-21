@@ -70,6 +70,7 @@ import type {
 } from '../../shell/types'
 import { extractHeadings } from './outline'
 import { parseMarkdownLinkTarget, type LinkHit } from './links'
+import { extractFencedCodeAtCursor } from './codeBlock'
 import { registerCardView } from '../../shell/cardViews'
 
 function baseName(path: string): string {
@@ -218,6 +219,9 @@ export class MarkdownCard implements CardInstance {
       imageImport: this.makeImageImportOptions(),
       onOpenLink: (hit) => {
         void this.handleOpenLink(hit)
+      },
+      onSendToTerminal: (code) => {
+        void this.ctx.sendToTerminal?.(code)
       },
       os: this.ctx.platform.os,
       initialWritingModes: this.makeWritingModesExtension(),
@@ -375,17 +379,46 @@ export class MarkdownCard implements CardInstance {
   }
 
   /** Inserts `text` at the current cursor/selection of the active pane as a single undoable edit. */
-  insertTextAtCursor(text: string): void {
+  insertTextAtCursor(text: string, opts?: { asBlock?: boolean }): void {
     if (this.disposed) return
     const target = this.activeEditor()
+    const doc = target.state.doc
     const sel = target.state.selection.main
+    let insert = text
+    if (opts?.asBlock) {
+      let prefix = ''
+      if (sel.from > 0) {
+        const prev1 = doc.sliceString(sel.from - 1, sel.from)
+        if (prev1 !== '\n') prefix = '\n\n'
+        else if (sel.from > 1 && doc.sliceString(sel.from - 2, sel.from) !== '\n\n') prefix = '\n'
+      }
+      let suffix = ''
+      if (sel.to < doc.length) {
+        const next1 = doc.sliceString(sel.to, sel.to + 1)
+        suffix = next1 !== '\n' ? '\n\n' : '\n'
+      }
+      insert = `${prefix}${text}${suffix}`
+    }
     const visible = target.dom.isConnected && target.dom.clientHeight > 0
     target.dispatch({
-      changes: { from: sel.from, to: sel.to, insert: text },
-      selection: { anchor: sel.from + text.length },
+      changes: { from: sel.from, to: sel.to, insert },
+      selection: { anchor: sel.from + insert.length },
       scrollIntoView: visible,
       userEvent: 'input',
     })
+  }
+
+  /** Sends the fenced code block containing the active cursor to the local
+   * terminal via the shell's 4A `sendToTerminal` service (Issue #164). */
+  sendActiveCodeBlockToTerminal(): boolean {
+    if (this.disposed) return false
+    const code = extractFencedCodeAtCursor(this.activeEditor().state)
+    if (code === null) {
+      this.ctx.notify('info', t('codeblock.notInCodeBlock'))
+      return false
+    }
+    void this.ctx.sendToTerminal?.(code)
+    return true
   }
 
   private makeImageImportOptions() {
@@ -733,6 +766,9 @@ export class MarkdownCard implements CardInstance {
       imageImport: this.makeImageImportOptions(),
       onOpenLink: (hit) => {
         void this.handleOpenLink(hit)
+      },
+      onSendToTerminal: (code) => {
+        void this.ctx.sendToTerminal?.(code)
       },
       os: this.ctx.platform.os,
       initialWritingModes: this.makeWritingModesExtension(),

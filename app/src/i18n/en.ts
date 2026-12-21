@@ -56,6 +56,7 @@ const en: typeof zh = {
   'cmd.editor.toggleHighlight': 'Highlight',
   'cmd.editor.toggleSuperscript': 'Superscript',
   'cmd.editor.toggleSubscript': 'Subscript',
+  'cmd.editor.sendCodeBlockToTerminal': 'Send Code Block to Terminal',
   'cmd.find.open': 'Find…',
   'cmd.editor.toggleFocusParagraph': 'Focus Paragraph Mode',
   'cmd.editor.toggleTypewriterMode': 'Typewriter Mode',
@@ -93,6 +94,7 @@ const en: typeof zh = {
   'cmd.terminal.new': 'New Local Terminal',
   'cmd.terminal.clear': 'Terminal: Clear',
   'cmd.terminal.copySelection': 'Terminal: Copy Selection',
+  'cmd.terminal.insertSelectionToMarkdown': 'Terminal: Insert Selection to Markdown',
   'cmd.terminal.paste': 'Terminal: Paste',
   'cmd.terminal.restart': 'Terminal: Restart Session',
   'cmd.metadata.exportAllAnnotations': 'Export All PDF Annotations…',
@@ -397,6 +399,9 @@ const en: typeof zh = {
   'codeblock.noLanguageMatch': 'No matching language',
   'codeblock.copyAria': 'Copy code block',
   'codeblock.languageAria': 'Select code block language',
+  'codeblock.sendToTerminal': 'Send to Terminal',
+  'codeblock.sendToTerminalAria': 'Send code block to terminal',
+  'codeblock.notInCodeBlock': 'Place the cursor inside a fenced code block first',
 
   // ---- image resize & caption (Issue #61) ----
   'image.resize.handleAria': 'Drag to resize image',
@@ -490,6 +495,19 @@ const en: typeof zh = {
     '“{process}” is still running in this terminal. Terminate and close?',
   'terminal.closeConfirmAction': 'Terminate & Close',
   'terminal.spawnFailed': 'Failed to start local terminal: {error}',
+  'terminal.sendEmpty': 'Code block is empty — nothing sent',
+  'terminal.sendMultiTitle': 'Paste multiple lines to terminal?',
+  'terminal.sendMultiMessage':
+    'Paste {lines} lines into the terminal input buffer? Nothing will run until you press Enter.',
+  'terminal.sendMoreLines': '… and {count} more lines',
+  'terminal.sendMultiConfirm': 'Paste to Terminal',
+  'terminal.sentToSession': 'Sent to terminal “{title}” — press Enter to run',
+  'terminal.selectionBarAria': 'Terminal selection actions',
+  'terminal.selectionCopy': 'Copy',
+  'terminal.selectionInsertMarkdown': 'Insert to Markdown',
+  'terminal.insertEmptySelection': 'Select terminal output first',
+  'terminal.insertNoMarkdownCard': 'Open a Markdown document first to insert terminal output',
+  'terminal.insertedToMarkdown': 'Inserted terminal output into Markdown',
 
   // ---- sidebar sessions panel (ADR 0010 §2.3, Issue #163) ----
   'sessions.title': 'Local Terminals',

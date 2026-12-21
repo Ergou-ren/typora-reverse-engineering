@@ -10,7 +10,7 @@
 export const BRACKETED_PASTE_START = '\u001b[200~'
 export const BRACKETED_PASTE_END = '\u001b[201~'
 
-const PASTE_MARKER_RE = new RegExp('(?:\\u001b\\[|\\u009b)20[01]~', 'g')
+const PASTE_MARKER_RE = new RegExp(`(?:${String.fromCharCode(0x1b)}\\[|\\u009b)20[01]~`, 'g')
 
 export interface MultiLinePreview {
   lineCount: number

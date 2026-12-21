@@ -45,7 +45,10 @@ export function ConfirmDialog() {
     return () => {
       const prev = returnFocusRef.current
       returnFocusRef.current = null
-      if (prev && prev.isConnected) prev.focus()
+      const active = document.activeElement
+      if (prev && prev.isConnected && (!active || active === document.body)) {
+        prev.focus()
+      }
     }
   }, [dialog])
 
@@ -81,6 +84,9 @@ export function ConfirmDialog() {
             <p id={msgId} className="wb-dialog-message">
               {dialog.message}
             </p>
+            {dialog.codePreview ? (
+              <pre className="wb-dialog-code-preview">{dialog.codePreview}</pre>
+            ) : null}
           </div>
         </div>
         <div className="wb-dialog-actions">

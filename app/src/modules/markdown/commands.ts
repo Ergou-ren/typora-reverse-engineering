@@ -280,6 +280,19 @@ export function markdownCommands(opts: {
       '^',
     ),
     toggleMarkCommand('editor.toggleSubscript', 'Subscript', 'cmd.editor.toggleSubscript', '~'),
+    {
+      id: 'editor.sendCodeBlockToTerminal',
+      title: 'Send Code Block to Terminal',
+      titleKey: 'cmd.editor.sendCodeBlockToTerminal' as const,
+      scope: SCOPE,
+      palette: true,
+      keywords: ['terminal', 'send', 'code', 'run', 'zhongduan', 'fasong', 'daimakuai'],
+      run(ctx) {
+        const card = ctx.card as { sendActiveCodeBlockToTerminal?: () => boolean } | undefined
+        if (typeof card?.sendActiveCodeBlockToTerminal !== 'function') return false
+        return card.sendActiveCodeBlockToTerminal()
+      },
+    },
     ...findCommands().commands,
     ...tableCommands(),
   ]
