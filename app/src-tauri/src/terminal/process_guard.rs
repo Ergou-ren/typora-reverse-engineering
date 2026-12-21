@@ -58,6 +58,42 @@ pub struct ProcessGuard {
 }
 
 impl ProcessGuard {
+    /// Enforces master-fd protections (`FD_CLOEXEC` on Unix) BEFORE spawning
+    /// the child process so the master descriptor can never leak across `exec`.
+    #[cfg(unix)]
+    pub fn prepare_master(master: &dyn MasterPty) -> Result<(), String> {
+        if let Some(fd) = master.as_raw_fd() {
+            ensure_cloexec(fd)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    pub fn prepare_master(_master: &dyn MasterPty) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Flushes kernel PTY queues and switches the shared open file description
+    /// to `O_NONBLOCK` before closing descriptors during `terminate()`, so
+    /// `portable-pty`'s `UnixMasterWriter::drop` (which writes `\n + VEOF`)
+    /// and any trailing `reader.read()` can never block in the kernel on a full
+    /// PTY buffer.
+    #[cfg(unix)]
+    pub fn prepare_master_for_close(master: Option<&dyn MasterPty>) {
+        if let Some(fd) = master.and_then(|m| m.as_raw_fd()) {
+            unsafe {
+                let _ = libc::tcflush(fd, libc::TCIOFLUSH);
+                let flags = libc::fcntl(fd, libc::F_GETFL);
+                if flags != -1 {
+                    let _ = libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
+                }
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    pub fn prepare_master_for_close(_master: Option<&dyn MasterPty>) {}
+
     /// Creates the OS-level crash-cleanup guard and binds the newly spawned child.
     #[cfg(unix)]
     pub fn attach_child(master: &dyn MasterPty, _child: &dyn Child) -> Result<Self, String> {
@@ -84,7 +120,8 @@ impl ProcessGuard {
         master: Option<&dyn MasterPty>,
     ) -> Option<i32> {
         let fg_pgid = master.and_then(|m| m.process_group_leader());
-        terminate_unix_process_tree(child, shell_pid, fg_pgid)
+        let master_fd = master.and_then(|m| m.as_raw_fd());
+        terminate_unix_process_tree(child, shell_pid, fg_pgid, master_fd)
     }
 
     /// Terminates the Windows Job Object (killing the whole process tree) and reaps `child`.
@@ -194,7 +231,60 @@ pub fn spawn_pty_command(
 }
 
 #[cfg(target_os = "linux")]
+struct LinuxSpawnRequest {
+    tty_path: PathBuf,
+    spec: ShellCommandSpec,
+    reply: std::sync::mpsc::SyncSender<Result<Box<dyn Child + Send + Sync>, String>>,
+}
+
+/// Returns the channel to a dedicated host-lifetime spawner thread on Linux.
+///
+/// Linux `PR_SET_PDEATHSIG` monitors the calling *thread* (`task_struct`), not
+/// the process TGID. Spawning directly from a short-lived Tokio `spawn_blocking`
+/// worker thread would send `SIGTERM` to the user's shell once that idle worker
+/// thread exits (~10s). Routing spawns through a single persistent thread ensures
+/// `PR_SET_PDEATHSIG(SIGTERM)` fires only when the host process itself exits or
+/// crashes.
+#[cfg(target_os = "linux")]
+fn linux_spawner_tx() -> &'static std::sync::mpsc::Sender<LinuxSpawnRequest> {
+    use std::sync::{mpsc, OnceLock};
+
+    static SPAWNER: OnceLock<mpsc::Sender<LinuxSpawnRequest>> = OnceLock::new();
+    SPAWNER.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<LinuxSpawnRequest>();
+        std::thread::Builder::new()
+            .name("pty-spawner-linux".to_string())
+            .spawn(move || {
+                while let Ok(req) = rx.recv() {
+                    let res = spawn_linux_with_pdeathsig_direct(&req.tty_path, &req.spec);
+                    let _ = req.reply.send(res);
+                }
+            })
+            .expect("failed to start persistent linux PTY spawner thread");
+        tx
+    })
+}
+
+#[cfg(target_os = "linux")]
 fn spawn_linux_with_pdeathsig(
+    tty_path: &std::path::Path,
+    spec: &ShellCommandSpec,
+) -> Result<Box<dyn Child + Send + Sync>, String> {
+    let (reply_tx, reply_rx) = std::sync::mpsc::sync_channel(1);
+    linux_spawner_tx()
+        .send(LinuxSpawnRequest {
+            tty_path: tty_path.to_path_buf(),
+            spec: spec.clone(),
+            reply: reply_tx,
+        })
+        .map_err(|_| "linux PTY spawner thread is unavailable".to_string())?;
+    reply_rx
+        .recv()
+        .map_err(|_| "linux PTY spawner thread closed before replying".to_string())?
+}
+
+#[cfg(target_os = "linux")]
+fn spawn_linux_with_pdeathsig_direct(
     tty_path: &std::path::Path,
     spec: &ShellCommandSpec,
 ) -> Result<Box<dyn Child + Send + Sync>, String> {
@@ -231,8 +321,9 @@ fn spawn_linux_with_pdeathsig(
         cmd.env(k, v);
     }
 
-    // SAFETY: Runs in the forked child right before `exec`. Only async-signal-safe
-    // libc calls and `portable_pty::unix::close_random_fds()` are invoked.
+    // SAFETY: Runs in the forked child right before `exec`. Only strictly
+    // async-signal-safe raw `libc` syscalls are invoked (zero heap allocations,
+    // zero directory walks, and Rust's internal O_CLOEXEC error pipe stays intact).
     unsafe {
         cmd.pre_exec(move || {
             for signo in [
@@ -275,7 +366,6 @@ fn spawn_linux_with_pdeathsig(
                 libc::_exit(1);
             }
 
-            portable_pty::unix::close_random_fds();
             Ok(())
         });
     }
@@ -327,9 +417,23 @@ fn signal_group(pgid: libc::pid_t, sig: libc::c_int) {
 }
 
 #[cfg(unix)]
-fn wait_until_exited(child: &mut Box<dyn Child + Send + Sync>, timeout: Duration) -> Option<i32> {
+fn flush_pty(master_fd: Option<RawFd>) {
+    if let Some(fd) = master_fd {
+        unsafe {
+            let _ = libc::tcflush(fd, libc::TCIOFLUSH);
+        }
+    }
+}
+
+#[cfg(unix)]
+fn wait_until_exited(
+    child: &mut Box<dyn Child + Send + Sync>,
+    master_fd: Option<RawFd>,
+    timeout: Duration,
+) -> Option<i32> {
     let deadline = Instant::now() + timeout;
     loop {
+        flush_pty(master_fd);
         match child.try_wait() {
             Ok(Some(status)) => return Some(status.exit_code() as i32),
             Ok(None) => {
@@ -348,6 +452,7 @@ fn terminate_unix_process_tree(
     child: &mut Box<dyn Child + Send + Sync>,
     shell_pid: Option<u32>,
     fg_pgid: Option<libc::pid_t>,
+    master_fd: Option<RawFd>,
 ) -> Option<i32> {
     if let Ok(Some(status)) = child.try_wait() {
         return Some(status.exit_code() as i32);
@@ -363,7 +468,7 @@ fn terminate_unix_process_tree(
     if let Some(pgid) = shell_pgid {
         signal_group(pgid, libc::SIGHUP);
     }
-    if let Some(code) = wait_until_exited(child, Duration::from_millis(300)) {
+    if let Some(code) = wait_until_exited(child, master_fd, Duration::from_millis(300)) {
         if let Some(fg) = extra_fg {
             signal_group(fg, libc::SIGTERM);
         }
@@ -377,22 +482,33 @@ fn terminate_unix_process_tree(
     if let Some(pgid) = shell_pgid {
         signal_group(pgid, libc::SIGTERM);
     }
-    if let Some(code) = wait_until_exited(child, Duration::from_millis(200)) {
+    if let Some(code) = wait_until_exited(child, master_fd, Duration::from_millis(200)) {
         if let Some(fg) = extra_fg {
             signal_group(fg, libc::SIGKILL);
         }
         return Some(code);
     }
 
-    // Step 3: force SIGKILL and synchronously reap (`waitpid`) so zero zombies remain.
+    // Step 3: force SIGKILL directly to the process group and child PID, flush
+    // the PTY queue repeatedly while reaping so macOS XNU `pts_close()`/`ttywait()`
+    // cannot stall on unread output, and fall back to synchronous `wait()` for
+    // zero zombies.
     if let Some(fg) = extra_fg {
         signal_group(fg, libc::SIGKILL);
     }
     if let Some(pgid) = shell_pgid {
         signal_group(pgid, libc::SIGKILL);
+        unsafe {
+            let _ = libc::kill(pgid, libc::SIGKILL);
+        }
     }
-    let _ = child.kill();
+    if let Some(code) = wait_until_exited(child, master_fd, Duration::from_millis(200)) {
+        return Some(code);
+    }
 
+    flush_pty(master_fd);
+    let _ = child.kill();
+    flush_pty(master_fd);
     child.wait().ok().map(|s| s.exit_code() as i32)
 }
 

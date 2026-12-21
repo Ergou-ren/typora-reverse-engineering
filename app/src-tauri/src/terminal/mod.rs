@@ -257,15 +257,51 @@ impl TerminalSession {
     }
 
     /// Called by the output pump when the PTY reader hits EOF (e.g. user ran `exit`).
+    ///
+    /// Never holds `self.child` across a blocking `wait()`: polls `try_wait()`
+    /// under brief lock intervals while re-checking `self.killing` so `terminate()`
+    /// can never deadlock waiting for `self.child`.
     fn on_reader_eof(&self) {
-        let exit_code = {
-            let mut child_guard = self.child.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(mut child) = child_guard.take() {
-                child.wait().ok().map(|s| s.exit_code() as i32)
-            } else {
-                None
+        if self.killing.load(Ordering::SeqCst) {
+            return;
+        }
+
+        let mut exit_code: Option<i32> = None;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            if self.killing.load(Ordering::SeqCst) {
+                return;
             }
-        };
+            let done = {
+                let mut child_guard = self.child.lock().unwrap_or_else(|e| e.into_inner());
+                if self.killing.load(Ordering::SeqCst) {
+                    return;
+                }
+                match child_guard.as_mut() {
+                    Some(child) => match child.try_wait() {
+                        Ok(Some(status)) => {
+                            exit_code = Some(status.exit_code() as i32);
+                            child_guard.take();
+                            true
+                        }
+                        Ok(None) => false,
+                        Err(_) => {
+                            child_guard.take();
+                            true
+                        }
+                    },
+                    None => true,
+                }
+            };
+            if done || Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        if self.killing.load(Ordering::SeqCst) {
+            return;
+        }
 
         // Close writer so future writes immediately fail cleanly.
         {
@@ -308,20 +344,25 @@ impl TerminalSession {
             out.sink = None;
         }
 
-        // Drop writer handle before signaling.
-        {
-            let mut writer_guard = self.writer.lock().unwrap_or_else(|e| e.into_inner());
-            writer_guard.take();
-        }
-
-        // Lock order: child -> master -> guard -> meta.
+        // Lock order: child -> master -> guard -> writer -> meta.
+        // IMPORTANT: Terminate & reap the child BEFORE dropping `writer`!
+        // `portable-pty`'s `UnixMasterWriter::drop` writes `\n + VEOF` to the
+        // master fd; if the child is still alive and flooding output while
+        // `pty-read` stopped on `killing == true`, PTY ECHO can block that
+        // drop write forever. Killing the child first closes the slave end so
+        // `writer` drops instantaneously.
         let exit_code = {
             let mut child_guard = self.child.lock().unwrap_or_else(|e| e.into_inner());
             let mut master_guard = self.master.lock().unwrap_or_else(|e| e.into_inner());
             let mut guard = self.guard.lock().unwrap_or_else(|e| e.into_inner());
 
+            let master_ref = master_guard.as_ref().map(|m| m.as_ref() as &dyn MasterPty);
+            // Flush kernel PTY queues & set O_NONBLOCK BEFORE signaling/reaping
+            // so a flooding child cannot stall in kernel `ttywait()` during exit
+            // and `UnixMasterWriter::drop` cannot block on PTY ECHO.
+            ProcessGuard::prepare_master_for_close(master_ref);
+
             let code = if let Some(mut child) = child_guard.take() {
-                let master_ref = master_guard.as_ref().map(|m| m.as_ref() as &dyn MasterPty);
                 guard.terminate_and_reap(&mut child, self.shell_pid, master_ref)
             } else {
                 None
@@ -330,6 +371,13 @@ impl TerminalSession {
             master_guard.take();
             code
         };
+
+        // Now that the child is dead and the shared PTY fd is flushed + non-blocking,
+        // dropping `writer` completes instantaneously.
+        {
+            let mut writer_guard = self.writer.lock().unwrap_or_else(|e| e.into_inner());
+            writer_guard.take();
+        }
 
         let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
         meta.running = false;
@@ -381,6 +429,9 @@ impl TerminalManagerInner {
                 pixel_height: 0,
             })
             .map_err(|e| format!("failed to open PTY: {e}"))?;
+
+        // Ensure master fd carries FD_CLOEXEC BEFORE spawning the child (Layer 2).
+        ProcessGuard::prepare_master(pair.master.as_ref())?;
 
         let child = spawn_pty_command(&pair, &spec)?;
         let shell_pid = child.process_id();
@@ -625,7 +676,9 @@ fn start_output_pipeline(session: Arc<TerminalSession>, mut reader: Box<dyn Read
                 last_flush = Instant::now();
             }
 
-            batch_session.on_reader_eof();
+            if !batch_session.killing.load(Ordering::SeqCst) {
+                batch_session.on_reader_eof();
+            }
         });
 }
 
@@ -778,6 +831,7 @@ pub fn resolve_default_shell() -> (String, Vec<String>) {
     }
 }
 
+#[cfg(unix)]
 fn has_utf8_locale(val: Option<&str>) -> bool {
     val.is_some_and(|s| {
         let lower = s.to_ascii_lowercase();
@@ -790,6 +844,7 @@ fn build_shell_env_from(
     lc_all: Option<&str>,
     lc_ctype: Option<&str>,
 ) -> Vec<(String, String)> {
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut env = vec![
         ("TERM".to_string(), "xterm-256color".to_string()),
         ("COLORTERM".to_string(), "truecolor".to_string()),
@@ -810,7 +865,7 @@ fn build_shell_env_from(
 
     #[cfg(not(unix))]
     {
-        let _ = (lang, lc_all, lc_ctype, has_utf8_locale(None));
+        let _ = (lang, lc_all, lc_ctype);
     }
 
     env
@@ -1270,14 +1325,11 @@ mod tests {
             }
         };
         #[cfg(windows)]
-        let spec = {
-            let (prog, args) = resolve_default_shell();
-            ShellCommandSpec {
-                program: prog,
-                args,
-                cwd: resolve_cwd(None),
-                env: build_shell_env(),
-            }
+        let spec = ShellCommandSpec {
+            program: "cmd.exe".to_string(),
+            args: Vec::new(),
+            cwd: resolve_cwd(None),
+            env: build_shell_env(),
         };
 
         let info = mgr
@@ -1566,5 +1618,90 @@ mod tests {
         );
 
         mgr.inner.kill(&info.session_id).expect("kill flood");
+    }
+
+    #[test]
+    fn rapid_kill_during_active_output_never_deadlocks() {
+        // Regression test for PR #167 Blocker 2: killing a session while its
+        // reader/batcher pipeline is actively producing output must never
+        // deadlock between `terminate()` and `on_reader_eof()`.
+        let mgr = TerminalManager::new();
+        for _ in 0..5 {
+            let collector = OutputCollector::new();
+            #[cfg(unix)]
+            let spec = ShellCommandSpec {
+                program: "/bin/sh".to_string(),
+                args: vec![
+                    "-c".to_string(),
+                    "while true; do echo PICA_KILL_RACE; done".to_string(),
+                ],
+                cwd: std::env::temp_dir(),
+                env: build_shell_env(),
+            };
+            #[cfg(windows)]
+            let spec = ShellCommandSpec {
+                program: "cmd.exe".to_string(),
+                args: vec![
+                    "/C".to_string(),
+                    "for /L %i in (1,1,10000) do @echo PICA_KILL_RACE".to_string(),
+                ],
+                cwd: std::env::temp_dir(),
+                env: build_shell_env(),
+            };
+            let info = mgr
+                .inner
+                .spawn_with_spec(spec, 80, 24, collector.sink())
+                .expect("spawn race shell");
+            assert!(collector.wait_for_contains("PICA_KILL_RACE", Duration::from_secs(5)));
+            mgr.inner.kill(&info.session_id).expect("kill race shell");
+        }
+        assert!(mgr.inner.list().is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_child_survives_after_short_lived_caller_thread_exits() {
+        // Regression test for PR #167 Blocker 4: spawning from a short-lived
+        // thread (such as a Tokio `spawn_blocking` worker) must route through
+        // the persistent `pty-spawner-linux` thread so `PR_SET_PDEATHSIG` does
+        // not terminate the shell when the caller thread exits.
+        let mgr = TerminalManager::new();
+        let inner = Arc::clone(&mgr.inner);
+        let collector = OutputCollector::new();
+        let sink = collector.sink();
+
+        let info = std::thread::spawn(move || {
+            inner.spawn(
+                TerminalSpawnOptions {
+                    cwd: std::env::temp_dir().to_str().map(String::from),
+                    cols: Some(80),
+                    rows: Some(24),
+                },
+                sink,
+            )
+        })
+        .join()
+        .expect("caller thread panicked")
+        .expect("spawn from short-lived thread");
+
+        // Caller thread has now exited; give the kernel time to deliver any
+        // erroneous PDEATHSIG before testing that the shell is still alive.
+        std::thread::sleep(Duration::from_millis(200));
+
+        let token = "PICA_LINUX_PDEATHSIG_SURVIVED";
+        mgr.inner
+            .write(&info.session_id, &format!("echo {token}\n"))
+            .expect("write after caller thread exit");
+        assert!(
+            collector.wait_for_contains(token, Duration::from_secs(10)),
+            "shell must remain alive after short-lived caller thread exits; got: {:?}",
+            collector.text()
+        );
+
+        let listed = mgr.inner.list();
+        assert_eq!(listed.len(), 1);
+        assert!(listed[0].running);
+
+        mgr.inner.kill(&info.session_id).expect("kill");
     }
 }
