@@ -1,7 +1,8 @@
-// Global search model (§6.3, ADR 0005 §2.5, ADR 0009 §2.6): pure logic for
-// querying open documents' unsaved text and merging with streamed Rust disk
-// Markdown results and indexed SQLite FTS5/annotation PDF results.
-import type { PdfSearchDocumentResult } from '../../platform/types'
+// Global search model (§6.3, ADR 0005 §2.5, ADR 0009 §2.6, ADR 0016 §2.4):
+// pure logic for querying open documents' unsaved text and merging with
+// streamed Rust disk Markdown results and indexed SQLite FTS5/annotation PDF
+// & EPUB results.
+import type { EpubSearchDocumentResult, PdfSearchDocumentResult } from '../../platform/types'
 
 export interface SearchOptions {
   caseSensitive: boolean
@@ -16,16 +17,20 @@ export interface MatchRange {
 
 export interface LineMatch {
   line: string
-  /** 1-based line number for Markdown, or 1-based page number for PDF. */
+  /** 1-based line number (Markdown), 1-based page number (PDF), or 1-based chapter index (EPUB). */
   lineNumber: number
   ranges: MatchRange[]
   /** True when the line/snippet text was clipped at the start (leading ellipsis). */
   clippedStart?: boolean
   /** True when the snippet text was clipped at the end (trailing ellipsis). */
   clippedEnd?: boolean
-  /** Present for PDF matches (`'page'` body text or `'annotation'` quote/note). */
-  matchKind?: 'page' | 'annotation'
-  /** Present for PDF annotation hits. */
+  /** Present for PDF/EPUB matches (`'page'`, `'chapter'`, or `'annotation'`). */
+  matchKind?: 'page' | 'chapter' | 'annotation'
+  /** 0-based spine index for EPUB hits. */
+  spineIndex?: number
+  /** Human-readable chapter title for EPUB hits (may be empty). */
+  chapterTitle?: string
+  /** Present for PDF/EPUB annotation hits. */
   annotationId?: string
   /** Whether the annotation hit matched the quote or user note. */
   annotationField?: 'quote' | 'note'
@@ -33,11 +38,11 @@ export interface LineMatch {
 
 export interface FileResult {
   path: string
-  /** 'open' = open Markdown card; 'disk' = Rust Markdown scan; 'pdf' = SQLite FTS5/annotation index. */
-  source: 'open' | 'disk' | 'pdf'
+  /** 'open' = open Markdown card; 'disk' = Rust Markdown scan; 'pdf'/'epub' = SQLite FTS5/annotation index. */
+  source: 'open' | 'disk' | 'pdf' | 'epub'
   matches: LineMatch[]
   totalInFile: number
-  /** Metadata document id for PDF results. */
+  /** Metadata document id for PDF/EPUB results. */
   documentId?: string
 }
 
@@ -152,13 +157,47 @@ export function pdfResultsToFileResults(docs: readonly PdfSearchDocumentResult[]
   return Array.from(byPath.values()).sort((a, b) => a.path.localeCompare(b.path))
 }
 
+/** Converts Rust `metadata_search_epub` document results into grouped `FileResult`s. */
+export function epubResultsToFileResults(docs: readonly EpubSearchDocumentResult[]): FileResult[] {
+  const byPath = new Map<string, FileResult>()
+  for (const doc of docs) {
+    const converted: LineMatch[] = doc.matches.map((m) => ({
+      line: m.snippet,
+      lineNumber: m.spineIndex + 1,
+      spineIndex: m.spineIndex,
+      chapterTitle: m.chapterTitle,
+      ranges: m.ranges.map(([start, end]) => ({ start, end })),
+      clippedStart: m.clippedStart,
+      clippedEnd: m.clippedEnd,
+      matchKind: m.kind,
+      ...(m.annotationId ? { annotationId: m.annotationId } : {}),
+      ...(m.annotationField ? { annotationField: m.annotationField } : {}),
+    }))
+    const existing = byPath.get(doc.path)
+    if (existing) {
+      existing.matches.push(...converted)
+      existing.totalInFile += doc.totalInFile
+    } else {
+      byPath.set(doc.path, {
+        path: doc.path,
+        source: 'epub',
+        documentId: doc.documentId,
+        matches: converted,
+        totalInFile: doc.totalInFile,
+      })
+    }
+  }
+  return Array.from(byPath.values()).sort((a, b) => a.path.localeCompare(b.path))
+}
+
 /** Merges open-document Markdown results, disk Markdown results, and indexed
- * PDF results: open Markdown first (fresher), then disk Markdown sorted by
- * path, then PDF results grouped by file and sorted by path. */
+ * PDF & EPUB results: open Markdown first (fresher), then disk Markdown
+ * sorted by path, then PDF and EPUB results grouped by file and sorted by path. */
 export function mergeResults(
   openResults: FileResult[],
   diskResults: FileResult[],
   pdfResults: FileResult[] = [],
+  epubResults: FileResult[] = [],
 ): FileResult[] {
   const seen = new Set(openResults.map((r) => r.path))
   const disk = diskResults
@@ -168,7 +207,11 @@ export function mergeResults(
   const pdf = pdfResults
     .filter((r) => !seen.has(r.path))
     .sort((a, b) => a.path.localeCompare(b.path))
-  return [...openResults, ...disk, ...pdf]
+  for (const r of pdf) seen.add(r.path)
+  const epub = epubResults
+    .filter((r) => !seen.has(r.path))
+    .sort((a, b) => a.path.localeCompare(b.path))
+  return [...openResults, ...disk, ...pdf, ...epub]
 }
 
 export function countTotals(results: FileResult[]): { files: number; matches: number } {

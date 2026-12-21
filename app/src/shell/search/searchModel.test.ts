@@ -7,6 +7,7 @@ import {
   searchRegexError,
   countTotals,
   pdfResultsToFileResults,
+  epubResultsToFileResults,
   fileDisplayName,
 } from './searchModel'
 
@@ -141,6 +142,84 @@ describe('mergeResults', () => {
     expect(countTotals(merged)).toEqual({ files: 4, matches: 7 })
     expect(fileDisplayName('C:\\Users\\Alice\\papers\\a.pdf')).toBe('a.pdf')
     expect(fileDisplayName('/ws/papers/a.pdf')).toBe('a.pdf')
+  })
+
+  it('converts and merges grouped EPUB chapter and annotation results after PDF results', () => {
+    const open = [{ path: '/ws/notes.md', source: 'open' as const, matches: [], totalInFile: 1 }]
+    const disk = [{ path: '/ws/readme.md', source: 'disk' as const, matches: [], totalInFile: 1 }]
+    const pdf = [{ path: '/ws/papers/a.pdf', source: 'pdf' as const, matches: [], totalInFile: 2 }]
+    const epub = epubResultsToFileResults([
+      {
+        documentId: 'epub-z',
+        path: '/ws/books/z-guide.epub',
+        totalInFile: 3,
+        matches: [
+          {
+            kind: 'chapter',
+            spineIndex: 1,
+            chapterTitle: '第一章 共识算法',
+            snippet: '分布式系统中的共识算法原理',
+            ranges: [[7, 11]],
+            clippedStart: false,
+            clippedEnd: true,
+          },
+          {
+            kind: 'annotation',
+            spineIndex: 2,
+            chapterTitle: '',
+            snippet: '复习共识算法笔记',
+            ranges: [[2, 6]],
+            clippedStart: false,
+            clippedEnd: false,
+            annotationId: 'epub-ann-1',
+            annotationField: 'note',
+          },
+        ],
+      },
+      {
+        documentId: 'epub-a',
+        path: '/ws/books/a-handbook.epub',
+        totalInFile: 1,
+        matches: [
+          {
+            kind: 'chapter',
+            spineIndex: 0,
+            chapterTitle: 'Intro',
+            snippet: 'Consensus overview',
+            ranges: [[0, 9]],
+            clippedStart: false,
+            clippedEnd: false,
+          },
+        ],
+      },
+    ])
+
+    expect(epub.map((r) => r.path)).toEqual(['/ws/books/a-handbook.epub', '/ws/books/z-guide.epub'])
+    expect(epub[1].matches[0]).toMatchObject({
+      lineNumber: 2,
+      spineIndex: 1,
+      chapterTitle: '第一章 共识算法',
+      matchKind: 'chapter',
+      clippedEnd: true,
+    })
+    expect(epub[1].matches[1]).toMatchObject({
+      lineNumber: 3,
+      spineIndex: 2,
+      chapterTitle: '',
+      matchKind: 'annotation',
+      annotationId: 'epub-ann-1',
+      annotationField: 'note',
+    })
+
+    const merged = mergeResults(open, disk, pdf, epub)
+    expect(merged.map((r) => [r.source, r.path])).toEqual([
+      ['open', '/ws/notes.md'],
+      ['disk', '/ws/readme.md'],
+      ['pdf', '/ws/papers/a.pdf'],
+      ['epub', '/ws/books/a-handbook.epub'],
+      ['epub', '/ws/books/z-guide.epub'],
+    ])
+    expect(countTotals(merged)).toEqual({ files: 5, matches: 8 })
   })
 })
 

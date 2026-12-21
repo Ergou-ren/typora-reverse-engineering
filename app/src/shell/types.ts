@@ -80,6 +80,8 @@ export interface SearchHighlightLocation {
 export type CardLocation = {
   line?: number
   page?: number
+  /** 0-based EPUB spine index — what `locate` consumes for EPUB reader cards. */
+  spineIndex?: number
   fraction?: number
   annotationId?: string
   searchHighlight?: SearchHighlightLocation

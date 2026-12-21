@@ -1043,6 +1043,8 @@ pub fn run() {
             metadata::metadata_pdf_text_status,
             metadata::metadata_pdf_text_upsert_batch,
             metadata::metadata_search_pdf,
+            metadata::metadata_epub_index_document,
+            metadata::metadata_search_epub,
             metadata::metadata_export_annotations,
             metadata::metadata_import_annotations,
             metadata::metadata_cleanup_candidates,

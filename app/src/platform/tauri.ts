@@ -16,6 +16,7 @@ import type {
   PdfTextPageInput,
   PdfSearchOptions,
   PdfSearchResponse,
+  EpubSearchResponse,
   UpdateInfo,
   UpdateProgressEvent,
   EpubBookMeta,
@@ -362,6 +363,10 @@ export const tauriPlatform: Platform = {
     invoke<void>('metadata_pdf_text_upsert_batch', { documentId, pages }),
   metadataSearchPdf: (query, options: PdfSearchOptions) =>
     invoke<PdfSearchResponse>('metadata_search_pdf', { query, options }),
+  metadataEpubIndexDocument: (documentId, path) =>
+    invoke<void>('metadata_epub_index_document', { documentId, path }),
+  metadataSearchEpub: (query, options: PdfSearchOptions) =>
+    invoke<EpubSearchResponse>('metadata_search_epub', { query, options }),
   updaterCheck: () => invoke<UpdateInfo | null>('updater_check'),
   updaterDownload: () => invoke<void>('updater_download'),
   updaterInstallAndRestart: () => invoke<void>('updater_install_and_restart'),

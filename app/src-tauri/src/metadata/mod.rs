@@ -7,10 +7,16 @@
 //! an unavailable state so the application still starts normally and every
 //! command returns an explicit error.
 
+pub mod epub_search;
 pub mod pdf_search;
 pub mod schema;
 pub mod text_norm;
 
+use epub_search::{
+    extract_epub_chapters_from_reader, handle_epub_text_status, handle_epub_text_upsert_batch,
+    handle_list_epub_documents, handle_search_epub, EpubSearchResponse, EpubTextChapterInput,
+    MAX_EPUB_BATCH_CHAPTERS,
+};
 use pdf_search::{
     handle_list_pdf_documents, handle_pdf_text_status, handle_pdf_text_upsert_batch,
     handle_search_pdf, validate_pdf_pages, PdfSearchOptions, PdfSearchResponse, PdfTextPageInput,
@@ -210,6 +216,26 @@ enum DbMessage {
         latest_generation: Arc<AtomicU64>,
         reply: Sender<Result<PdfSearchResponse, String>>,
     },
+    EpubTextStatus {
+        document_id: String,
+        reply: Sender<Result<Vec<i64>, String>>,
+    },
+    EpubTextUpsertBatch {
+        document_id: String,
+        chapters: Vec<EpubTextChapterInput>,
+        reply: Sender<Result<(), String>>,
+    },
+    ListEpubDocuments {
+        reply: Sender<Result<Vec<(String, String)>, String>>,
+    },
+    SearchEpub {
+        query: String,
+        options: PdfSearchOptions,
+        allowed_document_ids: Vec<String>,
+        generation: u64,
+        latest_generation: Arc<AtomicU64>,
+        reply: Sender<Result<EpubSearchResponse, String>>,
+    },
     ExportAnnotations {
         document_id: Option<String>,
         reply: Sender<Result<AnnotationExportFile, String>>,
@@ -241,6 +267,8 @@ pub struct MetadataState {
     backend: Mutex<Backend>,
     worker: Mutex<Option<JoinHandle<()>>>,
     search_generation: Arc<AtomicU64>,
+    epub_search_generation: Arc<AtomicU64>,
+    epub_indexing: Arc<Mutex<HashSet<String>>>,
 }
 
 impl MetadataState {
@@ -259,6 +287,8 @@ impl MetadataState {
         let migrations = migrations.to_vec();
         let (tx, rx) = mpsc::channel::<DbMessage>();
         let search_generation = Arc::new(AtomicU64::new(0));
+        let epub_search_generation = Arc::new(AtomicU64::new(0));
+        let epub_indexing = Arc::new(Mutex::new(HashSet::new()));
         let handle = std::thread::Builder::new()
             .name("metadata-db".to_string())
             .spawn(move || db_worker_entry(db_path, migrations, rx));
@@ -267,6 +297,8 @@ impl MetadataState {
                 backend: Mutex::new(Backend::Ready(tx)),
                 worker: Mutex::new(Some(h)),
                 search_generation,
+                epub_search_generation,
+                epub_indexing,
             },
             Err(err) => {
                 let msg = format!("spawn metadata worker thread: {err}");
@@ -275,6 +307,8 @@ impl MetadataState {
                     backend: Mutex::new(Backend::Unavailable(msg)),
                     worker: Mutex::new(None),
                     search_generation,
+                    epub_search_generation,
+                    epub_indexing,
                 }
             }
         }
@@ -283,6 +317,11 @@ impl MetadataState {
     fn next_search_generation(&self) -> (u64, Arc<AtomicU64>) {
         let gen = self.search_generation.fetch_add(1, Ordering::SeqCst) + 1;
         (gen, Arc::clone(&self.search_generation))
+    }
+
+    fn next_epub_search_generation(&self) -> (u64, Arc<AtomicU64>) {
+        let gen = self.epub_search_generation.fetch_add(1, Ordering::SeqCst) + 1;
+        (gen, Arc::clone(&self.epub_search_generation))
     }
 
     fn sender(&self) -> Result<Sender<DbMessage>, String> {
@@ -507,6 +546,71 @@ impl MetadataState {
         let allowed_document_ids = filter_authorized_existing_pdfs(grants, pdf_docs);
         let (reply_tx, reply_rx) = mpsc::channel();
         tx.send(DbMessage::SearchPdf {
+            query,
+            options,
+            allowed_document_ids,
+            generation,
+            latest_generation,
+            reply: reply_tx,
+        })
+        .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    }
+
+    #[cfg(test)]
+    pub(crate) fn epub_text_status_sync(&self, document_id: String) -> Result<Vec<i64>, String> {
+        validate_doc_id(&document_id)?;
+        let tx = self.sender()?;
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::EpubTextStatus {
+            document_id,
+            reply: reply_tx,
+        })
+        .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    }
+
+    #[cfg(test)]
+    pub(crate) fn epub_index_document_sync(
+        &self,
+        document_id: String,
+        canon_path: &Path,
+    ) -> Result<usize, String> {
+        validate_doc_id(&document_id)?;
+        let tx = self.sender()?;
+        index_epub_document_with_sender(&tx, &self.epub_indexing, &document_id, canon_path)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn search_epub_sync(
+        &self,
+        grants: &Grants,
+        query: String,
+        options: PdfSearchOptions,
+    ) -> Result<EpubSearchResponse, String> {
+        let (generation, latest_generation) = self.next_epub_search_generation();
+        if options.regex {
+            return Ok(EpubSearchResponse {
+                results: Vec::new(),
+                truncated: false,
+                regex_skipped: true,
+                notice: Some("regex search does not include EPUB".to_string()),
+            });
+        }
+        let tx = self.sender()?;
+        let (list_tx, list_rx) = mpsc::channel();
+        tx.send(DbMessage::ListEpubDocuments { reply: list_tx })
+            .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        let epub_docs = list_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())??;
+        let allowed_document_ids = filter_authorized_existing_pdfs(grants, epub_docs);
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::SearchEpub {
             query,
             options,
             allowed_document_ids,
@@ -995,6 +1099,18 @@ fn db_unavailable_loop(err: &str, rx: mpsc::Receiver<DbMessage>) {
             DbMessage::SearchPdf { reply, .. } => {
                 let _ = reply.send(Err(err.to_string()));
             }
+            DbMessage::EpubTextStatus { reply, .. } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
+            DbMessage::EpubTextUpsertBatch { reply, .. } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
+            DbMessage::ListEpubDocuments { reply } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
+            DbMessage::SearchEpub { reply, .. } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
             DbMessage::ExportAnnotations { reply, .. } => {
                 let _ = reply.send(Err(err.to_string()));
             }
@@ -1099,6 +1215,40 @@ fn db_worker_loop(mut conn: Connection, rx: mpsc::Receiver<DbMessage>) {
                 reply,
             } => {
                 let res = handle_search_pdf(
+                    &conn,
+                    &query,
+                    &options,
+                    &allowed_document_ids,
+                    generation,
+                    &latest_generation,
+                );
+                let _ = reply.send(res);
+            }
+            DbMessage::EpubTextStatus { document_id, reply } => {
+                let res = handle_epub_text_status(&conn, &document_id);
+                let _ = reply.send(res);
+            }
+            DbMessage::EpubTextUpsertBatch {
+                document_id,
+                chapters,
+                reply,
+            } => {
+                let res = handle_epub_text_upsert_batch(&mut conn, &document_id, &chapters);
+                let _ = reply.send(res);
+            }
+            DbMessage::ListEpubDocuments { reply } => {
+                let res = handle_list_epub_documents(&conn);
+                let _ = reply.send(res);
+            }
+            DbMessage::SearchEpub {
+                query,
+                options,
+                allowed_document_ids,
+                generation,
+                latest_generation,
+                reply,
+            } => {
+                let res = handle_search_epub(
                     &conn,
                     &query,
                     &options,
@@ -1270,6 +1420,12 @@ fn migrate_provisional_document_rows(
         (matched_id, provisional_id),
     )
     .map_err(|e| format!("migrate provisional pdf_text: {e}"))?;
+    tx.execute(
+        "INSERT OR IGNORE INTO epub_text (document_id, spine_index, chapter_title, text)
+         SELECT ?1, spine_index, chapter_title, text FROM epub_text WHERE document_id = ?2",
+        (matched_id, provisional_id),
+    )
+    .map_err(|e| format!("migrate provisional epub_text: {e}"))?;
     tx.execute("DELETE FROM documents WHERE id = ?1", [provisional_id])
         .map_err(|e| format!("delete provisional document: {e}"))?;
     Ok(())
@@ -1339,13 +1495,18 @@ fn handle_reconcile_hash(
         )
         .map_err(|e| format!("update document hash: {e}"))?;
         if possibly_outdated {
-            // File bytes changed: clear stale indexed page text so FTS5
-            // triggers purge obsolete tokens and the reader re-extracts.
+            // File bytes changed: clear stale indexed text so FTS5 triggers
+            // purge obsolete tokens and the reader/background worker re-extracts.
             tx.execute(
                 "DELETE FROM pdf_text WHERE document_id = ?1",
                 [provisional_id],
             )
             .map_err(|e| format!("clear stale pdf_text: {e}"))?;
+            tx.execute(
+                "DELETE FROM epub_text WHERE document_id = ?1",
+                [provisional_id],
+            )
+            .map_err(|e| format!("clear stale epub_text: {e}"))?;
         }
         apply_pending_annotations_for_document(&tx, provisional_id, content_hash)?;
 
@@ -1431,6 +1592,12 @@ fn handle_reconcile_hash(
                     (provisional_id, copy_source_id),
                 )
                 .map_err(|e| format!("copy same-hash pdf_text: {e}"))?;
+                tx.execute(
+                    "INSERT OR IGNORE INTO epub_text (document_id, spine_index, chapter_title, text)
+                     SELECT ?1, spine_index, chapter_title, text FROM epub_text WHERE document_id = ?2",
+                    (provisional_id, copy_source_id),
+                )
+                .map_err(|e| format!("copy same-hash epub_text: {e}"))?;
             }
             apply_pending_annotations_for_document(&tx, provisional_id, content_hash)?;
 
@@ -2150,28 +2317,57 @@ pub async fn metadata_resolve_document(
     // using the already-opened file handle (never reopening by path).
     if let Some(file) = open_file {
         let hash_resolution = resolution.clone();
+        let epub_indexing = Arc::clone(&state.epub_indexing);
+        let is_epub = kind == "epub"
+            && canon
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("epub"));
+        let epub_index_file = if is_epub { file.try_clone().ok() } else { None };
         tauri::async_runtime::spawn(async move {
+            let tx_reconcile = tx.clone();
+            let canon_reconcile = canon.clone();
+            let fallback_id = hash_resolution.id.clone();
             let result = tauri::async_runtime::spawn_blocking(move || {
                 reconcile_hash_if_needed_with_sender(
-                    &tx,
+                    &tx_reconcile,
                     &hash_resolution,
-                    &canon,
+                    &canon_reconcile,
                     kind,
                     Some(file),
                 )
             })
             .await;
-            match result {
+            let canonical_id = match result {
                 Ok(Ok(Some(event))) => {
+                    let id = event.id.clone();
                     let _ = app.emit(EVENT_DOCUMENT_UPDATED, &event);
+                    id
                 }
-                Ok(Ok(None)) => {}
+                Ok(Ok(None)) => fallback_id,
                 Ok(Err(e)) => {
                     eprintln!("[metadata] background hash reconcile skipped: {e}");
+                    fallback_id
                 }
                 Err(e) => {
                     eprintln!("[metadata] background hash task failed: {e}");
+                    fallback_id
                 }
+            };
+            if let Some(index_file) = epub_index_file {
+                let display = canon.to_string_lossy().to_string();
+                let _ = tauri::async_runtime::spawn_blocking(move || {
+                    if let Err(e) = index_epub_document_from_file(
+                        &tx,
+                        &epub_indexing,
+                        &canonical_id,
+                        index_file,
+                        &display,
+                    ) {
+                        eprintln!("[metadata] background epub index skipped: {e}");
+                    }
+                })
+                .await;
             }
         });
     }
@@ -2421,6 +2617,177 @@ pub async fn metadata_search_pdf(
     .map_err(|e| format!("search_pdf task: {e}"))?
 }
 
+struct InFlightGuard {
+    set: Arc<Mutex<HashSet<String>>>,
+    key: String,
+}
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.set.lock() {
+            guard.remove(&self.key);
+        }
+    }
+}
+
+/// Streams all chapters of an authorized `.epub` file into `epub_text` /
+/// `epub_text_fts` in batches. Skips immediately if already indexed (rows exist
+/// in `epub_text`) or if another background task is already indexing the same
+/// `document_id`. Returns the number of chapters written (0 when skipped).
+fn index_epub_document_from_file(
+    tx: &Sender<DbMessage>,
+    in_flight: &Arc<Mutex<HashSet<String>>>,
+    document_id: &str,
+    file: File,
+    display_path: &str,
+) -> Result<usize, String> {
+    {
+        let mut guard = in_flight.lock().unwrap();
+        if !guard.insert(document_id.to_string()) {
+            return Ok(0);
+        }
+    }
+    let _guard = InFlightGuard {
+        set: Arc::clone(in_flight),
+        key: document_id.to_string(),
+    };
+
+    // Skip if already indexed (hash changes clear `epub_text` during reconcile).
+    let (status_tx, status_rx) = mpsc::channel();
+    tx.send(DbMessage::EpubTextStatus {
+        document_id: document_id.to_string(),
+        reply: status_tx,
+    })
+    .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+    let existing = status_rx
+        .recv()
+        .map_err(|_| "metadata unavailable: worker dropped reply".to_string())??;
+    if !existing.is_empty() {
+        return Ok(0);
+    }
+
+    let chapters = extract_epub_chapters_from_reader(file, display_path)?;
+    if chapters.is_empty() {
+        return Ok(0);
+    }
+
+    let mut written = 0usize;
+    for chunk in chapters.chunks(MAX_EPUB_BATCH_CHAPTERS) {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::EpubTextUpsertBatch {
+            document_id: document_id.to_string(),
+            chapters: chunk.to_vec(),
+            reply: reply_tx,
+        })
+        .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())??;
+        written += chunk.len();
+        std::thread::yield_now();
+    }
+    Ok(written)
+}
+
+#[cfg(test)]
+fn index_epub_document_with_sender(
+    tx: &Sender<DbMessage>,
+    in_flight: &Arc<Mutex<HashSet<String>>>,
+    document_id: &str,
+    canon_path: &Path,
+) -> Result<usize, String> {
+    let file = File::open(canon_path)
+        .map_err(|e| format!("open epub for indexing {}: {e}", canon_path.display()))?;
+    let display = canon_path.to_string_lossy().to_string();
+    index_epub_document_from_file(tx, in_flight, document_id, file, &display)
+}
+
+#[tauri::command]
+pub async fn metadata_epub_index_document(
+    state: State<'_, MetadataState>,
+    grants: State<'_, Grants>,
+    document_id: String,
+    path: String,
+) -> Result<(), String> {
+    validate_doc_id(&document_id)?;
+    let (file, canon) =
+        crate::epub::validate_and_open_epub(&grants, &path).map_err(|(_, msg)| msg)?;
+    let display = canon.to_string_lossy().to_string();
+    let tx = state.sender()?;
+    let in_flight = Arc::clone(&state.epub_indexing);
+    // Run asynchronously off the command reply so opening an EPUB is never blocked.
+    tauri::async_runtime::spawn(async move {
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            if let Err(e) =
+                index_epub_document_from_file(&tx, &in_flight, &document_id, file, &display)
+            {
+                eprintln!("[metadata] epub index failed: {e}");
+            }
+        })
+        .await;
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn metadata_search_epub(
+    state: State<'_, MetadataState>,
+    grants: State<'_, Grants>,
+    query: String,
+    options: PdfSearchOptions,
+) -> Result<EpubSearchResponse, String> {
+    let (generation, latest_generation) = state.next_epub_search_generation();
+    if options.regex {
+        return Ok(EpubSearchResponse {
+            results: Vec::new(),
+            truncated: false,
+            regex_skipped: true,
+            notice: Some("regex search does not include EPUB".to_string()),
+        });
+    }
+    let tx = state.sender()?;
+    let tx_list = tx.clone();
+    let epub_docs = tauri::async_runtime::spawn_blocking(move || {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx_list
+            .send(DbMessage::ListEpubDocuments { reply: reply_tx })
+            .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    })
+    .await
+    .map_err(|e| format!("list_epub_documents task: {e}"))??;
+
+    if latest_generation.load(Ordering::Acquire) != generation {
+        return Ok(EpubSearchResponse::empty());
+    }
+
+    let allowed_document_ids = filter_authorized_existing_pdfs(&grants, epub_docs);
+
+    if latest_generation.load(Ordering::Acquire) != generation {
+        return Ok(EpubSearchResponse::empty());
+    }
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::SearchEpub {
+            query,
+            options,
+            allowed_document_ids,
+            generation,
+            latest_generation,
+            reply: reply_tx,
+        })
+        .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    })
+    .await
+    .map_err(|e| format!("search_epub task: {e}"))?
+}
+
 #[tauri::command]
 pub async fn metadata_export_annotations(
     state: State<'_, MetadataState>,
@@ -2603,7 +2970,7 @@ mod tests {
             assert!(!schema::backup_path(&db_path, 0).exists());
         }
 
-        // Inspect SQLite directly: WAL mode, schema_version = 3, all tables + FTS5.
+        // Inspect SQLite directly: WAL mode, schema_version = 4, all tables + FTS5.
         {
             let conn = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
             let mode: String = conn
@@ -2614,7 +2981,7 @@ mod tests {
             let ver: i64 = conn
                 .query_row("SELECT version FROM schema_version", [], |r| r.get(0))
                 .unwrap();
-            assert_eq!(ver, 3);
+            assert_eq!(ver, 4);
 
             for table in [
                 "documents",
@@ -2623,6 +2990,8 @@ mod tests {
                 "bookmarks",
                 "pdf_text",
                 "pdf_text_fts",
+                "epub_text",
+                "epub_text_fts",
                 "schema_version",
                 "pending_annotation_documents",
             ] {
@@ -2692,6 +3061,11 @@ mod tests {
                 name: "poison_v3",
                 up: panic_if_rerun,
             },
+            Migration {
+                version: 4,
+                name: "poison_v4",
+                up: panic_if_rerun,
+            },
         ];
         let st2 = MetadataState::open_with_migrations(dir.clone(), &relaunch_migrations);
         assert!(st2.is_available(), "relaunch must not re-run migrations");
@@ -2714,13 +3088,13 @@ mod tests {
                 .unwrap();
         }
 
-        fn ok_v3(tx: &Transaction<'_>) -> Result<(), String> {
-            tx.execute_batch("CREATE TABLE temp_v3 (x INTEGER);")
+        fn ok_v5(tx: &Transaction<'_>) -> Result<(), String> {
+            tx.execute_batch("CREATE TABLE temp_v5 (x INTEGER);")
                 .map_err(|e| e.to_string())
         }
-        fn failing_v4(tx: &Transaction<'_>) -> Result<(), String> {
+        fn failing_v6(tx: &Transaction<'_>) -> Result<(), String> {
             // Mutate schema before failing to prove backup restoration undoes
-            // both earlier committed steps (v3) and partial work.
+            // both earlier committed steps (v5) and partial work.
             tx.execute_batch("ALTER TABLE documents ADD COLUMN broken TEXT;")
                 .map_err(|e| e.to_string())?;
             Err("injected migration failure".to_string())
@@ -2729,15 +3103,17 @@ mod tests {
         let bad_migrations = [
             MIGRATIONS[0],
             MIGRATIONS[1],
+            MIGRATIONS[2],
+            MIGRATIONS[3],
             Migration {
-                version: 3,
-                name: "ok_v3",
-                up: ok_v3,
+                version: 5,
+                name: "ok_v5",
+                up: ok_v5,
             },
             Migration {
-                version: 4,
-                name: "failing_v4",
-                up: failing_v4,
+                version: 6,
+                name: "failing_v6",
+                up: failing_v6,
             },
         ];
 
@@ -2745,8 +3121,8 @@ mod tests {
         let failed_state = MetadataState::open_with_migrations(dir.clone(), &bad_migrations);
         assert!(!failed_state.is_available());
 
-        let backup = schema::backup_path(&dir.join(DB_FILE_NAME), 3);
-        assert!(backup.exists(), "metadata.sqlite.bak-v3 must exist");
+        let backup = schema::backup_path(&dir.join(DB_FILE_NAME), 4);
+        assert!(backup.exists(), "metadata.sqlite.bak-v4 must exist");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -2791,17 +3167,17 @@ mod tests {
             .expect("reading_state must survive failed upgrade via backup restore");
         assert_eq!(saved, json!({ "page": 7, "zoom": 1.25 }));
 
-        // Verify v3's `temp_v3` table was completely rolled back by backup restore.
+        // Verify v5's `temp_v5` table was completely rolled back by backup restore.
         drop(recovered);
         let conn = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
-        let has_v3_table: bool = conn
+        let has_v5_table: bool = conn
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'temp_v3')",
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'temp_v5')",
                 [],
                 |r| r.get(0),
             )
             .unwrap();
-        assert!(!has_v3_table, "backup restore must undo v3 table");
+        assert!(!has_v5_table, "backup restore must undo v5 table");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -5251,7 +5627,7 @@ mod tests {
             let ver: i64 = conn
                 .query_row("SELECT version FROM schema_version", [], |r| r.get(0))
                 .unwrap();
-            assert_eq!(ver, 3);
+            assert_eq!(ver, 4);
             let unlocated_int: i64 = conn
                 .query_row(
                     "SELECT unlocated FROM annotations WHERE id = ?1",
@@ -5974,6 +6350,168 @@ mod tests {
         .unwrap();
         assert_eq!(reply_rx.recv().unwrap().unwrap(), 1);
         assert_eq!(st.reading_state_get_sync(res.id).unwrap(), None);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn write_test_epub(path: &Path, chapter_body: &str) {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+        use zip::ZipWriter;
+        let file = File::create(path).unwrap();
+        let mut zip = ZipWriter::new(file);
+        let opts = SimpleFileOptions::default();
+        zip.start_file("mimetype", opts).unwrap();
+        zip.write_all(b"application/epub+zip").unwrap();
+        zip.start_file("META-INF/container.xml", opts).unwrap();
+        zip.write_all(
+            br#"<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+</container>"#,
+        )
+        .unwrap();
+        zip.start_file("OEBPS/content.opf", opts).unwrap();
+        zip.write_all(
+            br#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>EPUB FTS Test</dc:title></metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="c0" href="ch0.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="c0"/></spine>
+</package>"#,
+        )
+        .unwrap();
+        zip.start_file("OEBPS/nav.xhtml", opts).unwrap();
+        zip.write_all(
+            r#"<?xml version="1.0" encoding="utf-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+<body><nav epub:type="toc"><ol><li><a href="ch0.xhtml">第一章 检索架构</a></li></ol></nav></body>
+</html>"#
+                .as_bytes(),
+        )
+        .unwrap();
+        zip.start_file("OEBPS/ch0.xhtml", opts).unwrap();
+        zip.write_all(
+            format!(
+                r#"<?xml version="1.0" encoding="utf-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><body>{chapter_body}</body></html>"#
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        zip.finish().unwrap();
+    }
+
+    #[test]
+    fn epub_index_hash_reconcile_copy_purge_and_cascade_cleanup() {
+        let dir = testdir("epub-fts-lifecycle");
+        let epub_path = dir.join("guide.epub");
+        let copy_path = dir.join("guide-copy.epub");
+        write_test_epub(
+            &epub_path,
+            "<p>Initial 分布式共识令牌 alphaToken in chapter zero.</p>",
+        );
+        std::fs::copy(&epub_path, &copy_path).unwrap();
+
+        let grants = Grants::new();
+        grants.grant(&dir);
+        let st = MetadataState::open(dir.clone());
+        assert!(st.is_available());
+
+        // 1. Resolve + reconcile + index EPUB -> skips re-indexing on second call.
+        let (res, canon, file) =
+            resolve_document_checked(&st, &grants, epub_path.to_str().unwrap(), "epub").unwrap();
+        let ev = st
+            .reconcile_open_file_sync(res.id.clone(), &canon, "epub".into(), file.unwrap())
+            .unwrap();
+        assert_eq!(
+            st.epub_index_document_sync(ev.id.clone(), &canon).unwrap(),
+            1
+        );
+        assert_eq!(st.epub_text_status_sync(ev.id.clone()).unwrap(), vec![0]);
+        assert_eq!(
+            st.epub_index_document_sync(ev.id.clone(), &canon).unwrap(),
+            0,
+            "already-indexed EPUB must skip redundant extraction"
+        );
+
+        let hit = st
+            .search_epub_sync(&grants, "alphaToken".into(), PdfSearchOptions::default())
+            .unwrap();
+        assert_eq!(hit.results.len(), 1);
+        assert_eq!(hit.results[0].matches[0].chapter_title, "第一章 检索架构");
+
+        // 2. Same-hash duplicate inherits epub_text automatically during hash reconciliation.
+        let (res_copy, canon_copy, file_copy) =
+            resolve_document_checked(&st, &grants, copy_path.to_str().unwrap(), "epub").unwrap();
+        let ev_copy = st
+            .reconcile_open_file_sync(
+                res_copy.id.clone(),
+                &canon_copy,
+                "epub".into(),
+                file_copy.unwrap(),
+            )
+            .unwrap();
+        assert_ne!(ev_copy.id, ev.id);
+        assert_eq!(
+            st.epub_text_status_sync(ev_copy.id.clone()).unwrap(),
+            vec![0],
+            "same-hash EPUB copy must reuse indexed epub_text without re-extraction"
+        );
+
+        // 3. Overwrite guide.epub with new bytes -> hash change purges stale epub_text and re-indexes new text.
+        write_test_epub(
+            &epub_path,
+            "<p>Updated 新版令牌 betaToken after overwrite.</p>",
+        );
+        let (res2, canon2, file2) =
+            resolve_document_checked(&st, &grants, epub_path.to_str().unwrap(), "epub").unwrap();
+        let ev2 = st
+            .reconcile_open_file_sync(res2.id.clone(), &canon2, "epub".into(), file2.unwrap())
+            .unwrap();
+        assert!(ev2.possibly_outdated);
+        assert!(
+            st.epub_text_status_sync(ev2.id.clone()).unwrap().is_empty(),
+            "stale epub_text must be purged when EPUB content hash changes"
+        );
+        assert_eq!(
+            st.epub_index_document_sync(ev2.id.clone(), &canon2)
+                .unwrap(),
+            1
+        );
+
+        let beta = st
+            .search_epub_sync(&grants, "betaToken".into(), PdfSearchOptions::default())
+            .unwrap();
+        assert_eq!(beta.results.len(), 1);
+        assert_eq!(beta.results[0].document_id, ev2.id);
+
+        // 4. Cleanup cascades delete to epub_text + epub_text_fts once the file is gone and stale (>90d).
+        let _ = std::fs::remove_file(&epub_path);
+        {
+            let conn = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
+            let old = now_ms() - METADATA_CLEANUP_AGE_MS - 1000;
+            conn.execute(
+                "UPDATE documents SET last_opened_at = ?1 WHERE id = ?2",
+                (old, &ev2.id),
+            )
+            .unwrap();
+        }
+        let tx = st.sender().unwrap();
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::CleanupRun {
+            document_ids: vec![ev2.id.clone()],
+            reply: reply_tx,
+        })
+        .unwrap();
+        assert_eq!(reply_rx.recv().unwrap().unwrap(), 1);
+        let after_cleanup = st
+            .search_epub_sync(&grants, "betaToken".into(), PdfSearchOptions::default())
+            .unwrap();
+        assert!(after_cleanup.results.is_empty());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

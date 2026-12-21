@@ -42,6 +42,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "pending_annotation_imports_v3",
         up: migrate_v3,
     },
+    Migration {
+        version: 4,
+        name: "epub_text_fts_v4",
+        up: migrate_v4,
+    },
 ];
 
 fn migrate_v1(tx: &Transaction<'_>) -> Result<(), String> {
@@ -146,6 +151,43 @@ fn migrate_v3(tx: &Transaction<'_>) -> Result<(), String> {
         ",
     )
     .map_err(|e| format!("v3 schema: {e}"))
+}
+
+fn migrate_v4(tx: &Transaction<'_>) -> Result<(), String> {
+    tx.execute_batch(
+        "
+        CREATE TABLE epub_text (
+            document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+            spine_index INTEGER NOT NULL,
+            chapter_title TEXT NOT NULL DEFAULT '',
+            text TEXT NOT NULL,
+            PRIMARY KEY (document_id, spine_index)
+        );
+
+        CREATE VIRTUAL TABLE epub_text_fts USING fts5(
+            text,
+            content='epub_text',
+            content_rowid='rowid',
+            tokenize='unicode61'
+        );
+
+        CREATE TRIGGER epub_text_ai AFTER INSERT ON epub_text BEGIN
+            INSERT INTO epub_text_fts(rowid, text) VALUES (new.rowid, new.text);
+        END;
+
+        CREATE TRIGGER epub_text_ad AFTER DELETE ON epub_text BEGIN
+            INSERT INTO epub_text_fts(epub_text_fts, rowid, text)
+            VALUES ('delete', old.rowid, old.text);
+        END;
+
+        CREATE TRIGGER epub_text_au AFTER UPDATE ON epub_text BEGIN
+            INSERT INTO epub_text_fts(epub_text_fts, rowid, text)
+            VALUES ('delete', old.rowid, old.text);
+            INSERT INTO epub_text_fts(rowid, text) VALUES (new.rowid, new.text);
+        END;
+        ",
+    )
+    .map_err(|e| format!("v4 schema: {e}"))
 }
 
 pub fn backup_path(db_path: &Path, old_version: u32) -> PathBuf {
@@ -479,4 +521,187 @@ pub fn open_and_migrate(db_path: &Path, migrations: &[Migration]) -> Result<Conn
     set_file_mode_0600(&sidecar_path(db_path, "-wal"));
     set_file_mode_0600(&sidecar_path(db_path, "-shm"));
     Ok(conn)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicU64;
+
+    fn schema_test_dir(tag: &str) -> PathBuf {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("wb-schema-test-{}-{}-{n}", tag, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn migrates_v3_to_v4_preserving_existing_data_with_backup_and_triggers() {
+        let dir = schema_test_dir("v3-to-v4");
+        let db = dir.join("metadata.sqlite");
+
+        // 1. Seed a v3 database with existing PDF document, reading state, annotation, and pdf_text.
+        {
+            let conn = open_and_migrate(&db, &MIGRATIONS[..3]).unwrap();
+            assert_eq!(read_schema_version(&conn).unwrap(), 3);
+            conn.execute(
+                "INSERT INTO documents (id, content_hash, path, kind, size, mtime, last_opened_at)
+                 VALUES ('doc-pdf-1', 'hash-pdf-1', '/ws/paper.pdf', 'pdf', 1200, 100, 1000)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO reading_state (document_id, state_json, updated_at)
+                 VALUES ('doc-pdf-1', '{\"page\":4}', 1000)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO pdf_text (document_id, page_index, text)
+                 VALUES ('doc-pdf-1', 0, 'existing pdf paragraph')",
+                [],
+            )
+            .unwrap();
+        }
+
+        // 2. Reopen with full migrations (v4): must create bak-v3, keep existing PDF rows,
+        //    and create epub_text + epub_text_fts + sync triggers.
+        {
+            let conn = open_and_migrate(&db, MIGRATIONS).unwrap();
+            assert_eq!(read_schema_version(&conn).unwrap(), 4);
+            assert!(
+                backup_path(&db, 3).exists(),
+                "pre-upgrade metadata.sqlite.bak-v3 must be written"
+            );
+
+            let pdf_text: String = conn
+                .query_row(
+                    "SELECT text FROM pdf_text WHERE document_id = 'doc-pdf-1' AND page_index = 0",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(pdf_text, "existing pdf paragraph");
+
+            // Insert an EPUB document + chapter text and verify FTS5 + update + cascade delete triggers.
+            conn.execute(
+                "INSERT INTO documents (id, content_hash, path, kind, size, mtime, last_opened_at)
+                 VALUES ('doc-epub-1', 'hash-epub-1', '/ws/book.epub', 'epub', 4096, 200, 2000)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO epub_text (document_id, spine_index, chapter_title, text)
+                 VALUES ('doc-epub-1', 0, 'Chapter 1', 'distributed consensus algorithm')",
+                [],
+            )
+            .unwrap();
+            let hits: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM epub_text_fts WHERE epub_text_fts MATCH 'consensus'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(hits, 1);
+
+            // Update trigger replaces old tokens cleanly.
+            conn.execute(
+                "UPDATE epub_text SET text = 'raft leader election' WHERE document_id = 'doc-epub-1' AND spine_index = 0",
+                [],
+            )
+            .unwrap();
+            let old_hits: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM epub_text_fts WHERE epub_text_fts MATCH 'consensus'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            let new_hits: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM epub_text_fts WHERE epub_text_fts MATCH 'election'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(old_hits, 0);
+            assert_eq!(new_hits, 1);
+
+            // Cascade delete on documents purges both epub_text and epub_text_fts.
+            conn.execute("DELETE FROM documents WHERE id = 'doc-epub-1'", [])
+                .unwrap();
+            let after_del: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM epub_text_fts WHERE epub_text_fts MATCH 'election'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(after_del, 0);
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_v4_migration_rolls_back_to_v3_and_preserves_backup() {
+        let dir = schema_test_dir("v4-rollback");
+        let db = dir.join("metadata.sqlite");
+
+        {
+            let conn = open_and_migrate(&db, &MIGRATIONS[..3]).unwrap();
+            assert_eq!(read_schema_version(&conn).unwrap(), 3);
+            conn.execute(
+                "INSERT INTO documents (id, content_hash, path, kind, size, mtime, last_opened_at)
+                 VALUES ('doc-keep', 'h-keep', '/ws/keep.pdf', 'pdf', 100, 1, 1)",
+                [],
+            )
+            .unwrap();
+        }
+
+        fn failing_v4(tx: &Transaction<'_>) -> Result<(), String> {
+            migrate_v4(tx)?;
+            Err("simulated v4 failure".to_string())
+        }
+
+        let bad = [
+            MIGRATIONS[0],
+            MIGRATIONS[1],
+            MIGRATIONS[2],
+            Migration {
+                version: 4,
+                name: "failing_v4",
+                up: failing_v4,
+            },
+        ];
+        let err = open_and_migrate(&db, &bad).unwrap_err();
+        assert!(err.contains("simulated v4 failure"));
+        assert!(backup_path(&db, 3).exists());
+
+        // Database must remain cleanly at v3 without partial epub_text tables.
+        let conn = Connection::open(&db).unwrap();
+        assert_eq!(read_schema_version(&conn).unwrap(), 3);
+        let epub_table_exists: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'epub_text')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(!epub_table_exists);
+        let kept: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM documents WHERE id = 'doc-keep'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
