@@ -187,10 +187,16 @@ export interface Platform {
   metadataReadingStateGet(documentId: string): Promise<unknown | null>
   /** Persists reading state JSON for a document. */
   metadataReadingStateSet(documentId: string, json: unknown): Promise<void>
-  /** Lists annotations for a document, ordered by page then creation time. */
+  /** Lists PDF (v1) annotations for a document, ordered by page then creation time. */
   metadataAnnotationsList(documentId: string): Promise<AnnotationRecord[]>
-  /** Creates or updates a PDF annotation (ADR 0005, ADR 0009 §2.4). */
+  /** Creates or updates a PDF (v1) annotation (ADR 0005, ADR 0009 §2.4). */
   metadataAnnotationUpsert(annotation: AnnotationUpsertInput): Promise<AnnotationRecord>
+  /** Lists EPUB (v2) annotations for a document, ordered by chapter then creation time. */
+  metadataEpubAnnotationsList(documentId: string): Promise<AnnotationRecord<AnnotationAnchorV2>[]>
+  /** Creates or updates an EPUB (v2) annotation (ADR 0016 §2.3). */
+  metadataEpubAnnotationUpsert(
+    annotation: AnnotationUpsertInput<AnnotationAnchorV2>,
+  ): Promise<AnnotationRecord<AnnotationAnchorV2>>
   /** Deletes an annotation by id. */
   metadataAnnotationDelete(id: string): Promise<void>
   /** Exports one PDF document's annotations, or all annotated PDFs when null. */
@@ -295,24 +301,41 @@ export interface AnnotationAnchorV1 {
   }
 }
 
-export interface AnnotationUpsertInput {
+export interface AnnotationAnchorV2 {
+  v: 2
+  kind: 'epub'
+  /** 0-based spine index of the chapter. */
+  spineIndex: number
+  chapterTitle: string
+  /** EPUB Canonical Fragment Identifier wrapped in `epubcfi(...)`. */
+  cfi: string
+  quote: {
+    exact: string
+    prefix: string
+    suffix: string
+  }
+}
+
+export type AnnotationAnchor = AnnotationAnchorV1 | AnnotationAnchorV2
+
+export interface AnnotationUpsertInput<TAnchor extends AnnotationAnchor = AnnotationAnchorV1> {
   id?: string
   documentId: string
   kind: AnnotationKind
   color: AnnotationColor
   pageIndex: number
-  anchorJson: AnnotationAnchorV1
+  anchorJson: TAnchor
   note: string
   unlocated?: boolean
 }
 
-export interface AnnotationRecord {
+export interface AnnotationRecord<TAnchor extends AnnotationAnchor = AnnotationAnchorV1> {
   id: string
   documentId: string
   kind: AnnotationKind
   color: AnnotationColor
   pageIndex: number
-  anchorJson: AnnotationAnchorV1
+  anchorJson: TAnchor
   note: string
   unlocated: boolean
   createdAt: number

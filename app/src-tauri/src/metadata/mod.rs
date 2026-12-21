@@ -48,6 +48,8 @@ const MAX_NOTE_BYTES: usize = 64 * 1024;
 const MAX_ANCHOR_RECTS: usize = 512;
 const MAX_QUOTE_EXACT_BYTES: usize = 16 * 1024;
 const MAX_QUOTE_CONTEXT_BYTES: usize = 512;
+const MAX_EPUB_CHAPTER_TITLE_BYTES: usize = 512;
+const MAX_EPUB_CFI_BYTES: usize = 2048;
 const MAX_PAGE_NUMBER: i64 = 1_000_000;
 const HASH_BUF_SIZE: usize = 64 * 1024;
 const METADATA_CLEANUP_AGE_MS: i64 = 90 * 24 * 60 * 60 * 1000;
@@ -131,6 +133,7 @@ struct ValidatedAnnotation {
     kind: String,
     color: String,
     page_index: i64,
+    anchor_version: i64,
     anchor_json_str: String,
     anchor_json_val: Value,
     note: String,
@@ -687,6 +690,44 @@ fn validate_annotation_id(id: &str) -> Result<(), String> {
     }
 }
 
+fn validate_anchor_quote(obj: &serde_json::Map<String, Value>) -> Result<(), String> {
+    let quote = obj
+        .get("quote")
+        .and_then(|v| v.as_object())
+        .ok_or_else(|| "invalid anchor_json: missing 'quote' object".to_string())?;
+    for key in quote.keys() {
+        if !matches!(key.as_str(), "exact" | "prefix" | "suffix") {
+            return Err(format!(
+                "invalid anchor_json: unexpected quote field '{key}'"
+            ));
+        }
+    }
+    let exact = quote
+        .get("exact")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "invalid anchor_json: quote.exact must be a string".to_string())?;
+    if exact.trim().is_empty() || exact.len() > MAX_QUOTE_EXACT_BYTES {
+        return Err(
+            "invalid anchor_json: quote.exact must be non-empty and within size limit".to_string(),
+        );
+    }
+    let prefix = quote
+        .get("prefix")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "invalid anchor_json: quote.prefix must be a string".to_string())?;
+    if prefix.len() > MAX_QUOTE_CONTEXT_BYTES {
+        return Err("invalid anchor_json: quote.prefix exceeds size limit".to_string());
+    }
+    let suffix = quote
+        .get("suffix")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "invalid anchor_json: quote.suffix must be a string".to_string())?;
+    if suffix.len() > MAX_QUOTE_CONTEXT_BYTES {
+        return Err("invalid anchor_json: quote.suffix exceeds size limit".to_string());
+    }
+    Ok(())
+}
+
 fn validate_anchor_v1(anchor: &Value, expected_page_index: i64) -> Result<(), String> {
     let obj = anchor
         .as_object()
@@ -758,42 +799,110 @@ fn validate_anchor_v1(anchor: &Value, expected_page_index: i64) -> Result<(), St
         }
     }
 
-    let quote = obj
-        .get("quote")
-        .and_then(|v| v.as_object())
-        .ok_or_else(|| "invalid anchor_json: missing 'quote' object".to_string())?;
-    for key in quote.keys() {
-        if !matches!(key.as_str(), "exact" | "prefix" | "suffix") {
-            return Err(format!(
-                "invalid anchor_json: unexpected quote field '{key}'"
-            ));
+    validate_anchor_quote(obj)
+}
+
+fn validate_anchor_epub_v2(anchor: &Value, expected_page_index: i64) -> Result<(), String> {
+    let obj = anchor
+        .as_object()
+        .ok_or_else(|| "invalid anchor_json: expected JSON object".to_string())?;
+    for key in obj.keys() {
+        if !matches!(
+            key.as_str(),
+            "v" | "kind" | "spineIndex" | "chapterTitle" | "cfi" | "quote"
+        ) {
+            return Err(format!("invalid anchor_json: unexpected field '{key}'"));
         }
     }
-    let exact = quote
-        .get("exact")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| "invalid anchor_json: quote.exact must be a string".to_string())?;
-    if exact.trim().is_empty() || exact.len() > MAX_QUOTE_EXACT_BYTES {
-        return Err(
-            "invalid anchor_json: quote.exact must be non-empty and within size limit".to_string(),
-        );
-    }
-    let prefix = quote
-        .get("prefix")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| "invalid anchor_json: quote.prefix must be a string".to_string())?;
-    if prefix.len() > MAX_QUOTE_CONTEXT_BYTES {
-        return Err("invalid anchor_json: quote.prefix exceeds size limit".to_string());
-    }
-    let suffix = quote
-        .get("suffix")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| "invalid anchor_json: quote.suffix must be a string".to_string())?;
-    if suffix.len() > MAX_QUOTE_CONTEXT_BYTES {
-        return Err("invalid anchor_json: quote.suffix exceeds size limit".to_string());
+
+    let version = obj
+        .get("v")
+        .and_then(|v| v.as_i64())
+        .ok_or_else(|| "invalid anchor_json: missing integer version 'v'".to_string())?;
+    if version != 2 {
+        return Err(format!(
+            "invalid anchor_json: unsupported version {version}"
+        ));
     }
 
-    Ok(())
+    let kind = obj
+        .get("kind")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "invalid anchor_json: missing string 'kind'".to_string())?;
+    if kind != "epub" {
+        return Err(format!("invalid anchor_json: unsupported v2 kind '{kind}'"));
+    }
+
+    let spine_index = obj
+        .get("spineIndex")
+        .and_then(|v| v.as_i64())
+        .ok_or_else(|| "invalid anchor_json: missing integer 'spineIndex'".to_string())?;
+    if !(0..MAX_PAGE_NUMBER).contains(&spine_index) {
+        return Err(format!(
+            "invalid anchor_json: spineIndex {spine_index} out of range"
+        ));
+    }
+    if expected_page_index != spine_index {
+        return Err(format!(
+            "invalid pageIndex {expected_page_index}: must equal anchor.spineIndex ({spine_index})"
+        ));
+    }
+
+    let chapter_title = obj
+        .get("chapterTitle")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "invalid anchor_json: chapterTitle must be a string".to_string())?;
+    if chapter_title.len() > MAX_EPUB_CHAPTER_TITLE_BYTES {
+        return Err(format!(
+            "invalid anchor_json: chapterTitle exceeds maximum size ({MAX_EPUB_CHAPTER_TITLE_BYTES} bytes)"
+        ));
+    }
+
+    let cfi = obj
+        .get("cfi")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "invalid anchor_json: cfi must be a string".to_string())?;
+    if cfi.len() > MAX_EPUB_CFI_BYTES {
+        return Err(format!(
+            "invalid anchor_json: cfi exceeds maximum size ({MAX_EPUB_CFI_BYTES} bytes)"
+        ));
+    }
+    let Some(inner) = cfi
+        .strip_prefix("epubcfi(")
+        .and_then(|s| s.strip_suffix(')'))
+    else {
+        return Err("invalid anchor_json: cfi must be wrapped in epubcfi(...)".to_string());
+    };
+    if inner.trim().is_empty() || cfi.chars().any(|c| c.is_control()) {
+        return Err(
+            "invalid anchor_json: cfi must be non-empty without control characters".to_string(),
+        );
+    }
+
+    validate_anchor_quote(obj)
+}
+
+fn validate_anchor(anchor: &Value, expected_page_index: i64) -> Result<i64, String> {
+    let obj = anchor
+        .as_object()
+        .ok_or_else(|| "invalid anchor_json: expected JSON object".to_string())?;
+    let version = obj
+        .get("v")
+        .and_then(|v| v.as_i64())
+        .ok_or_else(|| "invalid anchor_json: missing integer version 'v'".to_string())?;
+    match version {
+        1 => {
+            validate_anchor_v1(anchor, expected_page_index)?;
+            Ok(1)
+        }
+        2 => {
+            validate_anchor_epub_v2(anchor, expected_page_index)?;
+            Ok(2)
+        }
+        _ => Err(format!(
+            "invalid anchor_json: unsupported version {version}"
+        )),
+    }
 }
 
 fn validate_annotation_input(input: AnnotationUpsertInput) -> Result<ValidatedAnnotation, String> {
@@ -825,7 +934,7 @@ fn validate_annotation_input(input: AnnotationUpsertInput) -> Result<ValidatedAn
             "annotation note exceeds maximum size ({MAX_NOTE_BYTES} bytes)"
         ));
     }
-    validate_anchor_v1(&input.anchor_json, input.page_index)?;
+    let anchor_version = validate_anchor(&input.anchor_json, input.page_index)?;
     let anchor_json_str = serde_json::to_string(&input.anchor_json)
         .map_err(|e| format!("encode anchor_json: {e}"))?;
     if anchor_json_str.len() > MAX_ANCHOR_JSON_BYTES {
@@ -839,6 +948,7 @@ fn validate_annotation_input(input: AnnotationUpsertInput) -> Result<ValidatedAn
         kind: input.kind,
         color: input.color,
         page_index: input.page_index,
+        anchor_version,
         anchor_json_str,
         anchor_json_val: input.anchor_json,
         note: input.note,
@@ -1724,6 +1834,31 @@ fn handle_annotation_upsert(
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| format!("begin annotation_upsert: {e}"))?;
+
+    let doc_kind: Option<String> = tx
+        .query_row(
+            "SELECT kind FROM documents WHERE id = ?1",
+            [&ann.document_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("query annotation document kind: {e}"))?;
+    if let Some(doc_kind) = doc_kind {
+        match (ann.anchor_version, doc_kind.as_str()) {
+            (1, "pdf") | (2, "epub") => {}
+            (1, other) => {
+                return Err(format!(
+                    "v1 PDF anchor cannot be attached to '{other}' document"
+                ));
+            }
+            (2, other) => {
+                return Err(format!(
+                    "v2 EPUB anchor cannot be attached to '{other}' document"
+                ));
+            }
+            _ => {}
+        }
+    }
 
     let existing: Option<(String, i64, i64)> = tx
         .query_row(
@@ -6512,6 +6647,198 @@ mod tests {
             .search_epub_sync(&grants, "betaToken".into(), PdfSearchOptions::default())
             .unwrap();
         assert!(after_cleanup.results.is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn sample_epub_anchor(spine_index: i64) -> Value {
+        serde_json::json!({
+            "v": 2,
+            "kind": "epub",
+            "spineIndex": spine_index,
+            "chapterTitle": "第 3 章 架构设计",
+            "cfi": format!("epubcfi(/6/{}!/4/12,/1:14,/1:52)", (spine_index + 1) * 2),
+            "quote": {
+                "exact": "选中的原文",
+                "prefix": "前 32 个字符上下文",
+                "suffix": "后 32 个字符上下文"
+            }
+        })
+    }
+
+    #[test]
+    fn epub_v2_annotations_crud_unlocated_and_validation() {
+        let dir = testdir("epub-v2-annotations");
+        let st = MetadataState::open(dir.clone());
+        assert!(st.is_available());
+
+        let epub_doc = st
+            .resolve_by_path_sync("/ws/book.epub".into(), "epub".into(), 100, 1)
+            .unwrap();
+        let pdf_doc = st
+            .resolve_by_path_sync("/ws/paper.pdf".into(), "pdf".into(), 100, 1)
+            .unwrap();
+
+        // 1. Valid EPUB v2 upsert/list/update/unlocated/delete roundtrip.
+        let created = st
+            .annotation_upsert_sync(AnnotationUpsertInput {
+                id: None,
+                document_id: epub_doc.id.clone(),
+                kind: "highlight".into(),
+                color: "yellow".into(),
+                page_index: 3,
+                anchor_json: sample_epub_anchor(3),
+                note: String::new(),
+                unlocated: None,
+            })
+            .unwrap();
+        assert_eq!(created.page_index, 3);
+        assert!(!created.unlocated);
+        assert_eq!(created.anchor_json["v"], 2);
+        assert_eq!(created.anchor_json["kind"], "epub");
+        assert_eq!(created.anchor_json["spineIndex"], 3);
+
+        // Update color, note, and unlocated = true -> false.
+        let unlocated = st
+            .annotation_upsert_sync(AnnotationUpsertInput {
+                id: Some(created.id.clone()),
+                document_id: epub_doc.id.clone(),
+                kind: "note".into(),
+                color: "blue".into(),
+                page_index: 3,
+                anchor_json: sample_epub_anchor(3),
+                note: "需要复习此段".into(),
+                unlocated: Some(true),
+            })
+            .unwrap();
+        assert!(unlocated.unlocated);
+        assert_eq!(unlocated.color, "blue");
+        assert_eq!(unlocated.note, "需要复习此段");
+
+        let relocated = st
+            .annotation_upsert_sync(AnnotationUpsertInput {
+                id: Some(created.id.clone()),
+                document_id: epub_doc.id.clone(),
+                kind: "note".into(),
+                color: "green".into(),
+                page_index: 4,
+                anchor_json: sample_epub_anchor(4),
+                note: "已重定位至下一章".into(),
+                unlocated: Some(false),
+            })
+            .unwrap();
+        assert!(!relocated.unlocated);
+        assert_eq!(relocated.page_index, 4);
+
+        let listed = st.annotations_list_sync(epub_doc.id.clone()).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, created.id);
+        assert_eq!(listed[0].page_index, 4);
+        assert!(!listed[0].unlocated);
+
+        // 2. Reject malformed EPUB v2 anchors and mismatched document kinds.
+        let mut bad_missing_cfi = sample_epub_anchor(0);
+        bad_missing_cfi.as_object_mut().unwrap().remove("cfi");
+        assert!(validate_anchor(&bad_missing_cfi, 0).is_err());
+
+        let mut bad_cfi_wrapper = sample_epub_anchor(0);
+        bad_cfi_wrapper["cfi"] = serde_json::json!("/6/2!/4/2/1:0");
+        assert!(validate_anchor(&bad_cfi_wrapper, 0).is_err());
+
+        let mut bad_empty_cfi = sample_epub_anchor(0);
+        bad_empty_cfi["cfi"] = serde_json::json!("epubcfi(   )");
+        assert!(validate_anchor(&bad_empty_cfi, 0).is_err());
+
+        // spineIndex != page_index
+        assert!(validate_anchor(&sample_epub_anchor(2), 1).is_err());
+
+        let mut bad_kind = sample_epub_anchor(0);
+        bad_kind["kind"] = serde_json::json!("pdf");
+        assert!(validate_anchor(&bad_kind, 0).is_err());
+
+        let mut bad_empty_exact = sample_epub_anchor(0);
+        bad_empty_exact["quote"]["exact"] = serde_json::json!("   ");
+        assert!(validate_anchor(&bad_empty_exact, 0).is_err());
+
+        let mut bad_unknown_field = sample_epub_anchor(0);
+        bad_unknown_field["extra"] = serde_json::json!(true);
+        assert!(validate_anchor(&bad_unknown_field, 0).is_err());
+
+        let mut bad_long_title = sample_epub_anchor(0);
+        bad_long_title["chapterTitle"] =
+            serde_json::json!("a".repeat(MAX_EPUB_CHAPTER_TITLE_BYTES + 1));
+        assert!(validate_anchor(&bad_long_title, 0).is_err());
+
+        let mut bad_long_cfi = sample_epub_anchor(0);
+        bad_long_cfi["cfi"] =
+            serde_json::json!(format!("epubcfi({})", "a".repeat(MAX_EPUB_CFI_BYTES)));
+        assert!(validate_anchor(&bad_long_cfi, 0).is_err());
+
+        // Cross-kind rejection: EPUB v2 on PDF doc & PDF v1 on EPUB doc.
+        assert!(st
+            .annotation_upsert_sync(AnnotationUpsertInput {
+                id: None,
+                document_id: pdf_doc.id.clone(),
+                kind: "highlight".into(),
+                color: "yellow".into(),
+                page_index: 0,
+                anchor_json: sample_epub_anchor(0),
+                note: String::new(),
+                unlocated: None,
+            })
+            .is_err());
+        assert!(st
+            .annotation_upsert_sync(AnnotationUpsertInput {
+                id: None,
+                document_id: epub_doc.id.clone(),
+                kind: "highlight".into(),
+                color: "yellow".into(),
+                page_index: 0,
+                anchor_json: sample_anchor(1),
+                note: String::new(),
+                unlocated: None,
+            })
+            .is_err());
+
+        // 3. PDF export v1 contract remains strictly PDF-only (EPUB annotations never leak into export).
+        let pdf_ann = st
+            .annotation_upsert_sync(AnnotationUpsertInput {
+                id: None,
+                document_id: pdf_doc.id.clone(),
+                kind: "highlight".into(),
+                color: "pink".into(),
+                page_index: 0,
+                anchor_json: sample_anchor(1),
+                note: "pdf note".into(),
+                unlocated: None,
+            })
+            .unwrap();
+        assert_eq!(pdf_ann.anchor_json["v"], 1);
+        {
+            let conn = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
+            let epub_hash = "a".repeat(64);
+            let pdf_hash = "b".repeat(64);
+            conn.execute(
+                "UPDATE documents SET content_hash = ?1 WHERE id = ?2",
+                (&epub_hash, &epub_doc.id),
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE documents SET content_hash = ?1 WHERE id = ?2",
+                (&pdf_hash, &pdf_doc.id),
+            )
+            .unwrap();
+            let exported = handle_export_annotations(&conn, None).unwrap();
+            assert_eq!(exported.documents.len(), 1);
+            assert_eq!(exported.documents[0].file_name, "paper.pdf");
+            assert_eq!(exported.documents[0].annotations.len(), 1);
+            // Exporting an EPUB document id via PDF export rejects cleanly.
+            assert!(handle_export_annotations(&conn, Some(&epub_doc.id)).is_err());
+        }
+
+        // Delete EPUB annotation cleanly.
+        st.annotation_delete_sync(created.id).unwrap();
+        assert!(st.annotations_list_sync(epub_doc.id).unwrap().is_empty());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

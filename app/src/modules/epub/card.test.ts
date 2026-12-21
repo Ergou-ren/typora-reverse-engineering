@@ -5,7 +5,13 @@
 // suspend()/resume() hibernation, and missing/corrupt/DRM error handling.
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import type { CardContext } from '../../shell/types'
-import type { EpubBookMeta, EpubChapterContent, Platform } from '../../platform/types'
+import type {
+  AnnotationAnchorV2,
+  AnnotationRecord,
+  EpubBookMeta,
+  EpubChapterContent,
+  Platform,
+} from '../../platform/types'
 import { browserPlatform } from '../../platform/browser'
 import { EpubCard, EPUB_MAX_FONT_SCALE, EPUB_MIN_FONT_SCALE } from './card'
 import { epubModuleDefinition } from './module'
@@ -548,5 +554,281 @@ describe('EpubCard lifecycle, ±1 virtualization & navigation (Issue #149)', () 
 
     const latest = savedStates[savedStates.length - 1]
     expect(latest.state).toMatchObject({ spineIndex: 2, scrollFraction: 0.5 })
+  })
+
+  it('creates multiple 4-color highlights & notes from iframe selection, edits/deletes via click popover, restores on reopen, and locates from sidebar (#150)', async () => {
+    const stored: AnnotationRecord<AnnotationAnchorV2>[] = []
+    let seq = 0
+    const { platform } = makeMockPlatform({
+      metadataEpubAnnotationsList: vi.fn(async () => [...stored]),
+      metadataEpubAnnotationUpsert: vi.fn(async (input) => {
+        const id = input.id ?? `epub-ann-${++seq}`
+        const rec: AnnotationRecord<AnnotationAnchorV2> = {
+          id,
+          documentId: input.documentId,
+          kind: input.kind,
+          color: input.color,
+          pageIndex: input.pageIndex,
+          anchorJson: input.anchorJson,
+          note: input.note,
+          unlocated: input.unlocated ?? false,
+          createdAt: seq * 10,
+          updatedAt: seq * 10,
+        }
+        const idx = stored.findIndex((x) => x.id === id)
+        if (idx >= 0) stored[idx] = rec
+        else stored.push(rec)
+        return rec
+      }),
+      metadataAnnotationDelete: vi.fn(async (id: string) => {
+        const idx = stored.findIndex((x) => x.id === id)
+        if (idx >= 0) stored.splice(idx, 1)
+      }),
+    })
+
+    const { card, host } = mountCard(platform)
+    const events: string[] = []
+    card.onChange((ev) => events.push(ev.type))
+    await flushMicrotasks()
+    hydrateMountedIframes(host)
+    await flushMicrotasks()
+
+    const doc = card.getActiveChapter()!.doc
+    const p = doc.querySelector('p')!
+    const textNode = p.firstChild as Text
+
+    const selectSubstring = (needle: string) => {
+      const walker = doc.createTreeWalker(p, NodeFilter.SHOW_TEXT)
+      const segs: Array<{ node: Text; start: number; end: number }> = []
+      let full = ''
+      let cur: Node | null
+      while ((cur = walker.nextNode())) {
+        const tn = cur as Text
+        segs.push({ node: tn, start: full.length, end: full.length + tn.data.length })
+        full += tn.data
+      }
+      const start = full.indexOf(needle)
+      const end = start + needle.length
+      const range = doc.createRange()
+      for (const s of segs) {
+        if (start >= s.start && start <= s.end) range.setStart(s.node, start - s.start)
+        if (end >= s.start && end <= s.end) range.setEnd(s.node, end - s.start)
+      }
+      range.getBoundingClientRect = () =>
+        ({
+          left: 40,
+          top: 60,
+          right: 120,
+          bottom: 80,
+          width: 80,
+          height: 20,
+          x: 40,
+          y: 60,
+          toJSON: () => ({}),
+        }) as DOMRect
+      const sel = doc.defaultView!.getSelection()!
+      sel.removeAllRanges()
+      sel.addRange(range)
+      doc.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+    }
+
+    expect(textNode.data).toContain('共识系统基础介绍')
+    // 1. Select first phrase -> selection toolbar appears -> click yellow swatch
+    selectSubstring('共识系统')
+    const toolbar = host.querySelector('.wb-epub-selbar')
+    expect(toolbar).not.toBeNull()
+    toolbar!.querySelector<HTMLButtonElement>('.wb-pdf-swatch[data-color="yellow"]')!.click()
+    await flushMicrotasks()
+
+    expect(stored).toHaveLength(1)
+    expect(stored[0].anchorJson.v).toBe(2)
+    expect(stored[0].anchorJson.kind).toBe('epub')
+    expect(stored[0].anchorJson.cfi).toMatch(/^epubcfi\(/)
+    expect(doc.querySelectorAll('mark[data-wb-epub-hl="epub-ann-1"]')).toHaveLength(1)
+    expect(card.annotations()).toHaveLength(1)
+    expect(events).toContain('annotations')
+
+    // 2. Select second phrase in the SAME paragraph -> Add Note -> save blue note
+    selectSubstring('Alpha')
+    host.querySelector<HTMLButtonElement>('.wb-epub-selbar [data-action="add-note"]')!.click()
+    host
+      .querySelector<HTMLButtonElement>('.wb-epub-annot-popover .wb-pdf-swatch[data-color="blue"]')!
+      .click()
+    const textarea = host.querySelector<HTMLTextAreaElement>('.wb-pdf-annot-textarea')!
+    textarea.value = '核心术语笔记'
+    host.querySelector<HTMLButtonElement>('.wb-epub-annot-popover [data-action="save"]')!.click()
+    await flushMicrotasks()
+
+    expect(stored).toHaveLength(2)
+    expect(stored[1].kind).toBe('note')
+    expect(stored[1].color).toBe('blue')
+    expect(stored[1].note).toBe('核心术语笔记')
+    expect(doc.querySelectorAll('mark[data-wb-epub-hl]')).toHaveLength(2)
+
+    // 3. Click existing highlight -> edit color to green & update note
+    const mark2 = doc.querySelector<HTMLElement>('mark[data-wb-epub-hl="epub-ann-2"]')!
+    doc.defaultView!.getSelection()!.removeAllRanges()
+    mark2.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(host.querySelector('.wb-epub-annot-popover')).not.toBeNull()
+    host
+      .querySelector<HTMLButtonElement>(
+        '.wb-epub-annot-popover .wb-pdf-swatch[data-color="green"]',
+      )!
+      .click()
+    host.querySelector<HTMLTextAreaElement>('.wb-pdf-annot-textarea')!.value = '更新后的批注'
+    host.querySelector<HTMLButtonElement>('.wb-epub-annot-popover [data-action="save"]')!.click()
+    await flushMicrotasks()
+
+    expect(stored[1].color).toBe('green')
+    expect(stored[1].note).toBe('更新后的批注')
+    expect(mark2.getAttribute('data-color')).toBe('green')
+
+    // 4. Click highlight #1 -> delete -> removed from DOM and sidecar
+    const mark1 = doc.querySelector<HTMLElement>('mark[data-wb-epub-hl="epub-ann-1"]')!
+    mark1.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    host.querySelector<HTMLButtonElement>('.wb-epub-annot-popover [data-action="delete"]')!.click()
+    await flushMicrotasks()
+
+    expect(stored).toHaveLength(1)
+    expect(doc.querySelectorAll('mark[data-wb-epub-hl="epub-ann-1"]')).toHaveLength(0)
+
+    // 5. Reopen card -> restores persisted annotation #2 into DOM and locates from sidebar
+    card.dispose()
+    const reopened = mountCard(platform)
+    await flushMicrotasks()
+    hydrateMountedIframes(reopened.host)
+    await flushMicrotasks()
+
+    expect(reopened.card.annotations()).toHaveLength(1)
+    expect(reopened.card.annotations()[0].note).toBe('更新后的批注')
+    const restoredMark = reopened.card
+      .getActiveChapter()!
+      .doc.querySelector<HTMLElement>('mark[data-wb-epub-hl="epub-ann-2"]')
+    expect(restoredMark).not.toBeNull()
+    expect(restoredMark!.textContent).toBe('Alpha')
+
+    // Jump away to chapter 2, then locate annotation #2 back on chapter 0
+    reopened.card.goToChapter(2)
+    await flushMicrotasks()
+    hydrateMountedIframes(reopened.host)
+    await flushMicrotasks()
+    expect(reopened.card.getCurrentSpineIndex()).toBe(2)
+
+    reopened.card.locate({
+      spineIndex: 0,
+      cfi: stored[0].anchorJson.cfi,
+      annotationId: stored[0].id,
+    })
+    await flushMicrotasks()
+    hydrateMountedIframes(reopened.host)
+    await flushMicrotasks()
+    expect(reopened.card.getCurrentSpineIndex()).toBe(0)
+    expect(
+      reopened.card
+        .getActiveChapter()!
+        .doc.querySelector('mark[data-wb-epub-hl="epub-ann-2"]')
+        ?.classList.contains('wb-epub-hl-flash'),
+    ).toBe(true)
+  })
+
+  it('relocates outdated EPUB annotations via quote fallback and persists unlocated=true for deleted passages (#150)', async () => {
+    const persisted: AnnotationRecord<AnnotationAnchorV2>[] = [
+      {
+        id: 'ann-moved',
+        documentId: 'epub-doc-1',
+        kind: 'highlight',
+        color: 'yellow',
+        pageIndex: 0,
+        anchorJson: {
+          v: 2,
+          kind: 'epub',
+          spineIndex: 0,
+          chapterTitle: '第一章 引言',
+          cfi: 'epubcfi(/6/2!/4/99,/1:0,/1:5)', // broken CFI after content revision
+          quote: { exact: '共识系统基础介绍', prefix: '', suffix: '，Alpha' },
+        },
+        note: '',
+        unlocated: false,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      {
+        id: 'ann-gone',
+        documentId: 'epub-doc-1',
+        kind: 'note',
+        color: 'pink',
+        pageIndex: 0,
+        anchorJson: {
+          v: 2,
+          kind: 'epub',
+          spineIndex: 0,
+          chapterTitle: '第一章 引言',
+          cfi: 'epubcfi(/6/2!/4/99,/1:0,/1:5)',
+          quote: { exact: '这段已被删除的原文', prefix: '', suffix: '' },
+        },
+        note: '保留笔记',
+        unlocated: false,
+        createdAt: 2,
+        updatedAt: 2,
+      },
+    ]
+
+    const upserts: Array<{ id?: string; cfi: string; unlocated?: boolean }> = []
+    const notifySpy = vi.fn()
+    const { platform } = makeMockPlatform({
+      metadataResolveDocument: vi.fn(async () => ({ id: 'epub-doc-1', possiblyOutdated: true })),
+      metadataEpubAnnotationsList: vi.fn(async () => [...persisted]),
+      metadataEpubAnnotationUpsert: vi.fn(async (input) => {
+        upserts.push({ id: input.id, cfi: input.anchorJson.cfi, unlocated: input.unlocated })
+        const idx = persisted.findIndex((a) => a.id === input.id)
+        const updated: AnnotationRecord<AnnotationAnchorV2> = {
+          id: input.id ?? 'new',
+          documentId: input.documentId,
+          kind: input.kind,
+          color: input.color,
+          pageIndex: input.pageIndex,
+          anchorJson: input.anchorJson,
+          note: input.note,
+          unlocated: input.unlocated ?? false,
+          createdAt: idx >= 0 ? persisted[idx].createdAt : 10,
+          updatedAt: 20,
+        }
+        if (idx >= 0) persisted[idx] = updated
+        return updated
+      }),
+    })
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const card = new EpubCard({ platform, notify: notifySpy }, { path: '/books/guide.epub' })
+    activeCards.push(card)
+    card.mount(host)
+    await flushMicrotasks(10)
+    hydrateMountedIframes(host)
+    await flushMicrotasks(12)
+
+    const doc = card.getActiveChapter()!.doc
+    // ann-moved relocated via quote and painted with fresh CFI
+    expect(doc.querySelector('mark[data-wb-epub-hl="ann-moved"]')?.textContent).toBe(
+      '共识系统基础介绍',
+    )
+    expect(
+      upserts.some(
+        (u) =>
+          u.id === 'ann-moved' &&
+          u.unlocated === false &&
+          u.cfi !== 'epubcfi(/6/2!/4/99,/1:0,/1:5)',
+      ),
+    ).toBe(true)
+
+    // ann-gone marked unlocated=true and NOT painted in DOM
+    expect(doc.querySelector('mark[data-wb-epub-hl="ann-gone"]')).toBeNull()
+    expect(upserts.some((u) => u.id === 'ann-gone' && u.unlocated === true)).toBe(true)
+    expect(card.annotations().find((a) => a.id === 'ann-gone')?.unlocated).toBe(true)
+
+    // Clicking unlocated annotation from sidebar still allows editing/deleting via popover + toast
+    card.locate({ spineIndex: 0, annotationId: 'ann-gone' })
+    expect(notifySpy).toHaveBeenCalledWith('info', expect.any(String))
+    expect(host.querySelector('.wb-epub-annot-popover')).not.toBeNull()
   })
 })
