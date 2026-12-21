@@ -89,6 +89,11 @@ const en: typeof zh = {
   'cmd.epub.zoomReset': 'EPUB: Reset Font Size',
   'cmd.epub.prevChapter': 'EPUB: Previous Chapter',
   'cmd.epub.nextChapter': 'EPUB: Next Chapter',
+  'cmd.terminal.new': 'New Local Terminal',
+  'cmd.terminal.clear': 'Terminal: Clear',
+  'cmd.terminal.copySelection': 'Terminal: Copy Selection',
+  'cmd.terminal.paste': 'Terminal: Paste',
+  'cmd.terminal.restart': 'Terminal: Restart Session',
   'cmd.metadata.exportAllAnnotations': 'Export All PDF Annotations…',
   'cmd.metadata.importAnnotations': 'Import PDF Annotations…',
 
@@ -166,6 +171,7 @@ const en: typeof zh = {
   'shelf.empty': 'No cards in the shelf',
   'shelf.document': 'Document',
   'shelf.reader': 'Reader',
+  'shelf.terminal': 'Terminal',
   'shelf.switchHint': 'Release ⌃ to swap · keep pressing Tab to cycle · Esc to cancel',
   'shelf.swapHint': 'Click to swap with “{title}”',
 
@@ -319,6 +325,7 @@ const en: typeof zh = {
   'prefs.kb.global': 'Global',
   'prefs.kb.module': 'Markdown',
   'prefs.kb.pdf': 'PDF',
+  'prefs.kb.terminal': 'Terminal',
 
   // ---- PDF reader ----
   'pdf.loading': 'Loading PDF…',
@@ -465,6 +472,20 @@ const en: typeof zh = {
   'table.plus.insertRow': 'Insert row here',
   'table.plus.insertColumn': 'Insert column here',
   'table.copiedMarkdown': 'Copied table Markdown',
+
+  // ---- local terminal (ADR 0010, Issue #162) ----
+  'terminal.defaultTitle': 'Terminal',
+  'terminal.exited': 'Process exited (code {code})',
+  'terminal.exitedUnknown': 'Process exited',
+  'terminal.restart': 'Restart',
+  'terminal.close': 'Close',
+  'terminal.closeConfirmTitle': 'Close terminal?',
+  'terminal.closeConfirmMessage':
+    'A process is still running in this terminal. Terminate and close?',
+  'terminal.closeConfirmMessageNamed':
+    '“{process}” is still running in this terminal. Terminate and close?',
+  'terminal.closeConfirmAction': 'Terminate & Close',
+  'terminal.spawnFailed': 'Failed to start local terminal: {error}',
 }
 
 export default en

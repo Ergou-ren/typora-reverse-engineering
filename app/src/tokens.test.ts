@@ -84,6 +84,7 @@ describe('theme tokens', () => {
   const tokens = css('./tokens.css')
   const styles = css('./styles.css')
   const exportStyles = css('./modules/export/export.css')
+  const terminalStyles = css('./modules/terminal/styles.css')
   const defined = definedVars(tokens)
 
   it('no undefined variables referenced in styles.css', () => {
@@ -100,6 +101,18 @@ describe('theme tokens', () => {
       if (!defined.has(m[1])) missing.add(m[1])
     }
     expect([...missing]).toEqual([])
+  })
+
+  it('no undefined variables or hardcoded tokens in modules/terminal/styles.css (Issue #162)', () => {
+    const missing = new Set<string>()
+    for (const m of terminalStyles.matchAll(/var\((--[\w-]+)/g)) {
+      if (!defined.has(m[1])) missing.add(m[1])
+    }
+    expect([...missing]).toEqual([])
+    expect(findHardcodedColors(terminalStyles)).toEqual([])
+    expect(findLiteralFontSizes(terminalStyles)).toEqual([])
+    expect(findLiteralBorderRadii(terminalStyles)).toEqual([])
+    expect(findLiteralDurations(terminalStyles)).toEqual([])
   })
 
   it('all four theme blocks define the complete core token set (Issue #132)', () => {
@@ -209,6 +222,27 @@ describe('theme tokens', () => {
       '--shadow-popover',
       '--shadow-modal',
       '--shadow-lift',
+      '--term-bg',
+      '--term-fg',
+      '--term-cursor',
+      '--term-cursor-accent',
+      '--term-selection',
+      '--term-ansi-black',
+      '--term-ansi-red',
+      '--term-ansi-green',
+      '--term-ansi-yellow',
+      '--term-ansi-blue',
+      '--term-ansi-magenta',
+      '--term-ansi-cyan',
+      '--term-ansi-white',
+      '--term-ansi-bright-black',
+      '--term-ansi-bright-red',
+      '--term-ansi-bright-green',
+      '--term-ansi-bright-yellow',
+      '--term-ansi-bright-blue',
+      '--term-ansi-bright-magenta',
+      '--term-ansi-bright-cyan',
+      '--term-ansi-bright-white',
     ]
 
     for (const [themeName, varSet] of blocks) {
@@ -252,6 +286,27 @@ describe('theme tokens', () => {
       '--shadow-popover',
       '--shadow-modal',
       '--shadow-lift',
+      '--term-bg',
+      '--term-fg',
+      '--term-cursor',
+      '--term-cursor-accent',
+      '--term-selection',
+      '--term-ansi-black',
+      '--term-ansi-red',
+      '--term-ansi-green',
+      '--term-ansi-yellow',
+      '--term-ansi-blue',
+      '--term-ansi-magenta',
+      '--term-ansi-cyan',
+      '--term-ansi-white',
+      '--term-ansi-bright-black',
+      '--term-ansi-bright-red',
+      '--term-ansi-bright-green',
+      '--term-ansi-bright-yellow',
+      '--term-ansi-bright-blue',
+      '--term-ansi-bright-magenta',
+      '--term-ansi-bright-cyan',
+      '--term-ansi-bright-white',
     ]) {
       expect(defined.get(v), `expected light + dark definition for ${v}`).toBeGreaterThanOrEqual(2)
     }
@@ -744,6 +799,25 @@ describe('theme tokens', () => {
       ['--alert-caution-title', '--alert-caution-bg', 4.5, '--paper'],
       ['--footnote-ref', '--surface', 4.5],
       ['--footnote-ref', '--paper', 4.5],
+      // Terminal foreground, selection, cursor & ANSI 16 palette (ADR 0010 §2.3, Issue #162)
+      ['--term-fg', '--term-bg', 4.5],
+      ['--term-fg', '--term-selection', 4.5, '--term-bg'],
+      ['--term-cursor', '--term-bg', 4.5],
+      ['--term-ansi-red', '--term-bg', 4.5],
+      ['--term-ansi-green', '--term-bg', 4.5],
+      ['--term-ansi-yellow', '--term-bg', 4.5],
+      ['--term-ansi-blue', '--term-bg', 4.5],
+      ['--term-ansi-magenta', '--term-bg', 4.5],
+      ['--term-ansi-cyan', '--term-bg', 4.5],
+      ['--term-ansi-white', '--term-bg', 4.5],
+      ['--term-ansi-bright-black', '--term-bg', 4.5],
+      ['--term-ansi-bright-red', '--term-bg', 4.5],
+      ['--term-ansi-bright-green', '--term-bg', 4.5],
+      ['--term-ansi-bright-yellow', '--term-bg', 4.5],
+      ['--term-ansi-bright-blue', '--term-bg', 4.5],
+      ['--term-ansi-bright-magenta', '--term-bg', 4.5],
+      ['--term-ansi-bright-cyan', '--term-bg', 4.5],
+      ['--term-ansi-bright-white', '--term-bg', 4.5],
     ]
 
     for (const [themeName, vars] of [

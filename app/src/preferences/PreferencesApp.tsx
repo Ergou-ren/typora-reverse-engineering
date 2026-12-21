@@ -491,7 +491,9 @@ function KeybindingsSection() {
               ? t('prefs.kb.global')
               : scope.endsWith(':pdf')
                 ? t('prefs.kb.pdf')
-                : t('prefs.kb.module')}
+                : scope.endsWith(':terminal')
+                  ? t('prefs.kb.terminal')
+                  : t('prefs.kb.module')}
           </div>
           {scopeRows.map((row) => {
             const isRec = recording === row.commandId

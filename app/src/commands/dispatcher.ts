@@ -3,8 +3,9 @@
 import { keyName } from 'w3c-keyname'
 import type { BindingTable } from './keymap'
 import { runCommand, getCommand } from './registry'
-import type { CommandContext, Scope } from './types'
+import type { CommandContext, PlatformOS, Scope } from './types'
 import { menuOwnedKeys } from './index'
+import { shouldDispatcherSkipTerminalKey } from '../modules/terminal/keyPolicy'
 
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock'])
 
@@ -40,6 +41,8 @@ export interface DispatcherOptions {
   getTable: () => BindingTable
   getActiveScopes: () => readonly Scope[]
   getContext: () => CommandContext
+  /** Current platform OS for terminal 2A key isolation (defaults to `'mac'`). */
+  getOS?: () => PlatformOS
   /** dev-only invocation source log */
   log?: (id: string, source: string) => void
 }
@@ -82,6 +85,10 @@ export function installDispatcher(opts: DispatcherOptions): () => void {
     // (inputs, buttons, selects, links, focusable chrome) stay local so Tab /
     // Shift-Tab / Enter / Space keep native focus traversal and activation.
     const targetEl = event.target instanceof HTMLElement ? event.target : null
+    const inTerminal = targetEl !== null && targetEl.closest('.wb-terminal, .xterm') !== null
+    if (inTerminal && shouldDispatcherSkipTerminalKey(event, opts.getOS?.() ?? 'mac')) {
+      return
+    }
     const inEditor = targetEl !== null && targetEl.closest('.cm-editor') !== null
     const inNested = event.target instanceof Node && targetInNestedEditable(event.target)
     const inFocusedCard = targetEl !== null && targetEl.closest('.wb-card.focused') !== null

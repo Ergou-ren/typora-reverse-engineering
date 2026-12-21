@@ -5,6 +5,7 @@ import type { CardManager } from '../cardManager'
 import { isMarkdownCard } from '../markdownGuard'
 import type { Platform } from '../../platform/types'
 import type { Session } from './model'
+import { remapTree } from './model'
 import { getUi, subscribeUi } from '../uiStore'
 
 /** Reads the current shell state into a session object. Pure-ish: only
@@ -16,6 +17,8 @@ export function captureSession(
   const ui = getUi()
   const cards: Session['cards'] = {}
   for (const card of manager.cards) {
+    // Local terminal sessions are never persisted across restarts (ADR 0010 §2.3).
+    if (card.kind === 'terminal') continue
     const path = card.path()
     if (!path) continue // untitled cards are covered by recovery
     const ref = manager.cardId(card)
@@ -52,6 +55,8 @@ export function captureSession(
       }
     }
   }
+  const persistedRef = (ref: string): string | null => (cards[ref] ? ref : null)
+  const focusedRef = manager.focused ? manager.cardId(manager.focused) : null
   return {
     version: 1,
     workspaceRoot: ui.workspaceRoot,
@@ -61,9 +66,9 @@ export function captureSession(
       homeTab: ui.homeTab,
       width: ui.sidebarWidth,
     },
-    stage: manager.tree,
-    shelf: [...manager.shelf],
-    focused: manager.focused ? manager.cardId(manager.focused) : null,
+    stage: remapTree(manager.tree, persistedRef),
+    shelf: manager.shelf.filter((ref) => Boolean(cards[ref])),
+    focused: focusedRef && cards[focusedRef] ? focusedRef : null,
     cards,
     window: win,
   }

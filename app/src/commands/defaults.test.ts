@@ -10,11 +10,14 @@ import { registerShellCommands } from '../shell/shellCommands'
 import { markdownCommands } from '../modules/markdown/commands'
 import { pdfCommands } from '../modules/pdf/commands'
 import { epubCommands } from '../modules/epub/commands'
+import { terminalCommands } from '../modules/terminal/commands'
 
 const markdown = markdownCommands({ getMode: () => 'hybrid', onToggleMode: () => {} })
 const pdf = pdfCommands()
 const epub = epubCommands()
-for (const c of [...markdown.commands, ...pdf.commands, ...epub.commands]) registerCommand(c)
+const terminal = terminalCommands()
+for (const c of [...markdown.commands, ...pdf.commands, ...epub.commands, ...terminal.commands])
+  registerCommand(c)
 registerShellCommands({ manager: () => ({}) as never, notify: () => {} })
 
 const commandIds = new Set(listCommands().map((c) => c.id))
@@ -25,7 +28,7 @@ describe('default bindings (ADR 0002 §2.5)', () => {
     it(`merge without conflicts on ${os}`, () => {
       const { table, warnings } = mergeBindings({
         core: coreDefaultBindings,
-        modules: [...markdown.bindings, ...pdf.bindings, ...epub.bindings],
+        modules: [...markdown.bindings, ...pdf.bindings, ...epub.bindings, ...terminal.bindings],
         user: [],
         os,
         commandIds,

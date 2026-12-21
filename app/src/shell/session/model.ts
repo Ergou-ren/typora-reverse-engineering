@@ -61,6 +61,8 @@ export function parseSession(text: string): Session | null {
     const card = c as Record<string, unknown>
     if (typeof card.path !== 'string') continue
     const kind = typeof card.kind === 'string' && card.kind.length > 0 ? card.kind : 'markdown'
+    // Local terminal sessions are never resurrected across app restarts (ADR 0010 §2.3).
+    if (kind === 'terminal') continue
     if (kind === 'markdown') {
       const mode: 'hybrid' | 'source' | 'split' =
         card.mode === 'source' ? 'source' : card.mode === 'split' ? 'split' : 'hybrid'

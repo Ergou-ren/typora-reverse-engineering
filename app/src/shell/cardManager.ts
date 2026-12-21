@@ -314,7 +314,7 @@ export class CardManager {
     }
   }
 
-  private ctx(): CardContext {
+  private ctx(cardRef?: { current: CardInstance | null }): CardContext {
     return {
       platform: this.deps.platform,
       notify: this.deps.notify,
@@ -324,6 +324,7 @@ export class CardManager {
       },
       insertIntoLastMarkdownCard: (text) => this.insertIntoLastMarkdownCard(text),
       openLink: (target) => this.openLink(target),
+      requestClose: () => (cardRef?.current ? this.close(cardRef.current) : Promise.resolve(false)),
     }
   }
 
@@ -340,10 +341,12 @@ export class CardManager {
     kindDef: CardKindDefinition,
     input: CardInput,
   ): Promise<CardInstance> {
-    const card = await kindDef.create(this.ctx(), {
+    const cardRef: { current: CardInstance | null } = { current: null }
+    const card = await kindDef.create(this.ctx(cardRef), {
       ...input,
       initialMode: input.initialMode ?? this.initialMode ?? this.deps.initialMode,
     })
+    cardRef.current = card
     this.cards.push(card)
     this.ids.set(card, `card-${++cardCounter}`)
     this.watch(card)
@@ -572,6 +575,19 @@ export class CardManager {
     return card
   }
 
+  /** Opens a non-file-backed card by registered kind (e.g. `'terminal'`),
+   * lazily loading its module on first use and placing it on stage. */
+  async openKind(
+    kindName: string,
+    input: Omit<CardInput, 'path'> & { path?: string | null } = {},
+  ): Promise<CardInstance | null> {
+    const kind = await loadModuleForKind(kindName)
+    if (!kind) return null
+    const card = await this.createCardFromKind(kind, { path: null, ...input })
+    this.placeNewCard(card)
+    return card
+  }
+
   /** Collapse (§4.2): snapshot the card, move it to the shelf front, focus
    * the neighbor. Snapshot failure never blocks collapsing. */
   async collapse(card: CardInstance): Promise<void> {
@@ -796,10 +812,14 @@ export class CardManager {
     this.notify()
   }
 
-  /** Closes one card with the per-card save decision. */
+  /** Closes one card with the per-card save / active-session decision. */
   async close(card: CardInstance): Promise<boolean> {
     const proceed = await this.promptIfDirty(card)
     if (!proceed) return false
+    if (card.confirmClose) {
+      const confirmed = await card.confirmClose()
+      if (!confirmed) return false
+    }
     try {
       await card.flush?.()
     } catch {
@@ -830,6 +850,7 @@ export class CardManager {
       for (const card of [...this.cards]) {
         const proceed = await this.promptIfDirty(card)
         if (!proceed) return
+        if (card.confirmClose && !(await card.confirmClose())) return
       }
       for (const card of this.cards) {
         if (isMarkdownCard(card)) await card.recEndSessionForLeave()
@@ -863,6 +884,7 @@ export class CardManager {
       for (const card of [...this.cards]) {
         const proceed = await this.promptIfDirty(card)
         if (!proceed) return false
+        if (card.confirmClose && !(await card.confirmClose())) return false
       }
       for (const card of this.cards) {
         if (isMarkdownCard(card)) await card.recEndSessionForLeave()
@@ -901,6 +923,8 @@ export class CardManager {
     let missing = 0
     const loadOne = async (ref: string): Promise<void> => {
       const state = session.cards[ref]
+      // Local terminal sessions are never resurrected across app restarts (ADR 0010 §2.3).
+      if (state.kind === 'terminal') return
       const kindDef = await loadModuleForKind(state.kind, state.path)
       if (!kindDef) {
         missing++

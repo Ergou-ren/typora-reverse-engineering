@@ -89,6 +89,11 @@ const zh = {
   'cmd.epub.zoomReset': 'EPUB：重置字号',
   'cmd.epub.prevChapter': 'EPUB：上一章',
   'cmd.epub.nextChapter': 'EPUB：下一章',
+  'cmd.terminal.new': '新建本地终端',
+  'cmd.terminal.clear': '终端：清屏',
+  'cmd.terminal.copySelection': '终端：复制选中内容',
+  'cmd.terminal.paste': '终端：粘贴',
+  'cmd.terminal.restart': '终端：重新启动会话',
   'cmd.metadata.exportAllAnnotations': '导出全部 PDF 批注…',
   'cmd.metadata.importAnnotations': '导入 PDF 批注…',
 
@@ -163,6 +168,7 @@ const zh = {
   'shelf.empty': '调度区里没有卡片',
   'shelf.document': '文档',
   'shelf.reader': '阅读器',
+  'shelf.terminal': '终端',
   'shelf.switchHint': '松开 ⌃ 互换 · 继续按 Tab 切换 · Esc 取消',
   'shelf.swapHint': '点击与「{title}」互换位置',
 
@@ -312,6 +318,7 @@ const zh = {
   'prefs.kb.global': '全局',
   'prefs.kb.module': 'Markdown',
   'prefs.kb.pdf': 'PDF',
+  'prefs.kb.terminal': '终端',
 
   // ---- PDF reader ----
   'pdf.loading': '正在加载 PDF…',
@@ -454,6 +461,18 @@ const zh = {
   'table.plus.insertRow': '在此处插入行',
   'table.plus.insertColumn': '在此处插入列',
   'table.copiedMarkdown': '已复制表格 Markdown',
+
+  // ---- local terminal (ADR 0010, Issue #162) ----
+  'terminal.defaultTitle': '本地终端',
+  'terminal.exited': '进程已退出（代码 {code}）',
+  'terminal.exitedUnknown': '进程已退出',
+  'terminal.restart': '重新启动',
+  'terminal.close': '关闭',
+  'terminal.closeConfirmTitle': '关闭终端？',
+  'terminal.closeConfirmMessage': '终端仍有运行中的进程，确定结束并关闭？',
+  'terminal.closeConfirmMessageNamed': '终端仍有运行中的进程（{process}），确定结束并关闭？',
+  'terminal.closeConfirmAction': '结束并关闭',
+  'terminal.spawnFailed': '启动本地终端失败：{error}',
 }
 
 export default zh

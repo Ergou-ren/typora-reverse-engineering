@@ -72,10 +72,17 @@ export function createFocusModeEscapeInterceptor(
     if (opts.isPaletteOpen()) return false
     if (shelfSwitcherApi.isActive()) return false
 
+    // ADR 0010 §2.2 (Decision 2A): when focus is inside a terminal card, bare
+    // Escape must go straight to the shell (vim / less / TUI) and never exit
+    // focus mode (users still exit via ⌘.).
+    const targetEl = event.target instanceof HTMLElement ? event.target : null
+    if (targetEl?.closest('.wb-terminal, .xterm')) return false
+
     // If an in-card overlay or find bar is open in the focused card, close or
     // defer to it rather than exiting focus mode.
     const focusedCard = document.querySelector<HTMLElement>('.wb-card.focused')
     if (focusedCard) {
+      if (focusedCard.dataset.cardKind === 'terminal') return false
       const mdFindClose = focusedCard.querySelector<HTMLElement>(
         '.wb-search-panel .wb-search-close',
       )
