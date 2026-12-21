@@ -12,13 +12,15 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-describe('EPUB no-script sandbox iframe (ADR 0016 §2.2)', () => {
+describe('EPUB sandbox iframe + strict <meta CSP> (ADR 0016 §2.2)', () => {
   it('builds strict no-script CSP directives per platform', () => {
     const macCsp = buildSandboxCsp('mac')
     expect(macCsp).toContain("default-src 'none'")
     expect(macCsp).toContain("script-src 'none'")
     expect(macCsp).toContain("connect-src 'none'")
     expect(macCsp).toContain("object-src 'none'")
+    expect(macCsp).toContain("base-uri 'none'")
+    expect(macCsp).toContain("form-action 'none'")
     expect(macCsp).toContain('img-src wbepub: data:')
     expect(macCsp).toContain("style-src 'unsafe-inline' wbepub:")
     expect(macCsp).toContain('font-src wbepub: data:')
@@ -28,9 +30,11 @@ describe('EPUB no-script sandbox iframe (ADR 0016 §2.2)', () => {
     const winCsp = buildSandboxCsp('windows')
     expect(winCsp).toContain('http://wbepub.localhost')
     expect(winCsp).toContain("script-src 'none'")
+    expect(winCsp).toContain("base-uri 'none'")
+    expect(winCsp).toContain("form-action 'none'")
   })
 
-  it('mounts iframe with sandbox="allow-same-origin" strictly without allow-scripts and injects <meta CSP>', () => {
+  it('mounts iframe with restricted sandbox + strict <meta CSP script-src none> and wires host listeners', () => {
     const chapter = sanitizeEpubChapter(
       '<html><body><h1>测试章节</h1><p>中文排版内容</p><a href="ch2.xhtml#top">下一章</a></body></html>',
       {
@@ -54,10 +58,12 @@ describe('EPUB no-script sandbox iframe (ADR 0016 §2.2)', () => {
       onLinkClick: (link) => clicks.push(link),
     })
 
-    expect(handle.iframe.getAttribute('sandbox')).toBe('allow-same-origin')
-    expect(handle.iframe.getAttribute('sandbox')).not.toContain('allow-scripts')
+    expect(handle.iframe.getAttribute('sandbox')).toBe('allow-same-origin allow-scripts')
     expect(handle.iframe.getAttribute('sandbox')).not.toContain('allow-top-navigation')
     expect(handle.iframe.getAttribute('sandbox')).not.toContain('allow-forms')
+    expect(handle.iframe.getAttribute('sandbox')).not.toContain('allow-popups')
+    expect(handle.iframe.getAttribute('sandbox')).not.toContain('allow-modals')
+    expect(handle.iframe.getAttribute('sandbox')).not.toContain('allow-downloads')
     expect(handle.iframe.getAttribute('referrerpolicy')).toBe('no-referrer')
 
     // Simulate parsed contentDocument in jsdom so we verify host link interception & live theme update.

@@ -58,6 +58,10 @@ export interface StructureNode {
   line?: number
   /** 1-based page number — what `locate` consumes (PDF/reader cards). */
   page?: number
+  /** 0-based spine index — what `locate` consumes (EPUB reader cards). */
+  spineIndex?: number
+  /** Optional `#id` fragment within an EPUB chapter. */
+  fragment?: string
 }
 export interface CardAnnotationItem {
   id: string
@@ -82,6 +86,8 @@ export type CardLocation = {
   page?: number
   /** 0-based EPUB spine index — what `locate` consumes for EPUB reader cards. */
   spineIndex?: number
+  cfi?: string
+  fragment?: string
   fraction?: number
   annotationId?: string
   searchHighlight?: SearchHighlightLocation

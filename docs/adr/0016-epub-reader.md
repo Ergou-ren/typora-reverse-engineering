@@ -30,14 +30,14 @@ v0.6 的目标是让 Pica 原生支持 **Reflowable EPUB 2/3** 电子书阅读�
 1. **XHTML 与 CSS 预处理消毒**：
    - 每章 XHTML 进入 DOM 前经 `DOMPurify` 剥离全部 `<script>`、`<iframe>`、`<object>`、`<embed>`、`<base>`、`on*` 内联事件与 `javascript:` / `vbscript:` URI；
    - 书内 CSS（含 `<style>` 与经 `wbepub:` 加载的样式表）剥离所有远程 `http(s)://` / `//` `url(...)` 与 `@import` 外部请求，阻断外链追踪像素与远程字体/样式泄漏。
-2. **无脚本沙箱 `<iframe>` + 内嵌 `<meta CSP>`**：
-   - 章节渲染容器固定使用 `<iframe sandbox="allow-same-origin">` —— **严禁**添加 `allow-scripts`、`allow-top-navigation`、`allow-forms` 或 `allow-popups`；
-   - 同时在 iframe 文档 `<head>` 注入严格元策略：
+2. **受控沙箱 `<iframe>` + 强化内嵌 `<meta CSP>`（2026-12-21 负责人批准方案 A 修订）**：
+   - 章节渲染容器使用 `<iframe sandbox="allow-same-origin allow-scripts">` —— **严禁**添加 `allow-top-navigation`、`allow-forms`、`allow-popups`、`allow-modals` 或 `allow-downloads`；
+   - 同时在 iframe 文档 `<head>` 首位注入强化的严格元策略：
      ```html
      <meta http-equiv="Content-Security-Policy"
-       content="default-src 'none'; script-src 'none'; connect-src 'none'; img-src wbepub: data:; style-src 'unsafe-inline' wbepub:; font-src wbepub: data:;" />
+       content="default-src 'none'; script-src 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; img-src wbepub: data:; style-src 'unsafe-inline' wbepub:; font-src wbepub: data:;" />
      ```
-   - 该组合在引擎层与 CSP 层双重封死书内脚本执行及全部外链网络请求，使书内文档永无 JS 执行上下文、永不可触达 `window.__TAURI__`；同时宿主同源前端代码可直接访问 `iframe.contentDocument` 实现主题变量注入、文字选区、高亮绘制、CFI 计算与快捷键转发。
+   - **修订实证依据（macOS `WKWebView` `JSEventListener` 行为）**：在 v0.6 Task 2 真机实测中发现，macOS `WKWebView` 在缺少 `allow-scripts` 的沙箱 iframe 内会因目标文档 `canExecuteScripts() == false` 而静默丢弃宿主前端通过 `iframe.contentDocument.addEventListener(...)` 注册的全部事件监听（`click` / `keydown` / `scroll` / `mouseup` / `selectionchange`），导致书内/外链点击、iframe 快捷键转发、滚动进度持久化与批注交互失效。独立 `WKWebView` 实测确认：在 `sandbox="allow-same-origin allow-scripts"` + 上述 `<meta CSP>`（`script-src 'none'`）组合下，书内内联 `<script>`、`on*` 事件属性与 `eval()` 均被 WebKit CSP 引擎层 100% 阻断（`pwn: false`, `evalBlocked: true`），同时宿主同源事件监听恢复正常（`clickFired: true`, `keyFired: true`）；叠加 DOMPurify 消毒与 `wbepub:` 只读 MIME 白名单（永不返回 JS/HTML）形成三重防线，主窗口 CSP 保持零放宽。
 3. **只读自定义协议 `wbepub:`**：
    - 复刻 `wbfile:` / `wbimg:` 的安全模型：每次请求强制通过 `check_grant` 校验目标 `.epub` 文件已获用户授权；
    - 严格校验并规范化归档内资源路径，拒绝任何 `../`、绝对路径、空字节或符号链接逃逸；

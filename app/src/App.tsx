@@ -7,6 +7,7 @@ import { stats } from './perf/stats'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { markdownCommands } from './modules/markdown/commands'
 import { pdfCommands } from './modules/pdf/commands'
+import { epubCommands } from './modules/epub/commands'
 import { platform } from './platform'
 import { SAMPLE_DOC } from './platform/browser'
 import { getStatus, setStatus, subscribeStatus } from './store'
@@ -68,6 +69,13 @@ registerShellModule({
   load: () => import('./modules/pdf/module').then((m) => m.pdfModuleDefinition()),
 })
 
+// The EPUB reader module is lazily loaded on first `.epub` open (ADR 0004 §2.1, ADR 0016).
+registerShellModule({
+  id: 'epub',
+  fileExtensions: ['epub'],
+  load: () => import('./modules/epub/module').then((m) => m.epubModuleDefinition()),
+})
+
 // Markdown module commands/bindings: the toggle reads the focused card at
 // invocation time, so registration can happen once at module load.
 let managerRef: CardManager | null = null
@@ -94,10 +102,13 @@ const md = markdownCommands({
   },
 })
 registerModule(md.commands, md.bindings)
-// Register lightweight PDF command descriptors at startup so the Preferences
-// keybindings editor always lists them without eagerly loading pdf.js.
+// Register lightweight PDF & EPUB command descriptors at startup so the
+// Preferences keybindings editor always lists them without eagerly loading
+// pdf.js or the EPUB reader card.
 const pdfCmds = pdfCommands()
 registerModule(pdfCmds.commands, pdfCmds.bindings)
+const epubCmds = epubCommands()
+registerModule(epubCmds.commands, epubCmds.bindings)
 
 export default function App() {
   const [shell, setShell] = useState<{
@@ -315,12 +326,6 @@ export default function App() {
         }
       }
       let card = restoredCard
-      if (dev.debugCommands && dev.openPath?.toLowerCase().endsWith('.epub')) {
-        void import('./modules/epub/smokeHarness').then((m) =>
-          m.mountEpubSecuritySmokeHarness(dev.openPath!),
-        )
-        return
-      }
       if (!card) {
         card = dev.openPath
           ? await manager.open(dev.openPath, { mode: 'split' })
