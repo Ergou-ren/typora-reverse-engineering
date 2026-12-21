@@ -30,6 +30,8 @@ export interface CardContext {
     spineIndex?: number
     cfi?: string
   }): Promise<void>
+  /** Requests closing this card through the shell (honoring dirty / close guards). */
+  requestClose?(): Promise<boolean>
 }
 
 /** Creation input. `path` null ⇒ untitled / not file-backed; `text` is
@@ -50,6 +52,8 @@ export interface CardInput {
   /** True when recreating a card during session restore; file-backed readers
    * fail fast if the file is missing/inaccessible so restoreSession drops it. */
   restore?: boolean
+  /** Initial working directory for session cards (e.g. local terminal). */
+  cwd?: string
 }
 
 // Declared for later steps (structure sidebar, bookmarks, suspend/resume,
@@ -146,6 +150,9 @@ export interface CardInstance {
   snapshot?(): Promise<ImageBitmap | null>
   /** Flush any pending debounced persistence (e.g. reading state) before exit. */
   flush?(): Promise<void> | void
+  /** Optional card-specific close confirmation (e.g. active foreground process
+   * in a terminal session). Returning `false` aborts closing. */
+  confirmClose?(): Promise<boolean>
 
   dispose(): void
   /** Subscribe to shell-visible state changes; returns an unsubscribe. */

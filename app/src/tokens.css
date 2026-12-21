@@ -171,6 +171,29 @@
   --codeblock-btn-hover-bg: rgba(90, 70, 40, 0.12);
   --codeblock-btn-fg: #6d6457;
   --dialog-backdrop: rgba(46, 41, 35, 0.22);
+
+  /* Terminal palette (ADR 0010 §2.3, Issue #162) — Warm Light */
+  --term-bg: #faf7f0;
+  --term-fg: #2e2923;
+  --term-cursor: #934c22;
+  --term-cursor-accent: #faf7f0;
+  --term-selection: rgba(147, 76, 34, 0.22);
+  --term-ansi-black: #2e2923;
+  --term-ansi-red: #a62c22;
+  --term-ansi-green: #386b2c;
+  --term-ansi-yellow: #7f5310;
+  --term-ansi-blue: #2f5b7c;
+  --term-ansi-magenta: #7c3b7a;
+  --term-ansi-cyan: #21666c;
+  --term-ansi-white: #6c6356;
+  --term-ansi-bright-black: #665d51;
+  --term-ansi-bright-red: #b53428;
+  --term-ansi-bright-green: #427834;
+  --term-ansi-bright-yellow: #8c5c12;
+  --term-ansi-bright-blue: #38688c;
+  --term-ansi-bright-magenta: #8c458a;
+  --term-ansi-bright-cyan: #27737a;
+  --term-ansi-bright-white: #4d453b;
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -270,6 +293,29 @@
   --codeblock-btn-hover-bg: rgba(230, 210, 170, 0.14);
   --codeblock-btn-fg: #aea492;
   --dialog-backdrop: rgba(0, 0, 0, 0.52);
+
+  /* Terminal palette (ADR 0010 §2.3, Issue #162) — Warm Dark */
+  --term-bg: #231f19;
+  --term-fg: #e8e0d2;
+  --term-cursor: #d9955f;
+  --term-cursor-accent: #231f19;
+  --term-selection: rgba(217, 149, 95, 0.3);
+  --term-ansi-black: #3a342a;
+  --term-ansi-red: #eb7c6e;
+  --term-ansi-green: #9ec06c;
+  --term-ansi-yellow: #deb15a;
+  --term-ansi-blue: #79acc9;
+  --term-ansi-magenta: #c990c9;
+  --term-ansi-cyan: #6cb8b4;
+  --term-ansi-white: #d6ccbc;
+  --term-ansi-bright-black: #9d9381;
+  --term-ansi-bright-red: #f59487;
+  --term-ansi-bright-green: #b2d180;
+  --term-ansi-bright-yellow: #ecc572;
+  --term-ansi-bright-blue: #93c1db;
+  --term-ansi-bright-magenta: #dba8db;
+  --term-ansi-bright-cyan: #86ccc8;
+  --term-ansi-bright-white: #f5efe4;
 }
 
 /* Pure White palette (Issue #132 — 1A): crisp neutral white surface with
@@ -367,6 +413,29 @@
   --codeblock-btn-hover-bg: rgba(24, 24, 27, 0.12);
   --codeblock-btn-fg: #5c5c68;
   --dialog-backdrop: rgba(24, 24, 27, 0.24);
+
+  /* Terminal palette (ADR 0010 §2.3, Issue #162) — Pure White */
+  --term-bg: #fafafa;
+  --term-fg: #18181b;
+  --term-cursor: #2563eb;
+  --term-cursor-accent: #ffffff;
+  --term-selection: rgba(37, 99, 235, 0.18);
+  --term-ansi-black: #18181b;
+  --term-ansi-red: #b91c1c;
+  --term-ansi-green: #15803d;
+  --term-ansi-yellow: #854d0e;
+  --term-ansi-blue: #1d4ed8;
+  --term-ansi-magenta: #7e22ce;
+  --term-ansi-cyan: #0e7490;
+  --term-ansi-white: #52525b;
+  --term-ansi-bright-black: #52525b;
+  --term-ansi-bright-red: #c81e1e;
+  --term-ansi-bright-green: #166534;
+  --term-ansi-bright-yellow: #713f12;
+  --term-ansi-bright-blue: #2563eb;
+  --term-ansi-bright-magenta: #6b21a8;
+  --term-ansi-bright-cyan: #155e75;
+  --term-ansi-bright-white: #3f3f46;
 }
 
 /* True Black palette (Issue #132 — 1A): deep neutral obsidian dark layers
@@ -464,4 +533,27 @@
   --codeblock-btn-hover-bg: rgba(255, 255, 255, 0.14);
   --codeblock-btn-fg: #9e9ead;
   --dialog-backdrop: rgba(0, 0, 0, 0.64);
+
+  /* Terminal palette (ADR 0010 §2.3, Issue #162) — True Black */
+  --term-bg: #121215;
+  --term-fg: #ededf0;
+  --term-cursor: #60a5fa;
+  --term-cursor-accent: #121215;
+  --term-selection: rgba(96, 165, 250, 0.28);
+  --term-ansi-black: #27272a;
+  --term-ansi-red: #f87171;
+  --term-ansi-green: #4ade80;
+  --term-ansi-yellow: #facc15;
+  --term-ansi-blue: #60a5fa;
+  --term-ansi-magenta: #c084fc;
+  --term-ansi-cyan: #22d3ee;
+  --term-ansi-white: #d4d4d8;
+  --term-ansi-bright-black: #8b8b99;
+  --term-ansi-bright-red: #fca5a5;
+  --term-ansi-bright-green: #86efac;
+  --term-ansi-bright-yellow: #fde047;
+  --term-ansi-bright-blue: #93c5fd;
+  --term-ansi-bright-magenta: #d8b4fe;
+  --term-ansi-bright-cyan: #67e8f9;
+  --term-ansi-bright-white: #fafafa;
 }

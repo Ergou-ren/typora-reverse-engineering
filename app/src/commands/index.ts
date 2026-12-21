@@ -141,6 +141,7 @@ export function initCommandsSync(getCtx: () => CommandContext): () => void {
     getTable: () => table,
     getActiveScopes: activeScopes,
     getContext: getCtx,
+    getOS: () => platform.os,
     log: cmdLog,
   })
 }

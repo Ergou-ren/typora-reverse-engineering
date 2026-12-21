@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { markdownCommands } from './modules/markdown/commands'
 import { pdfCommands } from './modules/pdf/commands'
 import { epubCommands } from './modules/epub/commands'
+import { terminalCommands } from './modules/terminal/commands'
 import { platform } from './platform'
 import { SAMPLE_DOC } from './platform/browser'
 import { getStatus, setStatus, subscribeStatus } from './store'
@@ -83,6 +84,19 @@ let saverRef: ReturnType<typeof startSessionSaver> | null = null
 function focusedCard(): CardInstance | null {
   return managerRef?.focused ?? null
 }
+
+const terminalHooks = {
+  openTerminal: () => {
+    void managerRef?.openKind('terminal')
+  },
+}
+
+// The local terminal module is lazily loaded on first terminal open (ADR 0004 §2.1, ADR 0010).
+registerShellModule({
+  id: 'terminal',
+  load: () =>
+    import('./modules/terminal/module').then((m) => m.terminalModuleDefinition({}, terminalHooks)),
+})
 const md = markdownCommands({
   getMode: () => {
     const c = focusedCard()
@@ -109,6 +123,8 @@ const pdfCmds = pdfCommands()
 registerModule(pdfCmds.commands, pdfCmds.bindings)
 const epubCmds = epubCommands()
 registerModule(epubCmds.commands, epubCmds.bindings)
+const terminalCmds = terminalCommands(terminalHooks)
+registerModule(terminalCmds.commands, terminalCmds.bindings)
 
 export default function App() {
   const [shell, setShell] = useState<{

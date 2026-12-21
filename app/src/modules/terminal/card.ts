@@ -1,0 +1,557 @@
+// Local terminal card (ADR 0004 §2.3–2.5, ADR 0010 1A+2A+3A, Issue #162).
+// Lazily loaded via dynamic `import()` on first terminal creation so startup
+// bundle & cold-start time incur zero xterm.js cost.
+import { Terminal, type IDisposable, type ITerminalAddon, type ITheme } from '@xterm/xterm'
+import '@xterm/xterm/css/xterm.css'
+import { FitAddon } from '@xterm/addon-fit'
+import { Unicode11Addon } from '@xterm/addon-unicode11'
+import { WebLinksAddon } from '@xterm/addon-web-links'
+import { t } from '../../i18n'
+import type { CardContext, CardEvent, CardInput, CardInstance } from '../../shell/types'
+import { openConfirmDialog, type ConfirmDialogOptions } from '../../shell/uiStore'
+import {
+  createPlatformTerminalBackend,
+  type TerminalBackend,
+  type TerminalOutputEvent,
+} from './backend'
+import type { TerminalControllableCard } from './commands'
+import { classifyTerminalKey, formatBracketedPaste, isSafeWebLinkUrl } from './keyPolicy'
+import {
+  readTerminalTheme,
+  resolveTerminalFontFamily,
+  subscribeTerminalTheme,
+} from './terminalTheme'
+import './styles.css'
+
+/** Minimal xterm surface used by TerminalCard (allows faithful fakes in jsdom tests). */
+export interface TerminalLike {
+  readonly cols: number
+  readonly rows: number
+  options: {
+    theme?: ITheme
+    fontFamily?: string
+  }
+  readonly unicode: { activeVersion: string }
+  open(parent: HTMLElement): void
+  focus(): void
+  write(data: string | Uint8Array): void
+  clear(): void
+  hasSelection(): boolean
+  getSelection(): string
+  clearSelection(): void
+  loadAddon(addon: ITerminalAddon): void
+  onData(listener: (data: string) => void): IDisposable
+  onTitleChange(listener: (title: string) => void): IDisposable
+  attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean): void
+  dispose(): void
+}
+
+export interface FitAddonLike extends ITerminalAddon {
+  fit(): void
+}
+
+export interface TerminalCardDeps {
+  backend?: TerminalBackend
+  confirmDialog?: (opts: ConfirmDialogOptions) => Promise<boolean>
+  createTerminal?: (opts: {
+    theme: ITheme
+    fontFamily: string
+    onWebLink: (event: MouseEvent, uri: string) => void
+  }) => { term: TerminalLike; fitAddon: FitAddonLike }
+}
+
+/**
+ * Click handler for `@xterm/addon-web-links`: requires Cmd/Ctrl+click to prevent
+ * accidental navigation and strictly allows only `http:` / `https:` URLs.
+ */
+export function handleTerminalWebLink(
+  event: MouseEvent,
+  uri: string,
+  openExternalUrl: (url: string) => Promise<void>,
+): boolean {
+  if (!event.metaKey && !event.ctrlKey) return false
+  if (!isSafeWebLinkUrl(uri)) return false
+  void openExternalUrl(uri).catch(() => {})
+  return true
+}
+
+function defaultCreateTerminal(opts: {
+  theme: ITheme
+  fontFamily: string
+  onWebLink: (event: MouseEvent, uri: string) => void
+}): { term: TerminalLike; fitAddon: FitAddonLike } {
+  // Decision 1A: xterm.js 6.x built-in DOM renderer ONLY (no WebGL addon, zero CSP changes).
+  const term = new Terminal({
+    allowProposedApi: true,
+    cursorBlink: true,
+    fontFamily: opts.fontFamily,
+    fontSize: 13,
+    lineHeight: 1.35,
+    scrollback: 5000,
+    theme: opts.theme,
+  })
+  const fitAddon = new FitAddon()
+  const unicode11 = new Unicode11Addon()
+  const webLinks = new WebLinksAddon((event, uri) => opts.onWebLink(event, uri))
+  term.loadAddon(fitAddon)
+  term.loadAddon(unicode11)
+  term.unicode.activeVersion = '11'
+  term.loadAddon(webLinks)
+  return { term, fitAddon }
+}
+
+export class TerminalCard implements CardInstance, TerminalControllableCard {
+  readonly kind = 'terminal' as const
+
+  private ctx: CardContext
+  private backend: TerminalBackend
+  private confirmDialogFn: (opts: ConfirmDialogOptions) => Promise<boolean>
+  private createTerminalFn: NonNullable<TerminalCardDeps['createTerminal']>
+  private cwd: string | undefined
+
+  private container: HTMLElement | null = null
+  private rootEl: HTMLElement | null = null
+  private exitBarEl: HTMLElement | null = null
+  private exitTextEl: HTMLElement | null = null
+  private viewportEl: HTMLElement | null = null
+  private errorEl: HTMLElement | null = null
+
+  private term: TerminalLike | null = null
+  private fitAddon: FitAddonLike | null = null
+  private dataSub: IDisposable | null = null
+  private titleSub: IDisposable | null = null
+  private unsubTheme: (() => void) | null = null
+  private resizeObserver: ResizeObserver | null = null
+  private resizeRaf: number | null = null
+
+  private sessionId: string | null = null
+  private lastCols = 80
+  private lastRows = 24
+  private exited = false
+  private exitCode: number | null = null
+  private disposed = false
+  private currentTitle: string
+  private listeners = new Set<(event: CardEvent) => void>()
+
+  constructor(ctx: CardContext, input: CardInput, deps: TerminalCardDeps = {}) {
+    this.ctx = ctx
+    this.cwd = input.cwd
+    this.backend = deps.backend ?? createPlatformTerminalBackend(ctx.platform)
+    this.confirmDialogFn = deps.confirmDialog ?? openConfirmDialog
+    this.createTerminalFn = deps.createTerminal ?? defaultCreateTerminal
+    this.currentTitle = t('terminal.defaultTitle')
+  }
+
+  /** Active PTY session id (exposed for tests & Task 3/4 integrations). */
+  getSessionId(): string | null {
+    return this.sessionId
+  }
+
+  isExited(): boolean {
+    return this.exited
+  }
+
+  path(): string | null {
+    return null
+  }
+
+  title(): string {
+    return this.currentTitle
+  }
+
+  dirty(): boolean {
+    return false
+  }
+
+  onChange(listener: (event: CardEvent) => void): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  private emit(type: CardEvent['type']): void {
+    for (const l of Array.from(this.listeners)) l({ type })
+  }
+
+  private setTitle(next: string): void {
+    const trimmed = next.trim()
+    if (!trimmed || trimmed === this.currentTitle) return
+    this.currentTitle = trimmed
+    this.emit('title')
+  }
+
+  mount(container: HTMLElement): void {
+    if (this.disposed) return
+    this.container = container
+    container.innerHTML = ''
+
+    const root = document.createElement('div')
+    root.className = 'wb-terminal'
+    root.dataset.cardKind = 'terminal'
+
+    const exitBar = document.createElement('div')
+    exitBar.className = 'wb-terminal-exitbar'
+    exitBar.setAttribute('role', 'status')
+    exitBar.hidden = !this.exited
+
+    const exitText = document.createElement('span')
+    exitText.className = 'wb-terminal-exitbar-text'
+
+    const exitActions = document.createElement('div')
+    exitActions.className = 'wb-terminal-exitbar-actions'
+
+    const restartBtn = document.createElement('button')
+    restartBtn.type = 'button'
+    restartBtn.className = 'wb-btn wb-btn-primary'
+    restartBtn.dataset.terminalAction = 'restart'
+    restartBtn.textContent = t('terminal.restart')
+    restartBtn.addEventListener('click', () => {
+      void this.restart()
+    })
+
+    const closeBtn = document.createElement('button')
+    closeBtn.type = 'button'
+    closeBtn.className = 'wb-btn'
+    closeBtn.dataset.terminalAction = 'close'
+    closeBtn.textContent = t('terminal.close')
+    closeBtn.addEventListener('click', () => {
+      void this.ctx.requestClose?.()
+    })
+
+    exitActions.append(restartBtn, closeBtn)
+    exitBar.append(exitText, exitActions)
+
+    const viewport = document.createElement('div')
+    viewport.className = 'wb-terminal-viewport'
+
+    root.append(exitBar, viewport)
+    container.appendChild(root)
+
+    this.rootEl = root
+    this.exitBarEl = exitBar
+    this.exitTextEl = exitText
+    this.viewportEl = viewport
+    this.errorEl = null
+
+    const theme = readTerminalTheme()
+    const fontFamily = resolveTerminalFontFamily()
+    const { term, fitAddon } = this.createTerminalFn({
+      theme,
+      fontFamily,
+      onWebLink: (event, uri) => {
+        handleTerminalWebLink(event, uri, (url) => this.ctx.platform.openExternalUrl(url))
+      },
+    })
+    this.term = term
+    this.fitAddon = fitAddon
+
+    term.attachCustomKeyEventHandler((ev) => this.handleCustomKey(ev))
+    term.open(viewport)
+
+    this.dataSub = term.onData((data) => {
+      if (this.disposed || this.exited || !this.sessionId) return
+      void this.backend.write(this.sessionId, data).catch(() => {})
+    })
+    this.titleSub = term.onTitleChange((nextTitle) => {
+      this.setTitle(nextTitle)
+    })
+
+    this.unsubTheme = subscribeTerminalTheme((nextTheme) => {
+      if (this.term && !this.disposed) {
+        this.term.options.theme = nextTheme
+      }
+    })
+
+    this.fitNow(false)
+    this.installResizeObserver(viewport)
+
+    if (this.sessionId) {
+      void this.reattach()
+    } else {
+      void this.spawnSession()
+    }
+    this.syncExitBanner()
+  }
+
+  unmount(): void {
+    this.teardownView()
+    if (this.container) {
+      this.container.innerHTML = ''
+      this.container = null
+    }
+  }
+
+  private teardownView(): void {
+    if (this.resizeRaf !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.resizeRaf)
+      this.resizeRaf = null
+    }
+    this.resizeObserver?.disconnect()
+    this.resizeObserver = null
+    this.unsubTheme?.()
+    this.unsubTheme = null
+    this.dataSub?.dispose()
+    this.dataSub = null
+    this.titleSub?.dispose()
+    this.titleSub = null
+    this.fitAddon?.dispose()
+    this.fitAddon = null
+    this.term?.dispose()
+    this.term = null
+    this.rootEl = null
+    this.exitBarEl = null
+    this.exitTextEl = null
+    this.viewportEl = null
+    this.errorEl = null
+  }
+
+  focus(): void {
+    this.term?.focus()
+  }
+
+  clear(): void {
+    this.term?.clear()
+  }
+
+  async copySelection(): Promise<boolean> {
+    if (!this.term || !this.term.hasSelection()) return false
+    const text = this.term.getSelection()
+    if (!text) return false
+    const ok = await this.ctx.platform.writeClipboardText(text)
+    if (ok) this.term.clearSelection()
+    return ok
+  }
+
+  async pasteFromClipboard(): Promise<boolean> {
+    if (this.disposed || this.exited || !this.sessionId) return false
+    const text = await this.ctx.platform.readClipboardText()
+    if (!text) return false
+    await this.backend.write(this.sessionId, formatBracketedPaste(text))
+    return true
+  }
+
+  /** Reattaches to an existing Rust PTY session and replays its 1 MiB ring buffer. */
+  async reattach(): Promise<void> {
+    if (this.disposed || !this.sessionId) return
+    const sid = this.sessionId
+    try {
+      const res = await this.backend.attach(sid, (ev) => this.handleOutputEvent(sid, ev))
+      if (this.disposed || this.sessionId !== sid) return
+      if (res.buffer && res.buffer.length > 0) {
+        this.term?.write(res.buffer)
+      }
+      this.exited = res.exited
+      this.exitCode = res.exitCode
+      this.syncExitBanner()
+      this.fitNow(true)
+    } catch (err) {
+      this.showError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  async restart(): Promise<void> {
+    if (this.disposed) return
+    const prevId = this.sessionId
+    this.sessionId = null
+    if (prevId && !this.exited) {
+      await this.backend.kill(prevId).catch(() => {})
+    }
+    this.exited = false
+    this.exitCode = null
+    this.clearError()
+    this.syncExitBanner()
+    this.term?.clear()
+    await this.spawnSession()
+    this.focus()
+  }
+
+  /**
+   * Close protection (ADR 0010 §2.3, Issue #162):
+   * - Exited session or idle shell prompt: closes silently without prompt.
+   * - Active foreground child process (e.g. build / ssh / vim): prompts via
+   *   unified in-app `ConfirmDialog` (`tone: 'danger'`).
+   */
+  async confirmClose(): Promise<boolean> {
+    if (this.disposed || this.exited || !this.sessionId) return true
+    let status: { hasForegroundProcess: boolean; processName?: string | null }
+    try {
+      status = await this.backend.hasForegroundProcess(this.sessionId)
+    } catch {
+      return true
+    }
+    if (!status.hasForegroundProcess) return true
+    const processName = status.processName?.trim()
+    return this.confirmDialogFn({
+      title: t('terminal.closeConfirmTitle'),
+      message: processName
+        ? t('terminal.closeConfirmMessageNamed', { process: processName })
+        : t('terminal.closeConfirmMessage'),
+      confirmLabel: t('terminal.closeConfirmAction'),
+      cancelLabel: t('dialog.cancel'),
+      tone: 'danger',
+    })
+  }
+
+  dispose(): void {
+    if (this.disposed) return
+    this.disposed = true
+    const sid = this.sessionId
+    this.sessionId = null
+    this.teardownView()
+    if (sid) {
+      void this.backend.kill(sid).catch(() => {})
+    }
+    this.listeners.clear()
+  }
+
+  private handleCustomKey(ev: KeyboardEvent): boolean {
+    const hasSelection = this.term?.hasSelection() ?? false
+    const action = classifyTerminalKey(ev, this.ctx.platform.os, hasSelection)
+    if (action === 'pica') {
+      // Return false so xterm does NOT consume the event — let it reach Pica's
+      // global command dispatcher or native macOS menu accelerator.
+      return false
+    }
+    if (action === 'copy') {
+      if (ev.type === 'keydown') {
+        ev.preventDefault()
+        ev.stopPropagation()
+        void this.copySelection()
+      }
+      return false
+    }
+    if (action === 'paste') {
+      if (ev.type === 'keydown') {
+        ev.preventDefault()
+        ev.stopPropagation()
+        void this.pasteFromClipboard()
+      }
+      return false
+    }
+    if (action === 'noop') {
+      if (ev.type === 'keydown') {
+        ev.preventDefault()
+        ev.stopPropagation()
+      }
+      return false
+    }
+    return true
+  }
+
+  private async spawnSession(): Promise<void> {
+    const cols = Math.max(2, this.term?.cols ?? this.lastCols)
+    const rows = Math.max(1, this.term?.rows ?? this.lastRows)
+    this.lastCols = cols
+    this.lastRows = rows
+    // Bind sessionId slot before events arrive so immediate output is never dropped.
+    let activeId: string | null = null
+    const bufferedBeforeId: TerminalOutputEvent[] = []
+    try {
+      const info = await this.backend.spawn({ cwd: this.cwd, cols, rows }, (ev) => {
+        if (!activeId) {
+          bufferedBeforeId.push(ev)
+          return
+        }
+        this.handleOutputEvent(activeId, ev)
+      })
+      if (this.disposed) {
+        void this.backend.kill(info.sessionId).catch(() => {})
+        return
+      }
+      activeId = info.sessionId
+      this.sessionId = info.sessionId
+      if (info.cwd) this.cwd = info.cwd
+      if (info.title) this.setTitle(info.title)
+      for (const ev of bufferedBeforeId) this.handleOutputEvent(activeId, ev)
+      this.fitNow(true)
+    } catch (err) {
+      if (this.disposed) return
+      const msg = err instanceof Error ? err.message : String(err)
+      this.showError(t('terminal.spawnFailed', { error: msg }))
+    }
+  }
+
+  private handleOutputEvent(sid: string, ev: TerminalOutputEvent): void {
+    if (this.disposed || this.sessionId !== sid) return
+    if (ev.type === 'data') {
+      this.term?.write(ev.data)
+      return
+    }
+    if (ev.type === 'exit') {
+      this.exited = true
+      this.exitCode = ev.exitCode
+      this.syncExitBanner()
+    }
+  }
+
+  private syncExitBanner(): void {
+    if (!this.exitBarEl || !this.exitTextEl) return
+    if (!this.exited) {
+      this.exitBarEl.hidden = true
+      return
+    }
+    this.exitTextEl.textContent =
+      this.exitCode !== null
+        ? t('terminal.exited', { code: this.exitCode })
+        : t('terminal.exitedUnknown')
+    this.exitBarEl.hidden = false
+  }
+
+  private showError(message: string): void {
+    if (!this.rootEl) return
+    if (!this.errorEl) {
+      const el = document.createElement('div')
+      el.className = 'wb-terminal-error'
+      el.setAttribute('role', 'alert')
+      this.rootEl.prepend(el)
+      this.errorEl = el
+    }
+    this.errorEl.textContent = message
+  }
+
+  private clearError(): void {
+    this.errorEl?.remove()
+    this.errorEl = null
+  }
+
+  private installResizeObserver(viewport: HTMLElement): void {
+    if (typeof ResizeObserver === 'undefined') return
+    this.resizeObserver = new ResizeObserver(() => {
+      if (this.disposed) return
+      if (this.resizeRaf !== null) return
+      if (typeof requestAnimationFrame === 'function') {
+        this.resizeRaf = requestAnimationFrame(() => {
+          this.resizeRaf = null
+          this.fitNow(true)
+        })
+      } else {
+        this.fitNow(true)
+      }
+    })
+    this.resizeObserver.observe(viewport)
+  }
+
+  /** Fits xterm to viewport and syncs changed cols/rows to the PTY backend. */
+  fitNow(syncBackend = true): void {
+    if (this.disposed || !this.fitAddon || !this.term || !this.viewportEl) return
+    // Skip when parked in hidden `.wb-stashhost` (0×0) so PTY dimensions stay intact.
+    if (this.viewportEl.clientWidth === 0 && this.viewportEl.clientHeight === 0) return
+    try {
+      this.fitAddon.fit()
+    } catch {
+      return
+    }
+    const cols = this.term.cols
+    const rows = this.term.rows
+    if (cols < 2 || rows < 1) return
+    if (
+      syncBackend &&
+      this.sessionId &&
+      !this.exited &&
+      (cols !== this.lastCols || rows !== this.lastRows)
+    ) {
+      this.lastCols = cols
+      this.lastRows = rows
+      void this.backend.resize(this.sessionId, cols, rows).catch(() => {})
+    }
+  }
+}

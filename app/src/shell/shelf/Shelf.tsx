@@ -415,10 +415,13 @@ export function Shelf(props: {
             <span className="wb-shelfpreview-title">{selectedCard.title()}</span>
           </div>
           <div className="wb-shelfpreview-meta">
-            {selectedCard.kind === 'pdf' || selectedCard.kind === 'epub'
-              ? t('shelf.reader')
-              : t('shelf.document')}{' '}
-            · {selectedCard.path() ?? 'untitled'} · {(selected ?? 0) + 1} / {shelfIds.length}
+            {selectedCard.kind === 'terminal'
+              ? t('shelf.terminal')
+              : selectedCard.kind === 'pdf' || selectedCard.kind === 'epub'
+                ? t('shelf.reader')
+                : t('shelf.document')}{' '}
+            · {selectedCard.path() ?? selectedCard.title()} · {(selected ?? 0) + 1} /{' '}
+            {shelfIds.length}
           </div>
           {manager.snapshots.get(shelfIds[selected]) ? (
             <img

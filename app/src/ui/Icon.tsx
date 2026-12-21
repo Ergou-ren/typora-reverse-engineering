@@ -18,6 +18,7 @@ import {
   Plus,
   RotateCw,
   Search,
+  Terminal,
   TriangleAlert,
   X,
   type LucideIcon,
@@ -60,7 +61,9 @@ export function CardKindIcon({
 }) {
   return (
     <Icon
-      icon={kind === 'pdf' || kind === 'epub' ? BookOpen : FileText}
+      icon={
+        kind === 'terminal' ? Terminal : kind === 'pdf' || kind === 'epub' ? BookOpen : FileText
+      }
       size={size}
       className={className}
     />
@@ -84,6 +87,7 @@ export {
   Plus,
   RotateCw,
   Search,
+  Terminal,
   TriangleAlert,
   X,
 }

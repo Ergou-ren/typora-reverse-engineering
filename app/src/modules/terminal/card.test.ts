@@ -1,0 +1,586 @@
+// @vitest-environment jsdom
+// Unit & shell-integration tests for TerminalCard:
+// mount/fit/resize, PTY I/O, 2A key handler, 4-theme live update, WebLinks
+// security, exit banner restart/close, active foreground process close guard,
+// shelf session never-suspend guarantee, and session save/restore non-resurrection
+// (ADR 0004 §2.4, ADR 0010, Issue #162).
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import type { ITheme } from '@xterm/xterm'
+import { TerminalCard, handleTerminalWebLink, type FitAddonLike, type TerminalLike } from './card'
+import type {
+  TerminalBackend,
+  TerminalForegroundStatus,
+  TerminalOutputEvent,
+  TerminalOutputListener,
+} from './backend'
+import { terminalModuleDefinition } from './module'
+import { browserPlatform } from '../../platform/browser'
+import type { Platform } from '../../platform/types'
+import { CardManager } from '../../shell/cardManager'
+import { registerModule, resetModulesForTests } from '../../shell/modules'
+import { captureSession } from '../../shell/session/save'
+import { parseSession } from '../../shell/session/model'
+import { __setSettingsForTest } from '../../settings/store'
+import type { CardContext } from '../../shell/types'
+import type { ConfirmDialogOptions } from '../../shell/uiStore'
+
+const tokensCss = readFileSync(resolve(__dirname, '../../tokens.css'), 'utf8')
+
+interface FakeXtermHarness {
+  term: TerminalLike
+  fitAddon: FitAddonLike
+  writes: (string | Uint8Array)[]
+  clearedCount: number
+  focusedCount: number
+  disposed: boolean
+  selection: string
+  setSize: (cols: number, rows: number) => void
+  emitInput: (data: string) => void
+  emitTitle: (title: string) => void
+  dispatchCustomKey: (ev: KeyboardEvent) => boolean
+  triggerWebLink: (ev: MouseEvent, uri: string) => void
+}
+
+function createFakeTerminalFactory(): {
+  factory: NonNullable<ConstructorParameters<typeof TerminalCard>[2]>['createTerminal']
+  instances: FakeXtermHarness[]
+} {
+  const instances: FakeXtermHarness[] = []
+  const factory: NonNullable<ConstructorParameters<typeof TerminalCard>[2]>['createTerminal'] = ({
+    theme,
+    fontFamily,
+    onWebLink,
+  }) => {
+    let cols = 80
+    let rows = 24
+    let dataListener: ((data: string) => void) | null = null
+    let titleListener: ((title: string) => void) | null = null
+    let customKeyHandler: ((ev: KeyboardEvent) => boolean) | null = null
+
+    const harness: FakeXtermHarness = {
+      writes: [],
+      clearedCount: 0,
+      focusedCount: 0,
+      disposed: false,
+      selection: '',
+      setSize: (c, r) => {
+        cols = c
+        rows = r
+      },
+      emitInput: (data) => dataListener?.(data),
+      emitTitle: (title) => titleListener?.(title),
+      dispatchCustomKey: (ev) => (customKeyHandler ? customKeyHandler(ev) : true),
+      triggerWebLink: (ev, uri) => onWebLink(ev, uri),
+      term: null as unknown as TerminalLike,
+      fitAddon: {
+        activate: () => {},
+        dispose: () => {},
+        fit: () => {},
+      },
+    }
+
+    const term: TerminalLike = {
+      get cols() {
+        return cols
+      },
+      get rows() {
+        return rows
+      },
+      options: { theme, fontFamily },
+      unicode: { activeVersion: '11' },
+      open(parent) {
+        const el = document.createElement('div')
+        el.className = 'xterm'
+        parent.appendChild(el)
+      },
+      focus() {
+        harness.focusedCount++
+      },
+      write(data) {
+        harness.writes.push(data)
+      },
+      clear() {
+        harness.clearedCount++
+      },
+      hasSelection() {
+        return harness.selection.length > 0
+      },
+      getSelection() {
+        return harness.selection
+      },
+      clearSelection() {
+        harness.selection = ''
+      },
+      loadAddon() {},
+      onData(listener) {
+        dataListener = listener
+        return { dispose: () => (dataListener = null) }
+      },
+      onTitleChange(listener) {
+        titleListener = listener
+        return { dispose: () => (titleListener = null) }
+      },
+      attachCustomKeyEventHandler(handler) {
+        customKeyHandler = handler
+      },
+      dispose() {
+        harness.disposed = true
+      },
+    }
+    harness.term = term
+    instances.push(harness)
+    return { term, fitAddon: harness.fitAddon }
+  }
+  return { factory, instances }
+}
+
+interface FakeBackendHarness {
+  backend: TerminalBackend
+  spawnCalls: { cwd?: string; cols: number; rows: number }[]
+  writeCalls: { sessionId: string; data: string }[]
+  resizeCalls: { sessionId: string; cols: number; rows: number }[]
+  killCalls: string[]
+  attachCalls: string[]
+  foregroundStatus: TerminalForegroundStatus
+  replayBuffer: Uint8Array | string
+  emit: (sessionId: string, ev: TerminalOutputEvent) => void
+}
+
+function createFakeBackend(): FakeBackendHarness {
+  let seq = 0
+  const listeners = new Map<string, TerminalOutputListener>()
+  const h: FakeBackendHarness = {
+    spawnCalls: [],
+    writeCalls: [],
+    resizeCalls: [],
+    killCalls: [],
+    attachCalls: [],
+    foregroundStatus: { hasForegroundProcess: false },
+    replayBuffer: '',
+    emit(sessionId, ev) {
+      listeners.get(sessionId)?.(ev)
+    },
+    backend: {
+      async spawn(opts, onEvent) {
+        const sessionId = `pty-${++seq}`
+        h.spawnCalls.push(opts)
+        listeners.set(sessionId, onEvent)
+        return {
+          sessionId,
+          title: `zsh #${seq}`,
+          cwd: opts.cwd ?? '/Users/tester',
+          shell: '/bin/zsh',
+        }
+      },
+      async attach(sessionId, onEvent) {
+        h.attachCalls.push(sessionId)
+        listeners.set(sessionId, onEvent)
+        return { buffer: h.replayBuffer, exited: false, exitCode: null }
+      },
+      async write(sessionId, data) {
+        h.writeCalls.push({ sessionId, data })
+      },
+      async resize(sessionId, cols, rows) {
+        h.resizeCalls.push({ sessionId, cols, rows })
+      },
+      async hasForegroundProcess() {
+        return h.foregroundStatus
+      },
+      async kill(sessionId) {
+        h.killCalls.push(sessionId)
+        listeners.delete(sessionId)
+      },
+    },
+  }
+  return h
+}
+
+function makePlatform(overrides: Partial<Platform> = {}): Platform {
+  return {
+    ...browserPlatform,
+    os: 'mac',
+    openExternalUrl: vi.fn(async () => {}),
+    writeClipboardText: vi.fn(async () => true),
+    readClipboardText: vi.fn(async () => 'ls -la'),
+    snapshotRect: vi.fn(async () => new Uint8Array(0)),
+    ...overrides,
+  }
+}
+
+async function flushMicrotasks(): Promise<void> {
+  await Promise.resolve()
+  await Promise.resolve()
+}
+
+describe('TerminalCard', () => {
+  let styleEl: HTMLStyleElement
+
+  beforeEach(() => {
+    document.body.innerHTML = ''
+    styleEl = document.createElement('style')
+    styleEl.textContent = tokensCss
+    document.head.appendChild(styleEl)
+    delete document.documentElement.dataset.theme
+    delete document.documentElement.dataset.palette
+    resetModulesForTests()
+  })
+
+  afterEach(() => {
+    styleEl.remove()
+    delete document.documentElement.dataset.theme
+    delete document.documentElement.dataset.palette
+    __setSettingsForTest({})
+    resetModulesForTests()
+    vi.restoreAllMocks()
+  })
+
+  it('mounts, spawns PTY, streams output, forwards input, syncs resize, and live-updates 4 themes', async () => {
+    const fakeBackend = createFakeBackend()
+    const { factory, instances } = createFakeTerminalFactory()
+    const platform = makePlatform()
+    const ctx: CardContext = { platform, notify: vi.fn() }
+
+    const card = new TerminalCard(
+      ctx,
+      { path: null, cwd: '/tmp/project' },
+      { backend: fakeBackend.backend, createTerminal: factory },
+    )
+    const titles: string[] = []
+    card.onChange((e) => {
+      if (e.type === 'title') titles.push(card.title())
+    })
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    card.mount(host)
+    await flushMicrotasks()
+
+    expect(fakeBackend.spawnCalls).toEqual([{ cwd: '/tmp/project', cols: 80, rows: 24 }])
+    expect(card.getSessionId()).toBe('pty-1')
+    expect(card.title()).toBe('zsh #1')
+
+    const xterm = instances[0]
+    // Backend output -> xterm.write
+    fakeBackend.emit('pty-1', { type: 'data', data: 'hello 中文\r\n' })
+    expect(xterm.writes).toEqual(['hello 中文\r\n'])
+
+    // User input -> backend.write
+    xterm.emitInput('pwd\r')
+    expect(fakeBackend.writeCalls).toEqual([{ sessionId: 'pty-1', data: 'pwd\r' }])
+
+    // OSC title update
+    xterm.emitTitle('vim notes.md')
+    expect(card.title()).toBe('vim notes.md')
+    expect(titles).toContain('vim notes.md')
+
+    // Visible viewport fit & resize sync
+    const viewport = host.querySelector('.wb-terminal-viewport') as HTMLElement
+    Object.defineProperty(viewport, 'clientWidth', { value: 960, configurable: true })
+    Object.defineProperty(viewport, 'clientHeight', { value: 480, configurable: true })
+    xterm.setSize(120, 36)
+    card.fitNow(true)
+    expect(fakeBackend.resizeCalls).toEqual([{ sessionId: 'pty-1', cols: 120, rows: 36 }])
+
+    // 4-theme live update without restarting PTY
+    document.documentElement.dataset.palette = 'pure'
+    document.documentElement.dataset.theme = 'dark'
+    __setSettingsForTest({ theme: 'dark', 'theme.palette': 'pure' })
+    expect((xterm.term.options.theme as ITheme).background).toBe('#121215')
+    expect(fakeBackend.spawnCalls.length).toBe(1)
+
+    card.dispose()
+    expect(xterm.disposed).toBe(true)
+    expect(fakeBackend.killCalls).toEqual(['pty-1'])
+  })
+
+  it('enforces 2A custom key handler (smart Cmd+C/V, Cmd+K to Pica, Ctrl+C/Esc to shell)', async () => {
+    const fakeBackend = createFakeBackend()
+    const { factory, instances } = createFakeTerminalFactory()
+    const platform = makePlatform({
+      os: 'mac',
+      readClipboardText: vi.fn(async () => 'echo hi'),
+      writeClipboardText: vi.fn(async () => true),
+    })
+    const card = new TerminalCard(
+      { platform, notify: vi.fn() },
+      { path: null },
+      { backend: fakeBackend.backend, createTerminal: factory },
+    )
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    card.mount(host)
+    await flushMicrotasks()
+
+    const xterm = instances[0]
+
+    // Ctrl+C & Escape go to shell (handler returns true)
+    expect(xterm.dispatchCustomKey(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true }))).toBe(
+      true,
+    )
+    expect(xterm.dispatchCustomKey(new KeyboardEvent('keydown', { key: 'Escape' }))).toBe(true)
+
+    // Cmd+K yields to Pica (handler returns false without preventing default)
+    const cmdK = new KeyboardEvent('keydown', { key: 'k', metaKey: true, cancelable: true })
+    expect(xterm.dispatchCustomKey(cmdK)).toBe(false)
+    expect(cmdK.defaultPrevented).toBe(false)
+
+    // Cmd+C without selection is noop (never sends SIGINT or copies)
+    const cmdCEmpty = new KeyboardEvent('keydown', { key: 'c', metaKey: true, cancelable: true })
+    expect(xterm.dispatchCustomKey(cmdCEmpty)).toBe(false)
+    expect(cmdCEmpty.defaultPrevented).toBe(true)
+    expect(platform.writeClipboardText).not.toHaveBeenCalled()
+    expect(fakeBackend.writeCalls).toEqual([])
+
+    // Cmd+C with selection copies and clears selection
+    xterm.selection = 'selected output'
+    const cmdCCopy = new KeyboardEvent('keydown', { key: 'c', metaKey: true, cancelable: true })
+    expect(xterm.dispatchCustomKey(cmdCCopy)).toBe(false)
+    await flushMicrotasks()
+    expect(platform.writeClipboardText).toHaveBeenCalledWith('selected output')
+    expect(xterm.selection).toBe('')
+
+    // Cmd+V pastes via Bracketed Paste
+    const cmdV = new KeyboardEvent('keydown', { key: 'v', metaKey: true, cancelable: true })
+    expect(xterm.dispatchCustomKey(cmdV)).toBe(false)
+    await flushMicrotasks()
+    expect(fakeBackend.writeCalls).toEqual([
+      { sessionId: 'pty-1', data: '\x1b[200~echo hi\x1b[201~' },
+    ])
+
+    card.dispose()
+  })
+
+  it('shows exit banner with exit code, restarts cleanly, and wires Close button', async () => {
+    const fakeBackend = createFakeBackend()
+    const { factory, instances } = createFakeTerminalFactory()
+    const requestClose = vi.fn(async () => true)
+    const card = new TerminalCard(
+      { platform: makePlatform(), notify: vi.fn(), requestClose },
+      { path: null },
+      { backend: fakeBackend.backend, createTerminal: factory },
+    )
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    card.mount(host)
+    await flushMicrotasks()
+
+    const exitBar = host.querySelector('.wb-terminal-exitbar') as HTMLElement
+    expect(exitBar.hidden).toBe(true)
+
+    // Process exits with code 130
+    fakeBackend.emit('pty-1', { type: 'exit', exitCode: 130 })
+    expect(card.isExited()).toBe(true)
+    expect(exitBar.hidden).toBe(false)
+    expect(exitBar.textContent).toContain('130')
+
+    // Click Restart -> clears banner & spawns pty-2
+    const restartBtn = host.querySelector('[data-terminal-action="restart"]') as HTMLButtonElement
+    restartBtn.click()
+    await flushMicrotasks()
+    expect(card.isExited()).toBe(false)
+    expect(exitBar.hidden).toBe(true)
+    expect(card.getSessionId()).toBe('pty-2')
+    expect(instances[0].clearedCount).toBe(1)
+
+    // Click Close -> calls ctx.requestClose
+    const closeBtn = host.querySelector('[data-terminal-action="close"]') as HTMLButtonElement
+    closeBtn.click()
+    expect(requestClose).toHaveBeenCalledTimes(1)
+
+    card.dispose()
+  })
+
+  it('replays 1 MiB ring buffer via backend.attach on remount', async () => {
+    const fakeBackend = createFakeBackend()
+    fakeBackend.replayBuffer = 'replayed line 1\r\nreplayed line 2\r\n'
+    const { factory, instances } = createFakeTerminalFactory()
+    const card = new TerminalCard(
+      { platform: makePlatform(), notify: vi.fn() },
+      { path: null },
+      { backend: fakeBackend.backend, createTerminal: factory },
+    )
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    card.mount(host)
+    await flushMicrotasks()
+    expect(card.getSessionId()).toBe('pty-1')
+
+    card.unmount()
+    card.mount(host)
+    await flushMicrotasks()
+
+    expect(fakeBackend.attachCalls).toEqual(['pty-1'])
+    expect(instances[1].writes).toEqual(['replayed line 1\r\nreplayed line 2\r\n'])
+    card.dispose()
+  })
+
+  it('enforces WebLinks strict http/https allowlist and Cmd/Ctrl+click guard', () => {
+    const openExternal = vi.fn(async () => {})
+    const plainClick = new MouseEvent('click')
+    const metaClick = new MouseEvent('click', { metaKey: true })
+    const ctrlClick = new MouseEvent('click', { ctrlKey: true })
+
+    expect(handleTerminalWebLink(plainClick, 'https://example.com', openExternal)).toBe(false)
+    expect(handleTerminalWebLink(metaClick, 'file:///etc/passwd', openExternal)).toBe(false)
+    expect(handleTerminalWebLink(metaClick, 'javascript:alert(1)', openExternal)).toBe(false)
+    expect(openExternal).not.toHaveBeenCalled()
+
+    expect(handleTerminalWebLink(metaClick, 'https://example.com', openExternal)).toBe(true)
+    expect(handleTerminalWebLink(ctrlClick, 'http://localhost:5173', openExternal)).toBe(true)
+    expect(openExternal).toHaveBeenCalledTimes(2)
+    expect(openExternal).toHaveBeenNthCalledWith(1, 'https://example.com')
+    expect(openExternal).toHaveBeenNthCalledWith(2, 'http://localhost:5173')
+  })
+
+  it('protects active foreground process on close (silent when idle, confirm when busy) and never suspends in shelf', async () => {
+    vi.useFakeTimers()
+    try {
+      const fakeBackend = createFakeBackend()
+      const { factory } = createFakeTerminalFactory()
+      const confirmDialog = vi.fn(async (_opts: ConfirmDialogOptions) => false)
+
+      registerModule({
+        id: 'terminal',
+        definition: terminalModuleDefinition({
+          backend: fakeBackend.backend,
+          createTerminal: factory,
+          confirmDialog,
+        }),
+      })
+
+      const manager = new CardManager({
+        platform: makePlatform(),
+        notify: vi.fn(),
+        suspendDelayMs: 50,
+        maxUnsuspendedShelfCards: 0,
+      })
+
+      const card = (await manager.openKind('terminal')) as TerminalCard
+      await flushMicrotasks()
+      expect(card).toBeInstanceOf(TerminalCard)
+      expect(card.getSessionId()).toBe('pty-1')
+
+      // Collapse to shelf: session category must NEVER suspend even past delay & cap=0.
+      await manager.collapse(card)
+      vi.advanceTimersByTime(500)
+      expect(manager.isStashed(card)).toBe(true)
+      expect(manager.isSuspended(card)).toBe(false)
+      expect(manager.suspendCard(card)).toBe(false)
+      expect(fakeBackend.killCalls).toEqual([])
+
+      // Swap back from shelf: 0ms instant restore, no re-spawn.
+      await manager.swapIn(manager.cardId(card))
+      expect(manager.focused).toBe(card)
+      expect(fakeBackend.spawnCalls.length).toBe(1)
+
+      // Busy foreground process -> cancel keeps card open and process alive.
+      fakeBackend.foregroundStatus = { hasForegroundProcess: true, processName: 'vim' }
+      confirmDialog.mockResolvedValueOnce(false)
+      expect(await manager.close(card)).toBe(false)
+      expect(confirmDialog).toHaveBeenCalledTimes(1)
+      expect(confirmDialog.mock.calls[0][0].tone).toBe('danger')
+      expect(confirmDialog.mock.calls[0][0].message).toContain('vim')
+      expect(manager.cards).toContain(card)
+      expect(fakeBackend.killCalls).toEqual([])
+
+      // Busy foreground process -> confirm closes card and kills PTY.
+      confirmDialog.mockResolvedValueOnce(true)
+      expect(await manager.close(card)).toBe(true)
+      expect(manager.cards).not.toContain(card)
+      expect(fakeBackend.killCalls).toEqual(['pty-1'])
+
+      // Idle shell prompt -> closes silently with zero confirm dialog.
+      fakeBackend.foregroundStatus = { hasForegroundProcess: false }
+      const idleCard = (await manager.openKind('terminal')) as TerminalCard
+      await flushMicrotasks()
+      confirmDialog.mockClear()
+      expect(await manager.close(idleCard)).toBe(true)
+      expect(confirmDialog).not.toHaveBeenCalled()
+      expect(fakeBackend.killCalls).toEqual(['pty-1', 'pty-2'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('never persists terminal cards in captureSession and never resurrects them in restoreSession', async () => {
+    const fakeBackend = createFakeBackend()
+    const { factory } = createFakeTerminalFactory()
+
+    registerModule({
+      id: 'terminal',
+      definition: terminalModuleDefinition({
+        backend: fakeBackend.backend,
+        createTerminal: factory,
+      }),
+    })
+
+    const manager = new CardManager({
+      platform: makePlatform(),
+      notify: vi.fn(),
+    })
+
+    const termCard = (await manager.openKind('terminal')) as TerminalCard
+    await flushMicrotasks()
+
+    const captured = captureSession(manager, { x: 0, y: 0, w: 1200, h: 800 })
+    expect(Object.keys(captured.cards)).toEqual([])
+    expect(captured.stage).toBeNull()
+    expect(captured.shelf).toEqual([])
+    expect(captured.focused).toBeNull()
+
+    // Even if a stale/hand-edited session.json includes a terminal entry, parseSession
+    // drops it and restoreSession skips it without counting it as missing.
+    const parsed = parseSession(
+      JSON.stringify({
+        version: 1,
+        workspaceRoot: null,
+        sidebar: { open: true, panel: 'home', homeTab: 'files' },
+        stage: { type: 'leaf', cardId: 'card-term' },
+        shelf: ['card-term'],
+        focused: 'card-term',
+        cards: {
+          'card-term': { kind: 'terminal', path: '/tmp' },
+        },
+      }),
+    )
+    expect(parsed).not.toBeNull()
+    expect(parsed!.cards).toEqual({})
+
+    const missing = await manager.restoreSession({
+      ...parsed!,
+      cards: { 'card-term': { kind: 'terminal', path: '/tmp' } },
+    })
+    expect(missing).toBe(0)
+    // Only the original manually-opened terminal exists; no extra terminal was resurrected.
+    expect(fakeBackend.spawnCalls.length).toBe(1)
+
+    termCard.dispose()
+  })
+
+  it('wires directly to Platform.terminal* via createPlatformTerminalBackend (Issue #161 bridge)', async () => {
+    const { factory, instances } = createFakeTerminalFactory()
+    const platform = makePlatform()
+    const card = new TerminalCard(
+      { platform, notify: vi.fn() },
+      { path: null },
+      { createTerminal: factory },
+    )
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    card.mount(host)
+    await flushMicrotasks()
+
+    const sid = card.getSessionId()
+    expect(sid).toBeTruthy()
+    instances[0].emitInput('echo wired\r')
+    await flushMicrotasks()
+    const written = instances[0].writes
+      .map((chunk) => (typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk)))
+      .join('')
+    expect(written).toContain('echo wired')
+
+    card.dispose()
+  })
+})
