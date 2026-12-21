@@ -3996,3 +3996,183 @@ body.wb-resizing-row * {
   opacity: 0.4;
   cursor: default;
 }
+
+/* ---- Sidebar Sessions panel & icon-rail badge (ADR 0010 §2.3, Issue #163) ---- */
+.wb-railbadge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--surface);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  line-height: 14px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.wb-sessions-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.wb-sessions-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-2-5) var(--space-1-5);
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.wb-sessions-title {
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.wb-sessions-newbtn {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
+}
+
+.wb-sessions-newbtn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.wb-sessions-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-1-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+}
+
+.wb-session-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: var(--space-1-5) var(--space-2);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  color: var(--ink);
+  font-size: var(--text-ui);
+  min-height: 30px;
+  transition: background var(--dur-fast) var(--ease-standard);
+}
+
+.wb-session-row:hover {
+  background: var(--hover);
+}
+
+.wb-session-row.active {
+  background: var(--accent-soft-panel);
+  color: var(--ink);
+}
+
+.wb-session-row.exited .wb-session-name {
+  color: var(--ink-3);
+}
+
+.wb-session-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.wb-session-dot.running {
+  background: var(--ok);
+}
+
+.wb-session-dot.exited {
+  background: var(--ink-4);
+}
+
+.wb-session-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-3);
+  flex-shrink: 0;
+}
+
+.wb-session-row.active .wb-session-icon {
+  color: var(--accent);
+}
+
+.wb-session-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-session-right {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  min-width: 36px;
+  height: 20px;
+}
+
+.wb-session-loc {
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.wb-session-close {
+  display: none;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+}
+
+.wb-session-close:hover {
+  background: var(--hover);
+  color: var(--danger);
+}
+
+.wb-session-row:hover .wb-session-loc,
+.wb-session-row:focus-within .wb-session-loc {
+  display: none;
+}
+
+.wb-session-row:hover .wb-session-close,
+.wb-session-row:focus-within .wb-session-close {
+  display: inline-flex;
+}

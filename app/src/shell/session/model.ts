@@ -31,7 +31,7 @@ export interface Session {
   workspaceRoot: string | null
   sidebar: {
     open: boolean
-    panel: 'home' | 'search'
+    panel: 'home' | 'search' | 'sessions'
     homeTab: 'files' | 'outline' | 'annotations'
     /** Optional expanded sidebar width in px (Issue #138); defaults to 256. */
     width?: number
@@ -100,7 +100,8 @@ export function parseSession(text: string): Session | null {
     workspaceRoot: typeof s.workspaceRoot === 'string' ? s.workspaceRoot : null,
     sidebar: {
       open: sidebar.open !== false,
-      panel: sidebar.panel === 'search' ? 'search' : 'home',
+      panel:
+        sidebar.panel === 'search' ? 'search' : sidebar.panel === 'sessions' ? 'sessions' : 'home',
       homeTab:
         sidebar.homeTab === 'outline'
           ? 'outline'

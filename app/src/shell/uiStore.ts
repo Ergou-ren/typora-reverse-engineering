@@ -39,7 +39,7 @@ export interface UiState {
   /** Expanded sidebar width in px (Issue #138); preserved across collapses. */
   sidebarWidth: number
   homeTab: 'files' | 'outline' | 'annotations'
-  sidebarPanel: 'home' | 'search'
+  sidebarPanel: 'home' | 'search' | 'sessions'
   /** Bumped to focus the search input (search.focus). */
   searchFocusVersion: number
   workspaceRoot: string | null

@@ -4,6 +4,7 @@ import { t } from '../i18n'
 import {
   useEffect,
   useRef,
+  useState,
   useSyncExternalStore,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -25,7 +26,9 @@ import { FileTreePanel } from './FileTreePanel'
 import { OutlinePanel } from './OutlinePanel'
 import { AnnotationsPanel } from './AnnotationsPanel'
 import { SearchPanel } from './search/SearchPanel'
-import { Download, House, Icon, Plus, RotateCw, Search } from '../ui/Icon'
+import { SessionsPanel } from './SessionsPanel'
+import { countRunningTerminals } from './sessionsModel'
+import { Download, House, Icon, Plus, RotateCw, Search, Terminal } from '../ui/Icon'
 
 function updaterTooltip(state: UpdaterState): string {
   switch (state.status) {
@@ -56,10 +59,23 @@ function updaterTooltip(state: UpdaterState): string {
 export function Sidebar(props: {
   controller: WorkspaceController
   manager: CardManager
+  onNewTerminal?: () => void
   onUpdateAction?: () => void
 }) {
   const ui = useSyncExternalStore(subscribeUi, getUi)
   const updater = useSyncExternalStore(subscribeUpdater, getUpdaterState)
+  const [, bumpSessions] = useState(0)
+  useEffect(() => {
+    const bump = () => bumpSessions((n) => n + 1)
+    const u1 = props.manager.onChange(bump)
+    const u2 = props.manager.onCardEvent(bump)
+    return () => {
+      u1()
+      u2()
+    }
+  }, [props.manager])
+  const runningTerminals = countRunningTerminals(props.manager)
+  const openNewTerminal = props.onNewTerminal ?? (() => void props.manager.openKind('terminal'))
   const rootName = ui.workspaceRoot ? (ui.workspaceRoot.split('/').pop() ?? ui.workspaceRoot) : null
   const showUpdateBtn = updater.status !== 'idle' && updater.status !== 'checking'
   const updateBusy = updater.status === 'downloading' || updater.status === 'installing'
@@ -226,6 +242,24 @@ export function Sidebar(props: {
         >
           <Icon icon={Search} size={16} />
         </button>
+        <button
+          className={`wb-railbtn ${ui.sidebarOpen && ui.sidebarPanel === 'sessions' ? 'active' : ''}`}
+          data-rail-panel="sessions"
+          title={t('sidebar.sessions')}
+          aria-label={t('sidebar.sessions')}
+          onClick={() =>
+            ui.sidebarPanel === 'sessions'
+              ? setUi({ sidebarOpen: !ui.sidebarOpen })
+              : setUi({ sidebarPanel: 'sessions', sidebarOpen: true })
+          }
+        >
+          <Icon icon={Terminal} size={16} />
+          {runningTerminals > 0 && (
+            <span className="wb-railbadge" aria-label={String(runningTerminals)}>
+              {runningTerminals}
+            </span>
+          )}
+        </button>
         {showUpdateBtn && (
           <div className="wb-iconrail-bottom">
             <button
@@ -259,6 +293,10 @@ export function Sidebar(props: {
           {ui.sidebarPanel === 'search' ? (
             <div className="wb-panelbody">
               <SearchPanel manager={props.manager} />
+            </div>
+          ) : ui.sidebarPanel === 'sessions' ? (
+            <div className="wb-panelbody">
+              <SessionsPanel manager={props.manager} onNewTerminal={openNewTerminal} />
             </div>
           ) : (
             <>

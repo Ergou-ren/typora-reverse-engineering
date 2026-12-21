@@ -41,6 +41,7 @@ const zh = {
   'cmd.shelf.previous': '调度区：上一张卡片',
   'cmd.palette.toggle': '命令面板',
   'cmd.search.focus': '在工作区中搜索',
+  'cmd.sidebar.sessions': '打开会话面板',
   'cmd.editor.undo': '撤销',
   'cmd.editor.redo': '重做',
   'cmd.editor.pasteAsPlainText': '粘贴为纯文本',
@@ -131,6 +132,7 @@ const zh = {
   // ---- sidebar / panels ----
   'sidebar.home': '主页',
   'sidebar.search': '搜索',
+  'sidebar.sessions': '会话',
   'sidebar.files': '文件',
   'sidebar.outline': '大纲',
   'sidebar.annotations': '批注',
@@ -155,8 +157,10 @@ const zh = {
   'palette.placeholder': '输入命令或文件名…',
   'palette.empty': '没有匹配项',
   'palette.newDocument': '新建 Markdown 文档',
+  'palette.newTerminal': '新建终端',
   'palette.homePanel': '主页面板',
   'palette.searchPanel': '搜索面板',
+  'palette.sessionsPanel': '会话面板',
   'palette.group.shelf': '调度区',
   'palette.group.files': '文件',
   'palette.group.create': '新建',
@@ -473,6 +477,17 @@ const zh = {
   'terminal.closeConfirmMessageNamed': '终端仍有运行中的进程（{process}），确定结束并关闭？',
   'terminal.closeConfirmAction': '结束并关闭',
   'terminal.spawnFailed': '启动本地终端失败：{error}',
+
+  // ---- sidebar sessions panel (ADR 0010 §2.3, Issue #163) ----
+  'sessions.title': '本地终端',
+  'sessions.newTerminal': '新建本地终端',
+  'sessions.stage': '舞台',
+  'sessions.shelf': '调度区',
+  'sessions.closeSession': '结束会话',
+  'sessions.statusRunning': '运行中',
+  'sessions.statusExited': '已退出',
+  'empty.sessions.title': '暂无终端会话',
+  'empty.sessions.desc': '启动一个本地终端，与当前文档目录和工作区联动。',
 }
 
 export default zh

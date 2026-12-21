@@ -38,6 +38,7 @@ import { runTypingBench } from './perf/bench'
 import { WorkspaceController } from './shell/workspaceController'
 import { UpdaterController } from './shell/updaterController'
 import { Sidebar } from './shell/Sidebar'
+import { resolveTerminalCwd } from './shell/terminalCwd'
 import { Stage } from './shell/stage/Stage'
 import { getUi, notify, setUi, subscribeUi } from './shell/uiStore'
 import { clampSidebarWidth, SIDEBAR_DEFAULT_WIDTH } from './shell/sidebarResize'
@@ -85,9 +86,20 @@ function focusedCard(): CardInstance | null {
   return managerRef?.focused ?? null
 }
 
+function openNewTerminal(opts?: { mode?: 'split' | 'replace' }): void {
+  const manager = managerRef
+  if (!manager) return
+  const cwd = resolveTerminalCwd({
+    focusedCardPath: manager.focused?.path(),
+    workspaceRoot: getUi().workspaceRoot,
+    os: platform.os,
+  })
+  void manager.openKind('terminal', { cwd }, opts)
+}
+
 const terminalHooks = {
   openTerminal: () => {
-    void managerRef?.openKind('terminal')
+    openNewTerminal()
   },
 }
 
@@ -266,6 +278,13 @@ export default function App() {
           sidebarOpen: true,
           sidebarPanel: 'search',
           searchFocusVersion: getUi().searchFocusVersion + 1,
+        })
+      },
+      openSessionsPanel: () => {
+        setUi({
+          focusMode: false,
+          sidebarOpen: true,
+          sidebarPanel: 'sessions',
         })
       },
       checkForUpdates: () => {
@@ -491,6 +510,7 @@ export default function App() {
           <Sidebar
             controller={shell.controller}
             manager={shell.manager}
+            onNewTerminal={() => openNewTerminal()}
             onUpdateAction={() => void shell.updater.triggerButtonAction()}
           />
         )}
@@ -535,6 +555,7 @@ export default function App() {
           }}
           actions={{
             newDocument: () => void shell.manager.openUntitled('', { prompt: true }),
+            newTerminal: (opts) => openNewTerminal(opts),
             openPanel: (panel) =>
               setUi({ focusMode: false, sidebarOpen: true, sidebarPanel: panel }),
           }}
