@@ -155,27 +155,21 @@ function elementStepsFromBody(
   return rev
 }
 
-function findFirstTextIn(
-  root: Node,
-  isTransparent: TransparentElementPredicate,
-): { node: Text; offset: number } | null {
+function findFirstTextIn(root: Node): { node: Text; offset: number } | null {
   if (isTextNode(root)) return { node: root, offset: 0 }
   if (!isElementNode(root)) return null
   for (let c = root.firstChild; c; c = c.nextSibling) {
-    const found = findFirstTextIn(c, isTransparent)
+    const found = findFirstTextIn(c)
     if (found) return found
   }
   return null
 }
 
-function findLastTextIn(
-  root: Node,
-  isTransparent: TransparentElementPredicate,
-): { node: Text; offset: number } | null {
+function findLastTextIn(root: Node): { node: Text; offset: number } | null {
   if (isTextNode(root)) return { node: root, offset: root.data.length }
   if (!isElementNode(root)) return null
   for (let c = root.lastChild; c; c = c.previousSibling) {
-    const found = findLastTextIn(c, isTransparent)
+    const found = findLastTextIn(c)
     if (found) return found
   }
   return null
@@ -186,7 +180,6 @@ function normalizeBoundaryPoint(
   offset: number,
   isEnd: boolean,
   body: Element,
-  isTransparent: TransparentElementPredicate,
 ): { node: Node; offset: number } | null {
   if (container !== body && !body.contains(container)) return null
   if (isTextNode(container)) {
@@ -201,21 +194,21 @@ function normalizeBoundaryPoint(
   if (!isEnd) {
     // Prefer the first text node at or after `clamped`.
     for (let i = clamped; i < count; i++) {
-      const hit = findFirstTextIn(container.childNodes[i], isTransparent)
+      const hit = findFirstTextIn(container.childNodes[i])
       if (hit) return hit
     }
     for (let i = clamped - 1; i >= 0; i--) {
-      const hit = findLastTextIn(container.childNodes[i], isTransparent)
+      const hit = findLastTextIn(container.childNodes[i])
       if (hit) return hit
     }
   } else {
     // Prefer the last text node before `clamped`.
     for (let i = clamped - 1; i >= 0; i--) {
-      const hit = findLastTextIn(container.childNodes[i], isTransparent)
+      const hit = findLastTextIn(container.childNodes[i])
       if (hit) return hit
     }
     for (let i = clamped; i < count; i++) {
-      const hit = findFirstTextIn(container.childNodes[i], isTransparent)
+      const hit = findFirstTextIn(container.childNodes[i])
       if (hit) return hit
     }
   }
@@ -230,7 +223,7 @@ function pointToCfi(
   body: Element,
   isTransparent: TransparentElementPredicate,
 ): CfiPoint | null {
-  const norm = normalizeBoundaryPoint(rawContainer, rawOffset, isEnd, body, isTransparent)
+  const norm = normalizeBoundaryPoint(rawContainer, rawOffset, isEnd, body)
   if (!norm) return null
 
   if (isTextNode(norm.node)) {

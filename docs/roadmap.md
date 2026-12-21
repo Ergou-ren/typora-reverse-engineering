@@ -179,7 +179,9 @@
 
 **范围**：EPUB 卡片；目录；高亮和批注；摘录到 Markdown；全文搜索；阅读位置。尽量复用 v0.4 的批注、元数据库、搜索、摘录和文档身份规则。
 
-**设计**：[ADR 0016](adr/0016-epub-reader.md)（已接受：`1A + 2A + 3A + 4B`，Rust `zip`/`quick-xml` 解析 + `wbepub:` 只读协议与无脚本沙箱 iframe + `anchor_json` v2 CFI/quote 双锚点 + `metadata.sqlite` schema v4 `epub_text`/`epub_text_fts`）。
+**设计**：[ADR 0016](adr/0016-epub-reader.md)（已接受：`1A + 2A + 3A + 4B`，Rust `zip`/`quick-xml` 解析 + `wbepub:` 只读协议与沙箱 iframe 方案 A + `anchor_json` v2 CFI/quote 双锚点 + `metadata.sqlite` schema v4 `epub_text`/`epub_text_fts`）。
+
+**进度**（2026-12-21）：Task 1–6（`#148`、`#149`、`#150`、`#151`、`#153`、`#154`）已全部完成：解析与沙箱基座、懒加载 EPUB 阅读器卡片（`±1` 虚拟化、嵌套大纲、四套主题融合、跨章查找、阅读位置与休眠）、CFI+`quote` 双锚点 4 色高亮批注与侧边栏集成、摘录到 Markdown 与 `⌘+点击` 回跳、Schema v4 FTS5 全文索引与全局搜索，以及 Clean-room 测试样例与 Release 性能验收（实测见第 4 节）。
 
 ### v0.7 本地终端
 
@@ -238,6 +240,7 @@
 | 2026-12-05 | v0.1 快捷键与菜单 | Debug | 754–951 ms | — | 641 ms | 2 ms | 测量时机器负载很高（WindowServer 约 46%、其他进程约 66% CPU），启动数字不可靠；启动流程已不再等待快捷键文件和菜单的读取。需要在空闲机器和 Release 构建上重新测量（v0.1 任务 6） |
 | 2026-12-05 | v0.1 生命周期与块级元素 | Debug | — | — | 658 ms | 4 ms | 机器负载高；以块级元素为主的 10MB 文档：打开 716 ms，打字 p95 4 ms |
 | 2026-12-19 | v0.5 写作体验与界面打磨（`#72`） | Release (`Pica.app` 14.58 MiB) | 461 ms（纯文）/ 545 ms（含公式表稳态中位，首轮冷缓存 1119 ms） | 79 ms（3 轮 75–97 ms） | 150 ms（3 轮 144–159 ms；块密集 221 ms；分屏 143 ms） | dispatch 2.0–4.0 ms；**含排版绘制 paint 4.0–5.0 ms**（常规/1MB/10MB/分屏双栏/20×30 宽表全达标） | Apple M4 16 GB，macOS 26.4.1；空闲 CPU **0.08%–0.41%**（4 进程合计）；单文档空载 Physical Footprint **149.3 MiB**（Main 46.1 + WebContent 73.7 + Networking 5.8 + GPU 23.7；不含 GPU 为 125.6 MiB；含 KaTeX 惰性包 159.3–174.4 MiB；10MB 静置 259.5 MiB）；10MB 自动恢复快照主线程 12.0 ms（极端块密集 23.0 ms）；PDF 参考：`basic-cjk-vector.pdf`（69 KB）open 12 ms / 197.7 MiB，`large-320p.pdf`（320 页）open 9 ms / 238.8 MiB |
+| 2026-12-21 | v0.6 EPUB 阅读（`#154`） | Release (`Pica.app` 14.94 MiB) | **402 ms**（纯文 Markdown，未打开 EPUB，零退化） | — | 启动+打开 10MB 合计 **503 ms** | dispatch p50 2.0 / **p95 3.0** / max 4.0 ms；**含排版绘制 paint p50 3.0 / p95 4.0 / max 11.0 ms**（10MB 实测，远低于 16 ms 预算） | Apple M4 16 GB，macOS 26.4.1（隔离 `HOME` 仅统计自启 4 进程）：未开 EPUB 空舞台 Physical Footprint **108 MiB**（Main 33 + WebContent 49 + GPU 21 + Networking 5.7；不含 GPU 88 MiB）；EPUB 懒加载分块 61.25 kB（gzip 18.18 kB），安装包较 v0.5 仅增 +0.36 MiB。EPUB 实测：`sample-epub3-cjk.epub`（4 章含 PNG/SVG）首章就绪 **226 ms** / 后台 FTS5 全书索引 **470 ms** / 174 MiB（Main 33 + WebContent 103 + GPU 33 + Networking 5.9）；`sample-epub2-ncx.epub` 就绪 **222 ms**；合成 50 章含 10 图 `50ch-bench.epub`（1.19 MB）首章就绪 **223 ms** / 后台 FTS5 50 章全书索引 **528 ms** / 连续翻 10 章净约 62 ms/章 / 活跃 **171 MiB**（WebContent 109 MiB），收进调度区休眠后 WebContent 回落至 **63 MiB**（**-46 MiB / -42%**）；`security-malicious.epub` WKWebView 零脚本执行、零外链请求 |
 
 ## 5. ADR 清单
 
