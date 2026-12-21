@@ -24,6 +24,7 @@ export interface ParseLinkOptions {
 export type ParsedLinkTarget =
   | { kind: 'external'; url: string }
   | { kind: 'pdf'; path: string; page?: number }
+  | { kind: 'epub'; path: string; spineIndex?: number; cfi?: string }
   | { kind: 'markdown'; path: string }
   | { kind: 'blocked'; reason: 'disallowed-scheme'; scheme: string }
   | { kind: 'unresolved'; reason: string }
@@ -99,6 +100,55 @@ function parsePdfPageFragment(fragment: string): number | undefined {
   if (!m) return undefined
   const page = Number.parseInt(m[1], 10)
   return Number.isSafeInteger(page) && page >= 1 ? page : undefined
+}
+
+function spineIndexFromCfiString(cfi: string): number | undefined {
+  let body = cfi.trim()
+  if (body.startsWith('epubcfi(') && body.endsWith(')')) {
+    body = body.slice('epubcfi('.length, -1).trim()
+  }
+  const m = /^\/6(?:\[[^\]]*\])?\/(\d+)(?:\[[^\]]*\])?!/.exec(body)
+  if (!m) return undefined
+  const step = Number.parseInt(m[1], 10)
+  if (!Number.isSafeInteger(step) || step < 2 || step % 2 !== 0) return undefined
+  return step / 2 - 1
+}
+
+function parseEpubFragment(fragment: string): { spineIndex?: number; cfi?: string } {
+  if (!fragment) return {}
+  let spineIndex: number | undefined
+  let cfi: string | undefined
+  for (const part of fragment.split('&')) {
+    if (!part) continue
+    const eq = part.indexOf('=')
+    if (eq <= 0) continue
+    const key = part.slice(0, eq).toLowerCase()
+    const rawVal = part.slice(eq + 1)
+    if (key === 'spine') {
+      if (/^\d+$/.test(rawVal)) {
+        const parsed = Number.parseInt(rawVal, 10)
+        if (Number.isSafeInteger(parsed) && parsed >= 0) {
+          spineIndex = parsed
+        }
+      }
+    } else if (key === 'cfi' && rawVal) {
+      try {
+        const decoded = decodeURIComponent(rawVal).trim()
+        if (decoded && !hasControlChar(decoded)) {
+          cfi = decoded
+        }
+      } catch {
+        // Ignore malformed percent-encoding in CFI parameter.
+      }
+    }
+  }
+  if (spineIndex === undefined && cfi) {
+    spineIndex = spineIndexFromCfiString(cfi)
+  }
+  return {
+    ...(spineIndex !== undefined ? { spineIndex } : {}),
+    ...(cfi ? { cfi } : {}),
+  }
 }
 
 function hasControlChar(s: string): boolean {
@@ -237,6 +287,15 @@ export async function parseMarkdownLinkTarget(
     return page !== undefined
       ? { kind: 'pdf', path: resolved, page }
       : { kind: 'pdf', path: resolved }
+  }
+  if (ext === 'epub') {
+    const { spineIndex, cfi } = parseEpubFragment(fragment)
+    return {
+      kind: 'epub',
+      path: resolved,
+      ...(spineIndex !== undefined ? { spineIndex } : {}),
+      ...(cfi ? { cfi } : {}),
+    }
   }
   if (MD_EXTS.has(ext)) {
     return { kind: 'markdown', path: resolved }

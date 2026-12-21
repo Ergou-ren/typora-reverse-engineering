@@ -318,6 +318,84 @@ describe('parseMarkdownLinkTarget', () => {
       })
     }
   })
+
+  it('resolves local .epub links with #spine, #cfi, both, or no fragment across macOS and Windows/UNC', async () => {
+    const cfi = 'epubcfi(/6/6!/4/4,/1:0,/1:12)'
+    const encodedCfi = 'epubcfi%28%2F6%2F6!%2F4%2F4%2C%2F1%3A0%2C%2F1%3A12%29'
+
+    expect(
+      await parseMarkdownLinkTarget(
+        `../books/guide.epub#spine=2&cfi=${encodedCfi}`,
+        '/ws/notes/a.md',
+      ),
+    ).toEqual({
+      kind: 'epub',
+      path: '/ws/books/guide.epub',
+      spineIndex: 2,
+      cfi,
+    })
+
+    expect(await parseMarkdownLinkTarget('./book.epub#spine=0', '/ws/notes/a.md')).toEqual({
+      kind: 'epub',
+      path: '/ws/notes/book.epub',
+      spineIndex: 0,
+    })
+
+    // #cfi alone derives 0-based spineIndex from /6/<2*(spineIndex+1)>!
+    expect(
+      await parseMarkdownLinkTarget(`./book.epub#cfi=${encodedCfi}`, '/ws/notes/a.md'),
+    ).toEqual({
+      kind: 'epub',
+      path: '/ws/notes/book.epub',
+      spineIndex: 2,
+      cfi,
+    })
+
+    // Bare .epub opens at default/persisted reading position
+    expect(await parseMarkdownLinkTarget('./book.epub', '/ws/notes/a.md')).toEqual({
+      kind: 'epub',
+      path: '/ws/notes/book.epub',
+    })
+
+    // Special filename with spaces, CJK, parens, #, and %
+    expect(
+      await parseMarkdownLinkTarget(
+        `<../书库/笔记 (2026) %231 50%25.epub#spine=3&cfi=${encodedCfi}>`,
+        '/ws/notes/a.md',
+      ),
+    ).toEqual({
+      kind: 'epub',
+      path: '/ws/书库/笔记 (2026) #1 50%.epub',
+      spineIndex: 3,
+      cfi,
+    })
+
+    // Windows drive and UNC paths
+    expect(
+      await parseMarkdownLinkTarget(
+        `<../Books/My Book (1).epub#spine=1&cfi=${encodedCfi}>`,
+        'C:\\Users\\Alice\\Notes\\a.md',
+        'windows',
+      ),
+    ).toEqual({
+      kind: 'epub',
+      path: 'C:/Users/Alice/Books/My Book (1).epub',
+      spineIndex: 1,
+      cfi,
+    })
+
+    expect(
+      await parseMarkdownLinkTarget(
+        `../Books/guide.epub#spine=2`,
+        '\\\\server\\share\\Notes\\a.md',
+        'windows',
+      ),
+    ).toEqual({
+      kind: 'epub',
+      path: '//server/share/Books/guide.epub',
+      spineIndex: 2,
+    })
+  })
 })
 
 describe('linkDestAtPos', () => {

@@ -349,6 +349,9 @@ const en: typeof zh = {
   'pdf.annot.unlocatedToast': 'Annotation could not be relocated; jumped to its last known page',
   'epub.annot.unlocatedToast':
     'Annotation could not be relocated; jumped to its last known chapter',
+  'epub.excerpt.linkLabel': '{file}, {chapter}',
+  'epub.excerpt.noMarkdownCard': 'Open a Markdown document first',
+  'epub.excerpt.untitledNotice': 'Link will become relative after saving the document',
   'pdf.annotations.notReady': 'PDF metadata is not ready yet; annotations cannot be exported',
   'pdf.excerpt.linkLabel': '{file}, p. {page}',
   'pdf.excerpt.noMarkdownCard': 'Open a Markdown document first',
