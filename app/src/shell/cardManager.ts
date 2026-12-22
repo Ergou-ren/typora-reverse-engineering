@@ -7,6 +7,7 @@ import { t, intlLocale } from '../i18n'
 import { stats } from '../perf/stats'
 import type { Platform, PlatformOS } from '../platform/types'
 import { getUi, openConfirmDialog, type ConfirmDialogOptions, type NotifyFn } from './uiStore'
+import { scheduleWorkspaceFilesRefresh } from './workspaceFiles'
 import { normalizeWindowsVerbatimPath } from '../platform/windowsPath'
 import { nextPaint } from '../perf'
 import type { CardInstance, CardContext, CardEvent, CardInput, SuspendedState } from './types'
@@ -373,6 +374,7 @@ export class CardManager {
     page?: number
     spineIndex?: number
     cfi?: string
+    heading?: string
   }): Promise<void> {
     const normalized = normalizePath(target.path, this.deps.platform.os)
     let granted = false
@@ -388,14 +390,70 @@ export class CardManager {
     const card = await this.open(normalized)
     if (
       card &&
-      (target.page !== undefined || target.spineIndex !== undefined || target.cfi !== undefined)
+      (target.page !== undefined ||
+        target.spineIndex !== undefined ||
+        target.cfi !== undefined ||
+        target.heading !== undefined)
     ) {
       card.locate?.({
         ...(target.page !== undefined ? { page: target.page } : {}),
         ...(target.spineIndex !== undefined ? { spineIndex: target.spineIndex } : {}),
         ...(target.cfi !== undefined ? { cfi: target.cfi } : {}),
+        ...(target.heading !== undefined ? { heading: target.heading, flash: true } : {}),
       })
     }
+  }
+
+  /**
+   * Confirms with the user via ConfirmDialog before creating a missing Markdown
+   * target from a dangling `[[...]]` Wikilink (ADR 0017 §2.1 Decision 1A).
+   * Verifies path authorization before prompting or writing; Cancel performs
+   * zero disk writes.
+   */
+  async createAndOpenLink(
+    target: {
+      path: string
+      displayName: string
+      initialTitle: string
+      heading?: string
+    },
+    opts?: { confirmDialog?: (dialogOpts: ConfirmDialogOptions) => Promise<boolean> },
+  ): Promise<boolean> {
+    const normalized = normalizePath(target.path, this.deps.platform.os)
+    let granted = false
+    try {
+      granted = await this.deps.platform.isPathGranted(normalized)
+    } catch {
+      granted = false
+    }
+    if (!granted) {
+      this.deps.notify('warning', t('error.wikilinkNoWorkspace'))
+      return false
+    }
+    const confirmFn = opts?.confirmDialog ?? openConfirmDialog
+    const ok = await confirmFn({
+      title: t('wikilink.createTitle'),
+      message: t('wikilink.createMessage', { file: target.displayName }),
+      confirmLabel: t('wikilink.createConfirm'),
+      cancelLabel: t('dialog.cancel'),
+      tone: 'default',
+    })
+    if (!ok) return false
+    try {
+      await this.deps.platform.writeTextFile(normalized, `# ${target.initialTitle}\n\n`)
+    } catch (e) {
+      this.deps.notify(
+        'error',
+        t('error.wikilinkCreateFailed', { error: e instanceof Error ? e.message : String(e) }),
+      )
+      return false
+    }
+    scheduleWorkspaceFilesRefresh()
+    const card = await this.open(normalized)
+    if (card && target.heading) {
+      card.locate?.({ heading: target.heading, flash: true })
+    }
+    return card !== null
   }
 
   private ctx(cardRef?: { current: CardInstance | null }): CardContext {
@@ -409,6 +467,7 @@ export class CardManager {
       insertIntoLastMarkdownCard: (text, opts) => this.insertIntoLastMarkdownCard(text, opts),
       sendToTerminal: (code) => this.sendToTerminal(code),
       openLink: (target) => this.openLink(target),
+      createAndOpenLink: (target) => this.createAndOpenLink(target),
       requestClose: () => (cardRef?.current ? this.close(cardRef.current) : Promise.resolve(false)),
     }
   }

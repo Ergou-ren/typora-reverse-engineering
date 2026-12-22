@@ -1344,4 +1344,129 @@ describe('markdownLinkExtension interaction (hybrid and source mode)', () => {
       host.remove()
     }
   })
+
+  it('parses .md#heading and #heading targets and detects WikiLink nodes in linkDestAtPos (Issue #177)', async () => {
+    const mdHeading = await parseMarkdownLinkTarget('guide.md#Getting%20Started', '/ws/index.md')
+    expect(mdHeading).toEqual({
+      kind: 'markdown',
+      path: '/ws/guide.md',
+      heading: 'Getting Started',
+    })
+
+    const selfHeading = await parseMarkdownLinkTarget('#section-two', '/ws/index.md')
+    expect(selfHeading).toEqual({ kind: 'self-heading', heading: 'section-two' })
+
+    const state = EditorState.create({
+      doc: 'See [[guide#Intro|G]] and `[[ignored]]`',
+      extensions: [markdown({ extensions: sharedMarkdownExtensions })],
+    })
+    expect(linkDestAtPos(state, 6)).toEqual({ rawDest: '[[guide#Intro|G]]', source: 'wikilink' })
+    expect(linkDestAtPos(state, 30)).toBeNull()
+  })
+
+  it('routes Cmd+click on WikiLink: jumps heading, confirms missing note creation, and blocks traversal (Issue #177)', async () => {
+    const { setWorkspaceFilesForTest } = await import('../../shell/workspaceFiles')
+    const { setUi } = await import('../../shell/uiStore')
+    setWorkspaceFilesForTest([{ path: '/ws/guide.md', relPath: 'guide.md', name: 'guide.md' }])
+    setUi({ workspaceRoot: '/ws' })
+
+    const opened: { path: string; heading?: string }[] = []
+    const created: { path: string; displayName: string; initialTitle: string }[] = []
+    const notices: { level: string; msg: string }[] = []
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const doc = [
+      '# Top',
+      '',
+      'See [[guide#Arch]] and [[#Target Heading]] and [[Missing Note]] and [[../escape]].',
+      '',
+      '## Target Heading',
+    ].join('\n')
+    const card = new MarkdownCard(
+      {
+        platform: {
+          os: 'mac',
+          openExternalUrl: vi.fn(async () => {}),
+          readTextFile: vi.fn(async () => ''),
+          writeTextFile: vi.fn(async () => {}),
+          isPathGranted: vi.fn(async () => true),
+          saveFileDialog: vi.fn(async () => null),
+          localImageUrl: () => null,
+          importImage: vi.fn(async () => {
+            throw new Error('unused')
+          }),
+          writeRecovery: vi.fn(async () => {}),
+          deleteRecovery: vi.fn(async () => {}),
+          listRecovery: vi.fn(async () => []),
+          readRecovery: vi.fn(async () => ''),
+          exportPdf: vi.fn(async () => {}),
+        } as unknown as import('../../platform/types').Platform,
+        notify: (level, msg) => notices.push({ level, msg }),
+        openLink: async (target) => {
+          opened.push({ path: target.path, heading: target.heading })
+        },
+        createAndOpenLink: async (target) => {
+          created.push({
+            path: target.path,
+            displayName: target.displayName,
+            initialTitle: target.initialTitle,
+          })
+          return true
+        },
+      },
+      { path: '/ws/index.md', text: doc, initialMode: 'hybrid' },
+    )
+    card.mount(host)
+
+    const cmdClick = (substr: string) => {
+      const pos = doc.indexOf(substr) + 2
+      const spy = vi.spyOn(card.view, 'posAtCoords').mockReturnValue(pos)
+      try {
+        card.view.contentDOM.dispatchEvent(
+          new MouseEvent('mousedown', {
+            button: 0,
+            metaKey: true,
+            clientX: 10,
+            clientY: 10,
+            bubbles: true,
+            cancelable: true,
+          }),
+        )
+      } finally {
+        spy.mockRestore()
+      }
+    }
+
+    try {
+      cmdClick('[[guide#Arch]]')
+      await vi.waitFor(() => expect(opened).toEqual([{ path: '/ws/guide.md', heading: 'Arch' }]))
+
+      cmdClick('[[#Target Heading]]')
+      await vi.waitFor(() => {
+        const lineNum = card.view.state.doc.lineAt(card.view.state.selection.main.head).number
+        expect(lineNum).toBe(5)
+      })
+
+      cmdClick('[[Missing Note]]')
+      await vi.waitFor(() =>
+        expect(created).toEqual([
+          {
+            path: '/ws/Missing Note.md',
+            displayName: 'Missing Note.md',
+            initialTitle: 'Missing Note',
+          },
+        ]),
+      )
+
+      cmdClick('[[../escape]]')
+      await vi.waitFor(() => expect(notices.some((n) => n.level === 'error')).toBe(true))
+      expect(created).toHaveLength(1)
+    } finally {
+      setWorkspaceFilesForTest([])
+      setUi({ workspaceRoot: null })
+      card.dispose()
+      host.remove()
+    }
+  })
 })

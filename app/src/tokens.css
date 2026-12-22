@@ -162,6 +162,9 @@
   --footnote-ref: #3a6d91;
   --footnote-def-mark: #3a6d91;
 
+  /* Wikilink dangling target color (ADR 0017 §2.1) */
+  --wikilink-missing: #64584b;
+
   /* Highlight `==文字==` (ADR 0012 §2.2) */
   --mark-bg: #f2dc8f;
 
@@ -284,6 +287,9 @@
   --footnote-ref: #7cb4d8;
   --footnote-def-mark: #7cb4d8;
 
+  /* Wikilink dangling target color — dark theme (ADR 0017 §2.1) */
+  --wikilink-missing: #b8ab98;
+
   /* Highlight `==文字==` — dark theme */
   --mark-bg: #6a5a20;
 
@@ -404,6 +410,9 @@
   --footnote-ref: #2563eb;
   --footnote-def-mark: #2563eb;
 
+  /* Wikilink dangling target color — Pure White (ADR 0017 §2.1) */
+  --wikilink-missing: #52525b;
+
   /* Highlight `==文字==` — Pure White */
   --mark-bg: #fef08a;
 
@@ -523,6 +532,9 @@
   /* Footnote colors — True Black */
   --footnote-ref: #60a5fa;
   --footnote-def-mark: #60a5fa;
+
+  /* Wikilink dangling target color — True Black (ADR 0017 §2.1) */
+  --wikilink-missing: #a1a1aa;
 
   /* Highlight `==文字==` — True Black */
   --mark-bg: #5c4b14;

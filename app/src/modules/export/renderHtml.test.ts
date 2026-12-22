@@ -436,3 +436,40 @@ describe('reference links, reference images, and raw-space image paths (ADR 0012
     expect(html).toBe('<p><img src="" alt="alt" /></p>\n')
   })
 })
+
+describe('WikiLink HTML export (ADR 0017 §2.1, Issue #177)', () => {
+  it('renders resolved cross-doc WikiLinks as clean <a> tags and unresolved as <span> without raw [[...]]', () => {
+    const src = 'See [[Guide#Setup|Install Guide]] and [[Missing Note]].\n'
+    const resolved = renderHtml(src, {
+      resolveWikiLink: (parsed) =>
+        parsed.target === 'Guide'
+          ? { href: 'docs/Guide.html#setup', label: parsed.displayText }
+          : { href: null, label: parsed.displayText },
+    }).body
+    expect(resolved).toBe(
+      '<p>See <a class="wb-wikilink" href="docs/Guide.html#setup">Install Guide</a> and <span class="wb-wikilink-unresolved">Missing Note</span>.</p>\n',
+    )
+    expect(resolved).not.toContain('[[')
+  })
+
+  it('renders same-file [[#Heading]] as in-page anchor and adds matching id to headings', () => {
+    const src = '# 架构 设计\n\nJump to [[#架构 设计|概览]].\n'
+    const html = renderHtml(src).body
+    expect(html).toContain('<h1 id="架构-设计">架构 设计</h1>')
+    expect(html).toContain(
+      '<a class="wb-wikilink" href="#%E6%9E%B6%E6%9E%84-%E8%AE%BE%E8%AE%A1">概览</a>',
+    )
+  })
+
+  it('escapes HTML special characters and rejects dangerous javascript: hrefs in WikiLinks', () => {
+    const xss = renderHtml('[[<img src=x onerror=alert(1)>]]\n').body
+    expect(xss).toBe(
+      '<p><span class="wb-wikilink-unresolved">&lt;img src=x onerror=alert(1)&gt;</span></p>\n',
+    )
+
+    const badHref = renderHtml('[[Evil|Click]]\n', {
+      resolveWikiLink: () => ({ href: 'javascript:alert(1)', label: 'Click' }),
+    }).body
+    expect(badHref).toBe('<p><span class="wb-wikilink-unresolved">Click</span></p>\n')
+  })
+})

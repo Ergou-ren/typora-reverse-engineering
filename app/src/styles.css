@@ -177,6 +177,70 @@ input[type='checkbox'] {
   text-underline-offset: 2px;
 }
 
+/* Wikilink hybrid rendering (ADR 0017 §2.1, Issue #177) */
+.wb-wikilink {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-soft);
+  text-underline-offset: 2px;
+}
+
+.wb-wikilink-missing {
+  color: var(--wikilink-missing);
+  text-decoration: underline dashed;
+  text-decoration-color: var(--wikilink-missing);
+  text-underline-offset: 3px;
+}
+
+/* CM6 Wikilink autocomplete popup (ADR 0017 §2.1, Issue #177) */
+.cm-tooltip.cm-tooltip-autocomplete {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-popover);
+  overflow: hidden;
+  font-family: inherit;
+  font-size: var(--text-ui);
+}
+
+.cm-tooltip.cm-tooltip-autocomplete > ul {
+  font-family: inherit;
+  max-height: 240px;
+  padding: 4px;
+}
+
+.cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 9px;
+  border-radius: var(--radius-input);
+  color: var(--ink);
+}
+
+.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--accent-soft-panel);
+  color: var(--ink);
+}
+
+.cm-tooltip.cm-tooltip-autocomplete .cm-completionLabel {
+  font-weight: 500;
+  color: inherit;
+}
+
+.cm-tooltip.cm-tooltip-autocomplete .cm-completionDetail {
+  margin-left: auto;
+  font-style: normal;
+  font-size: var(--text-md);
+  color: var(--ink-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+
 /* Undefined reference links/images stay plain text in hybrid mode (ADR 0012 §2.4),
    overriding lezer's unconditional tags.link / tags.processingInstruction coloring. */
 .cm-line .wb-link-plain,

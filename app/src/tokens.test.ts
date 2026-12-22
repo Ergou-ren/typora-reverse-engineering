@@ -799,6 +799,8 @@ describe('theme tokens', () => {
       ['--alert-caution-title', '--alert-caution-bg', 4.5, '--paper'],
       ['--footnote-ref', '--surface', 4.5],
       ['--footnote-ref', '--paper', 4.5],
+      ['--wikilink-missing', '--surface', 4.5],
+      ['--wikilink-missing', '--paper', 4.5],
       // Terminal foreground, selection, cursor & non-white ANSI palette (ADR 0010 §2.3, Issue #162 / #171)
       ['--term-fg', '--term-bg', 4.5],
       ['--term-fg', '--term-selection', 4.5, '--term-bg'],

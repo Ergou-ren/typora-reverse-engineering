@@ -60,6 +60,11 @@
     "reason": "lezer limitation: link text containing nested balanced brackets does not parse as a link"
   },
   {
+    "example": 559,
+    "section": "Links",
+    "reason": "方言差异（ADR 0017 §2.1 / ADR 0012 §2.1）: [[...]] is parsed as a WikiLink rather than a nested shortcut reference link"
+  },
+  {
     "example": 569,
     "section": "Links",
     "reason": "parser-interaction limitation: when [foo][bar] is undefined, CommonMark re-parses so [bar][baz] can form a link; lezer fixes the link structure without checking definitions (renderer-side undefinition can't reparse)"
@@ -113,6 +118,11 @@
     "example": 589,
     "section": "Images",
     "reason": "方言差异（ADR 0012）: standalone image in its own paragraph with a title renders as <figure> with <figcaption>"
+  },
+  {
+    "example": 590,
+    "section": "Images",
+    "reason": "方言差异（ADR 0017 §2.1 / ADR 0012 §2.1）: [[foo]] in the second paragraph is parsed as a WikiLink rather than literal double brackets"
   },
   {
     "example": 591,

@@ -11,6 +11,9 @@ import { sanitizeForAppDom, sanitizeForHtmlExport } from './sanitize'
 import { buildExportCss } from './exportCss'
 import { getSettings } from '../../settings/store'
 import { loadEmojiNames } from '../markdown/emoji'
+import { relativeExportWikiHref, resolveWikiLinkTarget, slugifyHeading } from '../markdown/wikilink'
+import { getWorkspaceFiles } from '../../shell/workspaceFiles'
+import { getUi } from '../../shell/uiStore'
 
 async function makeRenderMath(): Promise<(tex: string, displayMode: boolean) => string> {
   const katex = (await import('katex')).default
@@ -46,6 +49,25 @@ async function makeDeps(source: string, docPath: string | null): Promise<ExportD
       }
     },
     renderMermaid,
+    resolveWikiLink: (parsed) => {
+      if (!parsed.target && parsed.heading) {
+        const slug = slugifyHeading(parsed.heading)
+        return { href: slug ? `#${slug}` : null, label: parsed.displayText }
+      }
+      const res = resolveWikiLinkTarget(parsed, {
+        docPath,
+        workspaceFiles: getWorkspaceFiles(),
+        workspaceRoot: getUi().workspaceRoot,
+        os: platform.os,
+      })
+      if (res.status === 'resolved') {
+        return {
+          href: relativeExportWikiHref(docPath, res.path, res.heading, platform.os),
+          label: parsed.displayText,
+        }
+      }
+      return { href: null, label: parsed.displayText }
+    },
   }
 }
 

@@ -14,6 +14,7 @@ import { normalizeFootnoteId, footnoteRefId, footnoteDefId } from './footnoteInf
 import { linkDefinitionsField, parseLinkOrImageNode, EMPTY_LINK_REFS } from './linkRefs'
 import { findInlineHtmlSpans } from './inlineHtml'
 import { looksLikeShortcode, type EmojiNames } from './emoji'
+import { parseWikiLinkRaw, type ParsedWikiLink } from './wikilink'
 
 export interface HiddenRange {
   from: number
@@ -79,12 +80,14 @@ export interface HybridOptions {
   /** Lazily loaded inline HTML renderer (`inlineHtmlRender.ts`); null while
    * not loaded (ADR 0013 §2.1). */
   renderInlineHtml?: ((raw: string, voidTag: boolean) => string) | null
+  /** O(1) existence check for WikiLink targets; when omitted defaults to true. */
+  wikiLinkExists?: (parsed: ParsedWikiLink) => boolean
 }
 
 const HEADING_RE = /^ATXHeading([1-6])$/
 const SETEXT_RE = /^SetextHeading([12])$/
 const INLINE_RE =
-  /^(StrongEmphasis|Emphasis|InlineCode|Strikethrough|Link|ATXHeading[1-6]|InlineMath|Highlight|Superscript|Subscript|Emoji)$/
+  /^(StrongEmphasis|Emphasis|InlineCode|Strikethrough|Link|WikiLink|ATXHeading[1-6]|InlineMath|Highlight|Superscript|Subscript|Emoji)$/
 const INLINE_HTML_CONTAINER_RE =
   /^(Paragraph|ATXHeading[1-6]|SetextHeading[12]|Task|StrongEmphasis|Emphasis|Link|Strikethrough|Highlight|Superscript|Subscript)$/
 
@@ -673,6 +676,27 @@ export function computeHybridDecorations(
           handleInlineMath(n)
         } else if (n.name === 'Emoji') {
           handleEmoji(n)
+        } else if (n.name === 'WikiLink') {
+          const raw = state.doc.sliceString(n.from, n.to)
+          const parsed = parseWikiLinkRaw(raw)
+          if (parsed) {
+            const exists = opts.wikiLinkExists ? opts.wikiLinkExists(parsed) : true
+            const cls = exists ? 'wb-wikilink' : 'wb-wikilink-missing'
+            if (anyIntersects(sel, n)) {
+              marks.push({ from: n.from, to: n.to, class: cls })
+            } else {
+              const aliasNode = n.getChild('WikiLinkAlias')
+              if (aliasNode && aliasNode.from < aliasNode.to) {
+                if (n.from < aliasNode.from) hidden.push({ from: n.from, to: aliasNode.from })
+                marks.push({ from: aliasNode.from, to: aliasNode.to, class: cls })
+                if (aliasNode.to < n.to) hidden.push({ from: aliasNode.to, to: n.to })
+              } else if (n.from + 2 < n.to - 2) {
+                hidden.push({ from: n.from, to: n.from + 2 })
+                marks.push({ from: n.from + 2, to: n.to - 2, class: cls })
+                hidden.push({ from: n.to - 2, to: n.to })
+              }
+            }
+          }
         } else if (n.name === 'Link') {
           const parsed = parseLinkOrImageNode(n, state.doc)
           if (parsed) {

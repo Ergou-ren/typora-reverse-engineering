@@ -17,6 +17,9 @@ import { loadEmojiNames, loadedEmojiNames } from './emoji'
 import { loadInlineHtmlRenderer, loadedInlineHtmlRenderer } from './inlineHtml'
 import { platform } from '../../platform'
 import { getLocale, onLocaleChange, t } from '../../i18n'
+import { getWorkspaceFiles } from '../../shell/workspaceFiles'
+import { getUi, subscribeUi } from '../../shell/uiStore'
+import { createWikiLinkLookup, type WikiLinkLookup } from './wikilink'
 import { createDomIcon } from '../../ui/domIcons'
 import {
   closeActiveLanguagePicker,
@@ -581,6 +584,29 @@ function widgetFor(d: WidgetDescriptor): WidgetType {
 // Stable reference so `renderInlineHtml`'s LRU cache hits across rebuilds.
 const resolveLocalImageUrl = (path: string): string | null => platform.localImageUrl(path)
 
+let cachedLookupVersion = -1
+let cachedLookupRoot: string | null = null
+let cachedLookupFilesRef: readonly unknown[] | null = null
+let cachedLookup: WikiLinkLookup | null = null
+
+function getWikiLinkLookup(): WikiLinkLookup {
+  const ui = getUi()
+  const files = getWorkspaceFiles()
+  if (
+    cachedLookup &&
+    cachedLookupVersion === ui.workspaceFilesVersion &&
+    cachedLookupRoot === ui.workspaceRoot &&
+    cachedLookupFilesRef === files
+  ) {
+    return cachedLookup
+  }
+  cachedLookupVersion = ui.workspaceFilesVersion
+  cachedLookupRoot = ui.workspaceRoot
+  cachedLookupFilesRef = files
+  cachedLookup = createWikiLinkLookup(files, ui.workspaceRoot, platform.os)
+  return cachedLookup
+}
+
 function buildDecorations(
   state: EditorState,
   ranges: readonly { from: number; to: number }[],
@@ -595,6 +621,7 @@ function buildDecorations(
   const skipRanges = blockReplacedRanges(state, { from: winFrom, to: winTo })
   const emojiNames = loadedEmojiNames()
   const htmlRenderer = loadedInlineHtmlRenderer()
+  const lookup = getWikiLinkLookup()
   const { hidden, marks, lines, widgets, tableNotLoaded, inlineHtmlRendererNotLoaded } =
     computeHybridDecorations(state, ranges, {
       docPath,
@@ -603,6 +630,7 @@ function buildDecorations(
       renderInlineHtml: htmlRenderer
         ? (raw, voidTag) => htmlRenderer(raw, voidTag, docPath, resolveLocalImageUrl, emojiNames)
         : null,
+      wikiLinkExists: (parsed) => lookup.exists(parsed, docPath),
     })
   const all: { from: number; to: number; deco: Decoration }[] = []
   for (const h of hidden) {
@@ -644,6 +672,9 @@ export function hybridModeView() {
       dead = false
       private readonly view: EditorView
       private readonly offLocale: () => void
+      private readonly offWorkspaceFiles: () => void
+      private lastFilesVersion: number
+      private lastWorkspaceRoot: string | null
       /** One subscription per view: gemoji loads once and every view that saw a
        * shortcode recomputes when it arrives. */
       waitingForNames = false
@@ -652,8 +683,22 @@ export function hybridModeView() {
 
       constructor(view: EditorView) {
         this.view = view
+        const initialUi = getUi()
+        this.lastFilesVersion = initialUi.workspaceFilesVersion
+        this.lastWorkspaceRoot = initialUi.workspaceRoot
         this.offLocale = onLocaleChange(() => {
           if (!this.dead) view.dispatch({})
+        })
+        this.offWorkspaceFiles = subscribeUi(() => {
+          const ui = getUi()
+          if (
+            ui.workspaceFilesVersion !== this.lastFilesVersion ||
+            ui.workspaceRoot !== this.lastWorkspaceRoot
+          ) {
+            this.lastFilesVersion = ui.workspaceFilesVersion
+            this.lastWorkspaceRoot = ui.workspaceRoot
+            if (!this.dead && view.dom.isConnected) view.dispatch({})
+          }
         })
         this.decorations = this.rebuild(view, view.state, view.visibleRanges)
       }
@@ -661,6 +706,7 @@ export function hybridModeView() {
       destroy(): void {
         this.dead = true
         this.offLocale()
+        this.offWorkspaceFiles()
         closeActiveLanguagePicker(this.view)
         closeActiveImageResizeMenu(this.view)
       }

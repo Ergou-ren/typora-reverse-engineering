@@ -520,6 +520,17 @@ const en: typeof zh = {
   'empty.sessions.title': 'No terminal sessions',
   'empty.sessions.desc':
     'Open a local terminal linked to your active document folder or workspace.',
+
+  // ---- wikilinks (ADR 0017 §2.1, Issue #177) ----
+  'wikilink.createTitle': 'Create missing note?',
+  'wikilink.createMessage':
+    'File "{file}" does not exist yet. Create and open it in the current folder?',
+  'wikilink.createConfirm': 'Create & Open',
+  'wikilink.headingNotFound': 'Heading "{heading}" not found in document',
+  'error.wikilinkUnsafePath': 'Cannot create note: target path is invalid or outside the workspace',
+  'error.wikilinkNoWorkspace':
+    'Open a workspace folder or save this document first to create linked notes',
+  'error.wikilinkCreateFailed': 'Could not create note: {error}',
 }
 
 export default en

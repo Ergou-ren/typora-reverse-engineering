@@ -2,7 +2,8 @@
 // self-contained HTML document string. Deps are injected so the pipeline is
 // testable in Node; app wiring happens in exportRun.ts.
 import { t } from '../../i18n'
-import { renderHtml } from './renderHtml'
+import { renderHtml, type ExportWikiLinkResolution } from './renderHtml'
+import type { ParsedWikiLink } from '../markdown/wikilink'
 import { unescapeHtml } from './exportDocument'
 import { resolveImageSrc } from '../markdown/images'
 import type { EmojiNames } from '../markdown/emoji'
@@ -15,6 +16,8 @@ export interface ExportDeps {
   renderMath: (tex: string, displayMode: boolean) => string
   /** Shortcode name table; null leaves every `:name:` literal. */
   emojiNames?: EmojiNames | null
+  /** Optional WikiLink export resolver (ADR 0017 §2.1). */
+  resolveWikiLink?: (parsed: ParsedWikiLink) => ExportWikiLinkResolution | null
   /** document path for resolving relative images; null when untitled */
   docPath: string | null
   /** builds a URL the webview can load for a local absolute path (PDF mode) */
@@ -126,6 +129,7 @@ export async function runPipeline(
     renderMath: deps.renderMath,
     emojiNames: deps.emojiNames,
     resolveImage,
+    resolveWikiLink: deps.resolveWikiLink,
   })
 
   // Sanitize before the mermaid splice (PDF path — see ExportDeps).

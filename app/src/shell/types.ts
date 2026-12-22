@@ -28,13 +28,23 @@ export interface CardContext {
    * Bracketed Paste. */
   sendToTerminal?(code: string): Promise<boolean>
   /** Opens a resolved local document link through the shell (verifying grant
-   * authorization first) and optionally jumps to a PDF page or EPUB spine/CFI. */
+   * authorization first) and optionally jumps to a PDF page, EPUB spine/CFI,
+   * or Markdown heading anchor. */
   openLink?(target: {
     path: string
     page?: number
     spineIndex?: number
     cfi?: string
+    heading?: string
   }): Promise<void>
+  /** Confirms via ConfirmDialog and creates a missing Markdown note inside an
+   * authorized directory, then opens it (ADR 0017 §2.1 Decision 1A). */
+  createAndOpenLink?(target: {
+    path: string
+    displayName: string
+    initialTitle: string
+    heading?: string
+  }): Promise<boolean>
   /** Requests closing this card through the shell (honoring dirty / close guards). */
   requestClose?(): Promise<boolean>
 }
@@ -103,6 +113,10 @@ export interface SearchHighlightLocation {
 
 export type CardLocation = {
   line?: number
+  /** Target Markdown heading title or slug to resolve and scroll to (ADR 0017). */
+  heading?: string
+  /** Briefly flash the target line upon locating. */
+  flash?: boolean
   page?: number
   /** 0-based EPUB spine index — what `locate` consumes for EPUB reader cards. */
   spineIndex?: number

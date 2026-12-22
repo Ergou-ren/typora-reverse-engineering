@@ -16,6 +16,7 @@ import { imageImportExtension, type ImageImportOptions } from './imageImport'
 import { pasteUrlExtension } from './pasteUrl'
 import { richPasteExtension } from './richPaste'
 import { markdownLinkExtension, type LinkHit } from './links'
+import { wikilinkAutocompleteExtension } from './wikilinkComplete'
 import type { PlatformOS } from '../../platform/types'
 import { sharedMarkdownExtensions } from './parserConfig'
 import { blockLayerExtension, mathRenderReadyEffect } from './blocks'
@@ -175,6 +176,7 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
       keymapCompartment.of(generatedKeymapExtension(opts.initialTable)),
       keymap.of(standardKeymap),
       closeBrackets(),
+      wikilinkAutocompleteExtension(),
       keymap.of(closeBracketsKeymap),
       EditorState.languageData.of(() => [{ closeBrackets: { brackets: ['(', '[', '{'] } }]),
       docPathField,
@@ -349,6 +351,7 @@ export function createSplitHybridEditor(opts: CreateSplitHybridEditorOptions): {
       keymapCompartment.of(generatedKeymapExtension(opts.initialTable)),
       keymap.of(standardKeymap),
       closeBrackets(),
+      wikilinkAutocompleteExtension(),
       keymap.of(closeBracketsKeymap),
       EditorState.languageData.of(() => [{ closeBrackets: { brackets: ['(', '[', '{'] } }]),
       docPathField.init(() => opts.docPath),

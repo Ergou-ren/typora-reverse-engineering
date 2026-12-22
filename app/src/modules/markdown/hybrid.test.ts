@@ -749,3 +749,52 @@ describe('reference links, reference images, and raw-space images (ADR 0012 §2.
     expect(revealed.widgets.some((w) => w.kind === 'image' && w.from === rawPos)).toBe(false)
   })
 })
+
+describe('WikiLink hybrid decorations (ADR 0017 §2.1, Issue #177)', () => {
+  function setupWiki(doc: string, cursor: number) {
+    return EditorState.create({
+      doc,
+      selection: EditorSelection.single(cursor),
+      extensions: [markdown({ extensions: sharedMarkdownExtensions })],
+    })
+  }
+
+  it('hides brackets and target| prefix when unfocused, expands on cursor entry, and distinguishes resolved vs missing', () => {
+    const doc = 'Read [[Note]], [[Note#Sec|Custom Alias]], and [[Missing]] here.'
+    const sIdle = setupWiki(doc, 0)
+    const idle = computeHybridDecorations(sIdle, [{ from: 0, to: doc.length }], {
+      docPath: '/ws/doc.md',
+      wikiLinkExists: (p) => p.target !== 'Missing',
+    })
+
+    // Visible marks for resolved (`Note`, `Custom Alias`) vs missing (`Missing`)
+    const wikiMarks = idle.marks
+      .filter((m) => m.class === 'wb-wikilink' || m.class === 'wb-wikilink-missing')
+      .map((m) => [m.class, doc.slice(m.from, m.to)])
+    expect(wikiMarks).toEqual([
+      ['wb-wikilink', 'Note'],
+      ['wb-wikilink', 'Custom Alias'],
+      ['wb-wikilink-missing', 'Missing'],
+    ])
+
+    // Hidden delimiters include `[[`, `]]`, and `[[Note#Sec|`
+    const hiddenTexts = idle.hidden.map((h) => doc.slice(h.from, h.to))
+    expect(hiddenTexts).toContain('[[')
+    expect(hiddenTexts).toContain('[[Note#Sec|')
+    expect(hiddenTexts).toContain(']]')
+
+    // Moving cursor inside `[[Note#Sec|Custom Alias]]` reveals full raw syntax
+    const aliasPos = doc.indexOf('Custom Alias')
+    const sActive = setupWiki(doc, aliasPos + 2)
+    const active = computeHybridDecorations(sActive, [{ from: 0, to: doc.length }], {
+      docPath: '/ws/doc.md',
+      wikiLinkExists: (p) => p.target !== 'Missing',
+    })
+    const activeHidden = active.hidden.map((h) => doc.slice(h.from, h.to))
+    expect(activeHidden).not.toContain('[[Note#Sec|')
+    const activeMarks = active.marks
+      .filter((m) => m.class === 'wb-wikilink')
+      .map((m) => doc.slice(m.from, m.to))
+    expect(activeMarks).toContain('[[Note#Sec|Custom Alias]]')
+  })
+})
