@@ -47,7 +47,8 @@ import {
   focusModeBannerText,
   toggleFocusMode,
 } from './shell/focusMode'
-import { ConfirmDialog, createConfirmDialogKeyInterceptor } from './ui/ConfirmDialog'
+import { ConfirmDialog } from './ui/ConfirmDialog'
+import { createConfirmDialogKeyInterceptor } from './ui/confirmDialogKeys'
 import { listSupportedExtensions } from './shell/modules'
 import { Palette } from './shell/palette/Palette'
 import { parseSession } from './shell/session/model'
