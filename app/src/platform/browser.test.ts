@@ -3,10 +3,12 @@ import { describe, it, expect, vi } from 'vitest'
 import {
   browserPlatform,
   clearBrowserMockEpubs,
+  clearBrowserMockMdIndex,
   clearBrowserMockTerminals,
   emitBrowserMockTerminalOutput,
   exitBrowserMockTerminal,
   registerBrowserMockEpub,
+  seedBrowserMockMdIndex,
   setBrowserMockTerminalForeground,
 } from './browser'
 import { tauriPlatform } from './tauri'
@@ -245,6 +247,82 @@ describe('browserPlatform metadata fallback', () => {
       await expect(browserPlatform.terminalWrite(info.sessionId, 'x')).rejects.toThrow(/not found/)
     } finally {
       clearBrowserMockTerminals()
+    }
+  })
+
+  it('provides full in-memory v0.8 derived Markdown index & task toggle mock', async () => {
+    clearBrowserMockMdIndex()
+    const updates: string[] = []
+    const unsub = browserPlatform.onMdIndexUpdated((ws) => updates.push(ws))
+    try {
+      seedBrowserMockMdIndex('/ws', {
+        files: [
+          { path: '/ws/a.md', relPath: 'a.md', title: 'Doc A', headings: ['Doc A', 'Sec'] },
+          { path: '/ws/b.md', relPath: 'b.md', title: 'Doc B', headings: ['Doc B'] },
+        ],
+        backlinksByTarget: {
+          '/ws/b.md': [
+            {
+              sourcePath: '/ws/a.md',
+              sourceTitle: 'Doc A',
+              line: 3,
+              col: 4,
+              targetRaw: 'b',
+              heading: '',
+              alias: '',
+              kind: 'wikilink',
+              context: 'See [[b]]',
+            },
+          ],
+        },
+        tasks: [
+          {
+            sourcePath: '/ws/a.md',
+            sourceTitle: 'Doc A',
+            line: 5,
+            checked: false,
+            text: 'Ship v0.8 📅 2026-12-22',
+            dueDate: '2026-12-22',
+            rawLineHash: 'hash-1',
+          },
+          {
+            sourcePath: '/ws/b.md',
+            sourceTitle: 'Doc B',
+            line: 2,
+            checked: true,
+            text: 'Done',
+            dueDate: null,
+            rawLineHash: 'hash-2',
+          },
+        ],
+      })
+
+      const stats = await browserPlatform.mdIndexSyncWorkspace('/ws')
+      expect(stats.totalFiles).toBe(2)
+      expect(await browserPlatform.mdIndexFiles('/ws')).toHaveLength(2)
+      expect(await browserPlatform.mdIndexBacklinks('/ws', '/ws/b.md')).toHaveLength(1)
+
+      const openTasks = await browserPlatform.mdIndexTasks('/ws', { checked: false })
+      expect(openTasks.tasks).toHaveLength(1)
+      expect(openTasks.countsByDate['2026-12-22']).toEqual({ total: 1, open: 1, completed: 0 })
+
+      // Stale hash returns structured conflict without modifying task.
+      const conflict = await browserPlatform.toggleMarkdownTask('/ws/a.md', 5, false, 'wrong-hash')
+      expect(conflict).toMatchObject({
+        updated: false,
+        conflict: true,
+        conflictReason: 'line_hash_mismatch',
+      })
+
+      // Valid hash toggles cleanly and notifies subscribers.
+      const ok = await browserPlatform.toggleMarkdownTask('/ws/a.md', 5, false, 'hash-1')
+      expect(ok.updated).toBe(true)
+      expect(ok.conflict).toBe(false)
+      expect(ok.checked).toBe(true)
+      expect(updates).toEqual(['/ws'])
+    } finally {
+      unsub()
+      clearBrowserMockMdIndex()
     }
   })
 })

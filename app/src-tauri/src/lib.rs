@@ -365,7 +365,11 @@ fn atomic_write(target: &Path, text: &str) -> Result<(), String> {
     atomic_write_bytes(target, text.as_bytes(), None)
 }
 
-fn atomic_write_bytes(target: &Path, data: &[u8], mode: Option<u32>) -> Result<(), String> {
+pub(crate) fn atomic_write_bytes(
+    target: &Path,
+    data: &[u8],
+    mode: Option<u32>,
+) -> Result<(), String> {
     let target = if target.exists() {
         target
             .canonicalize()
@@ -1051,6 +1055,12 @@ pub fn run() {
             metadata::metadata_import_annotations,
             metadata::metadata_cleanup_candidates,
             metadata::metadata_cleanup_documents,
+            metadata::md_index_sync_workspace,
+            metadata::md_index_refresh_file,
+            metadata::md_index_files,
+            metadata::md_index_backlinks,
+            metadata::md_index_tasks,
+            metadata::toggle_markdown_task,
             updater::updater_check,
             updater::updater_download,
             updater::updater_install_and_restart,

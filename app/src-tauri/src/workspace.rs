@@ -3,7 +3,7 @@
 //! external-change classification against the recorded fingerprints.
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::recovery::{self, RecoveryState};
 use crate::{canonicalize_lossy, check_grant, Grants};
@@ -157,11 +157,11 @@ pub async fn canonicalize_path(path: String) -> Result<String, String> {
 /// non-recursive watcher per open document path.
 pub struct WatcherState {
     inner: Mutex<WatcherInner>,
+    workspace_dir: Arc<Mutex<Option<PathBuf>>>,
 }
 
 struct WatcherInner {
     workspace: Option<notify::RecommendedWatcher>,
-    workspace_dir: Option<PathBuf>,
     files: std::collections::HashMap<PathBuf, (notify::RecommendedWatcher, usize)>,
     debounce_tx: Option<std::sync::mpsc::Sender<(PathBuf, String)>>,
 }
@@ -177,10 +177,10 @@ impl WatcherState {
         WatcherState {
             inner: Mutex::new(WatcherInner {
                 workspace: None,
-                workspace_dir: None,
                 files: std::collections::HashMap::new(),
                 debounce_tx: None,
             }),
+            workspace_dir: Arc::new(Mutex::new(None)),
         }
     }
 }
@@ -198,7 +198,7 @@ fn classify_kind(kind: &notify::EventKind) -> &'static str {
 /// Starts (once) the debounce pump: raw events pour into a channel; after
 /// 150ms of quiet the batch is merged and emitted to the frontend.
 fn ensure_debounce_pump(app: &tauri::AppHandle, state: &WatcherState) {
-    use tauri::Emitter;
+    use tauri::{Emitter, Manager};
     let mut guard = state.inner.lock().unwrap();
     if guard.debounce_tx.is_some() {
         return;
@@ -206,6 +206,7 @@ fn ensure_debounce_pump(app: &tauri::AppHandle, state: &WatcherState) {
     let (tx, rx) = std::sync::mpsc::channel::<(PathBuf, String)>();
     guard.debounce_tx = Some(tx);
     let handle = app.clone();
+    let ws_dir_shared = Arc::clone(&state.workspace_dir);
     std::thread::spawn(move || {
         let mut pending: Vec<(PathBuf, String)> = Vec::new();
         // Block for the first event, then drain with a quiet window; when
@@ -234,10 +235,16 @@ fn ensure_debounce_pump(app: &tauri::AppHandle, state: &WatcherState) {
             }
             let mut paths: Vec<String> = Vec::new();
             let mut kinds: Vec<String> = Vec::new();
+            let mut md_paths: Vec<PathBuf> = Vec::new();
+            let mut md_seen = std::collections::HashSet::new();
             let mut seen = std::collections::HashSet::new();
             for (p, k) in pending.drain(..) {
                 let key = format!("{}|{}", p.display(), k);
                 if seen.insert(key) {
+                    if crate::metadata::md_index::is_markdown_path(&p) && md_seen.insert(p.clone())
+                    {
+                        md_paths.push(p.clone());
+                    }
                     paths.push(p.to_string_lossy().to_string());
                     kinds.push(k);
                 }
@@ -246,6 +253,35 @@ fn ensure_debounce_pump(app: &tauri::AppHandle, state: &WatcherState) {
                 "fs-changed",
                 serde_json::json!({ "paths": paths, "kinds": kinds }),
             );
+
+            // Single-file incremental refresh of the v0.8 derived Markdown index
+            // for any modified/created/deleted `.md` file inside the watched workspace.
+            if !md_paths.is_empty() {
+                let ws_dir_opt = ws_dir_shared.lock().unwrap().clone();
+                if let (Some(ws_dir), Some(meta)) = (
+                    ws_dir_opt,
+                    handle.try_state::<crate::metadata::MetadataState>(),
+                ) {
+                    let ws_canon = normalize_components(&canonicalize_lossy(&ws_dir));
+                    let mut any_changed = false;
+                    for mp in md_paths {
+                        if mp.starts_with(&ws_canon)
+                            && meta
+                                .refresh_markdown_file_for_watcher(&ws_canon, &mp)
+                                .unwrap_or(false)
+                        {
+                            any_changed = true;
+                        }
+                    }
+                    if any_changed {
+                        let ws_key = crate::metadata::md_index::normalize_path_key(&ws_canon);
+                        let _ = handle.emit(
+                            crate::metadata::EVENT_MD_INDEX_UPDATED,
+                            serde_json::json!({ "workspaceRoot": ws_key }),
+                        );
+                    }
+                }
+            }
         }
     });
 }
@@ -287,7 +323,7 @@ pub async fn watch_workspace(
         .map_err(|e| format!("watch {}: {e}", p.display()))?;
     let mut guard = state.inner.lock().unwrap();
     guard.workspace = Some(watcher); // dropping the old one un-watches
-    guard.workspace_dir = Some(p);
+    *state.workspace_dir.lock().unwrap() = Some(p);
     Ok(())
 }
 
