@@ -14,6 +14,7 @@ import { decideLeave, type LeaveAction } from '../lifecycle'
 import { isMarkdownCard } from './markdownGuard'
 import { isTerminalControllable, type TerminalControllableCard } from '../modules/terminal/commands'
 import { prepareTerminalSend } from '../modules/terminal/sendToTerminal'
+import { resolveTerminalCwd } from './terminalCwd'
 import { loadModuleForPath, loadModuleForKind, type CardKindDefinition } from './modules'
 import * as shelfModel from './shelf/shelfModel'
 import {
@@ -288,14 +289,11 @@ export class CardManager {
   }
 
   private resolveDefaultTerminalCwd(): string | undefined {
-    const filePath = this.focused?.path() ?? this.lastMarkdownCard?.path() ?? null
-    if (filePath) {
-      const norm = filePath.replace(/\\/g, '/')
-      const slash = norm.lastIndexOf('/')
-      if (slash > 0) return filePath.slice(0, slash)
-      if (slash === 0) return '/'
-    }
-    return getUi().workspaceRoot ?? undefined
+    return resolveTerminalCwd({
+      focusedCardPath: this.focused?.path() ?? this.lastMarkdownCard?.path() ?? null,
+      workspaceRoot: getUi().workspaceRoot,
+      os: this.deps.platform.os,
+    })
   }
 
   private findActiveRunningTerminal(): TerminalControllableCard | null {
