@@ -471,5 +471,10 @@ describe('WikiLink HTML export (ADR 0017 §2.1, Issue #177)', () => {
       resolveWikiLink: () => ({ href: 'javascript:alert(1)', label: 'Click' }),
     }).body
     expect(badHref).toBe('<p><span class="wb-wikilink-unresolved">Click</span></p>\n')
+
+    const protoRel = renderHtml('[[Evil|ProtoRel]]\n', {
+      resolveWikiLink: () => ({ href: '//evil.example/x.html', label: 'ProtoRel' }),
+    }).body
+    expect(protoRel).toBe('<p><span class="wb-wikilink-unresolved">ProtoRel</span></p>\n')
   })
 })

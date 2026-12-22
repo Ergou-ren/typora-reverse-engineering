@@ -784,11 +784,11 @@ function renderInline(node: SyntaxNode, ctx: Ctx, out: string[]): void {
         const slug = slugifyHeading(parsed.heading)
         href = slug ? `#${slug}` : null
       }
-      // Reject dangerous URL schemes (e.g., javascript:, data:) in resolved hrefs.
+      // Reject dangerous URL schemes (e.g., javascript:, data:) and protocol-relative `//` URLs.
       if (href !== null) {
         const trimmedHref = href.trim()
         const schemeMatch = /^([a-zA-Z][a-zA-Z0-9+.-]+):/.exec(trimmedHref)
-        if (!trimmedHref || schemeMatch) {
+        if (!trimmedHref || trimmedHref.startsWith('//') || schemeMatch) {
           href = null
         }
       }

@@ -311,11 +311,11 @@ export function findHeadingLine(
 function hasUnsafeTargetSegment(rawTarget: string): boolean {
   if (hasControlChar(rawTarget)) return true
   const s = rawTarget.replace(/\\/g, '/')
-  if (s.startsWith('/') || /^[a-zA-Z]:/.test(s)) return true
+  if (!s || s.startsWith('/') || s.endsWith('/') || /^[a-zA-Z]:/.test(s)) return true
   if (INVALID_WIN_CHAR_RE.test(s)) return true
   const segs = s.split('/')
   for (const seg of segs) {
-    if (seg === '..') return true
+    if (!seg || seg === '.' || seg === '..') return true
   }
   return false
 }
@@ -463,9 +463,10 @@ export function resolveWikiLinkTarget(
 }
 
 /**
- * Computes the shortest unambiguous Wikilink target string for `file` among
- * `mdFiles` (ADR 0017 §2.1): uses bare stem when unique, otherwise uses the
- * shortest unique trailing path (workspace-relative, without `.md`).
+ * Computes the unambiguous Wikilink target string for `file` among `mdFiles`
+ * (ADR 0017 §2.1): uses bare stem when unique, otherwise uses the full
+ * workspace-relative path without extension so resolution from any document
+ * in the workspace (and Rust backlink indexing) always hits the exact file.
  */
 export function shortestUniqueWikiTarget(
   file: WorkspaceFile,
@@ -475,26 +476,7 @@ export function shortestUniqueWikiTarget(
   const stemLower = stem.toLowerCase()
   const sameName = mdFiles.filter((f) => stripMarkdownExt(f.name).toLowerCase() === stemLower)
   if (sameName.length <= 1) return stem
-
-  const relNoExt = stripMarkdownExt(file.relPath.replace(/\\/g, '/'))
-  const segs = relNoExt.split('/')
-  const others = sameName
-    .filter((f) => f.path !== file.path)
-    .map((f) => stripMarkdownExt(f.relPath.replace(/\\/g, '/')).toLowerCase().split('/'))
-
-  for (let depth = 2; depth <= segs.length; depth++) {
-    const suffix = segs.slice(segs.length - depth)
-    const suffixLower = suffix.map((s) => s.toLowerCase())
-    const collides = others.some((o) => {
-      if (o.length < depth) return false
-      for (let i = 0; i < depth; i++) {
-        if (o[o.length - depth + i] !== suffixLower[i]) return false
-      }
-      return true
-    })
-    if (!collides) return suffix.join('/')
-  }
-  return relNoExt
+  return stripMarkdownExt(file.relPath.replace(/\\/g, '/'))
 }
 
 /**

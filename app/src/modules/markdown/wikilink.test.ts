@@ -212,6 +212,9 @@ describe('resolveWikiLinkTarget & disambiguation (ADR 0017 §2.1)', () => {
       '[[docs/../../etc/passwd]]',
       '[[/etc/passwd]]',
       '[[C:/win]]',
+      '[[docs/]]',
+      '[[.]]',
+      '[[docs/./note]]',
     ]) {
       const res = resolveWikiLinkTarget(parseWikiLinkRaw(bad)!, {
         docPath: '/ws/docs/api.md',
@@ -226,16 +229,33 @@ describe('resolveWikiLinkTarget & disambiguation (ADR 0017 §2.1)', () => {
     }
   })
 
-  it('computes shortestUniqueWikiTarget and O(1) WikiLinkLookup parity', () => {
+  it('computes shortestUniqueWikiTarget and round-trips cleanly from every workspace doc via resolver and O(1) lookup', () => {
     const mdFiles = wsFiles.filter((f) => f.name.endsWith('.md'))
     expect(shortestUniqueWikiTarget(wsFiles[3], mdFiles)).toBe('api')
     expect(shortestUniqueWikiTarget(wsFiles[0], mdFiles)).toBe('intro')
     expect(shortestUniqueWikiTarget(wsFiles[1], mdFiles)).toBe('docs/intro')
-    expect(shortestUniqueWikiTarget(wsFiles[2], mdFiles)).toBe('guide/intro')
+    expect(shortestUniqueWikiTarget(wsFiles[2], mdFiles)).toBe('docs/guide/intro')
 
     const lookup = createWikiLinkLookup(wsFiles, '/ws', 'mac')
-    expect(lookup.exists(parseWikiLinkRaw('[[api]]')!, '/ws/intro.md')).toBe(true)
-    expect(lookup.exists(parseWikiLinkRaw('[[docs/guide/intro]]')!, '/ws/intro.md')).toBe(true)
+    // Closed-loop check: every disambiguated target resolves back to the exact file from root and nested docs.
+    for (const sourceDoc of ['/ws/intro.md', '/ws/docs/api.md', '/ws/notes/架构.md']) {
+      for (const targetFile of [wsFiles[1], wsFiles[2], wsFiles[3]]) {
+        const inserted = shortestUniqueWikiTarget(targetFile, mdFiles)
+        const parsed = parseWikiLinkRaw(`[[${inserted}]]`)!
+        const res = resolveWikiLinkTarget(parsed, {
+          docPath: sourceDoc,
+          workspaceFiles: wsFiles,
+          workspaceRoot: '/ws',
+          os: 'mac',
+        })
+        expect(res.status).toBe('resolved')
+        if (res.status === 'resolved') {
+          expect(res.path).toBe(targetFile.path)
+        }
+        expect(lookup.exists(parsed, sourceDoc)).toBe(true)
+      }
+    }
+
     expect(lookup.exists(parseWikiLinkRaw('[[#Local]]')!, '/ws/intro.md')).toBe(true)
     expect(lookup.exists(parseWikiLinkRaw('[[Nonexistent]]')!, '/ws/intro.md')).toBe(false)
     expect(lookup.exists(parseWikiLinkRaw('[[../outside]]')!, '/ws/docs/api.md')).toBe(false)
