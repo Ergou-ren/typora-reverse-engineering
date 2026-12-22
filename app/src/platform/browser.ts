@@ -6,6 +6,11 @@ import type {
   AnnotationUpsertInput,
   EpubBookMeta,
   EpubChapterContent,
+  MdBacklinkItem,
+  MdDateTaskCount,
+  MdIndexedFileInfo,
+  MdTaskItem,
+  MdTasksFilter,
   PdfSearchDocumentResult,
   PdfSearchMatch,
   Platform,
@@ -43,6 +48,36 @@ const browserMetaDocs = new Map<string, string>()
 const browserMetaPaths = new Map<string, string>()
 const browserReadingStates = new Map<string, unknown>()
 const browserAnnotations = new Map<string, AnnotationRecord<AnnotationAnchor>>()
+interface BrowserMockMdIndex {
+  files: MdIndexedFileInfo[]
+  backlinksByTarget: Record<string, MdBacklinkItem[]>
+  tasks: MdTaskItem[]
+}
+const browserMockMdIndex = new Map<string, BrowserMockMdIndex>()
+const browserMdIndexListeners = new Set<(workspaceRoot: string) => void>()
+
+/** Test helper: seeds in-memory v0.8 derived Markdown index data for `browserPlatform`. */
+export function seedBrowserMockMdIndex(
+  workspaceRoot: string,
+  data: Partial<BrowserMockMdIndex>,
+): void {
+  browserMockMdIndex.set(workspaceRoot, {
+    files: data.files ? [...data.files] : [],
+    backlinksByTarget: data.backlinksByTarget ? { ...data.backlinksByTarget } : {},
+    tasks: data.tasks ? data.tasks.map((t) => ({ ...t })) : [],
+  })
+}
+
+/** Test helper: clears all seeded in-memory v0.8 derived Markdown index state. */
+export function clearBrowserMockMdIndex(): void {
+  browserMockMdIndex.clear()
+  browserMdIndexListeners.clear()
+}
+
+/** Test helper: emits a synthetic `md-index-updated` event to listeners. */
+export function emitBrowserMockMdIndexUpdated(workspaceRoot: string): void {
+  for (const cb of browserMdIndexListeners) cb(workspaceRoot)
+}
 const browserPdfText = new Map<string, Map<number, string>>()
 const browserMockEpubs = new Map<
   string,
@@ -548,4 +583,100 @@ export const browserPlatform: Platform = {
     Array.from(browserMockTerminals.values())
       .map(toSessionInfo)
       .sort((a, b) => a.sessionId.localeCompare(b.sessionId)),
+  mdIndexSyncWorkspace: async (workspaceRoot) => {
+    const entry = browserMockMdIndex.get(workspaceRoot)
+    const count = entry?.files.length ?? 0
+    return {
+      workspaceRoot,
+      totalFiles: count,
+      indexedFiles: count,
+      skippedFiles: 0,
+      removedFiles: 0,
+      durationMs: 0,
+    }
+  },
+  mdIndexRefreshFile: async (workspaceRoot, path) => {
+    const entry = browserMockMdIndex.get(workspaceRoot)
+    const exists = Boolean(entry?.files.some((f) => f.path === path))
+    if (exists) emitBrowserMockMdIndexUpdated(workspaceRoot)
+    return exists
+  },
+  mdIndexFiles: async (workspaceRoot) => {
+    const entry = browserMockMdIndex.get(workspaceRoot)
+    return entry ? entry.files.map((f) => ({ ...f, headings: [...f.headings] })) : []
+  },
+  mdIndexBacklinks: async (workspaceRoot, targetPath) => {
+    const entry = browserMockMdIndex.get(workspaceRoot)
+    const hits = entry?.backlinksByTarget[targetPath] ?? []
+    return hits.map((b) => ({ ...b }))
+  },
+  mdIndexTasks: async (workspaceRoot, filter?: MdTasksFilter) => {
+    const entry = browserMockMdIndex.get(workspaceRoot)
+    const allTasks = entry?.tasks ?? []
+    const countsByDate: Record<string, MdDateTaskCount> = {}
+    const tasks: MdTaskItem[] = []
+    for (const item of allTasks) {
+      if (item.dueDate) {
+        const cur = countsByDate[item.dueDate] ?? { total: 0, open: 0, completed: 0 }
+        cur.total += 1
+        if (item.checked) cur.completed += 1
+        else cur.open += 1
+        countsByDate[item.dueDate] = cur
+      }
+      if (filter?.checked !== undefined && item.checked !== filter.checked) continue
+      if (filter?.hasDueDate !== undefined && (item.dueDate !== null) !== filter.hasDueDate) {
+        continue
+      }
+      if (filter?.dueFrom && (!item.dueDate || item.dueDate < filter.dueFrom)) continue
+      if (filter?.dueTo && (!item.dueDate || item.dueDate > filter.dueTo)) continue
+      tasks.push({ ...item })
+    }
+    return { tasks, countsByDate }
+  },
+  toggleMarkdownTask: async (path, line, expectedChecked, expectedLineHash) => {
+    for (const [ws, entry] of browserMockMdIndex) {
+      const task = entry.tasks.find((t) => t.sourcePath === path && t.line === line)
+      if (!task) continue
+      if (task.rawLineHash !== expectedLineHash) {
+        return {
+          updated: false,
+          conflict: true,
+          conflictReason: 'line_hash_mismatch',
+          checked: task.checked,
+          newLineHash: task.rawLineHash,
+        }
+      }
+      if (task.checked !== expectedChecked) {
+        return {
+          updated: false,
+          conflict: true,
+          conflictReason: 'checked_state_mismatch',
+          checked: task.checked,
+          newLineHash: task.rawLineHash,
+        }
+      }
+      task.checked = !task.checked
+      task.rawLineHash = `${task.rawLineHash}:toggled:${task.checked ? '1' : '0'}`
+      emitBrowserMockMdIndexUpdated(ws)
+      return {
+        updated: true,
+        conflict: false,
+        checked: task.checked,
+        newLineHash: task.rawLineHash,
+      }
+    }
+    return {
+      updated: false,
+      conflict: true,
+      conflictReason: 'line_out_of_bounds',
+      checked: expectedChecked,
+      newLineHash: '',
+    }
+  },
+  onMdIndexUpdated: (cb) => {
+    browserMdIndexListeners.add(cb)
+    return () => {
+      browserMdIndexListeners.delete(cb)
+    }
+  },
 }

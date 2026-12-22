@@ -47,6 +47,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "epub_text_fts_v4",
         up: migrate_v4,
     },
+    Migration {
+        version: 5,
+        name: "markdown_links_and_tasks_v5",
+        up: migrate_v5,
+    },
 ];
 
 fn migrate_v1(tx: &Transaction<'_>) -> Result<(), String> {
@@ -188,6 +193,52 @@ fn migrate_v4(tx: &Transaction<'_>) -> Result<(), String> {
         ",
     )
     .map_err(|e| format!("v4 schema: {e}"))
+}
+
+fn migrate_v5(tx: &Transaction<'_>) -> Result<(), String> {
+    tx.execute_batch(
+        "
+        CREATE TABLE md_index_files (
+            path TEXT PRIMARY KEY,
+            workspace_root TEXT NOT NULL,
+            mtime INTEGER NOT NULL DEFAULT 0,
+            size INTEGER NOT NULL DEFAULT 0,
+            title TEXT NOT NULL DEFAULT '',
+            headings_json TEXT NOT NULL DEFAULT '[]',
+            indexed_at INTEGER NOT NULL
+        );
+        CREATE INDEX idx_md_index_files_workspace ON md_index_files(workspace_root);
+
+        CREATE TABLE md_links (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_path TEXT NOT NULL REFERENCES md_index_files(path) ON DELETE CASCADE,
+            line INTEGER NOT NULL,
+            col INTEGER NOT NULL DEFAULT 0,
+            target_raw TEXT NOT NULL,
+            target_norm TEXT NOT NULL,
+            heading TEXT NOT NULL DEFAULT '',
+            alias TEXT NOT NULL DEFAULT '',
+            kind TEXT NOT NULL CHECK (kind IN ('wikilink', 'markdown')),
+            context TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_md_links_source ON md_links(source_path);
+        CREATE INDEX idx_md_links_target_norm ON md_links(target_norm);
+
+        CREATE TABLE md_tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_path TEXT NOT NULL REFERENCES md_index_files(path) ON DELETE CASCADE,
+            line INTEGER NOT NULL,
+            checked INTEGER NOT NULL CHECK (checked IN (0, 1)),
+            text TEXT NOT NULL,
+            due_date TEXT,
+            raw_line_hash TEXT NOT NULL
+        );
+        CREATE INDEX idx_md_tasks_source ON md_tasks(source_path);
+        CREATE INDEX idx_md_tasks_due_date ON md_tasks(due_date) WHERE due_date IS NOT NULL;
+        CREATE INDEX idx_md_tasks_checked_due ON md_tasks(checked, due_date);
+        ",
+    )
+    .map_err(|e| format!("v5 schema: {e}"))
 }
 
 pub fn backup_path(db_path: &Path, old_version: u32) -> PathBuf {
@@ -567,10 +618,10 @@ mod tests {
             .unwrap();
         }
 
-        // 2. Reopen with full migrations (v4): must create bak-v3, keep existing PDF rows,
+        // 2. Reopen with v4 migrations: must create bak-v3, keep existing PDF rows,
         //    and create epub_text + epub_text_fts + sync triggers.
         {
-            let conn = open_and_migrate(&db, MIGRATIONS).unwrap();
+            let conn = open_and_migrate(&db, &MIGRATIONS[..4]).unwrap();
             assert_eq!(read_schema_version(&conn).unwrap(), 4);
             assert!(
                 backup_path(&db, 3).exists(),
@@ -696,6 +747,138 @@ mod tests {
         let kept: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM documents WHERE id = 'doc-keep'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn migrates_v4_to_v5_preserving_existing_data_with_backup_and_cascade() {
+        let dir = schema_test_dir("v4-to-v5");
+        let db = dir.join("metadata.sqlite");
+
+        {
+            let conn = open_and_migrate(&db, &MIGRATIONS[..4]).unwrap();
+            assert_eq!(read_schema_version(&conn).unwrap(), 4);
+            conn.execute(
+                "INSERT INTO documents (id, content_hash, path, kind, size, mtime, last_opened_at)
+                 VALUES ('doc-epub-keep', 'h-epub', '/ws/book.epub', 'epub', 2048, 100, 1000)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO epub_text (document_id, spine_index, chapter_title, text)
+                 VALUES ('doc-epub-keep', 0, 'Intro', 'preserved epub text')",
+                [],
+            )
+            .unwrap();
+        }
+
+        {
+            let conn = open_and_migrate(&db, MIGRATIONS).unwrap();
+            assert_eq!(read_schema_version(&conn).unwrap(), 5);
+            assert!(
+                backup_path(&db, 4).exists(),
+                "pre-upgrade metadata.sqlite.bak-v4 must be written"
+            );
+
+            let preserved: String = conn
+                .query_row(
+                    "SELECT text FROM epub_text WHERE document_id = 'doc-epub-keep' AND spine_index = 0",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(preserved, "preserved epub text");
+
+            // Insert indexed markdown file + link + task, then verify ON DELETE CASCADE.
+            conn.execute(
+                "INSERT INTO md_index_files (path, workspace_root, mtime, size, title, headings_json, indexed_at)
+                 VALUES ('/ws/a.md', '/ws', 1000, 128, 'Doc A', '[\"Doc A\",\"Details\"]', 2000)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO md_links (source_path, line, col, target_raw, target_norm, heading, alias, kind, context)
+                 VALUES ('/ws/a.md', 3, 2, 'b', 'b', 'intro', 'Doc B', 'wikilink', 'See [[b#intro|Doc B]]')",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO md_tasks (source_path, line, checked, text, due_date, raw_line_hash)
+                 VALUES ('/ws/a.md', 5, 0, 'Ship v0.8 📅 2026-12-22', '2026-12-22', 'deadbeef')",
+                [],
+            )
+            .unwrap();
+
+            conn.execute("DELETE FROM md_index_files WHERE path = '/ws/a.md'", [])
+                .unwrap();
+            let remaining_links: i64 = conn
+                .query_row("SELECT COUNT(*) FROM md_links", [], |r| r.get(0))
+                .unwrap();
+            let remaining_tasks: i64 = conn
+                .query_row("SELECT COUNT(*) FROM md_tasks", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(remaining_links, 0);
+            assert_eq!(remaining_tasks, 0);
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_v5_migration_rolls_back_to_v4_and_preserves_backup() {
+        let dir = schema_test_dir("v5-rollback");
+        let db = dir.join("metadata.sqlite");
+
+        {
+            let conn = open_and_migrate(&db, &MIGRATIONS[..4]).unwrap();
+            assert_eq!(read_schema_version(&conn).unwrap(), 4);
+            conn.execute(
+                "INSERT INTO documents (id, content_hash, path, kind, size, mtime, last_opened_at)
+                 VALUES ('doc-keep-v4', 'h-keep-v4', '/ws/keep.epub', 'epub', 100, 1, 1)",
+                [],
+            )
+            .unwrap();
+        }
+
+        fn failing_v5(tx: &Transaction<'_>) -> Result<(), String> {
+            migrate_v5(tx)?;
+            Err("simulated v5 failure".to_string())
+        }
+
+        let bad = [
+            MIGRATIONS[0],
+            MIGRATIONS[1],
+            MIGRATIONS[2],
+            MIGRATIONS[3],
+            Migration {
+                version: 5,
+                name: "failing_v5",
+                up: failing_v5,
+            },
+        ];
+        let err = open_and_migrate(&db, &bad).unwrap_err();
+        assert!(err.contains("simulated v5 failure"));
+        assert!(backup_path(&db, 4).exists());
+
+        let conn = Connection::open(&db).unwrap();
+        assert_eq!(read_schema_version(&conn).unwrap(), 4);
+        let md_table_exists: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'md_index_files')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(!md_table_exists);
+        let kept: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM documents WHERE id = 'doc-keep-v4'",
                 [],
                 |r| r.get(0),
             )

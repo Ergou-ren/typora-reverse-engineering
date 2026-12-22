@@ -566,4 +566,64 @@ describe('tauriPlatform terminal PTY bridge (ADR 0010)', () => {
     await tauriPlatform.terminalKill('term-1')
     expect(harness.invokeMock).toHaveBeenCalledWith('terminal_kill', { sessionId: 'term-1' })
   })
+
+  it('forwards v0.8 derived Markdown index & toggle_markdown_task commands to Rust IPC', async () => {
+    harness.invokeMock.mockImplementation(async (cmd: string) => {
+      switch (cmd) {
+        case 'md_index_sync_workspace':
+          return {
+            workspaceRoot: '/ws',
+            totalFiles: 3,
+            indexedFiles: 3,
+            skippedFiles: 0,
+            removedFiles: 0,
+            durationMs: 4,
+          }
+        case 'md_index_refresh_file':
+          return true
+        case 'md_index_files':
+          return [{ path: '/ws/a.md', relPath: 'a.md', title: 'A', headings: ['A'] }]
+        case 'md_index_backlinks':
+          return []
+        case 'md_index_tasks':
+          return { tasks: [], countsByDate: {} }
+        case 'toggle_markdown_task':
+          return { updated: true, conflict: false, checked: true, newLineHash: 'new-hash' }
+        default:
+          return undefined
+      }
+    })
+
+    const sync = await tauriPlatform.mdIndexSyncWorkspace('/ws')
+    expect(sync.indexedFiles).toBe(3)
+    expect(harness.invokeMock).toHaveBeenCalledWith('md_index_sync_workspace', {
+      workspaceRoot: '/ws',
+    })
+
+    expect(await tauriPlatform.mdIndexRefreshFile('/ws', '/ws/a.md')).toBe(true)
+    expect(harness.invokeMock).toHaveBeenCalledWith('md_index_refresh_file', {
+      workspaceRoot: '/ws',
+      path: '/ws/a.md',
+    })
+
+    expect(await tauriPlatform.mdIndexFiles('/ws')).toHaveLength(1)
+    expect(await tauriPlatform.mdIndexBacklinks('/ws', '/ws/a.md')).toEqual([])
+    expect(await tauriPlatform.mdIndexTasks('/ws', { checked: false })).toEqual({
+      tasks: [],
+      countsByDate: {},
+    })
+    expect(harness.invokeMock).toHaveBeenCalledWith('md_index_tasks', {
+      workspaceRoot: '/ws',
+      filter: { checked: false },
+    })
+
+    const toggle = await tauriPlatform.toggleMarkdownTask('/ws/a.md', 5, false, 'old-hash')
+    expect(toggle.updated).toBe(true)
+    expect(harness.invokeMock).toHaveBeenCalledWith('toggle_markdown_task', {
+      path: '/ws/a.md',
+      line: 5,
+      expectedChecked: false,
+      expectedLineHash: 'old-hash',
+    })
+  })
 })

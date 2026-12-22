@@ -28,6 +28,11 @@ import type {
   TerminalOutputEvent,
   TerminalAttachResult,
   TerminalForegroundInfo,
+  MdIndexSyncStats,
+  MdIndexedFileInfo,
+  MdBacklinkItem,
+  MdTasksQueryResult,
+  ToggleMarkdownTaskResult,
 } from './types'
 import { detectPlatformOS } from './os'
 
@@ -444,6 +449,26 @@ export const tauriPlatform: Platform = {
     invoke<TerminalForegroundInfo>('terminal_has_foreground_process', { sessionId }),
   terminalKill: (sessionId) => invoke<void>('terminal_kill', { sessionId }),
   terminalList: () => invoke<TerminalSessionInfo[]>('terminal_list'),
+  mdIndexSyncWorkspace: (workspaceRoot) =>
+    invoke<MdIndexSyncStats>('md_index_sync_workspace', { workspaceRoot }),
+  mdIndexRefreshFile: (workspaceRoot, path) =>
+    invoke<boolean>('md_index_refresh_file', { workspaceRoot, path }),
+  mdIndexFiles: (workspaceRoot) => invoke<MdIndexedFileInfo[]>('md_index_files', { workspaceRoot }),
+  mdIndexBacklinks: (workspaceRoot, targetPath) =>
+    invoke<MdBacklinkItem[]>('md_index_backlinks', { workspaceRoot, targetPath }),
+  mdIndexTasks: (workspaceRoot, filter) =>
+    invoke<MdTasksQueryResult>('md_index_tasks', { workspaceRoot, filter: filter ?? null }),
+  toggleMarkdownTask: (path, line, expectedChecked, expectedLineHash) =>
+    invoke<ToggleMarkdownTaskResult>('toggle_markdown_task', {
+      path,
+      line,
+      expectedChecked,
+      expectedLineHash,
+    }),
+  onMdIndexUpdated: (cb) =>
+    subscribeEvent<{ workspaceRoot: string }>('md-index-updated', (payload) =>
+      cb(payload.workspaceRoot),
+    ),
   onFsChanged: (cb) => {
     let active = true
     let unlisten: (() => void) | null = null

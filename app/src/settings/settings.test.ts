@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import {
   sanitizeSettings,
   DEFAULT_SETTINGS,
+  isValidDailyNotesFolder,
   resolveTheme,
   applyPaletteToDocument,
   applyThemeToDocument,
@@ -47,6 +48,31 @@ describe('sanitizeSettings', () => {
     expect(out['editor.tabSize']).toBe('4')
     expect(sanitizeSettings({ 'editor.tabSize': '8' })['editor.tabSize']).toBe('8')
     expect(sanitizeSettings({ 'editor.tabSize': '3' })['editor.tabSize']).toBe('2')
+
+    // Daily notes whitelist & traversal guard (ADR 0017 §2.4, Issue #176)
+    expect(sanitizeSettings({ 'dailyNotes.folder': 'journal/2026' })['dailyNotes.folder']).toBe(
+      'journal/2026',
+    )
+    expect(sanitizeSettings({ 'dailyNotes.folder': '' })['dailyNotes.folder']).toBe('')
+    expect(sanitizeSettings({ 'dailyNotes.folder': '../escape' })['dailyNotes.folder']).toBe(
+      'daily',
+    )
+    expect(sanitizeSettings({ 'dailyNotes.folder': '/abs/path' })['dailyNotes.folder']).toBe(
+      'daily',
+    )
+    expect(sanitizeSettings({ 'dailyNotes.folder': 'C:/daily' })['dailyNotes.folder']).toBe('daily')
+    expect(sanitizeSettings({ 'dailyNotes.folder': 'a\\b' })['dailyNotes.folder']).toBe('daily')
+    expect(isValidDailyNotesFolder('notes/daily')).toBe(true)
+    expect(isValidDailyNotesFolder('daily/../other')).toBe(false)
+    expect(
+      sanitizeSettings({ 'dailyNotes.format': 'YYYY/MM/YYYY-MM-DD' })['dailyNotes.format'],
+    ).toBe('YYYY/MM/YYYY-MM-DD')
+    expect(sanitizeSettings({ 'dailyNotes.format': 'YYYY/YYYY-MM-DD' })['dailyNotes.format']).toBe(
+      'YYYY/YYYY-MM-DD',
+    )
+    expect(sanitizeSettings({ 'dailyNotes.format': 'MM/DD/YYYY' })['dailyNotes.format']).toBe(
+      'YYYY-MM-DD',
+    )
   })
   it('drops wrong-typed values', () => {
     const out = sanitizeSettings({

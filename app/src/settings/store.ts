@@ -7,6 +7,7 @@ import { useSyncExternalStore } from 'react'
 import { platform } from '../platform'
 
 export type ThemePalette = 'warm' | 'pure'
+export type DailyNotesFormat = 'YYYY-MM-DD' | 'YYYY/MM/YYYY-MM-DD' | 'YYYY/YYYY-MM-DD'
 
 export interface Settings {
   language: 'system' | 'zh' | 'en'
@@ -22,6 +23,8 @@ export interface Settings {
   'editor.fontSize': '12' | '13' | '14' | '15' | '16' | '17' | '18' | '20'
   'editor.lineWidth': 'narrow' | 'standard' | 'wide' | 'full'
   'editor.tabSize': '2' | '4' | '8'
+  'dailyNotes.folder': string
+  'dailyNotes.format': DailyNotesFormat
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -38,6 +41,31 @@ export const DEFAULT_SETTINGS: Settings = {
   'editor.fontSize': '14',
   'editor.lineWidth': 'standard',
   'editor.tabSize': '2',
+  'dailyNotes.folder': 'daily',
+  'dailyNotes.format': 'YYYY-MM-DD',
+}
+
+/**
+ * Mirrors Rust `settings::is_valid_daily_notes_folder` (ADR 0017 §2.4):
+ * allows empty string (workspace root) or relative POSIX subdirectory without
+ * traversal segments, drive prefixes, backslashes, or control characters.
+ */
+export function isValidDailyNotesFolder(raw: string): boolean {
+  if (raw.length === 0) return true
+  if (raw.length > 128) return false
+  if (raw.startsWith('/') || raw.endsWith('/')) return false
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i)
+    if (code < 0x20 || code === 0x7f || raw[i] === '\\' || raw[i] === ':') {
+      return false
+    }
+  }
+  for (const seg of raw.split('/')) {
+    if (seg.length === 0 || seg === '.' || seg === '..' || seg.trim() !== seg) {
+      return false
+    }
+  }
+  return true
 }
 
 let current: Settings = { ...DEFAULT_SETTINGS }
@@ -67,12 +95,19 @@ export function sanitizeSettings(raw: unknown): Settings {
     'editor.fontSize': ['12', '13', '14', '15', '16', '17', '18', '20'],
     'editor.lineWidth': ['narrow', 'standard', 'wide', 'full'],
     'editor.tabSize': ['2', '4', '8'],
+    'dailyNotes.format': ['YYYY-MM-DD', 'YYYY/MM/YYYY-MM-DD', 'YYYY/YYYY-MM-DD'],
   }
   for (const [key, allowed] of Object.entries(enums)) {
     const v = r[key]
     if (typeof v === 'string' && allowed.includes(v)) {
       ;(out as Record<string, unknown>)[key] = v
     }
+  }
+  if (
+    typeof r['dailyNotes.folder'] === 'string' &&
+    isValidDailyNotesFolder(r['dailyNotes.folder'])
+  ) {
+    out['dailyNotes.folder'] = r['dailyNotes.folder']
   }
   if (typeof r['motion.slow'] === 'boolean') out['motion.slow'] = r['motion.slow']
   if (typeof r['export.keepRawHtml'] === 'boolean') {

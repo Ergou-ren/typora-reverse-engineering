@@ -245,6 +245,25 @@ export interface Platform {
   terminalKill(sessionId: string): Promise<void>
   /** Lists all running and exited-uncleaned terminal sessions. */
   terminalList(): Promise<TerminalSessionInfo[]>
+  /** Incrementally syncs the workspace derived Markdown link/task SQLite v5 index (ADR 0017). */
+  mdIndexSyncWorkspace(workspaceRoot: string): Promise<MdIndexSyncStats>
+  /** Refreshes or removes one Markdown file inside the derived workspace index. */
+  mdIndexRefreshFile(workspaceRoot: string, path: string): Promise<boolean>
+  /** Lists indexed Markdown files with titles and headings for completion & navigation. */
+  mdIndexFiles(workspaceRoot: string): Promise<MdIndexedFileInfo[]>
+  /** Queries backlinks pointing to `targetPath` from indexed Markdown files in `workspaceRoot`. */
+  mdIndexBacklinks(workspaceRoot: string, targetPath: string): Promise<MdBacklinkItem[]>
+  /** Queries tasks and per-date task counts across indexed Markdown files in `workspaceRoot`. */
+  mdIndexTasks(workspaceRoot: string, filter?: MdTasksFilter): Promise<MdTasksQueryResult>
+  /** Safely toggles a closed Markdown file's task checkbox with SHA-256 line-hash guard. */
+  toggleMarkdownTask(
+    path: string,
+    line: number,
+    expectedChecked: boolean,
+    expectedLineHash: string,
+  ): Promise<ToggleMarkdownTaskResult>
+  /** Subscribes to Rust `md-index-updated` events emitted after sync/watcher/toggle updates. */
+  onMdIndexUpdated(cb: (workspaceRoot: string) => void): () => void
 }
 
 export interface WorkspaceFileEntry {
@@ -542,4 +561,68 @@ export interface TerminalAttachResult {
 export interface TerminalForegroundInfo {
   hasForegroundProcess: boolean
   processName?: string
+}
+
+export interface MdIndexSyncStats {
+  workspaceRoot: string
+  totalFiles: number
+  indexedFiles: number
+  skippedFiles: number
+  removedFiles: number
+  durationMs: number
+}
+
+export interface MdIndexedFileInfo {
+  path: string
+  relPath: string
+  title: string
+  headings: string[]
+}
+
+export interface MdBacklinkItem {
+  sourcePath: string
+  sourceTitle: string
+  line: number
+  col: number
+  targetRaw: string
+  heading: string
+  alias: string
+  kind: 'wikilink' | 'markdown'
+  context: string
+}
+
+export interface MdTasksFilter {
+  checked?: boolean
+  dueFrom?: string
+  dueTo?: string
+  hasDueDate?: boolean
+}
+
+export interface MdTaskItem {
+  sourcePath: string
+  sourceTitle: string
+  line: number
+  checked: boolean
+  text: string
+  dueDate: string | null
+  rawLineHash: string
+}
+
+export interface MdDateTaskCount {
+  total: number
+  open: number
+  completed: number
+}
+
+export interface MdTasksQueryResult {
+  tasks: MdTaskItem[]
+  countsByDate: Record<string, MdDateTaskCount>
+}
+
+export interface ToggleMarkdownTaskResult {
+  updated: boolean
+  conflict: boolean
+  conflictReason?: string
+  checked: boolean
+  newLineHash: string
 }

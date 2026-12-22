@@ -8,6 +8,7 @@
 //! command returns an explicit error.
 
 pub mod epub_search;
+pub mod md_index;
 pub mod pdf_search;
 pub mod schema;
 pub mod text_norm;
@@ -16,6 +17,14 @@ use epub_search::{
     extract_epub_chapters_from_reader, handle_epub_text_status, handle_epub_text_upsert_batch,
     handle_list_epub_documents, handle_search_epub, EpubSearchResponse, EpubTextChapterInput,
     MAX_EPUB_BATCH_CHAPTERS,
+};
+use md_index::{
+    build_indexed_file_write, handle_md_index_apply_sync, handle_md_index_backlinks,
+    handle_md_index_files, handle_md_index_read_existing_meta, handle_md_index_tasks,
+    handle_md_index_update_toggled_task, is_indexable_workspace_rel_path, is_markdown_path,
+    normalize_path_key, plan_workspace_sync, relative_posix_path, toggle_markdown_task_on_disk,
+    IndexedFileWrite, MdBacklinkItem, MdIndexSyncStats, MdIndexedFileInfo, MdTasksFilter,
+    MdTasksQueryResult, ToggleMarkdownTaskResult, WorkspaceCatalog, MAX_INDEX_FILE_BYTES,
 };
 use pdf_search::{
     handle_list_pdf_documents, handle_pdf_text_status, handle_pdf_text_upsert_batch,
@@ -42,6 +51,7 @@ use schema::{open_and_migrate, Migration, MIGRATIONS};
 
 pub const DB_FILE_NAME: &str = "metadata.sqlite";
 pub const EVENT_DOCUMENT_UPDATED: &str = "metadata-document-updated";
+pub const EVENT_MD_INDEX_UPDATED: &str = "md-index-updated";
 const MAX_READING_STATE_BYTES: usize = 64 * 1024;
 const MAX_ANCHOR_JSON_BYTES: usize = 64 * 1024;
 const MAX_NOTE_BYTES: usize = 64 * 1024;
@@ -161,6 +171,8 @@ pub struct DocumentUpdatedEvent {
     pub possibly_outdated: bool,
 }
 
+type MdFileMetaMap = std::collections::HashMap<String, (i64, i64)>;
+
 enum DbMessage {
     ResolveByPath {
         path: String,
@@ -254,6 +266,40 @@ enum DbMessage {
         document_ids: Vec<String>,
         reply: Sender<Result<usize, String>>,
     },
+    MdIndexReadExistingMeta {
+        workspace_root: String,
+        reply: Sender<Result<MdFileMetaMap, String>>,
+    },
+    MdIndexApplySync {
+        workspace_root: String,
+        upserts: Vec<IndexedFileWrite>,
+        removals: Vec<String>,
+        reresolve_catalog: Option<WorkspaceCatalog>,
+        reply: Sender<Result<(), String>>,
+    },
+    MdIndexFiles {
+        workspace_root: String,
+        reply: Sender<Result<Vec<MdIndexedFileInfo>, String>>,
+    },
+    MdIndexBacklinks {
+        workspace_root: String,
+        target_path: String,
+        reply: Sender<Result<Vec<MdBacklinkItem>, String>>,
+    },
+    MdIndexTasks {
+        workspace_root: String,
+        filter: MdTasksFilter,
+        reply: Sender<Result<MdTasksQueryResult, String>>,
+    },
+    MdIndexUpdateToggledTask {
+        path_key: String,
+        line: usize,
+        checked: bool,
+        new_line_hash: String,
+        new_mtime: i64,
+        new_size: i64,
+        reply: Sender<Result<Option<String>, String>>,
+    },
     #[cfg(test)]
     Ping {
         reply: Sender<Result<(), String>>,
@@ -333,6 +379,18 @@ impl MetadataState {
             Backend::Ready(tx) => Ok(tx.clone()),
             Backend::Unavailable(reason) => Err(format!("metadata unavailable: {reason}")),
         }
+    }
+
+    /// Background single-file refresh invoked by the workspace `notify` debounce
+    /// pump (ADR 0017 §2.2, Issue #176). Returns `Ok(true)` when the derived index
+    /// changed.
+    pub(crate) fn refresh_markdown_file_for_watcher(
+        &self,
+        workspace_root: &Path,
+        file_path: &Path,
+    ) -> Result<bool, String> {
+        let tx = self.sender()?;
+        refresh_markdown_file_with_sender(&tx, workspace_root, file_path)
     }
 
     /// Waits for background open/migration on the worker thread to finish and
@@ -1233,6 +1291,24 @@ fn db_unavailable_loop(err: &str, rx: mpsc::Receiver<DbMessage>) {
             DbMessage::CleanupRun { reply, .. } => {
                 let _ = reply.send(Err(err.to_string()));
             }
+            DbMessage::MdIndexReadExistingMeta { reply, .. } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
+            DbMessage::MdIndexApplySync { reply, .. } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
+            DbMessage::MdIndexFiles { reply, .. } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
+            DbMessage::MdIndexBacklinks { reply, .. } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
+            DbMessage::MdIndexTasks { reply, .. } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
+            DbMessage::MdIndexUpdateToggledTask { reply, .. } => {
+                let _ = reply.send(Err(err.to_string()));
+            }
             #[cfg(test)]
             DbMessage::Ping { reply } => {
                 let _ = reply.send(Err(err.to_string()));
@@ -1385,6 +1461,72 @@ fn db_worker_loop(mut conn: Connection, rx: mpsc::Receiver<DbMessage>) {
                 reply,
             } => {
                 let res = handle_cleanup_run(&mut conn, &document_ids);
+                let _ = reply.send(res);
+            }
+            DbMessage::MdIndexReadExistingMeta {
+                workspace_root,
+                reply,
+            } => {
+                let res = handle_md_index_read_existing_meta(&conn, &workspace_root);
+                let _ = reply.send(res);
+            }
+            DbMessage::MdIndexApplySync {
+                workspace_root,
+                upserts,
+                removals,
+                reresolve_catalog,
+                reply,
+            } => {
+                let res = handle_md_index_apply_sync(
+                    &mut conn,
+                    &workspace_root,
+                    &upserts,
+                    &removals,
+                    reresolve_catalog.as_ref(),
+                );
+                let _ = reply.send(res);
+            }
+            DbMessage::MdIndexFiles {
+                workspace_root,
+                reply,
+            } => {
+                let res = handle_md_index_files(&conn, &workspace_root);
+                let _ = reply.send(res);
+            }
+            DbMessage::MdIndexBacklinks {
+                workspace_root,
+                target_path,
+                reply,
+            } => {
+                let res = handle_md_index_backlinks(&conn, &workspace_root, &target_path);
+                let _ = reply.send(res);
+            }
+            DbMessage::MdIndexTasks {
+                workspace_root,
+                filter,
+                reply,
+            } => {
+                let res = handle_md_index_tasks(&conn, &workspace_root, &filter);
+                let _ = reply.send(res);
+            }
+            DbMessage::MdIndexUpdateToggledTask {
+                path_key,
+                line,
+                checked,
+                new_line_hash,
+                new_mtime,
+                new_size,
+                reply,
+            } => {
+                let res = handle_md_index_update_toggled_task(
+                    &mut conn,
+                    &path_key,
+                    line,
+                    checked,
+                    &new_line_hash,
+                    new_mtime,
+                    new_size,
+                );
                 let _ = reply.send(res);
             }
             #[cfg(test)]
@@ -3012,6 +3154,306 @@ pub async fn metadata_cleanup_documents(
     .map_err(|e| format!("cleanup_documents task: {e}"))?
 }
 
+fn read_existing_md_meta_via_sender(
+    tx: &Sender<DbMessage>,
+    workspace_root: &str,
+) -> Result<MdFileMetaMap, String> {
+    let (reply_tx, reply_rx) = mpsc::channel();
+    tx.send(DbMessage::MdIndexReadExistingMeta {
+        workspace_root: workspace_root.to_string(),
+        reply: reply_tx,
+    })
+    .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+    reply_rx
+        .recv()
+        .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+}
+
+fn apply_md_sync_via_sender(
+    tx: &Sender<DbMessage>,
+    workspace_root: String,
+    upserts: Vec<IndexedFileWrite>,
+    removals: Vec<String>,
+    reresolve_catalog: Option<WorkspaceCatalog>,
+) -> Result<(), String> {
+    let (reply_tx, reply_rx) = mpsc::channel();
+    tx.send(DbMessage::MdIndexApplySync {
+        workspace_root,
+        upserts,
+        removals,
+        reresolve_catalog,
+        reply: reply_tx,
+    })
+    .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+    reply_rx
+        .recv()
+        .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+}
+
+fn refresh_markdown_file_with_sender(
+    tx: &Sender<DbMessage>,
+    workspace_root: &Path,
+    file_path: &Path,
+) -> Result<bool, String> {
+    let ws_canon = crate::workspace::normalize_components(&canonicalize_lossy(workspace_root));
+    let file_canon = crate::workspace::normalize_components(&canonicalize_lossy(file_path));
+    let ws_key = normalize_path_key(&ws_canon);
+    let file_key = normalize_path_key(&file_canon);
+
+    let Some(rel_posix) = relative_posix_path(&ws_key, &file_key) else {
+        return Ok(false);
+    };
+    if !is_indexable_workspace_rel_path(&rel_posix) {
+        return Ok(false);
+    }
+
+    let existing = read_existing_md_meta_via_sender(tx, &ws_key)?;
+    let was_indexed = existing.contains_key(&file_key);
+
+    let disk_meta = if is_markdown_path(&file_canon) {
+        std::fs::metadata(&file_canon).ok().and_then(|m| {
+            if m.is_file() && m.len() <= MAX_INDEX_FILE_BYTES {
+                let mtime = m
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0);
+                Some((mtime, m.len() as i64))
+            } else {
+                None
+            }
+        })
+    } else {
+        None
+    };
+
+    let mut rel_paths: Vec<String> = existing
+        .keys()
+        .filter(|k| *k != &file_key)
+        .filter_map(|k| relative_posix_path(&ws_key, k))
+        .collect();
+
+    if let Some((mtime, size)) = disk_meta {
+        if let Some(rel) = relative_posix_path(&ws_key, &file_key) {
+            rel_paths.push(rel);
+        }
+        let catalog = WorkspaceCatalog::from_rel_paths(&rel_paths);
+        let item =
+            build_indexed_file_write(&ws_key, &file_key, &file_canon, mtime, size, &catalog)?;
+        let reresolve = if !was_indexed { Some(catalog) } else { None };
+        apply_md_sync_via_sender(tx, ws_key, vec![item], Vec::new(), reresolve)?;
+        Ok(true)
+    } else if was_indexed {
+        let catalog = WorkspaceCatalog::from_rel_paths(&rel_paths);
+        apply_md_sync_via_sender(tx, ws_key, Vec::new(), vec![file_key], Some(catalog))?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+pub async fn md_index_sync_workspace(
+    app: tauri::AppHandle,
+    grants: State<'_, Grants>,
+    state: State<'_, MetadataState>,
+    workspace_root: String,
+) -> Result<MdIndexSyncStats, String> {
+    let ws_path = check_grant(&grants, &workspace_root)?;
+    let tx = state.sender()?;
+    let stats = tauri::async_runtime::spawn_blocking(move || {
+        let ws_canon = crate::workspace::normalize_components(&canonicalize_lossy(&ws_path));
+        let ws_key = normalize_path_key(&ws_canon);
+        let existing = read_existing_md_meta_via_sender(&tx, &ws_key)?;
+        let (ws_key, upserts, removals, reresolve, stats) =
+            plan_workspace_sync(&ws_canon, &existing);
+        if !upserts.is_empty() || !removals.is_empty() {
+            apply_md_sync_via_sender(&tx, ws_key, upserts, removals, reresolve)?;
+        }
+        Ok::<MdIndexSyncStats, String>(stats)
+    })
+    .await
+    .map_err(|e| format!("md_index_sync_workspace task: {e}"))??;
+
+    if stats.indexed_files > 0 || stats.removed_files > 0 {
+        let _ = app.emit(
+            EVENT_MD_INDEX_UPDATED,
+            serde_json::json!({ "workspaceRoot": stats.workspace_root }),
+        );
+    }
+    Ok(stats)
+}
+
+#[tauri::command]
+pub async fn md_index_refresh_file(
+    app: tauri::AppHandle,
+    grants: State<'_, Grants>,
+    state: State<'_, MetadataState>,
+    workspace_root: String,
+    path: String,
+) -> Result<bool, String> {
+    let ws_path = check_grant(&grants, &workspace_root)?;
+    let file_path = check_grant(&grants, &path)?;
+    let tx = state.sender()?;
+    let ws_key = normalize_path_key(&crate::workspace::normalize_components(
+        &canonicalize_lossy(&ws_path),
+    ));
+    let changed = tauri::async_runtime::spawn_blocking(move || {
+        refresh_markdown_file_with_sender(&tx, &ws_path, &file_path)
+    })
+    .await
+    .map_err(|e| format!("md_index_refresh_file task: {e}"))??;
+
+    if changed {
+        let _ = app.emit(
+            EVENT_MD_INDEX_UPDATED,
+            serde_json::json!({ "workspaceRoot": ws_key }),
+        );
+    }
+    Ok(changed)
+}
+
+#[tauri::command]
+pub async fn md_index_files(
+    grants: State<'_, Grants>,
+    state: State<'_, MetadataState>,
+    workspace_root: String,
+) -> Result<Vec<MdIndexedFileInfo>, String> {
+    let ws_path = check_grant(&grants, &workspace_root)?;
+    let tx = state.sender()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let ws_key = normalize_path_key(&crate::workspace::normalize_components(
+            &canonicalize_lossy(&ws_path),
+        ));
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::MdIndexFiles {
+            workspace_root: ws_key,
+            reply: reply_tx,
+        })
+        .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    })
+    .await
+    .map_err(|e| format!("md_index_files task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn md_index_backlinks(
+    grants: State<'_, Grants>,
+    state: State<'_, MetadataState>,
+    workspace_root: String,
+    target_path: String,
+) -> Result<Vec<MdBacklinkItem>, String> {
+    let ws_path = check_grant(&grants, &workspace_root)?;
+    let target = check_grant(&grants, &target_path)?;
+    let tx = state.sender()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let ws_key = normalize_path_key(&crate::workspace::normalize_components(
+            &canonicalize_lossy(&ws_path),
+        ));
+        let target_key = normalize_path_key(&crate::workspace::normalize_components(
+            &canonicalize_lossy(&target),
+        ));
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::MdIndexBacklinks {
+            workspace_root: ws_key,
+            target_path: target_key,
+            reply: reply_tx,
+        })
+        .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    })
+    .await
+    .map_err(|e| format!("md_index_backlinks task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn md_index_tasks(
+    grants: State<'_, Grants>,
+    state: State<'_, MetadataState>,
+    workspace_root: String,
+    filter: Option<MdTasksFilter>,
+) -> Result<MdTasksQueryResult, String> {
+    let ws_path = check_grant(&grants, &workspace_root)?;
+    let tx = state.sender()?;
+    let filter = filter.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        let ws_key = normalize_path_key(&crate::workspace::normalize_components(
+            &canonicalize_lossy(&ws_path),
+        ));
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(DbMessage::MdIndexTasks {
+            workspace_root: ws_key,
+            filter,
+            reply: reply_tx,
+        })
+        .map_err(|_| "metadata unavailable: worker thread stopped".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "metadata unavailable: worker dropped reply".to_string())?
+    })
+    .await
+    .map_err(|e| format!("md_index_tasks task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn toggle_markdown_task(
+    app: tauri::AppHandle,
+    grants: State<'_, Grants>,
+    state: State<'_, MetadataState>,
+    path: String,
+    line: usize,
+    expected_checked: bool,
+    expected_line_hash: String,
+) -> Result<ToggleMarkdownTaskResult, String> {
+    let target = check_grant(&grants, &path)?;
+    let tx_opt = state.sender().ok();
+    let (result, updated_ws_root) = tauri::async_runtime::spawn_blocking(move || {
+        let canon = crate::workspace::normalize_components(&canonicalize_lossy(&target));
+        let (res, meta_opt) =
+            toggle_markdown_task_on_disk(&canon, line, expected_checked, &expected_line_hash)?;
+        let mut workspace_root_opt: Option<String> = None;
+        if res.updated {
+            if let (Some(tx), Some((mtime, size))) = (tx_opt, meta_opt) {
+                let path_key = normalize_path_key(&canon);
+                let (reply_tx, reply_rx) = mpsc::channel();
+                if tx
+                    .send(DbMessage::MdIndexUpdateToggledTask {
+                        path_key,
+                        line,
+                        checked: res.checked,
+                        new_line_hash: res.new_line_hash.clone(),
+                        new_mtime: mtime,
+                        new_size: size,
+                        reply: reply_tx,
+                    })
+                    .is_ok()
+                {
+                    if let Ok(Ok(ws_opt)) = reply_rx.recv() {
+                        workspace_root_opt = ws_opt;
+                    }
+                }
+            }
+        }
+        Ok::<(ToggleMarkdownTaskResult, Option<String>), String>((res, workspace_root_opt))
+    })
+    .await
+    .map_err(|e| format!("toggle_markdown_task task: {e}"))??;
+
+    if result.updated {
+        let _ = app.emit(
+            EVENT_MD_INDEX_UPDATED,
+            serde_json::json!({ "workspaceRoot": updated_ws_root.unwrap_or_default() }),
+        );
+    }
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3116,7 +3558,7 @@ mod tests {
             let ver: i64 = conn
                 .query_row("SELECT version FROM schema_version", [], |r| r.get(0))
                 .unwrap();
-            assert_eq!(ver, 4);
+            assert_eq!(ver, 5);
 
             for table in [
                 "documents",
@@ -3127,6 +3569,9 @@ mod tests {
                 "pdf_text_fts",
                 "epub_text",
                 "epub_text_fts",
+                "md_index_files",
+                "md_links",
+                "md_tasks",
                 "schema_version",
                 "pending_annotation_documents",
             ] {
@@ -3201,6 +3646,11 @@ mod tests {
                 name: "poison_v4",
                 up: panic_if_rerun,
             },
+            Migration {
+                version: 5,
+                name: "poison_v5",
+                up: panic_if_rerun,
+            },
         ];
         let st2 = MetadataState::open_with_migrations(dir.clone(), &relaunch_migrations);
         assert!(st2.is_available(), "relaunch must not re-run migrations");
@@ -3240,14 +3690,15 @@ mod tests {
             MIGRATIONS[1],
             MIGRATIONS[2],
             MIGRATIONS[3],
+            MIGRATIONS[4],
             Migration {
-                version: 5,
-                name: "ok_v5",
+                version: 6,
+                name: "ok_v6",
                 up: ok_v5,
             },
             Migration {
-                version: 6,
-                name: "failing_v6",
+                version: 7,
+                name: "failing_v7",
                 up: failing_v6,
             },
         ];
@@ -3256,8 +3707,8 @@ mod tests {
         let failed_state = MetadataState::open_with_migrations(dir.clone(), &bad_migrations);
         assert!(!failed_state.is_available());
 
-        let backup = schema::backup_path(&dir.join(DB_FILE_NAME), 4);
-        assert!(backup.exists(), "metadata.sqlite.bak-v4 must exist");
+        let backup = schema::backup_path(&dir.join(DB_FILE_NAME), 5);
+        assert!(backup.exists(), "metadata.sqlite.bak-v5 must exist");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -5762,7 +6213,7 @@ mod tests {
             let ver: i64 = conn
                 .query_row("SELECT version FROM schema_version", [], |r| r.get(0))
                 .unwrap();
-            assert_eq!(ver, 4);
+            assert_eq!(ver, 5);
             let unlocated_int: i64 = conn
                 .query_row(
                     "SELECT unlocated FROM annotations WHERE id = ?1",

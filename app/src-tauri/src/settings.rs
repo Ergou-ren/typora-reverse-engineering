@@ -28,6 +28,8 @@ fn defaults() -> Map<String, Value> {
     m.insert("editor.fontSize".into(), json!("14"));
     m.insert("editor.lineWidth".into(), json!("standard"));
     m.insert("editor.tabSize".into(), json!("2"));
+    m.insert("dailyNotes.folder".into(), json!("daily"));
+    m.insert("dailyNotes.format".into(), json!("YYYY-MM-DD"));
     m
 }
 
@@ -42,8 +44,33 @@ fn valid_values(key: &str) -> Option<&'static [&'static str]> {
         "editor.fontSize" => Some(&["12", "13", "14", "15", "16", "17", "18", "20"]),
         "editor.lineWidth" => Some(&["narrow", "standard", "wide", "full"]),
         "editor.tabSize" => Some(&["2", "4", "8"]),
+        "dailyNotes.format" => Some(&["YYYY-MM-DD", "YYYY/MM/YYYY-MM-DD", "YYYY/YYYY-MM-DD"]),
         _ => None,
     }
+}
+
+/// Validates a relative workspace subdirectory for `dailyNotes.folder` (ADR 0017 §2.4).
+/// Empty string means workspace root. Rejects absolute paths, drive letters, backslashes,
+/// `..`/`.` traversal segments, leading/trailing slashes, control characters, and lengths > 128.
+pub(crate) fn is_valid_daily_notes_folder(raw: &str) -> bool {
+    if raw.is_empty() {
+        return true;
+    }
+    if raw.len() > 128 {
+        return false;
+    }
+    if raw.starts_with('/') || raw.ends_with('/') {
+        return false;
+    }
+    if raw.chars().any(|c| c.is_control() || c == '\\' || c == ':') {
+        return false;
+    }
+    for seg in raw.split('/') {
+        if seg.is_empty() || seg == "." || seg == ".." || seg.trim() != seg {
+            return false;
+        }
+    }
+    true
 }
 
 fn bool_keys() -> &'static [&'static str] {
@@ -70,6 +97,8 @@ fn known_keys() -> &'static [&'static str] {
         "editor.fontSize",
         "editor.lineWidth",
         "editor.tabSize",
+        "dailyNotes.folder",
+        "dailyNotes.format",
     ]
 }
 
@@ -82,6 +111,12 @@ fn settings_path(dir: &Path) -> PathBuf {
 fn valid_entry(key: &str, value: &Value) -> bool {
     if bool_keys().contains(&key) {
         return value.is_boolean();
+    }
+    if key == "dailyNotes.folder" {
+        return value
+            .as_str()
+            .map(is_valid_daily_notes_folder)
+            .unwrap_or(false);
     }
     if let Some(allowed) = valid_values(key) {
         return value
@@ -221,6 +256,8 @@ mod tests {
         assert_eq!(values["editor.fontSize"], json!("14"));
         assert_eq!(values["editor.lineWidth"], json!("standard"));
         assert_eq!(values["editor.tabSize"], json!("2"));
+        assert_eq!(values["dailyNotes.folder"], json!("daily"));
+        assert_eq!(values["dailyNotes.format"], json!("YYYY-MM-DD"));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -355,6 +392,51 @@ mod tests {
         assert!(!valid_entry("editor.tabSize", &json!("0")));
         assert!(!valid_entry("editor.tabSize", &json!("16")));
         assert!(!valid_entry("editor.tabSize", &json!(4)));
+        assert!(valid_entry("dailyNotes.folder", &json!("")));
+        assert!(valid_entry("dailyNotes.folder", &json!("daily")));
+        assert!(valid_entry("dailyNotes.folder", &json!("notes/daily")));
+        assert!(valid_entry("dailyNotes.folder", &json!("Daily Notes")));
+        assert!(!valid_entry("dailyNotes.folder", &json!("../escape")));
+        assert!(!valid_entry("dailyNotes.folder", &json!("daily/../other")));
+        assert!(!valid_entry("dailyNotes.folder", &json!("/etc/passwd")));
+        assert!(!valid_entry("dailyNotes.folder", &json!("daily\\sub")));
+        assert!(!valid_entry("dailyNotes.folder", &json!("C:/daily")));
+        assert!(!valid_entry("dailyNotes.folder", &json!("daily\0x")));
+        assert!(!valid_entry("dailyNotes.folder", &json!("daily/")));
+        assert!(!valid_entry("dailyNotes.folder", &json!(42)));
+        assert!(valid_entry("dailyNotes.format", &json!("YYYY-MM-DD")));
+        assert!(valid_entry(
+            "dailyNotes.format",
+            &json!("YYYY/MM/YYYY-MM-DD")
+        ));
+        assert!(valid_entry("dailyNotes.format", &json!("YYYY/YYYY-MM-DD")));
+        assert!(!valid_entry("dailyNotes.format", &json!("DD-MM-YYYY")));
+        assert!(!valid_entry("dailyNotes.format", &json!(2026)));
         assert!(!valid_entry("unknown.key", &json!("x")));
+    }
+
+    #[test]
+    fn daily_notes_invalid_folder_and_format_fall_back_to_defaults() {
+        let dir = tempdir();
+        let raw = json!({
+            "version": 1,
+            "values": {
+                "dailyNotes.folder": "../escape",
+                "dailyNotes.format": "MM/DD/YYYY"
+            }
+        });
+        fs::write(settings_path(&dir), raw.to_string()).unwrap();
+        let read = read_settings(&dir);
+        assert_eq!(read["dailyNotes.folder"], json!("daily"));
+        assert_eq!(read["dailyNotes.format"], json!("YYYY-MM-DD"));
+
+        let mut valid = defaults();
+        valid.insert("dailyNotes.folder".into(), json!("journal/2026"));
+        valid.insert("dailyNotes.format".into(), json!("YYYY/MM/YYYY-MM-DD"));
+        write_atomic(&dir, &valid).unwrap();
+        let read_valid = read_settings(&dir);
+        assert_eq!(read_valid["dailyNotes.folder"], json!("journal/2026"));
+        assert_eq!(read_valid["dailyNotes.format"], json!("YYYY/MM/YYYY-MM-DD"));
+        let _ = fs::remove_dir_all(&dir);
     }
 }
