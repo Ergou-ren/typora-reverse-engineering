@@ -359,6 +359,7 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     this.exitCode = null
     this.clearError()
     this.syncExitBanner()
+    this.emit('mode')
     this.term?.clear()
     await this.spawnSession()
     this.focus()
@@ -480,6 +481,7 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
       this.exited = true
       this.exitCode = ev.exitCode
       this.syncExitBanner()
+      this.emit('mode')
     }
   }
 

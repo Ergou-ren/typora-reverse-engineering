@@ -20,7 +20,8 @@ export interface PaletteProps {
   shortcutFor: (commandId: string) => string | null
   actions: {
     newDocument: () => void
-    openPanel: (panel: 'home' | 'search') => void
+    newTerminal: (opts?: { mode?: 'split' | 'replace' }) => void
+    openPanel: (panel: 'home' | 'search' | 'sessions') => void
   }
 }
 
@@ -48,6 +49,13 @@ function buildItems(props: PaletteProps): PaletteItem[] {
     action: { kind: 'command', commandId: '__palette.newDocument' },
   })
   items.push({
+    id: 'create:terminal',
+    group: 'create',
+    title: t('palette.newTerminal'),
+    keywords: ['terminal', 'zhongduan', 'shell', 'cmd', 'pty', 'xinjian', 'new'],
+    action: { kind: 'command', commandId: '__palette.newTerminal' },
+  })
+  items.push({
     id: 'panel:home',
     group: 'panels',
     title: t('palette.homePanel'),
@@ -60,6 +68,13 @@ function buildItems(props: PaletteProps): PaletteItem[] {
     title: t('palette.searchPanel'),
     keywords: ['search', 'sousuo'],
     action: { kind: 'command', commandId: '__palette.panelSearch' },
+  })
+  items.push({
+    id: 'panel:sessions',
+    group: 'panels',
+    title: t('palette.sessionsPanel'),
+    keywords: ['sessions', 'huihua', 'terminal', 'zhongduan', 'mianban'],
+    action: { kind: 'command', commandId: '__palette.panelSessions' },
   })
   for (const cmd of commandItems(listCommands(), props.shortcutFor)) {
     const group =
@@ -96,10 +111,14 @@ export function Palette(props: PaletteProps) {
       void props.manager.swapIn(a.cardId)
     } else if (a.commandId === '__palette.newDocument') {
       props.actions.newDocument()
+    } else if (a.commandId === '__palette.newTerminal') {
+      props.actions.newTerminal({ mode: replace ? 'replace' : 'split' })
     } else if (a.commandId === '__palette.panelHome') {
       props.actions.openPanel('home')
     } else if (a.commandId === '__palette.panelSearch') {
       props.actions.openPanel('search')
+    } else if (a.commandId === '__palette.panelSessions') {
+      props.actions.openPanel('sessions')
     } else {
       props.runCommand(a.commandId)
     }

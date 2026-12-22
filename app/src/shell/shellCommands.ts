@@ -51,6 +51,7 @@ export interface ShellCommandHooks {
   toggleFocusMode?: () => void
   togglePalette?: () => void
   focusSearch?: () => void
+  openSessionsPanel?: () => void
   checkForUpdates?: () => void
 }
 
@@ -363,6 +364,19 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
     scope: 'global',
     run: () => {
       hooks.focusSearch?.()
+      return true
+    },
+  })
+
+  registerCommand({
+    id: 'sidebar.sessions',
+    title: 'Open Sessions Panel',
+    titleKey: 'cmd.sidebar.sessions',
+    palette: true,
+    keywords: ['sessions', 'huihua', 'terminal', 'zhongduan', 'sidebar'],
+    scope: 'global',
+    run: () => {
+      hooks.openSessionsPanel?.()
       return true
     },
   })

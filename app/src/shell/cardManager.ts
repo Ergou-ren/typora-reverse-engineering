@@ -576,15 +576,28 @@ export class CardManager {
   }
 
   /** Opens a non-file-backed card by registered kind (e.g. `'terminal'`),
-   * lazily loading its module on first use and placing it on stage. */
+   * lazily loading its module on first use and placing it on stage.
+   * Supports `'split'` (default) or `'replace'` (swaps with focused card,
+   * moving the replaced card to the shelf). */
   async openKind(
     kindName: string,
     input: Omit<CardInput, 'path'> & { path?: string | null } = {},
+    opts: { mode?: 'split' | 'replace' } = {},
   ): Promise<CardInstance | null> {
     const kind = await loadModuleForKind(kindName)
     if (!kind) return null
     const card = await this.createCardFromKind(kind, { path: null, ...input })
-    this.placeNewCard(card)
+    if (opts.mode === 'replace' && this.focused && this.tree) {
+      const old = this.focused
+      const oldId = this.cardId(old)
+      this.tree = replaceLeaf(this.tree, oldId, this.cardId(card))
+      await this.stashCard(old)
+      this.recordFocused(card)
+      this.notify()
+      card.focus()
+    } else {
+      this.placeNewCard(card)
+    }
     return card
   }
 

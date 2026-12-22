@@ -41,6 +41,7 @@ const en: typeof zh = {
   'cmd.shelf.previous': 'Shelf: Previous Card',
   'cmd.palette.toggle': 'Command Palette',
   'cmd.search.focus': 'Search in Workspace',
+  'cmd.sidebar.sessions': 'Open Sessions Panel',
   'cmd.editor.undo': 'Undo',
   'cmd.editor.redo': 'Redo',
   'cmd.editor.pasteAsPlainText': 'Paste as Plain Text',
@@ -131,6 +132,7 @@ const en: typeof zh = {
   // ---- sidebar / panels ----
   'sidebar.home': 'Home',
   'sidebar.search': 'Search',
+  'sidebar.sessions': 'Sessions',
   'sidebar.files': 'Files',
   'sidebar.outline': 'Outline',
   'sidebar.annotations': 'Annotations',
@@ -158,8 +160,10 @@ const en: typeof zh = {
   'palette.placeholder': 'Type a command or file name…',
   'palette.empty': 'No matches',
   'palette.newDocument': 'New Markdown Document',
+  'palette.newTerminal': 'New Terminal',
   'palette.homePanel': 'Home Panel',
   'palette.searchPanel': 'Search Panel',
+  'palette.sessionsPanel': 'Sessions Panel',
   'palette.group.shelf': 'Shelf',
   'palette.group.files': 'Files',
   'palette.group.create': 'Create',
@@ -486,6 +490,18 @@ const en: typeof zh = {
     '“{process}” is still running in this terminal. Terminate and close?',
   'terminal.closeConfirmAction': 'Terminate & Close',
   'terminal.spawnFailed': 'Failed to start local terminal: {error}',
+
+  // ---- sidebar sessions panel (ADR 0010 §2.3, Issue #163) ----
+  'sessions.title': 'Local Terminals',
+  'sessions.newTerminal': 'New Local Terminal',
+  'sessions.stage': 'Stage',
+  'sessions.shelf': 'Shelf',
+  'sessions.closeSession': 'Close Session',
+  'sessions.statusRunning': 'Running',
+  'sessions.statusExited': 'Exited',
+  'empty.sessions.title': 'No terminal sessions',
+  'empty.sessions.desc':
+    'Open a local terminal linked to your active document folder or workspace.',
 }
 
 export default en

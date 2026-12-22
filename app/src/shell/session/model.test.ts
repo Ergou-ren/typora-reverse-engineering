@@ -103,6 +103,16 @@ describe('parseSession', () => {
     )
     expect(s2?.sidebar.homeTab).toBe('files')
   })
+  it('preserves sidebar panel sessions and falls back on unknown panel values (Issue #163)', () => {
+    const s1 = parseSession(
+      sessionJson({ sidebar: { open: true, panel: 'sessions', homeTab: 'files' } }),
+    )
+    expect(s1?.sidebar.panel).toBe('sessions')
+    const s2 = parseSession(
+      sessionJson({ sidebar: { open: true, panel: 'invalid-panel', homeTab: 'files' } }),
+    )
+    expect(s2?.sidebar.panel).toBe('home')
+  })
   it('parses markdown split mode and clamps splitRatio while keeping legacy sessions valid', () => {
     const s = parseSession(
       sessionJson({
