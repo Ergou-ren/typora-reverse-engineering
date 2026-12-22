@@ -8,9 +8,10 @@ import { languages } from '@codemirror/language-data'
 import { LanguageDescription, ensureSyntaxTree } from '@codemirror/language'
 import { sharedMarkdownExtensions } from './parserConfig'
 import { hybridModeView } from './hybridView'
-import { createMarkdownEditor, toggleMode } from './editor'
+import { createMarkdownEditor, createPreviewEditor, toggleMode } from './editor'
 import {
   closeActiveLanguagePicker,
+  extractFencedCodeAtCursor,
   extractFencedCodeContent,
   filterLanguages,
   getLanguageCatalog,
@@ -306,6 +307,48 @@ describe('FenceHeaderWidget UI integration', () => {
     expect(view.dom.querySelector('.wb-fence-header')).not.toBeNull()
     expect(undo(view)).toBe(true)
     expect(view.state.doc.toString()).toContain('```js\nconst v = 42\n```')
+    view.destroy()
+  })
+
+  it('renders Send to Terminal button in editable hybrid mode, hides it in readOnly preview, and extracts code at cursor (Issue #164)', () => {
+    setLocale('en')
+    const sent: string[] = []
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const view = createMarkdownEditor({
+      parent: host,
+      doc: 'Intro\n\n```bash\necho hello\nls -la\n```\n\nOutro\n',
+      initialMode: 'hybrid',
+      initialTable: [],
+      onDocChanged: () => {},
+      onSendToTerminal: (code) => sent.push(code),
+    })
+
+    const sendBtn = view.dom.querySelector<HTMLButtonElement>('.wb-fence-send-btn')
+    expect(sendBtn).not.toBeNull()
+    expect(sendBtn!.dataset.codeblockAction).toBe('send-to-terminal')
+    sendBtn!.click()
+    expect(sent).toEqual(['echo hello\nls -la'])
+
+    // Cursor inside code block extracts content; outside returns null.
+    const bodyPos = view.state.doc.toString().indexOf('ls -la')
+    view.dispatch({ selection: { anchor: bodyPos } })
+    expect(extractFencedCodeAtCursor(view.state)).toBe('echo hello\nls -la')
+    view.dispatch({ selection: { anchor: 0 } })
+    expect(extractFencedCodeAtCursor(view.state)).toBeNull()
+
+    // Read-only preview mode must NOT render the Send to Terminal button.
+    const previewHost = document.createElement('div')
+    document.body.appendChild(previewHost)
+    const preview = createPreviewEditor({
+      parent: previewHost,
+      doc: view.state.doc,
+      docPath: null,
+    })
+    expect(preview.view.dom.querySelector('.wb-fence-send-btn')).toBeNull()
+    expect(preview.view.dom.querySelector('.wb-fence-copy-btn')).not.toBeNull()
+
+    preview.dispose()
     view.destroy()
   })
 })

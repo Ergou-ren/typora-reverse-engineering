@@ -6,12 +6,15 @@
 import { t, intlLocale } from '../i18n'
 import { stats } from '../perf/stats'
 import type { Platform, PlatformOS } from '../platform/types'
-import type { NotifyFn } from './uiStore'
+import { getUi, openConfirmDialog, type ConfirmDialogOptions, type NotifyFn } from './uiStore'
 import { normalizeWindowsVerbatimPath } from '../platform/windowsPath'
 import { nextPaint } from '../perf'
 import type { CardInstance, CardContext, CardEvent, CardInput, SuspendedState } from './types'
 import { decideLeave, type LeaveAction } from '../lifecycle'
 import { isMarkdownCard } from './markdownGuard'
+import { isTerminalControllable, type TerminalControllableCard } from '../modules/terminal/commands'
+import { prepareTerminalSend } from '../modules/terminal/sendToTerminal'
+import { resolveTerminalCwd } from './terminalCwd'
 import { loadModuleForPath, loadModuleForKind, type CardKindDefinition } from './modules'
 import * as shelfModel from './shelf/shelfModel'
 import {
@@ -177,6 +180,7 @@ export class CardManager {
   tree: StageNode | null = null
   focused: CardInstance | null = null
   private markdownFocusHistory: CardInstance[] = []
+  private terminalFocusHistory: CardInstance[] = []
   private deps: CardManagerDeps
   private ids = new Map<CardInstance, string>()
   private listeners = new Set<() => void>()
@@ -246,6 +250,11 @@ export class CardManager {
       if (idx >= 0) this.markdownFocusHistory.splice(idx, 1)
       this.markdownFocusHistory.unshift(card)
     }
+    if (card && card.kind === 'terminal') {
+      const idx = this.terminalFocusHistory.indexOf(card)
+      if (idx >= 0) this.terminalFocusHistory.splice(idx, 1)
+      this.terminalFocusHistory.unshift(card)
+    }
   }
 
   /** Most recently focused Markdown card that is still open, or null. */
@@ -264,19 +273,94 @@ export class CardManager {
    * of the most recently focused Markdown card as a single undoable edit,
    * restoring it from the shelf if stashed, and focuses that card.
    */
-  insertIntoLastMarkdownCard(text: string): boolean {
+  insertIntoLastMarkdownCard(text: string, opts?: { asBlock?: boolean }): boolean {
     const target = this.lastMarkdownCard
     if (!target || !isMarkdownCard(target)) return false
     if (this.isStashed(target)) {
       const id = this.cardId(target)
-      target.insertTextAtCursor(text)
+      target.insertTextAtCursor(text, opts)
       void this.swapIn(id)
       return true
     }
-    target.insertTextAtCursor(text)
+    target.insertTextAtCursor(text, opts)
     this.focusCard(target)
     target.focus()
     return true
+  }
+
+  private resolveDefaultTerminalCwd(): string | undefined {
+    return resolveTerminalCwd({
+      focusedCardPath: this.focused?.path() ?? this.lastMarkdownCard?.path() ?? null,
+      workspaceRoot: getUi().workspaceRoot,
+      os: this.deps.platform.os,
+    })
+  }
+
+  private findActiveRunningTerminal(): TerminalControllableCard | null {
+    this.terminalFocusHistory = this.terminalFocusHistory.filter((c) => this.cards.includes(c))
+    for (const c of this.terminalFocusHistory) {
+      if (isTerminalControllable(c) && !c.isExited()) return c
+    }
+    for (const c of this.cards) {
+      if (isTerminalControllable(c) && !c.isExited()) return c
+    }
+    return null
+  }
+
+  /**
+   * Shell service (ADR 0004 §2.3, ADR 0010 §2.4 4A, Issue #164):
+   * Sends Markdown code to the most recently active running local terminal
+   * (restoring from shelf or spawning a new terminal if none is running).
+   * - Never auto-executes (`\r` / `\n` is never appended).
+   * - Multi-line blocks confirm via `ConfirmDialog` and paste via sanitized
+   *   Bracketed Paste (`\x1b[200~...\x1b[201~`).
+   */
+  async sendToTerminal(
+    code: string,
+    opts?: { confirmDialog?: (dialogOpts: ConfirmDialogOptions) => Promise<boolean> },
+  ): Promise<boolean> {
+    const plan = prepareTerminalSend(code)
+    if (plan.kind === 'empty') {
+      this.deps.notify('info', t('terminal.sendEmpty'))
+      return false
+    }
+
+    if (plan.kind === 'multi') {
+      const preview =
+        plan.truncatedLines > 0
+          ? `${plan.previewLines.join('\n')}\n${t('terminal.sendMoreLines', { count: plan.truncatedLines })}`
+          : plan.previewLines.join('\n')
+      const confirmFn = opts?.confirmDialog ?? openConfirmDialog
+      const confirmed = await confirmFn({
+        title: t('terminal.sendMultiTitle'),
+        message: t('terminal.sendMultiMessage', { lines: plan.lineCount }),
+        codePreview: preview,
+        confirmLabel: t('terminal.sendMultiConfirm'),
+        cancelLabel: t('dialog.cancel'),
+        tone: 'default',
+      })
+      if (!confirmed) return false
+    }
+
+    let target = this.findActiveRunningTerminal()
+    if (!target) {
+      const created = await this.openKind('terminal', {
+        path: null,
+        cwd: this.resolveDefaultTerminalCwd(),
+      })
+      if (!isTerminalControllable(created)) return false
+      target = created
+    } else if (this.isStashed(target)) {
+      await this.swapIn(this.cardId(target))
+    } else {
+      this.focusCard(target)
+    }
+
+    const ok = await target.sendInput(plan.payload)
+    if (ok) {
+      this.deps.notify('info', t('terminal.sentToSession', { title: target.title() }))
+    }
+    return ok
   }
 
   /**
@@ -322,7 +406,8 @@ export class CardManager {
         const md = this.lastMarkdownCard
         return md ? md.path() : undefined
       },
-      insertIntoLastMarkdownCard: (text) => this.insertIntoLastMarkdownCard(text),
+      insertIntoLastMarkdownCard: (text, opts) => this.insertIntoLastMarkdownCard(text, opts),
+      sendToTerminal: (code) => this.sendToTerminal(code),
       openLink: (target) => this.openLink(target),
       requestClose: () => (cardRef?.current ? this.close(cardRef.current) : Promise.resolve(false)),
     }

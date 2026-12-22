@@ -11,6 +11,9 @@ export interface TerminalControllableCard extends CardInstance {
   copySelection(): Promise<boolean>
   pasteFromClipboard(): Promise<boolean>
   restart(): Promise<void>
+  isExited(): boolean
+  sendInput(data: string): Promise<boolean>
+  insertSelectionToMarkdown(): boolean
 }
 
 export function isTerminalControllable(
@@ -22,7 +25,10 @@ export function isTerminalControllable(
     typeof (card as Partial<TerminalControllableCard>).clear === 'function' &&
     typeof (card as Partial<TerminalControllableCard>).copySelection === 'function' &&
     typeof (card as Partial<TerminalControllableCard>).pasteFromClipboard === 'function' &&
-    typeof (card as Partial<TerminalControllableCard>).restart === 'function'
+    typeof (card as Partial<TerminalControllableCard>).restart === 'function' &&
+    typeof (card as Partial<TerminalControllableCard>).isExited === 'function' &&
+    typeof (card as Partial<TerminalControllableCard>).sendInput === 'function' &&
+    typeof (card as Partial<TerminalControllableCard>).insertSelectionToMarkdown === 'function'
   )
 }
 
@@ -71,6 +77,27 @@ export function terminalCommands(hooks: TerminalCommandHooks = {}): {
         if (!isTerminalControllable(ctx.card)) return false
         void ctx.card.copySelection()
         return true
+      },
+    },
+    {
+      id: 'terminal.insertSelectionToMarkdown',
+      title: 'Terminal: Insert Selection to Markdown',
+      titleKey: 'cmd.terminal.insertSelectionToMarkdown',
+      scope: 'card:terminal',
+      palette: true,
+      keywords: [
+        'terminal',
+        'insert',
+        'markdown',
+        'selection',
+        'output',
+        'charu',
+        'shuchu',
+        'zhongduan',
+      ],
+      run: (ctx) => {
+        if (!isTerminalControllable(ctx.card)) return false
+        return ctx.card.insertSelectionToMarkdown()
       },
     },
     {

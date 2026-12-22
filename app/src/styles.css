@@ -985,6 +985,42 @@ input[type='checkbox'] {
   display: inline;
 }
 
+.wb-fence-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.wb-fence-send-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--radius-input);
+  background: transparent;
+  color: var(--codeblock-btn-fg);
+  padding: 3px 6px;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-fence-send-btn:hover {
+  background: var(--codeblock-btn-hover-bg);
+  color: var(--ink);
+}
+
+.wb-fence-send-btn:active {
+  background: var(--codeblock-btn-hover-bg);
+  transform: translateY(0.5px);
+}
+
+.wb-fence-send-btn:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 1px;
+}
+
 /* Floating searchable language picker popover (mounted on document.body). */
 .wb-lang-picker {
   position: fixed;
@@ -2538,6 +2574,20 @@ body.wb-resizing-row * {
   line-height: 1.5;
   color: var(--ink-2);
   white-space: pre-wrap;
+}
+.wb-dialog-code-preview {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2) var(--space-2-5);
+  max-height: 160px;
+  overflow: auto;
+  border-radius: var(--radius-input);
+  background: var(--codeblock-bg);
+  border: 1px solid var(--rule);
+  font-family: var(--mono-font);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--ink);
+  white-space: pre;
 }
 .wb-dialog-actions {
   display: flex;

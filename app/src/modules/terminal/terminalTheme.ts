@@ -6,7 +6,9 @@ import { subscribeSettings } from '../../settings/store'
 export const TERMINAL_FALLBACK_FONT =
   "ui-monospace, 'SF Mono', Menlo, Monaco, Consolas, 'PingFang SC', 'Hiragino Sans GB', monospace"
 
-const DEFAULT_LIGHT_THEME: Required<
+export type TerminalColorScheme = 'light' | 'dark'
+
+export const DEFAULT_LIGHT_THEME: Required<
   Pick<
     ITheme,
     | 'background'
@@ -44,7 +46,7 @@ const DEFAULT_LIGHT_THEME: Required<
   blue: '#1d4ed8',
   magenta: '#7e22ce',
   cyan: '#0e7490',
-  white: '#52525b',
+  white: '#e4e4e7',
   brightBlack: '#52525b',
   brightRed: '#c81e1e',
   brightGreen: '#166534',
@@ -52,12 +54,17 @@ const DEFAULT_LIGHT_THEME: Required<
   brightBlue: '#2563eb',
   brightMagenta: '#6b21a8',
   brightCyan: '#155e75',
-  brightWhite: '#3f3f46',
+  brightWhite: '#ffffff',
 }
 
 function readVar(styles: CSSStyleDeclaration | null, name: string, fallback: string): string {
   const val = styles?.getPropertyValue(name)?.trim()
   return val || fallback
+}
+
+/** Resolves active light/dark polarity from `doc.documentElement.dataset.theme`. */
+export function readTerminalColorScheme(doc: Document = document): TerminalColorScheme {
+  return doc.documentElement?.dataset.theme === 'dark' ? 'dark' : 'light'
 }
 
 /** Reads the active `--term-*` tokens from `doc.documentElement` into an xterm `ITheme`. */

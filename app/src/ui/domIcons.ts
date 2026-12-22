@@ -31,6 +31,7 @@ export type DomIconName =
   | 'trash'
   | 'rotate-ccw'
   | 'quote'
+  | 'terminal'
 
 const DOM_ICON_NODES: Record<DomIconName, readonly SvgChildSpec[]> = {
   'arrow-up': [
@@ -143,6 +144,10 @@ const DOM_ICON_NODES: Record<DomIconName, readonly SvgChildSpec[]> = {
         d: 'M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z',
       },
     ],
+  ],
+  terminal: [
+    ['path', { d: 'M12 19h8' }],
+    ['path', { d: 'm4 17 6-6-6-6' }],
   ],
 }
 

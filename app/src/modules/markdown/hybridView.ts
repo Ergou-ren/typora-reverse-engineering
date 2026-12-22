@@ -10,7 +10,7 @@ import {
 } from '@codemirror/view'
 import { RangeSetBuilder } from '@codemirror/state'
 import { computeHybridDecorations, toggleTaskAt, type WidgetDescriptor } from './hybrid'
-import { docPathField } from './docState'
+import { docPathField, sendToTerminalFacet } from './docState'
 import { blockReplacedRanges } from './blocks/field'
 import { renderMathInto, katexLoaded } from './mathrender'
 import { loadEmojiNames, loadedEmojiNames } from './emoji'
@@ -345,8 +345,37 @@ class FenceHeaderWidget extends WidgetType {
       })
     })
 
+    const actions = document.createElement('span')
+    actions.className = 'wb-fence-actions'
+
+    if (!readOnly) {
+      const sendBtn = document.createElement('button')
+      sendBtn.type = 'button'
+      sendBtn.className = 'wb-fence-send-btn'
+      sendBtn.dataset.codeblockAction = 'send-to-terminal'
+      sendBtn.title = t('codeblock.sendToTerminal')
+      sendBtn.setAttribute('aria-label', t('codeblock.sendToTerminalAria'))
+      sendBtn.appendChild(createDomIcon('terminal', { size: 13 }))
+      sendBtn.addEventListener('mousedown', (e) => {
+        e.preventDefault() // keep caret off the opening fence line
+        e.stopPropagation()
+      })
+      sendBtn.addEventListener('click', (e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        if (!header.isConnected || view.state.readOnly) return
+        const pos = view.posAtDOM(header)
+        const content = extractFencedCodeContent(view.state, pos)
+        if (content === null) return
+        const handler = view.state.facet(sendToTerminalFacet)
+        handler?.(content)
+      })
+      actions.appendChild(sendBtn)
+    }
+
+    actions.appendChild(copyBtn)
     header.appendChild(langBtn)
-    header.appendChild(copyBtn)
+    header.appendChild(actions)
     return header
   }
   destroy(dom: HTMLElement): void {

@@ -799,7 +799,7 @@ describe('theme tokens', () => {
       ['--alert-caution-title', '--alert-caution-bg', 4.5, '--paper'],
       ['--footnote-ref', '--surface', 4.5],
       ['--footnote-ref', '--paper', 4.5],
-      // Terminal foreground, selection, cursor & ANSI 16 palette (ADR 0010 §2.3, Issue #162)
+      // Terminal foreground, selection, cursor & non-white ANSI palette (ADR 0010 §2.3, Issue #162 / #171)
       ['--term-fg', '--term-bg', 4.5],
       ['--term-fg', '--term-selection', 4.5, '--term-bg'],
       ['--term-cursor', '--term-bg', 4.5],
@@ -809,7 +809,6 @@ describe('theme tokens', () => {
       ['--term-ansi-blue', '--term-bg', 4.5],
       ['--term-ansi-magenta', '--term-bg', 4.5],
       ['--term-ansi-cyan', '--term-bg', 4.5],
-      ['--term-ansi-white', '--term-bg', 4.5],
       ['--term-ansi-bright-black', '--term-bg', 4.5],
       ['--term-ansi-bright-red', '--term-bg', 4.5],
       ['--term-ansi-bright-green', '--term-bg', 4.5],
@@ -817,16 +816,43 @@ describe('theme tokens', () => {
       ['--term-ansi-bright-blue', '--term-bg', 4.5],
       ['--term-ansi-bright-magenta', '--term-bg', 4.5],
       ['--term-ansi-bright-cyan', '--term-bg', 4.5],
-      ['--term-ansi-bright-white', '--term-bg', 4.5],
     ]
 
-    for (const [themeName, vars] of [
-      ['warm-light', warmLightVars],
-      ['warm-dark', warmDarkVars],
-      ['pure-light', pureLightVars],
-      ['pure-dark', pureDarkVars],
+    // Polarity-aware terminal ANSI 7/15 semantic contrast guards (Issue #171):
+    // - Dark themes: white / bright-white sit directly on dark --term-bg (>= 4.5:1).
+    // - Light themes: white / bright-white retain semantic light-gray / white values so
+    //   Powerline/p10k colored segments stay readable (white text on colored bg, black text on white bg).
+    const darkTerminalPairs: typeof pairs = [
+      ['--term-ansi-white', '--term-bg', 4.5],
+      ['--term-ansi-bright-white', '--term-bg', 4.5],
+    ]
+    const lightTerminalPairs: typeof pairs = [
+      ['--term-ansi-black', '--term-ansi-white', 4.5],
+      ['--term-ansi-black', '--term-ansi-bright-white', 4.5],
+      ['--term-ansi-bright-white', '--term-ansi-red', 4.5],
+      ['--term-ansi-bright-white', '--term-ansi-green', 4.5],
+      ['--term-ansi-bright-white', '--term-ansi-yellow', 4.5],
+      ['--term-ansi-bright-white', '--term-ansi-blue', 4.5],
+      ['--term-ansi-bright-white', '--term-ansi-magenta', 4.5],
+      ['--term-ansi-bright-white', '--term-ansi-cyan', 4.5],
+    ]
+
+    expect(warmLightVars.get('--term-ansi-white')).toBe('#e8e0d2')
+    expect(warmLightVars.get('--term-ansi-bright-white')).toBe('#faf7f0')
+    expect(pureLightVars.get('--term-ansi-white')).toBe('#e4e4e7')
+    expect(pureLightVars.get('--term-ansi-bright-white')).toBe('#ffffff')
+
+    for (const [themeName, vars, polarity] of [
+      ['warm-light', warmLightVars, 'light'],
+      ['warm-dark', warmDarkVars, 'dark'],
+      ['pure-light', pureLightVars, 'light'],
+      ['pure-dark', pureDarkVars, 'dark'],
     ] as const) {
-      for (const [fg, bg, min, base] of pairs) {
+      const themePairs = [
+        ...pairs,
+        ...(polarity === 'dark' ? darkTerminalPairs : lightTerminalPairs),
+      ]
+      for (const [fg, bg, min, base] of themePairs) {
         const ratio = contrastRatio(vars, fg, bg, base)
         expect(
           ratio,

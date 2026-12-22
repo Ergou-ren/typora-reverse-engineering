@@ -47,6 +47,9 @@ pub struct TerminalSpawnOptions {
     pub cwd: Option<String>,
     pub cols: Option<u16>,
     pub rows: Option<u16>,
+    /// Active UI polarity (`"light"` or `"dark"`); whitelisted into `COLORFGBG`
+    /// (`0;15` / `15;0`) so CLI tools (p10k, vim, bat, delta, fzf) match Pica's theme.
+    pub color_scheme: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -496,7 +499,7 @@ impl TerminalManagerInner {
         let rows = opts.rows.unwrap_or(DEFAULT_ROWS);
         let cwd = resolve_cwd(opts.cwd.as_deref());
         let (program, args) = resolve_default_shell();
-        let env = build_shell_env();
+        let env = build_shell_env(opts.color_scheme.as_deref());
         let spec = ShellCommandSpec {
             program,
             args,
@@ -926,16 +929,28 @@ fn has_utf8_locale(val: Option<&str>) -> bool {
     })
 }
 
+fn resolve_colorfgbg(color_scheme: Option<&str>) -> Option<&'static str> {
+    match color_scheme {
+        Some("light") => Some("0;15"),
+        Some("dark") => Some("15;0"),
+        _ => None,
+    }
+}
+
 fn build_shell_env_from(
     lang: Option<&str>,
     lc_all: Option<&str>,
     lc_ctype: Option<&str>,
+    color_scheme: Option<&str>,
 ) -> Vec<(String, String)> {
-    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut env = vec![
         ("TERM".to_string(), "xterm-256color".to_string()),
         ("COLORTERM".to_string(), "truecolor".to_string()),
     ];
+
+    if let Some(colorfgbg) = resolve_colorfgbg(color_scheme) {
+        env.push(("COLORFGBG".to_string(), colorfgbg.to_string()));
+    }
 
     #[cfg(unix)]
     {
@@ -958,11 +973,16 @@ fn build_shell_env_from(
     env
 }
 
-fn build_shell_env() -> Vec<(String, String)> {
+fn build_shell_env(color_scheme: Option<&str>) -> Vec<(String, String)> {
     let lang = std::env::var("LANG").ok();
     let lc_all = std::env::var("LC_ALL").ok();
     let lc_ctype = std::env::var("LC_CTYPE").ok();
-    build_shell_env_from(lang.as_deref(), lc_all.as_deref(), lc_ctype.as_deref())
+    build_shell_env_from(
+        lang.as_deref(),
+        lc_all.as_deref(),
+        lc_ctype.as_deref(),
+        color_scheme,
+    )
 }
 
 const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -1248,16 +1268,34 @@ mod tests {
 
     #[test]
     fn builds_shell_env_with_term_colorterm_and_utf8_locale_fallback() {
-        let env_missing = build_shell_env_from(None, None, None);
+        let env_missing = build_shell_env_from(None, None, None, None);
         assert!(env_missing.contains(&("TERM".to_string(), "xterm-256color".to_string())));
         assert!(env_missing.contains(&("COLORTERM".to_string(), "truecolor".to_string())));
+        assert!(!env_missing.iter().any(|(k, _)| k == "COLORFGBG"));
         #[cfg(unix)]
         assert!(env_missing
             .iter()
             .any(|(k, v)| k == "LANG" && v.contains("UTF-8")));
 
-        let env_preserved = build_shell_env_from(Some("zh_CN.UTF-8"), None, None);
+        let env_preserved = build_shell_env_from(Some("zh_CN.UTF-8"), None, None, None);
         assert!(!env_preserved.iter().any(|(k, _)| k == "LANG"));
+    }
+
+    #[test]
+    fn builds_shell_env_with_colorfgbg_whitelist() {
+        let light = build_shell_env_from(Some("en_US.UTF-8"), None, None, Some("light"));
+        assert!(light.contains(&("COLORFGBG".to_string(), "0;15".to_string())));
+
+        let dark = build_shell_env_from(Some("en_US.UTF-8"), None, None, Some("dark"));
+        assert!(dark.contains(&("COLORFGBG".to_string(), "15;0".to_string())));
+
+        for invalid in [None, Some(""), Some("auto"), Some("LIGHT"), Some("0;15")] {
+            let env = build_shell_env_from(Some("en_US.UTF-8"), None, None, invalid);
+            assert!(
+                !env.iter().any(|(k, _)| k == "COLORFGBG"),
+                "unexpected COLORFGBG for {invalid:?}: {env:?}"
+            );
+        }
     }
 
     #[cfg(unix)]
@@ -1299,6 +1337,7 @@ mod tests {
                     cwd: None,
                     cols: Some(80),
                     rows: Some(24),
+                    color_scheme: None,
                 },
                 collector.sink(),
             )
@@ -1321,6 +1360,7 @@ mod tests {
                     cwd: std::env::temp_dir().to_str().map(String::from),
                     cols: Some(80),
                     rows: Some(24),
+                    color_scheme: None,
                 },
                 collector1.sink(),
             )
@@ -1429,7 +1469,7 @@ mod tests {
                 program: prog,
                 args: vec!["-i".to_string()],
                 cwd: resolve_cwd(None),
-                env: build_shell_env(),
+                env: build_shell_env(None),
             }
         };
         #[cfg(windows)]
@@ -1437,7 +1477,7 @@ mod tests {
             program: "cmd.exe".to_string(),
             args: Vec::new(),
             cwd: resolve_cwd(None),
-            env: build_shell_env(),
+            env: build_shell_env(None),
         };
 
         let info = mgr
@@ -1531,7 +1571,7 @@ mod tests {
             program: "/bin/sh".to_string(),
             args: vec!["-c".to_string(), "echo READY_HUP; sleep 60".to_string()],
             cwd: std::env::temp_dir(),
-            env: build_shell_env(),
+            env: build_shell_env(None),
         };
 
         let mut child = spawn_pty_command(&pair, &spec).expect("spawn");
@@ -1603,7 +1643,7 @@ mod tests {
             program: "cmd.exe".to_string(),
             args: vec!["/C".to_string(), "ping -n 30 127.0.0.1 > nul".to_string()],
             cwd: std::env::temp_dir(),
-            env: build_shell_env(),
+            env: build_shell_env(None),
         };
 
         let mut child = spawn_pty_command(&pair, &spec).expect("spawn");
@@ -1649,6 +1689,7 @@ mod tests {
                         cwd: None,
                         cols: Some(80),
                         rows: Some(24),
+                        color_scheme: None,
                     },
                     collector.sink(),
                 )
@@ -1684,7 +1725,7 @@ mod tests {
                 "awk 'BEGIN { s = sprintf(\"%01023d\", 0); for (i = 0; i < 1300; i++) print s }'; echo PICA_FLOOD_DONE; sleep 10".to_string(),
             ],
             cwd: std::env::temp_dir(),
-            env: build_shell_env(),
+            env: build_shell_env(None),
         };
         #[cfg(windows)]
         let spec = ShellCommandSpec {
@@ -1696,7 +1737,7 @@ mod tests {
                 "$line = 'A' * 1024; 1..1300 | ForEach-Object { [Console]::WriteLine($line) }; Write-Output 'PICA_FLOOD_DONE'; Start-Sleep -Seconds 10".to_string(),
             ],
             cwd: std::env::temp_dir(),
-            env: build_shell_env(),
+            env: build_shell_env(None),
         };
 
         let info = mgr
@@ -1746,7 +1787,7 @@ mod tests {
                     "while true; do echo PICA_KILL_RACE; done".to_string(),
                 ],
                 cwd: std::env::temp_dir(),
-                env: build_shell_env(),
+                env: build_shell_env(None),
             };
             #[cfg(windows)]
             let spec = ShellCommandSpec {
@@ -1756,7 +1797,7 @@ mod tests {
                     "for /L %i in (1,1,10000) do @echo PICA_KILL_RACE".to_string(),
                 ],
                 cwd: std::env::temp_dir(),
-                env: build_shell_env(),
+                env: build_shell_env(None),
             };
             let info = mgr
                 .inner
@@ -1786,6 +1827,7 @@ mod tests {
                     cwd: std::env::temp_dir().to_str().map(String::from),
                     cols: Some(80),
                     rows: Some(24),
+                    color_scheme: None,
                 },
                 sink,
             )

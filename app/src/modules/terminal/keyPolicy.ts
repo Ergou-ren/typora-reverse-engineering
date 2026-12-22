@@ -3,6 +3,7 @@
 // Intentionally imports ZERO runtime code from `@xterm/xterm` so `dispatcher.ts`
 // can consult it at startup without pulling xterm.js into the main bundle.
 import type { PlatformOS } from '../../platform/types'
+import { encodeBracketedPaste } from './sendToTerminal'
 
 export type TerminalKeyAction = 'shell' | 'pica' | 'copy' | 'paste' | 'noop'
 
@@ -109,17 +110,13 @@ export function shouldDispatcherSkipTerminalKey(ev: TerminalKeyLike, os: Platfor
   return classifyTerminalKey(ev, os, false) !== 'pica'
 }
 
-const BRACKETED_PASTE_START = '\x1b[200~'
-const BRACKETED_PASTE_END = '\x1b[201~'
-
 /**
  * Wraps clipboard text in xterm Bracketed Paste escape sequences while stripping
- * any embedded start/end bracketed-paste markers to prevent breakout injection.
+ * any embedded start/end bracketed-paste markers (including 8-bit C1 variants
+ * and nested obfuscations) to prevent breakout injection.
  */
 export function formatBracketedPaste(text: string): string {
-  // Strip any embedded CSI 200~ / 201~ markers that could prematurely close the paste.
-  const sanitized = text.split(BRACKETED_PASTE_START).join('').split(BRACKETED_PASTE_END).join('')
-  return `${BRACKETED_PASTE_START}${sanitized}${BRACKETED_PASTE_END}`
+  return encodeBracketedPaste(text)
 }
 
 /**

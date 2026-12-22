@@ -1,6 +1,7 @@
 /* Local terminal card styles (ADR 0010, Issue #162).
    Lazily loaded alongside the terminal module so startup CSS stays untouched. */
 .wb-terminal {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -66,4 +67,63 @@
   font-family: var(--font-ui);
   font-size: var(--text-ui);
   color: var(--danger);
+}
+
+/* Floating selection action bar (ADR 0010 §2.4, Issue #164). */
+.wb-terminal-selection-bar {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-3);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 3px;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-popover);
+  font-family: var(--font-ui);
+  user-select: none;
+}
+
+.wb-terminal-selection-bar[hidden] {
+  display: none;
+}
+
+.wb-terminal-sel-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border: none;
+  border-radius: var(--radius-input);
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  padding: 3px 8px;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-terminal-sel-btn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.wb-terminal-sel-btn:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.wb-terminal-sel-btn-primary {
+  color: var(--accent);
+}
+
+.wb-terminal-sel-btn-primary:hover {
+  background: var(--accent-soft-panel);
+  color: var(--accent);
 }

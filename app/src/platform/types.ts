@@ -507,10 +507,13 @@ export interface EpubChapterContent {
   xhtml: string
 }
 
+export type TerminalColorScheme = 'light' | 'dark'
+
 export interface TerminalSpawnOptions {
   cwd?: string | null
   cols?: number
   rows?: number
+  colorScheme?: TerminalColorScheme | null
 }
 
 export interface TerminalSessionInfo {

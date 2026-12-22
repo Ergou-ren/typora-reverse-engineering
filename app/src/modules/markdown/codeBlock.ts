@@ -244,6 +244,27 @@ export function extractFencedCodeContent(state: EditorState, fenceLinePos: numbe
 }
 
 /**
+ * Extracts the code content of the fenced code block containing the current
+ * selection head (`state.selection.main.head`), or `null` when the caret is
+ * not inside a `FencedCode` node.
+ */
+export function extractFencedCodeAtCursor(state: EditorState): string | null {
+  const pos = state.selection.main.head
+  let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, -1)
+  while (node && node.name !== 'FencedCode') {
+    node = node.parent
+  }
+  if (!node) {
+    node = syntaxTree(state).resolveInner(pos, 1)
+    while (node && node.name !== 'FencedCode') {
+      node = node.parent
+    }
+  }
+  if (!node) return null
+  return extractFencedCodeContent(state, node.from)
+}
+
+/**
  * Computes the minimal single-line change that rewrites only the language
  * token on the opening fence line (preserving fence style/length, leading
  * indentation, blockquote prefix, and any trailing info metadata). Returns

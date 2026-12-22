@@ -4,6 +4,7 @@
 // `TerminalCard` injectable with in-memory fakes for deterministic unit tests.
 import type {
   Platform,
+  TerminalColorScheme,
   TerminalOutputEvent as PlatformTerminalOutputEvent,
 } from '../../platform/types'
 
@@ -15,6 +16,7 @@ export interface TerminalSpawnOptions {
   cwd?: string
   cols: number
   rows: number
+  colorScheme?: TerminalColorScheme
 }
 
 export interface TerminalSessionInfo {
@@ -66,7 +68,12 @@ export function createPlatformTerminalBackend(platform: Platform): TerminalBacke
   return {
     spawn: async (opts, onEvent) => {
       const info = await platform.terminalSpawn(
-        { cwd: opts.cwd ?? null, cols: opts.cols, rows: opts.rows },
+        {
+          cwd: opts.cwd ?? null,
+          cols: opts.cols,
+          rows: opts.rows,
+          colorScheme: opts.colorScheme ?? null,
+        },
         adaptPlatformOutput(onEvent),
       )
       return {

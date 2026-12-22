@@ -9,6 +9,8 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import { t } from '../../i18n'
 import type { CardContext, CardEvent, CardInput, CardInstance } from '../../shell/types'
 import { openConfirmDialog, type ConfirmDialogOptions } from '../../shell/uiStore'
+import { createDomIcon } from '../../ui/domIcons'
+import { formatTerminalOutputBlock } from './ansiStrip'
 import {
   createPlatformTerminalBackend,
   type TerminalBackend,
@@ -17,6 +19,7 @@ import {
 import type { TerminalControllableCard } from './commands'
 import { classifyTerminalKey, formatBracketedPaste, isSafeWebLinkUrl } from './keyPolicy'
 import {
+  readTerminalColorScheme,
   readTerminalTheme,
   resolveTerminalFontFamily,
   subscribeTerminalTheme,
@@ -30,6 +33,7 @@ export interface TerminalLike {
   options: {
     theme?: ITheme
     fontFamily?: string
+    minimumContrastRatio?: number
   }
   readonly unicode: { activeVersion: string }
   open(parent: HTMLElement): void
@@ -42,6 +46,7 @@ export interface TerminalLike {
   loadAddon(addon: ITerminalAddon): void
   onData(listener: (data: string) => void): IDisposable
   onTitleChange(listener: (title: string) => void): IDisposable
+  onSelectionChange?(listener: () => void): IDisposable
   attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean): void
   dispose(): void
 }
@@ -75,18 +80,24 @@ export function handleTerminalWebLink(
   return true
 }
 
-function defaultCreateTerminal(opts: {
+export const TERMINAL_MINIMUM_CONTRAST_RATIO = 4.5
+
+export function defaultCreateTerminal(opts: {
   theme: ITheme
   fontFamily: string
   onWebLink: (event: MouseEvent, uri: string) => void
 }): { term: TerminalLike; fitAddon: FitAddonLike } {
   // Decision 1A: xterm.js 6.x built-in DOM renderer ONLY (no WebGL addon, zero CSP changes).
+  // Issue #171: enable per-cell WCAG AA minimumContrastRatio so light-theme 256-color/ANSI
+  // text stays readable against each cell's actual background while preserving crisp white
+  // foregrounds on colored Powerline/p10k segments.
   const term = new Terminal({
     allowProposedApi: true,
     cursorBlink: true,
     fontFamily: opts.fontFamily,
     fontSize: 13,
     lineHeight: 1.35,
+    minimumContrastRatio: TERMINAL_MINIMUM_CONTRAST_RATIO,
     scrollback: 5000,
     theme: opts.theme,
   })
@@ -113,6 +124,7 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
   private rootEl: HTMLElement | null = null
   private exitBarEl: HTMLElement | null = null
   private exitTextEl: HTMLElement | null = null
+  private selectionBarEl: HTMLElement | null = null
   private viewportEl: HTMLElement | null = null
   private errorEl: HTMLElement | null = null
 
@@ -120,11 +132,13 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
   private fitAddon: FitAddonLike | null = null
   private dataSub: IDisposable | null = null
   private titleSub: IDisposable | null = null
+  private selectionSub: IDisposable | null = null
   private unsubTheme: (() => void) | null = null
   private resizeObserver: ResizeObserver | null = null
   private resizeRaf: number | null = null
 
   private sessionId: string | null = null
+  private readyPromise: Promise<string | null> | null = null
   private lastCols = 80
   private lastRows = 24
   private exited = false
@@ -220,15 +234,60 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     exitActions.append(restartBtn, closeBtn)
     exitBar.append(exitText, exitActions)
 
+    const selectionBar = document.createElement('div')
+    selectionBar.className = 'wb-terminal-selection-bar'
+    selectionBar.setAttribute('role', 'toolbar')
+    selectionBar.setAttribute('aria-label', t('terminal.selectionBarAria'))
+    selectionBar.hidden = true
+
+    const copySelBtn = document.createElement('button')
+    copySelBtn.type = 'button'
+    copySelBtn.className = 'wb-terminal-sel-btn'
+    copySelBtn.dataset.terminalAction = 'copy-selection'
+    copySelBtn.appendChild(createDomIcon('copy', { size: 13 }))
+    const copySelLabel = document.createElement('span')
+    copySelLabel.textContent = t('terminal.selectionCopy')
+    copySelBtn.appendChild(copySelLabel)
+    copySelBtn.addEventListener('mousedown', (e) => {
+      e.preventDefault() // preserve xterm selection until click fires
+      e.stopPropagation()
+    })
+    copySelBtn.addEventListener('click', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      void this.copySelection()
+    })
+
+    const insertMdBtn = document.createElement('button')
+    insertMdBtn.type = 'button'
+    insertMdBtn.className = 'wb-terminal-sel-btn wb-terminal-sel-btn-primary'
+    insertMdBtn.dataset.terminalAction = 'insert-markdown'
+    insertMdBtn.appendChild(createDomIcon('quote', { size: 13 }))
+    const insertMdLabel = document.createElement('span')
+    insertMdLabel.textContent = t('terminal.selectionInsertMarkdown')
+    insertMdBtn.appendChild(insertMdLabel)
+    insertMdBtn.addEventListener('mousedown', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+    })
+    insertMdBtn.addEventListener('click', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      this.insertSelectionToMarkdown()
+    })
+
+    selectionBar.append(copySelBtn, insertMdBtn)
+
     const viewport = document.createElement('div')
     viewport.className = 'wb-terminal-viewport'
 
-    root.append(exitBar, viewport)
+    root.append(exitBar, selectionBar, viewport)
     container.appendChild(root)
 
     this.rootEl = root
     this.exitBarEl = exitBar
     this.exitTextEl = exitText
+    this.selectionBarEl = selectionBar
     this.viewportEl = viewport
     this.errorEl = null
 
@@ -254,6 +313,10 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     this.titleSub = term.onTitleChange((nextTitle) => {
       this.setTitle(nextTitle)
     })
+    this.selectionSub =
+      term.onSelectionChange?.(() => {
+        this.syncSelectionBar()
+      }) ?? null
 
     this.unsubTheme = subscribeTerminalTheme((nextTheme) => {
       if (this.term && !this.disposed) {
@@ -270,6 +333,7 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
       void this.spawnSession()
     }
     this.syncExitBanner()
+    this.syncSelectionBar()
   }
 
   unmount(): void {
@@ -293,6 +357,8 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     this.dataSub = null
     this.titleSub?.dispose()
     this.titleSub = null
+    this.selectionSub?.dispose()
+    this.selectionSub = null
     this.fitAddon?.dispose()
     this.fitAddon = null
     this.term?.dispose()
@@ -300,6 +366,7 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     this.rootEl = null
     this.exitBarEl = null
     this.exitTextEl = null
+    this.selectionBarEl = null
     this.viewportEl = null
     this.errorEl = null
   }
@@ -310,6 +377,7 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
 
   clear(): void {
     this.term?.clear()
+    this.syncSelectionBar()
   }
 
   async copySelection(): Promise<boolean> {
@@ -317,7 +385,10 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     const text = this.term.getSelection()
     if (!text) return false
     const ok = await this.ctx.platform.writeClipboardText(text)
-    if (ok) this.term.clearSelection()
+    if (ok) {
+      this.term.clearSelection()
+      this.syncSelectionBar()
+    }
     return ok
   }
 
@@ -326,6 +397,44 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     const text = await this.ctx.platform.readClipboardText()
     if (!text) return false
     await this.backend.write(this.sessionId, formatBracketedPaste(text))
+    return true
+  }
+
+  /**
+   * Writes prepared input (from 4A Markdown -> Terminal send) into this
+   * session's PTY stdin, waiting for initial spawn completion if freshly opened.
+   */
+  async sendInput(data: string): Promise<boolean> {
+    if (this.disposed || this.exited || !data) return false
+    if (!this.sessionId && this.readyPromise) {
+      await this.readyPromise
+    }
+    if (this.disposed || this.exited || !this.sessionId) return false
+    await this.backend.write(this.sessionId, data)
+    this.focus()
+    return true
+  }
+
+  /**
+   * Strips ANSI/OSC escapes from the active terminal selection, wraps it in a
+   * dynamically-sized safe backtick fence, and inserts it into the most recently
+   * focused Markdown card as a single undoable edit (ADR 0010 §2.4, Issue #164).
+   */
+  insertSelectionToMarkdown(): boolean {
+    const raw = this.term?.hasSelection() ? this.term.getSelection() : ''
+    const block = formatTerminalOutputBlock(raw)
+    if (!block) {
+      this.ctx.notify('info', t('terminal.insertEmptySelection'))
+      return false
+    }
+    const inserted = this.ctx.insertIntoLastMarkdownCard?.(block, { asBlock: true }) ?? false
+    if (!inserted) {
+      this.ctx.notify('info', t('terminal.insertNoMarkdownCard'))
+      return false
+    }
+    this.term?.clearSelection()
+    this.syncSelectionBar()
+    this.ctx.notify('success', t('terminal.insertedToMarkdown'))
     return true
   }
 
@@ -438,7 +547,7 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     return true
   }
 
-  private async spawnSession(): Promise<void> {
+  private spawnSession(): Promise<string | null> {
     const cols = Math.max(2, this.term?.cols ?? this.lastCols)
     const rows = Math.max(1, this.term?.rows ?? this.lastRows)
     this.lastCols = cols
@@ -446,29 +555,36 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     // Bind sessionId slot before events arrive so immediate output is never dropped.
     let activeId: string | null = null
     const bufferedBeforeId: TerminalOutputEvent[] = []
-    try {
-      const info = await this.backend.spawn({ cwd: this.cwd, cols, rows }, (ev) => {
-        if (!activeId) {
-          bufferedBeforeId.push(ev)
-          return
+    const promise = (async (): Promise<string | null> => {
+      try {
+        const colorScheme = readTerminalColorScheme()
+        const info = await this.backend.spawn({ cwd: this.cwd, cols, rows, colorScheme }, (ev) => {
+          if (!activeId) {
+            bufferedBeforeId.push(ev)
+            return
+          }
+          this.handleOutputEvent(activeId, ev)
+        })
+        if (this.disposed) {
+          void this.backend.kill(info.sessionId).catch(() => {})
+          return null
         }
-        this.handleOutputEvent(activeId, ev)
-      })
-      if (this.disposed) {
-        void this.backend.kill(info.sessionId).catch(() => {})
-        return
+        activeId = info.sessionId
+        this.sessionId = info.sessionId
+        if (info.cwd) this.cwd = info.cwd
+        if (info.title) this.setTitle(info.title)
+        for (const ev of bufferedBeforeId) this.handleOutputEvent(activeId, ev)
+        this.fitNow(true)
+        return info.sessionId
+      } catch (err) {
+        if (this.disposed) return null
+        const msg = err instanceof Error ? err.message : String(err)
+        this.showError(t('terminal.spawnFailed', { error: msg }))
+        return null
       }
-      activeId = info.sessionId
-      this.sessionId = info.sessionId
-      if (info.cwd) this.cwd = info.cwd
-      if (info.title) this.setTitle(info.title)
-      for (const ev of bufferedBeforeId) this.handleOutputEvent(activeId, ev)
-      this.fitNow(true)
-    } catch (err) {
-      if (this.disposed) return
-      const msg = err instanceof Error ? err.message : String(err)
-      this.showError(t('terminal.spawnFailed', { error: msg }))
-    }
+    })()
+    this.readyPromise = promise
+    return promise
   }
 
   private handleOutputEvent(sid: string, ev: TerminalOutputEvent): void {
@@ -483,6 +599,12 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
       this.syncExitBanner()
       this.emit('mode')
     }
+  }
+
+  private syncSelectionBar(): void {
+    if (!this.selectionBarEl) return
+    const hasSel = Boolean(this.term?.hasSelection() && this.term.getSelection().trim().length > 0)
+    this.selectionBarEl.hidden = !hasSel
   }
 
   private syncExitBanner(): void {
