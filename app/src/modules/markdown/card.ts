@@ -77,6 +77,13 @@ import {
 } from './wikilink'
 import { flashAt } from './searchFlash'
 import { getWorkspaceFiles } from '../../shell/workspaceFiles'
+import {
+  cancelLiveOverlayTimer,
+  clearLiveOverlay,
+  getWorkspaceIndexRoot,
+  refreshWorkspaceIndexFile,
+  scheduleLiveOverlayUpdate,
+} from '../../shell/workspaceIndex'
 import { getUi } from '../../shell/uiStore'
 import { parseMarkdownLinkTarget, type LinkHit } from './links'
 import { extractFencedCodeAtCursor } from './codeBlock'
@@ -627,6 +634,7 @@ export class MarkdownCard implements CardInstance {
     this.disposed = true
     this.metadataLoadSeq++
     if (this.idleTimer) clearTimeout(this.idleTimer)
+    if (this.filePath) clearLiveOverlay(this.filePath)
     this.teardownSplitPane()
     this.sourceFocusCleanup?.()
     this.sourceFocusCleanup = null
@@ -1001,11 +1009,17 @@ export class MarkdownCard implements CardInstance {
     this.headingsStale = true
     this.headingsTree = null
     this.structureNotifyPending = false
-    const pathChanged = this.filePath !== path
+    const prevPath = this.filePath
+    const pathChanged = prevPath !== path
     this.filePath = path
+    if (prevPath && prevPath !== path) clearLiveOverlay(prevPath)
     this.lastLoadedBytes = new Blob([text]).size
     this.savedDoc =
       savedText !== undefined ? this.view.state.toText(savedText) : this.view.state.doc
+    if (path) {
+      if (savedText !== undefined) this.scheduleLiveOverlay()
+      else clearLiveOverlay(path)
+    }
     if (this.metadataPersistTimer !== null) {
       clearTimeout(this.metadataPersistTimer)
       this.metadataPersistTimer = null
@@ -1036,9 +1050,12 @@ export class MarkdownCard implements CardInstance {
       }
       const text = this.view.state.doc.toString()
       await this.ctx.platform.writeTextFile(path, text)
-      const isNewPath = this.filePath !== path
+      const prevPath = this.filePath
+      const isNewPath = prevPath !== path
       this.filePath = path
       this.savedDoc = this.view.state.doc
+      cancelLiveOverlayTimer(path)
+      if (prevPath && prevPath !== path) clearLiveOverlay(prevPath)
       if (isNewPath) {
         this.view.dispatch({ effects: setDocPath.of(path) })
         if (this.previewView) {
@@ -1069,6 +1086,16 @@ export class MarkdownCard implements CardInstance {
       // Editing the keybindings file itself: reload on save.
       if (path === currentKeybindingsPath()) void reloadKeybindings()
       this.dirtyCached = false
+      const wsRoot = getWorkspaceIndexRoot()
+      if (wsRoot && typeof this.ctx.platform.mdIndexRefreshFile === 'function') {
+        void refreshWorkspaceIndexFile(wsRoot, path, this.ctx.platform).finally(() => {
+          if (!this.disposed && !this.dirtyCached && this.filePath === path) {
+            clearLiveOverlay(path)
+          }
+        })
+      } else {
+        clearLiveOverlay(path)
+      }
       this.emit('dirty')
       this.emit('title')
       if (isNewPath) this.emit('path')
@@ -1186,6 +1213,9 @@ export class MarkdownCard implements CardInstance {
       const exactDirty = !this.view.state.doc.eq(this.savedDoc)
       const dirtyChanged = exactDirty !== this.dirtyCached
       this.dirtyCached = exactDirty
+      if (!exactDirty && this.filePath) {
+        clearLiveOverlay(this.filePath)
+      }
       // Never walk the syntax tree here: emit a cheap invalidation event so a
       // visible OutlinePanel refreshes on demand via structure().
       const structureInvalidated = this.structureNotifyPending
@@ -1217,7 +1247,24 @@ export class MarkdownCard implements CardInstance {
       this.emit('dirty')
     }
     this.scheduleIdleWork()
+    this.scheduleLiveOverlay()
     this.scheduler.noteChange()
+  }
+
+  /** 500ms idle-debounced Live Overlay refresh (ADR 0017 §2.2, ADR 0001 §6).
+   * Only resets a timer on keystroke; never stringifies or scans per keystroke. */
+  private scheduleLiveOverlay(): void {
+    if (this.disposed || !this.filePath) return
+    const path = this.filePath
+    scheduleLiveOverlayUpdate(
+      path,
+      () => {
+        if (this.disposed || this.filePath !== path) return null
+        if (this.view.state.doc.eq(this.savedDoc)) return null
+        return this.view.state.doc.toString()
+      },
+      { os: this.ctx.platform.os },
+    )
   }
 
   private onPreviewDocChanged(update: ViewUpdate): void {
@@ -1330,6 +1377,7 @@ export class MarkdownCard implements CardInstance {
     this.structureNotifyPending = false
     this.savedDoc = this.view.state.toText(diskText)
     this.scheduleIdleWork()
+    this.scheduleLiveOverlay()
     this.dirtyCached = true
     this.emit('dirty')
     this.emit('structure')

@@ -32,7 +32,7 @@ export interface Session {
   sidebar: {
     open: boolean
     panel: 'home' | 'search' | 'sessions'
-    homeTab: 'files' | 'outline' | 'annotations'
+    homeTab: 'files' | 'outline' | 'annotations' | 'backlinks'
     /** Optional expanded sidebar width in px (Issue #138); defaults to 256. */
     width?: number
   }
@@ -107,7 +107,9 @@ export function parseSession(text: string): Session | null {
           ? 'outline'
           : sidebar.homeTab === 'annotations'
             ? 'annotations'
-            : 'files',
+            : sidebar.homeTab === 'backlinks'
+              ? 'backlinks'
+              : 'files',
       width: sidebarWidth,
     },
     stage: validateNode(s.stage) ?? null,

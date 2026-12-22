@@ -41,7 +41,7 @@ export interface UiState {
   sidebarOpen: boolean
   /** Expanded sidebar width in px (Issue #138); preserved across collapses. */
   sidebarWidth: number
-  homeTab: 'files' | 'outline' | 'annotations'
+  homeTab: 'files' | 'outline' | 'annotations' | 'backlinks'
   sidebarPanel: 'home' | 'search' | 'sessions'
   /** Bumped to focus the search input (search.focus). */
   searchFocusVersion: number

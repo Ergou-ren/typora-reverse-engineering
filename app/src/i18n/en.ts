@@ -138,6 +138,7 @@ const en: typeof zh = {
   'sidebar.files': 'Files',
   'sidebar.outline': 'Outline',
   'sidebar.annotations': 'Annotations',
+  'sidebar.backlinks': 'Backlinks',
   'sidebar.newDocument': 'New Markdown Document',
   'sidebar.noFolder': 'No folder',
   'sidebar.resizeHandle': 'Resize sidebar',
@@ -156,6 +157,13 @@ const en: typeof zh = {
   'annotations.epubUnlocatedTip':
     'EPUB content changed and this annotation could not be relocated by quote',
   'annotations.importResult': 'Imported {imported}; {pending} not yet matched to a document',
+  'backlinks.notMarkdown': 'The current card is not a Markdown document — no backlinks',
+  'backlinks.unsavedDoc': 'Save this document to view incoming backlinks',
+  'backlinks.empty':
+    'No backlinks yet. Link to this note using [[wikilinks]] or relative Markdown links.',
+  'backlinks.lineLabel': 'Line {line}',
+  'backlinks.kindWikilink': '[[ ]]',
+  'backlinks.kindMarkdown': 'md',
 
   // ---- palette ----
   'palette.ariaLabel': 'Command palette',

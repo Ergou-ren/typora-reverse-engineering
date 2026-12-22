@@ -93,15 +93,19 @@ describe('parseSession', () => {
     expect(s).not.toBeNull()
     expect((s!.stage as { ratio: number }).ratio).toBe(0.2)
   })
-  it('preserves annotations homeTab and falls back on unknown values', () => {
+  it('preserves annotations and backlinks homeTab and falls back on unknown values', () => {
     const s1 = parseSession(
       sessionJson({ sidebar: { open: true, panel: 'home', homeTab: 'annotations' } }),
     )
     expect(s1?.sidebar.homeTab).toBe('annotations')
     const s2 = parseSession(
+      sessionJson({ sidebar: { open: true, panel: 'home', homeTab: 'backlinks' } }),
+    )
+    expect(s2?.sidebar.homeTab).toBe('backlinks')
+    const s3 = parseSession(
       sessionJson({ sidebar: { open: true, panel: 'home', homeTab: 'unknown' } }),
     )
-    expect(s2?.sidebar.homeTab).toBe('files')
+    expect(s3?.sidebar.homeTab).toBe('files')
   })
   it('preserves sidebar panel sessions and falls back on unknown panel values (Issue #163)', () => {
     const s1 = parseSession(

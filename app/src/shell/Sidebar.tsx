@@ -25,6 +25,7 @@ import type { CardManager } from './cardManager'
 import { FileTreePanel } from './FileTreePanel'
 import { OutlinePanel } from './OutlinePanel'
 import { AnnotationsPanel } from './AnnotationsPanel'
+import { BacklinksPanel } from './BacklinksPanel'
 import { SearchPanel } from './search/SearchPanel'
 import { SessionsPanel } from './SessionsPanel'
 import { countRunningTerminals } from './sessionsModel'
@@ -67,8 +68,14 @@ export function Sidebar(props: {
   const [runningTerminals, setRunningTerminals] = useState(() =>
     countRunningTerminals(props.manager),
   )
+  const [focusedKind, setFocusedKind] = useState<string | null>(
+    () => props.manager.focused?.kind ?? null,
+  )
   useEffect(() => {
-    const sync = () => setRunningTerminals(countRunningTerminals(props.manager))
+    const sync = () => {
+      setRunningTerminals(countRunningTerminals(props.manager))
+      setFocusedKind(props.manager.focused?.kind ?? null)
+    }
     sync()
     const u1 = props.manager.onChange(sync)
     const u2 = props.manager.onCardEvent(sync)
@@ -77,6 +84,24 @@ export function Sidebar(props: {
       u2()
     }
   }, [props.manager])
+
+  const isMarkdownFocused = focusedKind === 'markdown'
+  const isReaderFocused = focusedKind === 'pdf' || focusedKind === 'epub'
+  const contextualTab: 'backlinks' | 'annotations' | null = isMarkdownFocused
+    ? 'backlinks'
+    : isReaderFocused
+      ? 'annotations'
+      : null
+  const activeHomeTab: 'files' | 'outline' | 'backlinks' | 'annotations' =
+    ui.homeTab === 'files' || ui.homeTab === 'outline' ? ui.homeTab : (contextualTab ?? 'files')
+
+  useEffect(() => {
+    if (ui.homeTab === 'annotations' && isMarkdownFocused) {
+      setUi({ homeTab: 'backlinks' })
+    } else if (ui.homeTab === 'backlinks' && isReaderFocused) {
+      setUi({ homeTab: 'annotations' })
+    }
+  }, [ui.homeTab, isMarkdownFocused, isReaderFocused])
   const openNewTerminal = props.onNewTerminal ?? (() => void props.manager.openKind('terminal'))
   const rootName = ui.workspaceRoot ? (ui.workspaceRoot.split('/').pop() ?? ui.workspaceRoot) : null
   const showUpdateBtn = updater.status !== 'idle' && updater.status !== 'checking'
@@ -304,29 +329,41 @@ export function Sidebar(props: {
             <>
               <div className="wb-hometabs">
                 <button
-                  className={ui.homeTab === 'files' ? 'active' : ''}
+                  className={activeHomeTab === 'files' ? 'active' : ''}
                   onClick={() => setUi({ homeTab: 'files' })}
                 >
                   {t('sidebar.files')}
                 </button>
                 <button
-                  className={ui.homeTab === 'outline' ? 'active' : ''}
+                  className={activeHomeTab === 'outline' ? 'active' : ''}
                   onClick={() => setUi({ homeTab: 'outline' })}
                 >
                   {t('sidebar.outline')}
                 </button>
-                <button
-                  className={ui.homeTab === 'annotations' ? 'active' : ''}
-                  onClick={() => setUi({ homeTab: 'annotations' })}
-                >
-                  {t('sidebar.annotations')}
-                </button>
+                {contextualTab === 'backlinks' && (
+                  <button
+                    className={activeHomeTab === 'backlinks' ? 'active' : ''}
+                    onClick={() => setUi({ homeTab: 'backlinks' })}
+                  >
+                    {t('sidebar.backlinks')}
+                  </button>
+                )}
+                {contextualTab === 'annotations' && (
+                  <button
+                    className={activeHomeTab === 'annotations' ? 'active' : ''}
+                    onClick={() => setUi({ homeTab: 'annotations' })}
+                  >
+                    {t('sidebar.annotations')}
+                  </button>
+                )}
               </div>
               <div className="wb-panelbody">
-                {ui.homeTab === 'files' ? (
+                {activeHomeTab === 'files' ? (
                   <FileTreePanel controller={props.controller} manager={props.manager} />
-                ) : ui.homeTab === 'outline' ? (
+                ) : activeHomeTab === 'outline' ? (
                   <OutlinePanel manager={props.manager} />
+                ) : activeHomeTab === 'backlinks' ? (
+                  <BacklinksPanel manager={props.manager} />
                 ) : (
                   <AnnotationsPanel manager={props.manager} />
                 )}
