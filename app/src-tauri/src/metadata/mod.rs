@@ -21,10 +21,10 @@ use epub_search::{
 use md_index::{
     build_indexed_file_write, handle_md_index_apply_sync, handle_md_index_backlinks,
     handle_md_index_files, handle_md_index_read_existing_meta, handle_md_index_tasks,
-    handle_md_index_update_toggled_task, is_markdown_path, normalize_path_key, plan_workspace_sync,
-    relative_posix_path, toggle_markdown_task_on_disk, IndexedFileWrite, MdBacklinkItem,
-    MdIndexSyncStats, MdIndexedFileInfo, MdTasksFilter, MdTasksQueryResult,
-    ToggleMarkdownTaskResult, WorkspaceCatalog, MAX_INDEX_FILE_BYTES,
+    handle_md_index_update_toggled_task, is_indexable_workspace_rel_path, is_markdown_path,
+    normalize_path_key, plan_workspace_sync, relative_posix_path, toggle_markdown_task_on_disk,
+    IndexedFileWrite, MdBacklinkItem, MdIndexSyncStats, MdIndexedFileInfo, MdTasksFilter,
+    MdTasksQueryResult, ToggleMarkdownTaskResult, WorkspaceCatalog, MAX_INDEX_FILE_BYTES,
 };
 use pdf_search::{
     handle_list_pdf_documents, handle_pdf_text_status, handle_pdf_text_upsert_batch,
@@ -298,7 +298,7 @@ enum DbMessage {
         new_line_hash: String,
         new_mtime: i64,
         new_size: i64,
-        reply: Sender<Result<(), String>>,
+        reply: Sender<Result<Option<String>, String>>,
     },
     #[cfg(test)]
     Ping {
@@ -3200,7 +3200,10 @@ fn refresh_markdown_file_with_sender(
     let ws_key = normalize_path_key(&ws_canon);
     let file_key = normalize_path_key(&file_canon);
 
-    if relative_posix_path(&ws_key, &file_key).is_none() {
+    let Some(rel_posix) = relative_posix_path(&ws_key, &file_key) else {
+        return Ok(false);
+    };
+    if !is_indexable_workspace_rel_path(&rel_posix) {
         return Ok(false);
     }
 
@@ -3410,10 +3413,11 @@ pub async fn toggle_markdown_task(
 ) -> Result<ToggleMarkdownTaskResult, String> {
     let target = check_grant(&grants, &path)?;
     let tx_opt = state.sender().ok();
-    let result = tauri::async_runtime::spawn_blocking(move || {
+    let (result, updated_ws_root) = tauri::async_runtime::spawn_blocking(move || {
         let canon = crate::workspace::normalize_components(&canonicalize_lossy(&target));
         let (res, meta_opt) =
             toggle_markdown_task_on_disk(&canon, line, expected_checked, &expected_line_hash)?;
+        let mut workspace_root_opt: Option<String> = None;
         if res.updated {
             if let (Some(tx), Some((mtime, size))) = (tx_opt, meta_opt) {
                 let path_key = normalize_path_key(&canon);
@@ -3430,11 +3434,13 @@ pub async fn toggle_markdown_task(
                     })
                     .is_ok()
                 {
-                    let _ = reply_rx.recv();
+                    if let Ok(Ok(ws_opt)) = reply_rx.recv() {
+                        workspace_root_opt = ws_opt;
+                    }
                 }
             }
         }
-        Ok::<ToggleMarkdownTaskResult, String>(res)
+        Ok::<(ToggleMarkdownTaskResult, Option<String>), String>((res, workspace_root_opt))
     })
     .await
     .map_err(|e| format!("toggle_markdown_task task: {e}"))??;
@@ -3442,7 +3448,7 @@ pub async fn toggle_markdown_task(
     if result.updated {
         let _ = app.emit(
             EVENT_MD_INDEX_UPDATED,
-            serde_json::json!({ "workspaceRoot": "" }),
+            serde_json::json!({ "workspaceRoot": updated_ws_root.unwrap_or_default() }),
         );
     }
     Ok(result)

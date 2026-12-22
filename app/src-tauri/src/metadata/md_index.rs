@@ -170,6 +170,21 @@ pub fn is_markdown_path(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// Mirrors `collect_workspace_markdown_files` exclusion rules so single-file
+/// `notify` / `md_index_refresh_file` updates never pollute the index with
+/// hidden paths (`.git/`, `.trash/`, dotfiles) or `node_modules/`.
+pub(crate) fn is_indexable_workspace_rel_path(rel_posix: &str) -> bool {
+    if rel_posix.is_empty() {
+        return false;
+    }
+    for seg in rel_posix.split('/') {
+        if seg.is_empty() || seg.starts_with('.') || seg == "node_modules" {
+            return false;
+        }
+    }
+    true
+}
+
 /// Canonical storage key for paths in SQLite (strips Win32 `\\?\` prefix and
 /// normalizes backslashes to `/` so cross-platform comparisons stay uniform).
 pub fn normalize_path_key(path: &Path) -> String {
@@ -1528,22 +1543,34 @@ pub(crate) fn handle_md_index_update_toggled_task(
     new_line_hash: &str,
     new_mtime: i64,
     new_size: i64,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
+    use rusqlite::OptionalExtension;
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| format!("begin toggle index update tx: {e}"))?;
-    tx.execute(
-        "UPDATE md_tasks SET checked = ?1, raw_line_hash = ?2 WHERE source_path = ?3 AND line = ?4",
-        params![i64::from(checked), new_line_hash, path_key, line as i64],
-    )
-    .map_err(|e| format!("update md_tasks after toggle: {e}"))?;
-    tx.execute(
-        "UPDATE md_index_files SET mtime = ?1, size = ?2, indexed_at = ?3 WHERE path = ?4",
-        params![new_mtime, new_size, now_ms(), path_key],
-    )
-    .map_err(|e| format!("update md_index_files after toggle: {e}"))?;
+    let workspace_root: Option<String> = tx
+        .query_row(
+            "SELECT workspace_root FROM md_index_files WHERE path = ?1",
+            params![path_key],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("lookup workspace_root after toggle: {e}"))?;
+    if workspace_root.is_some() {
+        tx.execute(
+            "UPDATE md_tasks SET checked = ?1, raw_line_hash = ?2 WHERE source_path = ?3 AND line = ?4",
+            params![i64::from(checked), new_line_hash, path_key, line as i64],
+        )
+        .map_err(|e| format!("update md_tasks after toggle: {e}"))?;
+        tx.execute(
+            "UPDATE md_index_files SET mtime = ?1, size = ?2, indexed_at = ?3 WHERE path = ?4",
+            params![new_mtime, new_size, now_ms(), path_key],
+        )
+        .map_err(|e| format!("update md_index_files after toggle: {e}"))?;
+    }
     tx.commit()
-        .map_err(|e| format!("commit toggle index update tx: {e}"))
+        .map_err(|e| format!("commit toggle index update tx: {e}"))?;
+    Ok(workspace_root)
 }
 
 pub(crate) fn build_indexed_file_write(
@@ -2172,12 +2199,78 @@ $$
             .unwrap());
         let (rtx2, rrx2) = std::sync::mpsc::channel();
         tx.send(crate::metadata::DbMessage::MdIndexBacklinks {
-            workspace_root: ws_key,
+            workspace_root: ws_key.clone(),
             target_path: b_key,
             reply: rtx2,
         })
         .unwrap();
         assert!(rrx2.recv().unwrap().unwrap().is_empty());
+
+        // 3. Hidden paths (`.git/`, `.trash/`, dotfiles) and `node_modules/` must never enter the index.
+        let excluded_paths = [
+            ws.join(".git/COMMIT_EDITMSG.md"),
+            ws.join(".trash/deleted.md"),
+            ws.join("node_modules/pkg/README.md"),
+            ws.join(".hidden.md"),
+        ];
+        for p in &excluded_paths {
+            if let Some(parent) = p.parent() {
+                fs::create_dir_all(parent).unwrap();
+            }
+            fs::write(
+                p,
+                "# Noise\n\nLinks [[b]]\n- [ ] Hidden task 📅 2026-12-22\n",
+            )
+            .unwrap();
+            assert!(
+                !state.refresh_markdown_file_for_watcher(&ws, p).unwrap(),
+                "excluded path {} must not pollute index",
+                p.display()
+            );
+        }
+        let (ftx, frx) = std::sync::mpsc::channel();
+        tx.send(crate::metadata::DbMessage::MdIndexFiles {
+            workspace_root: ws_key.clone(),
+            reply: ftx,
+        })
+        .unwrap();
+        let indexed_files = frx.recv().unwrap().unwrap();
+        assert_eq!(indexed_files.len(), 1);
+        assert_eq!(indexed_files[0].rel_path, "b.md");
+
+        // 4. `handle_md_index_update_toggled_task` returns real workspace_root for indexed files
+        //    and `None` for unindexed files (so `toggle_markdown_task` emits accurate workspaceRoot).
+        let note_c = ws.join("c.md");
+        fs::write(&note_c, "# Note C\n- [ ] Toggle me 📅 2026-12-22\n").unwrap();
+        assert!(state
+            .refresh_markdown_file_for_watcher(&ws, &note_c)
+            .unwrap());
+        let c_key = normalize_path_key(&normalize_components(&canonicalize_lossy(&note_c)));
+        let (utx, urx) = std::sync::mpsc::channel();
+        tx.send(crate::metadata::DbMessage::MdIndexUpdateToggledTask {
+            path_key: c_key,
+            line: 2,
+            checked: true,
+            new_line_hash: "updated-hash".to_string(),
+            new_mtime: 1234,
+            new_size: 42,
+            reply: utx,
+        })
+        .unwrap();
+        assert_eq!(urx.recv().unwrap().unwrap(), Some(ws_key));
+
+        let (utx2, urx2) = std::sync::mpsc::channel();
+        tx.send(crate::metadata::DbMessage::MdIndexUpdateToggledTask {
+            path_key: "/unindexed/file.md".to_string(),
+            line: 1,
+            checked: true,
+            new_line_hash: "h".to_string(),
+            new_mtime: 1,
+            new_size: 1,
+            reply: utx2,
+        })
+        .unwrap();
+        assert_eq!(urx2.recv().unwrap().unwrap(), None);
 
         let _ = fs::remove_dir_all(&dir);
     }
