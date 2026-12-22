@@ -23,6 +23,14 @@ function tokenValue(name: string, fallback: string): string {
   return value || fallback
 }
 
+/** Computes `num / den` safely, falling back to `1` on zero/non-finite rects
+ * so degenerate stage measurements never emit `NaN` or `Infinity` transforms. */
+function safeScale(num: number, den: number): number {
+  if (!Number.isFinite(num) || !Number.isFinite(den) || den <= 0) return 1
+  const ratio = num / den
+  return Number.isFinite(ratio) && ratio > 0 ? ratio : 1
+}
+
 export function cancelSwapAnimation(): void {
   running?.cancel()
   running = null
@@ -138,19 +146,24 @@ function runFlip(input: SwapAnimInput): Promise<void> {
 function runMorph(input: SwapAnimInput): Promise<void> {
   const scale = input.durationScale
   const dur = 380 * scale
-  const inEl = layer(input.inUrl, input.thumbRect)
+  // Standard inverse FLIP (Issue #172): rasterize the incoming snapshot at full
+  // stageRect resolution so WebKit never upscales a tiny thumbnail texture.
+  const inEl = layer(input.inUrl, input.stageRect)
   const outEl = layer(input.outUrl, input.stageRect)
   input.container.appendChild(inEl)
   input.container.appendChild(outEl)
-  const sxIn = input.stageRect.width / input.thumbRect.width
-  const syIn = input.stageRect.height / input.thumbRect.height
-  const sxOut = input.thumbRect.width / input.stageRect.width
-  const syOut = input.thumbRect.height / input.stageRect.height
+  const dx = input.thumbRect.left - input.stageRect.left
+  const dy = input.thumbRect.top - input.stageRect.top
+  const sx = safeScale(input.thumbRect.width, input.stageRect.width)
+  const sy = safeScale(input.thumbRect.height, input.stageRect.height)
   const inAnim = inEl.animate(
     [
-      { transform: 'translate(0px, 0px) scale(1) rotateY(-24deg)', borderRadius: '6px' },
       {
-        transform: `translate(${input.stageRect.left - input.thumbRect.left}px, ${input.stageRect.top - input.thumbRect.top}px) scale(${sxIn}, ${syIn}) rotateY(0deg)`,
+        transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy}) rotateY(-24deg)`,
+        borderRadius: '6px',
+      },
+      {
+        transform: 'translate(0px, 0px) scale(1, 1) rotateY(0deg)',
         borderRadius: '10px',
       },
     ],
@@ -158,9 +171,9 @@ function runMorph(input: SwapAnimInput): Promise<void> {
   )
   const outAnim = outEl.animate(
     [
-      { transform: 'translate(0px, 0px) scale(1) rotateY(0deg)' },
+      { transform: 'translate(0px, 0px) scale(1, 1) rotateY(0deg)' },
       {
-        transform: `translate(${input.thumbRect.left - input.stageRect.left}px, ${input.thumbRect.top - input.stageRect.top}px) scale(${sxOut}, ${syOut}) rotateY(-24deg)`,
+        transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy}) rotateY(-24deg)`,
       },
     ],
     { duration: dur, easing: EASE, fill: 'forwards' },
@@ -193,43 +206,44 @@ export function runSwapAnimation(input: SwapAnimInput): Promise<void> {
   const durOut = 460 * scale
   const delayOut = 110 * scale
 
-  // incoming: first 30% lifts in place at the thumbnail (scale to 2.1x of
-  // the thumbnail), then flies to the stage rect.
-  const inEl = layer(input.inUrl, input.thumbRect)
-  // outgoing: delayed 110ms, shrinks from the stage rect into the slot.
+  // Incoming (standard inverse FLIP, Issue #172): created at full stageRect
+  // size for crisp Retina rasterization, starting scaled down at thumbRect,
+  // lifting to 2.1x thumbnail size at 30%, then settling to scale(1, 1).
+  const inEl = layer(input.inUrl, input.stageRect)
+  // Outgoing: delayed 110ms, shrinks from the stage rect into the slot.
   const outEl = layer(input.outUrl, input.stageRect)
 
   input.container.appendChild(inEl)
   input.container.appendChild(outEl)
 
-  const sxIn = input.stageRect.width / input.thumbRect.width
-  const syIn = input.stageRect.height / input.thumbRect.height
+  const dx = input.thumbRect.left - input.stageRect.left
+  const dy = input.thumbRect.top - input.stageRect.top
+  const sx = safeScale(input.thumbRect.width, input.stageRect.width)
+  const sy = safeScale(input.thumbRect.height, input.stageRect.height)
   const lift = 2.1
   const shadowBase = tokenValue('--shadow-md', 'var(--shadow-md)')
   const shadowLift = tokenValue('--shadow-lift', 'var(--shadow-lift)')
   const inAnim = inEl.animate(
     [
-      { transform: 'translate(0px, 0px) scale(1)', boxShadow: shadowBase },
+      { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, boxShadow: shadowBase },
       {
-        transform: `translate(0px, 0px) scale(${lift})`,
+        transform: `translate(${dx}px, ${dy}px) scale(${sx * lift}, ${sy * lift})`,
         boxShadow: shadowLift,
         offset: 0.3,
       },
       {
-        transform: `translate(${input.stageRect.left - input.thumbRect.left}px, ${input.stageRect.top - input.thumbRect.top}px) scale(${sxIn}, ${syIn})`,
+        transform: 'translate(0px, 0px) scale(1, 1)',
         boxShadow: shadowBase,
       },
     ],
     { duration: durIn, easing: EASE, fill: 'forwards' },
   )
 
-  const sxOut = input.thumbRect.width / input.stageRect.width
-  const syOut = input.thumbRect.height / input.stageRect.height
   const outAnim = outEl.animate(
     [
-      { transform: 'translate(0px, 0px) scale(1)' },
+      { transform: 'translate(0px, 0px) scale(1, 1)' },
       {
-        transform: `translate(${input.thumbRect.left - input.stageRect.left}px, ${input.thumbRect.top - input.stageRect.top}px) scale(${sxOut}, ${syOut})`,
+        transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`,
       },
     ],
     {
