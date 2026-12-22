@@ -64,17 +64,19 @@ export function Sidebar(props: {
 }) {
   const ui = useSyncExternalStore(subscribeUi, getUi)
   const updater = useSyncExternalStore(subscribeUpdater, getUpdaterState)
-  const [, bumpSessions] = useState(0)
+  const [runningTerminals, setRunningTerminals] = useState(() =>
+    countRunningTerminals(props.manager),
+  )
   useEffect(() => {
-    const bump = () => bumpSessions((n) => n + 1)
-    const u1 = props.manager.onChange(bump)
-    const u2 = props.manager.onCardEvent(bump)
+    const sync = () => setRunningTerminals(countRunningTerminals(props.manager))
+    sync()
+    const u1 = props.manager.onChange(sync)
+    const u2 = props.manager.onCardEvent(sync)
     return () => {
       u1()
       u2()
     }
   }, [props.manager])
-  const runningTerminals = countRunningTerminals(props.manager)
   const openNewTerminal = props.onNewTerminal ?? (() => void props.manager.openKind('terminal'))
   const rootName = ui.workspaceRoot ? (ui.workspaceRoot.split('/').pop() ?? ui.workspaceRoot) : null
   const showUpdateBtn = updater.status !== 'idle' && updater.status !== 'checking'

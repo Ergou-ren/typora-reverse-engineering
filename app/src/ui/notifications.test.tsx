@@ -23,7 +23,8 @@ import { WorkspaceController } from '../shell/workspaceController'
 import type { Platform } from '../platform/types'
 import type { CardManager } from '../shell/cardManager'
 import { ToastStack } from './ToastStack'
-import { ConfirmDialog, createConfirmDialogKeyInterceptor } from './ConfirmDialog'
+import { ConfirmDialog } from './ConfirmDialog'
+import { createConfirmDialogKeyInterceptor } from './confirmDialogKeys'
 
 describe('unified 4-level notifications (Issue #70)', () => {
   let root: Root | null = null

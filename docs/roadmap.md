@@ -191,6 +191,8 @@
 
 **设计**：[ADR 0010](adr/0010-terminal-and-ssh.md)（已接受：`1A + 2A + 3A + 4A` 与三层防幽灵进程强保障，Rust `portable-pty` + xterm.js DOM 渲染器，已剥离内置 SSH 至 v1.0 之后）。
 
+**进度**（2026-12-22）：Task 1–5（`#161`、`#162`、`#163`、`#164`、`#165`）及配套体验修复（`#171`、`#172`）已全部完成：Rust `portable-pty` 多会话管理与三层防幽灵进程回收、懒加载 xterm.js 终端卡片（2A 快捷键隔离、四套主题 ANSI 16/`COLORFGBG`/OSC 10/11 实时响应与关闭保护）、侧边栏「会话」面板与三级默认 `cwd` 联动、文档↔终端 4A 安全双向联动，以及 AP1–AP5 综合验收与 macOS Release 性能复测（实测见第 4 节）。
+
 ### v0.8 链接与组织
 
 **范围**：文档之间的链接（`[[ ]]` 链接、反向链接）；从 Markdown 任务列表汇总待办；日历视图（[远期模块概要](future-modules.md) 第 1 节）。
@@ -241,6 +243,7 @@
 | 2026-12-05 | v0.1 生命周期与块级元素 | Debug | — | — | 658 ms | 4 ms | 机器负载高；以块级元素为主的 10MB 文档：打开 716 ms，打字 p95 4 ms |
 | 2026-12-19 | v0.5 写作体验与界面打磨（`#72`） | Release (`Pica.app` 14.58 MiB) | 461 ms（纯文）/ 545 ms（含公式表稳态中位，首轮冷缓存 1119 ms） | 79 ms（3 轮 75–97 ms） | 150 ms（3 轮 144–159 ms；块密集 221 ms；分屏 143 ms） | dispatch 2.0–4.0 ms；**含排版绘制 paint 4.0–5.0 ms**（常规/1MB/10MB/分屏双栏/20×30 宽表全达标） | Apple M4 16 GB，macOS 26.4.1；空闲 CPU **0.08%–0.41%**（4 进程合计）；单文档空载 Physical Footprint **149.3 MiB**（Main 46.1 + WebContent 73.7 + Networking 5.8 + GPU 23.7；不含 GPU 为 125.6 MiB；含 KaTeX 惰性包 159.3–174.4 MiB；10MB 静置 259.5 MiB）；10MB 自动恢复快照主线程 12.0 ms（极端块密集 23.0 ms）；PDF 参考：`basic-cjk-vector.pdf`（69 KB）open 12 ms / 197.7 MiB，`large-320p.pdf`（320 页）open 9 ms / 238.8 MiB |
 | 2026-12-21 | v0.6 EPUB 阅读（`#154`） | Release (`Pica.app` 14.94 MiB) | **402 ms**（纯文 Markdown，未打开 EPUB，零退化） | — | 启动+打开 10MB 合计 **503 ms** | dispatch p50 2.0 / **p95 3.0** / max 4.0 ms；**含排版绘制 paint p50 3.0 / p95 4.0 / max 11.0 ms**（10MB 实测，远低于 16 ms 预算） | Apple M4 16 GB，macOS 26.4.1（隔离 `HOME` 仅统计自启 4 进程）：未开 EPUB 空舞台 Physical Footprint **108 MiB**（Main 33 + WebContent 49 + GPU 21 + Networking 5.7；不含 GPU 88 MiB）；EPUB 懒加载分块 61.25 kB（gzip 18.18 kB），安装包较 v0.5 仅增 +0.36 MiB。EPUB 实测：`sample-epub3-cjk.epub`（4 章含 PNG/SVG）首章就绪 **226 ms** / 后台 FTS5 全书索引 **470 ms** / 174 MiB（Main 33 + WebContent 103 + GPU 33 + Networking 5.9）；`sample-epub2-ncx.epub` 就绪 **222 ms**；合成 50 章含 10 图 `50ch-bench.epub`（1.19 MB）首章就绪 **223 ms** / 后台 FTS5 50 章全书索引 **528 ms** / 连续翻 10 章净约 62 ms/章 / 活跃 **171 MiB**（WebContent 109 MiB），收进调度区休眠后 WebContent 回落至 **63 MiB**（**-46 MiB / -42%**）；`security-malicious.epub` WKWebView 零脚本执行、零外链请求 |
+| 2026-12-22 | v0.7 本地终端（`#165`） | Release (`Pica.app` 15.20 MiB) | **305 ms**（纯文 Markdown，未打开终端，零退化） | 启动+打开 1MB 合计 **286 ms** | 启动+打开 10MB 合计 **309 ms** | 单 10MB：dispatch p50 2.0 / **p95 3.0** / max 5.0 ms，**paint p50 3.0 / p95 5.0 / max 8.0 ms**；**10MB + 终端 `seq 1 300000` 并发风暴**：dispatch p50 2.0 / **p95 3.0** / max 6.0 ms，**paint p50 3.0 / p95 4.0 / max 8.0 ms**（远低于 16 ms 预算） | Apple M4 16 GB，macOS 26.4.1（隔离 `HOME` `proc_pid_rusage` 仅统计自启进程）：未开终端单 Markdown 静置 Physical Footprint **116.3 MiB**（Main 28.2 + WebContent 63.9 + GPU 18.5 + Networking 5.7；不含 GPU **97.8 MiB**）；终端与 xterm.js 懒加载分块 373.42 kB（gzip 97.41 kB），安装包较 v0.6 仅增 **+0.26 MiB**。终端实测：首开本地终端就绪 **311 ms**、内存增量 **+12.3 MiB**（`zsh` 1.8 MiB）；10MB 并排终端 `seq 1 300000` 后峰值 533.3 MiB，关闭终端回落 **-99.3 MiB** 至 434.0 MiB；三层防幽灵进程实测（关闭确认、`kill -9` 强杀含 `sleep` 子进程）`ps` 零孤儿/零僵尸残留、重启不复活旧终端；AP1–AP5（CJK/Emoji 对齐、专注模式 `vim` `Esc` 隔离、四套主题 `COLORFGBG`、调度区保活、4A 双向联动）全通 |
 
 ## 5. ADR 清单
 
