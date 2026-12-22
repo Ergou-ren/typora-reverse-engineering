@@ -28,6 +28,7 @@ import { AnnotationsPanel } from './AnnotationsPanel'
 import { BacklinksPanel } from './BacklinksPanel'
 import { SearchPanel } from './search/SearchPanel'
 import { SessionsPanel } from './SessionsPanel'
+import { TasksWidget } from './TasksWidget'
 import { countRunningTerminals } from './sessionsModel'
 import { Download, House, Icon, Plus, RotateCw, Search, Terminal } from '../ui/Icon'
 
@@ -239,7 +240,62 @@ export function Sidebar(props: {
     }
   }
 
+  const [tasksCollapsed, setTasksCollapsed] = useState(false)
+  const [widgetsHeight, setWidgetsHeight] = useState<number | null>(null)
+  const widgetsDragRef = useRef<{
+    pointerId: number
+    startY: number
+    startHeight: number
+  } | null>(null)
+  const widgetsContainerRef = useRef<HTMLDivElement>(null)
+  const sidebarInnerRef = useRef<HTMLDivElement>(null)
+
+  const clampWidgetsHeight = (raw: number): number => {
+    const sidebarH = sidebarInnerRef.current?.clientHeight ?? window.innerHeight
+    const maxH = Math.max(60, sidebarH - 160)
+    return Math.min(maxH, Math.max(60, Math.round(raw)))
+  }
+
+  const onWidgetsResizerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || tasksCollapsed) return
+    e.preventDefault()
+    const currentH = widgetsContainerRef.current?.getBoundingClientRect().height ?? 240
+    widgetsDragRef.current = {
+      pointerId: e.pointerId,
+      startY: e.clientY,
+      startHeight: currentH,
+    }
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId)
+    } catch {
+      /* synthetic pointer in jsdom */
+    }
+  }
+
+  const onWidgetsResizerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = widgetsDragRef.current
+    if (!drag || e.pointerId !== drag.pointerId) return
+    const delta = drag.startY - e.clientY
+    setWidgetsHeight(clampWidgetsHeight(drag.startHeight + delta))
+  }
+
+  const finishWidgetsResizerDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = widgetsDragRef.current
+    if (!drag || e.pointerId !== drag.pointerId) return
+    widgetsDragRef.current = null
+    try {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId)
+      }
+    } catch {
+      /* best effort */
+    }
+  }
+
   const sidebarStyle = { '--sidebar-w': `${ui.sidebarWidth}px` } as CSSProperties
+  const widgetsStyle = (
+    !tasksCollapsed && widgetsHeight !== null ? { '--sidebar-widgets-h': `${widgetsHeight}px` } : {}
+  ) as CSSProperties
   const maxWidth = maxSidebarWidth(typeof window !== 'undefined' ? window.innerWidth : undefined)
 
   return (
@@ -316,7 +372,7 @@ export function Sidebar(props: {
         className={`wb-sidebar ${ui.sidebarOpen ? '' : 'collapsed'}`}
         style={sidebarStyle}
       >
-        <div className="wb-sidebar-inner">
+        <div ref={sidebarInnerRef} className="wb-sidebar-inner">
           {ui.sidebarPanel === 'search' ? (
             <div className="wb-panelbody">
               <SearchPanel manager={props.manager} />
@@ -367,6 +423,29 @@ export function Sidebar(props: {
                 ) : (
                   <AnnotationsPanel manager={props.manager} />
                 )}
+              </div>
+              <div
+                className={`wb-homewidgets-resizer ${tasksCollapsed ? 'disabled' : ''}`}
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label={t('sidebar.widgetsResizeHandle')}
+                onPointerDown={onWidgetsResizerDown}
+                onPointerMove={onWidgetsResizerMove}
+                onPointerUp={finishWidgetsResizerDrag}
+                onPointerCancel={finishWidgetsResizerDrag}
+              />
+              <div
+                ref={widgetsContainerRef}
+                className={`wb-homewidgets ${tasksCollapsed ? 'all-collapsed' : ''}`}
+                style={widgetsStyle}
+              >
+                {/* Slot reserved for Task 5 (#180) mini-calendar widget */}
+                <div className="wb-homewidgets-slot" data-slot="sidebar-calendar-widget" />
+                <TasksWidget
+                  manager={props.manager}
+                  collapsed={tasksCollapsed}
+                  onCollapsedChange={setTasksCollapsed}
+                />
               </div>
               <div className="wb-panelbottom">
                 <span className="wb-wsname" title={ui.workspaceRoot ?? undefined}>

@@ -9,6 +9,8 @@ import { markdownCommands } from './modules/markdown/commands'
 import { pdfCommands } from './modules/pdf/commands'
 import { epubCommands } from './modules/epub/commands'
 import { terminalCommands } from './modules/terminal/commands'
+import { tasksCommands } from './modules/tasks/commands'
+import { startTasksStore } from './modules/tasks/taskStore'
 import { platform } from './platform'
 import { SAMPLE_DOC } from './platform/browser'
 import { getStatus, setStatus, subscribeStatus } from './store'
@@ -110,6 +112,18 @@ registerShellModule({
   load: () =>
     import('./modules/terminal/module').then((m) => m.terminalModuleDefinition({}, terminalHooks)),
 })
+
+const tasksHooks = {
+  openTasks: () => {
+    void managerRef?.openKind('tasks')
+  },
+}
+
+// The singleton Tasks tool card is lazily loaded on first open (ADR 0004 §2.2, ADR 0017 §2.4).
+registerShellModule({
+  id: 'tasks',
+  load: () => import('./modules/tasks/module').then((m) => m.tasksModuleDefinition({}, tasksHooks)),
+})
 const md = markdownCommands({
   getMode: () => {
     const c = focusedCard()
@@ -138,6 +152,8 @@ const epubCmds = epubCommands()
 registerModule(epubCmds.commands, epubCmds.bindings)
 const terminalCmds = terminalCommands(terminalHooks)
 registerModule(terminalCmds.commands, terminalCmds.bindings)
+const tasksCmds = tasksCommands(tasksHooks)
+registerModule(tasksCmds.commands, tasksCmds.bindings)
 
 export default function App() {
   const [shell, setShell] = useState<{
@@ -212,6 +228,7 @@ export default function App() {
       notify,
       t,
     })
+    const stopTasks = startTasksStore(manager, platform, notify)
     // oxlint-disable-next-line -- shell objects exist only inside the mounted effect
     setShell({ manager, controller, updater })
 
@@ -481,6 +498,7 @@ export default function App() {
       unsubscribeLocale?.()
       saverRef?.dispose()
       saverRef = null
+      stopTasks()
       updater.dispose()
       controller.dispose()
       for (const c of manager.cards) c.dispose()

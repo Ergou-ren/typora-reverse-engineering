@@ -32,6 +32,8 @@ export interface CardContext {
    * or Markdown heading anchor. */
   openLink?(target: {
     path: string
+    line?: number
+    flash?: boolean
     page?: number
     spineIndex?: number
     cfi?: string

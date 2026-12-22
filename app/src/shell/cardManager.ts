@@ -371,6 +371,8 @@ export class CardManager {
    */
   async openLink(target: {
     path: string
+    line?: number
+    flash?: boolean
     page?: number
     spineIndex?: number
     cfi?: string
@@ -390,12 +392,15 @@ export class CardManager {
     const card = await this.open(normalized)
     if (
       card &&
-      (target.page !== undefined ||
+      (target.line !== undefined ||
+        target.page !== undefined ||
         target.spineIndex !== undefined ||
         target.cfi !== undefined ||
         target.heading !== undefined)
     ) {
       card.locate?.({
+        ...(target.line !== undefined ? { line: target.line } : {}),
+        ...(target.flash !== undefined ? { flash: target.flash } : {}),
         ...(target.page !== undefined ? { page: target.page } : {}),
         ...(target.spineIndex !== undefined ? { spineIndex: target.spineIndex } : {}),
         ...(target.cfi !== undefined ? { cfi: target.cfi } : {}),
@@ -730,6 +735,18 @@ export class CardManager {
   ): Promise<CardInstance | null> {
     const kind = await loadModuleForKind(kindName)
     if (!kind) return null
+    if (kind.singleton) {
+      const existing = this.cards.find((c) => c.kind === kind.kind)
+      if (existing) {
+        if (this.isStashed(existing)) {
+          await this.swapIn(this.cardId(existing))
+        } else {
+          this.focusCard(existing)
+          existing.focus()
+        }
+        return existing
+      }
+    }
     const card = await this.createCardFromKind(kind, { path: null, ...input })
     if (opts.mode === 'replace' && this.focused && this.tree) {
       const old = this.focused
