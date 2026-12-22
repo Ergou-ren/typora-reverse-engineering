@@ -758,4 +758,50 @@ describe('shell excerpt and link services (ADR 0004 §2.3, ADR 0009 §2.5)', () 
       URL.revokeObjectURL = origRevoke
     }
   })
+
+  it('createAndOpenLink confirms via dialog before creating a missing WikiLink note and rejects ungranted paths (Issue #177)', async () => {
+    const writes: [string, string][] = []
+    const notices: [string, string][] = []
+    let granted = true
+    const m = new CardManager({
+      platform: fakePlatform({
+        isPathGranted: async () => granted,
+        writeTextFile: async (p: string, txt: string) => {
+          writes.push([p, txt])
+        },
+        readTextFile: async (p: string) => writes.find(([wp]) => wp === p)?.[1] ?? '',
+      }),
+      notify: (level, msg) => notices.push([level, msg]),
+    })
+
+    // 1. Cancel performs zero disk writes.
+    const cancelled = await m.createAndOpenLink(
+      { path: '/ws/New Note.md', displayName: 'New Note.md', initialTitle: 'New Note' },
+      { confirmDialog: async () => false },
+    )
+    expect(cancelled).toBe(false)
+    expect(writes).toEqual([])
+    expect(m.cards).toHaveLength(0)
+
+    // 2. Confirm writes `# <Title>\n\n` and opens the created card.
+    const confirmed = await m.createAndOpenLink(
+      { path: '/ws/New Note.md', displayName: 'New Note.md', initialTitle: 'New Note' },
+      { confirmDialog: async () => true },
+    )
+    expect(confirmed).toBe(true)
+    expect(writes).toEqual([['/ws/New Note.md', '# New Note\n\n']])
+    expect(m.cards).toHaveLength(1)
+    expect(m.cards[0].path()).toBe('/ws/New Note.md')
+
+    // 3. Ungranted path warns and skips dialog & disk writes.
+    granted = false
+    const confirmSpy = vi.fn(async () => true)
+    const denied = await m.createAndOpenLink(
+      { path: '/outside/Secret.md', displayName: 'Secret.md', initialTitle: 'Secret' },
+      { confirmDialog: confirmSpy },
+    )
+    expect(denied).toBe(false)
+    expect(confirmSpy).not.toHaveBeenCalled()
+    expect(notices.some(([lvl]) => lvl === 'warning')).toBe(true)
+  })
 })

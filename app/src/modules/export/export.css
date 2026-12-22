@@ -277,6 +277,16 @@ body {
 .wb-export .katex-error {
   color: var(--code-invalid);
 }
+.wb-export .wb-wikilink {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.wb-export .wb-wikilink-unresolved {
+  color: var(--wikilink-missing);
+  text-decoration: underline dashed;
+  text-underline-offset: 3px;
+}
 /* Syntax highlighting — mirrors the editor's warm-palette highlight style. */
 .tok-keyword {
   color: var(--code-keyword);

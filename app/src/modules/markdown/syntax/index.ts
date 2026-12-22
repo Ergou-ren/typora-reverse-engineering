@@ -269,6 +269,86 @@ const FootnoteDefinitionParser = {
 const L_BRACKET = 91 // [
 const CARET = 94 // ^
 const R_BRACKET = 93 // ]
+const BANG = 33 // !
+const HASH = 35 // #
+const PIPE = 124 // |
+const CR = 13 // \r
+
+// ---- WikiLink (inline, ADR 0017 §2.1) ----
+// Supports single-line `[[target]]`, `[[target|alias]]`, `[[target#heading]]`,
+// `[[target#heading|alias]]`, `[[#heading]]`, and `[[#heading|alias]]`.
+// Rejects `![[...]]` embeds, cross-line spans, nested brackets, single `]`
+// inside (preserving CommonMark `[[text](url)]`), empty targets, empty `#`
+// headings, and empty `|` aliases.
+function parseWikiLink(cx: InlineContext, next: number, pos: number): number {
+  if (next !== L_BRACKET || cx.char(pos + 1) !== L_BRACKET) return -1
+  // v0.8 non-goal: never parse `![[...]]` block embeds or `[[[...]]]` triple brackets.
+  if (pos > 0 && (cx.char(pos - 1) === BANG || cx.char(pos - 1) === L_BRACKET)) return -1
+  if (pos + 2 < cx.end && cx.char(pos + 2) === L_BRACKET) return -1
+
+  let closePos = -1
+  for (let i = pos + 2; i < cx.end; i++) {
+    const ch = cx.char(i)
+    if (ch === NEWLINE || ch === CR || ch === L_BRACKET) return -1
+    if (ch === R_BRACKET) {
+      if (i + 1 < cx.end && cx.char(i + 1) === R_BRACKET) {
+        if (i + 2 < cx.end && cx.char(i + 2) === R_BRACKET) return -1
+        closePos = i
+        break
+      }
+      return -1
+    }
+  }
+  if (closePos < 0) return -1
+
+  const innerFrom = pos + 2
+  const innerTo = closePos
+  if (innerFrom >= innerTo) return -1
+
+  let pipePos = -1
+  for (let i = innerFrom; i < innerTo; i++) {
+    if (cx.char(i) === PIPE) {
+      pipePos = i
+      break
+    }
+  }
+
+  const leftEnd = pipePos >= 0 ? pipePos : innerTo
+  let hashPos = -1
+  for (let i = innerFrom; i < leftEnd; i++) {
+    if (cx.char(i) === HASH) {
+      hashPos = i
+      break
+    }
+  }
+
+  const targetEnd = hashPos >= 0 ? hashPos : leftEnd
+  const targetTrimmed = cx.slice(innerFrom, targetEnd).trim()
+  const headingTrimmed = hashPos >= 0 ? cx.slice(hashPos + 1, leftEnd).trim() : ''
+  const aliasTrimmed = pipePos >= 0 ? cx.slice(pipePos + 1, innerTo).trim() : ''
+
+  if (hashPos < 0) {
+    if (!targetTrimmed) return -1
+  } else {
+    if (!headingTrimmed) return -1
+  }
+  if (pipePos >= 0 && !aliasTrimmed) return -1
+
+  const children = [cx.elt('WikiLinkMark', pos, innerFrom)]
+  if (targetEnd > innerFrom && targetTrimmed) {
+    children.push(cx.elt('WikiLinkTarget', innerFrom, targetEnd))
+  }
+  if (hashPos >= 0) {
+    children.push(cx.elt('WikiLinkMark', hashPos, hashPos + 1))
+    children.push(cx.elt('WikiLinkHeading', hashPos + 1, leftEnd))
+  }
+  if (pipePos >= 0) {
+    children.push(cx.elt('WikiLinkMark', pipePos, pipePos + 1))
+    children.push(cx.elt('WikiLinkAlias', pipePos + 1, innerTo))
+  }
+  children.push(cx.elt('WikiLinkMark', closePos, closePos + 2))
+  return cx.addElement(cx.elt('WikiLink', pos, closePos + 2, children))
+}
 
 function isFootnoteIdChar(ch: number): boolean {
   return (
@@ -386,6 +466,11 @@ export const workbenchSyntaxExtensions: MarkdownConfig[] = [
       { name: 'FootnoteDefinitionMark' },
       { name: 'FootnoteRef' },
       { name: 'FootnoteRefMark' },
+      { name: 'WikiLink' },
+      { name: 'WikiLinkMark' },
+      { name: 'WikiLinkTarget' },
+      { name: 'WikiLinkHeading' },
+      { name: 'WikiLinkAlias' },
     ],
     parseBlock: [FrontMatterParser, BlockMathParser, FootnoteDefinitionParser],
     parseInline: [
@@ -393,6 +478,7 @@ export const workbenchSyntaxExtensions: MarkdownConfig[] = [
       { name: 'Highlight', parse: parseHighlight, after: 'Emphasis' },
       { name: 'Emoji', parse: parseEmoji, after: 'Emphasis' },
       { name: 'FootnoteRef', parse: parseFootnoteRef, before: 'Link' },
+      { name: 'WikiLink', parse: parseWikiLink, before: 'Link' },
       { name: 'SpaceImageEnd', parse: parseSpaceImageEnd, before: 'LinkEnd' },
     ],
   },

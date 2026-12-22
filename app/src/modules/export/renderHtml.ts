@@ -11,10 +11,19 @@ import { normalizeFootnoteId, footnoteRefId, footnoteDefId } from '../markdown/f
 import { normalizeLinkLabel as normalizeLabel } from '../markdown/linkRefInfo'
 import { parseStandaloneImgTag } from '../markdown/images'
 import type { EmojiNames } from '../markdown/emoji'
+import { parseWikiLinkRaw, slugifyHeading, type ParsedWikiLink } from '../markdown/wikilink'
+
+export interface ExportWikiLinkResolution {
+  href: string | null
+  label?: string
+}
 
 export interface RenderOptions {
   renderMath?: (tex: string, displayMode: boolean) => string
   resolveImage?: (dest: string) => string
+  /** Resolves a parsed `[[...]]` WikiLink to an export `href` (or `null` when
+   * unresolved) and optional display label (ADR 0017 §2.1). */
+  resolveWikiLink?: (parsed: ParsedWikiLink) => ExportWikiLinkResolution | null
   highlight?: (code: string, lang: string) => string | null
   /** Shortcode name table (ADR 0012 §2.2); unknown names stay literal. */
   emojiNames?: EmojiNames | null
@@ -95,6 +104,7 @@ const MARKS = new Set([
   'InlineMathMark',
   'BlockMathMark',
   'FrontMatterMark',
+  'WikiLinkMark',
 ])
 
 /** Strip one level of backslash escapes in link labels/destinations. */
@@ -112,6 +122,7 @@ interface Ctx {
   opts: RenderOptions
   usesMath: boolean
   usesMermaid: boolean
+  hasSelfWikiLink: boolean
   /** Normalized footnote id → 1-based display number. Pre-computed before rendering. */
   fnIdToNumber: Map<string, number>
   /** Normalized footnote id → raw body text (after the `[^id]:` marker). */
@@ -754,6 +765,40 @@ function renderInline(node: SyntaxNode, ctx: Ctx, out: string[]): void {
       )
       return
     }
+    case 'WikiLink': {
+      const raw = ctx.src.slice(node.from, node.to)
+      const parsed = parseWikiLinkRaw(raw)
+      if (!parsed) {
+        out.push(escapeText(raw))
+        return
+      }
+      let href: string | null = null
+      let label = parsed.displayText
+      if (ctx.opts.resolveWikiLink) {
+        const res = ctx.opts.resolveWikiLink(parsed)
+        if (res) {
+          href = res.href
+          if (res.label !== undefined) label = res.label
+        }
+      } else if (!parsed.target && parsed.heading) {
+        const slug = slugifyHeading(parsed.heading)
+        href = slug ? `#${slug}` : null
+      }
+      // Reject dangerous URL schemes (e.g., javascript:, data:) and protocol-relative `//` URLs.
+      if (href !== null) {
+        const trimmedHref = href.trim()
+        const schemeMatch = /^([a-zA-Z][a-zA-Z0-9+.-]+):/.exec(trimmedHref)
+        if (!trimmedHref || trimmedHref.startsWith('//') || schemeMatch) {
+          href = null
+        }
+      }
+      if (href) {
+        out.push(`<a class="wb-wikilink" href="${escapeUrl(href)}">${escapeText(label)}</a>`)
+      } else {
+        out.push(`<span class="wb-wikilink-unresolved">${escapeText(label)}</span>`)
+      }
+      return
+    }
     default:
       // Unknown inline: recurse to not lose content.
       renderInlineChildren(node, ctx, out)
@@ -995,15 +1040,20 @@ function renderBlock(node: SyntaxNode, ctx: Ctx, out: string[]): void {
     case 'ATXHeading5':
     case 'ATXHeading6': {
       const level = node.name.slice(-1)
-      out.push('<h' + level + '>')
       // Content excludes marks; trim the whitespace right after the opening
       // mark and before the closing sequence.
       const inner: string[] = []
       renderInlineChildren(node, ctx, inner)
       let html = inner.join('')
       html = html.replace(/^\s+/, '').replace(/\s+$/, '')
-      out.push(html)
-      out.push('</h' + level + '>\n')
+      const plainHeading = ctx.src
+        .slice(node.from, node.to)
+        .replace(/^\s{0,3}#{1,6}\s*/, '')
+        .replace(/\s+#+\s*$/, '')
+        .trim()
+      const slug = ctx.hasSelfWikiLink ? slugifyHeading(plainHeading) : ''
+      const idAttr = slug ? ` id="${escapeAttr(slug)}"` : ''
+      out.push('<h' + level + idAttr + '>' + html + '</h' + level + '>\n')
       return
     }
     case 'SetextHeading1':
@@ -1011,7 +1061,12 @@ function renderBlock(node: SyntaxNode, ctx: Ctx, out: string[]): void {
       const level = node.name.slice(-1)
       const inner: string[] = []
       renderInlineChildren(node, ctx, inner)
-      out.push('<h' + level + '>' + inner.join('').replace(/\s+$/, '') + '</h' + level + '>\n')
+      const plainHeading = ctx.src.slice(node.from, node.to).split(/\r?\n/)[0]?.trim() ?? ''
+      const slug = ctx.hasSelfWikiLink ? slugifyHeading(plainHeading) : ''
+      const idAttr = slug ? ` id="${escapeAttr(slug)}"` : ''
+      out.push(
+        '<h' + level + idAttr + '>' + inner.join('').replace(/\s+$/, '') + '</h' + level + '>\n',
+      )
       return
     }
     case 'HorizontalRule':
@@ -1236,6 +1291,7 @@ export function renderHtml(source: string, opts: RenderOptions = {}): RenderResu
   const fnIdToNumber = new Map<string, number>()
   const fnNumberedIds: string[] = []
   let nextFnNumber = 1
+  let hasSelfWikiLink = false
 
   tree.iterate({
     enter(node) {
@@ -1253,6 +1309,13 @@ export function renderHtml(source: string, opts: RenderOptions = {}): RenderResu
         }
         return false
       }
+      if (node.name === 'WikiLink' && !hasSelfWikiLink) {
+        const parsed = parseWikiLinkRaw(source.slice(node.from, node.to))
+        if (parsed && !parsed.target && parsed.heading) {
+          hasSelfWikiLink = true
+        }
+        return false
+      }
     },
   })
 
@@ -1262,6 +1325,7 @@ export function renderHtml(source: string, opts: RenderOptions = {}): RenderResu
     opts,
     usesMath: false,
     usesMermaid: false,
+    hasSelfWikiLink,
     fnIdToNumber,
     fnDefContent,
     fnNumberedIds,

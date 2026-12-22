@@ -506,6 +506,15 @@ const zh = {
   'sessions.statusExited': '已退出',
   'empty.sessions.title': '暂无终端会话',
   'empty.sessions.desc': '启动一个本地终端，与当前文档目录和工作区联动。',
+
+  // ---- wikilinks (ADR 0017 §2.1, Issue #177) ----
+  'wikilink.createTitle': '创建缺失的文档？',
+  'wikilink.createMessage': '文件「{file}」尚不存在，是否在当前目录创建并打开？',
+  'wikilink.createConfirm': '创建并打开',
+  'wikilink.headingNotFound': '文档中未找到标题「{heading}」',
+  'error.wikilinkUnsafePath': '无法创建文档：目标路径非法或超出工作区范围',
+  'error.wikilinkNoWorkspace': '请先打开工作区文件夹或保存当前文档后再创建链接文档',
+  'error.wikilinkCreateFailed': '创建文档失败：{error}',
 }
 
 export default zh

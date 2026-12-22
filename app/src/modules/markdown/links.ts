@@ -9,7 +9,7 @@ import type { PlatformOS } from '../../platform/types'
 import { normalizeWindowsVerbatimPath } from '../../platform/windowsPath'
 import { linkDefinitionsField, parseLinkOrImageNode } from './linkRefs'
 
-export type LinkDestSource = 'inline' | 'autolink'
+export type LinkDestSource = 'inline' | 'autolink' | 'wikilink'
 
 export interface LinkHit {
   rawDest: string
@@ -25,7 +25,8 @@ export type ParsedLinkTarget =
   | { kind: 'external'; url: string }
   | { kind: 'pdf'; path: string; page?: number }
   | { kind: 'epub'; path: string; spineIndex?: number; cfi?: string }
-  | { kind: 'markdown'; path: string }
+  | { kind: 'markdown'; path: string; heading?: string }
+  | { kind: 'self-heading'; heading: string }
   | { kind: 'blocked'; reason: 'disallowed-scheme'; scheme: string }
   | { kind: 'unresolved'; reason: string }
 
@@ -159,6 +160,18 @@ function hasControlChar(s: string): boolean {
   return false
 }
 
+function decodeHeadingFragment(fragment: string): string | undefined {
+  if (!fragment) return undefined
+  let decoded = fragment
+  try {
+    decoded = decodeURIComponent(fragment)
+  } catch {
+    // Keep raw fragment if percent-encoding is malformed.
+  }
+  const trimmed = decoded.trim()
+  return trimmed && !hasControlChar(trimmed) ? trimmed : undefined
+}
+
 const COMMONMARK_DEST_TOKEN_RE =
   /\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])|&(?:#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z][a-zA-Z0-9]{1,31});/g
 const COMMONMARK_ENTITY_RE = /&(?:#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z][a-zA-Z0-9]{1,31});/
@@ -254,7 +267,11 @@ export async function parseMarkdownLinkTarget(
   const hashIdx = d.indexOf('#')
   const rawPath = hashIdx >= 0 ? d.slice(0, hashIdx) : d
   const fragment = hashIdx >= 0 ? d.slice(hashIdx + 1) : ''
-  if (!rawPath) return { kind: 'unresolved', reason: 'empty path' }
+  if (!rawPath) {
+    const heading = decodeHeadingFragment(fragment)
+    if (heading) return { kind: 'self-heading', heading }
+    return { kind: 'unresolved', reason: 'empty path' }
+  }
 
   let decoded: string
   try {
@@ -298,7 +315,10 @@ export async function parseMarkdownLinkTarget(
     }
   }
   if (MD_EXTS.has(ext)) {
-    return { kind: 'markdown', path: resolved }
+    const heading = decodeHeadingFragment(fragment)
+    return heading
+      ? { kind: 'markdown', path: resolved, heading }
+      : { kind: 'markdown', path: resolved }
   }
   return { kind: 'unresolved', reason: 'unsupported extension' }
 }
@@ -319,6 +339,7 @@ export function linkDestAtPos(state: EditorState, pos: number): LinkHit | null {
   let cur: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(pos, 1)
   let urlCandidate: ReturnType<typeof tree.resolveInner> | null = null
   let linkNode: ReturnType<typeof tree.resolveInner> | null = null
+  let wikiLinkNode: ReturnType<typeof tree.resolveInner> | null = null
   let autolinkNode: ReturnType<typeof tree.resolveInner> | null = null
   let inLinkReference = false
 
@@ -328,15 +349,26 @@ export function linkDestAtPos(state: EditorState, pos: number): LinkHit | null {
       name === 'Image' ||
       name === 'FencedCode' ||
       name === 'CodeBlock' ||
-      name === 'InlineCode'
+      name === 'InlineCode' ||
+      name === 'InlineMath' ||
+      name === 'BlockMath'
     ) {
       return null
     }
-    if (name === 'Link' && !linkNode) linkNode = cur
+    if (name === 'WikiLink' && !wikiLinkNode) wikiLinkNode = cur
+    else if (name === 'Link' && !linkNode) linkNode = cur
     else if (name === 'Autolink' && !autolinkNode) autolinkNode = cur
     else if (name === 'URL' && !urlCandidate) urlCandidate = cur
     else if (name === 'LinkReference') inLinkReference = true
     cur = cur.parent
+  }
+
+  if (wikiLinkNode) {
+    if (pos >= wikiLinkNode.to) return null
+    return {
+      rawDest: state.doc.sliceString(wikiLinkNode.from, wikiLinkNode.to),
+      source: 'wikilink',
+    }
   }
 
   if (linkNode) {

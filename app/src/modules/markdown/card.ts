@@ -69,6 +69,15 @@ import type {
   CardFindCapability,
 } from '../../shell/types'
 import { extractHeadings } from './outline'
+import {
+  extractAllHeadingsFromSource,
+  findHeadingLine,
+  parseWikiLinkRaw,
+  resolveWikiLinkTarget,
+} from './wikilink'
+import { flashAt } from './searchFlash'
+import { getWorkspaceFiles } from '../../shell/workspaceFiles'
+import { getUi } from '../../shell/uiStore'
 import { parseMarkdownLinkTarget, type LinkHit } from './links'
 import { extractFencedCodeAtCursor } from './codeBlock'
 import { registerCardView } from '../../shell/cardViews'
@@ -438,6 +447,46 @@ export class MarkdownCard implements CardInstance {
 
   private async handleOpenLink(hit: LinkHit): Promise<void> {
     if (this.disposed) return
+    if (hit.source === 'wikilink') {
+      const parsed = parseWikiLinkRaw(hit.rawDest)
+      if (!parsed) return
+      const resolved = resolveWikiLinkTarget(parsed, {
+        docPath: this.filePath,
+        workspaceFiles: getWorkspaceFiles(),
+        workspaceRoot: getUi().workspaceRoot,
+        os: this.ctx.platform.os,
+      })
+      if (resolved.status === 'self') {
+        this.locate({ heading: resolved.heading, flash: true })
+        return
+      }
+      if (resolved.status === 'resolved') {
+        if (this.ctx.openLink) {
+          await this.ctx.openLink({
+            path: resolved.path,
+            ...(resolved.heading ? { heading: resolved.heading } : {}),
+          })
+        }
+        return
+      }
+      if (resolved.unsafePath) {
+        this.ctx.notify('error', t('error.wikilinkUnsafePath'))
+        return
+      }
+      if (!resolved.suggestedPath) {
+        this.ctx.notify('warning', t('error.wikilinkNoWorkspace'))
+        return
+      }
+      if (this.ctx.createAndOpenLink) {
+        await this.ctx.createAndOpenLink({
+          path: resolved.suggestedPath,
+          displayName: resolved.displayName,
+          initialTitle: resolved.initialTitle,
+          ...(parsed.heading ? { heading: parsed.heading } : {}),
+        })
+      }
+      return
+    }
     const target = await parseMarkdownLinkTarget(hit.rawDest, this.filePath, {
       os: this.ctx.platform.os,
       source: hit.source,
@@ -454,6 +503,10 @@ export class MarkdownCard implements CardInstance {
       }
       return
     }
+    if (target.kind === 'self-heading') {
+      this.locate({ heading: target.heading, flash: true })
+      return
+    }
     if (target.kind === 'pdf' || target.kind === 'epub' || target.kind === 'markdown') {
       if (this.ctx.openLink) {
         await this.ctx.openLink({
@@ -463,6 +516,7 @@ export class MarkdownCard implements CardInstance {
             ? { spineIndex: target.spineIndex }
             : {}),
           ...(target.kind === 'epub' && target.cfi ? { cfi: target.cfi } : {}),
+          ...(target.kind === 'markdown' && target.heading ? { heading: target.heading } : {}),
         })
       }
       return
@@ -602,14 +656,34 @@ export class MarkdownCard implements CardInstance {
     return this.headingsCache
   }
 
-  /** Scrolls smoothly to the location and puts the caret there. Only
-   * `line` is implemented (the outline's unit). */
+  /** Scrolls smoothly to the location and puts the caret there. Supports both
+   * `line` (outline) and `heading` (Wikilink / `.md#heading` anchor jump). */
   locate(location: CardLocation): void {
-    if (!location.line) return
     const doc = this.view.state.doc
-    const line = Math.max(1, Math.min(location.line, doc.lines))
-    const pos = doc.line(line).from
+    let targetLine = location.line
+    if (!targetLine && location.heading) {
+      const headings = extractAllHeadingsFromSource(doc.toString())
+      const matched = findHeadingLine(headings, location.heading)
+      if (!matched) {
+        this.ctx.notify('info', t('wikilink.headingNotFound', { heading: location.heading }))
+        return
+      }
+      targetLine = matched
+    }
+    if (!targetLine) return
+    const line = Math.max(1, Math.min(targetLine, doc.lines))
+    const lineObj = doc.line(line)
+    const pos = lineObj.from
     this.view.dispatch({ selection: { anchor: pos } })
+    if (location.flash || location.heading) {
+      flashAt(this.view, lineObj.from, lineObj.to)
+      if (this.mode === 'split' && this.previewView) {
+        const pLine = this.previewView.state.doc.line(
+          Math.min(line, this.previewView.state.doc.lines),
+        )
+        flashAt(this.previewView, pLine.from, pLine.to)
+      }
+    }
     // Smooth-scroll the CM scroller to the caret position — CM's own
     // scrollIntoView is instant, the spec asks for smooth.
     this.view.requestMeasure({
