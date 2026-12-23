@@ -2184,19 +2184,20 @@ mod tests {
         let collector = OutputCollector::new();
         let cwd = std::env::temp_dir();
 
-        // Spawn a short-lived harmless process tagged as `TerminalSessionKind::Ssh`
-        // to deterministically verify running vs exited foreground behavior offline.
+        // Spawn an interactive shell tagged as `TerminalSessionKind::Ssh` so we
+        // deterministically assert running == true before triggering a clean exit
+        // across Unix PTY and Windows ConPTY without relying on sleep/ping timing.
         #[cfg(unix)]
         let spec = ShellCommandSpec {
             program: "/bin/sh".to_string(),
-            args: vec!["-c".to_string(), "sleep 0.35".to_string()],
+            args: Vec::new(),
             cwd,
             env: build_shell_env(None),
         };
         #[cfg(windows)]
         let spec = ShellCommandSpec {
             program: "cmd.exe".to_string(),
-            args: vec!["/C".to_string(), "ping -n 2 127.0.0.1 >nul".to_string()],
+            args: Vec::new(),
             cwd,
             env: build_shell_env(None),
         };
@@ -2231,7 +2232,25 @@ mod tests {
             }
         );
 
-        // Once the child exits naturally, foreground check MUST drop to false.
+        // Confirm the shell is ready on ConPTY/PTY, then send `exit` for clean EOF.
+        let ready_token = "PICA_SSH_FG_READY";
+        #[cfg(windows)]
+        let (ready_cmd, exit_cmd) = (format!("echo {ready_token}\r\n"), "exit\r\n");
+        #[cfg(not(windows))]
+        let (ready_cmd, exit_cmd) = (format!("echo {ready_token}\n"), "exit\n");
+
+        mgr.inner
+            .write(&info.session_id, &ready_cmd)
+            .expect("write ready echo");
+        assert!(
+            collector.wait_for_contains(ready_token, Duration::from_secs(10)),
+            "simulated ssh shell did not echo ready token; got: {:?}",
+            collector.text()
+        );
+
+        mgr.inner
+            .write(&info.session_id, exit_cmd)
+            .expect("write exit");
         assert!(
             collector.wait_for_exit(Duration::from_secs(10)),
             "simulated ssh session should exit cleanly"
