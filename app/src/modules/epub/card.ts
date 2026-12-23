@@ -170,6 +170,7 @@ export class EpubCard implements CardInstance {
   private pendingFragment: string | null = null
   private pendingScrollFraction: number | null = null
   private pendingCfi: string | null = null
+  private lastJumpedCfi: { spineIndex: number; cfi: string; at: number } | null = null
   private pendingAnnotationId: string | null = null
   private pendingLocation: CardLocation | null = null
 
@@ -331,7 +332,13 @@ export class EpubCard implements CardInstance {
       this.suspended = false
       if (this.loaded && this.meta) {
         this.hideStatus()
-        this.syncChapterWindow()
+        if (this.pendingLocation) {
+          const loc = this.pendingLocation
+          this.pendingLocation = null
+          this.locate(loc)
+        } else {
+          this.syncChapterWindow()
+        }
       }
       return
     }
@@ -341,7 +348,13 @@ export class EpubCard implements CardInstance {
       void this.loadBook()
     } else if (this.loaded && this.meta) {
       this.hideStatus()
-      this.syncChapterWindow()
+      if (this.pendingLocation) {
+        const loc = this.pendingLocation
+        this.pendingLocation = null
+        this.locate(loc)
+      } else {
+        this.syncChapterWindow()
+      }
     }
   }
 
@@ -396,6 +409,7 @@ export class EpubCard implements CardInstance {
     this.overlay?.hideAll()
     this.spineIndex = clamped
     this.cfi = opts?.cfi ?? null
+    this.lastJumpedCfi = null
     this.pendingFragment = opts?.fragment ?? null
     this.pendingCfi = opts?.cfi ?? null
     this.pendingScrollFraction = opts?.scrollFraction ?? (sameChapter ? null : 0)
@@ -405,7 +419,8 @@ export class EpubCard implements CardInstance {
       this.scrollFraction = 0
     }
 
-    if (!sameChapter) {
+    const existingActive = this.mountedChapters.get(clamped)
+    if (!sameChapter || !existingActive || !existingActive.slotEl.classList.contains('is-active')) {
       this.syncChapterWindow()
     }
     const active = this.mountedChapters.get(clamped)
@@ -414,8 +429,11 @@ export class EpubCard implements CardInstance {
         active.handle.scrollToFragment(this.pendingFragment)
         this.pendingFragment = null
       } else if (this.pendingCfi && !this.pendingAnnotationId) {
-        const jumped = this.scrollToCfiInDoc(active.doc, this.pendingCfi, true)
-        if (!jumped) {
+        const cfi = this.pendingCfi
+        const jumped = this.scrollToCfiInDoc(active.doc, cfi, true)
+        if (jumped) {
+          this.lastJumpedCfi = { spineIndex: clamped, cfi, at: Date.now() }
+        } else {
           active.handle.setScrollFraction(0)
         }
         this.pendingCfi = null
@@ -493,7 +511,7 @@ export class EpubCard implements CardInstance {
 
   resume(state: SuspendedState): void {
     const parsed = parseReadingState(state)
-    if (parsed) {
+    if (parsed && !this.pendingLocation) {
       if (parsed.spineIndex !== undefined) this.spineIndex = parsed.spineIndex
       if (parsed.cfi !== undefined) this.cfi = parsed.cfi
       if (parsed.scrollFraction !== undefined) {
@@ -503,9 +521,15 @@ export class EpubCard implements CardInstance {
       if (parsed.fontScale !== undefined) this.fontScale = parsed.fontScale
     }
     this.suspended = false
-    if (this.loaded && this.meta && this.root?.isConnected) {
+    if (this.loaded && this.meta && this.root) {
       this.hideStatus()
-      this.syncChapterWindow()
+      if (this.pendingLocation) {
+        const loc = this.pendingLocation
+        this.pendingLocation = null
+        this.locate(loc)
+      } else {
+        this.syncChapterWindow()
+      }
     }
     this.emitUi()
   }
@@ -723,21 +747,26 @@ export class EpubCard implements CardInstance {
       const meta = this.preloadedMeta ?? (await this.ctx.platform.epubOpen(this.filePath))
       if (this.disposed) return
       this.meta = meta
-      this.loaded = true
 
-      // Resolve ADR 0005 metadata identity & hydrate persisted reading_state.
+      // Resolve ADR 0005 metadata identity & hydrate persisted reading_state
+      // before marking `loaded = true`, so any `locate()` arriving during
+      // async SQLite hydration queues into `pendingLocation` rather than
+      // racing and being overwritten by persisted reading_state.
       await this.hydrateMetadataAndReadingState()
       if (this.disposed) return
+      this.loaded = true
 
       this.emit({ type: 'title' })
       this.emit({ type: 'structure' })
       this.emitUi()
 
       if (this.pendingLocation) {
-        const loc = this.pendingLocation
-        this.pendingLocation = null
-        this.hideStatus()
-        this.locate(loc)
+        if (!this.suspended) {
+          const loc = this.pendingLocation
+          this.pendingLocation = null
+          this.hideStatus()
+          this.locate(loc)
+        }
         return
       }
 
@@ -900,6 +929,9 @@ export class EpubCard implements CardInstance {
           if (spineIdx !== this.spineIndex) return
           this.overlay?.hideAll()
           this.scrollFraction = frac
+          if (this.lastJumpedCfi && Date.now() - this.lastJumpedCfi.at >= 2500) {
+            this.lastJumpedCfi = null
+          }
           this.scheduleReadingStateSave()
         },
         onReload: (doc) => this.handleChapterReload(spineIdx, doc),
@@ -928,25 +960,7 @@ export class EpubCard implements CardInstance {
       this.renderChapterAnnotations(spineIdx, doc)
 
       if (spineIdx === this.spineIndex) {
-        if (this.pendingAnnotationId) {
-          this.revealAnnotationInChapter(doc, handle.iframe, this.pendingAnnotationId)
-          this.pendingAnnotationId = null
-          this.pendingCfi = null
-          this.pendingFragment = null
-          this.pendingScrollFraction = null
-        } else if (this.pendingFragment) {
-          handle.scrollToFragment(this.pendingFragment)
-          this.pendingFragment = null
-        } else if (this.pendingCfi) {
-          const jumped = this.scrollToCfiInDoc(doc, this.pendingCfi, true)
-          if (!jumped) {
-            handle.setScrollFraction(0)
-          }
-          this.pendingCfi = null
-        } else if (this.pendingScrollFraction !== null) {
-          handle.setScrollFraction(this.pendingScrollFraction)
-          this.pendingScrollFraction = null
-        }
+        this.applyPendingNavigationToChapter(spineIdx, doc, handle)
         this.refreshActiveChapterFindHighlights()
       }
 
@@ -959,10 +973,48 @@ export class EpubCard implements CardInstance {
     }
   }
 
-  private handleChapterReload(spineIdx: number, doc: Document): void {
-    if (this.disposed || this.suspended) return
+  private applyPendingNavigationToChapter(
+    spineIdx: number,
+    doc: Document,
+    handle: EpubSandboxFrameHandle,
+  ): boolean {
+    if (this.pendingAnnotationId) {
+      this.revealAnnotationInChapter(doc, handle.iframe, this.pendingAnnotationId)
+      this.pendingAnnotationId = null
+      this.pendingCfi = null
+      this.pendingFragment = null
+      this.pendingScrollFraction = null
+      return true
+    }
+    if (this.pendingFragment) {
+      const fragment = this.pendingFragment
+      handle.scrollToFragment(fragment)
+      this.pendingFragment = null
+      return true
+    }
+    if (this.pendingCfi) {
+      const cfi = this.pendingCfi
+      const jumped = this.scrollToCfiInDoc(doc, cfi, true)
+      if (jumped) {
+        this.lastJumpedCfi = { spineIndex: spineIdx, cfi, at: Date.now() }
+      } else {
+        handle.setScrollFraction(0)
+      }
+      this.pendingCfi = null
+      return true
+    }
+    if (this.pendingScrollFraction !== null) {
+      handle.setScrollFraction(this.pendingScrollFraction)
+      this.pendingScrollFraction = null
+      return true
+    }
+    return false
+  }
+
+  private handleChapterReload(spineIdx: number, doc: Document): boolean {
+    if (this.disposed || this.suspended) return false
     const entry = this.mountedChapters.get(spineIdx)
-    if (!entry) return
+    if (!entry) return false
     entry.cleanupAnnotations?.()
     entry.cleanupAnnotations = null
     entry.doc = doc
@@ -976,9 +1028,52 @@ export class EpubCard implements CardInstance {
       entry.handle.iframe,
     )
     this.renderChapterAnnotations(spineIdx, doc)
+    let handledScroll = false
     if (spineIdx === this.spineIndex) {
-      const targetFraction = this.scrollFraction
-      if (targetFraction > 0) {
+      const recentCfi =
+        this.lastJumpedCfi &&
+        this.lastJumpedCfi.spineIndex === spineIdx &&
+        (this.scrollFraction === 0 || Date.now() - this.lastJumpedCfi.at < 2500)
+          ? this.lastJumpedCfi
+          : null
+
+      if (this.applyPendingNavigationToChapter(spineIdx, doc, entry.handle)) {
+        handledScroll = true
+        const replayedCfi = this.lastJumpedCfi
+        if (
+          replayedCfi &&
+          replayedCfi.spineIndex === spineIdx &&
+          typeof requestAnimationFrame === 'function'
+        ) {
+          requestAnimationFrame(() => {
+            if (
+              !this.disposed &&
+              this.mountedChapters.get(spineIdx) === entry &&
+              entry.doc === doc
+            ) {
+              this.scrollToCfiInDoc(doc, replayedCfi.cfi, false)
+            }
+          })
+        }
+      } else if (recentCfi) {
+        const shouldFlash = Date.now() - recentCfi.at < 2500
+        if (this.scrollToCfiInDoc(doc, recentCfi.cfi, shouldFlash)) {
+          handledScroll = true
+          if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => {
+              if (
+                !this.disposed &&
+                this.mountedChapters.get(spineIdx) === entry &&
+                entry.doc === doc
+              ) {
+                this.scrollToCfiInDoc(doc, recentCfi.cfi, false)
+              }
+            })
+          }
+        }
+      } else if (this.scrollFraction > 0) {
+        const targetFraction = this.scrollFraction
+        handledScroll = true
         entry.handle.setScrollFraction(targetFraction)
         if (typeof requestAnimationFrame === 'function') {
           requestAnimationFrame(() => {
@@ -990,6 +1085,7 @@ export class EpubCard implements CardInstance {
       }
       this.refreshActiveChapterFindHighlights()
     }
+    return handledScroll
   }
 
   private destroyAllMountedChapters(): void {

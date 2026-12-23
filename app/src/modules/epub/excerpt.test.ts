@@ -432,4 +432,85 @@ describe('Shell closed-loop integration: EPUB excerpt -> Markdown -> Cmd+click j
     expect(epubCard.getCurrentSpineIndex()).toBe(1)
     expect(scrollSpy).not.toHaveBeenCalled()
   })
+
+  it('cold-opens an unopened EPUB from Markdown excerpt link to spine=0 and renders immediately without flipping pages (#202)', async () => {
+    const granted = new Set<string>([TEST_MD_PATH, TEST_EPUB_PATH])
+    const platform = makeShellPlatform(granted)
+    const notify = vi.fn()
+    resetModulesForTests()
+    registerModule({
+      id: 'markdown',
+      fileExtensions: ['md', 'markdown'],
+      definition: markdownModuleDefinition(),
+    })
+    registerModule({
+      id: 'epub',
+      fileExtensions: ['epub'],
+      definition: epubModuleDefinition(),
+    })
+    const manager = new CardManager({ platform, notify })
+
+    // Only Markdown card is open; target EPUB is NOT open yet.
+    const mdCard = (await manager.open(TEST_MD_PATH)) as MarkdownCard
+    cardsToDispose.push(mdCard)
+
+    const dest =
+      '../books/system-design.epub#spine=0&cfi=epubcfi(%2F6%2F2!%2F4%2F4%2C%2F1%3A0%2C%2F1%3A6)'
+    const parsed = await parseMarkdownLinkTarget(dest, TEST_MD_PATH, 'mac')
+    expect(parsed.kind).toBe('epub')
+    if (parsed.kind !== 'epub') throw new Error('expected epub target')
+    expect(parsed.spineIndex).toBe(0)
+    expect(parsed.cfi).toBe('epubcfi(/6/2!/4/4,/1:0,/1:6)')
+
+    await manager.openLink({
+      path: parsed.path,
+      spineIndex: parsed.spineIndex,
+      cfi: parsed.cfi,
+    })
+
+    const epubCard = manager.cards.find((c): c is EpubCard => c.kind === 'epub')
+    expect(epubCard).toBeDefined()
+    cardsToDispose.push(epubCard!)
+
+    // Mirror Stage adopting the card's persistent host into the visible DOM
+    // WITHOUT calling `card.mount()` a second time.
+    const host = manager.hostFor(epubCard!)!
+    document.body.appendChild(host)
+    const stageEl = host.querySelector('.wb-epub-stage')
+    if (stageEl) {
+      const origAppend = stageEl.appendChild.bind(stageEl)
+      stageEl.appendChild = (<T extends Node>(node: T): T => {
+        const res = origAppend(node)
+        if (node instanceof HTMLElement) {
+          for (const iframe of Array.from(
+            node.querySelectorAll<HTMLIFrameElement>('iframe.wb-epub-frame'),
+          )) {
+            if (iframe.dataset.testHydrated === '1') continue
+            iframe.dataset.testHydrated = '1'
+            const doc = iframe.contentDocument
+            if (doc && iframe.srcdoc) {
+              doc.open()
+              doc.write(iframe.srcdoc)
+              doc.close()
+            }
+            iframe.dispatchEvent(new Event('load'))
+          }
+        }
+        return res
+      }) as typeof stageEl.appendChild
+    }
+    await flushMicrotasks(12)
+
+    expect(manager.focused).toBe(epubCard)
+    expect(epubCard!.getCurrentSpineIndex()).toBe(0)
+    expect(epubCard!.mountedSpineIndices()).toContain(0)
+    const slot0 = host.querySelector<HTMLElement>('.wb-epub-chapter-slot[data-spine-index="0"]')
+    expect(slot0?.classList.contains('is-active')).toBe(true)
+    expect(host.querySelector<HTMLElement>('.wb-epub-status')?.hidden).toBe(true)
+
+    const active = epubCard!.getActiveChapter()
+    expect(active).not.toBeNull()
+    expect(active!.doc.body.textContent).toContain('分布式系统基础')
+    expect(active!.doc.querySelector('p')?.classList.contains('wb-epub-jump-flash')).toBe(true)
+  })
 })

@@ -128,7 +128,9 @@ describe('EPUB sandbox iframe + strict <meta CSP> (ADR 0016 §2.2)', () => {
       chapter,
       os: 'mac',
       onLinkClick: (link) => clicks.push(link),
-      onReload: (doc) => reloads.push(doc),
+      onReload: (doc) => {
+        reloads.push(doc)
+      },
     })
 
     // First load
@@ -182,6 +184,45 @@ describe('EPUB sandbox iframe + strict <meta CSP> (ADR 0016 §2.2)', () => {
     link2.dispatchEvent(ev)
     expect(ev.defaultPrevented).toBe(true)
     expect(clicks).toEqual([{ kind: 'internal', href: 'OEBPS/text/ch3.xhtml', fragment: null }])
+
+    handle.destroy()
+  })
+
+  it('skips stale scrollFraction overwrite when onReload returns true (#202)', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const chapter = sanitizeEpubChapter('<html><body><p>Target paragraph</p></body></html>', {
+      chapterHref: 'OEBPS/text/ch1.xhtml',
+      resolveAssetUrl: (p) => `wbepub://localhost/%2Fbook.epub/${encodeURIComponent(p)}`,
+    })
+    const handle = mountEpubSandboxFrame(container, {
+      chapter,
+      os: 'mac',
+      onReload: (doc) => {
+        doc.documentElement.scrollTop = 120
+        return true
+      },
+    })
+
+    const doc1 = handle.iframe.contentDocument!
+    doc1.open()
+    doc1.write(handle.iframe.srcdoc)
+    doc1.close()
+    handle.iframe.dispatchEvent(new Event('load'))
+    await handle.ready
+
+    handle.setScrollFraction(0.8)
+
+    const doc2 = document.implementation.createHTMLDocument('reloaded-cfi')
+    doc2.open()
+    doc2.write(handle.iframe.srcdoc)
+    doc2.close()
+    Object.defineProperty(doc2.documentElement, 'scrollHeight', { value: 2000, configurable: true })
+    Object.defineProperty(doc2.documentElement, 'clientHeight', { value: 1000, configurable: true })
+    Object.defineProperty(handle.iframe, 'contentDocument', { value: doc2, configurable: true })
+
+    handle.iframe.dispatchEvent(new Event('load'))
+    expect(doc2.documentElement.scrollTop).toBe(120)
 
     handle.destroy()
   })
