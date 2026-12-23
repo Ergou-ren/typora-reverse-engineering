@@ -831,4 +831,170 @@ describe('EpubCard lifecycle, ±1 virtualization & navigation (Issue #149)', () 
     expect(notifySpy).toHaveBeenCalledWith('info', expect.any(String))
     expect(host.querySelector('.wb-epub-annot-popover')).not.toBeNull()
   })
+
+  it('mounts chapter 0 immediately on cold-open locate({ spineIndex: 0, cfi }) without needing nextChapter (#202)', async () => {
+    const { platform } = makeMockPlatform()
+    const { card, host } = mountCard(platform)
+
+    // Simulate CardManager.openLink calling locate() immediately while loadBook() is still pending.
+    const cfi = 'epubcfi(/6/2!/4/4,/1:0,/1:6)'
+    card.locate({ spineIndex: 0, cfi })
+
+    await flushMicrotasks(12)
+    hydrateMountedIframes(host)
+    await flushMicrotasks(8)
+
+    expect(card.getCurrentSpineIndex()).toBe(0)
+    expect(card.mountedSpineIndices()).toContain(0)
+    const slot0 = host.querySelector<HTMLElement>('.wb-epub-chapter-slot[data-spine-index="0"]')
+    expect(slot0).not.toBeNull()
+    expect(slot0!.classList.contains('is-active')).toBe(true)
+    expect(host.querySelector<HTMLElement>('.wb-epub-status')?.hidden).toBe(true)
+
+    const active = card.getActiveChapter()
+    expect(active).not.toBeNull()
+    expect(active!.doc.body.textContent).toContain('共识系统基础介绍')
+    expect(active!.doc.querySelector('p')?.classList.contains('wb-epub-jump-flash')).toBe(true)
+  })
+
+  it('mounts target non-zero chapter on cold-open locate() regardless of matching or differing persisted reading_state (#202)', async () => {
+    for (const savedSpine of [2, 1]) {
+      const { platform } = makeMockPlatform({
+        metadataReadingStateGet: vi.fn(async () => ({
+          v: 1,
+          spineIndex: savedSpine,
+          cfi: null,
+          scrollFraction: 0.4,
+          fontScale: 1,
+        })),
+      })
+      const { card, host } = mountCard(platform)
+
+      const cfi = 'epubcfi(/6/6!/4/4,/1:0,/1:4)'
+      card.locate({ spineIndex: 2, cfi })
+
+      await flushMicrotasks(12)
+      hydrateMountedIframes(host)
+      await flushMicrotasks(8)
+
+      expect(card.getCurrentSpineIndex()).toBe(2)
+      expect(card.mountedSpineIndices()).toContain(2)
+      const slot2 = host.querySelector<HTMLElement>('.wb-epub-chapter-slot[data-spine-index="2"]')
+      expect(slot2?.classList.contains('is-active')).toBe(true)
+      expect(host.querySelector<HTMLElement>('.wb-epub-status')?.hidden).toBe(true)
+      expect(
+        card.getActiveChapter()!.doc.querySelector('p')?.classList.contains('wb-epub-jump-flash'),
+      ).toBe(true)
+      card.dispose()
+    }
+  })
+
+  it('queues locate() arriving mid-hydrateMetadataAndReadingState() so old reading_state cannot clobber it (#202)', async () => {
+    let resolveReadingState!: (val: unknown) => void
+    const readingStatePromise = new Promise<unknown>((resolve) => {
+      resolveReadingState = resolve
+    })
+    const { platform } = makeMockPlatform({
+      metadataReadingStateGet: vi.fn(() => readingStatePromise),
+    })
+
+    const { card, host } = mountCard(platform)
+    // Allow epubOpen + metadataResolveDocument + metadataEpubAnnotationsList to settle,
+    // leaving loadBook() suspended inside hydrateMetadataAndReadingState().
+    await flushMicrotasks(6)
+
+    // locate() arrives while hydration is still in flight.
+    card.locate({ spineIndex: 0, cfi: 'epubcfi(/6/2!/4/4,/1:0,/1:6)' })
+
+    // Now persisted reading_state resolves with an older chapter (spineIndex: 3).
+    resolveReadingState({
+      v: 1,
+      spineIndex: 3,
+      cfi: null,
+      scrollFraction: 0.65,
+      fontScale: 1,
+    })
+    await flushMicrotasks(12)
+    hydrateMountedIframes(host)
+    await flushMicrotasks(8)
+
+    expect(card.getCurrentSpineIndex()).toBe(0)
+    expect(card.mountedSpineIndices()).toContain(0)
+    const slot0 = host.querySelector<HTMLElement>('.wb-epub-chapter-slot[data-spine-index="0"]')
+    expect(slot0?.classList.contains('is-active')).toBe(true)
+    expect(host.querySelector<HTMLElement>('.wb-epub-status')?.hidden).toBe(true)
+    expect(
+      card.getActiveChapter()!.doc.querySelector('p')?.classList.contains('wb-epub-jump-flash'),
+    ).toBe(true)
+  })
+
+  it('remounts chapter cleanly on same-chapter locate() after Shelf suspend/resume (#202)', async () => {
+    const { platform } = makeMockPlatform()
+    const { card, host } = mountCard(platform)
+    await flushMicrotasks(12)
+    hydrateMountedIframes(host)
+    await flushMicrotasks(8)
+
+    card.goToChapter(1)
+    await flushMicrotasks(8)
+    hydrateMountedIframes(host)
+    await flushMicrotasks(6)
+    expect(card.getCurrentSpineIndex()).toBe(1)
+
+    // Suspend tears down all chapter iframes; remove host temporarily as when parked/detached.
+    const state = card.suspend()
+    expect(card.mountedSpineIndices()).toEqual([])
+    host.remove()
+
+    // Re-attach host, resume, and immediately locate the same chapter with a CFI.
+    document.body.appendChild(host)
+    card.resume(state)
+    card.locate({ spineIndex: 1, cfi: 'epubcfi(/6/4!/4/4,/1:0,/1:4)' })
+    await flushMicrotasks(10)
+    hydrateMountedIframes(host)
+    await flushMicrotasks(8)
+
+    expect(card.getCurrentSpineIndex()).toBe(1)
+    expect(card.mountedSpineIndices()).toContain(1)
+    const slot1 = host.querySelector<HTMLElement>('.wb-epub-chapter-slot[data-spine-index="1"]')
+    expect(slot1?.classList.contains('is-active')).toBe(true)
+    expect(
+      card.getActiveChapter()!.doc.querySelector('p')?.classList.contains('wb-epub-jump-flash'),
+    ).toBe(true)
+  })
+
+  it('replays CFI jump and flash when WebKit reloads srcdoc iframe after host adoption (#202)', async () => {
+    const { platform } = makeMockPlatform()
+    const { card, host } = mountCard(platform)
+    const cfi = 'epubcfi(/6/2!/4/4,/1:0,/1:6)'
+    card.locate({ spineIndex: 0, cfi })
+    await flushMicrotasks(12)
+    hydrateMountedIframes(host)
+    await flushMicrotasks(8)
+
+    const initialActive = card.getActiveChapter()!
+    expect(initialActive.doc.querySelector('p')?.classList.contains('wb-epub-jump-flash')).toBe(
+      true,
+    )
+
+    // Simulate WebKit reloading `<iframe srcdoc>` into a brand-new Document after DOM adoption.
+    const iframe = initialActive.iframe
+    const reloadedDoc = document.implementation.createHTMLDocument('reloaded')
+    reloadedDoc.documentElement.innerHTML =
+      '<head><style data-pica-epub-theme="true"></style></head>' +
+      '<body><h1 id="sec-bg">第一章 引言</h1><p>共识系统基础介绍，Alpha 关键词。</p></body>'
+    const scrollIntoViewSpy = vi.fn()
+    reloadedDoc.querySelector('p')!.scrollIntoView = scrollIntoViewSpy
+    Object.defineProperty(iframe, 'contentDocument', {
+      value: reloadedDoc,
+      configurable: true,
+    })
+
+    iframe.dispatchEvent(new Event('load'))
+    await flushMicrotasks(6)
+
+    expect(card.getActiveChapter()!.doc).toBe(reloadedDoc)
+    expect(scrollIntoViewSpy).toHaveBeenCalled()
+    expect(reloadedDoc.querySelector('p')?.classList.contains('wb-epub-jump-flash')).toBe(true)
+  })
 })

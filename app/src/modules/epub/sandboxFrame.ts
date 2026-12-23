@@ -48,8 +48,9 @@ export interface MountEpubSandboxOptions {
   onScroll?: (scrollFraction: number, scrollTop: number) => void
   /** Invoked when the iframe reloads after initial ready (e.g. WebKit reloads
    * an `<iframe srcdoc>` when its ancestor DOM host is re-adopted during a
-   * stage card swap). Receives the new `contentDocument`. */
-  onReload?: (doc: Document) => void
+   * stage card swap). Receives the new `contentDocument`. Return `true` if the
+   * callback already restored scroll position (e.g. replayed a CFI jump). */
+  onReload?: (doc: Document) => boolean | void
   /** Forward modifier/Escape shortcuts from the iframe document to the host
    * ADR 0002 dispatcher without hijacking native copy (`Mod-c`) or select-all. */
   forwardShortcuts?: boolean
@@ -388,9 +389,10 @@ export function mountEpubSandboxFrame(
       } else if (isReloadedDoc) {
         // Subsequent load with a new Document (e.g. WebKit reloaded the srcdoc
         // iframe after host DOM re-adoption during a stage card swap): restore
-        // live theme, host annotation/find hooks, and scroll offset.
-        options.onReload?.(doc)
-        if (lastScrollFraction > 0) {
+        // live theme, host annotation/find hooks, and scroll offset unless the
+        // host callback already replayed a target jump (e.g. CFI/fragment).
+        const scrollHandled = options.onReload?.(doc) === true
+        if (!scrollHandled && lastScrollFraction > 0) {
           const targetFraction = lastScrollFraction
           applyScrollFractionToDoc(doc, targetFraction)
           if (typeof requestAnimationFrame === 'function') {
