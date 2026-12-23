@@ -4196,9 +4196,9 @@ body.wb-resizing-row * {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  height: 28px;
-  padding: 0;
+  justify-content: flex-start;
+  height: 30px;
+  padding: 2px 0 0;
   border: 1.5px solid transparent;
   border-radius: var(--radius-control);
   background: transparent;
@@ -4221,8 +4221,8 @@ body.wb-resizing-row * {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
   border-radius: var(--radius-pill);
   line-height: 1;
 }
@@ -4233,7 +4233,7 @@ body.wb-resizing-row * {
 }
 .wb-minical-dots {
   position: absolute;
-  bottom: 1px;
+  bottom: 2px;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -4257,6 +4257,7 @@ body.wb-resizing-row * {
 
 /* ---- Full-size singleton Calendar tool card (ADR 0017 §2.4, Issue #180) ---- */
 .wb-cal-host {
+  container-type: inline-size;
   width: 100%;
   height: 100%;
   display: flex;
@@ -4541,13 +4542,24 @@ body.wb-resizing-row * {
   font-size: var(--text-xs);
   color: var(--ink-3);
 }
-@media (max-width: 780px) {
+@container (max-width: 640px) {
+  .wb-cal-card {
+    padding: 12px 14px;
+    gap: 10px;
+  }
   .wb-cal-layout {
     flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+  }
+  .wb-cal-grid-pane {
+    flex: 0 0 auto;
+    min-height: 210px;
   }
   .wb-cal-detail {
     width: auto;
-    max-height: 220px;
+    flex: 1 0 auto;
+    min-height: 110px;
   }
 }
 
