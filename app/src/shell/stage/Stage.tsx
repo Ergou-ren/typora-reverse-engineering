@@ -14,6 +14,7 @@ import { containsCard } from '../focusMode'
 import { stats } from '../../perf/stats'
 import { Shelf } from '../shelf/Shelf'
 import { ArrowRightToLine, CardKindIcon, FileText, Icon, TriangleAlert, X } from '../../ui/Icon'
+import { isSshTerminalCard } from '../sessionsModel'
 import { EmptyState } from '../../ui/EmptyState'
 import { ToastStack } from '../../ui/ToastStack'
 import { activeScopes, runCommand } from '../../commands'
@@ -170,12 +171,14 @@ function CardFrame(props: {
 
   const cardId = manager.cardId(card)
   const dirty = card.dirty()
+  const isSsh = isSshTerminalCard(card)
   return (
     <div
       ref={frameRef}
       className={`wb-card ${focused ? 'focused' : ''}`}
       data-card-id={cardId}
       data-card-kind={card.kind}
+      data-session-kind={card.kind === 'terminal' ? (isSsh ? 'ssh' : 'local') : undefined}
       onMouseDownCapture={() => manager.focusCard(card)}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
@@ -185,8 +188,9 @@ function CardFrame(props: {
         onPointerDown={(e) => onTitlebarPointerDown(e, cardId)}
       >
         <span className="wb-card-icon">
-          <CardKindIcon kind={card.kind} size={14} />
+          <CardKindIcon kind={card.kind} isSsh={isSsh} size={14} />
         </span>
+        {isSsh && <span className="wb-ssh-badge">SSH</span>}
         <span className="wb-card-title">{card.title()}</span>
         {dirty && <span className="wb-card-dirtydot" />}
         <span className="wb-card-titlespace" />

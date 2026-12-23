@@ -1,8 +1,18 @@
 // Command palette overlay (§7.1): warm panel ~13% from the top, 580px wide.
 // Esc / backdrop closes; focus returns to the previously focused element.
 import { t, type Key } from '../../i18n'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import type { SshTargetInput } from '../../platform/types'
+import { formatSshSessionTarget, formatSshTargetSubtitle } from '../../modules/terminal/sshTarget'
 import type { CardManager } from '../cardManager'
+import { hasRunningSshTarget } from '../sessionsModel'
+import {
+  getSshHostsState,
+  refreshSshHosts,
+  subscribeSshHosts,
+  type SshHostsState,
+} from '../sshHostsStore'
+import { openSshDialog } from '../uiStore'
 import { getWorkspaceFiles } from '../workspaceFiles'
 import {
   filterPaletteItems,
@@ -21,11 +31,13 @@ export interface PaletteProps {
   actions: {
     newDocument: () => void
     newTerminal: (opts?: { mode?: 'split' | 'replace' }) => void
+    connectSsh?: (target: SshTargetInput, opts?: { mode?: 'split' | 'replace' }) => void
+    newSsh?: () => void
     openPanel: (panel: 'home' | 'search' | 'sessions') => void
   }
 }
 
-function buildItems(props: PaletteProps): PaletteItem[] {
+function buildItems(props: PaletteProps, sshState: SshHostsState): PaletteItem[] {
   const items: PaletteItem[] = []
   // 调度区 — shelf cards, front first.
   for (const cardId of props.manager.shelf) {
@@ -55,6 +67,74 @@ function buildItems(props: PaletteProps): PaletteItem[] {
     keywords: ['terminal', 'zhongduan', 'shell', 'cmd', 'pty', 'xinjian', 'new'],
     action: { kind: 'command', commandId: '__palette.newTerminal' },
   })
+
+  // 远程 — saved SSH bookmarks + read-only ~/.ssh/config hosts + New SSH Connection (ADR 0018, §7.1)
+  for (const saved of sshState.savedHosts) {
+    const target: SshTargetInput = {
+      kind: 'direct',
+      host: saved.host,
+      ...(saved.user ? { user: saved.user } : {}),
+      ...(saved.port !== undefined ? { port: saved.port } : {}),
+      label: saved.name,
+    }
+    const targetLabel = formatSshSessionTarget(target)
+    const sub = formatSshTargetSubtitle(saved)
+    const running = hasRunningSshTarget(props.manager, targetLabel)
+    const detail = running
+      ? sub
+        ? `${sub} · ${t('palette.sshOpenAnother')}`
+        : t('palette.sshOpenAnother')
+      : sub || undefined
+    items.push({
+      id: `remote:saved:${saved.id}`,
+      group: 'remote',
+      title: saved.name,
+      detail,
+      keywords: [
+        'ssh',
+        'remote',
+        'yuancheng',
+        saved.host,
+        ...(saved.user ? [saved.user] : []),
+        targetLabel,
+      ],
+      action: { kind: 'connectSsh', target, mode: 'split' },
+    })
+  }
+  for (const cfg of sshState.configHosts) {
+    const target: SshTargetInput = { kind: 'alias', alias: cfg.alias }
+    const sub = formatSshTargetSubtitle(cfg)
+    const running = hasRunningSshTarget(props.manager, cfg.alias)
+    const detail = running
+      ? sub
+        ? `${sub} · ${t('palette.sshOpenAnother')}`
+        : t('palette.sshOpenAnother')
+      : sub || '~/.ssh/config'
+    items.push({
+      id: `remote:config:${cfg.alias}`,
+      group: 'remote',
+      title: cfg.alias,
+      detail,
+      keywords: [
+        'ssh',
+        'remote',
+        'yuancheng',
+        cfg.alias,
+        ...(cfg.hostName ? [cfg.hostName] : []),
+        ...(cfg.user ? [cfg.user] : []),
+      ],
+      action: { kind: 'connectSsh', target, mode: 'split' },
+    })
+  }
+  items.push({
+    id: 'remote:newSsh',
+    group: 'remote',
+    title: t('palette.newSsh'),
+    detail: props.shortcutFor('terminal.newSsh') ?? undefined,
+    keywords: ['ssh', 'remote', 'yuancheng', 'connect', 'lianjie', 'xinjian', 'new', 'server'],
+    action: { kind: 'command', commandId: '__palette.newSsh' },
+  })
+
   items.push({
     id: 'panel:home',
     group: 'panels',
@@ -73,10 +153,12 @@ function buildItems(props: PaletteProps): PaletteItem[] {
     id: 'panel:sessions',
     group: 'panels',
     title: t('palette.sessionsPanel'),
-    keywords: ['sessions', 'huihua', 'terminal', 'zhongduan', 'mianban'],
+    keywords: ['sessions', 'huihua', 'terminal', 'zhongduan', 'ssh', 'mianban'],
     action: { kind: 'command', commandId: '__palette.panelSessions' },
   })
   for (const cmd of commandItems(listCommands(), props.shortcutFor)) {
+    // `terminal.newSsh` is surfaced directly in the dedicated Remote group above.
+    if (cmd.action.kind === 'command' && cmd.action.commandId === 'terminal.newSsh') continue
     const group =
       cmd.action.kind === 'command' && cmd.action.commandId.startsWith('view.')
         ? 'view'
@@ -87,7 +169,12 @@ function buildItems(props: PaletteProps): PaletteItem[] {
 }
 
 export function Palette(props: PaletteProps) {
-  const allItems = useMemo(() => buildItems(props), [props])
+  const sshState = useSyncExternalStore(subscribeSshHosts, getSshHostsState)
+  useEffect(() => {
+    void refreshSshHosts(props.manager.platform)
+  }, [props.manager])
+
+  const allItems = useMemo(() => buildItems(props, sshState), [props, sshState])
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -109,10 +196,20 @@ export function Palette(props: PaletteProps) {
       void props.manager.open(a.path, { mode: replace ? 'replace' : a.mode })
     } else if (a.kind === 'swapIn') {
       void props.manager.swapIn(a.cardId)
+    } else if (a.kind === 'connectSsh') {
+      const mode = replace ? 'replace' : a.mode
+      if (props.actions.connectSsh) {
+        props.actions.connectSsh(a.target, { mode })
+      } else {
+        void props.manager.openKind('terminal', { sshTarget: a.target }, { mode })
+      }
     } else if (a.commandId === '__palette.newDocument') {
       props.actions.newDocument()
     } else if (a.commandId === '__palette.newTerminal') {
       props.actions.newTerminal({ mode: replace ? 'replace' : 'split' })
+    } else if (a.commandId === '__palette.newSsh') {
+      if (props.actions.newSsh) props.actions.newSsh()
+      else openSshDialog({ mode: 'connect' })
     } else if (a.commandId === '__palette.panelHome') {
       props.actions.openPanel('home')
     } else if (a.commandId === '__palette.panelSearch') {
@@ -170,6 +267,7 @@ export function Palette(props: PaletteProps) {
                 {header && <div className="wb-palgroup">{header}</div>}
                 <div
                   className={`wb-palitem ${i === effectiveSelected ? 'selected' : ''}`}
+                  data-palette-group={item.group}
                   onMouseEnter={() => setSelected(i)}
                   onMouseDown={(e) => {
                     e.preventDefault()
@@ -182,6 +280,9 @@ export function Palette(props: PaletteProps) {
                     )}
                     {item.group === 'files' && /\.epub$/i.test(item.title) && (
                       <span className="wb-palbadge">EPUB</span>
+                    )}
+                    {item.group === 'remote' && item.action.kind === 'connectSsh' && (
+                      <span className="wb-ssh-badge">SSH</span>
                     )}
                     {item.title}
                   </span>

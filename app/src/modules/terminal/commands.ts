@@ -7,6 +7,8 @@ import type { CardInstance } from '../../shell/types'
 
 export interface TerminalControllableCard extends CardInstance {
   readonly kind: 'terminal'
+  sessionKind?(): 'local' | 'ssh'
+  sshTargetLabel?(): string | null
   clear(): void
   copySelection(): Promise<boolean>
   pasteFromClipboard(): Promise<boolean>
@@ -34,6 +36,7 @@ export function isTerminalControllable(
 
 export interface TerminalCommandHooks {
   openTerminal?: () => void
+  openNewSsh?: () => void
 }
 
 export function terminalCommands(hooks: TerminalCommandHooks = {}): {
@@ -50,6 +53,27 @@ export function terminalCommands(hooks: TerminalCommandHooks = {}): {
       keywords: ['terminal', 'shell', 'pty', 'zhongduan', 'minglinghang', 'xinjian'],
       run: () => {
         hooks.openTerminal?.()
+        return true
+      },
+    },
+    {
+      id: 'terminal.newSsh',
+      title: 'New SSH Connection…',
+      titleKey: 'cmd.terminal.newSsh',
+      scope: 'global',
+      palette: true,
+      keywords: [
+        'ssh',
+        'remote',
+        'yuancheng',
+        'terminal',
+        'zhongduan',
+        'connect',
+        'lianjie',
+        'server',
+      ],
+      run: () => {
+        hooks.openNewSsh?.()
         return true
       },
     },

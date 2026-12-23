@@ -8,9 +8,11 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { t } from '../../i18n'
 import type { CardContext, CardEvent, CardInput, CardInstance } from '../../shell/types'
+import type { SshTargetInput } from '../../platform/types'
 import { openConfirmDialog, type ConfirmDialogOptions } from '../../shell/uiStore'
 import { createDomIcon } from '../../ui/domIcons'
 import { formatTerminalOutputBlock } from './ansiStrip'
+import { formatSshCardTitle, formatSshSessionTarget } from './sshTarget'
 import {
   createPlatformTerminalBackend,
   type TerminalBackend,
@@ -119,11 +121,15 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
   private confirmDialogFn: (opts: ConfirmDialogOptions) => Promise<boolean>
   private createTerminalFn: NonNullable<TerminalCardDeps['createTerminal']>
   private cwd: string | undefined
+  private sshTarget: SshTargetInput | null
+  private sessionKindValue: 'local' | 'ssh'
+  private sshLabel: string | null
 
   private container: HTMLElement | null = null
   private rootEl: HTMLElement | null = null
   private exitBarEl: HTMLElement | null = null
   private exitTextEl: HTMLElement | null = null
+  private restartBtnEl: HTMLButtonElement | null = null
   private selectionBarEl: HTMLElement | null = null
   private viewportEl: HTMLElement | null = null
   private errorEl: HTMLElement | null = null
@@ -150,15 +156,30 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
   constructor(ctx: CardContext, input: CardInput, deps: TerminalCardDeps = {}) {
     this.ctx = ctx
     this.cwd = input.cwd
+    this.sshTarget = input.sshTarget ?? null
+    this.sessionKindValue = this.sshTarget ? 'ssh' : 'local'
+    this.sshLabel = this.sshTarget ? formatSshSessionTarget(this.sshTarget) : null
     this.backend = deps.backend ?? createPlatformTerminalBackend(ctx.platform)
     this.confirmDialogFn = deps.confirmDialog ?? openConfirmDialog
     this.createTerminalFn = deps.createTerminal ?? defaultCreateTerminal
-    this.currentTitle = t('terminal.defaultTitle')
+    this.currentTitle = this.sshTarget
+      ? formatSshCardTitle(this.sshTarget)
+      : t('terminal.defaultTitle')
   }
 
   /** Active PTY session id (exposed for tests & Task 3/4 integrations). */
   getSessionId(): string | null {
     return this.sessionId
+  }
+
+  /** Distinguishes local PTY shells from remote SSH sessions (ADR 0018). */
+  sessionKind(): 'local' | 'ssh' {
+    return this.sessionKindValue
+  }
+
+  /** Canonical remote target label (`alias` or `user@host[:port]`), or null for local terminals. */
+  sshTargetLabel(): string | null {
+    return this.sshLabel
   }
 
   isExited(): boolean {
@@ -201,6 +222,7 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     const root = document.createElement('div')
     root.className = 'wb-terminal'
     root.dataset.cardKind = 'terminal'
+    root.dataset.sessionKind = this.sessionKindValue
 
     const exitBar = document.createElement('div')
     exitBar.className = 'wb-terminal-exitbar'
@@ -217,7 +239,8 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     restartBtn.type = 'button'
     restartBtn.className = 'wb-btn wb-btn-primary'
     restartBtn.dataset.terminalAction = 'restart'
-    restartBtn.textContent = t('terminal.restart')
+    restartBtn.textContent =
+      this.sessionKindValue === 'ssh' ? t('terminal.sshReconnect') : t('terminal.restart')
     restartBtn.addEventListener('click', () => {
       void this.restart()
     })
@@ -281,12 +304,27 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     const viewport = document.createElement('div')
     viewport.className = 'wb-terminal-viewport'
 
-    root.append(exitBar, selectionBar, viewport)
+    if (this.sessionKindValue === 'ssh') {
+      const sshBar = document.createElement('div')
+      sshBar.className = 'wb-terminal-sshbar'
+      sshBar.dataset.sshBanner = 'true'
+      const badge = document.createElement('span')
+      badge.className = 'wb-ssh-badge'
+      badge.textContent = 'SSH'
+      const targetSpan = document.createElement('span')
+      targetSpan.className = 'wb-terminal-sshbar-target'
+      targetSpan.textContent = this.sshLabel ?? this.currentTitle
+      sshBar.append(badge, targetSpan)
+      root.append(sshBar, exitBar, selectionBar, viewport)
+    } else {
+      root.append(exitBar, selectionBar, viewport)
+    }
     container.appendChild(root)
 
     this.rootEl = root
     this.exitBarEl = exitBar
     this.exitTextEl = exitText
+    this.restartBtnEl = restartBtn
     this.selectionBarEl = selectionBar
     this.viewportEl = viewport
     this.errorEl = null
@@ -366,6 +404,7 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     this.rootEl = null
     this.exitBarEl = null
     this.exitTextEl = null
+    this.restartBtnEl = null
     this.selectionBarEl = null
     this.viewportEl = null
     this.errorEl = null
@@ -489,6 +528,17 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
       return true
     }
     if (!status.hasForegroundProcess) return true
+    if (this.sessionKindValue === 'ssh') {
+      return this.confirmDialogFn({
+        title: t('terminal.sshCloseConfirmTitle'),
+        message: t('terminal.sshCloseConfirmMessage', {
+          target: this.sshLabel ?? this.currentTitle,
+        }),
+        confirmLabel: t('terminal.sshCloseConfirmAction'),
+        cancelLabel: t('dialog.cancel'),
+        tone: 'danger',
+      })
+    }
     const processName = status.processName?.trim()
     return this.confirmDialogFn({
       title: t('terminal.closeConfirmTitle'),
@@ -558,13 +608,18 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     const promise = (async (): Promise<string | null> => {
       try {
         const colorScheme = readTerminalColorScheme()
-        const info = await this.backend.spawn({ cwd: this.cwd, cols, rows, colorScheme }, (ev) => {
+        const onEv = (ev: TerminalOutputEvent) => {
           if (!activeId) {
             bufferedBeforeId.push(ev)
             return
           }
           this.handleOutputEvent(activeId, ev)
-        })
+        }
+        const info = this.sshTarget
+          ? await (this.backend.spawnSsh
+              ? this.backend.spawnSsh({ target: this.sshTarget, cols, rows, colorScheme }, onEv)
+              : Promise.reject(new Error('SSH terminal backend is unavailable')))
+          : await this.backend.spawn({ cwd: this.cwd, cols, rows, colorScheme }, onEv)
         if (this.disposed) {
           void this.backend.kill(info.sessionId).catch(() => {})
           return null
@@ -572,6 +627,7 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
         activeId = info.sessionId
         this.sessionId = info.sessionId
         if (info.cwd) this.cwd = info.cwd
+        if (info.sshTarget) this.sshLabel = info.sshTarget
         if (info.title) this.setTitle(info.title)
         for (const ev of bufferedBeforeId) this.handleOutputEvent(activeId, ev)
         this.fitNow(true)
@@ -579,7 +635,11 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
       } catch (err) {
         if (this.disposed) return null
         const msg = err instanceof Error ? err.message : String(err)
-        this.showError(t('terminal.spawnFailed', { error: msg }))
+        this.showError(
+          this.sshTarget
+            ? t('terminal.sshSpawnFailed', { error: msg })
+            : t('terminal.spawnFailed', { error: msg }),
+        )
         return null
       }
     })()
@@ -613,10 +673,21 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
       this.exitBarEl.hidden = true
       return
     }
-    this.exitTextEl.textContent =
-      this.exitCode !== null
-        ? t('terminal.exited', { code: this.exitCode })
-        : t('terminal.exitedUnknown')
+    if (this.restartBtnEl) {
+      this.restartBtnEl.textContent =
+        this.sessionKindValue === 'ssh' ? t('terminal.sshReconnect') : t('terminal.restart')
+    }
+    if (this.sessionKindValue === 'ssh') {
+      this.exitTextEl.textContent =
+        this.exitCode !== null
+          ? t('terminal.sshDisconnected', { code: this.exitCode })
+          : t('terminal.sshDisconnectedUnknown')
+    } else {
+      this.exitTextEl.textContent =
+        this.exitCode !== null
+          ? t('terminal.exited', { code: this.exitCode })
+          : t('terminal.exitedUnknown')
+    }
     this.exitBarEl.hidden = false
   }
 

@@ -3,6 +3,7 @@
 // the ⌃Tab switcher. All geometry comes from the pure shelfModel.
 import { t } from '../../i18n'
 import { CardKindIcon, Icon, X } from '../../ui/Icon'
+import { isSshTerminalCard } from '../sessionsModel'
 import { stats } from '../../perf/stats'
 import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from 'react'
 import type { CardManager } from '../cardManager'
@@ -377,13 +378,13 @@ export function Shelf(props: {
                 ) : (
                   <div className="wb-shelftile">
                     <span className="wb-shelftile-icon">
-                      <CardKindIcon kind={card?.kind} size={14} />
+                      <CardKindIcon kind={card?.kind} isSsh={isSshTerminalCard(card)} size={14} />
                     </span>
                     <span className="wb-shelftile-title">{card?.title() ?? ''}</span>
                   </div>
                 )}
                 <span className="wb-shelfbadge">
-                  <CardKindIcon kind={card?.kind} size={10} />
+                  <CardKindIcon kind={card?.kind} isSsh={isSshTerminalCard(card)} size={10} />
                 </span>
                 {isSel && (
                   <button
@@ -411,12 +412,19 @@ export function Shelf(props: {
           }}
         >
           <div className="wb-shelfpreview-head">
-            <CardKindIcon kind={selectedCard.kind} size={14} />
+            <CardKindIcon
+              kind={selectedCard.kind}
+              isSsh={isSshTerminalCard(selectedCard)}
+              size={14}
+            />
+            {isSshTerminalCard(selectedCard) && <span className="wb-ssh-badge">SSH</span>}
             <span className="wb-shelfpreview-title">{selectedCard.title()}</span>
           </div>
           <div className="wb-shelfpreview-meta">
             {selectedCard.kind === 'terminal'
-              ? t('shelf.terminal')
+              ? isSshTerminalCard(selectedCard)
+                ? t('shelf.sshTerminal')
+                : t('shelf.terminal')
               : selectedCard.kind === 'pdf' || selectedCard.kind === 'epub'
                 ? t('shelf.reader')
                 : t('shelf.document')}{' '}
@@ -432,7 +440,11 @@ export function Shelf(props: {
             />
           ) : (
             <div className="wb-shelfpreview-img wb-shelfpreview-tile">
-              <CardKindIcon kind={selectedCard.kind} size={16} />
+              <CardKindIcon
+                kind={selectedCard.kind}
+                isSsh={isSshTerminalCard(selectedCard)}
+                size={16}
+              />
               <span>{selectedCard.title()}</span>
             </div>
           )}

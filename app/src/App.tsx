@@ -42,7 +42,7 @@ import { UpdaterController } from './shell/updaterController'
 import { Sidebar } from './shell/Sidebar'
 import { resolveTerminalCwd } from './shell/terminalCwd'
 import { Stage } from './shell/stage/Stage'
-import { getUi, notify, setUi, subscribeUi } from './shell/uiStore'
+import { getUi, notify, setUi, subscribeUi, openSshDialog } from './shell/uiStore'
 import { clampSidebarWidth, SIDEBAR_DEFAULT_WIDTH } from './shell/sidebarResize'
 import {
   createFocusModeEscapeInterceptor,
@@ -51,6 +51,9 @@ import {
 } from './shell/focusMode'
 import { ConfirmDialog } from './ui/ConfirmDialog'
 import { createConfirmDialogKeyInterceptor } from './ui/confirmDialogKeys'
+import { SshConnectDialog } from './shell/SshConnectDialog'
+import { createSshDialogKeyInterceptor } from './shell/sshConnectDialogKeys'
+import type { SshTargetInput } from './platform/types'
 import { listSupportedExtensions } from './shell/modules'
 import { Palette } from './shell/palette/Palette'
 import { parseSession } from './shell/session/model'
@@ -100,9 +103,18 @@ function openNewTerminal(opts?: { mode?: 'split' | 'replace' }): void {
   void manager.openKind('terminal', { cwd }, opts)
 }
 
+function openNewSshConnection(target: SshTargetInput, opts?: { mode?: 'split' | 'replace' }): void {
+  const manager = managerRef
+  if (!manager) return
+  void manager.openKind('terminal', { sshTarget: target }, opts)
+}
+
 const terminalHooks = {
   openTerminal: () => {
     openNewTerminal()
+  },
+  openNewSsh: () => {
+    openSshDialog({ mode: 'connect' })
   },
 }
 
@@ -183,6 +195,7 @@ export default function App() {
     let destroyed = false
     let uninstallDispatcher: (() => void) | null = null
     let unregisterDialogKey: (() => void) | null = null
+    let unregisterSshDialogKey: (() => void) | null = null
     let unregisterFocusEsc: (() => void) | null = null
     let unsubscribeTable: (() => void) | null = null
     let unsubscribeMenu: (() => void) | null = null
@@ -321,6 +334,7 @@ export default function App() {
       card: manager.focused,
     }))
     unregisterDialogKey = registerKeyInterceptor(createConfirmDialogKeyInterceptor())
+    unregisterSshDialogKey = registerKeyInterceptor(createSshDialogKeyInterceptor())
     unregisterFocusEsc = registerKeyInterceptor(
       createFocusModeEscapeInterceptor({ isPaletteOpen: () => paletteOpenRef.current }),
     )
@@ -495,6 +509,7 @@ export default function App() {
       window.removeEventListener('unhandledrejection', onUnhandledRejection)
       unsubscribeTable?.()
       unregisterDialogKey?.()
+      unregisterSshDialogKey?.()
       unregisterFocusEsc?.()
       uninstallDispatcher?.()
       unsubscribeManager?.()
@@ -536,6 +551,8 @@ export default function App() {
             controller={shell.controller}
             manager={shell.manager}
             onNewTerminal={() => openNewTerminal()}
+            onConnectSsh={(target) => openNewSshConnection(target)}
+            onNewSsh={() => openSshDialog({ mode: 'connect' })}
             onUpdateAction={() => void shell.updater.triggerButtonAction()}
           />
         )}
@@ -581,11 +598,18 @@ export default function App() {
           actions={{
             newDocument: () => void shell.manager.openUntitled('', { prompt: true }),
             newTerminal: (opts) => openNewTerminal(opts),
+            connectSsh: (target, opts) => openNewSshConnection(target, opts),
+            newSsh: () => openSshDialog({ mode: 'connect' }),
             openPanel: (panel) =>
               setUi({ focusMode: false, sidebarOpen: true, sidebarPanel: panel }),
           }}
         />
       )}
+      <SshConnectDialog
+        platform={platform}
+        onConnect={(target) => openNewSshConnection(target)}
+        onSaved={(name) => notify('success', t('ssh.bookmarkSaved', { name }))}
+      />
       <ConfirmDialog />
     </div>
   )

@@ -12,6 +12,29 @@
   overflow: hidden;
 }
 
+.wb-terminal-sshbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: var(--space-1) var(--space-3);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  flex-shrink: 0;
+}
+
+.wb-terminal-sshbar-target {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono-font);
+  font-size: var(--text-sm);
+  color: var(--ink);
+}
+
 .wb-terminal-exitbar {
   display: flex;
   align-items: center;
