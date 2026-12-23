@@ -1,7 +1,7 @@
 // Calendar module definition (ADR 0004 §2.2, ADR 0017 §2.4, Issue #180).
 // Lazily loaded via dynamic `import()` on first calendar card open.
 import type { ModuleDefinition } from '../../shell/modules'
-import { CalendarCard } from './CalendarCard'
+import { CalendarCard } from './card'
 
 export function calendarModuleDefinition(): ModuleDefinition {
   return {

@@ -21,7 +21,7 @@ import {
   setLiveOverlay,
   syncWorkspaceIndex,
 } from '../../shell/workspaceIndex'
-import { CalendarCard } from './CalendarCard'
+import { CalendarCard } from './card'
 
 describe('CalendarCard, commands, and Daily Notes preferences', () => {
   let container: HTMLDivElement | null = null

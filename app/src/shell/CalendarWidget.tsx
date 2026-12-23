@@ -33,7 +33,7 @@ function formatMiniMonthLabel(year: number, month: number): string {
   })
 }
 
-export function buildCellTooltip(cell: CalendarCell): string {
+function buildCellTooltip(cell: CalendarCell): string {
   const parts: string[] = [cell.dateKey]
   if (cell.hasDailyNote) parts.push(t('calendar.hasDailyNote'))
   if (cell.tasks.length > 0) {

@@ -159,11 +159,6 @@ function DailyNotesFolderRow(props: { value: string }) {
   const [draft, setDraft] = useState(props.value)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    setDraft(props.value)
-    setError(null)
-  }, [props.value])
-
   const commit = (next: string) => {
     const trimmed = next.trim()
     if (!isValidDailyNotesFolder(trimmed)) {
@@ -311,7 +306,7 @@ function GeneralSection() {
           onChange={(e) => void setSettings({ 'editor.typewriterMode': e.target.checked })}
         />
       </Row>
-      <DailyNotesFolderRow value={s['dailyNotes.folder']} />
+      <DailyNotesFolderRow key={s['dailyNotes.folder']} value={s['dailyNotes.folder']} />
       <Row label={t('prefs.dailyNotesFormat')}>
         <Select<DailyNotesFormat>
           value={s['dailyNotes.format']}

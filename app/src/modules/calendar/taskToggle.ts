@@ -9,6 +9,7 @@ import type { CardManager } from '../../shell/cardManager'
 import { isMarkdownCard } from '../../shell/markdownGuard'
 import type { NotifyFn } from '../../shell/uiStore'
 import {
+  cancelLiveOverlayTimer,
   extractLiveDocSnapshot,
   getWorkspaceIndexRoot,
   pathOverlayKey,
@@ -51,6 +52,7 @@ export async function toggleTaskSafely(
     })
     // Push live overlay immediately so Calendar/Mini-Calendar reflects the toggle without 500ms lag.
     const wsRoot = getWorkspaceIndexRoot()
+    cancelLiveOverlayTimer(task.sourcePath)
     setLiveOverlay(
       task.sourcePath,
       extractLiveDocSnapshot({
