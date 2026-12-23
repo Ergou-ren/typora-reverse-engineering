@@ -27,6 +27,7 @@ import { tags } from '@lezer/highlight'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { hybridModeView } from './hybridView'
 import { markdownEnterExtension } from './enter'
+import { paragraphGapKeymapExtension } from './paragraphGap'
 import { footnoteNumberingPlugin } from './footnoteNumbering'
 import { linkDefinitionsPlugin } from './linkRefs'
 import { docPathField, sendToTerminalFacet, type SendToTerminalHandler } from './docState'
@@ -113,6 +114,7 @@ export function modeExtension(mode: SinglePaneMode): Extension {
   return mode === 'hybrid'
     ? [
         markdownEnterExtension(),
+        paragraphGapKeymapExtension(),
         hybridModeView(),
         hybridTheme,
         blockLayerExtension(),

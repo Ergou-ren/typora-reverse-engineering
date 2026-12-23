@@ -129,6 +129,16 @@ input[type='checkbox'] {
   padding: 0.1em 2px;
 }
 
+/* Compact visual spacing for single paragraph/block-separator blank lines in
+   hybrid mode (Issue #190, Option B). Box-internal properties only — never
+   add vertical margin on .cm-line so CM6 HeightMap & split scrollSync stay exact. */
+.cm-line.wb-para-gap {
+  font-size: 0.65em;
+  line-height: 1;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
 /* Hybrid-mode marks */
 .wb-strong {
   font-weight: 700;

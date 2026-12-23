@@ -23,7 +23,7 @@ function placeCaret(view: EditorView, pos: number): boolean {
   return true
 }
 
-function enterOrPlace(
+export function enterReplacedBlock(
   view: EditorView,
   block: {
     kind: string
@@ -54,10 +54,10 @@ function verticalEntry(view: EditorView, forward: boolean): boolean {
   if (replaced.length === 0) return false
   for (const b of replaced) {
     if (forward && b.lineFrom > pos && b.lineFrom <= target.head) {
-      return enterOrPlace(view, b, 'down')
+      return enterReplacedBlock(view, b, 'down')
     }
     if (!forward && b.lineTo < pos && b.lineTo >= target.head) {
-      return enterOrPlace(view, b, 'up')
+      return enterReplacedBlock(view, b, 'up')
     }
   }
   return false
@@ -74,11 +74,11 @@ function horizontalEntry(view: EditorView, forward: boolean): boolean {
     // Caret at the line end right before the block: right-arrow would jump
     // over it — step onto the block start instead.
     if (forward && pos < b.lineFrom && b.lineFrom - pos <= 1) {
-      return enterOrPlace(view, b, 'right')
+      return enterReplacedBlock(view, b, 'right')
     }
     // Caret at the line start right after the block.
     if (!forward && pos > b.lineTo && pos - b.lineTo <= 1) {
-      return enterOrPlace(view, b, 'left')
+      return enterReplacedBlock(view, b, 'left')
     }
   }
   return false
