@@ -22,6 +22,7 @@ import { getUpdaterState, subscribeUpdater, type UpdaterState } from './updaterS
 import { summarizeReleaseNotes } from './updaterController'
 import type { WorkspaceController } from './workspaceController'
 import type { CardManager } from './cardManager'
+import type { SshTargetInput } from '../platform/types'
 import { FileTreePanel } from './FileTreePanel'
 import { OutlinePanel } from './OutlinePanel'
 import { AnnotationsPanel } from './AnnotationsPanel'
@@ -68,6 +69,8 @@ export function Sidebar(props: {
   controller: WorkspaceController
   manager: CardManager
   onNewTerminal?: () => void
+  onConnectSsh?: (target: SshTargetInput) => void
+  onNewSsh?: () => void
   onUpdateAction?: () => void
 }) {
   const ui = useSyncExternalStore(subscribeUi, getUi)
@@ -429,7 +432,12 @@ export function Sidebar(props: {
             </div>
           ) : ui.sidebarPanel === 'sessions' ? (
             <div className="wb-panelbody">
-              <SessionsPanel manager={props.manager} onNewTerminal={openNewTerminal} />
+              <SessionsPanel
+                manager={props.manager}
+                onNewTerminal={openNewTerminal}
+                onConnectSsh={props.onConnectSsh}
+                onNewSsh={props.onNewSsh}
+              />
             </div>
           ) : (
             <>

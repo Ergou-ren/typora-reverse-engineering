@@ -20,10 +20,13 @@ import {
   ListTodo,
   ListTree,
   MessageSquare,
+  Pencil,
   Plus,
   RotateCw,
   Search,
+  Server,
   Terminal,
+  Trash2,
   TriangleAlert,
   X,
   type LucideIcon,
@@ -57,10 +60,12 @@ export function Icon({
 
 export function CardKindIcon({
   kind,
+  isSsh,
   size = 14,
   className,
 }: {
   kind?: string
+  isSsh?: boolean
   size?: number
   className?: string
 }) {
@@ -68,7 +73,9 @@ export function CardKindIcon({
     <Icon
       icon={
         kind === 'terminal'
-          ? Terminal
+          ? isSsh
+            ? Server
+            : Terminal
           : kind === 'tasks'
             ? ListTodo
             : kind === 'calendar'
@@ -102,10 +109,13 @@ export {
   ListTodo,
   ListTree,
   MessageSquare,
+  Pencil,
   Plus,
   RotateCw,
   Search,
+  Server,
   Terminal,
+  Trash2,
   TriangleAlert,
   X,
 }

@@ -12,7 +12,12 @@ import { countRunningTerminals } from './sessionsModel'
 import { Palette } from './palette/Palette'
 import { CardManager } from './cardManager'
 import { registerModule, resetModulesForTests } from './modules'
-import { browserPlatform } from '../platform/browser'
+import {
+  browserPlatform,
+  clearBrowserMockSsh,
+  seedBrowserMockSshConfigHosts,
+} from '../platform/browser'
+import { resetSshHostsStore } from './sshHostsStore'
 import type { CardEvent, CardInstance } from './types'
 
 // Enable React act() environment in jsdom tests.
@@ -20,15 +25,24 @@ import type { CardEvent, CardInstance } from './types'
 
 interface FakeTerminalCard extends CardInstance {
   isExited(): boolean
+  sessionKind(): 'local' | 'ssh'
+  sshTargetLabel(): string | null
   setExited(v: boolean): void
   setTitle(t: string): void
   focusCount: number
   confirmCloseMock: ReturnType<typeof vi.fn<() => Promise<boolean>>>
 }
 
-function createFakeTerminalCard(opts: { title: string; exited?: boolean }): FakeTerminalCard {
+function createFakeTerminalCard(opts: {
+  title: string
+  exited?: boolean
+  sessionKind?: 'local' | 'ssh'
+  sshTarget?: string | null
+}): FakeTerminalCard {
   let title = opts.title
   let exited = opts.exited ?? false
+  const sessionKind = opts.sessionKind ?? 'local'
+  const sshTarget = opts.sshTarget ?? null
   const listeners = new Set<(e: CardEvent) => void>()
   const confirmCloseMock = vi.fn<() => Promise<boolean>>(async () => true)
   const card: FakeTerminalCard = {
@@ -46,6 +60,8 @@ function createFakeTerminalCard(opts: { title: string; exited?: boolean }): Fake
     title: () => title,
     dirty: () => false,
     isExited: () => exited,
+    sessionKind: () => sessionKind,
+    sshTargetLabel: () => sshTarget,
     setExited(v) {
       exited = v
       for (const l of listeners) l({ type: 'mode' })
@@ -137,6 +153,8 @@ describe('SessionsPanel (Issue #163)', () => {
     document.body.appendChild(host)
     root = createRoot(host)
     resetModulesForTests()
+    clearBrowserMockSsh()
+    resetSshHostsStore()
   })
 
   afterEach(() => {
@@ -145,19 +163,77 @@ describe('SessionsPanel (Issue #163)', () => {
     })
     host.remove()
     resetModulesForTests()
+    clearBrowserMockSsh()
+    resetSshHostsStore()
     vi.restoreAllMocks()
   })
 
-  it('renders unified empty state with New Local Terminal CTA and zero SSH UI when no terminals exist', () => {
+  it('renders unified empty state with New Local Terminal CTA and collapsible SSH Hosts section (ADR 0018)', async () => {
     const manager = new CardManager({ platform: browserPlatform, notify: vi.fn() })
     const onNewTerminal = vi.fn()
+    const onConnectSsh = vi.fn()
+    const onNewSsh = vi.fn()
 
-    act(() => {
-      root.render(<SessionsPanel manager={manager} onNewTerminal={onNewTerminal} />)
+    seedBrowserMockSshConfigHosts([
+      { alias: 'prod-web', hostName: '10.0.0.5', user: 'deploy', port: 2222 },
+    ])
+    const saved = await browserPlatform.sshSavedHostUpsert({
+      name: 'Staging Box',
+      host: '10.0.0.8',
+      user: 'ops',
+    })
+
+    await act(async () => {
+      root.render(
+        <SessionsPanel
+          manager={manager}
+          onNewTerminal={onNewTerminal}
+          onConnectSsh={onConnectSsh}
+          onNewSsh={onNewSsh}
+        />,
+      )
+      await Promise.resolve()
+      await Promise.resolve()
     })
 
     expect(host.querySelector('.wb-emptystate')).not.toBeNull()
-    expect(host.textContent?.toLowerCase()).not.toContain('ssh')
+    expect(host.querySelector('[data-ssh-config-alias="prod-web"]')).not.toBeNull()
+    expect(host.querySelector(`[data-ssh-saved-id="${saved.id}"]`)).not.toBeNull()
+
+    // Click ~/.ssh/config entry -> connects via alias.
+    act(() => {
+      ;(host.querySelector('[data-ssh-config-alias="prod-web"]') as HTMLElement).click()
+    })
+    expect(onConnectSsh).toHaveBeenCalledWith({ kind: 'alias', alias: 'prod-web' })
+
+    // Click saved bookmark -> connects via direct target.
+    act(() => {
+      ;(host.querySelector(`[data-ssh-saved-id="${saved.id}"]`) as HTMLElement).click()
+    })
+    expect(onConnectSsh).toHaveBeenCalledWith({
+      kind: 'direct',
+      host: '10.0.0.8',
+      user: 'ops',
+      label: 'Staging Box',
+    })
+
+    // Click delete button on saved bookmark -> removes it without triggering connect.
+    await act(async () => {
+      ;(
+        host.querySelector(
+          `[data-ssh-saved-id="${saved.id}"] [data-ssh-action="delete"]`,
+        ) as HTMLButtonElement
+      ).click()
+      await Promise.resolve()
+    })
+    expect(host.querySelector(`[data-ssh-saved-id="${saved.id}"]`)).toBeNull()
+    expect(await browserPlatform.sshSavedHostsList()).toHaveLength(0)
+
+    // Click New SSH Connection button -> invokes onNewSsh.
+    act(() => {
+      ;(host.querySelector('[data-ssh-action="new-connection"]') as HTMLButtonElement).click()
+    })
+    expect(onNewSsh).toHaveBeenCalledTimes(1)
 
     const headerNewBtn = host.querySelector('.wb-sessions-newbtn') as HTMLButtonElement
     expect(headerNewBtn).not.toBeNull()
@@ -184,8 +260,13 @@ describe('SessionsPanel (Issue #163)', () => {
           {
             kind: 'terminal',
             category: 'session',
-            create: async () => {
-              const card = createFakeTerminalCard({ title: `zsh #${created.length + 1}` })
+            create: async (_ctx, input) => {
+              const isSsh = Boolean(input.sshTarget)
+              const card = createFakeTerminalCard({
+                title: isSsh ? 'prod-web' : `zsh #${created.length + 1}`,
+                sessionKind: isSsh ? 'ssh' : 'local',
+                sshTarget: isSsh ? 'prod-web' : null,
+              })
               created.push(card)
               return card
             },
@@ -200,11 +281,15 @@ describe('SessionsPanel (Issue #163)', () => {
     })
 
     const t1 = (await manager.openKind('terminal')) as FakeTerminalCard
-    const t2 = (await manager.openKind('terminal')) as FakeTerminalCard
+    const t2 = (await manager.openKind('terminal', {
+      sshTarget: { kind: 'alias', alias: 'prod-web' },
+    })) as FakeTerminalCard
     await manager.collapse(t1)
 
-    act(() => {
+    await act(async () => {
       root.render(<SessionsPanel manager={manager} onNewTerminal={vi.fn()} />)
+      await Promise.resolve()
+      await Promise.resolve()
     })
 
     expect(countRunningTerminals(manager)).toBe(2)
@@ -212,7 +297,10 @@ describe('SessionsPanel (Issue #163)', () => {
     expect(rows).toHaveLength(2)
     expect(rows[0].dataset.sessionLocation).toBe('shelf')
     expect(rows[0].dataset.sessionState).toBe('running')
+    expect(rows[0].dataset.sessionKind).toBe('local')
     expect(rows[1].dataset.sessionLocation).toBe('stage')
+    expect(rows[1].dataset.sessionKind).toBe('ssh')
+    expect(rows[1].querySelector('.wb-ssh-badge')).not.toBeNull()
     expect(rows[1].classList.contains('active')).toBe(true)
 
     // Exited state flips dot live via onCardEvent
@@ -280,13 +368,13 @@ describe('Palette terminal & sessions panel entries (Issue #163)', () => {
     input.dispatchEvent(new Event('input', { bubbles: true }))
   }
 
-  it('matches terminal / zhongduan / huihua and runs split or replace newTerminal and sessions panel', () => {
+  it('matches terminal / zhongduan / huihua and runs split or replace newTerminal and sessions panel', async () => {
     const manager = new CardManager({ platform: browserPlatform, notify: vi.fn() })
     const onClose = vi.fn()
     const newTerminal = vi.fn()
     const openPanel = vi.fn()
 
-    act(() => {
+    await act(async () => {
       root.render(
         <Palette
           manager={manager}
@@ -300,6 +388,9 @@ describe('Palette terminal & sessions panel entries (Issue #163)', () => {
           }}
         />,
       )
+      await Promise.resolve()
+      await Promise.resolve()
+      await new Promise((resolve) => setTimeout(resolve, 0))
     })
 
     const input = host.querySelector('.wb-palinput') as HTMLInputElement
@@ -334,5 +425,85 @@ describe('Palette terminal & sessions panel entries (Issue #163)', () => {
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     })
     expect(openPanel).toHaveBeenCalledWith('sessions')
+  })
+
+  it('matches ssh / yuancheng in Remote group with config hosts, running indicator, and New SSH Connection (ADR 0018, Issue #195)', async () => {
+    clearBrowserMockSsh()
+    resetSshHostsStore()
+    seedBrowserMockSshConfigHosts([
+      { alias: 'prod-web', hostName: '10.0.0.5', user: 'deploy', port: 2222 },
+    ])
+
+    const manager = new CardManager({ platform: browserPlatform, notify: vi.fn() })
+    const sshCard = createFakeTerminalCard({
+      title: 'prod-web',
+      sessionKind: 'ssh',
+      sshTarget: 'prod-web',
+    })
+    resetModulesForTests()
+    registerModule({
+      id: 'terminal',
+      definition: {
+        id: 'terminal',
+        cardKinds: [{ kind: 'terminal', category: 'session', create: async () => sshCard }],
+      },
+    })
+    await manager.openKind('terminal', { sshTarget: { kind: 'alias', alias: 'prod-web' } })
+
+    const connectSsh = vi.fn()
+    const newSsh = vi.fn()
+
+    await act(async () => {
+      root.render(
+        <Palette
+          manager={manager}
+          onClose={vi.fn()}
+          runCommand={vi.fn()}
+          shortcutFor={() => null}
+          actions={{
+            newDocument: vi.fn(),
+            newTerminal: vi.fn(),
+            connectSsh,
+            newSsh,
+            openPanel: vi.fn(),
+          }}
+        />,
+      )
+      await Promise.resolve()
+      await Promise.resolve()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    const input = host.querySelector('.wb-palinput') as HTMLInputElement
+
+    // Search `yuancheng` -> hits Remote group items (prod-web with "Open another session" + New SSH Connection)
+    act(() => {
+      setInput(input, 'yuancheng')
+    })
+    const remoteItems = Array.from(host.querySelectorAll('[data-palette-group="remote"]'))
+    expect(remoteItems.length).toBeGreaterThanOrEqual(2)
+    expect(remoteItems[0].textContent).toContain('prod-web')
+    expect(remoteItems[0].textContent?.toLowerCase()).toContain('open another')
+
+    // Pressing Enter connects to prod-web in split mode
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    expect(connectSsh).toHaveBeenCalledWith({ kind: 'alias', alias: 'prod-web' }, { mode: 'split' })
+
+    // Search `new ssh` -> hits New SSH Connection…
+    act(() => {
+      setInput(input, 'New SSH')
+    })
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    expect(newSsh).toHaveBeenCalledTimes(1)
+
+    clearBrowserMockSsh()
+    act(() => {
+      resetSshHostsStore()
+    })
+    resetModulesForTests()
   })
 })

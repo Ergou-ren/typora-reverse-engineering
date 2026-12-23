@@ -146,6 +146,18 @@ function createFakeTerminalFactory(): {
 interface FakeBackendHarness {
   backend: TerminalBackend
   spawnCalls: { cwd?: string; cols: number; rows: number; colorScheme?: 'light' | 'dark' }[]
+  spawnSshCalls: {
+    target: {
+      kind: string
+      alias?: string
+      host?: string
+      user?: string | null
+      port?: number | null
+    }
+    cols: number
+    rows: number
+    colorScheme?: 'light' | 'dark'
+  }[]
   writeCalls: { sessionId: string; data: string }[]
   resizeCalls: { sessionId: string; cols: number; rows: number }[]
   killCalls: string[]
@@ -160,6 +172,7 @@ function createFakeBackend(): FakeBackendHarness {
   const listeners = new Map<string, TerminalOutputListener>()
   const h: FakeBackendHarness = {
     spawnCalls: [],
+    spawnSshCalls: [],
     writeCalls: [],
     resizeCalls: [],
     killCalls: [],
@@ -176,9 +189,27 @@ function createFakeBackend(): FakeBackendHarness {
         listeners.set(sessionId, onEvent)
         return {
           sessionId,
+          sessionKind: 'local',
           title: `zsh #${seq}`,
           cwd: opts.cwd ?? '/Users/tester',
           shell: '/bin/zsh',
+        }
+      },
+      async spawnSsh(opts, onEvent) {
+        const sessionId = `ssh-${++seq}`
+        h.spawnSshCalls.push(opts)
+        listeners.set(sessionId, onEvent)
+        const label =
+          opts.target.kind === 'alias'
+            ? opts.target.alias
+            : `${opts.target.user ? `${opts.target.user}@` : ''}${opts.target.host}${opts.target.port ? `:${opts.target.port}` : ''}`
+        return {
+          sessionId,
+          sessionKind: 'ssh',
+          sshTarget: label,
+          title: opts.target.kind === 'direct' && opts.target.label ? opts.target.label : label,
+          cwd: '/tmp',
+          shell: '/usr/bin/ssh',
         }
       },
       async attach(sessionId, onEvent) {
@@ -605,5 +636,69 @@ describe('TerminalCard', () => {
     expect(written).toContain('echo wired')
 
     card.dispose()
+  })
+
+  it('supports SSH session mode with badge, disconnect reconnect banner, active close confirmation, and zero restart persistence (ADR 0018, Issue #195)', async () => {
+    const fakeBackend = createFakeBackend()
+    fakeBackend.foregroundStatus = { hasForegroundProcess: true, processName: 'ssh' }
+    const confirmDialog = vi.fn(async (_opts: { message: string }) => false)
+    const { factory } = createFakeTerminalFactory()
+
+    const card = new TerminalCard(
+      { platform: makePlatform(), notify: vi.fn() },
+      { path: null, sshTarget: { kind: 'alias', alias: 'prod-web' } },
+      { backend: fakeBackend.backend, confirmDialog, createTerminal: factory },
+    )
+    expect(card.sessionKind()).toBe('ssh')
+    expect(card.sshTargetLabel()).toBe('prod-web')
+    expect(card.title()).toBe('prod-web')
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    card.mount(host)
+    await flushMicrotasks()
+
+    expect(fakeBackend.spawnSshCalls).toHaveLength(1)
+    expect(fakeBackend.spawnCalls).toHaveLength(0)
+    expect(host.querySelector('.wb-terminal')?.getAttribute('data-session-kind')).toBe('ssh')
+    expect(host.querySelector('.wb-terminal-sshbar .wb-ssh-badge')?.textContent).toBe('SSH')
+
+    // Active SSH close prompts confirmation dialog with remote target name.
+    expect(await card.confirmClose()).toBe(false)
+    expect(confirmDialog).toHaveBeenCalledTimes(1)
+    expect(confirmDialog.mock.calls[0][0].message).toContain('prod-web')
+
+    // Disconnect shows SSH disconnected banner + Reconnect button, and closes silently once exited.
+    fakeBackend.emit('ssh-1', { type: 'exit', exitCode: 255 })
+    expect(card.isExited()).toBe(true)
+    const exitBar = host.querySelector('.wb-terminal-exitbar') as HTMLElement
+    expect(exitBar.hidden).toBe(false)
+    expect(exitBar.textContent).toContain('255')
+    expect(await card.confirmClose()).toBe(true)
+
+    // Clicking Reconnect calls backend.spawnSsh again with the same target.
+    const reconnectBtn = host.querySelector('[data-terminal-action="restart"]') as HTMLButtonElement
+    reconnectBtn.click()
+    await flushMicrotasks()
+    expect(fakeBackend.spawnSshCalls).toHaveLength(2)
+    expect(card.isExited()).toBe(false)
+    expect(card.getSessionId()).toBe('ssh-2')
+
+    // Never persisted to session.json on app restart.
+    resetModulesForTests()
+    registerModule({
+      id: 'terminal',
+      definition: terminalModuleDefinition({
+        backend: fakeBackend.backend,
+        createTerminal: factory,
+      }),
+    })
+    const manager = new CardManager({ platform: makePlatform(), notify: vi.fn() })
+    await manager.openKind('terminal', { sshTarget: { kind: 'alias', alias: 'prod-web' } })
+    const captured = captureSession(manager, { x: 0, y: 0, w: 1200, h: 800 })
+    expect(Object.keys(captured.cards)).toHaveLength(0)
+
+    card.dispose()
+    for (const c of manager.cards) c.dispose()
   })
 })

@@ -1,6 +1,7 @@
 // Shell UI state (sidebar, workspace, notices, notifications, in-app dialog)
 // — external store so React re-renders only on meaningful changes.
 import { SIDEBAR_DEFAULT_WIDTH } from './sidebarResize'
+import type { SshSavedHost } from '../platform/types'
 
 export type NoticeKind = 'changed' | 'deleted'
 
@@ -37,6 +38,12 @@ export interface ConfirmDialogState {
   tone: 'default' | 'danger'
 }
 
+export interface SshDialogState {
+  id: number
+  mode: 'connect' | 'edit'
+  bookmark?: SshSavedHost
+}
+
 export interface UiState {
   sidebarOpen: boolean
   /** Expanded sidebar width in px (Issue #138); preserved across collapses. */
@@ -61,6 +68,8 @@ export interface UiState {
   toast: string | null
   /** Active in-app confirmation dialog, or null (Issue #70). */
   confirmDialog: ConfirmDialogState | null
+  /** Active in-app SSH connection / bookmark dialog, or null (ADR 0018, Issue #195). */
+  sshDialog: SshDialogState | null
   /** Transient focus mode (workbench-ui-design §8): never persisted to session.json. */
   focusMode: boolean
 }
@@ -87,6 +96,7 @@ let state: UiState = {
   notifications: [],
   toast: null,
   confirmDialog: null,
+  sshDialog: null,
   focusMode: false,
 }
 
@@ -218,6 +228,28 @@ export function resolveConfirmDialog(confirmed: boolean): void {
     emit()
   }
   resolve?.(confirmed)
+}
+
+/** Opens the in-app "New SSH Connection…" or "Edit SSH Bookmark" modal (ADR 0018). */
+export function openSshDialog(
+  opts: { mode?: 'connect' | 'edit'; bookmark?: SshSavedHost } = {},
+): void {
+  const id = nextDialogId++
+  state = {
+    ...state,
+    sshDialog: {
+      id,
+      mode: opts.mode ?? (opts.bookmark ? 'edit' : 'connect'),
+      bookmark: opts.bookmark,
+    },
+  }
+  emit()
+}
+
+export function closeSshDialog(): void {
+  if (state.sshDialog === null) return
+  state = { ...state, sshDialog: null }
+  emit()
 }
 
 export function getUi(): UiState {

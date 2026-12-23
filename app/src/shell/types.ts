@@ -7,7 +7,13 @@ export interface CardEvent {
   type: 'title' | 'dirty' | 'words' | 'mode' | 'path' | 'structure' | 'annotations'
 }
 
-import type { AnnotationColor, AnnotationKind, MdTaskItem, Platform } from '../platform/types'
+import type {
+  AnnotationColor,
+  AnnotationKind,
+  MdTaskItem,
+  Platform,
+  SshTargetInput,
+} from '../platform/types'
 import type { NotifyFn } from './uiStore'
 
 /** What the shell hands a card at creation. The platform is injected (not
@@ -77,6 +83,8 @@ export interface CardInput {
   restore?: boolean
   /** Initial working directory for session cards (e.g. local terminal). */
   cwd?: string
+  /** SSH remote target when opening a terminal card in SSH mode (ADR 0018). */
+  sshTarget?: SshTargetInput
   /** Optional initial `YYYY-MM-DD` date for singleton calendar tool cards (ADR 0017). */
   initialDate?: string
 }

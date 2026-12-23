@@ -222,6 +222,11 @@ export class CardManager {
     return this.tree
   }
 
+  /** Injected platform bridge (used by sidebar panels & dialogs without importing `@tauri-apps/*`). */
+  get platform(): Platform {
+    return this.deps.platform
+  }
+
   setSplitRatio(splitId: string, ratio: number): void {
     this.tree = setRatio(this.tree, splitId, ratio)
     this.notify()

@@ -4,8 +4,10 @@
 // `TerminalCard` injectable with in-memory fakes for deterministic unit tests.
 import type {
   Platform,
+  SshTargetInput,
   TerminalColorScheme,
   TerminalOutputEvent as PlatformTerminalOutputEvent,
+  TerminalSessionKind,
 } from '../../platform/types'
 
 export type TerminalOutputEvent =
@@ -19,8 +21,17 @@ export interface TerminalSpawnOptions {
   colorScheme?: TerminalColorScheme
 }
 
+export interface SshTerminalSpawnOptions {
+  target: SshTargetInput
+  cols: number
+  rows: number
+  colorScheme?: TerminalColorScheme
+}
+
 export interface TerminalSessionInfo {
   sessionId: string
+  sessionKind?: TerminalSessionKind
+  sshTarget?: string
   title: string
   cwd: string
   shell: string
@@ -41,6 +52,10 @@ export type TerminalOutputListener = (event: TerminalOutputEvent) => void
 
 export interface TerminalBackend {
   spawn(opts: TerminalSpawnOptions, onEvent: TerminalOutputListener): Promise<TerminalSessionInfo>
+  spawnSsh?(
+    opts: SshTerminalSpawnOptions,
+    onEvent: TerminalOutputListener,
+  ): Promise<TerminalSessionInfo>
   attach(sessionId: string, onEvent: TerminalOutputListener): Promise<TerminalAttachResult>
   write(sessionId: string, data: string): Promise<void>
   resize(sessionId: string, cols: number, rows: number): Promise<void>
@@ -78,6 +93,27 @@ export function createPlatformTerminalBackend(platform: Platform): TerminalBacke
       )
       return {
         sessionId: info.sessionId,
+        sessionKind: info.sessionKind,
+        sshTarget: info.sshTarget,
+        title: info.title,
+        cwd: info.cwd,
+        shell: info.shell,
+      }
+    },
+    spawnSsh: async (opts, onEvent) => {
+      const info = await platform.terminalSpawnSsh(
+        {
+          target: opts.target,
+          cols: opts.cols,
+          rows: opts.rows,
+          colorScheme: opts.colorScheme ?? null,
+        },
+        adaptPlatformOutput(onEvent),
+      )
+      return {
+        sessionId: info.sessionId,
+        sessionKind: info.sessionKind,
+        sshTarget: info.sshTarget,
         title: info.title,
         cwd: info.cwd,
         shell: info.shell,

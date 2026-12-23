@@ -4,8 +4,9 @@
 import { fuzzyFilter } from './fuzzy'
 import type { Command } from '../../commands/types'
 import { commandTitle } from '../../commands/registry'
+import type { SshTargetInput } from '../../platform/types'
 
-export type PaletteGroup = 'shelf' | 'files' | 'create' | 'panels' | 'view' | 'commands'
+export type PaletteGroup = 'shelf' | 'files' | 'create' | 'remote' | 'panels' | 'view' | 'commands'
 
 export interface PaletteItem {
   id: string
@@ -23,6 +24,7 @@ export type PaletteAction =
   | { kind: 'command'; commandId: string }
   | { kind: 'openFile'; path: string; mode: 'split' | 'replace' }
   | { kind: 'swapIn'; cardId: string }
+  | { kind: 'connectSsh'; target: SshTargetInput; mode: 'split' | 'replace' }
 
 export interface PaletteState {
   query: string
@@ -35,6 +37,7 @@ export const GROUP_ORDER: PaletteGroup[] = [
   'shelf',
   'files',
   'create',
+  'remote',
   'panels',
   'view',
   'commands',
@@ -44,6 +47,7 @@ export const GROUP_TITLES: Record<PaletteGroup, string> = {
   shelf: 'Shelf',
   files: 'Files',
   create: 'Create',
+  remote: 'Remote',
   panels: 'Panels',
   view: 'View',
   commands: 'Commands',
