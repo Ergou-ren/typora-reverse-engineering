@@ -47,6 +47,7 @@ describe('sanitizeSettings', () => {
     expect(out['editor.lineWidth']).toBe('wide')
     expect(out['editor.tabSize']).toBe('4')
     expect(sanitizeSettings({ 'editor.tabSize': '8' })['editor.tabSize']).toBe('8')
+    expect(sanitizeSettings({ 'editor.tabSize': 'tab' })['editor.tabSize']).toBe('tab')
     expect(sanitizeSettings({ 'editor.tabSize': '3' })['editor.tabSize']).toBe('2')
 
     // Daily notes whitelist & traversal guard (ADR 0017 §2.4, Issue #176)
@@ -182,11 +183,12 @@ describe('editor typography helpers (Issue #67)', () => {
     expect(resolveEditorLineWidth('full')).toBe('100%')
   })
 
-  it('resolves editor.tabSize to numeric space counts with safe fallback (Issue #136)', () => {
+  it('resolves editor.tabSize to numeric space counts with safe fallback (Issue #136, #191)', () => {
     expect(DEFAULT_SETTINGS['editor.tabSize']).toBe('2')
     expect(resolveEditorTabSize('2')).toBe(2)
     expect(resolveEditorTabSize('4')).toBe(4)
     expect(resolveEditorTabSize('8')).toBe(8)
+    expect(resolveEditorTabSize('tab')).toBe(4)
     expect(resolveEditorTabSize('invalid' as never)).toBe(2)
   })
 

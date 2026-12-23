@@ -508,6 +508,16 @@ input[type='checkbox'] {
   border-left-color: var(--accent-soft);
 }
 
+/* Prose first-line real-tab indent in hybrid mode (Issue #191, ADR 0012 §2.5):
+   each leading `\t` renders at exact 2em (2 CJK characters) scaling live with
+   --editor-font-size, while preserving the native U+0009 character for 1-step
+   arrow/Backspace navigation and zero .cm-line vertical margin. */
+.wb-para-tab {
+  display: inline-block;
+  min-width: 2em;
+  tab-size: 2em;
+}
+
 /* GFM alert blocks (ADR 0012 §2.3) */
 .wb-alert {
   padding-left: 16px;

@@ -20,6 +20,7 @@ import { getSettings, setSettings } from '../../settings/store'
 import { findCommands } from './find'
 import { tableCommands, tableBindings, delegateToTable, tableCellFocused } from './tableCommands'
 import { toggleInlineMark } from './inlineMarks'
+import { indentLessRealTab, indentMoreRealTab, tabIndentSettingFacet } from './tabIndent'
 
 const SCOPE = 'module:markdown' as const
 
@@ -216,6 +217,9 @@ export function markdownCommands(opts: {
       run(ctx) {
         const view = ctx.editor
         if (!view || view.composing || view.state.readOnly) return false
+        if (view.state.facet(tabIndentSettingFacet) === 'tab') {
+          return indentMoreRealTab(view)
+        }
         return indentMore(view)
       },
     },
@@ -227,6 +231,9 @@ export function markdownCommands(opts: {
       run(ctx) {
         const view = ctx.editor
         if (!view || view.composing || view.state.readOnly) return false
+        if (view.state.facet(tabIndentSettingFacet) === 'tab') {
+          return indentLessRealTab(view)
+        }
         return indentLess(view)
       },
     },

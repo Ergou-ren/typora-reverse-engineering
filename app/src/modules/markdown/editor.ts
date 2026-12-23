@@ -35,6 +35,7 @@ import { previewOnlyFacet } from './eligibility'
 import { bindingsForScopes, type BindingTable } from '../../commands/keymap'
 import { runCommand, cmdLog, menuOwnedKeys, type Scope } from '../../commands'
 import { cardForView } from '../../shell/cardViews'
+import { normalizeTabIndent, tabIndentSettingFacet, type TabIndentInput } from './tabIndent'
 
 export const hybridCompartment = new Compartment()
 export const keymapCompartment = new Compartment()
@@ -42,9 +43,17 @@ export const historyCompartment = new Compartment()
 export const writingModesCompartment = new Compartment()
 export const indentCompartment = new Compartment()
 
-export function indentExtension(tabSize: number): Extension {
-  const width: 2 | 4 | 8 = tabSize === 4 ? 4 : tabSize === 8 ? 8 : 2
-  return [indentUnit.of(' '.repeat(width)), EditorState.tabSize.of(width)]
+export function indentExtension(tabSize: TabIndentInput): Extension {
+  const mode = normalizeTabIndent(tabSize)
+  if (mode === 'tab') {
+    return [tabIndentSettingFacet.of('tab'), indentUnit.of('\t'), EditorState.tabSize.of(4)]
+  }
+  const width: 2 | 4 | 8 = mode === '4' ? 4 : mode === '8' ? 8 : 2
+  return [
+    tabIndentSettingFacet.of(mode),
+    indentUnit.of(' '.repeat(width)),
+    EditorState.tabSize.of(width),
+  ]
 }
 
 export type EditorMode = 'hybrid' | 'source' | 'split'
@@ -159,8 +168,8 @@ export interface CreateEditorOptions {
   os?: PlatformOS
   /** Initial writing-mode extension (paragraph focus / typewriter mode). */
   initialWritingModes?: Extension
-  /** Initial Tab indentation width in spaces (2, 4, or 8; default 2). */
-  initialTabSize?: number
+  /** Initial Tab indentation setting (`'2' | '4' | '8' | 'tab'` or numeric space width; default `'2'`). */
+  initialTabSize?: TabIndentInput
   /** Optional extra extensions (e.g. split-view history isolation filter). */
   extraExtensions?: readonly Extension[]
 }
@@ -236,8 +245,8 @@ export interface CreatePreviewEditorOptions {
   os?: PlatformOS
   /** Initial writing-mode extension (paragraph focus / typewriter mode). */
   initialWritingModes?: Extension
-  /** Initial Tab display width in spaces (2, 4, or 8; default 2). */
-  initialTabSize?: number
+  /** Initial Tab display setting (`'2' | '4' | '8' | 'tab'` or numeric space width; default `'2'`). */
+  initialTabSize?: TabIndentInput
   /** Optional extra extensions (e.g. shared TableLayoutStore facet). */
   extraExtensions?: readonly Extension[]
 }
@@ -309,8 +318,8 @@ export interface CreateSplitHybridEditorOptions {
   os?: PlatformOS
   /** Initial writing-mode extension (paragraph focus / typewriter mode). */
   initialWritingModes?: Extension
-  /** Initial Tab display width in spaces (2, 4, or 8; default 2). */
-  initialTabSize?: number
+  /** Initial Tab display setting (`'2' | '4' | '8' | 'tab'` or numeric space width; default `'2'`). */
+  initialTabSize?: TabIndentInput
   /** Optional extra extensions (e.g. shared TableLayoutStore facet). */
   extraExtensions?: readonly Extension[]
 }
@@ -427,7 +436,7 @@ export function reconfigureWritingModes(view: EditorView, ext: Extension): void 
   })
 }
 
-export function reconfigureIndent(view: EditorView, tabSize: number): void {
+export function reconfigureIndent(view: EditorView, tabSize: TabIndentInput): void {
   view.dispatch({
     effects: indentCompartment.reconfigure(indentExtension(tabSize)),
   })

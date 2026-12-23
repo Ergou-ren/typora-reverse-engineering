@@ -5,10 +5,15 @@
 // IME composing / readOnly guards, hybrid/source/split modes, table cell
 // priority, and preferences keybinding model visibility.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { EditorState, EditorSelection } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import { indentUnit } from '@codemirror/language'
+import { indentUnit, syntaxTree } from '@codemirror/language'
+import { deleteCharBackward, cursorCharLeft, cursorCharRight } from '@codemirror/commands'
 import { createMarkdownEditor, reconfigureIndent } from './editor'
+import { computeHybridDecorations } from './hybrid'
+import { tabIndentSettingFacet, type TabIndentInput } from './tabIndent'
 import { MarkdownCard } from './card'
 import { markdownCommands } from './commands'
 import { __setSettingsForTest } from '../../settings/store'
@@ -75,7 +80,7 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
 
   function mountEditor(
     doc: string,
-    opts: { mode?: 'hybrid' | 'source'; readOnly?: boolean; initialTabSize?: number } = {},
+    opts: { mode?: 'hybrid' | 'source'; readOnly?: boolean; initialTabSize?: TabIndentInput } = {},
   ): EditorView {
     const table = setupMarkdownTable()
     const host = document.createElement('div')
@@ -429,6 +434,296 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
     expect(partialView.state.doc.toString()).toBe('partial')
 
     // Table cell Tab priority remains unaffected after tabSize reconfiguration.
+    rightView.dispatch({ selection: { anchor: 0 } })
+    const cells = Array.from(rightView.dom.querySelectorAll<HTMLElement>('.wb-table-cell'))
+    expect(cells.length).toBeGreaterThanOrEqual(4)
+    const tableTabEv = keydownOn(cells[2], 'Tab')
+    expect(tableTabEv.defaultPrevented).toBe(true)
+    expect(cells[3].contains(window.getSelection()?.anchorNode ?? null)).toBe(true)
+  })
+
+  it('inserts real \\t for prose/blockquotes/fenced code and keeps 2-space nesting for lists when editor.tabSize is "tab" (Issue #191)', () => {
+    const cases: { name: string; initial: string; cursorLine: number; expectedIndented: string }[] =
+      [
+        {
+          name: 'plain Chinese paragraph',
+          initial: '中文正文段落',
+          cursorLine: 1,
+          expectedIndented: '\t中文正文段落',
+        },
+        {
+          name: 'empty line',
+          initial: '',
+          cursorLine: 1,
+          expectedIndented: '\t',
+        },
+        {
+          name: 'blockquote line',
+          initial: '> 引用段落',
+          cursorLine: 1,
+          expectedIndented: '> \t引用段落',
+        },
+        {
+          name: 'nested blockquote line',
+          initial: '> > 深层引用',
+          cursorLine: 1,
+          expectedIndented: '> > \t深层引用',
+        },
+        {
+          name: 'unordered list item stays 2 spaces',
+          initial: '- parent\n- child',
+          cursorLine: 2,
+          expectedIndented: '- parent\n  - child',
+        },
+        {
+          name: 'ordered list item stays 2 spaces',
+          initial: '1. first\n2. second',
+          cursorLine: 2,
+          expectedIndented: '1. first\n  2. second',
+        },
+        {
+          name: 'task list item stays 2 spaces',
+          initial: '- [ ] root\n- [x] sub',
+          cursorLine: 2,
+          expectedIndented: '- [ ] root\n  - [x] sub',
+        },
+        {
+          name: 'list item inside blockquote stays 2 spaces after >',
+          initial: '> - parent\n> - child',
+          cursorLine: 2,
+          expectedIndented: '> - parent\n>   - child',
+        },
+        {
+          name: 'fenced code block inserts real tab',
+          initial: '```ts\nconst x = 1\n```',
+          cursorLine: 2,
+          expectedIndented: '```ts\n\tconst x = 1\n```',
+        },
+      ]
+
+    for (const tc of cases) {
+      const view = mountEditor(tc.initial, { mode: 'hybrid', initialTabSize: 'tab' })
+      expect(view.state.facet(tabIndentSettingFacet)).toBe('tab')
+      expect(view.state.tabSize).toBe(4)
+      expect(view.state.facet(indentUnit)).toBe('\t')
+
+      const line = view.state.doc.line(tc.cursorLine)
+      view.dispatch({ selection: { anchor: line.from } })
+
+      const tabEv = keydownOn(view.contentDOM, 'Tab')
+      expect(tabEv.defaultPrevented, `${tc.name}: Tab consumed`).toBe(true)
+      expect(view.state.doc.toString(), `${tc.name}: Tab indented`).toBe(tc.expectedIndented)
+
+      const shiftTabEv = keydownOn(view.contentDOM, 'Tab', { shiftKey: true })
+      expect(shiftTabEv.defaultPrevented, `${tc.name}: Shift-Tab consumed`).toBe(true)
+      expect(view.state.doc.toString(), `${tc.name}: Shift-Tab dedented`).toBe(tc.initial)
+    }
+  })
+
+  it('supports 1-step arrow crossing, 1-step Backspace deletion, multi-line mixed undo, and guards in "tab" mode (Issue #191)', () => {
+    const view = mountEditor('中文首行缩进', { mode: 'hybrid', initialTabSize: 'tab' })
+    view.dispatch({ selection: { anchor: 0 } })
+
+    expect(keydownOn(view.contentDOM, 'Tab').defaultPrevented).toBe(true)
+    expect(view.state.doc.toString()).toBe('\t中文首行缩进')
+    expect(view.state.selection.main.head).toBe(1)
+
+    // Left / Right cross the single \t in 1 step each.
+    cursorCharLeft(view)
+    expect(view.state.selection.main.head).toBe(0)
+    cursorCharRight(view)
+    expect(view.state.selection.main.head).toBe(1)
+
+    // Backspace deletes the single \t in 1 step.
+    deleteCharBackward(view)
+    expect(view.state.doc.toString()).toBe('中文首行缩进')
+    expect(view.state.selection.main.head).toBe(0)
+
+    // Multi-line selection across prose + list + blockquote indents context-aware and reverts in 1 undo.
+    const mixed = '正文段\n\n- 列表项\n\n> 引用段'
+    const mixedView = mountEditor(mixed, { mode: 'hybrid', initialTabSize: 'tab' })
+    mixedView.dispatch({ selection: EditorSelection.range(0, mixedView.state.doc.length) })
+    expect(keydownOn(mixedView.contentDOM, 'Tab').defaultPrevented).toBe(true)
+    expect(mixedView.state.doc.toString()).toBe('\t正文段\n\t\n  - 列表项\n\t\n> \t引用段')
+    expect(keydownOn(mixedView.contentDOM, 'z', { metaKey: true }).defaultPrevented).toBe(true)
+    expect(mixedView.state.doc.toString()).toBe(mixed)
+
+    // Zero-indent Shift-Tab consumes event without modifying text; legacy 2-space line dedents gracefully.
+    const legacyView = mountEditor('  legacy\nplain', { mode: 'hybrid', initialTabSize: 'tab' })
+    legacyView.dispatch({ selection: { anchor: 2 } })
+    expect(keydownOn(legacyView.contentDOM, 'Tab', { shiftKey: true }).defaultPrevented).toBe(true)
+    expect(legacyView.state.doc.toString()).toBe('legacy\nplain')
+    legacyView.dispatch({ selection: { anchor: legacyView.state.doc.line(2).from } })
+    expect(keydownOn(legacyView.contentDOM, 'Tab', { shiftKey: true }).defaultPrevented).toBe(true)
+    expect(legacyView.state.doc.toString()).toBe('legacy\nplain')
+
+    // IME composing and readOnly guards hold in "tab" mode.
+    Object.defineProperty(view, 'composing', { configurable: true, get: () => true })
+    keydownOn(view.contentDOM, 'Tab')
+    expect(view.state.doc.toString()).toBe('中文首行缩进')
+
+    const roView = mountEditor('\treadonly', {
+      mode: 'hybrid',
+      readOnly: true,
+      initialTabSize: 'tab',
+    })
+    roView.dispatch({ selection: { anchor: 1 } })
+    keydownOn(roView.contentDOM, 'Tab')
+    keydownOn(roView.contentDOM, 'Tab', { shiftKey: true })
+    expect(roView.state.doc.toString()).toBe('\treadonly')
+  })
+
+  it('exempts leading \\t from IndentedCode while preserving 4-space CodeBlock and emits wb-para-tab marks in hybrid mode (Issue #191)', () => {
+    const doc = [
+      '\t中文段落',
+      '',
+      '\t\t双缩进段落',
+      '',
+      '\t',
+      '',
+      '> \t引用缩进段落',
+      '',
+      '    const indentedCode = 4',
+      '',
+      '```ts',
+      '\tconst fencedCode = 1',
+      '```',
+      '',
+      '  - foo',
+      '',
+      '\tbar',
+    ].join('\n')
+
+    const view = mountEditor(doc, { mode: 'hybrid', initialTabSize: 'tab' })
+    // Place caret inside the first indented paragraph to confirm wb-para-tab stays active while typing.
+    view.dispatch({ selection: { anchor: 2 } })
+
+    const tree = syntaxTree(view.state)
+    const nodeNamesAt = (lineNum: number): string[] => {
+      const l = view.state.doc.line(lineNum)
+      const names: string[] = []
+      let p = l.from
+      while (p < l.to && (l.text[p - l.from] === ' ' || l.text[p - l.from] === '\t')) p++
+      for (let cur = tree.resolveInner(p, 1); cur; cur = cur.parent!) {
+        names.push(cur.name)
+      }
+      return names
+    }
+
+    // Leading \t lines are Paragraphs (NOT CodeBlock); 4-space line remains CodeBlock.
+    expect(nodeNamesAt(1)).toContain('Paragraph')
+    expect(nodeNamesAt(1)).not.toContain('CodeBlock')
+    expect(nodeNamesAt(3)).toContain('Paragraph')
+    expect(nodeNamesAt(3)).not.toContain('CodeBlock')
+    expect(nodeNamesAt(7)).toContain('Blockquote')
+    expect(nodeNamesAt(7)).not.toContain('CodeBlock')
+    expect(nodeNamesAt(9)).toContain('CodeBlock')
+
+    const decos = computeHybridDecorations(view.state, [{ from: 0, to: view.state.doc.length }])
+    const tabMarks = decos.marks.filter((m) => m.class === 'wb-para-tab')
+
+    const l1 = view.state.doc.line(1)
+    const l3 = view.state.doc.line(3)
+    const l5 = view.state.doc.line(5)
+    const l7 = view.state.doc.line(7)
+    const l12 = view.state.doc.line(12)
+    const l17 = view.state.doc.line(17)
+
+    // Prose, double-tab prose, blank tab-only prose line, and blockquote prose get wb-para-tab.
+    expect(tabMarks).toContainEqual({ from: l1.from, to: l1.from + 1, class: 'wb-para-tab' })
+    expect(tabMarks).toContainEqual({ from: l3.from, to: l3.from + 1, class: 'wb-para-tab' })
+    expect(tabMarks).toContainEqual({ from: l3.from + 1, to: l3.from + 2, class: 'wb-para-tab' })
+    expect(tabMarks).toContainEqual({ from: l5.from, to: l5.from + 1, class: 'wb-para-tab' })
+    expect(tabMarks).toContainEqual({ from: l7.from + 2, to: l7.from + 3, class: 'wb-para-tab' })
+
+    // Fenced code block tab and list-item continuation tab do NOT receive wb-para-tab.
+    expect(tabMarks.some((m) => m.from >= l12.from && m.to <= l12.to)).toBe(false)
+    expect(tabMarks.some((m) => m.from >= l17.from && m.to <= l17.to)).toBe(false)
+
+    // Leading \t paragraphs do NOT get wb-codeblock line class; 4-space code block DOES.
+    const l9 = view.state.doc.line(9)
+    expect(decos.lines.some((l) => l.from === l1.from && l.class.includes('wb-codeblock'))).toBe(
+      false,
+    )
+    expect(decos.lines.some((l) => l.from === l9.from && l.class.includes('wb-codeblock'))).toBe(
+      true,
+    )
+
+    // Interop with #190 paragraphGap: pressing Tab on a new EOF paragraph line
+    // keeps `.wb-para-gap` on the preceding separator blank line (zero jump).
+    const eofView = mountEditor('第一段\n\n\t', { mode: 'hybrid', initialTabSize: 'tab' })
+    const eofDecos = computeHybridDecorations(eofView.state, [
+      { from: 0, to: eofView.state.doc.length },
+    ])
+    const gapLine = eofView.state.doc.line(2)
+    const tabLine = eofView.state.doc.line(3)
+    expect(eofDecos.lines).toContainEqual({ from: gapLine.from, class: 'wb-para-gap' })
+    expect(eofDecos.marks).toContainEqual({
+      from: tabLine.from,
+      to: tabLine.from + 1,
+      class: 'wb-para-tab',
+    })
+
+    // Verify CSS contracts (2em width/tab-size, zero vertical margin, matching export.css).
+    const appStyles = readFileSync(join(__dirname, '../../styles.css'), 'utf8')
+    const exportStyles = readFileSync(join(__dirname, '../export/export.css'), 'utf8')
+    expect(appStyles).toMatch(/\.wb-para-tab\s*\{[^}]*tab-size:\s*2em/s)
+    expect(appStyles).toMatch(/\.wb-para-tab\s*\{[^}]*min-width:\s*2em/s)
+    expect(exportStyles).toMatch(/\.wb-export\s+p\.wb-indent\s*\{[^}]*text-indent:\s*2em/s)
+  })
+
+  it('live-reconfigures split MarkdownCard to "tab" mode without recreating views and keeps table Tab priority (Issue #191)', () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const md = markdownCommands({ getMode: () => 'split', onToggleMode: () => {} })
+    registerModule(md.commands, md.bindings)
+    let activeCard: MarkdownCard | null = null
+    const uninstall = initCommandsSync(() => ({
+      editor: activeCard?.activeEditor() ?? null,
+      card: activeCard,
+    }))
+    setFocusedCardScope('card:markdown')
+
+    const card = new MarkdownCard(
+      { platform: browserPlatform, notify: () => {} },
+      {
+        path: '/docs/real-tab-split.md',
+        text: '首行段落\n| A | B |\n| --- | --- |\n| 1 | 2 |',
+        initialMode: 'split',
+      },
+    )
+    card.mount(host)
+    activeCard = card
+    cleanups.push(() => {
+      card.dispose()
+      uninstall()
+      host.remove()
+    })
+
+    const leftView = card.view
+    const rightView = card.previewView!
+
+    __setSettingsForTest({ 'editor.tabSize': 'tab' })
+    expect(card.view).toBe(leftView)
+    expect(card.previewView).toBe(rightView)
+    expect(leftView.state.facet(tabIndentSettingFacet)).toBe('tab')
+    expect(rightView.state.facet(tabIndentSettingFacet)).toBe('tab')
+    expect(leftView.state.tabSize).toBe(4)
+    expect(rightView.state.tabSize).toBe(4)
+
+    rightView.dispatch({ selection: { anchor: 0 } })
+    expect(keydownOn(rightView.contentDOM, 'Tab').defaultPrevented).toBe(true)
+    expect(leftView.state.doc.line(1).text).toBe('\t首行段落')
+    expect(rightView.state.doc.line(1).text).toBe('\t首行段落')
+    expect(card.undo()).toBe(true)
+    expect(leftView.state.doc.line(1).text).toBe('首行段落')
+
+    // Localized Preferences labels for the new 'tab' option.
+    expect(t('prefs.editorTabSize.tab')).toBe('制表符 \\t（2 汉字宽）')
+    setLocale('en')
+    expect(t('prefs.editorTabSize.tab')).toBe('Tab character (2 CJK chars)')
+
+    // Table cell Tab priority remains unaffected in "tab" mode.
     rightView.dispatch({ selection: { anchor: 0 } })
     const cells = Array.from(rightView.dom.querySelectorAll<HTMLElement>('.wb-table-cell'))
     expect(cells.length).toBeGreaterThanOrEqual(4)

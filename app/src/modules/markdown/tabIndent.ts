@@ -1,0 +1,193 @@
+// Context-aware Tab / Shift-Tab indentation for `editor.tabSize === 'tab'`
+// (ADR 0012 §2.5, Issue #191). Space modes (`'2' | '4' | '8'`) continue to
+// delegate directly to CodeMirror's built-in `indentMore` / `indentLess`.
+import {
+  EditorSelection,
+  Facet,
+  type ChangeSpec,
+  type EditorState,
+  type Line,
+} from '@codemirror/state'
+import type { EditorView } from '@codemirror/view'
+import { syntaxTree } from '@codemirror/language'
+import type { SyntaxNode } from '@lezer/common'
+import type { Settings } from '../../settings/store'
+
+export type TabIndentMode = Settings['editor.tabSize']
+export type TabIndentInput = TabIndentMode | number
+
+export function normalizeTabIndent(input: TabIndentInput): TabIndentMode {
+  if (input === 'tab') return 'tab'
+  if (input === '4' || input === 4) return '4'
+  if (input === '8' || input === 8) return '8'
+  return '2'
+}
+
+export const tabIndentSettingFacet = Facet.define<TabIndentMode, TabIndentMode>({
+  combine: (values) => (values.length > 0 ? values[values.length - 1] : '2'),
+})
+
+const BLOCKQUOTE_PREFIX_RE = /^(?:[ ]{0,3}> ?)+/
+const LIST_MARKER_RE = /^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/
+const LIST_INDENT = '  '
+
+type LineIndentContext =
+  | { kind: 'code' }
+  | { kind: 'list'; insertAt: number }
+  | { kind: 'blockquote'; insertAt: number }
+  | { kind: 'prose' }
+
+function classifyLineContext(state: EditorState, line: Line): LineIndentContext {
+  const tree = syntaxTree(state)
+  let probeOffset = 0
+  while (
+    probeOffset < line.text.length &&
+    (line.text.charCodeAt(probeOffset) === 32 || line.text.charCodeAt(probeOffset) === 9)
+  ) {
+    probeOffset++
+  }
+  const node: SyntaxNode | null = tree.resolveInner(line.from + probeOffset, 1)
+
+  let inFencedCode = false
+  let inListItem = false
+  let inBlockquote = false
+  for (let cur: SyntaxNode | null = node; cur; cur = cur.parent) {
+    if (cur.name === 'FencedCode') {
+      inFencedCode = true
+      break
+    }
+    if (cur.name === 'ListItem') {
+      if (!inBlockquote) inListItem = true
+    } else if (cur.name === 'Blockquote') {
+      inBlockquote = true
+    }
+  }
+
+  if (inFencedCode) return { kind: 'code' }
+
+  const bqMatch = BLOCKQUOTE_PREFIX_RE.exec(line.text)
+  const afterBqText = bqMatch ? line.text.slice(bqMatch[0].length) : line.text
+
+  if (inListItem) {
+    if (inBlockquote && bqMatch) {
+      return { kind: 'list', insertAt: line.from + bqMatch[0].length }
+    }
+    return { kind: 'list', insertAt: line.from }
+  }
+
+  if (inBlockquote && bqMatch) {
+    if (LIST_MARKER_RE.test(afterBqText)) {
+      return { kind: 'list', insertAt: line.from + bqMatch[0].length }
+    }
+    return { kind: 'blockquote', insertAt: line.from + bqMatch[0].length }
+  }
+
+  if (LIST_MARKER_RE.test(line.text)) {
+    return { kind: 'list', insertAt: line.from }
+  }
+
+  return { kind: 'prose' }
+}
+
+function selectedLineNumbers(state: EditorState): number[] {
+  const seen = new Set<number>()
+  const out: number[] = []
+  for (const range of state.selection.ranges) {
+    const startLine = state.doc.lineAt(range.from)
+    let endPos = range.to
+    // Exclude a trailing line when a non-empty selection ends right at col 0.
+    if (!range.empty && endPos > startLine.to) {
+      const endLine = state.doc.lineAt(endPos)
+      if (endLine.from === endPos) endPos -= 1
+    }
+    const endLine = state.doc.lineAt(endPos)
+    for (let n = startLine.number; n <= endLine.number; n++) {
+      if (!seen.has(n)) {
+        seen.add(n)
+        out.push(n)
+      }
+    }
+  }
+  out.sort((a, b) => a - b)
+  return out
+}
+
+/**
+ * Context-aware `Tab` / `Mod-]` handler when `editor.tabSize === 'tab'`:
+ * - Prose & blockquote paragraphs: inserts a single real `\t` (after `> ` for blockquotes).
+ * - Lists / task lists: inserts standard 2 spaces to preserve CommonMark nesting.
+ * - Fenced code blocks: inserts a single real `\t` (4-col monospace display).
+ */
+export function indentMoreRealTab(view: EditorView): boolean {
+  const { state } = view
+  const lineNums = selectedLineNumbers(state)
+  const changes: ChangeSpec[] = []
+  for (const n of lineNums) {
+    const line = state.doc.line(n)
+    const ctx = classifyLineContext(state, line)
+    if (ctx.kind === 'list') {
+      changes.push({ from: ctx.insertAt, insert: LIST_INDENT })
+    } else if (ctx.kind === 'blockquote') {
+      changes.push({ from: ctx.insertAt, insert: '\t' })
+    } else {
+      changes.push({ from: line.from, insert: '\t' })
+    }
+  }
+  if (changes.length === 0) return true
+  const changeSet = state.changes(changes)
+  const selection = EditorSelection.create(
+    state.selection.ranges.map((r) =>
+      EditorSelection.range(changeSet.mapPos(r.anchor, 1), changeSet.mapPos(r.head, 1)),
+    ),
+    state.selection.mainIndex,
+  )
+  view.dispatch({
+    changes: changeSet,
+    selection,
+    userEvent: 'input.indent',
+    scrollIntoView: true,
+  })
+  return true
+}
+
+/**
+ * Context-aware `Shift-Tab` / `Mod-[` handler when `editor.tabSize === 'tab'`:
+ * removes one leading `\t` (or standard 2 spaces in lists; graceful space
+ * dedent on legacy space-indented lines) and always consumes the event so
+ * focus never leaks out of the editor.
+ */
+export function indentLessRealTab(view: EditorView): boolean {
+  const { state } = view
+  const lineNums = selectedLineNumbers(state)
+  const changes: ChangeSpec[] = []
+  for (const n of lineNums) {
+    const line = state.doc.line(n)
+    const ctx = classifyLineContext(state, line)
+    const startOffset =
+      ctx.kind === 'blockquote' || ctx.kind === 'list' ? ctx.insertAt - line.from : 0
+    const rest = line.text.slice(startOffset)
+    const absStart = line.from + startOffset
+
+    if (ctx.kind === 'list') {
+      if (rest.startsWith('  ')) {
+        changes.push({ from: absStart, to: absStart + 2 })
+      } else if (rest.startsWith(' ') || rest.startsWith('\t')) {
+        changes.push({ from: absStart, to: absStart + 1 })
+      }
+    } else if (rest.startsWith('\t')) {
+      changes.push({ from: absStart, to: absStart + 1 })
+    } else if (rest.startsWith(' ')) {
+      let count = 0
+      while (count < 4 && count < rest.length && rest.charCodeAt(count) === 32) count++
+      if (count > 0) changes.push({ from: absStart, to: absStart + count })
+    }
+  }
+  if (changes.length > 0) {
+    view.dispatch({
+      changes,
+      userEvent: 'delete.dedent',
+      scrollIntoView: true,
+    })
+  }
+  return true
+}

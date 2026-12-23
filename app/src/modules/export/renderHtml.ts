@@ -1004,6 +1004,28 @@ function renderAlertBody(blockquote: SyntaxNode, ctx: Ctx, out: string[]): void 
   if (bodyCtx.usesMermaid) ctx.usesMermaid = true
 }
 
+const BLOCKQUOTE_PREFIX_RE = /^(?:[ ]{0,3}> ?)+/
+
+/**
+ * Counts leading real `\t` characters on the first line of a document-level or
+ * blockquote paragraph (ADR 0012 §2.5, Issue #191). Excludes list-item
+ * paragraphs where leading `\t` may serve as CommonMark list continuation
+ * indentation.
+ */
+function leadingParagraphTabs(node: SyntaxNode, ctx: Ctx): number {
+  const parentName = node.parent?.name
+  if (parentName !== 'Document' && parentName !== 'Blockquote') return 0
+  const lineStart = ctx.src.lastIndexOf('\n', node.from - 1) + 1
+  let prefix = ctx.src.slice(lineStart, node.from)
+  if (parentName === 'Blockquote') {
+    const m = BLOCKQUOTE_PREFIX_RE.exec(prefix)
+    if (m) prefix = prefix.slice(m[0].length)
+  }
+  let tabs = 0
+  while (tabs < prefix.length && prefix.charCodeAt(tabs) === 9) tabs++
+  return tabs
+}
+
 // ---------- block renderer ----------
 
 function renderBlock(node: SyntaxNode, ctx: Ctx, out: string[]): void {
@@ -1030,7 +1052,14 @@ function renderBlock(node: SyntaxNode, ctx: Ctx, out: string[]): void {
       }
       const inner: string[] = []
       renderInlineChildren(node, ctx, inner)
-      out.push('<p>' + inner.join('').replace(/[ \t\n]+$/, '') + '</p>\n')
+      const indentTabs = leadingParagraphTabs(node, ctx)
+      const openTag =
+        indentTabs === 1
+          ? '<p class="wb-indent">'
+          : indentTabs > 1
+            ? `<p class="wb-indent" style="text-indent: ${indentTabs * 2}em">`
+            : '<p>'
+      out.push(openTag + inner.join('').replace(/[ \t\n]+$/, '') + '</p>\n')
       return
     }
     case 'ATXHeading1':

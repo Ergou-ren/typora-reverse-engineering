@@ -43,7 +43,7 @@ fn valid_values(key: &str) -> Option<&'static [&'static str]> {
         "motion.swap" => Some(&["morph", "stage", "flip", "fade", "none"]),
         "editor.fontSize" => Some(&["12", "13", "14", "15", "16", "17", "18", "20"]),
         "editor.lineWidth" => Some(&["narrow", "standard", "wide", "full"]),
-        "editor.tabSize" => Some(&["2", "4", "8"]),
+        "editor.tabSize" => Some(&["2", "4", "8", "tab"]),
         "dailyNotes.format" => Some(&["YYYY-MM-DD", "YYYY/MM/YYYY-MM-DD", "YYYY/YYYY-MM-DD"]),
         _ => None,
     }
@@ -281,6 +281,10 @@ mod tests {
         write_atomic(&dir, &values).unwrap();
         let read8 = read_settings(&dir);
         assert_eq!(read8["editor.tabSize"], json!("8"));
+        values.insert("editor.tabSize".into(), json!("tab"));
+        write_atomic(&dir, &values).unwrap();
+        let read_tab = read_settings(&dir);
+        assert_eq!(read_tab["editor.tabSize"], json!("tab"));
         assert_eq!(read["language"], json!("system")); // untouched default
         let _ = fs::remove_dir_all(&dir);
     }
@@ -388,6 +392,7 @@ mod tests {
         assert!(valid_entry("editor.tabSize", &json!("2")));
         assert!(valid_entry("editor.tabSize", &json!("4")));
         assert!(valid_entry("editor.tabSize", &json!("8")));
+        assert!(valid_entry("editor.tabSize", &json!("tab")));
         assert!(!valid_entry("editor.tabSize", &json!("3")));
         assert!(!valid_entry("editor.tabSize", &json!("0")));
         assert!(!valid_entry("editor.tabSize", &json!("16")));
