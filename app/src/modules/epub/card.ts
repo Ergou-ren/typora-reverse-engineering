@@ -902,6 +902,7 @@ export class EpubCard implements CardInstance {
           this.scrollFraction = frac
           this.scheduleReadingStateSave()
         },
+        onReload: (doc) => this.handleChapterReload(spineIdx, doc),
         forwardShortcuts: true,
       })
 
@@ -955,6 +956,39 @@ export class EpubCard implements CardInstance {
     } catch (err) {
       if (this.disposed || spineIdx !== this.spineIndex) return
       this.showError(classifyEpubError(err))
+    }
+  }
+
+  private handleChapterReload(spineIdx: number, doc: Document): void {
+    if (this.disposed || this.suspended) return
+    const entry = this.mountedChapters.get(spineIdx)
+    if (!entry) return
+    entry.cleanupAnnotations?.()
+    entry.cleanupAnnotations = null
+    entry.doc = doc
+    this.plainTextCache.set(spineIdx, doc.body?.textContent ?? '')
+    if (this.root) {
+      syncEpubHighlightTheme(doc, this.root)
+    }
+    entry.cleanupAnnotations = this.attachChapterAnnotationListeners(
+      spineIdx,
+      doc,
+      entry.handle.iframe,
+    )
+    this.renderChapterAnnotations(spineIdx, doc)
+    if (spineIdx === this.spineIndex) {
+      const targetFraction = this.scrollFraction
+      if (targetFraction > 0) {
+        entry.handle.setScrollFraction(targetFraction)
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => {
+            if (!this.disposed && this.mountedChapters.get(spineIdx) === entry) {
+              entry.handle.setScrollFraction(targetFraction)
+            }
+          })
+        }
+      }
+      this.refreshActiveChapterFindHighlights()
     }
   }
 

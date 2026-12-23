@@ -94,6 +94,27 @@ export function replaceLeaf(
   return { ...tree, a: replaceLeaf(tree.a, oldId, newId)!, b: replaceLeaf(tree.b, oldId, newId)! }
 }
 
+/** Swaps two distinct leaves in place while preserving every internal
+ * SplitNode's `id`, `dir`, and `ratio`. Returns the original tree reference
+ * unchanged when `tree` is null, `idA === idB`, or either leaf is absent. */
+export function swapLeaves(tree: StageNode | null, idA: string, idB: string): StageNode | null {
+  if (!tree || idA === idB) return tree
+  const all = leaves(tree)
+  if (!all.includes(idA) || !all.includes(idB)) return tree
+  const visit = (node: StageNode): StageNode => {
+    if (node.type === 'leaf') {
+      if (node.cardId === idA) return leaf(idB)
+      if (node.cardId === idB) return leaf(idA)
+      return node
+    }
+    const a = visit(node.a)
+    const b = visit(node.b)
+    if (a === node.a && b === node.b) return node
+    return { ...node, a, b }
+  }
+  return visit(tree)
+}
+
 /** Sets a split's ratio, clamped 20–80%. */
 export function setRatio(tree: StageNode | null, splitId: string, ratio: number): StageNode | null {
   if (!tree || tree.type === 'leaf') return tree

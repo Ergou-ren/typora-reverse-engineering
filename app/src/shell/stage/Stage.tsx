@@ -7,6 +7,8 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import type { CardManager } from '../cardManager'
 import type { CardInstance } from '../types'
 import type { StageNode, SplitNode } from './splitTree'
+import { leaves } from './splitTree'
+import { createStageCardDragController, type StageCardDragController } from './cardDrag'
 import { subscribeUi, getUi } from '../uiStore'
 import { containsCard } from '../focusMode'
 import { stats } from '../../perf/stats'
@@ -20,6 +22,40 @@ const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
 
 let activeDrags = 0
 
+/** Cards that have already played their initial stage-open entrance animation.
+ * WeakSet ensures swapped cards never replay `scale(0.94)` over FLIP motion
+ * while GC cleans up closed cards automatically (Issue #198). */
+const enteredCards = new WeakSet<CardInstance>()
+
+/** Moves `host` into `target` while saving and restoring every non-zero
+ * scroll offset inside `host` (sync + next rAF) so both focused and non-focused
+ * cards keep exact scroll positions across stage slot swaps (Issue #198). */
+function adoptHostPreservingScroll(target: HTMLElement, host: HTMLElement): void {
+  const saved: { el: HTMLElement; top: number; left: number }[] = []
+  if (host.scrollTop !== 0 || host.scrollLeft !== 0) {
+    saved.push({ el: host, top: host.scrollTop, left: host.scrollLeft })
+  }
+  const descendants = host.querySelectorAll<HTMLElement>('*')
+  for (let i = 0; i < descendants.length; i++) {
+    const child = descendants[i]
+    if (child.scrollTop !== 0 || child.scrollLeft !== 0) {
+      saved.push({ el: child, top: child.scrollTop, left: child.scrollLeft })
+    }
+  }
+  target.appendChild(host)
+  if (saved.length === 0) return
+  const restore = () => {
+    for (const s of saved) {
+      s.el.scrollTop = s.top
+      s.el.scrollLeft = s.left
+    }
+  }
+  restore()
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(restore)
+  }
+}
+
 function snapshotRects(root: HTMLElement, out: Map<string, DOMRect>): void {
   out.clear()
   for (const frame of Array.from(root.querySelectorAll<HTMLElement>('[data-card-id]'))) {
@@ -31,11 +67,19 @@ function reducedMotion(): boolean {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 }
 
+type TitlebarPointerDownHandler = StageCardDragController['handleTitlebarPointerDown']
+
 /** One leaf: chrome + the card's own content host. React never re-renders
  * the content host's internals — the card owns everything inside it. */
-function CardFrameInner(props: { manager: CardManager; card: CardInstance; focused: boolean }) {
+function CardFrameInner(props: {
+  manager: CardManager
+  card: CardInstance
+  focused: boolean
+  canDrag: boolean
+  onTitlebarPointerDown: TitlebarPointerDownHandler
+}) {
   const ui = useSyncExternalStore(subscribeUi, getUi)
-  const { manager, card, focused } = props
+  const { manager, card, focused, canDrag, onTitlebarPointerDown } = props
   const id = manager.cardId(card)
   const kind = ui.notice && ui.notice.cardId === id ? ui.notice.kind : null
   const text = kind === 'changed' ? t('notice.changed') : t('notice.deleted')
@@ -50,6 +94,8 @@ function CardFrameInner(props: { manager: CardManager; card: CardInstance; focus
       manager={manager}
       card={card}
       focused={focused}
+      canDrag={canDrag}
+      onTitlebarPointerDown={onTitlebarPointerDown}
       noticeKind={kind}
       noticeText={text}
       controller={ctrl}
@@ -61,13 +107,15 @@ function CardFrame(props: {
   manager: CardManager
   card: CardInstance
   focused: boolean
+  canDrag: boolean
+  onTitlebarPointerDown: TitlebarPointerDownHandler
   noticeKind: 'changed' | 'deleted' | null
   noticeText: string
   controller: { reload: () => void; keep: () => void } | null
 }) {
   // oxlint-disable-next-line -- bench-only counter, not reactive state
   stats.frameRenders++
-  const { card, focused, manager } = props
+  const { card, focused, manager, canDrag, onTitlebarPointerDown } = props
   const contentRef = useRef<HTMLDivElement>(null)
   const bottomBarRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
@@ -75,30 +123,36 @@ function CardFrame(props: {
   const [, force] = useState(0)
   const hasBottomBar = typeof card.mountBottomBar === 'function'
 
-  // Mount the card exactly once per frame instance; unmount on removal.
-  useEffect(() => {
+  // Adopt the card's persistent host before paint while preserving scroll
+  // positions on both focused and non-focused cards across slot swaps.
+  useLayoutEffect(() => {
     const el = contentRef.current
     if (!el) return
-    // Adopt the card's persistent host (the manager owns it; it survives
-    // stage<->shelf moves). appendChild moves it atomically.
     const host = manager.hostFor(card)
     if (host && host.parentElement !== el) {
-      el.appendChild(host)
+      adoptHostPreservingScroll(el, host)
       if (manager.focused === card) card.focus()
     }
+  }, [card, manager])
+
+  // Subscribe to title/dirty updates and play the open entrance animation once
+  // per newly opened card (never replayed on stage slot swaps so FLIP stays smooth).
+  useEffect(() => {
     const unsub = card.onChange((e) => {
       if (e.type === 'title' || e.type === 'dirty') force((n) => n + 1)
     })
-    // open animation: scale 0.94 + fade in, 300ms
     const frame = frameRef.current
-    if (frame && typeof frame.animate === 'function' && !reducedMotion()) {
-      frame.animate(
-        [
-          { opacity: 0, transform: 'scale(0.94)' },
-          { opacity: 1, transform: 'scale(1)' },
-        ],
-        { duration: 300, easing: EASE },
-      )
+    if (!enteredCards.has(card)) {
+      enteredCards.add(card)
+      if (frame && typeof frame.animate === 'function' && !reducedMotion()) {
+        frame.animate(
+          [
+            { opacity: 0, transform: 'scale(0.94)' },
+            { opacity: 1, transform: 'scale(1)' },
+          ],
+          { duration: 300, easing: EASE },
+        )
+      }
     }
     return () => {
       unsub()
@@ -114,18 +168,22 @@ function CardFrame(props: {
     return card.mountBottomBar(el)
   }, [card])
 
+  const cardId = manager.cardId(card)
   const dirty = card.dirty()
   return (
     <div
       ref={frameRef}
       className={`wb-card ${focused ? 'focused' : ''}`}
-      data-card-id={manager.cardId(card)}
+      data-card-id={cardId}
       data-card-kind={card.kind}
       onMouseDownCapture={() => manager.focusCard(card)}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
     >
-      <div className="wb-card-titlebar">
+      <div
+        className={`wb-card-titlebar${canDrag ? ' wb-draggable' : ''}`}
+        onPointerDown={(e) => onTitlebarPointerDown(e, cardId)}
+      >
         <span className="wb-card-icon">
           <CardKindIcon kind={card.kind} size={14} />
         </span>
@@ -197,14 +255,22 @@ function SplitView(props: {
   onRatio: (splitId: string, ratio: number) => void
   focusMode: boolean
   focusedId: string | null
+  canDrag: boolean
+  onTitlebarPointerDown: TitlebarPointerDownHandler
 }) {
-  const { node, manager, focusMode, focusedId } = props
+  const { node, manager, focusMode, focusedId, canDrag, onTitlebarPointerDown } = props
   if (node.type === 'leaf') {
     const card = manager.byId(node.cardId)
     if (!card) return null
     return (
       <div className="wb-leaf" data-leaf-id={node.cardId}>
-        <CardFrameInner manager={manager} card={card} focused={manager.focused === card} />
+        <CardFrameInner
+          manager={manager}
+          card={card}
+          focused={manager.focused === card}
+          canDrag={canDrag}
+          onTitlebarPointerDown={onTitlebarPointerDown}
+        />
       </div>
     )
   }
@@ -215,6 +281,8 @@ function SplitView(props: {
       onRatio={props.onRatio}
       focusMode={focusMode}
       focusedId={focusedId}
+      canDrag={canDrag}
+      onTitlebarPointerDown={onTitlebarPointerDown}
     />
   )
 }
@@ -225,8 +293,10 @@ function SplitContainer(props: {
   onRatio: (splitId: string, ratio: number) => void
   focusMode: boolean
   focusedId: string | null
+  canDrag: boolean
+  onTitlebarPointerDown: TitlebarPointerDownHandler
 }) {
-  const { node, manager, onRatio, focusMode, focusedId } = props
+  const { node, manager, onRatio, focusMode, focusedId, canDrag, onTitlebarPointerDown } = props
   const ref = useRef<HTMLDivElement>(null)
 
   const startDrag = (e: React.MouseEvent) => {
@@ -271,6 +341,8 @@ function SplitContainer(props: {
           onRatio={onRatio}
           focusMode={focusMode}
           focusedId={focusedId}
+          canDrag={canDrag}
+          onTitlebarPointerDown={onTitlebarPointerDown}
         />
       </div>
       <div
@@ -290,6 +362,8 @@ function SplitContainer(props: {
           onRatio={onRatio}
           focusMode={focusMode}
           focusedId={focusedId}
+          canDrag={canDrag}
+          onTitlebarPointerDown={onTitlebarPointerDown}
         />
       </div>
     </div>
@@ -310,6 +384,39 @@ export function Stage(props: { manager: CardManager }) {
 
   const tree = manager.stageTree
   const focusedId = manager.focused ? manager.cardId(manager.focused) : null
+  const canDrag = !ui.focusMode && leaves(tree).length >= 2
+
+  const canDragRef = useRef(canDrag)
+  const managerRef = useRef(manager)
+  const dragControllerRef = useRef<StageCardDragController | null>(null)
+
+  useLayoutEffect(() => {
+    canDragRef.current = canDrag
+    managerRef.current = manager
+    if (!canDrag) dragControllerRef.current?.cancel()
+  }, [canDrag, manager])
+
+  useEffect(() => {
+    const controller = createStageCardDragController({
+      getStageRoot: () => rootRef.current,
+      canDrag: () => canDragRef.current,
+      onSwap: (sourceId, targetId) => {
+        if (rootRef.current) snapshotRects(rootRef.current, prevRects.current)
+        managerRef.current.swapStageCards(sourceId, targetId)
+      },
+    })
+    dragControllerRef.current = controller
+    return () => {
+      controller.dispose()
+      if (dragControllerRef.current === controller) {
+        dragControllerRef.current = null
+      }
+    }
+  }, [])
+
+  const onTitlebarPointerDown: TitlebarPointerDownHandler = (event, cardId) => {
+    dragControllerRef.current?.handleTitlebarPointerDown(event, cardId)
+  }
 
   const onRatio = (splitId: string, ratio: number) => {
     manager.setSplitRatio(splitId, ratio)
@@ -384,6 +491,8 @@ export function Stage(props: { manager: CardManager }) {
           onRatio={onRatio}
           focusMode={ui.focusMode}
           focusedId={focusedId}
+          canDrag={canDrag}
+          onTitlebarPointerDown={onTitlebarPointerDown}
         />
       )}
       <Shelf manager={manager} stageRef={rootRef} />
