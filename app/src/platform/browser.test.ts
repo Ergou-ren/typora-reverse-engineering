@@ -4,11 +4,13 @@ import {
   browserPlatform,
   clearBrowserMockEpubs,
   clearBrowserMockMdIndex,
+  clearBrowserMockSsh,
   clearBrowserMockTerminals,
   emitBrowserMockTerminalOutput,
   exitBrowserMockTerminal,
   registerBrowserMockEpub,
   seedBrowserMockMdIndex,
+  seedBrowserMockSshConfigHosts,
   setBrowserMockTerminalForeground,
 } from './browser'
 import { tauriPlatform } from './tauri'
@@ -323,6 +325,96 @@ describe('browserPlatform metadata fallback', () => {
     } finally {
       unsub()
       clearBrowserMockMdIndex()
+    }
+  })
+
+  it('supports SSH spawn, config host listing, and password-free bookmark CRUD in browserPlatform (ADR 0018)', async () => {
+    clearBrowserMockTerminals()
+    clearBrowserMockSsh()
+    try {
+      seedBrowserMockSshConfigHosts([
+        { alias: 'prod-web', hostName: '10.0.0.5', user: 'deploy', port: 2222 },
+      ])
+      expect(await browserPlatform.sshListConfigHosts()).toEqual([
+        { alias: 'prod-web', hostName: '10.0.0.5', user: 'deploy', port: 2222 },
+      ])
+
+      const events: string[] = []
+      const decoder = new TextDecoder()
+      const sshAlias = await browserPlatform.terminalSpawnSsh(
+        { target: { kind: 'alias', alias: 'prod-web' }, cols: 90, rows: 30, colorScheme: 'dark' },
+        (ev) => {
+          if (ev.kind === 'data') events.push(decoder.decode(ev.data))
+        },
+      )
+      expect(sshAlias.sessionKind).toBe('ssh')
+      expect(sshAlias.sshTarget).toBe('prod-web')
+      expect(sshAlias.title).toBe('prod-web')
+      expect(await browserPlatform.terminalHasForegroundProcess(sshAlias.sessionId)).toEqual({
+        hasForegroundProcess: true,
+        processName: 'ssh',
+      })
+
+      emitBrowserMockTerminalOutput(sshAlias.sessionId, 'welcome\n')
+      expect(events).toEqual(['welcome\n'])
+      exitBrowserMockTerminal(sshAlias.sessionId, 0)
+      expect(await browserPlatform.terminalHasForegroundProcess(sshAlias.sessionId)).toEqual({
+        hasForegroundProcess: false,
+      })
+
+      const sshDirect = await browserPlatform.terminalSpawnSsh(
+        {
+          target: {
+            kind: 'direct',
+            host: '10.0.0.8',
+            user: 'alice',
+            port: 2222,
+            label: 'Staging API',
+          },
+        },
+        () => {},
+      )
+      expect(sshDirect.sessionKind).toBe('ssh')
+      expect(sshDirect.title).toBe('Staging API')
+      expect(sshDirect.sshTarget).toBe('alice@10.0.0.8:2222')
+
+      // Rejects option injection & invalid ports.
+      await expect(
+        browserPlatform.terminalSpawnSsh(
+          { target: { kind: 'alias', alias: '-oProxyCommand=id' } },
+          () => {},
+        ),
+      ).rejects.toThrow()
+      await expect(
+        browserPlatform.terminalSpawnSsh(
+          { target: { kind: 'direct', host: 'example.com', port: 0 } },
+          () => {},
+        ),
+      ).rejects.toThrow()
+
+      // Saved bookmarks CRUD roundtrip.
+      expect(await browserPlatform.sshSavedHostsList()).toEqual([])
+      const saved = await browserPlatform.sshSavedHostUpsert({
+        name: 'Prod DB',
+        host: '10.0.0.9',
+        user: 'dba',
+        port: 2200,
+      })
+      expect(saved.id).toBeTruthy()
+      expect(await browserPlatform.sshSavedHostsList()).toEqual([saved])
+
+      const updated = await browserPlatform.sshSavedHostUpsert({
+        id: saved.id,
+        name: 'Prod DB Primary',
+        host: '10.0.0.10',
+      })
+      expect(updated).toEqual({ id: saved.id, name: 'Prod DB Primary', host: '10.0.0.10' })
+      expect(await browserPlatform.sshSavedHostDelete(saved.id)).toBe(true)
+      expect(await browserPlatform.sshSavedHostDelete(saved.id)).toBe(false)
+      expect(await browserPlatform.sshSavedHostsList()).toEqual([])
+    } finally {
+      clearBrowserMockTerminals()
+      clearBrowserMockSsh()
     }
   })
 })

@@ -1080,12 +1080,17 @@ pub fn run() {
             epub::epub_open,
             epub::epub_read_chapter,
             terminal::terminal_spawn,
+            terminal::terminal_spawn_ssh,
             terminal::terminal_attach,
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_has_foreground_process,
             terminal::terminal_kill,
             terminal::terminal_list,
+            terminal::ssh_config::ssh_list_config_hosts,
+            terminal::ssh_hosts::ssh_saved_hosts_list,
+            terminal::ssh_hosts::ssh_saved_host_upsert,
+            terminal::ssh_hosts::ssh_saved_host_delete,
             #[cfg(target_os = "macos")]
             snapshot::snapshot_rect
         ])

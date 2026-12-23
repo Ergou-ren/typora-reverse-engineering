@@ -12,9 +12,15 @@
 
 mod process_guard;
 pub mod ring_buffer;
+pub mod ssh_config;
+pub mod ssh_hosts;
 
 use crate::terminal::process_guard::{spawn_pty_command, ProcessGuard, ShellCommandSpec};
 use crate::terminal::ring_buffer::ByteRingBuffer;
+use crate::terminal::ssh_config::{
+    validate_display_label, validate_ssh_alias, validate_ssh_host, validate_ssh_port,
+    validate_ssh_user,
+};
 use portable_pty::{native_pty_system, Child, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -52,10 +58,49 @@ pub struct TerminalSpawnOptions {
     pub color_scheme: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum TerminalSessionKind {
+    Local,
+    Ssh,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum SshTargetInput {
+    #[serde(rename_all = "camelCase")]
+    Alias { alias: String },
+    #[serde(rename_all = "camelCase")]
+    Direct {
+        host: String,
+        #[serde(default)]
+        user: Option<String>,
+        #[serde(default)]
+        port: Option<u32>,
+        #[serde(default)]
+        label: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SshSpawnOptions {
+    pub target: SshTargetInput,
+    #[serde(default)]
+    pub cols: Option<u16>,
+    #[serde(default)]
+    pub rows: Option<u16>,
+    #[serde(default)]
+    pub color_scheme: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalSessionInfo {
     pub session_id: String,
+    pub session_kind: TerminalSessionKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ssh_target: Option<String>,
     pub title: String,
     pub cwd: String,
     pub shell: String,
@@ -126,6 +171,8 @@ struct OutputState {
 
 struct TerminalSession {
     id: String,
+    session_kind: TerminalSessionKind,
+    ssh_target: Option<String>,
     title: String,
     cwd: String,
     shell: String,
@@ -144,6 +191,8 @@ impl TerminalSession {
         let meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
         TerminalSessionInfo {
             session_id: self.id.clone(),
+            session_kind: self.session_kind,
+            ssh_target: self.ssh_target.clone(),
             title: self.title.clone(),
             cwd: self.cwd.clone(),
             shell: self.shell.clone(),
@@ -226,6 +275,15 @@ impl TerminalSession {
             return TerminalForegroundInfo {
                 has_foreground_process: false,
                 process_name: None,
+            };
+        }
+        // For SSH sessions the direct child process IS `ssh` itself (ADR 0018 §2.1):
+        // closing an active SSH session always requires confirmation, while an
+        // already-disconnected session (`running == false`) closes silently.
+        if self.session_kind == TerminalSessionKind::Ssh {
+            return TerminalForegroundInfo {
+                has_foreground_process: true,
+                process_name: Some("ssh".to_string()),
             };
         }
         let master_guard = self.master.lock().unwrap_or_else(|e| e.into_inner());
@@ -422,6 +480,28 @@ impl TerminalManagerInner {
         rows: u16,
         sink: OutputSink,
     ) -> Result<TerminalSessionInfo, String> {
+        self.spawn_with_spec_metadata(
+            spec,
+            cols,
+            rows,
+            sink,
+            TerminalSessionKind::Local,
+            None,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_with_spec_metadata(
+        &self,
+        spec: ShellCommandSpec,
+        cols: u16,
+        rows: u16,
+        sink: OutputSink,
+        session_kind: TerminalSessionKind,
+        title_override: Option<String>,
+        ssh_target: Option<String>,
+    ) -> Result<TerminalSessionInfo, String> {
         let (cols, rows) = clamp_pty_size(cols, rows);
         let pty_system = native_pty_system();
         let pair = pty_system
@@ -450,12 +530,14 @@ impl TerminalManagerInner {
             .map_err(|e| format!("failed to take PTY writer: {e}"))?;
 
         let session_id = self.next_session_id();
-        let title = derive_session_title(&spec.program);
+        let title = title_override.unwrap_or_else(|| derive_session_title(&spec.program));
         let cwd_str = spec.cwd.to_string_lossy().into_owned();
         let shell_str = spec.program.clone();
 
         let session = Arc::new(TerminalSession {
             id: session_id.clone(),
+            session_kind,
+            ssh_target,
             title,
             cwd: cwd_str,
             shell: shell_str,
@@ -507,6 +589,34 @@ impl TerminalManagerInner {
             env,
         };
         self.spawn_with_spec(spec, cols, rows, sink)
+    }
+
+    pub(crate) fn spawn_ssh(
+        &self,
+        opts: SshSpawnOptions,
+        sink: OutputSink,
+    ) -> Result<TerminalSessionInfo, String> {
+        let (args, title, ssh_target) = build_ssh_args(&opts.target)?;
+        let program = resolve_ssh_binary()?;
+        let cols = opts.cols.unwrap_or(DEFAULT_COLS);
+        let rows = opts.rows.unwrap_or(DEFAULT_ROWS);
+        let cwd = resolve_cwd(None);
+        let env = build_shell_env(opts.color_scheme.as_deref());
+        let spec = ShellCommandSpec {
+            program,
+            args,
+            cwd,
+            env,
+        };
+        self.spawn_with_spec_metadata(
+            spec,
+            cols,
+            rows,
+            sink,
+            TerminalSessionKind::Ssh,
+            Some(title),
+            Some(ssh_target),
+        )
     }
 
     pub(crate) fn attach(
@@ -770,6 +880,74 @@ fn start_output_pipeline(session: Arc<TerminalSession>, mut reader: Box<dyn Read
                 batch_session.on_reader_eof();
             }
         });
+
+    // Windows ConPTY does not close the output pipe (delivering EOF to `pty-read`)
+    // when the child process exits naturally until `MasterPty` (`HPCON`) is dropped
+    // and `ClosePseudoConsole` runs. Poll `child.try_wait()` without holding any
+    // lock across sleep so natural exits (e.g. `exit` or SSH disconnect) flush
+    // remaining output, release `HPCON`, and trigger `on_reader_eof()` cleanly.
+    #[cfg(windows)]
+    {
+        let exit_session = Arc::clone(&session);
+        let _ = std::thread::Builder::new()
+            .name(format!("pty-exit-{}", session.id))
+            .spawn(move || loop {
+                if exit_session.killing.load(Ordering::SeqCst) {
+                    return;
+                }
+                let exited: Option<Option<i32>> = {
+                    let mut child_guard =
+                        exit_session.child.lock().unwrap_or_else(|e| e.into_inner());
+                    if exit_session.killing.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    match child_guard.as_mut() {
+                        Some(child) => match child.try_wait() {
+                            Ok(Some(status)) => {
+                                child_guard.take();
+                                Some(Some(status.exit_code() as i32))
+                            }
+                            Ok(None) => None,
+                            Err(_) => {
+                                child_guard.take();
+                                Some(None)
+                            }
+                        },
+                        None => return,
+                    }
+                };
+                if let Some(code) = exited {
+                    if exit_session.killing.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    if let Some(c) = code {
+                        let mut meta = exit_session.meta.lock().unwrap_or_else(|e| e.into_inner());
+                        meta.exit_code = Some(c);
+                    }
+                    // Take handles under short locks and drop them OUTSIDE locks so
+                    // `ClosePseudoConsole` can flush output to `pty-read` without
+                    // ever blocking `terminate()` or `resize()`.
+                    let master = {
+                        let mut master_guard = exit_session
+                            .master
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner());
+                        master_guard.take()
+                    };
+                    let writer = {
+                        let mut writer_guard = exit_session
+                            .writer
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner());
+                        writer_guard.take()
+                    };
+                    drop(writer);
+                    drop(master);
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(30));
+            });
+    }
 }
 
 pub fn clamp_pty_size(cols: u16, rows: u16) -> (u16, u16) {
@@ -826,7 +1004,7 @@ fn resolve_cwd_with_home(requested: Option<&str>, home: Option<PathBuf>) -> Path
     }
 }
 
-fn home_dir_from_env() -> Option<PathBuf> {
+pub(crate) fn home_dir_from_env() -> Option<PathBuf> {
     #[cfg(windows)]
     {
         std::env::var_os("USERPROFILE")
@@ -1015,6 +1193,107 @@ pub fn encode_base64(input: &[u8]) -> String {
     out
 }
 
+/// Builds validated, option-injection-safe OpenSSH argv array (ADR 0018 §2.1).
+/// Returns `(args, display_title, ssh_target_label)`.
+pub fn build_ssh_args(target: &SshTargetInput) -> Result<(Vec<String>, String, String), String> {
+    match target {
+        SshTargetInput::Alias { alias } => {
+            let clean_alias = validate_ssh_alias(alias)?;
+            Ok((
+                vec!["--".to_string(), clean_alias.clone()],
+                clean_alias.clone(),
+                clean_alias,
+            ))
+        }
+        SshTargetInput::Direct {
+            host,
+            user,
+            port,
+            label,
+        } => {
+            let clean_host = validate_ssh_host(host)?;
+            let clean_user = match user.as_deref().filter(|s| !s.is_empty()) {
+                Some(u) => Some(validate_ssh_user(u)?),
+                None => None,
+            };
+            let clean_port = match port {
+                Some(p) => Some(validate_ssh_port(*p)?),
+                None => None,
+            };
+
+            let mut args = Vec::with_capacity(4);
+            if let Some(p) = clean_port {
+                args.push("-p".to_string());
+                args.push(p.to_string());
+            }
+            args.push("--".to_string());
+            let dest = match clean_user {
+                Some(u) => format!("{u}@{clean_host}"),
+                None => clean_host,
+            };
+            args.push(dest.clone());
+
+            let target_label = match clean_port {
+                Some(p) => format!("{dest}:{p}"),
+                None => dest,
+            };
+            let title = match label.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(l) => validate_display_label(l, "SSH session label")?,
+                None => target_label.clone(),
+            };
+            Ok((args, title, target_label))
+        }
+    }
+}
+
+#[cfg(unix)]
+fn find_executable_in_path(exe: &str, path_var: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    let path_var = path_var?;
+    for dir in std::env::split_paths(path_var) {
+        let candidate = dir.join(exe);
+        if is_executable_file(&candidate) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// Resolves the system OpenSSH client binary without invoking any shell.
+pub fn resolve_ssh_binary() -> Result<String, String> {
+    resolve_ssh_binary_with(std::env::var_os("PATH").as_deref())
+}
+
+fn resolve_ssh_binary_with(path_var: Option<&std::ffi::OsStr>) -> Result<String, String> {
+    #[cfg(unix)]
+    {
+        if let Some(found) = find_executable_in_path("ssh", path_var) {
+            return Ok(found.to_string_lossy().into_owned());
+        }
+        let fallback = Path::new("/usr/bin/ssh");
+        if is_executable_file(fallback) {
+            return Ok(fallback.to_string_lossy().into_owned());
+        }
+    }
+    #[cfg(windows)]
+    {
+        if let Some(found) = find_in_path("ssh.exe", path_var) {
+            return Ok(found.to_string_lossy().into_owned());
+        }
+        let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
+        let fallback = PathBuf::from(sys_root)
+            .join("System32")
+            .join("OpenSSH")
+            .join("ssh.exe");
+        if fallback.is_file() {
+            return Ok(fallback.to_string_lossy().into_owned());
+        }
+    }
+    Err(
+        "OpenSSH client (ssh) was not found on this system. Please install OpenSSH and ensure `ssh` is available in PATH."
+            .to_string(),
+    )
+}
+
 // ---- Tauri IPC Commands ----
 
 #[tauri::command]
@@ -1027,6 +1306,20 @@ pub async fn terminal_spawn(
     tauri::async_runtime::spawn_blocking(move || inner.spawn(opts, OutputSink::Tauri(on_output)))
         .await
         .map_err(|e| format!("terminal spawn task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn terminal_spawn_ssh(
+    manager: State<'_, TerminalManager>,
+    opts: SshSpawnOptions,
+    on_output: Channel<TerminalOutputEvent>,
+) -> Result<TerminalSessionInfo, String> {
+    let inner = Arc::clone(&manager.inner);
+    tauri::async_runtime::spawn_blocking(move || {
+        inner.spawn_ssh(opts, OutputSink::Tauri(on_output))
+    })
+    .await
+    .map_err(|e| format!("terminal ssh spawn task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -1172,6 +1465,22 @@ mod tests {
             let mut guard = self.state.lock().unwrap();
             loop {
                 if String::from_utf8_lossy(&guard.0).contains(needle) {
+                    return true;
+                }
+                let now = Instant::now();
+                if now >= deadline {
+                    return false;
+                }
+                let (next, _) = self.cvar.wait_timeout(guard, deadline - now).unwrap();
+                guard = next;
+            }
+        }
+
+        fn wait_for_exit(&self, timeout: Duration) -> bool {
+            let deadline = Instant::now() + timeout;
+            let mut guard = self.state.lock().unwrap();
+            loop {
+                if guard.1.is_some() {
                     return true;
                 }
                 let now = Instant::now();
@@ -1853,6 +2162,178 @@ mod tests {
         let listed = mgr.inner.list();
         assert_eq!(listed.len(), 1);
         assert!(listed[0].running);
+
+        mgr.inner.kill(&info.session_id).expect("kill");
+    }
+
+    #[test]
+    fn ssh_args_build_alias_and_direct_and_reject_option_injection() {
+        let (args, title, target) = build_ssh_args(&SshTargetInput::Alias {
+            alias: "prod".into(),
+        })
+        .expect("valid alias");
+        assert_eq!(args, vec!["--", "prod"]);
+        assert_eq!(title, "prod");
+        assert_eq!(target, "prod");
+
+        let (args, title, target) = build_ssh_args(&SshTargetInput::Direct {
+            host: "10.0.0.5".into(),
+            user: Some("alice".into()),
+            port: Some(2222),
+            label: Some("Prod Box".into()),
+        })
+        .expect("valid direct with port and user");
+        assert_eq!(args, vec!["-p", "2222", "--", "alice@10.0.0.5"]);
+        assert_eq!(title, "Prod Box");
+        assert_eq!(target, "alice@10.0.0.5:2222");
+
+        let (args, title, target) = build_ssh_args(&SshTargetInput::Direct {
+            host: "example.com".into(),
+            user: None,
+            port: None,
+            label: None,
+        })
+        .expect("valid direct host only");
+        assert_eq!(args, vec!["--", "example.com"]);
+        assert_eq!(title, "example.com");
+        assert_eq!(target, "example.com");
+
+        // Reject option injection & malformed tokens.
+        for bad in [
+            "-oProxyCommand=id",
+            "--help",
+            "-F/tmp/evil",
+            "prod web",
+            "prod\nweb",
+            "prod\0web",
+            "prod;id",
+        ] {
+            assert!(build_ssh_args(&SshTargetInput::Alias { alias: bad.into() }).is_err());
+            assert!(build_ssh_args(&SshTargetInput::Direct {
+                host: bad.into(),
+                user: None,
+                port: None,
+                label: None,
+            })
+            .is_err());
+            assert!(build_ssh_args(&SshTargetInput::Direct {
+                host: "example.com".into(),
+                user: Some(bad.into()),
+                port: None,
+                label: None,
+            })
+            .is_err());
+        }
+
+        // Reject port 0 and port > 65535.
+        assert!(build_ssh_args(&SshTargetInput::Direct {
+            host: "example.com".into(),
+            user: None,
+            port: Some(0),
+            label: None,
+        })
+        .is_err());
+        assert!(build_ssh_args(&SshTargetInput::Direct {
+            host: "example.com".into(),
+            user: None,
+            port: Some(70000),
+            label: None,
+        })
+        .is_err());
+
+        // Reject unknown fields (e.g. arbitrary ssh flags or password) via serde.
+        let bad_json = r#"{"target":{"kind":"alias","alias":"prod","extraArgs":["-o"]}}"#;
+        assert!(serde_json::from_str::<SshSpawnOptions>(bad_json).is_err());
+    }
+
+    #[test]
+    fn ssh_session_reports_foreground_true_while_running_and_false_after_exit() {
+        let mgr = TerminalManager::new();
+        let collector = OutputCollector::new();
+        let cwd = std::env::temp_dir();
+
+        // Spawn an interactive shell tagged as `TerminalSessionKind::Ssh` so we
+        // deterministically assert running == true before triggering a clean exit
+        // across Unix PTY and Windows ConPTY without relying on sleep/ping timing.
+        #[cfg(unix)]
+        let spec = ShellCommandSpec {
+            program: "/bin/sh".to_string(),
+            args: Vec::new(),
+            cwd,
+            env: build_shell_env(None),
+        };
+        #[cfg(windows)]
+        let spec = ShellCommandSpec {
+            program: "cmd.exe".to_string(),
+            args: Vec::new(),
+            cwd,
+            env: build_shell_env(None),
+        };
+
+        let info = mgr
+            .inner
+            .spawn_with_spec_metadata(
+                spec,
+                80,
+                24,
+                collector.sink(),
+                TerminalSessionKind::Ssh,
+                Some("prod".into()),
+                Some("prod".into()),
+            )
+            .expect("spawn simulated ssh session");
+
+        assert_eq!(info.session_kind, TerminalSessionKind::Ssh);
+        assert_eq!(info.ssh_target.as_deref(), Some("prod"));
+        assert_eq!(info.title, "prod");
+
+        // While running, SSH sessions MUST always report foreground process active.
+        let fg_running = mgr
+            .inner
+            .has_foreground_process(&info.session_id)
+            .expect("fg running");
+        assert_eq!(
+            fg_running,
+            TerminalForegroundInfo {
+                has_foreground_process: true,
+                process_name: Some("ssh".into()),
+            }
+        );
+
+        // Confirm the shell is ready on ConPTY/PTY, then send `exit` for clean EOF.
+        let ready_token = "PICA_SSH_FG_READY";
+        #[cfg(windows)]
+        let (ready_cmd, exit_cmd) = (format!("echo {ready_token}\r\n"), "exit\r\n");
+        #[cfg(not(windows))]
+        let (ready_cmd, exit_cmd) = (format!("echo {ready_token}\n"), "exit\n");
+
+        mgr.inner
+            .write(&info.session_id, &ready_cmd)
+            .expect("write ready echo");
+        assert!(
+            collector.wait_for_contains(ready_token, Duration::from_secs(10)),
+            "simulated ssh shell did not echo ready token; got: {:?}",
+            collector.text()
+        );
+
+        mgr.inner
+            .write(&info.session_id, exit_cmd)
+            .expect("write exit");
+        assert!(
+            collector.wait_for_exit(Duration::from_secs(10)),
+            "simulated ssh session should exit cleanly"
+        );
+        let fg_exited = mgr
+            .inner
+            .has_foreground_process(&info.session_id)
+            .expect("fg exited");
+        assert_eq!(
+            fg_exited,
+            TerminalForegroundInfo {
+                has_foreground_process: false,
+                process_name: None,
+            }
+        );
 
         mgr.inner.kill(&info.session_id).expect("kill");
     }

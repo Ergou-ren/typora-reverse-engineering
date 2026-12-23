@@ -626,4 +626,68 @@ describe('tauriPlatform terminal PTY bridge (ADR 0010)', () => {
       expectedLineHash: 'old-hash',
     })
   })
+
+  it('forwards ADR 0018 SSH spawn, config host list, and saved bookmark CRUD to Rust IPC', async () => {
+    let sshChannel: { onmessage: ((msg: unknown) => void) | null } | null = null
+    harness.invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      switch (cmd) {
+        case 'terminal_spawn_ssh':
+          sshChannel = (args?.onOutput as typeof sshChannel) ?? null
+          return {
+            sessionId: 'term-9',
+            sessionKind: 'ssh',
+            sshTarget: 'prod',
+            title: 'prod',
+            cwd: '/Users/test',
+            shell: '/usr/bin/ssh',
+            running: true,
+            exitCode: null,
+            cols: 80,
+            rows: 24,
+          }
+        case 'ssh_list_config_hosts':
+          return [{ alias: 'prod', hostName: '10.0.0.5', user: 'deploy', port: 2222 }]
+        case 'ssh_saved_hosts_list':
+          return [{ id: 'ssh-1', name: 'Prod', host: '10.0.0.5', user: 'deploy', port: 2222 }]
+        case 'ssh_saved_host_upsert':
+          return { id: 'ssh-2', name: 'Staging', host: '10.0.0.6' }
+        case 'ssh_saved_host_delete':
+          return true
+        default:
+          return undefined
+      }
+    })
+
+    const received: string[] = []
+    const decoder = new TextDecoder()
+    const info = await tauriPlatform.terminalSpawnSsh(
+      { target: { kind: 'alias', alias: 'prod' }, cols: 80, rows: 24, colorScheme: 'dark' },
+      (ev) => {
+        if (ev.kind === 'data') received.push(decoder.decode(ev.data))
+      },
+    )
+    expect(info.sessionKind).toBe('ssh')
+    expect(info.sshTarget).toBe('prod')
+    expect(sshChannel).not.toBeNull()
+    sshChannel!.onmessage?.({ kind: 'data', dataBase64: 'b2s=' })
+    expect(received).toEqual(['ok'])
+    expect(harness.invokeMock).toHaveBeenCalledWith(
+      'terminal_spawn_ssh',
+      expect.objectContaining({
+        opts: { target: { kind: 'alias', alias: 'prod' }, cols: 80, rows: 24, colorScheme: 'dark' },
+      }),
+    )
+
+    expect(await tauriPlatform.sshListConfigHosts()).toEqual([
+      { alias: 'prod', hostName: '10.0.0.5', user: 'deploy', port: 2222 },
+    ])
+    expect(await tauriPlatform.sshSavedHostsList()).toHaveLength(1)
+    expect(await tauriPlatform.sshSavedHostUpsert({ name: 'Staging', host: '10.0.0.6' })).toEqual({
+      id: 'ssh-2',
+      name: 'Staging',
+      host: '10.0.0.6',
+    })
+    expect(await tauriPlatform.sshSavedHostDelete('ssh-2')).toBe(true)
+    expect(harness.invokeMock).toHaveBeenCalledWith('ssh_saved_host_delete', { id: 'ssh-2' })
+  })
 })

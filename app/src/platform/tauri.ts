@@ -28,6 +28,10 @@ import type {
   TerminalOutputEvent,
   TerminalAttachResult,
   TerminalForegroundInfo,
+  SshSpawnOptions,
+  SshConfigHost,
+  SshSavedHost,
+  SshSavedHostInput,
   MdIndexSyncStats,
   MdIndexedFileInfo,
   MdBacklinkItem,
@@ -428,6 +432,16 @@ export const tauriPlatform: Platform = {
       opts,
       onOutput: createTerminalChannel(onOutput),
     }),
+  terminalSpawnSsh: (opts: SshSpawnOptions, onOutput) =>
+    invoke<TerminalSessionInfo>('terminal_spawn_ssh', {
+      opts,
+      onOutput: createTerminalChannel(onOutput),
+    }),
+  sshListConfigHosts: () => invoke<SshConfigHost[]>('ssh_list_config_hosts'),
+  sshSavedHostsList: () => invoke<SshSavedHost[]>('ssh_saved_hosts_list'),
+  sshSavedHostUpsert: (input: SshSavedHostInput) =>
+    invoke<SshSavedHost>('ssh_saved_host_upsert', { input }),
+  sshSavedHostDelete: (id: string) => invoke<boolean>('ssh_saved_host_delete', { id }),
   terminalAttach: async (sessionId, onOutput): Promise<TerminalAttachResult> => {
     const r = await invoke<RustTerminalAttachResult>('terminal_attach', {
       sessionId,

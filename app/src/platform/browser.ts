@@ -14,9 +14,12 @@ import type {
   PdfSearchDocumentResult,
   PdfSearchMatch,
   Platform,
+  SshConfigHost,
+  SshSavedHost,
   TerminalForegroundInfo,
   TerminalOutputEvent,
   TerminalSessionInfo,
+  TerminalSessionKind,
 } from './types'
 import { detectPlatformOS } from './os'
 
@@ -104,6 +107,7 @@ export function clearBrowserMockEpubs(): void {
 let browserMetaSeq = 0
 let browserAnnotSeq = 0
 let browserTermSeq = 0
+let browserSshHostSeq = 0
 
 const MOCK_RING_CAP = 1024 * 1024
 const MOCK_MAX_WRITE_BYTES = 1024 * 1024
@@ -111,6 +115,8 @@ const textEncoder = new TextEncoder()
 
 interface BrowserMockTerminalSession {
   sessionId: string
+  sessionKind: TerminalSessionKind
+  sshTarget?: string
   title: string
   cwd: string
   shell: string
@@ -124,6 +130,38 @@ interface BrowserMockTerminalSession {
 }
 
 const browserMockTerminals = new Map<string, BrowserMockTerminalSession>()
+let browserMockSshConfigHosts: SshConfigHost[] = []
+const browserMockSshSavedHosts = new Map<string, SshSavedHost>()
+
+const DISALLOWED_SSH_RE = /[\s\\;|&$`()<>"'!*?/]/
+
+function hasControlChar(raw: string): boolean {
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i)
+    if (code < 0x20 || code === 0x7f) return true
+  }
+  return false
+}
+
+function assertMockSshToken(raw: string, label: string, extraDisallow?: RegExp): string {
+  if (!raw || raw.length > 255) throw new Error(`SSH ${label} is empty or too long`)
+  if (raw.startsWith('-')) throw new Error(`SSH ${label} must not start with '-'`)
+  if (
+    hasControlChar(raw) ||
+    DISALLOWED_SSH_RE.test(raw) ||
+    (extraDisallow && extraDisallow.test(raw))
+  ) {
+    throw new Error(`SSH ${label} contains disallowed characters`)
+  }
+  return raw
+}
+
+function assertMockSshPort(port: number): number {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`SSH port must be between 1 and 65535 (got ${port})`)
+  }
+  return port
+}
 
 function appendMockRing(session: BrowserMockTerminalSession, chunk: Uint8Array): void {
   if (chunk.length === 0) return
@@ -149,6 +187,8 @@ function appendMockRing(session: BrowserMockTerminalSession, chunk: Uint8Array):
 function toSessionInfo(s: BrowserMockTerminalSession): TerminalSessionInfo {
   return {
     sessionId: s.sessionId,
+    sessionKind: s.sessionKind,
+    ...(s.sshTarget !== undefined ? { sshTarget: s.sshTarget } : {}),
     title: s.title,
     cwd: s.cwd,
     shell: s.shell,
@@ -163,6 +203,18 @@ function toSessionInfo(s: BrowserMockTerminalSession): TerminalSessionInfo {
 export function clearBrowserMockTerminals(): void {
   browserMockTerminals.clear()
   browserTermSeq = 0
+}
+
+/** Seeds mock `$HOME/.ssh/config` hosts for browser/test environments (ADR 0018). */
+export function seedBrowserMockSshConfigHosts(hosts: readonly SshConfigHost[]): void {
+  browserMockSshConfigHosts = hosts.map((h) => ({ ...h }))
+}
+
+/** Clears in-memory mock SSH config hosts and saved bookmarks. */
+export function clearBrowserMockSsh(): void {
+  browserMockSshConfigHosts = []
+  browserMockSshSavedHosts.clear()
+  browserSshHostSeq = 0
 }
 
 /** Sets mock foreground child process state for a browser terminal session. */
@@ -522,6 +574,7 @@ export const browserPlatform: Platform = {
     const cwd = opts.cwd?.trim() || '/mock/home'
     const session: BrowserMockTerminalSession = {
       sessionId,
+      sessionKind: 'local',
       title: 'sh',
       cwd,
       shell: '/bin/sh',
@@ -536,6 +589,68 @@ export const browserPlatform: Platform = {
     browserMockTerminals.set(sessionId, session)
     return toSessionInfo(session)
   },
+  terminalSpawnSsh: async (opts, onOutput) => {
+    const cols = Math.min(500, Math.max(2, Math.trunc(opts.cols ?? 80)))
+    const rows = Math.min(200, Math.max(1, Math.trunc(opts.rows ?? 24)))
+    let title: string
+    let sshTarget: string
+    if (opts.target.kind === 'alias') {
+      const alias = assertMockSshToken(opts.target.alias, 'alias')
+      title = alias
+      sshTarget = alias
+    } else {
+      const host = assertMockSshToken(opts.target.host, 'host', /@/)
+      const user = opts.target.user?.trim()
+        ? assertMockSshToken(opts.target.user.trim(), 'user', /[@:]/)
+        : undefined
+      const port = opts.target.port != null ? assertMockSshPort(opts.target.port) : undefined
+      const dest = user ? `${user}@${host}` : host
+      sshTarget = port !== undefined ? `${dest}:${port}` : dest
+      const label = opts.target.label?.trim()
+      title = label ? label : sshTarget
+    }
+    const sessionId = `mock-term-${++browserTermSeq}`
+    const session: BrowserMockTerminalSession = {
+      sessionId,
+      sessionKind: 'ssh',
+      sshTarget,
+      title,
+      cwd: '/mock/home',
+      shell: '/usr/bin/ssh',
+      running: true,
+      exitCode: null,
+      cols,
+      rows,
+      foreground: { hasForegroundProcess: true, processName: 'ssh' },
+      ring: new Uint8Array(0),
+      onOutput,
+    }
+    browserMockTerminals.set(sessionId, session)
+    return toSessionInfo(session)
+  },
+  sshListConfigHosts: async () => browserMockSshConfigHosts.map((h) => ({ ...h })),
+  sshSavedHostsList: async () =>
+    Array.from(browserMockSshSavedHosts.values()).map((h) => ({ ...h })),
+  sshSavedHostUpsert: async (input) => {
+    const name = input.name.trim()
+    if (!name || name.length > 128) throw new Error('SSH bookmark name must be 1..=128 characters')
+    const host = assertMockSshToken(input.host.trim(), 'host', /@/)
+    const user = input.user?.trim()
+      ? assertMockSshToken(input.user.trim(), 'user', /[@:]/)
+      : undefined
+    const port = input.port != null ? assertMockSshPort(input.port) : undefined
+    const id = input.id?.trim() || `mock-ssh-${++browserSshHostSeq}`
+    const record: SshSavedHost = {
+      id,
+      name,
+      host,
+      ...(user !== undefined ? { user } : {}),
+      ...(port !== undefined ? { port } : {}),
+    }
+    browserMockSshSavedHosts.set(id, record)
+    return { ...record }
+  },
+  sshSavedHostDelete: async (id) => browserMockSshSavedHosts.delete(id.trim()),
   terminalAttach: async (sessionId, onOutput) => {
     const s = browserMockTerminals.get(sessionId)
     if (!s) throw new Error(`terminal session not found: ${sessionId}`)
