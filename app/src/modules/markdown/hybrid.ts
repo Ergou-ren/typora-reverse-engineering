@@ -16,6 +16,7 @@ import { findInlineHtmlSpans } from './inlineHtml'
 import { looksLikeShortcode, type EmojiNames } from './emoji'
 import { parseWikiLinkRaw, type ParsedWikiLink } from './wikilink'
 import { classifyTaskDate, extractTaskDueDate, formatLocalDate } from '../tasks/taskModel'
+import { collectParagraphGapLines } from './paragraphGap'
 
 export interface HiddenRange {
   from: number
@@ -765,6 +766,10 @@ export function computeHybridDecorations(
         }
       },
     })
+  }
+
+  for (const gap of collectParagraphGapLines(state, ranges, skip)) {
+    pushLine(gap.from, gap.class)
   }
 
   return { hidden, marks, lines, widgets, tableNotLoaded, inlineHtmlRendererNotLoaded }
