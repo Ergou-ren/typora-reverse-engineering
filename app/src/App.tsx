@@ -124,6 +124,12 @@ registerShellModule({
   id: 'tasks',
   load: () => import('./modules/tasks/module').then((m) => m.tasksModuleDefinition({}, tasksHooks)),
 })
+
+// The singleton Calendar tool card is lazily loaded on first open (ADR 0004 §2.2, ADR 0017 §2.4).
+registerShellModule({
+  id: 'calendar',
+  load: () => import('./modules/calendar/module').then((m) => m.calendarModuleDefinition()),
+})
 const md = markdownCommands({
   getMode: () => {
     const c = focusedCard()

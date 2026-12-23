@@ -8,6 +8,8 @@ import { stats } from '../perf/stats'
 import type { Platform, PlatformOS } from '../platform/types'
 import { getUi, openConfirmDialog, type ConfirmDialogOptions, type NotifyFn } from './uiStore'
 import { scheduleWorkspaceFilesRefresh } from './workspaceFiles'
+import { openOrCreateDailyNote, todayDateKey } from '../modules/calendar/dailyNotes'
+import { toggleTaskSafely } from '../modules/calendar/taskToggle'
 import { normalizeWindowsVerbatimPath } from '../platform/windowsPath'
 import { nextPaint } from '../perf'
 import type { CardInstance, CardContext, CardEvent, CardInput, SuspendedState } from './types'
@@ -474,7 +476,39 @@ export class CardManager {
       openLink: (target) => this.openLink(target),
       createAndOpenLink: (target) => this.createAndOpenLink(target),
       requestClose: () => (cardRef?.current ? this.close(cardRef.current) : Promise.resolve(false)),
+      openDailyNote: async (dateKey) => {
+        await this.openDailyNote(dateKey)
+      },
+      openFileAtLine: async (path, line) => {
+        const opened = await this.open(path)
+        opened?.locate?.({ line, flash: true })
+      },
+      toggleTask: (task) =>
+        toggleTaskSafely(task, {
+          manager: this,
+          platform: this.deps.platform,
+          notify: this.deps.notify,
+        }),
     }
+  }
+
+  /** Opens or creates the daily note for `dateKey` (defaults to today, ADR 0017 §2.4). */
+  async openDailyNote(dateKey: string = todayDateKey()): Promise<CardInstance | null> {
+    return openOrCreateDailyNote(dateKey, {
+      workspaceRoot: getUi().workspaceRoot,
+      platform: this.deps.platform,
+      manager: this,
+      notify: this.deps.notify,
+    })
+  }
+
+  /** Opens or focuses the singleton `calendar` tool card, optionally selecting `dateKey`. */
+  async openCalendar(dateKey?: string): Promise<CardInstance | null> {
+    const card = await this.openKind('calendar', dateKey ? { initialDate: dateKey } : {})
+    if (card && dateKey) {
+      card.locate?.({ date: dateKey })
+    }
+    return card
   }
 
   private watch(card: CardInstance): void {
@@ -744,6 +778,7 @@ export class CardManager {
           this.focusCard(existing)
           existing.focus()
         }
+        if (input.initialDate) existing.locate?.({ date: input.initialDate })
         return existing
       }
     }
