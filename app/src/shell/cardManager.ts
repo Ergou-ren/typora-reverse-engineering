@@ -339,13 +339,18 @@ export class CardManager {
     })
   }
 
-  private findActiveRunningTerminal(): TerminalControllableCard | null {
+  private findActiveRunningTerminal(opts?: {
+    localOnly?: boolean
+  }): TerminalControllableCard | null {
+    const localOnly = opts?.localOnly === true
+    const matches = (c: CardInstance): c is TerminalControllableCard =>
+      isTerminalControllable(c) && !c.isExited() && (!localOnly || c.sessionKind?.() !== 'ssh')
     this.terminalFocusHistory = this.terminalFocusHistory.filter((c) => this.cards.includes(c))
     for (const c of this.terminalFocusHistory) {
-      if (isTerminalControllable(c) && !c.isExited()) return c
+      if (matches(c)) return c
     }
     for (const c of this.cards) {
-      if (isTerminalControllable(c) && !c.isExited()) return c
+      if (matches(c)) return c
     }
     return null
   }
@@ -374,7 +379,7 @@ export class CardManager {
     let target = this.findActiveRunningTerminal()
     const isSshTarget = target?.sessionKind?.() === 'ssh'
     const sshTargetLabel = isSshTarget
-      ? (target?.sshTargetLabel?.() ?? target?.title() ?? '')
+      ? target?.sshTargetLabel?.() || target?.title() || 'SSH'
       : null
 
     if (plan.kind === 'multi') {
@@ -408,18 +413,21 @@ export class CardManager {
       )
       if (!confirmed) return false
 
-      // Re-verify the confirmed target after awaiting user confirmation so a
-      // disconnected SSH session never silently redirects to another host.
+      // Re-verify the confirmed target after awaiting user confirmation:
+      // - A disconnected SSH session never silently redirects to another host.
+      // - A local-confirmed paste whose local terminal exited never silently
+      //   escalates to a running remote SSH session (only falls back to another
+      //   running local terminal, or spawns a fresh local terminal).
       if (isSshTarget) {
         if (!target || target.isExited() || !this.cards.includes(target)) {
           this.deps.notify(
             'warning',
-            t('terminal.sendSshDisconnected', { target: sshTargetLabel ?? '' }),
+            t('terminal.sendSshDisconnected', { target: sshTargetLabel ?? 'SSH' }),
           )
           return false
         }
       } else if (target && (target.isExited() || !this.cards.includes(target))) {
-        target = this.findActiveRunningTerminal()
+        target = this.findActiveRunningTerminal({ localOnly: true })
       }
     }
 
@@ -439,7 +447,7 @@ export class CardManager {
     const ok = await target.sendInput(plan.payload)
     if (ok) {
       if (target.sessionKind?.() === 'ssh') {
-        const remoteLabel = target.sshTargetLabel?.() ?? target.title()
+        const remoteLabel = target.sshTargetLabel?.() || target.title() || 'SSH'
         this.deps.notify('warning', t('terminal.sentToSshSession', { target: remoteLabel }))
       } else {
         this.deps.notify('info', t('terminal.sentToSession', { title: target.title() }))

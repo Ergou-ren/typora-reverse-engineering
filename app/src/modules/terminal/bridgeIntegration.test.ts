@@ -541,4 +541,57 @@ describe('Markdown <-> Terminal bidirectional bridge integration (Issue #164)', 
     expect(md.undo()).toBe(true)
     expect(md.view.state.doc.toString()).toBe(initialDoc)
   })
+
+  it('never silently escalates a local-confirmed multi-line paste to a running SSH session when the local terminal exits mid-dialog (Issue #196)', async () => {
+    // Open an active SSH session first, then a local terminal (focused last).
+    const sshCard = (await manager.openKind('terminal', {
+      sshTarget: { kind: 'alias', alias: 'prod-web' },
+    })) as TerminalCard
+    await flushMicrotasks()
+    const localCard1 = (await manager.openKind('terminal')) as TerminalCard
+    await flushMicrotasks()
+    expect(sshCard.getSessionId()).toBe('ssh-1')
+    expect(localCard1.getSessionId()).toBe('pty-2')
+
+    // Case A: only SSH remains after localCard1 exits during confirmation -> must spawn a new local terminal, ZERO writes to ssh-1.
+    const dialogsA: ConfirmDialogOptions[] = []
+    const okA = await manager.sendToTerminal('echo a\necho b\n', {
+      confirmDialog: async (opts) => {
+        dialogsA.push(opts)
+        termMod.emit('pty-2', { type: 'exit', exitCode: 0 })
+        return true
+      },
+    })
+    expect(okA).toBe(true)
+    expect(dialogsA[0].tone).toBe('default')
+    expect(dialogsA[0].warningBanner).toBeUndefined()
+    expect(termMod.writeCalls.filter((c) => c.sessionId === 'ssh-1')).toHaveLength(0)
+    expect(termMod.writeCalls).toEqual([
+      {
+        sessionId: 'pty-3',
+        data: `${BRACKETED_PASTE_START}echo a\necho b${BRACKETED_PASTE_END}`,
+      },
+    ])
+
+    // Case B: another local terminal (pty-3) is still running when localCard2 (pty-4) exits mid-dialog -> falls back to local pty-3, ZERO writes to ssh-1.
+    const localCard2 = (await manager.openKind('terminal')) as TerminalCard
+    await flushMicrotasks()
+    expect(localCard2.getSessionId()).toBe('pty-4')
+    termMod.writeCalls.length = 0
+
+    const okB = await manager.sendToTerminal('echo c\necho d\n', {
+      confirmDialog: async () => {
+        termMod.emit('pty-4', { type: 'exit', exitCode: 0 })
+        return true
+      },
+    })
+    expect(okB).toBe(true)
+    expect(termMod.writeCalls.filter((c) => c.sessionId === 'ssh-1')).toHaveLength(0)
+    expect(termMod.writeCalls).toEqual([
+      {
+        sessionId: 'pty-3',
+        data: `${BRACKETED_PASTE_START}echo c\necho d${BRACKETED_PASTE_END}`,
+      },
+    ])
+  })
 })
