@@ -4,6 +4,7 @@ import {
   insertSplit,
   removeLeaf,
   replaceLeaf,
+  swapLeaves,
   setRatio,
   leaves,
   chooseDirection,
@@ -91,5 +92,48 @@ describe('replaceLeaf / setRatio / neighborOf', () => {
     expect(neighborOf(t, 'c')).toBe('b')
     expect(neighborOf(t, 'a')).toBe('b')
     expect(neighborOf(t, 'zzz')).toBeNull()
+  })
+})
+
+describe('swapLeaves (Issue #198)', () => {
+  it('swaps two leaves in a 2-card split while preserving split id, dir, and ratio', () => {
+    let t = insertSplit(null, 'x', 'a', 'row')
+    t = insertSplit(t, 'a', 'b', 'row')
+    const rootId = (t as any).id
+    t = setRatio(t, rootId, 0.35)
+    const swapped = swapLeaves(t, 'a', 'b')
+    expect(swapped).not.toBe(t)
+    expect(leaves(swapped)).toEqual(['b', 'a'])
+    expect((swapped as any).id).toBe(rootId)
+    expect((swapped as any).dir).toBe('row')
+    expect((swapped as any).ratio).toBe(0.35)
+  })
+
+  it('swaps non-adjacent leaves across a nested 3-card tree preserving every split node', () => {
+    let t = insertSplit(null, 'x', 'a', 'row')
+    t = insertSplit(t, 'a', 'b', 'row')
+    const rootId = (t as any).id
+    t = setRatio(t, rootId, 0.4)
+    t = insertSplit(t, 'b', 'c', 'column')
+    const innerId = (t as any).b.id
+    t = setRatio(t, innerId, 0.7)
+
+    const swapped = swapLeaves(t, 'a', 'c')
+    expect(leaves(swapped)).toEqual(['c', 'b', 'a'])
+    expect((swapped as any).id).toBe(rootId)
+    expect((swapped as any).dir).toBe('row')
+    expect((swapped as any).ratio).toBe(0.4)
+    expect((swapped as any).b.id).toBe(innerId)
+    expect((swapped as any).b.dir).toBe('column')
+    expect((swapped as any).b.ratio).toBe(0.7)
+  })
+
+  it('returns the original tree reference unchanged on null, identical ids, or missing ids', () => {
+    expect(swapLeaves(null, 'a', 'b')).toBeNull()
+    let t = insertSplit(null, 'x', 'a', 'row')
+    t = insertSplit(t, 'a', 'b', 'row')
+    expect(swapLeaves(t, 'a', 'a')).toBe(t)
+    expect(swapLeaves(t, 'a', 'missing')).toBe(t)
+    expect(swapLeaves(t, 'missing', 'b')).toBe(t)
   })
 })

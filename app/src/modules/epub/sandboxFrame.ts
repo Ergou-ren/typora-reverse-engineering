@@ -46,6 +46,10 @@ export interface MountEpubSandboxOptions {
   title?: string
   onLinkClick?: (link: EpubLinkClick) => void
   onScroll?: (scrollFraction: number, scrollTop: number) => void
+  /** Invoked when the iframe reloads after initial ready (e.g. WebKit reloads
+   * an `<iframe srcdoc>` when its ancestor DOM host is re-adopted during a
+   * stage card swap). Receives the new `contentDocument`. */
+  onReload?: (doc: Document) => void
   /** Forward modifier/Escape shortcuts from the iframe document to the host
    * ADR 0002 dispatcher without hijacking native copy (`Mod-c`) or select-all. */
   forwardShortcuts?: boolean
@@ -242,6 +246,24 @@ export function mountEpubSandboxFrame(
   let destroyed = false
   let boundDoc: Document | null = null
   let boundWin: Window | null = null
+  let currentTheme: EpubThemeVars | null = options.theme ?? null
+  let lastScrollFraction = 0
+
+  const applyThemeToDoc = (doc: Document | null, vars: EpubThemeVars | null) => {
+    if (!doc || !vars) return
+    const styleEl = doc.querySelector('style[data-pica-epub-theme]')
+    if (styleEl) {
+      styleEl.textContent = themeVarsToCss(vars)
+    }
+  }
+
+  const applyScrollFractionToDoc = (doc: Document | null, fraction: number) => {
+    const clamped = Math.min(1, Math.max(0, Number.isFinite(fraction) ? fraction : 0))
+    const el = doc?.scrollingElement ?? doc?.documentElement ?? doc?.body
+    if (!el) return
+    const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
+    el.scrollTop = Math.round(maxScroll * clamped)
+  }
 
   const readScrollFraction = (): number => {
     const doc = iframe.contentDocument
@@ -253,10 +275,13 @@ export function mountEpubSandboxFrame(
   }
 
   const onDocScroll = () => {
-    if (destroyed || !options.onScroll) return
+    if (destroyed) return
+    const frac = readScrollFraction()
+    lastScrollFraction = frac
+    if (!options.onScroll) return
     const doc = iframe.contentDocument
     const el = doc?.scrollingElement ?? doc?.documentElement ?? doc?.body
-    options.onScroll(readScrollFraction(), el?.scrollTop ?? 0)
+    options.onScroll(frac, el?.scrollTop ?? 0)
   }
 
   const onDocKeyDown = (event: KeyboardEvent) => {
@@ -340,19 +365,45 @@ export function mountEpubSandboxFrame(
     os: options.os,
   })
 
+  let initialResolved = false
+  let onLoadHandler: (() => void) | null = null
+
   const ready = new Promise<Document>((resolve, reject) => {
-    const onLoad = () => {
-      iframe.removeEventListener('load', onLoad)
+    onLoadHandler = () => {
       if (destroyed) return
       const doc = iframe.contentDocument
       if (!doc) {
-        reject(new Error('EPUB sandbox iframe contentDocument is unavailable'))
+        if (!initialResolved) {
+          initialResolved = true
+          reject(new Error('EPUB sandbox iframe contentDocument is unavailable'))
+        }
         return
       }
+      const isReloadedDoc = initialResolved && boundDoc !== doc
       bindDocument(doc)
-      resolve(doc)
+      applyThemeToDoc(doc, currentTheme)
+      if (!initialResolved) {
+        initialResolved = true
+        resolve(doc)
+      } else if (isReloadedDoc) {
+        // Subsequent load with a new Document (e.g. WebKit reloaded the srcdoc
+        // iframe after host DOM re-adoption during a stage card swap): restore
+        // live theme, host annotation/find hooks, and scroll offset.
+        options.onReload?.(doc)
+        if (lastScrollFraction > 0) {
+          const targetFraction = lastScrollFraction
+          applyScrollFractionToDoc(doc, targetFraction)
+          if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => {
+              if (!destroyed && iframe.contentDocument === doc) {
+                applyScrollFractionToDoc(doc, targetFraction)
+              }
+            })
+          }
+        }
+      }
     }
-    iframe.addEventListener('load', onLoad)
+    iframe.addEventListener('load', onLoadHandler)
   })
 
   iframe.srcdoc = srcdoc
@@ -363,11 +414,8 @@ export function mountEpubSandboxFrame(
     ready,
     updateTheme(vars: EpubThemeVars) {
       if (destroyed) return
-      const doc = iframe.contentDocument
-      const styleEl = doc?.querySelector('style[data-pica-epub-theme]')
-      if (styleEl) {
-        styleEl.textContent = themeVarsToCss(vars)
-      }
+      currentTheme = vars
+      applyThemeToDoc(iframe.contentDocument, vars)
     },
     getSelectionText(): string {
       if (destroyed) return ''
@@ -380,11 +428,8 @@ export function mountEpubSandboxFrame(
     setScrollFraction(fraction: number) {
       if (destroyed) return
       const clamped = Math.min(1, Math.max(0, Number.isFinite(fraction) ? fraction : 0))
-      const doc = iframe.contentDocument
-      const el = doc?.scrollingElement ?? doc?.documentElement ?? doc?.body
-      if (!el) return
-      const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
-      el.scrollTop = Math.round(maxScroll * clamped)
+      lastScrollFraction = clamped
+      applyScrollFractionToDoc(iframe.contentDocument, clamped)
     },
     scrollToFragment(fragment: string): boolean {
       if (destroyed || !fragment) return false
@@ -411,6 +456,10 @@ export function mountEpubSandboxFrame(
     destroy() {
       if (destroyed) return
       destroyed = true
+      if (onLoadHandler) {
+        iframe.removeEventListener('load', onLoadHandler)
+        onLoadHandler = null
+      }
       unbindDocument()
       iframe.remove()
     },

@@ -24,6 +24,8 @@ import {
   insertSplit,
   removeLeaf,
   replaceLeaf,
+  swapLeaves,
+  hasLeaf,
   chooseDirection,
   setRatio,
   neighborOf,
@@ -223,6 +225,39 @@ export class CardManager {
   setSplitRatio(splitId: string, ratio: number): void {
     this.tree = setRatio(this.tree, splitId, ratio)
     this.notify()
+  }
+
+  /** Swaps two on-stage cards' split-tree slots in place (Issue #198),
+   * preserving live card instances, persistent DOM hosts, split topology, and
+   * ratios, and persisting the updated layout via `notify()`. Focus stays on
+   * the dragged card (`idA`). Returns `false` if either id is invalid, stashed,
+   * or identical. */
+  swapStageCards(idA: string, idB: string): boolean {
+    if (idA === idB || !this.tree) return false
+    const cardA = this.byId(idA)
+    const cardB = this.byId(idB)
+    if (!cardA || !cardB) return false
+    if (this.isStashed(cardA) || this.isStashed(cardB)) return false
+    if (!hasLeaf(this.tree, idA) || !hasLeaf(this.tree, idB)) return false
+    const nextTree = swapLeaves(this.tree, idA, idB)
+    if (nextTree === this.tree) return false
+    this.tree = nextTree
+    this.recordFocused(cardA)
+    this.notify()
+    const remeasure = () => {
+      for (const c of [cardA, cardB]) {
+        if (isMarkdownCard(c)) {
+          c.view?.requestMeasure?.()
+          c.previewView?.requestMeasure?.()
+        }
+      }
+    }
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(remeasure)
+    } else {
+      remeasure()
+    }
+    return true
   }
 
   private notify(): void {

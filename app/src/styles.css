@@ -2159,6 +2159,72 @@ th.wb-table-cell {
 .wb-card.focused .wb-card-titlebar {
   color: var(--ink);
 }
+.wb-card-titlebar.wb-draggable {
+  cursor: grab;
+}
+.wb-card-titlebar.wb-draggable button {
+  cursor: pointer;
+}
+body.wb-card-dragging,
+body.wb-card-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+body.wb-card-dragging .wb-card-content {
+  pointer-events: none;
+}
+.wb-card.wb-card-drag-source {
+  opacity: 0.55;
+  border-style: dashed;
+  border-color: var(--accent-soft);
+  transition: opacity var(--dur-fast) var(--ease-standard);
+}
+.wb-card.wb-card-drop-target {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 2px var(--accent-soft-panel),
+    inset 0 0 0 1px var(--accent);
+  transition:
+    border-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard);
+}
+.wb-card.wb-card-drop-target .wb-card-titlebar {
+  background: var(--accent-soft-panel);
+  color: var(--ink);
+}
+.wb-card-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: var(--chrome-card-titlebar-h);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--accent-soft);
+  box-shadow: var(--shadow-lift);
+  font-size: var(--text-md);
+  font-weight: 500;
+  pointer-events: none;
+  z-index: 95;
+  opacity: 0.96;
+  will-change: transform;
+}
+.wb-card-drag-ghost-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-card.wb-card-drag-source,
+  .wb-card.wb-card-drop-target {
+    transition: none;
+  }
+}
 .wb-card-icon {
   display: inline-flex;
   align-items: center;

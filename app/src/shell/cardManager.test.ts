@@ -4,6 +4,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { undo } from '@codemirror/commands'
 import { CardManager, normalizePath } from './cardManager'
+import { captureSession } from './session/save'
+import { leaves } from './stage/splitTree'
 import { isMarkdownCard } from './markdownGuard'
 import { registerModule, resetModulesForTests, cardKindForPath, loadModuleForPath } from './modules'
 import type { CardInstance } from './types'
@@ -803,5 +805,83 @@ describe('shell excerpt and link services (ADR 0004 §2.3, ADR 0009 §2.5)', () 
     expect(denied).toBe(false)
     expect(confirmSpy).not.toHaveBeenCalled()
     expect(notices.some(([lvl]) => lvl === 'warning')).toBe(true)
+  })
+
+  it('swapStageCards swaps stage slots while preserving live instances, hosts, ratios, and session order (Issue #198)', async () => {
+    const m = new CardManager({
+      platform: fakePlatform({
+        readTextFile: async (p: string) => `# ${p}`,
+      }),
+      notify: () => {},
+    })
+
+    const c1 = (await m.open('/ws/a.md'))!
+    const c2 = (await m.open('/ws/b.md'))!
+    const c3 = (await m.open('/ws/c.md'))!
+    const id1 = m.cardId(c1)
+    const id2 = m.cardId(c2)
+    const id3 = m.cardId(c3)
+
+    // Collapse c3 to the shelf so we can verify shelf cards are rejected.
+    await m.collapse(c3)
+    expect(leaves(m.stageTree)).toEqual([id1, id2])
+
+    const host1 = m.hostFor(c1)
+    const host2 = m.hostFor(c2)
+    const dispose1 = vi.spyOn(c1, 'dispose')
+    const unmount1 = vi.spyOn(c1, 'unmount')
+    const dispose2 = vi.spyOn(c2, 'dispose')
+    const unmount2 = vi.spyOn(c2, 'unmount')
+
+    // Adjust split ratio and confirm it survives the swap.
+    const rootSplitId = (m.stageTree as { id: string }).id
+    m.setSplitRatio(rootSplitId, 0.35)
+
+    let changeCount = 0
+    const off = m.onChange(() => {
+      changeCount++
+    })
+
+    // Reject same id, unknown id, and stashed shelf card.
+    expect(m.swapStageCards(id1, id1)).toBe(false)
+    expect(m.swapStageCards(id1, 'missing')).toBe(false)
+    expect(m.swapStageCards(id1, id3)).toBe(false)
+    expect(changeCount).toBe(0)
+
+    // Valid Stage <-> Stage swap.
+    expect(m.swapStageCards(id1, id2)).toBe(true)
+    expect(changeCount).toBe(1)
+    expect(leaves(m.stageTree)).toEqual([id2, id1])
+    expect((m.stageTree as { id: string; ratio: number }).id).toBe(rootSplitId)
+    expect((m.stageTree as { id: string; ratio: number }).ratio).toBe(0.35)
+    expect(m.focused).toBe(c1)
+
+    // Live instances and DOM hosts remain identical with zero unmount/dispose.
+    expect(m.byId(id1)).toBe(c1)
+    expect(m.byId(id2)).toBe(c2)
+    expect(m.hostFor(c1)).toBe(host1)
+    expect(m.hostFor(c2)).toBe(host2)
+    expect(dispose1).not.toHaveBeenCalled()
+    expect(unmount1).not.toHaveBeenCalled()
+    expect(dispose2).not.toHaveBeenCalled()
+    expect(unmount2).not.toHaveBeenCalled()
+
+    // Session capture reflects the swapped stage tree order.
+    const session = captureSession(m, { x: 0, y: 0, w: 1200, h: 800 })
+    const stageLeafPaths = (node: unknown): string[] => {
+      if (!node || typeof node !== 'object') return []
+      const n = node as { type: string; cardId?: string; a?: unknown; b?: unknown }
+      if (n.type === 'leaf') {
+        const ref = n.cardId ? session.cards[n.cardId] : undefined
+        return ref?.path ? [ref.path] : []
+      }
+      return [...stageLeafPaths(n.a), ...stageLeafPaths(n.b)]
+    }
+    expect(stageLeafPaths(session.stage)).toEqual(['/ws/b.md', '/ws/a.md'])
+
+    off()
+    c1.dispose()
+    c2.dispose()
+    c3.dispose()
   })
 })
