@@ -880,6 +880,74 @@ fn start_output_pipeline(session: Arc<TerminalSession>, mut reader: Box<dyn Read
                 batch_session.on_reader_eof();
             }
         });
+
+    // Windows ConPTY does not close the output pipe (delivering EOF to `pty-read`)
+    // when the child process exits naturally until `MasterPty` (`HPCON`) is dropped
+    // and `ClosePseudoConsole` runs. Poll `child.try_wait()` without holding any
+    // lock across sleep so natural exits (e.g. `exit` or SSH disconnect) flush
+    // remaining output, release `HPCON`, and trigger `on_reader_eof()` cleanly.
+    #[cfg(windows)]
+    {
+        let exit_session = Arc::clone(&session);
+        let _ = std::thread::Builder::new()
+            .name(format!("pty-exit-{}", session.id))
+            .spawn(move || loop {
+                if exit_session.killing.load(Ordering::SeqCst) {
+                    return;
+                }
+                let exited: Option<Option<i32>> = {
+                    let mut child_guard =
+                        exit_session.child.lock().unwrap_or_else(|e| e.into_inner());
+                    if exit_session.killing.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    match child_guard.as_mut() {
+                        Some(child) => match child.try_wait() {
+                            Ok(Some(status)) => {
+                                child_guard.take();
+                                Some(Some(status.exit_code() as i32))
+                            }
+                            Ok(None) => None,
+                            Err(_) => {
+                                child_guard.take();
+                                Some(None)
+                            }
+                        },
+                        None => return,
+                    }
+                };
+                if let Some(code) = exited {
+                    if exit_session.killing.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    if let Some(c) = code {
+                        let mut meta = exit_session.meta.lock().unwrap_or_else(|e| e.into_inner());
+                        meta.exit_code = Some(c);
+                    }
+                    // Take handles under short locks and drop them OUTSIDE locks so
+                    // `ClosePseudoConsole` can flush output to `pty-read` without
+                    // ever blocking `terminate()` or `resize()`.
+                    let master = {
+                        let mut master_guard = exit_session
+                            .master
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner());
+                        master_guard.take()
+                    };
+                    let writer = {
+                        let mut writer_guard = exit_session
+                            .writer
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner());
+                        writer_guard.take()
+                    };
+                    drop(writer);
+                    drop(master);
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(30));
+            });
+    }
 }
 
 pub fn clamp_pty_size(cols: u16, rows: u16) -> (u16, u16) {
