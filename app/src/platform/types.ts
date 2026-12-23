@@ -230,6 +230,19 @@ export interface Platform {
     opts: TerminalSpawnOptions,
     onOutput: (event: TerminalOutputEvent) => void,
   ): Promise<TerminalSessionInfo>
+  /** Spawns an SSH remote terminal session via system `ssh` + PTY in Rust (ADR 0018). */
+  terminalSpawnSsh(
+    opts: SshSpawnOptions,
+    onOutput: (event: TerminalOutputEvent) => void,
+  ): Promise<TerminalSessionInfo>
+  /** Lists non-wildcard hosts parsed read-only from `$HOME/.ssh/config` (ADR 0018). */
+  sshListConfigHosts(): Promise<SshConfigHost[]>
+  /** Lists password-free SSH bookmarks saved in `ssh-hosts.json` (ADR 0018). */
+  sshSavedHostsList(): Promise<SshSavedHost[]>
+  /** Creates or updates a password-free SSH bookmark in `ssh-hosts.json` (ADR 0018). */
+  sshSavedHostUpsert(input: SshSavedHostInput): Promise<SshSavedHost>
+  /** Deletes a password-free SSH bookmark by id; returns true if removed (ADR 0018). */
+  sshSavedHostDelete(id: string): Promise<boolean>
   /** Re-attaches to an existing terminal session, returning its 1 MiB replay snapshot. */
   terminalAttach(
     sessionId: string,
@@ -527,6 +540,7 @@ export interface EpubChapterContent {
 }
 
 export type TerminalColorScheme = 'light' | 'dark'
+export type TerminalSessionKind = 'local' | 'ssh'
 
 export interface TerminalSpawnOptions {
   cwd?: string | null
@@ -535,8 +549,50 @@ export interface TerminalSpawnOptions {
   colorScheme?: TerminalColorScheme | null
 }
 
+export type SshTargetInput =
+  | { kind: 'alias'; alias: string }
+  | {
+      kind: 'direct'
+      host: string
+      user?: string | null
+      port?: number | null
+      label?: string | null
+    }
+
+export interface SshSpawnOptions {
+  target: SshTargetInput
+  cols?: number
+  rows?: number
+  colorScheme?: TerminalColorScheme | null
+}
+
+export interface SshConfigHost {
+  alias: string
+  hostName?: string
+  user?: string
+  port?: number
+}
+
+export interface SshSavedHost {
+  id: string
+  name: string
+  host: string
+  user?: string
+  port?: number
+}
+
+export interface SshSavedHostInput {
+  id?: string
+  name: string
+  host: string
+  user?: string | null
+  port?: number | null
+}
+
 export interface TerminalSessionInfo {
   sessionId: string
+  sessionKind: TerminalSessionKind
+  sshTarget?: string
   title: string
   cwd: string
   shell: string
