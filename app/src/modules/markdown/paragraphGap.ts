@@ -132,7 +132,8 @@ export function isSingleParagraphGapLine(
   if (prev.text.trim() === '') return false
   const next = doc.line(lineNumber + 1)
   const followedByContent = next.text.trim() !== ''
-  const followedByEmptyEofParagraph = lineNumber + 1 === doc.lines && next.length === 0
+  const followedByEmptyEofParagraph =
+    lineNumber + 1 === doc.lines && (next.length === 0 || /^\t+$/.test(next.text))
   if (!followedByContent && !followedByEmptyEofParagraph) return false
   if (isPosInSkipRanges(line.from, skipRanges)) return false
   if (isInsideExcludedContainer(state, line.from)) return false

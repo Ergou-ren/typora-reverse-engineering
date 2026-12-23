@@ -20,12 +20,7 @@ import {
   type SinglePaneMode,
 } from './editor'
 import { writingModesExtension } from './writingModes'
-import {
-  getSettings,
-  resolveEditorTabSize,
-  subscribeSettings,
-  type Settings,
-} from '../../settings/store'
+import { getSettings, subscribeSettings, type Settings } from '../../settings/store'
 import {
   DEFAULT_SPLIT_RATIO,
   clampSplitRatio,
@@ -241,7 +236,7 @@ export class MarkdownCard implements CardInstance {
       },
       os: this.ctx.platform.os,
       initialWritingModes: this.makeWritingModesExtension(),
-      initialTabSize: resolveEditorTabSize(getSettings()['editor.tabSize']),
+      initialTabSize: getSettings()['editor.tabSize'],
       extraExtensions: [
         tableLayoutStoreExtension(this.tableLayouts),
         splitHistoryIsolationFilter(() => this.splitBridge?.getLastEditOrigin() ?? null),
@@ -308,10 +303,10 @@ export class MarkdownCard implements CardInstance {
 
   applyIndentSettings(): void {
     if (this.disposed) return
-    const width = resolveEditorTabSize(getSettings()['editor.tabSize'])
-    reconfigureIndent(this.view, width)
+    const setting = getSettings()['editor.tabSize']
+    reconfigureIndent(this.view, setting)
     if (this.previewView) {
-      reconfigureIndent(this.previewView, width)
+      reconfigureIndent(this.previewView, setting)
     }
   }
 
@@ -854,7 +849,7 @@ export class MarkdownCard implements CardInstance {
       },
       os: this.ctx.platform.os,
       initialWritingModes: this.makeWritingModesExtension(),
-      initialTabSize: resolveEditorTabSize(getSettings()['editor.tabSize']),
+      initialTabSize: getSettings()['editor.tabSize'],
       extraExtensions: [tableLayoutStoreExtension(this.tableLayouts)],
     })
     this.previewView = created.view

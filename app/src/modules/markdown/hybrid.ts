@@ -90,6 +90,20 @@ export interface HybridOptions {
 
 const HEADING_RE = /^ATXHeading([1-6])$/
 const SETEXT_RE = /^SetextHeading([12])$/
+const BLOCKQUOTE_PREFIX_RE = /^(?:[ ]{0,3}> ?)+/
+const BLANK_TAB_LINE_RE = /^((?:[ ]{0,3}> ?)*)(\t+)$/
+const TAB_INDENT_EXCLUDED_ANCESTORS = new Set([
+  'FencedCode',
+  'CodeBlock',
+  'FrontMatter',
+  'BlockMath',
+  'HTMLBlock',
+  'CommentBlock',
+  'Table',
+  'ListItem',
+  'BulletList',
+  'OrderedList',
+])
 const INLINE_RE =
   /^(StrongEmphasis|Emphasis|InlineCode|Strikethrough|Link|WikiLink|ATXHeading[1-6]|InlineMath|Highlight|Superscript|Subscript|Emoji)$/
 const INLINE_HTML_CONTAINER_RE =
@@ -135,6 +149,8 @@ export function computeHybridDecorations(
   // QuoteMark positions that belong to the first line of an alert blockquote
   // and are covered by an alertHeader widget — handleQuoteMark skips them.
   const alertFirstQuoteMarks = new Set<number>()
+  // Line start offsets whose leading prose `\t` marks were already emitted.
+  const decoratedTabLines = new Set<number>()
 
   function lineTouched(pos: number): boolean {
     const line = state.doc.lineAt(pos)
@@ -476,6 +492,66 @@ export function computeHybridDecorations(
     for (const l of blockLineRange(n)) pushLine(l.from, 'wb-table-raw')
   }
 
+  /**
+   * Marks leading real `\t` characters on the first line of a document-level or
+   * blockquote paragraph with `.wb-para-tab` (`2em` wide in CSS) so Chinese
+   * first-line indentation scales with `--editor-font-size` without hiding the
+   * underlying `\t` character (ADR 0012 §2.5, Issue #191).
+   */
+  function handleParagraphIndent(n: SyntaxNode): void {
+    const parentName = n.parent?.name
+    if (parentName !== 'Document' && parentName !== 'Blockquote') return
+    const firstLine = state.doc.lineAt(n.from)
+    if (decoratedTabLines.has(firstLine.from)) return
+    const prefix = state.doc.sliceString(firstLine.from, n.from)
+    let tabOffset = 0
+    if (parentName === 'Blockquote') {
+      const m = BLOCKQUOTE_PREFIX_RE.exec(prefix)
+      if (m) tabOffset = m[0].length
+    }
+    if (tabOffset >= prefix.length || prefix.charCodeAt(tabOffset) !== 9) return
+    decoratedTabLines.add(firstLine.from)
+    for (let i = tabOffset; i < prefix.length && prefix.charCodeAt(i) === 9; i++) {
+      const from = firstLine.from + i
+      const to = from + 1
+      if (!inSkip(from, to)) {
+        marks.push({ from, to, class: 'wb-para-tab' })
+      }
+    }
+  }
+
+  /**
+   * Also marks whitespace-only prose/blockquote lines containing leading `\t`
+   * within the visible viewport so pressing `Tab` on an empty line immediately
+   * positions the caret at `2em` before the user types the first character.
+   */
+  function decorateBlankTabLines(range: SelRange): void {
+    const firstLineNum = state.doc.lineAt(range.from).number
+    const lastLineNum = state.doc.lineAt(range.to).number
+    for (let lineNum = firstLineNum; lineNum <= lastLineNum; lineNum++) {
+      const line = state.doc.line(lineNum)
+      if (decoratedTabLines.has(line.from)) continue
+      if (!line.text.includes('\t')) continue
+      const m = BLANK_TAB_LINE_RE.exec(line.text)
+      if (!m) continue
+      const tabStart = line.from + m[1].length
+      const tabEnd = line.to
+      if (inSkip(tabStart, tabEnd)) continue
+      let excluded = false
+      for (let cur: SyntaxNode | null = tree.resolveInner(line.from, 1); cur; cur = cur.parent) {
+        if (TAB_INDENT_EXCLUDED_ANCESTORS.has(cur.name)) {
+          excluded = true
+          break
+        }
+      }
+      if (excluded) continue
+      decoratedTabLines.add(line.from)
+      for (let pos = tabStart; pos < tabEnd; pos++) {
+        marks.push({ from: pos, to: pos + 1, class: 'wb-para-tab' })
+      }
+    }
+  }
+
   // Node types that suppress inline hybrid processing inside them.
   function insideCode(n: SyntaxNode): boolean {
     let cur: SyntaxNode | null = n.parent
@@ -630,6 +706,8 @@ export function computeHybridDecorations(
         } else if (name === 'LinkReference') {
           handleLinkReference(node.node)
           return false
+        } else if (name === 'Paragraph') {
+          handleParagraphIndent(node.node)
         } else if (name === 'Table') {
           handleTable(node.node)
         } else {
@@ -766,6 +844,7 @@ export function computeHybridDecorations(
         }
       },
     })
+    decorateBlankTabLines(range)
   }
 
   for (const gap of collectParagraphGapLines(state, ranges, skip)) {

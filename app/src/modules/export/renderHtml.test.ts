@@ -478,3 +478,37 @@ describe('WikiLink HTML export (ADR 0017 §2.1, Issue #177)', () => {
     expect(protoRel).toBe('<p><span class="wb-wikilink-unresolved">ProtoRel</span></p>\n')
   })
 })
+
+describe('Real tab first-line indent export & IndentedCode disambiguation (ADR 0012 §2.5, Issue #191)', () => {
+  it('renders leading \\t prose and blockquote paragraphs as <p class="wb-indent"> instead of code blocks', () => {
+    expect(renderHtml('\t中文首行缩进段落\n').body).toBe(
+      '<p class="wb-indent">中文首行缩进段落</p>\n',
+    )
+    expect(renderHtml('\t**粗体**与`行内代码`\n').body).toBe(
+      '<p class="wb-indent"><strong>粗体</strong>与<code>行内代码</code></p>\n',
+    )
+    expect(renderHtml('\t\t双倍缩进段落\n').body).toBe(
+      '<p class="wb-indent" style="text-indent: 4em">双倍缩进段落</p>\n',
+    )
+    expect(renderHtml('> \t引用块内首行缩进\n').body).toBe(
+      '<blockquote>\n<p class="wb-indent">引用块内首行缩进</p>\n</blockquote>\n',
+    )
+    expect(renderHtml('> [!NOTE]\n> \t提示块内缩进\n').body).toContain(
+      '<p class="wb-indent">提示块内缩进</p>',
+    )
+  })
+
+  it('preserves 4-space indented code blocks and list-item continuation paragraphs', () => {
+    expect(renderHtml('    const a = 1\n    const b = 2\n').body).toBe(
+      '<pre><code>const a = 1\nconst b = 2\n</code></pre>\n',
+    )
+    expect(renderHtml('    first\n\tsecond\n').body).toBe(
+      '<pre><code>first\nsecond\n</code></pre>\n',
+    )
+    const listHtml = renderHtml('  - foo\n\n\tbar\n').body
+    expect(listHtml).toContain('<p>foo</p>')
+    expect(listHtml).toContain('<p>bar</p>')
+    expect(listHtml).not.toContain('wb-indent')
+    expect(renderHtml('普通无缩进段落\n').body).toBe('<p>普通无缩进段落</p>\n')
+  })
+})

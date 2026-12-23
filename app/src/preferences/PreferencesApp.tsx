@@ -281,6 +281,7 @@ function GeneralSection() {
             { value: '2', label: t('prefs.editorTabSize.2') },
             { value: '4', label: t('prefs.editorTabSize.4') },
             { value: '8', label: t('prefs.editorTabSize.8') },
+            { value: 'tab', label: t('prefs.editorTabSize.tab') },
           ]}
           onChange={(v) => void setSettings({ 'editor.tabSize': v })}
         />

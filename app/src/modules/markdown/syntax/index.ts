@@ -6,6 +6,7 @@ import {
   InlineContext,
   Subscript,
   Superscript,
+  parser as defaultMarkdownParser,
   type MarkdownConfig,
   type BlockContext,
   type Line,
@@ -52,6 +53,36 @@ function scanLines(text: string): { start: number; text: string }[] {
     pos = nl + 1
   }
   return lines
+}
+
+const TAB = 9
+
+type InternalMarkdownParser = {
+  blockNames: readonly string[]
+  blockParsers: readonly (((cx: BlockContext, line: Line) => boolean | null) | undefined)[]
+}
+
+const defaultIndentedCodeParser = (() => {
+  const internal = defaultMarkdownParser as unknown as InternalMarkdownParser
+  const idx = internal.blockNames.indexOf('IndentedCode')
+  return idx >= 0 ? internal.blockParsers[idx] : undefined
+})()
+
+/**
+ * Overrides `@lezer/markdown`'s `IndentedCode` block parser (ADR 0012 §2.5,
+ * Issue #191): a line whose indentation beyond composite `baseIndent` starts
+ * with a real `\t` (U+0009) is prose first-line indentation rather than an
+ * indented code block. Lines starting with 4+ spaces still parse as
+ * `CodeBlock` (including continuation lines inside that block).
+ */
+const IndentedCodeParser = {
+  name: 'IndentedCode',
+  parse(cx: BlockContext, line: Line): boolean | null {
+    if (line.basePos < line.text.length && line.text.charCodeAt(line.basePos) === TAB) {
+      return false
+    }
+    return defaultIndentedCodeParser ? defaultIndentedCodeParser(cx, line) : false
+  },
 }
 
 const FrontMatterParser = {
@@ -472,7 +503,7 @@ export const workbenchSyntaxExtensions: MarkdownConfig[] = [
       { name: 'WikiLinkHeading' },
       { name: 'WikiLinkAlias' },
     ],
-    parseBlock: [FrontMatterParser, BlockMathParser, FootnoteDefinitionParser],
+    parseBlock: [IndentedCodeParser, FrontMatterParser, BlockMathParser, FootnoteDefinitionParser],
     parseInline: [
       { name: 'InlineMath', parse: parseInlineMath, before: 'Emphasis' },
       { name: 'Highlight', parse: parseHighlight, after: 'Emphasis' },

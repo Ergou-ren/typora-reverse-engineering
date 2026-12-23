@@ -81,6 +81,9 @@ body {
 .wb-export p {
   margin: 0.75em 0;
 }
+.wb-export p.wb-indent {
+  text-indent: 2em;
+}
 .wb-export a {
   color: var(--accent);
   text-decoration: none;

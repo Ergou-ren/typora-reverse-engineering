@@ -22,7 +22,7 @@ export interface Settings {
   'editor.typewriterMode': boolean
   'editor.fontSize': '12' | '13' | '14' | '15' | '16' | '17' | '18' | '20'
   'editor.lineWidth': 'narrow' | 'standard' | 'wide' | 'full'
-  'editor.tabSize': '2' | '4' | '8'
+  'editor.tabSize': '2' | '4' | '8' | 'tab'
   'dailyNotes.folder': string
   'dailyNotes.format': DailyNotesFormat
 }
@@ -94,7 +94,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     'motion.swap': ['morph', 'stage', 'flip', 'fade', 'none'],
     'editor.fontSize': ['12', '13', '14', '15', '16', '17', '18', '20'],
     'editor.lineWidth': ['narrow', 'standard', 'wide', 'full'],
-    'editor.tabSize': ['2', '4', '8'],
+    'editor.tabSize': ['2', '4', '8', 'tab'],
     'dailyNotes.format': ['YYYY-MM-DD', 'YYYY/MM/YYYY-MM-DD', 'YYYY/YYYY-MM-DD'],
   }
   for (const [key, allowed] of Object.entries(enums)) {
@@ -233,7 +233,7 @@ export function resolveEditorLineWidth(setting: Settings['editor.lineWidth']): s
 }
 
 export function resolveEditorTabSize(setting: Settings['editor.tabSize']): 2 | 4 | 8 {
-  if (setting === '4') return 4
+  if (setting === '4' || setting === 'tab') return 4
   if (setting === '8') return 8
   return 2
 }

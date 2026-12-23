@@ -1,18 +1,23 @@
 [
   {
+    "example": 1,
+    "section": "Tabs",
+    "reason": "方言差异（ADR 0012 §2.5）: leading real \\t after baseIndent is prose first-line indentation (<p class=\"wb-indent\">) rather than an indented code block"
+  },
+  {
     "example": 5,
     "section": "Tabs",
-    "reason": "lezer limitation: tabs in indented code are not expanded to tab-stop columns, so leading content whitespace differs"
+    "reason": "方言差异（ADR 0012 §2.5）: leading real \\t after baseIndent is exempt from indented code blocks (previously also a lezer tab-stop limitation)"
   },
   {
     "example": 6,
     "section": "Tabs",
-    "reason": "lezer limitation: tabs in indented code are not expanded to tab-stop columns, so leading content whitespace differs"
+    "reason": "方言差异（ADR 0012 §2.5）: leading real \\t after blockquote baseIndent is prose first-line indentation rather than an indented code block"
   },
   {
     "example": 7,
     "section": "Tabs",
-    "reason": "lezer limitation: tabs in indented code are not expanded to tab-stop columns, so leading content whitespace differs"
+    "reason": "方言差异（ADR 0012 §2.5）: leading real \\t after list baseIndent is exempt from indented code blocks (previously also a lezer tab-stop limitation)"
   },
   {
     "example": 28,
