@@ -138,6 +138,7 @@ const zh = {
   'sidebar.files': '文件',
   'sidebar.outline': '大纲',
   'sidebar.annotations': '批注',
+  'sidebar.backlinks': '反链',
   'sidebar.newDocument': '新建 Markdown 文档',
   'sidebar.noFolder': '未打开文件夹',
   'sidebar.resizeHandle': '调整侧边栏宽度',
@@ -153,6 +154,12 @@ const zh = {
   'annotations.unlocatedTip': '原 PDF 内容已变化，无法按原文重新定位此批注',
   'annotations.epubUnlocatedTip': '原 EPUB 内容已变化，无法按原文重新定位此批注',
   'annotations.importResult': '导入了 {imported} 条，{pending} 条暂未匹配到文档',
+  'backlinks.notMarkdown': '当前卡片不是 Markdown 文档，没有反向链接',
+  'backlinks.unsavedDoc': '保存文档后即可查看指向此文档的反向链接',
+  'backlinks.empty': '暂无反向链接。在其他文档中使用 [[双链]] 或相对路径链接即可指向此文档。',
+  'backlinks.lineLabel': '第 {line} 行',
+  'backlinks.kindWikilink': '双链',
+  'backlinks.kindMarkdown': '链接',
 
   // ---- palette ----
   'palette.ariaLabel': '命令面板',

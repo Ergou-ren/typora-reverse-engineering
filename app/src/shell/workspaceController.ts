@@ -2,6 +2,7 @@
 // (every open card, refcounted Rust-side) + the external-change flow.
 import { t } from '../i18n'
 import { loadWorkspaceFiles, scheduleWorkspaceFilesRefresh } from './workspaceFiles'
+import { startWorkspaceIndexEvents, syncWorkspaceIndex } from './workspaceIndex'
 import type { Platform } from '../platform/types'
 import type { CardManager } from './cardManager'
 import type { CardInstance } from './types'
@@ -31,6 +32,9 @@ export class WorkspaceController {
     this.unsubs.push(
       deps.platform.onFsChanged((paths, kinds) => void this.onFsChanged(paths, kinds)),
     )
+    if (typeof deps.platform.onMdIndexUpdated === 'function') {
+      this.unsubs.push(startWorkspaceIndexEvents(deps.platform))
+    }
     this.unsubs.push(deps.manager.onChange(() => void this.syncWatches()))
     this.unsubs.push(deps.manager.onCardEvent(() => void this.syncWatches()))
   }
@@ -70,6 +74,11 @@ export class WorkspaceController {
       await this.tree.refreshDir(dir)
       setUi({ treeVersion: getUi().treeVersion + 1 })
       void loadWorkspaceFiles(dir)
+      if (typeof this.deps.platform.mdIndexSyncWorkspace === 'function') {
+        void syncWorkspaceIndex(dir, this.deps.platform)
+      }
+    } else {
+      void syncWorkspaceIndex(null, this.deps.platform)
     }
   }
 
