@@ -309,4 +309,35 @@ describe('unified in-app ConfirmDialog (Issue #70)', () => {
       ctrl.dispose()
     }
   })
+
+  it('renders warningBanner callout in danger ConfirmDialog and focuses Cancel by default (ADR 0018, Issue #196)', async () => {
+    act(() => {
+      root = createRoot(host)
+      root.render(<ConfirmDialog />)
+    })
+
+    let pending!: Promise<boolean>
+    act(() => {
+      pending = openConfirmDialog({
+        title: '粘贴多行代码到远端 SSH「prod-web」？',
+        warningBanner: '目标：远端 SSH — prod-web',
+        message: '请核对目标主机',
+        codePreview: 'cd /srv/app\nrm -rf tmp',
+        confirmLabel: '粘贴到远端 SSH',
+        tone: 'danger',
+      })
+    })
+
+    const banner = host.querySelector<HTMLElement>('[data-dialog-warning-banner="true"]')
+    expect(banner).not.toBeNull()
+    expect(banner?.textContent).toContain('目标：远端 SSH — prod-web')
+    expect(host.querySelector('.wb-dialog-code-preview')?.textContent).toContain('cd /srv/app')
+    const cancelBtn = host.querySelector<HTMLButtonElement>('[data-dialog-action="cancel"]')!
+    expect(document.activeElement).toBe(cancelBtn)
+
+    act(() => {
+      cancelBtn.click()
+    })
+    expect(await pending).toBe(false)
+  })
 })

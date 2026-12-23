@@ -509,6 +509,13 @@ const zh = {
   'terminal.sendMoreLines': '…… 其余 {count} 行已折叠',
   'terminal.sendMultiConfirm': '粘贴到终端',
   'terminal.sentToSession': '已填入终端「{title}」，核对后按回车执行',
+  'terminal.sentToSshSession': '已填入远端 SSH 终端「{target}」（按 Enter 执行）',
+  'terminal.sendMultiSshTitle': '粘贴多行代码到远端 SSH「{target}」？',
+  'terminal.sendMultiSshBanner': '目标：远端 SSH — {target}',
+  'terminal.sendMultiSshMessage':
+    '即将粘贴 {lines} 行代码到远端 SSH 主机「{target}」（不会自动执行）。请核对是否为目标远端环境后再确认粘贴。',
+  'terminal.sendMultiSshConfirm': '粘贴到远端 SSH',
+  'terminal.sendSshDisconnected': '远端 SSH 会话「{target}」已断开，未发送内容',
   'terminal.selectionBarAria': '终端选区操作',
   'terminal.selectionCopy': '复制',
   'terminal.selectionInsertMarkdown': '插入到 Markdown',

@@ -524,6 +524,13 @@ const en: typeof zh = {
   'terminal.sendMoreLines': '… and {count} more lines',
   'terminal.sendMultiConfirm': 'Paste to Terminal',
   'terminal.sentToSession': 'Sent to terminal “{title}” — press Enter to run',
+  'terminal.sentToSshSession': 'Pasted into remote SSH terminal “{target}” (press Enter to run)',
+  'terminal.sendMultiSshTitle': 'Paste multiple lines to remote SSH “{target}”?',
+  'terminal.sendMultiSshBanner': 'Target: Remote SSH — {target}',
+  'terminal.sendMultiSshMessage':
+    'Paste {lines} lines into remote SSH host “{target}”? Nothing will run until you press Enter. Double-check the remote host first.',
+  'terminal.sendMultiSshConfirm': 'Paste to Remote SSH',
+  'terminal.sendSshDisconnected': 'SSH session “{target}” disconnected before paste — nothing sent',
   'terminal.selectionBarAria': 'Terminal selection actions',
   'terminal.selectionCopy': 'Copy',
   'terminal.selectionInsertMarkdown': 'Insert to Markdown',

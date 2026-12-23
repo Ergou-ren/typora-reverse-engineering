@@ -351,12 +351,15 @@ export class CardManager {
   }
 
   /**
-   * Shell service (ADR 0004 §2.3, ADR 0010 §2.4 4A, Issue #164):
-   * Sends Markdown code to the most recently active running local terminal
-   * (restoring from shelf or spawning a new terminal if none is running).
+   * Shell service (ADR 0004 §2.3, ADR 0010 §2.4 4A, ADR 0018 §2.3 3A, Issues #164 & #196):
+   * Sends Markdown code to the most recently active running terminal
+   * (restoring from shelf or spawning a new local terminal if none is running).
    * - Never auto-executes (`\r` / `\n` is never appended).
    * - Multi-line blocks confirm via `ConfirmDialog` and paste via sanitized
    *   Bracketed Paste (`\x1b[200~...\x1b[201~`).
+   * - When the target is a remote SSH session (`sessionKind() === 'ssh'`),
+   *   single-line status notices explicitly name the remote host and multi-line
+   *   confirmation renders a prominent remote SSH warning banner (`tone: 'danger'`).
    */
   async sendToTerminal(
     code: string,
@@ -368,24 +371,58 @@ export class CardManager {
       return false
     }
 
+    let target = this.findActiveRunningTerminal()
+    const isSshTarget = target?.sessionKind?.() === 'ssh'
+    const sshTargetLabel = isSshTarget
+      ? (target?.sshTargetLabel?.() ?? target?.title() ?? '')
+      : null
+
     if (plan.kind === 'multi') {
       const preview =
         plan.truncatedLines > 0
           ? `${plan.previewLines.join('\n')}\n${t('terminal.sendMoreLines', { count: plan.truncatedLines })}`
           : plan.previewLines.join('\n')
       const confirmFn = opts?.confirmDialog ?? openConfirmDialog
-      const confirmed = await confirmFn({
-        title: t('terminal.sendMultiTitle'),
-        message: t('terminal.sendMultiMessage', { lines: plan.lineCount }),
-        codePreview: preview,
-        confirmLabel: t('terminal.sendMultiConfirm'),
-        cancelLabel: t('dialog.cancel'),
-        tone: 'default',
-      })
+      const confirmed = await confirmFn(
+        isSshTarget && sshTargetLabel
+          ? {
+              title: t('terminal.sendMultiSshTitle', { target: sshTargetLabel }),
+              warningBanner: t('terminal.sendMultiSshBanner', { target: sshTargetLabel }),
+              message: t('terminal.sendMultiSshMessage', {
+                lines: plan.lineCount,
+                target: sshTargetLabel,
+              }),
+              codePreview: preview,
+              confirmLabel: t('terminal.sendMultiSshConfirm'),
+              cancelLabel: t('dialog.cancel'),
+              tone: 'danger',
+            }
+          : {
+              title: t('terminal.sendMultiTitle'),
+              message: t('terminal.sendMultiMessage', { lines: plan.lineCount }),
+              codePreview: preview,
+              confirmLabel: t('terminal.sendMultiConfirm'),
+              cancelLabel: t('dialog.cancel'),
+              tone: 'default',
+            },
+      )
       if (!confirmed) return false
+
+      // Re-verify the confirmed target after awaiting user confirmation so a
+      // disconnected SSH session never silently redirects to another host.
+      if (isSshTarget) {
+        if (!target || target.isExited() || !this.cards.includes(target)) {
+          this.deps.notify(
+            'warning',
+            t('terminal.sendSshDisconnected', { target: sshTargetLabel ?? '' }),
+          )
+          return false
+        }
+      } else if (target && (target.isExited() || !this.cards.includes(target))) {
+        target = this.findActiveRunningTerminal()
+      }
     }
 
-    let target = this.findActiveRunningTerminal()
     if (!target) {
       const created = await this.openKind('terminal', {
         path: null,
@@ -401,7 +438,12 @@ export class CardManager {
 
     const ok = await target.sendInput(plan.payload)
     if (ok) {
-      this.deps.notify('info', t('terminal.sentToSession', { title: target.title() }))
+      if (target.sessionKind?.() === 'ssh') {
+        const remoteLabel = target.sshTargetLabel?.() ?? target.title()
+        this.deps.notify('warning', t('terminal.sentToSshSession', { target: remoteLabel }))
+      } else {
+        this.deps.notify('info', t('terminal.sentToSession', { title: target.title() }))
+      }
     }
     return ok
   }

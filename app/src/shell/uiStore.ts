@@ -21,6 +21,8 @@ export interface NotificationItem {
 export interface ConfirmDialogOptions {
   title: string
   message: string
+  /** Optional prominent warning callout rendered above `message` (e.g. remote SSH target). */
+  warningBanner?: string
   /** Optional monospace code preview rendered below `message` (e.g. multi-line terminal paste). */
   codePreview?: string
   confirmLabel?: string
@@ -32,6 +34,7 @@ export interface ConfirmDialogState {
   id: number
   title: string
   message: string
+  warningBanner?: string
   codePreview?: string
   confirmLabel?: string
   cancelLabel?: string
@@ -208,6 +211,7 @@ export function openConfirmDialog(opts: ConfirmDialogOptions): Promise<boolean> 
       id,
       title: opts.title,
       message: opts.message,
+      warningBanner: opts.warningBanner,
       codePreview: opts.codePreview,
       confirmLabel: opts.confirmLabel,
       cancelLabel: opts.cancelLabel,

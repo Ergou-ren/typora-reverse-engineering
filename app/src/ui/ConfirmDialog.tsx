@@ -5,7 +5,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { t } from '../i18n'
 import { getUi, resolveConfirmDialog, subscribeUi } from '../shell/uiStore'
-import { Icon, Info, TriangleAlert } from './Icon'
+import { Icon, Info, Server, TriangleAlert } from './Icon'
 
 export function ConfirmDialog() {
   const dialog = useSyncExternalStore(subscribeUi, () => getUi().confirmDialog)
@@ -58,6 +58,12 @@ export function ConfirmDialog() {
             <h2 id={titleId} className="wb-dialog-title">
               {dialog.title}
             </h2>
+            {dialog.warningBanner ? (
+              <div className="wb-dialog-warning-banner" data-dialog-warning-banner="true">
+                <Icon icon={Server} size={14} />
+                <span>{dialog.warningBanner}</span>
+              </div>
+            ) : null}
             <p id={msgId} className="wb-dialog-message">
               {dialog.message}
             </p>
