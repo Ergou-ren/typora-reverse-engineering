@@ -1,8 +1,8 @@
 # ADR 0010：本地终端（PTY 会话、安全交互与进程回收）
 
 日期：2026-12-21  
-状态：已接受（负责人批准 `1A + 2A + 3A + 4A` 与三层防幽灵进程强保障；内置 SSH 客户端与 `russh` 已按 2026-12-09 决定剥离至 v1.0 之后，本 ADR 仅约束 v0.7 本地终端）  
-相关：[ADR 0001](0001-desktop-stack-and-product-direction.md)（第 6 节性能与内存预算）；[ADR 0002](0002-commands-and-keybindings.md)（命令与快捷键分级隔离）；[ADR 0004](0004-modules-and-cards.md)（`category: 'session'` 会话类卡片永不休眠、系统资源由 Rust 持有）；[UI 设计规格](../workbench-ui-design.md) 第 4.1、6.4 节；[路线图](../roadmap.md) v0.7（父任务 `#45`）
+状态：已接受（负责人批准 `1A + 2A + 3A + 4A` 与三层防幽灵进程强保障；本 ADR 仅约束 v0.7 本地终端，后续于 2026-12-23 经 [ADR 0018](0018-ssh-remote-terminal.md) 提前增补基于系统 `ssh` 的远程终端会话，内置 `russh` 仍保持放弃）  
+相关：[ADR 0001](0001-desktop-stack-and-product-direction.md)（第 6 节性能与内存预算）；[ADR 0002](0002-commands-and-keybindings.md)（命令与快捷键分级隔离）；[ADR 0004](0004-modules-and-cards.md)（`category: 'session'` 会话类卡片永不休眠、系统资源由 Rust 持有）；[ADR 0018](0018-ssh-remote-terminal.md)（SSH 远程终端会话增补）；[UI 设计规格](../workbench-ui-design.md) 第 4.1、6.4 节；[路线图](../roadmap.md) v0.7（父任务 `#45`）
 
 ## 1. 背景
 
