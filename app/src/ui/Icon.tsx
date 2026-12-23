@@ -4,6 +4,7 @@
 import {
   ArrowRightToLine,
   BookOpen,
+  Calendar,
   ChevronDown,
   ChevronRight,
   CircleAlert,
@@ -14,6 +15,7 @@ import {
   House,
   Info,
   Link2,
+  ListTodo,
   ListTree,
   MessageSquare,
   Plus,
@@ -63,7 +65,13 @@ export function CardKindIcon({
   return (
     <Icon
       icon={
-        kind === 'terminal' ? Terminal : kind === 'pdf' || kind === 'epub' ? BookOpen : FileText
+        kind === 'terminal'
+          ? Terminal
+          : kind === 'tasks'
+            ? ListTodo
+            : kind === 'pdf' || kind === 'epub'
+              ? BookOpen
+              : FileText
       }
       size={size}
       className={className}
@@ -74,6 +82,7 @@ export function CardKindIcon({
 export {
   ArrowRightToLine,
   BookOpen,
+  Calendar,
   ChevronDown,
   ChevronRight,
   CircleAlert,
@@ -84,6 +93,7 @@ export {
   House,
   Info,
   Link2,
+  ListTodo,
   ListTree,
   MessageSquare,
   Plus,

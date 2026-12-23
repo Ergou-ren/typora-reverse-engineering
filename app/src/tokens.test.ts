@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const css = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8')
-const RUNTIME_VARS = new Set(['--wb-motion-scale', '--sidebar-w'])
+const RUNTIME_VARS = new Set(['--wb-motion-scale', '--sidebar-w', '--sidebar-widgets-h'])
 
 function definedVars(text: string): Map<string, number> {
   const counts = new Map<string, number>()

@@ -15,6 +15,7 @@ import { linkDefinitionsField, parseLinkOrImageNode, EMPTY_LINK_REFS } from './l
 import { findInlineHtmlSpans } from './inlineHtml'
 import { looksLikeShortcode, type EmojiNames } from './emoji'
 import { parseWikiLinkRaw, type ParsedWikiLink } from './wikilink'
+import { classifyTaskDate, extractTaskDueDate, formatLocalDate } from '../tasks/taskModel'
 
 export interface HiddenRange {
   from: number
@@ -82,6 +83,8 @@ export interface HybridOptions {
   renderInlineHtml?: ((raw: string, voidTag: boolean) => string) | null
   /** O(1) existence check for WikiLink targets; when omitted defaults to true. */
   wikiLinkExists?: (parsed: ParsedWikiLink) => boolean
+  /** Local date (`YYYY-MM-DD`) used to classify task due-date badges; defaults to today. */
+  today?: string
 }
 
 const HEADING_RE = /^ATXHeading([1-6])$/
@@ -117,6 +120,7 @@ export function computeHybridDecorations(
   // reveal nothing.
   const sel: readonly SelRange[] = eligibleRanges(state)
   const tree = syntaxTree(state)
+  const today = opts.today ?? formatLocalDate()
 
   // Footnote numbering (debounced; may be empty on first render).
   const fnNumbering = state.field(footnoteNumberingField, false) ?? {
@@ -347,10 +351,27 @@ export function computeHybridDecorations(
   }
 
   function handleTaskMarker(n: SyntaxNode): void {
-    if (lineTouched(n.from)) return
+    if (insideCode(n)) return
     const text = state.doc.sliceString(n.from, n.to)
     const checked = text.includes('x') || text.includes('X')
-    widgets.push({ from: n.from, to: n.to, kind: 'checkbox', data: { checked } })
+    if (!lineTouched(n.from)) {
+      widgets.push({ from: n.from, to: n.to, kind: 'checkbox', data: { checked } })
+    }
+    const line = state.doc.lineAt(n.from)
+    if (n.to < line.to) {
+      const body = state.doc.sliceString(n.to, line.to)
+      const match = extractTaskDueDate(body)
+      if (match) {
+        const from = n.to + match.from
+        const to = n.to + match.to
+        if (!inSkip(from, to) && !anyIntersects(sel, { from, to })) {
+          const cls = checked
+            ? 'wb-task-date wb-task-date-done'
+            : `wb-task-date wb-task-date-${classifyTaskDate(match.date, today)}`
+          marks.push({ from, to, class: cls })
+        }
+      }
+    }
   }
 
   function handleHorizontalRule(n: SyntaxNode): void {
