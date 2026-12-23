@@ -7,7 +7,7 @@ export interface CardEvent {
   type: 'title' | 'dirty' | 'words' | 'mode' | 'path' | 'structure' | 'annotations'
 }
 
-import type { AnnotationColor, AnnotationKind, Platform } from '../platform/types'
+import type { AnnotationColor, AnnotationKind, MdTaskItem, Platform } from '../platform/types'
 import type { NotifyFn } from './uiStore'
 
 /** What the shell hands a card at creation. The platform is injected (not
@@ -49,6 +49,12 @@ export interface CardContext {
   }): Promise<boolean>
   /** Requests closing this card through the shell (honoring dirty / close guards). */
   requestClose?(): Promise<boolean>
+  /** Opens or creates the daily note for `YYYY-MM-DD` inside the active workspace (ADR 0017). */
+  openDailyNote?(dateKey: string): Promise<void>
+  /** Opens or focuses a workspace Markdown file and jumps to a 1-based line with flash. */
+  openFileAtLine?(path: string, line: number): Promise<void>
+  /** Safely toggles a task checkbox using dual-path open-CM6 / closed-Rust write-back (ADR 0017). */
+  toggleTask?(task: MdTaskItem): Promise<boolean>
 }
 
 /** Creation input. `path` null ⇒ untitled / not file-backed; `text` is
@@ -71,6 +77,8 @@ export interface CardInput {
   restore?: boolean
   /** Initial working directory for session cards (e.g. local terminal). */
   cwd?: string
+  /** Optional initial `YYYY-MM-DD` date for singleton calendar tool cards (ADR 0017). */
+  initialDate?: string
 }
 
 // Declared for later steps (structure sidebar, bookmarks, suspend/resume,
@@ -117,6 +125,8 @@ export type CardLocation = {
   line?: number
   /** Target Markdown heading title or slug to resolve and scroll to (ADR 0017). */
   heading?: string
+  /** Target `YYYY-MM-DD` date for the calendar tool card (ADR 0017). */
+  date?: string
   /** Briefly flash the target line upon locating. */
   flash?: boolean
   page?: number

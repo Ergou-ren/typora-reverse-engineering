@@ -6,10 +6,12 @@ import {
   BookOpen,
   Calendar,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   CircleAlert,
   CircleCheck,
   Download,
+  ExternalLink,
   FileText,
   FolderOpen,
   House,
@@ -69,9 +71,11 @@ export function CardKindIcon({
           ? Terminal
           : kind === 'tasks'
             ? ListTodo
-            : kind === 'pdf' || kind === 'epub'
-              ? BookOpen
-              : FileText
+            : kind === 'calendar'
+              ? Calendar
+              : kind === 'pdf' || kind === 'epub'
+                ? BookOpen
+                : FileText
       }
       size={size}
       className={className}
@@ -84,10 +88,12 @@ export {
   BookOpen,
   Calendar,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   CircleAlert,
   CircleCheck,
   Download,
+  ExternalLink,
   FileText,
   FolderOpen,
   House,

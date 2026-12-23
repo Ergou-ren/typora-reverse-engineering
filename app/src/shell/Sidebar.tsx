@@ -26,10 +26,16 @@ import { FileTreePanel } from './FileTreePanel'
 import { OutlinePanel } from './OutlinePanel'
 import { AnnotationsPanel } from './AnnotationsPanel'
 import { BacklinksPanel } from './BacklinksPanel'
+import { CalendarWidget } from './CalendarWidget'
 import { SearchPanel } from './search/SearchPanel'
 import { SessionsPanel } from './SessionsPanel'
 import { TasksWidget } from './TasksWidget'
 import { countRunningTerminals } from './sessionsModel'
+import {
+  BOTTOM_WIDGETS_MIN_HEIGHT,
+  clampBottomWidgetsHeight,
+  defaultBottomWidgetsHeight,
+} from '../modules/calendar/calendarModel'
 import { Download, House, Icon, Plus, RotateCw, Search, Terminal } from '../ui/Icon'
 
 function updaterTooltip(state: UpdaterState): string {
@@ -241,30 +247,40 @@ export function Sidebar(props: {
   }
 
   const [tasksCollapsed, setTasksCollapsed] = useState(false)
-  const [widgetsHeight, setWidgetsHeight] = useState<number | null>(null)
+  const allWidgetsCollapsed = tasksCollapsed && ui.calendarWidgetCollapsed
   const widgetsDragRef = useRef<{
     pointerId: number
     startY: number
     startHeight: number
+    sidebarHeight: number
+    latestHeight: number
   } | null>(null)
   const widgetsContainerRef = useRef<HTMLDivElement>(null)
   const sidebarInnerRef = useRef<HTMLDivElement>(null)
 
-  const clampWidgetsHeight = (raw: number): number => {
-    const sidebarH = sidebarInnerRef.current?.clientHeight ?? window.innerHeight
-    const maxH = Math.max(60, sidebarH - 160)
-    return Math.min(maxH, Math.max(60, Math.round(raw)))
-  }
+  const resolvedWidgetsHeight =
+    ui.sidebarWidgetsHeight ??
+    defaultBottomWidgetsHeight(typeof window !== 'undefined' ? window.innerHeight : 760)
 
   const onWidgetsResizerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || tasksCollapsed) return
+    if (e.button !== 0 || allWidgetsCollapsed) return
     e.preventDefault()
-    const currentH = widgetsContainerRef.current?.getBoundingClientRect().height ?? 240
+    const sidebarH =
+      sidebarInnerRef.current?.getBoundingClientRect().height ||
+      sidebarRef.current?.getBoundingClientRect().height ||
+      window.innerHeight ||
+      760
+    const currentH =
+      widgetsContainerRef.current?.getBoundingClientRect().height || resolvedWidgetsHeight
     widgetsDragRef.current = {
       pointerId: e.pointerId,
       startY: e.clientY,
       startHeight: currentH,
+      sidebarHeight: sidebarH,
+      latestHeight: currentH,
     }
+    e.currentTarget.classList.add('dragging')
+    document.body.classList.add('wb-resizing-row')
     try {
       e.currentTarget.setPointerCapture(e.pointerId)
     } catch {
@@ -276,13 +292,20 @@ export function Sidebar(props: {
     const drag = widgetsDragRef.current
     if (!drag || e.pointerId !== drag.pointerId) return
     const delta = drag.startY - e.clientY
-    setWidgetsHeight(clampWidgetsHeight(drag.startHeight + delta))
+    const clamped = clampBottomWidgetsHeight(drag.startHeight + delta, drag.sidebarHeight)
+    drag.latestHeight = clamped
+    if (widgetsContainerRef.current) {
+      widgetsContainerRef.current.style.setProperty('--sidebar-widgets-h', `${clamped}px`)
+    }
+    e.currentTarget.setAttribute('aria-valuenow', String(clamped))
   }
 
-  const finishWidgetsResizerDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+  const finishWidgetsResizerDrag = (e: ReactPointerEvent<HTMLDivElement>, cancelled = false) => {
     const drag = widgetsDragRef.current
     if (!drag || e.pointerId !== drag.pointerId) return
     widgetsDragRef.current = null
+    e.currentTarget.classList.remove('dragging')
+    document.body.classList.remove('wb-resizing-row')
     try {
       if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
         e.currentTarget.releasePointerCapture(e.pointerId)
@@ -290,11 +313,38 @@ export function Sidebar(props: {
     } catch {
       /* best effort */
     }
+    if (cancelled) {
+      if (widgetsContainerRef.current) {
+        widgetsContainerRef.current.style.setProperty(
+          '--sidebar-widgets-h',
+          `${drag.startHeight}px`,
+        )
+      }
+      return
+    }
+    setUi({ sidebarWidgetsHeight: drag.latestHeight })
+  }
+
+  const onWidgetsResizerKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (allWidgetsCollapsed) return
+    const sidebarH =
+      sidebarInnerRef.current?.getBoundingClientRect().height ||
+      sidebarRef.current?.getBoundingClientRect().height ||
+      window.innerHeight ||
+      760
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault()
+      const delta = e.key === 'ArrowUp' ? SIDEBAR_KEY_STEP : -SIDEBAR_KEY_STEP
+      const next = clampBottomWidgetsHeight(resolvedWidgetsHeight + delta, sidebarH)
+      setUi({ sidebarWidgetsHeight: next })
+    }
   }
 
   const sidebarStyle = { '--sidebar-w': `${ui.sidebarWidth}px` } as CSSProperties
   const widgetsStyle = (
-    !tasksCollapsed && widgetsHeight !== null ? { '--sidebar-widgets-h': `${widgetsHeight}px` } : {}
+    !allWidgetsCollapsed && ui.sidebarWidgetsHeight !== null
+      ? { '--sidebar-widgets-h': `${ui.sidebarWidgetsHeight}px` }
+      : {}
   ) as CSSProperties
   const maxWidth = maxSidebarWidth(typeof window !== 'undefined' ? window.innerWidth : undefined)
 
@@ -425,22 +475,33 @@ export function Sidebar(props: {
                 )}
               </div>
               <div
-                className={`wb-homewidgets-resizer ${tasksCollapsed ? 'disabled' : ''}`}
+                className={`wb-homewidgets-resizer ${allWidgetsCollapsed ? 'disabled' : ''}`}
                 role="separator"
                 aria-orientation="horizontal"
                 aria-label={t('sidebar.widgetsResizeHandle')}
+                aria-valuemin={BOTTOM_WIDGETS_MIN_HEIGHT}
+                aria-valuenow={resolvedWidgetsHeight}
+                tabIndex={0}
                 onPointerDown={onWidgetsResizerDown}
                 onPointerMove={onWidgetsResizerMove}
-                onPointerUp={finishWidgetsResizerDrag}
-                onPointerCancel={finishWidgetsResizerDrag}
+                onPointerUp={(e) => finishWidgetsResizerDrag(e, false)}
+                onPointerCancel={(e) => finishWidgetsResizerDrag(e, true)}
+                onKeyDown={onWidgetsResizerKeyDown}
               />
               <div
                 ref={widgetsContainerRef}
-                className={`wb-homewidgets ${tasksCollapsed ? 'all-collapsed' : ''}`}
+                className={[
+                  'wb-homewidgets',
+                  allWidgetsCollapsed ? 'all-collapsed' : '',
+                  ui.sidebarWidgetsHeight !== null ? 'custom-height' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
                 style={widgetsStyle}
               >
-                {/* Slot reserved for Task 5 (#180) mini-calendar widget */}
-                <div className="wb-homewidgets-slot" data-slot="sidebar-calendar-widget" />
+                <div className="wb-homewidgets-slot" data-slot="sidebar-calendar-widget">
+                  <CalendarWidget manager={props.manager} />
+                </div>
                 <TasksWidget
                   manager={props.manager}
                   collapsed={tasksCollapsed}

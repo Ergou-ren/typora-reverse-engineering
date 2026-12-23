@@ -6,7 +6,13 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../i18n'
-import { useSettings, setSettings, type Settings } from '../settings/store'
+import {
+  useSettings,
+  setSettings,
+  isValidDailyNotesFolder,
+  type DailyNotesFormat,
+  type Settings,
+} from '../settings/store'
 import { wireSettings } from '../settings/wire'
 import { platform } from '../platform'
 import { listCommands, commandTitle } from '../commands/registry'
@@ -149,6 +155,65 @@ function MetadataCleanupRow() {
   )
 }
 
+function DailyNotesFolderRow(props: { value: string }) {
+  const [draft, setDraft] = useState(props.value)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    setDraft(props.value)
+    setError(null)
+  }, [props.value])
+
+  const commit = (next: string) => {
+    const trimmed = next.trim()
+    if (!isValidDailyNotesFolder(trimmed)) {
+      setError(t('prefs.dailyNotesFolderInvalid'))
+      return
+    }
+    setError(null)
+    if (trimmed !== props.value) {
+      void setSettings({ 'dailyNotes.folder': trimmed })
+    }
+  }
+
+  return (
+    <Row label={t('prefs.dailyNotesFolder')}>
+      <div className="prefs-field">
+        <input
+          type="text"
+          className={`prefs-input ${error ? 'invalid' : ''}`.trim()}
+          value={draft}
+          placeholder="daily"
+          aria-label={t('prefs.dailyNotesFolder')}
+          aria-invalid={error ? 'true' : undefined}
+          onChange={(e) => {
+            const val = e.target.value
+            setDraft(val)
+            const trimmed = val.trim()
+            if (isValidDailyNotesFolder(trimmed)) {
+              setError(null)
+            } else {
+              setError(t('prefs.dailyNotesFolderInvalid'))
+            }
+          }}
+          onBlur={(e) => commit(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              commit(e.currentTarget.value)
+              e.currentTarget.blur()
+            }
+          }}
+        />
+        {error && (
+          <div className="prefs-field-error" role="alert">
+            {error}
+          </div>
+        )}
+      </div>
+    </Row>
+  )
+}
+
 function GeneralSection() {
   const s = useSettings()
   return (
@@ -244,6 +309,18 @@ function GeneralSection() {
           type="checkbox"
           checked={s['editor.typewriterMode']}
           onChange={(e) => void setSettings({ 'editor.typewriterMode': e.target.checked })}
+        />
+      </Row>
+      <DailyNotesFolderRow value={s['dailyNotes.folder']} />
+      <Row label={t('prefs.dailyNotesFormat')}>
+        <Select<DailyNotesFormat>
+          value={s['dailyNotes.format']}
+          options={[
+            { value: 'YYYY-MM-DD', label: 'YYYY-MM-DD' },
+            { value: 'YYYY/MM/YYYY-MM-DD', label: 'YYYY/MM/YYYY-MM-DD' },
+            { value: 'YYYY/YYYY-MM-DD', label: 'YYYY/YYYY-MM-DD' },
+          ]}
+          onChange={(v) => void setSettings({ 'dailyNotes.format': v })}
         />
       </Row>
       <MetadataCleanupRow />

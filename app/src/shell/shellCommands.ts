@@ -382,6 +382,30 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   })
 
   registerCommand({
+    id: 'dailyNotes.openToday',
+    title: "Open Today's Note",
+    titleKey: 'cmd.dailyNotes.openToday',
+    palette: true,
+    keywords: ['daily', 'today', 'riji', 'jinri', 'note'],
+    scope: 'global',
+    run: () => {
+      void hooks.manager().openDailyNote()
+      return true
+    },
+  })
+  registerCommand({
+    id: 'calendar.open',
+    title: 'Open Calendar',
+    titleKey: 'cmd.calendar.open',
+    palette: true,
+    keywords: ['calendar', 'rili', 'date', 'month'],
+    scope: 'global',
+    run: () => {
+      void hooks.manager().openCalendar()
+      return true
+    },
+  })
+  registerCommand({
     id: 'card.close',
     title: 'Close Card',
     titleKey: 'cmd.card.close',

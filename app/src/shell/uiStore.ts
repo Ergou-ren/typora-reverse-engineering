@@ -41,6 +41,10 @@ export interface UiState {
   sidebarOpen: boolean
   /** Expanded sidebar width in px (Issue #138); preserved across collapses. */
   sidebarWidth: number
+  /** Resizable sidebar bottom-widgets container height in px (ADR 0017 §2.4, Issue #180). */
+  sidebarWidgetsHeight: number | null
+  /** Whether the sidebar mini-calendar widget is collapsed. */
+  calendarWidgetCollapsed: boolean
   homeTab: 'files' | 'outline' | 'annotations' | 'backlinks'
   sidebarPanel: 'home' | 'search' | 'sessions'
   /** Bumped to focus the search input (search.focus). */
@@ -71,6 +75,8 @@ const DEFAULT_DURATIONS: Record<Exclude<NotifyLevel, 'error'>, number> = {
 let state: UiState = {
   sidebarOpen: true,
   sidebarWidth: SIDEBAR_DEFAULT_WIDTH,
+  sidebarWidgetsHeight: null,
+  calendarWidgetCollapsed: false,
   homeTab: 'files',
   sidebarPanel: 'home',
   searchFocusVersion: 0,

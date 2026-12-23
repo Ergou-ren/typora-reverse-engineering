@@ -330,6 +330,7 @@ async fn write_text_file(
     let p = check_grant(&grants, &path)?;
     // The closure returns the text so the hash task can share it without a copy.
     let (text, mtime_ms) = tauri::async_runtime::spawn_blocking(move || {
+        ensure_parent_dir_for_write(&p)?;
         atomic_write(&p, &text)?;
         let mtime_ms = std::fs::metadata(&p)
             .ok()
@@ -361,6 +362,18 @@ async fn write_text_file(
 /// file. When `mode` is given, the temp file is chmod'ed to it *before* any
 /// data is written (recovery snapshots must never be world-readable);
 /// otherwise the existing target's permissions are carried over.
+/// Creates missing parent directories for an already-granted write target
+/// (e.g. daily notes in `<workspace>/daily/2026/12/2026-12-23.md`, ADR 0017 §2.4).
+fn ensure_parent_dir_for_write(target: &Path) -> Result<(), String> {
+    if let Some(parent) = target.parent() {
+        if !parent.as_os_str().is_empty() && !parent.exists() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("create dir {}: {e}", parent.display()))?;
+        }
+    }
+    Ok(())
+}
+
 fn atomic_write(target: &Path, text: &str) -> Result<(), String> {
     atomic_write_bytes(target, text.as_bytes(), None)
 }
@@ -1413,6 +1426,25 @@ mod tests {
             "temp files left behind: {leftovers:?}"
         );
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "hello");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn granted_nested_write_creates_missing_parent_dirs() {
+        let dir = tmpdir();
+        let grants = Grants::default();
+        grants.grant(&dir);
+        let nested = dir.join("daily/2026/12/2026-12-23.md");
+        let checked = check_grant(&grants, &nested.to_string_lossy()).unwrap();
+        ensure_parent_dir_for_write(&checked).unwrap();
+        atomic_write(&checked, "# 2026-12-23\n\n").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&nested).unwrap(),
+            "# 2026-12-23\n\n"
+        );
+        // Traversal outside the granted workspace is still strictly refused.
+        let escape = dir.join("daily/../../outside.md");
+        assert!(check_grant(&grants, &escape.to_string_lossy()).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

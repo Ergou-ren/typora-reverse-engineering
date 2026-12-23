@@ -3381,6 +3381,28 @@ body.wb-resizing-row * {
   background: var(--surface);
   color: var(--ink);
 }
+.prefs-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 200px;
+}
+.prefs-input {
+  font-size: var(--text-ui);
+  padding: 4px 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink);
+}
+.prefs-input.invalid {
+  border-color: var(--danger);
+}
+.prefs-field-error {
+  font-size: var(--text-sm);
+  color: var(--danger);
+  line-height: 1.35;
+}
 .prefs-button {
   font-size: var(--text-md);
   padding: 5px 12px;
@@ -4066,6 +4088,469 @@ body.wb-resizing-row * {
   word-break: break-word;
 }
 
+/* ---- Sidebar mini-calendar widget (ADR 0017 §2.4, Issue #180) ---- */
+.wb-minical {
+  padding: 4px 8px 6px;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.wb-minical .wb-widget-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 24px;
+}
+.wb-minical .wb-widget-title {
+  line-height: 1.2;
+}
+.wb-minical .wb-widget-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.wb-minical .wb-widget-action {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  padding: 1px 6px;
+  cursor: pointer;
+  line-height: 1.5;
+}
+.wb-minical .wb-widget-action:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.wb-minical .wb-widget-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.wb-minical .wb-widget-iconbtn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.wb-minical-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wb-minical-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+.wb-minical-month {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.wb-minical-navbtns {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.wb-minical-navbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.wb-minical-navbtn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.wb-minical-weekdays,
+.wb-minical-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+}
+.wb-minical-weekday {
+  text-align: center;
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+  padding: 2px 0;
+}
+.wb-minical-day {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0;
+  border: 1.5px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.wb-minical-day:hover {
+  background: var(--hover);
+}
+.wb-minical-day.is-outside {
+  color: var(--ink-3);
+  opacity: 0.6;
+}
+.wb-minical-day.is-selected {
+  border-color: var(--accent);
+}
+.wb-minical-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-pill);
+  line-height: 1;
+}
+.wb-minical-day.is-today .wb-minical-num {
+  background: var(--accent);
+  color: var(--surface);
+  font-weight: 600;
+}
+.wb-minical-dots {
+  position: absolute;
+  bottom: 1px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.wb-minical-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+}
+.wb-minical-dot-task {
+  background: var(--accent);
+}
+.wb-minical-dot-task.is-all-done {
+  background: var(--ink-3);
+}
+.wb-minical-dot-note {
+  border: 1px solid var(--ink-3);
+  background: transparent;
+  box-sizing: border-box;
+}
+
+/* ---- Full-size singleton Calendar tool card (ADR 0017 §2.4, Issue #180) ---- */
+.wb-cal-host {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+  background: var(--surface);
+  color: var(--ink);
+}
+.wb-cal-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 16px 20px;
+  gap: 12px;
+  box-sizing: border-box;
+}
+.wb-cal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+}
+.wb-cal-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+}
+.wb-cal-month-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.wb-cal-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.wb-cal-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.wb-cal-btn:hover {
+  background: var(--hover);
+}
+.wb-cal-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface);
+}
+.wb-cal-btn.primary:hover {
+  opacity: 0.92;
+}
+.wb-cal-layout {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  gap: 16px;
+  overflow: hidden;
+}
+.wb-cal-grid-pane {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wb-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  flex: none;
+}
+.wb-cal-weekday {
+  text-align: center;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink-3);
+  padding: 2px 0;
+}
+.wb-cal-grid {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+}
+.wb-cal-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  cursor: pointer;
+  overflow: hidden;
+  min-height: 0;
+}
+.wb-cal-cell:hover {
+  background: var(--hover);
+}
+.wb-cal-cell.is-outside {
+  background: var(--surface-2);
+  color: var(--ink-3);
+}
+.wb-cal-cell.is-selected {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.wb-cal-cell-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  flex: none;
+}
+.wb-cal-daynum {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.wb-cal-cell.is-today .wb-cal-daynum {
+  background: var(--accent);
+  color: var(--surface);
+  font-weight: 600;
+}
+.wb-cal-note-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: var(--radius-control);
+  background: var(--accent-soft-panel);
+  color: var(--accent);
+  cursor: pointer;
+}
+.wb-cal-note-badge:hover {
+  opacity: 0.85;
+}
+.wb-cal-cell-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow: hidden;
+}
+.wb-cal-task-pill {
+  font-size: var(--text-xs);
+  line-height: 1.35;
+  padding: 1px 4px;
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft-panel);
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-cal-task-pill.is-done {
+  background: var(--hover);
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+.wb-cal-task-more {
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+  padding-left: 4px;
+}
+.wb-cal-detail {
+  width: 260px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  min-height: 0;
+}
+.wb-cal-detail-hdr {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: none;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.wb-cal-detail-date {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.wb-cal-detail-note-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wb-cal-detail-note-status {
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+.wb-cal-detail-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+.wb-cal-detail-empty {
+  font-size: var(--text-md);
+  color: var(--ink-3);
+  padding: 12px 0;
+}
+.wb-cal-detail-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wb-cal-detail-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.wb-cal-detail-check {
+  margin-top: 2px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.wb-cal-detail-taskbtn {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink);
+}
+.wb-cal-detail-tasktext {
+  font-size: var(--text-md);
+  line-height: 1.35;
+  word-break: break-word;
+}
+.wb-cal-detail-item.is-done .wb-cal-detail-tasktext {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+.wb-cal-detail-source {
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+@media (max-width: 780px) {
+  .wb-cal-layout {
+    flex-direction: column;
+  }
+  .wb-cal-detail {
+    width: auto;
+    max-height: 220px;
+  }
+}
+
 /* ---- Footnote hybrid decorations (ADR 0012 §2.3) ---- */
 .wb-footnote-def {
   color: var(--ink-2);
@@ -4436,7 +4921,9 @@ body.wb-resizing-row * {
   transition: background-color var(--dur-fast) ease;
 }
 
-.wb-homewidgets-resizer:not(.disabled):hover::after {
+.wb-homewidgets-resizer:not(.disabled):hover::after,
+.wb-homewidgets-resizer:not(.disabled):focus-visible::after,
+.wb-homewidgets-resizer.dragging::after {
   background: var(--accent);
 }
 
@@ -4448,6 +4935,10 @@ body.wb-resizing-row * {
   max-height: min(450px, 56vh);
   min-height: 0;
   overflow-y: auto;
+}
+
+.wb-homewidgets.custom-height {
+  max-height: none;
 }
 
 .wb-homewidgets.all-collapsed {

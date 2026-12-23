@@ -99,6 +99,8 @@ const en: typeof zh = {
   'cmd.terminal.restart': 'Terminal: Restart Session',
   'cmd.metadata.exportAllAnnotations': 'Export All PDF Annotations…',
   'cmd.metadata.importAnnotations': 'Import PDF Annotations…',
+  'cmd.dailyNotes.openToday': "Open Today's Note",
+  'cmd.calendar.open': 'Open Calendar',
 
   // ---- card chrome / stage ----
   'card.untitled': 'Untitled',
@@ -581,6 +583,44 @@ const en: typeof zh = {
   'tasks.noWorkspace': 'Open a workspace folder to view tasks across your Markdown notes.',
   'tasks.noMatches': 'No tasks match your filter.',
   'tasks.empty': 'No tasks in this view.',
+
+  // ---- daily notes & calendar (ADR 0017 §2.4, Issue #180) ----
+  'prefs.dailyNotesFolder': 'Daily notes folder',
+  'prefs.dailyNotesFolderInvalid':
+    'Folder must be a relative path inside the workspace (no .., leading /, or drive letters)',
+  'prefs.dailyNotesFormat': 'Daily notes format',
+  'dailyNotes.openFolderFirst': 'Open a workspace folder first to open or create daily notes',
+  'dailyNotes.invalidConfig': 'Invalid daily notes folder or format in Preferences',
+  'dailyNotes.unauthorized': 'Daily note path is outside the authorized workspace',
+  'dailyNotes.createFailed': 'Failed to create daily note: {error}',
+  'calendar.title': 'Calendar',
+  'calendar.today': 'Today',
+  'calendar.todayShort': 'Today',
+  'calendar.prevMonth': 'Previous month',
+  'calendar.nextMonth': 'Next month',
+  'calendar.openCard': 'Open Calendar card',
+  'calendar.openTodayNote': "Today's Note",
+  'calendar.openDailyNote': 'Open Daily Note',
+  'calendar.createDailyNote': 'Create Daily Note',
+  'calendar.hasDailyNote': 'Daily note exists',
+  'calendar.noDailyNote': 'No daily note yet',
+  'calendar.monthHeader': '{month} {year}',
+  'calendar.weekdayMon': 'Mon',
+  'calendar.weekdayTue': 'Tue',
+  'calendar.weekdayWed': 'Wed',
+  'calendar.weekdayThu': 'Thu',
+  'calendar.weekdayFri': 'Fri',
+  'calendar.weekdaySat': 'Sat',
+  'calendar.weekdaySun': 'Sun',
+  'calendar.tasksCount': '{count} tasks',
+  'calendar.moreTasks': '+{count}',
+  'calendar.noTasksForDay': 'No dated tasks for this day',
+  'calendar.collapse': 'Collapse calendar widget',
+  'calendar.expand': 'Expand calendar widget',
+  'calendar.widgetsResizeHandle': 'Resize sidebar bottom widgets',
+  'calendar.taskConflict': 'The source file changed — index refreshed, please try again',
+  'calendar.taskToggleError': 'Failed to update task: {error}',
+  'calendar.jumpToLine': 'Jump to line {line} in source file',
 }
 
 export default en
