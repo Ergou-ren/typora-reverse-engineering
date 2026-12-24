@@ -191,6 +191,44 @@ const mindmapHooks = {
   openNewMindMap: (opts?: { mode?: 'split' | 'replace' }) => {
     void managerRef?.openKind('mindmap', { path: null }, opts)
   },
+  fromMarkdown: () => {
+    const manager = managerRef
+    if (!manager) return
+    const focused = manager.focused
+    const source =
+      focused && isMarkdownCard(focused)
+        ? focused
+        : manager.lastMarkdownCard && isMarkdownCard(manager.lastMarkdownCard)
+          ? manager.lastMarkdownCard
+          : null
+    if (!source) {
+      notify('warning', t('mindmap.fromMarkdownNoDoc'))
+      return
+    }
+    const markdownText = source.view.state.doc.toString()
+    const rawTitle = source
+      .title()
+      .replace(/\.(?:md|markdown)$/i, '')
+      .trim()
+    const fallbackTitle = rawTitle || t('mindmap.defaultRoot')
+    void Promise.all([import('./modules/mindmap/convert'), import('./modules/mindmap/model')])
+      .then(async ([{ markdownHeadingsToMindMap }, { serializeMindMapDocument }]) => {
+        const { doc, headingCount } = markdownHeadingsToMindMap(markdownText, fallbackTitle)
+        const serialized = serializeMindMapDocument(doc, { includeViewport: false })
+        await manager.openKind('mindmap', { path: null, text: serialized }, { mode: 'split' })
+        if (headingCount === 0) {
+          notify('info', t('mindmap.fromMarkdownNoHeadings'))
+        } else {
+          notify('info', t('mindmap.fromMarkdownCreated', { count: headingCount }))
+        }
+      })
+      .catch((err) => {
+        notify(
+          'error',
+          t('error.export', { error: err instanceof Error ? err.message : String(err) }),
+        )
+      })
+  },
 }
 
 // Mind map card is lazily loaded on first `.mindmap` open or `mindmap.new`

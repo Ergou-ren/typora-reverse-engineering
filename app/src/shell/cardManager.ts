@@ -562,6 +562,9 @@ export class CardManager {
         return md ? md.path() : undefined
       },
       insertIntoLastMarkdownCard: (text, opts) => this.insertIntoLastMarkdownCard(text, opts),
+      openUntitledMarkdown: async (text) => {
+        await this.openUntitled(text)
+      },
       sendToTerminal: (code) => this.sendToTerminal(code),
       openLink: (target) => this.openLink(target),
       createAndOpenLink: (target) => this.createAndOpenLink(target),

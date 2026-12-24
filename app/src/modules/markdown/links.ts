@@ -26,6 +26,7 @@ export type ParsedLinkTarget =
   | { kind: 'pdf'; path: string; page?: number }
   | { kind: 'epub'; path: string; spineIndex?: number; cfi?: string }
   | { kind: 'drawing'; path: string }
+  | { kind: 'mindmap'; path: string }
   | { kind: 'markdown'; path: string; heading?: string }
   | { kind: 'self-heading'; heading: string }
   | { kind: 'blocked'; reason: 'disallowed-scheme'; scheme: string }
@@ -317,6 +318,9 @@ export async function parseMarkdownLinkTarget(
   }
   if (ext === 'excalidraw') {
     return { kind: 'drawing', path: resolved }
+  }
+  if (ext === 'mindmap') {
+    return { kind: 'mindmap', path: resolved }
   }
   if (MD_EXTS.has(ext)) {
     const heading = decodeHeadingFragment(fragment)
