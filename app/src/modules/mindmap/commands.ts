@@ -6,6 +6,7 @@ import type { CardInstance } from '../../shell/types'
 
 export interface MindMapCommandHooks {
   openNewMindMap?: (opts?: { mode?: 'split' | 'replace' }) => void
+  fromMarkdown?: () => void
 }
 
 export interface MindMapActionCard extends CardInstance {
@@ -23,6 +24,10 @@ export interface MindMapActionCard extends CardInstance {
   zoomIn(): boolean
   zoomOut(): boolean
   zoomFit(): boolean
+  exportSvgToMarkdown(): Promise<boolean>
+  exportSvgToFile(): Promise<boolean>
+  exportPngToFile(): Promise<boolean>
+  exportToMarkdownOutline(): Promise<boolean>
 }
 
 export function isMindMapActionCard(
@@ -60,6 +65,82 @@ export function mindmapCommands(hooks: MindMapCommandHooks = {}): {
       run: () => {
         if (!hooks.openNewMindMap) return false
         hooks.openNewMindMap({ mode: 'split' })
+        return true
+      },
+    },
+    {
+      id: 'mindmap.fromMarkdown',
+      title: 'Generate Mind Map from Markdown Headings',
+      titleKey: 'cmd.mindmap.fromMarkdown',
+      scope: 'global',
+      palette: true,
+      keywords: [
+        'mindmap',
+        'naotu',
+        'daotu',
+        'siweidaotu',
+        'markdown',
+        'heading',
+        'biaoti',
+        'shengcheng',
+        'outline',
+        'dagang',
+      ],
+      run: () => {
+        if (!hooks.fromMarkdown) return false
+        hooks.fromMarkdown()
+        return true
+      },
+    },
+    {
+      id: 'mindmap.exportMarkdown',
+      title: 'Mind Map: Export as Markdown Outline',
+      titleKey: 'cmd.mindmap.exportMarkdown',
+      scope: 'card:mindmap',
+      palette: true,
+      keywords: ['mindmap', 'naotu', 'daotu', 'markdown', 'outline', 'dagang', 'export', 'daochu'],
+      run: (ctx) => {
+        if (!isMindMapActionCard(ctx.card)) return false
+        void ctx.card.exportToMarkdownOutline()
+        return true
+      },
+    },
+    {
+      id: 'mindmap.exportSvgToMarkdown',
+      title: 'Mind Map: Export SVG and Insert into Markdown',
+      titleKey: 'cmd.mindmap.exportSvgToMarkdown',
+      scope: 'card:mindmap',
+      palette: true,
+      keywords: ['mindmap', 'naotu', 'daotu', 'svg', 'markdown', 'insert', 'charu', 'daochu'],
+      run: (ctx) => {
+        if (!isMindMapActionCard(ctx.card)) return false
+        void ctx.card.exportSvgToMarkdown()
+        return true
+      },
+    },
+    {
+      id: 'mindmap.exportSvg',
+      title: 'Mind Map: Export as SVG…',
+      titleKey: 'cmd.mindmap.exportSvg',
+      scope: 'card:mindmap',
+      palette: true,
+      keywords: ['mindmap', 'naotu', 'daotu', 'svg', 'export', 'daochu'],
+      run: (ctx) => {
+        if (!isMindMapActionCard(ctx.card)) return false
+        void ctx.card.exportSvgToFile()
+        return true
+      },
+    },
+    {
+      id: 'mindmap.exportPng',
+      title: 'Mind Map: Export as PNG…',
+      titleKey: 'cmd.mindmap.exportPng',
+      scope: 'card:mindmap',
+      palette: true,
+      keywords: ['mindmap', 'naotu', 'daotu', 'png', 'export', 'daochu', 'tupian'],
+      run: (ctx) => {
+        if (!isMindMapActionCard(ctx.card)) return false
+        void ctx.card.exportPngToFile()
         return true
       },
     },

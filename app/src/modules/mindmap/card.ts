@@ -14,6 +14,17 @@ import type {
 } from '../../shell/types'
 import type { MindMapActionCard } from './commands'
 import {
+  DEFAULT_MINDMAP_SVG_PALETTE,
+  formatMindMapEmbedMarkdown,
+  formatMindMapExportFileName,
+  mindMapFileStem,
+  mindMapToMarkdownOutline,
+  renderMindMapToSvg,
+  svgStringToPngBytes,
+  type MindMapSvgPalette,
+} from './convert'
+import { computeRelativePath } from '../shared/excerpt'
+import {
   computeMindMapLayout,
   findNavigationTarget,
   type LayoutResult,
@@ -54,6 +65,12 @@ import { MindMapCanvasView } from './MindMapCanvasView'
 export interface MindMapCardDeps {
   initialDoc?: MindMapDocument
   initialError?: string | null
+  svgToPngBytes?: (
+    svgText: string,
+    width: number,
+    height: number,
+    scale?: number,
+  ) => Promise<Uint8Array>
 }
 
 interface MindMapSuspendedState {
@@ -99,6 +116,12 @@ export class MindMapCard implements MindMapActionCard {
   readonly kind = 'mindmap' as const
 
   private readonly ctx: CardContext
+  private readonly rasterizeSvgToPng: (
+    svgText: string,
+    width: number,
+    height: number,
+    scale?: number,
+  ) => Promise<Uint8Array>
   private filePath: string | null
   private history: MindMapHistory
   private viewport: MindMapViewport
@@ -114,12 +137,14 @@ export class MindMapCard implements MindMapActionCard {
   private rootEl: HTMLDivElement | null = null
   private reactRoot: Root | null = null
   private unsubLocale: (() => void) | null = null
+  private fitRafId: number | null = null
   private disposed = false
   private suspended = false
   private readonly listeners = new Set<(e: CardEvent) => void>()
 
   constructor(ctx: CardContext, input: CardInput, deps: MindMapCardDeps = {}) {
     this.ctx = ctx
+    this.rasterizeSvgToPng = deps.svgToPngBytes ?? svgStringToPngBytes
     this.filePath = input.path
 
     let doc: MindMapDocument
@@ -204,6 +229,21 @@ export class MindMapCard implements MindMapActionCard {
     if (!this.hasFittedInitialViewport) {
       this.hasFittedInitialViewport = true
       this.applyFitViewport()
+      if (
+        typeof requestAnimationFrame === 'function' &&
+        (this.rootEl.getBoundingClientRect().width <= 40 ||
+          this.rootEl.getBoundingClientRect().height <= 40)
+      ) {
+        this.fitRafId = requestAnimationFrame(() => {
+          this.fitRafId = null
+          if (this.disposed || this.suspended || !this.rootEl) return
+          const rect = this.rootEl.getBoundingClientRect()
+          if (rect.width > 40 && rect.height > 40) {
+            this.applyFitViewport()
+            this.render()
+          }
+        })
+      }
     }
     if (!this.suspended) {
       this.render()
@@ -211,6 +251,10 @@ export class MindMapCard implements MindMapActionCard {
   }
 
   unmount(): void {
+    if (this.fitRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.fitRafId)
+      this.fitRafId = null
+    }
     if (this.unsubLocale) {
       this.unsubLocale()
       this.unsubLocale = null
@@ -383,7 +427,231 @@ export class MindMapCard implements MindMapActionCard {
     return this.writeToPath(chosen)
   }
 
+  private resolveThemeSvgPalette(): MindMapSvgPalette {
+    if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') {
+      return DEFAULT_MINDMAP_SVG_PALETTE
+    }
+    const styles = getComputedStyle(this.rootEl ?? document.documentElement)
+    const pick = (varName: string, fallback: string): string => {
+      const val = styles.getPropertyValue(varName).trim()
+      return val.length > 0 ? val : fallback
+    }
+    return {
+      bg: pick('--paper', DEFAULT_MINDMAP_SVG_PALETTE.bg),
+      surface: pick('--surface', DEFAULT_MINDMAP_SVG_PALETTE.surface),
+      rootBg: pick('--accent-soft-panel', DEFAULT_MINDMAP_SVG_PALETTE.rootBg),
+      rootBorder: pick('--accent', DEFAULT_MINDMAP_SVG_PALETTE.rootBorder),
+      nodeBorder: pick('--line-2', DEFAULT_MINDMAP_SVG_PALETTE.nodeBorder),
+      edgeColor: pick('--line-2', DEFAULT_MINDMAP_SVG_PALETTE.edgeColor),
+      ink: pick('--ink', DEFAULT_MINDMAP_SVG_PALETTE.ink),
+      badgeBg: pick('--accent-soft-panel', DEFAULT_MINDMAP_SVG_PALETTE.badgeBg),
+      badgeBorder: pick('--accent', DEFAULT_MINDMAP_SVG_PALETTE.badgeBorder),
+      badgeInk: pick('--accent', DEFAULT_MINDMAP_SVG_PALETTE.badgeInk),
+      fontFamily: pick('--font-ui', DEFAULT_MINDMAP_SVG_PALETTE.fontFamily),
+    }
+  }
+
+  /**
+   * Exports the current mind map offline as a standalone vector SVG, writes it
+   * into the sibling `assets/` directory of the most recently active Markdown
+   * card, and inserts `![stem](assets/stem.svg)` (+ `[编辑导图](rel.mindmap)`
+   * when saved) as a single undoable edit (ADR 0021 §2.3, Issue #211).
+   */
+  async exportSvgToMarkdown(): Promise<boolean> {
+    if (this.disposed || this.loadError) return false
+    const targetMdPath = this.ctx.lastMarkdownCardPath?.()
+    if (targetMdPath === undefined) {
+      this.ctx.notify('warning', t('mindmap.embedNoMarkdownCard'))
+      return false
+    }
+    if (targetMdPath === null) {
+      this.ctx.notify('warning', t('mindmap.embedUntitledMarkdown'))
+      return false
+    }
+    try {
+      const rendered = renderMindMapToSvg(this.doc, this.resolveThemeSvgPalette(), this.layout)
+      const bytes = new TextEncoder().encode(rendered.svg)
+      const fileName = formatMindMapExportFileName(
+        this.filePath,
+        'svg',
+        t('mindmap.untitledFileBase'),
+      )
+      const svgRelPath = await this.ctx.platform.importImage(
+        targetMdPath,
+        bytes,
+        fileName,
+        'image/svg+xml',
+      )
+      if (this.disposed) return false
+
+      const sourceRel = this.filePath
+        ? computeRelativePath(targetMdPath, this.filePath, this.ctx.platform.os).path
+        : null
+      const altText = this.filePath
+        ? mindMapFileStem(this.filePath, t('mindmap.untitledFileBase'))
+        : this.doc.root.text.trim() || t('mindmap.untitledFileBase')
+      const snippet = formatMindMapEmbedMarkdown({
+        svgRelPath,
+        altText,
+        sourceRelPath: sourceRel,
+        editLinkLabel: t('mindmap.editSourceLink'),
+      })
+
+      const inserted = this.ctx.insertIntoLastMarkdownCard?.(snippet, { asBlock: true }) ?? false
+      if (!inserted) {
+        this.ctx.notify('warning', t('mindmap.embedNoMarkdownCard'))
+        return false
+      }
+      this.ctx.notify('info', t('mindmap.embeddedToMarkdown', { path: svgRelPath }))
+      return true
+    } catch (err) {
+      this.ctx.notify(
+        'error',
+        t('error.export', { error: err instanceof Error ? err.message : String(err) }),
+      )
+      return false
+    }
+  }
+
+  /** Exports the current mind map offline to a user-chosen `.svg` file. */
+  async exportSvgToFile(): Promise<boolean> {
+    if (this.disposed || this.loadError) return false
+    const suggestedName = formatMindMapExportFileName(
+      this.filePath,
+      'svg',
+      t('mindmap.untitledFileBase'),
+    )
+    const defaultDirDoc = this.filePath ?? this.ctx.lastMarkdownCardPath?.() ?? null
+    let chosen: string | null
+    try {
+      chosen = await this.ctx.platform.saveExportDialog(
+        suggestedName,
+        'svg',
+        defaultDirDoc,
+        t('mindmap.exportSvgTitle'),
+      )
+    } catch (err) {
+      this.ctx.notify(
+        'error',
+        t('error.export', { error: err instanceof Error ? err.message : String(err) }),
+      )
+      return false
+    }
+    if (!chosen || this.disposed) return false
+    try {
+      const rendered = renderMindMapToSvg(this.doc, this.resolveThemeSvgPalette(), this.layout)
+      await this.ctx.platform.writeTextFile(chosen, rendered.svg)
+      if (!this.disposed) {
+        this.ctx.notify('info', t('mindmap.exportedFile', { file: fileBaseName(chosen) }))
+      }
+      return true
+    } catch (err) {
+      this.ctx.notify(
+        'error',
+        t('error.export', { error: err instanceof Error ? err.message : String(err) }),
+      )
+      return false
+    }
+  }
+
+  /** Exports the current mind map offline to a 2× Retina `.png` file. */
+  async exportPngToFile(): Promise<boolean> {
+    if (this.disposed || this.loadError) return false
+    const suggestedName = formatMindMapExportFileName(
+      this.filePath,
+      'png',
+      t('mindmap.untitledFileBase'),
+    )
+    const defaultDirDoc = this.filePath ?? this.ctx.lastMarkdownCardPath?.() ?? null
+    let chosen: string | null
+    try {
+      chosen = await this.ctx.platform.saveExportDialog(
+        suggestedName,
+        'png',
+        defaultDirDoc,
+        t('mindmap.exportPngTitle'),
+      )
+    } catch (err) {
+      this.ctx.notify(
+        'error',
+        t('error.export', { error: err instanceof Error ? err.message : String(err) }),
+      )
+      return false
+    }
+    if (!chosen || this.disposed) return false
+    try {
+      const rendered = renderMindMapToSvg(this.doc, this.resolveThemeSvgPalette(), this.layout)
+      const bytes = await this.rasterizeSvgToPng(rendered.svg, rendered.width, rendered.height, 2)
+      await this.ctx.platform.writeBinaryFile(chosen, bytes)
+      if (!this.disposed) {
+        this.ctx.notify('info', t('mindmap.exportedFile', { file: fileBaseName(chosen) }))
+      }
+      return true
+    } catch (err) {
+      this.ctx.notify(
+        'error',
+        t('error.export', { error: err instanceof Error ? err.message : String(err) }),
+      )
+      return false
+    }
+  }
+
+  /**
+   * One-way export to a brand-new untitled Markdown outline card (never
+   * overwrites any existing `.md` file, ADR 0021 §2.3, Issue #211).
+   */
+  async exportToMarkdownOutline(): Promise<boolean> {
+    if (this.disposed || this.loadError) return false
+    if (!this.ctx.openUntitledMarkdown) return false
+    try {
+      const md = mindMapToMarkdownOutline(this.doc, 'list')
+      await this.ctx.openUntitledMarkdown(md)
+      if (!this.disposed) {
+        this.ctx.notify('info', t('mindmap.exportedMarkdownOutline'))
+      }
+      return true
+    } catch (err) {
+      this.ctx.notify(
+        'error',
+        t('error.export', { error: err instanceof Error ? err.message : String(err) }),
+      )
+      return false
+    }
+  }
+
   mountBottomBar(el: HTMLElement): () => void {
+    const embedBtn = document.createElement('button')
+    embedBtn.type = 'button'
+    embedBtn.className = 'wb-mindmap-bar-btn wb-mindmap-bar-btn-primary'
+    embedBtn.dataset.action = 'embed-markdown'
+    embedBtn.addEventListener('click', () => {
+      void this.exportSvgToMarkdown()
+    })
+
+    const mdBtn = document.createElement('button')
+    mdBtn.type = 'button'
+    mdBtn.className = 'wb-mindmap-bar-btn'
+    mdBtn.dataset.action = 'export-markdown'
+    mdBtn.addEventListener('click', () => {
+      void this.exportToMarkdownOutline()
+    })
+
+    const svgBtn = document.createElement('button')
+    svgBtn.type = 'button'
+    svgBtn.className = 'wb-mindmap-bar-btn'
+    svgBtn.dataset.action = 'export-svg'
+    svgBtn.addEventListener('click', () => {
+      void this.exportSvgToFile()
+    })
+
+    const pngBtn = document.createElement('button')
+    pngBtn.type = 'button'
+    pngBtn.className = 'wb-mindmap-bar-btn'
+    pngBtn.dataset.action = 'export-png'
+    pngBtn.addEventListener('click', () => {
+      void this.exportPngToFile()
+    })
+
     const metaEl = document.createElement('span')
     metaEl.className = 'wb-mindmap-bar-meta'
 
@@ -394,6 +662,20 @@ export class MindMapCard implements MindMapActionCard {
     saveEl.className = 'wb-card-savestate'
 
     const syncBar = () => {
+      const disabled = Boolean(this.loadError)
+      embedBtn.textContent = t('mindmap.embedToMarkdownBtn')
+      embedBtn.title = t('cmd.mindmap.exportSvgToMarkdown')
+      embedBtn.disabled = disabled
+      mdBtn.textContent = t('mindmap.exportMarkdownBtn')
+      mdBtn.title = t('cmd.mindmap.exportMarkdown')
+      mdBtn.disabled = disabled
+      svgBtn.textContent = t('mindmap.exportSvgBtn')
+      svgBtn.title = t('cmd.mindmap.exportSvg')
+      svgBtn.disabled = disabled
+      pngBtn.textContent = t('mindmap.exportPngBtn')
+      pngBtn.title = t('cmd.mindmap.exportPng')
+      pngBtn.disabled = disabled
+
       if (this.loadError) {
         metaEl.textContent = t('mindmap.errorTitle')
       } else {
@@ -405,7 +687,7 @@ export class MindMapCard implements MindMapActionCard {
       saveEl.textContent = this.dirtyFlag ? t('card.unsaved') : t('card.saved')
     }
 
-    el.replaceChildren(metaEl, spacer, saveEl)
+    el.replaceChildren(embedBtn, mdBtn, svgBtn, pngBtn, spacer, metaEl, saveEl)
     syncBar()
     const unsubCard = this.onChange((ev) => {
       if (ev.type === 'dirty' || ev.type === 'structure' || ev.type === 'path') syncBar()

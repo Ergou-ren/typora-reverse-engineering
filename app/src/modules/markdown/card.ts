@@ -513,6 +513,7 @@ export class MarkdownCard implements CardInstance {
       target.kind === 'pdf' ||
       target.kind === 'epub' ||
       target.kind === 'drawing' ||
+      target.kind === 'mindmap' ||
       target.kind === 'markdown'
     ) {
       if (this.ctx.openLink) {

@@ -331,3 +331,47 @@
   color: var(--ink-3);
   white-space: nowrap;
 }
+
+.wb-mindmap-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
+}
+
+.wb-mindmap-bar-btn:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--ink-3);
+  color: var(--ink);
+}
+
+.wb-mindmap-bar-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.wb-mindmap-bar-btn-primary {
+  background: var(--accent-soft-panel);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.wb-mindmap-bar-btn-primary:hover:not(:disabled) {
+  background: var(--accent-soft-panel);
+  color: var(--ink);
+}

@@ -28,6 +28,9 @@ export interface CardContext {
   /** Inserts text at the cursor of the most recently focused Markdown card as
    * one undoable edit, restoring it from the shelf if needed, and focuses it. */
   insertIntoLastMarkdownCard?(text: string, opts?: { asBlock?: boolean }): boolean
+  /** Opens a brand-new untitled Markdown card populated with `text` in split
+   * mode (never mutates or overwrites any existing `.md` file). */
+  openUntitledMarkdown?(text: string): Promise<void>
   /** Sends Markdown code text to the most recently active running local
    * terminal (or spawns a new one if none is running) using ADR 0010 4A safest
    * policy: never auto-executes; multi-line confirms via ConfirmDialog +

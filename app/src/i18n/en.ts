@@ -777,6 +777,28 @@ const en: typeof zh = {
   'mindmap.nodeCount': '{count} nodes',
   'mindmap.errorTitle': 'Unable to Open Mind Map',
   'mindmap.errorCorrupt': 'This .mindmap file is corrupted or unsupported: {error}',
+  'cmd.mindmap.fromMarkdown': 'Generate Mind Map from Markdown Headings',
+  'cmd.mindmap.exportMarkdown': 'Mind Map: Export as Markdown Outline',
+  'cmd.mindmap.exportSvgToMarkdown': 'Mind Map: Export SVG and Insert into Markdown',
+  'cmd.mindmap.exportSvg': 'Mind Map: Export as SVG…',
+  'cmd.mindmap.exportPng': 'Mind Map: Export as PNG…',
+  'mindmap.embedToMarkdownBtn': 'Insert to Markdown',
+  'mindmap.exportMarkdownBtn': 'Export Markdown',
+  'mindmap.exportSvgBtn': 'Export SVG',
+  'mindmap.exportPngBtn': 'Export PNG',
+  'mindmap.exportSvgTitle': 'Export Mind Map as SVG',
+  'mindmap.exportPngTitle': 'Export Mind Map as PNG',
+  'mindmap.editSourceLink': 'Edit Mind Map',
+  'mindmap.embedNoMarkdownCard': 'Open a Markdown document first to insert the mind map',
+  'mindmap.embedUntitledMarkdown':
+    'Save the target Markdown document first to insert a local SVG asset',
+  'mindmap.embeddedToMarkdown': 'Exported mind map {path} and inserted into Markdown',
+  'mindmap.exportedFile': 'Exported {file}',
+  'mindmap.exportedMarkdownOutline': 'Exported Markdown outline in a new card (source unchanged)',
+  'mindmap.fromMarkdownNoDoc': 'Open a Markdown document first to generate a mind map',
+  'mindmap.fromMarkdownNoHeadings':
+    'No headings found in document — created a starter mind map with the central topic',
+  'mindmap.fromMarkdownCreated': 'Generated mind map from {count} Markdown headings',
 }
 
 export default en
