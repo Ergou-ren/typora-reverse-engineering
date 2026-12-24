@@ -1,0 +1,333 @@
+/* MindMapCard styles (ADR 0021 3A, Issue #208).
+ * Lazily loaded with the mindmap module chunk; 100% tokenized against
+ * `tokens.css` across all Pica themes (light/dark, warm/pure) with zero
+ * hardcoded colors, font sizes, radii, or durations. */
+
+.wb-mindmap-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  outline: none;
+  user-select: none;
+}
+
+.wb-mindmap-viewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+
+.wb-mindmap-viewport.is-panning {
+  cursor: grabbing;
+}
+
+.wb-mindmap-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+
+.wb-mindmap-edges {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.wb-mindmap-edge {
+  fill: none;
+  stroke: var(--line-2);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  transition: stroke var(--dur-fast) var(--ease-standard);
+}
+
+.wb-mindmap-edge.is-highlighted {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.wb-mindmap-drag-preview-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+  stroke-linecap: round;
+}
+
+.wb-mindmap-node {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-2) var(--space-3-5);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-ui);
+  line-height: 1.48;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  outline: none;
+  transition:
+    border-color var(--dur-fast) var(--ease-standard),
+    background var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    opacity var(--dur-fast) var(--ease-standard);
+}
+
+.wb-mindmap-node:hover {
+  border-color: var(--ink-3);
+}
+
+.wb-mindmap-node.is-root {
+  padding: var(--space-3) var(--space-5);
+  border: 2px solid var(--accent);
+  background: var(--accent-soft-panel);
+  color: var(--ink);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  border-radius: var(--radius);
+}
+
+.wb-mindmap-node.is-selected {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 2px var(--selection-bg),
+    var(--shadow-sm);
+}
+
+.wb-mindmap-node.is-drop-target {
+  border: 2px dashed var(--accent);
+  background: var(--accent-soft-panel);
+  box-shadow: 0 0 0 3px var(--selection-bg);
+}
+
+.wb-mindmap-node.is-dragging {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+
+.wb-mindmap-node-label {
+  width: 100%;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.wb-mindmap-node.is-root .wb-mindmap-node-label {
+  text-align: center;
+}
+
+.wb-mindmap-node-input {
+  width: 100%;
+  min-width: 64px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  outline: none;
+  user-select: text;
+}
+
+.wb-mindmap-node.is-root .wb-mindmap-node-input {
+  text-align: center;
+}
+
+.wb-mindmap-collapse-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 20px;
+  height: 20px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-2);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 2;
+  transition:
+    border-color var(--dur-fast) var(--ease-standard),
+    background var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
+}
+
+.wb-mindmap-collapse-btn.is-right {
+  right: -12px;
+}
+
+.wb-mindmap-collapse-btn.is-left {
+  left: -12px;
+}
+
+.wb-mindmap-collapse-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft-panel);
+  color: var(--accent);
+}
+
+.wb-mindmap-collapse-btn.is-collapsed {
+  border-color: var(--accent);
+  background: var(--accent-soft-panel);
+  color: var(--accent);
+}
+
+.wb-mindmap-drag-ghost {
+  position: fixed;
+  z-index: 40;
+  pointer-events: none;
+  padding: var(--space-1-5) var(--space-3);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--accent);
+  background: var(--surface-translucent-strong);
+  color: var(--ink);
+  font-size: var(--text-md);
+  box-shadow: var(--shadow-md);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-mindmap-toolbar,
+.wb-mindmap-zoombar {
+  position: absolute;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--card-border);
+  background: var(--surface-translucent-strong);
+  box-shadow: var(--shadow-sm);
+  backdrop-filter: blur(8px);
+}
+
+.wb-mindmap-toolbar {
+  top: var(--space-3);
+  left: var(--space-3);
+}
+
+.wb-mindmap-zoombar {
+  right: var(--space-3);
+  bottom: var(--space-3);
+}
+
+.wb-mindmap-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
+}
+
+.wb-mindmap-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.wb-mindmap-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.wb-mindmap-btn-primary {
+  background: var(--accent-soft-panel);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.wb-mindmap-btn-primary:hover:not(:disabled) {
+  background: var(--accent-soft-panel);
+  color: var(--ink);
+}
+
+.wb-mindmap-zoom-label {
+  min-width: 40px;
+  text-align: center;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-mindmap-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--line);
+  margin: 0 var(--space-0-5);
+}
+
+.wb-mindmap-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: 100%;
+  padding: var(--space-6);
+  text-align: center;
+  color: var(--ink-2);
+}
+
+.wb-mindmap-error-title {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.wb-mindmap-error-desc {
+  max-width: 420px;
+  font-size: var(--text-md);
+  color: var(--ink-3);
+  word-break: break-word;
+}
+
+.wb-mindmap-bar-meta {
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+  white-space: nowrap;
+}

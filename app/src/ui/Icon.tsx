@@ -20,6 +20,7 @@ import {
   ListTodo,
   ListTree,
   MessageSquare,
+  Network,
   PenTool,
   Pencil,
   Plus,
@@ -82,13 +83,15 @@ export function CardKindIcon({
             ? PenTool
             : kind === 'table'
               ? Table
-              : kind === 'tasks'
-                ? ListTodo
-                : kind === 'calendar'
-                  ? Calendar
-                  : kind === 'pdf' || kind === 'epub'
-                    ? BookOpen
-                    : FileText
+              : kind === 'mindmap'
+                ? Network
+                : kind === 'tasks'
+                  ? ListTodo
+                  : kind === 'calendar'
+                    ? Calendar
+                    : kind === 'pdf' || kind === 'epub'
+                      ? BookOpen
+                      : FileText
       }
       size={size}
       className={className}
@@ -115,6 +118,7 @@ export {
   ListTodo,
   ListTree,
   MessageSquare,
+  Network,
   PenTool,
   Pencil,
   Plus,

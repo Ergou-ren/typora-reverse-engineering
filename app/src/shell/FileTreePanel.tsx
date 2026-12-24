@@ -17,6 +17,7 @@ import {
   FileText,
   FolderOpen,
   Icon,
+  Network,
   PenTool,
 } from '../ui/Icon'
 import { EmptyState } from '../ui/EmptyState'
@@ -105,6 +106,10 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
             ) : /\.excalidraw$/i.test(row.name) ? (
               <span className="wb-treeicon wb-treeicon-drawing" aria-hidden="true">
                 <Icon icon={PenTool} size={13} />
+              </span>
+            ) : /\.mindmap$/i.test(row.name) ? (
+              <span className="wb-treeicon wb-treeicon-mindmap" aria-hidden="true">
+                <Icon icon={Network} size={13} />
               </span>
             ) : (
               <span className="wb-treeicon wb-treeicon-md" aria-hidden="true">
