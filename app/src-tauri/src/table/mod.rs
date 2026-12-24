@@ -1795,4 +1795,93 @@ mod tests {
         let _ = fs::remove_dir_all(&granted_dir);
         let _ = fs::remove_dir_all(&secret_dir);
     }
+
+    #[test]
+    fn utf8_bom_csv_over_150_rows_paginates_and_queries_without_offset_drift() {
+        let dir = temp_dir("csv-bom-blocks");
+        let path = dir.join("bom-200.csv");
+        {
+            let mut f = fs::File::create(&path).unwrap();
+            f.write_all(&[0xEF, 0xBB, 0xBF]).unwrap();
+            writeln!(f, "id,tag,val").unwrap();
+            for i in 1..=200usize {
+                let group = if i % 2 == 0 { "even" } else { "odd" };
+                writeln!(f, "{i},{group},item-{i:03}").unwrap();
+            }
+            f.flush().unwrap();
+        }
+
+        let mgr = TableManagerInner::new();
+        let info = mgr.open_path(path).unwrap();
+        assert!(info.has_bom);
+        assert_eq!(info.sheets[0].row_count, 201);
+
+        // Block 0 (row 0): MUST NOT re-read UTF-8 BOM `\u{FEFF}` into header cell
+        let w0 = mgr.read_window(&info.session_id, 0, 0, 3, 0, 3).unwrap();
+        assert_eq!(w0.rows[0], vec!["id", "tag", "val"]);
+        assert_eq!(w0.rows[1], vec!["1", "odd", "item-001"]);
+        assert_eq!(w0.rows[2], vec!["2", "even", "item-002"]);
+
+        // Block 1 boundary (row 64 -> id=64)
+        let w64 = mgr.read_window(&info.session_id, 0, 64, 3, 0, 3).unwrap();
+        assert_eq!(w64.rows[0], vec!["64", "even", "item-064"]);
+        assert_eq!(w64.rows[1], vec!["65", "odd", "item-065"]);
+        assert_eq!(w64.rows[2], vec!["66", "even", "item-066"]);
+
+        // Block 2 boundary (row 128 -> id=128)
+        let w128 = mgr.read_window(&info.session_id, 0, 128, 3, 0, 3).unwrap();
+        assert_eq!(w128.rows[0], vec!["128", "even", "item-128"]);
+        assert_eq!(w128.rows[1], vec!["129", "odd", "item-129"]);
+        assert_eq!(w128.rows[2], vec!["130", "even", "item-130"]);
+
+        // Block 3 boundary (row 192 -> id=192)
+        let w192 = mgr.read_window(&info.session_id, 0, 192, 5, 0, 3).unwrap();
+        assert_eq!(w192.rows[0], vec!["192", "even", "item-192"]);
+        assert_eq!(w192.rows[4], vec!["196", "even", "item-196"]);
+
+        // Query (filter "even" + sort id DESC, header preserved) exercises `read_indexed_rows`
+        // seeking across blocks 3, 2, 1, and 0 on a BOM-prefixed CSV!
+        let q = mgr
+            .query(
+                &info.session_id,
+                TableQuerySpec {
+                    sheet_index: 0,
+                    sort: Some(TableSortSpec {
+                        col: 0,
+                        direction: TableSortDirection::Desc,
+                    }),
+                    filters: vec![TableFilterSpec {
+                        col: 1,
+                        op: TableFilterOp::Equals,
+                        value: "even".to_string(),
+                    }],
+                    preserve_header_row: true,
+                    row_offset: 0,
+                    row_limit: 5,
+                    col_offset: 0,
+                    col_limit: 3,
+                },
+            )
+            .unwrap();
+        assert_eq!(q.matched_rows, 101); // header + 100 even rows
+        assert_eq!(q.window.rows[0], vec!["id", "tag", "val"]);
+        assert_eq!(q.window.rows[1], vec!["200", "even", "item-200"]);
+        assert_eq!(q.window.rows[2], vec!["198", "even", "item-198"]);
+        assert_eq!(q.window.rows[3], vec!["196", "even", "item-196"]);
+        assert_eq!(q.window.rows[4], vec!["194", "even", "item-194"]);
+
+        // Paginate into the middle & tail of the sorted BOM query (spanning blocks 2 -> 0)
+        let q_mid = mgr.read_window(&info.session_id, 0, 50, 3, 0, 3).unwrap();
+        assert_eq!(q_mid.rows[0], vec!["102", "even", "item-102"]);
+        assert_eq!(q_mid.rows[1], vec!["100", "even", "item-100"]);
+        assert_eq!(q_mid.rows[2], vec!["98", "even", "item-098"]);
+
+        let q_tail = mgr.read_window(&info.session_id, 0, 99, 5, 0, 3).unwrap();
+        assert_eq!(
+            q_tail.rows,
+            vec![vec!["4", "even", "item-004"], vec!["2", "even", "item-002"]]
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

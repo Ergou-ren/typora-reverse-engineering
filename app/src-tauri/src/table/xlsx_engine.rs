@@ -6,6 +6,16 @@ use calamine::{open_workbook_auto, Data, Reader};
 use rust_xlsxwriter::Workbook;
 use std::path::Path;
 
+/// Maximum `.xlsx`/`.xls`/`.ods` file size accepted for loading (128 MiB).
+pub const MAX_XLSX_FILE_BYTES: u64 = 128 * 1024 * 1024;
+
+/// Maximum total grid cells materialized across all sheets in a workbook
+/// (protects against compressed XML dimension-bomb spreadsheets).
+pub const MAX_XLSX_TOTAL_CELLS: usize = 5_000_000;
+
+/// Maximum single cell UTF-8 byte length materialized from Excel.
+pub const MAX_XLSX_CELL_BYTES: usize = 1024 * 1024;
+
 #[derive(Debug, Clone)]
 pub struct LoadedSheet {
     pub name: String,
@@ -67,12 +77,23 @@ fn format_cell_data(cell: &Data) -> String {
 /// Opens an Excel/ODS workbook using `calamine`, extracting cached cell values
 /// and scanning each sheet's formula range (`worksheet_formula`).
 pub fn read_excel_workbook(path: &Path) -> Result<LoadedWorkbook, String> {
+    let meta =
+        std::fs::metadata(path).map_err(|e| format!("read metadata {}: {e}", path.display()))?;
+    if meta.len() > MAX_XLSX_FILE_BYTES {
+        return Err(format!(
+            "XLSX_LIMIT_EXCEEDED: file size ({} bytes) exceeds {} MiB limit",
+            meta.len(),
+            MAX_XLSX_FILE_BYTES / (1024 * 1024)
+        ));
+    }
+
     let mut workbook = open_workbook_auto(path)
         .map_err(|e| format!("open spreadsheet {}: {e}", path.display()))?;
 
     let sheet_names: Vec<String> = workbook.sheet_names().to_vec();
     let mut sheets = Vec::with_capacity(sheet_names.len());
     let mut total_formulas = 0usize;
+    let mut total_cells = 0usize;
 
     for name in sheet_names {
         let range = workbook
@@ -80,11 +101,28 @@ pub fn read_excel_workbook(path: &Path) -> Result<LoadedWorkbook, String> {
             .map_err(|e| format!("read worksheet '{name}': {e}"))?;
 
         let (height, width) = range.get_size();
+        let sheet_cells = height.saturating_mul(width);
+        total_cells = total_cells.saturating_add(sheet_cells);
+        if total_cells > MAX_XLSX_TOTAL_CELLS {
+            return Err(format!(
+                "XLSX_LIMIT_EXCEEDED: workbook cell count exceeds {} cell limit",
+                MAX_XLSX_TOTAL_CELLS
+            ));
+        }
+
         let mut rows = Vec::with_capacity(height);
         for r in 0..height {
             let mut row = Vec::with_capacity(width);
             for c in 0..width {
                 let val = range.get((r, c)).map(format_cell_data).unwrap_or_default();
+                if val.len() > MAX_XLSX_CELL_BYTES {
+                    return Err(format!(
+                        "XLSX_LIMIT_EXCEEDED: cell ({}, {}) in sheet '{name}' exceeds {} byte limit",
+                        r + 1,
+                        c + 1,
+                        MAX_XLSX_CELL_BYTES
+                    ));
+                }
                 row.push(val);
             }
             rows.push(row);

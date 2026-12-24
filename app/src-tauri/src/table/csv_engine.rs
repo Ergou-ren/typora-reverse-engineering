@@ -151,6 +151,7 @@ pub fn index_csv_file(path: &Path) -> Result<CsvIndexedFile, String> {
         .seek(SeekFrom::Start(0))
         .map_err(|e| format!("rewind {}: {e}", path.display()))?;
 
+    let bom_offset = if has_bom { UTF8_BOM.len() as u64 } else { 0 };
     let mut rdr = build_reader(probe, delimiter, has_bom)?;
     let mut rec = csv::ByteRecord::new();
     let mut checkpoints = Vec::new();
@@ -167,8 +168,12 @@ pub fn index_csv_file(path: &Path) -> Result<CsvIndexedFile, String> {
         }
         validate_record_limits(&rec, total_rows)?;
         if total_rows.is_multiple_of(SPARSE_STRIDE) {
+            // `csv::Reader::position().byte()` is relative to where `from_reader`
+            // started (after the UTF-8 BOM), while `csv::Reader::seek` seeks the
+            // underlying File from byte 0. Add `bom_offset` so every checkpoint
+            // stores the true absolute file byte offset.
             checkpoints.push(CsvCheckpoint {
-                byte: pos.byte(),
+                byte: pos.byte().saturating_add(bom_offset),
                 line: pos.line(),
                 record: pos.record(),
             });
