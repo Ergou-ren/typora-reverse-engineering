@@ -358,6 +358,56 @@ async fn write_text_file(
     Ok(())
 }
 
+const MAX_BINARY_WRITE_BYTES: usize = 50 * 1024 * 1024;
+
+#[cfg(test)]
+pub(crate) fn write_binary_file_impl(
+    grants: &Grants,
+    path: &str,
+    bytes: &[u8],
+) -> Result<(), String> {
+    let p = prepare_binary_write(grants, path, bytes.len())?;
+    ensure_parent_dir_for_write(&p)?;
+    atomic_write_bytes(&p, bytes, None)
+}
+
+fn prepare_binary_write(
+    grants: &Grants,
+    path: &str,
+    byte_len: usize,
+) -> Result<std::path::PathBuf, String> {
+    if byte_len > MAX_BINARY_WRITE_BYTES {
+        return Err(format!(
+            "binary payload exceeds limit ({byte_len} bytes, limit {MAX_BINARY_WRITE_BYTES})"
+        ));
+    }
+    check_grant(grants, path)
+}
+
+#[tauri::command]
+async fn write_binary_file(
+    request: tauri::ipc::Request<'_>,
+    grants: State<'_, Grants>,
+) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected a raw body".to_string());
+    };
+    let path = request
+        .headers()
+        .get("x-file-path")
+        .and_then(|v| v.to_str().ok())
+        .and_then(percent_decode)
+        .ok_or_else(|| "missing or bad x-file-path header".to_string())?;
+    let p = prepare_binary_write(&grants, &path, bytes.len())?;
+    let owned = bytes.to_vec();
+    tauri::async_runtime::spawn_blocking(move || {
+        ensure_parent_dir_for_write(&p)?;
+        atomic_write_bytes(&p, &owned, None)
+    })
+    .await
+    .map_err(|e| format!("write binary task: {e}"))?
+}
+
 /// Atomic write: unique temp file in the same directory, fsync, then rename.
 /// Symlinks in the target path are resolved first so we replace the real
 /// file. When `mode` is given, the temp file is chmod'ed to it *before* any
@@ -1013,6 +1063,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             read_text_file,
             write_text_file,
+            write_binary_file,
             read_clipboard_text,
             write_clipboard_text,
             open_external_url,
@@ -1461,6 +1512,36 @@ mod tests {
         // Traversal outside the granted workspace is still strictly refused.
         let escape = dir.join("daily/../../outside.md");
         assert!(check_grant(&grants, &escape.to_string_lossy()).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_binary_file_enforces_grant_atomic_write_and_size_limit() {
+        let dir = tmpdir();
+        let grants = Grants::default();
+        let target = dir.join("diagram.png");
+        let png_bytes = b"\x89PNG\r\n\x1a\nfake-png";
+
+        // Ungranted path must be rejected before writing.
+        assert!(write_binary_file_impl(&grants, &target.to_string_lossy(), png_bytes).is_err());
+        assert!(!target.exists());
+
+        // Granted path writes atomically with no temp file leftovers.
+        grants.grant(&target);
+        write_binary_file_impl(&grants, &target.to_string_lossy(), png_bytes).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), png_bytes);
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains("workbench-tmp"))
+            .collect();
+        assert!(leftovers.is_empty());
+
+        // Oversized payload (> 50 MiB) is rejected before disk write.
+        let oversized = vec![0u8; MAX_BINARY_WRITE_BYTES + 1];
+        let err =
+            write_binary_file_impl(&grants, &target.to_string_lossy(), &oversized).unwrap_err();
+        assert!(err.contains("limit"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

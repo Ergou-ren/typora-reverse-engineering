@@ -509,7 +509,12 @@ export class MarkdownCard implements CardInstance {
       this.locate({ heading: target.heading, flash: true })
       return
     }
-    if (target.kind === 'pdf' || target.kind === 'epub' || target.kind === 'markdown') {
+    if (
+      target.kind === 'pdf' ||
+      target.kind === 'epub' ||
+      target.kind === 'drawing' ||
+      target.kind === 'markdown'
+    ) {
       if (this.ctx.openLink) {
         await this.ctx.openLink({
           path: target.path,

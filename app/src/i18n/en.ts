@@ -674,12 +674,27 @@ const en: typeof zh = {
   'calendar.taskToggleError': 'Failed to update task: {error}',
   'calendar.jumpToLine': 'Jump to line {line} in source file',
 
-  // ---- drawing card (ADR 0020, Issue #207) ----
+  // ---- drawing card (ADR 0020, Issues #207 & #210) ----
   'cmd.drawing.new': 'New Drawing',
+  'cmd.drawing.exportSvgToMarkdown': 'Export Drawing SVG to Markdown',
+  'cmd.drawing.exportSvg': 'Export Drawing as SVG…',
+  'cmd.drawing.exportPng': 'Export Drawing as PNG…',
   'palette.newDrawing': 'New Drawing',
   'drawing.untitled': 'Untitled Drawing',
   'drawing.untitledFileBase': 'untitled-drawing',
   'drawing.saveDialogTitle': 'Save Drawing',
+  'drawing.exportSvgTitle': 'Export Drawing as SVG',
+  'drawing.exportPngTitle': 'Export Drawing as PNG',
+  'drawing.embedToMarkdownBtn': 'Insert to Markdown',
+  'drawing.exportSvgBtn': 'Export SVG',
+  'drawing.exportPngBtn': 'Export PNG',
+  'drawing.editSourceLink': 'Edit Drawing',
+  'drawing.exportEmpty': 'Canvas is empty — draw something before exporting',
+  'drawing.embedNoMarkdownCard': 'Open a Markdown document first to insert the drawing',
+  'drawing.embedUntitledMarkdown':
+    'Save the target Markdown document first to insert a local SVG asset',
+  'drawing.embeddedToMarkdown': 'Exported {path} and inserted into Markdown',
+  'drawing.exportedFile': 'Exported {file}',
   'drawing.errorTitle': 'Unable to Open Drawing',
   'drawing.errorCorrupt': 'This .excalidraw file is corrupted or unsupported: {error}',
 }

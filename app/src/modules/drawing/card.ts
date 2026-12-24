@@ -30,6 +30,7 @@ import {
   serializeExcalidrawScene,
   type ExcalidrawSceneData,
 } from './scene'
+import { formatDrawingEmbedMarkdown, formatDrawingExportFileName } from './embed'
 
 export interface DrawingCardDeps {
   /** Test seam: custom surface factory (defaults to offline React Excalidraw). */
@@ -289,6 +290,194 @@ export class DrawingCard implements CardInstance {
     return this.writeToPath(chosen)
   }
 
+  /**
+   * Exports the current drawing offline as SVG, writes it into the sibling
+   * `assets/` folder of the most recently active Markdown card, and inserts
+   * `![stem](assets/stem.svg)` (+ relative `.excalidraw` link back when saved)
+   * as a single undoable edit (ADR 0020 2A, Issue #210).
+   */
+  async exportSvgToMarkdown(): Promise<boolean> {
+    if (this.disposed || this.loadError || !this.surface) return false
+    this.syncLatestFromApi()
+    if (!this.hasVisibleElements()) {
+      this.ctx.notify('warning', t('drawing.exportEmpty'))
+      return false
+    }
+    const targetMdPath = this.ctx.lastMarkdownCardPath?.()
+    if (targetMdPath === undefined) {
+      this.ctx.notify('warning', t('drawing.embedNoMarkdownCard'))
+      return false
+    }
+    if (targetMdPath === null) {
+      this.ctx.notify('warning', t('drawing.embedUntitledMarkdown'))
+      return false
+    }
+    try {
+      const svgText = await this.surface.exportSvg(this.scene, this.theme)
+      if (!svgText || this.disposed) {
+        if (!this.disposed) this.ctx.notify('warning', t('drawing.exportEmpty'))
+        return false
+      }
+      const fileName = formatDrawingExportFileName(this.filePath, 'svg', this.ctx.platform.os)
+      const svgBytes = new TextEncoder().encode(svgText)
+      const svgRelPath = await this.ctx.platform.importImage(
+        targetMdPath,
+        svgBytes,
+        fileName,
+        'image/svg+xml',
+      )
+      if (this.disposed) return false
+      const markdown = formatDrawingEmbedMarkdown({
+        svgRelPath,
+        drawingPath: this.filePath,
+        targetMarkdownPath: targetMdPath,
+        editLinkLabel: t('drawing.editSourceLink'),
+        os: this.ctx.platform.os,
+      })
+      const inserted = this.ctx.insertIntoLastMarkdownCard?.(markdown, { asBlock: true }) ?? false
+      if (!inserted) {
+        this.ctx.notify('warning', t('drawing.embedNoMarkdownCard'))
+        return false
+      }
+      this.ctx.notify('success', t('drawing.embeddedToMarkdown', { path: svgRelPath }))
+      return true
+    } catch (err) {
+      this.ctx.notify(
+        'error',
+        t('error.export', { error: err instanceof Error ? err.message : String(err) }),
+      )
+      return false
+    }
+  }
+
+  /** Exports the current drawing offline as a standalone `.svg` file via Save dialog. */
+  async exportSvgToFile(): Promise<boolean> {
+    if (this.disposed || this.loadError || !this.surface) return false
+    this.syncLatestFromApi()
+    if (!this.hasVisibleElements()) {
+      this.ctx.notify('warning', t('drawing.exportEmpty'))
+      return false
+    }
+    try {
+      const svgText = await this.surface.exportSvg(this.scene, this.theme)
+      if (!svgText || this.disposed) {
+        if (!this.disposed) this.ctx.notify('warning', t('drawing.exportEmpty'))
+        return false
+      }
+      const suggested = formatDrawingExportFileName(this.filePath, 'svg', this.ctx.platform.os)
+      const defaultDirDoc = this.filePath ?? this.ctx.lastMarkdownCardPath?.() ?? null
+      const chosen = await this.ctx.platform.saveExportDialog(
+        suggested,
+        'svg',
+        defaultDirDoc,
+        t('drawing.exportSvgTitle'),
+      )
+      if (!chosen || this.disposed) return false
+      await this.ctx.platform.writeTextFile(chosen, svgText)
+      this.ctx.notify('success', t('drawing.exportedFile', { file: fileBaseName(chosen) }))
+      return true
+    } catch (err) {
+      this.ctx.notify(
+        'error',
+        t('error.export', { error: err instanceof Error ? err.message : String(err) }),
+      )
+      return false
+    }
+  }
+
+  /** Exports the current drawing offline as a `.png` file via Save dialog. */
+  async exportPngToFile(): Promise<boolean> {
+    if (this.disposed || this.loadError || !this.surface) return false
+    this.syncLatestFromApi()
+    if (!this.hasVisibleElements()) {
+      this.ctx.notify('warning', t('drawing.exportEmpty'))
+      return false
+    }
+    try {
+      const pngBytes = await this.surface.exportPng(this.scene, this.theme)
+      if (!pngBytes || pngBytes.length === 0 || this.disposed) {
+        if (!this.disposed) this.ctx.notify('warning', t('drawing.exportEmpty'))
+        return false
+      }
+      const suggested = formatDrawingExportFileName(this.filePath, 'png', this.ctx.platform.os)
+      const defaultDirDoc = this.filePath ?? this.ctx.lastMarkdownCardPath?.() ?? null
+      const chosen = await this.ctx.platform.saveExportDialog(
+        suggested,
+        'png',
+        defaultDirDoc,
+        t('drawing.exportPngTitle'),
+      )
+      if (!chosen || this.disposed) return false
+      await this.ctx.platform.writeBinaryFile(chosen, pngBytes)
+      this.ctx.notify('success', t('drawing.exportedFile', { file: fileBaseName(chosen) }))
+      return true
+    } catch (err) {
+      this.ctx.notify(
+        'error',
+        t('error.export', { error: err instanceof Error ? err.message : String(err) }),
+      )
+      return false
+    }
+  }
+
+  mountBottomBar(el: HTMLElement): () => void {
+    const embedBtn = document.createElement('button')
+    embedBtn.type = 'button'
+    embedBtn.className = 'wb-drawing-bar-btn wb-drawing-bar-btn-primary'
+    embedBtn.dataset.action = 'export-svg-to-md'
+    embedBtn.addEventListener('click', () => {
+      void this.exportSvgToMarkdown()
+    })
+
+    const svgBtn = document.createElement('button')
+    svgBtn.type = 'button'
+    svgBtn.className = 'wb-drawing-bar-btn'
+    svgBtn.dataset.action = 'export-svg'
+    svgBtn.addEventListener('click', () => {
+      void this.exportSvgToFile()
+    })
+
+    const pngBtn = document.createElement('button')
+    pngBtn.type = 'button'
+    pngBtn.className = 'wb-drawing-bar-btn'
+    pngBtn.dataset.action = 'export-png'
+    pngBtn.addEventListener('click', () => {
+      void this.exportPngToFile()
+    })
+
+    const spacer = document.createElement('span')
+    spacer.className = 'wb-card-titlespace'
+
+    const saveEl = document.createElement('span')
+    saveEl.className = 'wb-card-savestate'
+
+    const syncBar = () => {
+      const disabled = Boolean(this.loadError)
+      embedBtn.textContent = t('drawing.embedToMarkdownBtn')
+      embedBtn.title = t('cmd.drawing.exportSvgToMarkdown')
+      embedBtn.disabled = disabled
+      svgBtn.textContent = t('drawing.exportSvgBtn')
+      svgBtn.title = t('cmd.drawing.exportSvg')
+      svgBtn.disabled = disabled
+      pngBtn.textContent = t('drawing.exportPngBtn')
+      pngBtn.title = t('cmd.drawing.exportPng')
+      pngBtn.disabled = disabled
+      saveEl.textContent = this.dirtyFlag ? t('card.unsaved') : t('card.saved')
+    }
+
+    el.replaceChildren(embedBtn, svgBtn, pngBtn, spacer, saveEl)
+    syncBar()
+    const unsubCard = this.onChange((ev) => {
+      if (ev.type === 'dirty' || ev.type === 'path') syncBar()
+    })
+    const unsubLocale = onLocaleChange(() => syncBar())
+    return () => {
+      unsubCard()
+      unsubLocale()
+      el.replaceChildren()
+    }
+  }
+
   async snapshot(): Promise<ImageBitmap | null> {
     if (this.disposed || this.loadError || !this.surface) return null
     try {
@@ -345,6 +534,10 @@ export class DrawingCard implements CardInstance {
   onChange(listener: (event: CardEvent) => void): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
+  }
+
+  private hasVisibleElements(): boolean {
+    return this.scene.elements.some((el) => el.isDeleted !== true)
   }
 
   private emit(event: CardEvent): void {

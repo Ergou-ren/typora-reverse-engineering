@@ -5956,3 +5956,39 @@ body.wb-resizing-row * {
   color: var(--ink-soft);
   word-break: break-word;
 }
+
+.wb-drawing-bar-btn {
+  appearance: none;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+  line-height: 1.2;
+  padding: 2px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.wb-drawing-bar-btn:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--ink-soft);
+}
+
+.wb-drawing-bar-btn-primary {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft-panel);
+}
+
+.wb-drawing-bar-btn-primary:hover:not(:disabled) {
+  color: var(--surface);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.wb-drawing-bar-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
