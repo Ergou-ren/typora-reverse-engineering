@@ -26,6 +26,7 @@ import {
   RotateCw,
   Search,
   Server,
+  Table,
   Terminal,
   Trash2,
   TriangleAlert,
@@ -79,13 +80,15 @@ export function CardKindIcon({
             : Terminal
           : kind === 'drawing'
             ? PenTool
-            : kind === 'tasks'
-              ? ListTodo
-              : kind === 'calendar'
-                ? Calendar
-                : kind === 'pdf' || kind === 'epub'
-                  ? BookOpen
-                  : FileText
+            : kind === 'table'
+              ? Table
+              : kind === 'tasks'
+                ? ListTodo
+                : kind === 'calendar'
+                  ? Calendar
+                  : kind === 'pdf' || kind === 'epub'
+                    ? BookOpen
+                    : FileText
       }
       size={size}
       className={className}
@@ -118,6 +121,7 @@ export {
   RotateCw,
   Search,
   Server,
+  Table,
   Terminal,
   Trash2,
   TriangleAlert,

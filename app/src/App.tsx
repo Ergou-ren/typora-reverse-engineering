@@ -11,6 +11,7 @@ import { epubCommands } from './modules/epub/commands'
 import { terminalCommands } from './modules/terminal/commands'
 import { tasksCommands } from './modules/tasks/commands'
 import { drawingCommands, isDrawingExportableCard } from './modules/drawing/commands'
+import { tableCommands } from './modules/table/commands'
 import { startTasksStore } from './modules/tasks/taskStore'
 import { platform } from './platform'
 import { SAMPLE_DOC } from './platform/browser'
@@ -144,6 +145,20 @@ registerShellModule({
   load: () => import('./modules/calendar/module').then((m) => m.calendarModuleDefinition()),
 })
 
+const tableHooks = {
+  openNewCsv: (opts?: { mode?: 'split' | 'replace' }) => {
+    void managerRef?.openKind('table', { path: null }, opts)
+  },
+}
+
+// CSV / Excel table card is lazily loaded on first `.csv`/`.tsv`/`.xlsx`/`.xls`/`.ods`
+// open or `table.newCsv` so startup bundle size and cold start stay unaffected (ADR 0019).
+registerShellModule({
+  id: 'table',
+  fileExtensions: ['csv', 'tsv', 'xlsx', 'xls', 'ods'],
+  load: () => import('./modules/table/module').then((m) => m.tableModuleDefinition()),
+})
+
 const drawingHooks = {
   openNewDrawing: (opts?: { mode?: 'split' | 'replace' }) => {
     void managerRef?.openKind('drawing', { path: null }, opts)
@@ -202,6 +217,8 @@ const tasksCmds = tasksCommands(tasksHooks)
 registerModule(tasksCmds.commands, tasksCmds.bindings)
 const drawingCmds = drawingCommands(drawingHooks)
 registerModule(drawingCmds.commands, drawingCmds.bindings)
+const tableCmds = tableCommands(tableHooks)
+registerModule(tableCmds.commands, tableCmds.bindings)
 
 export default function App() {
   const [shell, setShell] = useState<{
@@ -627,6 +644,7 @@ export default function App() {
           }}
           actions={{
             newDocument: () => void shell.manager.openUntitled('', { prompt: true }),
+            newCsv: (opts) => tableHooks.openNewCsv(opts),
             newDrawing: (opts) => drawingHooks.openNewDrawing(opts),
             newTerminal: (opts) => openNewTerminal(opts),
             connectSsh: (target, opts) => openNewSshConnection(target, opts),

@@ -697,6 +697,47 @@ const en: typeof zh = {
   'drawing.exportedFile': 'Exported {file}',
   'drawing.errorTitle': 'Unable to Open Drawing',
   'drawing.errorCorrupt': 'This .excalidraw file is corrupted or unsupported: {error}',
+
+  // ---- CSV / Excel table card (ADR 0019, Issue #209) ----
+  'cmd.table.newCsv': 'New CSV Table',
+  'palette.newCsv': 'New CSV Table',
+  'table.untitledTitle': 'Untitled.csv',
+  'table.formulaBarPlaceholder': 'Edit selected cell value…',
+  'table.formulaBarAria': 'Cell value editor',
+  'table.filterColumnAria': 'Filter column',
+  'table.filterPlaceholder': 'Filter…',
+  'table.filterInputAria': 'Filter rows by column text',
+  'table.addRow': '+ Row',
+  'table.deleteRow': '- Row',
+  'table.addCol': '+ Col',
+  'table.deleteCol': '- Col',
+  'table.exportCopy': 'Save As…',
+  'table.formulaBanner':
+    'This workbook contains {count} formula cell(s). Cached values are shown; v1 does not recalculate formulas. Save as a pure-values copy to keep original formulas intact.',
+  'table.saveValuesXlsx': 'Save Values (.xlsx)',
+  'table.exportCsv': 'Export CSV',
+  'table.readOnlyLargeBanner':
+    'Large file opened in read-only streaming mode. You can scroll, sort, filter, or export a copy.',
+  'table.readOnlyFormatBanner':
+    'Legacy spreadsheet format opened read-only. Use Save As to export as .xlsx or .csv.',
+  'table.formulaSaveConfirmTitle': 'Original workbook contains formulas',
+  'table.formulaSaveConfirmMessage':
+    'This .xlsx file contains {count} formula cell(s). Overwriting in place would discard formulas. Save a pure-values copy to a new file instead?',
+  'table.formulaSaveConfirmAction': 'Save Pure-Values Copy…',
+  'table.saveCsvDialogTitle': 'Save CSV Table',
+  'table.saveAsXlsxDialogTitle': 'Save Pure-Values Excel Copy',
+  'table.saveAsCsvDialogTitle': 'Export Sheet as CSV',
+  'table.saved': 'Table saved',
+  'table.exportedTo': 'Exported to “{file}”',
+  'table.queryError': 'Sort/filter failed: {error}',
+  'table.mutateError': 'Edit failed: {error}',
+  'table.loadError': 'Unable to open table: {error}',
+  'table.noFilterMatches': 'No rows match the current filter',
+  'table.emptySheet': 'This sheet is empty',
+  'table.sheetsAria': 'Workbook sheets',
+  'table.sheetHasFormulas': '{count} formula cell(s)',
+  'table.statusFilteredRows': 'Showing {matched} / {total} rows',
+  'table.statusRowsCols': '{rows} rows × {cols} cols',
 }
 
 export default en
