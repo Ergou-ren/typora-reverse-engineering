@@ -37,6 +37,11 @@ import type {
   MdBacklinkItem,
   MdTasksQueryResult,
   ToggleMarkdownTaskResult,
+  TableOpenInfo,
+  TableWindowResult,
+  TableQueryResult,
+  TableMutateResult,
+  TableSaveResult,
 } from './types'
 import { detectPlatformOS } from './os'
 
@@ -483,6 +488,27 @@ export const tauriPlatform: Platform = {
     subscribeEvent<{ workspaceRoot: string }>('md-index-updated', (payload) =>
       cb(payload.workspaceRoot),
     ),
+  tableOpen: (path) => invoke<TableOpenInfo>('table_open', { path }),
+  tableReadWindow: (sessionId, sheetIndex, rowOffset, rowLimit, colOffset, colLimit) =>
+    invoke<TableWindowResult>('table_read_window', {
+      sessionId,
+      sheetIndex,
+      rowOffset,
+      rowLimit,
+      colOffset,
+      colLimit,
+    }),
+  tableQuery: (sessionId, query) => invoke<TableQueryResult>('table_query', { sessionId, query }),
+  tableMutate: (sessionId, mutation) =>
+    invoke<TableMutateResult>('table_mutate', { sessionId, mutation }),
+  tableSave: (sessionId) => invoke<TableSaveResult>('table_save', { sessionId }),
+  tableSaveAs: (sessionId, destPath, options) =>
+    invoke<TableSaveResult>('table_save_as', {
+      sessionId,
+      destPath,
+      options: options ?? null,
+    }),
+  tableClose: (sessionId) => invoke<boolean>('table_close', { sessionId }),
   onFsChanged: (cb) => {
     let active = true
     let unlisten: (() => void) | null = null

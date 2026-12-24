@@ -7,6 +7,7 @@ mod session;
 mod settings;
 #[cfg(target_os = "macos")]
 mod snapshot;
+mod table;
 mod terminal;
 mod updater;
 mod wbepub;
@@ -566,7 +567,9 @@ async fn open_markdown_dialog(
     let (tx, rx) = std::sync::mpsc::channel();
     let mut builder = app.dialog().file().add_filter(
         "Documents",
-        &["md", "markdown", "mdown", "txt", "pdf", "epub"],
+        &[
+            "md", "markdown", "mdown", "txt", "pdf", "epub", "csv", "tsv", "xlsx",
+        ],
     );
     if let Some(t) = &title {
         builder = builder.set_title(t);
@@ -1006,6 +1009,7 @@ pub fn run() {
             current: Mutex::new(None),
         })
         .manage(terminal::TerminalManager::new())
+        .manage(table::TableSessionManager::new())
         .invoke_handler(tauri::generate_handler![
             read_text_file,
             write_text_file,
@@ -1091,6 +1095,13 @@ pub fn run() {
             terminal::ssh_hosts::ssh_saved_hosts_list,
             terminal::ssh_hosts::ssh_saved_host_upsert,
             terminal::ssh_hosts::ssh_saved_host_delete,
+            table::table_open,
+            table::table_read_window,
+            table::table_query,
+            table::table_mutate,
+            table::table_save,
+            table::table_save_as,
+            table::table_close,
             #[cfg(target_os = "macos")]
             snapshot::snapshot_rect
         ])

@@ -690,4 +690,152 @@ describe('tauriPlatform terminal PTY bridge (ADR 0010)', () => {
     expect(await tauriPlatform.sshSavedHostDelete('ssh-2')).toBe(true)
     expect(harness.invokeMock).toHaveBeenCalledWith('ssh_saved_host_delete', { id: 'ssh-2' })
   })
+
+  it('forwards ADR 0019 table commands and propagates FORMULA_OVERWRITE_BLOCKED errors', async () => {
+    harness.invokeMock.mockImplementation(async (cmd: string) => {
+      switch (cmd) {
+        case 'table_open':
+          return {
+            sessionId: 'tbl-1',
+            path: '/ws/budget.xlsx',
+            format: 'xlsx',
+            delimiter: null,
+            hasBom: false,
+            readOnly: false,
+            readOnlyReason: null,
+            hasFormulas: true,
+            formulaCount: 2,
+            dirty: false,
+            sheets: [
+              {
+                index: 0,
+                name: 'Budget',
+                rowCount: 4,
+                colCount: 2,
+                hasFormulas: true,
+                formulaCount: 2,
+              },
+            ],
+          }
+        case 'table_read_window':
+          return {
+            sheetIndex: 0,
+            rowOffset: 0,
+            colOffset: 0,
+            totalRows: 4,
+            rawRowCount: 4,
+            totalCols: 2,
+            rows: [
+              ['Item', 'Cost'],
+              ['A', '10'],
+            ],
+            sourceRowIndices: [0, 1],
+          }
+        case 'table_query':
+          return {
+            sheetIndex: 0,
+            matchedRows: 2,
+            rawRowCount: 4,
+            window: {
+              sheetIndex: 0,
+              rowOffset: 0,
+              colOffset: 0,
+              totalRows: 2,
+              rawRowCount: 4,
+              totalCols: 2,
+              rows: [['A', '10']],
+              sourceRowIndices: [1],
+            },
+          }
+        case 'table_mutate':
+          return {
+            sheet: {
+              index: 0,
+              name: 'Budget',
+              rowCount: 4,
+              colCount: 2,
+              hasFormulas: true,
+              formulaCount: 2,
+            },
+            filteredRowCount: 2,
+            dirty: true,
+          }
+        case 'table_save':
+          throw new Error('FORMULA_OVERWRITE_BLOCKED: workbook contains 2 formula cell(s)')
+        case 'table_save_as':
+          return {
+            path: '/ws/budget-values.xlsx',
+            format: 'xlsx',
+            bytesWritten: 5120,
+            dirty: true,
+          }
+        case 'table_close':
+          return true
+        default:
+          return undefined
+      }
+    })
+
+    const opened = await tauriPlatform.tableOpen('/ws/budget.xlsx')
+    expect(opened.sessionId).toBe('tbl-1')
+    expect(opened.hasFormulas).toBe(true)
+    expect(harness.invokeMock).toHaveBeenCalledWith('table_open', { path: '/ws/budget.xlsx' })
+
+    const win = await tauriPlatform.tableReadWindow('tbl-1', 0, 0, 50, 0, 10)
+    expect(win.rows).toHaveLength(2)
+    expect(harness.invokeMock).toHaveBeenCalledWith('table_read_window', {
+      sessionId: 'tbl-1',
+      sheetIndex: 0,
+      rowOffset: 0,
+      rowLimit: 50,
+      colOffset: 0,
+      colLimit: 10,
+    })
+
+    const queried = await tauriPlatform.tableQuery('tbl-1', {
+      sheetIndex: 0,
+      sort: { col: 1, direction: 'desc' },
+      filters: [{ col: 0, op: 'contains', value: 'A' }],
+      preserveHeaderRow: true,
+    })
+    expect(queried.matchedRows).toBe(2)
+    expect(harness.invokeMock).toHaveBeenCalledWith('table_query', {
+      sessionId: 'tbl-1',
+      query: {
+        sheetIndex: 0,
+        sort: { col: 1, direction: 'desc' },
+        filters: [{ col: 0, op: 'contains', value: 'A' }],
+        preserveHeaderRow: true,
+      },
+    })
+
+    const mutated = await tauriPlatform.tableMutate('tbl-1', {
+      kind: 'setCell',
+      sheetIndex: 0,
+      row: 1,
+      col: 1,
+      value: '25',
+    })
+    expect(mutated.dirty).toBe(true)
+    expect(harness.invokeMock).toHaveBeenCalledWith('table_mutate', {
+      sessionId: 'tbl-1',
+      mutation: { kind: 'setCell', sheetIndex: 0, row: 1, col: 1, value: '25' },
+    })
+
+    await expect(tauriPlatform.tableSave('tbl-1')).rejects.toThrow(/FORMULA_OVERWRITE_BLOCKED/)
+
+    const savedAs = await tauriPlatform.tableSaveAs('tbl-1', '/ws/budget-values.xlsx', {
+      format: 'xlsx',
+      scope: 'allSheets',
+    })
+    expect(savedAs.bytesWritten).toBe(5120)
+    expect(harness.invokeMock).toHaveBeenCalledWith('table_save_as', {
+      sessionId: 'tbl-1',
+      destPath: '/ws/budget-values.xlsx',
+      options: { format: 'xlsx', scope: 'allSheets' },
+    })
+
+    expect(await tauriPlatform.tableClose('tbl-1')).toBe(true)
+    expect(harness.invokeMock).toHaveBeenCalledWith('table_close', { sessionId: 'tbl-1' })
+  })
 })
