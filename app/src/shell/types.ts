@@ -106,6 +106,8 @@ export interface StructureNode {
   fragment?: string
   /** 0-based worksheet index for CSV/Excel table cards (ADR 0019). */
   sheetIndex?: number
+  /** Stable node ID for mind map cards (ADR 0021). */
+  nodeId?: string
 }
 export interface CardAnnotationItem {
   id: string
@@ -150,6 +152,8 @@ export type CardLocation = {
   fraction?: number
   annotationId?: string
   searchHighlight?: SearchHighlightLocation
+  /** Target node ID for mind map cards (ADR 0021). */
+  nodeId?: string
 }
 export type SuspendedState = unknown
 

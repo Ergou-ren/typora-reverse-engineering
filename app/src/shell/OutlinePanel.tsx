@@ -142,23 +142,31 @@ export function OutlinePanel(props: { manager: CardManager }) {
     card.kind === 'table'
       ? (card as { getActiveSheetIndex?: () => number }).getActiveSheetIndex?.()
       : undefined
+  const mindmapNodeId =
+    card.kind === 'mindmap'
+      ? (card as { getSelectedNodeId?: () => string }).getSelectedNodeId?.()
+      : undefined
   const active = isMarkdownCard(card)
     ? currentHeadingIndex(headings, currentLine)
     : epubSpine !== undefined
       ? rows.findIndex((r) => r.node.spineIndex === epubSpine)
       : tableSheet !== undefined
         ? rows.findIndex((r) => r.node.sheetIndex === tableSheet)
-        : -1
+        : mindmapNodeId !== undefined
+          ? rows.findIndex((r) => r.node.nodeId === mindmapNodeId)
+          : -1
 
   return (
     <div className="wb-outline">
       {rows.map(({ node: h, depth }, i) => (
         <div
-          key={`${h.page ?? h.spineIndex ?? h.sheetIndex ?? h.line ?? ''}-${h.fragment ?? ''}-${depth}-${i}`}
+          key={`${h.nodeId ?? h.page ?? h.spineIndex ?? h.sheetIndex ?? h.line ?? ''}-${h.fragment ?? ''}-${depth}-${i}`}
           className={`wb-outlinerow ${i === active ? 'current' : ''}`}
           style={{ paddingLeft: 10 + Math.min(depth, 6) * 14 }}
           onClick={() => {
-            if (h.sheetIndex !== undefined) {
+            if (h.nodeId !== undefined) {
+              card.locate?.({ nodeId: h.nodeId })
+            } else if (h.sheetIndex !== undefined) {
               card.locate?.({ sheetIndex: h.sheetIndex })
             } else if (h.spineIndex !== undefined) {
               card.locate?.({ spineIndex: h.spineIndex, fragment: h.fragment })

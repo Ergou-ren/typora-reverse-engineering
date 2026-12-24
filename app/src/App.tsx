@@ -12,6 +12,7 @@ import { terminalCommands } from './modules/terminal/commands'
 import { tasksCommands } from './modules/tasks/commands'
 import { drawingCommands, isDrawingExportableCard } from './modules/drawing/commands'
 import { tableCommands } from './modules/table/commands'
+import { mindmapCommands } from './modules/mindmap/commands'
 import { startTasksStore } from './modules/tasks/taskStore'
 import { platform } from './platform'
 import { SAMPLE_DOC } from './platform/browser'
@@ -185,6 +186,21 @@ registerShellModule({
   load: () =>
     import('./modules/drawing/module').then((m) => m.drawingModuleDefinition({}, drawingHooks)),
 })
+
+const mindmapHooks = {
+  openNewMindMap: (opts?: { mode?: 'split' | 'replace' }) => {
+    void managerRef?.openKind('mindmap', { path: null }, opts)
+  },
+}
+
+// Mind map card is lazily loaded on first `.mindmap` open or `mindmap.new`
+// so startup bundle size and cold start stay unaffected (ADR 0021).
+registerShellModule({
+  id: 'mindmap',
+  fileExtensions: ['mindmap'],
+  load: () =>
+    import('./modules/mindmap/module').then((m) => m.mindmapModuleDefinition({}, mindmapHooks)),
+})
 const md = markdownCommands({
   getMode: () => {
     const c = focusedCard()
@@ -219,6 +235,8 @@ const drawingCmds = drawingCommands(drawingHooks)
 registerModule(drawingCmds.commands, drawingCmds.bindings)
 const tableCmds = tableCommands(tableHooks)
 registerModule(tableCmds.commands, tableCmds.bindings)
+const mindmapCmds = mindmapCommands(mindmapHooks)
+registerModule(mindmapCmds.commands, mindmapCmds.bindings)
 
 export default function App() {
   const [shell, setShell] = useState<{
