@@ -26,6 +26,7 @@ import {
   ensureExcalidrawAssetPath,
   extractSceneFrames,
   parseExcalidrawScene,
+  sanitizeExcalidrawAppState,
   serializeExcalidrawScene,
   type ExcalidrawSceneData,
 } from './scene'
@@ -63,13 +64,13 @@ function readCurrentDrawingLang(): ExcalidrawLangCode {
   return getLocale() === 'zh' ? 'zh-CN' : 'en'
 }
 
-function cloneScene(scene: ExcalidrawSceneData): ExcalidrawSceneData {
+function cloneScene(scene: ExcalidrawSceneData, includeViewport = true): ExcalidrawSceneData {
   return {
     type: 'excalidraw',
     version: scene.version,
     source: scene.source,
     elements: scene.elements.map((el) => ({ ...el })),
-    appState: { ...scene.appState },
+    appState: sanitizeExcalidrawAppState(scene.appState, includeViewport),
     files: { ...scene.files },
   }
 }
@@ -267,17 +268,25 @@ export class DrawingCard implements CardInstance {
       ? fileBaseName(this.filePath)
       : `${t('drawing.untitledFileBase')}.excalidraw`
     const defaultDirDoc = this.filePath ?? this.ctx.lastMarkdownCardPath?.() ?? null
-    const chosen = await this.ctx.platform.saveExportDialog(
-      suggestedName,
-      'excalidraw',
-      defaultDirDoc,
-      t('drawing.saveDialogTitle'),
-    )
+    let chosen: string | null
+    try {
+      chosen = await this.ctx.platform.saveExportDialog(
+        suggestedName,
+        'excalidraw',
+        defaultDirDoc,
+        t('drawing.saveDialogTitle'),
+      )
+    } catch (err) {
+      this.ctx.notify(
+        'error',
+        t('error.save', { error: err instanceof Error ? err.message : String(err) }),
+      )
+      return false
+    }
     if (!chosen || this.disposed) return false
-    const targetPath = chosen.toLowerCase().endsWith('.excalidraw')
-      ? chosen
-      : `${chosen}.excalidraw`
-    return this.writeToPath(targetPath)
+    // Preserve the exact dialog-returned path so Rust PathGrant verification
+    // always succeeds even when saving outside the workspace root.
+    return this.writeToPath(chosen)
   }
 
   async snapshot(): Promise<ImageBitmap | null> {

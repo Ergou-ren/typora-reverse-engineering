@@ -195,13 +195,14 @@ describe('DrawingCard & lazy drawing module (Issue #207)', () => {
     expect(parsedSaved.elements).toHaveLength(2)
   })
 
-  it('creates an untitled drawing and saves via saveExportDialog with .excalidraw extension', async () => {
+  it('creates an untitled drawing, saves exact dialog-granted path without mutation, and handles saveExportDialog errors gracefully', async () => {
     const { platform, written } = makeMockPlatform({
-      saveExportDialog: vi.fn(async () => '/ws/new-diagram'),
+      saveExportDialog: vi.fn(async () => '/outside-ws/new-diagram'),
     })
+    const notify = vi.fn()
     const surface = createFakeSurface()
     const card = new DrawingCard(
-      { platform, notify: vi.fn(), lastMarkdownCardPath: () => '/ws/notes.md' },
+      { platform, notify, lastMarkdownCardPath: () => '/ws/notes.md' },
       { path: null },
       { mountSurface: surface.factory },
     )
@@ -219,12 +220,19 @@ describe('DrawingCard & lazy drawing module (Issue #207)', () => {
     ])
     expect(card.dirty()).toBe(true)
 
+    // Must write the exact dialog-granted path (never mutate/append suffix) so Rust PathGrant passes.
     const ok = await card.save()
     expect(ok).toBe(true)
-    expect(card.path()).toBe('/ws/new-diagram.excalidraw')
-    expect(card.title()).toBe('new-diagram.excalidraw')
+    expect(card.path()).toBe('/outside-ws/new-diagram')
+    expect(card.title()).toBe('new-diagram')
     expect(card.dirty()).toBe(false)
-    expect(written[0].path).toBe('/ws/new-diagram.excalidraw')
+    expect(written[0].path).toBe('/outside-ws/new-diagram')
+
+    // Dialog rejection must notify error and resolve false instead of throwing.
+    vi.mocked(platform.saveExportDialog).mockRejectedValueOnce(new Error('dialog failed'))
+    const failed = await card.saveAs()
+    expect(failed).toBe(false)
+    expect(notify).toHaveBeenCalledWith('error', expect.stringContaining('dialog failed'))
   })
 
   it('renders an explicit in-card error state for corrupt .excalidraw JSON and fails fast on missing restore', async () => {
@@ -305,10 +313,21 @@ describe('DrawingCard & lazy drawing module (Issue #207)', () => {
     })
     expect(await card.snapshot()).toBeNull()
 
-    // Mutate scene + pan viewport, then suspend and resume (mirroring CardManager mount -> resume).
+    // Mutate scene + pan viewport + inject transient Excalidraw runtime appState keys,
+    // then suspend and resume (mirroring CardManager mount -> resume).
     surface.emitChange(
       [{ id: 's1', type: 'rectangle', version: 2, versionNonce: 55, isDeleted: false }],
-      { viewBackgroundColor: '#ffffff', scrollX: 180, scrollY: -95, zoom: { value: 1.4 } },
+      {
+        viewBackgroundColor: '#ffffff',
+        scrollX: 180,
+        scrollY: -95,
+        zoom: { value: 1.4 },
+        collaborators: new Map(),
+        openMenu: 'canvas',
+        editingTextElement: { id: 'tmp' },
+        width: 1200,
+        height: 800,
+      },
     )
     expect(card.dirty()).toBe(true)
 
@@ -322,9 +341,17 @@ describe('DrawingCard & lazy drawing module (Issue #207)', () => {
     expect(card.dirty()).toBe(true)
     const restored = card.getScene()
     expect(restored.elements).toHaveLength(1)
+    expect(restored.appState.viewBackgroundColor).toBe('#ffffff')
     expect(restored.appState.scrollX).toBe(180)
     expect(restored.appState.scrollY).toBe(-95)
     expect(restored.appState.zoom).toEqual({ value: 1.4 })
+    // Transient runtime fields must be stripped across suspend/resume.
+    const remountedInitialState = surface.mounts.at(-1)!.initialScene.appState
+    expect('collaborators' in remountedInitialState).toBe(false)
+    expect('openMenu' in remountedInitialState).toBe(false)
+    expect('editingTextElement' in remountedInitialState).toBe(false)
+    expect('width' in remountedInitialState).toBe(false)
+    expect('height' in remountedInitialState).toBe(false)
   })
 
   it('registers excalidraw lazily in shell/modules and preserves drawing cards in session.json', async () => {

@@ -51,7 +51,7 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
-function sanitizePersistedAppState(
+export function sanitizeExcalidrawAppState(
   raw: Record<string, unknown>,
   includeViewport = false,
 ): Record<string, unknown> {
@@ -130,7 +130,7 @@ export function parseExcalidrawScene(raw: string): ParseExcalidrawResult {
       ? parsed.source
       : EXCALIDRAW_SOURCE_ID
   const appState = isPlainObject(parsed.appState)
-    ? sanitizePersistedAppState(parsed.appState, true)
+    ? sanitizeExcalidrawAppState(parsed.appState, true)
     : {}
   const files = isPlainObject(parsed.files) ? { ...parsed.files } : {}
 
@@ -157,7 +157,7 @@ export function serializeExcalidrawScene(scene: ExcalidrawSceneData): string {
     version: scene.version || EXCALIDRAW_SCHEMA_VERSION,
     source: scene.source || EXCALIDRAW_SOURCE_ID,
     elements: scene.elements,
-    appState: sanitizePersistedAppState(scene.appState, false),
+    appState: sanitizeExcalidrawAppState(scene.appState, false),
     files: scene.files,
   }
   return `${JSON.stringify(payload, null, 2)}\n`
@@ -179,7 +179,7 @@ export function computeSceneSignature(
     if (el.isDeleted === true) continue
     elParts.push(`${String(el.id ?? i)}:${String(el.version ?? 0)}:${String(el.versionNonce ?? 0)}`)
   }
-  const persistedState = sanitizePersistedAppState(appState, false)
+  const persistedState = sanitizeExcalidrawAppState(appState, false)
   const fileKeys = Object.keys(files).sort()
   return JSON.stringify({
     e: elParts,
