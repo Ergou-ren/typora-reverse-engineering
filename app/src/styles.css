@@ -2718,6 +2718,26 @@ body.wb-resizing-row * {
   line-height: 1.35;
   color: var(--ink);
 }
+.wb-dialog-warning-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  align-self: flex-start;
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-input);
+  background: var(--alert-caution-bg);
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.35;
+}
+.wb-dialog-warning-banner > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .wb-dialog-message {
   margin: 0;
   font-size: var(--text-ui);

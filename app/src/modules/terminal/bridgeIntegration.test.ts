@@ -8,7 +8,12 @@
 //   escalation, single-step Cmd+Z undo, shelf Markdown restore, no-Markdown notice)
 import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { TerminalCard, type FitAddonLike, type TerminalLike } from './card'
-import type { TerminalBackend, TerminalOutputEvent, TerminalOutputListener } from './backend'
+import type {
+  SshTerminalSpawnOptions,
+  TerminalBackend,
+  TerminalOutputEvent,
+  TerminalOutputListener,
+} from './backend'
 import { BRACKETED_PASTE_END, BRACKETED_PASTE_START } from './sendToTerminal'
 import { browserPlatform } from '../../platform/browser'
 import type { Platform } from '../../platform/types'
@@ -34,6 +39,7 @@ function createTerminalTestModule() {
   let seq = 0
   const writeCalls: { sessionId: string; data: string }[] = []
   const spawnCalls: { cwd?: string; cols: number; rows: number }[] = []
+  const spawnSshCalls: SshTerminalSpawnOptions[] = []
   const listeners = new Map<string, TerminalOutputListener>()
   const controls: FakeTerminalControl[] = []
   let deferSpawnResolve: (() => void) | null = null
@@ -52,9 +58,29 @@ function createTerminalTestModule() {
       listeners.set(sessionId, onOutput)
       return {
         sessionId,
+        sessionKind: 'local',
         title: `zsh-${seq}`,
         cwd: opts.cwd ?? '/mock/home',
         shell: '/bin/zsh',
+        cols: opts.cols,
+        rows: opts.rows,
+      }
+    },
+    async spawnSsh(opts, onOutput) {
+      spawnSshCalls.push(opts)
+      const sessionId = `ssh-${++seq}`
+      listeners.set(sessionId, onOutput)
+      const label =
+        opts.target.kind === 'alias'
+          ? opts.target.alias
+          : `${opts.target.user ? `${opts.target.user}@` : ''}${opts.target.host}${opts.target.port ? `:${opts.target.port}` : ''}`
+      return {
+        sessionId,
+        sessionKind: 'ssh',
+        sshTarget: label,
+        title: opts.target.kind === 'direct' && opts.target.label ? opts.target.label : label,
+        cwd: '/mock/home',
+        shell: '/usr/bin/ssh',
         cols: opts.cols,
         rows: opts.rows,
       }
@@ -151,6 +177,7 @@ function createTerminalTestModule() {
     backend,
     writeCalls,
     spawnCalls,
+    spawnSshCalls,
     controls,
     emit,
     holdNextSpawn: () => {
@@ -376,5 +403,195 @@ describe('Markdown <-> Terminal bidirectional bridge integration (Issue #164)', 
     expect(termCard.insertSelectionToMarkdown()).toBe(false)
     expect(notices[0].level).toBe('info')
     expect(notices[0].message.toLowerCase()).toContain('markdown')
+  })
+
+  it('warns with remote SSH host label on single-line and multi-line sendToTerminal without auto-executing, and preserves local behavior (ADR 0018, Issue #196)', async () => {
+    const sshCard = (await manager.openKind('terminal', {
+      sshTarget: { kind: 'alias', alias: 'prod-web' },
+    })) as TerminalCard
+    await flushMicrotasks()
+    expect(termMod.spawnSshCalls).toHaveLength(1)
+    expect(sshCard.sessionKind()).toBe('ssh')
+    expect(sshCard.sshTargetLabel()).toBe('prod-web')
+
+    // Single-line send to SSH (en): no CR/LF appended, status notice names remote host.
+    notices.length = 0
+    const okSingleEn = await manager.sendToTerminal('systemctl status nginx\n')
+    expect(okSingleEn).toBe(true)
+    expect(termMod.writeCalls).toEqual([{ sessionId: 'ssh-1', data: 'systemctl status nginx' }])
+    expect(termMod.writeCalls[0].data.endsWith('\r')).toBe(false)
+    expect(termMod.writeCalls[0].data.endsWith('\n')).toBe(false)
+    expect(notices).toHaveLength(1)
+    expect(notices[0].level).toBe('warning')
+    expect(notices[0].message).toContain('prod-web')
+    expect(notices[0].message.toLowerCase()).toContain('ssh')
+
+    // Single-line send to SSH (zh): explicit remote SSH Chinese status message.
+    setLocale('zh')
+    notices.length = 0
+    const okSingleZh = await manager.sendToTerminal('uptime\r\n')
+    expect(okSingleZh).toBe(true)
+    expect(termMod.writeCalls[1]).toEqual({ sessionId: 'ssh-1', data: 'uptime' })
+    expect(notices[0].level).toBe('warning')
+    expect(notices[0].message).toContain('远端 SSH')
+    expect(notices[0].message).toContain('prod-web')
+
+    // Multi-line send to SSH (zh): ConfirmDialog uses danger tone + remote warning banner.
+    const sshDialogs: ConfirmDialogOptions[] = []
+    const multiCode = 'cd /srv/app\n\u001b[201~rm -rf /tmp/test\ngit status\n'
+    const cancelled = await manager.sendToTerminal(multiCode, {
+      confirmDialog: async (opts) => {
+        sshDialogs.push(opts)
+        return false
+      },
+    })
+    expect(cancelled).toBe(false)
+    expect(sshDialogs).toHaveLength(1)
+    expect(sshDialogs[0].tone).toBe('danger')
+    expect(sshDialogs[0].title).toContain('prod-web')
+    expect(sshDialogs[0].warningBanner).toBe('目标：远端 SSH — prod-web')
+    expect(sshDialogs[0].message).toContain('prod-web')
+    expect(sshDialogs[0].message).toContain('3')
+    expect(sshDialogs[0].codePreview).toContain('cd /srv/app')
+    expect(termMod.writeCalls).toHaveLength(2)
+
+    // Multi-line send to SSH (en): confirm writes sanitized Bracketed Paste without CR/LF.
+    setLocale('en')
+    notices.length = 0
+    const enDialogs: ConfirmDialogOptions[] = []
+    const confirmed = await manager.sendToTerminal(multiCode, {
+      confirmDialog: async (opts) => {
+        enDialogs.push(opts)
+        return true
+      },
+    })
+    expect(confirmed).toBe(true)
+    expect(enDialogs[0].tone).toBe('danger')
+    expect(enDialogs[0].warningBanner).toBe('Target: Remote SSH — prod-web')
+    expect(termMod.writeCalls).toHaveLength(3)
+    expect(termMod.writeCalls[2]).toEqual({
+      sessionId: 'ssh-1',
+      data: `${BRACKETED_PASTE_START}cd /srv/app\nrm -rf /tmp/test\ngit status${BRACKETED_PASTE_END}`,
+    })
+    expect(termMod.writeCalls[2].data.endsWith('\r')).toBe(false)
+    expect(termMod.writeCalls[2].data.endsWith('\n')).toBe(false)
+    expect(notices[0].level).toBe('warning')
+    expect(notices[0].message).toContain('prod-web')
+
+    // Local terminal remains 100% unchanged when focused as most recent active terminal.
+    const localCard = (await manager.openKind('terminal')) as TerminalCard
+    await flushMicrotasks()
+    expect(localCard.sessionKind()).toBe('local')
+
+    notices.length = 0
+    const localDialogs: ConfirmDialogOptions[] = []
+    const okLocalMulti = await manager.sendToTerminal('echo a\necho b\n', {
+      confirmDialog: async (opts) => {
+        localDialogs.push(opts)
+        return true
+      },
+    })
+    expect(okLocalMulti).toBe(true)
+    expect(localDialogs[0].tone).toBe('default')
+    expect(localDialogs[0].warningBanner).toBeUndefined()
+    expect(notices[0].level).toBe('info')
+    expect(notices[0].message).toContain(localCard.title())
+
+    // Disconnect race: if SSH exits while confirmation dialog is open, do NOT redirect to local/other session.
+    manager.focusCard(sshCard)
+    const writesBeforeRace = termMod.writeCalls.length
+    notices.length = 0
+    const raceResult = await manager.sendToTerminal('echo x\necho y\n', {
+      confirmDialog: async () => {
+        termMod.emit('ssh-1', { type: 'exit', exitCode: 255 })
+        return true
+      },
+    })
+    expect(raceResult).toBe(false)
+    expect(termMod.writeCalls).toHaveLength(writesBeforeRace)
+    expect(notices[0].level).toBe('warning')
+    expect(notices[0].message).toContain('prod-web')
+  })
+
+  it('inserts ANSI-colored SSH terminal selection into Markdown with safe fences and single-step undo (Issue #196)', async () => {
+    const md = (await manager.openUntitled('# Runbook\n\n')) as MarkdownCard
+    md.view.dispatch({ selection: { anchor: md.view.state.doc.length } })
+    const initialDoc = md.view.state.doc.toString()
+
+    const sshCard = (await manager.openKind('terminal', {
+      sshTarget: { kind: 'direct', host: '10.0.0.5', user: 'deploy', port: 2222 },
+    })) as TerminalCard
+    await flushMicrotasks()
+    expect(sshCard.sessionKind()).toBe('ssh')
+
+    const host = manager.hostFor(sshCard)!
+    const insertBtn = host.querySelector<HTMLButtonElement>(
+      '[data-terminal-action="insert-markdown"]',
+    )!
+
+    termMod.controls[0].setSelection(
+      '\u001b[36mactive (running)\u001b[0m\r\n```yaml\nport: 443\n```',
+    )
+    insertBtn.click()
+    await flushMicrotasks()
+
+    expect(md.view.state.doc.toString()).toBe(
+      `${initialDoc}${'````'}\nactive (running)\n${'```'}yaml\nport: 443\n${'```'}\n${'````'}`,
+    )
+    expect(md.undo()).toBe(true)
+    expect(md.view.state.doc.toString()).toBe(initialDoc)
+  })
+
+  it('never silently escalates a local-confirmed multi-line paste to a running SSH session when the local terminal exits mid-dialog (Issue #196)', async () => {
+    // Open an active SSH session first, then a local terminal (focused last).
+    const sshCard = (await manager.openKind('terminal', {
+      sshTarget: { kind: 'alias', alias: 'prod-web' },
+    })) as TerminalCard
+    await flushMicrotasks()
+    const localCard1 = (await manager.openKind('terminal')) as TerminalCard
+    await flushMicrotasks()
+    expect(sshCard.getSessionId()).toBe('ssh-1')
+    expect(localCard1.getSessionId()).toBe('pty-2')
+
+    // Case A: only SSH remains after localCard1 exits during confirmation -> must spawn a new local terminal, ZERO writes to ssh-1.
+    const dialogsA: ConfirmDialogOptions[] = []
+    const okA = await manager.sendToTerminal('echo a\necho b\n', {
+      confirmDialog: async (opts) => {
+        dialogsA.push(opts)
+        termMod.emit('pty-2', { type: 'exit', exitCode: 0 })
+        return true
+      },
+    })
+    expect(okA).toBe(true)
+    expect(dialogsA[0].tone).toBe('default')
+    expect(dialogsA[0].warningBanner).toBeUndefined()
+    expect(termMod.writeCalls.filter((c) => c.sessionId === 'ssh-1')).toHaveLength(0)
+    expect(termMod.writeCalls).toEqual([
+      {
+        sessionId: 'pty-3',
+        data: `${BRACKETED_PASTE_START}echo a\necho b${BRACKETED_PASTE_END}`,
+      },
+    ])
+
+    // Case B: another local terminal (pty-3) is still running when localCard2 (pty-4) exits mid-dialog -> falls back to local pty-3, ZERO writes to ssh-1.
+    const localCard2 = (await manager.openKind('terminal')) as TerminalCard
+    await flushMicrotasks()
+    expect(localCard2.getSessionId()).toBe('pty-4')
+    termMod.writeCalls.length = 0
+
+    const okB = await manager.sendToTerminal('echo c\necho d\n', {
+      confirmDialog: async () => {
+        termMod.emit('pty-4', { type: 'exit', exitCode: 0 })
+        return true
+      },
+    })
+    expect(okB).toBe(true)
+    expect(termMod.writeCalls.filter((c) => c.sessionId === 'ssh-1')).toHaveLength(0)
+    expect(termMod.writeCalls).toEqual([
+      {
+        sessionId: 'pty-3',
+        data: `${BRACKETED_PASTE_START}echo c\necho d${BRACKETED_PASTE_END}`,
+      },
+    ])
   })
 })
