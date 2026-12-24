@@ -5,10 +5,13 @@ import {
   clearBrowserMockEpubs,
   clearBrowserMockMdIndex,
   clearBrowserMockSsh,
+  clearBrowserMockTables,
   clearBrowserMockTerminals,
   emitBrowserMockTerminalOutput,
   exitBrowserMockTerminal,
+  getBrowserMockTable,
   registerBrowserMockEpub,
+  registerBrowserMockTable,
   seedBrowserMockMdIndex,
   seedBrowserMockSshConfigHosts,
   setBrowserMockTerminalForeground,
@@ -415,6 +418,93 @@ describe('browserPlatform metadata fallback', () => {
     } finally {
       clearBrowserMockTerminals()
       clearBrowserMockSsh()
+    }
+  })
+
+  it('supports in-memory ADR 0019 table pagination, sort/filter, mutations, and formula overwrite guard in browserPlatform', async () => {
+    clearBrowserMockTables()
+    try {
+      await expect(browserPlatform.tableOpen('/ws/missing.csv')).rejects.toThrow(/TABLE_NOT_FOUND/)
+
+      registerBrowserMockTable('/ws/scores.csv', {
+        format: 'csv',
+        sheets: [
+          {
+            name: 'scores',
+            rows: [
+              ['Name', 'Score'],
+              ['Bob', '20'],
+              ['Alice', '5'],
+              ['Empty', ''],
+              ['Dan', '100'],
+            ],
+          },
+        ],
+      })
+
+      const info = await browserPlatform.tableOpen('/ws/scores.csv')
+      expect(info.format).toBe('csv')
+      expect(info.sheets[0].rowCount).toBe(5)
+
+      const q = await browserPlatform.tableQuery(info.sessionId, {
+        sheetIndex: 0,
+        sort: { col: 1, direction: 'asc' },
+        preserveHeaderRow: true,
+        rowOffset: 0,
+        rowLimit: 10,
+      })
+      expect(q.window.rows.map((r) => r[1])).toEqual(['Score', '5', '20', '100', ''])
+
+      const mut = await browserPlatform.tableMutate(info.sessionId, {
+        kind: 'setCell',
+        sheetIndex: 0,
+        row: 2,
+        col: 1,
+        value: '55',
+      })
+      expect(mut.dirty).toBe(true)
+
+      const saved = await browserPlatform.tableSave(info.sessionId)
+      expect(saved.dirty).toBe(false)
+      expect(getBrowserMockTable('/ws/scores.csv')?.sheets[0].rows[2]).toEqual(['Alice', '55'])
+      expect(await browserPlatform.tableClose(info.sessionId)).toBe(true)
+
+      // Formula-bearing XLSX blocks tableSave and same-path tableSaveAs, allows new-path export.
+      registerBrowserMockTable('/ws/budget.xlsx', {
+        format: 'xlsx',
+        sheets: [
+          {
+            name: 'Budget',
+            rows: [
+              ['Item', 'Cost'],
+              ['Total', '30'],
+            ],
+            hasFormulas: true,
+            formulaCount: 1,
+          },
+        ],
+      })
+      const xInfo = await browserPlatform.tableOpen('/ws/budget.xlsx')
+      expect(xInfo.hasFormulas).toBe(true)
+      await expect(browserPlatform.tableSave(xInfo.sessionId)).rejects.toThrow(
+        /FORMULA_OVERWRITE_BLOCKED/,
+      )
+      await expect(browserPlatform.tableSaveAs(xInfo.sessionId, '/ws/budget.xlsx')).rejects.toThrow(
+        /FORMULA_OVERWRITE_BLOCKED/,
+      )
+
+      const exported = await browserPlatform.tableSaveAs(xInfo.sessionId, '/ws/budget-values.csv', {
+        format: 'csv',
+        sheetIndex: 0,
+      })
+      expect(exported.format).toBe('csv')
+      expect(getBrowserMockTable('/ws/budget-values.csv')?.sheets[0].rows[1]).toEqual([
+        'Total',
+        '30',
+      ])
+      expect(await browserPlatform.tableClose(xInfo.sessionId)).toBe(true)
+    } finally {
+      clearBrowserMockTables()
     }
   })
 })

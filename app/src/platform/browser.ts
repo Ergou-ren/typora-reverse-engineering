@@ -16,6 +16,19 @@ import type {
   Platform,
   SshConfigHost,
   SshSavedHost,
+  TableFilterSpec,
+  TableFormat,
+  TableMutateResult,
+  TableMutation,
+  TableOpenInfo,
+  TableQueryResult,
+  TableQuerySpec,
+  TableReadOnlyReason,
+  TableSaveAsOptions,
+  TableSaveResult,
+  TableSheetMeta,
+  TableSortSpec,
+  TableWindowResult,
   TerminalForegroundInfo,
   TerminalOutputEvent,
   TerminalSessionInfo,
@@ -794,4 +807,397 @@ export const browserPlatform: Platform = {
       browserMdIndexListeners.delete(cb)
     }
   },
+  tableOpen: async (path) => {
+    const fixture = browserMockTables.get(path)
+    if (!fixture) {
+      throw new Error(`TABLE_NOT_FOUND: no mock table registered at ${path} in browser mode`)
+    }
+    const sessionId = `browser-tbl-${++browserTableSeq}`
+    const sheets: BrowserMockTableSheetState[] = fixture.sheets.map((s) => ({
+      name: s.name,
+      rows: s.rows.map((r) => [...r]),
+      hasFormulas: Boolean(s.hasFormulas),
+      formulaCount: s.formulaCount ?? (s.hasFormulas ? 1 : 0),
+      sort: null,
+      filters: [],
+      preserveHeaderRow: false,
+      viewRows: null,
+    }))
+    const formulaCount = sheets.reduce((acc, s) => acc + s.formulaCount, 0)
+    const session: BrowserMockTableSession = {
+      id: sessionId,
+      path,
+      format: fixture.format,
+      delimiter:
+        fixture.delimiter ??
+        (fixture.format === 'tsv' ? '\t' : fixture.format === 'csv' ? ',' : null),
+      hasBom: Boolean(fixture.hasBom),
+      readOnly: Boolean(fixture.readOnly),
+      readOnlyReason: fixture.readOnlyReason ?? null,
+      hasFormulas: formulaCount > 0,
+      formulaCount,
+      dirty: false,
+      sheets,
+    }
+    browserMockTableSessions.set(sessionId, session)
+    return toBrowserTableOpenInfo(session)
+  },
+  tableReadWindow: async (sessionId, sheetIndex, rowOffset, rowLimit, colOffset, colLimit) => {
+    const sess = requireBrowserTableSession(sessionId)
+    const sheet = sess.sheets[sheetIndex]
+    if (!sheet) throw new Error(`TABLE_SHEET_OUT_OF_RANGE: ${sheetIndex}`)
+    return readBrowserTableWindow(sheet, sheetIndex, rowOffset, rowLimit, colOffset, colLimit)
+  },
+  tableQuery: async (sessionId, query: TableQuerySpec): Promise<TableQueryResult> => {
+    const sess = requireBrowserTableSession(sessionId)
+    const sheet = sess.sheets[query.sheetIndex]
+    if (!sheet) throw new Error(`TABLE_SHEET_OUT_OF_RANGE: ${query.sheetIndex}`)
+    applyBrowserTableQuery(
+      sheet,
+      query.sort ?? null,
+      query.filters ?? [],
+      Boolean(query.preserveHeaderRow),
+    )
+    const window = readBrowserTableWindow(
+      sheet,
+      query.sheetIndex,
+      query.rowOffset ?? 0,
+      query.rowLimit ?? 200,
+      query.colOffset ?? 0,
+      query.colLimit ?? 128,
+    )
+    return {
+      sheetIndex: query.sheetIndex,
+      matchedRows: window.totalRows,
+      rawRowCount: window.rawRowCount,
+      window,
+    }
+  },
+  tableMutate: async (sessionId, mutation: TableMutation): Promise<TableMutateResult> => {
+    const sess = requireBrowserTableSession(sessionId)
+    if (sess.readOnly) {
+      throw new Error('TABLE_READ_ONLY: table is open in read-only mode')
+    }
+    const sheet = sess.sheets[mutation.sheetIndex]
+    if (!sheet) throw new Error(`TABLE_SHEET_OUT_OF_RANGE: ${mutation.sheetIndex}`)
+    switch (mutation.kind) {
+      case 'setCell': {
+        if (mutation.row < 0 || mutation.row >= sheet.rows.length) {
+          throw new Error(`TABLE_ROW_OUT_OF_RANGE: ${mutation.row}`)
+        }
+        const row = sheet.rows[mutation.row]
+        while (row.length <= mutation.col) row.push('')
+        row[mutation.col] = mutation.value
+        break
+      }
+      case 'insertRow': {
+        const cols = browserSheetColCount(sheet)
+        const pos = Math.max(0, Math.min(mutation.at, sheet.rows.length))
+        sheet.rows.splice(
+          pos,
+          0,
+          Array.from({ length: cols }, () => ''),
+        )
+        break
+      }
+      case 'deleteRow': {
+        if (mutation.at < 0 || mutation.at >= sheet.rows.length) {
+          throw new Error(`TABLE_ROW_OUT_OF_RANGE: ${mutation.at}`)
+        }
+        sheet.rows.splice(mutation.at, 1)
+        break
+      }
+      case 'insertCol': {
+        for (const row of sheet.rows) {
+          while (row.length < mutation.at) row.push('')
+          row.splice(mutation.at, 0, '')
+        }
+        break
+      }
+      case 'deleteCol': {
+        for (const row of sheet.rows) {
+          if (mutation.at >= 0 && mutation.at < row.length) {
+            row.splice(mutation.at, 1)
+          }
+        }
+        break
+      }
+    }
+    if (sheet.viewRows !== null) {
+      applyBrowserTableQuery(sheet, sheet.sort, sheet.filters, sheet.preserveHeaderRow)
+    }
+    sess.dirty = true
+    return {
+      sheet: toBrowserSheetMeta(sheet, mutation.sheetIndex),
+      filteredRowCount: sheet.viewRows ? sheet.viewRows.length : sheet.rows.length,
+      dirty: sess.dirty,
+    }
+  },
+  tableSave: async (sessionId): Promise<TableSaveResult> => {
+    const sess = requireBrowserTableSession(sessionId)
+    if (sess.readOnly) {
+      throw new Error('TABLE_READ_ONLY: table is open in read-only mode')
+    }
+    if (sess.format === 'xlsx' && sess.hasFormulas) {
+      throw new Error(
+        `FORMULA_OVERWRITE_BLOCKED: workbook contains ${sess.formulaCount} formula cell(s)`,
+      )
+    }
+    const savedSnapshot: BrowserMockTableFixture = {
+      format: sess.format,
+      delimiter: sess.delimiter,
+      hasBom: sess.hasBom,
+      readOnly: sess.readOnly,
+      readOnlyReason: sess.readOnlyReason,
+      sheets: sess.sheets.map((s) => ({
+        name: s.name,
+        rows: s.rows.map((r) => [...r]),
+        hasFormulas: s.hasFormulas,
+        formulaCount: s.formulaCount,
+      })),
+    }
+    browserMockTables.set(sess.path, savedSnapshot)
+    sess.dirty = false
+    const bytesWritten = JSON.stringify(savedSnapshot).length
+    return { path: sess.path, format: sess.format, bytesWritten, dirty: false }
+  },
+  tableSaveAs: async (
+    sessionId,
+    destPath,
+    options?: TableSaveAsOptions,
+  ): Promise<TableSaveResult> => {
+    const sess = requireBrowserTableSession(sessionId)
+    const targetFormat = options?.format ?? inferBrowserTableFormat(destPath)
+    if (targetFormat === 'xls' || targetFormat === 'ods') {
+      throw new Error(`TABLE_UNSUPPORTED_EXPORT_FORMAT: ${targetFormat}`)
+    }
+    if (sess.hasFormulas && !options?.allowStripFormulas && destPath === sess.path) {
+      throw new Error(
+        `FORMULA_OVERWRITE_BLOCKED: destination equals formula-bearing source (${sess.formulaCount} formula cell(s))`,
+      )
+    }
+    const sheetsToWrite =
+      targetFormat === 'xlsx' && options?.scope !== 'activeSheet'
+        ? sess.sheets
+        : [sess.sheets[options?.sheetIndex ?? 0]].filter(Boolean)
+    if (sheetsToWrite.length === 0) {
+      throw new Error(`TABLE_SHEET_OUT_OF_RANGE: ${options?.sheetIndex ?? 0}`)
+    }
+    const exported: BrowserMockTableFixture = {
+      format: targetFormat,
+      delimiter: targetFormat === 'tsv' ? '\t' : targetFormat === 'csv' ? ',' : null,
+      hasBom: false,
+      readOnly: false,
+      readOnlyReason: null,
+      sheets: sheetsToWrite.map((s) => ({
+        name: s.name,
+        rows: s.rows.map((r) => [...r]),
+        hasFormulas: false,
+        formulaCount: 0,
+      })),
+    }
+    browserMockTables.set(destPath, exported)
+    return {
+      path: destPath,
+      format: targetFormat,
+      bytesWritten: JSON.stringify(exported).length,
+      dirty: sess.dirty,
+    }
+  },
+  tableClose: async (sessionId) => browserMockTableSessions.delete(sessionId),
+}
+
+export interface BrowserMockTableSheetFixture {
+  name: string
+  rows: string[][]
+  hasFormulas?: boolean
+  formulaCount?: number
+}
+
+export interface BrowserMockTableFixture {
+  format: TableFormat
+  delimiter?: string | null
+  hasBom?: boolean
+  readOnly?: boolean
+  readOnlyReason?: TableReadOnlyReason | null
+  sheets: BrowserMockTableSheetFixture[]
+}
+
+interface BrowserMockTableSheetState {
+  name: string
+  rows: string[][]
+  hasFormulas: boolean
+  formulaCount: number
+  sort: TableSortSpec | null
+  filters: TableFilterSpec[]
+  preserveHeaderRow: boolean
+  viewRows: number[] | null
+}
+
+interface BrowserMockTableSession {
+  id: string
+  path: string
+  format: TableFormat
+  delimiter: string | null
+  hasBom: boolean
+  readOnly: boolean
+  readOnlyReason: TableReadOnlyReason | null
+  hasFormulas: boolean
+  formulaCount: number
+  dirty: boolean
+  sheets: BrowserMockTableSheetState[]
+}
+
+const browserMockTables = new Map<string, BrowserMockTableFixture>()
+const browserMockTableSessions = new Map<string, BrowserMockTableSession>()
+let browserTableSeq = 0
+
+export function registerBrowserMockTable(path: string, fixture: BrowserMockTableFixture): void {
+  browserMockTables.set(path, fixture)
+}
+
+export function getBrowserMockTable(path: string): BrowserMockTableFixture | undefined {
+  return browserMockTables.get(path)
+}
+
+export function clearBrowserMockTables(): void {
+  browserMockTables.clear()
+  browserMockTableSessions.clear()
+  browserTableSeq = 0
+}
+
+function requireBrowserTableSession(sessionId: string): BrowserMockTableSession {
+  const s = browserMockTableSessions.get(sessionId)
+  if (!s) throw new Error(`TABLE_NOT_FOUND: session '${sessionId}'`)
+  return s
+}
+
+function browserSheetColCount(sheet: BrowserMockTableSheetState): number {
+  let max = 0
+  for (const r of sheet.rows) if (r.length > max) max = r.length
+  return max
+}
+
+function toBrowserSheetMeta(sheet: BrowserMockTableSheetState, index: number): TableSheetMeta {
+  return {
+    index,
+    name: sheet.name,
+    rowCount: sheet.rows.length,
+    colCount: browserSheetColCount(sheet),
+    hasFormulas: sheet.hasFormulas,
+    formulaCount: sheet.formulaCount,
+  }
+}
+
+function toBrowserTableOpenInfo(sess: BrowserMockTableSession): TableOpenInfo {
+  return {
+    sessionId: sess.id,
+    path: sess.path,
+    format: sess.format,
+    delimiter: sess.delimiter,
+    hasBom: sess.hasBom,
+    readOnly: sess.readOnly,
+    readOnlyReason: sess.readOnlyReason,
+    hasFormulas: sess.hasFormulas,
+    formulaCount: sess.formulaCount,
+    dirty: sess.dirty,
+    sheets: sess.sheets.map((s, idx) => toBrowserSheetMeta(s, idx)),
+  }
+}
+
+function inferBrowserTableFormat(path: string): TableFormat {
+  const ext = path.split('.').pop()?.toLowerCase() ?? ''
+  if (ext === 'csv' || ext === 'tsv' || ext === 'xlsx' || ext === 'xls' || ext === 'ods') {
+    return ext
+  }
+  throw new Error(`TABLE_UNSUPPORTED_FORMAT: .${ext}`)
+}
+
+function compareBrowserCells(a: string, b: string, dir: 'asc' | 'desc'): number {
+  const ta = a.trim()
+  const tb = b.trim()
+  if (ta === '' && tb === '') return 0
+  if (ta === '') return 1
+  if (tb === '') return -1
+  const na = Number(ta)
+  const nb = Number(tb)
+  const aNum = Number.isFinite(na)
+  const bNum = Number.isFinite(nb)
+  let cmp = 0
+  if (aNum && bNum) cmp = na - nb
+  else if (aNum) cmp = -1
+  else if (bNum) cmp = 1
+  else cmp = ta.toLowerCase().localeCompare(tb.toLowerCase()) || a.localeCompare(b)
+  return dir === 'asc' ? cmp : -cmp
+}
+
+function applyBrowserTableQuery(
+  sheet: BrowserMockTableSheetState,
+  sort: TableSortSpec | null,
+  filters: TableFilterSpec[],
+  preserveHeaderRow: boolean,
+): void {
+  const activeFilters = filters.filter((f) => f.value.length > 0)
+  sheet.sort = sort
+  sheet.filters = activeFilters
+  sheet.preserveHeaderRow = preserveHeaderRow
+  if (!sort && activeFilters.length === 0) {
+    sheet.viewRows = null
+    return
+  }
+  const hasHeader = preserveHeaderRow && sheet.rows.length > 0
+  const start = hasHeader ? 1 : 0
+  const matched: number[] = []
+  for (let i = start; i < sheet.rows.length; i++) {
+    const row = sheet.rows[i]
+    let ok = true
+    for (const f of activeFilters) {
+      const cell = (row[f.col] ?? '').toLowerCase()
+      const needle = f.value.toLowerCase()
+      if (f.op === 'contains' ? !cell.includes(needle) : cell.trim() !== needle.trim()) {
+        ok = false
+        break
+      }
+    }
+    if (ok) matched.push(i)
+  }
+  if (sort) {
+    matched.sort((ia, ib) => {
+      const ca = sheet.rows[ia][sort.col] ?? ''
+      const cb = sheet.rows[ib][sort.col] ?? ''
+      return compareBrowserCells(ca, cb, sort.direction) || ia - ib
+    })
+  }
+  sheet.viewRows = hasHeader ? [0, ...matched] : matched
+}
+
+function readBrowserTableWindow(
+  sheet: BrowserMockTableSheetState,
+  sheetIndex: number,
+  rowOffset: number,
+  rowLimit: number,
+  colOffset: number,
+  colLimit: number,
+): TableWindowResult {
+  const totalRows = sheet.viewRows ? sheet.viewRows.length : sheet.rows.length
+  const totalCols = browserSheetColCount(sheet)
+  const end = Math.min(totalRows, rowOffset + Math.min(rowLimit, 1000))
+  const rows: string[][] = []
+  const sourceRowIndices: number[] = []
+  for (let i = rowOffset; i < end; i++) {
+    const srcIdx = sheet.viewRows ? sheet.viewRows[i] : i
+    const raw = sheet.rows[srcIdx] ?? []
+    rows.push(raw.slice(colOffset, colOffset + Math.min(colLimit, 512)))
+    sourceRowIndices.push(srcIdx)
+  }
+  return {
+    sheetIndex,
+    rowOffset,
+    colOffset,
+    totalRows,
+    rawRowCount: sheet.rows.length,
+    totalCols,
+    rows,
+    sourceRowIndices,
+  }
 }

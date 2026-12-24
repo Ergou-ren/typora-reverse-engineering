@@ -277,6 +277,31 @@ export interface Platform {
   ): Promise<ToggleMarkdownTaskResult>
   /** Subscribes to Rust `md-index-updated` events emitted after sync/watcher/toggle updates. */
   onMdIndexUpdated(cb: (workspaceRoot: string) => void): () => void
+  /** Opens a granted `.csv`/`.tsv`/`.xlsx`/`.xls`/`.ods` table session in Rust (ADR 0019). */
+  tableOpen(path: string): Promise<TableOpenInfo>
+  /** Reads a bounded viewport slice from an open table session (never transfers 100k rows at once). */
+  tableReadWindow(
+    sessionId: string,
+    sheetIndex: number,
+    rowOffset: number,
+    rowLimit: number,
+    colOffset: number,
+    colLimit: number,
+  ): Promise<TableWindowResult>
+  /** Applies sort/filter query to a sheet and returns the matched count plus initial viewport page. */
+  tableQuery(sessionId: string, query: TableQuerySpec): Promise<TableQueryResult>
+  /** Mutates a cell, row, or column in an editable table session and returns updated metadata. */
+  tableMutate(sessionId: string, mutation: TableMutation): Promise<TableMutateResult>
+  /** Atomically saves `.csv`/`.tsv` or pure-data `.xlsx` in place; rejects formula `.xlsx` with `FORMULA_OVERWRITE_BLOCKED`. */
+  tableSave(sessionId: string): Promise<TableSaveResult>
+  /** Atomically exports a table session to a granted destination path (`.xlsx` pure values or `.csv`/`.tsv`). */
+  tableSaveAs(
+    sessionId: string,
+    destPath: string,
+    options?: TableSaveAsOptions,
+  ): Promise<TableSaveResult>
+  /** Releases a table session handle and its Rust-side buffers/indexes. */
+  tableClose(sessionId: string): Promise<boolean>
 }
 
 export interface WorkspaceFileEntry {
@@ -681,4 +706,104 @@ export interface ToggleMarkdownTaskResult {
   conflictReason?: string
   checked: boolean
   newLineHash: string
+}
+
+export type TableFormat = 'csv' | 'tsv' | 'xlsx' | 'xls' | 'ods'
+
+export type TableReadOnlyReason = 'LARGE_FILE_READ_ONLY' | 'FORMAT_READ_ONLY'
+
+export interface TableSheetMeta {
+  index: number
+  name: string
+  rowCount: number
+  colCount: number
+  hasFormulas: boolean
+  formulaCount: number
+}
+
+export interface TableOpenInfo {
+  sessionId: string
+  path: string
+  format: TableFormat
+  delimiter: string | null
+  hasBom: boolean
+  readOnly: boolean
+  readOnlyReason: TableReadOnlyReason | null
+  hasFormulas: boolean
+  formulaCount: number
+  dirty: boolean
+  sheets: TableSheetMeta[]
+}
+
+export interface TableWindowResult {
+  sheetIndex: number
+  rowOffset: number
+  colOffset: number
+  totalRows: number
+  rawRowCount: number
+  totalCols: number
+  rows: string[][]
+  sourceRowIndices: number[]
+}
+
+export type TableSortDirection = 'asc' | 'desc'
+
+export interface TableSortSpec {
+  col: number
+  direction: TableSortDirection
+}
+
+export type TableFilterOp = 'contains' | 'equals'
+
+export interface TableFilterSpec {
+  col: number
+  op: TableFilterOp
+  value: string
+}
+
+export interface TableQuerySpec {
+  sheetIndex: number
+  sort?: TableSortSpec | null
+  filters?: TableFilterSpec[]
+  preserveHeaderRow?: boolean
+  rowOffset?: number
+  rowLimit?: number
+  colOffset?: number
+  colLimit?: number
+}
+
+export interface TableQueryResult {
+  sheetIndex: number
+  matchedRows: number
+  rawRowCount: number
+  window: TableWindowResult
+}
+
+export type TableMutation =
+  | { kind: 'setCell'; sheetIndex: number; row: number; col: number; value: string }
+  | { kind: 'insertRow'; sheetIndex: number; at: number }
+  | { kind: 'deleteRow'; sheetIndex: number; at: number }
+  | { kind: 'insertCol'; sheetIndex: number; at: number }
+  | { kind: 'deleteCol'; sheetIndex: number; at: number }
+
+export interface TableMutateResult {
+  sheet: TableSheetMeta
+  filteredRowCount: number
+  dirty: boolean
+}
+
+export type TableSaveScope = 'allSheets' | 'activeSheet'
+
+export interface TableSaveAsOptions {
+  format?: TableFormat
+  sheetIndex?: number
+  scope?: TableSaveScope
+  allowStripFormulas?: boolean
+}
+
+export interface TableSaveResult {
+  path: string
+  format: TableFormat
+  bytesWritten: number
+  dirty: boolean
 }
