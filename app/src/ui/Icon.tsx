@@ -20,6 +20,7 @@ import {
   ListTodo,
   ListTree,
   MessageSquare,
+  PenTool,
   Pencil,
   Plus,
   RotateCw,
@@ -76,13 +77,15 @@ export function CardKindIcon({
           ? isSsh
             ? Server
             : Terminal
-          : kind === 'tasks'
-            ? ListTodo
-            : kind === 'calendar'
-              ? Calendar
-              : kind === 'pdf' || kind === 'epub'
-                ? BookOpen
-                : FileText
+          : kind === 'drawing'
+            ? PenTool
+            : kind === 'tasks'
+              ? ListTodo
+              : kind === 'calendar'
+                ? Calendar
+                : kind === 'pdf' || kind === 'epub'
+                  ? BookOpen
+                  : FileText
       }
       size={size}
       className={className}
@@ -109,6 +112,7 @@ export {
   ListTodo,
   ListTree,
   MessageSquare,
+  PenTool,
   Pencil,
   Plus,
   RotateCw,

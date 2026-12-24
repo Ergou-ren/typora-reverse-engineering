@@ -655,6 +655,15 @@ const zh = {
   'calendar.taskConflict': '该任务所在文件已变化，已自动刷新索引，请重试',
   'calendar.taskToggleError': '更新任务状态失败：{error}',
   'calendar.jumpToLine': '跳转到源文件第 {line} 行',
+
+  // ---- drawing card (ADR 0020, Issue #207) ----
+  'cmd.drawing.new': '新建画图',
+  'palette.newDrawing': '新建画图',
+  'drawing.untitled': '未命名画图',
+  'drawing.untitledFileBase': '未命名画图',
+  'drawing.saveDialogTitle': '保存画图',
+  'drawing.errorTitle': '无法打开画图文件',
+  'drawing.errorCorrupt': '该 .excalidraw 文件内容损坏或格式不受支持：{error}',
 }
 
 export default zh
