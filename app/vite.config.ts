@@ -170,6 +170,25 @@ function excalidrawAssetsPlugin(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [react(), pdfjsAssetsPlugin(), excalidrawAssetsPlugin()],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              // Keep Excalidraw's tiny DOM-free runtime/env helpers out of the main
+              // React/DOM Excalidraw chunk so `subset-worker.chunk` (loaded inside a
+              // module Web Worker during offline SVG font subsetting) never imports a
+              // chunk that references `document` at module evaluation time.
+              name: 'excalidraw-worker-runtime',
+              test: /@excalidraw[\\/]excalidraw[\\/]dist[\\/]prod[\\/]chunk-(SRAX5OIU|ZUYEQ4TG)\.js$/,
+              priority: 20,
+            },
+          ],
+        },
+      },
+    },
+  },
   clearScreen: false,
   server: {
     port: 5173,

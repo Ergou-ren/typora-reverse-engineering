@@ -4,6 +4,7 @@
 import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { ensureExcalidrawAssetPath, type ExcalidrawSceneData } from './scene'
+import { canvasToPngBytes, serializeSvgElement } from './embed'
 import { ExcalidrawCanvasView } from './ExcalidrawCanvasView'
 
 export type ExcalidrawTheme = 'light' | 'dark'
@@ -35,6 +36,8 @@ export interface ExcalidrawSurfaceProps {
 export interface MountedDrawingSurface {
   updateProps(props: Pick<ExcalidrawSurfaceProps, 'theme' | 'langCode'>): void
   exportBitmap(scene: ExcalidrawSceneData, theme: ExcalidrawTheme): Promise<ImageBitmap | null>
+  exportSvg(scene: ExcalidrawSceneData, theme: ExcalidrawTheme): Promise<string | null>
+  exportPng(scene: ExcalidrawSceneData, theme: ExcalidrawTheme): Promise<Uint8Array | null>
   unmount(): void
 }
 
@@ -107,6 +110,39 @@ export function mountDefaultDrawingSurface(
       } catch {
         return null
       }
+    },
+    async exportSvg(scene: ExcalidrawSceneData, theme: ExcalidrawTheme): Promise<string | null> {
+      const mod = await loadExcalidrawOffline()
+      const nonDeleted = scene.elements.filter((el) => el.isDeleted !== true)
+      if (nonDeleted.length === 0) return null
+      const svgEl = await mod.exportToSvg({
+        elements: nonDeleted as never,
+        appState: {
+          ...scene.appState,
+          exportWithDarkMode: theme === 'dark',
+          exportBackground: true,
+        } as never,
+        files: scene.files as never,
+      })
+      return serializeSvgElement(svgEl)
+    },
+    async exportPng(
+      scene: ExcalidrawSceneData,
+      theme: ExcalidrawTheme,
+    ): Promise<Uint8Array | null> {
+      const mod = await loadExcalidrawOffline()
+      const nonDeleted = scene.elements.filter((el) => el.isDeleted !== true)
+      if (nonDeleted.length === 0) return null
+      const canvas = await mod.exportToCanvas({
+        elements: nonDeleted as never,
+        appState: {
+          ...scene.appState,
+          exportWithDarkMode: theme === 'dark',
+          exportBackground: true,
+        } as never,
+        files: scene.files as never,
+      })
+      return await canvasToPngBytes(canvas)
     },
     unmount() {
       root.unmount()

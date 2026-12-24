@@ -272,6 +272,7 @@ export const browserPlatform: Platform = {
   os: detectPlatformOS(),
   readTextFile: async () => SAMPLE_DOC,
   writeTextFile: async () => {},
+  writeBinaryFile: async () => {},
   openMarkdownDialog: async () => null,
   saveMarkdownDialog: async () => null,
   saveExportDialog: async () => null,

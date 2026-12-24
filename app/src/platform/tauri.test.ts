@@ -838,4 +838,16 @@ describe('tauriPlatform terminal PTY bridge (ADR 0010)', () => {
     expect(await tauriPlatform.tableClose('tbl-1')).toBe(true)
     expect(harness.invokeMock).toHaveBeenCalledWith('table_close', { sessionId: 'tbl-1' })
   })
+
+  it('invokes write_binary_file with raw Uint8Array payload and percent-encoded x-file-path header (Issue #210)', async () => {
+    harness.reset()
+    harness.invokeMock.mockClear()
+    harness.setInvokeImpl(async () => undefined)
+
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47])
+    await tauriPlatform.writeBinaryFile('/ws/diagrams/系统 架构.png', bytes)
+    expect(harness.invokeMock).toHaveBeenCalledWith('write_binary_file', bytes, {
+      headers: { 'x-file-path': encodeURIComponent('/ws/diagrams/系统 架构.png') },
+    })
+  })
 })

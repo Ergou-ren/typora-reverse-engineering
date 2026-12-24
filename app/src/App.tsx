@@ -10,7 +10,7 @@ import { pdfCommands } from './modules/pdf/commands'
 import { epubCommands } from './modules/epub/commands'
 import { terminalCommands } from './modules/terminal/commands'
 import { tasksCommands } from './modules/tasks/commands'
-import { drawingCommands } from './modules/drawing/commands'
+import { drawingCommands, isDrawingExportableCard } from './modules/drawing/commands'
 import { startTasksStore } from './modules/tasks/taskStore'
 import { platform } from './platform'
 import { SAMPLE_DOC } from './platform/browser'
@@ -147,6 +147,18 @@ registerShellModule({
 const drawingHooks = {
   openNewDrawing: (opts?: { mode?: 'split' | 'replace' }) => {
     void managerRef?.openKind('drawing', { path: null }, opts)
+  },
+  exportSvgToMarkdown: () => {
+    const c = focusedCard()
+    if (isDrawingExportableCard(c)) void c.exportSvgToMarkdown()
+  },
+  exportSvg: () => {
+    const c = focusedCard()
+    if (isDrawingExportableCard(c)) void c.exportSvgToFile()
+  },
+  exportPng: () => {
+    const c = focusedCard()
+    if (isDrawingExportableCard(c)) void c.exportPngToFile()
   },
 }
 

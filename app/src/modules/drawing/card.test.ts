@@ -89,6 +89,12 @@ function createFakeSurface(): FakeSurfaceHarness {
       exportBitmap(scene, theme) {
         return bitmapFn(scene, theme)
       },
+      async exportSvg() {
+        return '<svg xmlns="http://www.w3.org/2000/svg"></svg>\n'
+      },
+      async exportPng() {
+        return new Uint8Array([0x89, 0x50, 0x4e, 0x47])
+      },
       unmount() {
         unmountCount++
         latestProps = null

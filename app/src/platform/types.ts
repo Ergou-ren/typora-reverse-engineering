@@ -32,6 +32,8 @@ export interface Platform {
   readonly os: PlatformOS
   readTextFile(path: string): Promise<string>
   writeTextFile(path: string, text: string): Promise<void>
+  /** Atomically writes raw binary bytes (e.g. exported PNG) to a granted path. */
+  writeBinaryFile(path: string, bytes: Uint8Array): Promise<void>
   /** Reads plain text from the system clipboard, or null if unavailable. */
   readClipboardText(): Promise<string | null>
   /** Writes plain text to the system clipboard; returns true on success. */

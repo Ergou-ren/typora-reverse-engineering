@@ -162,6 +162,10 @@ export const tauriPlatform: Platform = {
   os: detectPlatformOS(),
   readTextFile: (path) => invoke<string>('read_text_file', { path }),
   writeTextFile: (path, text) => invoke<void>('write_text_file', { path, text }),
+  writeBinaryFile: (path, bytes) =>
+    invoke<void>('write_binary_file', bytes, {
+      headers: { 'x-file-path': encodeURIComponent(path) },
+    }),
   openMarkdownDialog: (title) =>
     invoke<string | null>('open_markdown_dialog', { title: title ?? null }),
   saveMarkdownDialog: (suggestedName, title) =>

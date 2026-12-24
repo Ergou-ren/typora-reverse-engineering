@@ -656,12 +656,26 @@ const zh = {
   'calendar.taskToggleError': '更新任务状态失败：{error}',
   'calendar.jumpToLine': '跳转到源文件第 {line} 行',
 
-  // ---- drawing card (ADR 0020, Issue #207) ----
+  // ---- drawing card (ADR 0020, Issues #207 & #210) ----
   'cmd.drawing.new': '新建画图',
+  'cmd.drawing.exportSvgToMarkdown': '导出画图 SVG 并插入 Markdown',
+  'cmd.drawing.exportSvg': '导出画图为 SVG…',
+  'cmd.drawing.exportPng': '导出画图为 PNG…',
   'palette.newDrawing': '新建画图',
   'drawing.untitled': '未命名画图',
   'drawing.untitledFileBase': '未命名画图',
   'drawing.saveDialogTitle': '保存画图',
+  'drawing.exportSvgTitle': '导出画图为 SVG',
+  'drawing.exportPngTitle': '导出画图为 PNG',
+  'drawing.embedToMarkdownBtn': '插入到 Markdown',
+  'drawing.exportSvgBtn': '导出 SVG',
+  'drawing.exportPngBtn': '导出 PNG',
+  'drawing.editSourceLink': '编辑原图',
+  'drawing.exportEmpty': '画布为空，请先绘制图形后再导出',
+  'drawing.embedNoMarkdownCard': '请先打开一篇 Markdown 文档后再插入画图',
+  'drawing.embedUntitledMarkdown': '请先保存目标 Markdown 文档后再插入本地 SVG 图片',
+  'drawing.embeddedToMarkdown': '已导出矢量图 {path} 并插入到 Markdown',
+  'drawing.exportedFile': '已导出 {file}',
   'drawing.errorTitle': '无法打开画图文件',
   'drawing.errorCorrupt': '该 .excalidraw 文件内容损坏或格式不受支持：{error}',
 }
