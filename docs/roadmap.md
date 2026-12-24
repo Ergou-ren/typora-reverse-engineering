@@ -205,9 +205,16 @@
 
 ### v0.9 数据与画图
 
-**范围**：CSV 和 Excel 的查看和轻量编辑；Excalidraw 画图；思维导图（独立文件）。三项彼此独立，可以并行（[远期模块概要](future-modules.md) 第 2–4 节）。
+**范围**：CSV / TSV / Excel 查看与轻量编辑；Excalidraw 离线画图与 Markdown SVG 嵌入；零依赖独立思维导图与 Markdown 单向互通。三项彼此独立、并行推进（父任务 `#47`，[远期模块概要](future-modules.md) 第 2–4 节、[UI 设计规格](workbench-ui-design.md) 第 11.1–11.4 节）。
 
-**开始前需要**：每项各自的 ADR（文件格式、依赖和按需加载）。
+**设计**（2026-12-24 负责人批准 `1A + 2A + 3A`，零放宽主窗口 CSP）：
+- [ADR 0019](adr/0019-csv-excel-table-card.md)（CSV / Excel，已接受 `1A`）：Rust `csv = "=1.4.0"` + `calamine = "=0.40.0"` + `rust_xlsxwriter = "=0.106.0"`、大 CSV 行偏移分页、含公式 `.xlsx` 阻断静默覆写并引导另存为纯数值副本、前端零新增依赖虚拟滚动网格；
+- [ADR 0020](adr/0020-excalidraw-canvas-card.md)（Excalidraw 画图，已接受 `2A`）：`@excalidraw/excalidraw@0.18.1`（MIT）离线资产打包（`EXCALIDRAW_ASSET_PATH` 零 CDN）、按需懒加载 `DrawingCard`、ADR 0002 单字母快捷键隔离、一键导出 SVG 写入 `assets/` 并插入 Markdown；
+- [ADR 0021](adr/0021-mindmap-card.md)（思维导图，已接受 `3A`）：前后端零新增依赖清洁室 SVG/DOM 引擎、`.mindmap`（`version: 1` JSON）、键盘流/拖拽改挂/折叠/大纲跳转、SVG/PNG 导出与 Markdown 标题单向互通。
+
+**不做**：Excel 公式计算引擎与复杂样式/透视表/宏保留；Excalidraw 云协作/在线素材库/自定义 `![](*.excalidraw)` 方言；思维导图与 Markdown 双向实时同步或 `.xmind`/OPML 兼容。
+
+**退出标准**：三模块自动化测试与 `docs/manual-test-plan.md`（`BB.` / `BC.` / `BD.` / `BE.`）真机双主题验收通过；Release 构建未打开新卡片时冷启动零退化，并记录 `100k` 行 CSV 与 `500` 节点导图压测数据至第 4 节。
 
 ### v1.0 发布准备
 
@@ -272,3 +279,6 @@
 | 0016 | EPUB 阅读器、沙箱安全隔离与全文检索 | v0.6（父任务 #44） | 已接受 |
 | 0017 | 链接、待办与日历（Wikilink、派生索引、任务安全写回与每日笔记） | v0.8（父任务 #46） | 已接受 |
 | 0018 | SSH 远程终端会话（系统 `ssh` 复用、只读配置发现与远端安全边界） | SSH 远程会话增量（2026-12-23 提前排期） | 已接受 |
+| 0019 | CSV / Excel 表格卡片（大表分页读取、公式保存安全边界与零依赖虚拟滚动） | v0.9（父任务 #47） | 已接受 |
+| 0020 | Excalidraw 画图卡片（离线资产打包、按需懒加载与 Markdown SVG 嵌入） | v0.9（父任务 #47） | 已接受 |
+| 0021 | 思维导图卡片（零依赖清洁室引擎、`.mindmap` JSON 格式与 Markdown 单向互通） | v0.9（父任务 #47） | 已接受 |
