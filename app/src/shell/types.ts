@@ -104,6 +104,8 @@ export interface StructureNode {
   spineIndex?: number
   /** Optional `#id` fragment within an EPUB chapter. */
   fragment?: string
+  /** 0-based worksheet index for CSV/Excel table cards (ADR 0019). */
+  sheetIndex?: number
 }
 export interface CardAnnotationItem {
   id: string
@@ -140,6 +142,8 @@ export type CardLocation = {
   page?: number
   /** 0-based EPUB spine index — what `locate` consumes for EPUB reader cards. */
   spineIndex?: number
+  /** 0-based worksheet index — what `locate` consumes for CSV/Excel table cards (ADR 0019). */
+  sheetIndex?: number
   /** EPUB CFI string for precise chapter-internal location. */
   cfi?: string
   fragment?: string

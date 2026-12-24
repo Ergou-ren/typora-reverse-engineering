@@ -30,6 +30,7 @@ export interface PaletteProps {
   shortcutFor: (commandId: string) => string | null
   actions: {
     newDocument: () => void
+    newCsv?: (opts?: { mode?: 'split' | 'replace' }) => void
     newDrawing?: (opts?: { mode?: 'split' | 'replace' }) => void
     newTerminal: (opts?: { mode?: 'split' | 'replace' }) => void
     connectSsh?: (target: SshTargetInput, opts?: { mode?: 'split' | 'replace' }) => void
@@ -60,6 +61,14 @@ function buildItems(props: PaletteProps, sshState: SshHostsState): PaletteItem[]
     title: t('palette.newDocument'),
     keywords: ['xinjian', 'new', 'wendang'],
     action: { kind: 'command', commandId: '__palette.newDocument' },
+  })
+  items.push({
+    id: 'create:table',
+    group: 'create',
+    title: t('palette.newCsv'),
+    detail: props.shortcutFor('table.newCsv') ?? undefined,
+    keywords: ['csv', 'table', 'excel', 'xlsx', 'biaoge', 'shuju', 'xinjian', 'new'],
+    action: { kind: 'command', commandId: '__palette.newCsv' },
   })
   items.push({
     id: 'create:drawing',
@@ -166,10 +175,12 @@ function buildItems(props: PaletteProps, sshState: SshHostsState): PaletteItem[]
     action: { kind: 'command', commandId: '__palette.panelSessions' },
   })
   for (const cmd of commandItems(listCommands(), props.shortcutFor)) {
-    // `terminal.newSsh` and `drawing.new` are surfaced directly in dedicated groups above.
+    // `terminal.newSsh`, `drawing.new`, and `table.newCsv` are surfaced directly in dedicated groups above.
     if (
       cmd.action.kind === 'command' &&
-      (cmd.action.commandId === 'terminal.newSsh' || cmd.action.commandId === 'drawing.new')
+      (cmd.action.commandId === 'terminal.newSsh' ||
+        cmd.action.commandId === 'drawing.new' ||
+        cmd.action.commandId === 'table.newCsv')
     ) {
       continue
     }
@@ -219,6 +230,10 @@ export function Palette(props: PaletteProps) {
       }
     } else if (a.commandId === '__palette.newDocument') {
       props.actions.newDocument()
+    } else if (a.commandId === '__palette.newCsv') {
+      const mode = replace ? 'replace' : 'split'
+      if (props.actions.newCsv) props.actions.newCsv({ mode })
+      else void props.manager.openKind('table', { path: null }, { mode })
     } else if (a.commandId === '__palette.newDrawing') {
       const mode = replace ? 'replace' : 'split'
       if (props.actions.newDrawing) props.actions.newDrawing({ mode })

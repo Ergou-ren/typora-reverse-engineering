@@ -1,0 +1,450 @@
+/* Zero-dependency virtual-scrolling TableCard styles (ADR 0019, Issue #209).
+ * All colors, font sizes, radii, spacing, and durations come strictly from tokens.css. */
+
+.wb-sheet-root {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  outline: none;
+  position: relative;
+}
+
+.wb-sheet-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1-5) var(--space-3);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+
+.wb-sheet-banner-formula {
+  background: var(--alert-warning-bg);
+  color: var(--ink);
+}
+
+.wb-sheet-banner-readonly {
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.wb-sheet-banner-text {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+  flex: 1;
+}
+
+.wb-sheet-banner-icon {
+  flex: none;
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+}
+
+.wb-sheet-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  flex: none;
+}
+
+.wb-sheet-toolbar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: var(--space-1-5) var(--space-2-5);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.wb-sheet-coord {
+  flex: none;
+  min-width: 44px;
+  padding: var(--space-0-5) var(--space-1-5);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: var(--mono-font);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-align: center;
+  user-select: none;
+}
+
+.wb-sheet-formulainput {
+  flex: 1 1 180px;
+  min-width: 110px;
+  height: 26px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--mono-font);
+  font-size: var(--text-md);
+  outline: none;
+}
+
+.wb-sheet-formulainput:focus {
+  border-color: var(--accent);
+}
+
+.wb-sheet-formulainput:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.wb-sheet-filterwrap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 0 1 210px;
+  min-width: 120px;
+}
+
+.wb-sheet-filtercol {
+  height: 26px;
+  max-width: 90px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  outline: none;
+}
+
+.wb-sheet-filterinput {
+  flex: 1;
+  min-width: 80px;
+  height: 26px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  outline: none;
+}
+
+.wb-sheet-filterinput:focus,
+.wb-sheet-filtercol:focus {
+  border-color: var(--accent);
+}
+
+.wb-sheet-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+}
+
+.wb-sheet-btn {
+  height: 26px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-sheet-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.wb-sheet-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.wb-sheet-btn-accent {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.wb-sheet-btn-accent:hover:not(:disabled) {
+  background: var(--accent-soft-panel);
+  color: var(--accent);
+}
+
+.wb-sheet-viewport {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  position: relative;
+  background: var(--bg);
+}
+
+.wb-sheet-canvas {
+  position: relative;
+  min-width: 100%;
+}
+
+.wb-sheet-header-row {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  height: 30px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line-2);
+}
+
+.wb-sheet-corner {
+  position: sticky;
+  left: 0;
+  z-index: 5;
+  flex: none;
+  width: 54px;
+  height: 30px;
+  background: var(--surface-2);
+  border-right: 1px solid var(--line-2);
+}
+
+.wb-sheet-colheaders {
+  position: relative;
+  height: 30px;
+  flex: none;
+}
+
+.wb-sheet-colheader {
+  position: absolute;
+  top: 0;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-right: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  user-select: none;
+  cursor: pointer;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.wb-sheet-colheader:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.wb-sheet-colheader.is-sorted {
+  color: var(--accent);
+  background: var(--accent-soft-panel);
+}
+
+.wb-sheet-colheader-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.wb-sheet-colheader-sort {
+  flex: none;
+  font-size: var(--text-xs);
+  color: var(--accent);
+}
+
+.wb-sheet-colresize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 2;
+}
+
+.wb-sheet-colresize:hover {
+  background: var(--accent);
+  opacity: 0.45;
+}
+
+.wb-sheet-body {
+  position: relative;
+}
+
+.wb-sheet-row {
+  position: absolute;
+  left: 0;
+  height: 30px;
+  display: flex;
+  border-bottom: 1px solid var(--line);
+  box-sizing: border-box;
+}
+
+.wb-sheet-row:hover {
+  background: var(--active-line-bg);
+}
+
+.wb-sheet-row-num {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  flex: none;
+  width: 54px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 var(--space-2);
+  background: var(--surface-2);
+  border-right: 1px solid var(--line-2);
+  color: var(--ink-3);
+  font-family: var(--mono-font);
+  font-size: var(--text-xs);
+  user-select: none;
+  box-sizing: border-box;
+}
+
+.wb-sheet-row-cells {
+  position: relative;
+  height: 30px;
+  flex: none;
+}
+
+.wb-sheet-cell {
+  position: absolute;
+  top: 0;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-2);
+  border-right: 1px solid var(--line);
+  color: var(--ink);
+  font-size: var(--text-md);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: cell;
+  box-sizing: border-box;
+  user-select: none;
+}
+
+.wb-sheet-cell.is-selected {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: var(--accent-soft-panel);
+  z-index: 1;
+}
+
+.wb-sheet-cell-editor {
+  width: 100%;
+  height: 100%;
+  border: none;
+  padding: 0;
+  margin: 0;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--mono-font);
+  font-size: var(--text-md);
+  outline: none;
+}
+
+.wb-sheet-empty {
+  padding: var(--space-6);
+  text-align: center;
+  color: var(--ink-3);
+  font-size: var(--text-ui);
+}
+
+.wb-sheet-error {
+  padding: var(--space-6);
+  color: var(--danger);
+  font-size: var(--text-ui);
+}
+
+/* Bottom bar mounted inside .wb-card-bottombar */
+.wb-sheet-bottombar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+}
+
+.wb-sheet-sheets {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  overflow-x: auto;
+  min-width: 0;
+  flex: 1;
+}
+
+.wb-sheet-sheettab {
+  flex: none;
+  height: 22px;
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+.wb-sheet-sheettab:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.wb-sheet-sheettab.is-active {
+  background: var(--accent-soft-panel);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.wb-sheet-sheettab-formula {
+  font-family: var(--mono-font);
+  font-size: var(--text-xs);
+  color: var(--accent);
+}
+
+.wb-sheet-status {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}

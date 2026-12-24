@@ -678,6 +678,46 @@ const zh = {
   'drawing.exportedFile': '已导出 {file}',
   'drawing.errorTitle': '无法打开画图文件',
   'drawing.errorCorrupt': '该 .excalidraw 文件内容损坏或格式不受支持：{error}',
+
+  // ---- CSV / Excel table card (ADR 0019, Issue #209) ----
+  'cmd.table.newCsv': '新建 CSV 表格',
+  'palette.newCsv': '新建 CSV 表格',
+  'table.untitledTitle': '未命名.csv',
+  'table.formulaBarPlaceholder': '编辑当前选中单元格内容…',
+  'table.formulaBarAria': '单元格编辑栏',
+  'table.filterColumnAria': '筛选列',
+  'table.filterPlaceholder': '筛选…',
+  'table.filterInputAria': '按列文本筛选行',
+  'table.addRow': '+ 行',
+  'table.deleteRow': '- 行',
+  'table.addCol': '+ 列',
+  'table.deleteCol': '- 列',
+  'table.exportCopy': '另存为…',
+  'table.formulaBanner':
+    '此工作簿包含 {count} 个公式单元格，当前显示已保存的计算值且第一版不支持公式重算；保存需另存为纯数值副本以免覆盖原公式。',
+  'table.saveValuesXlsx': '另存为纯数值 .xlsx',
+  'table.exportCsv': '导出 CSV',
+  'table.readOnlyLargeBanner': '超大表格已以只读流式模式打开，支持流畅滚动、排序、筛选与另存导出。',
+  'table.readOnlyFormatBanner':
+    '该旧版表格格式以只读模式打开，可通过「另存为」导出为 .xlsx 或 .csv。',
+  'table.formulaSaveConfirmTitle': '原工作簿包含公式',
+  'table.formulaSaveConfirmMessage':
+    '该 .xlsx 文件包含 {count} 个公式单元格，直接覆盖会丢失公式。是否另存为纯数值副本（不修改原文件）？',
+  'table.formulaSaveConfirmAction': '另存为纯数值副本…',
+  'table.saveCsvDialogTitle': '保存 CSV 表格',
+  'table.saveAsXlsxDialogTitle': '另存为纯数值 Excel 副本',
+  'table.saveAsCsvDialogTitle': '导出工作表为 CSV',
+  'table.saved': '表格已保存',
+  'table.exportedTo': '已导出至「{file}」',
+  'table.queryError': '排序或筛选失败：{error}',
+  'table.mutateError': '编辑失败：{error}',
+  'table.loadError': '无法打开表格：{error}',
+  'table.noFilterMatches': '没有符合当前筛选条件的行',
+  'table.emptySheet': '当前工作表为空',
+  'table.sheetsAria': '工作表切换栏',
+  'table.sheetHasFormulas': '包含 {count} 个公式单元格',
+  'table.statusFilteredRows': '筛选后 {matched} / 总 {total} 行',
+  'table.statusRowsCols': '{rows} 行 × {cols} 列',
 }
 
 export default zh
