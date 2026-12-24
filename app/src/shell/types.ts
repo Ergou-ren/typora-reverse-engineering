@@ -173,6 +173,7 @@ export interface CardInstance {
    * undo-back-to-saved) is allowed. */
   dirty(): boolean
   save?(): Promise<boolean>
+  saveAs?(): Promise<boolean>
 
   /** Optional bottom bar content rendered inside `.wb-card-bottombar`.
    * Cards that omit this render no bottom bar. Returns a cleanup callback. */

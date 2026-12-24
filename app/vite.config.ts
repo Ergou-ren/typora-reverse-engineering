@@ -1,5 +1,5 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { extname, join, resolve } from 'node:path'
+import { extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
@@ -7,6 +7,11 @@ import { defineConfig } from 'vitest/config'
 
 const PDFJS_ASSET_DIRS = ['wasm', 'cmaps', 'standard_fonts'] as const
 const PDFJS_ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), 'node_modules/pdfjs-dist')
+const EXCALIDRAW_ASSET_DIRS = ['fonts'] as const
+const EXCALIDRAW_PROD_ROOT = resolve(
+  fileURLToPath(new URL('.', import.meta.url)),
+  'node_modules/@excalidraw/excalidraw/dist/prod',
+)
 
 function isSkippedPdfAsset(name: string): boolean {
   // ADR 0009 §2.1: use the WebAssembly path and do not ship *_nowasm_fallback.js.
@@ -86,10 +91,85 @@ function pdfjsAssetsPlugin(): Plugin {
   }
 }
 
+function mimeForExcalidrawAsset(filePath: string): string {
+  switch (extname(filePath).toLowerCase()) {
+    case '.woff2':
+      return 'font/woff2'
+    case '.woff':
+      return 'font/woff'
+    case '.ttf':
+      return 'font/ttf'
+    case '.css':
+      return 'text/css; charset=utf-8'
+    case '.svg':
+      return 'image/svg+xml'
+    default:
+      return 'application/octet-stream'
+  }
+}
+
+function copyDirRecursive(srcDir: string, dstDir: string): void {
+  if (!existsSync(srcDir)) return
+  mkdirSync(dstDir, { recursive: true })
+  for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+    const src = join(srcDir, entry.name)
+    const dst = join(dstDir, entry.name)
+    if (entry.isDirectory()) copyDirRecursive(src, dst)
+    else if (entry.isFile()) copyFileSync(src, dst)
+  }
+}
+
+function excalidrawAssetsPlugin(): Plugin {
+  return {
+    name: 'workbench-excalidraw-assets',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const rawUrl = req.url?.split('?')[0] ?? ''
+        const m = rawUrl.match(/^\/excalidraw\/(fonts)\/(.+)$/)
+        if (!m) return next()
+        const [, bucket, rel] = m
+        let decoded: string
+        try {
+          decoded = decodeURIComponent(rel)
+        } catch {
+          res.statusCode = 400
+          res.end()
+          return
+        }
+        if (decoded.includes('..') || decoded.startsWith('/') || decoded.includes('\\')) {
+          res.statusCode = 403
+          res.end()
+          return
+        }
+        const baseDir = resolve(EXCALIDRAW_PROD_ROOT, bucket)
+        const target = resolve(baseDir, decoded)
+        if (
+          !target.startsWith(`${baseDir}${sep}`) ||
+          !existsSync(target) ||
+          !statSync(target).isFile()
+        ) {
+          res.statusCode = 404
+          res.end()
+          return
+        }
+        res.setHeader('Content-Type', mimeForExcalidrawAsset(target))
+        res.end(readFileSync(target))
+      })
+    },
+    writeBundle(outputOptions) {
+      const outDir =
+        outputOptions.dir ?? resolve(fileURLToPath(new URL('.', import.meta.url)), 'dist')
+      for (const bucket of EXCALIDRAW_ASSET_DIRS) {
+        copyDirRecursive(join(EXCALIDRAW_PROD_ROOT, bucket), join(outDir, 'excalidraw', bucket))
+      }
+    },
+  }
+}
+
 // Tauri expects a fixed dev port and relative asset base.
 export default defineConfig({
   base: './',
-  plugins: [react(), pdfjsAssetsPlugin()],
+  plugins: [react(), pdfjsAssetsPlugin(), excalidrawAssetsPlugin()],
   clearScreen: false,
   server: {
     port: 5173,

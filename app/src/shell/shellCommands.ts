@@ -102,6 +102,7 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
     run: () => {
       const card = focused()
       if (isMarkdownCard(card)) void card.saveAs()
+      else void card?.saveAs?.()
       return true
     },
   })

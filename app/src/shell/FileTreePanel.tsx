@@ -10,7 +10,15 @@ import type { CardManager } from './cardManager'
 import { normalizePath } from './cardManager'
 import { platform } from '../platform'
 import { runCommand, activeScopes } from '../commands'
-import { BookOpen, ChevronDown, ChevronRight, FileText, FolderOpen, Icon } from '../ui/Icon'
+import {
+  BookOpen,
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  FolderOpen,
+  Icon,
+  PenTool,
+} from '../ui/Icon'
 import { EmptyState } from '../ui/EmptyState'
 
 export function FileTreePanel(props: { controller: WorkspaceController; manager: CardManager }) {
@@ -93,6 +101,10 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
             ) : /\.(pdf|epub)$/i.test(row.name) ? (
               <span className="wb-treeicon wb-treeicon-pdf" aria-hidden="true">
                 <Icon icon={BookOpen} size={13} />
+              </span>
+            ) : /\.excalidraw$/i.test(row.name) ? (
+              <span className="wb-treeicon wb-treeicon-drawing" aria-hidden="true">
+                <Icon icon={PenTool} size={13} />
               </span>
             ) : (
               <span className="wb-treeicon wb-treeicon-md" aria-hidden="true">

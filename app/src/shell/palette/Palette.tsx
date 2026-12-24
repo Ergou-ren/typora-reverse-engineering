@@ -30,6 +30,7 @@ export interface PaletteProps {
   shortcutFor: (commandId: string) => string | null
   actions: {
     newDocument: () => void
+    newDrawing?: (opts?: { mode?: 'split' | 'replace' }) => void
     newTerminal: (opts?: { mode?: 'split' | 'replace' }) => void
     connectSsh?: (target: SshTargetInput, opts?: { mode?: 'split' | 'replace' }) => void
     newSsh?: () => void
@@ -59,6 +60,14 @@ function buildItems(props: PaletteProps, sshState: SshHostsState): PaletteItem[]
     title: t('palette.newDocument'),
     keywords: ['xinjian', 'new', 'wendang'],
     action: { kind: 'command', commandId: '__palette.newDocument' },
+  })
+  items.push({
+    id: 'create:drawing',
+    group: 'create',
+    title: t('palette.newDrawing'),
+    detail: props.shortcutFor('drawing.new') ?? undefined,
+    keywords: ['drawing', 'excalidraw', 'huatu', 'baiban', 'canvas', 'xinjian', 'new'],
+    action: { kind: 'command', commandId: '__palette.newDrawing' },
   })
   items.push({
     id: 'create:terminal',
@@ -157,8 +166,13 @@ function buildItems(props: PaletteProps, sshState: SshHostsState): PaletteItem[]
     action: { kind: 'command', commandId: '__palette.panelSessions' },
   })
   for (const cmd of commandItems(listCommands(), props.shortcutFor)) {
-    // `terminal.newSsh` is surfaced directly in the dedicated Remote group above.
-    if (cmd.action.kind === 'command' && cmd.action.commandId === 'terminal.newSsh') continue
+    // `terminal.newSsh` and `drawing.new` are surfaced directly in dedicated groups above.
+    if (
+      cmd.action.kind === 'command' &&
+      (cmd.action.commandId === 'terminal.newSsh' || cmd.action.commandId === 'drawing.new')
+    ) {
+      continue
+    }
     const group =
       cmd.action.kind === 'command' && cmd.action.commandId.startsWith('view.')
         ? 'view'
@@ -205,6 +219,10 @@ export function Palette(props: PaletteProps) {
       }
     } else if (a.commandId === '__palette.newDocument') {
       props.actions.newDocument()
+    } else if (a.commandId === '__palette.newDrawing') {
+      const mode = replace ? 'replace' : 'split'
+      if (props.actions.newDrawing) props.actions.newDrawing({ mode })
+      else void props.manager.openKind('drawing', { path: null }, { mode })
     } else if (a.commandId === '__palette.newTerminal') {
       props.actions.newTerminal({ mode: replace ? 'replace' : 'split' })
     } else if (a.commandId === '__palette.newSsh') {

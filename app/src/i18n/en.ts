@@ -673,6 +673,15 @@ const en: typeof zh = {
   'calendar.taskConflict': 'The source file changed — index refreshed, please try again',
   'calendar.taskToggleError': 'Failed to update task: {error}',
   'calendar.jumpToLine': 'Jump to line {line} in source file',
+
+  // ---- drawing card (ADR 0020, Issue #207) ----
+  'cmd.drawing.new': 'New Drawing',
+  'palette.newDrawing': 'New Drawing',
+  'drawing.untitled': 'Untitled Drawing',
+  'drawing.untitledFileBase': 'untitled-drawing',
+  'drawing.saveDialogTitle': 'Save Drawing',
+  'drawing.errorTitle': 'Unable to Open Drawing',
+  'drawing.errorCorrupt': 'This .excalidraw file is corrupted or unsupported: {error}',
 }
 
 export default en

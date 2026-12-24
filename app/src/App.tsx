@@ -10,6 +10,7 @@ import { pdfCommands } from './modules/pdf/commands'
 import { epubCommands } from './modules/epub/commands'
 import { terminalCommands } from './modules/terminal/commands'
 import { tasksCommands } from './modules/tasks/commands'
+import { drawingCommands } from './modules/drawing/commands'
 import { startTasksStore } from './modules/tasks/taskStore'
 import { platform } from './platform'
 import { SAMPLE_DOC } from './platform/browser'
@@ -142,6 +143,21 @@ registerShellModule({
   id: 'calendar',
   load: () => import('./modules/calendar/module').then((m) => m.calendarModuleDefinition()),
 })
+
+const drawingHooks = {
+  openNewDrawing: (opts?: { mode?: 'split' | 'replace' }) => {
+    void managerRef?.openKind('drawing', { path: null }, opts)
+  },
+}
+
+// Excalidraw drawing card is lazily loaded on first `.excalidraw` open or
+// `drawing.new` so startup bundle size and cold start stay unaffected (ADR 0020).
+registerShellModule({
+  id: 'drawing',
+  fileExtensions: ['excalidraw'],
+  load: () =>
+    import('./modules/drawing/module').then((m) => m.drawingModuleDefinition({}, drawingHooks)),
+})
 const md = markdownCommands({
   getMode: () => {
     const c = focusedCard()
@@ -172,6 +188,8 @@ const terminalCmds = terminalCommands(terminalHooks)
 registerModule(terminalCmds.commands, terminalCmds.bindings)
 const tasksCmds = tasksCommands(tasksHooks)
 registerModule(tasksCmds.commands, tasksCmds.bindings)
+const drawingCmds = drawingCommands(drawingHooks)
+registerModule(drawingCmds.commands, drawingCmds.bindings)
 
 export default function App() {
   const [shell, setShell] = useState<{
@@ -597,6 +615,7 @@ export default function App() {
           }}
           actions={{
             newDocument: () => void shell.manager.openUntitled('', { prompt: true }),
+            newDrawing: (opts) => drawingHooks.openNewDrawing(opts),
             newTerminal: (opts) => openNewTerminal(opts),
             connectSsh: (target, opts) => openNewSshConnection(target, opts),
             newSsh: () => openSshDialog({ mode: 'connect' }),
