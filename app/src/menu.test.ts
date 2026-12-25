@@ -1,6 +1,17 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { buildMenuSpec, menuAcceleratorKeyForCommand, syncFocusModeMenuChecked } from './menu'
+import { createElement, act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { EditorState } from '@codemirror/state'
+import { EditorView } from '@codemirror/view'
+import { history } from '@codemirror/commands'
+import { search } from '@codemirror/search'
+import {
+  buildMenuSpec,
+  dispatchMenuCommand,
+  menuAcceleratorKeyForCommand,
+  syncFocusModeMenuChecked,
+} from './menu'
 import { setUi } from './shell/uiStore'
 import { registerCommand } from './commands/registry'
 import {
@@ -10,8 +21,14 @@ import {
   toAccelerator,
   type BindingTable,
 } from './commands'
+import { installPlainInputUndoTracker } from './commands/plainInputUndo'
 import { platform } from './platform'
+import { browserPlatform } from './platform/browser'
 import { markdownCommands } from './modules/markdown/commands'
+import { createSearchPanel } from './modules/markdown/find'
+import { MarkdownCard } from './modules/markdown/card'
+import { SearchPanel } from './shell/search/SearchPanel'
+import type { CardManager } from './shell/cardManager'
 import { setLocale, resetLocaleForTests } from './i18n'
 
 beforeEach(() => {
@@ -270,5 +287,444 @@ describe('focus mode menu checkmark state (Issue #63)', () => {
     // No further calls after unsubscribe.
     setUi({ focusMode: true })
     expect(setMenuItemChecked).toHaveBeenCalledTimes(2)
+  })
+})
+
+function simulateInputEdit(
+  el: HTMLInputElement | HTMLTextAreaElement,
+  nextValue: string,
+  inputType = 'insertText',
+): void {
+  el.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType }))
+  const proto =
+    el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+  if (setter) setter.call(el, nextValue)
+  else el.value = nextValue
+  try {
+    el.setSelectionRange(nextValue.length, nextValue.length)
+  } catch {
+    // ignore
+  }
+  el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType }))
+}
+
+describe('focus-aware menu command routing (Issue #223)', () => {
+  const MD_SCOPES = ['card:markdown', 'module:markdown', 'global'] as const
+
+  beforeEach(() => {
+    const md = markdownCommands({ getMode: () => 'hybrid', onToggleMode: () => {} })
+    registerModule(md.commands, md.bindings)
+  })
+
+  it('routes Undo/Redo in Document Find & Replace inputs only to that input, preserving Markdown doc/selection/dirty, then undoes Markdown once after returning focus', () => {
+    const uninstallTracker = installPlainInputUndoTracker()
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    let dirty = false
+    const view = new EditorView({
+      parent: host,
+      state: EditorState.create({
+        doc: 'Hello world',
+        extensions: [
+          history(),
+          search({ createPanel: createSearchPanel }),
+          EditorView.updateListener.of((u) => {
+            if (u.docChanged) dirty = u.state.doc.toString() !== 'Hello world'
+          }),
+        ],
+      }),
+    })
+
+    try {
+      // 1. Edit Markdown body and verify dirty state.
+      view.dispatch({
+        changes: { from: 11, insert: ' EchoCheck' },
+        selection: { anchor: 21 },
+      })
+      expect(view.state.doc.toString()).toBe('Hello world EchoCheck')
+      expect(dirty).toBe(true)
+
+      // 2. Open Document Find + Replace panel (mounted inside `.cm-editor` `.cm-panels`).
+      expect(
+        dispatchMenuCommand('find.replace', {
+          editor: view,
+          card: null,
+          scopes: MD_SCOPES,
+          activeElement: view.contentDOM,
+        }),
+      ).toBe(true)
+      const inputs = host.querySelectorAll<HTMLInputElement>('input.wb-search-input')
+      expect(inputs.length).toBe(2)
+      const [findInput, replaceInput] = [inputs[0]!, inputs[1]!]
+      findInput.focus()
+      expect(document.activeElement).toBe(findInput)
+
+      // 3. Type into Document Find input, then Undo via native menu path.
+      simulateInputEdit(findInput, 'OtherQuery')
+      expect(findInput.value).toBe('OtherQuery')
+
+      expect(
+        dispatchMenuCommand('editor.undo', {
+          editor: view,
+          card: null,
+          scopes: MD_SCOPES,
+          activeElement: findInput,
+        }),
+      ).toBe(true)
+      expect(findInput.value).toBe('')
+      expect(view.state.doc.toString()).toBe('Hello world EchoCheck')
+      expect(view.state.selection.main.head).toBe(21)
+      expect(dirty).toBe(true)
+
+      // 4. Extra Undo when Find input history is empty must be a safe no-op (never touch Markdown).
+      expect(
+        dispatchMenuCommand('editor.undo', {
+          editor: view,
+          card: null,
+          scopes: MD_SCOPES,
+          activeElement: findInput,
+        }),
+      ).toBe(false)
+      expect(findInput.value).toBe('')
+      expect(view.state.doc.toString()).toBe('Hello world EchoCheck')
+      expect(view.state.selection.main.head).toBe(21)
+      expect(dirty).toBe(true)
+
+      // 5. Redo restores Find input only.
+      expect(
+        dispatchMenuCommand('editor.redo', {
+          editor: view,
+          card: null,
+          scopes: MD_SCOPES,
+          activeElement: findInput,
+        }),
+      ).toBe(true)
+      expect(findInput.value).toBe('OtherQuery')
+      expect(view.state.doc.toString()).toBe('Hello world EchoCheck')
+
+      // 6. Replace input keeps its own isolated history separate from Find input and Markdown.
+      replaceInput.focus()
+      simulateInputEdit(replaceInput, 'Replacement')
+      expect(
+        dispatchMenuCommand('editor.undo', {
+          editor: view,
+          card: null,
+          scopes: MD_SCOPES,
+          activeElement: replaceInput,
+        }),
+      ).toBe(true)
+      expect(replaceInput.value).toBe('')
+      expect(findInput.value).toBe('OtherQuery')
+      expect(view.state.doc.toString()).toBe('Hello world EchoCheck')
+      expect(dirty).toBe(true)
+
+      // 7. Non-global document-mutation menu commands are blocked in plain inputs,
+      // while global commands still run.
+      expect(
+        dispatchMenuCommand('editor.toggleHighlight', {
+          editor: view,
+          card: null,
+          scopes: MD_SCOPES,
+          activeElement: findInput,
+        }),
+      ).toBe(false)
+      expect(view.state.doc.toString()).toBe('Hello world EchoCheck')
+      expect(
+        dispatchMenuCommand('file.save', {
+          editor: view,
+          card: null,
+          scopes: MD_SCOPES,
+          activeElement: findInput,
+        }),
+      ).toBe(true)
+
+      // 8. Return focus to Markdown body: Undo reverts the body edit cleanly once.
+      view.focus()
+      expect(
+        dispatchMenuCommand('editor.undo', {
+          editor: view,
+          card: null,
+          scopes: MD_SCOPES,
+          activeElement: view.contentDOM,
+        }),
+      ).toBe(true)
+      expect(view.state.doc.toString()).toBe('Hello world')
+      expect(dirty).toBe(false)
+    } finally {
+      view.destroy()
+      host.remove()
+      uninstallTracker()
+    }
+  })
+
+  it('routes Undo/Redo in React-controlled Workspace Global Search <SearchPanel> without touching Markdown body', () => {
+    const uninstallTracker = installPlainInputUndoTracker()
+    const editorHost = document.createElement('div')
+    const panelHost = document.createElement('div')
+    document.body.append(editorHost, panelHost)
+
+    const view = new EditorView({
+      parent: editorHost,
+      state: EditorState.create({
+        doc: 'Original line',
+        extensions: [history()],
+      }),
+    })
+    view.dispatch({ changes: { from: 13, insert: ' EchoCheck' } })
+    expect(view.state.doc.toString()).toBe('Original line EchoCheck')
+
+    const stubManager = {
+      cards: [],
+      focused: null,
+      openFile: vi.fn(),
+    } as unknown as CardManager
+    const root = createRoot(panelHost)
+    try {
+      act(() => {
+        root.render(createElement(SearchPanel, { manager: stubManager }))
+      })
+      const searchInput = panelHost.querySelector<HTMLInputElement>('input.wb-searchinput')
+      expect(searchInput).not.toBeNull()
+      searchInput!.focus()
+
+      // Empty history undo must be a no-op and leave Markdown untouched.
+      act(() => {
+        expect(
+          dispatchMenuCommand('editor.undo', {
+            editor: view,
+            card: null,
+            scopes: MD_SCOPES,
+            activeElement: searchInput,
+          }),
+        ).toBe(false)
+      })
+      expect(view.state.doc.toString()).toBe('Original line EchoCheck')
+
+      // Typing into React controlled input updates React state; Undo reverts input only.
+      act(() => {
+        simulateInputEdit(searchInput!, 'EchoCheck')
+      })
+      expect(searchInput!.value).toBe('EchoCheck')
+
+      act(() => {
+        expect(
+          dispatchMenuCommand('editor.undo', {
+            editor: view,
+            card: null,
+            scopes: MD_SCOPES,
+            activeElement: searchInput,
+          }),
+        ).toBe(true)
+      })
+      expect(searchInput!.value).toBe('')
+      expect(view.state.doc.toString()).toBe('Original line EchoCheck')
+
+      // Redo restores the controlled React input value.
+      act(() => {
+        expect(
+          dispatchMenuCommand('editor.redo', {
+            editor: view,
+            card: null,
+            scopes: MD_SCOPES,
+            activeElement: searchInput,
+          }),
+        ).toBe(true)
+      })
+      expect(searchInput!.value).toBe('EchoCheck')
+      expect(view.state.doc.toString()).toBe('Original line EchoCheck')
+
+      // Returning focus to Markdown undoes the document edit cleanly once.
+      view.focus()
+      expect(
+        dispatchMenuCommand('editor.undo', {
+          editor: view,
+          card: null,
+          scopes: MD_SCOPES,
+          activeElement: view.contentDOM,
+        }),
+      ).toBe(true)
+      expect(view.state.doc.toString()).toBe('Original line')
+    } finally {
+      act(() => {
+        root.unmount()
+      })
+      view.destroy()
+      editorHost.remove()
+      panelHost.remove()
+      uninstallTracker()
+    }
+  })
+
+  it('undoes IME composition in a plain input in a single step without affecting Markdown', () => {
+    const uninstallTracker = installPlainInputUndoTracker()
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const view = new EditorView({
+      parent: host,
+      state: EditorState.create({ doc: 'Base', extensions: [history()] }),
+    })
+    view.dispatch({ changes: { from: 4, insert: ' Edited' } })
+
+    const input = document.createElement('input')
+    host.appendChild(input)
+    try {
+      input.focus()
+      input.dispatchEvent(new Event('compositionstart', { bubbles: true }))
+      input.value = 'zhong'
+      input.dispatchEvent(
+        new InputEvent('input', {
+          bubbles: true,
+          inputType: 'insertCompositionText',
+          isComposing: true,
+        }),
+      )
+      input.value = '中文'
+      input.dispatchEvent(new Event('compositionend', { bubbles: true }))
+
+      expect(
+        dispatchMenuCommand('editor.undo', {
+          editor: view,
+          card: null,
+          scopes: MD_SCOPES,
+          activeElement: input,
+        }),
+      ).toBe(true)
+      expect(input.value).toBe('')
+      expect(view.state.doc.toString()).toBe('Base Edited')
+    } finally {
+      view.destroy()
+      host.remove()
+      uninstallTracker()
+    }
+  })
+
+  it('keeps Markdown table cell Undo/Redo and non-widgetSafe guard intact (Issue #12 / #133)', () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const view = new EditorView({
+      parent: host,
+      state: EditorState.create({
+        doc: '| A | B |\n| - | - |\n| 1 | 2 |\n',
+        extensions: [history()],
+      }),
+    })
+
+    const attachFocusedCell = () => {
+      const wrap = document.createElement('div')
+      wrap.className = 'wb-table'
+      ;(wrap as unknown as { _wbLive: Record<string, unknown> })._wbLive = {}
+      const cell = document.createElement('td')
+      cell.className = 'wb-table-cell'
+      cell.setAttribute('contenteditable', 'plaintext-only')
+      cell.dataset.row = '1'
+      cell.dataset.col = '0'
+      cell.tabIndex = 0
+      wrap.appendChild(cell)
+      view.contentDOM.appendChild(wrap)
+      cell.focus()
+      return cell
+    }
+
+    try {
+      view.dispatch({ changes: { from: 22, to: 23, insert: '9' } })
+      expect(view.state.doc.toString()).toContain('| 9 | 2 |')
+
+      // Simulate a nested `.wb-table-cell` inside `.cm-content` holding focus.
+      let cell = attachFocusedCell()
+      expect(document.activeElement).toBe(cell)
+
+      // widgetSafe editor.undo MUST still run against CM6 doc.
+      expect(
+        dispatchMenuCommand('editor.undo', {
+          editor: view,
+          card: null,
+          scopes: MD_SCOPES,
+          activeElement: cell,
+        }),
+      ).toBe(true)
+      expect(view.state.doc.toString()).toContain('| 1 | 2 |')
+
+      // Re-attach simulated cell after CM6 doc reconciliation and verify Redo + guard.
+      cell = attachFocusedCell()
+      expect(
+        dispatchMenuCommand('editor.redo', {
+          editor: view,
+          card: null,
+          scopes: MD_SCOPES,
+          activeElement: cell,
+        }),
+      ).toBe(true)
+      expect(view.state.doc.toString()).toContain('| 9 | 2 |')
+
+      cell = attachFocusedCell()
+      // Non-widgetSafe format command remains blocked in table cell.
+      expect(
+        dispatchMenuCommand('editor.toggleHighlight', {
+          editor: view,
+          card: null,
+          scopes: MD_SCOPES,
+          activeElement: cell,
+        }),
+      ).toBe(false)
+    } finally {
+      view.destroy()
+      host.remove()
+    }
+  })
+
+  it('keeps Split-View left/right pane shared Undo/Redo intact (ADR 0015)', () => {
+    if (typeof Range !== 'undefined' && !Range.prototype.getClientRects) {
+      Range.prototype.getClientRects = () =>
+        ({
+          length: 0,
+          item: () => null,
+          [Symbol.iterator]: function* () {},
+        }) as unknown as DOMRectList
+    }
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const card = new MarkdownCard(
+      { platform: browserPlatform, notify: () => {} },
+      { path: '/docs/split-undo.md', text: 'Line 1\n' },
+    )
+    card.mount(host)
+    try {
+      card.setMode('split')
+      const rightView = card.previewView!
+      expect(rightView).not.toBeNull()
+
+      // Edit in left source pane.
+      card.view.dispatch({ changes: { from: 7, insert: 'FromLeft' } })
+      expect(card.view.state.doc.toString()).toBe('Line 1\nFromLeft')
+      expect(rightView.state.doc.toString()).toBe('Line 1\nFromLeft')
+
+      // Focus right preview pane (.cm-content) and run menu Undo/Redo.
+      rightView.focus()
+      expect(
+        dispatchMenuCommand('editor.undo', {
+          editor: card.activeEditor(),
+          card,
+          scopes: MD_SCOPES,
+          activeElement: rightView.contentDOM,
+        }),
+      ).toBe(true)
+      expect(card.view.state.doc.toString()).toBe('Line 1\n')
+      expect(rightView.state.doc.toString()).toBe('Line 1\n')
+
+      expect(
+        dispatchMenuCommand('editor.redo', {
+          editor: card.activeEditor(),
+          card,
+          scopes: MD_SCOPES,
+          activeElement: rightView.contentDOM,
+        }),
+      ).toBe(true)
+      expect(card.view.state.doc.toString()).toBe('Line 1\nFromLeft')
+      expect(rightView.state.doc.toString()).toBe('Line 1\nFromLeft')
+    } finally {
+      card.dispose()
+      host.remove()
+    }
   })
 })

@@ -317,4 +317,98 @@ describe('dispatcher widget safety', () => {
       uninstall()
     }
   })
+
+  it('never leaks card/module Undo/Redo shortcuts from plain <input>/<textarea> controls while keeping find.replace and global shortcuts working (Issue #223)', () => {
+    registerCommand({
+      id: 'editor.undo',
+      title: 'undo',
+      scope: 'module:markdown',
+      widgetSafe: true,
+      run: () => (ran.push('editor.undo'), true),
+    })
+    registerCommand({
+      id: 'editor.redo',
+      title: 'redo',
+      scope: 'module:markdown',
+      widgetSafe: true,
+      run: () => (ran.push('editor.redo'), true),
+    })
+    registerCommand({
+      id: 'mindmap.undo',
+      title: 'mindmap undo',
+      scope: 'card:mindmap',
+      run: () => (ran.push('mindmap.undo'), true),
+    })
+    registerCommand({
+      id: 'find.replace',
+      title: 'find replace',
+      scope: 'module:markdown',
+      widgetSafe: true,
+      run: () => (ran.push('find.replace'), true),
+    })
+
+    const mdCard = document.createElement('div')
+    mdCard.className = 'wb-card focused'
+    const cmEditor = document.createElement('div')
+    cmEditor.className = 'cm-editor'
+    const cmPanels = document.createElement('div')
+    cmPanels.className = 'cm-panels'
+    const findInput = document.createElement('input')
+    findInput.className = 'wb-search-input'
+    cmPanels.appendChild(findInput)
+    cmEditor.appendChild(cmPanels)
+    mdCard.appendChild(cmEditor)
+
+    const mindmapCard = document.createElement('div')
+    mindmapCard.className = 'wb-card focused'
+    const nodeInput = document.createElement('input')
+    nodeInput.className = 'wb-mindmap-editor'
+    mindmapCard.appendChild(nodeInput)
+
+    document.body.append(mdCard, mindmapCard)
+
+    let activeScopes: ('global' | 'card:markdown' | 'module:markdown' | 'card:mindmap')[] = [
+      'card:markdown',
+      'module:markdown',
+      'global',
+    ]
+    const uninstall = installDispatcher({
+      getTable: () => [
+        { key: 'Meta-z', command: 'editor.undo', scope: 'module:markdown', source: 'module' },
+        { key: 'Shift-Meta-z', command: 'editor.redo', scope: 'module:markdown', source: 'module' },
+        { key: 'Meta-Alt-f', command: 'find.replace', scope: 'module:markdown', source: 'module' },
+        { key: 'Meta-z', command: 'mindmap.undo', scope: 'card:mindmap', source: 'module' },
+        { key: 'Meta-k', command: 'test.globalCmd', scope: 'global', source: 'core' },
+      ],
+      getActiveScopes: () => activeScopes,
+      getContext: () => ({ editor: null, card: null }),
+    })
+
+    try {
+      // Find input inside .cm-editor: Meta-z / Shift-Meta-z must not invoke editor.undo/redo.
+      const undoEv = keydownOn(findInput, 'z', { metaKey: true })
+      const redoEv = keydownOn(findInput, 'z', { metaKey: true, shiftKey: true })
+      expect(ran).toEqual([])
+      expect(undoEv.defaultPrevented).toBe(false)
+      expect(redoEv.defaultPrevented).toBe(false)
+
+      // find.replace and global shortcuts still work from Find input.
+      const replaceEv = keydownOn(findInput, 'f', { metaKey: true, altKey: true })
+      const globalEv = keydownOn(findInput, 'k', { metaKey: true })
+      expect(ran).toEqual(['find.replace', 'global'])
+      expect(replaceEv.defaultPrevented).toBe(true)
+      expect(globalEv.defaultPrevented).toBe(true)
+
+      // MindMap inline input inside focused card: Meta-z must not invoke mindmap.undo.
+      ran.length = 0
+      activeScopes = ['card:mindmap', 'global']
+      const mmUndoEv = keydownOn(nodeInput, 'z', { metaKey: true })
+      expect(ran).toEqual([])
+      expect(mmUndoEv.defaultPrevented).toBe(false)
+    } finally {
+      mdCard.remove()
+      mindmapCard.remove()
+      uninstall()
+    }
+  })
 })
