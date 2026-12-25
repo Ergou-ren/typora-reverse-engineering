@@ -17,7 +17,8 @@ import { setLocale } from '../../i18n'
 import type { ConfirmDialogOptions, NotifyFn } from '../../shell/uiStore'
 import { runCommand } from '../../commands/registry'
 import { registerShellCommands } from '../../shell/shellCommands'
-import type { CardManager } from '../../shell/cardManager'
+import { CardManager } from '../../shell/cardManager'
+import type { TableMutateResult, TableMutation } from '../../platform/types'
 
 async function flush(): Promise<void> {
   for (let i = 0; i < 12; i++) await Promise.resolve()
@@ -812,6 +813,309 @@ describe('TableCard (ADR 0019, Issue #209)', () => {
       expect(notify2).toHaveBeenCalledWith('error', expect.stringContaining('disk full'))
       expect(card2.dirty()).toBe(true)
       card2.dispose()
+    })
+
+    it('P1 review #1: blur -> click B3 -> async tableMutate reject -> retry save writes ONLY B2<-25 and keeps B3===3 (formula bar & in-cell)', async () => {
+      for (const mode of ['formula', 'inline'] as const) {
+        registerBrowserMockTable(CSV_PATH, {
+          format: 'csv',
+          sheets: [{ name: 'issue-238', rows: makeCsvRows() }],
+        })
+        const calls: TableMutation[] = []
+        let rejectFirst!: (err: Error) => void
+        let attempt = 0
+        const platform: Platform = {
+          ...browserPlatform,
+          tableMutate: vi.fn((sid: string, mutation: TableMutation): Promise<TableMutateResult> => {
+            calls.push(mutation)
+            attempt++
+            if (attempt === 1) {
+              return new Promise<TableMutateResult>((_, reject) => {
+                rejectFirst = reject
+              })
+            }
+            return browserPlatform.tableMutate(sid, mutation)
+          }),
+        }
+
+        const testHost = document.createElement('div')
+        document.body.appendChild(testHost)
+        const notify = vi.fn()
+        const card = new TableCard({ platform, notify }, { path: CSV_PATH })
+        card.mount(testHost)
+        await flush()
+
+        // Edit B2 (1, 1) from "20" -> "25", then trigger real blur and switch to B3 (2, 1)
+        const b2 = testHost.querySelector<HTMLElement>('[data-row="1"][data-col="1"]')!
+        const b3 = testHost.querySelector<HTMLElement>('[data-row="2"][data-col="1"]')!
+        if (mode === 'formula') {
+          b2.click()
+          const formulaInput = testHost.querySelector<HTMLInputElement>(
+            '[data-table-formula-input="true"]',
+          )!
+          formulaInput.focus()
+          formulaInput.value = '25'
+          formulaInput.dispatchEvent(new Event('input', { bubbles: true }))
+          formulaInput.dispatchEvent(new FocusEvent('blur'))
+        } else {
+          b2.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+          const editor = testHost.querySelector<HTMLInputElement>('.wb-sheet-cell-editor')!
+          editor.value = '25'
+          editor.dispatchEvent(new Event('input', { bubbles: true }))
+          editor.dispatchEvent(new FocusEvent('blur'))
+        }
+
+        // Switch selection to B3 while first tableMutate is still in flight
+        b3.click()
+        expect(testHost.querySelector('[data-table-coord="true"]')?.textContent).toBe('B3')
+        expect(
+          testHost.querySelector<HTMLInputElement>('[data-table-formula-input="true"]')?.value,
+        ).toBe('3')
+        expect(calls).toHaveLength(1)
+
+        // Reject the first write; error toast fires, card stays dirty, B3 remains "3"
+        rejectFirst(new Error('transient io failure'))
+        await flush()
+        expect(notify).toHaveBeenCalledWith(
+          'error',
+          expect.stringContaining('transient io failure'),
+        )
+        expect(card.dirty()).toBe(true)
+        expect(
+          testHost.querySelector<HTMLInputElement>('[data-table-formula-input="true"]')?.value,
+        ).toBe('3')
+
+        // Retry save() -> MUST write ONLY B2 <- "25" (NEVER B2 <- "3"), and persist Alpha,25 / Beta,3
+        expect(await card.save()).toBe(true)
+        expect(calls).toEqual([
+          { kind: 'setCell', sheetIndex: 0, row: 1, col: 1, value: '25' },
+          { kind: 'setCell', sheetIndex: 0, row: 1, col: 1, value: '25' },
+        ])
+        expect(card.dirty()).toBe(false)
+        expect(getBrowserMockTable(CSV_PATH)?.sheets[0].rows).toEqual([
+          ['Item', 'Count'],
+          ['Alpha', '25'],
+          ['Beta', '3'],
+        ])
+        card.dispose()
+      }
+    })
+
+    it('P1 review #1: blur -> immediate save() commits B2<-25 exactly once without duplicate setCell (formula bar & in-cell)', async () => {
+      for (const mode of ['formula', 'inline'] as const) {
+        registerBrowserMockTable(CSV_PATH, {
+          format: 'csv',
+          sheets: [{ name: 'issue-238', rows: makeCsvRows() }],
+        })
+        const calls: TableMutation[] = []
+        let releaseMutate!: () => void
+        const platform: Platform = {
+          ...browserPlatform,
+          tableMutate: vi.fn((sid: string, mutation: TableMutation): Promise<TableMutateResult> => {
+            calls.push(mutation)
+            return new Promise<TableMutateResult>((resolve, reject) => {
+              releaseMutate = () => {
+                browserPlatform.tableMutate(sid, mutation).then(resolve, reject)
+              }
+            })
+          }),
+        }
+
+        const testHost = document.createElement('div')
+        document.body.appendChild(testHost)
+        const card = new TableCard({ platform, notify: vi.fn() }, { path: CSV_PATH })
+        card.mount(testHost)
+        await flush()
+
+        const b2 = testHost.querySelector<HTMLElement>('[data-row="1"][data-col="1"]')!
+        if (mode === 'formula') {
+          b2.click()
+          const formulaInput = testHost.querySelector<HTMLInputElement>(
+            '[data-table-formula-input="true"]',
+          )!
+          formulaInput.focus()
+          formulaInput.value = '25'
+          formulaInput.dispatchEvent(new Event('input', { bubbles: true }))
+          formulaInput.dispatchEvent(new FocusEvent('blur'))
+        } else {
+          b2.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+          const editor = testHost.querySelector<HTMLInputElement>('.wb-sheet-cell-editor')!
+          editor.value = '25'
+          editor.dispatchEvent(new Event('input', { bubbles: true }))
+          editor.dispatchEvent(new FocusEvent('blur'))
+        }
+
+        // Immediately invoke save() while blur commit is still in flight
+        const savePromise = card.save()
+        await flush()
+        expect(calls).toHaveLength(1)
+
+        releaseMutate()
+        expect(await savePromise).toBe(true)
+        expect(calls).toEqual([{ kind: 'setCell', sheetIndex: 0, row: 1, col: 1, value: '25' }])
+        expect(getBrowserMockTable(CSV_PATH)?.sheets[0].rows).toEqual([
+          ['Item', 'Count'],
+          ['Alpha', '25'],
+          ['Beta', '3'],
+        ])
+        card.dispose()
+      }
+    })
+
+    it('P1 review #2: keeps dirty() true during delayed commit for CardManager.promptIfDirty and keeps session open across suspend()', async () => {
+      // Part A: Delayed tableMutate -> CardManager.promptIfDirty sees dirty() === true & prompts
+      for (const mode of ['formula', 'inline'] as const) {
+        registerBrowserMockTable(CSV_PATH, {
+          format: 'csv',
+          sheets: [{ name: 'issue-238', rows: makeCsvRows() }],
+        })
+        let releaseMutate!: () => void
+        const confirmUnsaved = vi.fn(async () => 'cancel' as const)
+        const platform: Platform = {
+          ...browserPlatform,
+          confirmUnsaved,
+          tableMutate: vi.fn((sid: string, mutation: TableMutation): Promise<TableMutateResult> => {
+            return new Promise<TableMutateResult>((resolve, reject) => {
+              releaseMutate = () => {
+                browserPlatform.tableMutate(sid, mutation).then(resolve, reject)
+              }
+            })
+          }),
+        }
+
+        const testHost = document.createElement('div')
+        document.body.appendChild(testHost)
+        const card = new TableCard({ platform, notify: vi.fn() }, { path: CSV_PATH })
+        card.mount(testHost)
+        await flush()
+
+        const b2 = testHost.querySelector<HTMLElement>('[data-row="1"][data-col="1"]')!
+        const b3 = testHost.querySelector<HTMLElement>('[data-row="2"][data-col="1"]')!
+        if (mode === 'formula') {
+          b2.click()
+          const formulaInput = testHost.querySelector<HTMLInputElement>(
+            '[data-table-formula-input="true"]',
+          )!
+          formulaInput.focus()
+          formulaInput.value = '25'
+          formulaInput.dispatchEvent(new Event('input', { bubbles: true }))
+          formulaInput.dispatchEvent(new FocusEvent('blur'))
+        } else {
+          b2.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+          const editor = testHost.querySelector<HTMLInputElement>('.wb-sheet-cell-editor')!
+          editor.value = '25'
+          editor.dispatchEvent(new Event('input', { bubbles: true }))
+          editor.dispatchEvent(new FocusEvent('blur'))
+        }
+        b3.click()
+
+        // While tableMutate is still in flight, dirty() MUST remain true and promptIfDirty MUST prompt!
+        expect(card.dirty()).toBe(true)
+        const manager = new CardManager({
+          platform,
+          notify: vi.fn(),
+        })
+        expect(await manager.promptIfDirty(card)).toBe(false)
+        expect(confirmUnsaved).toHaveBeenCalledTimes(1)
+
+        releaseMutate()
+        await flush()
+        expect(card.dirty()).toBe(true)
+        expect(await card.save()).toBe(true)
+        expect(getBrowserMockTable(CSV_PATH)?.sheets[0].rows[1][1]).toBe('25')
+        card.dispose()
+      }
+
+      // Part B: Calling suspend() directly during an in-cell edit keeps Rust session open (no TABLE_NOT_FOUND)
+      registerBrowserMockTable(CSV_PATH, {
+        format: 'csv',
+        sheets: [{ name: 'issue-238', rows: makeCsvRows() }],
+      })
+      let releaseSuspendMutate!: () => void
+      const closeSpy = vi.fn(browserPlatform.tableClose)
+      const notify = vi.fn()
+      const platform: Platform = {
+        ...browserPlatform,
+        tableClose: closeSpy,
+        tableMutate: vi.fn((sid: string, mutation: TableMutation): Promise<TableMutateResult> => {
+          return new Promise<TableMutateResult>((resolve, reject) => {
+            releaseSuspendMutate = () => {
+              browserPlatform.tableMutate(sid, mutation).then(resolve, reject)
+            }
+          })
+        }),
+      }
+      const suspendHost = document.createElement('div')
+      document.body.appendChild(suspendHost)
+      const card = new TableCard({ platform, notify }, { path: CSV_PATH })
+      card.mount(suspendHost)
+      await flush()
+
+      suspendHost
+        .querySelector<HTMLElement>('[data-row="1"][data-col="1"]')!
+        .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+      const editor = suspendHost.querySelector<HTMLInputElement>('.wb-sheet-cell-editor')!
+      editor.value = '25'
+      editor.dispatchEvent(new Event('input', { bubbles: true }))
+
+      const snap = card.suspend()
+      expect(card.dirty()).toBe(true)
+      expect(closeSpy).not.toHaveBeenCalled()
+
+      releaseSuspendMutate()
+      await flush()
+      expect(notify).not.toHaveBeenCalledWith('error', expect.stringContaining('TABLE_NOT_FOUND'))
+
+      card.resume(snap)
+      await flush()
+      expect(card.dirty()).toBe(true)
+      expect(await card.save()).toBe(true)
+      expect(getBrowserMockTable(CSV_PATH)?.sheets[0].rows[1][1]).toBe('25')
+      card.dispose()
+    })
+
+    it('P1 review #2: 20 -> 25 -> 20 emits dirty events twice (false->true and true->false) in both editors', async () => {
+      for (const mode of ['formula', 'inline'] as const) {
+        registerBrowserMockTable(CSV_PATH, {
+          format: 'csv',
+          sheets: [{ name: 'issue-238', rows: makeCsvRows() }],
+        })
+        const testHost = document.createElement('div')
+        document.body.appendChild(testHost)
+        const card = new TableCard(
+          { platform: browserPlatform, notify: vi.fn() },
+          { path: CSV_PATH },
+        )
+        card.mount(testHost)
+        await flush()
+
+        const dirtyTransitions: boolean[] = []
+        card.onChange((ev) => {
+          if (ev.type === 'dirty') dirtyTransitions.push(card.dirty())
+        })
+
+        const b2 = testHost.querySelector<HTMLElement>('[data-row="1"][data-col="1"]')!
+        let inputEl: HTMLInputElement
+        if (mode === 'formula') {
+          b2.click()
+          inputEl = testHost.querySelector<HTMLInputElement>('[data-table-formula-input="true"]')!
+          inputEl.focus()
+        } else {
+          b2.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+          inputEl = testHost.querySelector<HTMLInputElement>('.wb-sheet-cell-editor')!
+        }
+
+        inputEl.value = '25'
+        inputEl.dispatchEvent(new Event('input', { bubbles: true }))
+        expect(card.dirty()).toBe(true)
+
+        inputEl.value = '20'
+        inputEl.dispatchEvent(new Event('input', { bubbles: true }))
+        expect(card.dirty()).toBe(false)
+
+        expect(dirtyTransitions).toEqual([true, false])
+        card.dispose()
+      }
     })
   })
 })
