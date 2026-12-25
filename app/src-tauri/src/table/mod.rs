@@ -17,7 +17,8 @@ use std::sync::{Arc, Mutex};
 use tauri::State;
 
 use csv_engine::{index_csv_file, serialize_csv_bytes, CsvIndexedFile};
-use xlsx_engine::{read_excel_workbook, serialize_xlsx_bytes};
+use std::borrow::Cow;
+use xlsx_engine::{read_excel_workbook, serialize_xlsx_bytes, ExcelCell};
 
 /// Maximum number of open table sessions kept in memory per app instance.
 const MAX_SESSIONS: usize = 32;
@@ -253,9 +254,14 @@ struct ActiveQuery {
 enum SheetBacking {
     /// Unedited CSV/TSV backed by sparse byte-offset index on disk.
     StreamingCsv(CsvIndexedFile),
-    /// In-memory grid (Excel sheets, or CSV materialized on first mutation).
-    InMemory {
+    /// In-memory CSV/TSV grid (materialized on first mutation).
+    InMemoryCsv {
         rows: Vec<Vec<String>>,
+        col_count: usize,
+    },
+    /// In-memory Excel/ODS grid preserving native cell values and types.
+    Excel {
+        rows: Vec<Vec<ExcelCell>>,
         col_count: usize,
     },
 }
@@ -272,14 +278,16 @@ impl TableSheet {
     fn raw_row_count(&self) -> usize {
         match &self.backing {
             SheetBacking::StreamingCsv(csv) => csv.total_rows,
-            SheetBacking::InMemory { rows, .. } => rows.len(),
+            SheetBacking::InMemoryCsv { rows, .. } => rows.len(),
+            SheetBacking::Excel { rows, .. } => rows.len(),
         }
     }
 
     fn col_count(&self) -> usize {
         match &self.backing {
             SheetBacking::StreamingCsv(csv) => csv.total_cols,
-            SheetBacking::InMemory { col_count, .. } => *col_count,
+            SheetBacking::InMemoryCsv { col_count, .. } => *col_count,
+            SheetBacking::Excel { col_count, .. } => *col_count,
         }
     }
 
@@ -301,22 +309,155 @@ impl TableSheet {
         }
     }
 
-    fn ensure_mutable(&mut self) -> Result<&mut Vec<Vec<String>>, String> {
+    fn materialize_csv_if_needed(&mut self) -> Result<(), String> {
         if let SheetBacking::StreamingCsv(csv) = &self.backing {
             let rows = csv.load_all_rows()?;
             let col_count = csv.total_cols;
-            self.backing = SheetBacking::InMemory { rows, col_count };
+            self.backing = SheetBacking::InMemoryCsv { rows, col_count };
         }
-        match &mut self.backing {
-            SheetBacking::InMemory { rows, .. } => Ok(rows),
-            SheetBacking::StreamingCsv(_) => unreachable!(),
-        }
+        Ok(())
     }
 
     fn recompute_col_count(&mut self) {
-        if let SheetBacking::InMemory { rows, col_count } = &mut self.backing {
-            *col_count = rows.iter().map(Vec::len).max().unwrap_or(0);
+        match &mut self.backing {
+            SheetBacking::InMemoryCsv { rows, col_count } => {
+                *col_count = rows.iter().map(Vec::len).max().unwrap_or(0);
+            }
+            SheetBacking::Excel { rows, col_count } => {
+                *col_count = rows.iter().map(Vec::len).max().unwrap_or(0);
+            }
+            SheetBacking::StreamingCsv(_) => {}
         }
+    }
+
+    fn set_cell(&mut self, row: usize, col: usize, value: String) -> Result<(), String> {
+        self.materialize_csv_if_needed()?;
+        match &mut self.backing {
+            SheetBacking::InMemoryCsv { rows, .. } => {
+                if row >= rows.len() {
+                    return Err(format!("TABLE_ROW_OUT_OF_RANGE: {row}"));
+                }
+                if col >= 16_384 {
+                    return Err(format!("TABLE_COL_OUT_OF_RANGE: {col}"));
+                }
+                let target_row = &mut rows[row];
+                if col >= target_row.len() {
+                    target_row.resize(col + 1, String::new());
+                }
+                target_row[col] = value;
+            }
+            SheetBacking::Excel { rows, .. } => {
+                if row >= rows.len() {
+                    return Err(format!("TABLE_ROW_OUT_OF_RANGE: {row}"));
+                }
+                if col >= 16_384 {
+                    return Err(format!("TABLE_COL_OUT_OF_RANGE: {col}"));
+                }
+                let target_row = &mut rows[row];
+                if col >= target_row.len() {
+                    target_row.resize(col + 1, ExcelCell::Empty);
+                }
+                if target_row[col].display_text() != value {
+                    target_row[col] = ExcelCell::from_edited(value);
+                }
+            }
+            SheetBacking::StreamingCsv(_) => unreachable!(),
+        }
+        self.recompute_col_count();
+        Ok(())
+    }
+
+    fn insert_row(&mut self, at: usize) -> Result<(), String> {
+        let col_count = self.col_count();
+        self.materialize_csv_if_needed()?;
+        match &mut self.backing {
+            SheetBacking::InMemoryCsv { rows, .. } => {
+                let pos = at.min(rows.len());
+                rows.insert(pos, vec![String::new(); col_count]);
+            }
+            SheetBacking::Excel { rows, .. } => {
+                let pos = at.min(rows.len());
+                rows.insert(pos, vec![ExcelCell::Empty; col_count]);
+            }
+            SheetBacking::StreamingCsv(_) => unreachable!(),
+        }
+        self.recompute_col_count();
+        Ok(())
+    }
+
+    fn delete_row(&mut self, at: usize) -> Result<(), String> {
+        self.materialize_csv_if_needed()?;
+        match &mut self.backing {
+            SheetBacking::InMemoryCsv { rows, .. } => {
+                if at >= rows.len() {
+                    return Err(format!("TABLE_ROW_OUT_OF_RANGE: {at}"));
+                }
+                rows.remove(at);
+            }
+            SheetBacking::Excel { rows, .. } => {
+                if at >= rows.len() {
+                    return Err(format!("TABLE_ROW_OUT_OF_RANGE: {at}"));
+                }
+                rows.remove(at);
+            }
+            SheetBacking::StreamingCsv(_) => unreachable!(),
+        }
+        self.recompute_col_count();
+        Ok(())
+    }
+
+    fn insert_col(&mut self, at: usize) -> Result<(), String> {
+        self.materialize_csv_if_needed()?;
+        match &mut self.backing {
+            SheetBacking::InMemoryCsv { rows, .. } => {
+                for row in rows.iter_mut() {
+                    let pos = at.min(row.len());
+                    if pos == row.len() && at > row.len() {
+                        row.resize(at, String::new());
+                        row.push(String::new());
+                    } else {
+                        row.insert(pos, String::new());
+                    }
+                }
+            }
+            SheetBacking::Excel { rows, .. } => {
+                for row in rows.iter_mut() {
+                    let pos = at.min(row.len());
+                    if pos == row.len() && at > row.len() {
+                        row.resize(at, ExcelCell::Empty);
+                        row.push(ExcelCell::Empty);
+                    } else {
+                        row.insert(pos, ExcelCell::Empty);
+                    }
+                }
+            }
+            SheetBacking::StreamingCsv(_) => unreachable!(),
+        }
+        self.recompute_col_count();
+        Ok(())
+    }
+
+    fn delete_col(&mut self, at: usize) -> Result<(), String> {
+        self.materialize_csv_if_needed()?;
+        match &mut self.backing {
+            SheetBacking::InMemoryCsv { rows, .. } => {
+                for row in rows.iter_mut() {
+                    if at < row.len() {
+                        row.remove(at);
+                    }
+                }
+            }
+            SheetBacking::Excel { rows, .. } => {
+                for row in rows.iter_mut() {
+                    if at < row.len() {
+                        row.remove(at);
+                    }
+                }
+            }
+            SheetBacking::StreamingCsv(_) => unreachable!(),
+        }
+        self.recompute_col_count();
+        Ok(())
     }
 
     fn read_window(
@@ -363,7 +504,7 @@ impl TableSheet {
                 let slice = csv.read_indexed_rows(wanted, col_offset, clamped_cols)?;
                 (slice, wanted.to_vec())
             }
-            (SheetBacking::InMemory { rows, .. }, None) => {
+            (SheetBacking::InMemoryCsv { rows, .. }, None) => {
                 let mut out = Vec::with_capacity(end - row_offset);
                 let mut indices = Vec::with_capacity(end - row_offset);
                 for (idx, row) in rows[row_offset..end].iter().enumerate() {
@@ -372,12 +513,33 @@ impl TableSheet {
                 }
                 (out, indices)
             }
-            (SheetBacking::InMemory { rows, .. }, Some(view)) => {
+            (SheetBacking::InMemoryCsv { rows, .. }, Some(view)) => {
                 let wanted = &view[row_offset..end];
                 let mut out = Vec::with_capacity(wanted.len());
                 for &src_idx in wanted {
                     if let Some(row) = rows.get(src_idx) {
                         out.push(slice_row_cols(row, col_offset, clamped_cols));
+                    } else {
+                        out.push(Vec::new());
+                    }
+                }
+                (out, wanted.to_vec())
+            }
+            (SheetBacking::Excel { rows, .. }, None) => {
+                let mut out = Vec::with_capacity(end - row_offset);
+                let mut indices = Vec::with_capacity(end - row_offset);
+                for (idx, row) in rows[row_offset..end].iter().enumerate() {
+                    out.push(slice_excel_row_cols(row, col_offset, clamped_cols));
+                    indices.push(row_offset + idx);
+                }
+                (out, indices)
+            }
+            (SheetBacking::Excel { rows, .. }, Some(view)) => {
+                let wanted = &view[row_offset..end];
+                let mut out = Vec::with_capacity(wanted.len());
+                for &src_idx in wanted {
+                    if let Some(row) = rows.get(src_idx) {
+                        out.push(slice_excel_row_cols(row, col_offset, clamped_cols));
                     } else {
                         out.push(Vec::new());
                     }
@@ -450,7 +612,7 @@ impl TableSheet {
                     matched.push((row_idx, key));
                 })?;
             }
-            SheetBacking::InMemory { rows, .. } => {
+            SheetBacking::InMemoryCsv { rows, .. } => {
                 for (row_idx, row) in rows.iter().enumerate().skip(data_start) {
                     if !matches_string_row(row, &lower_filters) {
                         continue;
@@ -458,6 +620,21 @@ impl TableSheet {
                     let key = sort_col.map(|c| {
                         let cell = row.get(c).map(String::as_str).unwrap_or("");
                         SortKey::from_str(cell)
+                    });
+                    matched.push((row_idx, key));
+                }
+            }
+            SheetBacking::Excel { rows, .. } => {
+                for (row_idx, row) in rows.iter().enumerate().skip(data_start) {
+                    if !matches_excel_row(row, &lower_filters) {
+                        continue;
+                    }
+                    let key = sort_col.map(|c| {
+                        let cell = row
+                            .get(c)
+                            .map(ExcelCell::display_text)
+                            .unwrap_or(Cow::Borrowed(""));
+                        SortKey::from_str(cell.as_ref())
                     });
                     matched.push((row_idx, key));
                 }
@@ -502,7 +679,11 @@ impl TableSheet {
 
     fn export_rows(&self) -> Result<Vec<Vec<String>>, String> {
         match &self.backing {
-            SheetBacking::InMemory { rows, .. } => Ok(rows.clone()),
+            SheetBacking::InMemoryCsv { rows, .. } => Ok(rows.clone()),
+            SheetBacking::Excel { rows, .. } => Ok(rows
+                .iter()
+                .map(|row| row.iter().map(|c| c.display_text().into_owned()).collect())
+                .collect()),
             SheetBacking::StreamingCsv(csv) => {
                 let mut rows = Vec::with_capacity(csv.total_rows);
                 csv.scan_records(|_, rec| {
@@ -513,6 +694,35 @@ impl TableSheet {
                     rows.push(row);
                 })?;
                 Ok(rows)
+            }
+        }
+    }
+
+    fn export_excel_rows(&self) -> Result<Cow<'_, [Vec<ExcelCell>]>, String> {
+        match &self.backing {
+            SheetBacking::Excel { rows, .. } => Ok(Cow::Borrowed(rows.as_slice())),
+            SheetBacking::InMemoryCsv { rows, .. } => Ok(Cow::Owned(
+                rows.iter()
+                    .map(|row| {
+                        row.iter()
+                            .cloned()
+                            .map(ExcelCell::from_edited)
+                            .collect::<Vec<_>>()
+                    })
+                    .collect(),
+            )),
+            SheetBacking::StreamingCsv(csv) => {
+                let mut rows = Vec::with_capacity(csv.total_rows);
+                csv.scan_records(|_, rec| {
+                    let mut row = Vec::with_capacity(rec.len());
+                    for field in rec.iter() {
+                        row.push(ExcelCell::from_edited(
+                            String::from_utf8_lossy(field).into_owned(),
+                        ));
+                    }
+                    rows.push(row);
+                })?;
+                Ok(Cow::Owned(rows))
             }
         }
     }
@@ -602,6 +812,19 @@ fn matches_string_row(row: &[String], filters: &[(usize, TableFilterOp, String)]
     true
 }
 
+fn matches_excel_row(row: &[ExcelCell], filters: &[(usize, TableFilterOp, String)]) -> bool {
+    for (col, op, needle) in filters {
+        let cell = row
+            .get(*col)
+            .map(ExcelCell::display_text)
+            .unwrap_or(Cow::Borrowed(""));
+        if !cell_matches_filter(cell.as_ref(), *op, needle) {
+            return false;
+        }
+    }
+    true
+}
+
 fn matches_byte_record(rec: &csv::ByteRecord, filters: &[(usize, TableFilterOp, String)]) -> bool {
     for (col, op, needle) in filters {
         let cell = rec
@@ -621,6 +844,17 @@ fn slice_row_cols(row: &[String], col_offset: usize, col_limit: usize) -> Vec<St
     }
     let end = row.len().min(col_offset.saturating_add(col_limit));
     row[col_offset..end].to_vec()
+}
+
+fn slice_excel_row_cols(row: &[ExcelCell], col_offset: usize, col_limit: usize) -> Vec<String> {
+    if col_limit == 0 || col_offset >= row.len() {
+        return Vec::new();
+    }
+    let end = row.len().min(col_offset.saturating_add(col_limit));
+    row[col_offset..end]
+        .iter()
+        .map(|cell| cell.display_text().into_owned())
+        .collect()
 }
 
 struct TableSession {
@@ -767,7 +1001,7 @@ impl TableManagerInner {
                         name: s.name,
                         has_formulas: s.has_formulas,
                         formula_count: s.formula_count,
-                        backing: SheetBacking::InMemory {
+                        backing: SheetBacking::Excel {
                             rows: s.rows,
                             col_count: s.col_count,
                         },
@@ -868,56 +1102,19 @@ impl TableManagerInner {
                         csv_engine::MAX_CELL_BYTES
                     ));
                 }
-                let rows = sheet.ensure_mutable()?;
-                if row >= rows.len() {
-                    return Err(format!("TABLE_ROW_OUT_OF_RANGE: {row}"));
-                }
-                if col >= 16_384 {
-                    return Err(format!("TABLE_COL_OUT_OF_RANGE: {col}"));
-                }
-                let target_row = &mut rows[row];
-                if col >= target_row.len() {
-                    target_row.resize(col + 1, String::new());
-                }
-                target_row[col] = value;
-                sheet.recompute_col_count();
+                sheet.set_cell(row, col, value)?;
             }
             TableMutation::InsertRow { at, .. } => {
-                let col_count = sheet.col_count();
-                let rows = sheet.ensure_mutable()?;
-                let pos = at.min(rows.len());
-                rows.insert(pos, vec![String::new(); col_count]);
-                sheet.recompute_col_count();
+                sheet.insert_row(at)?;
             }
             TableMutation::DeleteRow { at, .. } => {
-                let rows = sheet.ensure_mutable()?;
-                if at >= rows.len() {
-                    return Err(format!("TABLE_ROW_OUT_OF_RANGE: {at}"));
-                }
-                rows.remove(at);
-                sheet.recompute_col_count();
+                sheet.delete_row(at)?;
             }
             TableMutation::InsertCol { at, .. } => {
-                let rows = sheet.ensure_mutable()?;
-                for row in rows.iter_mut() {
-                    let pos = at.min(row.len());
-                    if pos == row.len() && at > row.len() {
-                        row.resize(at, String::new());
-                        row.push(String::new());
-                    } else {
-                        row.insert(pos, String::new());
-                    }
-                }
-                sheet.recompute_col_count();
+                sheet.insert_col(at)?;
             }
             TableMutation::DeleteCol { at, .. } => {
-                let rows = sheet.ensure_mutable()?;
-                for row in rows.iter_mut() {
-                    if at < row.len() {
-                        row.remove(at);
-                    }
-                }
-                sheet.recompute_col_count();
+                sheet.delete_col(at)?;
             }
         }
 
@@ -983,14 +1180,14 @@ impl TableManagerInner {
                 serialize_csv_bytes(&rows, delim, sess.has_bom)?
             }
             TableFormat::Xlsx => {
-                let exported: Vec<(String, Vec<Vec<String>>)> = sess
+                let exported: Vec<(String, Cow<'_, [Vec<ExcelCell>]>)> = sess
                     .sheets
                     .iter()
-                    .map(|s| s.export_rows().map(|r| (s.name.clone(), r)))
+                    .map(|s| s.export_excel_rows().map(|r| (s.name.clone(), r)))
                     .collect::<Result<_, _>>()?;
-                let refs: Vec<(String, &[Vec<String>])> = exported
+                let refs: Vec<(String, &[Vec<ExcelCell>])> = exported
                     .iter()
-                    .map(|(n, r)| (n.clone(), r.as_slice()))
+                    .map(|(n, r)| (n.clone(), r.as_ref()))
                     .collect();
                 serialize_xlsx_bytes(&refs)?
             }
@@ -1086,14 +1283,15 @@ impl TableManagerInner {
                         vec![idx]
                     }
                 };
-                let mut exported = Vec::with_capacity(indices.len());
+                let mut exported: Vec<(String, Cow<'_, [Vec<ExcelCell>]>)> =
+                    Vec::with_capacity(indices.len());
                 for idx in indices {
                     let s = &sess.sheets[idx];
-                    exported.push((s.name.clone(), s.export_rows()?));
+                    exported.push((s.name.clone(), s.export_excel_rows()?));
                 }
-                let refs: Vec<(String, &[Vec<String>])> = exported
+                let refs: Vec<(String, &[Vec<ExcelCell>])> = exported
                     .iter()
-                    .map(|(n, r)| (n.clone(), r.as_slice()))
+                    .map(|(n, r)| (n.clone(), r.as_ref()))
                     .collect();
                 serialize_xlsx_bytes(&refs)?
             }
@@ -1881,6 +2079,573 @@ mod tests {
             q_tail.rows,
             vec![vec!["4", "even", "item-004"], vec!["2", "even", "item-002"]]
         );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn xlsx_save_preserves_untouched_cell_types_and_exact_values_across_sheets() {
+        use calamine::{open_workbook_auto, Data, Reader};
+        use rust_xlsxwriter::{ExcelDateTime, Format};
+        use std::io::Read;
+
+        let dir = temp_dir("xlsx-preserve-types");
+        let grants = Grants::new();
+        grants.grant(&dir);
+
+        let xlsx_path = dir.join("dual-sheet-types.xlsx");
+        {
+            let mut wb = Workbook::new();
+
+            // Sheet 1: Main (will edit ONLY Main!B2 from 8 -> 9)
+            let ws_main = wb.add_worksheet();
+            ws_main.set_name("Main").unwrap();
+            ws_main.write_string(0, 0, "Item").unwrap();
+            ws_main.write_string(0, 1, "Quantity").unwrap();
+            ws_main.write_string(1, 0, "Test").unwrap();
+            ws_main.write_number(1, 1, 8.0).unwrap();
+            ws_main.write_string(2, 0, "Active").unwrap();
+            ws_main.write_boolean(2, 1, true).unwrap();
+            ws_main.write_string(3, 0, "VersionText").unwrap();
+            ws_main.write_string(3, 1, "1.20").unwrap();
+
+            // Sheet 2: Other (untouched sheet with text cells + homomorphic native types)
+            let ws_other = wb.add_worksheet();
+            ws_other.set_name("Other").unwrap();
+            let headers = [
+                "LongId",
+                "Version",
+                "SciCode",
+                "Padded",
+                "BoolText",
+                "BoolFalseText",
+                "NativeNum",
+                "NativeFloat",
+                "NativeBoolTrue",
+                "NativeBoolFalse",
+                "Date",
+                "DateTime",
+                "Time",
+                "Duration",
+            ];
+            for (c, h) in headers.iter().enumerate() {
+                ws_other.write_string(0, c as u16, *h).unwrap();
+            }
+
+            // Row 1 (Excel row 2): exact Issue #236 cases + homomorphic native types
+            ws_other.write_string(1, 0, "123456789012345678").unwrap();
+            ws_other.write_string(1, 1, "1.20").unwrap();
+            ws_other.write_string(1, 2, "12E3").unwrap();
+            ws_other.write_string(1, 3, "00007").unwrap();
+            ws_other.write_string(1, 4, "TRUE").unwrap();
+            ws_other.write_string(1, 5, "FALSE").unwrap();
+            ws_other.write_number(1, 6, 12000.0).unwrap();
+            ws_other.write_number(1, 7, 1.2).unwrap();
+            ws_other.write_boolean(1, 8, true).unwrap();
+            ws_other.write_boolean(1, 9, false).unwrap();
+
+            let date_fmt = Format::new().set_num_format("yyyy-mm-dd");
+            let dt_fmt = Format::new().set_num_format("yyyy-mm-dd hh:mm:ss");
+            let time_fmt = Format::new().set_num_format("hh:mm:ss");
+            let dur_fmt = Format::new().set_num_format("[h]:mm:ss");
+
+            ws_other
+                .write_datetime_with_format(
+                    1,
+                    10,
+                    ExcelDateTime::from_ymd(2026, 12, 25).unwrap(),
+                    &date_fmt,
+                )
+                .unwrap();
+            ws_other
+                .write_datetime_with_format(
+                    1,
+                    11,
+                    ExcelDateTime::from_ymd(2026, 12, 25)
+                        .unwrap()
+                        .and_hms(14, 30, 45)
+                        .unwrap(),
+                    &dt_fmt,
+                )
+                .unwrap();
+            ws_other
+                .write_datetime_with_format(
+                    1,
+                    12,
+                    ExcelDateTime::from_hms(12, 30, 45).unwrap(),
+                    &time_fmt,
+                )
+                .unwrap();
+            ws_other
+                .write_number_with_format(1, 13, 1.1357638888888888, &dur_fmt)
+                .unwrap();
+
+            // Row 2 (Excel row 3): short numeric text vs native numbers + formula-like literal text
+            ws_other.write_string(2, 0, "42").unwrap();
+            ws_other.write_string(2, 1, "9.25").unwrap();
+            ws_other.write_string(2, 2, "=SUM(A1:A2)").unwrap();
+            ws_other.write_number(2, 3, 42.0).unwrap();
+            ws_other.write_number(2, 4, 9.25).unwrap();
+
+            wb.save(&xlsx_path).unwrap();
+        }
+
+        let mgr = TableManagerInner::new();
+        let info = mgr.open_path(xlsx_path.clone()).unwrap();
+        assert!(!info.has_formulas);
+        assert_eq!(info.sheets.len(), 2);
+
+        // Edit ONLY Main!B2 (8 -> 9) and save in place.
+        mgr.mutate(
+            &info.session_id,
+            TableMutation::SetCell {
+                sheet_index: 0,
+                row: 1,
+                col: 1,
+                value: "9".to_string(),
+            },
+        )
+        .unwrap();
+        let saved = mgr.save_in_place(&info.session_id, &grants).unwrap();
+        assert!(!saved.dirty);
+
+        // Read back with calamine directly and assert EXACT native `Data` variants & values.
+        let mut reopened = open_workbook_auto(&xlsx_path).unwrap();
+        let main_range = reopened.worksheet_range("Main").unwrap();
+        assert_eq!(main_range.get((1, 0)), Some(&Data::String("Test".into())));
+        assert_eq!(main_range.get((1, 1)), Some(&Data::Float(9.0)));
+        assert_eq!(main_range.get((2, 1)), Some(&Data::Bool(true)));
+        assert_eq!(main_range.get((3, 1)), Some(&Data::String("1.20".into())));
+
+        let other_range = reopened.worksheet_range("Other").unwrap();
+        assert_eq!(
+            other_range.get((1, 0)),
+            Some(&Data::String("123456789012345678".into()))
+        );
+        assert_eq!(other_range.get((1, 1)), Some(&Data::String("1.20".into())));
+        assert_eq!(other_range.get((1, 2)), Some(&Data::String("12E3".into())));
+        assert_eq!(other_range.get((1, 3)), Some(&Data::String("00007".into())));
+        assert_eq!(other_range.get((1, 4)), Some(&Data::String("TRUE".into())));
+        assert_eq!(other_range.get((1, 5)), Some(&Data::String("FALSE".into())));
+        assert_eq!(other_range.get((1, 6)), Some(&Data::Float(12000.0)));
+        assert_eq!(other_range.get((1, 7)), Some(&Data::Float(1.2)));
+        assert_eq!(other_range.get((1, 8)), Some(&Data::Bool(true)));
+        assert_eq!(other_range.get((1, 9)), Some(&Data::Bool(false)));
+
+        match other_range.get((1, 10)) {
+            Some(Data::DateTime(dt)) => {
+                assert!(!dt.is_duration());
+                assert_eq!(dt.to_ymd_hms_milli(), (2026, 12, 25, 0, 0, 0, 0));
+            }
+            other => panic!("expected DateTime for Other!K2, got {other:?}"),
+        }
+        match other_range.get((1, 11)) {
+            Some(Data::DateTime(dt)) => {
+                assert!(!dt.is_duration());
+                assert_eq!(dt.to_ymd_hms_milli(), (2026, 12, 25, 14, 30, 45, 0));
+            }
+            other => panic!("expected DateTime for Other!L2, got {other:?}"),
+        }
+        match other_range.get((1, 12)) {
+            Some(Data::DateTime(dt)) => {
+                assert!(!dt.is_duration());
+                assert_eq!(dt.to_ymd_hms_milli(), (1899, 12, 31, 12, 30, 45, 0));
+            }
+            other => panic!("expected Time(DateTime) for Other!M2, got {other:?}"),
+        }
+        match other_range.get((1, 13)) {
+            Some(Data::DateTime(dt)) => {
+                assert!(dt.is_duration());
+                assert!((dt.as_f64() - 1.1357638888888888).abs() < 1e-12);
+            }
+            other => panic!("expected Duration(DateTime) for Other!N2, got {other:?}"),
+        }
+
+        assert_eq!(other_range.get((2, 0)), Some(&Data::String("42".into())));
+        assert_eq!(other_range.get((2, 1)), Some(&Data::String("9.25".into())));
+        assert_eq!(
+            other_range.get((2, 2)),
+            Some(&Data::String("=SUM(A1:A2)".into()))
+        );
+        assert_eq!(other_range.get((2, 3)), Some(&Data::Float(42.0)));
+        assert_eq!(other_range.get((2, 4)), Some(&Data::Float(9.25)));
+
+        // Formula-like text MUST remain plain text (zero formulas introduced).
+        let formula_count = reopened
+            .worksheet_formula("Other")
+            .unwrap()
+            .used_cells()
+            .filter(|(_, _, f)| !f.trim().is_empty())
+            .count();
+        assert_eq!(formula_count, 0);
+
+        // Verify raw OOXML XML cell types directly inside the saved `.xlsx` zip archive.
+        let file = fs::File::open(&xlsx_path).unwrap();
+        let mut archive = zip::ZipArchive::new(file).unwrap();
+        let mut sheet2_xml = String::new();
+        archive
+            .by_name("xl/worksheets/sheet2.xml")
+            .unwrap()
+            .read_to_string(&mut sheet2_xml)
+            .unwrap();
+        assert!(sheet2_xml.contains(r#"<c r="A2" t="s">"#), "{sheet2_xml}");
+        assert!(sheet2_xml.contains(r#"<c r="B2" t="s">"#), "{sheet2_xml}");
+        assert!(sheet2_xml.contains(r#"<c r="C2" t="s">"#), "{sheet2_xml}");
+        assert!(sheet2_xml.contains(r#"<c r="D2" t="s">"#), "{sheet2_xml}");
+        assert!(sheet2_xml.contains(r#"<c r="E2" t="s">"#), "{sheet2_xml}");
+        assert!(sheet2_xml.contains(r#"<c r="I2" t="b">"#), "{sheet2_xml}");
+        assert!(sheet2_xml.contains(r#"<c r="J2" t="b">"#), "{sheet2_xml}");
+        assert!(
+            sheet2_xml.contains(r#"<c r="G2"><v>12000</v></c>"#),
+            "{sheet2_xml}"
+        );
+
+        let mut shared_strings_xml = String::new();
+        archive
+            .by_name("xl/sharedStrings.xml")
+            .unwrap()
+            .read_to_string(&mut shared_strings_xml)
+            .unwrap();
+        assert!(shared_strings_xml.contains("<t>123456789012345678</t>"));
+        assert!(shared_strings_xml.contains("<t>1.20</t>"));
+        assert!(shared_strings_xml.contains("<t>12E3</t>"));
+        assert!(shared_strings_xml.contains("<t>00007</t>"));
+        assert!(shared_strings_xml.contains("<t>TRUE</t>"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn xlsx_structural_mutations_noop_edits_long_ids_and_formula_save_as_preserve_types() {
+        use calamine::{open_workbook_auto, CellErrorType, Data, Reader};
+
+        let dir = temp_dir("xlsx-mutations-types");
+        let grants = Grants::new();
+        grants.grant(&dir);
+
+        // 1. Structural mutations + no-op SetCell + edited long IDs/versions/numbers
+        let path = dir.join("mutations.xlsx");
+        {
+            let mut wb = Workbook::new();
+            let ws = wb.add_worksheet();
+            ws.set_name("Data").unwrap();
+            ws.write_string(0, 0, "ColA").unwrap();
+            ws.write_string(0, 1, "ColB").unwrap();
+            ws.write_string(0, 2, "ColC").unwrap();
+            ws.write_string(1, 0, "123456789012345678").unwrap();
+            ws.write_string(1, 1, "TRUE").unwrap();
+            ws.write_boolean(1, 2, true).unwrap();
+            ws.write_string(2, 0, "drop-row").unwrap();
+            ws.write_number(2, 1, 77.0).unwrap();
+            wb.save(&path).unwrap();
+        }
+
+        let mgr = TableManagerInner::new();
+        let info = mgr.open_path(path.clone()).unwrap();
+
+        // No-op SetCell on String("TRUE") MUST NOT flip it to Bool(true)!
+        mgr.mutate(
+            &info.session_id,
+            TableMutation::SetCell {
+                sheet_index: 0,
+                row: 1,
+                col: 1,
+                value: "TRUE".to_string(),
+            },
+        )
+        .unwrap();
+
+        // Insert row at 1 (pushes typed row to row 2), insert col at 0 (pushes cols right by 1),
+        // delete the old drop-row (now at row 3), delete inserted empty col? Keep col 0 for new edits!
+        mgr.mutate(
+            &info.session_id,
+            TableMutation::InsertRow {
+                sheet_index: 0,
+                at: 1,
+            },
+        )
+        .unwrap();
+        mgr.mutate(
+            &info.session_id,
+            TableMutation::InsertCol {
+                sheet_index: 0,
+                at: 0,
+            },
+        )
+        .unwrap();
+        mgr.mutate(
+            &info.session_id,
+            TableMutation::DeleteRow {
+                sheet_index: 0,
+                at: 3,
+            },
+        )
+        .unwrap();
+
+        // Write edited values into the newly inserted row 1:
+        // >15-digit IDs, trailing-zero decimal, sci-code, leading zero, clean negative float, empty
+        mgr.mutate(
+            &info.session_id,
+            TableMutation::SetCell {
+                sheet_index: 0,
+                row: 1,
+                col: 0,
+                value: "987654321098765432".to_string(),
+            },
+        )
+        .unwrap();
+        mgr.mutate(
+            &info.session_id,
+            TableMutation::SetCell {
+                sheet_index: 0,
+                row: 1,
+                col: 1,
+                value: "1000000000000001".to_string(),
+            },
+        )
+        .unwrap();
+        mgr.mutate(
+            &info.session_id,
+            TableMutation::SetCell {
+                sheet_index: 0,
+                row: 1,
+                col: 2,
+                value: "2.50".to_string(),
+            },
+        )
+        .unwrap();
+        mgr.mutate(
+            &info.session_id,
+            TableMutation::SetCell {
+                sheet_index: 0,
+                row: 1,
+                col: 3,
+                value: "-42.75".to_string(),
+            },
+        )
+        .unwrap();
+        // Also edit shifted col 0 on row 2 to "14E3" (must stay String, not 14000)
+        mgr.mutate(
+            &info.session_id,
+            TableMutation::SetCell {
+                sheet_index: 0,
+                row: 2,
+                col: 0,
+                value: "14E3".to_string(),
+            },
+        )
+        .unwrap();
+        // Delete col 0 on a separate check? First save & verify shifted native cells!
+        mgr.save_in_place(&info.session_id, &grants).unwrap();
+
+        let mut wb_re = open_workbook_auto(&path).unwrap();
+        let r = wb_re.worksheet_range("Data").unwrap();
+        assert_eq!(
+            r.get((1, 0)),
+            Some(&Data::String("987654321098765432".into()))
+        );
+        assert_eq!(
+            r.get((1, 1)),
+            Some(&Data::String("1000000000000001".into()))
+        );
+        assert_eq!(r.get((1, 2)), Some(&Data::String("2.50".into())));
+        assert_eq!(r.get((1, 3)), Some(&Data::Float(-42.75)));
+        assert_eq!(r.get((2, 0)), Some(&Data::String("14E3".into())));
+        // Shifted original cells at row 2, cols 1..=3 preserved exact native types!
+        assert_eq!(
+            r.get((2, 1)),
+            Some(&Data::String("123456789012345678".into()))
+        );
+        assert_eq!(r.get((2, 2)), Some(&Data::String("TRUE".into())));
+        assert_eq!(r.get((2, 3)), Some(&Data::Bool(true)));
+
+        // DeleteCol(0) shifts them back left to cols 0..=2 with native types intact!
+        mgr.mutate(
+            &info.session_id,
+            TableMutation::DeleteCol {
+                sheet_index: 0,
+                at: 0,
+            },
+        )
+        .unwrap();
+        // Clear a cell (row 1, col 2 which held -42.75) -> becomes Data::Empty
+        mgr.mutate(
+            &info.session_id,
+            TableMutation::SetCell {
+                sheet_index: 0,
+                row: 1,
+                col: 2,
+                value: String::new(),
+            },
+        )
+        .unwrap();
+        // Also test 15-digit boundary (clean numeric) vs 16-digit (must remain text)
+        mgr.mutate(
+            &info.session_id,
+            TableMutation::SetCell {
+                sheet_index: 0,
+                row: 1,
+                col: 1,
+                value: "123456789012345".to_string(),
+            },
+        )
+        .unwrap();
+
+        // Active sort/filter query on SheetBacking::Excel works and does not corrupt types on save!
+        let queried = mgr
+            .query(
+                &info.session_id,
+                TableQuerySpec {
+                    sheet_index: 0,
+                    sort: Some(TableSortSpec {
+                        col: 0,
+                        direction: TableSortDirection::Asc,
+                    }),
+                    filters: vec![TableFilterSpec {
+                        col: 1,
+                        op: TableFilterOp::Contains,
+                        value: "true".to_string(),
+                    }],
+                    preserve_header_row: true,
+                    row_offset: 0,
+                    row_limit: 10,
+                    col_offset: 0,
+                    col_limit: 10,
+                },
+            )
+            .unwrap();
+        assert_eq!(queried.matched_rows, 2); // header + row 2 ("TRUE")
+        assert_eq!(queried.window.rows[1][0], "123456789012345678");
+
+        mgr.save_in_place(&info.session_id, &grants).unwrap();
+
+        let mut wb_re2 = open_workbook_auto(&path).unwrap();
+        let r2 = wb_re2.worksheet_range("Data").unwrap();
+        assert_eq!(
+            r2.get((1, 0)),
+            Some(&Data::String("1000000000000001".into()))
+        );
+        assert_eq!(r2.get((1, 1)), Some(&Data::Float(123_456_789_012_345.0)));
+        assert_eq!(r2.get((1, 2)), Some(&Data::Empty));
+        assert_eq!(
+            r2.get((2, 0)),
+            Some(&Data::String("123456789012345678".into()))
+        );
+        assert_eq!(r2.get((2, 1)), Some(&Data::String("TRUE".into())));
+        assert_eq!(r2.get((2, 2)), Some(&Data::Bool(true)));
+
+        // 2. CSV (StreamingCsv + InMemoryCsv) -> save_as `.xlsx` avoids lossy coercion
+        let csv_src = dir.join("ids.csv");
+        fs::write(
+            &csv_src,
+            "Id,Ver,Sci,Pad,Qty,Flag\n123456789012345678,1.20,12E3,00007,42,TRUE\n",
+        )
+        .unwrap();
+        let csv_info = mgr.open_path(csv_src).unwrap();
+        let csv_to_xlsx = dir.join("ids-from-streaming.xlsx");
+        mgr.save_as(
+            &csv_info.session_id,
+            &csv_to_xlsx.to_string_lossy(),
+            TableSaveAsOptions {
+                format: Some(TableFormat::Xlsx),
+                sheet_index: None,
+                scope: TableSaveScope::AllSheets,
+                allow_strip_formulas: false,
+            },
+            &grants,
+        )
+        .unwrap();
+        let mut csv_wb = open_workbook_auto(&csv_to_xlsx).unwrap();
+        let cr = csv_wb.worksheet_range("ids").unwrap();
+        assert_eq!(
+            cr.get((1, 0)),
+            Some(&Data::String("123456789012345678".into()))
+        );
+        assert_eq!(cr.get((1, 1)), Some(&Data::String("1.20".into())));
+        assert_eq!(cr.get((1, 2)), Some(&Data::String("12E3".into())));
+        assert_eq!(cr.get((1, 3)), Some(&Data::String("00007".into())));
+        assert_eq!(cr.get((1, 4)), Some(&Data::Float(42.0)));
+        assert_eq!(cr.get((1, 5)), Some(&Data::Bool(true)));
+
+        // 3. Formula workbook: save_in_place still blocked; save_as preserves native types
+        let formula_path = dir.join("formula-types.xlsx");
+        {
+            let mut wb = Workbook::new();
+            let ws1 = wb.add_worksheet();
+            ws1.set_name("Calc").unwrap();
+            ws1.write_number(0, 0, 10.0).unwrap();
+            ws1.write_number(0, 1, 20.0).unwrap();
+            ws1.write_formula(0, 2, Formula::new("=SUM(A1:B1)").set_result("30"))
+                .unwrap();
+
+            let ws2 = wb.add_worksheet();
+            ws2.set_name("Meta").unwrap();
+            ws2.write_string(0, 0, "123456789012345678").unwrap();
+            ws2.write_string(0, 1, "1.20").unwrap();
+            ws2.write_string(0, 2, "TRUE").unwrap();
+            ws2.write_boolean(0, 3, false).unwrap();
+            ws2.write_number(0, 4, 2026.0).unwrap();
+            wb.save(&formula_path).unwrap();
+        }
+        let orig_bytes = fs::read(&formula_path).unwrap();
+
+        let finfo = mgr.open_path(formula_path.clone()).unwrap();
+        assert!(finfo.has_formulas);
+        let err = mgr.save_in_place(&finfo.session_id, &grants).unwrap_err();
+        assert!(err.starts_with("FORMULA_OVERWRITE_BLOCKED:"), "got: {err}");
+        assert_eq!(fs::read(&formula_path).unwrap(), orig_bytes);
+
+        let copy_path = dir.join("formula-types-copy.xlsx");
+        mgr.save_as(
+            &finfo.session_id,
+            &copy_path.to_string_lossy(),
+            TableSaveAsOptions {
+                format: Some(TableFormat::Xlsx),
+                sheet_index: None,
+                scope: TableSaveScope::AllSheets,
+                allow_strip_formulas: false,
+            },
+            &grants,
+        )
+        .unwrap();
+        assert_eq!(fs::read(&formula_path).unwrap(), orig_bytes);
+
+        let mut copy_wb = open_workbook_auto(&copy_path).unwrap();
+        let calc = copy_wb.worksheet_range("Calc").unwrap();
+        assert_eq!(calc.get((0, 2)), Some(&Data::Float(30.0)));
+        let meta = copy_wb.worksheet_range("Meta").unwrap();
+        assert_eq!(
+            meta.get((0, 0)),
+            Some(&Data::String("123456789012345678".into()))
+        );
+        assert_eq!(meta.get((0, 1)), Some(&Data::String("1.20".into())));
+        assert_eq!(meta.get((0, 2)), Some(&Data::String("TRUE".into())));
+        assert_eq!(meta.get((0, 3)), Some(&Data::Bool(false)));
+        assert_eq!(meta.get((0, 4)), Some(&Data::Float(2026.0)));
+
+        // 4. Direct serializer coverage for Int (exact & >2^53), DateTimeIso, DurationIso, Error
+        let direct_rows = vec![vec![
+            ExcelCell::Int(42),
+            ExcelCell::Int(i64::MAX),
+            ExcelCell::DateTimeIso("2026-12-25T10:00:00Z".into()),
+            ExcelCell::DurationIso("PT1H30M".into()),
+            ExcelCell::Error(CellErrorType::Div0),
+        ]];
+        let direct_bytes =
+            serialize_xlsx_bytes(&[("Direct".to_string(), direct_rows.as_slice())]).unwrap();
+        let direct_path = dir.join("direct-variants.xlsx");
+        fs::write(&direct_path, &direct_bytes).unwrap();
+
+        let mut direct_wb = open_workbook_auto(&direct_path).unwrap();
+        let dr = direct_wb.worksheet_range("Direct").unwrap();
+        assert_eq!(dr.get((0, 0)), Some(&Data::Float(42.0)));
+        assert_eq!(dr.get((0, 1)), Some(&Data::String(i64::MAX.to_string())));
+        assert_eq!(
+            dr.get((0, 2)),
+            Some(&Data::String("2026-12-25T10:00:00Z".into()))
+        );
+        assert_eq!(dr.get((0, 3)), Some(&Data::String("PT1H30M".into())));
+        assert_eq!(dr.get((0, 4)), Some(&Data::String("#DIV/0!".into())));
 
         let _ = fs::remove_dir_all(&dir);
     }
