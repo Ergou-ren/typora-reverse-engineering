@@ -1,6 +1,9 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import { Text } from '@codemirror/state'
 import {
   searchText,
+  searchDoc,
+  resolveMarkdownMatchInDoc,
   mergeResults,
   clipLine,
   buildSearchRegex,
@@ -272,5 +275,65 @@ describe('searchRegexError', () => {
       globalThis.RegExp = realRegExp
     }
     expect(reason).toBeNull()
+  })
+})
+
+describe('searchDoc and resolveMarkdownMatchInDoc (Issue #224)', () => {
+  it('searchDoc iterates CodeMirror Text via iterLines without calling doc.toString', () => {
+    const doc = Text.of(['first line', '段落二 abc Frost42'])
+    const toStringSpy = vi.spyOn(doc, 'toString')
+    const r = searchDoc('/ws/note.md', doc, 'Frost42', OPTS)
+    expect(toStringSpy).not.toHaveBeenCalled()
+    expect(r?.totalInFile).toBe(1)
+    expect(r?.matches[0]).toEqual({
+      line: '段落二 abc Frost42',
+      lineNumber: 2,
+      ranges: [{ start: 8, end: 15 }],
+    })
+  })
+
+  it('mergeResults excludes openPaths from diskResults even when openResults has 0 hits', () => {
+    const disk = [
+      { path: '/ws/open-deleted.md', source: 'disk' as const, matches: [], totalInFile: 1 },
+      { path: '/ws/closed.md', source: 'disk' as const, matches: [], totalInFile: 1 },
+    ]
+    const merged = mergeResults([], disk, [], [], new Set(['/ws/open-deleted.md']))
+    expect(merged.map((r) => r.path)).toEqual(['/ws/closed.md'])
+  })
+
+  it('resolveMarkdownMatchInDoc returns null when last line was shortened and match was deleted', () => {
+    const doc = Text.of(['段落一', '段落二'])
+    const staleHit = {
+      line: '段落二 abc Frost42',
+      lineNumber: 2,
+      ranges: [{ start: 8, end: 15 }],
+    }
+    expect(resolveMarkdownMatchInDoc(doc, staleHit, 'Frost42', OPTS)).toBeNull()
+  })
+
+  it('resolveMarkdownMatchInDoc relocates to exact moved match after lines inserted above', () => {
+    const doc = Text.of(['A', 'B', 'C', '段落一', '段落二 abc Frost42'])
+    const staleHit = {
+      line: '段落二 abc Frost42',
+      lineNumber: 2,
+      ranges: [{ start: 8, end: 15 }],
+    }
+    const resolved = resolveMarkdownMatchInDoc(doc, staleHit, 'Frost42', OPTS)
+    expect(resolved).not.toBeNull()
+    expect(resolved!.lineNumber).toBe(5)
+    expect(resolved!.relocated).toBe(true)
+    expect(doc.sliceString(resolved!.from, resolved!.to)).toBe('Frost42')
+  })
+
+  it('resolveMarkdownMatchInDoc handles same-line column shifts accurately', () => {
+    const doc = Text.of(['段落二 prefix abc Frost42'])
+    const staleHit = {
+      line: '段落二 abc Frost42',
+      lineNumber: 1,
+      ranges: [{ start: 8, end: 15 }],
+    }
+    const resolved = resolveMarkdownMatchInDoc(doc, staleHit, 'Frost42', OPTS)
+    expect(resolved).not.toBeNull()
+    expect(doc.sliceString(resolved!.from, resolved!.to)).toBe('Frost42')
   })
 })

@@ -2,13 +2,17 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { Text } from '@codemirror/state'
+import { undo } from '@codemirror/commands'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 import { SearchPanel } from './SearchPanel'
 import { platform } from '../../platform'
+import { browserPlatform } from '../../platform/browser'
 import { setUi } from '../uiStore'
 import { t, tn, setLocale, resetLocaleForTests } from '../../i18n'
 import { searchRegexError } from './searchModel'
-import type { PdfSearchResponse, SearchErrorEvent } from '../../platform/types'
+import { MarkdownCard } from '../../modules/markdown/card'
+import type { PdfSearchResponse, SearchErrorEvent, SearchResultEvent } from '../../platform/types'
 import type { CardManager } from '../cardManager'
 import type { CardInstance, CardLocation } from '../types'
 
@@ -583,5 +587,366 @@ describe('SearchPanel PDF & Markdown integration', () => {
       await vi.advanceTimersByTimeAsync(250)
     })
     expect(docToString).toHaveBeenCalledTimes(reads)
+  })
+})
+
+describe('SearchPanel live open-card sync and safe jump (Issue #224)', () => {
+  let container: HTMLDivElement | null = null
+  let editorHost: HTMLDivElement | null = null
+  let root: Root | null = null
+  const cardsToDispose: MarkdownCard[] = []
+
+  beforeEach(() => {
+    if (typeof Range !== 'undefined' && !Range.prototype.getClientRects) {
+      Range.prototype.getClientRects = () =>
+        ({
+          length: 0,
+          item: () => null,
+          [Symbol.iterator]: function* () {},
+        }) as unknown as DOMRectList
+    }
+    setLocale('en')
+    setUi({ workspaceRoot: '/ws', sidebarOpen: true, focusMode: false })
+    vi.spyOn(platform, 'searchWorkspace').mockResolvedValue(undefined)
+    vi.spyOn(platform, 'metadataSearchPdf').mockResolvedValue({
+      results: [],
+      truncated: false,
+      regexSkipped: false,
+    })
+    vi.spyOn(platform, 'metadataSearchEpub').mockResolvedValue({
+      results: [],
+      truncated: false,
+      regexSkipped: false,
+    })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    if (root) {
+      act(() => root!.unmount())
+      root = null
+    }
+    while (cardsToDispose.length > 0) cardsToDispose.pop()!.dispose()
+    container?.remove()
+    container = null
+    editorHost?.remove()
+    editorHost = null
+    setUi({ workspaceRoot: null, sidebarOpen: true, focusMode: false })
+    resetLocaleForTests()
+    vi.restoreAllMocks()
+  })
+
+  function mountMarkdownCard(path: string, text: string): MarkdownCard {
+    if (!editorHost) {
+      editorHost = document.createElement('div')
+      document.body.appendChild(editorHost)
+    }
+    const card = new MarkdownCard({ platform: browserPlatform, notify: () => {} }, { path, text })
+    card.mount(editorHost)
+    cardsToDispose.push(card)
+    return card
+  }
+
+  function makeLiveManager(initialCards: CardInstance[]) {
+    const listeners = new Set<() => void>()
+    const mgr = {
+      cards: [...initialCards],
+      onChange(cb: () => void) {
+        listeners.add(cb)
+        return () => listeners.delete(cb)
+      },
+      notifyChange() {
+        for (const l of Array.from(listeners)) l()
+      },
+      open: vi.fn(async (p: string) => mgr.cards.find((c) => c.path() === p) ?? null),
+    }
+    return mgr
+  }
+
+  function typeQuery(rootEl: HTMLElement, value: string): void {
+    const input = rootEl.querySelector<HTMLInputElement>('.wb-searchinput')!
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    act(() => {
+      setValue.call(input, value)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+
+  it('tracks 0 -> 1 -> 0 matches under the same query across edits and undo without disk rescans', async () => {
+    vi.useFakeTimers()
+    const searchWorkspaceSpy = vi.spyOn(platform, 'searchWorkspace').mockResolvedValue(undefined)
+    const card = mountMarkdownCard('/ws/note.md', '段落一\n段落二')
+    const mgr = makeLiveManager([card])
+
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => {
+      root!.render(<SearchPanel manager={mgr as unknown as CardManager} />)
+    })
+
+    typeQuery(container, 'Frost42')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    expect(searchWorkspaceSpy).toHaveBeenCalledTimes(1)
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(0)
+
+    // Append a match without changing the search query: 0 -> 1 after idle refresh.
+    act(() => {
+      const len = card.view.state.doc.length
+      card.view.dispatch({ changes: { from: len, insert: ' abc Frost42' } })
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(1)
+    expect(container.querySelector('.wb-searchhit')?.textContent).toBe('Frost42')
+    expect(container.querySelector('.wb-searchsummary')?.textContent).toContain(
+      tn('unit.matches', 1),
+    )
+    // Editing an open card must never trigger a workspace disk rescan.
+    expect(searchWorkspaceSpy).toHaveBeenCalledTimes(1)
+
+    // Undo removes the match: 1 -> 0 after idle refresh.
+    act(() => {
+      expect(undo(card.view)).toBe(true)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(0)
+    expect(container.querySelector('.wb-searchsummary')?.textContent).toContain(
+      tn('unit.matches', 0),
+    )
+    expect(searchWorkspaceSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('handles shortened last line and immediate click on stale hit before refresh without RangeError or wrong selection', async () => {
+    vi.useFakeTimers()
+    const card = mountMarkdownCard('/ws/note.md', '段落一\n段落二 abc Frost42')
+    const mgr = makeLiveManager([card])
+
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => {
+      root!.render(<SearchPanel manager={mgr as unknown as CardManager} />)
+    })
+
+    typeQuery(container, 'Frost42')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    const staleRow = container.querySelector<HTMLElement>('.wb-searchmatch')
+    expect(staleRow).not.toBeNull()
+
+    // Shorten the last line (no trailing newline) and keep cursor at offset 2.
+    act(() => {
+      const line2 = card.view.state.doc.line(2)
+      card.view.dispatch({
+        changes: { from: line2.from, to: line2.to, insert: '段落二' },
+        selection: { anchor: 2 },
+      })
+    })
+    const selectionBeforeClick = card.view.state.selection.main
+
+    // Immediately click the stale row BEFORE the 300ms idle debounce fires.
+    await act(async () => {
+      staleRow!.click()
+      await Promise.resolve()
+    })
+
+    // No RangeError, selection stays untouched (not clamped to end of "段落二"),
+    // no wrong highlight, and stale row immediately disappears.
+    expect(card.view.state.selection.main.from).toBe(selectionBeforeClick.from)
+    expect(card.view.state.selection.main.to).toBe(selectionBeforeClick.to)
+    expect(card.view.dom.querySelector('.wb-search-flash')).toBeNull()
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(0)
+  })
+
+  it('relocates accurately when lines are inserted before a hit (both before and after idle refresh)', async () => {
+    vi.useFakeTimers()
+    const card = mountMarkdownCard('/ws/note.md', '第一行\n段落二 abc Frost42')
+    const mgr = makeLiveManager([card])
+
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => {
+      root!.render(<SearchPanel manager={mgr as unknown as CardManager} />)
+    })
+
+    typeQuery(container, 'Frost42')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    expect(container.querySelector('.wb-searchlineno')?.textContent).toBe('2')
+    const staleRow = container.querySelector<HTMLElement>('.wb-searchmatch')!
+
+    // Insert 3 lines before the hit so it shifts from line 2 to line 5.
+    act(() => {
+      card.view.dispatch({ changes: { from: 0, insert: 'A\nB\nC\n' } })
+    })
+
+    // Click immediately BEFORE idle refresh: must select exact "Frost42" on line 5
+    // and refresh the displayed line number to 5.
+    await act(async () => {
+      staleRow.click()
+      await Promise.resolve()
+    })
+    const sel = card.view.state.selection.main
+    expect(card.view.state.sliceDoc(sel.from, sel.to)).toBe('Frost42')
+    expect(card.view.state.doc.lineAt(sel.from).number).toBe(5)
+    expect(container.querySelector('.wb-searchlineno')?.textContent).toBe('5')
+
+    // Insert 2 more lines and wait for idle refresh -> line number updates to 7 automatically.
+    act(() => {
+      card.view.dispatch({ changes: { from: 0, insert: 'D\nE\n' } })
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    expect(container.querySelector('.wb-searchlineno')?.textContent).toBe('7')
+    await act(async () => {
+      container!.querySelector<HTMLElement>('.wb-searchmatch')!.click()
+      await Promise.resolve()
+    })
+    const sel2 = card.view.state.selection.main
+    expect(card.view.state.sliceDoc(sel2.from, sel2.to)).toBe('Frost42')
+    expect(card.view.state.doc.lineAt(sel2.from).number).toBe(7)
+  })
+
+  it('deduplicates open cards against disk hits and suppresses late disk responses after match deletion', async () => {
+    vi.useFakeTimers()
+    const resultHandlers: Array<(payload: SearchResultEvent) => void> = []
+    vi.spyOn(platform, 'onSearchResult').mockImplementation((cb) => {
+      resultHandlers.push(cb)
+      return () => {}
+    })
+    const searchSpy = vi.spyOn(platform, 'searchWorkspace').mockResolvedValue(undefined)
+
+    // Initially note.md is NOT open; disk search returns a hit for note.md.
+    const mgr = makeLiveManager([])
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => {
+      root!.render(<SearchPanel manager={mgr as unknown as CardManager} />)
+    })
+
+    typeQuery(container, 'Frost42')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    const reqId = searchSpy.mock.calls[0][0]
+    act(() => {
+      resultHandlers[0]({
+        requestId: reqId,
+        path: '/ws/note.md',
+        totalInFile: 1,
+        matches: [{ line: '段落二 abc Frost42', lineNumber: 2, ranges: [[8, 15]] }],
+      })
+    })
+    expect(container.querySelectorAll('.wb-searchfile')).toHaveLength(1)
+
+    // Now open note.md as a live MarkdownCard -> no duplicate row.
+    const card = mountMarkdownCard('/ws/note.md', '段落一\n段落二 abc Frost42')
+    act(() => {
+      mgr.cards.push(card)
+      mgr.notifyChange()
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    expect(container.querySelectorAll('.wb-searchfile')).toHaveLength(1)
+    expect(container.querySelector('.wb-searchfile')?.getAttribute('data-source')).toBe('open')
+
+    // Delete Frost42 in the open card (unsaved) -> matches drop to 0.
+    act(() => {
+      const line2 = card.view.state.doc.line(2)
+      card.view.dispatch({ changes: { from: line2.from, to: line2.to, insert: '段落二' } })
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(0)
+
+    // A late-arriving disk search event for the open file must NOT resurrect the deleted match.
+    act(() => {
+      resultHandlers[0]({
+        requestId: reqId,
+        path: '/ws/note.md',
+        totalInFile: 1,
+        matches: [{ line: '段落二 abc Frost42', lineNumber: 2, ranges: [[8, 15]] }],
+      })
+    })
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(0)
+  })
+
+  it('performs zero per-keystroke doc.toString or scan during continuous typing, and skips work while hidden', async () => {
+    vi.useFakeTimers()
+    const card = mountMarkdownCard('/ws/long.md', 'line\n'.repeat(200) + 'tail')
+    const mgr = makeLiveManager([card])
+
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => {
+      root!.render(<SearchPanel manager={mgr as unknown as CardManager} />)
+    })
+
+    typeQuery(container, 'Frost42')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+
+    const toStringSpy = vi.spyOn(Text.prototype, 'toString')
+    const iterLinesSpy = vi.spyOn(Text.prototype, 'iterLines')
+
+    // Simulate 15 rapid keystrokes spaced 50ms apart (continuous typing).
+    for (let i = 0; i < 15; i++) {
+      act(() => {
+        const len = card.view.state.doc.length
+        card.view.dispatch({ changes: { from: len, insert: 'a' } })
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50)
+      })
+    }
+    // Zero doc.toString and zero SearchPanel iterLines scans during continuous typing!
+    expect(toStringSpy).not.toHaveBeenCalled()
+    expect(iterLinesSpy).not.toHaveBeenCalled()
+
+    // Once typing pauses past MarkdownCard's 300ms idle debounce + coalesce window,
+    // SearchPanel scans once via iterLines (no disk rescan).
+    const searchWorkspaceSpy = vi.spyOn(platform, 'searchWorkspace')
+    searchWorkspaceSpy.mockClear()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    expect(iterLinesSpy).toHaveBeenCalledTimes(1)
+    expect(searchWorkspaceSpy).not.toHaveBeenCalled()
+
+    // While sidebar is collapsed, edits perform zero scans until reopened.
+    iterLinesSpy.mockClear()
+    act(() => {
+      setUi({ sidebarOpen: false })
+    })
+    act(() => {
+      const len = card.view.state.doc.length
+      card.view.dispatch({ changes: { from: len, insert: ' Frost42' } })
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500)
+    })
+    expect(iterLinesSpy).not.toHaveBeenCalled()
+
+    // Re-opening the sidebar refreshes immediately and shows the newly typed hit.
+    act(() => {
+      setUi({ sidebarOpen: true })
+    })
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(1)
+    expect(container.querySelector('.wb-searchhit')?.textContent).toBe('Frost42')
   })
 })

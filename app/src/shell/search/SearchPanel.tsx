@@ -5,27 +5,31 @@ import { t, tn } from '../../i18n'
 import { FolderOpen, Icon, MessageSquare, Search } from '../../ui/Icon'
 import { EmptyState } from '../../ui/EmptyState'
 import { activeScopes, runCommand } from '../../commands'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { platform } from '../../platform'
 import { flashAt } from '../../modules/markdown/searchFlash'
 import type { CardManager } from '../cardManager'
+import type { CardEvent, CardInstance } from '../types'
 import { isMarkdownCard } from '../markdownGuard'
 import { getUi, subscribeUi } from '../uiStore'
 import { useSyncExternalStore } from 'react'
 import {
-  searchText,
+  searchDoc,
   mergeResults,
   countTotals,
   clipLine,
   fileDisplayName,
   pdfResultsToFileResults,
   epubResultsToFileResults,
+  resolveMarkdownMatchInDoc,
   searchRegexError,
   type FileResult,
   type LineMatch,
   type SearchOptions,
   type MatchRange,
 } from './searchModel'
+
+const OPEN_REFRESH_COALESCE_MS = 30
 
 let requestCounter = 0
 
@@ -51,6 +55,115 @@ export function SearchPanel(props: { manager: CardManager }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const activeRequest = useRef(0)
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const openRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const openDirtyWhileHidden = useRef(false)
+  const unmountedRef = useRef(false)
+  const [openVersion, setOpenVersion] = useState(0)
+
+  const trimmedQuery = query.trim()
+  const panelVisible = ui.sidebarOpen && !ui.focusMode
+  const trimmedQueryRef = useRef(trimmedQuery)
+  const panelVisibleRef = useRef(panelVisible)
+
+  useEffect(() => {
+    trimmedQueryRef.current = trimmedQuery
+    panelVisibleRef.current = panelVisible
+  }, [trimmedQuery, panelVisible])
+
+  const refreshOpenNow = useCallback(() => {
+    if (openRefreshTimer.current) {
+      clearTimeout(openRefreshTimer.current)
+      openRefreshTimer.current = null
+    }
+    openDirtyWhileHidden.current = false
+    if (!unmountedRef.current) setOpenVersion((v) => v + 1)
+  }, [])
+
+  const scheduleOpenRefresh = useCallback(() => {
+    if (!trimmedQueryRef.current) return
+    if (!panelVisibleRef.current) {
+      openDirtyWhileHidden.current = true
+      return
+    }
+    if (openRefreshTimer.current) clearTimeout(openRefreshTimer.current)
+    openRefreshTimer.current = setTimeout(() => {
+      openRefreshTimer.current = null
+      if (!unmountedRef.current) setOpenVersion((v) => v + 1)
+    }, OPEN_REFRESH_COALESCE_MS)
+  }, [])
+
+  useEffect(() => {
+    unmountedRef.current = false
+    return () => {
+      unmountedRef.current = true
+      if (openRefreshTimer.current) {
+        clearTimeout(openRefreshTimer.current)
+        openRefreshTimer.current = null
+      }
+    }
+  }, [])
+
+  // When the panel becomes visible again after edits occurred while collapsed
+  // or in Focus Mode, refresh open-card results immediately.
+  useEffect(() => {
+    if (panelVisible && trimmedQuery && openDirtyWhileHidden.current) {
+      refreshOpenNow()
+    }
+  }, [panelVisible, trimmedQuery, refreshOpenNow])
+
+  // Follow open Markdown card lifecycle and idle content updates (Issue #224).
+  // Subscribing per card lets us ignore the synchronous clean->dirty event on
+  // the first keystroke and react only to MarkdownCard's 300ms idle events
+  // ('words' / 'structure') or path changes — zero per-keystroke doc scans and
+  // zero workspace disk rescans (ADR 0001 §6).
+  useEffect(() => {
+    const cardUnsubs = new Map<CardInstance, () => void>()
+
+    const pruneOpenDiskResults = () => {
+      const openPaths = new Set<string>()
+      for (const card of props.manager.cards) {
+        if (!isMarkdownCard(card)) continue
+        const p = card.path()
+        if (p) openPaths.add(p)
+      }
+      if (openPaths.size === 0) return
+      setDiskResults((prev) =>
+        prev.some((r) => openPaths.has(r.path)) ? prev.filter((r) => !openPaths.has(r.path)) : prev,
+      )
+    }
+
+    const syncCardListeners = (notifyIfActive: boolean) => {
+      const current = new Set<CardInstance>()
+      for (const card of props.manager.cards) {
+        if (!isMarkdownCard(card)) continue
+        current.add(card)
+        if (!cardUnsubs.has(card) && typeof card.onChange === 'function') {
+          const unsub = card.onChange((e: CardEvent) => {
+            if (e.type !== 'words' && e.type !== 'structure' && e.type !== 'path') return
+            if (e.type === 'path') pruneOpenDiskResults()
+            scheduleOpenRefresh()
+          })
+          cardUnsubs.set(card, unsub)
+        }
+      }
+      for (const [card, unsub] of Array.from(cardUnsubs.entries())) {
+        if (!current.has(card)) {
+          unsub()
+          cardUnsubs.delete(card)
+        }
+      }
+      pruneOpenDiskResults()
+      if (notifyIfActive) scheduleOpenRefresh()
+    }
+
+    syncCardListeners(false)
+    const unsubManager = props.manager.onChange?.(() => syncCardListeners(true))
+    return () => {
+      unsubManager?.()
+      for (const unsub of cardUnsubs.values()) unsub()
+      cardUnsubs.clear()
+    }
+  }, [props.manager, scheduleOpenRefresh])
 
   // Focus on mount (the panel often mounts BECAUSE search.focus fired).
   useEffect(() => {
@@ -71,6 +184,9 @@ export function SearchPanel(props: { manager: CardManager }) {
   useEffect(() => {
     const unResult = platform.onSearchResult((p) => {
       if (p.requestId !== activeRequest.current) return
+      // Never let a late-arriving disk hit resurrect matches for an open
+      // Markdown card whose live in-memory buffer is authoritative (Issue #224).
+      if (props.manager.cards.some((c) => isMarkdownCard(c) && c.path() === p.path)) return
       setDiskResults((prev) => [
         ...prev.filter((r) => r.path !== p.path),
         {
@@ -104,7 +220,7 @@ export function SearchPanel(props: { manager: CardManager }) {
       unDone()
       unError()
     }
-  }, [])
+  }, [props.manager])
 
   useEffect(() => {
     if (debounceTimer.current) clearTimeout(debounceTimer.current)
@@ -154,22 +270,33 @@ export function SearchPanel(props: { manager: CardManager }) {
     }
   }, [query, opts, root, props.manager])
 
-  const trimmedQuery = query.trim()
-  const openResults = useMemo(() => {
-    const out: FileResult[] = []
-    if (!trimmedQuery) return out
+  const openState = useMemo(() => {
+    const openResults: FileResult[] = []
+    const openMarkdownPaths = new Set<string>()
     for (const card of props.manager.cards) {
+      if (!isMarkdownCard(card)) continue
       const path = card.path()
-      if (!path || !isMarkdownCard(card)) continue
-      const r = searchText(path, card.view.state.doc.toString(), trimmedQuery, opts)
-      if (r) out.push(r)
+      if (!path) continue
+      openMarkdownPaths.add(path)
+      if (!trimmedQuery || !panelVisible) continue
+      const r = searchDoc(path, card.view.state.doc, trimmedQuery, opts)
+      if (r) openResults.push(r)
     }
-    return out
-  }, [trimmedQuery, opts, props.manager])
+    return { openResults, openMarkdownPaths, version: openVersion }
+  }, [trimmedQuery, opts, props.manager, panelVisible, openVersion])
 
   const results = useMemo(
-    () => (error ? [] : mergeResults(openResults, diskResults, pdfResults, epubResults)),
-    [error, openResults, diskResults, pdfResults, epubResults],
+    () =>
+      error
+        ? []
+        : mergeResults(
+            openState.openResults,
+            diskResults,
+            pdfResults,
+            epubResults,
+            openState.openMarkdownPaths,
+          ),
+    [error, openState, diskResults, pdfResults, epubResults],
   )
   const totals = countTotals(results)
   const showRegexPdfNotice =
@@ -180,7 +307,8 @@ export function SearchPanel(props: { manager: CardManager }) {
     (root ? done !== null : pdfMeta !== null && epubMeta !== null)
 
   const openAt = (file: FileResult, match: LineMatch): void => {
-    const range: MatchRange = match.ranges[0] ?? { start: 0, end: 0 }
+    const clickQuery = query.trim()
+    const clickOpts = opts
     void (async () => {
       const card = await props.manager.open(file.path, { mode: 'split' })
       if (!card) return
@@ -191,9 +319,9 @@ export function SearchPanel(props: { manager: CardManager }) {
           card.locate?.({
             page: match.lineNumber,
             searchHighlight: {
-              query: query.trim(),
-              caseSensitive: opts.caseSensitive,
-              wholeWord: opts.wholeWord,
+              query: clickQuery,
+              caseSensitive: clickOpts.caseSensitive,
+              wholeWord: clickOpts.wholeWord,
             },
           })
         }
@@ -208,9 +336,9 @@ export function SearchPanel(props: { manager: CardManager }) {
           card.locate?.({
             spineIndex,
             searchHighlight: {
-              query: query.trim(),
-              caseSensitive: opts.caseSensitive,
-              wholeWord: opts.wholeWord,
+              query: clickQuery,
+              caseSensitive: clickOpts.caseSensitive,
+              wholeWord: clickOpts.wholeWord,
             },
           })
         }
@@ -218,13 +346,32 @@ export function SearchPanel(props: { manager: CardManager }) {
         return
       }
       if (isMarkdownCard(card)) {
-        const doc = card.view.state.doc
-        const line = doc.line(Math.min(match.lineNumber, doc.lines))
-        const pos = line.from + range.start
-        const end = Math.min(line.from + range.end, line.to)
-        card.view.dispatch({ selection: { anchor: pos, head: end }, scrollIntoView: true })
+        const resolved = resolveMarkdownMatchInDoc(
+          card.view.state.doc,
+          match,
+          clickQuery,
+          clickOpts,
+        )
+        if (!resolved) {
+          // Stale result clicked before idle refresh: refresh immediately
+          // without mutating selection, flashing wrong text, or throwing.
+          if (!unmountedRef.current) {
+            if (file.source === 'disk') {
+              setDiskResults((prev) => prev.filter((r) => r.path !== file.path))
+            }
+            refreshOpenNow()
+          }
+          return
+        }
+        card.view.dispatch({
+          selection: { anchor: resolved.from, head: resolved.to },
+          scrollIntoView: true,
+        })
         card.focus()
-        flashAt(card.view, pos, end)
+        flashAt(card.view, resolved.from, resolved.to)
+        if (resolved.relocated && !unmountedRef.current) {
+          refreshOpenNow()
+        }
       } else {
         card.locate?.({ line: match.lineNumber })
         card.focus()
