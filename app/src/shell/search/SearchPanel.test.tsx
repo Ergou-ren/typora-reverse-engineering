@@ -1107,20 +1107,38 @@ describe('SearchPanel live open-card sync and safe jump (Issue #224)', () => {
       await vi.advanceTimersByTimeAsync(250)
     })
     const reqId = searchSpy.mock.calls[0][0]
-    // Simulate Rust grep-regex Unicode whole-word matches for CN.md (lines 2 and 3, excluding line 4).
+    // Simulate Rust search_file UTF-16 output for CN.md (lines 2 and 3, excluding line 4).
     act(() => {
       resultHandlers[0]({
         requestId: reqId,
         path: '/ws/CN.md',
         totalInFile: 2,
         matches: [
-          { line: '中文', lineNumber: 2, ranges: [[0, 2]] },
-          { line: '「中文」', lineNumber: 3, ranges: [[1, 3]] },
+          {
+            line: '中文',
+            lineNumber: 2,
+            ranges: [[0, 2]],
+            clipped: false,
+            clippedStart: false,
+            clippedEnd: false,
+            snippetOffset: 0,
+          },
+          {
+            line: '「中文」',
+            lineNumber: 3,
+            ranges: [[1, 3]],
+            clipped: false,
+            clippedStart: false,
+            clippedEnd: false,
+            snippetOffset: 0,
+          },
         ],
       })
     })
     const rows = Array.from(container.querySelectorAll<HTMLElement>('.wb-searchmatch'))
     expect(rows).toHaveLength(2)
+    expect(rows[0].querySelector('.wb-searchhit')?.textContent).toBe('中文')
+    expect(rows[1].querySelector('.wb-searchhit')?.textContent).toBe('中文')
 
     // Clicking line 2 hit opens CN.md, selects exact "中文" on line 2, and preserves both matches.
     await act(async () => {
@@ -1220,5 +1238,268 @@ describe('SearchPanel live open-card sync and safe jump (Issue #224)', () => {
     expect(
       Array.from(container.querySelectorAll('.wb-searchlinetext')).map((el) => el.textContent),
     ).toEqual(['A Frost42', 'C Frost42'])
+  })
+
+  it('rejects stale B click when B2 Frost42 shifts into line 2, while preserving same-line offset via CM6 ChangeDesc', async () => {
+    vi.useFakeTimers()
+    const card = mountMarkdownCard('/ws/b2.md', 'A Frost42\nB Frost42\nB2 Frost42')
+    const mgr = makeLiveManager([card])
+
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => {
+      root!.render(<SearchPanel manager={mgr as unknown as CardManager} />)
+    })
+
+    typeQuery(container, 'Frost42')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    const rows = Array.from(container.querySelectorAll<HTMLElement>('.wb-searchmatch'))
+    expect(rows).toHaveLength(3)
+
+    // Delete line 2 ("B Frost42\n") so "B2 Frost42" shifts into line 2.
+    act(() => {
+      const line2 = card.view.state.doc.line(2)
+      card.view.dispatch({
+        changes: { from: line2.from, to: line2.to + 1, insert: '' },
+        selection: { anchor: 0 },
+      })
+    })
+
+    // Immediately click stale B row BEFORE idle refresh: must NOT select B2's Frost42!
+    await act(async () => {
+      rows[1].click()
+      await Promise.resolve()
+    })
+    expect(card.view.state.selection.main.from).toBe(0)
+    expect(card.view.state.selection.main.to).toBe(0)
+    expect(card.view.dom.querySelector('.wb-search-flash')).toBeNull()
+    expect(
+      Array.from(container.querySelectorAll('.wb-searchlinetext')).map((el) => el.textContent),
+    ).toEqual(['A Frost42', 'B2 Frost42'])
+
+    // Same-line edit before B2's Frost42: immediate stale click BEFORE idle refresh maps accurately via ChangeDesc!
+    const refreshedRows = Array.from(container.querySelectorAll<HTMLElement>('.wb-searchmatch'))
+    act(() => {
+      const line2 = card.view.state.doc.line(2)
+      card.view.dispatch({ changes: { from: line2.from, insert: 'prefix ' } })
+    })
+    await act(async () => {
+      refreshedRows[1].click()
+      await Promise.resolve()
+    })
+    const sel = card.view.state.selection.main
+    expect(card.view.state.sliceDoc(sel.from, sel.to)).toBe('Frost42')
+    expect(card.view.state.doc.lineAt(sel.from).text).toBe('prefix B2 Frost42')
+  })
+
+  it('renders exact UTF-16 marks and selects exact ranges on first click for front-clipped, tail-clipped, and mixed CJK/ASCII multi-hit disk results', async () => {
+    vi.useFakeTimers()
+    const resultHandlers: Array<(payload: SearchResultEvent) => void> = []
+    vi.spyOn(platform, 'onSearchResult').mockImplementation((cb) => {
+      resultHandlers.push(cb)
+      return () => {}
+    })
+    const searchSpy = vi.spyOn(platform, 'searchWorkspace').mockResolvedValue(undefined)
+
+    const longLine = `${'中'.repeat(120)} Orbit95 结尾`
+    const longCard = mountMarkdownCard('/ws/Long.md', `说明\n${longLine}`)
+    const tailCard = mountMarkdownCard('/ws/Tail.md', `Orbit95 ${'中'.repeat(120)}`)
+    const mixedCard = mountMarkdownCard('/ws/Mixed.md', '说明\n中文测试 Spark89 Spark89')
+    const byPath = new Map([
+      ['/ws/Long.md', longCard],
+      ['/ws/Tail.md', tailCard],
+      ['/ws/Mixed.md', mixedCard],
+    ])
+    const mgr = makeLiveManager([])
+    mgr.open = vi.fn(async (p: string) => {
+      const c = byPath.get(p) ?? null
+      if (c && !mgr.cards.includes(c)) {
+        mgr.cards.push(c)
+        mgr.notifyChange()
+      }
+      return c
+    })
+
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => {
+      root!.render(<SearchPanel manager={mgr as unknown as CardManager} />)
+    })
+
+    // 1. Front-clipped Long.md + Tail-clipped Tail.md
+    typeQuery(container, 'Orbit95')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    const req1 = searchSpy.mock.calls[0][0]
+    act(() => {
+      resultHandlers[0]({
+        requestId: req1,
+        path: '/ws/Long.md',
+        totalInFile: 1,
+        matches: [
+          {
+            line: `${'中'.repeat(13)} Orbit95 结尾`,
+            lineNumber: 2,
+            ranges: [[14, 21]],
+            clipped: true,
+            clippedStart: true,
+            clippedEnd: false,
+            snippetOffset: 107,
+          },
+        ],
+      })
+      resultHandlers[0]({
+        requestId: req1,
+        path: '/ws/Tail.md',
+        totalInFile: 1,
+        matches: [
+          {
+            line: `Orbit95 ${'中'.repeat(90)}`,
+            lineNumber: 1,
+            ranges: [[0, 7]],
+            clipped: false,
+            clippedStart: false,
+            clippedEnd: true,
+            snippetOffset: 0,
+          },
+        ],
+      })
+    })
+    const orbitRows = Array.from(container.querySelectorAll<HTMLElement>('.wb-searchmatch'))
+    expect(orbitRows).toHaveLength(2)
+    expect(orbitRows[0].querySelector('.wb-searchhit')?.textContent).toBe('Orbit95')
+    expect(orbitRows[1].querySelector('.wb-searchhit')?.textContent).toBe('Orbit95')
+
+    // First click on Long.md selects exact [124, 131) ("Orbit95")
+    await act(async () => {
+      orbitRows[0].click()
+      await vi.advanceTimersByTimeAsync(100)
+      await Promise.resolve()
+    })
+    expect(longCard.view.state.selection.main.from).toBe(124)
+    expect(longCard.view.state.selection.main.to).toBe(131)
+    expect(longCard.view.state.sliceDoc(124, 131)).toBe('Orbit95')
+
+    // First click on Tail.md selects exact [0, 7) ("Orbit95")
+    const tailRow = Array.from(container.querySelectorAll<HTMLElement>('.wb-searchfile'))
+      .find((el) => el.textContent?.includes('Tail.md'))!
+      .querySelector<HTMLElement>('.wb-searchmatch')!
+    await act(async () => {
+      tailRow.click()
+      await vi.advanceTimersByTimeAsync(100)
+      await Promise.resolve()
+    })
+    expect(tailCard.view.state.selection.main.from).toBe(0)
+    expect(tailCard.view.state.selection.main.to).toBe(7)
+
+    // 2. Mixed CJK + ASCII multi-hit: "中文测试 Spark89 Spark89"
+    typeQuery(container, 'Spark89')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    const req2 = searchSpy.mock.calls[1][0]
+    act(() => {
+      resultHandlers[0]({
+        requestId: req2,
+        path: '/ws/Mixed.md',
+        totalInFile: 2,
+        matches: [
+          {
+            line: '中文测试 Spark89 Spark89',
+            lineNumber: 2,
+            ranges: [
+              [5, 12],
+              [13, 20],
+            ],
+            clipped: false,
+            clippedStart: false,
+            clippedEnd: false,
+            snippetOffset: 0,
+          },
+        ],
+      })
+    })
+    const mixedMarks = Array.from(container.querySelectorAll<HTMLElement>('.wb-searchhit')).map(
+      (el) => el.textContent,
+    )
+    expect(mixedMarks).toEqual(['Spark89', 'Spark89'])
+
+    // First click selects the FIRST Spark89 at [8, 15)
+    const mixedRow = container.querySelector<HTMLElement>('.wb-searchmatch')!
+    await act(async () => {
+      mixedRow.click()
+      await vi.advanceTimersByTimeAsync(100)
+      await Promise.resolve()
+    })
+    expect(mixedCard.view.state.selection.main.from).toBe(8)
+    expect(mixedCard.view.state.selection.main.to).toBe(15)
+    expect(mixedCard.view.state.sliceDoc(8, 15)).toBe('Spark89')
+  })
+
+  it('ignores stale workspace search-result events arriving either before or after single-file disk recheck for the same requestId', async () => {
+    vi.useFakeTimers()
+    const diskFiles = new Map<string, string>([['/ws/Race.md', 'Hello needle']])
+    vi.spyOn(platform, 'readTextFile').mockImplementation(async (p) => diskFiles.get(p) ?? '')
+    const resultHandlers: Array<(payload: SearchResultEvent) => void> = []
+    vi.spyOn(platform, 'onSearchResult').mockImplementation((cb) => {
+      resultHandlers.push(cb)
+      return () => {}
+    })
+    const searchSpy = vi.spyOn(platform, 'searchWorkspace').mockResolvedValue(undefined)
+
+    const mgr = makeLiveManager([])
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => {
+      root!.render(<SearchPanel manager={mgr as unknown as CardManager} />)
+    })
+
+    // Start search while Race.md is closed (no search-result delivered yet).
+    typeQuery(container, 'needle')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    const reqId = searchSpy.mock.calls[0][0]
+
+    // Open Race.md, delete "needle", save new content to disk, and close Race.md.
+    const card = mountMarkdownCard('/ws/Race.md', 'Hello needle')
+    act(() => {
+      mgr.cards.push(card)
+      mgr.notifyChange()
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    act(() => {
+      card.view.dispatch({ changes: { from: 0, to: card.view.state.doc.length, insert: 'Hello' } })
+    })
+    diskFiles.set('/ws/Race.md', 'Hello')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    await act(async () => {
+      mgr.cards = []
+      mgr.notifyChange()
+      await vi.advanceTimersByTimeAsync(100)
+      await Promise.resolve()
+    })
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(0)
+
+    // Order B: late search-result with SAME requestId arrives AFTER single-file recheck -> MUST stay 0!
+    act(() => {
+      resultHandlers[0]({
+        requestId: reqId,
+        path: '/ws/Race.md',
+        totalInFile: 1,
+        matches: [{ line: 'Hello needle', lineNumber: 1, ranges: [[6, 12]] }],
+      })
+    })
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(0)
   })
 })

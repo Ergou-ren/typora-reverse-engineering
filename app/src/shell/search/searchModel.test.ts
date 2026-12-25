@@ -1,9 +1,10 @@
 import { describe, it, expect, vi } from 'vitest'
-import { Text } from '@codemirror/state'
+import { ChangeSet, Text } from '@codemirror/state'
 import {
   searchText,
   searchDoc,
   isPathInsideWorkspace,
+  normalizeSearchPath,
   resolveMarkdownMatchInDoc,
   mergeResults,
   clipLine,
@@ -290,6 +291,8 @@ describe('searchDoc and resolveMarkdownMatchInDoc (Issue #224)', () => {
       line: '段落二 abc Frost42',
       lineNumber: 2,
       ranges: [{ start: 8, end: 15 }],
+      docFrom: 19,
+      docTo: 26,
     })
   })
 
@@ -326,16 +329,91 @@ describe('searchDoc and resolveMarkdownMatchInDoc (Issue #224)', () => {
     expect(doc.sliceString(resolved!.from, resolved!.to)).toBe('Frost42')
   })
 
-  it('resolveMarkdownMatchInDoc handles same-line column shifts accurately', () => {
-    const doc = Text.of(['段落二 prefix abc Frost42'])
-    const staleHit = {
-      line: '段落二 abc Frost42',
-      lineNumber: 1,
-      ranges: [{ start: 8, end: 15 }],
-    }
-    const resolved = resolveMarkdownMatchInDoc(doc, staleHit, 'Frost42', OPTS)
+  it('resolveMarkdownMatchInDoc handles same-line column shifts via CM6 ChangeDesc and rejects deleted B when B2 shifts in', () => {
+    const oldDoc = Text.of(['段落二 abc Frost42'])
+    const hit = searchDoc('/ws/note.md', oldDoc, 'Frost42', OPTS)!.matches[0]
+    const changes = ChangeSet.of({ from: 4, insert: 'prefix ' }, oldDoc.length)
+    const newDoc = changes.apply(oldDoc)
+    const resolved = resolveMarkdownMatchInDoc(newDoc, hit, 'Frost42', OPTS, changes.desc)
     expect(resolved).not.toBeNull()
-    expect(doc.sliceString(resolved!.from, resolved!.to)).toBe('Frost42')
+    expect(newDoc.sliceString(resolved!.from, resolved!.to)).toBe('Frost42')
+
+    // Deleting "B Frost42\n" while "B2 Frost42" shifts into line 2 must return null!
+    const multiOld = Text.of(['A Frost42', 'B Frost42', 'B2 Frost42'])
+    const hitB = searchDoc('/ws/multi.md', multiOld, 'Frost42', OPTS)!.matches[1]
+    const line2 = multiOld.line(2)
+    const delB = ChangeSet.of({ from: line2.from, to: line2.to + 1 }, multiOld.length)
+    const multiNew = delB.apply(multiOld)
+    expect(resolveMarkdownMatchInDoc(multiNew, hitB, 'Frost42', OPTS, delB.desc)).toBeNull()
+  })
+
+  it('resolveMarkdownMatchInDoc verifies front-clipped, tail-clipped, and full CJK lines accurately', () => {
+    // 1. Front-clipped: 120 × "中" + " Orbit95 结尾"
+    const longLine = `${'中'.repeat(120)} Orbit95 结尾`
+    const longDoc = Text.of(['说明', longLine])
+    const frontClipped = {
+      line: `${'中'.repeat(13)} Orbit95 结尾`,
+      lineNumber: 2,
+      ranges: [{ start: 14, end: 21 }],
+      clippedStart: true,
+      clippedEnd: false,
+      snippetOffset: 107,
+    }
+    const rFront = resolveMarkdownMatchInDoc(longDoc, frontClipped, 'Orbit95', OPTS)
+    expect(rFront).not.toBeNull()
+    expect(rFront!.from).toBe(124)
+    expect(rFront!.to).toBe(131)
+    expect(longDoc.sliceString(rFront!.from, rFront!.to)).toBe('Orbit95')
+
+    // 2. Tail-clipped: "Orbit95 " + 120 × "中"
+    const tailDoc = Text.of([`Orbit95 ${'中'.repeat(120)}`])
+    const tailClipped = {
+      line: `Orbit95 ${'中'.repeat(90)}`,
+      lineNumber: 1,
+      ranges: [{ start: 0, end: 7 }],
+      clippedStart: false,
+      clippedEnd: true,
+      snippetOffset: 0,
+    }
+    const rTail = resolveMarkdownMatchInDoc(tailDoc, tailClipped, 'Orbit95', OPTS)
+    expect(rTail).not.toBeNull()
+    expect(rTail!.from).toBe(0)
+    expect(rTail!.to).toBe(7)
+    expect(tailDoc.sliceString(rTail!.from, rTail!.to)).toBe('Orbit95')
+
+    // 3. Full CJK + ASCII mixed multi-hit: selects first Spark89 at [8, 15)
+    const mixedDoc = Text.of(['说明', '中文测试 Spark89 Spark89'])
+    const mixedHit = {
+      line: '中文测试 Spark89 Spark89',
+      lineNumber: 2,
+      ranges: [
+        { start: 5, end: 12 },
+        { start: 13, end: 20 },
+      ],
+      clippedStart: false,
+      clippedEnd: false,
+      snippetOffset: 0,
+    }
+    const rMixed = resolveMarkdownMatchInDoc(mixedDoc, mixedHit, 'Spark89', OPTS)
+    expect(rMixed).not.toBeNull()
+    expect(rMixed!.from).toBe(8)
+    expect(rMixed!.to).toBe(15)
+    expect(mixedDoc.sliceString(rMixed!.from, rMixed!.to)).toBe('Spark89')
+  })
+
+  it('advances zero-length Unicode regex matches by full code-point width on surrogate pairs (🙂)', () => {
+    const rCaret = searchText('/ws/emoji.md', '🙂', '^', { ...OPTS, regex: true })
+    expect(rCaret?.totalInFile).toBe(1)
+    expect(rCaret?.matches[0].ranges).toEqual([{ start: 0, end: 0 }])
+
+    const rEmpty = searchText('/ws/emoji.md', 'a🙂b', '(?:)', { ...OPTS, regex: true })
+    expect(rEmpty?.totalInFile).toBe(4)
+    expect(rEmpty?.matches[0].ranges).toEqual([
+      { start: 0, end: 0 },
+      { start: 1, end: 1 },
+      { start: 3, end: 3 },
+      { start: 4, end: 4 },
+    ])
   })
 
   it('matches Unicode whole-word boundaries consistently for CJK, CJK punctuation, English words, and substrings', () => {
@@ -412,10 +490,11 @@ describe('searchDoc and resolveMarkdownMatchInDoc (Issue #224)', () => {
     expect(resolveMarkdownMatchInDoc(ambiguousDoc, staleB, 'Frost42', OPTS)).toBeNull()
   })
 
-  it('isPathInsideWorkspace checks containment cleanly including POSIX, Windows, and /private/tmp', () => {
+  it('isPathInsideWorkspace and normalizeSearchPath handle POSIX, Windows, and /private/tmp', () => {
     expect(isPathInsideWorkspace('/ws/Plain.md', '/ws')).toBe(true)
     expect(isPathInsideWorkspace('/ws-other/Plain.md', '/ws')).toBe(false)
     expect(isPathInsideWorkspace('/private/tmp/ws/Plain.md', '/tmp/ws')).toBe(true)
     expect(isPathInsideWorkspace('C:\\ws\\Plain.md', 'c:/ws')).toBe(true)
+    expect(normalizeSearchPath('/private/tmp/ws/a.md')).toBe('/tmp/ws/a.md')
   })
 })

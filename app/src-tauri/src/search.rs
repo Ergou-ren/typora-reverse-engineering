@@ -94,15 +94,19 @@ pub struct SearchOptions {
     pub whole_word: bool,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct MatchLine {
     line: String,
     line_number: u64,
+    /// UTF-16 code-unit offsets relative to `line` (the possibly clipped snippet).
     ranges: Vec<(usize, usize)>,
-    /// True when the line was clipped — the frontend renders the leading
-    /// ellipsis itself (spec §6.3).
+    /// Legacy alias kept for compatibility (`clipped_start`).
     clipped: bool,
+    clipped_start: bool,
+    clipped_end: bool,
+    /// UTF-16 code-unit offset where `line` begins inside the full source line.
+    snippet_offset: usize,
 }
 
 #[derive(Serialize, Clone)]
@@ -118,34 +122,77 @@ const MAX_MATCHES_PER_FILE: usize = 5;
 const MAX_TOTAL_MATCHES: usize = 2000;
 const MAX_LINE: usize = 300;
 
-/// Clips a long line around the first match so the frontend renders the
-/// leading ellipsis when the clip doesn't start at column 0. Returns the
-/// (possibly clipped) line plus re-based ranges.
-pub(crate) fn clip_line(
-    line: &str,
-    ranges: &[(usize, usize)],
-) -> (String, Vec<(usize, usize)>, bool) {
-    if line.len() <= MAX_LINE {
-        return (line.to_string(), ranges.to_vec(), false);
+/// Converts a UTF-8 byte index in `s` into its exact UTF-16 code-unit offset
+/// (matching JavaScript `string.slice` and CodeMirror 6 coordinates).
+fn byte_to_utf16_offset(s: &str, byte_idx: usize) -> usize {
+    let mut safe = byte_idx.min(s.len());
+    while safe > 0 && !s.is_char_boundary(safe) {
+        safe -= 1;
     }
-    let first_start = ranges.first().map(|r| r.0).unwrap_or(0);
-    // Window of MAX_LINE bytes ending after the first match, aligned to
-    // char boundaries.
-    let mut start = first_start.saturating_sub(40);
-    while start > 0 && !line.is_char_boundary(start) {
-        start -= 1;
-    }
-    let mut end = (start + MAX_LINE).min(line.len());
-    while end < line.len() && !line.is_char_boundary(end) {
-        end += 1;
-    }
-    let clipped = line[start..end].to_string();
-    let rebased = ranges
+    s[..safe].encode_utf16().count()
+}
+
+pub(crate) struct ClippedLine {
+    pub(crate) text: String,
+    /// UTF-16 code-unit offsets relative to `text`.
+    pub(crate) ranges: Vec<(usize, usize)>,
+    pub(crate) clipped_start: bool,
+    pub(crate) clipped_end: bool,
+    /// UTF-16 code-unit offset where `text` starts in the full source line.
+    pub(crate) snippet_offset: usize,
+}
+
+/// Clips a long line around the first match (on UTF-8 char boundaries) and
+/// converts all match ranges plus the snippet start offset to UTF-16 code units
+/// at the IPC boundary so JS/CodeMirror highlighting and click-to-jump match
+/// byte-for-byte with Rust search results (Issue #224).
+pub(crate) fn clip_line(line: &str, byte_ranges: &[(usize, usize)]) -> ClippedLine {
+    let (start, end) = if line.len() <= MAX_LINE {
+        (0, line.len())
+    } else {
+        let first_start = byte_ranges
+            .first()
+            .map(|r| r.0)
+            .unwrap_or(0)
+            .min(line.len());
+        let first_end = byte_ranges
+            .first()
+            .map(|r| r.1)
+            .unwrap_or(first_start)
+            .min(line.len());
+        // Window of MAX_LINE bytes around the first match, aligned to UTF-8
+        // char boundaries and wide enough to never bisect the first match.
+        let mut s = first_start.saturating_sub(40);
+        while s > 0 && !line.is_char_boundary(s) {
+            s -= 1;
+        }
+        let mut e = (s + MAX_LINE).max(first_end).min(line.len());
+        while e < line.len() && !line.is_char_boundary(e) {
+            e += 1;
+        }
+        (s, e)
+    };
+    let snippet = &line[start..end];
+    let snippet_offset = byte_to_utf16_offset(line, start);
+    let ranges = byte_ranges
         .iter()
         .filter(|r| r.1 > start && r.0 < end)
-        .map(|r| (r.0.saturating_sub(start), r.1.min(end) - start))
+        .map(|r| {
+            let rel_start = r.0.saturating_sub(start);
+            let rel_end = r.1.min(end) - start;
+            (
+                byte_to_utf16_offset(snippet, rel_start),
+                byte_to_utf16_offset(snippet, rel_end),
+            )
+        })
         .collect();
-    (clipped, rebased, start > 0)
+    ClippedLine {
+        text: snippet.to_string(),
+        ranges,
+        clipped_start: start > 0,
+        clipped_end: end < line.len(),
+        snippet_offset,
+    }
 }
 
 #[derive(Clone)]
@@ -178,12 +225,15 @@ fn search_file(
                 total += ranges.len().max(1);
                 if matches.len() < MAX_MATCHES_PER_FILE {
                     let trimmed = line.trim_end_matches(['\n', '\r']);
-                    let (text, rebased, clipped) = clip_line(trimmed, &ranges);
+                    let clipped = clip_line(trimmed, &ranges);
                     matches.push(MatchLine {
-                        line: text,
+                        line: clipped.text,
                         line_number,
-                        ranges: rebased,
-                        clipped,
+                        ranges: clipped.ranges,
+                        clipped: clipped.clipped_start,
+                        clipped_start: clipped.clipped_start,
+                        clipped_end: clipped.clipped_end,
+                        snippet_offset: clipped.snippet_offset,
                     });
                 }
                 // Keep scanning: the per-file total count must be exact.
@@ -345,22 +395,83 @@ mod tests {
 
     #[test]
     fn clip_short_line_unchanged() {
-        let (text, ranges, clipped) = clip_line("hello world", &[(0, 5)]);
-        assert_eq!(text, "hello world");
-        assert_eq!(ranges, vec![(0, 5)]);
-        assert!(!clipped);
+        let out = clip_line("hello world", &[(0, 5)]);
+        assert_eq!(out.text, "hello world");
+        assert_eq!(out.ranges, vec![(0, 5)]);
+        assert!(!out.clipped_start);
+        assert!(!out.clipped_end);
+        assert_eq!(out.snippet_offset, 0);
     }
 
     #[test]
     fn clip_long_line_rebases_ranges() {
-        let line = "x".repeat(200) + "match" + &"y".repeat(200);
+        let line = "x".repeat(200) + "match" + &"y".repeat(400);
         let start = 200usize;
-        let (text, ranges, clipped) = clip_line(&line, &[(start, start + 5)]);
-        assert!(clipped);
-        assert!(text.len() <= MAX_LINE + 5);
-        assert!(text.contains("match"));
-        let (a, b) = ranges[0];
-        assert_eq!(&text[a..b], "match");
+        let out = clip_line(&line, &[(start, start + 5)]);
+        assert!(out.clipped_start);
+        assert!(out.clipped_end);
+        assert!(out.text.len() <= MAX_LINE + 5);
+        assert!(out.text.contains("match"));
+        let (a, b) = out.ranges[0];
+        assert_eq!(&out.text[a..b], "match");
+        assert_eq!(out.snippet_offset + a, 200);
+        assert_eq!(out.snippet_offset + b, 205);
+    }
+
+    #[test]
+    fn search_file_emits_utf16_ranges_and_clipping_metadata_for_cjk_and_long_lines() {
+        let dir = tempdir();
+
+        // 1. Front-clipped Chinese long line: 120 × "中" + " Orbit95 结尾"
+        let long_path = dir.join("Long.md");
+        let long_line = format!("{} Orbit95 结尾", "中".repeat(120));
+        fs::write(&long_path, format!("说明\n{long_line}")).unwrap();
+        let hit = search_one(&long_path, "Orbit95", false, false, false);
+        assert_eq!(hit.total, 1);
+        let m = &hit.matches[0];
+        assert_eq!(m.line_number, 2);
+        assert!(m.clipped_start);
+        assert!(!m.clipped_end);
+        assert_eq!(m.ranges.len(), 1);
+        let (s, e) = m.ranges[0];
+        let u16_snip: Vec<u16> = m.line.encode_utf16().collect();
+        assert_eq!(String::from_utf16(&u16_snip[s..e]).unwrap(), "Orbit95");
+        // Line 2 UTF-16 offset of Orbit95 is 120 ("中") + 1 (" ") = 121..128.
+        assert_eq!(m.snippet_offset + s, 121);
+        assert_eq!(m.snippet_offset + e, 128);
+
+        // 2. Tail-clipped Chinese long line: "Orbit95 " + 120 × "中"
+        let tail_path = dir.join("Tail.md");
+        let tail_line = format!("Orbit95 {}", "中".repeat(120));
+        fs::write(&tail_path, &tail_line).unwrap();
+        let tail_hit = search_one(&tail_path, "Orbit95", false, false, false);
+        let tm = &tail_hit.matches[0];
+        assert!(!tm.clipped_start);
+        assert!(tm.clipped_end);
+        assert_eq!(tm.snippet_offset, 0);
+        assert_eq!(tm.ranges, vec![(0, 7)]);
+
+        // 3. Full CJK + ASCII mixed multi-hit line: "中文测试 Spark89 Spark89"
+        let mixed_path = dir.join("Mixed.md");
+        fs::write(&mixed_path, "说明\n中文测试 Spark89 Spark89").unwrap();
+        let mixed_hit = search_one(&mixed_path, "Spark89", false, false, false);
+        assert_eq!(mixed_hit.total, 2);
+        let mm = &mixed_hit.matches[0];
+        assert!(!mm.clipped_start);
+        assert!(!mm.clipped_end);
+        assert_eq!(mm.snippet_offset, 0);
+        // UTF-16 offsets (NOT UTF-8 byte offsets [13,20) / [21,28))!
+        assert_eq!(mm.ranges, vec![(5, 12), (13, 20)]);
+
+        // 4. Chinese whole-word match emits UTF-16 [0, 2) (not UTF-8 [0, 6))
+        let cn_path = dir.join("CN.md");
+        fs::write(&cn_path, "说明\n中文").unwrap();
+        let cn_hit = search_one(&cn_path, "中文", false, false, true);
+        assert_eq!(cn_hit.total, 1);
+        assert_eq!(cn_hit.matches[0].line_number, 2);
+        assert_eq!(cn_hit.matches[0].ranges, vec![(0, 2)]);
+
+        fs::remove_dir_all(&dir).ok();
     }
 
     use std::collections::HashSet;

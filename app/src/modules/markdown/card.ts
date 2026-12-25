@@ -6,7 +6,7 @@
 import { t, tn, onLocaleChange, type Key } from '../../i18n'
 import { stats } from '../../perf/stats'
 import type { EditorView, ViewUpdate } from '@codemirror/view'
-import { Transaction, Text } from '@codemirror/state'
+import { Transaction, Text, type ChangeDesc } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
 import { history, undo as cmUndo, redo as cmRedo } from '@codemirror/commands'
 import {
@@ -207,6 +207,7 @@ export class MarkdownCard implements CardInstance {
   private dividerDragCleanup: (() => void) | null = null
   private scrollSync: ScrollSyncController | null = null
   private listeners = new Set<(e: CardEvent) => void>()
+  private docChangeListeners = new Set<(changes: ChangeDesc | null) => void>()
   private idleTimer: ReturnType<typeof setTimeout> | null = null
   private disposed = false
   private bulkLoading = false
@@ -765,6 +766,18 @@ export class MarkdownCard implements CardInstance {
     return () => this.listeners.delete(listener)
   }
 
+  /** Subscribes to raw CodeMirror `ChangeDesc` updates (or `null` on full
+   * document replacement) for O(1) position mapping without stringifying the
+   * document (Issue #224, ADR 0001 §6). */
+  onDocChanges(listener: (changes: ChangeDesc | null) => void): () => void {
+    this.docChangeListeners.add(listener)
+    return () => this.docChangeListeners.delete(listener)
+  }
+
+  private emitDocChanges(changes: ChangeDesc | null): void {
+    for (const l of this.docChangeListeners) l(changes)
+  }
+
   private emit(type: CardEvent['type']): void {
     stats.emitCount++
     for (const l of this.listeners) l({ type })
@@ -1089,6 +1102,7 @@ export class MarkdownCard implements CardInstance {
     this.emit('words')
     if (pathChanged) this.emit('path')
     this.emit('title')
+    this.emitDocChanges(null)
   }
 
   externalConflictState(): ExternalConflictState {
@@ -1412,6 +1426,7 @@ export class MarkdownCard implements CardInstance {
 
   private onDocChanged(update: ViewUpdate): void {
     if (this.bulkLoading) return
+    if (this.docChangeListeners.size > 0) this.emitDocChanges(update.changes.desc)
     this.splitBridge?.handleSourceUpdate(update)
     stats.keystrokes++
     this.wordCount = updateWordCount(
@@ -1566,6 +1581,7 @@ export class MarkdownCard implements CardInstance {
     this.emit('dirty')
     this.emit('structure')
     this.emit('words')
+    this.emitDocChanges(null)
     this.adoptRecoveredOrphan(orphanId, recoveredText, this.filePath)
   }
 
