@@ -15,6 +15,8 @@ import { getUi, subscribeUi } from '../uiStore'
 import { useSyncExternalStore } from 'react'
 import {
   searchDoc,
+  searchText,
+  isPathInsideWorkspace,
   mergeResults,
   countTotals,
   clipLine,
@@ -57,18 +59,81 @@ export function SearchPanel(props: { manager: CardManager }) {
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const openRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const openDirtyWhileHidden = useRef(false)
+  const prevOpenPathsRef = useRef<Set<string>>(new Set())
+  const pendingDiskRecheckPathsRef = useRef<Set<string>>(new Set())
+  const diskRecheckSeqRef = useRef<Map<string, number>>(new Map())
   const unmountedRef = useRef(false)
   const [openVersion, setOpenVersion] = useState(0)
 
+  const root = ui.workspaceRoot
   const trimmedQuery = query.trim()
   const panelVisible = ui.sidebarOpen && !ui.focusMode
   const trimmedQueryRef = useRef(trimmedQuery)
   const panelVisibleRef = useRef(panelVisible)
+  const optsRef = useRef(opts)
+  const rootRef = useRef(root)
 
   useEffect(() => {
     trimmedQueryRef.current = trimmedQuery
     panelVisibleRef.current = panelVisible
-  }, [trimmedQuery, panelVisible])
+    optsRef.current = opts
+    rootRef.current = root
+  }, [trimmedQuery, panelVisible, opts, root])
+
+  const recheckDiskPaths = useCallback(
+    (paths: Iterable<string>) => {
+      const q = trimmedQueryRef.current
+      const o = optsRef.current
+      const curRoot = rootRef.current
+      if (!q || !curRoot || searchRegexError(q, o)) return
+      const reqId = activeRequest.current
+      for (const path of paths) {
+        if (!isPathInsideWorkspace(path, curRoot)) continue
+        if (!panelVisibleRef.current) {
+          pendingDiskRecheckPathsRef.current.add(path)
+          continue
+        }
+        const seq = (diskRecheckSeqRef.current.get(path) ?? 0) + 1
+        diskRecheckSeqRef.current.set(path, seq)
+        void platform
+          .readTextFile(path)
+          .then((text) => {
+            if (
+              unmountedRef.current ||
+              activeRequest.current !== reqId ||
+              diskRecheckSeqRef.current.get(path) !== seq
+            ) {
+              return
+            }
+            if (props.manager.cards.some((c) => isMarkdownCard(c) && c.path() === path)) {
+              return
+            }
+            const hit = searchText(path, text, q, o)
+            if (hit) {
+              const diskHit: FileResult = { ...hit, source: 'disk' }
+              setDiskResults((prev) => [...prev.filter((r) => r.path !== path), diskHit])
+            } else {
+              setDiskResults((prev) =>
+                prev.some((r) => r.path === path) ? prev.filter((r) => r.path !== path) : prev,
+              )
+            }
+          })
+          .catch(() => {
+            if (
+              unmountedRef.current ||
+              activeRequest.current !== reqId ||
+              diskRecheckSeqRef.current.get(path) !== seq
+            ) {
+              return
+            }
+            setDiskResults((prev) =>
+              prev.some((r) => r.path === path) ? prev.filter((r) => r.path !== path) : prev,
+            )
+          })
+      }
+    },
+    [props.manager],
+  )
 
   const refreshOpenNow = useCallback(() => {
     if (openRefreshTimer.current) {
@@ -103,44 +168,44 @@ export function SearchPanel(props: { manager: CardManager }) {
     }
   }, [])
 
-  // When the panel becomes visible again after edits occurred while collapsed
-  // or in Focus Mode, refresh open-card results immediately.
+  // When the panel becomes visible again after edits or card closes occurred
+  // while collapsed or in Focus Mode, refresh open-card and departed-disk hits.
   useEffect(() => {
-    if (panelVisible && trimmedQuery && openDirtyWhileHidden.current) {
+    if (!panelVisible || !trimmedQuery) return
+    if (openDirtyWhileHidden.current) {
       refreshOpenNow()
     }
-  }, [panelVisible, trimmedQuery, refreshOpenNow])
+    if (pendingDiskRecheckPathsRef.current.size > 0) {
+      const pending = Array.from(pendingDiskRecheckPathsRef.current)
+      pendingDiskRecheckPathsRef.current.clear()
+      recheckDiskPaths(pending)
+    }
+  }, [panelVisible, trimmedQuery, refreshOpenNow, recheckDiskPaths])
 
   // Follow open Markdown card lifecycle and idle content updates (Issue #224).
   // Subscribing per card lets us ignore the synchronous clean->dirty event on
   // the first keystroke and react only to MarkdownCard's 300ms idle events
   // ('words' / 'structure') or path changes — zero per-keystroke doc scans and
-  // zero workspace disk rescans (ADR 0001 §6).
+  // zero workspace disk rescans (ADR 0001 §6). When a card closes or Save-As
+  // moves it off a workspace path, re-check only that affected file on disk.
   useEffect(() => {
     const cardUnsubs = new Map<CardInstance, () => void>()
 
-    const pruneOpenDiskResults = () => {
-      const openPaths = new Set<string>()
-      for (const card of props.manager.cards) {
-        if (!isMarkdownCard(card)) continue
-        const p = card.path()
-        if (p) openPaths.add(p)
-      }
-      if (openPaths.size === 0) return
-      setDiskResults((prev) =>
-        prev.some((r) => openPaths.has(r.path)) ? prev.filter((r) => !openPaths.has(r.path)) : prev,
-      )
-    }
-
     const syncCardListeners = (notifyIfActive: boolean) => {
       const current = new Set<CardInstance>()
+      const nextOpenPaths = new Set<string>()
       for (const card of props.manager.cards) {
         if (!isMarkdownCard(card)) continue
         current.add(card)
+        const p = card.path()
+        if (p) nextOpenPaths.add(p)
         if (!cardUnsubs.has(card) && typeof card.onChange === 'function') {
           const unsub = card.onChange((e: CardEvent) => {
-            if (e.type !== 'words' && e.type !== 'structure' && e.type !== 'path') return
-            if (e.type === 'path') pruneOpenDiskResults()
+            if (e.type === 'path') {
+              syncCardListeners(true)
+              return
+            }
+            if (e.type !== 'words' && e.type !== 'structure') return
             scheduleOpenRefresh()
           })
           cardUnsubs.set(card, unsub)
@@ -152,8 +217,32 @@ export function SearchPanel(props: { manager: CardManager }) {
           cardUnsubs.delete(card)
         }
       }
-      pruneOpenDiskResults()
-      if (notifyIfActive) scheduleOpenRefresh()
+
+      const departedPaths: string[] = []
+      for (const prevPath of prevOpenPathsRef.current) {
+        if (!nextOpenPaths.has(prevPath)) departedPaths.push(prevPath)
+      }
+      prevOpenPathsRef.current = nextOpenPaths
+
+      if (nextOpenPaths.size > 0) {
+        for (const p of nextOpenPaths) {
+          pendingDiskRecheckPathsRef.current.delete(p)
+          // Invalidate any in-flight disk re-check for a path that just opened.
+          if (diskRecheckSeqRef.current.has(p)) {
+            diskRecheckSeqRef.current.set(p, (diskRecheckSeqRef.current.get(p) ?? 0) + 1)
+          }
+        }
+        setDiskResults((prev) =>
+          prev.some((r) => nextOpenPaths.has(r.path))
+            ? prev.filter((r) => !nextOpenPaths.has(r.path))
+            : prev,
+        )
+      }
+
+      if (notifyIfActive) {
+        if (departedPaths.length > 0) recheckDiskPaths(departedPaths)
+        scheduleOpenRefresh()
+      }
     }
 
     syncCardListeners(false)
@@ -163,7 +252,7 @@ export function SearchPanel(props: { manager: CardManager }) {
       for (const unsub of cardUnsubs.values()) unsub()
       cardUnsubs.clear()
     }
-  }, [props.manager, scheduleOpenRefresh])
+  }, [props.manager, scheduleOpenRefresh, recheckDiskPaths])
 
   // Focus on mount (the panel often mounts BECAUSE search.focus fired).
   useEffect(() => {
@@ -178,8 +267,6 @@ export function SearchPanel(props: { manager: CardManager }) {
       inputRef.current?.select()
     }
   }, [ui.searchFocusVersion])
-
-  const root = ui.workspaceRoot
 
   useEffect(() => {
     const unResult = platform.onSearchResult((p) => {
@@ -228,6 +315,7 @@ export function SearchPanel(props: { manager: CardManager }) {
       const trimmed = query.trim()
       const id = ++requestCounter
       activeRequest.current = id
+      pendingDiskRecheckPathsRef.current.clear()
       setDiskResults([])
       setPdfResults([])
       setEpubResults([])
@@ -475,7 +563,8 @@ export function SearchPanel(props: { manager: CardManager }) {
             </div>
             {r.matches.map((m, i) => {
               const clipped =
-                r.source === 'open'
+                r.source === 'open' ||
+                (r.source === 'disk' && !m.clippedStart && !m.clippedEnd && m.line.length > 300)
                   ? clipLine(m.line, m.ranges)
                   : {
                       line: m.line,

@@ -949,4 +949,276 @@ describe('SearchPanel live open-card sync and safe jump (Issue #224)', () => {
     expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(1)
     expect(container.querySelector('.wb-searchhit')?.textContent).toBe('Frost42')
   })
+
+  it('re-checks affected disk file when closing unmodified, discarding edits, or saving deletions (1, 1, 0) without full workspace rescan', async () => {
+    vi.useFakeTimers()
+    const diskFiles = new Map<string, string>([['/ws/Plain.md', 'Hello needle']])
+    const readSpy = vi.spyOn(platform, 'readTextFile').mockImplementation(async (p) => {
+      const content = diskFiles.get(p)
+      if (content === undefined) throw new Error('ENOENT')
+      return content
+    })
+    const resultHandlers: Array<(payload: SearchResultEvent) => void> = []
+    vi.spyOn(platform, 'onSearchResult').mockImplementation((cb) => {
+      resultHandlers.push(cb)
+      return () => {}
+    })
+    const searchSpy = vi.spyOn(platform, 'searchWorkspace').mockResolvedValue(undefined)
+
+    const mgr = makeLiveManager([])
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => {
+      root!.render(<SearchPanel manager={mgr as unknown as CardManager} />)
+    })
+
+    // 1. Search `needle` -> disk hit for closed Plain.md.
+    typeQuery(container, 'needle')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    const reqId = searchSpy.mock.calls[0][0]
+    act(() => {
+      resultHandlers[0]({
+        requestId: reqId,
+        path: '/ws/Plain.md',
+        totalInFile: 1,
+        matches: [{ line: 'Hello needle', lineNumber: 1, ranges: [[6, 12]] }],
+      })
+    })
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(1)
+
+    // Case (a): open Plain.md, then close unmodified -> must stay 1 match (disk re-checked, no workspace rescan).
+    const cardA = mountMarkdownCard('/ws/Plain.md', diskFiles.get('/ws/Plain.md')!)
+    act(() => {
+      mgr.cards.push(cardA)
+      mgr.notifyChange()
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    expect(container.querySelector('.wb-searchfile')?.getAttribute('data-source')).toBe('open')
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(1)
+
+    await act(async () => {
+      mgr.cards = []
+      mgr.notifyChange()
+      await vi.advanceTimersByTimeAsync(100)
+      await Promise.resolve()
+    })
+    expect(readSpy).toHaveBeenCalledWith('/ws/Plain.md')
+    expect(searchSpy).toHaveBeenCalledTimes(1)
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(1)
+    expect(container.querySelector('.wb-searchfile')?.getAttribute('data-source')).toBe('disk')
+
+    // Case (b): open Plain.md, delete match in memory (0 while open), discard & close -> disk still has match (1).
+    const cardB = mountMarkdownCard('/ws/Plain.md', diskFiles.get('/ws/Plain.md')!)
+    act(() => {
+      mgr.cards.push(cardB)
+      mgr.notifyChange()
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    act(() => {
+      cardB.view.dispatch({
+        changes: { from: 0, to: cardB.view.state.doc.length, insert: 'Hello' },
+      })
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(0)
+
+    await act(async () => {
+      mgr.cards = []
+      mgr.notifyChange()
+      await vi.advanceTimersByTimeAsync(100)
+      await Promise.resolve()
+    })
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(1)
+
+    // Case (c): open Plain.md, delete match, save to disk, then close -> stays 0 (never restores stale cache!).
+    const cardC = mountMarkdownCard('/ws/Plain.md', diskFiles.get('/ws/Plain.md')!)
+    act(() => {
+      mgr.cards.push(cardC)
+      mgr.notifyChange()
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    act(() => {
+      cardC.view.dispatch({
+        changes: { from: 0, to: cardC.view.state.doc.length, insert: 'Hello' },
+      })
+    })
+    diskFiles.set('/ws/Plain.md', 'Hello')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(0)
+
+    await act(async () => {
+      mgr.cards = []
+      mgr.notifyChange()
+      await vi.advanceTimersByTimeAsync(100)
+      await Promise.resolve()
+    })
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(0)
+    expect(searchSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps Chinese whole-word disk hits valid on click and selects exact Chinese match without clearing results', async () => {
+    vi.useFakeTimers()
+    const resultHandlers: Array<(payload: SearchResultEvent) => void> = []
+    vi.spyOn(platform, 'onSearchResult').mockImplementation((cb) => {
+      resultHandlers.push(cb)
+      return () => {}
+    })
+    const searchSpy = vi.spyOn(platform, 'searchWorkspace').mockResolvedValue(undefined)
+
+    const cnCard = mountMarkdownCard('/ws/CN.md', '说明\n中文\n「中文」\n这是中文词')
+    const mgr = makeLiveManager([])
+    mgr.open = vi.fn(async (p: string) => {
+      if (p === '/ws/CN.md' && !mgr.cards.includes(cnCard)) {
+        mgr.cards.push(cnCard)
+        mgr.notifyChange()
+      }
+      return cnCard
+    })
+
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => {
+      root!.render(<SearchPanel manager={mgr as unknown as CardManager} />)
+    })
+
+    // Enable whole-word toggle (3rd toggle button: Aa, .*, ⌈w⌉).
+    const wholeWordBtn = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('.wb-searchtoggle'),
+    )[2]
+    act(() => {
+      wholeWordBtn.click()
+    })
+    typeQuery(container, '中文')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    const reqId = searchSpy.mock.calls[0][0]
+    // Simulate Rust grep-regex Unicode whole-word matches for CN.md (lines 2 and 3, excluding line 4).
+    act(() => {
+      resultHandlers[0]({
+        requestId: reqId,
+        path: '/ws/CN.md',
+        totalInFile: 2,
+        matches: [
+          { line: '中文', lineNumber: 2, ranges: [[0, 2]] },
+          { line: '「中文」', lineNumber: 3, ranges: [[1, 3]] },
+        ],
+      })
+    })
+    const rows = Array.from(container.querySelectorAll<HTMLElement>('.wb-searchmatch'))
+    expect(rows).toHaveLength(2)
+
+    // Clicking line 2 hit opens CN.md, selects exact "中文" on line 2, and preserves both matches.
+    await act(async () => {
+      rows[0].click()
+      await vi.advanceTimersByTimeAsync(100)
+      await Promise.resolve()
+    })
+    const sel = cnCard.view.state.selection.main
+    expect(cnCard.view.state.sliceDoc(sel.from, sel.to)).toBe('中文')
+    expect(cnCard.view.state.doc.lineAt(sel.from).number).toBe(2)
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(2)
+    expect(container.querySelector('.wb-searchsummary')?.textContent).toContain(
+      tn('unit.matches', 2),
+    )
+  })
+
+  it('never jumps to the wrong paragraph when multiple paragraphs share the query across insert-above, delete-above, and delete-target', async () => {
+    vi.useFakeTimers()
+    const card = mountMarkdownCard('/ws/multi.md', 'A Frost42\nB Frost42')
+    const mgr = makeLiveManager([card])
+
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => {
+      root!.render(<SearchPanel manager={mgr as unknown as CardManager} />)
+    })
+
+    typeQuery(container, 'Frost42')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    let rows = Array.from(container.querySelectorAll<HTMLElement>('.wb-searchmatch'))
+    expect(rows).toHaveLength(2)
+
+    // 1. Insert `Intro\n` at top; immediately click stale B row (old line 2) BEFORE idle refresh.
+    // Must jump to line 3 ("B Frost42"), NOT line 2 ("A Frost42")!
+    act(() => {
+      card.view.dispatch({ changes: { from: 0, insert: 'Intro\n' } })
+    })
+    await act(async () => {
+      rows[1].click()
+      await Promise.resolve()
+    })
+    let sel = card.view.state.selection.main
+    expect(card.view.state.sliceDoc(sel.from, sel.to)).toBe('Frost42')
+    expect(card.view.state.doc.lineAt(sel.from).number).toBe(3)
+    expect(card.view.state.doc.lineAt(sel.from).text).toBe('B Frost42')
+    expect(
+      Array.from(container.querySelectorAll('.wb-searchlineno')).map((el) => el.textContent),
+    ).toEqual(['2', '3'])
+
+    // 2. Delete `Intro\n` above; immediately click stale B row (old line 3) BEFORE idle refresh.
+    // Must jump to line 2 ("B Frost42").
+    rows = Array.from(container.querySelectorAll<HTMLElement>('.wb-searchmatch'))
+    act(() => {
+      card.view.dispatch({ changes: { from: 0, to: 6, insert: '' } })
+    })
+    await act(async () => {
+      rows[1].click()
+      await Promise.resolve()
+    })
+    sel = card.view.state.selection.main
+    expect(card.view.state.sliceDoc(sel.from, sel.to)).toBe('Frost42')
+    expect(card.view.state.doc.lineAt(sel.from).number).toBe(2)
+    expect(card.view.state.doc.lineAt(sel.from).text).toBe('B Frost42')
+
+    // 3. Add a third paragraph C Frost42, wait for refresh, then delete B so C shifts into line 2.
+    // Clicking stale B BEFORE idle refresh must NOT select/flash C; it must only refresh the list!
+    act(() => {
+      card.view.dispatch({
+        changes: { from: card.view.state.doc.length, insert: '\nC Frost42' },
+      })
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    rows = Array.from(container.querySelectorAll<HTMLElement>('.wb-searchmatch'))
+    expect(rows).toHaveLength(3)
+
+    act(() => {
+      const line2 = card.view.state.doc.line(2)
+      card.view.dispatch({
+        changes: { from: line2.from, to: line2.to + 1, insert: '' },
+        selection: { anchor: 0 },
+      })
+    })
+    await act(async () => {
+      rows[1].click()
+      await Promise.resolve()
+    })
+    // Selection stays untouched at anchor 0 (NOT jumping to C on line 2), no flash, list refreshed to A + C.
+    expect(card.view.state.selection.main.from).toBe(0)
+    expect(card.view.state.selection.main.to).toBe(0)
+    expect(card.view.dom.querySelector('.wb-search-flash')).toBeNull()
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(2)
+    expect(
+      Array.from(container.querySelectorAll('.wb-searchlinetext')).map((el) => el.textContent),
+    ).toEqual(['A Frost42', 'C Frost42'])
+  })
 })

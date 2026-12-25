@@ -52,9 +52,33 @@ export function fileDisplayName(path: string): string {
   return parts[parts.length - 1] || path
 }
 
+/** True when `filePath` lives strictly inside workspace directory `root`
+ * (normalizing Windows separators and macOS `/tmp` <-> `/private/tmp`). */
+export function isPathInsideWorkspace(filePath: string, root: string): boolean {
+  const norm = (p: string): string => {
+    const slashed = p.replace(/\\/g, '/').replace(/\/+$/, '')
+    return /^[A-Za-z]:\//.test(slashed) ? slashed[0].toLowerCase() + slashed.slice(1) : slashed
+  }
+  const f = norm(filePath)
+  const r = norm(root)
+  if (!f || !r) return false
+  if (f.startsWith(`${r}/`)) return true
+  if (f.startsWith('/private/') && f.slice('/private'.length).startsWith(`${r}/`)) return true
+  if (r.startsWith('/private/') && f.startsWith(`${r.slice('/private'.length)}/`)) return true
+  return false
+}
+
+// Matches Rust `regex` / `grep-regex` Unicode `\w` (UTS #18 Annex C) so
+// whole-word matching agrees across Rust disk search, open-card search, and
+// click verification for CJK, punctuation, and ASCII words (Issue #224).
+const UNICODE_WORD_CHAR =
+  '[\\p{Alphabetic}\\p{Mark}\\p{Decimal_Number}\\p{Connector_Punctuation}\\u200C\\u200D]'
+
 function searchPattern(query: string, opts: SearchOptions): string {
   let pattern = opts.regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  if (opts.wholeWord) pattern = `\\b(?:${pattern})\\b`
+  if (opts.wholeWord) {
+    pattern = `(?<!${UNICODE_WORD_CHAR})(?:${pattern})(?!${UNICODE_WORD_CHAR})`
+  }
   return pattern
 }
 
@@ -73,7 +97,7 @@ function compileSearchRegex(
   query: string,
   opts: SearchOptions,
 ): { re: RegExp | null; error: string | null } {
-  const flags = opts.caseSensitive ? 'g' : 'gi'
+  const flags = opts.caseSensitive ? 'gu' : 'giu'
   if (opts.regex && opts.wholeWord) {
     // Compile the raw pattern first so the reason names the user's input, not the wrapper.
     const raw = compilePattern(query, flags)
@@ -170,7 +194,7 @@ function searchIterableLines(
   return { path, source: 'open', matches, totalInFile: total }
 }
 
-/** Searches one in-memory text (an open card's current content). */
+/** Searches one in-memory text (an open card's current content or a single disk file). */
 export function searchText(
   path: string,
   text: string,
@@ -178,7 +202,7 @@ export function searchText(
   opts: SearchOptions,
   maxLines = 5,
 ): FileResult | null {
-  return searchIterableLines(path, text.split('\n'), query, opts, maxLines)
+  return searchIterableLines(path, text.split(/\r?\n/), query, opts, maxLines)
 }
 
 /** Searches a CodeMirror `Text` document line-by-line via `iterLines()` when
@@ -196,16 +220,91 @@ export function searchDoc(
   return searchText(path, doc.toString(), query, opts, maxLines)
 }
 
+function lineMatchesOriginalIdentity(liveText: string, match: LineMatch): boolean {
+  if (match.clippedStart || match.clippedEnd) {
+    return match.line.length > 0 && liveText.includes(match.line)
+  }
+  return liveText === match.line
+}
+
+function adjustedTargetForIdentity(
+  liveText: string,
+  match: LineMatch,
+  target: MatchRange,
+): MatchRange {
+  if (match.clippedStart || match.clippedEnd) {
+    const offset = liveText.indexOf(match.line)
+    if (offset >= 0) {
+      return { start: offset + target.start, end: offset + target.end }
+    }
+  }
+  return target
+}
+
+/** True when `a` and `b` differ only by a pure insertion or deletion with zero
+ * character substitutions and share non-empty anchor text. Used to distinguish
+ * a same-line edit (e.g. inserting a word before the hit) from a different
+ * paragraph shifting into the line (e.g. `Paragraph B` deleted and `Paragraph C`
+ * moving up). */
+function isPureInsertOrDelete(a: string, b: string): boolean {
+  const minLen = Math.min(a.length, b.length)
+  if (minLen === 0) return false
+  let prefix = 0
+  while (prefix < minLen && a.charCodeAt(prefix) === b.charCodeAt(prefix)) prefix++
+  let suffix = 0
+  while (
+    suffix < minLen - prefix &&
+    a.charCodeAt(a.length - 1 - suffix) === b.charCodeAt(b.length - 1 - suffix)
+  ) {
+    suffix++
+  }
+  return prefix + suffix === minLen
+}
+
+function isSameParagraphSameLineEdit(
+  liveText: string,
+  picked: MatchRange,
+  match: LineMatch,
+  target: MatchRange,
+): boolean {
+  if (match.clippedStart || match.clippedEnd) return false
+  const oldBefore = match.line.slice(0, target.start).trim()
+  const oldAfter = match.line.slice(target.end).trim()
+  const newBefore = liveText.slice(0, picked.start).trim()
+  const newAfter = liveText.slice(picked.end).trim()
+
+  const beforeSame = oldBefore === newBefore
+  const afterSame = oldAfter === newAfter
+  const beforePure =
+    oldBefore.length > 0 && newBefore.length > 0 && isPureInsertOrDelete(oldBefore, newBefore)
+  const afterPure =
+    oldAfter.length > 0 && newAfter.length > 0 && isPureInsertOrDelete(oldAfter, newAfter)
+
+  // At least one non-empty surrounding side must be preserved without any
+  // character substitution, and the other side must not contradict it.
+  if ((beforeSame && oldBefore.length > 0) || beforePure) {
+    return afterSame || oldAfter.length === 0 || newAfter.length === 0 || afterPure
+  }
+  if ((afterSame && oldAfter.length > 0) || afterPure) {
+    return beforeSame || oldBefore.length === 0 || newBefore.length === 0 || beforePure
+  }
+  return false
+}
+
 /**
  * Verifies a clicked search hit against the live CodeMirror document before
  * dispatching a selection or highlight (Issue #224):
- * - First re-matches on `match.lineNumber` (handling same-line column shifts
- *   while guaranteeing exact in-bounds coordinates).
- * - If the hit moved to another line (e.g. lines inserted/deleted above it
- *   before idle refresh), relocates to the closest live line with matching
- *   line text that still satisfies `query`/`opts`.
- * - Returns `null` when the hit no longer exists — callers must NOT clamp
- *   stale offsets to line end or select unrelated text.
+ * 1. Priority 1: `match.lineNumber` still has the SAME original paragraph
+ *    identity (`match.line`) and still matches `query`/`opts`.
+ * 2. Priority 2: If lines were inserted/deleted above the hit before idle
+ *    refresh, relocate to the unique closest live line whose paragraph text
+ *    matches `match.line` and still satisfies `query`/`opts` (ambiguous ties
+ *    return `null` so we never jump to the wrong paragraph).
+ * 3. Priority 3: Only when no exact-identity paragraph exists elsewhere, allow
+ *    a same-line edit on `match.lineNumber` whose surrounding context proves
+ *    it is still the same paragraph (never another paragraph that shifted in).
+ * 4. Otherwise return `null` — callers must NOT clamp stale offsets to line
+ *    end or select/flash another paragraph, and should refresh the list only.
  */
 export function resolveMarkdownMatchInDoc(
   doc: LiveTextDoc,
@@ -217,48 +316,76 @@ export function resolveMarkdownMatchInDoc(
   if (!re || doc.lines <= 0) return null
   const target: MatchRange = match.ranges[0] ?? { start: 0, end: 0 }
 
+  // Priority 1: original line still holds the same paragraph and valid match.
+  if (match.lineNumber >= 1 && match.lineNumber <= doc.lines) {
+    const liveLine = doc.line(match.lineNumber)
+    if (lineMatchesOriginalIdentity(liveLine.text, match)) {
+      const liveRanges = findLineRanges(liveLine.text, re)
+      if (liveRanges.length > 0) {
+        const adjTarget = adjustedTargetForIdentity(liveLine.text, match, target)
+        const picked = pickClosestRange(liveRanges, adjTarget)
+        const from = liveLine.from + picked.start
+        const to = liveLine.from + picked.end
+        if (from >= 0 && to >= from && to <= doc.length && to <= liveLine.to) {
+          return { from, to, lineNumber: match.lineNumber, relocated: false }
+        }
+      }
+    }
+  }
+
+  // Priority 2: relocate to the unique closest live line with original paragraph identity.
+  let bestLine: LiveTextLine | null = null
+  let bestLineNum = 0
+  let bestRange: MatchRange | null = null
+  let bestLineDist = Number.POSITIVE_INFINITY
+  let bestDistCount = 0
+
+  for (let n = 1; n <= doc.lines; n++) {
+    const liveLine = doc.line(n)
+    if (!lineMatchesOriginalIdentity(liveLine.text, match)) continue
+    const liveRanges = findLineRanges(liveLine.text, re)
+    if (liveRanges.length === 0) continue
+    const dist = Math.abs(n - match.lineNumber)
+    const adjTarget = adjustedTargetForIdentity(liveLine.text, match, target)
+    if (dist < bestLineDist) {
+      bestLineDist = dist
+      bestDistCount = 1
+      bestLine = liveLine
+      bestLineNum = n
+      bestRange = pickClosestRange(liveRanges, adjTarget)
+    } else if (dist === bestLineDist) {
+      bestDistCount++
+    }
+  }
+
+  if (bestLine && bestRange) {
+    if (bestDistCount > 1) return null
+    const from = bestLine.from + bestRange.start
+    const to = bestLine.from + bestRange.end
+    if (from >= 0 && to >= from && to <= doc.length && to <= bestLine.to) {
+      return { from, to, lineNumber: bestLineNum, relocated: true }
+    }
+    return null
+  }
+
+  // Priority 3: same-line edit on the original line (verified same paragraph,
+  // rejecting a different paragraph that shifted into `match.lineNumber`).
   if (match.lineNumber >= 1 && match.lineNumber <= doc.lines) {
     const liveLine = doc.line(match.lineNumber)
     const liveRanges = findLineRanges(liveLine.text, re)
     if (liveRanges.length > 0) {
       const picked = pickClosestRange(liveRanges, target)
-      const from = liveLine.from + picked.start
-      const to = liveLine.from + picked.end
-      if (from >= 0 && to >= from && to <= doc.length && to <= liveLine.to) {
-        const exact =
-          picked.start === target.start && picked.end === target.end && liveLine.text === match.line
-        return { from, to, lineNumber: match.lineNumber, relocated: !exact }
+      if (isSameParagraphSameLineEdit(liveLine.text, picked, match, target)) {
+        const from = liveLine.from + picked.start
+        const to = liveLine.from + picked.end
+        if (from >= 0 && to >= from && to <= doc.length && to <= liveLine.to) {
+          return { from, to, lineNumber: match.lineNumber, relocated: true }
+        }
       }
     }
   }
 
-  // Relocate when lines were inserted/deleted above an unchanged matching line.
-  const isClipped = Boolean(match.clippedStart || match.clippedEnd)
-  let bestLine: LiveTextLine | null = null
-  let bestLineNum = 0
-  let bestRange: MatchRange | null = null
-  let bestLineDist = Number.POSITIVE_INFINITY
-
-  for (let n = 1; n <= doc.lines; n++) {
-    const liveLine = doc.line(n)
-    const sameText = isClipped ? liveLine.text.includes(match.line) : liveLine.text === match.line
-    if (!sameText) continue
-    const liveRanges = findLineRanges(liveLine.text, re)
-    if (liveRanges.length === 0) continue
-    const dist = Math.abs(n - match.lineNumber)
-    if (dist < bestLineDist) {
-      bestLineDist = dist
-      bestLine = liveLine
-      bestLineNum = n
-      bestRange = pickClosestRange(liveRanges, target)
-    }
-  }
-
-  if (!bestLine || !bestRange) return null
-  const from = bestLine.from + bestRange.start
-  const to = bestLine.from + bestRange.end
-  if (from < 0 || to < from || to > doc.length || to > bestLine.to) return null
-  return { from, to, lineNumber: bestLineNum, relocated: true }
+  return null
 }
 
 /** Converts Rust `metadata_search_pdf` document results into grouped `FileResult`s. */

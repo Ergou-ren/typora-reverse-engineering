@@ -3,6 +3,7 @@ import { Text } from '@codemirror/state'
 import {
   searchText,
   searchDoc,
+  isPathInsideWorkspace,
   resolveMarkdownMatchInDoc,
   mergeResults,
   clipLine,
@@ -335,5 +336,86 @@ describe('searchDoc and resolveMarkdownMatchInDoc (Issue #224)', () => {
     const resolved = resolveMarkdownMatchInDoc(doc, staleHit, 'Frost42', OPTS)
     expect(resolved).not.toBeNull()
     expect(doc.sliceString(resolved!.from, resolved!.to)).toBe('Frost42')
+  })
+
+  it('matches Unicode whole-word boundaries consistently for CJK, CJK punctuation, English words, and substrings', () => {
+    const WW = { ...OPTS, wholeWord: true }
+
+    // Standalone Chinese line
+    const cnStandalone = searchText('/ws/CN.md', '说明\n中文', '中文', WW)
+    expect(cnStandalone?.totalInFile).toBe(1)
+    expect(cnStandalone?.matches[0]).toEqual({
+      line: '中文',
+      lineNumber: 2,
+      ranges: [{ start: 0, end: 2 }],
+    })
+
+    // Chinese adjacent to Chinese punctuation
+    const cnPunct = searchText('/ws/CN.md', '这是「中文」，以及，中文。', '中文', WW)
+    expect(cnPunct?.totalInFile).toBe(2)
+    expect(cnPunct?.matches[0].ranges).toEqual([
+      { start: 3, end: 5 },
+      { start: 10, end: 12 },
+    ])
+
+    // Substring inside continuous Chinese word characters is excluded (matches Rust grep-regex)
+    expect(searchText('/ws/CN.md', '这是中文词', '中文', WW)).toBeNull()
+    expect(searchText('/ws/CN.md', 'abc中文def', '中文', WW)).toBeNull()
+
+    // English word vs substring
+    const enHit = searchText('/ws/EN.md', 'the cat sat\n（cat）\ncathedral cat_1', 'cat', WW)
+    expect(enHit?.totalInFile).toBe(2)
+    expect(enHit?.matches.map((m) => m.lineNumber)).toEqual([1, 2])
+  })
+
+  it('verifies original paragraph identity first when multiple paragraphs contain the same keyword', () => {
+    // Inserting Intro\n above A Frost42 / B Frost42: stale click on B (old line 2)
+    // must relocate to B on line 3, NOT select A on line 2.
+    const insertedDoc = Text.of(['Intro', 'A Frost42', 'B Frost42'])
+    const staleB = { line: 'B Frost42', lineNumber: 2, ranges: [{ start: 2, end: 9 }] }
+    const resolvedInserted = resolveMarkdownMatchInDoc(insertedDoc, staleB, 'Frost42', OPTS)
+    expect(resolvedInserted).not.toBeNull()
+    expect(resolvedInserted!.lineNumber).toBe(3)
+    expect(insertedDoc.sliceString(resolvedInserted!.from, resolvedInserted!.to)).toBe('Frost42')
+
+    // Deleting Intro\n above A Frost42 / B Frost42: stale click on B (old line 3)
+    // must relocate to B on line 2.
+    const deletedAboveDoc = Text.of(['A Frost42', 'B Frost42'])
+    const staleB3 = { line: 'B Frost42', lineNumber: 3, ranges: [{ start: 2, end: 9 }] }
+    const resolvedDeletedAbove = resolveMarkdownMatchInDoc(
+      deletedAboveDoc,
+      staleB3,
+      'Frost42',
+      OPTS,
+    )
+    expect(resolvedDeletedAbove).not.toBeNull()
+    expect(resolvedDeletedAbove!.lineNumber).toBe(2)
+    expect(deletedAboveDoc.sliceString(resolvedDeletedAbove!.from, resolvedDeletedAbove!.to)).toBe(
+      'Frost42',
+    )
+
+    // Deleting B so C shifts up into B's old line 2: must return null (NEVER select C!).
+    const shiftedDoc = Text.of(['A Frost42', 'C Frost42'])
+    expect(resolveMarkdownMatchInDoc(shiftedDoc, staleB, 'Frost42', OPTS)).toBeNull()
+
+    // Shared prefix/suffix paragraphs where B is deleted and C shifts up: must return null!
+    const sharedPrefixDoc = Text.of(['Paragraph A: Frost42', 'Paragraph C: Frost42'])
+    const staleParaB = {
+      line: 'Paragraph B: Frost42',
+      lineNumber: 2,
+      ranges: [{ start: 13, end: 20 }],
+    }
+    expect(resolveMarkdownMatchInDoc(sharedPrefixDoc, staleParaB, 'Frost42', OPTS)).toBeNull()
+
+    // Ambiguous equidistant duplicate lines: return null rather than guessing.
+    const ambiguousDoc = Text.of(['B Frost42', 'Middle', 'B Frost42'])
+    expect(resolveMarkdownMatchInDoc(ambiguousDoc, staleB, 'Frost42', OPTS)).toBeNull()
+  })
+
+  it('isPathInsideWorkspace checks containment cleanly including POSIX, Windows, and /private/tmp', () => {
+    expect(isPathInsideWorkspace('/ws/Plain.md', '/ws')).toBe(true)
+    expect(isPathInsideWorkspace('/ws-other/Plain.md', '/ws')).toBe(false)
+    expect(isPathInsideWorkspace('/private/tmp/ws/Plain.md', '/tmp/ws')).toBe(true)
+    expect(isPathInsideWorkspace('C:\\ws\\Plain.md', 'c:/ws')).toBe(true)
   })
 })
