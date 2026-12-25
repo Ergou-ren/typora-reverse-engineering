@@ -82,7 +82,8 @@ import {
 import { getUi, openConfirmDialog, type ConfirmDialogOptions } from '../../shell/uiStore'
 import {
   decideSaveConflict,
-  type DiskState,
+  inspectDiskChange,
+  type DiskChangeResult,
   type ExternalConflictState,
 } from '../../shell/externalChanges'
 import { normalizeWindowsVerbatimPath } from '../../platform/windowsPath'
@@ -226,9 +227,18 @@ export class MarkdownCard implements CardInstance {
   private recChain: Promise<unknown> = Promise.resolve()
   private scheduler: RecoveryScheduler
 
-  // ---- external disk conflict guard (Issue #222) ----
+  // ---- external disk conflict guard & serialized save queue (Issue #222) ----
   private externalConflict: ExternalConflictState = 'none'
-  private saveInProgress = false
+  /** Content fingerprint of the latest externally observed disk version. */
+  private conflictFingerprint: string | null = null
+  /** Exact disk fingerprint the user acknowledged when clicking "Keep mine". */
+  private acknowledgedFingerprint: string | null = null
+  /** FIFO promise chain serializing overlapping saves so edits made during a
+   * slow write are never dropped (P1 #1). */
+  private saveChain: Promise<void> = Promise.resolve()
+  /** True only while a conflict overwrite ConfirmDialog is open; prevents
+   * double-tapping ⌘S from stacking duplicate prompts. */
+  private awaitingConflictConfirm = false
   private readonly confirmDialog: (opts: ConfirmDialogOptions) => Promise<boolean>
 
   // ---- table layout sidecar persistence (ADR 0005, Issue #141) ----
@@ -1085,20 +1095,50 @@ export class MarkdownCard implements CardInstance {
     return this.externalConflict
   }
 
-  setExternalConflict(next: ExternalConflictState): void {
-    if (this.externalConflict === next) return
+  setExternalConflict(next: ExternalConflictState, diskFingerprint: string | null = null): void {
+    const prev = this.externalConflict
     this.externalConflict = next
-    this.emit('conflict')
+    if (next === 'changed') {
+      this.conflictFingerprint = diskFingerprint
+      this.acknowledgedFingerprint = null
+    } else if (next === 'keep-mine') {
+      this.acknowledgedFingerprint = diskFingerprint ?? this.conflictFingerprint
+    } else {
+      this.conflictFingerprint = null
+      this.acknowledgedFingerprint = null
+    }
+    if (prev !== next) {
+      this.emit('conflict')
+    }
   }
 
   /** Called when the user explicitly clicks "Keep mine" / "Dismiss" on this
-   * card's external-change banner (Issue #222). */
-  acceptKeepMine(): void {
+   * card's external-change banner (Issue #222). Binds "Keep mine" strictly to
+   * the external disk fingerprint currently observed so any newer external
+   * edit (v1 -> v2) re-arms overwrite confirmation even before the watcher
+   * debounce fires. */
+  acceptKeepMine(diskFingerprint?: string | null): void {
     if (this.externalConflict === 'changed') {
-      this.setExternalConflict('keep-mine')
+      this.setExternalConflict('keep-mine', diskFingerprint ?? this.conflictFingerprint)
     } else if (this.externalConflict === 'deleted') {
       this.setExternalConflict('none')
     }
+  }
+
+  private enqueueSave(task: () => Promise<boolean>): Promise<boolean> {
+    if (this.awaitingConflictConfirm) return Promise.resolve(false)
+    const prev = this.saveChain
+    let release!: () => void
+    this.saveChain = new Promise<void>((r) => {
+      release = r
+    })
+    return prev.then(async () => {
+      try {
+        return await task()
+      } finally {
+        release()
+      }
+    })
   }
 
   private async isSameFilePath(a: string | null, b: string): Promise<boolean> {
@@ -1120,49 +1160,72 @@ export class MarkdownCard implements CardInstance {
   }
 
   async saveTo(path: string): Promise<boolean> {
-    if (this.saveInProgress) return false
-    this.saveInProgress = true
+    return this.enqueueSave(() => this.runSaveTo(path))
+  }
+
+  private async runSaveTo(path: string): Promise<boolean> {
     try {
       const samePath = await this.isSameFilePath(this.filePath, path)
-      let liveDisk: DiskState = 'unchanged'
-      if (
-        samePath &&
-        this.externalConflict === 'none' &&
-        typeof this.ctx.platform.checkDiskChange === 'function'
-      ) {
+      // Always perform a live disk verification before any same-path write
+      // (covering `none`, `keep-mine`, and `deleted` states) and fail closed
+      // on read/permission errors so external modifications are never silently
+      // overwritten (Issue #222 P1 #2 & P1 #3).
+      let liveCheck: DiskChangeResult = { status: 'unchanged', fingerprint: null }
+      if (samePath) {
         try {
-          liveDisk = await this.ctx.platform.checkDiskChange(path)
-        } catch {
-          liveDisk = 'unchanged'
+          liveCheck = await inspectDiskChange(this.ctx.platform, path)
+        } catch (e) {
+          this.ctx.notify(
+            'error',
+            t('error.diskCheckFailed', {
+              file: this.title(),
+              error: e instanceof Error ? e.message : String(e),
+            }),
+          )
+          return false
         }
       }
-      if (decideSaveConflict(this.externalConflict, samePath, liveDisk) === 'confirm-overwrite') {
-        if (this.externalConflict !== 'changed') {
-          this.setExternalConflict('changed')
+      if (
+        decideSaveConflict(this.externalConflict, samePath, liveCheck.status, {
+          acknowledgedFingerprint: this.acknowledgedFingerprint,
+          liveFingerprint: liveCheck.fingerprint,
+        }) === 'confirm-overwrite'
+      ) {
+        this.setExternalConflict('changed', liveCheck.fingerprint ?? this.conflictFingerprint)
+        this.awaitingConflictConfirm = true
+        let confirmed = false
+        try {
+          confirmed = await this.confirmDialog({
+            title: t('notice.saveConflictTitle'),
+            message: t('notice.saveConflictMessage', { file: this.title() }),
+            confirmLabel: t('notice.saveConflictOverwrite'),
+            cancelLabel: t('dialog.cancel'),
+            tone: 'danger',
+          })
+        } finally {
+          this.awaitingConflictConfirm = false
         }
-        const confirmed = await this.confirmDialog({
-          title: t('notice.saveConflictTitle'),
-          message: t('notice.saveConflictMessage', { file: this.title() }),
-          confirmLabel: t('notice.saveConflictOverwrite'),
-          cancelLabel: t('dialog.cancel'),
-          tone: 'danger',
-        })
         if (!confirmed) return false
       }
 
       if (this.splitBridge && !this.view.composing && !this.previewView?.composing) {
         this.splitBridge.flushPending()
       }
-      const text = this.view.state.doc.toString()
+      // Capture the exact document snapshot handed to `writeTextFile` so edits
+      // typed while the write is in flight stay dirty and keep crash recovery
+      // intact (Issue #222 P1 #1).
+      const snapshotDoc = this.view.state.doc
+      const text = snapshotDoc.toString()
       await this.ctx.platform.writeTextFile(path, text)
       const prevPath = this.filePath
       const isNewPath = !samePath
       this.filePath = path
-      this.savedDoc = this.view.state.doc
+      this.savedDoc = snapshotDoc
       this.setExternalConflict('none')
+      const stillClean = !this.disposed && this.view.state.doc.eq(snapshotDoc)
       cancelLiveOverlayTimer(path)
       if (prevPath && isNewPath) clearLiveOverlay(prevPath)
-      if (isNewPath) {
+      if (isNewPath && !this.disposed) {
         this.view.dispatch({ effects: setDocPath.of(path) })
         if (this.previewView) {
           this.previewView.dispatch({
@@ -1182,16 +1245,22 @@ export class MarkdownCard implements CardInstance {
           void this.loadTableLayoutsForPath(path)
         }
       }
-      // Unconditional: a snapshot write may still be in flight — the delete
-      // must land after it in the chain; delete is a no-op when no files exist.
-      this.recEnqueue(async () => {
-        this.recMarkClean()
-        const id = this.recSessionId
-        if (id) await this.ctx.platform.deleteRecovery(id)
-      })
+      if (stillClean) {
+        // Unconditional: a snapshot write may still be in flight — the delete
+        // must land after it in the chain; delete is a no-op when no files exist.
+        this.recEnqueue(async () => {
+          this.recMarkClean()
+          const id = this.recSessionId
+          if (id) await this.ctx.platform.deleteRecovery(id)
+        })
+      } else if (!this.disposed) {
+        // Newer edits arrived while `writeTextFile` was in flight: preserve
+        // unsaved recovery protection for the post-snapshot edits.
+        this.scheduler.noteChange()
+      }
       // Editing the keybindings file itself: reload on save.
       if (path === currentKeybindingsPath()) void reloadKeybindings()
-      this.dirtyCached = false
+      this.dirtyCached = !stillClean
       const wsRoot = getWorkspaceIndexRoot()
       if (wsRoot && typeof this.ctx.platform.mdIndexRefreshFile === 'function') {
         void refreshWorkspaceIndexFile(wsRoot, path, this.ctx.platform).finally(() => {
@@ -1199,8 +1268,11 @@ export class MarkdownCard implements CardInstance {
             clearLiveOverlay(path)
           }
         })
-      } else {
+      } else if (stillClean) {
         clearLiveOverlay(path)
+      }
+      if (!stillClean && !this.disposed) {
+        this.scheduleLiveOverlay()
       }
       this.emit('dirty')
       this.emit('title')
@@ -1212,17 +1284,21 @@ export class MarkdownCard implements CardInstance {
         t('error.save', { error: e instanceof Error ? e.message : String(e) }),
       )
       return false
-    } finally {
-      this.saveInProgress = false
     }
   }
 
   async save(): Promise<boolean> {
-    if (!this.filePath) return this.saveAs()
-    return this.saveTo(this.filePath)
+    return this.enqueueSave(async () => {
+      if (!this.filePath) return this.runSaveAs()
+      return this.runSaveTo(this.filePath)
+    })
   }
 
   async saveAs(): Promise<boolean> {
+    return this.enqueueSave(() => this.runSaveAs())
+  }
+
+  private async runSaveAs(): Promise<boolean> {
     let path: string | null = null
     try {
       path = await this.ctx.platform.saveMarkdownDialog(
@@ -1236,7 +1312,7 @@ export class MarkdownCard implements CardInstance {
       )
       return false
     }
-    if (path) return this.saveTo(path)
+    if (path) return this.runSaveTo(path)
     return false
   }
 

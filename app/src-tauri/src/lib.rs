@@ -308,7 +308,7 @@ async fn read_text_file(
     // bytes in a detached task. A snapshot written before it lands simply
     // records base: null.
     let fp_arc = recovery.fingerprints_arc();
-    let canon = canonicalize_lossy(Path::new(&path));
+    let canon = workspace::normalize_components(&canonicalize_lossy(Path::new(&path)));
     let copy = text.clone();
     tauri::async_runtime::spawn(async move {
         tauri::async_runtime::spawn_blocking(move || {
@@ -329,8 +329,11 @@ async fn write_text_file(
     text: String,
 ) -> Result<(), String> {
     let p = check_grant(&grants, &path)?;
-    // The closure returns the text so the hash task can share it without a copy.
-    let (text, mtime_ms) = tauri::async_runtime::spawn_blocking(move || {
+    let fp_arc = recovery.fingerprints_arc();
+    // Update the recorded fingerprint synchronously inside the blocking write
+    // task before returning Ok(()) so consecutive queued saves never race with
+    // a stale base fingerprint on pre-save check_disk_change_detail (Issue #222).
+    tauri::async_runtime::spawn_blocking(move || {
         ensure_parent_dir_for_write(&p)?;
         atomic_write(&p, &text)?;
         let mtime_ms = std::fs::metadata(&p)
@@ -339,22 +342,13 @@ async fn write_text_file(
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
-        Ok::<(String, u64), String>((text, mtime_ms))
+        let canon = workspace::normalize_components(&canonicalize_lossy(&p));
+        let fp = recovery::fingerprint_bytes(text.as_bytes(), mtime_ms);
+        fp_arc.lock().unwrap().insert(canon, fp);
+        Ok::<(), String>(())
     })
     .await
     .map_err(|e| format!("write task: {e}"))??;
-    // Hash a copy off the reply path, same as read_text_file.
-    let fp_arc = recovery.fingerprints_arc();
-    let canon = canonicalize_lossy(Path::new(&path));
-    let copy = text;
-    tauri::async_runtime::spawn(async move {
-        tauri::async_runtime::spawn_blocking(move || {
-            let fp = recovery::fingerprint_bytes(copy.as_bytes(), mtime_ms);
-            fp_arc.lock().unwrap().insert(canon, fp);
-        })
-        .await
-        .ok();
-    });
     Ok(())
 }
 
@@ -489,7 +483,7 @@ async fn create_text_file_if_absent(
     .map_err(|e| format!("create task: {e}"))??;
     if created {
         let fp_arc = recovery.fingerprints_arc();
-        let canon = canonicalize_lossy(Path::new(&path));
+        let canon = workspace::normalize_components(&canonicalize_lossy(Path::new(&path)));
         tauri::async_runtime::spawn(async move {
             tauri::async_runtime::spawn_blocking(move || {
                 let fp = recovery::fingerprint_bytes(text.as_bytes(), mtime_ms);
@@ -1243,6 +1237,7 @@ pub fn run() {
             open_folder_dialog,
             workspace::list_dir,
             workspace::check_disk_change,
+            workspace::check_disk_change_detail,
             workspace::watch_workspace,
             workspace::watch_file,
             workspace::unwatch_file,

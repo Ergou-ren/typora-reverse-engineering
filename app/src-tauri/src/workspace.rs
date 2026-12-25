@@ -109,6 +109,16 @@ pub async fn list_dir(
 
 // ---------- external-change classification ----------
 
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct DiskChangeDetail {
+    /// `"unchanged" | "changed" | "deleted"`
+    pub status: String,
+    /// Content fingerprint `"<size>:<sha256>"` of the current file on disk
+    /// (`None` when `status == "deleted"`). Used to bind "Keep mine" to the
+    /// exact external disk version the user acknowledged (Issue #222).
+    pub fingerprint: Option<String>,
+}
+
 /// Compares the file on disk with the fingerprint recorded when we last
 /// read or wrote it. Our own atomic saves update the fingerprint, so they
 /// always classify as 'unchanged'. No recorded fingerprint ⇒ 'changed'
@@ -128,18 +138,55 @@ pub async fn check_disk_change(
         .map_err(|e| format!("check task: {e}"))?
 }
 
-/// Pure classification: does the file on disk match the recorded base?
-/// No recorded base ⇒ "changed" (conservative — the user decides).
-pub fn classify_disk(path: &Path, base: Option<&recovery::Fingerprint>) -> Result<String, String> {
-    if !path.exists() {
-        return Ok("deleted".to_string());
+/// Richer external-change probe returning both status and content fingerprint
+/// so the frontend can bind "Keep mine" to a specific disk revision and fail
+/// closed on read/permission errors (Issue #222).
+#[tauri::command]
+pub async fn check_disk_change_detail(
+    recovery: tauri::State<'_, RecoveryState>,
+    path: String,
+) -> Result<DiskChangeDetail, String> {
+    let p = PathBuf::from(&path);
+    let canon = normalize_components(&canonicalize_lossy(&p));
+    let base = recovery.lookup_fingerprint(&canon);
+    tauri::async_runtime::spawn_blocking(move || classify_disk_detail(&p, base.as_ref()))
+        .await
+        .map_err(|e| format!("check task: {e}"))?
+}
+
+/// Pure classification with content fingerprint: does the file on disk match
+/// the recorded base? Uses `std::fs::metadata` instead of `Path::exists` so
+/// permission errors fail closed instead of silently looking like `"deleted"`.
+/// No recorded base ⇒ `"changed"` (conservative — the user decides).
+pub fn classify_disk_detail(
+    path: &Path,
+    base: Option<&recovery::Fingerprint>,
+) -> Result<DiskChangeDetail, String> {
+    match std::fs::metadata(path) {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(DiskChangeDetail {
+                status: "deleted".to_string(),
+                fingerprint: None,
+            });
+        }
+        Err(e) => return Err(format!("stat {}: {e}", path.display())),
     }
     let fp = recovery::fingerprint_file(path)?;
     let unchanged = match base {
         Some(b) => b.size == fp.size && b.hash == fp.hash,
         None => false,
     };
-    Ok(if unchanged { "unchanged" } else { "changed" }.to_string())
+    Ok(DiskChangeDetail {
+        status: if unchanged { "unchanged" } else { "changed" }.to_string(),
+        fingerprint: Some(format!("{}:{}", fp.size, fp.hash)),
+    })
+}
+
+/// Pure classification: does the file on disk match the recorded base?
+/// No recorded base ⇒ "changed" (conservative — the user decides).
+pub fn classify_disk(path: &Path, base: Option<&recovery::Fingerprint>) -> Result<String, String> {
+    classify_disk_detail(path, base).map(|d| d.status)
 }
 
 /// Pure path canonicalization for the frontend (symlink resolution,
@@ -492,6 +539,57 @@ mod tests {
         // no recorded base ⇒ conservative "changed"
         std::fs::write(&f, "one").unwrap();
         assert_eq!(classify_disk(&f, None).unwrap(), "changed");
+    }
+
+    #[test]
+    fn disk_classification_detail_fingerprints_v1_v2_recreate_and_unreadable_fail_closed() {
+        let root = tmpdir();
+        let f = root.join("doc.md");
+        std::fs::write(&f, "base").unwrap();
+        let base = recovery::fingerprint_file(&f).unwrap();
+
+        let d0 = classify_disk_detail(&f, Some(&base)).unwrap();
+        assert_eq!(d0.status, "unchanged");
+        assert!(d0.fingerprint.is_some());
+
+        // External v1 vs v2 produce distinct content fingerprints
+        std::fs::write(&f, "external v1").unwrap();
+        let d1 = classify_disk_detail(&f, Some(&base)).unwrap();
+        assert_eq!(d1.status, "changed");
+        assert!(d1.fingerprint.is_some());
+
+        std::fs::write(&f, "external v2").unwrap();
+        let d2 = classify_disk_detail(&f, Some(&base)).unwrap();
+        assert_eq!(d2.status, "changed");
+        assert!(d2.fingerprint.is_some());
+        assert_ne!(d1.fingerprint, d2.fingerprint);
+
+        // Deletion reports None fingerprint; recreation reports changed + new fingerprint
+        std::fs::remove_file(&f).unwrap();
+        let d_del = classify_disk_detail(&f, Some(&base)).unwrap();
+        assert_eq!(d_del.status, "deleted");
+        assert_eq!(d_del.fingerprint, None);
+
+        std::fs::write(&f, "recreated externally").unwrap();
+        let d_reborn = classify_disk_detail(&f, Some(&base)).unwrap();
+        assert_eq!(d_reborn.status, "changed");
+        assert!(d_reborn.fingerprint.is_some());
+
+        // Unreadable file (chmod 0200 in writable dir) MUST return Err (fail-closed)
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o200)).unwrap();
+            let unreadable = std::fs::File::open(&f).is_err();
+            if unreadable {
+                let res = classify_disk_detail(&f, Some(&base));
+                assert!(
+                    res.is_err(),
+                    "unreadable 0200 file must fail closed, got {res:?}"
+                );
+            }
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
     }
 
     #[test]

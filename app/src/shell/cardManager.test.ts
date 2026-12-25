@@ -1098,4 +1098,209 @@ describe('shell excerpt and link services (ADR 0004 §2.3, ADR 0009 §2.5)', () 
       for (const c of [...m.cards]) c.dispose()
     }
   })
+
+  it('P1 #1/#2/#3 integration: queued slow saves, stale keep-mine v1->v2 & deleted->recreated (both notification orders), and fail-closed disk check on close/quit (Issue #222)', async () => {
+    const disk = new Map<string, string>([['/ws/Race.md', 'base']])
+    const diskFp = new Map<string, string>([['/ws/Race.md', 'fp-base']])
+    const diskStatus = new Map<string, 'unchanged' | 'changed' | 'deleted'>([
+      ['/ws/Race.md', 'unchanged'],
+    ])
+    let diskCheckError: Error | null = null
+    const writeLog: Array<{ path: string; text: string }> = []
+    const notices: Array<[string, string]> = []
+    let fsListener: ((paths: string[], kinds: string[]) => void) | null = null
+    let nextUnsavedChoice: 'save' | 'discard' | 'cancel' = 'save'
+    const finishLeave = vi.fn(async () => {})
+    let pauseNextWrite = false
+    let releaseWrite: (() => void) | null = null
+    let writeStarted: (() => void) | null = null
+
+    const platform = fakePlatform({
+      readTextFile: async (p: string) => disk.get(p) ?? '',
+      writeTextFile: async (p: string, text: string) => {
+        if (pauseNextWrite) {
+          pauseNextWrite = false
+          writeStarted?.()
+          await new Promise<void>((r) => {
+            releaseWrite = r
+          })
+        }
+        writeLog.push({ path: p, text })
+        disk.set(p, text)
+        diskFp.set(p, `fp-written-${writeLog.length}`)
+        diskStatus.set(p, 'unchanged')
+      },
+      checkDiskChange: async (p: string) => {
+        if (diskCheckError) throw diskCheckError
+        return diskStatus.get(p) ?? 'unchanged'
+      },
+      checkDiskChangeDetail: async (p: string) => {
+        if (diskCheckError) throw diskCheckError
+        const status = diskStatus.get(p) ?? 'unchanged'
+        return {
+          status,
+          fingerprint: status === 'deleted' ? null : (diskFp.get(p) ?? null),
+        }
+      },
+      canonicalizePath: async (p: string) => p,
+      confirmUnsaved: async () => nextUnsavedChoice,
+      finishLeave,
+      onFsChanged: (cb: (paths: string[], kinds: string[]) => void) => {
+        fsListener = cb
+        return () => {
+          fsListener = null
+        }
+      },
+      watchFile: async () => {},
+      unwatchFile: async () => {},
+      watchWorkspace: async () => {},
+      listDir: async () => [],
+    })
+
+    const m = new CardManager({
+      platform,
+      notify: (lvl, msg) => notices.push([lvl, msg]),
+    })
+    const ctrl = new WorkspaceController({
+      platform,
+      manager: m,
+      notify: (lvl, msg) => notices.push([lvl, msg]),
+      fileExtensions: () => ['md'],
+    })
+    m.controller = {
+      noticeReload: (cardId) => ctrl.noticeReload(cardId),
+      noticeKeepMine: (cardId) => ctrl.noticeKeepMine(cardId),
+    }
+
+    const waitMicrotasks = async () => {
+      for (let i = 0; i < 6; i++) await Promise.resolve()
+    }
+
+    try {
+      const card = (await m.open('/ws/Race.md')) as MarkdownCard
+      const id = m.cardId(card)
+
+      // --- P1 #1a: Slow write + edit2 + second save -> true/true, 2 writes, disk has edit2, clean close ---
+      card.view.dispatch({ changes: { from: 4, insert: ' / edit1' } })
+      pauseNextWrite = true
+      const started1 = new Promise<void>((r) => {
+        writeStarted = r
+      })
+      const pSave1 = card.save()
+      await started1
+      card.view.dispatch({ changes: { from: card.view.state.doc.length, insert: ' / edit2' } })
+      const pSave2 = card.save()
+      releaseWrite!()
+      expect(await pSave1).toBe(true)
+      expect(await pSave2).toBe(true)
+      expect(writeLog).toHaveLength(2)
+      expect(disk.get('/ws/Race.md')).toBe('base / edit1 / edit2')
+      expect(card.dirtyExact()).toBe(false)
+
+      // --- P1 #1b: Slow write + edit3 WITHOUT second save -> close() still prompts & cancel preserves card ---
+      card.view.dispatch({ changes: { from: card.view.state.doc.length, insert: ' / edit3' } })
+      pauseNextWrite = true
+      const started2 = new Promise<void>((r) => {
+        writeStarted = r
+      })
+      const pSave3 = card.save()
+      await started2
+      card.view.dispatch({ changes: { from: card.view.state.doc.length, insert: ' / edit4' } })
+      releaseWrite!()
+      expect(await pSave3).toBe(true)
+      expect(card.dirtyExact()).toBe(true)
+      nextUnsavedChoice = 'cancel'
+      expect(await m.close(card)).toBe(false)
+      expect(m.cards).toContain(card)
+
+      // --- P1 #2a: Keep Mine on v1, then external writes v2 BEFORE watcher notification ---
+      disk.set('/ws/Race.md', 'external v1')
+      diskFp.set('/ws/Race.md', 'fp-v1')
+      diskStatus.set('/ws/Race.md', 'changed')
+      fsListener!(['/ws/Race.md'], ['modify'])
+      await waitMicrotasks()
+      expect(getCardNotice(id)).toBe('changed')
+
+      ctrl.noticeKeepMine(id)
+      expect(getCardNotice(id)).toBeNull()
+      expect(card.externalConflictState()).toBe('keep-mine')
+
+      // External writes v2 before the 150ms watcher event arrives:
+      disk.set('/ws/Race.md', 'external v2')
+      diskFp.set('/ws/Race.md', 'fp-v2')
+      diskStatus.set('/ws/Race.md', 'changed')
+      const saveBlockedV2 = card.save()
+      await waitMicrotasks()
+      expect(getUi().confirmDialog?.tone).toBe('danger')
+      resolveConfirmDialog(false)
+      expect(await saveBlockedV2).toBe(false)
+      expect(disk.get('/ws/Race.md')).toBe('external v2')
+      expect(getCardNotice(id)).toBe('changed')
+
+      // When watcher event for v2 arrives first, Keep Mine on v2 lets save proceed with 0 re-prompts:
+      fsListener!(['/ws/Race.md'], ['modify'])
+      await waitMicrotasks()
+      ctrl.noticeKeepMine(id)
+      expect(await card.save()).toBe(true)
+      expect(disk.get('/ws/Race.md')).toContain('edit4')
+
+      // --- P1 #2b: Deleted notice, then file recreated BEFORE watcher notification -> MUST block! ---
+      card.view.dispatch({ changes: { from: card.view.state.doc.length, insert: ' / edit5' } })
+      diskStatus.set('/ws/Race.md', 'deleted')
+      fsListener!(['/ws/Race.md'], ['remove'])
+      await waitMicrotasks()
+      expect(getCardNotice(id)).toBe('deleted')
+
+      // Another process recreates file with new content before next watcher event:
+      disk.set('/ws/Race.md', 'recreated by external tool')
+      diskFp.set('/ws/Race.md', 'fp-recreated')
+      diskStatus.set('/ws/Race.md', 'changed')
+      const saveBlockedRecreated = card.save()
+      await waitMicrotasks()
+      expect(getUi().confirmDialog?.tone).toBe('danger')
+      resolveConfirmDialog(false)
+      expect(await saveBlockedRecreated).toBe(false)
+      expect(disk.get('/ws/Race.md')).toBe('recreated by external tool')
+      expect(getCardNotice(id)).toBe('changed')
+
+      // If watcher delivers the recreated notification first, save also blocks:
+      fsListener!(['/ws/Race.md'], ['create'])
+      await waitMicrotasks()
+      expect(getCardNotice(id)).toBe('changed')
+
+      // If file is genuinely still deleted on disk, save recreates cleanly with 0 prompts:
+      diskStatus.set('/ws/Race.md', 'deleted')
+      fsListener!(['/ws/Race.md'], ['remove'])
+      await waitMicrotasks()
+      expect(getCardNotice(id)).toBe('deleted')
+      expect(await card.save()).toBe(true)
+      expect(getCardNotice(id)).toBeNull()
+
+      // --- P1 #3: Disk check throws Permission denied while writeTextFile would succeed ->
+      // close("save") and quit("save") MUST abort with 0 writes, keeping card open & dirty! ---
+      card.view.dispatch({ changes: { from: card.view.state.doc.length, insert: ' / edit6' } })
+      const writesBeforeErr = writeLog.length
+      diskCheckError = new Error('Permission denied (os error 13)')
+      nextUnsavedChoice = 'save'
+
+      expect(await m.close(card)).toBe(false)
+      expect(writeLog).toHaveLength(writesBeforeErr)
+      expect(m.cards).toContain(card)
+      expect(card.dirtyExact()).toBe(true)
+
+      await m.confirmLeave('quit')
+      expect(finishLeave).not.toHaveBeenCalled()
+      expect(writeLog).toHaveLength(writesBeforeErr)
+      expect(m.cards).toContain(card)
+      expect(card.dirtyExact()).toBe(true)
+      expect(
+        notices.some(([lvl, msg]) => lvl === 'error' && msg.includes('Permission denied')),
+      ).toBe(true)
+    } finally {
+      diskCheckError = null
+      setUi({ notice: null })
+      ctrl.dispose()
+      for (const c of [...m.cards]) c.dispose()
+    }
+  })
 })

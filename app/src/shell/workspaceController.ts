@@ -8,7 +8,7 @@ import type { CardManager } from './cardManager'
 import type { CardInstance } from './types'
 import { isMarkdownCard } from './markdownGuard'
 import { createTreeModel, type TreeModel } from './fileTree'
-import { decideExternalChange } from './externalChanges'
+import { decideExternalChange, inspectDiskChange, type DiskChangeResult } from './externalChanges'
 import {
   clearCardNotice,
   getUi,
@@ -161,13 +161,13 @@ export class WorkspaceController {
       const cards = this.cardsForPath(canon)
       for (const card of cards) {
         if (!isMarkdownCard(card) || !card.path()) continue
-        let disk: 'unchanged' | 'changed' | 'deleted'
+        let disk: DiskChangeResult
         try {
-          disk = await this.deps.platform.checkDiskChange(canon)
+          disk = await inspectDiskChange(this.deps.platform, canon)
         } catch {
           continue
         }
-        const action = decideExternalChange(disk, card.dirtyExact())
+        const action = decideExternalChange(disk.status, card.dirtyExact())
         if (action.kind === 'none') continue
         if (action.kind === 'reload') {
           await this.reloadInPlace(card)
@@ -175,7 +175,7 @@ export class WorkspaceController {
         }
         const id = this.deps.manager.cardId(card)
         if (typeof card.setExternalConflict === 'function') {
-          card.setExternalConflict(action.notice)
+          card.setExternalConflict(action.notice, disk.fingerprint)
         }
         setCardNotice(id, action.notice)
       }

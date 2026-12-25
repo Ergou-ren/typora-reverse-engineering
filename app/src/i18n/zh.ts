@@ -221,6 +221,7 @@ const zh = {
   'toast.reloadedFromDisk': '已从磁盘重新加载',
   'error.open': '打开失败：{error}',
   'error.save': '保存失败：{error}',
+  'error.diskCheckFailed': '无法检查「{file}」的磁盘状态，已取消保存以免覆盖外部修改：{error}',
   'error.export': '导出失败：{error}',
   'error.close': '关闭失败：{error}',
   'error.keybindings': '键位绑定：{error}',

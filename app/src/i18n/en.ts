@@ -225,6 +225,8 @@ const en: typeof zh = {
   'toast.reloadedFromDisk': 'Reloaded from disk',
   'error.open': 'Open failed: {error}',
   'error.save': 'Save failed: {error}',
+  'error.diskCheckFailed':
+    'Could not verify disk state for "{file}". Save aborted to avoid overwriting external changes: {error}',
   'error.export': 'Export failed: {error}',
   'error.close': 'Close failed: {error}',
   'error.keybindings': 'Keybindings: {error}',

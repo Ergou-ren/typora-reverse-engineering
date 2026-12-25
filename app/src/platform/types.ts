@@ -152,6 +152,12 @@ export interface Platform {
   /** Compares the file on disk with the fingerprint of the version our
    * reads/writes are based on. */
   checkDiskChange(path: string): Promise<'unchanged' | 'changed' | 'deleted'>
+  /** Richer disk-change check returning both status and content fingerprint
+   * (`"<size>:<sha256>"` when file exists) so "Keep mine" stays bound to the
+   * exact external revision the user acknowledged (Issue #222). */
+  checkDiskChangeDetail?(
+    path: string,
+  ): Promise<{ status: 'unchanged' | 'changed' | 'deleted'; fingerprint: string | null }>
   /** Canonical path (symlinks resolved) — keeps tree/card/event paths comparable. */
   canonicalizePath(path: string): Promise<string>
   /** True when `path` is within a user-granted file or workspace directory. */
