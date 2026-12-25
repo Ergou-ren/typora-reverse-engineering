@@ -231,20 +231,7 @@ export async function openOrCreateDailyNote(
     return deps.manager.open(openCard.path()!)
   }
 
-  // Check if file already exists on disk (read succeeds -> open directly).
-  let existsOnDisk = false
-  try {
-    await deps.platform.readTextFile(resolved.absPath)
-    existsOnDisk = true
-  } catch {
-    existsOnDisk = false
-  }
-
-  if (existsOnDisk) {
-    return deps.manager.open(resolved.absPath)
-  }
-
-  // Create new daily note after verifying workspace path grant.
+  // Verify workspace path grant before touching disk.
   let granted = false
   try {
     granted = await deps.platform.isPathGranted(resolved.absPath)
@@ -256,8 +243,16 @@ export async function openOrCreateDailyNote(
     return null
   }
 
+  // Atomically create ONLY when the file does not yet exist (`O_CREAT | O_EXCL`
+  // / `CREATE_NEW`). Any pre-existing or concurrently-created file — including
+  // UTF-16 or otherwise unreadable files — returns `false` without altering a
+  // single byte on disk (Issue #242).
+  let created = false
   try {
-    await deps.platform.writeTextFile(resolved.absPath, dailyNoteInitialContent(dateKey))
+    created = await deps.platform.createTextFileIfAbsent(
+      resolved.absPath,
+      dailyNoteInitialContent(dateKey),
+    )
   } catch (e) {
     deps.notify(
       'error',
@@ -266,9 +261,26 @@ export async function openOrCreateDailyNote(
     return null
   }
 
-  scheduleWorkspaceFilesRefresh()
-  if (typeof deps.platform.mdIndexRefreshFile === 'function') {
-    void refreshWorkspaceIndexFile(deps.workspaceRoot, resolved.absPath, deps.platform)
+  if (created) {
+    scheduleWorkspaceFilesRefresh()
+    if (typeof deps.platform.mdIndexRefreshFile === 'function') {
+      void refreshWorkspaceIndexFile(deps.workspaceRoot, resolved.absPath, deps.platform)
+    }
+    return deps.manager.open(resolved.absPath)
   }
+
+  // File already existed (or appeared concurrently): verify UTF-8 readability
+  // before opening so decode / I/O errors surface a clear notice while keeping
+  // original bytes untouched.
+  try {
+    await deps.platform.readTextFile(resolved.absPath)
+  } catch (e) {
+    deps.notify(
+      'error',
+      t('dailyNotes.readFailed', { error: e instanceof Error ? e.message : String(e) }),
+    )
+    return null
+  }
+
   return deps.manager.open(resolved.absPath)
 }

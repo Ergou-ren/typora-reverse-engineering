@@ -627,6 +627,7 @@ const zh = {
   'dailyNotes.invalidConfig': '每日笔记目录或格式配置无效，请在偏好设置中检查',
   'dailyNotes.unauthorized': '每日笔记路径不在已授权的工作区内',
   'dailyNotes.createFailed': '创建每日笔记失败：{error}',
+  'dailyNotes.readFailed': '无法读取已有每日笔记（原文件未修改）：{error}',
   'calendar.title': '日历',
   'calendar.today': '今天',
   'calendar.todayShort': '今',

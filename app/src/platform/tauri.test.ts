@@ -850,4 +850,27 @@ describe('tauriPlatform terminal PTY bridge (ADR 0010)', () => {
       headers: { 'x-file-path': encodeURIComponent('/ws/diagrams/系统 架构.png') },
     })
   })
+
+  it('invokes create_text_file_if_absent with path and text and returns boolean result (Issue #242)', async () => {
+    harness.reset()
+    harness.invokeMock.mockClear()
+    harness.invokeMock.mockResolvedValueOnce(true)
+    harness.invokeMock.mockResolvedValueOnce(false)
+
+    const created = await tauriPlatform.createTextFileIfAbsent(
+      '/ws/daily/2026-12-23.md',
+      '# 2026-12-23\n\n',
+    )
+    expect(created).toBe(true)
+    expect(harness.invokeMock).toHaveBeenCalledWith('create_text_file_if_absent', {
+      path: '/ws/daily/2026-12-23.md',
+      text: '# 2026-12-23\n\n',
+    })
+
+    const second = await tauriPlatform.createTextFileIfAbsent(
+      '/ws/daily/2026-12-23.md',
+      '# 2026-12-23\n\n',
+    )
+    expect(second).toBe(false)
+  })
 })

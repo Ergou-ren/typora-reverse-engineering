@@ -384,6 +384,11 @@ describe('v0.8 cross-module integration acceptance (Issue #182, ADR 0017)', () =
       writeTextFile: async (p, text) => {
         written.set(p, text)
       },
+      createTextFileIfAbsent: async (p, text) => {
+        if (written.has(p)) return false
+        written.set(p, text)
+        return true
+      },
     }
 
     // Verify daily notes path resolution + traversal rejection
