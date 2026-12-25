@@ -358,25 +358,87 @@ async fn write_text_file(
     Ok(())
 }
 
-fn create_text_file_if_absent_at(p: &Path, text: &str) -> Result<(bool, u64), String> {
+struct TempFileGuard {
+    path: Option<PathBuf>,
+}
+
+impl TempFileGuard {
+    fn new(path: PathBuf) -> Self {
+        Self { path: Some(path) }
+    }
+}
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        if let Some(p) = self.path.take() {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+fn open_unique_temp_file_in(dir: &Path) -> Result<(PathBuf, std::fs::File), String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let pid = std::process::id();
+    for _ in 0..64 {
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let candidate = dir.join(format!(".workbench-create-{pid}-{n}.tmp"));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => return Ok((candidate, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("create temp {}: {e}", candidate.display())),
+        }
+    }
+    Err(format!(
+        "create temp in {}: exhausted unique filename attempts",
+        dir.display()
+    ))
+}
+
+fn create_text_file_if_absent_with_hooks<W, B>(
+    p: &Path,
+    text: &str,
+    write_fn: W,
+    before_publish: B,
+) -> Result<(bool, u64), String>
+where
+    W: FnOnce(&mut std::fs::File, &[u8]) -> std::io::Result<()>,
+    B: FnOnce(),
+{
     // Fast-path: if any file, symlink, or directory already exists at `p`, leave
     // it completely untouched (never clobber UTF-16 / unreadable / existing files).
     if std::fs::symlink_metadata(p).is_ok() {
         return Ok((false, 0));
     }
     ensure_parent_dir_for_write(p)?;
-    match std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(p)
-    {
-        Ok(mut file) => {
-            use std::io::Write;
-            if let Err(e) = file.write_all(text.as_bytes()).and_then(|_| file.flush()) {
-                drop(file);
-                let _ = std::fs::remove_file(p);
-                return Err(format!("write {}: {e}", p.display()));
-            }
+    let parent = p
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+
+    // Write complete contents + fsync to a private hidden temp file in the same
+    // directory before publishing, so no concurrent reader can ever see a 0-byte
+    // or half-written file at `p`, and error cleanup only ever removes `tmp_path`.
+    let (tmp_path, mut tmp_file) = open_unique_temp_file_in(parent)?;
+    let _tmp_guard = TempFileGuard::new(tmp_path.clone());
+
+    write_fn(&mut tmp_file, text.as_bytes())
+        .map_err(|e| format!("write {}: {e}", tmp_path.display()))?;
+    tmp_file
+        .sync_all()
+        .map_err(|e| format!("sync {}: {e}", tmp_path.display()))?;
+    drop(tmp_file);
+
+    before_publish();
+
+    // Atomically publish `tmp_path` to `p` with fail-if-destination-exists
+    // (`link(2)` on POSIX, `CreateHardLinkW` on Windows). Never overwrites `p`.
+    match std::fs::hard_link(&tmp_path, p) {
+        Ok(()) => {
             let mtime_ms = std::fs::metadata(p)
                 .ok()
                 .and_then(|m| m.modified().ok())
@@ -386,8 +448,18 @@ fn create_text_file_if_absent_at(p: &Path, text: &str) -> Result<(bool, u64), St
             Ok((true, mtime_ms))
         }
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok((false, 0)),
-        Err(e) => Err(format!("create {}: {e}", p.display())),
+        Err(e) => {
+            if std::fs::symlink_metadata(p).is_ok() {
+                return Ok((false, 0));
+            }
+            Err(format!("publish {}: {e}", p.display()))
+        }
     }
+}
+
+fn create_text_file_if_absent_at(p: &Path, text: &str) -> Result<(bool, u64), String> {
+    use std::io::Write;
+    create_text_file_if_absent_with_hooks(p, text, |file, bytes| file.write_all(bytes), || {})
 }
 
 #[cfg(test)]
@@ -1701,6 +1773,173 @@ mod tests {
             std::fs::read_to_string(&race_note).unwrap(),
             "# 2026-12-26\n\nConcurrent arrival.\n"
         );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn count_create_temp_leftovers(dir: &Path) -> usize {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with(".workbench-create-")
+            })
+            .count()
+    }
+
+    #[test]
+    fn create_text_file_if_absent_hides_unwritten_file_until_atomic_publish() {
+        use std::io::Write;
+        use std::sync::mpsc;
+
+        let dir = tmpdir();
+        let daily_dir = dir.join("daily");
+        let note = daily_dir.join("2026-12-27.md");
+        let content = "# 2026-12-27\n\n";
+        assert_eq!(content.len(), 14);
+
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+
+        let note_for_thread = note.clone();
+        let handle = std::thread::spawn(move || {
+            create_text_file_if_absent_with_hooks(
+                &note_for_thread,
+                content,
+                |file, bytes| file.write_all(bytes),
+                move || {
+                    entered_tx.send(()).unwrap();
+                    release_rx.recv().unwrap();
+                },
+            )
+        });
+
+        // Creator has finished writing+syncing its private temp file and is paused
+        // right before publishing: readers MUST see NotFound, never a 0-byte file.
+        entered_rx.recv().unwrap();
+        let err = std::fs::read_to_string(&note).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+
+        // Release atomic publish: reader immediately sees the complete 14-byte file.
+        release_tx.send(()).unwrap();
+        let (created, _) = handle.join().unwrap().unwrap();
+        assert!(created);
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), content);
+        assert_eq!(std::fs::read(&note).unwrap().len(), 14);
+        assert_eq!(count_create_temp_leftovers(&daily_dir), 0);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn create_text_file_if_absent_preserves_concurrent_winner_before_publish() {
+        use std::io::Write;
+        use std::sync::mpsc;
+
+        let dir = tmpdir();
+        let daily_dir = dir.join("daily");
+        let note = daily_dir.join("2026-12-28.md");
+        let winner_bytes = b"# 2026-12-28\n\nWinner note 35 bytes!";
+        assert_eq!(winner_bytes.len(), 35);
+
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+
+        let note_for_thread = note.clone();
+        let handle = std::thread::spawn(move || {
+            create_text_file_if_absent_with_hooks(
+                &note_for_thread,
+                "# 2026-12-28\n\n",
+                |file, bytes| file.write_all(bytes),
+                move || {
+                    entered_tx.send(()).unwrap();
+                    release_rx.recv().unwrap();
+                },
+            )
+        });
+
+        // Wait until creator passed symlink_metadata and is paused before hard_link.
+        entered_rx.recv().unwrap();
+        // Another writer publishes a 35-byte file at `note` first.
+        std::fs::write(&note, winner_bytes).unwrap();
+
+        // Release creator: hard_link sees AlreadyExists, returns Ok((false, 0)),
+        // cleans up ONLY its temp file, and leaves all 35 winner bytes untouched.
+        release_tx.send(()).unwrap();
+        let (created, _) = handle.join().unwrap().unwrap();
+        assert!(!created);
+        assert_eq!(std::fs::read(&note).unwrap(), winner_bytes);
+        assert_eq!(count_create_temp_leftovers(&daily_dir), 0);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn create_text_file_if_absent_write_error_never_deletes_replacement_at_target() {
+        let dir = tmpdir();
+        let daily_dir = dir.join("daily");
+        let note = daily_dir.join("2026-12-29.md");
+        let replacement_bytes = b"# 2026-12-29\n\nReplaced note 35 B!!!";
+        assert_eq!(replacement_bytes.len(), 35);
+
+        let staging = dir.join("incoming-replacement.md");
+        std::fs::write(&staging, replacement_bytes).unwrap();
+
+        let note_for_fault = note.clone();
+        let err = create_text_file_if_absent_with_hooks(
+            &note,
+            "# 2026-12-29\n\n",
+            move |_file, _bytes| {
+                // Simulate another actor atomically renaming a 35-byte replacement
+                // into the final target path right before our write fails.
+                std::fs::rename(&staging, &note_for_fault)?;
+                Err(std::io::Error::other("injected temp write failure"))
+            },
+            || {},
+        )
+        .unwrap_err();
+
+        assert!(err.contains("injected temp write failure"));
+        // Cleanup MUST remove only our temp file and NEVER delete the replacement at `note`.
+        assert_eq!(std::fs::read(&note).unwrap(), replacement_bytes);
+        assert_eq!(count_create_temp_leftovers(&daily_dir), 0);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn create_text_file_if_absent_concurrent_stress_never_exposes_empty_file() {
+        let dir = tmpdir();
+        let daily_dir = dir.join("daily");
+        let content = "# 2026-12-30\n\n";
+        assert_eq!(content.len(), 14);
+
+        for round in 0..100 {
+            let note = daily_dir.join(format!("stress-{round}.md"));
+            let n1 = note.clone();
+            let n2 = note.clone();
+            let t1 = std::thread::spawn(move || {
+                let (created, _) = create_text_file_if_absent_at(&n1, content).unwrap();
+                if !created {
+                    assert_eq!(std::fs::read_to_string(&n1).unwrap(), content);
+                }
+                created
+            });
+            let t2 = std::thread::spawn(move || {
+                let (created, _) = create_text_file_if_absent_at(&n2, content).unwrap();
+                if !created {
+                    assert_eq!(std::fs::read_to_string(&n2).unwrap(), content);
+                }
+                created
+            });
+            let c1 = t1.join().unwrap();
+            let c2 = t2.join().unwrap();
+            assert_ne!(c1, c2, "exactly one creator must win in round {round}");
+            assert_eq!(std::fs::read_to_string(&note).unwrap(), content);
+        }
+        assert_eq!(count_create_temp_leftovers(&daily_dir), 0);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
