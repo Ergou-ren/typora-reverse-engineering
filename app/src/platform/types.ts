@@ -32,6 +32,10 @@ export interface Platform {
   readonly os: PlatformOS
   readTextFile(path: string): Promise<string>
   writeTextFile(path: string, text: string): Promise<void>
+  /** Atomically creates a UTF-8 text file only when the path does not yet
+   * exist (`O_CREAT | O_EXCL` / `CREATE_NEW`). Returns `true` if created,
+   * `false` if any file already existed (never overwrites existing bytes). */
+  createTextFileIfAbsent(path: string, text: string): Promise<boolean>
   /** Atomically writes raw binary bytes (e.g. exported PNG) to a granted path. */
   writeBinaryFile(path: string, bytes: Uint8Array): Promise<void>
   /** Reads plain text from the system clipboard, or null if unavailable. */

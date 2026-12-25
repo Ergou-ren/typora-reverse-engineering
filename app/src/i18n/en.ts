@@ -645,6 +645,7 @@ const en: typeof zh = {
   'dailyNotes.invalidConfig': 'Invalid daily notes folder or format in Preferences',
   'dailyNotes.unauthorized': 'Daily note path is outside the authorized workspace',
   'dailyNotes.createFailed': 'Failed to create daily note: {error}',
+  'dailyNotes.readFailed': 'Unable to read existing daily note (original file unchanged): {error}',
   'calendar.title': 'Calendar',
   'calendar.today': 'Today',
   'calendar.todayShort': 'Today',

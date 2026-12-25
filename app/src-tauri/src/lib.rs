@@ -358,6 +358,78 @@ async fn write_text_file(
     Ok(())
 }
 
+fn create_text_file_if_absent_at(p: &Path, text: &str) -> Result<(bool, u64), String> {
+    // Fast-path: if any file, symlink, or directory already exists at `p`, leave
+    // it completely untouched (never clobber UTF-16 / unreadable / existing files).
+    if std::fs::symlink_metadata(p).is_ok() {
+        return Ok((false, 0));
+    }
+    ensure_parent_dir_for_write(p)?;
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(p)
+    {
+        Ok(mut file) => {
+            use std::io::Write;
+            if let Err(e) = file.write_all(text.as_bytes()).and_then(|_| file.flush()) {
+                drop(file);
+                let _ = std::fs::remove_file(p);
+                return Err(format!("write {}: {e}", p.display()));
+            }
+            let mtime_ms = std::fs::metadata(p)
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            Ok((true, mtime_ms))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok((false, 0)),
+        Err(e) => Err(format!("create {}: {e}", p.display())),
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn create_text_file_if_absent_impl(
+    grants: &Grants,
+    path: &str,
+    text: &str,
+) -> Result<bool, String> {
+    let p = check_grant(grants, path)?;
+    let (created, _) = create_text_file_if_absent_at(&p, text)?;
+    Ok(created)
+}
+
+#[tauri::command]
+async fn create_text_file_if_absent(
+    grants: State<'_, Grants>,
+    recovery: State<'_, recovery::RecoveryState>,
+    path: String,
+    text: String,
+) -> Result<bool, String> {
+    let p = check_grant(&grants, &path)?;
+    let (created, text, mtime_ms) = tauri::async_runtime::spawn_blocking(move || {
+        let (created, mtime_ms) = create_text_file_if_absent_at(&p, &text)?;
+        Ok::<(bool, String, u64), String>((created, text, mtime_ms))
+    })
+    .await
+    .map_err(|e| format!("create task: {e}"))??;
+    if created {
+        let fp_arc = recovery.fingerprints_arc();
+        let canon = canonicalize_lossy(Path::new(&path));
+        tauri::async_runtime::spawn(async move {
+            tauri::async_runtime::spawn_blocking(move || {
+                let fp = recovery::fingerprint_bytes(text.as_bytes(), mtime_ms);
+                fp_arc.lock().unwrap().insert(canon, fp);
+            })
+            .await
+            .ok();
+        });
+    }
+    Ok(created)
+}
+
 const MAX_BINARY_WRITE_BYTES: usize = 50 * 1024 * 1024;
 
 #[cfg(test)]
@@ -1063,6 +1135,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             read_text_file,
             write_text_file,
+            create_text_file_if_absent,
             write_binary_file,
             read_clipboard_text,
             write_clipboard_text,
@@ -1542,6 +1615,93 @@ mod tests {
         let err =
             write_binary_file_impl(&grants, &target.to_string_lossy(), &oversized).unwrap_err();
         assert!(err.contains("limit"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn create_text_file_if_absent_preserves_utf16_and_read_error_leaves_bytes_unchanged() {
+        let dir = tmpdir();
+        let grants = Grants::default();
+        grants.grant(&dir);
+        let note = dir.join("daily").join("2026-12-23.md");
+        std::fs::create_dir_all(note.parent().unwrap()).unwrap();
+
+        // Exact UTF-16 LE BOM fixture from Issue #242 (56 bytes).
+        let text = "# 2026-12-23\n\n保留这篇已有的每日笔记。\n";
+        let mut utf16_bytes = vec![0xFFu8, 0xFEu8];
+        for unit in text.encode_utf16() {
+            utf16_bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+        assert_eq!(utf16_bytes.len(), 56);
+        std::fs::write(&note, &utf16_bytes).unwrap();
+
+        // Reading as UTF-8 fails with an encoding error and leaves bytes untouched.
+        let read_err = std::fs::read_to_string(&note).unwrap_err();
+        assert_eq!(read_err.kind(), std::io::ErrorKind::InvalidData);
+        assert_eq!(std::fs::read(&note).unwrap(), utf16_bytes);
+
+        // create_text_file_if_absent must return Ok(false) and preserve all 56 bytes.
+        let created =
+            create_text_file_if_absent_impl(&grants, &note.to_string_lossy(), "# 2026-12-23\n\n")
+                .unwrap();
+        assert!(!created);
+        assert_eq!(std::fs::read(&note).unwrap(), utf16_bytes);
+
+        // Direct atomic create_new path also preserves existing bytes on AlreadyExists race.
+        let (created_at, _) = create_text_file_if_absent_at(&note, "# overwrite\n").unwrap();
+        assert!(!created_at);
+        assert_eq!(std::fs::read(&note).unwrap(), utf16_bytes);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn create_text_file_if_absent_creates_once_preserves_existing_and_enforces_grant() {
+        let dir = tmpdir();
+        let grants = Grants::default();
+        let note = dir.join("daily").join("2026-12-25.md");
+
+        // Ungranted path is rejected before creating parent directories or file.
+        assert!(create_text_file_if_absent_impl(
+            &grants,
+            &note.to_string_lossy(),
+            "# 2026-12-25\n\n"
+        )
+        .is_err());
+        assert!(!note.exists());
+
+        // Missing file inside granted dir is created once with exact UTF-8 bytes.
+        grants.grant(&dir);
+        let first =
+            create_text_file_if_absent_impl(&grants, &note.to_string_lossy(), "# 2026-12-25\n\n")
+                .unwrap();
+        assert!(first);
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), "# 2026-12-25\n\n");
+
+        // User edits the note; repeated create_text_file_if_absent returns Ok(false) without overwriting.
+        let user_text = "# 2026-12-25\n\nImportant user content.\n";
+        std::fs::write(&note, user_text).unwrap();
+        let second =
+            create_text_file_if_absent_impl(&grants, &note.to_string_lossy(), "# 2026-12-25\n\n")
+                .unwrap();
+        assert!(!second);
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), user_text);
+
+        // Concurrently created file via direct create_new race check:
+        let race_note = dir.join("daily").join("2026-12-26.md");
+        std::fs::write(&race_note, "# 2026-12-26\n\nConcurrent arrival.\n").unwrap();
+        let created_race = create_text_file_if_absent_impl(
+            &grants,
+            &race_note.to_string_lossy(),
+            "# 2026-12-26\n\n",
+        )
+        .unwrap();
+        assert!(!created_race);
+        assert_eq!(
+            std::fs::read_to_string(&race_note).unwrap(),
+            "# 2026-12-26\n\nConcurrent arrival.\n"
+        );
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 

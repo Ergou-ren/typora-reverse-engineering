@@ -162,6 +162,8 @@ export const tauriPlatform: Platform = {
   os: detectPlatformOS(),
   readTextFile: (path) => invoke<string>('read_text_file', { path }),
   writeTextFile: (path, text) => invoke<void>('write_text_file', { path, text }),
+  createTextFileIfAbsent: (path, text) =>
+    invoke<boolean>('create_text_file_if_absent', { path, text }),
   writeBinaryFile: (path, bytes) =>
     invoke<void>('write_binary_file', bytes, {
       headers: { 'x-file-path': encodeURIComponent(path) },

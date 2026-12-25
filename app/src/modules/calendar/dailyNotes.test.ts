@@ -91,10 +91,15 @@ describe('openOrCreateDailyNote', () => {
     expect(notify).toHaveBeenCalledWith('info', expect.any(String))
   })
 
-  it('creates missing daily note with # YYYY-MM-DD heading and opens it without overwriting existing notes', async () => {
+  it('creates missing daily note once with # YYYY-MM-DD heading and never overwrites on repeated opens', async () => {
     const disk = new Map<string, string>()
     const writeTextFile = vi.fn(async (p: string, text: string) => {
       disk.set(p, text)
+    })
+    const createTextFileIfAbsent = vi.fn(async (p: string, text: string) => {
+      if (disk.has(p)) return false
+      disk.set(p, text)
+      return true
     })
     const readTextFile = vi.fn(async (p: string) => {
       const v = disk.get(p)
@@ -107,6 +112,7 @@ describe('openOrCreateDailyNote', () => {
       isPathGranted: vi.fn(async () => true),
       readTextFile,
       writeTextFile,
+      createTextFileIfAbsent,
       mdIndexRefreshFile: vi.fn(async () => true),
     }
     const openedCard = { kind: 'markdown', path: () => '/ws/daily/2026-12-23.md' } as CardInstance
@@ -114,7 +120,7 @@ describe('openOrCreateDailyNote', () => {
     const manager = { cards: [], open: openSpy } as unknown as CardManager
     const notify = vi.fn()
 
-    // First call creates the file
+    // First call creates the missing file atomically once
     const first = await openOrCreateDailyNote('2026-12-23', {
       workspaceRoot: '/ws',
       platform: plat,
@@ -124,16 +130,19 @@ describe('openOrCreateDailyNote', () => {
       format: 'YYYY-MM-DD',
     })
     expect(first).toBe(openedCard)
-    expect(writeTextFile).toHaveBeenCalledWith(
+    expect(createTextFileIfAbsent).toHaveBeenCalledWith(
       '/ws/daily/2026-12-23.md',
       dailyNoteInitialContent('2026-12-23'),
     )
+    expect(writeTextFile).not.toHaveBeenCalled()
     expect(openSpy).toHaveBeenCalledWith('/ws/daily/2026-12-23.md')
+    expect(disk.get('/ws/daily/2026-12-23.md')).toBe('# 2026-12-23\n\n')
 
-    // Second call sees existing file on disk -> opens without overwriting!
+    // Second call sees existing UTF-8 file on disk -> opens without rewriting!
     disk.set('/ws/daily/2026-12-23.md', '# 2026-12-23\n\nExisting user writing.')
-    writeTextFile.mockClear()
-    await openOrCreateDailyNote('2026-12-23', {
+    createTextFileIfAbsent.mockClear()
+    openSpy.mockClear()
+    const second = await openOrCreateDailyNote('2026-12-23', {
       workspaceRoot: '/ws',
       platform: plat,
       manager,
@@ -141,7 +150,101 @@ describe('openOrCreateDailyNote', () => {
       folder: 'daily',
       format: 'YYYY-MM-DD',
     })
+    expect(second).toBe(openedCard)
+    expect(createTextFileIfAbsent).toHaveBeenCalledTimes(1)
+    expect(await createTextFileIfAbsent.mock.results[0].value).toBe(false)
     expect(writeTextFile).not.toHaveBeenCalled()
-    expect(disk.get('/ws/daily/2026-12-23.md')).toContain('Existing user writing.')
+    expect(openSpy).toHaveBeenCalledWith('/ws/daily/2026-12-23.md')
+    expect(disk.get('/ws/daily/2026-12-23.md')).toBe('# 2026-12-23\n\nExisting user writing.')
+  })
+
+  it('never overwrites an existing UTF-16 / unreadable daily note and surfaces a clear error (Issue #242)', async () => {
+    const rawUtf16Bytes = new Uint8Array([0xff, 0xfe, 0x23, 0x00, 0x20, 0x00])
+    const bytesOnDisk = new Map<string, Uint8Array>([
+      ['/ws/daily/2026-12-23.md', new Uint8Array(rawUtf16Bytes)],
+    ])
+    const writeTextFile = vi.fn(async () => {
+      throw new Error('writeTextFile must never be called')
+    })
+    const createTextFileIfAbsent = vi.fn(async (p: string, _text: string) => {
+      if (bytesOnDisk.has(p)) return false
+      return true
+    })
+    const readTextFile = vi.fn(async (p: string) => {
+      throw new Error(`read ${p}: stream did not contain valid UTF-8`)
+    })
+    const plat: Platform = {
+      ...browserPlatform,
+      os: 'mac',
+      isPathGranted: vi.fn(async () => true),
+      readTextFile,
+      writeTextFile,
+      createTextFileIfAbsent,
+    }
+    const openSpy = vi.fn()
+    const manager = { cards: [], open: openSpy } as unknown as CardManager
+    const notify = vi.fn()
+
+    const res = await openOrCreateDailyNote('2026-12-23', {
+      workspaceRoot: '/ws',
+      platform: plat,
+      manager,
+      notify,
+      folder: 'daily',
+      format: 'YYYY-MM-DD',
+    })
+
+    expect(res).toBeNull()
+    expect(writeTextFile).not.toHaveBeenCalled()
+    expect(openSpy).not.toHaveBeenCalled()
+    expect(bytesOnDisk.get('/ws/daily/2026-12-23.md')).toEqual(rawUtf16Bytes)
+    expect(notify).toHaveBeenCalledWith(
+      'error',
+      expect.stringContaining('stream did not contain valid UTF-8'),
+    )
+  })
+
+  it('preserves a concurrently appearing file when createTextFileIfAbsent loses the race (Issue #242)', async () => {
+    const disk = new Map<string, string>()
+    const writeTextFile = vi.fn()
+    const createTextFileIfAbsent = vi.fn(async (p: string, _text: string) => {
+      // Simulate another writer creating the file immediately before O_CREAT|O_EXCL
+      disk.set(p, '# 2026-12-23\n\nConcurrently created content.')
+      return false
+    })
+    const readTextFile = vi.fn(async (p: string) => {
+      const v = disk.get(p)
+      if (v === undefined) throw new Error('ENOENT')
+      return v
+    })
+    const plat: Platform = {
+      ...browserPlatform,
+      os: 'mac',
+      isPathGranted: vi.fn(async () => true),
+      readTextFile,
+      writeTextFile,
+      createTextFileIfAbsent,
+    }
+    const openedCard = { kind: 'markdown', path: () => '/ws/daily/2026-12-23.md' } as CardInstance
+    const openSpy = vi.fn(async () => openedCard)
+    const manager = { cards: [], open: openSpy } as unknown as CardManager
+    const notify = vi.fn()
+
+    const res = await openOrCreateDailyNote('2026-12-23', {
+      workspaceRoot: '/ws',
+      platform: plat,
+      manager,
+      notify,
+      folder: 'daily',
+      format: 'YYYY-MM-DD',
+    })
+
+    expect(res).toBe(openedCard)
+    expect(writeTextFile).not.toHaveBeenCalled()
+    expect(openSpy).toHaveBeenCalledWith('/ws/daily/2026-12-23.md')
+    expect(disk.get('/ws/daily/2026-12-23.md')).toBe(
+      '# 2026-12-23\n\nConcurrently created content.',
+    )
+    expect(notify).not.toHaveBeenCalled()
   })
 })
