@@ -341,8 +341,8 @@ export default function App() {
       fileExtensions: listSupportedExtensions,
     })
     manager.controller = {
-      noticeReload: () => controller.noticeReload(),
-      noticeKeepMine: () => controller.noticeKeepMine(),
+      noticeReload: (cardId) => controller.noticeReload(cardId),
+      noticeKeepMine: (cardId) => controller.noticeKeepMine(cardId),
     }
     const updater = new UpdaterController({
       platform,

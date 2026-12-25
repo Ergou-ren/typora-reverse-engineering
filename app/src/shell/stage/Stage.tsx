@@ -9,7 +9,7 @@ import type { CardInstance } from '../types'
 import type { StageNode, SplitNode } from './splitTree'
 import { leaves } from './splitTree'
 import { createStageCardDragController, type StageCardDragController } from './cardDrag'
-import { subscribeUi, getUi } from '../uiStore'
+import { getCardNotice, subscribeUi, getUi } from '../uiStore'
 import { containsCard } from '../focusMode'
 import { stats } from '../../perf/stats'
 import { Shelf } from '../shelf/Shelf'
@@ -82,12 +82,12 @@ function CardFrameInner(props: {
   const ui = useSyncExternalStore(subscribeUi, getUi)
   const { manager, card, focused, canDrag, onTitlebarPointerDown } = props
   const id = manager.cardId(card)
-  const kind = ui.notice && ui.notice.cardId === id ? ui.notice.kind : null
+  const kind = getCardNotice(id, ui)
   const text = kind === 'changed' ? t('notice.changed') : t('notice.deleted')
   const ctrl = kind
     ? {
-        reload: () => void manager.controller?.noticeReload(),
-        keep: () => manager.controller?.noticeKeepMine(),
+        reload: () => void manager.controller?.noticeReload(id),
+        keep: () => manager.controller?.noticeKeepMine(id),
       }
     : null
   return (

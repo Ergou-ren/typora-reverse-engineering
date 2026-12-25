@@ -63,8 +63,12 @@ export interface UiState {
   /** Bumped on every tree mutation so the panel re-renders. */
   treeVersion: number
   workspaceFilesVersion: number
-  /** External-change notice, or null. */
+  /** External-change notice mirror for legacy callers/tests; per-card source of
+   * truth lives in `cardNotices`. */
   notice: { kind: NoticeKind; cardId: string | null } | null
+  /** Per-card external-change notices (Issue #222) so resolving one card never
+   * clears another card's active conflict banner. */
+  cardNotices: Record<string, NoticeKind>
   /** Active notification stack (Issue #70). */
   notifications: NotificationItem[]
   /** Mirror of the newest active notification message (for legacy callers/tests). */
@@ -96,6 +100,7 @@ let state: UiState = {
   treeVersion: 0,
   workspaceFilesVersion: 0,
   notice: null,
+  cardNotices: {},
   notifications: [],
   toast: null,
   confirmDialog: null,
@@ -260,12 +265,65 @@ export function getUi(): UiState {
   return state
 }
 
+export function setCardNotice(cardId: string, kind: NoticeKind): void {
+  if (
+    state.cardNotices[cardId] === kind &&
+    state.notice?.cardId === cardId &&
+    state.notice.kind === kind
+  ) {
+    return
+  }
+  state = {
+    ...state,
+    cardNotices: { ...state.cardNotices, [cardId]: kind },
+    notice: { kind, cardId },
+  }
+  emit()
+}
+
+export function clearCardNotice(cardId: string): void {
+  const hasEntry = Object.prototype.hasOwnProperty.call(state.cardNotices, cardId)
+  const matchesMirror = state.notice?.cardId === cardId
+  if (!hasEntry && !matchesMirror) return
+  const nextNotices = { ...state.cardNotices }
+  delete nextNotices[cardId]
+  const remaining = Object.entries(nextNotices)
+  const nextMirror =
+    remaining.length > 0
+      ? { cardId: remaining[remaining.length - 1][0], kind: remaining[remaining.length - 1][1] }
+      : null
+  state = {
+    ...state,
+    cardNotices: nextNotices,
+    notice: nextMirror,
+  }
+  emit()
+}
+
+export function getCardNotice(cardId: string, ui: UiState = state): NoticeKind | null {
+  if (Object.prototype.hasOwnProperty.call(ui.cardNotices, cardId)) {
+    return ui.cardNotices[cardId]
+  }
+  return ui.notice && ui.notice.cardId === cardId ? ui.notice.kind : null
+}
+
 export function setUi(patch: Partial<UiState>): void {
   // Keep legacy `setUi({ toast: null })` callers/tests clearing the stack cleanly.
   if (patch.toast === null && patch.notifications === undefined && state.notifications.length > 0) {
     for (const timer of notificationTimers.values()) clearTimeout(timer)
     notificationTimers.clear()
     patch = { ...patch, notifications: [] }
+  }
+  // Keep legacy `setUi({ notice: ... })` callers/tests in sync with `cardNotices`.
+  if (patch.notice !== undefined && patch.cardNotices === undefined) {
+    if (patch.notice === null) {
+      patch = { ...patch, cardNotices: {} }
+    } else if (patch.notice.cardId) {
+      patch = {
+        ...patch,
+        cardNotices: { ...state.cardNotices, [patch.notice.cardId]: patch.notice.kind },
+      }
+    }
   }
   let changed = false
   for (const key of Object.keys(patch) as (keyof UiState)[]) {

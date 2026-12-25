@@ -79,13 +79,43 @@ import {
   refreshWorkspaceIndexFile,
   scheduleLiveOverlayUpdate,
 } from '../../shell/workspaceIndex'
-import { getUi } from '../../shell/uiStore'
+import { getUi, openConfirmDialog, type ConfirmDialogOptions } from '../../shell/uiStore'
+import {
+  decideSaveConflict,
+  type DiskState,
+  type ExternalConflictState,
+} from '../../shell/externalChanges'
+import { normalizeWindowsVerbatimPath } from '../../platform/windowsPath'
+import type { PlatformOS } from '../../platform/types'
 import { parseMarkdownLinkTarget, type LinkHit } from './links'
 import { extractFencedCodeAtCursor } from './codeBlock'
 import { registerCardView } from '../../shell/cardViews'
 
 function baseName(path: string): string {
   return path.split('/').pop() ?? path
+}
+
+function normalizeComparablePath(path: string, os: PlatformOS = 'mac'): string {
+  if (os !== 'windows') {
+    const isAbs = path.startsWith('/')
+    const parts: string[] = []
+    for (const seg of path.split('/')) {
+      if (!seg || seg === '.') continue
+      if (seg === '..') {
+        if (parts.length > 0 && parts[parts.length - 1] !== '..') parts.pop()
+        else if (!isAbs) parts.push('..')
+      } else {
+        parts.push(seg)
+      }
+    }
+    return (isAbs ? '/' : '') + parts.join('/')
+  }
+  return normalizeWindowsVerbatimPath(path).replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
+}
+
+export interface MarkdownCardOptions {
+  /** Test seam for conflict overwrite confirmation; defaults to `openConfirmDialog`. */
+  confirmDialog?: (opts: ConfirmDialogOptions) => Promise<boolean>
 }
 
 const SPLIT_LAYOUT_LABEL_KEYS: Record<SplitLayout, Key> = {
@@ -196,6 +226,11 @@ export class MarkdownCard implements CardInstance {
   private recChain: Promise<unknown> = Promise.resolve()
   private scheduler: RecoveryScheduler
 
+  // ---- external disk conflict guard (Issue #222) ----
+  private externalConflict: ExternalConflictState = 'none'
+  private saveInProgress = false
+  private readonly confirmDialog: (opts: ConfirmDialogOptions) => Promise<boolean>
+
   // ---- table layout sidecar persistence (ADR 0005, Issue #141) ----
   private readonly tableLayouts: TableLayoutStore
   private metadataDocId: string | null = null
@@ -203,8 +238,9 @@ export class MarkdownCard implements CardInstance {
   private metadataPersistTimer: ReturnType<typeof setTimeout> | null = null
   private metadataWriteChain: Promise<void> = Promise.resolve()
 
-  constructor(ctx: CardContext, input: CardInput) {
+  constructor(ctx: CardContext, input: CardInput, opts: MarkdownCardOptions = {}) {
     this.ctx = ctx
+    this.confirmDialog = opts.confirmDialog ?? openConfirmDialog
     this.mode = input.initialMode ?? 'hybrid'
     this.lastSingleMode = this.mode === 'source' ? 'source' : 'hybrid'
     this.splitRatio = clampSplitRatio(input.splitRatio ?? DEFAULT_SPLIT_RATIO)
@@ -1037,6 +1073,7 @@ export class MarkdownCard implements CardInstance {
     this.recBeginSessionCycle()
     this.scheduler.reset()
     this.dirtyCached = savedText !== undefined
+    this.setExternalConflict('none')
     this.emit('dirty')
     this.emit('structure')
     this.emit('words')
@@ -1044,19 +1081,87 @@ export class MarkdownCard implements CardInstance {
     this.emit('title')
   }
 
+  externalConflictState(): ExternalConflictState {
+    return this.externalConflict
+  }
+
+  setExternalConflict(next: ExternalConflictState): void {
+    if (this.externalConflict === next) return
+    this.externalConflict = next
+    this.emit('conflict')
+  }
+
+  /** Called when the user explicitly clicks "Keep mine" / "Dismiss" on this
+   * card's external-change banner (Issue #222). */
+  acceptKeepMine(): void {
+    if (this.externalConflict === 'changed') {
+      this.setExternalConflict('keep-mine')
+    } else if (this.externalConflict === 'deleted') {
+      this.setExternalConflict('none')
+    }
+  }
+
+  private async isSameFilePath(a: string | null, b: string): Promise<boolean> {
+    if (!a) return false
+    const os = this.ctx.platform.os
+    if (normalizeComparablePath(a, os) === normalizeComparablePath(b, os)) return true
+    if (typeof this.ctx.platform.canonicalizePath === 'function') {
+      try {
+        const [ca, cb] = await Promise.all([
+          this.ctx.platform.canonicalizePath(a),
+          this.ctx.platform.canonicalizePath(b),
+        ])
+        return normalizeComparablePath(ca, os) === normalizeComparablePath(cb, os)
+      } catch {
+        return false
+      }
+    }
+    return false
+  }
+
   async saveTo(path: string): Promise<boolean> {
+    if (this.saveInProgress) return false
+    this.saveInProgress = true
     try {
+      const samePath = await this.isSameFilePath(this.filePath, path)
+      let liveDisk: DiskState = 'unchanged'
+      if (
+        samePath &&
+        this.externalConflict === 'none' &&
+        typeof this.ctx.platform.checkDiskChange === 'function'
+      ) {
+        try {
+          liveDisk = await this.ctx.platform.checkDiskChange(path)
+        } catch {
+          liveDisk = 'unchanged'
+        }
+      }
+      if (decideSaveConflict(this.externalConflict, samePath, liveDisk) === 'confirm-overwrite') {
+        if (this.externalConflict !== 'changed') {
+          this.setExternalConflict('changed')
+        }
+        const confirmed = await this.confirmDialog({
+          title: t('notice.saveConflictTitle'),
+          message: t('notice.saveConflictMessage', { file: this.title() }),
+          confirmLabel: t('notice.saveConflictOverwrite'),
+          cancelLabel: t('dialog.cancel'),
+          tone: 'danger',
+        })
+        if (!confirmed) return false
+      }
+
       if (this.splitBridge && !this.view.composing && !this.previewView?.composing) {
         this.splitBridge.flushPending()
       }
       const text = this.view.state.doc.toString()
       await this.ctx.platform.writeTextFile(path, text)
       const prevPath = this.filePath
-      const isNewPath = prevPath !== path
+      const isNewPath = !samePath
       this.filePath = path
       this.savedDoc = this.view.state.doc
+      this.setExternalConflict('none')
       cancelLiveOverlayTimer(path)
-      if (prevPath && prevPath !== path) clearLiveOverlay(prevPath)
+      if (prevPath && isNewPath) clearLiveOverlay(prevPath)
       if (isNewPath) {
         this.view.dispatch({ effects: setDocPath.of(path) })
         if (this.previewView) {
@@ -1107,6 +1212,8 @@ export class MarkdownCard implements CardInstance {
         t('error.save', { error: e instanceof Error ? e.message : String(e) }),
       )
       return false
+    } finally {
+      this.saveInProgress = false
     }
   }
 

@@ -433,4 +433,112 @@ describe('MarkdownCard', () => {
       vi.useRealTimers()
     }
   })
+
+  it('guards save() on unresolved external conflict: cancel writes nothing, confirm overwrites and clears conflict (Issue #222)', async () => {
+    const writes: Array<{ path: string; text: string }> = []
+    const platform = fakePlatform({
+      writeTextFile: async (p, text) => {
+        writes.push({ path: p, text })
+      },
+    })
+    let nextConfirm = false
+    const confirmSpy = vi.fn(async () => nextConfirm)
+    const card = new MarkdownCard(
+      { platform, notify: () => {} },
+      { path: '/docs/draft.md', text: 'initial' },
+      { confirmDialog: confirmSpy },
+    )
+    const evts = events(card)
+    card.view.dispatch({ changes: { from: 7, insert: ' (local edit)' } })
+    card.setExternalConflict('changed')
+    expect(card.dirtyExact()).toBe(true)
+    expect(card.externalConflictState()).toBe('changed')
+
+    // 1. Direct save + Cancel -> 0 disk writes, dirty & conflict preserved.
+    nextConfirm = false
+    const cancelled = await card.save()
+    expect(cancelled).toBe(false)
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
+    expect(writes).toHaveLength(0)
+    expect(card.dirtyExact()).toBe(true)
+    expect(card.externalConflictState()).toBe('changed')
+
+    // 2. Direct save + Confirm overwrite -> writes once, clears dirty & conflict.
+    nextConfirm = true
+    const saved = await card.save()
+    expect(saved).toBe(true)
+    expect(confirmSpy).toHaveBeenCalledTimes(2)
+    expect(writes).toEqual([{ path: '/docs/draft.md', text: 'initial (local edit)' }])
+    expect(card.dirtyExact()).toBe(false)
+    expect(card.externalConflictState()).toBe('none')
+    expect(evts.some((e) => e.type === 'conflict')).toBe(true)
+
+    card.dispose()
+  })
+
+  it('allows direct save after explicit Keep Mine, catches pre-watcher disk change, and isolates Save As new vs same path (Issue #222)', async () => {
+    const writes: Array<{ path: string; text: string }> = []
+    let diskState: 'unchanged' | 'changed' | 'deleted' = 'unchanged'
+    let nextSaveAsPath: string | null = '/docs/draft-copy.md'
+    const platform = fakePlatform({
+      writeTextFile: async (p, text) => {
+        writes.push({ path: p, text })
+      },
+      checkDiskChange: async () => diskState,
+      canonicalizePath: async (p) => p.replace(/^\/tmp\//, '/private/tmp/'),
+      saveMarkdownDialog: async () => nextSaveAsPath,
+    })
+    let nextConfirm = false
+    const confirmSpy = vi.fn(async () => nextConfirm)
+    const card = new MarkdownCard(
+      { platform, notify: () => {} },
+      { path: '/tmp/draft.md', text: 'base' },
+      { confirmDialog: confirmSpy },
+    )
+
+    // 1. Pre-watcher live disk change caught even before externalConflict is armed.
+    card.view.dispatch({ changes: { from: 4, insert: ' v1' } })
+    diskState = 'changed'
+    nextConfirm = false
+    expect(await card.save()).toBe(false)
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
+    expect(writes).toHaveLength(0)
+    expect(card.externalConflictState()).toBe('changed')
+
+    // 2. Save As to the SAME conflicted path (via symlink alias) still requires confirmation.
+    nextSaveAsPath = '/private/tmp/draft.md'
+    nextConfirm = false
+    expect(await card.saveAs()).toBe(false)
+    expect(confirmSpy).toHaveBeenCalledTimes(2)
+    expect(writes).toHaveLength(0)
+    expect(card.path()).toBe('/tmp/draft.md')
+
+    // 3. Save As to a DIFFERENT path writes only the new file, never touches original, and clears conflict.
+    nextSaveAsPath = '/tmp/draft-copy.md'
+    expect(await card.saveAs()).toBe(true)
+    expect(confirmSpy).toHaveBeenCalledTimes(2)
+    expect(writes).toEqual([{ path: '/tmp/draft-copy.md', text: 'base v1' }])
+    expect(card.path()).toBe('/tmp/draft-copy.md')
+    expect(card.externalConflictState()).toBe('none')
+    expect(card.dirtyExact()).toBe(false)
+
+    // 4. Explicit Keep Mine allows save without redundant confirmation; deleted file recreates freely.
+    card.view.dispatch({ changes: { from: 7, insert: ' v2' } })
+    card.setExternalConflict('changed')
+    card.acceptKeepMine()
+    expect(card.externalConflictState()).toBe('keep-mine')
+    expect(await card.save()).toBe(true)
+    expect(confirmSpy).toHaveBeenCalledTimes(2)
+    expect(writes).toHaveLength(2)
+    expect(card.externalConflictState()).toBe('none')
+
+    card.view.dispatch({ changes: { from: 10, insert: ' v3' } })
+    card.setExternalConflict('deleted')
+    expect(await card.save()).toBe(true)
+    expect(confirmSpy).toHaveBeenCalledTimes(2)
+    expect(writes).toHaveLength(3)
+    expect(card.externalConflictState()).toBe('none')
+
+    card.dispose()
+  })
 })

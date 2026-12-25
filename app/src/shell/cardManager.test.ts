@@ -10,6 +10,9 @@ import { isMarkdownCard } from './markdownGuard'
 import { registerModule, resetModulesForTests, cardKindForPath, loadModuleForPath } from './modules'
 import type { CardInstance } from './types'
 import { markdownModuleDefinition } from '../modules/markdown/module'
+import type { MarkdownCard } from '../modules/markdown/card'
+import { WorkspaceController } from './workspaceController'
+import { getCardNotice, getUi, resolveConfirmDialog, setUi } from './uiStore'
 import type { Platform } from '../platform/types'
 
 function fakePlatform(overrides: Partial<Platform> = {}): Platform & {
@@ -883,5 +886,216 @@ describe('shell excerpt and link services (ADR 0004 §2.3, ADR 0009 §2.5)', () 
     c1.dispose()
     c2.dispose()
     c3.dispose()
+  })
+
+  it('guards external conflict saves across ⌘S, close-card, app-quit, reload, keep-mine, Save As, and two-card isolation (Issue #222)', async () => {
+    const disk = new Map<string, string>([
+      ['/ws/DraftA.md', 'A initial'],
+      ['/ws/DraftB.md', 'B initial'],
+    ])
+    const diskChangeState = new Map<string, 'unchanged' | 'changed' | 'deleted'>([
+      ['/ws/DraftA.md', 'unchanged'],
+      ['/ws/DraftB.md', 'unchanged'],
+    ])
+    const writeLog: Array<{ path: string; text: string }> = []
+    let fsListener: ((paths: string[], kinds: string[]) => void) | null = null
+    let nextUnsavedChoice: 'save' | 'discard' | 'cancel' = 'save'
+    let nextSaveAsPath: string | null = '/ws/DraftA-copy.md'
+    const finishLeave = vi.fn(async () => {})
+
+    const platform = fakePlatform({
+      readTextFile: async (p: string) => disk.get(p) ?? '',
+      writeTextFile: async (p: string, text: string) => {
+        writeLog.push({ path: p, text })
+        disk.set(p, text)
+        diskChangeState.set(p, 'unchanged')
+      },
+      checkDiskChange: async (p: string) => diskChangeState.get(p) ?? 'unchanged',
+      canonicalizePath: async (p: string) => p,
+      saveMarkdownDialog: async () => nextSaveAsPath,
+      confirmUnsaved: async () => nextUnsavedChoice,
+      finishLeave,
+      onFsChanged: (cb: (paths: string[], kinds: string[]) => void) => {
+        fsListener = cb
+        return () => {
+          fsListener = null
+        }
+      },
+      watchFile: async () => {},
+      unwatchFile: async () => {},
+      watchWorkspace: async () => {},
+      listDir: async () => [],
+    })
+
+    const m = new CardManager({ platform, notify: () => {} })
+    const ctrl = new WorkspaceController({
+      platform,
+      manager: m,
+      notify: () => {},
+      fileExtensions: () => ['md'],
+    })
+    m.controller = {
+      noticeReload: (cardId) => ctrl.noticeReload(cardId),
+      noticeKeepMine: (cardId) => ctrl.noticeKeepMine(cardId),
+    }
+
+    const waitMicrotasks = async () => {
+      for (let i = 0; i < 6; i++) await Promise.resolve()
+    }
+
+    try {
+      const cardA = (await m.open('/ws/DraftA.md')) as MarkdownCard
+      const cardB = (await m.open('/ws/DraftB.md')) as MarkdownCard
+      const idA = m.cardId(cardA)
+      const idB = m.cardId(cardB)
+
+      // Make both drafts dirty locally.
+      cardA.view.dispatch({ changes: { from: cardA.view.state.doc.length, insert: ' (local A)' } })
+      cardB.view.dispatch({ changes: { from: cardB.view.state.doc.length, insert: ' (local B)' } })
+
+      // Simulate sequential external disk modifications on DraftA then DraftB.
+      disk.set('/ws/DraftA.md', 'A initial\nExternal proofread A.')
+      diskChangeState.set('/ws/DraftA.md', 'changed')
+      fsListener!(['/ws/DraftA.md'], ['modify'])
+      await waitMicrotasks()
+
+      disk.set('/ws/DraftB.md', 'B initial\nExternal proofread B.')
+      diskChangeState.set('/ws/DraftB.md', 'changed')
+      fsListener!(['/ws/DraftB.md'], ['modify'])
+      await waitMicrotasks()
+
+      // Both cards must retain independent active conflict notices & states.
+      expect(getCardNotice(idA)).toBe('changed')
+      expect(getCardNotice(idB)).toBe('changed')
+      expect(cardA.externalConflictState()).toBe('changed')
+      expect(cardB.externalConflictState()).toBe('changed')
+
+      // 1. Unhandled conflict + ⌘S (save) + Cancel -> 0 writes, dirty & notice preserved.
+      const saveCancel = cardA.save()
+      await waitMicrotasks()
+      expect(getUi().confirmDialog?.tone).toBe('danger')
+      resolveConfirmDialog(false)
+      expect(await saveCancel).toBe(false)
+      expect(writeLog).toHaveLength(0)
+      expect(cardA.dirtyExact()).toBe(true)
+      expect(getCardNotice(idA)).toBe('changed')
+      expect(disk.get('/ws/DraftA.md')).toBe('A initial\nExternal proofread A.')
+
+      // 2. Unhandled conflict + Close card choosing "Save" + Cancel -> 0 writes, close aborted.
+      nextUnsavedChoice = 'save'
+      const closeCancel = m.close(cardA)
+      await waitMicrotasks()
+      expect(getUi().confirmDialog?.tone).toBe('danger')
+      resolveConfirmDialog(false)
+      expect(await closeCancel).toBe(false)
+      expect(m.cards).toContain(cardA)
+      expect(writeLog).toHaveLength(0)
+      expect(cardA.dirtyExact()).toBe(true)
+
+      // 3. Unhandled conflict + App quit choosing "Save" + Cancel -> quit aborted, 0 writes.
+      const quitCancel = m.confirmLeave('quit')
+      await waitMicrotasks()
+      expect(getUi().confirmDialog?.tone).toBe('danger')
+      resolveConfirmDialog(false)
+      await quitCancel
+      expect(finishLeave).not.toHaveBeenCalled()
+      expect(writeLog).toHaveLength(0)
+      expect(m.cards).toContain(cardA)
+
+      // 4. Save As DraftA to a new file writes only the new copy, leaves original intact,
+      // clears DraftA's banner, and keeps DraftB's conflict protection intact!
+      nextSaveAsPath = '/ws/DraftA-copy.md'
+      expect(await cardA.saveAs()).toBe(true)
+      expect(writeLog).toEqual([{ path: '/ws/DraftA-copy.md', text: 'A initial (local A)' }])
+      expect(disk.get('/ws/DraftA.md')).toBe('A initial\nExternal proofread A.')
+      expect(getCardNotice(idA)).toBeNull()
+      expect(cardA.externalConflictState()).toBe('none')
+      expect(getCardNotice(idB)).toBe('changed')
+      expect(cardB.externalConflictState()).toBe('changed')
+
+      // 5. DraftB is STILL protected after DraftA was resolved: Cancel writes nothing.
+      const saveBCancel = cardB.save()
+      await waitMicrotasks()
+      expect(getUi().confirmDialog?.tone).toBe('danger')
+      resolveConfirmDialog(false)
+      expect(await saveBCancel).toBe(false)
+      expect(writeLog).toHaveLength(1)
+      expect(disk.get('/ws/DraftB.md')).toBe('B initial\nExternal proofread B.')
+
+      // 6. Explicit Keep Mine on DraftB clears its banner and allows direct save.
+      ctrl.noticeKeepMine(idB)
+      expect(getCardNotice(idB)).toBeNull()
+      expect(cardB.externalConflictState()).toBe('keep-mine')
+      expect(await cardB.save()).toBe(true)
+      expect(writeLog).toHaveLength(2)
+      expect(writeLog[1]).toEqual({ path: '/ws/DraftB.md', text: 'B initial (local B)' })
+      expect(cardB.dirtyExact()).toBe(false)
+      expect(cardB.externalConflictState()).toBe('none')
+      expect(getCardNotice(idB)).toBeNull()
+
+      // 7. Subsequent external edit on dirty DraftB re-arms conflict; Reload replaces content & clears banner.
+      cardB.view.dispatch({ changes: { from: cardB.view.state.doc.length, insert: ' (local B2)' } })
+      disk.set('/ws/DraftB.md', 'B external round 2')
+      diskChangeState.set('/ws/DraftB.md', 'changed')
+      fsListener!(['/ws/DraftB.md'], ['modify'])
+      await waitMicrotasks()
+      expect(getCardNotice(idB)).toBe('changed')
+      expect(cardB.externalConflictState()).toBe('changed')
+
+      const reloadFlow = ctrl.noticeReload(idB)
+      await waitMicrotasks()
+      expect(getUi().confirmDialog?.tone).toBe('danger')
+      resolveConfirmDialog(true)
+      await reloadFlow
+      expect(cardB.view.state.doc.toString()).toBe('B external round 2')
+      expect(cardB.dirtyExact()).toBe(false)
+      expect(cardB.externalConflictState()).toBe('none')
+      expect(getCardNotice(idB)).toBeNull()
+
+      // 8. Clean doc external edit still auto-reloads with zero banner & zero dialog.
+      disk.set('/ws/DraftB.md', 'B clean auto-reloaded')
+      diskChangeState.set('/ws/DraftB.md', 'changed')
+      fsListener!(['/ws/DraftB.md'], ['modify'])
+      await waitMicrotasks()
+      expect(cardB.view.state.doc.toString()).toBe('B clean auto-reloaded')
+      expect(getCardNotice(idB)).toBeNull()
+      expect(getUi().confirmDialog).toBeNull()
+
+      // 9. Deleted file shows deleted notice and saving recreates it without overwrite prompt, clearing banner.
+      diskChangeState.set('/ws/DraftB.md', 'deleted')
+      fsListener!(['/ws/DraftB.md'], ['remove'])
+      await waitMicrotasks()
+      expect(getCardNotice(idB)).toBe('deleted')
+      expect(cardB.externalConflictState()).toBe('deleted')
+      expect(await cardB.save()).toBe(true)
+      expect(getUi().confirmDialog).toBeNull()
+      expect(writeLog).toHaveLength(3)
+      expect(writeLog[2]).toEqual({ path: '/ws/DraftB.md', text: 'B clean auto-reloaded' })
+      expect(getCardNotice(idB)).toBeNull()
+      expect(cardB.externalConflictState()).toBe('none')
+
+      // 10. Close-card "Save" + explicit confirm overwrite writes once, closes card, and clears notice.
+      cardB.view.dispatch({ changes: { from: cardB.view.state.doc.length, insert: ' (final)' } })
+      disk.set('/ws/DraftB.md', 'B external before close')
+      diskChangeState.set('/ws/DraftB.md', 'changed')
+      fsListener!(['/ws/DraftB.md'], ['modify'])
+      await waitMicrotasks()
+      expect(getCardNotice(idB)).toBe('changed')
+
+      nextUnsavedChoice = 'save'
+      const closeConfirm = m.close(cardB)
+      await waitMicrotasks()
+      expect(getUi().confirmDialog?.tone).toBe('danger')
+      resolveConfirmDialog(true)
+      expect(await closeConfirm).toBe(true)
+      expect(m.cards).not.toContain(cardB)
+      expect(writeLog).toHaveLength(4)
+      expect(writeLog[3]).toEqual({ path: '/ws/DraftB.md', text: 'B clean auto-reloaded (final)' })
+      expect(getCardNotice(idB)).toBeNull()
+    } finally {
+      setUi({ notice: null })
+      ctrl.dispose()
+      for (const c of [...m.cards]) c.dispose()
+    }
   })
 })

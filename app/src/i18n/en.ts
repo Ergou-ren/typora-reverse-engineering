@@ -485,6 +485,10 @@ const en: typeof zh = {
   'notice.reloadConfirmMessage':
     'This document has unsaved edits. Reloading from disk will discard them.',
   'notice.reloadConfirmAction': 'Discard & Reload',
+  'notice.saveConflictTitle': 'File changed on disk',
+  'notice.saveConflictMessage':
+    '"{file}" was modified on disk by another program. Saving now will overwrite those external changes. You can cancel to review them or use Save As instead.',
+  'notice.saveConflictOverwrite': 'Overwrite Disk Version',
 
   // ---- table floating toolbar & divider inserters (Issues #140, #141) ----
   'table.toolbar.aria': 'Table toolbar',
