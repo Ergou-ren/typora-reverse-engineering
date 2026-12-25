@@ -221,6 +221,7 @@ const zh = {
   'toast.reloadedFromDisk': '已从磁盘重新加载',
   'error.open': '打开失败：{error}',
   'error.save': '保存失败：{error}',
+  'error.diskCheckFailed': '无法检查「{file}」的磁盘状态，已取消保存以免覆盖外部修改：{error}',
   'error.export': '导出失败：{error}',
   'error.close': '关闭失败：{error}',
   'error.keybindings': '键位绑定：{error}',
@@ -473,6 +474,10 @@ const zh = {
   'notice.reloadConfirmTitle': '从磁盘重新加载？',
   'notice.reloadConfirmMessage': '当前文档包含尚未保存的修改，重新加载将丢弃这些修改。',
   'notice.reloadConfirmAction': '放弃修改并重新加载',
+  'notice.saveConflictTitle': '文件在磁盘上已被修改',
+  'notice.saveConflictMessage':
+    '「{file}」在磁盘上已被其他程序修改。继续保存将覆盖磁盘上的外部修改；你也可以取消后先检查外部内容或使用「另存为」。',
+  'notice.saveConflictOverwrite': '覆盖保存我的版本',
 
   // ---- table floating toolbar & divider inserters (Issues #140, #141) ----
   'table.toolbar.aria': '表格工具栏',

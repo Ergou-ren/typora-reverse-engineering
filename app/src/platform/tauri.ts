@@ -363,6 +363,11 @@ export const tauriPlatform: Platform = {
   },
   checkDiskChange: (path) =>
     invoke<'unchanged' | 'changed' | 'deleted'>('check_disk_change', { path }),
+  checkDiskChangeDetail: (path) =>
+    invoke<{ status: 'unchanged' | 'changed' | 'deleted'; fingerprint: string | null }>(
+      'check_disk_change_detail',
+      { path },
+    ),
   listWorkspaceFiles: (root, extensions) =>
     invoke<WorkspaceFileEntry[]>('list_workspace_files', { root, extensions }),
   searchWorkspace: (requestId, root, query, opts, excludePaths) =>

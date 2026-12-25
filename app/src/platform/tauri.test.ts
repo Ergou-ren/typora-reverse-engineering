@@ -873,4 +873,20 @@ describe('tauriPlatform terminal PTY bridge (ADR 0010)', () => {
     )
     expect(second).toBe(false)
   })
+
+  it('invokes check_disk_change_detail and propagates errors fail-closed (Issue #222)', async () => {
+    harness.reset()
+    harness.invokeMock.mockClear()
+    harness.invokeMock.mockResolvedValueOnce({ status: 'changed', fingerprint: '12:abc123' })
+    const res = await tauriPlatform.checkDiskChangeDetail!('/ws/draft.md')
+    expect(res).toEqual({ status: 'changed', fingerprint: '12:abc123' })
+    expect(harness.invokeMock).toHaveBeenCalledWith('check_disk_change_detail', {
+      path: '/ws/draft.md',
+    })
+
+    harness.invokeMock.mockRejectedValueOnce(new Error('Permission denied'))
+    await expect(tauriPlatform.checkDiskChangeDetail!('/ws/unreadable.md')).rejects.toThrow(
+      'Permission denied',
+    )
+  })
 })

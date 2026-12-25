@@ -8,8 +8,15 @@ import type { CardManager } from './cardManager'
 import type { CardInstance } from './types'
 import { isMarkdownCard } from './markdownGuard'
 import { createTreeModel, type TreeModel } from './fileTree'
-import { decideExternalChange } from './externalChanges'
-import { getUi, openConfirmDialog, setUi, type NotifyFn } from './uiStore'
+import { decideExternalChange, inspectDiskChange, type DiskChangeResult } from './externalChanges'
+import {
+  clearCardNotice,
+  getUi,
+  openConfirmDialog,
+  setCardNotice,
+  setUi,
+  type NotifyFn,
+} from './uiStore'
 import { normalizePath } from './cardManager'
 
 export interface WorkspaceControllerDeps {
@@ -119,13 +126,27 @@ export class WorkspaceController {
     }
   }
 
-  private cardForPath(canon: string): CardInstance | null {
+  private cardsForPath(canon: string): CardInstance[] {
     const os = this.deps.platform.os
-    for (const card of this.deps.manager.cards) {
-      const p = card.path()
-      if (p && normalizePath(p, os) === canon) return card
+    const matches: CardInstance[] = []
+    const seen = new Set<CardInstance>()
+    const watchedId = this.watched.get(canon)
+    if (watchedId) {
+      const watchedCard = this.deps.manager.byId(watchedId)
+      if (watchedCard) {
+        matches.push(watchedCard)
+        seen.add(watchedCard)
+      }
     }
-    return null
+    for (const card of this.deps.manager.cards) {
+      if (seen.has(card)) continue
+      const p = card.path()
+      if (p && normalizePath(p, os) === canon) {
+        matches.push(card)
+        seen.add(card)
+      }
+    }
+    return matches
   }
 
   private async onFsChanged(paths: string[], _kinds: string[]): Promise<void> {
@@ -137,21 +158,27 @@ export class WorkspaceController {
     const os = this.deps.platform.os
     const unique = Array.from(new Set(paths.map((p) => normalizePath(p, os))))
     for (const canon of unique) {
-      const card = this.cardForPath(canon)
-      if (!card || !isMarkdownCard(card) || !card.path()) continue
-      let disk: 'unchanged' | 'changed' | 'deleted'
-      try {
-        disk = await this.deps.platform.checkDiskChange(canon)
-      } catch {
-        continue
+      const cards = this.cardsForPath(canon)
+      for (const card of cards) {
+        if (!isMarkdownCard(card) || !card.path()) continue
+        let disk: DiskChangeResult
+        try {
+          disk = await inspectDiskChange(this.deps.platform, canon)
+        } catch {
+          continue
+        }
+        const action = decideExternalChange(disk.status, card.dirtyExact())
+        if (action.kind === 'none') continue
+        if (action.kind === 'reload') {
+          await this.reloadInPlace(card)
+          continue
+        }
+        const id = this.deps.manager.cardId(card)
+        if (typeof card.setExternalConflict === 'function') {
+          card.setExternalConflict(action.notice, disk.fingerprint)
+        }
+        setCardNotice(id, action.notice)
       }
-      const action = decideExternalChange(disk, card.dirtyExact())
-      if (action.kind === 'none') continue
-      if (action.kind === 'reload') {
-        await this.reloadInPlace(card)
-        continue
-      }
-      setUi({ notice: { kind: action.notice, cardId: this.deps.manager.cardId(card) } })
     }
   }
 
@@ -170,7 +197,7 @@ export class WorkspaceController {
       card.view.dispatch({ selection: { anchor: pos } })
       card.locate({ line })
       this.deps.notify('success', t('toast.reloadedFromDisk'))
-      if (getUi().notice?.cardId === id) setUi({ notice: null })
+      clearCardNotice(id)
     } catch (e) {
       console.warn('[workspace] reload', e)
     } finally {
@@ -178,11 +205,14 @@ export class WorkspaceController {
     }
   }
 
-  async noticeReload(): Promise<void> {
-    const n = getUi().notice
-    if (!n?.cardId) return
-    const card = this.deps.manager.byId(n.cardId)
-    if (!card) return
+  async noticeReload(cardId?: string): Promise<void> {
+    const targetId = cardId ?? getUi().notice?.cardId ?? null
+    if (!targetId) return
+    const card = this.deps.manager.byId(targetId)
+    if (!card) {
+      clearCardNotice(targetId)
+      return
+    }
     if (isMarkdownCard(card) && card.dirtyExact()) {
       const confirmed = await openConfirmDialog({
         title: t('notice.reloadConfirmTitle'),
@@ -195,11 +225,23 @@ export class WorkspaceController {
     await this.reloadInPlace(card)
   }
 
-  noticeKeepMine(): void {
-    setUi({ notice: null })
+  noticeKeepMine(cardId?: string): void {
+    const targetId = cardId ?? getUi().notice?.cardId ?? null
+    if (!targetId) return
+    const card = this.deps.manager.byId(targetId)
+    if (card && isMarkdownCard(card) && typeof card.acceptKeepMine === 'function') {
+      card.acceptKeepMine()
+    }
+    clearCardNotice(targetId)
   }
 
-  noticeDismiss(): void {
-    setUi({ notice: null })
+  noticeDismiss(cardId?: string): void {
+    const targetId = cardId ?? getUi().notice?.cardId ?? null
+    if (!targetId) return
+    const card = this.deps.manager.byId(targetId)
+    if (card && isMarkdownCard(card) && typeof card.acceptKeepMine === 'function') {
+      card.acceptKeepMine()
+    }
+    clearCardNotice(targetId)
   }
 }

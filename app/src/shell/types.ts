@@ -4,7 +4,7 @@
 
 /** Events a card emits when shell-visible state changes. */
 export interface CardEvent {
-  type: 'title' | 'dirty' | 'words' | 'mode' | 'path' | 'structure' | 'annotations'
+  type: 'title' | 'dirty' | 'words' | 'mode' | 'path' | 'structure' | 'annotations' | 'conflict'
 }
 
 import type {

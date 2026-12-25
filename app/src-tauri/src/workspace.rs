@@ -109,16 +109,28 @@ pub async fn list_dir(
 
 // ---------- external-change classification ----------
 
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct DiskChangeDetail {
+    /// `"unchanged" | "changed" | "deleted"`
+    pub status: String,
+    /// Content fingerprint `"<size>:<sha256>"` of the current file on disk
+    /// (`None` when `status == "deleted"`). Used to bind "Keep mine" to the
+    /// exact external disk version the user acknowledged (Issue #222).
+    pub fingerprint: Option<String>,
+}
+
 /// Compares the file on disk with the fingerprint recorded when we last
 /// read or wrote it. Our own atomic saves update the fingerprint, so they
 /// always classify as 'unchanged'. No recorded fingerprint ⇒ 'changed'
-/// (conservative: the user decides).
+/// (conservative: the user decides). Enforces `check_grant` before touching
+/// the filesystem (AGENTS.md / development-guide.md §4.5).
 #[tauri::command]
 pub async fn check_disk_change(
+    grants: tauri::State<'_, Grants>,
     recovery: tauri::State<'_, RecoveryState>,
     path: String,
 ) -> Result<String, String> {
-    let p = PathBuf::from(&path);
+    let p = check_grant(&grants, &path)?;
     let canon = normalize_components(&canonicalize_lossy(&p));
     // The fingerprint lookup is a quick mutex read — do it before the
     // blocking task so no State reference escapes into it.
@@ -128,18 +140,69 @@ pub async fn check_disk_change(
         .map_err(|e| format!("check task: {e}"))?
 }
 
-/// Pure classification: does the file on disk match the recorded base?
-/// No recorded base ⇒ "changed" (conservative — the user decides).
-pub fn classify_disk(path: &Path, base: Option<&recovery::Fingerprint>) -> Result<String, String> {
-    if !path.exists() {
-        return Ok("deleted".to_string());
+/// Richer external-change probe returning both status and content fingerprint
+/// so the frontend can bind "Keep mine" to a specific disk revision and fail
+/// closed on read/permission errors (Issue #222). Enforces `check_grant`
+/// before touching the filesystem.
+#[tauri::command]
+pub async fn check_disk_change_detail(
+    grants: tauri::State<'_, Grants>,
+    recovery: tauri::State<'_, RecoveryState>,
+    path: String,
+) -> Result<DiskChangeDetail, String> {
+    let p = check_grant(&grants, &path)?;
+    let canon = normalize_components(&canonicalize_lossy(&p));
+    let base = recovery.lookup_fingerprint(&canon);
+    tauri::async_runtime::spawn_blocking(move || classify_disk_detail(&p, base.as_ref()))
+        .await
+        .map_err(|e| format!("check task: {e}"))?
+}
+
+#[cfg(test)]
+fn check_disk_change_detail_granted(
+    grants: &Grants,
+    recovery: &RecoveryState,
+    path: &str,
+) -> Result<DiskChangeDetail, String> {
+    let p = check_grant(grants, path)?;
+    let canon = normalize_components(&canonicalize_lossy(&p));
+    let base = recovery.lookup_fingerprint(&canon);
+    classify_disk_detail(&p, base.as_ref())
+}
+
+/// Pure classification with content fingerprint: does the file on disk match
+/// the recorded base? Uses `std::fs::metadata` instead of `Path::exists` so
+/// permission errors fail closed instead of silently looking like `"deleted"`.
+/// No recorded base ⇒ `"changed"` (conservative — the user decides).
+pub fn classify_disk_detail(
+    path: &Path,
+    base: Option<&recovery::Fingerprint>,
+) -> Result<DiskChangeDetail, String> {
+    match std::fs::metadata(path) {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(DiskChangeDetail {
+                status: "deleted".to_string(),
+                fingerprint: None,
+            });
+        }
+        Err(e) => return Err(format!("stat {}: {e}", path.display())),
     }
     let fp = recovery::fingerprint_file(path)?;
     let unchanged = match base {
         Some(b) => b.size == fp.size && b.hash == fp.hash,
         None => false,
     };
-    Ok(if unchanged { "unchanged" } else { "changed" }.to_string())
+    Ok(DiskChangeDetail {
+        status: if unchanged { "unchanged" } else { "changed" }.to_string(),
+        fingerprint: Some(format!("{}:{}", fp.size, fp.hash)),
+    })
+}
+
+/// Pure classification: does the file on disk match the recorded base?
+/// No recorded base ⇒ "changed" (conservative — the user decides).
+pub fn classify_disk(path: &Path, base: Option<&recovery::Fingerprint>) -> Result<String, String> {
+    classify_disk_detail(path, base).map(|d| d.status)
 }
 
 /// Pure path canonicalization for the frontend (symlink resolution,
@@ -492,6 +555,151 @@ mod tests {
         // no recorded base ⇒ conservative "changed"
         std::fs::write(&f, "one").unwrap();
         assert_eq!(classify_disk(&f, None).unwrap(), "changed");
+    }
+
+    #[test]
+    fn disk_classification_detail_fingerprints_v1_v2_recreate_and_unreadable_fail_closed() {
+        let root = tmpdir();
+        let f = root.join("doc.md");
+        std::fs::write(&f, "base").unwrap();
+        let base = recovery::fingerprint_file(&f).unwrap();
+
+        let d0 = classify_disk_detail(&f, Some(&base)).unwrap();
+        assert_eq!(d0.status, "unchanged");
+        assert!(d0.fingerprint.is_some());
+
+        // External v1 vs v2 produce distinct content fingerprints
+        std::fs::write(&f, "external v1").unwrap();
+        let d1 = classify_disk_detail(&f, Some(&base)).unwrap();
+        assert_eq!(d1.status, "changed");
+        assert!(d1.fingerprint.is_some());
+
+        std::fs::write(&f, "external v2").unwrap();
+        let d2 = classify_disk_detail(&f, Some(&base)).unwrap();
+        assert_eq!(d2.status, "changed");
+        assert!(d2.fingerprint.is_some());
+        assert_ne!(d1.fingerprint, d2.fingerprint);
+
+        // Deletion reports None fingerprint; recreation reports changed + new fingerprint
+        std::fs::remove_file(&f).unwrap();
+        let d_del = classify_disk_detail(&f, Some(&base)).unwrap();
+        assert_eq!(d_del.status, "deleted");
+        assert_eq!(d_del.fingerprint, None);
+
+        std::fs::write(&f, "recreated externally").unwrap();
+        let d_reborn = classify_disk_detail(&f, Some(&base)).unwrap();
+        assert_eq!(d_reborn.status, "changed");
+        assert!(d_reborn.fingerprint.is_some());
+
+        // Unreadable file (chmod 0200 in writable dir) MUST return Err (fail-closed)
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o200)).unwrap();
+            let unreadable = std::fs::File::open(&f).is_err();
+            if unreadable {
+                let res = classify_disk_detail(&f, Some(&base));
+                assert!(
+                    res.is_err(),
+                    "unreadable 0200 file must fail closed, got {res:?}"
+                );
+            }
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+    }
+
+    #[test]
+    fn check_disk_change_enforces_grants_and_rejects_symlink_escape() {
+        let root = tmpdir();
+        let granted_dir = root.join("ws");
+        let outside_dir = root.join("outside");
+        let rec_dir = root.join("rec");
+        std::fs::create_dir_all(&granted_dir).unwrap();
+        std::fs::create_dir_all(&outside_dir).unwrap();
+
+        let granted_file = granted_dir.join("note.md");
+        let outside_file = outside_dir.join("secret.md");
+        let single_granted = root.join("single.md");
+        std::fs::write(&granted_file, "v0").unwrap();
+        std::fs::write(&outside_file, "top-secret").unwrap();
+        std::fs::write(&single_granted, "solo").unwrap();
+
+        let grants = Grants::default();
+        grants.grant(&granted_dir);
+        grants.grant(&single_granted);
+        let recovery = RecoveryState::new(rec_dir);
+        let base_fp = recovery::fingerprint_file(&granted_file).unwrap();
+        recovery.record_fingerprint(
+            &normalize_components(&canonicalize_lossy(&granted_file)),
+            base_fp,
+        );
+
+        // 1. Unauthorized path is rejected before probing disk.
+        let denied =
+            check_disk_change_detail_granted(&grants, &recovery, outside_file.to_str().unwrap());
+        assert!(denied.is_err());
+        assert!(denied.unwrap_err().contains("access denied"));
+
+        // 2. Symlink inside granted dir pointing outside is rejected.
+        #[cfg(unix)]
+        {
+            let escape_link = granted_dir.join("escape.md");
+            std::os::unix::fs::symlink(&outside_file, &escape_link).unwrap();
+            let sym_denied =
+                check_disk_change_detail_granted(&grants, &recovery, escape_link.to_str().unwrap());
+            assert!(sym_denied.is_err());
+            assert!(sym_denied.unwrap_err().contains("access denied"));
+        }
+
+        // 3. Granted file works across unchanged, changed, deleted, and 0200 fail-closed.
+        let d0 =
+            check_disk_change_detail_granted(&grants, &recovery, granted_file.to_str().unwrap())
+                .unwrap();
+        assert_eq!(d0.status, "unchanged");
+        assert!(d0.fingerprint.is_some());
+
+        std::fs::write(&granted_file, "v1-external").unwrap();
+        let d1 =
+            check_disk_change_detail_granted(&grants, &recovery, granted_file.to_str().unwrap())
+                .unwrap();
+        assert_eq!(d1.status, "changed");
+        assert_ne!(d1.fingerprint, d0.fingerprint);
+
+        // Deleted individually-granted file still passes grant check and reports "deleted".
+        std::fs::remove_file(&single_granted).unwrap();
+        let d_solo_del =
+            check_disk_change_detail_granted(&grants, &recovery, single_granted.to_str().unwrap())
+                .unwrap();
+        assert_eq!(d_solo_del.status, "deleted");
+        assert_eq!(d_solo_del.fingerprint, None);
+
+        // Deleted file inside granted dir reports "deleted".
+        std::fs::remove_file(&granted_file).unwrap();
+        let d_del =
+            check_disk_change_detail_granted(&grants, &recovery, granted_file.to_str().unwrap())
+                .unwrap();
+        assert_eq!(d_del.status, "deleted");
+        assert_eq!(d_del.fingerprint, None);
+
+        // Recreated unreadable 0200 file inside granted dir fails closed with Err (not access denied).
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::write(&granted_file, "unreadable-external").unwrap();
+            std::fs::set_permissions(&granted_file, std::fs::Permissions::from_mode(0o200))
+                .unwrap();
+            if std::fs::File::open(&granted_file).is_err() {
+                let err = check_disk_change_detail_granted(
+                    &grants,
+                    &recovery,
+                    granted_file.to_str().unwrap(),
+                );
+                assert!(err.is_err());
+                assert!(!err.unwrap_err().contains("access denied"));
+            }
+            std::fs::set_permissions(&granted_file, std::fs::Permissions::from_mode(0o600))
+                .unwrap();
+        }
     }
 
     #[test]

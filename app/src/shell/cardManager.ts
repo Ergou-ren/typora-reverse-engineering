@@ -6,7 +6,14 @@
 import { t, intlLocale } from '../i18n'
 import { stats } from '../perf/stats'
 import type { Platform, PlatformOS } from '../platform/types'
-import { getUi, openConfirmDialog, type ConfirmDialogOptions, type NotifyFn } from './uiStore'
+import {
+  clearCardNotice,
+  getUi,
+  openConfirmDialog,
+  setCardNotice,
+  type ConfirmDialogOptions,
+  type NotifyFn,
+} from './uiStore'
 import { scheduleWorkspaceFilesRefresh } from './workspaceFiles'
 import { openOrCreateDailyNote, todayDateKey } from '../modules/calendar/dailyNotes'
 import { toggleTaskSafely } from '../modules/calendar/taskToggle'
@@ -168,7 +175,10 @@ let cardCounter = 0
 
 export class CardManager {
   /** Late-bound workspace controller (notice actions). */
-  controller: { noticeReload: () => Promise<void>; noticeKeepMine: () => void } | null = null
+  controller: {
+    noticeReload: (cardId?: string) => Promise<void>
+    noticeKeepMine: (cardId?: string) => void
+  } | null = null
   readonly cards: CardInstance[] = []
   /** Shelf order, front first — card ids of stashed cards (§5). Stashed
    * cards stay in `cards` (sessions/dirty/recovery keep running) but are
@@ -605,7 +615,13 @@ export class CardManager {
   }
 
   private watch(card: CardInstance): void {
-    const unsub = card.onChange((_e: CardEvent) => {
+    const unsub = card.onChange((e: CardEvent) => {
+      if (e.type === 'conflict' && isMarkdownCard(card)) {
+        const id = this.cardId(card)
+        const state = card.externalConflictState()
+        if (state === 'changed' || state === 'deleted') setCardNotice(id, state)
+        else clearCardNotice(id)
+      }
       // Card-content events go to the narrow channel only — the stage
       // layout must not re-render for a dirty flip or word count.
       for (const l of Array.from(this.cardEventListeners)) l()
@@ -1082,6 +1098,7 @@ export class CardManager {
   private destroyCard(card: CardInstance): void {
     animateCardClose(this.cardId(card))
     const id = this.cardId(card)
+    clearCardNotice(id)
     const idx = this.cards.indexOf(card)
     if (idx >= 0) this.cards.splice(idx, 1)
     const hIdx = this.markdownFocusHistory.indexOf(card)

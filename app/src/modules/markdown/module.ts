@@ -1,9 +1,9 @@
 // Markdown module descriptor (ADR 0004 §2.1–2.2): statically registered at
 // startup — the shell never lazy-loads the module it needs for first paint.
 import type { ModuleDefinition } from '../../shell/modules'
-import { MarkdownCard } from './card'
+import { MarkdownCard, type MarkdownCardOptions } from './card'
 
-export function markdownModuleDefinition(): ModuleDefinition {
+export function markdownModuleDefinition(opts: MarkdownCardOptions = {}): ModuleDefinition {
   return {
     id: 'markdown',
     cardKinds: [
@@ -18,7 +18,7 @@ export function markdownModuleDefinition(): ModuleDefinition {
               : input.path
                 ? await ctx.platform.readTextFile(input.path)
                 : ''
-          return new MarkdownCard(ctx, { ...input, text })
+          return new MarkdownCard(ctx, { ...input, text }, opts)
         },
       },
     ],

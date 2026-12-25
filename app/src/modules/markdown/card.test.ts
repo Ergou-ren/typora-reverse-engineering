@@ -433,4 +433,265 @@ describe('MarkdownCard', () => {
       vi.useRealTimers()
     }
   })
+
+  it('guards save() on unresolved external conflict: cancel writes nothing, confirm overwrites and clears conflict (Issue #222)', async () => {
+    const writes: Array<{ path: string; text: string }> = []
+    const platform = fakePlatform({
+      writeTextFile: async (p, text) => {
+        writes.push({ path: p, text })
+      },
+    })
+    let nextConfirm = false
+    const confirmSpy = vi.fn(async () => nextConfirm)
+    const card = new MarkdownCard(
+      { platform, notify: () => {} },
+      { path: '/docs/draft.md', text: 'initial' },
+      { confirmDialog: confirmSpy },
+    )
+    const evts = events(card)
+    card.view.dispatch({ changes: { from: 7, insert: ' (local edit)' } })
+    card.setExternalConflict('changed')
+    expect(card.dirtyExact()).toBe(true)
+    expect(card.externalConflictState()).toBe('changed')
+
+    // 1. Direct save + Cancel -> 0 disk writes, dirty & conflict preserved.
+    nextConfirm = false
+    const cancelled = await card.save()
+    expect(cancelled).toBe(false)
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
+    expect(writes).toHaveLength(0)
+    expect(card.dirtyExact()).toBe(true)
+    expect(card.externalConflictState()).toBe('changed')
+
+    // 2. Direct save + Confirm overwrite -> writes once, clears dirty & conflict.
+    nextConfirm = true
+    const saved = await card.save()
+    expect(saved).toBe(true)
+    expect(confirmSpy).toHaveBeenCalledTimes(2)
+    expect(writes).toEqual([{ path: '/docs/draft.md', text: 'initial (local edit)' }])
+    expect(card.dirtyExact()).toBe(false)
+    expect(card.externalConflictState()).toBe('none')
+    expect(evts.some((e) => e.type === 'conflict')).toBe(true)
+
+    card.dispose()
+  })
+
+  it('allows direct save after explicit Keep Mine, catches pre-watcher disk change, and isolates Save As new vs same path (Issue #222)', async () => {
+    const writes: Array<{ path: string; text: string }> = []
+    let diskState: 'unchanged' | 'changed' | 'deleted' = 'unchanged'
+    let nextSaveAsPath: string | null = '/docs/draft-copy.md'
+    const platform = fakePlatform({
+      writeTextFile: async (p, text) => {
+        writes.push({ path: p, text })
+      },
+      checkDiskChange: async () => diskState,
+      canonicalizePath: async (p) => p.replace(/^\/tmp\//, '/private/tmp/'),
+      saveMarkdownDialog: async () => nextSaveAsPath,
+    })
+    let nextConfirm = false
+    const confirmSpy = vi.fn(async () => nextConfirm)
+    const card = new MarkdownCard(
+      { platform, notify: () => {} },
+      { path: '/tmp/draft.md', text: 'base' },
+      { confirmDialog: confirmSpy },
+    )
+
+    // 1. Pre-watcher live disk change caught even before externalConflict is armed.
+    card.view.dispatch({ changes: { from: 4, insert: ' v1' } })
+    diskState = 'changed'
+    nextConfirm = false
+    expect(await card.save()).toBe(false)
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
+    expect(writes).toHaveLength(0)
+    expect(card.externalConflictState()).toBe('changed')
+
+    // 2. Save As to the SAME conflicted path (via symlink alias) still requires confirmation.
+    nextSaveAsPath = '/private/tmp/draft.md'
+    nextConfirm = false
+    expect(await card.saveAs()).toBe(false)
+    expect(confirmSpy).toHaveBeenCalledTimes(2)
+    expect(writes).toHaveLength(0)
+    expect(card.path()).toBe('/tmp/draft.md')
+
+    // 3. Save As to a DIFFERENT path writes only the new file, never touches original, and clears conflict.
+    nextSaveAsPath = '/tmp/draft-copy.md'
+    expect(await card.saveAs()).toBe(true)
+    expect(confirmSpy).toHaveBeenCalledTimes(2)
+    expect(writes).toEqual([{ path: '/tmp/draft-copy.md', text: 'base v1' }])
+    expect(card.path()).toBe('/tmp/draft-copy.md')
+    expect(card.externalConflictState()).toBe('none')
+    expect(card.dirtyExact()).toBe(false)
+
+    // 4. Explicit Keep Mine allows save without redundant confirmation; deleted file recreates freely.
+    card.view.dispatch({ changes: { from: 7, insert: ' v2' } })
+    card.setExternalConflict('changed')
+    card.acceptKeepMine()
+    expect(card.externalConflictState()).toBe('keep-mine')
+    expect(await card.save()).toBe(true)
+    expect(confirmSpy).toHaveBeenCalledTimes(2)
+    expect(writes).toHaveLength(2)
+    expect(card.externalConflictState()).toBe('none')
+
+    card.view.dispatch({ changes: { from: 10, insert: ' v3' } })
+    card.setExternalConflict('deleted')
+    // If file reappeared on disk while state was `deleted`, save MUST confirm!
+    diskState = 'changed'
+    nextConfirm = false
+    expect(await card.save()).toBe(false)
+    expect(confirmSpy).toHaveBeenCalledTimes(3)
+    expect(writes).toHaveLength(2)
+    expect(card.externalConflictState()).toBe('changed')
+
+    // When file is genuinely still deleted on disk, save recreates without prompting.
+    card.setExternalConflict('deleted')
+    diskState = 'deleted'
+    expect(await card.save()).toBe(true)
+    expect(confirmSpy).toHaveBeenCalledTimes(3)
+    expect(writes).toHaveLength(3)
+    expect(card.externalConflictState()).toBe('none')
+
+    card.dispose()
+  })
+
+  it('P1 #1: queues overlapping saves during slow write and preserves dirty + recovery if edit2 is not saved again (Issue #222)', async () => {
+    const writes: Array<{ path: string; text: string }> = []
+    let releaseFirstWrite!: () => void
+    let firstWriteStarted!: () => void
+    const firstWriteStartedP = new Promise<void>((r) => {
+      firstWriteStarted = r
+    })
+    let writeCall = 0
+
+    const platform = fakePlatform({
+      writeTextFile: async (p, text) => {
+        writeCall++
+        if (writeCall === 1) {
+          firstWriteStarted()
+          await new Promise<void>((r) => {
+            releaseFirstWrite = r
+          })
+        }
+        writes.push({ path: p, text })
+      },
+      checkDiskChangeDetail: async () => ({ status: 'unchanged', fingerprint: '10:same' }),
+    })
+
+    // Case A: slow write #1 + edit2 + second save() -> both return true, 2 writes, disk has edit2, clean at end.
+    const card = makeCard(platform, { path: '/docs/slow.md', text: 'initial' })
+    card.view.dispatch({ changes: { from: 7, insert: ' / edit1' } })
+    const save1 = card.save()
+    await firstWriteStartedP
+    card.view.dispatch({ changes: { from: card.view.state.doc.length, insert: ' / edit2' } })
+    const save2 = card.save()
+    releaseFirstWrite()
+
+    const [r1, r2] = await Promise.all([save1, save2])
+    expect(r1).toBe(true)
+    expect(r2).toBe(true)
+    expect(writes).toEqual([
+      { path: '/docs/slow.md', text: 'initial / edit1' },
+      { path: '/docs/slow.md', text: 'initial / edit1 / edit2' },
+    ])
+    expect(card.dirtyExact()).toBe(false)
+    expect(card.dirty()).toBe(false)
+    card.dispose()
+
+    // Case B: slow write #1 + edit2 WITHOUT second save -> dirty stays true & recovery is NOT deleted.
+    writes.length = 0
+    writeCall = 0
+    const deletesBefore = platform.recoveryDeletes.length
+    let releaseWriteB!: () => void
+    let startedWriteB!: () => void
+    const startedWriteBP = new Promise<void>((r) => {
+      startedWriteB = r
+    })
+    platform.writeTextFile = async (p, text) => {
+      writeCall++
+      if (writeCall === 1) {
+        startedWriteB()
+        await new Promise<void>((r) => {
+          releaseWriteB = r
+        })
+      }
+      writes.push({ path: p, text })
+    }
+
+    const cardB = makeCard(platform, { path: '/docs/slow-b.md', text: 'base' })
+    cardB.view.dispatch({ changes: { from: 4, insert: ' / edit1' } })
+    const saveB1 = cardB.save()
+    await startedWriteBP
+    cardB.view.dispatch({ changes: { from: cardB.view.state.doc.length, insert: ' / edit2' } })
+    releaseWriteB()
+    expect(await saveB1).toBe(true)
+    // Drain microtasks for any enqueued recovery work
+    for (let i = 0; i < 6; i++) await Promise.resolve()
+
+    expect(writes).toEqual([{ path: '/docs/slow-b.md', text: 'base / edit1' }])
+    expect(cardB.dirtyExact()).toBe(true)
+    expect(cardB.dirty()).toBe(true)
+    expect(platform.recoveryDeletes.length).toBe(deletesBefore)
+    cardB.dispose()
+  })
+
+  it('P1 #2 & #3: binds Keep Mine to v1 fingerprint (blocking v2) and fails closed when disk check throws (Issue #222)', async () => {
+    const writes: Array<{ path: string; text: string }> = []
+    const notices: Array<[string, string]> = []
+    let liveDetail:
+      { status: 'unchanged' | 'changed' | 'deleted'; fingerprint: string | null } | Error = {
+      status: 'changed',
+      fingerprint: '10:fp-v1',
+    }
+    const platform = fakePlatform({
+      writeTextFile: async (p, text) => {
+        writes.push({ path: p, text })
+      },
+      checkDiskChangeDetail: async () => {
+        if (liveDetail instanceof Error) throw liveDetail
+        return liveDetail
+      },
+    })
+    let nextConfirm = false
+    const confirmSpy = vi.fn(async () => nextConfirm)
+    const card = new MarkdownCard(
+      {
+        platform,
+        notify: (lvl, msg) => notices.push([lvl, msg]),
+      },
+      { path: '/docs/fp.md', text: 'orig' },
+      { confirmDialog: confirmSpy },
+    )
+
+    // 1. User receives conflict for v1, chooses Keep Mine -> still v1 on disk -> saves with 0 extra prompts.
+    card.view.dispatch({ changes: { from: 4, insert: ' local1' } })
+    card.setExternalConflict('changed', '10:fp-v1')
+    card.acceptKeepMine()
+    liveDetail = { status: 'changed', fingerprint: '10:fp-v1' }
+    expect(await card.save()).toBe(true)
+    expect(confirmSpy).toHaveBeenCalledTimes(0)
+    expect(writes).toHaveLength(1)
+
+    // 2. External v1 -> Keep Mine -> external writes v2 BEFORE watcher fires -> save MUST prompt!
+    card.view.dispatch({ changes: { from: card.view.state.doc.length, insert: ' local2' } })
+    card.setExternalConflict('changed', '10:fp-v1')
+    card.acceptKeepMine()
+    liveDetail = { status: 'changed', fingerprint: '14:fp-v2' }
+    nextConfirm = false
+    expect(await card.save()).toBe(false)
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
+    expect(writes).toHaveLength(1)
+    expect(card.externalConflictState()).toBe('changed')
+    expect(card.dirtyExact()).toBe(true)
+
+    // 3. P1 #3: disk check fails (e.g. chmod 0200 Permission denied) while writeTextFile would succeed ->
+    // MUST abort save with 0 writes, notify error, and keep dirty!
+    liveDetail = new Error('Permission denied (os error 13)')
+    expect(await card.save()).toBe(false)
+    expect(writes).toHaveLength(1)
+    expect(card.dirtyExact()).toBe(true)
+    expect(notices.some(([lvl, msg]) => lvl === 'error' && msg.includes('Permission denied'))).toBe(
+      true,
+    )
+
+    card.dispose()
+  })
 })
