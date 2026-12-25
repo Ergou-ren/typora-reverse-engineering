@@ -29,10 +29,9 @@ import {
   cmdLog,
   setFocusedCardScope,
 } from './commands'
-import { getCommand } from './commands/registry'
 import { registerKeyInterceptor } from './commands/dispatcher'
-import { focusedTableCell } from './modules/markdown/blocks/table'
-import { buildMenuSpec, syncFocusModeMenuChecked } from './menu'
+import { installPlainInputUndoTracker } from './commands/plainInputUndo'
+import { buildMenuSpec, dispatchMenuCommand, syncFocusModeMenuChecked } from './menu'
 import { wireSettings } from './settings/wire'
 import { subscribeSettings, getSettings, motionScale } from './settings/store'
 import { CardManager } from './shell/cardManager'
@@ -297,6 +296,7 @@ export default function App() {
   useEffect(() => {
     let destroyed = false
     let uninstallDispatcher: (() => void) | null = null
+    let uninstallPlainInputUndo: (() => void) | null = null
     let unregisterDialogKey: (() => void) | null = null
     let unregisterSshDialogKey: (() => void) | null = null
     let unregisterFocusEsc: (() => void) | null = null
@@ -547,20 +547,10 @@ export default function App() {
       window.addEventListener('error', onWindowError)
       window.addEventListener('unhandledrejection', onUnhandledRejection)
 
+      uninstallPlainInputUndo = installPlainInputUndoTracker()
       unsubscribeMenu = platform.onMenuCommand((id) => {
-        const cmd = getCommand(id)
         const view = isMarkdownCard(manager.focused) ? manager.focused.activeEditor() : null
-        if (
-          cmd &&
-          cmd.scope !== 'global' &&
-          !cmd.widgetSafe &&
-          view &&
-          focusedTableCell(view.dom)
-        ) {
-          return
-        }
-        if (runCommand(id, { editor: view, card: manager.focused }, activeScopes()))
-          cmdLog(id, 'menu')
+        if (dispatchMenuCommand(id, { editor: view, card: manager.focused })) cmdLog(id, 'menu')
       })
 
       unsubscribeClose = platform.onCloseRequested((kind) => {
@@ -606,6 +596,7 @@ export default function App() {
     return () => {
       destroyed = true
       unsubscribeMenu?.()
+      uninstallPlainInputUndo?.()
       unsubscribeClose?.()
       unsubscribeBlur?.()
       window.removeEventListener('error', onWindowError)

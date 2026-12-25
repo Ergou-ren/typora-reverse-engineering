@@ -1,20 +1,25 @@
 // Builds the native menu spec from the command registry + binding table, and
 // tracks which CM keys are owned by menu accelerators (the webview layers
 // skip those so menu accelerators are the sole key path — exactly-once).
+import type { EditorView } from '@codemirror/view'
 import {
   activeScopes,
   currentTable,
   getCommand,
+  runCommand,
   setMenuOwnedKeys,
   toAccelerator,
   type BindingTable,
   type Scope,
 } from './commands'
 import { bindingsForScopes } from './commands/keymap'
+import { isPlainTextInputElement, performPlainInputUndoRedo } from './commands/plainInputUndo'
 import { commandTitle } from './commands/registry'
 import { t } from './i18n'
+import { focusedTableCell } from './modules/markdown/blocks/table'
 import { platform } from './platform'
 import type { MenuItemSpec, MenuSpec, Platform } from './platform/types'
+import type { CardInstance } from './shell/types'
 import { getUi, subscribeUi } from './shell/uiStore'
 
 /**
@@ -197,4 +202,66 @@ export function syncFocusModeMenuChecked(
     last = next
     void p.setMenuItemChecked('view.focusMode', next).catch((e) => console.warn('[menu]', e))
   })
+}
+
+const PLAIN_INPUT_ALLOWED_SCOPED_MENU_COMMANDS = new Set([
+  'find.replace',
+  'editor.toggleSourceMode',
+  'editor.toggleSplitMode',
+  'editor.toggleFocusParagraph',
+  'editor.toggleTypewriterMode',
+])
+
+export interface MenuDispatchContext {
+  editor: EditorView | null
+  card: CardInstance | null
+  scopes?: readonly Scope[]
+  activeElement?: EventTarget | null
+}
+
+/**
+ * Dispatches a native menu command (from a shortcut accelerator or menu click)
+ * with focus-aware routing (Issue #223):
+ * - When focus sits in an ordinary plain text input (`<input>`, `<textarea>`,
+ *   or standalone `contenteditable` outside `.cm-content`), `editor.undo` and
+ *   `editor.redo` operate ONLY on that input's isolated history and never fall
+ *   back to the Markdown document even when the input's stack is empty.
+ * - Other document-mutating scoped menu commands (e.g. `editor.pasteAsPlainText`,
+ *   `editor.toggleHighlight`, `table.*`) are suppressed while a plain input has
+ *   focus; global commands and view/find-panel toggles continue to work.
+ * - Inside CodeMirror's `.cm-content` (body, Split-View right pane, or nested
+ *   `.wb-table-cell`), normal command routing applies with the existing
+ *   `focusedTableCell` widget-safety guard.
+ */
+export function dispatchMenuCommand(
+  id: string,
+  ctx: MenuDispatchContext,
+): boolean | Promise<boolean> {
+  const active =
+    ctx.activeElement !== undefined
+      ? ctx.activeElement
+      : typeof document !== 'undefined'
+        ? document.activeElement
+        : null
+
+  if (isPlainTextInputElement(active)) {
+    if (id === 'editor.undo') return performPlainInputUndoRedo(active, 'undo')
+    if (id === 'editor.redo') return performPlainInputUndoRedo(active, 'redo')
+    const cmd = getCommand(id)
+    if (cmd && cmd.scope !== 'global' && !PLAIN_INPUT_ALLOWED_SCOPED_MENU_COMMANDS.has(id)) {
+      return false
+    }
+  }
+
+  const cmd = getCommand(id)
+  if (
+    cmd &&
+    cmd.scope !== 'global' &&
+    !cmd.widgetSafe &&
+    ctx.editor &&
+    focusedTableCell(ctx.editor.dom)
+  ) {
+    return false
+  }
+  return runCommand(id, { editor: ctx.editor, card: ctx.card }, ctx.scopes ?? activeScopes())
 }

@@ -7,6 +7,7 @@ import type { CommandContext, PlatformOS, Scope } from './types'
 import { menuOwnedKeys } from './index'
 import { shouldDispatcherSkipTerminalKey } from '../modules/terminal/keyPolicy'
 import { shouldDispatcherSkipCanvasKey } from '../modules/drawing/keyPolicy'
+import { isPlainTextInputElement } from './plainInputUndo'
 
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock'])
 
@@ -95,6 +96,7 @@ export function installDispatcher(opts: DispatcherOptions): () => void {
       return
     }
     const inEditor = targetEl !== null && targetEl.closest('.cm-editor') !== null
+    const inPlainInput = isPlainTextInputElement(targetEl)
     const inNested = event.target instanceof Node && targetInNestedEditable(event.target)
     const inFocusedCard = targetEl !== null && targetEl.closest('.wb-card.focused') !== null
     const inInteractiveControl =
@@ -111,6 +113,14 @@ export function installDispatcher(opts: DispatcherOptions): () => void {
       .filter((e) => {
         if (e.key !== key) return false
         if (e.scope === 'global') return true
+        if (inPlainInput) {
+          // Plain <input>/<textarea> controls (Find, Replace, Global Search,
+          // Table formula bar, MindMap inline input, PDF note textarea) own
+          // their own Undo/Redo; never leak card/module undo/redo shortcuts
+          // into the underlying document or canvas (Issue #223).
+          if (e.command === 'find.replace') return scopes.includes(e.scope)
+          if (e.command.endsWith('.undo') || e.command.endsWith('.redo')) return false
+        }
         if (inEditor) {
           if (!inNested) return false
           // Widget focus: only widget-safe module commands — anything acting on
