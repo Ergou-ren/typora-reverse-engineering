@@ -168,8 +168,26 @@ pub fn read_excel_workbook(path: &Path) -> Result<LoadedWorkbook, String> {
             .worksheet_range(&name)
             .map_err(|e| format!("read worksheet '{name}': {e}"))?;
 
-        let (height, width) = range.get_size();
-        let sheet_cells = height.saturating_mul(width);
+        let (start_row, start_col, height, width) = match range.start() {
+            Some((sr, sc)) => {
+                let (h, w) = range.get_size();
+                (sr as usize, sc as usize, h, w)
+            }
+            None => (0, 0, 0, 0),
+        };
+        let (total_rows, total_cols) = if height == 0 || width == 0 {
+            (0, 0)
+        } else {
+            let rows_end = start_row.checked_add(height).ok_or_else(|| {
+                format!("XLSX_LIMIT_EXCEEDED: sheet '{name}' row offset overflow")
+            })?;
+            let cols_end = start_col.checked_add(width).ok_or_else(|| {
+                format!("XLSX_LIMIT_EXCEEDED: sheet '{name}' column offset overflow")
+            })?;
+            (rows_end, cols_end)
+        };
+
+        let sheet_cells = total_rows.saturating_mul(total_cols);
         total_cells = total_cells.saturating_add(sheet_cells);
         if total_cells > MAX_XLSX_TOTAL_CELLS {
             return Err(format!(
@@ -178,25 +196,31 @@ pub fn read_excel_workbook(path: &Path) -> Result<LoadedWorkbook, String> {
             ));
         }
 
-        let mut rows = Vec::with_capacity(height);
-        for r in 0..height {
-            let mut row = Vec::with_capacity(width);
-            for c in 0..width {
-                let cell = range
-                    .get((r, c))
-                    .map(ExcelCell::from_calamine)
-                    .unwrap_or(ExcelCell::Empty);
-                if cell.byte_len() > MAX_XLSX_CELL_BYTES {
-                    return Err(format!(
-                        "XLSX_LIMIT_EXCEEDED: cell ({}, {}) in sheet '{name}' exceeds {} byte limit",
-                        r + 1,
-                        c + 1,
-                        MAX_XLSX_CELL_BYTES
-                    ));
-                }
-                row.push(cell);
+        let mut rows = Vec::with_capacity(total_rows);
+        if total_rows > 0 && total_cols > 0 {
+            for _ in 0..start_row {
+                rows.push(vec![ExcelCell::Empty; total_cols]);
             }
-            rows.push(row);
+            for r in 0..height {
+                let mut row = Vec::with_capacity(total_cols);
+                row.resize(start_col, ExcelCell::Empty);
+                for c in 0..width {
+                    let cell = range
+                        .get((r, c))
+                        .map(ExcelCell::from_calamine)
+                        .unwrap_or(ExcelCell::Empty);
+                    if cell.byte_len() > MAX_XLSX_CELL_BYTES {
+                        return Err(format!(
+                            "XLSX_LIMIT_EXCEEDED: cell ({}, {}) in sheet '{name}' exceeds {} byte limit",
+                            start_row + r + 1,
+                            start_col + c + 1,
+                            MAX_XLSX_CELL_BYTES
+                        ));
+                    }
+                    row.push(cell);
+                }
+                rows.push(row);
+            }
         }
 
         let formula_count = match workbook.worksheet_formula(&name) {
@@ -212,7 +236,7 @@ pub fn read_excel_workbook(path: &Path) -> Result<LoadedWorkbook, String> {
         sheets.push(LoadedSheet {
             name,
             rows,
-            col_count: width,
+            col_count: total_cols,
             has_formulas,
             formula_count,
         });

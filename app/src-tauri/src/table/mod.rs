@@ -2649,4 +2649,308 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn xlsx_save_preserves_origin_offsets_across_all_offset_variants() {
+        use calamine::{open_workbook_auto, Data, Reader};
+        use std::io::Read;
+
+        let dir = temp_dir("xlsx-origin-offsets");
+        let grants = Grants::new();
+        grants.grant(&dir);
+
+        let xlsx_path = dir.join("offset-workbook.xlsx");
+        {
+            let mut wb = Workbook::new();
+
+            // Sheet 0: Main (normal A1:B2)
+            let ws_main = wb.add_worksheet();
+            ws_main.set_name("Main").unwrap();
+            ws_main.write_string(0, 0, "Item").unwrap();
+            ws_main.write_string(0, 1, "Quantity").unwrap();
+            ws_main.write_string(1, 0, "Test").unwrap();
+            ws_main.write_number(1, 1, 8.0).unwrap();
+
+            // Sheet 1: Other (leading empty rows AND cols -> C4:D5, Issue #237 repro)
+            let ws_other = wb.add_worksheet();
+            ws_other.set_name("Other").unwrap();
+            ws_other.write_string(3, 2, "Station").unwrap();
+            ws_other.write_string(3, 3, "Units").unwrap();
+            ws_other.write_string(4, 2, "Bench A").unwrap();
+            ws_other.write_number(4, 3, 31.0).unwrap();
+
+            // Sheet 2: RowsOnly (leading empty rows ONLY -> A4:B5)
+            let ws_rows = wb.add_worksheet();
+            ws_rows.set_name("RowsOnly").unwrap();
+            ws_rows.write_string(3, 0, "Key").unwrap();
+            ws_rows.write_string(3, 1, "Val").unwrap();
+            ws_rows.write_string(4, 0, "ID").unwrap();
+            ws_rows.write_string(4, 1, "123456789012345678").unwrap();
+
+            // Sheet 3: ColsOnly (leading empty cols ONLY -> D1:E2)
+            let ws_cols = wb.add_worksheet();
+            ws_cols.set_name("ColsOnly").unwrap();
+            ws_cols.write_string(0, 3, "Flag").unwrap();
+            ws_cols.write_string(0, 4, "Version").unwrap();
+            ws_cols.write_boolean(1, 3, true).unwrap();
+            ws_cols.write_string(1, 4, "1.20").unwrap();
+
+            // Sheet 4: Blank (completely empty sheet)
+            let ws_blank = wb.add_worksheet();
+            ws_blank.set_name("Blank").unwrap();
+
+            wb.save(&xlsx_path).unwrap();
+        }
+
+        let mgr = TableManagerInner::new();
+        let info = mgr.open_path(xlsx_path.clone()).unwrap();
+        assert!(!info.has_formulas);
+        assert_eq!(info.sheets.len(), 5);
+        assert_eq!((info.sheets[0].row_count, info.sheets[0].col_count), (2, 2));
+        assert_eq!((info.sheets[1].row_count, info.sheets[1].col_count), (5, 4));
+        assert_eq!((info.sheets[2].row_count, info.sheets[2].col_count), (5, 2));
+        assert_eq!((info.sheets[3].row_count, info.sheets[3].col_count), (2, 5));
+        assert_eq!((info.sheets[4].row_count, info.sheets[4].col_count), (0, 0));
+
+        // Verify 0-based display coordinates match Excel coordinates (C4 == (3, 2))
+        let w_other = mgr.read_window(&info.session_id, 1, 0, 10, 0, 10).unwrap();
+        assert_eq!(w_other.rows[0], vec!["", "", "", ""]);
+        assert_eq!(w_other.rows[1], vec!["", "", "", ""]);
+        assert_eq!(w_other.rows[2], vec!["", "", "", ""]);
+        assert_eq!(w_other.rows[3], vec!["", "", "Station", "Units"]);
+        assert_eq!(w_other.rows[4], vec!["", "", "Bench A", "31"]);
+
+        let w_rows = mgr.read_window(&info.session_id, 2, 0, 10, 0, 10).unwrap();
+        assert_eq!(w_rows.rows[0], vec!["", ""]);
+        assert_eq!(w_rows.rows[3], vec!["Key", "Val"]);
+        assert_eq!(w_rows.rows[4], vec!["ID", "123456789012345678"]);
+
+        let w_cols = mgr.read_window(&info.session_id, 3, 0, 10, 0, 10).unwrap();
+        assert_eq!(w_cols.rows[0], vec!["", "", "", "Flag", "Version"]);
+        assert_eq!(w_cols.rows[1], vec!["", "", "", "TRUE", "1.20"]);
+
+        let w_blank = mgr.read_window(&info.session_id, 4, 0, 10, 0, 10).unwrap();
+        assert!(w_blank.rows.is_empty());
+
+        // Edit ONLY Main!B2 (8 -> 9) and save in place.
+        mgr.mutate(
+            &info.session_id,
+            TableMutation::SetCell {
+                sheet_index: 0,
+                row: 1,
+                col: 1,
+                value: "9".to_string(),
+            },
+        )
+        .unwrap();
+        let saved = mgr.save_in_place(&info.session_id, &grants).unwrap();
+        assert!(!saved.dirty);
+
+        // Re-read with calamine and assert absolute `start()`, `end()`, `get_value()`, and types.
+        let mut wb_re = open_workbook_auto(&xlsx_path).unwrap();
+
+        let r_main = wb_re.worksheet_range("Main").unwrap();
+        assert_eq!(r_main.start(), Some((0, 0)));
+        assert_eq!(r_main.end(), Some((1, 1)));
+        assert_eq!(r_main.get_value((1, 1)), Some(&Data::Float(9.0)));
+
+        let r_other = wb_re.worksheet_range("Other").unwrap();
+        assert_eq!(r_other.start(), Some((3, 2)));
+        assert_eq!(r_other.end(), Some((4, 3)));
+        assert_eq!(r_other.get_value((0, 0)), None);
+        assert_eq!(r_other.get_value((2, 1)), None);
+        assert_eq!(
+            r_other.get_value((3, 2)),
+            Some(&Data::String("Station".into()))
+        );
+        assert_eq!(
+            r_other.get_value((3, 3)),
+            Some(&Data::String("Units".into()))
+        );
+        assert_eq!(
+            r_other.get_value((4, 2)),
+            Some(&Data::String("Bench A".into()))
+        );
+        assert_eq!(r_other.get_value((4, 3)), Some(&Data::Float(31.0)));
+
+        let r_rows = wb_re.worksheet_range("RowsOnly").unwrap();
+        assert_eq!(r_rows.start(), Some((3, 0)));
+        assert_eq!(r_rows.end(), Some((4, 1)));
+        assert_eq!(r_rows.get_value((0, 0)), None);
+        assert_eq!(r_rows.get_value((3, 0)), Some(&Data::String("Key".into())));
+        assert_eq!(
+            r_rows.get_value((4, 1)),
+            Some(&Data::String("123456789012345678".into()))
+        );
+
+        let r_cols = wb_re.worksheet_range("ColsOnly").unwrap();
+        assert_eq!(r_cols.start(), Some((0, 3)));
+        assert_eq!(r_cols.end(), Some((1, 4)));
+        assert_eq!(r_cols.get_value((0, 0)), None);
+        assert_eq!(r_cols.get_value((0, 3)), Some(&Data::String("Flag".into())));
+        assert_eq!(r_cols.get_value((1, 3)), Some(&Data::Bool(true)));
+        assert_eq!(r_cols.get_value((1, 4)), Some(&Data::String("1.20".into())));
+
+        let r_blank = wb_re.worksheet_range("Blank").unwrap();
+        assert!(r_blank.is_empty());
+        assert_eq!(r_blank.start(), None);
+
+        // Verify raw OOXML XML coordinates directly inside the saved `.xlsx` zip archive.
+        let file = fs::File::open(&xlsx_path).unwrap();
+        let mut archive = zip::ZipArchive::new(file).unwrap();
+
+        let mut sheet2_xml = String::new();
+        archive
+            .by_name("xl/worksheets/sheet2.xml")
+            .unwrap()
+            .read_to_string(&mut sheet2_xml)
+            .unwrap();
+        assert!(
+            sheet2_xml.contains(r#"<dimension ref="C4:D5"/>"#),
+            "{sheet2_xml}"
+        );
+        assert!(sheet2_xml.contains(r#"<c r="C4" t="s">"#), "{sheet2_xml}");
+        assert!(sheet2_xml.contains(r#"<c r="D4" t="s">"#), "{sheet2_xml}");
+        assert!(sheet2_xml.contains(r#"<c r="C5" t="s">"#), "{sheet2_xml}");
+        assert!(
+            sheet2_xml.contains(r#"<c r="D5"><v>31</v></c>"#),
+            "{sheet2_xml}"
+        );
+        assert!(!sheet2_xml.contains(r#"r="A1""#), "{sheet2_xml}");
+        assert!(!sheet2_xml.contains(r#"r="B2""#), "{sheet2_xml}");
+
+        let mut sheet3_xml = String::new();
+        archive
+            .by_name("xl/worksheets/sheet3.xml")
+            .unwrap()
+            .read_to_string(&mut sheet3_xml)
+            .unwrap();
+        assert!(
+            sheet3_xml.contains(r#"<dimension ref="A4:B5"/>"#),
+            "{sheet3_xml}"
+        );
+        assert!(sheet3_xml.contains(r#"<c r="B5" t="s">"#), "{sheet3_xml}");
+
+        let mut sheet4_xml = String::new();
+        archive
+            .by_name("xl/worksheets/sheet4.xml")
+            .unwrap()
+            .read_to_string(&mut sheet4_xml)
+            .unwrap();
+        assert!(
+            sheet4_xml.contains(r#"<dimension ref="D1:E2"/>"#),
+            "{sheet4_xml}"
+        );
+        assert!(sheet4_xml.contains(r#"<c r="D2" t="b">"#), "{sheet4_xml}");
+        assert!(sheet4_xml.contains(r#"<c r="E2" t="s">"#), "{sheet4_xml}");
+
+        // Editing the first non-empty cell directly at its absolute coordinate (Other!C4 == (3, 2))
+        // saves back to C4 while keeping A1:B3 empty and D4:D5 intact!
+        mgr.mutate(
+            &info.session_id,
+            TableMutation::SetCell {
+                sheet_index: 1,
+                row: 3,
+                col: 2,
+                value: "Station B".to_string(),
+            },
+        )
+        .unwrap();
+        mgr.save_in_place(&info.session_id, &grants).unwrap();
+
+        let mut wb_re2 = open_workbook_auto(&xlsx_path).unwrap();
+        let r_other2 = wb_re2.worksheet_range("Other").unwrap();
+        assert_eq!(r_other2.start(), Some((3, 2)));
+        assert_eq!(r_other2.end(), Some((4, 3)));
+        assert_eq!(
+            r_other2.get_value((3, 2)),
+            Some(&Data::String("Station B".into()))
+        );
+        assert_eq!(r_other2.get_value((4, 3)), Some(&Data::Float(31.0)));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn xlsx_offset_oom_guard_and_offset_formula_protection() {
+        use calamine::{open_workbook_auto, Data, Reader};
+
+        let dir = temp_dir("xlsx-offset-guards");
+        let grants = Grants::new();
+        grants.grant(&dir);
+
+        // 1. Padded cell count (start_row + height) * (start_col + width) > MAX_XLSX_TOTAL_CELLS
+        // MUST trigger XLSX_LIMIT_EXCEEDED before allocation.
+        let far_path = dir.join("far-offset.xlsx");
+        {
+            let mut wb = Workbook::new();
+            let ws = wb.add_worksheet();
+            ws.set_name("Far").unwrap();
+            // (5000 + 1) * (1500 + 1) = 7,506,501 > 5,000,000
+            ws.write_string(5_000, 1_500, "far").unwrap();
+            wb.save(&far_path).unwrap();
+        }
+        let mgr = TableManagerInner::new();
+        let err = mgr.open_path(far_path).unwrap_err();
+        assert!(
+            err.starts_with("XLSX_LIMIT_EXCEEDED:"),
+            "expected XLSX_LIMIT_EXCEEDED for padded offset > 5M cells, got: {err}"
+        );
+
+        // 2. Offset formula sheet: has_formulas detected, save_in_place blocked,
+        // and save_as preserves both offset coordinates (C4:C6) and native types.
+        let formula_path = dir.join("offset-formula.xlsx");
+        {
+            let mut wb = Workbook::new();
+            let ws = wb.add_worksheet();
+            ws.set_name("Calc").unwrap();
+            ws.write_number(3, 2, 10.0).unwrap(); // C4
+            ws.write_number(4, 2, 20.0).unwrap(); // C5
+            ws.write_formula(5, 2, Formula::new("=SUM(C4:C5)").set_result("30"))
+                .unwrap(); // C6
+            wb.save(&formula_path).unwrap();
+        }
+        let orig_bytes = fs::read(&formula_path).unwrap();
+
+        let finfo = mgr.open_path(formula_path.clone()).unwrap();
+        assert!(finfo.has_formulas);
+        assert_eq!(finfo.formula_count, 1);
+        assert_eq!(
+            (finfo.sheets[0].row_count, finfo.sheets[0].col_count),
+            (6, 3)
+        );
+
+        let block_err = mgr.save_in_place(&finfo.session_id, &grants).unwrap_err();
+        assert!(
+            block_err.starts_with("FORMULA_OVERWRITE_BLOCKED:"),
+            "got: {block_err}"
+        );
+        assert_eq!(fs::read(&formula_path).unwrap(), orig_bytes);
+
+        let copy_path = dir.join("offset-formula-values.xlsx");
+        mgr.save_as(
+            &finfo.session_id,
+            &copy_path.to_string_lossy(),
+            TableSaveAsOptions {
+                format: Some(TableFormat::Xlsx),
+                sheet_index: None,
+                scope: TableSaveScope::AllSheets,
+                allow_strip_formulas: false,
+            },
+            &grants,
+        )
+        .unwrap();
+        assert_eq!(fs::read(&formula_path).unwrap(), orig_bytes);
+
+        let mut copy_wb = open_workbook_auto(&copy_path).unwrap();
+        let rc = copy_wb.worksheet_range("Calc").unwrap();
+        assert_eq!(rc.start(), Some((3, 2)));
+        assert_eq!(rc.end(), Some((5, 2)));
+        assert_eq!(rc.get_value((0, 0)), None);
+        assert_eq!(rc.get_value((3, 2)), Some(&Data::Float(10.0)));
+        assert_eq!(rc.get_value((4, 2)), Some(&Data::Float(20.0)));
+        assert_eq!(rc.get_value((5, 2)), Some(&Data::Float(30.0)));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
