@@ -110,6 +110,7 @@ const zh = {
   'card.closeTip': '关闭',
   'card.saved': '已保存',
   'card.unsaved': '未保存',
+  'card.noFileYet': '尚未创建文件',
   'card.modeHybrid': '实时预览',
   'card.modeSource': '源码',
   'card.modeSplit': '分屏',

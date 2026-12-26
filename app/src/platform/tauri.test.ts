@@ -85,6 +85,22 @@ vi.mock('@tauri-apps/api/core', () => ({
 import { tauriPlatform } from './tauri'
 import { detectPlatformOS } from './os'
 
+it('sends the Markdown save directory as a separate optional native dialog hint', async () => {
+  harness.setInvokeImpl(async () => null)
+  await tauriPlatform.saveMarkdownDialog('untitled.md', 'Save', '/docs')
+  expect(harness.invokeMock).toHaveBeenLastCalledWith('save_markdown_dialog', {
+    suggestedName: 'untitled.md',
+    title: 'Save',
+    initialDirectory: '/docs',
+  })
+  await tauriPlatform.saveMarkdownDialog('note.md')
+  expect(harness.invokeMock).toHaveBeenLastCalledWith('save_markdown_dialog', {
+    suggestedName: 'note.md',
+    title: null,
+    initialDirectory: null,
+  })
+})
+
 describe('tauriPlatform metadata-document-updated ordering & hub', () => {
   beforeEach(() => {
     harness.reset()

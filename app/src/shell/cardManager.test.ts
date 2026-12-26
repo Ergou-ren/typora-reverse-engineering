@@ -283,6 +283,54 @@ describe('cardManager multi-card flows', () => {
     expect(m.anyDirty()).toBe(true)
   })
 
+  it('closes blank drafts without prompting and shows the first saved file on workspace refresh', async () => {
+    const previousRoot = getUi().workspaceRoot
+    const path = '/ws/发布说明.md'
+    let changed!: (paths: string[], kinds: string[]) => void
+    const platform = fakePlatform({
+      confirmUnsaved: vi.fn(async () => 'cancel' as const),
+      saveMarkdownDialog: vi.fn(async () => path),
+      onFsChanged(cb) {
+        changed = cb
+        return () => {}
+      },
+    })
+    platform.listDir = async () =>
+      platform.files.has(path) ? [{ path, name: '发布说明.md', isDir: false }] : []
+    const m = makeManager(platform)
+    const ctrl = new WorkspaceController({
+      platform,
+      manager: m,
+      notify: () => {},
+      fileExtensions: () => ['md'],
+    })
+    try {
+      await ctrl.setRoot('/ws')
+      const empty = (await m.openUntitled())!
+      expect(await m.close(empty)).toBe(true)
+      expect(platform.confirmUnsaved).not.toHaveBeenCalled()
+      expect(platform.saveMarkdownDialog).not.toHaveBeenCalled()
+      expect(ctrl.tree.rows()).toEqual([])
+
+      const draft = (await m.openUntitled()) as MarkdownCard
+      const text = '# 发布说明\n\n正文'
+      draft.view.dispatch({ changes: { from: 0, insert: text } })
+      expect(await draft.save()).toBe(true)
+      expect(platform.saveMarkdownDialog).toHaveBeenCalledWith(
+        'untitled.md',
+        expect.any(String),
+        '/ws',
+      )
+      expect(platform.files.get(path)).toBe(text)
+      changed([path], ['create'])
+      await vi.waitFor(() => expect(ctrl.tree.rows().map((row) => row.path)).toEqual([path]))
+    } finally {
+      ctrl.dispose()
+      for (const card of m.cards) card.dispose()
+      setUi({ workspaceRoot: previousRoot })
+    }
+  })
+
   it('recovering orphans opens one new card per orphan', async () => {
     const p = fakePlatform({
       listOrphanedRecovery: async () => [
