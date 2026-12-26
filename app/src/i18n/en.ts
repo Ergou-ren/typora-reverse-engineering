@@ -110,6 +110,7 @@ const en: typeof zh = {
   'card.closeTip': 'Close',
   'card.saved': 'Saved',
   'card.unsaved': 'Unsaved',
+  'card.noFileYet': 'No file yet',
   'card.modeHybrid': 'Hybrid',
   'card.modeSource': 'Source',
   'card.modeSplit': 'Split',

@@ -44,8 +44,12 @@ export interface Platform {
   writeClipboardText(text: string): Promise<boolean>
   /** Opens a native file picker; returns the chosen path or null. */
   openMarkdownDialog(title?: string): Promise<string | null>
-  /** Opens a native save picker; returns the chosen path or null. */
-  saveMarkdownDialog(suggestedName: string, title?: string): Promise<string | null>
+  /** The native picker uses initialDirectory only if already granted. */
+  saveMarkdownDialog(
+    suggestedName: string,
+    title?: string,
+    initialDirectory?: string | null,
+  ): Promise<string | null>
   /** Opens a native save picker for exports; docPath sets the default
    * directory to the document's folder when given. */
   saveExportDialog(

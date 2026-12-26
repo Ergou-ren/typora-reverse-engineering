@@ -777,12 +777,20 @@ async fn open_markdown_dialog(
     Ok(None)
 }
 
+// A suggestion must never grant access. Stale or unauthorized hints leave
+// the native panel free to choose its usual starting directory.
+fn markdown_save_directory(grants: &Grants, hint: Option<String>) -> Option<PathBuf> {
+    let dir = PathBuf::from(hint?);
+    (dir.is_absolute() && grants.is_granted(&dir) && dir.is_dir()).then_some(dir)
+}
+
 #[tauri::command]
 async fn save_markdown_dialog(
     app: tauri::AppHandle,
     grants: State<'_, Grants>,
     suggested_name: String,
     title: Option<String>,
+    initial_directory: Option<String>,
 ) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     let (tx, rx) = std::sync::mpsc::channel();
@@ -791,6 +799,9 @@ async fn save_markdown_dialog(
         .file()
         .add_filter("Markdown", &["md", "markdown"])
         .set_file_name(&suggested_name);
+    if let Some(dir) = markdown_save_directory(&grants, initial_directory) {
+        builder = builder.set_directory(dir);
+    }
     if let Some(t) = &title {
         builder = builder.set_title(t);
     }
@@ -1512,6 +1523,39 @@ mod tests {
         grants.grant(&file);
         assert!(check_grant(&grants, file.to_str().unwrap()).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn markdown_save_directory_only_accepts_existing_granted_directories() {
+        let grants = Grants::new();
+        let root = tmpdir();
+        let workspace = root.join("docs");
+        let outside = root.join("other");
+        std::fs::create_dir(&workspace).unwrap();
+        std::fs::create_dir(&outside).unwrap();
+        let file = workspace.join("a.md");
+        std::fs::write(&file, "test").unwrap();
+        let resolve = |path: &Path| {
+            markdown_save_directory(&grants, Some(path.to_string_lossy().into_owned()))
+        };
+
+        assert_eq!(markdown_save_directory(&grants, None), None);
+        assert_eq!(resolve(&workspace), None);
+        assert!(!grants.is_granted(&workspace));
+        grants.grant(&workspace);
+        assert_eq!(resolve(&workspace).as_ref(), Some(&workspace));
+        assert_eq!(resolve(&file), None);
+        assert_eq!(resolve(&workspace.join("missing")), None);
+        assert_eq!(resolve(&outside), None);
+        assert_eq!(resolve(&workspace.join("../other")), None);
+        #[cfg(unix)]
+        {
+            let link = workspace.join("link");
+            std::os::unix::fs::symlink(&outside, &link).unwrap();
+            assert_eq!(resolve(&link), None);
+        }
+        assert!(!grants.is_granted(&outside));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
