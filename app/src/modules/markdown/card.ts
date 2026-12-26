@@ -144,7 +144,7 @@ let tableSubscribed = false
 let settingsSubscribed = false
 let lastFocusParagraph = false
 let lastTypewriterMode = false
-let lastTabSize: Settings['editor.tabSize'] = '2'
+let lastTabSize: Settings['editor.tabSize']
 
 function ensureTableSubscription(): void {
   if (tableSubscribed) return

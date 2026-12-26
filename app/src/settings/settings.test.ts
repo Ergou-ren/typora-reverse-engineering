@@ -23,6 +23,13 @@ describe('sanitizeSettings', () => {
     expect(sanitizeSettings('x')).toEqual(DEFAULT_SETTINGS)
     expect(sanitizeSettings({ unknown: 1 })).toEqual(DEFAULT_SETTINGS)
   })
+  it('defaults missing tab settings to a real Tab and preserves all saved choices', () => {
+    expect(sanitizeSettings({})['editor.tabSize']).toBe('tab')
+    expect(sanitizeSettings({ theme: 'dark' })['editor.tabSize']).toBe('tab')
+    for (const choice of ['2', '4', '8', 'tab']) {
+      expect(sanitizeSettings({ 'editor.tabSize': choice })['editor.tabSize']).toBe(choice)
+    }
+  })
   it('accepts valid values and drops invalid enum values', () => {
     const out = sanitizeSettings({
       theme: 'dark',
@@ -46,9 +53,7 @@ describe('sanitizeSettings', () => {
     expect(out['editor.fontSize']).toBe('18')
     expect(out['editor.lineWidth']).toBe('wide')
     expect(out['editor.tabSize']).toBe('4')
-    expect(sanitizeSettings({ 'editor.tabSize': '8' })['editor.tabSize']).toBe('8')
-    expect(sanitizeSettings({ 'editor.tabSize': 'tab' })['editor.tabSize']).toBe('tab')
-    expect(sanitizeSettings({ 'editor.tabSize': '3' })['editor.tabSize']).toBe('2')
+    expect(sanitizeSettings({ 'editor.tabSize': '3' })['editor.tabSize']).toBe('tab')
 
     // Daily notes whitelist & traversal guard (ADR 0017 §2.4, Issue #176)
     expect(sanitizeSettings({ 'dailyNotes.folder': 'journal/2026' })['dailyNotes.folder']).toBe(
@@ -95,7 +100,7 @@ describe('sanitizeSettings', () => {
     expect(out['editor.typewriterMode']).toBe(false)
     expect(out['editor.fontSize']).toBe('14')
     expect(out['editor.lineWidth']).toBe('standard')
-    expect(out['editor.tabSize']).toBe('2')
+    expect(out['editor.tabSize']).toBe('tab')
   })
 })
 
@@ -184,7 +189,7 @@ describe('editor typography helpers (Issue #67)', () => {
   })
 
   it('resolves editor.tabSize to numeric space counts with safe fallback (Issue #136, #191)', () => {
-    expect(DEFAULT_SETTINGS['editor.tabSize']).toBe('2')
+    expect(DEFAULT_SETTINGS['editor.tabSize']).toBe('tab')
     expect(resolveEditorTabSize('2')).toBe(2)
     expect(resolveEditorTabSize('4')).toBe(4)
     expect(resolveEditorTabSize('8')).toBe(8)

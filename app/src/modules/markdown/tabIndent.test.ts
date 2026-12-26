@@ -143,7 +143,7 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
       ]
 
     for (const tc of cases) {
-      const view = mountEditor(tc.initial, { mode: 'hybrid' })
+      const view = mountEditor(tc.initial, { mode: 'hybrid', initialTabSize: '2' })
       const line = view.state.doc.line(tc.cursorLine)
       view.dispatch({ selection: { anchor: line.to } })
 
@@ -159,7 +159,7 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
 
   it('indents and dedents multi-line selections and restores cleanly in a single undo step', () => {
     const initial = 'line one\nline two\nline three'
-    const view = mountEditor(initial, { mode: 'hybrid' })
+    const view = mountEditor(initial, { mode: 'hybrid', initialTabSize: '2' })
     view.dispatch({ selection: EditorSelection.range(0, view.state.doc.length) })
 
     const tabEv = keydownOn(view.contentDOM, 'Tab')
@@ -190,7 +190,7 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
   })
 
   it('preserves Mod-] / Mod-[ and exposes localized titleKeys with both bindings in keybindingsModel', () => {
-    const view = mountEditor('alpha', { mode: 'source' })
+    const view = mountEditor('alpha', { mode: 'source', initialTabSize: '2' })
     view.dispatch({ selection: { anchor: 2 } })
 
     expect(keydownOn(view.contentDOM, ']', { metaKey: true }).defaultPrevented).toBe(true)
@@ -251,7 +251,7 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
     const srcView = mountEditor('source line', { mode: 'source' })
     srcView.dispatch({ selection: { anchor: 0 } })
     expect(keydownOn(srcView.contentDOM, 'Tab').defaultPrevented).toBe(true)
-    expect(srcView.state.doc.toString()).toBe('  source line')
+    expect(srcView.state.doc.toString()).toBe('\tsource line')
     expect(keydownOn(srcView.contentDOM, 'Tab', { shiftKey: true }).defaultPrevented).toBe(true)
     expect(srcView.state.doc.toString()).toBe('source line')
 
@@ -289,8 +289,8 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
     // Tab in right hybrid pane indents both panes, and single undo reverts both.
     rightView!.dispatch({ selection: { anchor: 0 } })
     expect(keydownOn(rightView!.contentDOM, 'Tab').defaultPrevented).toBe(true)
-    expect(rightView!.state.doc.toString()).toBe('  split line')
-    expect(leftView.state.doc.toString()).toBe('  split line')
+    expect(rightView!.state.doc.toString()).toBe('\tsplit line')
+    expect(leftView.state.doc.toString()).toBe('\tsplit line')
 
     expect(card.undo()).toBe(true)
     expect(leftView.state.doc.toString()).toBe('split line')
@@ -299,8 +299,8 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
     // Tab / Shift-Tab in left source pane syncs to right hybrid pane too.
     leftView.dispatch({ selection: { anchor: 0 } })
     expect(keydownOn(leftView.contentDOM, 'Tab').defaultPrevented).toBe(true)
-    expect(leftView.state.doc.toString()).toBe('  split line')
-    expect(rightView!.state.doc.toString()).toBe('  split line')
+    expect(leftView.state.doc.toString()).toBe('\tsplit line')
+    expect(rightView!.state.doc.toString()).toBe('\tsplit line')
 
     expect(keydownOn(leftView.contentDOM, 'Tab', { shiftKey: true }).defaultPrevented).toBe(true)
     expect(leftView.state.doc.toString()).toBe('split line')
@@ -366,6 +366,7 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
   })
 
   it('live-reconfigures open single and split MarkdownCards via settings without recreating views (Issue #136)', () => {
+    __setSettingsForTest({ 'editor.tabSize': '2' })
     const host = document.createElement('div')
     document.body.appendChild(host)
     const md = markdownCommands({ getMode: () => 'split', onToggleMode: () => {} })
@@ -520,6 +521,20 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
     }
   })
 
+  it.each(['中文', 'English', 'WWWW', 'iiii'])(
+    'defaults to one real tab per indent before %s',
+    (text) => {
+      const view = mountEditor(text)
+      for (const count of [1, 2]) {
+        keydownOn(view.contentDOM, 'Tab')
+        expect(view.state.doc.toString()).toBe('\t'.repeat(count) + text)
+        expect(view.state.selection.main.head).toBe(count)
+      }
+      deleteCharBackward(view)
+      expect(view.state.doc.toString()).toBe('\t' + text)
+    },
+  )
+
   it('supports 1-step arrow crossing, 1-step Backspace deletion, multi-line mixed undo, and guards in "tab" mode (Issue #191)', () => {
     const view = mountEditor('中文首行缩进', { mode: 'hybrid', initialTabSize: 'tab' })
     view.dispatch({ selection: { anchor: 0 } })
@@ -673,6 +688,7 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
   })
 
   it('live-reconfigures split MarkdownCard to "tab" mode without recreating views and keeps table Tab priority (Issue #191)', () => {
+    __setSettingsForTest({ 'editor.tabSize': '2' })
     const host = document.createElement('div')
     document.body.appendChild(host)
     const md = markdownCommands({ getMode: () => 'split', onToggleMode: () => {} })
@@ -719,9 +735,9 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
     expect(leftView.state.doc.line(1).text).toBe('首行段落')
 
     // Localized Preferences labels for the new 'tab' option.
-    expect(t('prefs.editorTabSize.tab')).toBe('制表符 \\t（2 汉字宽）')
+    expect(t('prefs.editorTabSize.tab')).toBe('制表符 \\t（2 汉字宽，默认）')
     setLocale('en')
-    expect(t('prefs.editorTabSize.tab')).toBe('Tab character (2 CJK chars)')
+    expect(t('prefs.editorTabSize.tab')).toBe('Tab character (2 CJK chars, default)')
 
     // Table cell Tab priority remains unaffected in "tab" mode.
     rightView.dispatch({ selection: { anchor: 0 } })
