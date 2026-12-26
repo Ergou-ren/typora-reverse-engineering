@@ -1,6 +1,7 @@
 // Pure Markdown <-> MindMap one-way converters and offline SVG/PNG export
 // utilities (ADR 0021 3A, Issue #211). Zero external dependencies, zero
 // network requests, and zero `fetch(blob:)` (strictly respects CSP).
+import { formatMarkdownLinkDest } from '../shared/excerpt'
 import { computeMindMapLayout, type LayoutResult } from './layout'
 import {
   createDefaultMindMapDocument,
@@ -437,17 +438,13 @@ function escapeAltText(text: string): string {
   )
 }
 
-function formatLinkDest(dest: string): string {
-  return /[\s()]/.test(dest) ? `<${dest}>` : dest
-}
-
 export function formatMindMapEmbedMarkdown(opts: {
   svgRelPath: string
   altText: string
   sourceRelPath: string | null
   editLinkLabel: string
 }): string {
-  const imageLine = `![${escapeAltText(opts.altText)}](${formatLinkDest(opts.svgRelPath)})`
+  const imageLine = `![${escapeAltText(opts.altText)}](${formatMarkdownLinkDest(opts.svgRelPath)})`
   if (!opts.sourceRelPath) return imageLine
-  return `${imageLine}\n\n[${opts.editLinkLabel}](${formatLinkDest(opts.sourceRelPath)})`
+  return `${imageLine}\n\n[${opts.editLinkLabel}](${formatMarkdownLinkDest(opts.sourceRelPath)})`
 }
