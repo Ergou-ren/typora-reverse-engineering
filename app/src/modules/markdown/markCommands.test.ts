@@ -45,6 +45,23 @@ function run(id: string, view: ViewStub): boolean | Promise<boolean> {
 }
 
 describe('format commands (ADR 0012 §2.2)', () => {
+  it.each([
+    ['editor.toggleBold', '**'],
+    ['editor.toggleItalic', '*'],
+  ])('preserves reverse selection, empty caret and history for %s', (id, mark) => {
+    expect(command(id).palette).toBe(true)
+    const view = viewFor('正文', 2, 0)
+    expect(run(id, view)).toBe(true)
+    expect(view.state.doc.toString()).toBe(mark + '正文' + mark)
+    expect(view.state.selection.main).toMatchObject({ anchor: mark.length + 2, head: mark.length })
+    expect(undo(view as unknown as EditorView)).toBe(true)
+    expect(view.state.doc.toString()).toBe('正文')
+    const empty = viewFor('ab', 1)
+    expect(run(id, empty)).toBe(true)
+    expect(empty.state.selection.main.head).toBe(1 + mark.length)
+    expect(empty.state.doc.toString()).toBe('a' + mark + mark + 'b')
+  })
+
   it('are registered in the markdown module scope', () => {
     for (const id of [
       'editor.toggleHighlight',

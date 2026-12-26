@@ -88,3 +88,28 @@ describe('toggleInlineMark — superscript (^) and subscript (~)', () => {
     expect(toggle('~~a~~ ~b~', [range(7, 8)], '~')).toEqual({ doc: '~~a~~ b', ranges: [[6, 7]] })
   })
 })
+
+describe('emphasis pairs', () => {
+  it.each([
+    ['**正文**', 2, 4, '*', '***正文***'],
+    ['*正文*', 1, 3, '**', '***正文***'],
+    ['***正文***', 3, 5, '**', '*正文*'],
+    ['***正文***', 3, 5, '*', '**正文**'],
+    ['***正文***', 0, 8, '*', '**正文**'],
+    ['***正文***', 0, 8, '**', '*正文*'],
+    ['**外 *里* 外**', 5, 6, '*', '**外 里 外**'],
+    ['**甲** 与 **乙**', 0, 13, '*', '***甲** 与 **乙***'],
+  ] as const)(
+    'keeps independent marks in %s from %i to %i when toggling %s',
+    (text, from, to, mark, expected) => {
+      expect(toggle(text, [range(from, to)], mark)?.doc).toBe(expected)
+    },
+  )
+  it('toggles both layers without losing the reversed range', () => {
+    expect(toggle('***正文***', [reversed(3, 5)], '**')).toEqual({
+      doc: '*正文*',
+      ranges: [[3, 1]],
+    })
+    expect(toggle('**正文**', [range(2, 4)], '**')).toEqual({ doc: '正文', ranges: [[0, 2]] })
+  })
+})

@@ -58,6 +58,7 @@ function toggleMarkCommand(
     title,
     titleKey,
     scope: SCOPE,
+    palette: true,
     run(ctx) {
       const view = ctx.editor
       if (!view) return false
@@ -279,6 +280,8 @@ export function markdownCommands(opts: {
       },
     },
     cmCommand('editor.simplifySelection', 'Simplify Selection', simplifySelection as never),
+    toggleMarkCommand('editor.toggleBold', 'Bold', 'cmd.editor.toggleBold', '**'),
+    toggleMarkCommand('editor.toggleItalic', 'Italic', 'cmd.editor.toggleItalic', '*'),
     toggleMarkCommand('editor.toggleHighlight', 'Highlight', 'cmd.editor.toggleHighlight', '=='),
     toggleMarkCommand(
       'editor.toggleSuperscript',
@@ -321,6 +324,8 @@ export function markdownCommands(opts: {
     { key: 'Shift-Mod-k', command: 'editor.deleteLine' },
     { key: 'Mod-Enter', command: 'editor.insertBlankLine' },
     { key: 'Escape', command: 'editor.simplifySelection' },
+    { key: 'Mod-b', command: 'editor.toggleBold' },
+    { key: 'Mod-i', command: 'editor.toggleItalic' },
     { key: 'Mod-Shift-h', command: 'editor.toggleHighlight' },
     { key: 'Mod-Shift-u', command: 'editor.toggleSuperscript' },
     { key: 'Mod-Shift-d', command: 'editor.toggleSubscript' },

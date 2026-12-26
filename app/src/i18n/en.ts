@@ -53,6 +53,8 @@ const en: typeof zh = {
   'cmd.editor.moveLineUp': 'Move Line Up',
   'cmd.editor.moveLineDown': 'Move Line Down',
   'cmd.editor.insertBlankLine': 'Insert Blank Line',
+  'cmd.editor.toggleBold': 'Bold',
+  'cmd.editor.toggleItalic': 'Italic',
   'cmd.editor.toggleHighlight': 'Highlight',
   'cmd.editor.toggleSuperscript': 'Superscript',
   'cmd.editor.toggleSubscript': 'Subscript',

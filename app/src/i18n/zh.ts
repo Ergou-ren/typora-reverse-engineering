@@ -53,6 +53,8 @@ const zh = {
   'cmd.editor.moveLineUp': '上移一行',
   'cmd.editor.moveLineDown': '下移一行',
   'cmd.editor.insertBlankLine': '插入空行',
+  'cmd.editor.toggleBold': '加粗',
+  'cmd.editor.toggleItalic': '斜体',
   'cmd.editor.toggleHighlight': '高亮',
   'cmd.editor.toggleSuperscript': '上标',
   'cmd.editor.toggleSubscript': '下标',
