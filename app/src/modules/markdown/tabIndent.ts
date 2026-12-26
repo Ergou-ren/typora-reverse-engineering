@@ -28,6 +28,19 @@ export const tabIndentSettingFacet = Facet.define<TabIndentMode, TabIndentMode>(
   combine: (values) => (values.length > 0 ? values[values.length - 1] : '2'),
 })
 
+// Per view: the two editable panes in split mode share a document but not a mode.
+export const inlineProseTabs = Facet.define<boolean, boolean>({
+  combine: (values) => values.some(Boolean),
+})
+
+/** Same eligibility for insertion at a caret and rendering an existing tab run. */
+export function betweenProseText(state: EditorState, from: number, to = from): boolean {
+  if (from === 0 || to === state.doc.length) return false
+  if (/[\s\u200b]/.test(state.sliceDoc(from - 1, from) + state.sliceDoc(to, to + 1))) return false
+  const node = syntaxTree(state).resolveInner(from)
+  return node.name === 'Paragraph' && node.parent?.name === 'Document'
+}
+
 const BLOCKQUOTE_PREFIX_RE = /^(?:[ ]{0,3}> ?)+/
 const LIST_MARKER_RE = /^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/
 const LIST_INDENT = '  '
@@ -120,12 +133,27 @@ function selectedLineNumbers(state: EditorState): number[] {
 
 /**
  * Context-aware `Tab` / `Mod-]` handler when `editor.tabSize === 'tab'`:
- * - Prose & blockquote paragraphs: inserts a single real `\t` (after `> ` for blockquotes).
+ * - Tab alone between ordinary prose characters inserts at the caret.
+ * - Other prose & blockquote paragraphs: inserts a single real `\t` (after `> ` for blockquotes).
  * - Lists / task lists: inserts standard 2 spaces to preserve CommonMark nesting.
  * - Fenced code blocks: inserts a single real `\t` (4-col monospace display).
  */
-export function indentMoreRealTab(view: EditorView): boolean {
+export function indentMoreRealTab(view: EditorView, tab = false): boolean {
   const { state } = view
+  if (
+    tab &&
+    state.facet(inlineProseTabs) &&
+    state.selection.ranges.length === 1 &&
+    state.selection.main.empty &&
+    betweenProseText(state, state.selection.main.head)
+  ) {
+    view.dispatch({
+      ...state.replaceSelection('\t'),
+      userEvent: 'input.indent',
+      scrollIntoView: true,
+    })
+    return true
+  }
   const lineNums = selectedLineNumbers(state)
   const changes: ChangeSpec[] = []
   for (const n of lineNums) {

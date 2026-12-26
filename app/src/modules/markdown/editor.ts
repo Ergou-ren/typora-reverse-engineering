@@ -36,7 +36,12 @@ import { previewOnlyFacet } from './eligibility'
 import { bindingsForScopes, type BindingTable } from '../../commands/keymap'
 import { runCommand, cmdLog, menuOwnedKeys, type Scope } from '../../commands'
 import { cardForView } from '../../shell/cardViews'
-import { normalizeTabIndent, tabIndentSettingFacet, type TabIndentInput } from './tabIndent'
+import {
+  inlineProseTabs,
+  normalizeTabIndent,
+  tabIndentSettingFacet,
+  type TabIndentInput,
+} from './tabIndent'
 
 export const hybridCompartment = new Compartment()
 export const keymapCompartment = new Compartment()
@@ -125,6 +130,7 @@ const sourceTheme = EditorView.theme({
 export function modeExtension(mode: SinglePaneMode): Extension {
   return mode === 'hybrid'
     ? [
+        inlineProseTabs.of(true),
         markdownEnterExtension(),
         paragraphGapKeymapExtension(),
         hybridModeView(),
