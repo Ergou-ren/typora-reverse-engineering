@@ -35,6 +35,14 @@ import {
 
 const OPEN_REFRESH_COALESCE_MS = 30
 
+type TrackedChanges = ChangeDesc | 'reset' | null
+
+function appendChanges(previous: TrackedChanges, next: ChangeDesc | null): TrackedChanges {
+  if (previous === 'reset' || !next) return 'reset'
+  if (!previous) return next
+  return previous.newLength === next.length ? previous.composeDesc(next) : 'reset'
+}
+
 let requestCounter = 0
 
 export function SearchPanel(props: { manager: CardManager }) {
@@ -65,7 +73,7 @@ export function SearchPanel(props: { manager: CardManager }) {
   const pendingDiskRecheckPathsRef = useRef<Set<string>>(new Set())
   const diskRecheckSeqRef = useRef<Map<string, number>>(new Map())
   const supersededPathsRef = useRef<Set<string>>(new Set())
-  const cardChangeDescRef = useRef<Map<CardInstance, ChangeDesc | 'reset' | null>>(new Map())
+  const cardChangeDescRef = useRef<Map<CardInstance, TrackedChanges>>(new Map())
   const unmountedRef = useRef(false)
   const [openVersion, setOpenVersion] = useState(0)
 
@@ -237,19 +245,8 @@ export function SearchPanel(props: { manager: CardManager }) {
         if (!cardDocUnsubs.has(card) && typeof card.onDocChanges === 'function') {
           const unsubDoc = card.onDocChanges((desc) => {
             if (!trimmedQueryRef.current || !panelVisibleRef.current) return
-            if (desc === null) {
-              cardChangeDescRef.current.set(card, 'reset')
-              return
-            }
             const prev = cardChangeDescRef.current.get(card)
-            if (prev === null) {
-              cardChangeDescRef.current.set(card, desc)
-            } else if (prev && prev !== 'reset') {
-              cardChangeDescRef.current.set(
-                card,
-                prev.newLength === desc.length ? prev.composeDesc(desc) : 'reset',
-              )
-            }
+            if (prev !== undefined) cardChangeDescRef.current.set(card, appendChanges(prev, desc))
           })
           cardDocUnsubs.set(card, unsubDoc)
         }
@@ -481,8 +478,32 @@ export function SearchPanel(props: { manager: CardManager }) {
     const clickQuery = query.trim()
     const clickOpts = opts
     void (async () => {
-      const card = await props.manager.open(file.path, { mode: 'split' })
-      if (!card) return
+      // Opening can outlive the result list. Keep mapping from the clicked
+      // snapshot even when a refresh resets the panel's change accumulator.
+      const origin =
+        file.source === 'open'
+          ? Array.from(openState.snapshotDocs.keys()).find((c) => c.path() === file.path)
+          : undefined
+      let tracked = origin ? cardChangeDescRef.current.get(origin) : undefined
+      const unsubscribe = isMarkdownCard(origin)
+        ? origin.onDocChanges((desc) => {
+            if (tracked !== undefined) tracked = appendChanges(tracked, desc)
+          })
+        : undefined
+      let card: CardInstance | null
+      try {
+        card = await props.manager.open(file.path, { mode: 'split' })
+      } finally {
+        unsubscribe?.()
+      }
+      if (!card || unmountedRef.current) return
+      if (
+        tracked === 'reset' ||
+        (file.source === 'open' && (origin !== card || tracked === undefined))
+      ) {
+        refreshOpenNow()
+        return
+      }
       if (file.source === 'pdf') {
         if (match.matchKind === 'annotation' && match.annotationId) {
           card.locate?.({ annotationId: match.annotationId, page: match.lineNumber })
@@ -517,14 +538,12 @@ export function SearchPanel(props: { manager: CardManager }) {
         return
       }
       if (isMarkdownCard(card)) {
-        const tracked = file.source === 'open' ? cardChangeDescRef.current.get(card) : undefined
-        const changeDesc = tracked && tracked !== 'reset' ? tracked : undefined
         const resolved = resolveMarkdownMatchInDoc(
           card.view.state.doc,
           match,
           clickQuery,
           clickOpts,
-          changeDesc,
+          tracked,
         )
         if (!resolved) {
           // Stale result clicked before idle refresh: refresh immediately

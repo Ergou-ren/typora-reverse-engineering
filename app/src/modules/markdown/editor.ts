@@ -1,3 +1,4 @@
+import { DEFAULT_SETTINGS } from '../../settings/store'
 import { searchFlashField } from './searchFlash'
 import { EditorState, Compartment, Prec, type Extension, type Text } from '@codemirror/state'
 import {
@@ -35,7 +36,12 @@ import { previewOnlyFacet } from './eligibility'
 import { bindingsForScopes, type BindingTable } from '../../commands/keymap'
 import { runCommand, cmdLog, menuOwnedKeys, type Scope } from '../../commands'
 import { cardForView } from '../../shell/cardViews'
-import { normalizeTabIndent, tabIndentSettingFacet, type TabIndentInput } from './tabIndent'
+import {
+  inlineProseTabs,
+  normalizeTabIndent,
+  tabIndentSettingFacet,
+  type TabIndentInput,
+} from './tabIndent'
 
 export const hybridCompartment = new Compartment()
 export const keymapCompartment = new Compartment()
@@ -43,7 +49,9 @@ export const historyCompartment = new Compartment()
 export const writingModesCompartment = new Compartment()
 export const indentCompartment = new Compartment()
 
-export function indentExtension(tabSize: TabIndentInput): Extension {
+export function indentExtension(
+  tabSize: TabIndentInput = DEFAULT_SETTINGS['editor.tabSize'],
+): Extension {
   const mode = normalizeTabIndent(tabSize)
   if (mode === 'tab') {
     return [tabIndentSettingFacet.of('tab'), indentUnit.of('\t'), EditorState.tabSize.of(4)]
@@ -122,6 +130,7 @@ const sourceTheme = EditorView.theme({
 export function modeExtension(mode: SinglePaneMode): Extension {
   return mode === 'hybrid'
     ? [
+        inlineProseTabs.of(true),
         markdownEnterExtension(),
         paragraphGapKeymapExtension(),
         hybridModeView(),
@@ -168,7 +177,7 @@ export interface CreateEditorOptions {
   os?: PlatformOS
   /** Initial writing-mode extension (paragraph focus / typewriter mode). */
   initialWritingModes?: Extension
-  /** Initial Tab indentation setting (`'2' | '4' | '8' | 'tab'` or numeric space width; default `'2'`). */
+  /** Initial Tab indentation setting (`'2' | '4' | '8' | 'tab'` or numeric space width; default `'tab'`). */
   initialTabSize?: TabIndentInput
   /** Optional extra extensions (e.g. split-view history isolation filter). */
   extraExtensions?: readonly Extension[]
@@ -182,7 +191,7 @@ export function createMarkdownEditor(opts: CreateEditorOptions): EditorView {
     extensions: [
       searchFlashField,
       EditorState.allowMultipleSelections.of(true),
-      indentCompartment.of(indentExtension(opts.initialTabSize ?? 2)),
+      indentCompartment.of(indentExtension(opts.initialTabSize)),
       historyCompartment.of(history()),
       keymapCompartment.of(generatedKeymapExtension(opts.initialTable)),
       keymap.of(standardKeymap),
@@ -245,7 +254,7 @@ export interface CreatePreviewEditorOptions {
   os?: PlatformOS
   /** Initial writing-mode extension (paragraph focus / typewriter mode). */
   initialWritingModes?: Extension
-  /** Initial Tab display setting (`'2' | '4' | '8' | 'tab'` or numeric space width; default `'2'`). */
+  /** Initial Tab display setting (`'2' | '4' | '8' | 'tab'` or numeric space width; default `'tab'`). */
   initialTabSize?: TabIndentInput
   /** Optional extra extensions (e.g. shared TableLayoutStore facet). */
   extraExtensions?: readonly Extension[]
@@ -267,7 +276,7 @@ export function createPreviewEditor(opts: CreatePreviewEditorOptions): {
       EditorState.readOnly.of(true),
       EditorView.editable.of(false),
       previewOnlyFacet.of(true),
-      indentCompartment.of(indentExtension(opts.initialTabSize ?? 2)),
+      indentCompartment.of(indentExtension(opts.initialTabSize)),
       docPathField.init(() => opts.docPath),
       markdown({
         extensions: sharedMarkdownExtensions,
@@ -318,7 +327,7 @@ export interface CreateSplitHybridEditorOptions {
   os?: PlatformOS
   /** Initial writing-mode extension (paragraph focus / typewriter mode). */
   initialWritingModes?: Extension
-  /** Initial Tab display setting (`'2' | '4' | '8' | 'tab'` or numeric space width; default `'2'`). */
+  /** Initial Tab display setting (`'2' | '4' | '8' | 'tab'` or numeric space width; default `'tab'`). */
   initialTabSize?: TabIndentInput
   /** Optional extra extensions (e.g. shared TableLayoutStore facet). */
   extraExtensions?: readonly Extension[]
@@ -342,7 +351,7 @@ export function createSplitHybridEditor(opts: CreateSplitHybridEditorOptions): {
     extensions: [
       searchFlashField,
       EditorState.allowMultipleSelections.of(true),
-      indentCompartment.of(indentExtension(opts.initialTabSize ?? 2)),
+      indentCompartment.of(indentExtension(opts.initialTabSize)),
       // No `history()` here (ADR 0015 §3.2): intercept native browser/WKWebView
       // `historyUndo` / `historyRedo` beforeinput events so they route to the
       // unified history stack in the source view.

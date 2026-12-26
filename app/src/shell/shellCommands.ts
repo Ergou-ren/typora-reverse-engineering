@@ -42,6 +42,18 @@ function registerSharedFindCommands(): void {
 // in the keybindings editor even though it never mounts the workbench shell.
 registerSharedFindCommands()
 
+// Preferences enumerates commands without mounting the workbench window.
+let newDocumentManager: ShellCommandHooks['manager'] | undefined
+registerCommand({
+  id: 'file.new',
+  title: 'New Markdown Document',
+  titleKey: 'sidebar.newDocument',
+  palette: true,
+  keywords: ['xinjian', 'new', 'wendang', 'markdown'],
+  scope: 'global',
+  run: async () => Boolean(await newDocumentManager?.().openUntitled()),
+})
+
 export interface ShellCommandHooks {
   manager: () => CardManager
   notify: NotifyFn
@@ -56,6 +68,7 @@ export interface ShellCommandHooks {
 }
 
 export function registerShellCommands(hooks: ShellCommandHooks): void {
+  newDocumentManager = hooks.manager
   const focused = (): CardInstance | null => hooks.manager().focused
 
   registerCommand({

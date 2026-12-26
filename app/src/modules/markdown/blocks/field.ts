@@ -23,6 +23,9 @@ import { rendererForKind, type Block } from './registry'
 import { eligibleRanges, anyIntersects, type SelRange } from '../eligibility'
 import { setDocPath } from '../docState'
 
+// IME changes are only a subset of the transactions between these events.
+export const blockComposition = StateEffect.define<boolean>()
+
 /** Dispatched when KaTeX finishes loading so decorations rebuild. */
 export const mathRenderReadyEffect = StateEffect.define<void>()
 
@@ -70,7 +73,9 @@ export interface BlockLayerState {
   deco: DecorationSet
   /** Line-aligned spans of blocks currently revealed (typically 0–1 entries). */
   revealedSpans: ScanSpan[]
-  /** Edit spans awaiting a stable parse — rescanned while the tree grows. */
+  /** During native composition, hold the source DOM stable across all transactions. */
+  composition: 'local' | 'all' | null
+  /** Edit spans awaiting a stable parse or the end of composition. */
   pending: ScanSpan[]
 }
 
@@ -79,6 +84,7 @@ function makeLayerState(
   deco: DecorationSet,
   revealedSpans: ScanSpan[],
   pending: ScanSpan[],
+  composition: BlockLayerState['composition'] = null,
 ): BlockLayerState {
   let cachedBlocks: Block[] | null = null
   return {
@@ -86,6 +92,7 @@ function makeLayerState(
     deco,
     revealedSpans,
     pending,
+    composition,
     get blocks(): Block[] {
       if (cachedBlocks === null) {
         const out: Block[] = []
@@ -309,77 +316,11 @@ export const blockField = StateField.define<BlockLayerState>({
     const treeBefore = syntaxTree(tr.startState)
     const treeAfter = syntaxTree(tr.state)
     const treeGrew = treeAfter !== treeBefore
-    // Composition (IME) input only maps positions, never rescans or drops
-    // blocks — rebuilding block decorations mid-composition corrupts
-    // CodeMirror's composition DOM reuse. The edit spans are recorded as
-    // pending and rescanned once the parse catches up after the commit.
-    const composing = tr.docChanged && tr.isUserEvent('input.type.compose')
-
-    // 1. Map existing RangeSets through the change in O(log N).
-    let blockSet = tr.docChanged ? value.blockSet.map(tr.changes) : value.blockSet
-    let deco = tr.docChanged ? value.deco.map(tr.changes) : value.deco
-    const mappedOldRevealed = tr.docChanged
-      ? value.revealedSpans.map((s) => mapSpan(s, tr.changes))
-      : value.revealedSpans
-
-    // 2. Collect scan spans.
-    let scanSpanList: ScanSpan[] = []
-    let pending = value.pending
-    if (composing) {
-      const changed: ScanSpan[] = []
-      tr.changes.iterChanges((_fa, _ta, fb, tb) => {
-        changed.push({ from: fb, to: Math.max(tb, fb) })
-      })
-      pending = unionSpan([...pending.map((s) => mapSpan(s, tr.changes)), ...changed])
-      return makeLayerState(blockSet, deco, mappedOldRevealed, pending)
-    }
-    if (tr.docChanged) {
-      const changed: ScanSpan[] = []
-      tr.changes.iterChanges((_fa, _ta, fb, tb) => {
-        const top = expandToTopLevel(tr.state, fb, Math.max(tb, fb))
-        changed.push(expandForOverlappingBlocks(top, blockSet))
-      })
-      const mergedChanged = unionSpan(changed)
-      // Spans the parse doesn't cover yet stay pending for the growth
-      // rescan; fully parsed spans were scanned above with final information.
-      const uncovered = mergedChanged.filter((s) => !syntaxTreeAvailable(tr.state, s.to))
-      pending = unionSpan([...pending.map((s) => mapSpan(s, tr.changes)), ...uncovered])
-      scanSpanList = mergedChanged
-    }
-    if (treeGrew && !tr.docChanged) {
-      const spans: ScanSpan[] = []
-      // Newly parsed frontier (incomplete trees are truncated at the parse
-      // frontier, so length growth marks new territory).
-      if (treeAfter.length > treeBefore.length) {
-        spans.push({ from: Math.max(0, treeBefore.length - 1), to: treeAfter.length })
-      }
-      // Rescan pending edit spans while the parse catches up.
-      spans.push(...pending)
-      scanSpanList = unionSpan(spans)
-      // Drop pending spans now fully covered by the parsed tree — their
-      // rescan just happened with complete information, so keeping them
-      // would only grow rescan cost for the rest of the session.
-      if (pending.length > 0) {
-        pending = pending.filter((s) => !syntaxTreeAvailable(tr.state, s.to))
-      }
-    }
-
-    // 3. Rescan affected spans and merge into `blockSet` in O(log N).
-    let affectedSpans: ScanSpan[] = []
-    if (scanSpanList.length > 0) {
-      // Ensure every existing block touched by `scanSpanList` (including at a
-      // growth frontier) is fully covered by the scan before dropping it.
-      scanSpanList = unionSpan(scanSpanList.map((s) => expandForOverlappingBlocks(s, blockSet)))
-      scanRecorder?.(scanSpanList)
-      const scannedBlocks = scanSpans(tr.state, scanSpanList)
-      const updated = updateBlockSetIncremental(blockSet, scannedBlocks, scanSpanList)
-      blockSet = updated.blockSet
-      affectedSpans = updated.affectedSpans
-    }
-
-    // 4. Inspect effects: full rebuild (chunk load / docPath change) vs scoped
-    //    single-block rebuild vs incremental O(log N) update.
-    let fullRebuild = false
+    const composing =
+      tr.effects.find((e) => e.is(blockComposition))?.value ??
+      (value.composition !== null || tr.isUserEvent('input.type.compose'))
+    const finishing = value.composition !== null && !composing
+    let fullRebuild = value.composition === 'all'
     const effectSpans: ScanSpan[] = []
     for (const e of tr.effects) {
       if (e.is(mathRenderReadyEffect) || e.is(setDocPath)) {
@@ -390,12 +331,71 @@ export const blockField = StateField.define<BlockLayerState>({
       }
     }
 
+    // 1. Map existing RangeSets through the change in O(log N).
+    let blockSet = tr.docChanged ? value.blockSet.map(tr.changes) : value.blockSet
+    let deco = tr.docChanged ? value.deco.map(tr.changes) : value.deco
+    const mappedOldRevealed = tr.docChanged
+      ? value.revealedSpans.map((s) => mapSpan(s, tr.changes))
+      : value.revealedSpans
+
+    // 2. Keep the composing DOM intact even on selection, parser and
+    // renderer updates. A block replacement can otherwise remove the line
+    // CodeMirror needs to reuse for its composition tile (#65).
+    let pending = tr.docChanged ? value.pending.map((s) => mapSpan(s, tr.changes)) : value.pending
+    const changed: ScanSpan[] = []
+    if (tr.docChanged) {
+      tr.changes.iterChanges((_fa, _ta, from, to) => changed.push({ from, to }))
+    } else if (treeAfter.length > treeBefore.length) {
+      changed.push({ from: Math.max(0, treeBefore.length - 1), to: treeAfter.length })
+    }
+    if (composing) {
+      pending = unionSpan([...pending, ...changed, ...effectSpans])
+      return makeLayerState(
+        blockSet,
+        deco,
+        mappedOldRevealed,
+        pending,
+        fullRebuild ? 'all' : 'local',
+      )
+    }
+
+    // The final parse often already arrived in the last IME transaction.
+    // Drain the recorded edits even if the tree did not grow on commit/cancel.
+    if (finishing || (treeGrew && !tr.docChanged)) {
+      changed.push(...pending)
+      pending = []
+    }
+    let scanSpanList = unionSpan(
+      changed.map((s) =>
+        tr.docChanged || finishing ? expandToTopLevel(tr.state, s.from, s.to) : s,
+      ),
+    )
+
+    // 3. Rescan affected spans and merge into `blockSet` in O(log N).
+    let affectedSpans: ScanSpan[] = []
+    if (scanSpanList.length > 0) {
+      // Ensure every existing block touched by `scanSpanList` (including at a
+      // growth frontier) is fully covered by the scan before dropping it.
+      scanSpanList = unionSpan(scanSpanList.map((s) => expandForOverlappingBlocks(s, blockSet)))
+      pending = unionSpan([
+        ...pending,
+        ...scanSpanList.filter((s) => !syntaxTreeAvailable(tr.state, s.to)),
+      ])
+      scanRecorder?.(scanSpanList)
+      const scannedBlocks = scanSpans(tr.state, scanSpanList)
+      const updated = updateBlockSetIncremental(blockSet, scannedBlocks, scanSpanList)
+      blockSet = updated.blockSet
+      affectedSpans = updated.affectedSpans
+    }
+
+    // 4. Rebuild only the affected decorations unless a global renderer changed.
     if (fullRebuild) {
       const rebuilt = buildAllDecorations(tr.state, blockSet)
       return makeLayerState(blockSet, rebuilt.deco, rebuilt.revealedSpans, pending)
     }
 
-    const selectionRelevant = Boolean(tr.selection) || tr.docChanged || scanSpanList.length > 0
+    const selectionRelevant =
+      finishing || Boolean(tr.selection) || tr.docChanged || scanSpanList.length > 0
     if (!selectionRelevant && effectSpans.length === 0 && !treeGrew) {
       return makeLayerState(blockSet, deco, mappedOldRevealed, pending)
     }

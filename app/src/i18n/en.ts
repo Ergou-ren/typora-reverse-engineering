@@ -49,6 +49,7 @@ const en: typeof zh = {
   'cmd.editor.toggleSourceMode': 'Toggle Source Mode',
   'cmd.editor.toggleSplitMode': 'Toggle Split Preview',
   'cmd.editor.cycleSplitLayout': 'Cycle Split Layout',
+  'cmd.editor.insertTab': 'Insert Tab or Indent',
   'cmd.editor.indentMore': 'Indent More',
   'cmd.editor.indentLess': 'Indent Less',
   'cmd.editor.moveLineUp': 'Move Line Up',
@@ -111,6 +112,7 @@ const en: typeof zh = {
   'card.closeTip': 'Close',
   'card.saved': 'Saved',
   'card.unsaved': 'Unsaved',
+  'card.noFileYet': 'No file yet',
   'card.modeHybrid': 'Hybrid',
   'card.modeSource': 'Source',
   'card.modeSplit': 'Split',
@@ -173,7 +175,6 @@ const en: typeof zh = {
   'palette.ariaLabel': 'Command palette',
   'palette.placeholder': 'Type a command or file name…',
   'palette.empty': 'No matches',
-  'palette.newDocument': 'New Markdown Document',
   'palette.newTerminal': 'New Terminal',
   'palette.homePanel': 'Home Panel',
   'palette.searchPanel': 'Search Panel',
@@ -268,6 +269,7 @@ const en: typeof zh = {
   'dialog.unsaved.save': 'Save',
   'dialog.unsaved.dontSave': "Don't Save",
   'dialog.unsaved.cancel': 'Cancel',
+  'dialog.unsaved.newerEdits': '“{file}” has new unsaved edits and will stay open.',
   'dialog.recovery.message':
     '“{title}” has unsaved changes from {time} that were not saved when Pica last quit.',
   'dialog.recovery.diskChanged':
@@ -289,6 +291,7 @@ const en: typeof zh = {
   'cmd.app.checkForUpdates': 'Check for Updates…',
   'prefs.title': 'Preferences',
   'prefs.general': 'General',
+  'prefs.thirdPartyNotices': 'Third-party software notices',
   'prefs.shelfMotion': 'Shelf & Motion',
   'prefs.keybindings': 'Keybindings',
   'prefs.language': 'Language',
@@ -443,10 +446,10 @@ const en: typeof zh = {
   'prefs.editorLineWidth.wide': 'Wide (880 px)',
   'prefs.editorLineWidth.full': 'Full width',
   'prefs.editorTabSize': 'Tab indent',
-  'prefs.editorTabSize.2': '2 spaces (default)',
+  'prefs.editorTabSize.2': '2 spaces',
   'prefs.editorTabSize.4': '4 spaces',
   'prefs.editorTabSize.8': '8 spaces',
-  'prefs.editorTabSize.tab': 'Tab character (2 CJK chars)',
+  'prefs.editorTabSize.tab': 'Tab character (2 CJK chars, default)',
 
   // ---- empty states (Issue #69) ----
   'empty.stage.title': 'No document open',

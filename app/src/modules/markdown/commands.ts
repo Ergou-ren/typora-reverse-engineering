@@ -13,7 +13,7 @@ import {
   insertBlankLine,
   simplifySelection,
 } from '@codemirror/commands'
-import type { Command, Binding } from '../../commands/types'
+import type { Command, CommandContext, Binding } from '../../commands/types'
 import type { EditorMode } from './editor'
 import { platform } from '../../platform'
 import { getSettings, setSettings } from '../../settings/store'
@@ -72,6 +72,13 @@ function toggleMarkCommand(
       return true
     },
   }
+}
+
+function runIndentMore({ editor }: CommandContext, tab: boolean): boolean {
+  if (!editor || editor.composing || editor.state.readOnly) return false
+  return editor.state.facet(tabIndentSettingFacet) === 'tab'
+    ? indentMoreRealTab(editor, tab)
+    : indentMore(editor)
 }
 
 export function markdownCommands(opts: {
@@ -210,18 +217,18 @@ export function markdownCommands(opts: {
       },
     },
     {
+      id: 'editor.insertTab',
+      title: 'Insert Tab or Indent',
+      titleKey: 'cmd.editor.insertTab',
+      scope: SCOPE,
+      run: (ctx) => runIndentMore(ctx, true),
+    },
+    {
       id: 'editor.indentMore',
       title: 'Indent More',
       titleKey: 'cmd.editor.indentMore' as const,
       scope: SCOPE,
-      run(ctx) {
-        const view = ctx.editor
-        if (!view || view.composing || view.state.readOnly) return false
-        if (view.state.facet(tabIndentSettingFacet) === 'tab') {
-          return indentMoreRealTab(view)
-        }
-        return indentMore(view)
-      },
+      run: (ctx) => runIndentMore(ctx, false),
     },
     {
       id: 'editor.indentLess',
@@ -311,7 +318,7 @@ export function markdownCommands(opts: {
     { key: 'Mod-Shift-z', command: 'editor.redo' },
     { key: 'Alt-Shift-Mod-v', command: 'editor.pasteAsPlainText' },
     { key: 'Mod-]', command: 'editor.indentMore' },
-    { key: 'Tab', command: 'editor.indentMore' },
+    { key: 'Tab', command: 'editor.insertTab' },
     { key: 'Mod-[', command: 'editor.indentLess' },
     { key: 'Shift-Tab', command: 'editor.indentLess' },
     { key: 'Alt-ArrowUp', command: 'editor.moveLineUp' },

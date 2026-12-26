@@ -12,6 +12,7 @@ import type { EditorView } from '@codemirror/view'
 import { syntaxTree } from '@codemirror/language'
 import type { SyntaxNode } from '@lezer/common'
 import type { Settings } from '../../settings/store'
+import { legacyParagraphTabs } from './parserConfig'
 
 export type TabIndentMode = Settings['editor.tabSize']
 export type TabIndentInput = TabIndentMode | number
@@ -27,6 +28,19 @@ export const tabIndentSettingFacet = Facet.define<TabIndentMode, TabIndentMode>(
   combine: (values) => (values.length > 0 ? values[values.length - 1] : '2'),
 })
 
+// Per view: the two editable panes in split mode share a document but not a mode.
+export const inlineProseTabs = Facet.define<boolean, boolean>({
+  combine: (values) => values.some(Boolean),
+})
+
+/** Same eligibility for insertion at a caret and rendering an existing tab run. */
+export function betweenProseText(state: EditorState, from: number, to = from): boolean {
+  if (from === 0 || to === state.doc.length) return false
+  if (/[\s\u200b]/.test(state.sliceDoc(from - 1, from) + state.sliceDoc(to, to + 1))) return false
+  const node = syntaxTree(state).resolveInner(from)
+  return node.name === 'Paragraph' && node.parent?.name === 'Document'
+}
+
 const BLOCKQUOTE_PREFIX_RE = /^(?:[ ]{0,3}> ?)+/
 const LIST_MARKER_RE = /^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/
 const LIST_INDENT = '  '
@@ -35,7 +49,7 @@ type LineIndentContext =
   | { kind: 'code' }
   | { kind: 'list'; insertAt: number }
   | { kind: 'blockquote'; insertAt: number }
-  | { kind: 'prose' }
+  | { kind: 'prose'; insertAt: number }
 
 function classifyLineContext(state: EditorState, line: Line): LineIndentContext {
   const tree = syntaxTree(state)
@@ -86,7 +100,12 @@ function classifyLineContext(state: EditorState, line: Line): LineIndentContext 
     return { kind: 'list', insertAt: line.from }
   }
 
-  return { kind: 'prose' }
+  const imported =
+    node.name === 'Paragraph' &&
+    node.parent?.name === 'Document' &&
+    node.from === line.from &&
+    legacyParagraphTabs(line.text) > 0
+  return { kind: 'prose', insertAt: line.from + (imported ? 1 : 0) }
 }
 
 function selectedLineNumbers(state: EditorState): number[] {
@@ -114,24 +133,36 @@ function selectedLineNumbers(state: EditorState): number[] {
 
 /**
  * Context-aware `Tab` / `Mod-]` handler when `editor.tabSize === 'tab'`:
- * - Prose & blockquote paragraphs: inserts a single real `\t` (after `> ` for blockquotes).
+ * - Tab alone between ordinary prose characters inserts at the caret.
+ * - Other prose & blockquote paragraphs: inserts a single real `\t` (after `> ` for blockquotes).
  * - Lists / task lists: inserts standard 2 spaces to preserve CommonMark nesting.
  * - Fenced code blocks: inserts a single real `\t` (4-col monospace display).
  */
-export function indentMoreRealTab(view: EditorView): boolean {
+export function indentMoreRealTab(view: EditorView, tab = false): boolean {
   const { state } = view
+  if (
+    tab &&
+    state.facet(inlineProseTabs) &&
+    state.selection.ranges.length === 1 &&
+    state.selection.main.empty &&
+    betweenProseText(state, state.selection.main.head)
+  ) {
+    view.dispatch({
+      ...state.replaceSelection('\t'),
+      userEvent: 'input.indent',
+      scrollIntoView: true,
+    })
+    return true
+  }
   const lineNums = selectedLineNumbers(state)
   const changes: ChangeSpec[] = []
   for (const n of lineNums) {
     const line = state.doc.line(n)
     const ctx = classifyLineContext(state, line)
-    if (ctx.kind === 'list') {
-      changes.push({ from: ctx.insertAt, insert: LIST_INDENT })
-    } else if (ctx.kind === 'blockquote') {
-      changes.push({ from: ctx.insertAt, insert: '\t' })
-    } else {
-      changes.push({ from: line.from, insert: '\t' })
-    }
+    changes.push({
+      from: ctx.kind === 'code' ? line.from : ctx.insertAt,
+      insert: ctx.kind === 'list' ? LIST_INDENT : '\t',
+    })
   }
   if (changes.length === 0) return true
   const changeSet = state.changes(changes)
@@ -147,6 +178,21 @@ export function indentMoreRealTab(view: EditorView): boolean {
     userEvent: 'input.indent',
     scrollIntoView: true,
   })
+
+  // WebKit can keep the native caret on the line DIV after replacing its
+  // empty <br>. CM considers that equivalent to the tab's text end, but the
+  // two paint differently until the first character arrives (#232).
+  if (selection.ranges.length === 1 && selection.main.empty) {
+    const native = view.dom.ownerDocument.getSelection()
+    if (
+      native?.isCollapsed &&
+      native.anchorNode?.nodeType === Node.ELEMENT_NODE &&
+      view.contentDOM.contains(native.anchorNode)
+    ) {
+      const { node, offset } = view.domAtPos(selection.main.head, -1)
+      if (node.parentElement?.classList.contains('wb-para-tab')) native.collapse(node, offset)
+    }
+  }
   return true
 }
 
@@ -163,10 +209,8 @@ export function indentLessRealTab(view: EditorView): boolean {
   for (const n of lineNums) {
     const line = state.doc.line(n)
     const ctx = classifyLineContext(state, line)
-    const startOffset =
-      ctx.kind === 'blockquote' || ctx.kind === 'list' ? ctx.insertAt - line.from : 0
-    const rest = line.text.slice(startOffset)
-    const absStart = line.from + startOffset
+    const absStart = ctx.kind === 'code' ? line.from : ctx.insertAt
+    const rest = line.text.slice(absStart - line.from)
 
     if (ctx.kind === 'list') {
       if (rest.startsWith('  ')) {

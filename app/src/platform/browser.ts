@@ -1,3 +1,4 @@
+import { welcomeDocument } from '../i18n/welcome'
 import type {
   AnnotationAnchor,
   AnnotationAnchorV1,
@@ -37,27 +38,6 @@ import type {
 import { detectPlatformOS } from './os'
 
 const moduleLoad = performance.now()
-
-export const SAMPLE_DOC = `# Welcome to Pica
-
-This is a **clean-room** Markdown editor skeleton. It hides *inline syntax* while you read, and reveals it when your caret steps inside — try clicking inside the **bold** words in this sentence.
-
-## Things to try
-
-- Press \`Cmd-/\` to toggle source mode
-- A [link with a title](https://example.com "Example") and ~~strikethrough~~
-- Inline \`code\` spans render without their backticks
-
-> The document you are editing *is* the Markdown source. There is no second model to keep in sync.
-
-1. Open a file with Cmd-O
-2. Save it back with Cmd-S
-
-## Tasks
-
-- [ ] an unchecked task — click the box to toggle it
-- [x] a checked task
-`
 
 const noopUnsub = (): (() => void) => () => {}
 const browserMetaDocs = new Map<string, string>()
@@ -270,7 +250,7 @@ export const browserPlatform: Platform = {
   onSearchError: noopUnsub,
   kind: 'browser',
   os: detectPlatformOS(),
-  readTextFile: async () => SAMPLE_DOC,
+  readTextFile: async () => welcomeDocument(),
   writeTextFile: async () => {},
   createTextFileIfAbsent: async () => false,
   writeBinaryFile: async () => {},

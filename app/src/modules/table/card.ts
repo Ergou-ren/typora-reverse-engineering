@@ -55,6 +55,20 @@ interface TableSuspendedState {
   keptUntitledRows: string[][] | null
 }
 
+interface CellDraft {
+  sheetIndex: number
+  displayRow: number
+  sourceRow: number
+  col: number
+  originalValue: string
+  draftValue: string
+}
+
+interface ActiveEditorDraft extends CellDraft {
+  source: 'inline' | 'formula'
+  dirty: boolean
+}
+
 function baseName(p: string): string {
   const parts = p.split(/[\\/]/)
   return parts[parts.length - 1] || p
@@ -92,6 +106,7 @@ export class TableCard implements CardInstance {
   private hasFormulas = false
   private formulaCount = 0
   private isDirty = false
+  private mutationVersion = 0
   private sheets: TableSheetMeta[] = []
 
   private activeSheet = 0
@@ -106,7 +121,13 @@ export class TableCard implements CardInstance {
 
   private selectedRow = 0
   private selectedCol = 0
-  private editingCell: { displayRow: number; col: number } | null = null
+  private activeEdit: ActiveEditorDraft | null = null
+  private readonly inFlightDirtyEdits = new Map<string, CellDraft>()
+  private readonly failedEdits = new Map<string, CellDraft>()
+  private lastEmittedDirty = false
+  private inlineEditorEl: HTMLInputElement | null = null
+  private suppressInlineBlur = false
+  private inFlightCommit: Promise<boolean> | null = null
   private scrollTop = 0
   private scrollLeft = 0
   private viewportHeight = 480
@@ -181,7 +202,25 @@ export class TableCard implements CardInstance {
   }
 
   dirty(): boolean {
-    return this.isDirty
+    return this.isDirty || this.hasPendingEdits()
+  }
+
+  private hasPendingEdits(): boolean {
+    return (
+      this.inFlightDirtyEdits.size > 0 || this.failedEdits.size > 0 || this.hasActiveDirtyEdit()
+    )
+  }
+
+  private isSaveCurrent(version: number): boolean {
+    return !this.disposed && version === this.mutationVersion && !this.hasPendingEdits()
+  }
+
+  private notifyDirtyIfChanged(): void {
+    const now = this.dirty()
+    if (now !== this.lastEmittedDirty) {
+      this.lastEmittedDirty = now
+      this.emit('dirty')
+    }
   }
 
   getActiveSheetIndex(): number {
@@ -279,12 +318,14 @@ export class TableCard implements CardInstance {
 
     if (this.loaded) {
       this.syncChrome()
+      void this.ensurePageLoaded(Math.floor(this.selectedRow / TABLE_PAGE_SIZE))
       this.renderGrid()
       if (this.viewportEl) {
         this.viewportEl.scrollTop = this.scrollTop
         this.viewportEl.scrollLeft = this.scrollLeft
       }
       this.renderBottomBar()
+      this.syncFormulaBarFromSelection({ force: true })
     } else if (this.filePath) {
       void this.openFromBackend()
     }
@@ -310,6 +351,7 @@ export class TableCard implements CardInstance {
     this.canvasEl = null
     this.colHeadersEl = null
     this.bodyEl = null
+    this.inlineEditorEl = null
   }
 
   mountBottomBar(el: HTMLElement): () => void {
@@ -329,7 +371,10 @@ export class TableCard implements CardInstance {
    * - Dirty (`dirty()`): retains Rust session (or untitled grid) so zero unsaved edits are lost.
    */
   suspend(): SuspendedState {
-    const keepSession = this.isDirty
+    if (this.hasActiveDirtyEdit()) {
+      void this.commitPendingEdit({ retryFailed: false })
+    }
+    const keepSession = this.dirty()
     const snapshot: TableSuspendedState = {
       sheetIndex: this.activeSheet,
       scrollTop: this.scrollTop,
@@ -340,7 +385,7 @@ export class TableCard implements CardInstance {
       filterCol: this.filterCol,
       filterText: this.filterText,
       preserveHeaderRow: this.preserveHeaderRow,
-      dirty: this.isDirty,
+      dirty: keepSession,
       keptSessionId: keepSession ? this.sessionId : null,
       keptUntitledRows:
         keepSession && this.untitledGrid ? this.untitledGrid.rows.map((r) => [...r]) : null,
@@ -371,6 +416,7 @@ export class TableCard implements CardInstance {
     this.filterText = s.filterText
     this.preserveHeaderRow = s.preserveHeaderRow
     this.isDirty = s.dirty
+    this.lastEmittedDirty = this.dirty()
 
     if (s.keptSessionId) {
       this.sessionId = s.keptSessionId
@@ -381,6 +427,7 @@ export class TableCard implements CardInstance {
     } else if (s.keptUntitledRows) {
       this.initUntitled(s.keptUntitledRows)
       this.isDirty = s.dirty
+      this.lastEmittedDirty = this.dirty()
       if (this.untitledGrid) this.untitledGrid.dirty = s.dirty
       this.syncChrome()
       this.renderGrid()
@@ -413,6 +460,11 @@ export class TableCard implements CardInstance {
   async save(): Promise<boolean> {
     if (this.disposed) return false
 
+    const committed = await this.flushPendingEdit()
+    if (!committed || this.disposed) return false
+
+    const version = this.mutationVersion
+
     // Untitled CSV -> prompt save dialog, write via writeTextFile, then upgrade to Rust session.
     if (!this.filePath && this.untitledGrid) {
       let chosen: string | null = null
@@ -434,13 +486,15 @@ export class TableCard implements CardInstance {
       try {
         const csvText = serializeCsvText(this.untitledGrid.rows)
         await this.ctx.platform.writeTextFile(chosen, csvText)
+        if (!this.isSaveCurrent(version)) return false
         this.filePath = chosen
         this.untitledGrid = null
         this.isDirty = false
         this.emit('path')
         this.emit('title')
-        this.emit('dirty')
+        this.notifyDirtyIfChanged()
         await this.openFromBackend()
+        if (this.disposed || this.dirty()) return false
         this.ctx.notify('success', t('table.saved'))
         return true
       } catch (e) {
@@ -473,9 +527,12 @@ export class TableCard implements CardInstance {
 
     try {
       const res = await this.ctx.platform.tableSave(this.sessionId)
+      // A reply describes the saved snapshot. A later mutation owns the session's dirty flag.
+      if (this.disposed || this.mutationVersion !== version) return false
       this.isDirty = res.dirty
-      this.emit('dirty')
+      this.notifyDirtyIfChanged()
       this.renderBottomBar()
+      if (this.dirty()) return false
       this.ctx.notify('success', t('table.saved'))
       return true
     } catch (e) {
@@ -492,6 +549,9 @@ export class TableCard implements CardInstance {
 
   async saveAsCopy(defaultExt: 'xlsx' | 'csv' | 'tsv' = 'xlsx'): Promise<boolean> {
     if (this.disposed) return false
+    const committed = await this.flushPendingEdit()
+    if (!committed || this.disposed) return false
+    const version = this.mutationVersion
     const stem = stemName(this.filePath)
     const suffix = this.hasFormulas && defaultExt === 'xlsx' ? '-values' : ''
     const suggested = `${stem}${suffix}.${defaultExt}`
@@ -521,6 +581,7 @@ export class TableCard implements CardInstance {
           chosen,
           serializeCsvText(this.untitledGrid.rows, delim),
         )
+        if (!this.isSaveCurrent(version)) return false
         this.ctx.notify('success', t('table.exportedTo', { file: baseName(chosen) }))
         return true
       } catch (e) {
@@ -539,6 +600,7 @@ export class TableCard implements CardInstance {
         sheetIndex: this.activeSheet,
         scope: targetFormat === 'xlsx' ? 'allSheets' : 'activeSheet',
       })
+      if (!this.isSaveCurrent(version)) return false
       this.ctx.notify('success', t('table.exportedTo', { file: baseName(chosen) }))
       return true
     } catch (e) {
@@ -568,6 +630,7 @@ export class TableCard implements CardInstance {
       this.hasFormulas = info.hasFormulas
       this.formulaCount = info.formulaCount
       this.isDirty = info.dirty
+      this.lastEmittedDirty = this.dirty()
       this.sheets = info.sheets
       this.loaded = true
       this.loadError = null
@@ -619,7 +682,10 @@ export class TableCard implements CardInstance {
   private async switchSheet(sheetIndex: number): Promise<void> {
     if (sheetIndex < 0 || sheetIndex >= this.sheets.length || sheetIndex === this.activeSheet)
       return
-    this.editingCell = null
+    const committed = await this.flushPendingEdit()
+    if (!committed || this.disposed || this.hasPendingEdits()) return
+    this.activeEdit = null
+    this.inlineEditorEl = null
     this.activeSheet = sheetIndex
     this.sort = null
     this.filterCol = 0
@@ -647,7 +713,7 @@ export class TableCard implements CardInstance {
     await this.ensurePageLoaded(0)
     this.renderGrid()
     this.renderBottomBar()
-    this.syncFormulaBarFromSelection()
+    this.syncFormulaBarFromSelection({ force: true })
   }
 
   private buildFilters(): TableFilterSpec[] {
@@ -656,6 +722,8 @@ export class TableCard implements CardInstance {
   }
 
   async runQuery(): Promise<void> {
+    const committed = await this.flushPendingEdit()
+    if (!committed || this.disposed) return
     const filters = this.buildFilters()
     this.pageCache.clear()
     this.pendingPages.clear()
@@ -777,8 +845,9 @@ export class TableCard implements CardInstance {
     }
   }
 
-  private async applyMutation(mutation: TableMutation): Promise<void> {
-    if (this.readOnly) return
+  private async applyMutation(mutation: TableMutation): Promise<boolean> {
+    if (this.readOnly || this.disposed) return false
+    this.mutationVersion++
     if (this.untitledGrid) {
       const res = this.untitledGrid.mutate(mutation)
       this.sheets[0] = res.sheet
@@ -789,38 +858,43 @@ export class TableCard implements CardInstance {
       this.isDirty = res.dirty
       this.pageCache.clear()
       await this.ensurePageLoaded(Math.floor(this.selectedRow / TABLE_PAGE_SIZE))
-      this.emit('dirty')
+      this.notifyDirtyIfChanged()
       this.syncChrome()
       this.renderGrid()
       this.renderBottomBar()
       this.syncFormulaBarFromSelection()
-      return
+      return true
     }
-    if (!this.sessionId) return
+    if (!this.sessionId) return false
     try {
       const res = await this.ctx.platform.tableMutate(this.sessionId, mutation)
-      this.sheets[this.activeSheet] = res.sheet
-      this.rawRowCount = res.sheet.rowCount
-      this.visibleRowCount = res.filteredRowCount
-      this.totalCols = res.sheet.colCount
-      this.ensureColWidths(this.totalCols)
+      if (this.disposed) return false
+      this.sheets[mutation.sheetIndex] = res.sheet
       this.isDirty = res.dirty
-      this.pageCache.clear()
-      this.pendingPages.clear()
-      const pageIdx = Math.floor(
-        Math.min(this.selectedRow, Math.max(0, this.visibleRowCount - 1)) / TABLE_PAGE_SIZE,
-      )
-      await this.ensurePageLoaded(pageIdx)
-      this.emit('dirty')
+      if (mutation.sheetIndex === this.activeSheet) {
+        this.rawRowCount = res.sheet.rowCount
+        this.visibleRowCount = res.filteredRowCount
+        this.totalCols = res.sheet.colCount
+        this.ensureColWidths(this.totalCols)
+        this.pageCache.clear()
+        this.pendingPages.clear()
+        const pageIdx = Math.floor(
+          Math.min(this.selectedRow, Math.max(0, this.visibleRowCount - 1)) / TABLE_PAGE_SIZE,
+        )
+        await this.ensurePageLoaded(pageIdx)
+      }
+      this.notifyDirtyIfChanged()
       this.syncChrome()
       this.renderGrid()
       this.renderBottomBar()
       this.syncFormulaBarFromSelection()
+      return true
     } catch (e) {
       this.ctx.notify(
         'error',
         t('table.mutateError', { error: e instanceof Error ? e.message : String(e) }),
       )
+      return false
     }
   }
 
@@ -829,27 +903,288 @@ export class TableCard implements CardInstance {
     return cached ? cached.sourceRow : displayRow
   }
 
-  private getCellValue(displayRow: number, col: number): string {
+  private cellKey(sheetIndex: number, sourceRow: number, col: number): string {
+    return `${sheetIndex}:${sourceRow}:${col}`
+  }
+
+  private getCommittedCellValue(displayRow: number, col: number): string {
     const cached = this.pageCache.getRow(displayRow)
     return cached?.cells[col] ?? ''
   }
 
-  private async commitCellEdit(displayRow: number, col: number, value: string): Promise<void> {
-    this.editingCell = null
-    if (this.readOnly) return
-    const current = this.getCellValue(displayRow, col)
-    if (value === current) {
-      this.renderGrid()
+  private getEffectiveCellValue(displayRow: number, col: number): string {
+    const sourceRow = this.resolveSourceRow(displayRow)
+    const key = this.cellKey(this.activeSheet, sourceRow, col)
+    const inFlight = this.inFlightDirtyEdits.get(key)
+    if (inFlight) return inFlight.draftValue
+    const failed = this.failedEdits.get(key)
+    if (failed) return failed.draftValue
+    return this.getCommittedCellValue(displayRow, col)
+  }
+
+  private isEditorBoundTo(edit: ActiveEditorDraft): boolean {
+    return (
+      edit.sheetIndex === this.activeSheet &&
+      edit.displayRow === this.selectedRow &&
+      edit.col === this.selectedCol
+    )
+  }
+
+  private readLiveDraftValue(edit: ActiveEditorDraft): string {
+    if (edit.source === 'inline') {
+      if (this.inlineEditorEl && this.isEditorBoundTo(edit)) {
+        return this.inlineEditorEl.value
+      }
+      return edit.draftValue
+    }
+    if (this.formulaInputEl && this.isEditorBoundTo(edit)) {
+      return this.formulaInputEl.value
+    }
+    return edit.draftValue
+  }
+
+  private readActiveEditCandidate(): ActiveEditorDraft | null {
+    if (this.readOnly) return null
+    if (this.activeEdit) {
+      const liveValue = this.readLiveDraftValue(this.activeEdit)
+      return {
+        ...this.activeEdit,
+        draftValue: liveValue,
+        dirty: liveValue !== this.activeEdit.originalValue,
+      }
+    }
+    if (
+      this.formulaInputEl &&
+      this.visibleRowCount > 0 &&
+      this.totalCols > 0 &&
+      (this.pageCache.getRow(this.selectedRow) !== undefined || this.untitledGrid !== null)
+    ) {
+      const effective = this.getEffectiveCellValue(this.selectedRow, this.selectedCol)
+      if (this.formulaInputEl.value !== effective) {
+        const sourceRow = this.resolveSourceRow(this.selectedRow)
+        return {
+          source: 'formula',
+          sheetIndex: this.activeSheet,
+          displayRow: this.selectedRow,
+          sourceRow,
+          col: this.selectedCol,
+          originalValue: effective,
+          draftValue: this.formulaInputEl.value,
+          dirty: true,
+        }
+      }
+    }
+    return null
+  }
+
+  private hasActiveDirtyEdit(): boolean {
+    const candidate = this.readActiveEditCandidate()
+    return candidate !== null && candidate.dirty
+  }
+
+  private beginFormulaEdit(): void {
+    if (this.readOnly || this.visibleRowCount === 0 || this.totalCols === 0) return
+    if (this.activeEdit?.source === 'inline') {
+      void this.commitPendingEdit({ retryFailed: false })
+    }
+    if (
+      this.activeEdit?.source === 'formula' &&
+      this.activeEdit.sheetIndex === this.activeSheet &&
+      this.activeEdit.displayRow === this.selectedRow &&
+      this.activeEdit.col === this.selectedCol
+    ) {
       return
     }
-    const sourceRow = this.resolveSourceRow(displayRow)
-    await this.applyMutation({
-      kind: 'setCell',
+    const sourceRow = this.resolveSourceRow(this.selectedRow)
+    // A second edit starts from the value shown, even while its write is pending.
+    const originalValue = this.getEffectiveCellValue(this.selectedRow, this.selectedCol)
+    const draftValue = this.formulaInputEl?.value ?? originalValue
+    this.activeEdit = {
+      source: 'formula',
       sheetIndex: this.activeSheet,
-      row: sourceRow,
-      col,
-      value,
+      displayRow: this.selectedRow,
+      sourceRow,
+      col: this.selectedCol,
+      originalValue,
+      draftValue,
+      dirty: draftValue !== originalValue,
+    }
+  }
+
+  private updateFormulaDraft(value: string): void {
+    if (this.readOnly || this.visibleRowCount === 0 || this.totalCols === 0) return
+    if (
+      !this.activeEdit ||
+      this.activeEdit.source !== 'formula' ||
+      this.activeEdit.sheetIndex !== this.activeSheet ||
+      this.activeEdit.displayRow !== this.selectedRow ||
+      this.activeEdit.col !== this.selectedCol
+    ) {
+      this.beginFormulaEdit()
+    }
+    if (this.activeEdit && this.activeEdit.source === 'formula') {
+      this.activeEdit.draftValue = value
+      this.activeEdit.dirty = value !== this.activeEdit.originalValue
+    }
+    this.notifyDirtyIfChanged()
+  }
+
+  private cancelPendingEdit(): void {
+    const cancelled = this.activeEdit
+    const wasInline = cancelled?.source === 'inline'
+    this.activeEdit = null
+    if (cancelled) {
+      const key = this.cellKey(cancelled.sheetIndex, cancelled.sourceRow, cancelled.col)
+      this.failedEdits.delete(key)
+    }
+    if (wasInline) {
+      this.inlineEditorEl = null
+    }
+    this.renderGrid()
+    this.syncFormulaBarFromSelection({ force: true })
+    this.notifyDirtyIfChanged()
+    this.rootEl?.focus()
+  }
+
+  private async executeCellDraftCommit(draft: CellDraft, key: string): Promise<boolean> {
+    if (this.readOnly) {
+      if (this.inFlightDirtyEdits.get(key) === draft) {
+        this.inFlightDirtyEdits.delete(key)
+      }
+      this.failedEdits.delete(key)
+      this.notifyDirtyIfChanged()
+      return true
+    }
+    if (draft.draftValue === draft.originalValue) {
+      if (this.inFlightDirtyEdits.get(key) === draft) {
+        this.inFlightDirtyEdits.delete(key)
+      }
+      this.failedEdits.delete(key)
+      this.notifyDirtyIfChanged()
+      return true
+    }
+    const ok = await this.applyMutation({
+      kind: 'setCell',
+      sheetIndex: draft.sheetIndex,
+      row: draft.sourceRow,
+      col: draft.col,
+      value: draft.draftValue,
     })
+    if (ok) {
+      if (this.inFlightDirtyEdits.get(key) === draft) {
+        this.inFlightDirtyEdits.delete(key)
+      }
+      if (this.failedEdits.get(key) === draft) {
+        this.failedEdits.delete(key)
+      }
+      this.notifyDirtyIfChanged()
+      return true
+    }
+    // Keep the failed edit bound strictly to its own target coordinates & exact draft value
+    // (never pulling values from any newly selected cell) and keep dirty() true without any gap.
+    if (this.inFlightDirtyEdits.get(key) === draft) {
+      this.failedEdits.set(key, draft)
+      this.inFlightDirtyEdits.delete(key)
+    }
+    this.renderGrid()
+    this.syncFormulaBarFromSelection()
+    this.notifyDirtyIfChanged()
+    return false
+  }
+
+  private commitPendingEdit(opts: { retryFailed?: boolean } = {}): Promise<boolean> {
+    const prev = this.inFlightCommit
+    const candidate = this.readActiveEditCandidate()
+    const wasInline = candidate?.source === 'inline'
+
+    // Synchronously detach the active DOM editor and register any dirty candidate in
+    // `inFlightDirtyEdits` BEFORE clearing `activeEdit`, guaranteeing:
+    // 1. `dirty()` never drops to `false` during an in-flight mutation;
+    // 2. Subsequent `selectCell()` / `save()` / `blur` never duplicate-commit the same edit.
+    let activeKey: string | null = null
+    let activeDraft: CellDraft | null = null
+    if (candidate) {
+      const key = this.cellKey(candidate.sheetIndex, candidate.sourceRow, candidate.col)
+      if (candidate.dirty && candidate.draftValue !== candidate.originalValue) {
+        activeKey = key
+        activeDraft = {
+          sheetIndex: candidate.sheetIndex,
+          displayRow: candidate.displayRow,
+          sourceRow: candidate.sourceRow,
+          col: candidate.col,
+          originalValue: candidate.originalValue,
+          draftValue: candidate.draftValue,
+        }
+        this.inFlightDirtyEdits.set(key, activeDraft)
+        // Only a new edit supersedes a failed write. Refocusing keeps it available for retry.
+        this.failedEdits.delete(key)
+      }
+      this.activeEdit = null
+      if (wasInline) {
+        this.inlineEditorEl = null
+        // Do not read the old formula bar text as a second edit while this write is pending.
+        this.syncFormulaBarFromSelection()
+      }
+    }
+
+    let task!: Promise<boolean>
+    const run = async (): Promise<boolean> => {
+      try {
+        if (prev) {
+          const prevOk = await prev
+          if (!prevOk) {
+            if (activeKey && activeDraft) {
+              this.failedEdits.set(activeKey, activeDraft)
+              this.inFlightDirtyEdits.delete(activeKey)
+              this.notifyDirtyIfChanged()
+            }
+            return false
+          }
+        }
+
+        if (opts.retryFailed && this.failedEdits.size > 0) {
+          const retries = Array.from(this.failedEdits.entries())
+          for (const [key, failedDraft] of retries) {
+            if (activeKey === key) continue
+            this.failedEdits.delete(key)
+            this.inFlightDirtyEdits.set(key, failedDraft)
+            const ok = await this.executeCellDraftCommit(failedDraft, key)
+            if (!ok) {
+              if (activeKey && activeDraft) {
+                this.failedEdits.set(activeKey, activeDraft)
+                this.inFlightDirtyEdits.delete(activeKey)
+                this.notifyDirtyIfChanged()
+              }
+              return false
+            }
+          }
+        }
+
+        if (!candidate) return true
+        if (!activeKey || !activeDraft) {
+          if (wasInline) {
+            this.renderGrid()
+          }
+          this.syncFormulaBarFromSelection()
+          this.notifyDirtyIfChanged()
+          return true
+        }
+
+        return await this.executeCellDraftCommit(activeDraft, activeKey)
+      } finally {
+        if (this.inFlightCommit === task) {
+          this.inFlightCommit = null
+        }
+      }
+    }
+
+    task = run()
+    this.inFlightCommit = task
+    return task
+  }
+
+  private flushPendingEdit(): Promise<boolean> {
+    return this.commitPendingEdit({ retryFailed: true })
   }
 
   // ---- UI Construction & Virtual Grid Rendering ----
@@ -869,24 +1204,26 @@ export class TableCard implements CardInstance {
     formulaInput.dataset.tableFormulaInput = 'true'
     formulaInput.placeholder = t('table.formulaBarPlaceholder')
     formulaInput.setAttribute('aria-label', t('table.formulaBarAria'))
+    formulaInput.addEventListener('focus', () => {
+      this.beginFormulaEdit()
+    })
+    formulaInput.addEventListener('input', () => {
+      this.updateFormulaDraft(formulaInput.value)
+    })
+    formulaInput.addEventListener('blur', () => {
+      if (this.activeEdit?.source === 'formula') {
+        void this.commitPendingEdit({ retryFailed: false })
+      }
+    })
     formulaInput.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter') {
         ev.preventDefault()
         ev.stopPropagation()
-        void this.commitCellEdit(this.selectedRow, this.selectedCol, formulaInput.value).then(
-          () => {
-            this.selectCell(
-              Math.min(Math.max(0, this.visibleRowCount - 1), this.selectedRow + 1),
-              this.selectedCol,
-            )
-            this.rootEl?.focus()
-          },
-        )
+        void this.commitAndMove(1, 0)
       } else if (ev.key === 'Escape') {
         ev.preventDefault()
         ev.stopPropagation()
-        this.syncFormulaBarFromSelection()
-        this.rootEl?.focus()
+        this.cancelPendingEdit()
       }
     })
 
@@ -949,24 +1286,34 @@ export class TableCard implements CardInstance {
     }
 
     const addRowBtn = makeBtn(t('table.addRow'), 'insert-row', () => {
-      const at = this.rawRowCount === 0 ? 0 : this.resolveSourceRow(this.selectedRow) + 1
-      void this.applyMutation({ kind: 'insertRow', sheetIndex: this.activeSheet, at })
+      void this.flushPendingEdit().then((ok) => {
+        if (!ok || this.disposed) return
+        const at = this.rawRowCount === 0 ? 0 : this.resolveSourceRow(this.selectedRow) + 1
+        void this.applyMutation({ kind: 'insertRow', sheetIndex: this.activeSheet, at })
+      })
     })
     const delRowBtn = makeBtn(t('table.deleteRow'), 'delete-row', () => {
-      if (this.rawRowCount === 0) return
-      const at = this.resolveSourceRow(this.selectedRow)
-      void this.applyMutation({ kind: 'deleteRow', sheetIndex: this.activeSheet, at })
+      void this.flushPendingEdit().then((ok) => {
+        if (!ok || this.disposed || this.rawRowCount === 0) return
+        const at = this.resolveSourceRow(this.selectedRow)
+        void this.applyMutation({ kind: 'deleteRow', sheetIndex: this.activeSheet, at })
+      })
     })
     const addColBtn = makeBtn(t('table.addCol'), 'insert-col', () => {
-      const at = this.totalCols === 0 ? 0 : this.selectedCol + 1
-      void this.applyMutation({ kind: 'insertCol', sheetIndex: this.activeSheet, at })
+      void this.flushPendingEdit().then((ok) => {
+        if (!ok || this.disposed) return
+        const at = this.totalCols === 0 ? 0 : this.selectedCol + 1
+        void this.applyMutation({ kind: 'insertCol', sheetIndex: this.activeSheet, at })
+      })
     })
     const delColBtn = makeBtn(t('table.deleteCol'), 'delete-col', () => {
-      if (this.totalCols === 0) return
-      void this.applyMutation({
-        kind: 'deleteCol',
-        sheetIndex: this.activeSheet,
-        at: this.selectedCol,
+      void this.flushPendingEdit().then((ok) => {
+        if (!ok || this.disposed || this.totalCols === 0) return
+        void this.applyMutation({
+          kind: 'deleteCol',
+          sheetIndex: this.activeSheet,
+          at: this.selectedCol,
+        })
       })
     })
     const exportBtn = makeBtn(t('table.exportCopy'), 'export-copy', () => {
@@ -1072,15 +1419,39 @@ export class TableCard implements CardInstance {
     if (w > 0) this.viewportWidth = w
   }
 
-  private selectCell(displayRow: number, col: number): void {
+  private async commitAndMove(deltaRow: number, deltaCol: number): Promise<void> {
+    const sheet = this.activeSheet
+    const row = this.selectedRow
+    const col = this.selectedCol
+    const ok = await this.commitPendingEdit({ retryFailed: false })
+    // Never move focus off a newer selection or overwrite an editor opened while awaiting IPC.
+    if (
+      !ok ||
+      this.disposed ||
+      this.activeEdit ||
+      sheet !== this.activeSheet ||
+      row !== this.selectedRow ||
+      col !== this.selectedCol
+    )
+      return
+    this.selectCell(row + deltaRow, col + deltaCol, { skipCommit: true })
+    this.rootEl?.focus()
+  }
+
+  private selectCell(displayRow: number, col: number, opts: { skipCommit?: boolean } = {}): void {
     if (this.visibleRowCount === 0 || this.totalCols === 0) return
     const nextRow = Math.max(0, Math.min(this.visibleRowCount - 1, displayRow))
     const nextCol = Math.max(0, Math.min(this.totalCols - 1, col))
+    if (!opts.skipCommit) {
+      const pending = this.readActiveEditCandidate()
+      if (pending) {
+        void this.commitPendingEdit({ retryFailed: false })
+      }
+    }
     this.selectedRow = nextRow
     this.selectedCol = nextCol
-    this.editingCell = null
     this.scrollSelectionIntoView()
-    this.syncFormulaBarFromSelection()
+    this.syncFormulaBarFromSelection({ force: true })
     this.renderGrid()
   }
 
@@ -1099,25 +1470,51 @@ export class TableCard implements CardInstance {
     }
   }
 
-  private syncFormulaBarFromSelection(): void {
+  private syncFormulaBarFromSelection(opts: { force?: boolean } = {}): void {
     if (this.coordEl) {
       this.coordEl.textContent = formatCellCoord(this.selectedRow, this.selectedCol)
     }
-    if (this.formulaInputEl && document.activeElement !== this.formulaInputEl) {
-      this.formulaInputEl.value = this.getCellValue(this.selectedRow, this.selectedCol)
+    const preserveActiveFormulaDraft =
+      !opts.force &&
+      this.activeEdit?.source === 'formula' &&
+      this.activeEdit.dirty &&
+      this.isEditorBoundTo(this.activeEdit)
+    if (this.formulaInputEl && !preserveActiveFormulaDraft) {
+      this.formulaInputEl.value = this.getEffectiveCellValue(this.selectedRow, this.selectedCol)
     }
   }
 
   private startInlineEdit(displayRow: number, col: number): void {
     if (this.readOnly) return
+    const pending = this.readActiveEditCandidate()
+    if (
+      pending &&
+      (pending.sheetIndex !== this.activeSheet ||
+        pending.displayRow !== displayRow ||
+        pending.col !== col ||
+        pending.source === 'formula')
+    ) {
+      void this.commitPendingEdit({ retryFailed: false })
+    }
     this.selectedRow = displayRow
     this.selectedCol = col
-    this.editingCell = { displayRow, col }
+    const sourceRow = this.resolveSourceRow(displayRow)
+    const draftValue = this.getEffectiveCellValue(displayRow, col)
+    this.activeEdit = {
+      source: 'inline',
+      sheetIndex: this.activeSheet,
+      displayRow,
+      sourceRow,
+      col,
+      originalValue: draftValue,
+      draftValue,
+      dirty: false,
+    }
+    this.syncFormulaBarFromSelection({ force: true })
     this.renderGrid()
-    const editor = this.bodyEl?.querySelector<HTMLInputElement>('.wb-sheet-cell-editor')
-    if (editor) {
-      editor.focus()
-      editor.select()
+    if (this.inlineEditorEl) {
+      this.inlineEditorEl.focus()
+      this.inlineEditorEl.select()
     }
   }
 
@@ -1315,6 +1712,19 @@ export class TableCard implements CardInstance {
     this.colHeadersEl.appendChild(hdrFrag)
 
     // Render visible virtual rows ONLY
+    const prevInline = this.inlineEditorEl
+    const inlineHadFocus = prevInline !== null && document.activeElement === prevInline
+    const inlineSelStart = inlineHadFocus ? prevInline.selectionStart : null
+    const inlineSelEnd = inlineHadFocus ? prevInline.selectionEnd : null
+    if (
+      prevInline &&
+      this.activeEdit?.source === 'inline' &&
+      this.isEditorBoundTo(this.activeEdit)
+    ) {
+      this.activeEdit.draftValue = prevInline.value
+      this.activeEdit.dirty = prevInline.value !== this.activeEdit.originalValue
+    }
+    this.inlineEditorEl = null
     const bodyFrag = document.createDocumentFragment()
     for (let r = rowWin.startRow; r < rowWin.endRow; r++) {
       const rowEl = document.createElement('div')
@@ -1331,7 +1741,6 @@ export class TableCard implements CardInstance {
       cellsWrap.className = 'wb-sheet-row-cells'
       cellsWrap.style.width = `${colWin.totalWidth}px`
 
-      const cached = this.pageCache.getRow(r)
       for (let c = colWin.startCol; c < colWin.endCol; c++) {
         const cellEl = document.createElement('div')
         const isSelected = r === this.selectedRow && c === this.selectedCol
@@ -1341,46 +1750,56 @@ export class TableCard implements CardInstance {
         cellEl.style.left = `${colWin.colLefts[c]}px`
         cellEl.style.width = `${this.colWidths[c] ?? TABLE_DEFAULT_COL_WIDTH}px`
 
-        const val = cached?.cells[c] ?? ''
+        const val = this.getEffectiveCellValue(r, c)
         const isEditing =
-          this.editingCell !== null &&
-          this.editingCell.displayRow === r &&
-          this.editingCell.col === c
+          this.activeEdit !== null &&
+          this.activeEdit.source === 'inline' &&
+          this.activeEdit.sheetIndex === this.activeSheet &&
+          this.activeEdit.displayRow === r &&
+          this.activeEdit.col === c
 
-        if (isEditing) {
+        if (isEditing && this.activeEdit) {
           const inp = document.createElement('input')
           inp.type = 'text'
           inp.className = 'wb-sheet-cell-editor'
-          inp.value = val
+          inp.value = this.activeEdit.draftValue
+          inp.addEventListener('input', () => {
+            if (
+              this.activeEdit?.source === 'inline' &&
+              this.activeEdit.displayRow === r &&
+              this.activeEdit.col === c
+            ) {
+              this.activeEdit.draftValue = inp.value
+              this.activeEdit.dirty = inp.value !== this.activeEdit.originalValue
+              this.notifyDirtyIfChanged()
+            }
+          })
           inp.addEventListener('keydown', (ev) => {
             if (ev.key === 'Enter') {
               ev.preventDefault()
               ev.stopPropagation()
-              void this.commitCellEdit(r, c, inp.value).then(() => {
-                this.selectCell(Math.min(this.visibleRowCount - 1, r + 1), c)
-                this.rootEl?.focus()
-              })
+              void this.commitAndMove(1, 0)
             } else if (ev.key === 'Tab') {
               ev.preventDefault()
               ev.stopPropagation()
-              const delta = ev.shiftKey ? -1 : 1
-              void this.commitCellEdit(r, c, inp.value).then(() => {
-                this.selectCell(r, c + delta)
-                this.rootEl?.focus()
-              })
+              void this.commitAndMove(0, ev.shiftKey ? -1 : 1)
             } else if (ev.key === 'Escape') {
               ev.preventDefault()
               ev.stopPropagation()
-              this.editingCell = null
-              this.renderGrid()
-              this.rootEl?.focus()
+              this.cancelPendingEdit()
             }
           })
           inp.addEventListener('blur', () => {
-            if (this.editingCell?.displayRow === r && this.editingCell?.col === c) {
-              void this.commitCellEdit(r, c, inp.value)
+            if (
+              !this.suppressInlineBlur &&
+              this.activeEdit?.source === 'inline' &&
+              this.activeEdit.displayRow === r &&
+              this.activeEdit.col === c
+            ) {
+              void this.commitPendingEdit({ retryFailed: false })
             }
           })
+          this.inlineEditorEl = inp
           cellEl.appendChild(inp)
         } else {
           cellEl.textContent = val
@@ -1396,8 +1815,19 @@ export class TableCard implements CardInstance {
       bodyFrag.appendChild(rowEl)
     }
 
-    this.bodyEl.textContent = ''
-    this.bodyEl.appendChild(bodyFrag)
+    this.suppressInlineBlur = true
+    try {
+      this.bodyEl.textContent = ''
+      this.bodyEl.appendChild(bodyFrag)
+    } finally {
+      this.suppressInlineBlur = false
+    }
+    if (inlineHadFocus && this.inlineEditorEl) {
+      this.inlineEditorEl.focus()
+      if (inlineSelStart !== null && inlineSelEnd !== null) {
+        this.inlineEditorEl.setSelectionRange(inlineSelStart, inlineSelEnd)
+      }
+    }
   }
 
   private renderBottomBar(): void {

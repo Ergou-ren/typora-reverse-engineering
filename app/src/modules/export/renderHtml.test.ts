@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { renderHtml } from './renderHtml'
 import { normalizeHtml } from './normalizeHtml'
@@ -225,14 +226,40 @@ describe('footnote export', () => {
     expect(betaPos).toBeLessThan(alphaPos)
   })
 
-  it('same id referenced multiple times gets the same number', () => {
-    const r = renderHtml('First[^x] and again[^x].\n\n[^x]: Content.\n')
-    const matches = [...r.body.matchAll(/id="fnref-x"/g)]
-    // Both refs share the same id attribute (HTML spec allows one id, but
-    // CommonMark implementations typically reuse it; we emit it both times)
-    expect(matches.length).toBeGreaterThanOrEqual(1)
-    expect(r.body).toContain('<a href="#fn-x"')
+  it('keeps one number and a unique return target per occurrence of a shared footnote', () => {
+    const { body } = renderHtml(
+      'First[^x] and another note[^x-2].\n\nAgain[^X].\n\n[^x]: Content.\n[^x-2]: Other.\n',
+    )
+    const doc = new DOMParser().parseFromString(body, 'text/html')
+    const refs = [...doc.querySelectorAll('.footnote-ref a[href="#fn-x"]')]
+    expect(refs.map((ref) => ref.textContent)).toEqual(['1', '1'])
+    expect(refs[0].id).toBe('fnref-x')
+    expect(new Set(refs.map((ref) => ref.id)).size).toBe(2)
+    expect(doc.querySelectorAll('[id="fn-x"]')).toHaveLength(1)
+    const back = [...doc.querySelectorAll('#fn-x .footnote-backref')]
+    expect(back.map((link) => link.getAttribute('href'))).toEqual(refs.map((ref) => '#' + ref.id))
+    expect(back.map((link) => link.textContent)).toEqual(['↩1', '↩2'])
+    for (const link of doc.querySelectorAll('.footnote-backref')) {
+      const id = link.getAttribute('href')!.slice(1)
+      expect(doc.querySelectorAll(`[id="${id}"]`)).toHaveLength(1)
+    }
+    expect(doc.querySelector('#fn-x-2 .footnote-backref')?.textContent).toBe('↩')
   })
+
+  it.each(['First[^a] then[^b]', 'First[^b] then[^a]'])(
+    'links back to references inside other footnotes in either number order: %s',
+    (text) => {
+      const { body } = renderHtml(text + '\n\n[^a]: Note A.\n\n[^b]: See [^A].\n')
+      const doc = new DOMParser().parseFromString(body, 'text/html')
+      const refs = [...doc.querySelectorAll('.footnote-ref a[href="#fn-a"]')]
+      expect(refs).toHaveLength(2)
+      expect(refs[1].closest('li')?.id).toBe('fn-b')
+      expect(refs[1].textContent).toBe(refs[0].textContent)
+      const returns = [...doc.querySelectorAll('#fn-a .footnote-backref')]
+      expect(returns.map((el) => el.getAttribute('href'))).toEqual(refs.map((ref) => '#' + ref.id))
+      expect(returns.map((el) => el.textContent)).toEqual(['↩1', '↩2'])
+    },
+  )
 
   it('definition written before ref still gets the right number', () => {
     // Definition first, ref second — number is 1 because it's the only ref
@@ -495,6 +522,20 @@ describe('Real tab first-line indent export & IndentedCode disambiguation (ADR 0
     )
     expect(renderHtml('> [!NOTE]\n> \t提示块内缩进\n').body).toContain(
       '<p class="wb-indent">提示块内缩进</p>',
+    )
+  })
+
+  it('exports imported paragraph indents just like real tabs without altering other text (#233)', () => {
+    for (const text of ['中文', '**English**']) {
+      for (const tabs of ['\t', '\t\t']) {
+        expect(renderHtml('\u200b' + tabs + text).body).toBe(renderHtml(tabs + text).body)
+      }
+    }
+    for (const text of ['\u200b正文', '句中\u200b\t空白', '左\t右']) {
+      expect(renderHtml(text).body).toBe('<p>' + text + '</p>\n')
+    }
+    expect(renderHtml('~~~\n\u200b\tcode\n~~~').body).toBe(
+      '<pre><code>\u200b\tcode\n</code></pre>\n',
     )
   })
 

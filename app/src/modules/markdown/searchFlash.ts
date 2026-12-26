@@ -17,7 +17,7 @@ const flashDeco = Decoration.line({ class: 'wb-searchflash-line' })
 export const searchFlashField: StateField<DecorationSet> = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update(deco, tr) {
-    deco = deco.map(tr.changes)
+    if (tr.docChanged) deco = Decoration.none
     for (const effect of tr.effects) {
       if (effect.is(flashLines)) {
         const lines: Range<Decoration>[] = []

@@ -54,7 +54,7 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
         description={t('empty.files.folderEmptyDesc')}
         action={{
           label: t('stage.newDocument'),
-          onClick: () => void props.manager.openUntitled(),
+          onClick: () => runCommand('file.new', { editor: null, card: null }, activeScopes()),
         }}
       />
     )

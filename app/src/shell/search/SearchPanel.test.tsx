@@ -761,7 +761,7 @@ describe('SearchPanel live open-card sync and safe jump (Issue #224)', () => {
     // no wrong highlight, and stale row immediately disappears.
     expect(card.view.state.selection.main.from).toBe(selectionBeforeClick.from)
     expect(card.view.state.selection.main.to).toBe(selectionBeforeClick.to)
-    expect(card.view.dom.querySelector('.wb-search-flash')).toBeNull()
+    expect(card.view.dom.querySelector('.wb-searchflash-line')).toBeNull()
     expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(0)
   })
 
@@ -1233,12 +1233,67 @@ describe('SearchPanel live open-card sync and safe jump (Issue #224)', () => {
     // Selection stays untouched at anchor 0 (NOT jumping to C on line 2), no flash, list refreshed to A + C.
     expect(card.view.state.selection.main.from).toBe(0)
     expect(card.view.state.selection.main.to).toBe(0)
-    expect(card.view.dom.querySelector('.wb-search-flash')).toBeNull()
+    expect(card.view.dom.querySelector('.wb-searchflash-line')).toBeNull()
     expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(2)
     expect(
       Array.from(container.querySelectorAll('.wb-searchlinetext')).map((el) => el.textContent),
     ).toEqual(['A Frost42', 'C Frost42'])
   })
+
+  it.each([true, false])(
+    'maps pending clicks across an idle refresh (target deleted: %s)',
+    async (deleted) => {
+      vi.useFakeTimers()
+      const card = mountMarkdownCard('/ws/slow.md', 'A Frost42\nB Frost42\nC Frost42')
+      const mgr = makeLiveManager([card])
+      let release!: () => void
+      const pending = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      mgr.open.mockImplementationOnce(async () => {
+        await pending
+        return card
+      })
+      container = document.createElement('div')
+      document.body.appendChild(container)
+      root = createRoot(container)
+      act(() => root!.render(<SearchPanel manager={mgr as unknown as CardManager} />))
+      typeQuery(container, 'Frost42')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(250)
+      })
+      act(() => {
+        container!.querySelectorAll<HTMLElement>('.wb-searchmatch')[1].click()
+      })
+      act(() => {
+        const doc = card.view.state.doc
+        const changes = deleted
+          ? { from: doc.line(2).from, to: doc.line(3).from }
+          : { from: 0, insert: 'Intro\n' }
+        card.view.dispatch({ changes, selection: { anchor: 0 } })
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500)
+      })
+      act(() => {
+        card.view.dispatch({ changes: { from: 0, insert: 'x' }, selection: { anchor: 0 } })
+      })
+      await act(async () => {
+        release()
+        await pending
+      })
+      const sel = card.view.state.selection.main
+      if (deleted) {
+        expect([sel.from, sel.to]).toEqual([0, 0])
+        expect(card.view.dom.querySelector('.wb-searchflash-line')).toBeNull()
+        expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(2)
+      } else {
+        expect(card.view.state.doc.lineAt(sel.from).text).toBe('B Frost42')
+        expect(card.view.state.sliceDoc(sel.from, sel.to)).toBe('Frost42')
+        expect(card.view.dom.querySelector('.wb-searchflash-line')?.textContent).toBe('B Frost42')
+      }
+    },
+  )
 
   it('rejects stale B click when B2 Frost42 shifts into line 2, while preserving same-line offset via CM6 ChangeDesc', async () => {
     vi.useFakeTimers()
@@ -1275,7 +1330,7 @@ describe('SearchPanel live open-card sync and safe jump (Issue #224)', () => {
     })
     expect(card.view.state.selection.main.from).toBe(0)
     expect(card.view.state.selection.main.to).toBe(0)
-    expect(card.view.dom.querySelector('.wb-search-flash')).toBeNull()
+    expect(card.view.dom.querySelector('.wb-searchflash-line')).toBeNull()
     expect(
       Array.from(container.querySelectorAll('.wb-searchlinetext')).map((el) => el.textContent),
     ).toEqual(['A Frost42', 'B2 Frost42'])

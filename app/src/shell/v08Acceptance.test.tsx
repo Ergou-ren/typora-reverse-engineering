@@ -20,11 +20,11 @@ import { tasksModuleDefinition } from '../modules/tasks/module'
 import { calendarModuleDefinition } from '../modules/calendar/module'
 import { renderHtml } from '../modules/export/renderHtml'
 import {
+  exportHeadingId,
   parseWikiLinkRaw,
   relativeExportWikiHref,
   resolveWikiLinkTarget,
   shortestUniqueWikiTarget,
-  slugifyHeading,
 } from '../modules/markdown/wikilink'
 import { openOrCreateDailyNote, resolveDailyNotePath } from '../modules/calendar/dailyNotes'
 import { toggleTaskSafely } from '../modules/calendar/taskToggle'
@@ -130,7 +130,7 @@ describe('v0.8 cross-module integration acceptance (Issue #182, ADR 0017)', () =
             os: 'mac',
           })
           if (r.status === 'self') {
-            return { href: `#${slugifyHeading(r.heading)}`, label: parsed.displayText }
+            return { href: `#${exportHeadingId(r.heading)}`, label: parsed.displayText }
           }
           if (r.status === 'resolved') {
             return {

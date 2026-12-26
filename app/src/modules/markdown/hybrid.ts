@@ -16,6 +16,8 @@ import { findInlineHtmlSpans } from './inlineHtml'
 import { looksLikeShortcode, type EmojiNames } from './emoji'
 import { parseWikiLinkRaw, type ParsedWikiLink } from './wikilink'
 import { classifyTaskDate, extractTaskDueDate, formatLocalDate } from '../tasks/taskModel'
+import { betweenProseText, tabIndentSettingFacet } from './tabIndent'
+import { legacyParagraphTabs } from './parserConfig'
 import { collectParagraphGapLines } from './paragraphGap'
 
 export interface HiddenRange {
@@ -503,8 +505,8 @@ export function computeHybridDecorations(
     if (parentName !== 'Document' && parentName !== 'Blockquote') return
     const firstLine = state.doc.lineAt(n.from)
     if (decoratedTabLines.has(firstLine.from)) return
-    const prefix = state.doc.sliceString(firstLine.from, n.from)
-    let tabOffset = 0
+    const prefix = firstLine.text
+    let tabOffset = parentName === 'Document' && legacyParagraphTabs(prefix) ? 1 : 0
     if (parentName === 'Blockquote') {
       const m = BLOCKQUOTE_PREFIX_RE.exec(prefix)
       if (m) tabOffset = m[0].length
@@ -521,17 +523,29 @@ export function computeHybridDecorations(
   }
 
   /**
-   * Also marks whitespace-only prose/blockquote lines containing leading `\t`
+   * Marks inline tabs in visible prose and whitespace-only lines containing `\t`
    * within the visible viewport so pressing `Tab` on an empty line immediately
    * positions the caret at `2em` before the user types the first character.
    */
-  function decorateBlankTabLines(range: SelRange): void {
+  function decorateVisibleTabLines(range: SelRange): void {
     const firstLineNum = state.doc.lineAt(range.from).number
     const lastLineNum = state.doc.lineAt(range.to).number
     for (let lineNum = firstLineNum; lineNum <= lastLineNum; lineNum++) {
       const line = state.doc.line(lineNum)
-      if (decoratedTabLines.has(line.from)) continue
       if (!line.text.includes('\t')) continue
+      if (state.facet(tabIndentSettingFacet) === 'tab') {
+        const start = Math.max(line.from, range.from)
+        const visible = line.text.slice(start - line.from, range.to - line.from)
+        for (const run of visible.matchAll(/\t+/g)) {
+          const from = start + run.index
+          const to = from + run[0].length
+          if (!betweenProseText(state, from, to) || inSkip(from, to)) continue
+          for (let pos = from; pos < to; pos++) {
+            marks.push({ from: pos, to: pos + 1, class: 'wb-para-tab' })
+          }
+        }
+      }
+      if (decoratedTabLines.has(line.from)) continue
       const m = BLANK_TAB_LINE_RE.exec(line.text)
       if (!m) continue
       const tabStart = line.from + m[1].length
@@ -844,7 +858,7 @@ export function computeHybridDecorations(
         }
       },
     })
-    decorateBlankTabLines(range)
+    decorateVisibleTabLines(range)
   }
 
   for (const gap of collectParagraphGapLines(state, ranges, skip)) {

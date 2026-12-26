@@ -215,6 +215,18 @@ export function slugifyHeading(text: string): string {
     .replace(/^-|-$/g, '')
 }
 
+/** HTML links and headings must agree even when exported in separate runs.
+ * Escape punctuation (C# vs C++) and reserve the footnote namespace. */
+export function exportHeadingId(text: string): string {
+  const id = text
+    .trim()
+    .toLowerCase()
+    .replace(/[`*_~]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/[^\p{L}\p{N}-]/gu, (ch) => `:${ch.codePointAt(0)!.toString(16)}:`)
+  return /^fn(?:ref)?-/.test(id) ? `h:${id}` : id
+}
+
 function normalizeHeadingText(text: string): string {
   return text.trim().replace(/\s+/g, ' ').toLowerCase()
 }
@@ -538,12 +550,16 @@ export function relativeExportWikiHref(
   targetPath: string,
   heading: string | null,
   os: PlatformOS = 'mac',
+  headingId = exportHeadingId,
 ): string {
-  const slug = heading ? slugifyHeading(heading) : ''
+  const slug = heading ? headingId(heading) : ''
   const hash = slug ? `#${slug}` : ''
   const targetHtml = targetPath.replace(MD_EXT_RE, '.html')
+  // The path is a literal file name. Encode URL delimiters and entity
+  // introducers here, leaving the separately computed fragment intact.
+  const href = (path: string) => path.replace(/[%#?&]/g, encodeURIComponent) + hash
   if (!docPath) {
-    return `${baseNameOf(targetHtml)}${hash}`
+    return href(baseNameOf(targetHtml))
   }
   const fromParts = dirOf(docPath, os).split('/').filter(Boolean)
   const toParts = normalizeAbsolute(targetHtml, os).split('/').filter(Boolean)
@@ -560,5 +576,5 @@ export function relativeExportWikiHref(
   const up = Array(fromParts.length - common).fill('..')
   const down = toParts.slice(common)
   const rel = [...up, ...down].join('/')
-  return `${rel || baseNameOf(targetHtml)}${hash}`
+  return href(rel || baseNameOf(targetHtml))
 }

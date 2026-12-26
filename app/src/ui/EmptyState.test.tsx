@@ -11,6 +11,7 @@ import { AnnotationsPanel } from '../shell/AnnotationsPanel'
 import { SearchPanel } from '../shell/search/SearchPanel'
 import { setUi } from '../shell/uiStore'
 import { t, setLocale, resetLocaleForTests } from '../i18n'
+import { registerShellCommands } from '../shell/shellCommands'
 import { registerCommand } from '../commands/registry'
 import { platform } from '../platform'
 import type { CardManager } from '../shell/cardManager'
@@ -77,6 +78,7 @@ describe('EmptyState and unified empty surfaces (Issue #69)', () => {
 
   it('FileTreePanel shows unified empty state for no folder and dispatches workspace.openFolder', () => {
     const openFolderSpy = vi.fn(() => true)
+    registerShellCommands({ manager: () => fakeManager, notify: vi.fn() })
     registerCommand({
       id: 'workspace.openFolder',
       title: 'Open Folder',

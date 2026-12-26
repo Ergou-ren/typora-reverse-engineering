@@ -124,6 +124,21 @@ export interface MergeResult {
   warnings: string[]
 }
 
+// The old Markdown Tab default shared editor.indentMore with Mod-].
+// Once the user has assigned Tab, subsequent unbinds target that exact
+// assignment. Only translate an unbind of the former default.
+export function migrateTabUnbinding(bindings: Binding[]): Binding[] {
+  let assigned = false
+  return bindings.map((b) => {
+    if (assigned || (b.command !== 'editor.indentMore' && b.command !== 'editor.insertTab'))
+      return b
+    if (!/^tab$/i.test(b.key) || (b.scope ?? 'module:markdown') !== 'module:markdown') return b
+    if (!b.unbind) assigned = true
+    if (b.unbind && b.command === 'editor.indentMore') return { ...b, command: 'editor.insertTab' }
+    return b
+  })
+}
+
 function hasNonShiftModifier(normalized: string): boolean {
   const mods = modsOf(normalized)
   return mods.has('Meta') || mods.has('Ctrl') || mods.has('Alt')
@@ -214,7 +229,8 @@ export function mergeBindings(input: MergeInput): MergeResult {
 
   addTier(input.core, 'core')
   addTier(input.modules, 'module')
-  addTier(input.user, 'user')
+  const hasTabDefault = findIndex('Tab', 'editor.insertTab', 'module:markdown') >= 0
+  addTier(hasTabDefault ? migrateTabUnbinding(input.user) : input.user, 'user')
   return { table, warnings }
 }
 

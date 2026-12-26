@@ -27,7 +27,7 @@ fn defaults() -> Map<String, Value> {
     m.insert("editor.typewriterMode".into(), json!(false));
     m.insert("editor.fontSize".into(), json!("14"));
     m.insert("editor.lineWidth".into(), json!("standard"));
-    m.insert("editor.tabSize".into(), json!("2"));
+    m.insert("editor.tabSize".into(), json!("tab"));
     m.insert("dailyNotes.folder".into(), json!("daily"));
     m.insert("dailyNotes.format".into(), json!("YYYY-MM-DD"));
     m
@@ -255,7 +255,7 @@ mod tests {
         assert_eq!(values["editor.typewriterMode"], json!(false));
         assert_eq!(values["editor.fontSize"], json!("14"));
         assert_eq!(values["editor.lineWidth"], json!("standard"));
-        assert_eq!(values["editor.tabSize"], json!("2"));
+        assert_eq!(values["editor.tabSize"], json!("tab"));
         assert_eq!(values["dailyNotes.folder"], json!("daily"));
         assert_eq!(values["dailyNotes.format"], json!("YYYY-MM-DD"));
         let _ = fs::remove_dir_all(&dir);
@@ -269,22 +269,17 @@ mod tests {
         values.insert("theme.palette".into(), json!("warm"));
         values.insert("editor.fontSize".into(), json!("18"));
         values.insert("editor.lineWidth".into(), json!("wide"));
-        values.insert("editor.tabSize".into(), json!("4"));
         write_atomic(&dir, &values).unwrap();
         let read = read_settings(&dir);
         assert_eq!(read["theme"], json!("dark"));
         assert_eq!(read["theme.palette"], json!("warm"));
         assert_eq!(read["editor.fontSize"], json!("18"));
         assert_eq!(read["editor.lineWidth"], json!("wide"));
-        assert_eq!(read["editor.tabSize"], json!("4"));
-        values.insert("editor.tabSize".into(), json!("8"));
-        write_atomic(&dir, &values).unwrap();
-        let read8 = read_settings(&dir);
-        assert_eq!(read8["editor.tabSize"], json!("8"));
-        values.insert("editor.tabSize".into(), json!("tab"));
-        write_atomic(&dir, &values).unwrap();
-        let read_tab = read_settings(&dir);
-        assert_eq!(read_tab["editor.tabSize"], json!("tab"));
+        for choice in ["2", "4", "8", "tab"] {
+            values.insert("editor.tabSize".into(), json!(choice));
+            write_atomic(&dir, &values).unwrap();
+            assert_eq!(read_settings(&dir)["editor.tabSize"], json!(choice));
+        }
         assert_eq!(read["language"], json!("system")); // untouched default
         let _ = fs::remove_dir_all(&dir);
     }
@@ -305,7 +300,7 @@ mod tests {
         assert_eq!(read["theme"], json!("light")); // invalid ⇒ default
         assert_eq!(read["theme.palette"], json!("pure")); // invalid ⇒ default
         assert_eq!(read["motion.slow"], json!(true)); // valid survives
-        assert_eq!(read["editor.tabSize"], json!("2")); // missing legacy key ⇒ default
+        assert_eq!(read["editor.tabSize"], json!("tab")); // missing legacy key ⇒ default
         assert!(!read.contains_key("hacked"));
         let _ = fs::remove_dir_all(&dir);
     }
@@ -337,7 +332,7 @@ mod tests {
         assert_eq!(read["editor.typewriterMode"], json!(false));
         assert_eq!(read["editor.fontSize"], json!("14"));
         assert_eq!(read["editor.lineWidth"], json!("standard"));
-        assert_eq!(read["editor.tabSize"], json!("2"));
+        assert_eq!(read["editor.tabSize"], json!("tab"));
         let _ = fs::remove_dir_all(&dir);
     }
 
