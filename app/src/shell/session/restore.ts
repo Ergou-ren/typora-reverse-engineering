@@ -23,7 +23,10 @@ export async function restoreWorkbenchSession(
       session.window.h,
     )
   }
+  // Publish the saved root before the session saver starts, even when there
+  // are no cards. Watching and listing the tree must not delay the first editor.
   setUi({
+    workspaceRoot: session.workspaceRoot,
     sidebarOpen: session.sidebar.open,
     sidebarWidth: clampSidebarWidth(
       session.sidebar.width ?? SIDEBAR_DEFAULT_WIDTH,
@@ -32,7 +35,7 @@ export async function restoreWorkbenchSession(
     sidebarPanel: session.sidebar.panel,
     homeTab: session.sidebar.homeTab,
   })
-  if (session.workspaceRoot) await controller.setRoot(session.workspaceRoot)
+  if (session.workspaceRoot) void controller.setRoot(session.workspaceRoot)
   const missing = await manager.restoreSession(session)
   if (missing > 0) notify('warning', tn('unit.filesNotRestored', missing))
 

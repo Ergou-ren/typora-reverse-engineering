@@ -102,6 +102,53 @@ beforeEach(() => {
 })
 
 describe('startup session', () => {
+  it('makes the focused document editable while the workspace listing is pending', async () => {
+    let finishListing!: () => void
+    const listing = new Promise<void>((resolve) => {
+      finishListing = resolve
+    })
+    const listDir = vi.fn(async () => {
+      await listing
+      return []
+    })
+    const platform = fakePlatform({
+      sessionLoad: async () =>
+        JSON.stringify({
+          version: 1,
+          workspaceRoot: '/docs',
+          cards: { a: { path: '/docs/a.md' } },
+          stage: { type: 'leaf', cardId: 'a' },
+          focused: 'a',
+        }),
+      listDir,
+    })
+    const manager = makeManager(platform)
+    const controller = new WorkspaceController({
+      platform,
+      manager,
+      notify: vi.fn(),
+      fileExtensions: () => ['md'],
+    })
+    const before = getUi()
+    const restoring = restoreWorkbenchSession(platform, controller, manager)
+    try {
+      await vi.waitFor(() => {
+        expect(listDir).toHaveBeenCalledOnce()
+        expect(manager.focused?.path()).toBe('/docs/a.md')
+      })
+      expect(getUi().workspaceRoot).toBe('/docs')
+      const card = manager.focused as MarkdownCard
+      card.view.dispatch({ changes: { from: 0, insert: 'new ' } })
+      expect(card.view.state.doc.toString()).toBe('new aaa')
+    } finally {
+      finishListing()
+      await restoring
+      controller.dispose()
+      manager.cards.forEach((c) => c.dispose())
+      setUi(before)
+    }
+  })
+
   it('distinguishes first launch from two consecutive empty workspace restores', async () => {
     let saved: string | null = null
     const platform = fakePlatform({
