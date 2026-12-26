@@ -1366,8 +1366,9 @@ export function renderHtml(source: string, opts: RenderOptions = {}): RenderResu
 
   // ---- Footnote section ----
   if (fnNumberedIds.length > 0) {
-    out.push('<section class="footnotes">\n<ol>\n')
-    for (const [index, id] of fnNumberedIds.entries()) {
+    // A later definition may itself cite an earlier note. Collect those
+    // anchors before emitting any return links, without rendering twice.
+    const definitions = fnNumberedIds.map((id) => {
       const rawContent = fnDefContent.get(id) ?? ''
       const bodyText = rawContent.replace(/^[ \t]/, '') // strip optional leading space
       // Render inline content of the definition.
@@ -1381,6 +1382,11 @@ export function renderHtml(source: string, opts: RenderOptions = {}): RenderResu
       let bodyHtml = bodyParts.join('')
       const singleParagraph = /^<p>([\s\S]*)<\/p>\n?$/.exec(bodyHtml.trim())
       if (singleParagraph) bodyHtml = singleParagraph[1]
+      return { id, bodyHtml }
+    })
+
+    out.push('<section class="footnotes">\n<ol>\n')
+    for (const [index, { id, bodyHtml }] of definitions.entries()) {
       const fnId = escapeAttr(id)
       const refIds = ctx.fnRefIds[index]
       const backrefs = refIds.map((refId, occurrence) => {

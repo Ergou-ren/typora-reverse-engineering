@@ -246,6 +246,21 @@ describe('footnote export', () => {
     expect(doc.querySelector('#fn-x-2 .footnote-backref')?.textContent).toBe('↩')
   })
 
+  it.each(['First[^a] then[^b]', 'First[^b] then[^a]'])(
+    'links back to references inside other footnotes in either number order: %s',
+    (text) => {
+      const { body } = renderHtml(text + '\n\n[^a]: Note A.\n\n[^b]: See [^A].\n')
+      const doc = new DOMParser().parseFromString(body, 'text/html')
+      const refs = [...doc.querySelectorAll('.footnote-ref a[href="#fn-a"]')]
+      expect(refs).toHaveLength(2)
+      expect(refs[1].closest('li')?.id).toBe('fn-b')
+      expect(refs[1].textContent).toBe(refs[0].textContent)
+      const returns = [...doc.querySelectorAll('#fn-a .footnote-backref')]
+      expect(returns.map((el) => el.getAttribute('href'))).toEqual(refs.map((ref) => '#' + ref.id))
+      expect(returns.map((el) => el.textContent)).toEqual(['↩1', '↩2'])
+    },
+  )
+
   it('definition written before ref still gets the right number', () => {
     // Definition first, ref second — number is 1 because it's the only ref
     const r = renderHtml('[^note]: Content.\n\nSee footnote[^note].\n')
