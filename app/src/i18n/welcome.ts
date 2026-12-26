@@ -11,7 +11,7 @@ export function welcomeDocument(): string {
 
 1. 点侧栏的「＋」新建 Markdown 文档。
 2. 在「文件」菜单选「打开文件夹…」，把资料和文稿放在同一个工作区。
-3. 在文稿上方切换「实时预览」和「源码」，也可以用「分屏」同时查看两种视图。
+3. 在文稿底栏切换「实时预览」和「源码」，也可以用「分屏」同时查看两种视图。
 
 ## 试着改一改
 
@@ -28,7 +28,7 @@ Try editing this page. Click inside the **bold text** to reveal its Markdown, th
 
 1. Click the + in the sidebar to create a new Markdown document.
 2. Choose **File → Open Folder…** to keep your drafts and reference material in one workspace.
-3. Switch between **Hybrid** and **Source** above the document, or choose **Split** to see both views together.
+3. Switch between **Hybrid** and **Source** in the bottom bar, or choose **Split** to see both views together.
 
 ## Make it yours
 
