@@ -1031,6 +1031,115 @@ describe('TableCard (ADR 0019, Issue #209)', () => {
       })
     })
 
+    describe.each(['formula', 'inline'])(
+      'editing another cell while the %s editor writes',
+      (mode) => {
+        function edit(row: number, value: string) {
+          const cell = host.querySelector<HTMLElement>(`[data-row="${row}"][data-col="1"]`)!
+          if (mode === 'formula') cell.click()
+          else cell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+          const editor = host.querySelector<HTMLInputElement>(
+            mode === 'formula' ? '[data-table-formula-input]' : '.wb-sheet-cell-editor',
+          )!
+          editor.focus()
+          editor.value = value
+          editor.dispatchEvent(new Event('input', { bubbles: true }))
+          return editor
+        }
+
+        beforeEach(() => {
+          registerBrowserMockTable(CSV_PATH, {
+            format: 'csv',
+            sheets: [{ name: 'issue-238', rows: makeCsvRows() }],
+          })
+        })
+
+        it('does not move focus or replace the next draft when Enter settles', async () => {
+          let release!: () => void
+          const pending = new Promise<void>((resolve) => {
+            release = resolve
+          })
+          const tableMutate = vi
+            .fn(browserPlatform.tableMutate)
+            .mockImplementationOnce(async (sid, edit) => {
+              await pending
+              return browserPlatform.tableMutate(sid, edit)
+            })
+          const platform = { ...browserPlatform, tableMutate }
+          const card = new TableCard({ platform, notify: vi.fn() }, { path: CSV_PATH })
+          card.mount(host)
+          await flush()
+          const first = edit(1, '25')
+          first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+          first.blur()
+          edit(2, '9')
+          release()
+          await flush()
+          expect((document.activeElement as HTMLInputElement).value).toBe('9')
+          expect(await card.save()).toBe(true)
+          expect(tableMutate).toHaveBeenCalledTimes(2)
+          expect(getBrowserMockTable(CSV_PATH)?.sheets[0].rows).toEqual([
+            ['Item', 'Count'],
+            ['Alpha', '25'],
+            ['Beta', '9'],
+          ])
+          card.dispose()
+        })
+
+        it.each(['draft', 'committed'])(
+          'keeps a newer %s edit when a close-save resolves',
+          async (state) => {
+            let release!: () => void
+            const pending = new Promise<void>((resolve) => {
+              release = resolve
+            })
+            const tableSave = vi
+              .fn(browserPlatform.tableSave)
+              .mockImplementationOnce(async (sid) => {
+                const result = await browserPlatform.tableSave(sid)
+                await pending
+                return result
+              })
+            const platform: Platform = {
+              ...browserPlatform,
+              confirmUnsaved: async () => 'save',
+              tableSave,
+            }
+            registerModule({
+              id: 'table',
+              fileExtensions: TABLE_FILE_EXTENSIONS,
+              definition: tableModuleDefinition(),
+            })
+            const notify = vi.fn()
+            const manager = new CardManager({ platform, notify })
+            const card = (await manager.open(CSV_PATH)) as TableCard
+            host.append(manager.hostFor(card)!)
+            await flush()
+            const first = edit(1, '25')
+            const closing = manager.close(card)
+            await flush()
+            expect(tableSave).toHaveBeenCalledOnce()
+            first.blur()
+            const second = edit(2, '9')
+            if (state === 'committed') second.blur()
+            await flush()
+            release()
+            expect(await closing).toBe(false)
+            expect(manager.cards).toContain(card)
+            expect(card.dirty()).toBe(true)
+            expect(notify).not.toHaveBeenCalledWith('success', 'Table saved')
+            expect(getBrowserMockTable(CSV_PATH)?.sheets[0].rows[2][1]).toBe('3')
+            expect(await manager.close(card)).toBe(true)
+            expect(getBrowserMockTable(CSV_PATH)?.sheets[0].rows).toEqual([
+              ['Item', 'Count'],
+              ['Alpha', '25'],
+              ['Beta', '9'],
+            ])
+          },
+        )
+      },
+    )
+
     it('P1 review #2: keeps dirty() true during delayed commit for CardManager.promptIfDirty and keeps session open across suspend()', async () => {
       // Part A: Delayed tableMutate -> CardManager.promptIfDirty sees dirty() === true & prompts
       for (const mode of ['formula', 'inline'] as const) {

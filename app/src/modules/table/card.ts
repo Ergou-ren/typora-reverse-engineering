@@ -106,6 +106,7 @@ export class TableCard implements CardInstance {
   private hasFormulas = false
   private formulaCount = 0
   private isDirty = false
+  private mutationVersion = 0
   private sheets: TableSheetMeta[] = []
 
   private activeSheet = 0
@@ -201,12 +202,17 @@ export class TableCard implements CardInstance {
   }
 
   dirty(): boolean {
+    return this.isDirty || this.hasPendingEdits()
+  }
+
+  private hasPendingEdits(): boolean {
     return (
-      this.isDirty ||
-      this.inFlightDirtyEdits.size > 0 ||
-      this.failedEdits.size > 0 ||
-      this.hasActiveDirtyEdit()
+      this.inFlightDirtyEdits.size > 0 || this.failedEdits.size > 0 || this.hasActiveDirtyEdit()
     )
+  }
+
+  private isSaveCurrent(version: number): boolean {
+    return !this.disposed && version === this.mutationVersion && !this.hasPendingEdits()
   }
 
   private notifyDirtyIfChanged(): void {
@@ -457,6 +463,8 @@ export class TableCard implements CardInstance {
     const committed = await this.flushPendingEdit()
     if (!committed || this.disposed) return false
 
+    const version = this.mutationVersion
+
     // Untitled CSV -> prompt save dialog, write via writeTextFile, then upgrade to Rust session.
     if (!this.filePath && this.untitledGrid) {
       let chosen: string | null = null
@@ -478,6 +486,7 @@ export class TableCard implements CardInstance {
       try {
         const csvText = serializeCsvText(this.untitledGrid.rows)
         await this.ctx.platform.writeTextFile(chosen, csvText)
+        if (!this.isSaveCurrent(version)) return false
         this.filePath = chosen
         this.untitledGrid = null
         this.isDirty = false
@@ -485,6 +494,7 @@ export class TableCard implements CardInstance {
         this.emit('title')
         this.notifyDirtyIfChanged()
         await this.openFromBackend()
+        if (this.disposed || this.dirty()) return false
         this.ctx.notify('success', t('table.saved'))
         return true
       } catch (e) {
@@ -517,9 +527,12 @@ export class TableCard implements CardInstance {
 
     try {
       const res = await this.ctx.platform.tableSave(this.sessionId)
+      // A reply describes the saved snapshot. A later mutation owns the session's dirty flag.
+      if (this.disposed || this.mutationVersion !== version) return false
       this.isDirty = res.dirty
       this.notifyDirtyIfChanged()
       this.renderBottomBar()
+      if (this.dirty()) return false
       this.ctx.notify('success', t('table.saved'))
       return true
     } catch (e) {
@@ -538,6 +551,7 @@ export class TableCard implements CardInstance {
     if (this.disposed) return false
     const committed = await this.flushPendingEdit()
     if (!committed || this.disposed) return false
+    const version = this.mutationVersion
     const stem = stemName(this.filePath)
     const suffix = this.hasFormulas && defaultExt === 'xlsx' ? '-values' : ''
     const suggested = `${stem}${suffix}.${defaultExt}`
@@ -567,6 +581,7 @@ export class TableCard implements CardInstance {
           chosen,
           serializeCsvText(this.untitledGrid.rows, delim),
         )
+        if (!this.isSaveCurrent(version)) return false
         this.ctx.notify('success', t('table.exportedTo', { file: baseName(chosen) }))
         return true
       } catch (e) {
@@ -585,6 +600,7 @@ export class TableCard implements CardInstance {
         sheetIndex: this.activeSheet,
         scope: targetFormat === 'xlsx' ? 'allSheets' : 'activeSheet',
       })
+      if (!this.isSaveCurrent(version)) return false
       this.ctx.notify('success', t('table.exportedTo', { file: baseName(chosen) }))
       return true
     } catch (e) {
@@ -667,7 +683,7 @@ export class TableCard implements CardInstance {
     if (sheetIndex < 0 || sheetIndex >= this.sheets.length || sheetIndex === this.activeSheet)
       return
     const committed = await this.flushPendingEdit()
-    if (!committed || this.disposed) return
+    if (!committed || this.disposed || this.hasPendingEdits()) return
     this.activeEdit = null
     this.inlineEditorEl = null
     this.activeSheet = sheetIndex
@@ -831,6 +847,7 @@ export class TableCard implements CardInstance {
 
   private async applyMutation(mutation: TableMutation): Promise<boolean> {
     if (this.readOnly || this.disposed) return false
+    this.mutationVersion++
     if (this.untitledGrid) {
       const res = this.untitledGrid.mutate(mutation)
       this.sheets[0] = res.sheet
@@ -1148,7 +1165,7 @@ export class TableCard implements CardInstance {
           if (wasInline) {
             this.renderGrid()
           }
-          this.syncFormulaBarFromSelection({ force: true })
+          this.syncFormulaBarFromSelection()
           this.notifyDirtyIfChanged()
           return true
         }
@@ -1202,16 +1219,7 @@ export class TableCard implements CardInstance {
       if (ev.key === 'Enter') {
         ev.preventDefault()
         ev.stopPropagation()
-        const targetRow =
-          this.activeEdit?.source === 'formula' ? this.activeEdit.displayRow : this.selectedRow
-        const targetCol =
-          this.activeEdit?.source === 'formula' ? this.activeEdit.col : this.selectedCol
-        void this.commitPendingEdit({ retryFailed: false }).then((ok) => {
-          if (!ok || this.disposed) return
-          const nextRow = Math.min(Math.max(0, this.visibleRowCount - 1), targetRow + 1)
-          this.selectCell(nextRow, targetCol, { skipCommit: true })
-          this.rootEl?.focus()
-        })
+        void this.commitAndMove(1, 0)
       } else if (ev.key === 'Escape') {
         ev.preventDefault()
         ev.stopPropagation()
@@ -1409,6 +1417,25 @@ export class TableCard implements CardInstance {
     const w = this.viewportEl.clientWidth
     if (h > 0) this.viewportHeight = h
     if (w > 0) this.viewportWidth = w
+  }
+
+  private async commitAndMove(deltaRow: number, deltaCol: number): Promise<void> {
+    const sheet = this.activeSheet
+    const row = this.selectedRow
+    const col = this.selectedCol
+    const ok = await this.commitPendingEdit({ retryFailed: false })
+    // Never move focus off a newer selection or overwrite an editor opened while awaiting IPC.
+    if (
+      !ok ||
+      this.disposed ||
+      this.activeEdit ||
+      sheet !== this.activeSheet ||
+      row !== this.selectedRow ||
+      col !== this.selectedCol
+    )
+      return
+    this.selectCell(row + deltaRow, col + deltaCol, { skipCommit: true })
+    this.rootEl?.focus()
   }
 
   private selectCell(displayRow: number, col: number, opts: { skipCommit?: boolean } = {}): void {
@@ -1751,20 +1778,11 @@ export class TableCard implements CardInstance {
             if (ev.key === 'Enter') {
               ev.preventDefault()
               ev.stopPropagation()
-              void this.commitPendingEdit({ retryFailed: false }).then((ok) => {
-                if (!ok || this.disposed) return
-                this.selectCell(Math.min(this.visibleRowCount - 1, r + 1), c, { skipCommit: true })
-                this.rootEl?.focus()
-              })
+              void this.commitAndMove(1, 0)
             } else if (ev.key === 'Tab') {
               ev.preventDefault()
               ev.stopPropagation()
-              const delta = ev.shiftKey ? -1 : 1
-              void this.commitPendingEdit({ retryFailed: false }).then((ok) => {
-                if (!ok || this.disposed) return
-                this.selectCell(r, c + delta, { skipCommit: true })
-                this.rootEl?.focus()
-              })
+              void this.commitAndMove(0, ev.shiftKey ? -1 : 1)
             } else if (ev.key === 'Escape') {
               ev.preventDefault()
               ev.stopPropagation()
