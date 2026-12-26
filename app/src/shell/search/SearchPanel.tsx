@@ -5,27 +5,43 @@ import { t, tn } from '../../i18n'
 import { FolderOpen, Icon, MessageSquare, Search } from '../../ui/Icon'
 import { EmptyState } from '../../ui/EmptyState'
 import { activeScopes, runCommand } from '../../commands'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ChangeDesc } from '@codemirror/state'
 import { platform } from '../../platform'
 import { flashAt } from '../../modules/markdown/searchFlash'
 import type { CardManager } from '../cardManager'
+import type { CardEvent, CardInstance } from '../types'
 import { isMarkdownCard } from '../markdownGuard'
 import { getUi, subscribeUi } from '../uiStore'
 import { useSyncExternalStore } from 'react'
 import {
+  searchDoc,
   searchText,
+  isPathInsideWorkspace,
+  normalizeSearchPath,
   mergeResults,
   countTotals,
   clipLine,
   fileDisplayName,
   pdfResultsToFileResults,
   epubResultsToFileResults,
+  resolveMarkdownMatchInDoc,
   searchRegexError,
   type FileResult,
   type LineMatch,
   type SearchOptions,
   type MatchRange,
 } from './searchModel'
+
+const OPEN_REFRESH_COALESCE_MS = 30
+
+type TrackedChanges = ChangeDesc | 'reset' | null
+
+function appendChanges(previous: TrackedChanges, next: ChangeDesc | null): TrackedChanges {
+  if (previous === 'reset' || !next) return 'reset'
+  if (!previous) return next
+  return previous.newLength === next.length ? previous.composeDesc(next) : 'reset'
+}
 
 let requestCounter = 0
 
@@ -51,6 +67,244 @@ export function SearchPanel(props: { manager: CardManager }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const activeRequest = useRef(0)
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const openRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const openDirtyWhileHidden = useRef(false)
+  const prevOpenPathsRef = useRef<Set<string>>(new Set())
+  const pendingDiskRecheckPathsRef = useRef<Set<string>>(new Set())
+  const diskRecheckSeqRef = useRef<Map<string, number>>(new Map())
+  const supersededPathsRef = useRef<Set<string>>(new Set())
+  const cardChangeDescRef = useRef<Map<CardInstance, TrackedChanges>>(new Map())
+  const unmountedRef = useRef(false)
+  const [openVersion, setOpenVersion] = useState(0)
+
+  const root = ui.workspaceRoot
+  const trimmedQuery = query.trim()
+  const panelVisible = ui.sidebarOpen && !ui.focusMode
+  const trimmedQueryRef = useRef(trimmedQuery)
+  const panelVisibleRef = useRef(panelVisible)
+  const optsRef = useRef(opts)
+  const rootRef = useRef(root)
+
+  useEffect(() => {
+    trimmedQueryRef.current = trimmedQuery
+    panelVisibleRef.current = panelVisible
+    optsRef.current = opts
+    rootRef.current = root
+  }, [trimmedQuery, panelVisible, opts, root])
+
+  const recheckDiskPaths = useCallback(
+    (paths: Iterable<string>) => {
+      const q = trimmedQueryRef.current
+      const o = optsRef.current
+      const curRoot = rootRef.current
+      if (!q || !curRoot || searchRegexError(q, o)) return
+      const reqId = activeRequest.current
+      for (const path of paths) {
+        if (!isPathInsideWorkspace(path, curRoot)) continue
+        supersededPathsRef.current.add(normalizeSearchPath(path))
+        if (!panelVisibleRef.current) {
+          pendingDiskRecheckPathsRef.current.add(path)
+          continue
+        }
+        const seq = (diskRecheckSeqRef.current.get(path) ?? 0) + 1
+        diskRecheckSeqRef.current.set(path, seq)
+        void platform
+          .readTextFile(path)
+          .then((text) => {
+            if (
+              unmountedRef.current ||
+              activeRequest.current !== reqId ||
+              diskRecheckSeqRef.current.get(path) !== seq
+            ) {
+              return
+            }
+            const norm = normalizeSearchPath(path)
+            if (
+              props.manager.cards.some(
+                (c) =>
+                  isMarkdownCard(c) && c.path() !== null && normalizeSearchPath(c.path()!) === norm,
+              )
+            ) {
+              return
+            }
+            const hit = searchText(path, text, q, o)
+            if (hit) {
+              const diskHit: FileResult = { ...hit, source: 'disk' }
+              setDiskResults((prev) => [
+                ...prev.filter((r) => normalizeSearchPath(r.path) !== norm),
+                diskHit,
+              ])
+            } else {
+              setDiskResults((prev) =>
+                prev.some((r) => normalizeSearchPath(r.path) === norm)
+                  ? prev.filter((r) => normalizeSearchPath(r.path) !== norm)
+                  : prev,
+              )
+            }
+          })
+          .catch(() => {
+            if (
+              unmountedRef.current ||
+              activeRequest.current !== reqId ||
+              diskRecheckSeqRef.current.get(path) !== seq
+            ) {
+              return
+            }
+            const norm = normalizeSearchPath(path)
+            setDiskResults((prev) =>
+              prev.some((r) => normalizeSearchPath(r.path) === norm)
+                ? prev.filter((r) => normalizeSearchPath(r.path) !== norm)
+                : prev,
+            )
+          })
+      }
+    },
+    [props.manager],
+  )
+
+  const refreshOpenNow = useCallback(() => {
+    if (openRefreshTimer.current) {
+      clearTimeout(openRefreshTimer.current)
+      openRefreshTimer.current = null
+    }
+    openDirtyWhileHidden.current = false
+    if (!unmountedRef.current) setOpenVersion((v) => v + 1)
+  }, [])
+
+  const scheduleOpenRefresh = useCallback(() => {
+    if (!trimmedQueryRef.current) return
+    if (!panelVisibleRef.current) {
+      openDirtyWhileHidden.current = true
+      return
+    }
+    if (openRefreshTimer.current) clearTimeout(openRefreshTimer.current)
+    openRefreshTimer.current = setTimeout(() => {
+      openRefreshTimer.current = null
+      if (!unmountedRef.current) setOpenVersion((v) => v + 1)
+    }, OPEN_REFRESH_COALESCE_MS)
+  }, [])
+
+  useEffect(() => {
+    unmountedRef.current = false
+    return () => {
+      unmountedRef.current = true
+      if (openRefreshTimer.current) {
+        clearTimeout(openRefreshTimer.current)
+        openRefreshTimer.current = null
+      }
+    }
+  }, [])
+
+  // When the panel becomes visible again after edits or card closes occurred
+  // while collapsed or in Focus Mode, refresh open-card and departed-disk hits.
+  useEffect(() => {
+    if (!panelVisible || !trimmedQuery) return
+    if (openDirtyWhileHidden.current) {
+      refreshOpenNow()
+    }
+    if (pendingDiskRecheckPathsRef.current.size > 0) {
+      const pending = Array.from(pendingDiskRecheckPathsRef.current)
+      pendingDiskRecheckPathsRef.current.clear()
+      recheckDiskPaths(pending)
+    }
+  }, [panelVisible, trimmedQuery, refreshOpenNow, recheckDiskPaths])
+
+  // Follow open Markdown card lifecycle and idle content updates (Issue #224).
+  // Subscribing per card lets us ignore the synchronous clean->dirty event on
+  // the first keystroke and react only to MarkdownCard's 300ms idle events
+  // ('words' / 'structure') or path changes — zero per-keystroke doc scans and
+  // zero workspace disk rescans (ADR 0001 §6). When a card closes or Save-As
+  // moves it off a workspace path, re-check only that affected file on disk.
+  useEffect(() => {
+    const cardUnsubs = new Map<CardInstance, () => void>()
+    const cardDocUnsubs = new Map<CardInstance, () => void>()
+
+    const syncCardListeners = (notifyIfActive: boolean) => {
+      const current = new Set<CardInstance>()
+      const nextOpenPaths = new Set<string>()
+      const nextOpenNormPaths = new Set<string>()
+      for (const card of props.manager.cards) {
+        if (!isMarkdownCard(card)) continue
+        current.add(card)
+        const p = card.path()
+        if (p) {
+          nextOpenPaths.add(p)
+          nextOpenNormPaths.add(normalizeSearchPath(p))
+        }
+        if (!cardUnsubs.has(card) && typeof card.onChange === 'function') {
+          const unsub = card.onChange((e: CardEvent) => {
+            if (e.type === 'path') {
+              syncCardListeners(true)
+              return
+            }
+            if (e.type !== 'words' && e.type !== 'structure') return
+            scheduleOpenRefresh()
+          })
+          cardUnsubs.set(card, unsub)
+        }
+        if (!cardDocUnsubs.has(card) && typeof card.onDocChanges === 'function') {
+          const unsubDoc = card.onDocChanges((desc) => {
+            if (!trimmedQueryRef.current || !panelVisibleRef.current) return
+            const prev = cardChangeDescRef.current.get(card)
+            if (prev !== undefined) cardChangeDescRef.current.set(card, appendChanges(prev, desc))
+          })
+          cardDocUnsubs.set(card, unsubDoc)
+        }
+      }
+      for (const [card, unsub] of Array.from(cardUnsubs.entries())) {
+        if (!current.has(card)) {
+          unsub()
+          cardUnsubs.delete(card)
+        }
+      }
+      for (const [card, unsubDoc] of Array.from(cardDocUnsubs.entries())) {
+        if (!current.has(card)) {
+          unsubDoc()
+          cardDocUnsubs.delete(card)
+          cardChangeDescRef.current.delete(card)
+        }
+      }
+
+      const departedPaths: string[] = []
+      for (const prevPath of prevOpenPathsRef.current) {
+        if (!nextOpenPaths.has(prevPath)) departedPaths.push(prevPath)
+      }
+      prevOpenPathsRef.current = nextOpenPaths
+
+      if (nextOpenPaths.size > 0) {
+        for (const p of nextOpenPaths) {
+          if (trimmedQueryRef.current) {
+            supersededPathsRef.current.add(normalizeSearchPath(p))
+          }
+          pendingDiskRecheckPathsRef.current.delete(p)
+          // Invalidate any in-flight disk re-check for a path that just opened.
+          if (diskRecheckSeqRef.current.has(p)) {
+            diskRecheckSeqRef.current.set(p, (diskRecheckSeqRef.current.get(p) ?? 0) + 1)
+          }
+        }
+        setDiskResults((prev) =>
+          prev.some((r) => nextOpenNormPaths.has(normalizeSearchPath(r.path)))
+            ? prev.filter((r) => !nextOpenNormPaths.has(normalizeSearchPath(r.path)))
+            : prev,
+        )
+      }
+
+      if (notifyIfActive) {
+        if (departedPaths.length > 0) recheckDiskPaths(departedPaths)
+        scheduleOpenRefresh()
+      }
+    }
+
+    syncCardListeners(false)
+    const unsubManager = props.manager.onChange?.(() => syncCardListeners(true))
+    return () => {
+      unsubManager?.()
+      for (const unsub of cardUnsubs.values()) unsub()
+      cardUnsubs.clear()
+      for (const unsubDoc of cardDocUnsubs.values()) unsubDoc()
+      cardDocUnsubs.clear()
+    }
+  }, [props.manager, scheduleOpenRefresh, recheckDiskPaths])
 
   // Focus on mount (the panel often mounts BECAUSE search.focus fired).
   useEffect(() => {
@@ -66,13 +320,25 @@ export function SearchPanel(props: { manager: CardManager }) {
     }
   }, [ui.searchFocusVersion])
 
-  const root = ui.workspaceRoot
-
   useEffect(() => {
     const unResult = platform.onSearchResult((p) => {
       if (p.requestId !== activeRequest.current) return
+      const normPath = normalizeSearchPath(p.path)
+      // Never let a late-arriving disk hit resurrect matches for a path already
+      // taken over by an open Markdown card or single-file disk recheck in this
+      // query (Issue #224).
+      if (supersededPathsRef.current.has(normPath)) return
+      if (
+        props.manager.cards.some(
+          (c) =>
+            isMarkdownCard(c) && c.path() !== null && normalizeSearchPath(c.path()!) === normPath,
+        )
+      ) {
+        supersededPathsRef.current.add(normPath)
+        return
+      }
       setDiskResults((prev) => [
-        ...prev.filter((r) => r.path !== p.path),
+        ...prev.filter((r) => normalizeSearchPath(r.path) !== normPath),
         {
           path: p.path,
           source: 'disk',
@@ -80,6 +346,9 @@ export function SearchPanel(props: { manager: CardManager }) {
             line: m.line,
             lineNumber: m.lineNumber,
             ranges: m.ranges.map(([start, end]) => ({ start, end })),
+            clippedStart: Boolean(m.clippedStart ?? m.clipped),
+            clippedEnd: Boolean(m.clippedEnd),
+            ...(m.snippetOffset !== undefined ? { snippetOffset: m.snippetOffset } : {}),
           })),
           totalInFile: p.totalInFile ?? p.total ?? 0,
         },
@@ -104,7 +373,7 @@ export function SearchPanel(props: { manager: CardManager }) {
       unDone()
       unError()
     }
-  }, [])
+  }, [props.manager])
 
   useEffect(() => {
     if (debounceTimer.current) clearTimeout(debounceTimer.current)
@@ -112,6 +381,8 @@ export function SearchPanel(props: { manager: CardManager }) {
       const trimmed = query.trim()
       const id = ++requestCounter
       activeRequest.current = id
+      pendingDiskRecheckPathsRef.current.clear()
+      supersededPathsRef.current.clear()
       setDiskResults([])
       setPdfResults([])
       setEpubResults([])
@@ -130,6 +401,7 @@ export function SearchPanel(props: { manager: CardManager }) {
           .filter(isMarkdownCard)
           .map((c) => c.path())
           .filter((p): p is string => !!p)
+        for (const p of excludePaths) supersededPathsRef.current.add(normalizeSearchPath(p))
         void platform.searchWorkspace(id, root, trimmed, opts, excludePaths).catch(() => {})
       }
       void platform
@@ -154,22 +426,45 @@ export function SearchPanel(props: { manager: CardManager }) {
     }
   }, [query, opts, root, props.manager])
 
-  const trimmedQuery = query.trim()
-  const openResults = useMemo(() => {
-    const out: FileResult[] = []
-    if (!trimmedQuery) return out
+  const openState = useMemo(() => {
+    const openResults: FileResult[] = []
+    const openMarkdownPaths = new Set<string>()
+    const snapshotDocs = new Map<CardInstance, unknown>()
     for (const card of props.manager.cards) {
+      if (!isMarkdownCard(card)) continue
       const path = card.path()
-      if (!path || !isMarkdownCard(card)) continue
-      const r = searchText(path, card.view.state.doc.toString(), trimmedQuery, opts)
-      if (r) out.push(r)
+      if (!path) continue
+      openMarkdownPaths.add(path)
+      if (!trimmedQuery || !panelVisible) continue
+      snapshotDocs.set(card, card.view.state.doc)
+      const r = searchDoc(path, card.view.state.doc, trimmedQuery, opts)
+      if (r) openResults.push(r)
     }
-    return out
-  }, [trimmedQuery, opts, props.manager])
+    return { openResults, openMarkdownPaths, snapshotDocs, version: openVersion }
+  }, [trimmedQuery, opts, props.manager, panelVisible, openVersion])
+
+  // Reset per-card ChangeDesc accumulators once each snapshot commits so
+  // subsequent edits map cleanly from that snapshot without accessing refs in render.
+  useEffect(() => {
+    for (const [card, snapDoc] of openState.snapshotDocs) {
+      if (isMarkdownCard(card) && card.view.state.doc === snapDoc) {
+        cardChangeDescRef.current.set(card, null)
+      }
+    }
+  }, [openState])
 
   const results = useMemo(
-    () => (error ? [] : mergeResults(openResults, diskResults, pdfResults, epubResults)),
-    [error, openResults, diskResults, pdfResults, epubResults],
+    () =>
+      error
+        ? []
+        : mergeResults(
+            openState.openResults,
+            diskResults,
+            pdfResults,
+            epubResults,
+            openState.openMarkdownPaths,
+          ),
+    [error, openState, diskResults, pdfResults, epubResults],
   )
   const totals = countTotals(results)
   const showRegexPdfNotice =
@@ -180,10 +475,35 @@ export function SearchPanel(props: { manager: CardManager }) {
     (root ? done !== null : pdfMeta !== null && epubMeta !== null)
 
   const openAt = (file: FileResult, match: LineMatch): void => {
-    const range: MatchRange = match.ranges[0] ?? { start: 0, end: 0 }
+    const clickQuery = query.trim()
+    const clickOpts = opts
     void (async () => {
-      const card = await props.manager.open(file.path, { mode: 'split' })
-      if (!card) return
+      // Opening can outlive the result list. Keep mapping from the clicked
+      // snapshot even when a refresh resets the panel's change accumulator.
+      const origin =
+        file.source === 'open'
+          ? Array.from(openState.snapshotDocs.keys()).find((c) => c.path() === file.path)
+          : undefined
+      let tracked = origin ? cardChangeDescRef.current.get(origin) : undefined
+      const unsubscribe = isMarkdownCard(origin)
+        ? origin.onDocChanges((desc) => {
+            if (tracked !== undefined) tracked = appendChanges(tracked, desc)
+          })
+        : undefined
+      let card: CardInstance | null
+      try {
+        card = await props.manager.open(file.path, { mode: 'split' })
+      } finally {
+        unsubscribe?.()
+      }
+      if (!card || unmountedRef.current) return
+      if (
+        tracked === 'reset' ||
+        (file.source === 'open' && (origin !== card || tracked === undefined))
+      ) {
+        refreshOpenNow()
+        return
+      }
       if (file.source === 'pdf') {
         if (match.matchKind === 'annotation' && match.annotationId) {
           card.locate?.({ annotationId: match.annotationId, page: match.lineNumber })
@@ -191,9 +511,9 @@ export function SearchPanel(props: { manager: CardManager }) {
           card.locate?.({
             page: match.lineNumber,
             searchHighlight: {
-              query: query.trim(),
-              caseSensitive: opts.caseSensitive,
-              wholeWord: opts.wholeWord,
+              query: clickQuery,
+              caseSensitive: clickOpts.caseSensitive,
+              wholeWord: clickOpts.wholeWord,
             },
           })
         }
@@ -208,9 +528,9 @@ export function SearchPanel(props: { manager: CardManager }) {
           card.locate?.({
             spineIndex,
             searchHighlight: {
-              query: query.trim(),
-              caseSensitive: opts.caseSensitive,
-              wholeWord: opts.wholeWord,
+              query: clickQuery,
+              caseSensitive: clickOpts.caseSensitive,
+              wholeWord: clickOpts.wholeWord,
             },
           })
         }
@@ -218,13 +538,33 @@ export function SearchPanel(props: { manager: CardManager }) {
         return
       }
       if (isMarkdownCard(card)) {
-        const doc = card.view.state.doc
-        const line = doc.line(Math.min(match.lineNumber, doc.lines))
-        const pos = line.from + range.start
-        const end = Math.min(line.from + range.end, line.to)
-        card.view.dispatch({ selection: { anchor: pos, head: end }, scrollIntoView: true })
+        const resolved = resolveMarkdownMatchInDoc(
+          card.view.state.doc,
+          match,
+          clickQuery,
+          clickOpts,
+          tracked,
+        )
+        if (!resolved) {
+          // Stale result clicked before idle refresh: refresh immediately
+          // without mutating selection, flashing wrong text, or throwing.
+          if (!unmountedRef.current) {
+            if (file.source === 'disk') {
+              setDiskResults((prev) => prev.filter((r) => r.path !== file.path))
+            }
+            refreshOpenNow()
+          }
+          return
+        }
+        card.view.dispatch({
+          selection: { anchor: resolved.from, head: resolved.to },
+          scrollIntoView: true,
+        })
         card.focus()
-        flashAt(card.view, pos, end)
+        flashAt(card.view, resolved.from, resolved.to)
+        if (resolved.relocated && !unmountedRef.current) {
+          refreshOpenNow()
+        }
       } else {
         card.locate?.({ line: match.lineNumber })
         card.focus()
@@ -328,7 +668,8 @@ export function SearchPanel(props: { manager: CardManager }) {
             </div>
             {r.matches.map((m, i) => {
               const clipped =
-                r.source === 'open'
+                r.source === 'open' ||
+                (r.source === 'disk' && !m.clippedStart && !m.clippedEnd && m.line.length > 300)
                   ? clipLine(m.line, m.ranges)
                   : {
                       line: m.line,
@@ -376,16 +717,23 @@ export function SearchPanel(props: { manager: CardManager }) {
                 </div>
               )
             })}
-            {r.totalInFile > r.matches.length && (
-              <div className="wb-searchmore">
-                {tn('unit.moreMatches', r.totalInFile - r.matches.length)}
-              </div>
-            )}
+            <MoreMatches result={r} />
           </div>
         ))}
       </div>
     </div>
   )
+}
+
+function MoreMatches({ result }: { result: FileResult }) {
+  const shown =
+    result.source === 'open' || result.source === 'disk'
+      ? result.matches.reduce((n, m) => n + Math.max(1, m.ranges.length), 0)
+      : result.matches.length
+  const remaining = result.totalInFile - shown
+  return remaining > 0 ? (
+    <div className="wb-searchmore">{tn('unit.moreMatches', remaining)}</div>
+  ) : null
 }
 
 function AnnotationIcon() {

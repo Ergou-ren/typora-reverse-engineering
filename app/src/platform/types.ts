@@ -329,7 +329,14 @@ export interface WorkspaceFileEntry {
 export interface SearchMatch {
   line: string
   lineNumber: number
+  /** UTF-16 code-unit offsets relative to `line`. */
   ranges: [number, number][]
+  /** Legacy alias for `clippedStart`. */
+  clipped?: boolean
+  clippedStart?: boolean
+  clippedEnd?: boolean
+  /** UTF-16 code-unit offset where `line` starts in the full source line. */
+  snippetOffset?: number
 }
 
 export interface SearchResultEvent {
