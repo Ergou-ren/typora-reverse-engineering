@@ -20,6 +20,7 @@ import { __setSettingsForTest } from '../../settings/store'
 import { coreDefaultBindings } from '../../commands/defaults'
 import { formatKey, mergeBindings, normalizeKey, type BindingTable } from '../../commands/keymap'
 import {
+  type Binding,
   initCommandsSync,
   registerModule,
   setFocusedCardScope,
@@ -48,14 +49,14 @@ function keydownOn(
   return ev
 }
 
-function setupMarkdownTable(): BindingTable {
+function setupMarkdownTable(user: Binding[] = []): BindingTable {
   const md = markdownCommands({ getMode: () => 'hybrid', onToggleMode: () => {} })
   registerModule(md.commands, md.bindings)
   const commands = listCommands()
   const { table } = mergeBindings({
     core: coreDefaultBindings,
     modules: md.bindings,
-    user: [],
+    user,
     os: 'mac',
     commandIds: new Set(commands.map((c) => c.id)),
     commandScopes: new Map(commands.map((c) => [c.id, c.scope])),
@@ -187,6 +188,26 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
     const ev = keydownOn(view.contentDOM, 'Tab', { shiftKey: true })
     expect(ev.defaultPrevented).toBe(true)
     expect(view.state.doc.toString()).toBe('no leading spaces')
+  })
+
+  it('keeps a saved unbinding of the former Tab default without disabling other shortcuts', () => {
+    const table = setupMarkdownTable([{ key: 'tab', command: 'editor.indentMore', unbind: true }])
+    expect(table.find((entry) => entry.key === 'Tab')).toBeUndefined()
+    expect(table.find((entry) => entry.key === 'Meta-]')?.command).toBe('editor.indentMore')
+    expect(table.find((entry) => entry.key === 'Shift-Tab')?.command).toBe('editor.indentLess')
+  })
+
+  it('keeps explicit Tab assignments and only unbinds their matching command', () => {
+    const line = { key: 'Tab', command: 'editor.indentMore' }
+    const tab = { key: 'Tab', command: 'editor.insertTab' }
+    const unbind = { ...line, unbind: true }
+    const bound = (user: Binding[]) =>
+      setupMarkdownTable(user).find((e) => e.key === 'Tab')?.command
+    expect(bound([{ ...line, command: 'unknown' }, unbind])).toBeUndefined()
+    expect(bound([unbind, line])).toBe(line.command)
+    expect(bound([line, unbind])).toBeUndefined()
+    expect(bound([tab, unbind])).toBe(tab.command)
+    expect(bound([{ ...unbind, scope: 'card:pdf' }])).toBe(tab.command)
   })
 
   it('preserves Mod-] / Mod-[ and exposes localized titleKeys with both bindings in keybindingsModel', () => {

@@ -294,6 +294,16 @@ describe('userConflicts', () => {
 })
 
 describe('file parsing and serialization', () => {
+  it('resets a legacy Tab unbinding independently of whole-line indentation', () => {
+    const line = { key: 'Mod-]', command: 'editor.indentMore', unbind: true }
+    const tab = { ...line, key: 'Tab', scope: 'module:markdown' as const }
+    const parsed = parseUserBindings(serializeBindings([line, tab]))
+    expect(resetCommand(parsed, 'editor.insertTab')).toEqual([line])
+    expect(resetCommand(parsed, 'editor.indentMore')).toEqual([
+      { ...tab, command: 'editor.insertTab' },
+    ])
+  })
+
   it('parses JSONC with comments', () => {
     const text = '{ // hi\n "version": 1, "bindings": [{ "key": "Mod-a", "command": "x" }] }'
     expect(parseUserBindings(text)).toEqual([{ key: 'Mod-a', command: 'x' }])
