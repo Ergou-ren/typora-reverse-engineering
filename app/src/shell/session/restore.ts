@@ -1,0 +1,40 @@
+import { tn } from '../../i18n'
+import type { Platform } from '../../platform/types'
+import type { CardManager } from '../cardManager'
+import { clampSidebarWidth, SIDEBAR_DEFAULT_WIDTH } from '../sidebarResize'
+import { notify, setUi } from '../uiStore'
+import type { WorkspaceController } from '../workspaceController'
+import { parseSession } from './model'
+
+// A workspace or a shelf can be restored without a focused card.
+export async function restoreWorkbenchSession(
+  platform: Pick<Platform, 'sessionLoad' | 'restoreWindowGeometry'>,
+  controller: Pick<WorkspaceController, 'setRoot'>,
+  manager: CardManager,
+): Promise<boolean> {
+  const text = await platform.sessionLoad()
+  const session = text ? parseSession(text) : null
+  if (!session || (!session.stage && !session.shelf.length && !session.workspaceRoot)) return false
+  if (session.window) {
+    void platform.restoreWindowGeometry(
+      session.window.x,
+      session.window.y,
+      session.window.w,
+      session.window.h,
+    )
+  }
+  setUi({
+    sidebarOpen: session.sidebar.open,
+    sidebarWidth: clampSidebarWidth(
+      session.sidebar.width ?? SIDEBAR_DEFAULT_WIDTH,
+      window.innerWidth,
+    ),
+    sidebarPanel: session.sidebar.panel,
+    homeTab: session.sidebar.homeTab,
+  })
+  if (session.workspaceRoot) await controller.setRoot(session.workspaceRoot)
+  const missing = await manager.restoreSession(session)
+  if (missing > 0) notify('warning', tn('unit.filesNotRestored', missing))
+
+  return true
+}

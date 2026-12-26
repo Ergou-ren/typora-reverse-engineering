@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { undo } from '@codemirror/commands'
 import { CardManager, normalizePath } from './cardManager'
+import { restoreWorkbenchSession } from './session/restore'
 import { captureSession } from './session/save'
 import { leaves } from './stage/splitTree'
 import { isMarkdownCard } from './markdownGuard'
@@ -98,6 +99,72 @@ beforeEach(() => {
     definition: markdownModuleDefinition(),
   })
   document.body.innerHTML = ''
+})
+
+describe('startup session', () => {
+  it('distinguishes first launch from two consecutive empty workspace restores', async () => {
+    let saved: string | null = null
+    const platform = fakePlatform({
+      sessionLoad: async () => saved,
+      restoreWindowGeometry: async () => {},
+    })
+    const controller = {
+      setRoot: async (root: string | null) => {
+        setUi({ workspaceRoot: root })
+      },
+    }
+    expect(await restoreWorkbenchSession(platform, controller, makeManager(platform))).toBe(false)
+    saved = JSON.stringify({
+      version: 1,
+      cards: {},
+      workspaceRoot: '/docs',
+      sidebar: { open: false, panel: 'search' },
+    })
+    const before = getUi()
+    try {
+      for (let i = 0; i < 2; i++) {
+        const manager = makeManager(platform)
+        setUi({ workspaceRoot: null, sidebarOpen: true })
+        expect(await restoreWorkbenchSession(platform, controller, manager)).toBe(true)
+        expect(manager.cards).toHaveLength(0)
+        expect(getUi()).toMatchObject({
+          workspaceRoot: '/docs',
+          sidebarOpen: false,
+          sidebarPanel: 'search',
+        })
+        saved = JSON.stringify(captureSession(manager, { x: 0, y: 0, w: 960, h: 620 }))
+        const doc = await manager.openUntitled()
+        expect(manager.focused).toBe(doc)
+        doc!.dispose()
+      }
+    } finally {
+      setUi(before)
+    }
+  })
+  it.each([true, false])(
+    'restores a persisted card (on shelf: %s) without a welcome card',
+    async (shelf) => {
+      const platform = fakePlatform({
+        sessionLoad: async () =>
+          JSON.stringify({
+            version: 1,
+            cards: { a: { path: '/docs/a.md' } },
+            stage: shelf ? null : { type: 'leaf', cardId: 'a' },
+            shelf: shelf ? ['a'] : [],
+          }),
+      })
+      const manager = makeManager(platform)
+      const before = getUi()
+      try {
+        expect(await restoreWorkbenchSession(platform, { setRoot: vi.fn() }, manager)).toBe(true)
+        expect(manager.cards.map((c) => c.path())).toEqual(['/docs/a.md'])
+        expect(manager.focused === null).toBe(shelf)
+      } finally {
+        manager.cards.forEach((c) => c.dispose())
+        setUi(before)
+      }
+    },
+  )
 })
 
 describe('normalizePath', () => {

@@ -90,7 +90,7 @@ pub(crate) fn save_session_file(dir: &Path, json_str: &str, grants: &Grants) -> 
 pub(crate) fn load_session_file(dir: &Path, grants: &Grants) -> Option<String> {
     let path = session_path(dir);
     let bytes = std::fs::read(&path).ok()?;
-    let json: Value = match serde_json::from_slice(&bytes) {
+    let mut json: Value = match serde_json::from_slice(&bytes) {
         Ok(v) => v,
         Err(e) => {
             eprintln!("[session] corrupt session.json ignored: {e}");
@@ -101,6 +101,12 @@ pub(crate) fn load_session_file(dir: &Path, grants: &Grants) -> Option<String> {
         eprintln!("[session] version mismatch — starting with an empty workbench");
         return None;
     }
+    // Do not watch or grant a removed workspace or a file that replaced it.
+    if let Some(root) = json.get("workspaceRoot").and_then(Value::as_str) {
+        if !Path::new(root).is_dir() {
+            json["workspaceRoot"] = Value::Null;
+        }
+    }
     for p in session_paths(&json) {
         let path = Path::new(&p);
         // Grant only paths that still exist; missing ones are skipped (the
@@ -109,7 +115,7 @@ pub(crate) fn load_session_file(dir: &Path, grants: &Grants) -> Option<String> {
             grants.grant(&canonicalize_lossy(path));
         }
     }
-    Some(String::from_utf8_lossy(&bytes).to_string())
+    serde_json::to_string(&json).ok()
 }
 
 // ---- window geometry clamping (pure) ----
@@ -322,6 +328,25 @@ mod tests {
             serde_json::from_slice(&std::fs::read(session_path(&dir)).unwrap()).unwrap();
         assert!(written.get("workspaceRoot").unwrap().is_null());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn missing_or_replaced_workspace_is_neither_restored_nor_granted() {
+        let dir = tempdir();
+        let gone = dir.join("removed");
+        for present in [false, true] {
+            if present {
+                std::fs::write(&gone, "now a file").unwrap();
+            }
+            let json = session_json(&gone.to_string_lossy(), &[]);
+            std::fs::write(session_path(&dir), json).unwrap();
+            let grants = Grants::new();
+            let loaded = load_session_file(&dir, &grants).unwrap();
+            let state: Value = serde_json::from_str(&loaded).unwrap();
+            assert!(state["workspaceRoot"].is_null());
+            assert!(!grants.is_granted_pub(&gone));
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
