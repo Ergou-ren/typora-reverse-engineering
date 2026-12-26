@@ -2112,6 +2112,15 @@ mod tests {
                 (3, datetime.to_excel() - offset, "yyyy-mm-dd hh:mm:ss.000"),
                 (4, 0.0, "h:mm:ss"),
                 (5, 0.12345678901234, "hh:mm:ss.000"),
+                // The same serials as B2 and E2, but these represent calendar dates.
+                (6, 1462.0 - offset, "yyyy-mm-dd"),
+                (7, 1462.0 - offset + time, "yyyy-mm-dd hh:mm:ss"),
+                (8, time, r#"[Red]hh:mm:ss "day""#),
+                (
+                    9,
+                    1462.0 - offset + 0.46681855324074073,
+                    "yyyy-mm-dd hh:mm:ss.000",
+                ),
             ] {
                 dates
                     .write_number_with_format(1, col, value, &Format::new().set_num_format(format))
@@ -2144,7 +2153,7 @@ mod tests {
 
             let mgr = TableManagerInner::new();
             let info = mgr.open_path(path.clone()).unwrap();
-            let before = mgr.read_window(&info.session_id, 1, 1, 1, 0, 6).unwrap();
+            let before = mgr.read_window(&info.session_id, 1, 1, 1, 0, 10).unwrap();
             mgr.mutate(
                 &info.session_id,
                 TableMutation::SetCell {
@@ -2180,6 +2189,14 @@ mod tests {
             assert_eq!(at(5).as_f64(), 0.12345678901234);
             assert_eq!(before.rows[0][1], "13:24:13");
             assert_eq!(before.rows[0][4], "00:00:00");
+            assert_eq!(at(6).to_ymd_hms_milli(), (1904, 1, 1, 0, 0, 0, 0));
+            assert_eq!(at(7).to_ymd_hms_milli(), (1904, 1, 1, 13, 24, 13, 0));
+            assert_eq!(at(8).as_f64(), time);
+            assert_eq!(at(9).to_ymd_hms_milli(), (1904, 1, 1, 11, 12, 13, 123));
+            assert_eq!(before.rows[0][6], "1904-01-01");
+            assert_eq!(before.rows[0][7], "1904-01-01 13:24:13");
+            assert_eq!(before.rows[0][8], "13:24:13");
+            assert_eq!(before.rows[0][9], "1904-01-01 11:12:13.123");
         }
         fs::remove_dir_all(dir).unwrap();
     }
