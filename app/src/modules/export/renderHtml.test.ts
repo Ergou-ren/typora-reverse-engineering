@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { renderHtml } from './renderHtml'
 import { normalizeHtml } from './normalizeHtml'
@@ -225,13 +226,24 @@ describe('footnote export', () => {
     expect(betaPos).toBeLessThan(alphaPos)
   })
 
-  it('same id referenced multiple times gets the same number', () => {
-    const r = renderHtml('First[^x] and again[^x].\n\n[^x]: Content.\n')
-    const matches = [...r.body.matchAll(/id="fnref-x"/g)]
-    // Both refs share the same id attribute (HTML spec allows one id, but
-    // CommonMark implementations typically reuse it; we emit it both times)
-    expect(matches.length).toBeGreaterThanOrEqual(1)
-    expect(r.body).toContain('<a href="#fn-x"')
+  it('keeps one number and a unique return target per occurrence of a shared footnote', () => {
+    const { body } = renderHtml(
+      'First[^x] and another note[^x-2].\n\nAgain[^X].\n\n[^x]: Content.\n[^x-2]: Other.\n',
+    )
+    const doc = new DOMParser().parseFromString(body, 'text/html')
+    const refs = [...doc.querySelectorAll('.footnote-ref a[href="#fn-x"]')]
+    expect(refs.map((ref) => ref.textContent)).toEqual(['1', '1'])
+    expect(refs[0].id).toBe('fnref-x')
+    expect(new Set(refs.map((ref) => ref.id)).size).toBe(2)
+    expect(doc.querySelectorAll('[id="fn-x"]')).toHaveLength(1)
+    const back = [...doc.querySelectorAll('#fn-x .footnote-backref')]
+    expect(back.map((link) => link.getAttribute('href'))).toEqual(refs.map((ref) => '#' + ref.id))
+    expect(back.map((link) => link.textContent)).toEqual(['↩1', '↩2'])
+    for (const link of doc.querySelectorAll('.footnote-backref')) {
+      const id = link.getAttribute('href')!.slice(1)
+      expect(doc.querySelectorAll(`[id="${id}"]`)).toHaveLength(1)
+    }
+    expect(doc.querySelector('#fn-x-2 .footnote-backref')?.textContent).toBe('↩')
   })
 
   it('definition written before ref still gets the right number', () => {
