@@ -53,13 +53,17 @@ function emphasisEdit(doc: Text, from: number, to: number, delim: string): Range
   const edit = wrapRange(from, to, delim)
   const onlyStars = (a: number, b: number) =>
     /^\**$/.test(doc.sliceString(Math.min(a, b), Math.max(a, b)))
-  markdown.parse(line.text).iterate({
-    from: from - line.from,
-    to: to - line.from,
+  // The command already excluded code using the document tree. A prose
+  // continuation may look like indented code when parsed in isolation.
+  const content = line.text.trimStart()
+  const offset = line.to - content.length
+  markdown.parse(content).iterate({
+    from: from - offset,
+    to: to - offset,
     enter(node) {
       if (node.name !== name) return
-      const left = line.from + node.from
-      const right = line.from + node.to
+      const left = offset + node.from
+      const right = offset + node.to
       const open = { from: left, to: left + len }
       const close = { from: right - len, to: right }
       if (charAt(doc, left) === '_') {
@@ -90,10 +94,10 @@ function emphasisEdit(doc: Text, from: number, to: number, delim: string): Range
   // In runs such as **甲**与**乙**, another star can bind to an
   // inner delimiter. Only use underscores if they enclose the full span.
   if (edit.changes.every((c) => c.insert) && /[^*]\*+[^*]/.test(selected)) {
-    const start = from - line.from
+    const start = from - offset
     const wraps = (mark: string) => {
       const candidate =
-        line.text.slice(0, start) + mark + selected + mark + line.text.slice(to - line.from)
+        content.slice(0, start) + mark + selected + mark + content.slice(to - offset)
       const pair = markdown.parse(candidate).resolve(start, 1).parent
       return (
         pair?.name === name && pair.from === start && pair.to === start + selected.length + 2 * len

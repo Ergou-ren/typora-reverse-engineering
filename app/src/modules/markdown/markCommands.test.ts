@@ -6,7 +6,9 @@ import {
   type TransactionSpec,
 } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
+import { markdown } from '@codemirror/lang-markdown'
 import { history, undo } from '@codemirror/commands'
+import { sharedMarkdownExtensions } from './parserConfig'
 import { markdownCommands } from './commands'
 import type { Command } from '../../commands/types'
 
@@ -31,7 +33,7 @@ function viewFor(doc: string, from: number, to = from): ViewStub {
     state: EditorState.create({
       doc,
       selection: EditorSelection.range(from, to),
-      extensions: [history()],
+      extensions: [history(), markdown({ extensions: sharedMarkdownExtensions })],
     }),
     dispatch: (tr) => {
       view.state = 'state' in tr ? tr.state : view.state.update(tr).state
@@ -60,6 +62,31 @@ describe('format commands (ADR 0012 §2.2)', () => {
     expect(run(id, empty)).toBe(true)
     expect(empty.state.selection.main.head).toBe(1 + mark.length)
     expect(empty.state.doc.toString()).toBe('a' + mark + mark + 'b')
+  })
+
+  it.each([
+    ['editor.toggleBold', '**'],
+    ['editor.toggleItalic', '*'],
+  ])('protects code blocks but formats indented prose with %s', (id, mark) => {
+    for (const prefix of [' \t', '    ', '    code\n\t', '```ts\n']) {
+      const doc = prefix + '正文' + (prefix.startsWith('```') ? '\n```' : '')
+      for (const [from, to] of [
+        [0, 2],
+        [2, 2],
+      ]) {
+        const view = viewFor(doc, prefix.length + from, prefix.length + to)
+        const before = view.state
+        expect(run(id, view)).toBe(true)
+        expect(view.state).toBe(before)
+      }
+    }
+    for (const prefix of ['', '\t', '   ', '前文\n \t', '- 清单\n    ']) {
+      const view = viewFor(prefix + '正文', prefix.length, prefix.length + 2)
+      expect(run(id, view)).toBe(true)
+      expect(view.state.doc.toString()).toBe(prefix + mark + '正文' + mark)
+      expect(run(id, view)).toBe(true)
+      expect(view.state.doc.toString()).toBe(prefix + '正文')
+    }
   })
 
   it('are registered in the markdown module scope', () => {

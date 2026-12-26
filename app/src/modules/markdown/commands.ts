@@ -1,5 +1,7 @@
 // Markdown module commands: thin wrappers over @codemirror/commands operating
 // on ctx.editor.
+import { syntaxTree } from '@codemirror/language'
+import type { SyntaxNode } from '@lezer/common'
 import {
   undo,
   redo,
@@ -62,6 +64,17 @@ function toggleMarkCommand(
     run(ctx) {
       const view = ctx.editor
       if (!view || view.composing || view.state.readOnly) return false
+      if (delim.startsWith('*')) {
+        // The same indentation can start code or continue a list paragraph.
+        // Consume the shortcut in code without invoking native rich-text editing.
+        const tree = syntaxTree(view.state)
+        for (const { from } of view.state.selection.ranges) {
+          const end = view.state.doc.lineAt(from).to
+          for (let node: SyntaxNode | null = tree.resolve(end, -1); node; node = node.parent) {
+            if (node.name === 'FencedCode' || node.name === 'CodeBlock') return true
+          }
+        }
+      }
       const toggle = toggleInlineMark(view.state.doc, view.state.selection.ranges, delim)
       if (!toggle) return false
       view.dispatch({
