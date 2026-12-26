@@ -3,6 +3,7 @@
 // offline SVG/PNG export, `.mindmap` local links, and single-step undo
 // (ADR 0021 3A, Issue #211).
 import { undo } from '@codemirror/commands'
+import { syntaxTree } from '@codemirror/language'
 import { act } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { browserPlatform } from '../../platform/browser'
@@ -12,7 +13,8 @@ import { registerModule, resetModulesForTests } from '../../shell/modules'
 import type { CardContext } from '../../shell/types'
 import { MarkdownCard } from '../markdown/card'
 import { markdownModuleDefinition } from '../markdown/module'
-import { parseMarkdownLinkTarget } from '../markdown/links'
+import { resolveImageSrc } from '../markdown/images'
+import { linkDestAtPos, parseMarkdownLinkTarget } from '../markdown/links'
 import { MindMapCard } from './card'
 import { mindmapCommands } from './commands'
 import {
@@ -192,6 +194,63 @@ describe('MindMap -> Markdown outline & offline SVG serialization', () => {
 })
 
 describe('MindMap C2 Shell closed-loop: SVG embed + single undo, .mindmap links, standalone exports & commands', () => {
+  it.each(['plan', '公用#02', '组件图 (v2)', '进度 50% (v%23)'])(
+    'reopens the original map from the generated link for %s',
+    async (stem) => {
+      const mdPath = '/ws/notes.md'
+      const source = `/ws/maps/${stem}.mindmap`
+      const platform = makePlatform({
+        readTextFile: async (path) =>
+          path === mdPath ? '' : JSON.stringify(createDefaultMindMapDocument('Plan Map', 'right')),
+        importImage: async (_, __, fileName) => `assets/${fileName}`,
+      })
+      registerModule({
+        id: 'markdown',
+        fileExtensions: ['md'],
+        definition: markdownModuleDefinition(),
+      })
+      registerModule({
+        id: 'mindmap',
+        fileExtensions: ['mindmap'],
+        definition: mindmapModuleDefinition(),
+      })
+      const manager = new CardManager({ platform, notify: vi.fn() })
+      try {
+        const md = (await manager.open(mdPath, { mode: 'replace' })) as MarkdownCard
+        const map = (await manager.open(source, { mode: 'split' })) as MindMapCard
+        expect(await map.exportSvgToMarkdown()).toBe(true)
+        const state = md.view.state
+        const hit = linkDestAtPos(state, state.doc.toString().indexOf('.mindmap'))
+        expect(hit?.source).toBe('inline')
+        const target = await parseMarkdownLinkTarget(hit!.rawDest, mdPath, 'mac')
+        expect(target).toEqual({ kind: 'mindmap', path: source })
+        const url = syntaxTree(state)
+          .topNode.getChild('Paragraph')!
+          .getChild('Image')!
+          .getChild('URL')!
+        const dest = state.sliceDoc(url.from, url.to)
+        expect(dest).not.toContain('#')
+        expect(resolveImageSrc(dest, mdPath)).toEqual({
+          kind: 'local',
+          path: `/ws/assets/${stem}.svg`,
+        })
+
+        await manager.collapse(map)
+        expect(manager.isStashed(map)).toBe(true)
+        if (target.kind !== 'mindmap') throw new Error('Missing source link')
+        await manager.openLink(target)
+        expect(manager.isStashed(map)).toBe(false)
+        expect(manager.focused).toBe(map)
+        expect(undo(md.view)).toBe(true)
+        expect(md.view.state.doc.toString()).toBe('')
+      } finally {
+        act(() => {
+          for (const card of manager.cards) card.dispose()
+        })
+      }
+    },
+  )
+
   it('embeds SVG into Markdown with single-step undo, opens .mindmap links, and exports standalone SVG/PNG/Markdown outline', async () => {
     const importedAssets = new Map<string, Uint8Array>()
     const writtenText = new Map<string, string>()
