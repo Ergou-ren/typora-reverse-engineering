@@ -61,7 +61,7 @@ function toggleMarkCommand(
     palette: true,
     run(ctx) {
       const view = ctx.editor
-      if (!view) return false
+      if (!view || view.composing || view.state.readOnly) return false
       const toggle = toggleInlineMark(view.state.doc, view.state.selection.ranges, delim)
       if (!toggle) return false
       view.dispatch({

@@ -325,6 +325,46 @@ describe('focus-aware menu command routing (Issue #223)', () => {
     registerModule(md.commands, md.bindings)
   })
 
+  it.each(['read-only', 'composing'])(
+    'keeps formatting commands out of a %s editor',
+    async (mode) => {
+      const view = new EditorView({
+        parent: document.body,
+        doc: '正文',
+        selection: { anchor: 2 },
+        extensions: [EditorState.readOnly.of(mode === 'read-only')],
+      })
+      try {
+        view.focus()
+        if (mode === 'composing') {
+          view.contentDOM.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+          const { node } = view.domAtPos(2)
+          node.textContent += 'zh'
+          window.getSelection()!.collapse(node, 4)
+          view.contentDOM.dispatchEvent(
+            new InputEvent('input', {
+              bubbles: true,
+              isComposing: true,
+              inputType: 'insertCompositionText',
+              data: 'zh',
+            }),
+          )
+          await Promise.resolve()
+          expect(view.composing).toBe(true)
+        }
+        const before = view.state.doc.toString()
+        for (const id of ['editor.toggleBold', 'editor.toggleItalic']) {
+          expect(dispatchMenuCommand(id, { editor: view, card: null, scopes: MD_SCOPES })).toBe(
+            false,
+          )
+        }
+        expect(view.state.doc.toString()).toBe(before)
+      } finally {
+        view.destroy()
+      }
+    },
+  )
+
   it('routes Undo/Redo in Document Find & Replace inputs only to that input, preserving Markdown doc/selection/dirty, then undoes Markdown once after returning focus', () => {
     const uninstallTracker = installPlainInputUndoTracker()
     const host = document.createElement('div')

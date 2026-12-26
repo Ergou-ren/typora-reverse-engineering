@@ -4,6 +4,9 @@
 // without a CodeMirror view (ADR 0012 §2.2).
 import { parser } from '@lezer/markdown'
 import { ChangeSet, EditorSelection, type Text } from '@codemirror/state'
+import { sharedMarkdownExtensions } from './parserConfig'
+
+const markdown = parser.configure(sharedMarkdownExtensions)
 
 export interface MarkSelectionRange {
   from: number
@@ -41,30 +44,65 @@ function emphasisEdit(doc: Text, from: number, to: number, delim: string): Range
   const line = doc.lineAt(from)
   const name = delim === '**' ? 'StrongEmphasis' : 'Emphasis'
   const len = delim.length
-  let pair: RangeEdit | null = null
+  if (from === line.from && line.text.startsWith('\u200b\t')) from++
+  const text = doc.sliceString(from, to)
+  const selected = text.trim()
+  if (!selected) return null
+  from += text.length - text.trimStart().length
+  to = from + selected.length
+  const edit = wrapRange(from, to, delim)
   const onlyStars = (a: number, b: number) =>
     /^\**$/.test(doc.sliceString(Math.min(a, b), Math.max(a, b)))
-  parser.parse(line.text).iterate({
+  markdown.parse(line.text).iterate({
     from: from - line.from,
     to: to - line.from,
     enter(node) {
       if (node.name !== name) return
       const left = line.from + node.from
       const right = line.from + node.to
-      if (charAt(doc, left) !== '*' || !onlyStars(left + len, from) || !onlyStars(right - len, to))
+      const open = { from: left, to: left + len }
+      const close = { from: right - len, to: right }
+      if (charAt(doc, left) === '_') {
+        if ((open.to === from && close.from === to) || (left === from && right === to)) {
+          edit.changes = [open, close]
+          return false
+        }
         return
-      pair = {
-        changes: [
-          { from: left, to: left + len },
-          { from: right - len, to: right },
-        ],
-        start: { pos: from, assoc: 1, bias: 0 },
-        end: { pos: to, assoc: -1, bias: 0 },
       }
-      return false
+      // Join touching spans by removing their inner delimiters. When
+      // toggling just a prefix/suffix off, move the matching boundary back.
+      if (right === from) edit.changes[0] = close
+      else if (left === to) edit.changes[1] = open
+      else if (onlyStars(open.to, from) && onlyStars(close.from, to)) {
+        edit.changes = [open, close]
+        return false
+      } else if (open.to <= from && close.from >= to) {
+        // Splitting a formatted phrase leaves whitespace outside both pairs.
+        const before = doc.sliceString(open.to, from).trimEnd()
+        const after = doc.sliceString(to, close.from).trimStart()
+        const end = open.to + before.length
+        const start = close.from - after.length
+        edit.changes[0] = before ? { from: end, to: end, insert: delim } : open
+        edit.changes[1] = after ? { from: start, to: start, insert: delim } : close
+      }
     },
   })
-  return pair
+  // In runs such as **甲**与**乙**, another star can bind to an
+  // inner delimiter. Only use underscores if they enclose the full span.
+  if (edit.changes.every((c) => c.insert) && /[^*]\*+[^*]/.test(selected)) {
+    const start = from - line.from
+    const wraps = (mark: string) => {
+      const candidate =
+        line.text.slice(0, start) + mark + selected + mark + line.text.slice(to - line.from)
+      const pair = markdown.parse(candidate).resolve(start, 1).parent
+      return (
+        pair?.name === name && pair.from === start && pair.to === start + selected.length + 2 * len
+      )
+    }
+    const alternate = '_'.repeat(len)
+    if (!wraps(delim) && wraps(alternate)) return wrapRange(from, to, alternate)
+  }
+  return edit
 }
 
 function editRange(doc: Text, r: MarkSelectionRange, delim: string): RangeEdit | null {
@@ -82,7 +120,7 @@ function editRange(doc: Text, r: MarkSelectionRange, delim: string): RangeEdit |
 
   if (ch === '*') {
     if (doc.lineAt(from).to < to) return null
-    return emphasisEdit(doc, from, to, delim) ?? wrapRange(from, to, delim)
+    return emphasisEdit(doc, from, to, delim)
   }
   const text = doc.sliceString(from, to)
   // A run longer than `delim` belongs to another construct (`~~` next to `~`,
