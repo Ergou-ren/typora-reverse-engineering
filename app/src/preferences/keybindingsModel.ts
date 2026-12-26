@@ -3,7 +3,13 @@
 // serialization of keybindings.json (ADR 0002 format — JSONC in, canonical
 // JSON out; comments are dropped on write).
 
-import { normalizeKey, isReserved, type BindingTable, type TableEntry } from '../commands/keymap'
+import {
+  normalizeKey,
+  isReserved,
+  migrateTabUnbinding,
+  type BindingTable,
+  type TableEntry,
+} from '../commands/keymap'
 import type { Binding, KeybindingsFile, PlatformOS, Scope } from '../commands/types'
 import { parseJsonc } from '../commands/jsonc'
 
@@ -293,8 +299,10 @@ export function parseUserBindings(text: string | null): Binding[] {
   try {
     const parsed = parseJsonc(text) as KeybindingsFile
     if (!parsed || !Array.isArray(parsed.bindings)) return []
-    return parsed.bindings.filter(
-      (b) => b && typeof b.key === 'string' && typeof b.command === 'string',
+    return migrateTabUnbinding(
+      parsed.bindings.filter(
+        (b) => b && typeof b.key === 'string' && typeof b.command === 'string',
+      ),
     )
   } catch {
     return []

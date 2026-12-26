@@ -48,6 +48,7 @@ const zh = {
   'cmd.editor.toggleSourceMode': '切换源码模式',
   'cmd.editor.toggleSplitMode': '切换分屏预览',
   'cmd.editor.cycleSplitLayout': '切换分屏方向',
+  'cmd.editor.insertTab': '插入制表符或缩进',
   'cmd.editor.indentMore': '增加缩进',
   'cmd.editor.indentLess': '减少缩进',
   'cmd.editor.moveLineUp': '上移一行',
