@@ -11,7 +11,11 @@ import { sanitizeForAppDom, sanitizeForHtmlExport } from './sanitize'
 import { buildExportCss } from './exportCss'
 import { getSettings } from '../../settings/store'
 import { loadEmojiNames } from '../markdown/emoji'
-import { relativeExportWikiHref, resolveWikiLinkTarget, slugifyHeading } from '../markdown/wikilink'
+import {
+  exportHeadingId,
+  relativeExportWikiHref,
+  resolveWikiLinkTarget,
+} from '../markdown/wikilink'
 import { getWorkspaceFiles } from '../../shell/workspaceFiles'
 import { getUi } from '../../shell/uiStore'
 
@@ -34,7 +38,16 @@ async function makeDeps(source: string, docPath: string | null): Promise<ExportD
     import('../markdown/mermaidrender'),
     loadEmojiNames(),
   ])
+  // Mirror DOMPurify's clobbering check on an inert document. The live
+  // editor DOM must not change the IDs chosen by two separate exports.
+  const doc = document.createElement('template').content.ownerDocument
+  const form = doc.createElement('form')
+  const headingId = (title: string) => {
+    const id = exportHeadingId(title)
+    return id in doc || id in form ? `h:${id}` : id
+  }
   return {
+    headingId,
     highlight,
     renderMath,
     emojiNames,
@@ -51,7 +64,7 @@ async function makeDeps(source: string, docPath: string | null): Promise<ExportD
     renderMermaid,
     resolveWikiLink: (parsed) => {
       if (!parsed.target && parsed.heading) {
-        const slug = slugifyHeading(parsed.heading)
+        const slug = headingId(parsed.heading)
         return { href: slug ? `#${slug}` : null, label: parsed.displayText }
       }
       const res = resolveWikiLinkTarget(parsed, {
@@ -62,7 +75,7 @@ async function makeDeps(source: string, docPath: string | null): Promise<ExportD
       })
       if (res.status === 'resolved') {
         return {
-          href: relativeExportWikiHref(docPath, res.path, res.heading, platform.os),
+          href: relativeExportWikiHref(docPath, res.path, res.heading, platform.os, headingId),
           label: parsed.displayText,
         }
       }
