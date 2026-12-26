@@ -40,7 +40,7 @@ export const DEFAULT_SETTINGS: Settings = {
   'editor.typewriterMode': false,
   'editor.fontSize': '14',
   'editor.lineWidth': 'standard',
-  'editor.tabSize': '2',
+  'editor.tabSize': 'tab',
   'dailyNotes.folder': 'daily',
   'dailyNotes.format': 'YYYY-MM-DD',
 }
