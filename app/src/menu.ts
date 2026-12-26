@@ -125,6 +125,8 @@ export function buildMenuSpec(scopes: readonly Scope[] = activeScopes()): MenuSp
       {
         title: t('menu.format'),
         items: [
+          item('editor.toggleBold'),
+          item('editor.toggleItalic'),
           item('editor.toggleHighlight'),
           item('editor.toggleSuperscript'),
           item('editor.toggleSubscript'),

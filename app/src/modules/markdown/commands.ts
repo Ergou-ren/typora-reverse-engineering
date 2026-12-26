@@ -1,5 +1,7 @@
 // Markdown module commands: thin wrappers over @codemirror/commands operating
 // on ctx.editor.
+import { syntaxTree } from '@codemirror/language'
+import type { SyntaxNode } from '@lezer/common'
 import {
   undo,
   redo,
@@ -58,9 +60,21 @@ function toggleMarkCommand(
     title,
     titleKey,
     scope: SCOPE,
+    palette: true,
     run(ctx) {
       const view = ctx.editor
-      if (!view) return false
+      if (!view || view.composing || view.state.readOnly) return false
+      if (delim.startsWith('*')) {
+        // The same indentation can start code or continue a list paragraph.
+        // Consume the shortcut in code without invoking native rich-text editing.
+        const tree = syntaxTree(view.state)
+        for (const { from } of view.state.selection.ranges) {
+          const end = view.state.doc.lineAt(from).to
+          for (let node: SyntaxNode | null = tree.resolve(end, -1); node; node = node.parent) {
+            if (node.name === 'FencedCode' || node.name === 'CodeBlock') return true
+          }
+        }
+      }
       const toggle = toggleInlineMark(view.state.doc, view.state.selection.ranges, delim)
       if (!toggle) return false
       view.dispatch({
@@ -286,6 +300,8 @@ export function markdownCommands(opts: {
       },
     },
     cmCommand('editor.simplifySelection', 'Simplify Selection', simplifySelection as never),
+    toggleMarkCommand('editor.toggleBold', 'Bold', 'cmd.editor.toggleBold', '**'),
+    toggleMarkCommand('editor.toggleItalic', 'Italic', 'cmd.editor.toggleItalic', '*'),
     toggleMarkCommand('editor.toggleHighlight', 'Highlight', 'cmd.editor.toggleHighlight', '=='),
     toggleMarkCommand(
       'editor.toggleSuperscript',
@@ -328,6 +344,8 @@ export function markdownCommands(opts: {
     { key: 'Shift-Mod-k', command: 'editor.deleteLine' },
     { key: 'Mod-Enter', command: 'editor.insertBlankLine' },
     { key: 'Escape', command: 'editor.simplifySelection' },
+    { key: 'Mod-b', command: 'editor.toggleBold' },
+    { key: 'Mod-i', command: 'editor.toggleItalic' },
     { key: 'Mod-Shift-h', command: 'editor.toggleHighlight' },
     { key: 'Mod-Shift-u', command: 'editor.toggleSuperscript' },
     { key: 'Mod-Shift-d', command: 'editor.toggleSubscript' },

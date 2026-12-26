@@ -88,3 +88,87 @@ describe('toggleInlineMark — superscript (^) and subscript (~)', () => {
     expect(toggle('~~a~~ ~b~', [range(7, 8)], '~')).toEqual({ doc: '~~a~~ b', ranges: [[6, 7]] })
   })
 })
+
+describe('emphasis pairs', () => {
+  it.each([
+    ['**正文**', 2, 4, '*', '***正文***'],
+    ['*正文*', 1, 3, '**', '***正文***'],
+    ['***正文***', 3, 5, '**', '*正文*'],
+    ['***正文***', 3, 5, '*', '**正文**'],
+    ['***正文***', 0, 8, '*', '**正文**'],
+    ['***正文***', 0, 8, '**', '*正文*'],
+    ['**外 *里* 外**', 5, 6, '*', '**外 里 外**'],
+    ['**正文 后**', 2, 4, '**', '正文 **后**'],
+    ['**前 正文**', 4, 6, '**', '**前** 正文'],
+    ['**前 正文 后**', 4, 6, '**', '**前** 正文 **后**'],
+    ['**甲** 与 **乙**', 0, 13, '*', '***甲** 与 **乙***'],
+  ] as const)(
+    'keeps independent marks in %s from %i to %i when toggling %s',
+    (text, from, to, mark, expected) => {
+      expect(toggle(text, [range(from, to)], mark)?.doc).toBe(expected)
+    },
+  )
+  it.each(['*', '**'])('keeps %s out of surrounding whitespace and real paragraph tabs', (mark) => {
+    for (const prefix of ['\t', '\u200b\t', '之前 ']) {
+      const text = prefix + '正文 之后'
+      const start = prefix.length
+      const formatted = prefix + mark + '正文' + mark + ' 之后'
+      const result = toggle(text, [reversed(start - 1, start + 3)], mark)
+      expect(result).toEqual({
+        doc: formatted,
+        ranges: [[start + mark.length + 2, start + mark.length]],
+      })
+      expect(
+        toggle(formatted, [reversed(start + mark.length, start + mark.length + 2)], mark),
+      ).toEqual({ doc: text, ranges: [[start + 2, start]] })
+    }
+    expect(toggle('   ', [range(0, 3)], mark)).toBeNull()
+  })
+
+  it.each(['*', '**'])(
+    'joins adjacent %s spans and toggles just the selected text back off',
+    (mark) => {
+      for (const [left, right] of [
+        ['左', ''],
+        ['', '右'],
+        ['左', '右'],
+      ]) {
+        const before = left ? mark + left + mark : ''
+        const after = right ? mark + right + mark : ''
+        const text = before + '正文' + after
+        const merged = mark + left + '正文' + right + mark
+        const start = mark.length + left.length
+        expect(toggle(text, [range(before.length, before.length + 2)], mark)).toEqual({
+          doc: merged,
+          ranges: [[start, start + 2]],
+        })
+        expect(toggle(merged, [range(start, start + 2)], mark)).toEqual({
+          doc: text,
+          ranges: [[before.length, before.length + 2]],
+        })
+      }
+    },
+  )
+
+  it('keeps adjacent formatted phrases independent when another style spans both', () => {
+    const original = '**甲**与**乙**'
+    const result = toggle(original, [range(0, original.length)], '*')
+    expect(result?.doc).toBe('_**甲**与**乙**_')
+    expect(toggle(result!.doc, [range(1, original.length + 1)], '*')?.doc).toBe(original)
+  })
+
+  it('keeps an imported tab prefix outside the formatted selection', () => {
+    expect(toggle('\u200b\t正文', [range(0, 4)], '**')).toEqual({
+      doc: '\u200b\t**正文**',
+      ranges: [[4, 6]],
+    })
+  })
+
+  it('toggles both layers without losing the reversed range', () => {
+    expect(toggle('***正文***', [reversed(3, 5)], '**')).toEqual({
+      doc: '*正文*',
+      ranges: [[3, 1]],
+    })
+    expect(toggle('**正文**', [range(2, 4)], '**')).toEqual({ doc: '正文', ranges: [[0, 2]] })
+  })
+})

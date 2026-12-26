@@ -198,14 +198,20 @@ describe('format menu (ADR 0012 §2.2)', () => {
       const format = spec.submenus.find((s) => s.title === '格式')
       expect(format).toBeDefined()
       expect(format?.items.map((i) => (i.kind === 'command' ? i.id : i.kind))).toEqual([
+        'editor.toggleBold',
+        'editor.toggleItalic',
         'editor.toggleHighlight',
         'editor.toggleSuperscript',
         'editor.toggleSubscript',
       ])
+      expect(findItemByTitle('加粗')).not.toBeNull()
+      expect(findItemByTitle('斜体')).not.toBeNull()
       expect(findItemByTitle('高亮')).not.toBeNull()
       expect(findItemByTitle('上标')).not.toBeNull()
       expect(findItemByTitle('下标')).not.toBeNull()
       for (const id of [
+        'editor.toggleBold',
+        'editor.toggleItalic',
         'editor.toggleHighlight',
         'editor.toggleSuperscript',
         'editor.toggleSubscript',
@@ -214,6 +220,8 @@ describe('format menu (ADR 0012 §2.2)', () => {
       }
 
       setLocale('en')
+      expect(findItemByTitle('Bold')).not.toBeNull()
+      expect(findItemByTitle('Italic')).not.toBeNull()
       expect(findItemByTitle('Highlight')).not.toBeNull()
       expect(findItemByTitle('Superscript')).not.toBeNull()
       expect(findItemByTitle('Subscript')).not.toBeNull()
@@ -316,6 +324,46 @@ describe('focus-aware menu command routing (Issue #223)', () => {
     const md = markdownCommands({ getMode: () => 'hybrid', onToggleMode: () => {} })
     registerModule(md.commands, md.bindings)
   })
+
+  it.each(['read-only', 'composing'])(
+    'keeps formatting commands out of a %s editor',
+    async (mode) => {
+      const view = new EditorView({
+        parent: document.body,
+        doc: '正文',
+        selection: { anchor: 2 },
+        extensions: [EditorState.readOnly.of(mode === 'read-only')],
+      })
+      try {
+        view.focus()
+        if (mode === 'composing') {
+          view.contentDOM.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+          const { node } = view.domAtPos(2)
+          node.textContent += 'zh'
+          window.getSelection()!.collapse(node, 4)
+          view.contentDOM.dispatchEvent(
+            new InputEvent('input', {
+              bubbles: true,
+              isComposing: true,
+              inputType: 'insertCompositionText',
+              data: 'zh',
+            }),
+          )
+          await Promise.resolve()
+          expect(view.composing).toBe(true)
+        }
+        const before = view.state.doc.toString()
+        for (const id of ['editor.toggleBold', 'editor.toggleItalic']) {
+          expect(dispatchMenuCommand(id, { editor: view, card: null, scopes: MD_SCOPES })).toBe(
+            false,
+          )
+        }
+        expect(view.state.doc.toString()).toBe(before)
+      } finally {
+        view.destroy()
+      }
+    },
+  )
 
   it('routes Undo/Redo in Document Find & Replace inputs only to that input, preserving Markdown doc/selection/dirty, then undoes Markdown once after returning focus', () => {
     const uninstallTracker = installPlainInputUndoTracker()
@@ -487,6 +535,17 @@ describe('focus-aware menu command routing (Issue #223)', () => {
       const searchInput = panelHost.querySelector<HTMLInputElement>('input.wb-searchinput')
       expect(searchInput).not.toBeNull()
       searchInput!.focus()
+      for (const id of ['editor.toggleBold', 'editor.toggleItalic']) {
+        expect(
+          dispatchMenuCommand(id, {
+            editor: view,
+            card: null,
+            scopes: MD_SCOPES,
+            activeElement: searchInput,
+          }),
+        ).toBe(false)
+      }
+      expect(view.state.doc.toString()).toBe('Original line EchoCheck')
 
       // Empty history undo must be a no-op and leave Markdown untouched.
       act(() => {
