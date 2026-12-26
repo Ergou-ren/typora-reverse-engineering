@@ -172,7 +172,6 @@ const en: typeof zh = {
   'palette.ariaLabel': 'Command palette',
   'palette.placeholder': 'Type a command or file name…',
   'palette.empty': 'No matches',
-  'palette.newDocument': 'New Markdown Document',
   'palette.newTerminal': 'New Terminal',
   'palette.homePanel': 'Home Panel',
   'palette.searchPanel': 'Search Panel',

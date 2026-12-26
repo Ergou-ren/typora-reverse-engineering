@@ -89,6 +89,7 @@ export function buildMenuSpec(scopes: readonly Scope[] = activeScopes()): MenuSp
       {
         title: t('menu.file'),
         items: [
+          item('file.new'),
           item('file.open'),
           item('workspace.openFolder'),
           item('file.save'),

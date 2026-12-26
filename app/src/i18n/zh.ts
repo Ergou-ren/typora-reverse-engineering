@@ -168,7 +168,6 @@ const zh = {
   'palette.ariaLabel': '命令面板',
   'palette.placeholder': '输入命令或文件名…',
   'palette.empty': '没有匹配项',
-  'palette.newDocument': '新建 Markdown 文档',
   'palette.newTerminal': '新建终端',
   'palette.homePanel': '主页面板',
   'palette.searchPanel': '搜索面板',

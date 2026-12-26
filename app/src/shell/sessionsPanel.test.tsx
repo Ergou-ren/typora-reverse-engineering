@@ -9,6 +9,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { dirnamePath, resolveTerminalCwd } from './terminalCwd'
 import { SessionsPanel } from './SessionsPanel'
 import { countRunningTerminals } from './sessionsModel'
+import { registerShellCommands } from './shellCommands'
 import { Palette } from './palette/Palette'
 import { CardManager } from './cardManager'
 import { registerModule, resetModulesForTests } from './modules'
@@ -368,6 +369,34 @@ describe('Palette terminal & sessions panel entries (Issue #163)', () => {
     input.dispatchEvent(new Event('input', { bubbles: true }))
   }
 
+  it('shows one remapped Markdown command for xinjian and dispatches it once', async () => {
+    const manager = new CardManager({ platform: browserPlatform, notify: vi.fn() })
+    registerShellCommands({ manager: () => manager, notify: vi.fn() })
+    const run = vi.fn()
+    await act(async () => {
+      root.render(
+        <Palette
+          manager={manager}
+          onClose={vi.fn()}
+          runCommand={run}
+          shortcutFor={(id) => (id === 'file.new' ? '⌘⇧N' : null)}
+          actions={{ newTerminal: vi.fn(), openPanel: vi.fn() }}
+        />,
+      )
+    })
+    const input = host.querySelector<HTMLInputElement>('.wb-palinput')!
+    act(() => setInput(input, 'xinjian'))
+    const entries = Array.from(host.querySelectorAll('.wb-palitem')).filter((el) =>
+      el.textContent?.includes('Markdown'),
+    )
+    expect(entries).toHaveLength(1)
+    expect(entries[0].textContent).toContain('⌘⇧N')
+    act(() => {
+      entries[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    })
+    expect(run).toHaveBeenCalledExactlyOnceWith('file.new')
+  })
+
   it('matches terminal / zhongduan / huihua and runs split or replace newTerminal and sessions panel', async () => {
     const manager = new CardManager({ platform: browserPlatform, notify: vi.fn() })
     const onClose = vi.fn()
@@ -382,7 +411,6 @@ describe('Palette terminal & sessions panel entries (Issue #163)', () => {
           runCommand={vi.fn()}
           shortcutFor={() => null}
           actions={{
-            newDocument: vi.fn(),
             newTerminal,
             openPanel,
           }}
@@ -461,7 +489,6 @@ describe('Palette terminal & sessions panel entries (Issue #163)', () => {
           runCommand={vi.fn()}
           shortcutFor={() => null}
           actions={{
-            newDocument: vi.fn(),
             newTerminal: vi.fn(),
             connectSsh,
             newSsh,
