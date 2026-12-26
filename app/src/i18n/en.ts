@@ -40,6 +40,7 @@ const en: typeof zh = {
   'cmd.shelf.next': 'Shelf: Next Card',
   'cmd.shelf.previous': 'Shelf: Previous Card',
   'cmd.palette.toggle': 'Command Palette',
+  'cmd.search.returnToCard': 'Return to Document from Search',
   'cmd.search.focus': 'Search in Workspace',
   'cmd.sidebar.sessions': 'Open Sessions Panel',
   'cmd.editor.undo': 'Undo',

@@ -383,6 +383,19 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
   })
 
   registerCommand({
+    id: 'search.returnToCard',
+    title: 'Return to Document from Search',
+    titleKey: 'cmd.search.returnToCard',
+    scope: 'module:search',
+    run: () => {
+      const card = focused()
+      if (!card || !document.activeElement?.matches('.wb-searchinput')) return false
+      card.focus()
+      return true
+    },
+  })
+
+  registerCommand({
     id: 'sidebar.sessions',
     title: 'Open Sessions Panel',
     titleKey: 'cmd.sidebar.sessions',

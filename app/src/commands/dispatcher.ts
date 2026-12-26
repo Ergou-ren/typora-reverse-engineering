@@ -75,7 +75,11 @@ export function installDispatcher(opts: DispatcherOptions): () => void {
     if (!key) return
     if (menuOwnedKeys().has(key)) return // native menu is the sole key path
     const table = opts.getTable()
-    const scopes = opts.getActiveScopes()
+    const inWorkspaceSearch =
+      event.target instanceof HTMLElement && event.target.matches('.wb-searchinput')
+    const scopes: readonly Scope[] = inWorkspaceSearch
+      ? ['module:search', ...opts.getActiveScopes()]
+      : opts.getActiveScopes()
     // When focus is in a plain CodeMirror text flow, CM's keymap owns module
     // and card:markdown keys so the dispatcher only runs global bindings.
     // Inside a nested editable widget (e.g. a table cell), CM ignores the
@@ -113,6 +117,7 @@ export function installDispatcher(opts: DispatcherOptions): () => void {
       .filter((e) => {
         if (e.key !== key) return false
         if (e.scope === 'global') return true
+        if (e.scope === 'module:search') return inWorkspaceSearch
         if (inPlainInput) {
           // Plain <input>/<textarea> controls (Find, Replace, Global Search,
           // Table formula bar, MindMap inline input, PDF note textarea) own

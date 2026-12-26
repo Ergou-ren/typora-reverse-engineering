@@ -40,6 +40,7 @@ const zh = {
   'cmd.shelf.next': '调度区：下一张卡片',
   'cmd.shelf.previous': '调度区：上一张卡片',
   'cmd.palette.toggle': '命令面板',
+  'cmd.search.returnToCard': '从全局搜索返回文稿',
   'cmd.search.focus': '在工作区中搜索',
   'cmd.sidebar.sessions': '打开会话面板',
   'cmd.editor.undo': '撤销',
