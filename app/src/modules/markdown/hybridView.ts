@@ -11,7 +11,7 @@ import {
 import { RangeSetBuilder } from '@codemirror/state'
 import { computeHybridDecorations, toggleTaskAt, type WidgetDescriptor } from './hybrid'
 import { docPathField, sendToTerminalFacet } from './docState'
-import { blockReplacedRanges } from './blocks/field'
+import { blockComposition, blockField, blockReplacedRanges } from './blocks/field'
 import { renderMathInto, katexLoaded } from './mathrender'
 import { loadEmojiNames, loadedEmojiNames } from './emoji'
 import { loadInlineHtmlRenderer, loadedInlineHtmlRenderer } from './inlineHtml'
@@ -671,6 +671,7 @@ export function hybridModeView() {
       /** Set by destroy(): a lazy load can resolve after the card is closed. */
       dead = false
       private readonly view: EditorView
+      private compositionTimer: ReturnType<typeof setTimeout> | undefined
       private readonly offLocale: () => void
       private readonly offWorkspaceFiles: () => void
       private lastFilesVersion: number
@@ -705,17 +706,33 @@ export function hybridModeView() {
 
       destroy(): void {
         this.dead = true
+        clearTimeout(this.compositionTimer)
         this.offLocale()
         this.offWorkspaceFiles()
         closeActiveLanguagePicker(this.view)
         closeActiveImageResizeMenu(this.view)
       }
 
+      scheduleCompositionSync() {
+        if (this.compositionTimer !== undefined) return
+        // A synchronous dispatch clears CodeMirror's observer before it can
+        // read the last DOM edit. The first IME transaction already protects
+        // its own changes. Recheck the current session after the DOM flush.
+        this.compositionTimer = setTimeout(() => {
+          this.compositionTimer = undefined
+          const active = this.view.compositionStarted
+          if (!active || !this.view.state.field(blockField, false)?.composition)
+            this.view.dispatch({ effects: blockComposition.of(active) })
+        }, 0)
+      }
+
       update(update: ViewUpdate) {
         // IME guard: rebuilding decorations mid-composition breaks CJK input.
         // Map the existing set through the changes and rebuild once the
         // composition is over.
-        if (update.view.composing) {
+        if (update.view.compositionStarted || update.state.field(blockField, false)?.composition) {
+          // CodeMirror can end composition internally without a DOM end event.
+          if (!update.view.compositionStarted) this.scheduleCompositionSync()
           this.decorations = this.decorations.map(update.changes)
           return
         }
@@ -763,11 +780,25 @@ export function hybridModeView() {
     {
       decorations: (v) => v.decorations,
       eventHandlers: {
-        // compositionend does not always produce an update with
-        // composing === false; force one so decorations rebuild.
-        compositionend(_event, view) {
+        compositionstart() {
+          this.scheduleCompositionSync()
+        },
+        compositionend() {
+          this.scheduleCompositionSync()
+        },
+        blur(_event, view) {
+          if (!view.compositionStarted) return
+          // If focus moved without compositionend, release CodeMirror and
+          // the split editor through the same event as a native completion.
           setTimeout(() => {
-            if (!view.composing) view.dispatch({})
+            if (
+              !this.dead &&
+              view.compositionStarted &&
+              view.root.activeElement !== view.contentDOM
+            )
+              view.contentDOM.dispatchEvent(
+                new CompositionEvent('compositionend', { bubbles: true }),
+              )
           }, 0)
         },
       },

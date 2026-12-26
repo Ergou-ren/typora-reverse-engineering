@@ -118,6 +118,25 @@ describe('incremental updates', () => {
 })
 
 describe('pending span lifecycle', () => {
+  it('maps the expanded EOF block without rebuilding it during IME composition (#65)', () => {
+    const doc = '$$\nx\n$$'
+    const end = doc.length
+    const state = mkState(doc).update({ selection: { anchor: end } }).state
+    const preview = state.field(blockField).deco.iter().value
+    expect(preview).not.toBeNull()
+    scannedSpans.length = 0
+
+    const composing = state.update({
+      changes: { from: end, insert: '中' },
+      selection: { anchor: end + 1 },
+      userEvent: 'input.type.compose.start',
+    }).state
+    const layer = composing.field(blockField)
+    expect(scannedSpans).toEqual([])
+    expect(layer.deco.iter().value).toBe(preview)
+    expect(layer.pending).toEqual([{ from: end, to: end + 1 }])
+  })
+
   it('pending is empty after the parse catches up with edits', () => {
     let state = mkState(MATH_DOC)
     state = state.update({ changes: { from: 16, insert: ' + y' } }).state

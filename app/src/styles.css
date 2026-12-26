@@ -879,6 +879,30 @@ input[type='checkbox'] {
   color: var(--ink);
   font: inherit;
 }
+.wb-markdown-root .wb-search-row {
+  flex-wrap: wrap;
+}
+.wb-search-options {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+}
+.wb-markdown-root .wb-search-input {
+  flex: 1 1 110px;
+  min-width: min(80px, 100%);
+  max-width: 220px;
+}
+.wb-split-editor .wb-search-input {
+  max-width: none;
+}
+.wb-search-action {
+  white-space: nowrap;
+  max-width: 100%;
+  padding-inline: min(8px, 7%);
+}
 .wb-search-input:focus {
   outline: none;
   border-color: var(--accent);
@@ -2368,13 +2392,6 @@ body.wb-card-dragging .wb-card-content {
   padding-top: 22vh;
   padding-bottom: 22vh;
 }
-.wb-split-editor .wb-search-row {
-  flex-wrap: wrap;
-}
-.wb-split-editor .wb-search-input {
-  flex: 1 1 110px;
-  min-width: 80px;
-}
 .wb-split-divider {
   flex: 0 0 5px;
   position: relative;
@@ -3538,6 +3555,20 @@ body.wb-resizing-row * {
 .prefs-cleanup-message {
   color: var(--ink-2);
   font-size: var(--text-md);
+}
+
+.prefs-notices summary {
+  cursor: pointer;
+  color: var(--ink-2);
+}
+.prefs-notices pre {
+  max-height: 40vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--text-md);
+  line-height: 1.5;
+  user-select: text;
 }
 
 .prefs-demos {

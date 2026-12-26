@@ -22,9 +22,9 @@ import type { CardFindCapability } from '../../shell/types'
 
 const SCOPE = 'module:markdown' as const
 
-/** Whether the replace row should be visible next time the panel opens or
- * updates. Set by the find.open / find.replace commands. */
-let replaceRowWanted = false
+// CodeMirror reuses an open panel without necessarily dispatching an update.
+// Let the command switch that view's mounted panel immediately.
+const showFindPanel = new WeakMap<EditorView, (withReplace: boolean) => void>()
 
 /** Counts matches of `query` in `doc`, stopping at `cap` (returns cap when
  * the cap is hit — the UI shows "1000+"). Pure; used by the panel (debounced)
@@ -88,13 +88,10 @@ export function createSearchPanel(view: EditorView): Panel {
 
   const caseBox = document.createElement('input')
   caseBox.type = 'checkbox'
-  caseBox.id = 'wb-search-case'
   const regexBox = document.createElement('input')
   regexBox.type = 'checkbox'
-  regexBox.id = 'wb-search-regex'
   const wordBox = document.createElement('input')
   wordBox.type = 'checkbox'
-  wordBox.id = 'wb-search-word'
   const mkToggle = (box: HTMLInputElement, label: string, title: string) => {
     const l = document.createElement('label')
     l.className = 'wb-search-toggle'
@@ -110,18 +107,18 @@ export function createSearchPanel(view: EditorView): Panel {
   closeBtn.setAttribute('aria-label', t('find.close'))
   closeBtn.className = 'wb-search-btn wb-search-iconbtn wb-search-close'
 
-  const findRow = document.createElement('div')
-  findRow.className = 'wb-search-row'
-  findRow.append(
-    searchInput,
-    count,
-    prevBtn,
-    nextBtn,
+  const options = document.createElement('div')
+  options.className = 'wb-search-options'
+  options.append(
     mkToggle(caseBox, 'Aa', t('find.matchCase')),
     mkToggle(regexBox, '.*', t('find.regex')),
     mkToggle(wordBox, 'W', t('find.wholeWord')),
     closeBtn,
   )
+
+  const findRow = document.createElement('div')
+  findRow.className = 'wb-search-row'
+  findRow.append(searchInput, count, prevBtn, nextBtn, options)
 
   const replaceInput = document.createElement('input')
   replaceInput.className = 'wb-search-input'
@@ -204,7 +201,7 @@ export function createSearchPanel(view: EditorView): Panel {
   // macOS, so the panel owns its focus order.
   const focusables = () => {
     const list: HTMLElement[] = [searchInput]
-    if (replaceRowWanted) list.push(replaceInput, replaceBtn, replaceAllBtn)
+    if (replaceRow.style.display !== 'none') list.push(replaceInput, replaceBtn, replaceAllBtn)
     return list
   }
   const onKey = (e: KeyboardEvent) => {
@@ -217,7 +214,7 @@ export function createSearchPanel(view: EditorView): Panel {
       next.focus()
       return
     }
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && (e.target === searchInput || e.target === replaceInput)) {
       e.preventDefault()
       if (e.shiftKey) goPrev()
       else goNext()
@@ -228,7 +225,7 @@ export function createSearchPanel(view: EditorView): Panel {
     }
   }
   searchInput.addEventListener('keydown', onKey)
-  replaceInput.addEventListener('keydown', onKey)
+  replaceRow.addEventListener('keydown', onKey)
 
   // Initialize inputs from the current query
   const initial = getSearchQuery(view.state)
@@ -240,10 +237,7 @@ export function createSearchPanel(view: EditorView): Panel {
     wordBox.checked = initial.wholeWord
   }
 
-  const applyReplaceVisibility = () => {
-    replaceRow.style.display = replaceRowWanted ? '' : 'none'
-  }
-  applyReplaceVisibility()
+  replaceRow.style.display = 'none'
 
   return {
     dom,
@@ -253,12 +247,20 @@ export function createSearchPanel(view: EditorView): Panel {
       return true
     },
     mount() {
+      showFindPanel.set(view, (withReplace) => {
+        replaceRow.style.display = withReplace ? '' : 'none'
+        searchInput.focus()
+        searchInput.select()
+      })
       searchInput.focus()
       searchInput.select()
       scheduleCount()
     },
+    destroy() {
+      showFindPanel.delete(view)
+      if (countTimer) clearTimeout(countTimer)
+    },
     update() {
-      applyReplaceVisibility()
       // The query object in state may have changed (e.g. prefill) — sync
       // inputs when they differ and recount, still debounced.
       const q = getSearchQuery(view.state)
@@ -273,7 +275,6 @@ export function createSearchPanel(view: EditorView): Panel {
 /** Opens the panel; when the selection is a single-line non-empty range the
  * query is prefilled with it. */
 function openPanel(view: EditorView, withReplace: boolean): boolean {
-  replaceRowWanted = withReplace
   const { main } = view.state.selection
   if (!main.empty) {
     const fromLine = view.state.doc.lineAt(main.from)
@@ -292,7 +293,9 @@ function openPanel(view: EditorView, withReplace: boolean): boolean {
       }
     }
   }
-  return openSearchPanel(view)
+  const opened = openSearchPanel(view)
+  showFindPanel.get(view)?.(withReplace)
+  return opened
 }
 
 function findCommand(

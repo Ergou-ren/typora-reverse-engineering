@@ -2,6 +2,8 @@
 // Card manager: open/dedupe/close decisions, dirty-open prompt flow, quit
 // iteration, orphan recovery — all with injected fakes.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { registerShellCommands } from './shellCommands'
+import { dispatchMenuCommand } from '../menu'
 import { undo } from '@codemirror/commands'
 import { CardManager, normalizePath } from './cardManager'
 import { captureSession } from './session/save'
@@ -171,6 +173,27 @@ describe('cardManager multi-card flows', () => {
       changes: { from: card.view.state.doc.length, insert: 'x' },
     })
   }
+
+  it('file.new creates one blank card per command without disturbing an unsaved selection or undo', async () => {
+    const m = makeManager(fakePlatform())
+    registerShellCommands({ manager: () => m, notify: vi.fn() })
+    const create = () =>
+      dispatchMenuCommand('file.new', { editor: null, card: m.focused, scopes: ['global'] })
+    expect(await create()).toBe(true)
+    expect(m.cards.length).toBe(1)
+    const first = m.focused as MarkdownCard
+    first.view.dispatch({ changes: { from: 0, insert: '草稿' }, selection: { anchor: 2, head: 0 } })
+    expect(await create()).toBe(true)
+    expect(m.cards.length).toBe(2)
+    expect(m.focused).not.toBe(first)
+    expect((m.focused as MarkdownCard).view.state.doc.length).toBe(0)
+    expect(first.dirtyExact()).toBe(true)
+    expect(first.view.state.doc.toString()).toBe('草稿')
+    expect(first.view.state.selection.main).toMatchObject({ anchor: 2, head: 0 })
+    expect(undo(first.view)).toBe(true)
+    expect(first.view.state.doc.length).toBe(0)
+    m.cards.forEach((c) => c.dispose())
+  })
 
   it('opening a second file splits the stage and focuses the new card', async () => {
     const p = fakePlatform()
