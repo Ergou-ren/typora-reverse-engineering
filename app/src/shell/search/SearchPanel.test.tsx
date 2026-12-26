@@ -761,7 +761,7 @@ describe('SearchPanel live open-card sync and safe jump (Issue #224)', () => {
     // no wrong highlight, and stale row immediately disappears.
     expect(card.view.state.selection.main.from).toBe(selectionBeforeClick.from)
     expect(card.view.state.selection.main.to).toBe(selectionBeforeClick.to)
-    expect(card.view.dom.querySelector('.wb-search-flash')).toBeNull()
+    expect(card.view.dom.querySelector('.wb-searchflash-line')).toBeNull()
     expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(0)
   })
 
@@ -1233,7 +1233,7 @@ describe('SearchPanel live open-card sync and safe jump (Issue #224)', () => {
     // Selection stays untouched at anchor 0 (NOT jumping to C on line 2), no flash, list refreshed to A + C.
     expect(card.view.state.selection.main.from).toBe(0)
     expect(card.view.state.selection.main.to).toBe(0)
-    expect(card.view.dom.querySelector('.wb-search-flash')).toBeNull()
+    expect(card.view.dom.querySelector('.wb-searchflash-line')).toBeNull()
     expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(2)
     expect(
       Array.from(container.querySelectorAll('.wb-searchlinetext')).map((el) => el.textContent),
@@ -1285,11 +1285,12 @@ describe('SearchPanel live open-card sync and safe jump (Issue #224)', () => {
       const sel = card.view.state.selection.main
       if (deleted) {
         expect([sel.from, sel.to]).toEqual([0, 0])
-        expect(card.view.dom.querySelector('.wb-search-flash')).toBeNull()
+        expect(card.view.dom.querySelector('.wb-searchflash-line')).toBeNull()
         expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(2)
       } else {
         expect(card.view.state.doc.lineAt(sel.from).text).toBe('B Frost42')
         expect(card.view.state.sliceDoc(sel.from, sel.to)).toBe('Frost42')
+        expect(card.view.dom.querySelector('.wb-searchflash-line')?.textContent).toBe('B Frost42')
       }
     },
   )
@@ -1329,7 +1330,7 @@ describe('SearchPanel live open-card sync and safe jump (Issue #224)', () => {
     })
     expect(card.view.state.selection.main.from).toBe(0)
     expect(card.view.state.selection.main.to).toBe(0)
-    expect(card.view.dom.querySelector('.wb-search-flash')).toBeNull()
+    expect(card.view.dom.querySelector('.wb-searchflash-line')).toBeNull()
     expect(
       Array.from(container.querySelectorAll('.wb-searchlinetext')).map((el) => el.textContent),
     ).toEqual(['A Frost42', 'B2 Frost42'])
