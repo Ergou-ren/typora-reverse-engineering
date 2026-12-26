@@ -1521,14 +1521,30 @@ export class MarkdownCard implements CardInstance {
     this.scheduler.flushNow()
   }
 
+  /** Let queued snapshot writes and deletions settle without retiring the live session. */
+  pendingRecovery(): Promise<unknown> {
+    return this.recChain
+  }
+
   /** Process is leaving: end the session and wait for the chain so the
    * files are gone. */
   async recEndSessionForLeave(): Promise<void> {
+    this.scheduler.reset()
     this.recEnqueue(async () => {
       const id = this.recSessionId
-      if (id) await this.ctx.platform.endRecoverySession(id)
+      if (!id) return
+      await this.ctx.platform.endRecoverySession(id)
+      this.recSessionId = null
+      this.recMarkClean()
     })
     await this.recChain
+  }
+
+  /** An edit arrived after session cleanup had already reached the backend. */
+  resumeRecoveryAfterLeave(): void {
+    if (this.disposed || this.recSessionId) return
+    this.recBeginSessionCycle()
+    this.recEnqueue(() => this.flushRecovery())
   }
 
   /** Recovery-restore support for the shell's orphan flow: snapshot the

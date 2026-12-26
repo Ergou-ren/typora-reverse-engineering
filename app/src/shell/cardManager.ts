@@ -1090,17 +1090,19 @@ export class CardManager {
     if (action === 'save-then-leave') {
       const saved = card.save ? await card.save() : false
       // A successful write covers its snapshot, not edits made while it was pending.
-      if (saved && this.keepNewerDraft(card)) return false
+      if (saved && isMarkdownCard(card) && this.keepNewerDraft(card)) return false
       action = decideLeave(dirty, choice, saved)
     }
     return action === 'leave'
   }
 
   private keepNewerDraft(card: CardInstance, approvedDoc?: Text): boolean {
-    if (!isMarkdownCard(card) || card.view.state.doc === approvedDoc || !card.dirtyExact()) {
+    if (isMarkdownCard(card)) {
+      if (card.view.state.doc === approvedDoc || !card.dirtyExact()) return false
+      card.flushRecoveryNow()
+    } else if (!card.dirty()) {
       return false
     }
-    card.flushRecoveryNow()
     this.deps.notify('warning', t('dialog.unsaved.newerEdits', { file: card.title() }))
     return true
   }
@@ -1175,19 +1177,33 @@ export class CardManager {
 
   private async prepareCardsForLeave(): Promise<boolean> {
     const approved = new Map<CardInstance, Text>()
+    const approvedDirty = new Set<CardInstance>()
     for (const card of [...this.cards]) {
       if (!(await this.promptIfDirty(card))) return false
       if (card.confirmClose && !(await card.confirmClose())) return false
       if (isMarkdownCard(card)) approved.set(card, card.view.state.doc)
+      else if (card.dirty()) approvedDirty.add(card)
     }
     for (const card of this.cards) {
       if (!isMarkdownCard(card)) await card.flush?.()
     }
-    // A later card's save or prompt may have taken time. Even an explicit
-    // discard only applies to the revision the user agreed to discard.
-    if (this.cards.some((card) => this.keepNewerDraft(card, approved.get(card)))) return false
-    for (const card of this.cards) {
-      if (isMarkdownCard(card)) await card.recEndSessionForLeave()
+    // Wait for every save's recovery queue before ending ANY session. A later
+    // prompt, flush or snapshot deletion can all outlive the approved revision.
+    const markdown = this.cards.filter(isMarkdownCard)
+    await Promise.all(markdown.map((card) => card.pendingRecovery()))
+    const hasNewerDraft = () =>
+      this.cards.some(
+        (card) => !approvedDirty.has(card) && this.keepNewerDraft(card, approved.get(card)),
+      )
+    if (hasNewerDraft()) return false
+
+    const sessions = markdown.filter((card) => card.currentRecoverySessionId() !== null)
+    await Promise.all(sessions.map((card) => card.recEndSessionForLeave()))
+    if (hasNewerDraft()) {
+      // Session cleanup itself is async. Restore protection for every remaining
+      // card whose session we retired, including previously approved discards.
+      for (const card of sessions) card.resumeRecoveryAfterLeave()
+      return false
     }
     try {
       this.deps.beforeFinishLeave?.()

@@ -243,6 +243,26 @@ beforeEach(() => {
 })
 
 describe('FakeCard generic shell lifecycle', () => {
+  it('keeps newly dirty cards when another card flushes, then respects discard', async () => {
+    registerFakeModule()
+    const p = fakePlatform({ endRecoverySession: vi.fn(async () => {}) })
+    const m = makeManager(p)
+    const md = (await m.open('/docs/a.md'))!
+    const other = (await m.open('/docs/one.fake')) as FakeCard
+    const flushing = (await m.open('/docs/two.fake'))!
+    flushing.flush = async () => {
+      other.setDirty(true)
+    }
+    await m.confirmLeave('quit')
+    expect(p.finished).toEqual([])
+    expect(p.endRecoverySession).not.toHaveBeenCalled()
+    p.unsavedChoices.push('discard')
+    await m.confirmLeave('quit')
+    expect(p.finished).toEqual(['quit'])
+    expect(other.saveCount).toBe(0)
+    md.dispose()
+  })
+
   it('opens a lazy .fake card as a split, focuses, collapses to shelf, swaps in, and closes', async () => {
     const { getLoadCount } = registerFakeModule({ lazy: true })
     const p = fakePlatform()

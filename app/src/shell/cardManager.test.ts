@@ -274,21 +274,27 @@ describe('cardManager multi-card flows', () => {
   })
 
   describe('edits made while saving before leaving (Issue #249)', () => {
-    function pauseWrite(p: Platform, path: string) {
+    function pauseOperation() {
       let release!: () => void
       let started!: () => void
       const pending = new Promise<void>((resolve) => {
         release = resolve
       })
-      const writing = new Promise<void>((resolve) => {
+      const entered = new Promise<void>((resolve) => {
         started = resolve
       })
+      const pause = async () => {
+        started()
+        await pending
+      }
+      return { pause, entered, release }
+    }
+
+    function pauseWrite(p: Platform, path: string) {
+      const { pause, release, entered: writing } = pauseOperation()
       const write = p.writeTextFile
       const writes = vi.spyOn(p, 'writeTextFile').mockImplementation(async (target, text) => {
-        if (target === path) {
-          started()
-          await pending
-        }
+        if (target === path) await pause()
         await write(target, text)
       })
       return { writing, release, writes }
@@ -370,6 +376,123 @@ describe('cardManager multi-card flows', () => {
       expect(p.files.get('/docs/a.md')).toBe('aaax')
       expect(m.cards).toHaveLength(0)
       await vi.waitFor(() => expect(p.endRecoverySession).toHaveBeenCalledTimes(1))
+    })
+
+    it.each([
+      { action: 'quit', target: 'same' },
+      { action: 'quit', target: 'other' },
+      { action: 'restart', target: 'same' },
+      { action: 'restart', target: 'other' },
+    ])(
+      'keeps the $target card edited while recovery is draining before $action',
+      async ({ action, target }) => {
+        const { pause, entered, release } = pauseOperation()
+        const p = fakePlatform({
+          deleteRecovery: pause,
+          writeRecovery: vi.fn(async () => {}),
+          beginRecoverySession: vi.fn(async () => 'live'),
+          endRecoverySession: vi.fn(async () => {}),
+        })
+        const m = makeManager(p)
+        const a = (await m.open('/docs/a.md')) as MarkdownCard
+        const b = target === 'same' ? a : ((await m.open('/docs/b.md')) as MarkdownCard)
+        try {
+          dirty(a)
+          p.unsavedChoices.push('save')
+          const leaving = action === 'quit' ? m.confirmLeave('quit') : m.prepareForRestart()
+          await entered
+          // Finish the save and prompt continuations while deleteRecovery is still waiting.
+          await new Promise((resolve) => setTimeout(resolve, 0))
+          dirty(b)
+          release()
+          const result = await leaving
+          if (action === 'restart') expect(result).toBe(false)
+          expect(p.finished).toEqual([])
+          expect(p.endRecoverySession).not.toHaveBeenCalled()
+          expect(p.beginRecoverySession).toHaveBeenCalledTimes(m.cards.length)
+          expect(p.files.get('/docs/a.md')).toBe('aaax')
+          expect(b.dirtyExact()).toBe(true)
+          await vi.waitFor(() =>
+            expect(p.writeRecovery).toHaveBeenCalledWith(
+              'live',
+              target === 'same' ? 'aaaxx' : 'bbbx',
+              b.path(),
+            ),
+          )
+        } finally {
+          release()
+          for (const card of m.cards) card.dispose()
+        }
+      },
+    )
+
+    it('restores recovery when a draft changes after ending sessions has already started', async () => {
+      const { pause, entered, release } = pauseOperation()
+      let nextId = 0
+      const p = fakePlatform({
+        beginRecoverySession: async () => 'session-' + ++nextId,
+        endRecoverySession: pause,
+        writeRecovery: vi.fn(async () => {}),
+      })
+      const m = makeManager(p)
+      const a = (await m.open('/docs/a.md')) as MarkdownCard
+      const b = (await m.open('/docs/b.md')) as MarkdownCard
+      try {
+        dirty(a)
+        p.unsavedChoices.push('discard')
+        const leaving = m.confirmLeave('quit')
+        await entered
+        dirty(b)
+        release()
+        await leaving
+        expect(p.finished).toEqual([])
+        expect(p.files.get('/docs/a.md')).toBe('aaa')
+        expect(p.files.get('/docs/b.md')).toBe('bbb')
+        await vi.waitFor(() => {
+          expect(p.writeRecovery).toHaveBeenCalledWith('session-3', 'aaax', a.path())
+          expect(p.writeRecovery).toHaveBeenCalledWith('session-4', 'bbbx', b.path())
+        })
+        dirty(b)
+        b.flushRecoveryNow()
+        await vi.waitFor(() =>
+          expect(p.writeRecovery).toHaveBeenCalledWith('session-4', 'bbbxx', b.path()),
+        )
+      } finally {
+        release()
+        a.dispose()
+        b.dispose()
+      }
+    })
+
+    it('allows an approved discard and edits undone back to the saved text', async () => {
+      const { pause, entered, release } = pauseOperation()
+      const p = fakePlatform({
+        deleteRecovery: pause,
+        beginRecoverySession: vi.fn(async () => 'live'),
+        endRecoverySession: vi.fn(async () => {}),
+      })
+      const m = makeManager(p)
+      const a = (await m.open('/docs/a.md')) as MarkdownCard
+      const b = (await m.open('/docs/b.md')) as MarkdownCard
+      p.files.set('/docs/c.md', 'ccc')
+      const c = (await m.open('/docs/c.md')) as MarkdownCard
+      dirty(a)
+      dirty(b)
+      p.unsavedChoices.push('discard', 'save')
+      const leaving = m.confirmLeave('quit')
+      await entered
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      dirty(c)
+      c.undo()
+      release()
+      await leaving
+      expect(p.files.get('/docs/a.md')).toBe('aaa')
+      expect(p.files.get('/docs/b.md')).toBe('bbbx')
+      expect(c.dirtyExact()).toBe(false)
+      expect(p.finished).toEqual(['quit'])
+      expect(p.beginRecoverySession).toHaveBeenCalledTimes(3)
+      expect(p.endRecoverySession).toHaveBeenCalledTimes(3)
+      for (const card of m.cards) card.dispose()
     })
 
     it.each(['clean', 'save', 'discard'] as const)(
