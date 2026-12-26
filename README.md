@@ -2,7 +2,7 @@
 
 **Pica** is a Markdown workbench for technical writers on Apple silicon Macs.
 
-[中文上手指南](docs/user-guide.md) · [下载 Pica v0.9.0-alpha.1](https://github.com/Ergou-ren/typora-reverse-engineering/releases/tag/v0.9.0-alpha.1)
+[中文上手指南](docs/user-guide.md) · [第三方软件声明](app/THIRD_PARTY_NOTICES.txt) · [下载 Pica v0.9.0-alpha.1](https://github.com/Ergou-ren/typora-reverse-engineering/releases/tag/v0.9.0-alpha.1)
 
 ## Project background
 
