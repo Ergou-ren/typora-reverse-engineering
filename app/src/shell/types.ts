@@ -97,8 +97,8 @@ export interface CardInput {
 export interface StructureNode {
   title: string
   children?: StructureNode[]
-  /** Heading level 1–3 (markdown cards); absent for other kinds. */
-  level?: 1 | 2 | 3
+  /** Heading level 1–6 (markdown cards); absent for other kinds. */
+  level?: 1 | 2 | 3 | 4 | 5 | 6
   /** 1-based source line of the heading — what `locate` consumes (markdown). */
   line?: number
   /** 1-based page number — what `locate` consumes (PDF/reader cards). */

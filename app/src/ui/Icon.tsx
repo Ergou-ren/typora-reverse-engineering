@@ -3,6 +3,7 @@
 // `currentColor` so light and dark themes stay consistent automatically.
 import {
   ArrowRightToLine,
+  ArrowUpRight,
   BookOpen,
   Calendar,
   ChevronDown,
@@ -13,6 +14,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  Folder,
   FolderOpen,
   House,
   Info,
@@ -27,6 +29,7 @@ import {
   RotateCw,
   Search,
   Server,
+  Settings,
   Table,
   Terminal,
   Trash2,
@@ -99,8 +102,38 @@ export function CardKindIcon({
   )
 }
 
+/** Clean-room M2 (M↓ badge) Markdown document icon styled via CSS tokens. */
+export function MarkdownBadgeIcon({ size = 14, className }: { size?: number; className?: string }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className ? `wb-icon wb-md-badge-icon ${className}` : 'wb-icon wb-md-badge-icon'}
+      aria-hidden="true"
+    >
+      <rect
+        x="2.8"
+        y="4.5"
+        width="18.4"
+        height="15"
+        rx="3.2"
+        strokeWidth="1.8"
+        className="wb-md-badge-rect"
+      />
+      <path d="M6.8 14.9V9.2l2.7 3.1 2.7-3.1v5.7" strokeWidth="1.85" />
+      <path d="M16.6 9.2v5.5" strokeWidth="1.85" />
+      <path d="M14.7 13l1.9 1.9 1.9-1.9" strokeWidth="1.85" />
+    </svg>
+  )
+}
+
 export {
   ArrowRightToLine,
+  ArrowUpRight,
   BookOpen,
   Calendar,
   ChevronDown,
@@ -111,6 +144,7 @@ export {
   Download,
   ExternalLink,
   FileText,
+  Folder,
   FolderOpen,
   House,
   Info,
@@ -125,6 +159,7 @@ export {
   RotateCw,
   Search,
   Server,
+  Settings,
   Table,
   Terminal,
   Trash2,

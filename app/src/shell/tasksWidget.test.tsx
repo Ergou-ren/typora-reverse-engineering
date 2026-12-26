@@ -143,7 +143,10 @@ describe('TasksWidget (workbench-ui-design §6.2, ADR 0017 §2.4, Issue #179)', 
     })
 
     // Capped at 6 open tasks, total open badge = 7, completed footer = 1
-    expect(host.querySelectorAll('.wb-tw-item')).toHaveLength(6)
+    const renderedItems = host.querySelectorAll('.wb-tw-item')
+    expect(renderedItems).toHaveLength(6)
+    expect(renderedItems[0].classList.contains('is-overdue')).toBe(true)
+    expect(renderedItems[1].classList.contains('is-today')).toBe(true)
     expect(host.querySelector('.wb-widget-count')?.textContent).toBe('7')
     expect(host.querySelector('.wb-tw-completed')?.textContent).toContain('1')
     expect(host.textContent).not.toContain('Seventh open task')

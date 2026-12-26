@@ -1,8 +1,7 @@
-// Collapsible Monday-start Sidebar mini-calendar widget (ADR 0017 §2.4, Issue #180).
+// Collapsible Monday-start Sidebar mini-calendar floating card (ADR 0017 §2.4,
+// Issues #180 & #272). Single-line 32px header adapts cleanly between expanded
+// (month + ‹ Today › ↗) and collapsed (Calendar + Today's Note pill + ↗).
 // Synchronizes live with `workspaceIndex` tasks and daily note files.
-// - Single-click a day: selects it and opens/focuses the singleton `calendar` card on that date.
-// - Double-click a day: opens or creates that day's daily note directly.
-// - Hovering a day with tasks/daily note displays a concise summary tooltip.
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { getLocale, onLocaleChange, t } from '../i18n'
 import {
@@ -15,11 +14,11 @@ import {
 import { collectDailyNotesMap, parseDateKey, todayDateKey } from '../modules/calendar/dailyNotes'
 import { useSettings } from '../settings/store'
 import {
+  ArrowUpRight,
   Calendar as CalendarIcon,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ExternalLink,
   Icon,
 } from '../ui/Icon'
 import type { CardManager } from './cardManager'
@@ -27,7 +26,7 @@ import { getUi, setUi, subscribeUi } from './uiStore'
 import { getMergedTasks, getWorkspaceIndexVersion, subscribeWorkspaceIndex } from './workspaceIndex'
 
 function formatMiniMonthLabel(year: number, month: number): string {
-  return t('calendar.monthHeader', {
+  return t('calendar.monthHeaderCompact', {
     year,
     month: getLocale() === 'en' ? englishMonthName(month) : month,
   })
@@ -122,35 +121,23 @@ export function CalendarWidget(props: { manager: CardManager; todayKeyOverride?:
           aria-label={collapsed ? t('calendar.expand') : t('calendar.collapse')}
           onClick={() => setUi({ calendarWidgetCollapsed: !collapsed })}
         >
-          <Icon icon={collapsed ? ChevronRight : ChevronDown} size={13} />
-          <Icon icon={CalendarIcon} size={13} />
-          <span className="wb-widget-title">{t('calendar.title')}</span>
+          <Icon icon={collapsed ? ChevronRight : ChevronDown} size={12} />
+          <Icon icon={CalendarIcon} size={13} className="wb-widget-icon-c1" />
+          <span className="wb-widget-title">
+            {collapsed ? t('calendar.title') : formatMiniMonthLabel(viewYear, viewMonth)}
+          </span>
         </button>
         <div className="wb-widget-actions">
-          <button
-            type="button"
-            className="wb-widget-action"
-            title={t('calendar.openTodayNote')}
-            onClick={() => void props.manager.openDailyNote(todayKey)}
-          >
-            {t('calendar.openTodayNote')}
-          </button>
-          <button
-            type="button"
-            className="wb-widget-iconbtn"
-            title={t('calendar.openCard')}
-            aria-label={t('calendar.openCard')}
-            onClick={() => void props.manager.openCalendar(selectedKey)}
-          >
-            <Icon icon={ExternalLink} size={12} />
-          </button>
-        </div>
-      </div>
-
-      {!collapsed && (
-        <div className="wb-minical-body">
-          <div className="wb-minical-nav">
-            <span className="wb-minical-month">{formatMiniMonthLabel(viewYear, viewMonth)}</span>
+          {collapsed ? (
+            <button
+              type="button"
+              className="wb-widget-action"
+              title={t('calendar.openTodayNote')}
+              onClick={() => void props.manager.openDailyNote(todayKey)}
+            >
+              {t('calendar.openTodayNote')}
+            </button>
+          ) : (
             <div className="wb-minical-navbtns">
               <button
                 type="button"
@@ -163,15 +150,15 @@ export function CalendarWidget(props: { manager: CardManager; todayKeyOverride?:
                   setViewMonth(prev.month)
                 }}
               >
-                <Icon icon={ChevronLeft} size={13} />
+                <Icon icon={ChevronLeft} size={12} />
               </button>
               <button
                 type="button"
-                className="wb-minical-navbtn wb-minical-todaybtn"
+                className="wb-minical-todaybtn"
                 title={t('calendar.today')}
                 onClick={jumpToday}
               >
-                {t('calendar.todayShort')}
+                {t('calendar.todayPill')}
               </button>
               <button
                 type="button"
@@ -184,22 +171,39 @@ export function CalendarWidget(props: { manager: CardManager; todayKeyOverride?:
                   setViewMonth(next.month)
                 }}
               >
-                <Icon icon={ChevronRight} size={13} />
+                <Icon icon={ChevronRight} size={12} />
               </button>
             </div>
-          </div>
+          )}
+          <button
+            type="button"
+            className="wb-widget-iconbtn"
+            title={t('calendar.openCard')}
+            aria-label={t('calendar.openCard')}
+            onClick={() => void props.manager.openCalendar(selectedKey)}
+          >
+            <Icon icon={ArrowUpRight} size={13} />
+          </button>
+        </div>
+      </div>
 
+      {!collapsed && (
+        <div className="wb-minical-body">
           <div className="wb-minical-weekdays" aria-hidden="true">
-            {weekdays.map((wd) => (
-              <span key={wd} className="wb-minical-weekday">
+            {weekdays.map((wd, idx) => (
+              <span
+                key={wd}
+                className={`wb-minical-weekday ${idx >= 5 ? 'is-weekend' : ''}`.trim()}
+              >
                 {wd}
               </span>
             ))}
           </div>
 
           <div className="wb-minical-grid" role="grid">
-            {cells.map((cell) => {
+            {cells.map((cell, idx) => {
               const hasTasks = cell.tasks.length > 0
+              const isWeekend = idx % 7 >= 5
               const tooltip = buildCellTooltip(cell)
               return (
                 <button
@@ -212,6 +216,7 @@ export function CalendarWidget(props: { manager: CardManager; todayKeyOverride?:
                   className={[
                     'wb-minical-day',
                     cell.inCurrentMonth ? '' : 'is-outside',
+                    isWeekend ? 'is-weekend' : '',
                     cell.isToday ? 'is-today' : '',
                     cell.isSelected ? 'is-selected' : '',
                     hasTasks ? 'has-tasks' : '',

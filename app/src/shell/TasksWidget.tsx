@@ -1,10 +1,10 @@
-// Sidebar Home bottom-half Tasks mini-widget (workbench-ui-design §6.2,
-// ADR 0017 §2.4, Issue #179):
+// Sidebar Home bottom-half Tasks floating card (workbench-ui-design §6.2,
+// ADR 0017 §2.4, Issues #179 & #272):
 // - Collapsible independently inside the bottom-half widgets section
-// - Shows up to 6 incomplete tasks (overdue -> today -> upcoming -> nodate)
-// - Direct dual-path checkbox toggle, click text to jump + flash in source .md
-// - Bottom quick-add input (defaults to `📅 YYYY-MM-DD`), completed count,
-//   and "All" link opening/focusing the lazy singleton `tasks` tool card.
+// - Shows up to 6 incomplete tasks with 2.2px left urgency bars (overdue/today),
+//   custom 14×14 rounded-square native checkbox, and softened date pills
+// - Fused bottom quick-add bar (`+ Add task for today…`) with IME guard and
+//   completed count pill; "All ↗" opens/focuses the lazy singleton `tasks` card.
 
 import { useMemo, useState, type FormEvent } from 'react'
 import { t } from '../i18n'
@@ -21,7 +21,7 @@ import {
   useWorkspaceTasks,
 } from '../modules/tasks/taskStore'
 import type { CardManager } from './cardManager'
-import { ChevronDown, ChevronRight, Icon, Plus } from '../ui/Icon'
+import { ArrowUpRight, ChevronDown, ChevronRight, Icon, ListTodo, Plus } from '../ui/Icon'
 
 export interface TasksWidgetProps {
   manager: CardManager
@@ -85,7 +85,7 @@ export function TasksWidget(props: TasksWidgetProps) {
 
   return (
     <section
-      className={`wb-widget wb-tasks-widget ${collapsed ? 'collapsed' : ''}`}
+      className={`wb-widget wb-tasks-widget ${collapsed ? 'collapsed' : ''}`.trim()}
       aria-label={t('tasks.widgetTitle')}
       data-widget="tasks"
     >
@@ -96,7 +96,8 @@ export function TasksWidget(props: TasksWidgetProps) {
           aria-expanded={!collapsed}
           onClick={toggleCollapsed}
         >
-          <Icon icon={collapsed ? ChevronRight : ChevronDown} size={13} />
+          <Icon icon={collapsed ? ChevronRight : ChevronDown} size={12} />
+          <Icon icon={ListTodo} size={13} className="wb-widget-icon-c1" />
           <span className="wb-widget-title">{t('tasks.widgetTitle')}</span>
           {selection.openCount > 0 && (
             <span className="wb-widget-count">{selection.openCount}</span>
@@ -108,7 +109,8 @@ export function TasksWidget(props: TasksWidgetProps) {
           data-tasks-open-all="true"
           onClick={openAllTasks}
         >
-          {t('tasks.all')}
+          <span>{t('tasks.all')}</span>
+          <Icon icon={ArrowUpRight} size={11} />
         </button>
       </div>
 
@@ -127,9 +129,10 @@ export function TasksWidget(props: TasksWidgetProps) {
                 return (
                   <li
                     key={key}
-                    className="wb-tw-item"
+                    className={`wb-tw-item ${urgency ? `is-${urgency}` : ''}`.trim()}
                     data-task-path={item.sourcePath}
                     data-task-line={item.line}
+                    data-urgency={urgency ?? undefined}
                   >
                     <input
                       type="checkbox"
@@ -148,7 +151,7 @@ export function TasksWidget(props: TasksWidgetProps) {
                       <span className="wb-tw-text">{label}</span>
                       {item.dueDate && urgency && (
                         <span className={`wb-tasks-badge wb-tasks-badge-${urgency}`}>
-                          {item.dueDate.slice(5)}
+                          {urgency === 'today' ? t('tasks.filter.today') : item.dueDate.slice(5)}
                         </span>
                       )}
                     </button>
@@ -160,14 +163,6 @@ export function TasksWidget(props: TasksWidgetProps) {
 
           <div className="wb-tw-footer">
             <form className="wb-tw-quickadd" onSubmit={(e) => void onQuickAdd(e)}>
-              <input
-                type="text"
-                className="wb-tw-input"
-                placeholder={t('tasks.widgetQuickAddPlaceholder')}
-                aria-label={t('tasks.quickAddAria')}
-                value={quickText}
-                onChange={(e) => setQuickText(e.target.value)}
-              />
               <button
                 type="submit"
                 className="wb-tw-addbtn"
@@ -175,12 +170,25 @@ export function TasksWidget(props: TasksWidgetProps) {
                 aria-label={t('tasks.quickAddSubmit')}
                 title={t('tasks.quickAddSubmit')}
               >
-                <Icon icon={Plus} size={13} />
+                <Icon icon={Plus} size={12} />
               </button>
+              <input
+                type="text"
+                className="wb-tw-input"
+                placeholder={t('tasks.widgetQuickAddPlaceholder')}
+                aria-label={t('tasks.quickAddAria')}
+                value={quickText}
+                onChange={(e) => setQuickText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
+                    e.preventDefault()
+                  }
+                }}
+              />
             </form>
             {selection.completedCount > 0 && (
               <div className="wb-tw-completed">
-                {t('tasks.completedCount', { count: selection.completedCount })}
+                {t('tasks.completedShort', { count: selection.completedCount })}
               </div>
             )}
           </div>

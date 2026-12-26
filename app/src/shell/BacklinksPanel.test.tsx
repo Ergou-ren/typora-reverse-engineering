@@ -193,12 +193,31 @@ describe('BacklinksPanel', () => {
 
     const items = container!.querySelectorAll<HTMLButtonElement>('.wb-backlinks-item')
     expect(items).toHaveLength(2)
-    expect(items[0].querySelector('.wb-backlinks-kind')?.getAttribute('data-kind')).toBe('wikilink')
+    expect(items[0].getAttribute('data-kind')).toBe('wikilink')
+    expect(items[1].getAttribute('data-kind')).toBe('markdown')
+    // Wikilink rows omit noisy link-kind pills; Markdown links keep a subtle suffix
+    expect(items[0].querySelector('.wb-backlinks-kind')).toBeNull()
     expect(items[1].querySelector('.wb-backlinks-kind')?.getAttribute('data-kind')).toBe('markdown')
+    // Inline C1 highlight pills wrap referenced targets via pure React nodes
+    expect(items[0].querySelector('.wb-backlinks-hl')?.textContent).toBe('[[b]]')
+    expect(items[1].querySelector('.wb-backlinks-hl')?.textContent).toBe('[Beta](b.md)')
+    expect(items[0].querySelector('.wb-backlinks-line')?.textContent).toBe('L4')
+    expect(items[1].querySelector('.wb-backlinks-line')?.textContent).toBe('L9')
+    // Source card header includes M2 icon and collapses/expands citations locally
+    const groupHdr = groups[0].querySelector<HTMLButtonElement>('.wb-backlinks-group-hdr')!
+    expect(groupHdr.querySelector('.wb-md-badge-icon')).not.toBeNull()
+    expect(groupHdr.getAttribute('aria-expanded')).toBe('true')
+    act(() => groupHdr.click())
+    expect(groupHdr.getAttribute('aria-expanded')).toBe('false')
+    expect(groups[0].querySelectorAll('.wb-backlinks-item')).toHaveLength(0)
+    act(() => groupHdr.click())
+    expect(groupHdr.getAttribute('aria-expanded')).toBe('true')
+    expect(groups[0].querySelectorAll('.wb-backlinks-item')).toHaveLength(2)
 
     // Click second backlink item -> opens /ws/a.md and calls locate({ line: 9, flash: true })
+    const refreshedItems = container!.querySelectorAll<HTMLButtonElement>('.wb-backlinks-item')
     await act(async () => {
-      items[1].click()
+      refreshedItems[1].click()
       await Promise.resolve()
     })
     expect(openSpy).toHaveBeenCalledWith('/ws/a.md')
