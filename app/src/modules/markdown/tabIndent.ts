@@ -147,6 +147,21 @@ export function indentMoreRealTab(view: EditorView): boolean {
     userEvent: 'input.indent',
     scrollIntoView: true,
   })
+
+  // WebKit can keep the native caret on the line DIV after replacing its
+  // empty <br>. CM considers that equivalent to the tab's text end, but the
+  // two paint differently until the first character arrives (#232).
+  if (selection.ranges.length === 1 && selection.main.empty) {
+    const native = view.dom.ownerDocument.getSelection()
+    if (
+      native?.isCollapsed &&
+      native.anchorNode?.nodeType === Node.ELEMENT_NODE &&
+      view.contentDOM.contains(native.anchorNode)
+    ) {
+      const { node, offset } = view.domAtPos(selection.main.head, -1)
+      if (node.parentElement?.classList.contains('wb-para-tab')) native.collapse(node, offset)
+    }
+  }
   return true
 }
 

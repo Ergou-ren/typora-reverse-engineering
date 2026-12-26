@@ -535,6 +535,38 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
     },
   )
 
+  it('keeps the same one-character indent through Enter, Tab, first input and undo (#232)', () => {
+    const start = '对照正文起点\n\n\t正文'
+    const view = mountEditor(start)
+    view.focus()
+    view.dispatch({ selection: { anchor: start.length } })
+    expect(keydownOn(view.contentDOM, 'Enter').defaultPrevented).toBe(true)
+    expect(keydownOn(view.contentDOM, 'Tab').defaultPrevented).toBe(true)
+    const indented = start + '\n\n\t'
+    const caret = indented.length
+    expect(view.state.doc.toString()).toBe(indented)
+    expect(view.state.selection.main.head).toBe(caret)
+    const lastTab = () => view.contentDOM.lastElementChild?.querySelector('.wb-para-tab')
+    expect(lastTab()?.textContent).toBe('\t')
+    expect(window.getSelection()?.anchorNode).toBe(lastTab()?.firstChild)
+    expect(window.getSelection()?.anchorOffset).toBe(1)
+
+    view.dispatch({ ...view.state.replaceSelection('正'), userEvent: 'input.type' })
+    expect(view.state.doc.toString()).toBe(indented + '正')
+    expect(view.state.selection.main.head).toBe(caret + 1)
+    cursorCharLeft(view)
+    expect(view.state.selection.main.head).toBe(caret)
+    expect(lastTab()?.textContent).toBe('\t')
+    cursorCharLeft(view)
+    expect(view.state.selection.main.head).toBe(caret - 1)
+    cursorCharRight(view)
+    deleteCharBackward(view)
+    expect(view.state.doc.toString()).toBe(start + '\n\n正')
+    keydownOn(view.contentDOM, 'z', { metaKey: true })
+    expect(view.state.doc.toString()).toBe(indented + '正')
+    expect(view.state.selection.main.head).toBe(caret)
+  })
+
   it('supports 1-step arrow crossing, 1-step Backspace deletion, multi-line mixed undo, and guards in "tab" mode (Issue #191)', () => {
     const view = mountEditor('中文首行缩进', { mode: 'hybrid', initialTabSize: 'tab' })
     view.dispatch({ selection: { anchor: 0 } })
