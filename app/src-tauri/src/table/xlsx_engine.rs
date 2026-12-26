@@ -123,6 +123,12 @@ fn format_float(f: f64) -> String {
     }
 }
 
+// A time of day is a fraction of one day in either epoch. Converting it to
+// calendar fields first would attach 1904-01-01 in a Mac workbook.
+fn is_time_only(dt: &CalamineDateTime) -> bool {
+    !dt.is_duration() && (0.0..1.0).contains(&dt.as_f64())
+}
+
 fn format_datetime(dt: &CalamineDateTime) -> String {
     if dt.is_duration() {
         let total_secs = (dt.as_f64() * 86_400.0).round() as i64;
@@ -133,8 +139,14 @@ fn format_datetime(dt: &CalamineDateTime) -> String {
         let s = abs % 60;
         format!("{sign}{h:02}:{m:02}:{s:02}")
     } else {
-        let (y, mo, d, h, mi, s, _ms) = dt.to_ymd_hms_milli();
-        if h == 0 && mi == 0 && s == 0 {
+        let (y, mo, d, h, mi, s, ms) = dt.to_ymd_hms_milli();
+        if is_time_only(dt) {
+            if ms == 0 {
+                format!("{h:02}:{mi:02}:{s:02}")
+            } else {
+                format!("{h:02}:{mi:02}:{s:02}.{ms:03}")
+            }
+        } else if h == 0 && mi == 0 && s == 0 {
             format!("{y:04}-{mo:02}-{d:02}")
         } else {
             format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}")
@@ -385,17 +397,15 @@ fn write_datetime_cell(
     }
 
     let (y, mo, d, h, mi, s, ms) = dt.to_ymd_hms_milli();
-    if y < 1900 {
-        if let Ok(writer_time) = WriterDateTime::from_hms_milli(u16::from(h), mi, s, ms) {
-            let fmt = if ms == 0 {
-                &formats.time
-            } else {
-                &formats.time_ms
-            };
-            ws.write_datetime_with_format(r, c, &writer_time, fmt)
-                .map_err(|e| format!("write time ({r},{c}): {e}"))?;
-            return Ok(());
-        }
+    if is_time_only(dt) {
+        let fmt = if ms == 0 {
+            &formats.time
+        } else {
+            &formats.time_ms
+        };
+        ws.write_number_with_format(r, c, dt.as_f64(), fmt)
+            .map_err(|e| format!("write time ({r},{c}): {e}"))?;
+        return Ok(());
     } else if let Ok(writer_dt) = WriterDateTime::from_ymd(y, mo, d)
         .and_then(|base| base.and_hms_milli(u16::from(h), mi, s, ms))
     {

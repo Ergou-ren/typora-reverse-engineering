@@ -2084,6 +2084,107 @@ mod tests {
     }
 
     #[test]
+    fn xlsx_save_keeps_times_independent_of_the_workbook_epoch() {
+        use calamine::{open_workbook_auto, Data, Reader};
+        use rust_xlsxwriter::{ExcelDateTime, Format};
+        use std::io::{Cursor, Read, Write};
+        use zip::{write::SimpleFileOptions, ZipArchive, ZipWriter};
+
+        let dir = temp_dir("xlsx-time-epochs");
+        let grants = Grants::new();
+        grants.grant(&dir);
+        let date = ExcelDateTime::from_ymd(2026, 12, 25).unwrap();
+        let datetime = date.clone().and_hms_milli(11, 12, 13, 123).unwrap();
+        let time = 0.5584837962962963;
+        let duration = 26.0 / 24.0;
+
+        for epoch in [1904, 1900] {
+            let path = dir.join(format!("dates-{epoch}.xlsx"));
+            let offset = if epoch == 1904 { 1462.0 } else { 0.0 };
+            let mut wb = Workbook::new();
+            let main = wb.add_worksheet().set_name("Main").unwrap();
+            main.write_number(1, 1, 8.0).unwrap();
+            let dates = wb.add_worksheet().set_name("Dates").unwrap();
+            for (col, value, format) in [
+                (0, date.to_excel() - offset, "yyyy-mm-dd"),
+                (1, time, "h:mm:ss"),
+                (2, duration, "[h]:mm:ss"),
+                (3, datetime.to_excel() - offset, "yyyy-mm-dd hh:mm:ss.000"),
+                (4, 0.0, "h:mm:ss"),
+                (5, 0.12345678901234, "hh:mm:ss.000"),
+            ] {
+                dates
+                    .write_number_with_format(1, col, value, &Format::new().set_num_format(format))
+                    .unwrap();
+            }
+            // rust_xlsxwriter emits a 1900 workbook. Set the epoch only on the input fixture.
+            if epoch == 1904 {
+                let mut src = ZipArchive::new(Cursor::new(wb.save_to_buffer().unwrap())).unwrap();
+                let mut dest = ZipWriter::new(fs::File::create(&path).unwrap());
+                for i in 0..src.len() {
+                    let mut file = src.by_index(i).unwrap();
+                    if file.name().unwrap() == "xl/workbook.xml" {
+                        let mut xml = String::new();
+                        file.read_to_string(&mut xml).unwrap();
+                        dest.start_file("xl/workbook.xml", SimpleFileOptions::default())
+                            .unwrap();
+                        dest.write_all(
+                            xml.replace("<workbookPr", r#"<workbookPr date1904="1""#)
+                                .as_bytes(),
+                        )
+                        .unwrap();
+                    } else {
+                        dest.raw_copy_file(file).unwrap();
+                    }
+                }
+                dest.finish().unwrap();
+            } else {
+                wb.save(&path).unwrap();
+            }
+
+            let mgr = TableManagerInner::new();
+            let info = mgr.open_path(path.clone()).unwrap();
+            let before = mgr.read_window(&info.session_id, 1, 1, 1, 0, 6).unwrap();
+            mgr.mutate(
+                &info.session_id,
+                TableMutation::SetCell {
+                    sheet_index: 0,
+                    row: 1,
+                    col: 1,
+                    value: "9".into(),
+                },
+            )
+            .unwrap();
+            mgr.save_in_place(&info.session_id, &grants).unwrap();
+
+            let mut reopened = open_workbook_auto(&path).unwrap();
+            assert_eq!(
+                reopened.worksheet_range("Main").unwrap().get_value((1, 1)),
+                Some(&Data::Float(9.0))
+            );
+            let dates = reopened.worksheet_range("Dates").unwrap();
+            let at = |col| match dates.get_value((1, col)) {
+                Some(Data::DateTime(dt)) => *dt,
+                other => {
+                    panic!("expected a typed date/time in column {col} ({epoch}), got {other:?}")
+                }
+            };
+            assert!(!at(1).is_duration());
+            assert_eq!(at(1).as_f64(), time, "epoch {epoch}");
+            assert_eq!(at(1).to_ymd_hms_milli(), (1899, 12, 31, 13, 24, 13, 0));
+            assert_eq!(at(0).to_ymd_hms_milli(), (2026, 12, 25, 0, 0, 0, 0));
+            assert!(at(2).is_duration());
+            assert_eq!(at(2).as_f64(), duration);
+            assert_eq!(at(3).to_ymd_hms_milli(), (2026, 12, 25, 11, 12, 13, 123));
+            assert_eq!(at(4).as_f64(), 0.0);
+            assert_eq!(at(5).as_f64(), 0.12345678901234);
+            assert_eq!(before.rows[0][1], "13:24:13");
+            assert_eq!(before.rows[0][4], "00:00:00");
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn xlsx_save_preserves_untouched_cell_types_and_exact_values_across_sheets() {
         use calamine::{open_workbook_auto, Data, Reader};
         use rust_xlsxwriter::{ExcelDateTime, Format};
