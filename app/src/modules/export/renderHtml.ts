@@ -11,7 +11,7 @@ import { normalizeFootnoteId, footnoteRefId, footnoteDefId } from '../markdown/f
 import { normalizeLinkLabel as normalizeLabel } from '../markdown/linkRefInfo'
 import { parseStandaloneImgTag } from '../markdown/images'
 import type { EmojiNames } from '../markdown/emoji'
-import { parseWikiLinkRaw, slugifyHeading, type ParsedWikiLink } from '../markdown/wikilink'
+import { parseWikiLinkRaw, exportHeadingId, type ParsedWikiLink } from '../markdown/wikilink'
 
 export interface ExportWikiLinkResolution {
   href: string | null
@@ -133,7 +133,7 @@ interface Ctx {
 
 function headingIdAttr(title: string, ctx: Ctx): string {
   if (!ctx.headingIds) return ''
-  const slug = slugifyHeading(title)
+  const slug = exportHeadingId(title)
   // Match findHeadingLine: a repeated heading resolves to its first occurrence.
   if (!slug || ctx.headingIds.has(slug)) return ''
   ctx.headingIds.add(slug)
@@ -790,7 +790,7 @@ function renderInline(node: SyntaxNode, ctx: Ctx, out: string[]): void {
           if (res.label !== undefined) label = res.label
         }
       } else if (!parsed.target && parsed.heading) {
-        const slug = slugifyHeading(parsed.heading)
+        const slug = exportHeadingId(parsed.heading)
         href = slug ? `#${slug}` : null
       }
       // Reject dangerous URL schemes (e.g., javascript:, data:) and protocol-relative `//` URLs.
@@ -1098,7 +1098,7 @@ function renderBlock(node: SyntaxNode, ctx: Ctx, out: string[]): void {
       const level = node.name.slice(-1)
       const inner: string[] = []
       renderInlineChildren(node, ctx, inner)
-      const plainHeading = ctx.src.slice(node.from, node.to).split(/\r?\n/)[0]?.trim() ?? ''
+      const plainHeading = ctx.src.slice(node.from, node.to).replace(/\r?\n[^\n]*$/, '')
       const idAttr = headingIdAttr(plainHeading, ctx)
       out.push(
         '<h' + level + idAttr + '>' + inner.join('').replace(/\s+$/, '') + '</h' + level + '>\n',
