@@ -131,13 +131,21 @@ describe('CalendarWidget & Sidebar vertical widgets splitter', () => {
     })
     expect(container.querySelector('[data-date="2026-12-25"] .wb-minical-dot-task')).not.toBeNull()
 
-    // Collapse & expand mini-calendar widget
+    // Collapse & expand mini-calendar widget — single-line header switches between
+    // expanded month controls (‹ Today › ↗) and collapsed Today's Note C1 pill + ↗
+    expect(container.querySelector('.wb-minical-todaybtn')).not.toBeNull()
+    expect(container.querySelector('.wb-widget-action')).toBeNull()
     const toggle = container.querySelector<HTMLButtonElement>('.wb-widget-toggle')!
     act(() => toggle.click())
     expect(container.querySelector('.wb-minical-grid')).toBeNull()
     expect(getUi().calendarWidgetCollapsed).toBe(true)
+    const todayNotePill = container.querySelector<HTMLButtonElement>('.wb-widget-action')!
+    expect(todayNotePill).not.toBeNull()
+    act(() => todayNotePill.click())
+    expect(openDailyNote).toHaveBeenCalledWith('2026-12-23')
     act(() => toggle.click())
     expect(container.querySelector('.wb-minical-grid')).not.toBeNull()
+    expect(container.querySelector('.wb-minical-todaybtn')).not.toBeNull()
   })
 
   it('clamps vertical widget splitter drag between 60px and sidebarH - 160px', () => {
