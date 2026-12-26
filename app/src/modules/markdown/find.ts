@@ -107,18 +107,18 @@ export function createSearchPanel(view: EditorView): Panel {
   closeBtn.setAttribute('aria-label', t('find.close'))
   closeBtn.className = 'wb-search-btn wb-search-iconbtn wb-search-close'
 
-  const findRow = document.createElement('div')
-  findRow.className = 'wb-search-row'
-  findRow.append(
-    searchInput,
-    count,
-    prevBtn,
-    nextBtn,
+  const options = document.createElement('div')
+  options.className = 'wb-search-options'
+  options.append(
     mkToggle(caseBox, 'Aa', t('find.matchCase')),
     mkToggle(regexBox, '.*', t('find.regex')),
     mkToggle(wordBox, 'W', t('find.wholeWord')),
     closeBtn,
   )
+
+  const findRow = document.createElement('div')
+  findRow.className = 'wb-search-row'
+  findRow.append(searchInput, count, prevBtn, nextBtn, options)
 
   const replaceInput = document.createElement('input')
   replaceInput.className = 'wb-search-input'
