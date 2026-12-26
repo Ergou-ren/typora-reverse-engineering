@@ -12,6 +12,7 @@ import type { EditorView } from '@codemirror/view'
 import { syntaxTree } from '@codemirror/language'
 import type { SyntaxNode } from '@lezer/common'
 import type { Settings } from '../../settings/store'
+import { legacyParagraphTabs } from './parserConfig'
 
 export type TabIndentMode = Settings['editor.tabSize']
 export type TabIndentInput = TabIndentMode | number
@@ -35,7 +36,7 @@ type LineIndentContext =
   | { kind: 'code' }
   | { kind: 'list'; insertAt: number }
   | { kind: 'blockquote'; insertAt: number }
-  | { kind: 'prose' }
+  | { kind: 'prose'; insertAt: number }
 
 function classifyLineContext(state: EditorState, line: Line): LineIndentContext {
   const tree = syntaxTree(state)
@@ -86,7 +87,12 @@ function classifyLineContext(state: EditorState, line: Line): LineIndentContext 
     return { kind: 'list', insertAt: line.from }
   }
 
-  return { kind: 'prose' }
+  const imported =
+    node.name === 'Paragraph' &&
+    node.parent?.name === 'Document' &&
+    node.from === line.from &&
+    legacyParagraphTabs(line.text) > 0
+  return { kind: 'prose', insertAt: line.from + (imported ? 1 : 0) }
 }
 
 function selectedLineNumbers(state: EditorState): number[] {
@@ -125,13 +131,10 @@ export function indentMoreRealTab(view: EditorView): boolean {
   for (const n of lineNums) {
     const line = state.doc.line(n)
     const ctx = classifyLineContext(state, line)
-    if (ctx.kind === 'list') {
-      changes.push({ from: ctx.insertAt, insert: LIST_INDENT })
-    } else if (ctx.kind === 'blockquote') {
-      changes.push({ from: ctx.insertAt, insert: '\t' })
-    } else {
-      changes.push({ from: line.from, insert: '\t' })
-    }
+    changes.push({
+      from: ctx.kind === 'code' ? line.from : ctx.insertAt,
+      insert: ctx.kind === 'list' ? LIST_INDENT : '\t',
+    })
   }
   if (changes.length === 0) return true
   const changeSet = state.changes(changes)
@@ -178,10 +181,8 @@ export function indentLessRealTab(view: EditorView): boolean {
   for (const n of lineNums) {
     const line = state.doc.line(n)
     const ctx = classifyLineContext(state, line)
-    const startOffset =
-      ctx.kind === 'blockquote' || ctx.kind === 'list' ? ctx.insertAt - line.from : 0
-    const rest = line.text.slice(startOffset)
-    const absStart = line.from + startOffset
+    const absStart = ctx.kind === 'code' ? line.from : ctx.insertAt
+    const rest = line.text.slice(absStart - line.from)
 
     if (ctx.kind === 'list') {
       if (rest.startsWith('  ')) {

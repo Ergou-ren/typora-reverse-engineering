@@ -498,6 +498,20 @@ describe('Real tab first-line indent export & IndentedCode disambiguation (ADR 0
     )
   })
 
+  it('exports imported paragraph indents just like real tabs without altering other text (#233)', () => {
+    for (const text of ['中文', '**English**']) {
+      for (const tabs of ['\t', '\t\t']) {
+        expect(renderHtml('\u200b' + tabs + text).body).toBe(renderHtml(tabs + text).body)
+      }
+    }
+    for (const text of ['\u200b正文', '句中\u200b\t空白', '左\t右']) {
+      expect(renderHtml(text).body).toBe('<p>' + text + '</p>\n')
+    }
+    expect(renderHtml('~~~\n\u200b\tcode\n~~~').body).toBe(
+      '<pre><code>\u200b\tcode\n</code></pre>\n',
+    )
+  })
+
   it('preserves 4-space indented code blocks and list-item continuation paragraphs', () => {
     expect(renderHtml('    const a = 1\n    const b = 2\n').body).toBe(
       '<pre><code>const a = 1\nconst b = 2\n</code></pre>\n',

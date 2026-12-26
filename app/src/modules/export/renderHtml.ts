@@ -4,7 +4,7 @@
 import { parser } from '@lezer/markdown'
 import type { SyntaxNode, Tree } from '@lezer/common'
 import { decodeHTML } from 'entities'
-import { sharedMarkdownExtensions } from '../markdown/parserConfig'
+import { sharedMarkdownExtensions, legacyParagraphTabs } from '../markdown/parserConfig'
 import { alertTypeFromLine, type AlertType } from '../markdown/alertInfo'
 import { t, type Key } from '../../i18n'
 import { normalizeFootnoteId, footnoteRefId, footnoteDefId } from '../markdown/footnoteInfo'
@@ -1051,8 +1051,13 @@ function renderBlock(node: SyntaxNode, ctx: Ctx, out: string[]): void {
         }
       }
       const inner: string[] = []
-      renderInlineChildren(node, ctx, inner)
-      const indentTabs = leadingParagraphTabs(node, ctx)
+      const importedTabs =
+        node.parent?.name === 'Document' && (node.from === 0 || ctx.src[node.from - 1] === '\n')
+          ? legacyParagraphTabs(ctx.src, node.from)
+          : 0
+      if (importedTabs) renderInlineRange(ctx, inner, node, node.from + 1 + importedTabs, node.to)
+      else renderInlineChildren(node, ctx, inner)
+      const indentTabs = importedTabs || leadingParagraphTabs(node, ctx)
       const openTag =
         indentTabs === 1
           ? '<p class="wb-indent">'

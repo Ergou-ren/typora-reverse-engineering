@@ -16,6 +16,7 @@ import { findInlineHtmlSpans } from './inlineHtml'
 import { looksLikeShortcode, type EmojiNames } from './emoji'
 import { parseWikiLinkRaw, type ParsedWikiLink } from './wikilink'
 import { classifyTaskDate, extractTaskDueDate, formatLocalDate } from '../tasks/taskModel'
+import { legacyParagraphTabs } from './parserConfig'
 import { collectParagraphGapLines } from './paragraphGap'
 
 export interface HiddenRange {
@@ -503,8 +504,8 @@ export function computeHybridDecorations(
     if (parentName !== 'Document' && parentName !== 'Blockquote') return
     const firstLine = state.doc.lineAt(n.from)
     if (decoratedTabLines.has(firstLine.from)) return
-    const prefix = state.doc.sliceString(firstLine.from, n.from)
-    let tabOffset = 0
+    const prefix = firstLine.text
+    let tabOffset = parentName === 'Document' && legacyParagraphTabs(prefix) ? 1 : 0
     if (parentName === 'Blockquote') {
       const m = BLOCKQUOTE_PREFIX_RE.exec(prefix)
       if (m) tabOffset = m[0].length

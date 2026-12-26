@@ -567,6 +567,39 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
     expect(view.state.selection.main.head).toBe(caret)
   })
 
+  it.each(['中文', 'English'])(
+    'preserves the optional imported prefix while editing %s (#233)',
+    (text) => {
+      for (const prefix of ['', '\u200b']) {
+        for (const count of [1, 2]) {
+          const source = prefix + '\t'.repeat(count) + text
+          const view = mountEditor(source)
+          const tabs = view.contentDOM.querySelectorAll('.wb-para-tab')
+          expect(tabs).toHaveLength(count)
+          for (const mark of tabs) expect(mark.textContent).toBe('\t')
+          view.dispatch({ selection: { anchor: source.length } })
+          keydownOn(view.contentDOM, 'Tab', { shiftKey: true })
+          expect(view.state.doc.toString()).toBe(prefix + '\t'.repeat(count - 1) + text)
+          keydownOn(view.contentDOM, 'z', { metaKey: true })
+          expect(view.state.doc.toString()).toBe(source)
+          keydownOn(view.contentDOM, ']', { metaKey: true })
+          expect(view.state.doc.toString()).toBe(prefix + '\t'.repeat(count + 1) + text)
+        }
+      }
+    },
+  )
+
+  it('leaves lone zero-width spaces, fenced code and lists alone (#233)', () => {
+    const before = '\u200b正文\n\n- \u200b\titem\n\n~~~\n\u200b\tcode\n~~~'
+    const view = mountEditor(before)
+    expect(view.contentDOM.querySelector('.wb-para-tab')).toBeNull()
+    for (const n of [1, 3, 6]) {
+      view.dispatch({ selection: { anchor: view.state.doc.line(n).to } })
+      keydownOn(view.contentDOM, 'Tab', { shiftKey: true })
+      expect(view.state.doc.toString()).toBe(before)
+    }
+  })
+
   it('supports 1-step arrow crossing, 1-step Backspace deletion, multi-line mixed undo, and guards in "tab" mode (Issue #191)', () => {
     const view = mountEditor('中文首行缩进', { mode: 'hybrid', initialTabSize: 'tab' })
     view.dispatch({ selection: { anchor: 0 } })
