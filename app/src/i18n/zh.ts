@@ -260,6 +260,7 @@ const zh = {
   'dialog.unsaved.save': '保存',
   'dialog.unsaved.dontSave': '不保存',
   'dialog.unsaved.cancel': '取消',
+  'dialog.unsaved.newerEdits': '“{file}”有新的未保存修改，已保留文档。',
   'dialog.recovery.message': '“{title}”有来自 {time} 的未保存更改，上次退出 Pica 时尚未保存。',
   'dialog.recovery.diskChanged': '\n\n此后文件在磁盘上已被修改，保存恢复的版本将覆盖那些更改。',
   'dialog.recovery.recover': '恢复',

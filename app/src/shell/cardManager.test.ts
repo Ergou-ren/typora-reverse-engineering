@@ -273,6 +273,135 @@ describe('cardManager multi-card flows', () => {
     expect(p.finished).toEqual(['quit'])
   })
 
+  describe('edits made while saving before leaving (Issue #249)', () => {
+    function pauseWrite(p: Platform, path: string) {
+      let release!: () => void
+      let started!: () => void
+      const pending = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const writing = new Promise<void>((resolve) => {
+        started = resolve
+      })
+      const write = p.writeTextFile
+      const writes = vi.spyOn(p, 'writeTextFile').mockImplementation(async (target, text) => {
+        if (target === path) {
+          started()
+          await pending
+        }
+        await write(target, text)
+      })
+      return { writing, release, writes }
+    }
+
+    it.each([
+      { action: 'close', conflict: false },
+      { action: 'close', conflict: true },
+      { action: 'quit', conflict: false },
+      { action: 'quit', conflict: true },
+      { action: 'restart', conflict: false },
+      { action: 'save', conflict: false },
+    ])(
+      'keeps newer edits and recovery on $action, conflict=$conflict',
+      async ({ action, conflict }) => {
+        const p = fakePlatform({
+          checkDiskChange: async () => (conflict ? 'changed' : 'unchanged'),
+          writeRecovery: vi.fn(async () => {}),
+          endRecoverySession: vi.fn(async () => {}),
+          finishLeave: vi.fn(async () => {}),
+        })
+        const path = '/docs/a.md'
+        const { writing, release, writes } = pauseWrite(p, path)
+        const notify = vi.fn()
+        const m = new CardManager({ platform: p, notify })
+        const card = (await m.open(path)) as MarkdownCard
+        try {
+          card.view.dispatch({ changes: { from: 3, insert: ' / local' } })
+          p.unsavedChoices.push('save')
+          const leaving =
+            action === 'close'
+              ? m.close(card)
+              : action === 'quit'
+                ? m.confirmLeave('quit')
+                : action === 'restart'
+                  ? m.prepareForRestart()
+                  : card.save()
+          if (conflict) {
+            await vi.waitFor(() => expect(getUi().confirmDialog?.tone).toBe('danger'))
+            resolveConfirmDialog(true)
+          }
+          await writing
+          card.view.dispatch({ changes: { from: card.view.state.doc.length, insert: ' / edit2' } })
+          release()
+          const result = await leaving
+          if (action === 'close' || action === 'restart') expect(result).toBe(false)
+          if (action === 'save') expect(result).toBe(true)
+          expect(writes).toHaveBeenCalledTimes(1)
+          expect(p.files.get(path)).toBe('aaa / local')
+          expect(m.cards).toContain(card)
+          expect(card.view.state.doc.toString()).toBe('aaa / local / edit2')
+          expect(card.dirtyExact()).toBe(true)
+          if (action === 'save') card.flushRecoveryNow()
+          else expect(notify).toHaveBeenCalledWith('warning', expect.stringContaining('a.md'))
+          await vi.waitFor(() =>
+            expect(p.writeRecovery).toHaveBeenCalledWith('sess-1', 'aaa / local / edit2', path),
+          )
+          expect(p.endRecoverySession).not.toHaveBeenCalled()
+          expect(p.finishLeave).not.toHaveBeenCalled()
+        } finally {
+          release()
+          card.dispose()
+        }
+      },
+    )
+
+    it('closes after a single write if the document stays unchanged', async () => {
+      const p = fakePlatform({ endRecoverySession: vi.fn(async () => {}) })
+      const { writing, release, writes } = pauseWrite(p, '/docs/a.md')
+      const m = makeManager(p)
+      const card = (await m.open('/docs/a.md')) as MarkdownCard
+      dirty(card)
+      p.unsavedChoices.push('save')
+      const closing = m.close(card)
+      await writing
+      release()
+      expect(await closing).toBe(true)
+      expect(writes).toHaveBeenCalledTimes(1)
+      expect(p.files.get('/docs/a.md')).toBe('aaax')
+      expect(m.cards).toHaveLength(0)
+      await vi.waitFor(() => expect(p.endRecoverySession).toHaveBeenCalledTimes(1))
+    })
+
+    it.each(['clean', 'save', 'discard'] as const)(
+      'rechecks a previously %s card before ending any sessions',
+      async (first) => {
+        const p = fakePlatform({ endRecoverySession: vi.fn(async () => {}) })
+        const { writing, release } = pauseWrite(p, '/docs/b.md')
+        const m = makeManager(p)
+        const a = (await m.open('/docs/a.md')) as MarkdownCard
+        const b = (await m.open('/docs/b.md')) as MarkdownCard
+        if (first !== 'clean') {
+          dirty(a)
+          p.unsavedChoices.push(first)
+        }
+        dirty(b)
+        p.unsavedChoices.push('save')
+        const leaving = m.confirmLeave('quit')
+        await writing
+        dirty(a)
+        release()
+        await leaving
+        expect(a.dirtyExact()).toBe(true)
+        expect(p.files.get('/docs/a.md')).toBe(first === 'save' ? 'aaax' : 'aaa')
+        expect(p.files.get('/docs/b.md')).toBe('bbbx')
+        expect(p.endRecoverySession).not.toHaveBeenCalled()
+        expect(p.finished).toEqual([])
+        a.dispose()
+        b.dispose()
+      },
+    )
+  })
+
   it('anyDirty reflects any dirty card', async () => {
     const p = fakePlatform()
     const m = makeManager(p)
