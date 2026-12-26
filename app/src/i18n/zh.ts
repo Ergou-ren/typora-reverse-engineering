@@ -278,6 +278,7 @@ const zh = {
   'cmd.app.checkForUpdates': '检查更新…',
   'prefs.title': '偏好设置',
   'prefs.general': '通用',
+  'prefs.thirdPartyNotices': '第三方软件声明',
   'prefs.shelfMotion': '调度区与动效',
   'prefs.keybindings': '快捷键',
   'prefs.language': '语言',

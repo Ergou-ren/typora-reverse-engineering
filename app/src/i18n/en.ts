@@ -287,6 +287,7 @@ const en: typeof zh = {
   'cmd.app.checkForUpdates': 'Check for Updates…',
   'prefs.title': 'Preferences',
   'prefs.general': 'General',
+  'prefs.thirdPartyNotices': 'Third-party software notices',
   'prefs.shelfMotion': 'Shelf & Motion',
   'prefs.keybindings': 'Keybindings',
   'prefs.language': 'Language',
