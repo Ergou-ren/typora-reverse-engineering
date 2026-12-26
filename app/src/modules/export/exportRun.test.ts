@@ -93,3 +93,15 @@ it('escapes literal file path characters before appending an encoded heading fra
   expect(decodeURIComponent(url.pathname)).toBe('/B%20&amp;.html')
   expect(decodeURIComponent(url.hash.slice(1))).toBe('部署')
 })
+
+it('preserves plain Markdown fragment links alongside local and cross-page wiki links', async () => {
+  const exportDoc = workspace()
+  const a = await exportDoc('A', '[[B#Install]]')
+  const b = await exportDoc('B', '[Install](#install) [[#Install]]\n\n## Install')
+  expect(a.querySelector('a')?.getAttribute('href')).toBe('B.html#install')
+  expect([...b.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([
+    '#install',
+    '#install',
+  ])
+  expect(b.getElementById('install')?.textContent).toBe('Install')
+})

@@ -21,6 +21,7 @@ export interface ExportWikiLinkResolution {
 export interface RenderOptions {
   renderMath?: (tex: string, displayMode: boolean) => string
   resolveImage?: (dest: string) => string
+  headingId?: (title: string) => string
   /** Resolves a parsed `[[...]]` WikiLink to an export `href` (or `null` when
    * unresolved) and optional display label (ADR 0017 §2.1). */
   resolveWikiLink?: (parsed: ParsedWikiLink) => ExportWikiLinkResolution | null
@@ -133,7 +134,7 @@ interface Ctx {
 
 function headingIdAttr(title: string, ctx: Ctx): string {
   if (!ctx.headingIds) return ''
-  const slug = exportHeadingId(title)
+  const slug = (ctx.opts.headingId ?? exportHeadingId)(title)
   // Match findHeadingLine: a repeated heading resolves to its first occurrence.
   if (!slug || ctx.headingIds.has(slug)) return ''
   ctx.headingIds.add(slug)
@@ -790,7 +791,7 @@ function renderInline(node: SyntaxNode, ctx: Ctx, out: string[]): void {
           if (res.label !== undefined) label = res.label
         }
       } else if (!parsed.target && parsed.heading) {
-        const slug = exportHeadingId(parsed.heading)
+        const slug = (ctx.opts.headingId ?? exportHeadingId)(parsed.heading)
         href = slug ? `#${slug}` : null
       }
       // Reject dangerous URL schemes (e.g., javascript:, data:) and protocol-relative `//` URLs.

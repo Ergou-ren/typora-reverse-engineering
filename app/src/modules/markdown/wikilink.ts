@@ -216,8 +216,7 @@ export function slugifyHeading(text: string): string {
 }
 
 /** HTML links and headings must agree even when exported in separate runs.
- * Escape punctuation (C# vs C++) and keep plain identifiers out of the
- * document/form property namespace protected by DOMPurify. */
+ * Escape punctuation (C# vs C++) and reserve the footnote namespace. */
 export function exportHeadingId(text: string): string {
   const id = text
     .trim()
@@ -225,7 +224,7 @@ export function exportHeadingId(text: string): string {
     .replace(/[`*_~]/g, '')
     .replace(/\s+/g, '-')
     .replace(/[^\p{L}\p{N}-]/gu, (ch) => `:${ch.codePointAt(0)!.toString(16)}:`)
-  return /^(?:[a-z][a-z0-9]*$|fn(?:ref)?-)/.test(id) ? `h:${id}` : id
+  return /^fn(?:ref)?-/.test(id) ? `h:${id}` : id
 }
 
 function normalizeHeadingText(text: string): string {
@@ -551,8 +550,9 @@ export function relativeExportWikiHref(
   targetPath: string,
   heading: string | null,
   os: PlatformOS = 'mac',
+  headingId = exportHeadingId,
 ): string {
-  const slug = heading ? exportHeadingId(heading) : ''
+  const slug = heading ? headingId(heading) : ''
   const hash = slug ? `#${slug}` : ''
   const targetHtml = targetPath.replace(MD_EXT_RE, '.html')
   // The path is a literal file name. Encode URL delimiters and entity
