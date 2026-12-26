@@ -14,6 +14,7 @@ export const coreDefaultBindings: Binding[] = [
   { key: 'Mod-.', command: 'view.focusMode' },
   { key: 'Mod-k', command: 'palette.toggle' },
   { key: 'Mod-Shift-f', command: 'search.focus' },
+  { key: 'Escape', command: 'search.returnToCard' },
   { key: 'Mod-f', command: 'find.open' },
   { key: 'Mod-g', command: 'find.next' },
   { key: 'Mod-Shift-g', command: 'find.previous' },

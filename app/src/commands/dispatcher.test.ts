@@ -3,6 +3,10 @@
 // cell), only widget-safe module commands may run — anything acting on CM's
 // selection would hit the block boundary instead of the user's text.
 import { describe, it, expect, beforeEach } from 'vitest'
+import { EditorView } from '@codemirror/view'
+import { history, undo } from '@codemirror/commands'
+import { registerShellCommands } from '../shell/shellCommands'
+import { coreDefaultBindings } from './defaults'
 import { installDispatcher } from './dispatcher'
 import { registerCommand } from './registry'
 import type { Binding } from './types'
@@ -411,4 +415,36 @@ describe('dispatcher widget safety', () => {
       uninstall()
     }
   })
+})
+
+it('returns from workspace search to the same selection and undo history after composition', () => {
+  const view = new EditorView({ doc: '原文', parent: document.body, extensions: [history()] })
+  const input = document.createElement('input')
+  input.className = 'wb-searchinput'
+  document.body.append(input)
+  const card = { focus: () => view.focus() }
+  registerShellCommands({ manager: () => ({ focused: card }) as never, notify: () => {} })
+  const binding = coreDefaultBindings.find((b) => b.command === 'search.returnToCard')!
+  const dispose = installDispatcher({
+    getTable: () => [{ ...binding, scope: 'module:search', source: 'core' }],
+    getActiveScopes: () => ['global'],
+    getContext: () => ({ card: null, editor: null }),
+  })
+  try {
+    view.dispatch({ changes: { from: 2, insert: '追加' }, selection: { anchor: 4, head: 2 } })
+    input.focus()
+    keydownOn(input, 'Escape', { isComposing: true })
+    expect(document.activeElement).toBe(input)
+    expect(keydownOn(input, 'z', { metaKey: true }).defaultPrevented).toBe(false)
+    expect(keydownOn(input, 'Escape').defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(view.contentDOM)
+    expect(view.state.selection.main).toMatchObject({ anchor: 4, head: 2 })
+    expect(view.state.doc.toString()).toBe('原文追加')
+    expect(undo(view)).toBe(true)
+    expect(view.state.doc.toString()).toBe('原文')
+  } finally {
+    dispose()
+    input.remove()
+    view.destroy()
+  }
 })
