@@ -480,7 +480,7 @@ export function Stage(props: { manager: CardManager }) {
             action={{
               label: t('stage.newDocument'),
               variant: 'primary',
-              onClick: () => void manager.openUntitled(),
+              onClick: () => runCommand('file.new', { editor: null, card: null }, activeScopes()),
             }}
             secondaryAction={{
               label: t('cmd.file.open'),

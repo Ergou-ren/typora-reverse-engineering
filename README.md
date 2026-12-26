@@ -1,16 +1,22 @@
 # typora-reverse-engineering
 
+**Pica** is a Markdown workbench for technical writers on Apple silicon Macs.
+
+[中文上手指南](docs/user-guide.md) · [第三方软件声明](app/THIRD_PARTY_NOTICES.txt) · [下载 Pica v0.9.0-alpha.1](https://github.com/Ergou-ren/typora-reverse-engineering/releases/tag/v0.9.0-alpha.1)
+
+## Project background
+
 Clean-room reverse-engineering research, behavior specifications, and controlled experiment harness for recreating Typora-like Markdown editing.
 
 This repository records externally observable behavior, interoperability requirements, and controlled experiments. It is not a distribution of Typora and must not contain copied proprietary implementation, themes, icons, text assets, license logic, or activation bypass material.
 
-## Current direction (2026-12-05)
+## Product direction
 
 The product is a writing-first workbench for technical writers, built with **Tauri 2 + Rust backend + React + CodeMirror 6**, macOS first. The earlier "native macOS + Rust shared core" route is superseded. See [ADR 0001: product direction and desktop stack](docs/adr/0001-desktop-stack-and-product-direction.md) for the decision, performance budget, and the status of every existing asset.
 
-Contributors: read the [development guide](docs/development-guide.md) and the [roadmap](docs/roadmap.md) before starting work.
+Contributors should read the [development guide](docs/development-guide.md) and the [roadmap](docs/roadmap.md) before starting work.
 
-- `app/` — the new application (v0.3: workspace, multi-card stage, shelf, search, preferences).
+- `app/` — Pica desktop application, including the editor, readers, diagrams and data tables.
 
   User-level files in the app config dir: `keybindings.json` is a
   hand-edited contract ([ADR 0002](docs/adr/0002-commands-and-keybindings.md)); **`settings.json`
@@ -24,7 +30,7 @@ Contributors: read the [development guide](docs/development-guide.md) and the [r
 
 The milestone and findings below are kept as research history. Implementation recommendations in them that conflict with ADR 0001 (for example the ProseMirror source-preserving document tree) are superseded; the observed Typora behavior is still valid.
 
-## Current milestone
+## Research milestones
 
 Completed **R03: hybrid/source mode synchronization behavior**, **R04: input-time transformation rules**, **R05: caret/selection behavior rules**, **R06: undo/redo consistency rules**, **R09: table editing behavior**, **R10: image insertion/resource paths**, the first-pass clean-room document model design, a runnable **P0 structured-editor architecture prototype**, canonical block identity tracking, the first R03 round-trip regression matrix, the first custom input-transformation batch, the first active inline-delimiter expansion layer, a tested inline-token position-model proof of concept, a browser-verified single-paragraph `mdSyntax` integration spike, controlled inline-delimiter deletion rules, a Milkdown schema-migration architecture decision, and the first token-editor transaction matrix.
 
@@ -64,7 +70,7 @@ Key artifacts:
 - [macOS controlled experiment harness](experiments/)
 - [Screenshot evidence](evidence/screenshots/)
 
-## Current high-level findings
+## Historical research findings
 
 - Typora macOS 1.14.16 is a native Cocoa/WebKit hybrid application, not Electron.
 - Hybrid mode is structured rich-text editing over Markdown, not a separate Markdown editor plus preview.
@@ -100,7 +106,7 @@ Key artifacts:
 docs/       behavior specifications, roadmap, evidence-backed matrices
 experiments/ controlled macOS/Typora probe scripts
 fixtures/    controlled Markdown inputs used by probes
-app/         new Tauri 2 + React + CodeMirror 6 application (v0.1)
+app/         Pica desktop app built with Tauri 2, React and CodeMirror 6
 prototype/   frozen Electron/Milkdown behavior reference
 core/        archived Rust Markdown core (native route, superseded)
 platform/    archived Swift/AppKit spike (native route, superseded)

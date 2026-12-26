@@ -15,7 +15,7 @@ import { tableCommands } from './modules/table/commands'
 import { mindmapCommands } from './modules/mindmap/commands'
 import { startTasksStore } from './modules/tasks/taskStore'
 import { platform } from './platform'
-import { SAMPLE_DOC } from './platform/browser'
+import { welcomeDocument } from './i18n/welcome'
 import { getStatus, setStatus, subscribeStatus } from './store'
 import { nextPaint, logPerf } from './perf'
 import {
@@ -509,7 +509,7 @@ export default function App() {
       if (!card) {
         card = dev.openPath
           ? await manager.open(dev.openPath, { mode: 'split' })
-          : await manager.openUntitled(SAMPLE_DOC)
+          : await manager.openUntitled(welcomeDocument())
         if (!card) return
       }
       if (dev.workspace) void controller.setRoot(dev.workspace)
@@ -690,7 +690,6 @@ export default function App() {
             return entry ? formatKey(entry.key, platform.os) : null
           }}
           actions={{
-            newDocument: () => void shell.manager.openUntitled('', { prompt: true }),
             newCsv: (opts) => tableHooks.openNewCsv(opts),
             newDrawing: (opts) => drawingHooks.openNewDrawing(opts),
             newTerminal: (opts) => openNewTerminal(opts),

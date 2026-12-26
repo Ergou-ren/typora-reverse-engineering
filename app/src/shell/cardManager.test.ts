@@ -2,6 +2,8 @@
 // Card manager: open/dedupe/close decisions, dirty-open prompt flow, quit
 // iteration, orphan recovery — all with injected fakes.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { registerShellCommands } from './shellCommands'
+import { dispatchMenuCommand } from '../menu'
 import { undo } from '@codemirror/commands'
 import { CardManager, normalizePath } from './cardManager'
 import { captureSession } from './session/save'
@@ -172,6 +174,27 @@ describe('cardManager multi-card flows', () => {
     })
   }
 
+  it('file.new creates one blank card per command without disturbing an unsaved selection or undo', async () => {
+    const m = makeManager(fakePlatform())
+    registerShellCommands({ manager: () => m, notify: vi.fn() })
+    const create = () =>
+      dispatchMenuCommand('file.new', { editor: null, card: m.focused, scopes: ['global'] })
+    expect(await create()).toBe(true)
+    expect(m.cards.length).toBe(1)
+    const first = m.focused as MarkdownCard
+    first.view.dispatch({ changes: { from: 0, insert: '草稿' }, selection: { anchor: 2, head: 0 } })
+    expect(await create()).toBe(true)
+    expect(m.cards.length).toBe(2)
+    expect(m.focused).not.toBe(first)
+    expect((m.focused as MarkdownCard).view.state.doc.length).toBe(0)
+    expect(first.dirtyExact()).toBe(true)
+    expect(first.view.state.doc.toString()).toBe('草稿')
+    expect(first.view.state.selection.main).toMatchObject({ anchor: 2, head: 0 })
+    expect(undo(first.view)).toBe(true)
+    expect(first.view.state.doc.length).toBe(0)
+    m.cards.forEach((c) => c.dispose())
+  })
+
   it('opening a second file splits the stage and focuses the new card', async () => {
     const p = fakePlatform()
     const m = makeManager(p)
@@ -281,6 +304,54 @@ describe('cardManager multi-card flows', () => {
     expect(m.anyDirty()).toBe(false)
     dirty(a)
     expect(m.anyDirty()).toBe(true)
+  })
+
+  it('closes blank drafts without prompting and shows the first saved file on workspace refresh', async () => {
+    const previousRoot = getUi().workspaceRoot
+    const path = '/ws/发布说明.md'
+    let changed!: (paths: string[], kinds: string[]) => void
+    const platform = fakePlatform({
+      confirmUnsaved: vi.fn(async () => 'cancel' as const),
+      saveMarkdownDialog: vi.fn(async () => path),
+      onFsChanged(cb) {
+        changed = cb
+        return () => {}
+      },
+    })
+    platform.listDir = async () =>
+      platform.files.has(path) ? [{ path, name: '发布说明.md', isDir: false }] : []
+    const m = makeManager(platform)
+    const ctrl = new WorkspaceController({
+      platform,
+      manager: m,
+      notify: () => {},
+      fileExtensions: () => ['md'],
+    })
+    try {
+      await ctrl.setRoot('/ws')
+      const empty = (await m.openUntitled())!
+      expect(await m.close(empty)).toBe(true)
+      expect(platform.confirmUnsaved).not.toHaveBeenCalled()
+      expect(platform.saveMarkdownDialog).not.toHaveBeenCalled()
+      expect(ctrl.tree.rows()).toEqual([])
+
+      const draft = (await m.openUntitled()) as MarkdownCard
+      const text = '# 发布说明\n\n正文'
+      draft.view.dispatch({ changes: { from: 0, insert: text } })
+      expect(await draft.save()).toBe(true)
+      expect(platform.saveMarkdownDialog).toHaveBeenCalledWith(
+        'untitled.md',
+        expect.any(String),
+        '/ws',
+      )
+      expect(platform.files.get(path)).toBe(text)
+      changed([path], ['create'])
+      await vi.waitFor(() => expect(ctrl.tree.rows().map((row) => row.path)).toEqual([path]))
+    } finally {
+      ctrl.dispose()
+      for (const card of m.cards) card.dispose()
+      setUi({ workspaceRoot: previousRoot })
+    }
   })
 
   it('recovering orphans opens one new card per orphan', async () => {

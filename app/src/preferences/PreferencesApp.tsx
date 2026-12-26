@@ -6,6 +6,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../i18n'
+import notices from '../../THIRD_PARTY_NOTICES.txt?raw'
 import {
   useSettings,
   setSettings,
@@ -320,6 +321,10 @@ function GeneralSection() {
         />
       </Row>
       <MetadataCleanupRow />
+      <details className="prefs-notices">
+        <summary>{t('prefs.thirdPartyNotices')}</summary>
+        <pre tabIndex={0}>{notices}</pre>
+      </details>
     </div>
   )
 }

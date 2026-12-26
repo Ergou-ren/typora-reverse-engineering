@@ -636,7 +636,11 @@ export class MarkdownCard implements CardInstance {
       }
       if (this.mode === 'split') this.applySplitLayoutToDom()
       wordsEl.textContent = tn('unit.words', this.wordCount)
-      saveEl.textContent = this.dirtyCached ? t('card.unsaved') : t('card.saved')
+      saveEl.textContent = this.dirtyCached
+        ? t('card.unsaved')
+        : this.filePath
+          ? t('card.saved')
+          : t('card.noFileYet')
     }
 
     sync()
@@ -1304,6 +1308,7 @@ export class MarkdownCard implements CardInstance {
       path = await this.ctx.platform.saveMarkdownDialog(
         this.filePath ? baseName(this.filePath) : 'untitled.md',
         t('dialog.saveAs'),
+        this.filePath ? null : getUi().workspaceRoot,
       )
     } catch (e) {
       this.ctx.notify(

@@ -170,8 +170,12 @@ export const tauriPlatform: Platform = {
     }),
   openMarkdownDialog: (title) =>
     invoke<string | null>('open_markdown_dialog', { title: title ?? null }),
-  saveMarkdownDialog: (suggestedName, title) =>
-    invoke<string | null>('save_markdown_dialog', { suggestedName, title: title ?? null }),
+  saveMarkdownDialog: (suggestedName, title, initialDirectory) =>
+    invoke<string | null>('save_markdown_dialog', {
+      suggestedName,
+      title: title ?? null,
+      initialDirectory: initialDirectory ?? null,
+    }),
   saveExportDialog: (suggestedName, extension, docPath, title) =>
     invoke<string | null>('save_export_dialog', {
       suggestedName,
