@@ -945,20 +945,15 @@ export class TableCard implements CardInstance {
       const effective = this.getEffectiveCellValue(this.selectedRow, this.selectedCol)
       if (this.formulaInputEl.value !== effective) {
         const sourceRow = this.resolveSourceRow(this.selectedRow)
-        const key = this.cellKey(this.activeSheet, sourceRow, this.selectedCol)
-        const originalValue =
-          this.failedEdits.get(key)?.originalValue ??
-          this.inFlightDirtyEdits.get(key)?.originalValue ??
-          this.getCommittedCellValue(this.selectedRow, this.selectedCol)
         return {
           source: 'formula',
           sheetIndex: this.activeSheet,
           displayRow: this.selectedRow,
           sourceRow,
           col: this.selectedCol,
-          originalValue,
+          originalValue: effective,
           draftValue: this.formulaInputEl.value,
-          dirty: this.formulaInputEl.value !== originalValue,
+          dirty: true,
         }
       }
     }
@@ -984,14 +979,9 @@ export class TableCard implements CardInstance {
       return
     }
     const sourceRow = this.resolveSourceRow(this.selectedRow)
-    const key = this.cellKey(this.activeSheet, sourceRow, this.selectedCol)
-    const originalValue =
-      this.failedEdits.get(key)?.originalValue ??
-      this.inFlightDirtyEdits.get(key)?.originalValue ??
-      this.getCommittedCellValue(this.selectedRow, this.selectedCol)
-    const draftValue = this.formulaInputEl
-      ? this.formulaInputEl.value
-      : this.getEffectiveCellValue(this.selectedRow, this.selectedCol)
+    // A second edit starts from the value shown, even while its write is pending.
+    const originalValue = this.getEffectiveCellValue(this.selectedRow, this.selectedCol)
+    const draftValue = this.formulaInputEl?.value ?? originalValue
     this.activeEdit = {
       source: 'formula',
       sheetIndex: this.activeSheet,
@@ -1109,13 +1099,14 @@ export class TableCard implements CardInstance {
           draftValue: candidate.draftValue,
         }
         this.inFlightDirtyEdits.set(key, activeDraft)
-        this.failedEdits.delete(key)
-      } else {
+        // Only a new edit supersedes a failed write. Refocusing keeps it available for retry.
         this.failedEdits.delete(key)
       }
       this.activeEdit = null
       if (wasInline) {
         this.inlineEditorEl = null
+        // Do not read the old formula bar text as a second edit while this write is pending.
+        this.syncFormulaBarFromSelection()
       }
     }
 
@@ -1481,11 +1472,6 @@ export class TableCard implements CardInstance {
     this.selectedRow = displayRow
     this.selectedCol = col
     const sourceRow = this.resolveSourceRow(displayRow)
-    const key = this.cellKey(this.activeSheet, sourceRow, col)
-    const originalValue =
-      this.failedEdits.get(key)?.originalValue ??
-      this.inFlightDirtyEdits.get(key)?.originalValue ??
-      this.getCommittedCellValue(displayRow, col)
     const draftValue = this.getEffectiveCellValue(displayRow, col)
     this.activeEdit = {
       source: 'inline',
@@ -1493,9 +1479,9 @@ export class TableCard implements CardInstance {
       displayRow,
       sourceRow,
       col,
-      originalValue,
+      originalValue: draftValue,
       draftValue,
-      dirty: draftValue !== originalValue,
+      dirty: false,
     }
     this.syncFormulaBarFromSelection({ force: true })
     this.renderGrid()

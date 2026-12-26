@@ -962,6 +962,75 @@ describe('TableCard (ADR 0019, Issue #209)', () => {
       }
     })
 
+    describe.each(['formula', 'inline'])('reopening the pending cell in the %s editor', (mode) => {
+      it.each([
+        { action: 'revert before save', revert: true, settle: 'after' },
+        { action: 'revert before the first mutation finishes', revert: true, settle: 'before' },
+        { action: 'leave unchanged', revert: false, settle: 'after' },
+        { action: 'retry a failed mutation without typing', revert: false, settle: 'fail' },
+      ])('$action', async ({ revert, settle }) => {
+        registerBrowserMockTable(CSV_PATH, {
+          format: 'csv',
+          sheets: [{ name: 'issue-238', rows: makeCsvRows() }],
+        })
+        let release!: () => void
+        const pending = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        const mutate = vi
+          .fn(browserPlatform.tableMutate)
+          .mockImplementationOnce(async (sid, edit) => {
+            await pending
+            if (settle === 'fail') throw new Error('try again')
+            return browserPlatform.tableMutate(sid, edit)
+          })
+        const platform = { ...browserPlatform, tableMutate: mutate }
+        const card = new TableCard({ platform, notify: vi.fn() }, { path: CSV_PATH })
+        card.mount(host)
+        await flush()
+
+        const editor = () =>
+          host.querySelector<HTMLInputElement>(
+            mode === 'formula' ? '[data-table-formula-input="true"]' : '.wb-sheet-cell-editor',
+          )!
+        const openB2 = () => {
+          const b2 = host.querySelector<HTMLElement>('[data-row="1"][data-col="1"]')!
+          if (mode === 'formula') b2.click()
+          else b2.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+          editor().focus()
+        }
+        const type = (value: string) => {
+          editor().value = value
+          editor().dispatchEvent(new Event('input', { bubbles: true }))
+        }
+        openB2()
+        type('25')
+        editor().blur()
+        host.querySelector<HTMLElement>('[data-row="2"][data-col="1"]')!.click()
+        openB2()
+        expect(editor().value).toBe('25')
+        if (revert) type('20')
+        if (settle !== 'after') {
+          release()
+          await flush()
+          expect(editor().value).toBe(revert ? '20' : '25')
+        }
+        const saving = card.save()
+        release()
+        expect(await saving).toBe(true)
+        const b2 = { kind: 'setCell', sheetIndex: 0, row: 1, col: 1, value: '25' }
+        const writes = revert ? [b2, { ...b2, value: '20' }] : settle === 'fail' ? [b2, b2] : [b2]
+        expect(mutate.mock.calls.map(([, edit]) => edit)).toEqual(writes)
+        expect(getBrowserMockTable(CSV_PATH)?.sheets[0].rows).toEqual([
+          ['Item', 'Count'],
+          ['Alpha', revert ? '20' : '25'],
+          ['Beta', '3'],
+        ])
+        expect(card.dirty()).toBe(false)
+        card.dispose()
+      })
+    })
+
     it('P1 review #2: keeps dirty() true during delayed commit for CardManager.promptIfDirty and keeps session open across suspend()', async () => {
       // Part A: Delayed tableMutate -> CardManager.promptIfDirty sees dirty() === true & prompts
       for (const mode of ['formula', 'inline'] as const) {
