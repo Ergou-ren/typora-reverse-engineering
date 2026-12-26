@@ -19,6 +19,17 @@ import {
 const OPTS = { caseSensitive: false, regex: false, wholeWord: false }
 
 describe('searchText', () => {
+  it('counts hits beyond the highlight limit and jumps to the entire clipped match', () => {
+    const line = 'G42 '.repeat(320)
+    expect(searchText('/a.md', line, 'G42', OPTS)?.totalInFile).toBe(320)
+    const query = '^payload=.+'
+    const text = 'payload=' + 'x'.repeat(1 << 20)
+    const match = { ...clipLine(text, [{ start: 0, end: text.length }]), lineNumber: 1 }
+    expect(match.ranges).toEqual([{ start: 0, end: 300 }])
+    expect(
+      resolveMarkdownMatchInDoc(Text.of([text]), match, query, { ...OPTS, regex: true }),
+    ).toMatchObject({ from: 0, to: text.length })
+  })
   it('finds literal matches with ranges', () => {
     const r = searchText('/a.md', 'hello world\nsay hello again', 'hello', OPTS)
     expect(r?.totalInFile).toBe(2)

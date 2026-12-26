@@ -155,20 +155,14 @@ pub(crate) fn clip_line(line: &str, byte_ranges: &[(usize, usize)]) -> ClippedLi
             .map(|r| r.0)
             .unwrap_or(0)
             .min(line.len());
-        let first_end = byte_ranges
-            .first()
-            .map(|r| r.1)
-            .unwrap_or(first_start)
-            .min(line.len());
-        // Window of MAX_LINE bytes around the first match, aligned to UTF-8
-        // char boundaries and wide enough to never bisect the first match.
+        // Only send the visible part. Jumping re-matches the full source line.
         let mut s = first_start.saturating_sub(40);
         while s > 0 && !line.is_char_boundary(s) {
             s -= 1;
         }
-        let mut e = (s + MAX_LINE).max(first_end).min(line.len());
+        let mut e = (s + MAX_LINE).min(line.len());
         while e < line.len() && !line.is_char_boundary(e) {
-            e += 1;
+            e -= 1;
         }
         (s, e)
     };
@@ -216,15 +210,18 @@ fn search_file(
             path,
             UTF8(|line_number, line| {
                 let mut ranges: Vec<(usize, usize)> = Vec::new();
-                let _ = matcher.find_iter(line.as_bytes(), |hit| {
-                    if ranges.len() < 64 {
+                let trimmed = line.trim_end_matches(['\n', '\r']);
+                let show_line = matches.len() < MAX_MATCHES_PER_FILE;
+                let mut count = 0;
+                let _ = matcher.find_iter(trimmed.as_bytes(), |hit| {
+                    count += 1;
+                    if show_line && ranges.len() < 64 {
                         ranges.push((hit.start(), hit.end()));
                     }
-                    ranges.len() < 64
+                    true
                 });
-                total += ranges.len().max(1);
-                if matches.len() < MAX_MATCHES_PER_FILE {
-                    let trimmed = line.trim_end_matches(['\n', '\r']);
+                total += count.max(1);
+                if show_line {
                     let clipped = clip_line(trimmed, &ranges);
                     matches.push(MatchLine {
                         line: clipped.text,
@@ -563,6 +560,23 @@ mod tests {
         assert_eq!(hit.total, 1); // cathedral excluded, standalone cat counted once
         let hit = search_one(&f, "cat", false, false, false);
         assert_eq!(hit.total, 2);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn snippet_budget_is_independent_of_match_length_and_hit_count() {
+        let dir = tempdir();
+        let f = dir.join("long.md");
+        fs::write(&f, format!("payload={}", "x".repeat(1 << 20))).unwrap();
+        let hit = search_one(&f, "^payload=.+", false, true, false);
+        let first = &hit.matches[0];
+        assert_eq!(first.line.len(), MAX_LINE);
+        assert_eq!(first.ranges, vec![(0, MAX_LINE)]);
+        assert!(first.clipped_end);
+        fs::write(&f, "G42 ".repeat(320)).unwrap();
+        let hit = search_one(&f, "G42", false, false, false);
+        assert_eq!(hit.total, 320);
+        assert_eq!(hit.matches[0].ranges.len(), 64);
         fs::remove_dir_all(&dir).ok();
     }
 

@@ -157,13 +157,14 @@ export interface ResolvedMarkdownMatch {
   relocated: boolean
 }
 
-function findLineRanges(line: string, re: RegExp): MatchRange[] {
+function findLineRanges(line: string, re: RegExp, limit = 256) {
   re.lastIndex = 0
   const ranges: MatchRange[] = []
   let m: RegExpExecArray | null
-  let guard = 0
-  while ((m = re.exec(line)) !== null && guard++ < 256) {
-    ranges.push({ start: m.index, end: m.index + m[0].length })
+  let count = 0
+  while ((m = re.exec(line)) !== null) {
+    count++
+    if (ranges.length < limit) ranges.push({ start: m.index, end: m.index + m[0].length })
     if (m[0].length === 0) {
       // Advance by full Unicode code-point width under `/u` so surrogate pairs
       // (e.g. `🙂`) never stall V8 back at the lead surrogate (Issue #224).
@@ -172,7 +173,7 @@ function findLineRanges(line: string, re: RegExp): MatchRange[] {
       re.lastIndex += cp !== undefined && cp > 0xffff ? 2 : 1
     }
   }
-  return ranges
+  return { ranges, count }
 }
 
 function pickClosestRange(ranges: MatchRange[], target: MatchRange): MatchRange {
@@ -206,23 +207,21 @@ function searchIterableLines(
   let lineFrom = 0
   for (const line of lines) {
     lineNumber++
-    const ranges = findLineRanges(line, re)
+    const { ranges, count } = findLineRanges(line, re, matches.length < maxLines ? 256 : 0)
+    total += count
     if (ranges.length) {
-      total += ranges.length
-      if (matches.length < maxLines) {
-        const primary = ranges[0]
-        matches.push(
-          recordDocOffsets && primary
-            ? {
-                line,
-                lineNumber,
-                ranges,
-                docFrom: lineFrom + primary.start,
-                docTo: lineFrom + primary.end,
-              }
-            : { line, lineNumber, ranges },
-        )
-      }
+      const primary = ranges[0]
+      matches.push(
+        recordDocOffsets && primary
+          ? {
+              line,
+              lineNumber,
+              ranges,
+              docFrom: lineFrom + primary.start,
+              docTo: lineFrom + primary.end,
+            }
+          : { line, lineNumber, ranges },
+      )
     }
     lineFrom += line.length + 1
   }
@@ -363,7 +362,7 @@ export function resolveMarkdownMatchInDoc(
     }
     const liveLine = findLiveLineAtPos(doc, mappedFrom)
     if (!liveLine || mappedTo > liveLine.to) return null
-    const liveRanges = findLineRanges(liveLine.text, re)
+    const { ranges: liveRanges } = findLineRanges(liveLine.text, re)
     const relFrom = mappedFrom - liveLine.from
     const relTo = mappedTo - liveLine.from
     const stillValid = liveRanges.some((r) => r.start === relFrom && r.end === relTo)
@@ -385,7 +384,7 @@ export function resolveMarkdownMatchInDoc(
   if (match.lineNumber >= 1 && match.lineNumber <= doc.lines) {
     const liveLine = doc.line(match.lineNumber)
     if (lineMatchesOriginalIdentity(liveLine.text, match)) {
-      const liveRanges = findLineRanges(liveLine.text, re)
+      const { ranges: liveRanges } = findLineRanges(liveLine.text, re)
       if (liveRanges.length > 0) {
         const adjTarget = adjustedTargetForIdentity(liveLine.text, match, target)
         const picked = pickClosestRange(liveRanges, adjTarget)
@@ -408,7 +407,7 @@ export function resolveMarkdownMatchInDoc(
   for (let n = 1; n <= doc.lines; n++) {
     const liveLine = doc.line(n)
     if (!lineMatchesOriginalIdentity(liveLine.text, match)) continue
-    const liveRanges = findLineRanges(liveLine.text, re)
+    const { ranges: liveRanges } = findLineRanges(liveLine.text, re)
     if (liveRanges.length === 0) continue
     const dist = Math.abs(n - match.lineNumber)
     const adjTarget = adjustedTargetForIdentity(liveLine.text, match, target)
@@ -548,8 +547,9 @@ export function clipLine(line: string, ranges: MatchRange[], maxLen = 300): Line
     line: clipped,
     lineNumber: 0,
     ranges: ranges
-      .map((r) => ({ start: r.start - delta, end: r.end - delta }))
+      .map((r) => ({ start: r.start - delta, end: Math.min(clipped.length, r.end - delta) }))
       .filter((r) => r.end > 0 && r.start < clipped.length),
     clippedStart: start > 0,
+    clippedEnd: start + clipped.length < line.length,
   }
 }

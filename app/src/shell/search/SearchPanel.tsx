@@ -698,16 +698,23 @@ export function SearchPanel(props: { manager: CardManager }) {
                 </div>
               )
             })}
-            {r.totalInFile > r.matches.length && (
-              <div className="wb-searchmore">
-                {tn('unit.moreMatches', r.totalInFile - r.matches.length)}
-              </div>
-            )}
+            <MoreMatches result={r} />
           </div>
         ))}
       </div>
     </div>
   )
+}
+
+function MoreMatches({ result }: { result: FileResult }) {
+  const shown =
+    result.source === 'open' || result.source === 'disk'
+      ? result.matches.reduce((n, m) => n + Math.max(1, m.ranges.length), 0)
+      : result.matches.length
+  const remaining = result.totalInFile - shown
+  return remaining > 0 ? (
+    <div className="wb-searchmore">{tn('unit.moreMatches', remaining)}</div>
+  ) : null
 }
 
 function AnnotationIcon() {
