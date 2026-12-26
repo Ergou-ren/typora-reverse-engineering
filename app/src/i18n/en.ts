@@ -267,6 +267,7 @@ const en: typeof zh = {
   'dialog.unsaved.save': 'Save',
   'dialog.unsaved.dontSave': "Don't Save",
   'dialog.unsaved.cancel': 'Cancel',
+  'dialog.unsaved.newerEdits': '“{file}” has new unsaved edits and will stay open.',
   'dialog.recovery.message':
     '“{title}” has unsaved changes from {time} that were not saved when Pica last quit.',
   'dialog.recovery.diskChanged':

@@ -3,6 +3,7 @@
 // splits with the focused card, ⌘-click replaces, closing collapses the
 // sibling into the freed space. All platform interaction is injected so
 // the manager is unit-testable without Tauri.
+import type { Text } from '@codemirror/state'
 import { t, intlLocale } from '../i18n'
 import { stats } from '../perf/stats'
 import type { Platform, PlatformOS } from '../platform/types'
@@ -1088,9 +1089,22 @@ export class CardManager {
     let action: LeaveAction = decideLeave(dirty, choice, null)
     if (action === 'save-then-leave') {
       const saved = card.save ? await card.save() : false
+      // A successful write covers its snapshot, not edits made while it was pending.
+      if (saved && isMarkdownCard(card) && this.keepNewerDraft(card)) return false
       action = decideLeave(dirty, choice, saved)
     }
     return action === 'leave'
+  }
+
+  private keepNewerDraft(card: CardInstance, approvedDoc?: Text): boolean {
+    if (isMarkdownCard(card)) {
+      if (card.view.state.doc === approvedDoc || !card.dirtyExact()) return false
+      card.flushRecoveryNow()
+    } else if (!card.dirty()) {
+      return false
+    }
+    this.deps.notify('warning', t('dialog.unsaved.newerEdits', { file: card.title() }))
+    return true
   }
 
   /** Removes the card from the stage + shelf + list and disposes it
@@ -1161,25 +1175,50 @@ export class CardManager {
     }
   }
 
+  private async prepareCardsForLeave(): Promise<boolean> {
+    const approved = new Map<CardInstance, Text>()
+    const approvedDirty = new Set<CardInstance>()
+    for (const card of [...this.cards]) {
+      if (!(await this.promptIfDirty(card))) return false
+      if (card.confirmClose && !(await card.confirmClose())) return false
+      if (isMarkdownCard(card)) approved.set(card, card.view.state.doc)
+      else if (card.dirty()) approvedDirty.add(card)
+    }
+    for (const card of this.cards) {
+      if (!isMarkdownCard(card)) await card.flush?.()
+    }
+    // Wait for every save's recovery queue before ending ANY session. A later
+    // prompt, flush or snapshot deletion can all outlive the approved revision.
+    const markdown = this.cards.filter(isMarkdownCard)
+    await Promise.all(markdown.map((card) => card.pendingRecovery()))
+    const hasNewerDraft = () =>
+      this.cards.some(
+        (card) => !approvedDirty.has(card) && this.keepNewerDraft(card, approved.get(card)),
+      )
+    if (hasNewerDraft()) return false
+
+    const sessions = markdown.filter((card) => card.currentRecoverySessionId() !== null)
+    await Promise.all(sessions.map((card) => card.recEndSessionForLeave()))
+    if (hasNewerDraft()) {
+      // Session cleanup itself is async. Restore protection for every remaining
+      // card whose session we retired, including previously approved discards.
+      for (const card of sessions) card.resumeRecoveryAfterLeave()
+      return false
+    }
+    try {
+      this.deps.beforeFinishLeave?.()
+    } catch {
+      /* session flush must never block leaving */
+    }
+    return true
+  }
+
   /** Close-window / quit: iterate dirty cards, one prompt at a time. */
   async confirmLeave(kind: 'close' | 'quit'): Promise<void> {
     if (this.leaveInProgress) return
     this.leaveInProgress = true
     try {
-      for (const card of [...this.cards]) {
-        const proceed = await this.promptIfDirty(card)
-        if (!proceed) return
-        if (card.confirmClose && !(await card.confirmClose())) return
-      }
-      for (const card of this.cards) {
-        if (isMarkdownCard(card)) await card.recEndSessionForLeave()
-        else await card.flush?.()
-      }
-      try {
-        this.deps.beforeFinishLeave?.()
-      } catch {
-        /* session flush must never block leaving */
-      }
+      if (!(await this.prepareCardsForLeave())) return
       await this.deps.platform.finishLeave(kind)
     } catch (e) {
       this.deps.notify(
@@ -1200,21 +1239,7 @@ export class CardManager {
     if (this.leaveInProgress) return false
     this.leaveInProgress = true
     try {
-      for (const card of [...this.cards]) {
-        const proceed = await this.promptIfDirty(card)
-        if (!proceed) return false
-        if (card.confirmClose && !(await card.confirmClose())) return false
-      }
-      for (const card of this.cards) {
-        if (isMarkdownCard(card)) await card.recEndSessionForLeave()
-        else await card.flush?.()
-      }
-      try {
-        this.deps.beforeFinishLeave?.()
-      } catch {
-        /* session flush must never block restart */
-      }
-      return true
+      return await this.prepareCardsForLeave()
     } finally {
       this.leaveInProgress = false
     }
