@@ -23,7 +23,7 @@ export function exportTitle(
   fileStem: string | null,
 ): string {
   if (frontMatterTitle && frontMatterTitle.trim()) return frontMatterTitle.trim()
-  const h1 = /<h1>([\s\S]*?)<\/h1>/.exec(body)
+  const h1 = /<h1(?:\s[^>]*)?>([\s\S]*?)<\/h1>/.exec(body)
   if (h1) {
     const text = unescapeHtml(h1[1].replace(/<[^>]+>/g, '')).trim()
     if (text) return text

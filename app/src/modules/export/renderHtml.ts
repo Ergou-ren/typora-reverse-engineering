@@ -122,13 +122,22 @@ interface Ctx {
   opts: RenderOptions
   usesMath: boolean
   usesMermaid: boolean
-  hasSelfWikiLink: boolean
+  headingIds: Set<string> | null
   /** Normalized footnote id → 1-based display number. Pre-computed before rendering. */
   fnIdToNumber: Map<string, number>
   /** Normalized footnote id → raw body text (after the `[^id]:` marker). */
   fnDefContent: Map<string, string>
   /** Normalized ids in number order (for building the footnote section). */
   fnNumberedIds: string[]
+}
+
+function headingIdAttr(title: string, ctx: Ctx): string {
+  if (!ctx.headingIds) return ''
+  const slug = slugifyHeading(title)
+  // Match findHeadingLine: a repeated heading resolves to its first occurrence.
+  if (!slug || ctx.headingIds.has(slug)) return ''
+  ctx.headingIds.add(slug)
+  return ` id="${escapeAttr(slug)}"`
 }
 
 function text(node: SyntaxNode, ctx: Ctx): string {
@@ -1080,8 +1089,7 @@ function renderBlock(node: SyntaxNode, ctx: Ctx, out: string[]): void {
         .replace(/^\s{0,3}#{1,6}\s*/, '')
         .replace(/\s+#+\s*$/, '')
         .trim()
-      const slug = ctx.hasSelfWikiLink ? slugifyHeading(plainHeading) : ''
-      const idAttr = slug ? ` id="${escapeAttr(slug)}"` : ''
+      const idAttr = headingIdAttr(plainHeading, ctx)
       out.push('<h' + level + idAttr + '>' + html + '</h' + level + '>\n')
       return
     }
@@ -1091,8 +1099,7 @@ function renderBlock(node: SyntaxNode, ctx: Ctx, out: string[]): void {
       const inner: string[] = []
       renderInlineChildren(node, ctx, inner)
       const plainHeading = ctx.src.slice(node.from, node.to).split(/\r?\n/)[0]?.trim() ?? ''
-      const slug = ctx.hasSelfWikiLink ? slugifyHeading(plainHeading) : ''
-      const idAttr = slug ? ` id="${escapeAttr(slug)}"` : ''
+      const idAttr = headingIdAttr(plainHeading, ctx)
       out.push(
         '<h' + level + idAttr + '>' + inner.join('').replace(/\s+$/, '') + '</h' + level + '>\n',
       )
@@ -1320,7 +1327,9 @@ export function renderHtml(source: string, opts: RenderOptions = {}): RenderResu
   const fnIdToNumber = new Map<string, number>()
   const fnNumberedIds: string[] = []
   let nextFnNumber = 1
-  let hasSelfWikiLink = false
+  // Workspace exports can be targeted by other documents. Standalone
+  // CommonMark rendering only needs anchors for same-page links.
+  let linkableHeadings = !!opts.resolveWikiLink
 
   tree.iterate({
     enter(node) {
@@ -1338,10 +1347,10 @@ export function renderHtml(source: string, opts: RenderOptions = {}): RenderResu
         }
         return false
       }
-      if (node.name === 'WikiLink' && !hasSelfWikiLink) {
+      if (node.name === 'WikiLink' && !linkableHeadings) {
         const parsed = parseWikiLinkRaw(source.slice(node.from, node.to))
         if (parsed && !parsed.target && parsed.heading) {
-          hasSelfWikiLink = true
+          linkableHeadings = true
         }
         return false
       }
@@ -1354,7 +1363,7 @@ export function renderHtml(source: string, opts: RenderOptions = {}): RenderResu
     opts,
     usesMath: false,
     usesMermaid: false,
-    hasSelfWikiLink,
+    headingIds: linkableHeadings ? new Set() : null,
     fnIdToNumber,
     fnDefContent,
     fnNumberedIds,
