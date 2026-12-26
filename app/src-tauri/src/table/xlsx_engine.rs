@@ -33,6 +33,7 @@ pub enum ExcelCell {
     Float(f64),
     Bool(bool),
     DateTime(CalamineDateTime),
+    Time(CalamineDateTime),
     DateTimeIso(String),
     DurationIso(String),
     Error(CellErrorType),
@@ -75,6 +76,7 @@ impl ExcelCell {
             ExcelCell::Bool(true) => Cow::Borrowed("TRUE"),
             ExcelCell::Bool(false) => Cow::Borrowed("FALSE"),
             ExcelCell::DateTime(dt) => Cow::Owned(format_datetime(dt)),
+            ExcelCell::Time(dt) => Cow::Owned(format_clock(dt)),
             ExcelCell::Error(err) => Cow::Owned(format!("{err}")),
         }
     }
@@ -90,6 +92,7 @@ impl ExcelCell {
             | ExcelCell::Float(_)
             | ExcelCell::Bool(_)
             | ExcelCell::DateTime(_)
+            | ExcelCell::Time(_)
             | ExcelCell::Error(_) => 0,
         }
     }
@@ -123,6 +126,40 @@ fn format_float(f: f64) -> String {
     }
 }
 
+// Excel uses the same fractional serial for a time and for a date/time on
+// the first day of the 1904 epoch. Ignore quoted labels, escapes and colors.
+fn clock_format(code: &str) -> bool {
+    let mut chars = code.chars();
+    let mut clock = false;
+    while let Some(ch) = chars.next() {
+        match ch.to_ascii_lowercase() {
+            '"' => {
+                chars.by_ref().find(|&c| c == '"');
+            }
+            '[' => {
+                chars.by_ref().find(|&c| c == ']');
+            }
+            '\\' | '_' | '*' => {
+                chars.next();
+            }
+            'y' | 'd' => return false,
+            'h' | 's' => clock = true,
+            ';' => break,
+            _ => {}
+        }
+    }
+    clock
+}
+
+fn format_clock(dt: &CalamineDateTime) -> String {
+    let (_, _, _, h, mi, s, ms) = dt.to_ymd_hms_milli();
+    if ms == 0 {
+        format!("{h:02}:{mi:02}:{s:02}")
+    } else {
+        format!("{h:02}:{mi:02}:{s:02}.{ms:03}")
+    }
+}
+
 fn format_datetime(dt: &CalamineDateTime) -> String {
     if dt.is_duration() {
         let total_secs = (dt.as_f64() * 86_400.0).round() as i64;
@@ -133,11 +170,11 @@ fn format_datetime(dt: &CalamineDateTime) -> String {
         let s = abs % 60;
         format!("{sign}{h:02}:{m:02}:{s:02}")
     } else {
-        let (y, mo, d, h, mi, s, _ms) = dt.to_ymd_hms_milli();
-        if h == 0 && mi == 0 && s == 0 {
+        let (y, mo, d, h, mi, s, ms) = dt.to_ymd_hms_milli();
+        if h == 0 && mi == 0 && s == 0 && ms == 0 {
             format!("{y:04}-{mo:02}-{d:02}")
         } else {
-            format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}")
+            format!("{y:04}-{mo:02}-{d:02} {}", format_clock(dt))
         }
     }
 }
@@ -158,6 +195,7 @@ pub fn read_excel_workbook(path: &Path) -> Result<LoadedWorkbook, String> {
     let mut workbook = open_workbook_auto(path)
         .map_err(|e| format!("open spreadsheet {}: {e}", path.display()))?;
 
+    let xlsx = matches!(workbook, calamine::Sheets::Xlsx(_));
     let sheet_names: Vec<String> = workbook.sheet_names().to_vec();
     let mut sheets = Vec::with_capacity(sheet_names.len());
     let mut total_formulas = 0usize;
@@ -197,6 +235,7 @@ pub fn read_excel_workbook(path: &Path) -> Result<LoadedWorkbook, String> {
         }
 
         let mut rows = Vec::with_capacity(total_rows);
+        let mut has_clock_candidates = false;
         if total_rows > 0 && total_cols > 0 {
             for _ in 0..start_row {
                 rows.push(vec![ExcelCell::Empty; total_cols]);
@@ -205,7 +244,7 @@ pub fn read_excel_workbook(path: &Path) -> Result<LoadedWorkbook, String> {
                 let mut row = Vec::with_capacity(total_cols);
                 row.resize(start_col, ExcelCell::Empty);
                 for c in 0..width {
-                    let cell = range
+                    let mut cell = range
                         .get((r, c))
                         .map(ExcelCell::from_calamine)
                         .unwrap_or(ExcelCell::Empty);
@@ -217,9 +256,48 @@ pub fn read_excel_workbook(path: &Path) -> Result<LoadedWorkbook, String> {
                             MAX_XLSX_CELL_BYTES
                         ));
                     }
+                    if let ExcelCell::DateTime(dt) = cell {
+                        if !dt.is_duration() && (0.0..1.0).contains(&dt.as_f64()) {
+                            if xlsx {
+                                has_clock_candidates = true;
+                            } else if dt.to_ymd_hms_milli().0 < 1900 {
+                                // Legacy readers do not expose XLSX style IDs.
+                                cell = ExcelCell::Time(dt);
+                            }
+                        }
+                    }
                     row.push(cell);
                 }
                 rows.push(row);
+            }
+        }
+
+        if let (true, calamine::Sheets::Xlsx(xlsx)) = (has_clock_candidates, &mut workbook) {
+            // Stream just the style IDs. Blank styled cells can lie outside the data range.
+            let style_error = |e| format!("read worksheet '{name}' number formats: {e}");
+            let mut reader = xlsx.worksheet_cells_reader(&name).map_err(style_error)?;
+            while let Some((r, c, style)) = reader.next_style_id().map_err(style_error)? {
+                let Some(cell) = rows
+                    .get_mut(r as usize)
+                    .and_then(|row| row.get_mut(c as usize))
+                else {
+                    continue;
+                };
+                let ExcelCell::DateTime(dt) = cell else {
+                    continue;
+                };
+                if dt.is_duration() || !(0.0..1.0).contains(&dt.as_f64()) {
+                    continue;
+                }
+                if reader.styles()[style]
+                    .number_format
+                    .as_ref()
+                    .is_some_and(|fmt| {
+                        matches!(fmt.format_id, Some(32 | 33)) || clock_format(&fmt.format_code)
+                    })
+                {
+                    *cell = ExcelCell::Time(*dt);
+                }
             }
         }
 
@@ -385,18 +463,7 @@ fn write_datetime_cell(
     }
 
     let (y, mo, d, h, mi, s, ms) = dt.to_ymd_hms_milli();
-    if y < 1900 {
-        if let Ok(writer_time) = WriterDateTime::from_hms_milli(u16::from(h), mi, s, ms) {
-            let fmt = if ms == 0 {
-                &formats.time
-            } else {
-                &formats.time_ms
-            };
-            ws.write_datetime_with_format(r, c, &writer_time, fmt)
-                .map_err(|e| format!("write time ({r},{c}): {e}"))?;
-            return Ok(());
-        }
-    } else if let Ok(writer_dt) = WriterDateTime::from_ymd(y, mo, d)
+    if let Ok(writer_dt) = WriterDateTime::from_ymd(y, mo, d)
         .and_then(|base| base.and_hms_milli(u16::from(h), mi, s, ms))
     {
         let fmt = if h == 0 && mi == 0 && s == 0 && ms == 0 {
@@ -462,6 +529,16 @@ fn write_excel_cell(
             Ok(())
         }
         ExcelCell::DateTime(dt) => write_datetime_cell(ws, r, c, dt, formats),
+        ExcelCell::Time(dt) => {
+            let fmt = if dt.to_ymd_hms_milli().6 == 0 {
+                &formats.time
+            } else {
+                &formats.time_ms
+            };
+            ws.write_number_with_format(r, c, dt.as_f64(), fmt)
+                .map_err(|e| format!("write time ({r},{c}): {e}"))?;
+            Ok(())
+        }
         ExcelCell::Error(err) => {
             ws.write_string(r, c, format!("{err}"))
                 .map_err(|e| format!("write error string ({r},{c}): {e}"))?;
