@@ -690,7 +690,6 @@ export default function App() {
             return entry ? formatKey(entry.key, platform.os) : null
           }}
           actions={{
-            newDocument: () => void shell.manager.openUntitled('', { prompt: true }),
             newCsv: (opts) => tableHooks.openNewCsv(opts),
             newDrawing: (opts) => drawingHooks.openNewDrawing(opts),
             newTerminal: (opts) => openNewTerminal(opts),

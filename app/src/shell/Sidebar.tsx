@@ -1,6 +1,7 @@
 // Icon rail + side panel per workbench-ui-design §3/§6.1–6.2. Only the Home
 // panel exists in v0.3 step 2 — search/sessions/bookmarks land later.
 import { t } from '../i18n'
+import { activeScopes, runCommand } from '../commands'
 import {
   useEffect,
   useRef,
@@ -524,7 +525,9 @@ export function Sidebar(props: {
                   className="wb-newdoc"
                   title={t('sidebar.newDocument')}
                   aria-label={t('sidebar.newDocument')}
-                  onClick={() => void props.manager.openUntitled('', { prompt: true })}
+                  onClick={() =>
+                    void runCommand('file.new', { editor: null, card: null }, activeScopes())
+                  }
                 >
                   <Icon icon={Plus} size={15} />
                 </button>

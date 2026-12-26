@@ -29,7 +29,6 @@ export interface PaletteProps {
   runCommand: (id: string) => void
   shortcutFor: (commandId: string) => string | null
   actions: {
-    newDocument: () => void
     newCsv?: (opts?: { mode?: 'split' | 'replace' }) => void
     newDrawing?: (opts?: { mode?: 'split' | 'replace' }) => void
     newTerminal: (opts?: { mode?: 'split' | 'replace' }) => void
@@ -55,13 +54,9 @@ function buildItems(props: PaletteProps, sshState: SshHostsState): PaletteItem[]
     })
   }
   items.push(...fileItems(getWorkspaceFiles()))
-  items.push({
-    id: 'create:new',
-    group: 'create',
-    title: t('palette.newDocument'),
-    keywords: ['xinjian', 'new', 'wendang'],
-    action: { kind: 'command', commandId: '__palette.newDocument' },
-  })
+  const commands = commandItems(listCommands(), props.shortcutFor)
+  const newDocument = commands.find((c) => c.id === 'cmd:file.new')
+  if (newDocument) items.push({ ...newDocument, group: 'create' })
   items.push({
     id: 'create:table',
     group: 'create',
@@ -174,11 +169,12 @@ function buildItems(props: PaletteProps, sshState: SshHostsState): PaletteItem[]
     keywords: ['sessions', 'huihua', 'terminal', 'zhongduan', 'ssh', 'mianban'],
     action: { kind: 'command', commandId: '__palette.panelSessions' },
   })
-  for (const cmd of commandItems(listCommands(), props.shortcutFor)) {
+  for (const cmd of commands) {
     // `terminal.newSsh`, `drawing.new`, and `table.newCsv` are surfaced directly in dedicated groups above.
     if (
       cmd.action.kind === 'command' &&
-      (cmd.action.commandId === 'terminal.newSsh' ||
+      (cmd.action.commandId === 'file.new' ||
+        cmd.action.commandId === 'terminal.newSsh' ||
         cmd.action.commandId === 'drawing.new' ||
         cmd.action.commandId === 'table.newCsv')
     ) {
@@ -228,8 +224,6 @@ export function Palette(props: PaletteProps) {
       } else {
         void props.manager.openKind('terminal', { sshTarget: a.target }, { mode })
       }
-    } else if (a.commandId === '__palette.newDocument') {
-      props.actions.newDocument()
     } else if (a.commandId === '__palette.newCsv') {
       const mode = replace ? 'replace' : 'split'
       if (props.actions.newCsv) props.actions.newCsv({ mode })
