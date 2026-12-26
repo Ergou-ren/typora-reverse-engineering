@@ -6,6 +6,7 @@ import { MarkdownCard } from './card'
 import * as wordcount from './wordcount'
 import * as outline from './outline'
 import type { CardContext, CardEvent } from '../../shell/types'
+import { getUi, setUi } from '../../shell/uiStore'
 import type { Platform } from '../../platform/types'
 
 function fakePlatform(overrides: Partial<Platform> = {}): Platform & {
@@ -156,13 +157,65 @@ describe('MarkdownCard', () => {
   })
   it('untitled save goes through saveAs dialog', async () => {
     const platform = fakePlatform()
+    const dialog = vi.spyOn(platform, 'saveMarkdownDialog')
     const card = makeCard(platform)
     card.load('content', null)
     const ok = await card.save()
     expect(ok).toBe(true)
+    expect(dialog).toHaveBeenCalledWith('untitled.md', expect.any(String), null)
     expect(card.filePath).toBe('/docs/untitled.md')
     expect(platform.written.get('/docs/untitled.md')).toBe('content')
     card.dispose()
+  })
+  it('shows an uncreated file until the first write, and suggests the current workspace only for new files', async () => {
+    const oldRoot = getUi().workspaceRoot
+    const dialog = vi
+      .fn<Platform['saveMarkdownDialog']>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce('/docs/发布说明.md')
+      .mockResolvedValueOnce('/elsewhere/发布说明.md')
+      .mockResolvedValueOnce(null)
+    const platform = fakePlatform({ saveMarkdownDialog: dialog })
+    const card = makeCard(platform)
+    const bar = document.createElement('div')
+    const unmount = card.mountBottomBar(bar)
+    const status = () => bar.querySelector('.wb-card-savestate')?.textContent
+    try {
+      expect(status()).toBe('No file yet')
+      expect(card.dirtyExact()).toBe(false)
+      const text = '# 发布说明\n\n正文'
+      card.view.dispatch({ changes: { from: 0, insert: text } })
+      expect(status()).toBe('Unsaved')
+      setUi({ workspaceRoot: '/docs' })
+      expect(await card.save()).toBe(false)
+      expect(dialog).toHaveBeenLastCalledWith('untitled.md', expect.any(String), '/docs')
+      expect(platform.written.size).toBe(0)
+      expect(card.path()).toBeNull()
+      expect(card.view.state.doc.toString()).toBe(text)
+      expect(card.dirtyExact()).toBe(true)
+      expect(status()).toBe('Unsaved')
+
+      vi.spyOn(platform, 'writeTextFile').mockRejectedValueOnce(new Error('disk full'))
+      expect(await card.save()).toBe(false)
+      expect(card.path()).toBeNull()
+      expect(status()).toBe('Unsaved')
+      expect(platform.written.size).toBe(0)
+
+      setUi({ workspaceRoot: '/new-workspace' })
+      expect(await card.save()).toBe(true)
+      expect(dialog).toHaveBeenLastCalledWith('untitled.md', expect.any(String), '/new-workspace')
+      expect(status()).toBe('Saved')
+      expect(card.path()).toBe('/elsewhere/发布说明.md')
+      expect(platform.written.get('/elsewhere/发布说明.md')).toBe(text)
+      expect(await card.save()).toBe(true)
+      expect(dialog).toHaveBeenCalledTimes(3)
+      expect(await card.saveAs()).toBe(false)
+      expect(dialog).toHaveBeenLastCalledWith('发布说明.md', expect.any(String), null)
+    } finally {
+      setUi({ workspaceRoot: oldRoot })
+      unmount()
+      card.dispose()
+    }
   })
   it('recovery restore marks dirty against the disk text', () => {
     const platform = fakePlatform()

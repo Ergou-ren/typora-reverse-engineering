@@ -1,0 +1,1057 @@
+Pica — Third-party software notices
+
+elkjs 0.12.2
+Copyright (c) 2017 Kiel University and others.
+Pica uses elkjs under the Eclipse Public License 2.0 (EPL-2.0).
+Mermaid uses elkjs to calculate node and edge positions for ELK diagram layouts.
+
+Source code for this version is available from the upstream repository.
+Select tag 0.12.2 at https://github.com/kieler/elkjs or download
+https://github.com/kieler/elkjs/archive/refs/tags/0.12.2.tar.gz
+The upstream README describes how to build it with Eclipse Layout Kernel.
+Eclipse Layout Kernel source: https://github.com/eclipse/elk
+npm distribution: https://registry.npmjs.org/elkjs/-/elkjs-0.12.2.tgz
+
+# Eclipse Public License - v 2.0
+
+THE ACCOMPANYING PROGRAM IS PROVIDED UNDER THE TERMS OF THIS ECLIPSE
+PUBLIC LICENSE (“AGREEMENT”). ANY USE, REPRODUCTION OR DISTRIBUTION OF
+THE PROGRAM CONSTITUTES RECIPIENT'S ACCEPTANCE OF THIS AGREEMENT.
+
+## 1. DEFINITIONS
+
+“Contribution” means:
+
+-   a\) in the case of the initial Contributor, the initial content
+    Distributed under this Agreement, and
+-   b\) in the case of each subsequent Contributor:
+    -   i\) changes to the Program, and
+    -   ii\) additions to the Program;
+
+    where such changes and/or additions to the Program originate from
+    and are Distributed by that particular Contributor. A Contribution
+    “originates” from a Contributor if it was added to the Program by
+    such Contributor itself or anyone acting on such Contributor's
+    behalf. Contributions do not include changes or additions to the
+    Program that are not Modified Works.
+
+“Contributor” means any person or entity that Distributes the Program.
+
+“Licensed Patents” mean patent claims licensable by a Contributor which
+are necessarily infringed by the use or sale of its Contribution alone
+or when combined with the Program.
+
+“Program” means the Contributions Distributed in accordance with this
+Agreement.
+
+“Recipient” means anyone who receives the Program under this Agreement
+or any Secondary License (as applicable), including Contributors.
+
+“Derivative Works” shall mean any work, whether in Source Code or other
+form, that is based on (or derived from) the Program and for which the
+editorial revisions, annotations, elaborations, or other modifications
+represent, as a whole, an original work of authorship.
+
+“Modified Works” shall mean any work in Source Code or other form that
+results from an addition to, deletion from, or modification of the
+contents of the Program, including, for purposes of clarity any new file
+in Source Code form that contains any contents of the Program. Modified
+Works shall not include works that contain only declarations,
+interfaces, types, classes, structures, or files of the Program solely
+in each case in order to link to, bind by name, or subclass the Program
+or Modified Works thereof.
+
+“Distribute” means the acts of a) distributing or b) making available in
+any manner that enables the transfer of a copy.
+
+“Source Code” means the form of a Program preferred for making
+modifications, including but not limited to software source code,
+documentation source, and configuration files.
+
+“Secondary License” means either the GNU General Public License, Version
+2.0, or any later versions of that license, including any exceptions or
+additional permissions as identified by the initial Contributor.
+
+## 2. GRANT OF RIGHTS
+
+-   a\) Subject to the terms of this Agreement, each Contributor hereby
+    grants Recipient a non-exclusive, worldwide, royalty-free copyright
+    license to reproduce, prepare Derivative Works of, publicly display,
+    publicly perform, Distribute and sublicense the Contribution of such
+    Contributor, if any, and such Derivative Works.
+-   b\) Subject to the terms of this Agreement, each Contributor hereby
+    grants Recipient a non-exclusive, worldwide, royalty-free patent license
+    under Licensed Patents to make, use, sell, offer to sell, import and
+    otherwise transfer the Contribution of such Contributor, if any, in
+    Source Code or other form. This patent license shall apply to the
+    combination of the Contribution and the Program if, at the time the
+    Contribution is added by the Contributor, such addition of the
+    Contribution causes such combination to be covered by the
+    Licensed Patents. The patent license shall not apply to any other
+    combinations which include the Contribution. No hardware per se is
+    licensed hereunder.
+-   c\) Recipient understands that although each Contributor grants the
+    licenses to its Contributions set forth herein, no assurances are
+    provided by any Contributor that the Program does not infringe the
+    patent or other intellectual property rights of any other entity. Each
+    Contributor disclaims any liability to Recipient for claims brought by
+    any other entity based on infringement of intellectual property rights
+    or otherwise. As a condition to exercising the rights and licenses
+    granted hereunder, each Recipient hereby assumes sole responsibility to
+    secure any other intellectual property rights needed, if any. For
+    example, if a third party patent license is required to allow Recipient
+    to Distribute the Program, it is Recipient's responsibility to acquire
+    that license before distributing the Program.
+-   d\) Each Contributor represents that to its knowledge it has sufficient
+    copyright rights in its Contribution, if any, to grant the copyright
+    license set forth in this Agreement.
+-   e\) Notwithstanding the terms of any Secondary License, no Contributor
+    makes additional grants to any Recipient (other than those set forth in
+    this Agreement) as a result of such Recipient's receipt of the Program
+    under the terms of a Secondary License (if permitted under the terms of
+    Section 3).
+
+## 3. REQUIREMENTS
+
+3.1 If a Contributor Distributes the Program in any form, then:
+
+-   a\) the Program must also be made available as Source Code, in accordance
+    with section 3.2, and the Contributor must accompany the Program with a
+    statement that the Source Code for the Program is available under this
+    Agreement, and informs Recipients how to obtain it in a reasonable
+    manner on or through a medium customarily used for software exchange;
+    and
+-   b\) the Contributor may Distribute the Program under a license different
+    than this Agreement, provided that such license:
+    -   i\) effectively disclaims on behalf of all other Contributors all
+        warranties and conditions, express and implied, including warranties or
+        conditions of title and non-infringement, and implied warranties or
+        conditions of merchantability and fitness for a particular purpose;
+    -   ii\) effectively excludes on behalf of all other Contributors all
+        liability for damages, including direct, indirect, special, incidental
+        and consequential damages, such as lost profits;
+    -   iii\) does not attempt to limit or alter the recipients' rights in the
+        Source Code under section 3.2; and
+    -   iv\) requires any subsequent distribution of the Program by any party to
+        be under a license that satisfies the requirements of this section 3.
+
+3.2 When the Program is Distributed as Source Code:
+
+-   a\) it must be made available under this Agreement, or if the Program (i)
+    is combined with other material in a separate file or files made
+    available under a Secondary License, and (ii) the initial Contributor
+    attached to the Source Code the notice described in Exhibit A of this
+    Agreement, then the Program may be made available under the terms of
+    such Secondary Licenses, and
+-   b\) a copy of this Agreement must be included with each copy of
+    the Program.
+
+3.3 Contributors may not remove or alter any copyright, patent,
+trademark, attribution notices, disclaimers of warranty, or limitations
+of liability (‘notices’) contained within the Program from any copy of
+the Program which they Distribute, provided that Contributors may add
+their own appropriate notices.
+
+## 4. COMMERCIAL DISTRIBUTION
+
+Commercial distributors of software may accept certain responsibilities
+with respect to end users, business partners and the like. While this
+license is intended to facilitate the commercial use of the Program, the
+Contributor who includes the Program in a commercial product offering
+should do so in a manner which does not create potential liability for
+other Contributors. Therefore, if a Contributor includes the Program in
+a commercial product offering, such Contributor (“Commercial
+Contributor”) hereby agrees to defend and indemnify every other
+Contributor (“Indemnified Contributor”) against any losses, damages and
+costs (collectively “Losses”) arising from claims, lawsuits and other
+legal actions brought by a third party against the Indemnified
+Contributor to the extent caused by the acts or omissions of such
+Commercial Contributor in connection with its distribution of the
+Program in a commercial product offering. The obligations in this
+section do not apply to any claims or Losses relating to any actual or
+alleged intellectual property infringement. In order to qualify, an
+Indemnified Contributor must: a) promptly notify the Commercial
+Contributor in writing of such claim, and b) allow the Commercial
+Contributor to control, and cooperate with the Commercial Contributor
+in, the defense and any related settlement negotiations. The Indemnified
+Contributor may participate in any such claim at its own expense.
+
+For example, a Contributor might include the Program in a commercial
+product offering, Product X. That Contributor is then a Commercial
+Contributor. If that Commercial Contributor then makes performance
+claims, or offers warranties related to Product X, those performance
+claims and warranties are such Commercial Contributor's responsibility
+alone. Under this section, the Commercial Contributor would have to
+defend claims against the other Contributors related to those
+performance claims and warranties, and if a court requires any other
+Contributor to pay any damages as a result, the Commercial Contributor
+must pay those damages.
+
+## 5. NO WARRANTY {#warranty}
+
+EXCEPT AS EXPRESSLY SET FORTH IN THIS AGREEMENT, AND TO THE EXTENT
+PERMITTED BY APPLICABLE LAW, THE PROGRAM IS PROVIDED ON AN “AS IS”
+BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, EITHER EXPRESS OR
+IMPLIED INCLUDING, WITHOUT LIMITATION, ANY WARRANTIES OR CONDITIONS OF
+TITLE, NON-INFRINGEMENT, MERCHANTABILITY OR FITNESS FOR A PARTICULAR
+PURPOSE. Each Recipient is solely responsible for determining the
+appropriateness of using and distributing the Program and assumes all
+risks associated with its exercise of rights under this Agreement,
+including but not limited to the risks and costs of program errors,
+compliance with applicable laws, damage to or loss of data, programs or
+equipment, and unavailability or interruption of operations.
+
+## 6. DISCLAIMER OF LIABILITY {#disclaimer}
+
+EXCEPT AS EXPRESSLY SET FORTH IN THIS AGREEMENT, AND TO THE EXTENT
+PERMITTED BY APPLICABLE LAW, NEITHER RECIPIENT NOR ANY CONTRIBUTORS
+SHALL HAVE ANY LIABILITY FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING WITHOUT LIMITATION LOST
+PROFITS), HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OR DISTRIBUTION OF THE PROGRAM OR THE
+EXERCISE OF ANY RIGHTS GRANTED HEREUNDER, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGES.
+
+## 7. GENERAL
+
+If any provision of this Agreement is invalid or unenforceable under
+applicable law, it shall not affect the validity or enforceability of
+the remainder of the terms of this Agreement, and without further action
+by the parties hereto, such provision shall be reformed to the minimum
+extent necessary to make such provision valid and enforceable.
+
+If Recipient institutes patent litigation against any entity (including
+a cross-claim or counterclaim in a lawsuit) alleging that the Program
+itself (excluding combinations of the Program with other software or
+hardware) infringes such Recipient's patent(s), then such Recipient's
+rights granted under Section 2(b) shall terminate as of the date such
+litigation is filed.
+
+All Recipient's rights under this Agreement shall terminate if it fails
+to comply with any of the material terms or conditions of this Agreement
+and does not cure such failure in a reasonable period of time after
+becoming aware of such noncompliance. If all Recipient's rights under
+this Agreement terminate, Recipient agrees to cease use and distribution
+of the Program as soon as reasonably practicable. However, Recipient's
+obligations under this Agreement and any licenses granted by Recipient
+relating to the Program shall continue and survive.
+
+Everyone is permitted to copy and distribute copies of this Agreement,
+but in order to avoid inconsistency the Agreement is copyrighted and may
+only be modified in the following manner. The Agreement Steward reserves
+the right to publish new versions (including revisions) of this
+Agreement from time to time. No one other than the Agreement Steward has
+the right to modify this Agreement. The Eclipse Foundation is the
+initial Agreement Steward. The Eclipse Foundation may assign the
+responsibility to serve as the Agreement Steward to a suitable separate
+entity. Each new version of the Agreement will be given a distinguishing
+version number. The Program (including Contributions) may always be
+Distributed subject to the version of the Agreement under which it was
+received. In addition, after a new version of the Agreement is
+published, Contributor may elect to Distribute the Program (including
+its Contributions) under the new version.
+
+Except as expressly stated in Sections 2(a) and 2(b) above, Recipient
+receives no rights or licenses to the intellectual property of any
+Contributor under this Agreement, whether expressly, by implication,
+estoppel or otherwise. All rights in the Program not expressly granted
+under this Agreement are reserved. Nothing in this Agreement is intended
+to be enforceable by any entity that is not a Contributor or Recipient.
+No third-party beneficiary rights are created under this Agreement.
+
+## Exhibit A – Form of Secondary Licenses Notice {#exhibit-a}
+
+“This Source Code may also be made available under the following
+Secondary Licenses when the conditions for such availability set forth
+in the Eclipse Public License, v. 2.0 are satisfied: GNU General Public License v3.0 or later”
+
+> Simply including a copy of this Agreement, including this Exhibit A is
+> not sufficient to license the Source Code under Secondary Licenses.
+>
+> If it is not possible or desirable to put the notice in a particular
+> file, then You may include the notice in a location (such as a LICENSE
+> file in a relevant directory) where a recipient would be likely to
+> look for such a notice.
+>
+> You may add additional accurate notices of copyright ownership.
+
+Mermaid 12.4.0
+https://github.com/mermaid-js/mermaid
+
+The MIT License (MIT)
+
+Copyright (c) 2014 - 2022 Knut Sveidqvist
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Third-party notices for mermaid
+===============================
+
+Pele
+----
+
+The `layered` layout engine in src/rendering-util/layout-algorithms/layered/ and its edge path
+builder in src/rendering-util/rendering-elements/ are ported from mermaid-v13
+(packages/core/src/layout/ and packages/diagram-flowchart/src/render/edges.ts), which ported them
+from, or based them on, Pele (https://github.com/obsidianmd/pele). Each file's header says where
+it came from. Pele is used under the MIT License:
+
+  src/rendering-util/layout-algorithms/layered/compound.ts
+  src/rendering-util/layout-algorithms/layered/index.ts
+  src/rendering-util/layout-algorithms/layered/layered.ts
+  src/rendering-util/layout-algorithms/layered/types.ts
+  src/rendering-util/rendering-elements/routeGeometry.ts
+  src/rendering-util/rendering-elements/routePath.ts
+
+and, in the source repository only, the test files in layered/ (*.spec.ts, layered.fixtures.ts
+and validate.test-support.ts).
+
+The @mermaid-js/tiny package and the bundled builds include this code too; this notice ships
+with both packages.
+
+MIT License
+
+Copyright (c) 2026 kepano
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Dependency inventory
+====================
+
+The following lists record package versions and upstream license metadata.
+They include optional and build-time packages. License expressions reproduce
+the choices published by upstream projects.
+
+npm — non-development entries in package-lock.json
+--------------------------------------------------
+
+@antfu/install-pkg@2.1.0  MIT
+@babel/runtime@7.29.20  MIT
+@braintree/sanitize-url@6.0.2  MIT
+@braintree/sanitize-url@7.1.2  MIT
+@chevrotain/cst-dts-gen@11.0.3  Apache-2.0
+@chevrotain/cst-dts-gen@13.2.0  Apache-2.0
+@chevrotain/gast@11.0.3  Apache-2.0
+@chevrotain/gast@13.2.0  Apache-2.0
+@chevrotain/regexp-to-ast@11.0.3  Apache-2.0
+@chevrotain/regexp-to-ast@13.2.0  Apache-2.0
+@chevrotain/types@11.0.3  Apache-2.0
+@chevrotain/types@11.1.2  Apache-2.0
+@chevrotain/types@13.2.0  Apache-2.0
+@chevrotain/utils@11.0.3  Apache-2.0
+@chevrotain/utils@13.2.0  Apache-2.0
+@codemirror/autocomplete@6.20.4  MIT
+@codemirror/commands@6.11.2  MIT
+@codemirror/lang-angular@0.1.4  MIT
+@codemirror/lang-cpp@6.0.3  MIT
+@codemirror/lang-css@6.3.1  MIT
+@codemirror/lang-go@6.0.1  MIT
+@codemirror/lang-html@6.4.12  MIT
+@codemirror/lang-java@6.0.2  MIT
+@codemirror/lang-javascript@6.2.5  MIT
+@codemirror/lang-jinja@6.0.1  MIT
+@codemirror/lang-json@6.0.2  MIT
+@codemirror/lang-less@6.0.2  MIT
+@codemirror/lang-liquid@6.3.4  MIT
+@codemirror/lang-markdown@6.5.2  MIT
+@codemirror/lang-php@6.0.2  MIT
+@codemirror/lang-python@6.2.1  MIT
+@codemirror/lang-rust@6.0.2  MIT
+@codemirror/lang-sass@6.0.2  MIT
+@codemirror/lang-sql@6.10.0  MIT
+@codemirror/lang-vue@0.1.3  MIT
+@codemirror/lang-wast@6.0.2  MIT
+@codemirror/lang-xml@6.1.0  MIT
+@codemirror/lang-yaml@6.1.3  MIT
+@codemirror/language-data@6.5.2  MIT
+@codemirror/language@6.13.1  MIT
+@codemirror/legacy-modes@6.5.5  MIT
+@codemirror/lint@6.9.8  MIT
+@codemirror/search@6.7.3  MIT
+@codemirror/state@6.7.6  MIT
+@codemirror/streamparser@6.0.0  MIT
+@codemirror/view@6.44.2  MIT
+@excalidraw/excalidraw@0.18.1  MIT
+@excalidraw/laser-pointer@1.3.1  MIT
+@excalidraw/markdown-to-text@0.1.2  MIT
+@excalidraw/mermaid-to-excalidraw@2.2.2  MIT
+@excalidraw/random-username@1.1.0  MIT
+@floating-ui/core@1.8.1  MIT
+@floating-ui/dom@1.8.1  MIT
+@floating-ui/react-dom@2.1.10  MIT
+@floating-ui/utils@0.2.13  MIT
+@iconify/types@2.0.0  MIT
+@iconify/utils@3.1.8  MIT
+@lezer/common@1.5.7  MIT
+@lezer/cpp@1.1.6  MIT
+@lezer/css@1.3.9  MIT
+@lezer/go@1.0.2  MIT
+@lezer/highlight@1.2.5  MIT
+@lezer/html@1.3.13  MIT
+@lezer/java@1.2.2  MIT
+@lezer/javascript@1.5.7  MIT
+@lezer/json@1.0.3  MIT
+@lezer/lr@1.4.13  MIT
+@lezer/markdown@1.8.2  MIT
+@lezer/php@1.0.6  MIT
+@lezer/python@1.1.21  MIT
+@lezer/rust@1.0.3  MIT
+@lezer/sass@1.1.0  MIT
+@lezer/xml@1.0.6  MIT
+@lezer/yaml@1.0.4  MIT
+@marijn/find-cluster-break@1.0.4  MIT
+@mermaid-js/parser@0.6.3  MIT
+@mermaid-js/parser@1.2.1  MIT
+@mermaid-js/parser@2.0.1  MIT
+@mixmark-io/domino@2.3.0  (BSD-2-Clause AND MIT)
+@napi-rs/canvas-android-arm64@1.2.1  MIT
+@napi-rs/canvas-darwin-arm64@1.2.1  MIT
+@napi-rs/canvas-darwin-x64@1.2.1  MIT
+@napi-rs/canvas-linux-arm-gnueabihf@1.2.1  MIT
+@napi-rs/canvas-linux-arm64-gnu@1.2.1  MIT
+@napi-rs/canvas-linux-arm64-musl@1.2.1  MIT
+@napi-rs/canvas-linux-riscv64-gnu@1.2.1  MIT
+@napi-rs/canvas-linux-x64-gnu@1.2.1  MIT
+@napi-rs/canvas-linux-x64-musl@1.2.1  MIT
+@napi-rs/canvas-win32-arm64-msvc@1.2.1  MIT
+@napi-rs/canvas-win32-x64-msvc@1.2.1  MIT
+@napi-rs/canvas@1.2.1  MIT
+@radix-ui/primitive@1.0.0  MIT
+@radix-ui/primitive@1.1.1  MIT
+@radix-ui/react-arrow@1.1.2  MIT
+@radix-ui/react-collection@1.0.1  MIT
+@radix-ui/react-compose-refs@1.0.0  MIT
+@radix-ui/react-compose-refs@1.1.1  MIT
+@radix-ui/react-context@1.0.0  MIT
+@radix-ui/react-context@1.1.1  MIT
+@radix-ui/react-direction@1.0.0  MIT
+@radix-ui/react-dismissable-layer@1.1.5  MIT
+@radix-ui/react-focus-guards@1.1.1  MIT
+@radix-ui/react-focus-scope@1.1.2  MIT
+@radix-ui/react-id@1.0.0  MIT
+@radix-ui/react-id@1.1.0  MIT
+@radix-ui/react-popover@1.1.6  MIT
+@radix-ui/react-popper@1.2.2  MIT
+@radix-ui/react-portal@1.1.4  MIT
+@radix-ui/react-presence@1.0.0  MIT
+@radix-ui/react-presence@1.1.2  MIT
+@radix-ui/react-primitive@1.0.1  MIT
+@radix-ui/react-primitive@2.0.2  MIT
+@radix-ui/react-roving-focus@1.0.2  MIT
+@radix-ui/react-slot@1.0.1  MIT
+@radix-ui/react-slot@1.1.2  MIT
+@radix-ui/react-tabs@1.0.2  MIT
+@radix-ui/react-use-callback-ref@1.0.0  MIT
+@radix-ui/react-use-callback-ref@1.1.0  MIT
+@radix-ui/react-use-controllable-state@1.0.0  MIT
+@radix-ui/react-use-controllable-state@1.1.0  MIT
+@radix-ui/react-use-escape-keydown@1.1.0  MIT
+@radix-ui/react-use-layout-effect@1.0.0  MIT
+@radix-ui/react-use-layout-effect@1.1.0  MIT
+@radix-ui/react-use-rect@1.1.0  MIT
+@radix-ui/react-use-size@1.1.0  MIT
+@radix-ui/rect@1.1.0  MIT
+@tauri-apps/api@2.12.5  Apache-2.0 OR MIT
+@tauri-apps/plugin-dialog@2.8.4  MIT OR Apache-2.0
+@types/d3-array@3.2.2  MIT
+@types/d3-axis@3.0.6  MIT
+@types/d3-brush@3.0.6  MIT
+@types/d3-chord@3.0.6  MIT
+@types/d3-color@3.1.3  MIT
+@types/d3-contour@3.0.6  MIT
+@types/d3-delaunay@6.0.4  MIT
+@types/d3-dispatch@3.0.7  MIT
+@types/d3-drag@3.0.7  MIT
+@types/d3-dsv@3.0.7  MIT
+@types/d3-ease@3.0.2  MIT
+@types/d3-fetch@3.0.7  MIT
+@types/d3-force@3.0.10  MIT
+@types/d3-format@3.0.4  MIT
+@types/d3-geo@3.1.1  MIT
+@types/d3-hierarchy@3.1.7  MIT
+@types/d3-interpolate@3.0.4  MIT
+@types/d3-path@3.1.1  MIT
+@types/d3-polygon@3.0.2  MIT
+@types/d3-quadtree@3.0.6  MIT
+@types/d3-random@3.0.4  MIT
+@types/d3-scale-chromatic@3.1.0  MIT
+@types/d3-scale@4.0.9  MIT
+@types/d3-selection@3.0.14  MIT
+@types/d3-shape@3.2.0  MIT
+@types/d3-time-format@4.0.3  MIT
+@types/d3-time@3.0.4  MIT
+@types/d3-timer@3.0.2  MIT
+@types/d3-transition@3.0.9  MIT
+@types/d3-zoom@3.0.9  MIT
+@types/d3@7.4.3  MIT
+@types/geojson@7946.0.16  MIT
+@types/trusted-types@2.0.7  MIT
+@upsetjs/venn.js@2.0.0  MIT
+@xterm/addon-fit@0.11.0  MIT
+@xterm/addon-unicode11@0.9.0  MIT
+@xterm/addon-web-links@0.12.0  MIT
+@xterm/xterm@6.0.0  MIT
+anymatch@3.1.3  ISC
+aria-hidden@1.2.6  MIT
+binary-extensions@2.3.0  MIT
+braces@3.0.3  MIT
+browser-fs-access@0.29.1  Apache-2.0
+canvas-roundrect-polyfill@0.0.1  MIT
+chevrotain-allstar@0.3.1  MIT
+chevrotain@11.0.3  Apache-2.0
+chevrotain@13.2.0  Apache-2.0
+chokidar@3.6.0  MIT
+clsx@1.1.1  MIT
+commander@15.1.0  MIT
+commander@7.2.0  MIT
+commander@8.3.0  MIT
+cose-base@1.0.3  MIT
+cose-base@2.2.0  MIT
+crc-32@0.3.0  Apache-2.0
+crelt@1.0.7  MIT
+cross-env@7.0.3  MIT
+cross-spawn@7.1.2  MIT
+cytoscape-cose-bilkent@4.1.0  MIT
+cytoscape-fcose@2.2.0  MIT
+cytoscape@3.35.0  MIT
+d3-array@2.12.1  BSD-3-Clause
+d3-array@3.2.5  ISC
+d3-axis@3.0.1  ISC
+d3-brush@3.0.1  ISC
+d3-chord@3.0.2  ISC
+d3-color@3.1.1  ISC
+d3-contour@4.0.3  ISC
+d3-delaunay@6.0.6  ISC
+d3-dispatch@3.0.2  ISC
+d3-drag@3.0.1  ISC
+d3-dsv@3.0.2  ISC
+d3-ease@3.0.2  BSD-3-Clause
+d3-fetch@3.0.2  ISC
+d3-force@3.0.1  ISC
+d3-format@3.1.3  ISC
+d3-geo@3.1.2  ISC
+d3-hierarchy@3.1.3  ISC
+d3-interpolate@3.0.2  ISC
+d3-path@1.0.9  BSD-3-Clause
+d3-path@3.1.1  ISC
+d3-polygon@3.0.2  ISC
+d3-quadtree@3.0.2  ISC
+d3-random@3.0.2  ISC
+d3-sankey@0.12.3  BSD-3-Clause
+d3-scale-chromatic@3.1.1  ISC
+d3-scale@4.0.3  ISC
+d3-selection@3.0.1  ISC
+d3-shape@1.3.7  BSD-3-Clause
+d3-shape@3.2.1  ISC
+d3-time-format@4.1.1  ISC
+d3-time@3.1.1  ISC
+d3-timer@3.0.2  ISC
+d3-transition@3.0.2  ISC
+d3-zoom@3.0.1  ISC
+d3@7.9.2  ISC
+dagre-d3-es@7.0.14  MIT
+dayjs@1.11.23  MIT
+delaunator@5.1.0  ISC
+detect-node-es@1.1.0  MIT
+dompurify@3.5.1  (MPL-2.0 OR Apache-2.0)
+elkjs@0.12.2  EPL-2.0 OR GPL-3.0-or-later
+entities@9.0.0  BSD-2-Clause
+es-toolkit@1.53.2  MIT
+es6-promise-pool@2.5.0  MIT
+fastdom@1.0.12  MIT
+fill-range@7.1.1  MIT
+fractional-indexing@3.2.0  CC0-1.0
+fsevents@2.3.3  MIT
+fuzzy@0.1.3  MIT (LICENSE-MIT)
+gemoji@8.1.0  MIT
+get-nonce@1.0.1  MIT
+glob-parent@5.1.2  ISC
+glur@1.1.2  MIT
+hachure-fill@0.5.2  MIT
+iconv-lite@0.6.3  MIT
+image-blob-reduce@3.0.1  MIT
+immutable@4.3.9  MIT
+import-meta-resolve@4.2.0  MIT
+inherits@2.0.4  ISC
+internmap@1.0.1  ISC
+internmap@2.0.3  ISC
+is-binary-path@2.1.0  MIT
+is-extglob@2.1.1  MIT
+is-glob@4.0.3  MIT
+is-number@7.0.0  MIT
+isexe@2.0.0  ISC
+jotai-scope@0.7.2  MIT
+jotai@2.11.0  MIT
+katex@0.16.47  MIT
+katex@0.18.10  MIT
+katex@0.19.1  MIT
+khroma@2.1.0  MIT (license)
+langium@3.3.1  MIT
+layout-base@1.0.2  MIT
+layout-base@2.0.1  MIT
+lodash-es@4.17.21  MIT
+lodash-es@4.18.1  MIT
+lodash.debounce@4.0.8  MIT
+lodash.throttle@4.1.1  MIT
+lucide-react@1.89.0  ISC
+marked@16.4.2  MIT
+mermaid@11.17.2  MIT
+mermaid@12.4.0  MIT
+multimath@2.0.0  MIT
+nanoid@3.3.3  MIT
+nanoid@4.0.2  MIT
+normalize-path@3.0.0  MIT
+object-assign@4.1.1  MIT
+open-color@1.9.1  MIT
+package-manager-detector@1.10.0  MIT
+pako@2.0.3  (MIT AND Zlib)
+path-data-parser@0.1.0  MIT
+path-key@3.1.1  MIT
+pdfjs-dist@6.5.438  Apache-2.0
+perfect-freehand@1.2.0  MIT
+pica@7.1.1  MIT
+picomatch@2.3.2  MIT
+png-chunk-text@1.0.0  MIT
+png-chunks-encode@1.0.0  MIT
+png-chunks-extract@1.0.0  MIT
+points-on-curve@0.2.0  MIT
+points-on-curve@1.0.1  MIT
+points-on-path@0.2.1  MIT
+pwacompat@2.0.17  Apache-2.0
+react-dom@19.3.1  MIT
+react-remove-scroll-bar@2.3.9  MIT
+react-remove-scroll@2.7.2  MIT
+react-style-singleton@2.2.3  MIT
+react@19.3.1  MIT
+readdirp@3.6.0  MIT
+robust-predicates@3.0.3  Unlicense
+roughjs@4.6.4  MIT
+roughjs@4.6.6  MIT
+rw@1.3.3  BSD-3-Clause
+safer-buffer@2.1.2  MIT
+sass@1.51.0  MIT
+scheduler@0.28.0  MIT
+shebang-command@2.0.0  MIT
+shebang-regex@3.0.0  MIT
+sliced@1.0.1  MIT
+source-map-js@1.3.0  BSD-3-Clause
+strictdom@1.0.1  MIT
+style-mod@4.1.5  MIT
+stylis@4.4.0  MIT
+tinyexec@1.4.0  MIT
+to-regex-range@5.0.1  MIT
+ts-dedent@2.3.0  MIT
+tslib@2.9.1  0BSD
+tunnel-rat@0.1.2  MIT
+turndown@7.2.5  MIT
+use-callback-ref@1.3.3  MIT
+use-sidecar@1.1.3  MIT
+use-sync-external-store@1.7.0  MIT
+uuid@14.0.3  MIT
+vscode-jsonrpc@8.2.0  MIT
+vscode-languageserver-protocol@3.17.5  MIT
+vscode-languageserver-textdocument@1.0.16  MIT
+vscode-languageserver-types@3.17.5  MIT
+vscode-languageserver@9.0.1  MIT
+vscode-uri@3.0.8  MIT
+w3c-keyname@2.2.8  MIT
+webworkify@1.5.0  MIT
+which@2.0.2  ISC
+zustand@4.5.7  MIT
+
+Rust — Cargo metadata for aarch64-apple-darwin
+-----------------------------------------------
+
+adler2@2.0.1  0BSD OR MIT OR Apache-2.0
+aho-corasick@1.1.5  Unlicense OR MIT
+alloc-no-stdlib@3.0.0  BSD-3-Clause
+alloc-stdlib@0.3.0  BSD-3-Clause
+anyhow@1.0.105  MIT OR Apache-2.0
+atoi_simd@0.18.1  MIT OR Apache-2.0
+atomic-waker@1.1.2  Apache-2.0 OR MIT
+autocfg@1.5.1  Apache-2.0 OR MIT
+base64@0.21.7  MIT OR Apache-2.0
+base64@0.23.1  MIT OR Apache-2.0
+bit-set@0.8.0  Apache-2.0 OR MIT
+bit-vec@0.8.0  Apache-2.0 OR MIT
+bitflags@2.13.2  MIT OR Apache-2.0
+block-buffer@0.10.4  MIT OR Apache-2.0
+block-buffer@0.12.1  MIT OR Apache-2.0
+block2@0.6.2  MIT
+brotli-decompressor@6.4.2  BSD-3-Clause/MIT
+brotli@9.1.5  BSD-3-Clause AND MIT
+bs58@0.5.1  MIT/Apache-2.0
+bstr@1.14.0  MIT OR Apache-2.0
+bumpalo@3.20.4  MIT OR Apache-2.0
+byteorder@1.5.1  Unlicense OR MIT
+bytes@1.12.2  MIT
+calamine@0.40.0  MIT
+camino@1.2.6  MIT OR Apache-2.0
+cargo-platform@0.1.9  MIT OR Apache-2.0
+cargo_metadata@0.19.2  MIT
+cargo_toml@1.0.1  Apache-2.0 OR MIT
+cc@1.13.0  MIT OR Apache-2.0
+cfb@0.14.0  MIT
+cfb@0.17.0  MIT
+cfg-if@1.0.5  MIT OR Apache-2.0
+cfg_aliases@0.1.1  MIT
+cfg_aliases@0.2.2  MIT
+chrono@0.4.45  MIT OR Apache-2.0
+codepage@0.1.3  Apache-2.0 OR MIT
+const-oid@0.10.3  Apache-2.0 OR MIT
+constant_time_eq@0.6.2  CC0-1.0 OR MIT-0 OR Apache-2.0
+cookie@0.18.3  MIT OR Apache-2.0
+core-foundation-sys@0.8.7  MIT OR Apache-2.0
+core-foundation@0.10.1  MIT OR Apache-2.0
+core-foundation@0.9.4  MIT OR Apache-2.0
+core-graphics-types@0.2.0  MIT OR Apache-2.0
+core-graphics@0.25.0  MIT OR Apache-2.0
+cpufeatures@0.2.17  MIT OR Apache-2.0
+cpufeatures@0.3.1  MIT OR Apache-2.0
+crc32fast@1.5.6  MIT OR Apache-2.0
+crossbeam-channel@0.5.17  MIT OR Apache-2.0
+crossbeam-deque@0.8.8  MIT OR Apache-2.0
+crossbeam-epoch@0.9.21  MIT OR Apache-2.0
+crossbeam-utils@0.8.23  MIT OR Apache-2.0
+crypto-common@0.1.7  MIT OR Apache-2.0
+crypto-common@0.2.2  MIT OR Apache-2.0
+cssparser-macros@0.7.1  MPL-2.0
+cssparser@0.37.0  MPL-2.0
+csv-core@0.1.13  Unlicense/MIT
+csv@1.4.0  Unlicense/MIT
+ctor@1.0.14  Apache-2.0 OR MIT
+darling@0.24.1  MIT
+darling_core@0.24.1  MIT
+darling_macro@0.24.1  MIT
+debug_unsafe@0.1.4  MIT OR Apache-2.0
+deranged@0.5.9  MIT OR Apache-2.0
+derive_more-impl@2.1.1  MIT
+derive_more@2.1.1  MIT
+digest@0.10.7  MIT OR Apache-2.0
+digest@0.11.3  MIT OR Apache-2.0
+dirs-sys@0.5.0  MIT OR Apache-2.0
+dirs@7.0.0  MIT OR Apache-2.0
+dispatch2@0.3.1  Zlib OR Apache-2.0 OR MIT
+displaydoc@0.2.7  MIT OR Apache-2.0
+dom_query@0.28.0  MIT
+downcast-rs@1.2.1  MIT/Apache-2.0
+dpi@0.1.2  Apache-2.0 AND MIT
+dtoa-short@0.3.5  MPL-2.0
+dtoa@1.0.11  MIT OR Apache-2.0
+dunce@1.0.5  CC0-1.0 OR MIT-0 OR Apache-2.0
+dyn-clone@1.0.20  MIT OR Apache-2.0
+embed-resource@3.0.12  MIT
+embed_plist@1.2.2  MIT OR Apache-2.0
+encoding_rs@0.8.44  (Apache-2.0 OR MIT) AND BSD-3-Clause
+encoding_rs_io@0.1.8  MIT OR Apache-2.0
+equivalent@1.0.3  Apache-2.0 OR MIT
+erased-serde@0.4.11  MIT OR Apache-2.0
+errno@0.3.15  MIT OR Apache-2.0
+fallible-iterator@0.3.0  MIT/Apache-2.0
+fallible-streaming-iterator@0.1.9  MIT/Apache-2.0
+fast-float2@0.2.4  MIT OR Apache-2.0
+fastrand@2.5.0  Apache-2.0 OR MIT
+fdeflate@0.3.7  MIT OR Apache-2.0
+filedescriptor@0.8.3  MIT
+filetime@0.2.30  MIT/Apache-2.0
+find-msvc-tools@0.1.17  MIT OR Apache-2.0
+flate2@1.1.11  MIT OR Apache-2.0
+fnv@1.0.7  Apache-2.0 / MIT
+foldhash@0.2.0  Zlib
+foreign-types-macros@0.2.4  MIT/Apache-2.0
+foreign-types-shared@0.3.1  MIT/Apache-2.0
+foreign-types@0.5.0  MIT/Apache-2.0
+form_urlencoded@1.2.3  MIT OR Apache-2.0
+fsevent-sys@4.1.0  MIT
+futures-channel@0.3.34  MIT OR Apache-2.0
+futures-core@0.3.34  MIT OR Apache-2.0
+futures-io@0.3.34  MIT OR Apache-2.0
+futures-macro@0.3.34  MIT OR Apache-2.0
+futures-sink@0.3.34  MIT OR Apache-2.0
+futures-task@0.3.34  MIT OR Apache-2.0
+futures-util@0.3.34  MIT OR Apache-2.0
+generic-array@0.14.7  MIT
+getrandom@0.2.17  MIT OR Apache-2.0
+getrandom@0.3.4  MIT OR Apache-2.0
+getrandom@0.4.3  MIT OR Apache-2.0
+glob@0.3.4  MIT OR Apache-2.0
+globset@0.4.22  Unlicense OR MIT
+grep-matcher@0.1.10  Unlicense OR MIT
+grep-regex@0.1.14  Unlicense OR MIT
+grep-searcher@0.1.18  Unlicense OR MIT
+hashbrown@0.12.3  MIT OR Apache-2.0
+hashbrown@0.17.2  MIT OR Apache-2.0
+hashlink@0.12.2  MIT OR Apache-2.0
+heck@0.5.0  MIT OR Apache-2.0
+hex@0.4.3  MIT OR Apache-2.0
+html5ever@0.39.0  MIT OR Apache-2.0
+http-body-util@0.1.5  MIT
+http-body@1.1.0  MIT
+http@1.6.0  MIT OR Apache-2.0
+httparse@1.10.1  MIT OR Apache-2.0
+hybrid-array@0.4.15  MIT OR Apache-2.0
+hyper-rustls@0.27.10  Apache-2.0 OR ISC OR MIT
+hyper-util@0.1.21  MIT
+hyper@1.13.0  MIT
+iana-time-zone@0.1.65  MIT OR Apache-2.0
+ico@0.6.0  MIT
+icu_collections@2.4.0  Unicode-3.0
+icu_locale_core@2.4.0  Unicode-3.0
+icu_normalizer@2.4.0  Unicode-3.0
+icu_normalizer_data@2.4.0  Unicode-3.0
+icu_properties@2.4.0  Unicode-3.0
+icu_properties_data@2.4.0  Unicode-3.0
+icu_provider@2.4.0  Unicode-3.0
+ident_case@1.0.1  MIT/Apache-2.0
+idna@1.1.0  MIT OR Apache-2.0
+idna_adapter@1.2.2  Apache-2.0 OR MIT
+ignore@0.4.35  Unlicense OR MIT
+indexmap@1.9.3  Apache-2.0 OR MIT
+indexmap@2.14.2  Apache-2.0 OR MIT
+infer@0.22.0  MIT
+ipnet@2.12.3  MIT OR Apache-2.0
+itoa@1.0.19  MIT OR Apache-2.0
+jiff-core@0.1.8  Unlicense OR MIT
+jiff-core@1.1.0  Unlicense OR MIT
+jiff@0.2.46  Unlicense OR MIT
+jiff@1.1.0  Unlicense OR MIT
+json-patch@4.2.0  MIT/Apache-2.0
+jsonptr@0.7.1  MIT OR Apache-2.0
+keyboard-types@0.8.3  MIT OR Apache-2.0
+libc@0.2.191  MIT OR Apache-2.0
+libsqlite3-sys@0.40.0  MIT
+litemap@0.8.3  Unicode-3.0
+lock_api@0.4.14  MIT OR Apache-2.0
+log@0.4.35  MIT OR Apache-2.0
+markup5ever@0.39.0  MIT OR Apache-2.0
+memchr@2.8.3  Unlicense OR MIT
+memmap2@0.9.12  MIT OR Apache-2.0
+mime@0.3.18  MIT OR Apache-2.0
+minisign-verify@0.3.2  MIT
+miniz_oxide@0.8.9  MIT OR Zlib OR Apache-2.0
+miniz_oxide@0.9.1  MIT OR Zlib OR Apache-2.0
+mio@1.2.5  MIT
+muda@0.20.0  Apache-2.0 OR MIT
+multiversion_no_op@1.0.0  Apache-2.0 OR MIT
+new_debug_unreachable@1.0.6  MIT
+nix@0.28.0  MIT
+nix@0.32.0  MIT
+notify-types@2.3.1  MIT OR Apache-2.0
+notify@8.2.0  CC0-1.0
+num-conv@0.2.2  MIT OR Apache-2.0
+num-traits@0.2.19  MIT OR Apache-2.0
+objc2-app-kit@0.3.2  Zlib OR Apache-2.0 OR MIT
+objc2-cloud-kit@0.3.2  Zlib OR Apache-2.0 OR MIT
+objc2-core-data@0.3.2  Zlib OR Apache-2.0 OR MIT
+objc2-core-foundation@0.3.2  Zlib OR Apache-2.0 OR MIT
+objc2-core-graphics@0.3.2  Zlib OR Apache-2.0 OR MIT
+objc2-core-image@0.3.2  Zlib OR Apache-2.0 OR MIT
+objc2-core-text@0.3.2  Zlib OR Apache-2.0 OR MIT
+objc2-core-video@0.3.2  Zlib OR Apache-2.0 OR MIT
+objc2-encode@4.1.0  MIT
+objc2-exception-helper@0.1.1  Zlib OR Apache-2.0 OR MIT
+objc2-foundation@0.3.2  MIT
+objc2-io-surface@0.3.2  Zlib OR Apache-2.0 OR MIT
+objc2-javascript-core@0.3.2  Zlib OR Apache-2.0 OR MIT
+objc2-osa-kit@0.3.2  Zlib OR Apache-2.0 OR MIT
+objc2-quartz-core@0.3.2  Zlib OR Apache-2.0 OR MIT
+objc2-security@0.3.2  Zlib OR Apache-2.0 OR MIT
+objc2-web-kit@0.3.2  Zlib OR Apache-2.0 OR MIT
+objc2@0.6.5  MIT
+once_cell@1.21.4  MIT OR Apache-2.0
+option-ext@0.2.0  MPL-2.0
+osakit@0.3.1  MIT OR Apache-2.0
+parking_lot@0.12.5  MIT OR Apache-2.0
+parking_lot_core@0.9.12  MIT OR Apache-2.0
+percent-encoding@2.3.2  MIT OR Apache-2.0
+phf@0.13.1  MIT
+phf_codegen@0.13.1  MIT
+phf_generator@0.13.1  MIT
+phf_macros@0.13.1  MIT
+phf_shared@0.13.1  MIT
+pin-project-lite@0.2.19  Apache-2.0 OR MIT
+pkg-config@0.3.34  MIT OR Apache-2.0
+plist@1.10.5  MIT
+png@0.18.1  MIT OR Apache-2.0
+portable-pty@0.9.0  MIT
+potential_utf@0.1.6  Unicode-3.0
+powerfmt@0.2.1  MIT OR Apache-2.0
+precomputed-hash@0.1.1  MIT
+proc-macro2@1.0.107  MIT OR Apache-2.0
+quick-xml@0.42.0  MIT
+quote@1.0.47  MIT OR Apache-2.0
+raw-window-handle@0.6.2  MIT OR Apache-2.0 OR Zlib
+ref-cast-impl@1.0.27  MIT OR Apache-2.0
+ref-cast@1.0.27  MIT OR Apache-2.0
+regex-automata@0.4.19  MIT OR Apache-2.0
+regex-syntax@0.8.12  MIT OR Apache-2.0
+regex@1.13.2  MIT OR Apache-2.0
+reqwest@0.13.5  MIT OR Apache-2.0
+rfd@0.17.2  MIT
+ring@0.17.14  Apache-2.0 AND ISC
+rusqlite@0.43.0  MIT
+rust_xlsxwriter@0.106.0  MIT OR Apache-2.0
+rustc-hash@2.1.4  Apache-2.0 OR MIT
+rustc_version@0.4.1  MIT OR Apache-2.0
+rustix@1.1.6  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+rustls-pki-types@1.16.0  MIT OR Apache-2.0
+rustls-platform-verifier@0.7.1  MIT OR Apache-2.0
+rustls-webpki@0.103.17  ISC
+rustls@0.23.49  Apache-2.0 OR ISC OR MIT
+rustversion@1.0.23  MIT OR Apache-2.0
+ryu@1.0.23  Apache-2.0 OR BSL-1.0
+same-file@1.0.6  Unlicense/MIT
+schemars@0.8.22  MIT
+schemars@0.9.0  MIT
+schemars@1.2.3  MIT
+schemars_derive@0.8.22  MIT
+scopeguard@1.2.0  MIT OR Apache-2.0
+security-framework-sys@2.17.0  MIT OR Apache-2.0
+security-framework@3.7.0  MIT OR Apache-2.0
+selectors@0.38.0  MPL-2.0
+semver@1.0.28  MIT OR Apache-2.0
+serde-untagged@0.1.9  MIT OR Apache-2.0
+serde@1.0.229  MIT OR Apache-2.0
+serde_core@1.0.229  MIT OR Apache-2.0
+serde_derive@1.0.229  MIT OR Apache-2.0
+serde_derive_internals@0.29.1  MIT OR Apache-2.0
+serde_json@1.0.154  MIT OR Apache-2.0
+serde_repr@0.1.21  MIT OR Apache-2.0
+serde_spanned@1.1.3  MIT OR Apache-2.0
+serde_with@3.25.0  MIT OR Apache-2.0
+serde_with_macros@3.25.0  MIT OR Apache-2.0
+serial2@0.2.41  BSD-2-Clause OR Apache-2.0
+serialize-to-javascript-impl@0.1.2  MIT OR Apache-2.0
+serialize-to-javascript@0.1.2  MIT OR Apache-2.0
+servo_arc@0.4.3  MIT OR Apache-2.0
+sha2@0.10.9  MIT OR Apache-2.0
+sha2@0.11.3  MIT OR Apache-2.0
+shell-words@1.1.1  MIT/Apache-2.0
+shlex@2.0.1  MIT OR Apache-2.0
+simd-adler32@0.3.10  MIT
+simdutf8@0.1.5  MIT OR Apache-2.0
+siphasher@1.0.4  MIT OR Apache-2.0
+slab@0.4.12  MIT
+smallvec@1.16.6  MIT OR Apache-2.0
+socket2@0.6.5  MIT OR Apache-2.0
+stable_deref_trait@1.2.1  MIT OR Apache-2.0
+static_vcruntime@3.0.0  MIT OR Apache-2.0 OR Zlib
+string_cache@0.9.0  MIT OR Apache-2.0
+string_cache_codegen@0.6.1  MIT OR Apache-2.0
+strsim@0.11.1  MIT
+subtle@2.6.1  BSD-3-Clause
+swift-rs@1.0.9  MIT OR Apache-2.0
+syn@2.0.119  MIT OR Apache-2.0
+syn@3.0.10  MIT OR Apache-2.0
+sync_wrapper@1.0.2  Apache-2.0
+synstructure@0.14.0  MIT
+system-configuration-sys@0.6.0  MIT OR Apache-2.0
+system-configuration@0.7.0  MIT OR Apache-2.0
+tao@0.37.3  Apache-2.0
+tar@0.4.46  MIT OR Apache-2.0
+tauri-build@2.7.6  Apache-2.0 OR MIT
+tauri-codegen@2.7.6  Apache-2.0 OR MIT
+tauri-macros@2.7.6  Apache-2.0 OR MIT
+tauri-plugin-dialog@2.8.4  Apache-2.0 OR MIT
+tauri-plugin-fs@2.7.1  Apache-2.0 OR MIT
+tauri-plugin-process@2.4.0  Apache-2.0 OR MIT
+tauri-plugin-updater@2.14.1  Apache-2.0 OR MIT
+tauri-plugin@2.7.4  Apache-2.0 OR MIT
+tauri-runtime-wry@2.12.5  Apache-2.0 OR MIT
+tauri-runtime@2.12.4  Apache-2.0 OR MIT
+tauri-utils@2.10.4  Apache-2.0 OR MIT
+tauri-winres@0.3.7  MIT
+tauri@2.12.7  Apache-2.0 OR MIT
+tempfile@3.27.0  MIT OR Apache-2.0
+tendril@0.5.1  MIT OR Apache-2.0
+thiserror-impl@1.0.69  MIT OR Apache-2.0
+thiserror-impl@2.0.21  MIT OR Apache-2.0
+thiserror@1.0.69  MIT OR Apache-2.0
+thiserror@2.0.21  MIT OR Apache-2.0
+time-core@0.1.9  MIT OR Apache-2.0
+time-macros@0.2.32  MIT OR Apache-2.0
+time@0.3.55  MIT OR Apache-2.0
+tinystr@0.8.5  Unicode-3.0
+tinyvec@1.13.3  Zlib OR Apache-2.0 OR MIT
+tokio-rustls@0.26.6  MIT OR Apache-2.0
+tokio-util@0.7.20  MIT
+tokio@1.54.1  MIT
+toml@1.2.3+spec-1.1.0  MIT OR Apache-2.0
+toml_datetime@1.1.3+spec-1.1.0  MIT OR Apache-2.0
+toml_parser@1.1.7+spec-1.1.0  MIT OR Apache-2.0
+toml_writer@1.2.0+spec-1.1.0  MIT OR Apache-2.0
+tower-http@0.6.11  MIT
+tower-layer@0.3.3  MIT
+tower-service@0.3.3  MIT
+tower@0.5.3  MIT
+tracing-core@0.1.36  MIT
+tracing@0.1.44  MIT
+tray-icon@0.25.1  MIT OR Apache-2.0
+try-lock@0.2.5  MIT
+typed-path@0.13.0  MIT OR Apache-2.0
+typeid@1.0.3  MIT OR Apache-2.0
+typenum@1.20.1  MIT OR Apache-2.0
+unicode-ident@1.0.27  (MIT OR Apache-2.0) AND Unicode-3.0
+untrusted@0.9.0  ISC
+url@2.5.9  MIT OR Apache-2.0
+urlpattern@0.6.0  MIT
+utf8_iter@1.1.0  Apache-2.0 OR MIT
+utf_types@1.0.0  Apache-2.0 OR MIT
+uuid@1.29.3  Apache-2.0 OR MIT
+vcpkg@0.2.15  MIT/Apache-2.0
+version_check@0.9.5  MIT/Apache-2.0
+walkdir@2.5.1  Unlicense/MIT
+want@0.3.2  MIT
+web-time@1.1.0  MIT OR Apache-2.0
+web_atoms@0.2.6  MIT OR Apache-2.0
+window-vibrancy@0.8.1  Apache-2.0 OR MIT
+winnow@1.0.5  MIT
+writeable@0.6.4  Unicode-3.0
+wry@0.57.4  Apache-2.0 OR MIT
+xattr@1.7.0  MIT OR Apache-2.0
+yoke-derive@0.8.4  Unicode-3.0
+yoke@0.8.4  Unicode-3.0
+zerofrom-derive@0.1.8  Unicode-3.0
+zerofrom@0.1.8  Unicode-3.0
+zeroize@1.9.2  Apache-2.0 OR MIT
+zeroize_derive@1.5.0  Apache-2.0 OR MIT
+zerotrie@0.2.5  Unicode-3.0
+zerovec-derive@0.11.7  Unicode-3.0
+zerovec@0.11.9  Unicode-3.0
+zip@9.9.0  MIT
+zlib-rs@0.6.9  Zlib
+zmij@1.0.23  MIT
+zopfli@0.8.4  Apache-2.0

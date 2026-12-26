@@ -10,6 +10,7 @@ import { eligibleRanges, previewOnlyFacet } from './eligibility'
 import { computeHybridDecorations } from './hybrid'
 import { createPreviewEditor } from './editor'
 import { MarkdownCard } from './card'
+import { findCommands } from './find'
 import { markdownCommands } from './commands'
 import {
   DEFAULT_SPLIT_LAYOUT,
@@ -731,6 +732,26 @@ describe('Phase 2 bidirectional split editing (Issue #106, ADR 0015)', () => {
     expect(pv.state.doc.toString()).toContain('```typescript')
     expect(card.undo()).toBe(true)
     expect(card.view.state.doc.toString()).toContain('```js')
+  })
+
+  it('keeps find modes separate when split panes sync edits or close a panel', () => {
+    const card = makeCard('Shared text', { initialMode: 'split' })
+    mountedCards.push(card)
+    card.mount(document.body.appendChild(document.createElement('div')))
+    const preview = card.previewView!
+    preview.focus()
+    const replace = findCommands().commands.find((c) => c.id === 'find.replace')!
+    replace.run({ editor: card.activeEditor(), card })
+    card.view.focus()
+    card.find.open()
+    card.view.dispatch({ changes: { from: 0, insert: 'A' } })
+    expect(preview.state.doc.toString()).toBe('AShared text')
+    const row = preview.dom.querySelector<HTMLElement>('.wb-search-action')!.parentElement!
+    expect(row.style.display).not.toBe('none')
+    card.view.dom.querySelector<HTMLButtonElement>('.wb-search-close')!.click()
+    expect(card.view.dom.querySelector('.wb-search-panel')).toBeNull()
+    expect(row.isConnected).toBe(true)
+    expect(row.style.display).not.toBe('none')
   })
 
   it('routes formatting, insertTextAtCursor, and find panel (Cmd+F) to activeEditor() without stealing focus', () => {

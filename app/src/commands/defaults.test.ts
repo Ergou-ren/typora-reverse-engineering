@@ -35,6 +35,9 @@ describe('default bindings (ADR 0002 §2.5)', () => {
         commandScopes,
       })
       expect(warnings).toEqual([])
+      expect(table.filter((e) => e.command === 'file.new').map((e) => e.key)).toEqual([
+        os === 'mac' ? 'Meta-n' : 'Ctrl-n',
+      ])
       const seen = new Set<string>()
       for (const e of table) {
         const id = `${e.scope} ${e.key}`

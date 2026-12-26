@@ -11,7 +11,7 @@ import { normalizeFootnoteId, footnoteRefId, footnoteDefId } from '../markdown/f
 import { normalizeLinkLabel as normalizeLabel } from '../markdown/linkRefInfo'
 import { parseStandaloneImgTag } from '../markdown/images'
 import type { EmojiNames } from '../markdown/emoji'
-import { parseWikiLinkRaw, slugifyHeading, type ParsedWikiLink } from '../markdown/wikilink'
+import { parseWikiLinkRaw, exportHeadingId, type ParsedWikiLink } from '../markdown/wikilink'
 
 export interface ExportWikiLinkResolution {
   href: string | null
@@ -21,6 +21,7 @@ export interface ExportWikiLinkResolution {
 export interface RenderOptions {
   renderMath?: (tex: string, displayMode: boolean) => string
   resolveImage?: (dest: string) => string
+  headingId?: (title: string) => string
   /** Resolves a parsed `[[...]]` WikiLink to an export `href` (or `null` when
    * unresolved) and optional display label (ADR 0017 §2.1). */
   resolveWikiLink?: (parsed: ParsedWikiLink) => ExportWikiLinkResolution | null
@@ -122,13 +123,20 @@ interface Ctx {
   opts: RenderOptions
   usesMath: boolean
   usesMermaid: boolean
-  hasSelfWikiLink: boolean
+  headingIds: Set<string> | null
   /** Normalized footnote id → 1-based display number. Pre-computed before rendering. */
   fnIdToNumber: Map<string, number>
-  /** Normalized footnote id → raw body text (after the `[^id]:` marker). */
-  fnDefContent: Map<string, string>
-  /** Normalized ids in number order (for building the footnote section). */
-  fnNumberedIds: string[]
+  /** Rendered reference anchors for each 1-based display number. */
+  fnRefIds: string[][]
+}
+
+function headingIdAttr(title: string, ctx: Ctx): string {
+  if (!ctx.headingIds) return ''
+  const slug = (ctx.opts.headingId ?? exportHeadingId)(title)
+  // Match findHeadingLine: a repeated heading resolves to its first occurrence.
+  if (!slug || ctx.headingIds.has(slug)) return ''
+  ctx.headingIds.add(slug)
+  return ` id="${escapeAttr(slug)}"`
 }
 
 function text(node: SyntaxNode, ctx: Ctx): string {
@@ -760,9 +768,12 @@ function renderInline(node: SyntaxNode, ctx: Ctx, out: string[]): void {
         return
       }
       const fnId = escapeAttr(id)
-      out.push(
-        `<sup class="footnote-ref"><a href="#fn-${fnId}" id="fnref-${fnId}">${num}</a></sup>`,
-      )
+      const refIds = ctx.fnRefIds[num - 1]
+      // A dot cannot occur in a source footnote id, unlike a hyphen or underscore.
+      const suffix = refIds.length ? `.${refIds.length + 1}` : ''
+      const refId = `fnref-${fnId}${suffix}`
+      refIds.push(refId)
+      out.push(`<sup class="footnote-ref"><a href="#fn-${fnId}" id="${refId}">${num}</a></sup>`)
       return
     }
     case 'WikiLink': {
@@ -781,7 +792,7 @@ function renderInline(node: SyntaxNode, ctx: Ctx, out: string[]): void {
           if (res.label !== undefined) label = res.label
         }
       } else if (!parsed.target && parsed.heading) {
-        const slug = slugifyHeading(parsed.heading)
+        const slug = (ctx.opts.headingId ?? exportHeadingId)(parsed.heading)
         href = slug ? `#${slug}` : null
       }
       // Reject dangerous URL schemes (e.g., javascript:, data:) and protocol-relative `//` URLs.
@@ -1085,8 +1096,7 @@ function renderBlock(node: SyntaxNode, ctx: Ctx, out: string[]): void {
         .replace(/^\s{0,3}#{1,6}\s*/, '')
         .replace(/\s+#+\s*$/, '')
         .trim()
-      const slug = ctx.hasSelfWikiLink ? slugifyHeading(plainHeading) : ''
-      const idAttr = slug ? ` id="${escapeAttr(slug)}"` : ''
+      const idAttr = headingIdAttr(plainHeading, ctx)
       out.push('<h' + level + idAttr + '>' + html + '</h' + level + '>\n')
       return
     }
@@ -1095,9 +1105,8 @@ function renderBlock(node: SyntaxNode, ctx: Ctx, out: string[]): void {
       const level = node.name.slice(-1)
       const inner: string[] = []
       renderInlineChildren(node, ctx, inner)
-      const plainHeading = ctx.src.slice(node.from, node.to).split(/\r?\n/)[0]?.trim() ?? ''
-      const slug = ctx.hasSelfWikiLink ? slugifyHeading(plainHeading) : ''
-      const idAttr = slug ? ` id="${escapeAttr(slug)}"` : ''
+      const plainHeading = ctx.src.slice(node.from, node.to).replace(/\r?\n[^\n]*$/, '')
+      const idAttr = headingIdAttr(plainHeading, ctx)
       out.push(
         '<h' + level + idAttr + '>' + inner.join('').replace(/\s+$/, '') + '</h' + level + '>\n',
       )
@@ -1325,7 +1334,9 @@ export function renderHtml(source: string, opts: RenderOptions = {}): RenderResu
   const fnIdToNumber = new Map<string, number>()
   const fnNumberedIds: string[] = []
   let nextFnNumber = 1
-  let hasSelfWikiLink = false
+  // Workspace exports can be targeted by other documents. Standalone
+  // CommonMark rendering only needs anchors for same-page links.
+  let linkableHeadings = !!opts.resolveWikiLink
 
   tree.iterate({
     enter(node) {
@@ -1343,10 +1354,10 @@ export function renderHtml(source: string, opts: RenderOptions = {}): RenderResu
         }
         return false
       }
-      if (node.name === 'WikiLink' && !hasSelfWikiLink) {
+      if (node.name === 'WikiLink' && !linkableHeadings) {
         const parsed = parseWikiLinkRaw(source.slice(node.from, node.to))
         if (parsed && !parsed.target && parsed.heading) {
-          hasSelfWikiLink = true
+          linkableHeadings = true
         }
         return false
       }
@@ -1359,10 +1370,9 @@ export function renderHtml(source: string, opts: RenderOptions = {}): RenderResu
     opts,
     usesMath: false,
     usesMermaid: false,
-    hasSelfWikiLink,
+    headingIds: linkableHeadings ? new Set() : null,
     fnIdToNumber,
-    fnDefContent,
-    fnNumberedIds,
+    fnRefIds: fnNumberedIds.map(() => []),
   }
   collectDefinitions(tree, ctx)
   const title = extractFrontMatterTitle(tree, source)
@@ -1371,8 +1381,9 @@ export function renderHtml(source: string, opts: RenderOptions = {}): RenderResu
 
   // ---- Footnote section ----
   if (fnNumberedIds.length > 0) {
-    out.push('<section class="footnotes">\n<ol>\n')
-    for (const id of fnNumberedIds) {
+    // A later definition may itself cite an earlier note. Collect those
+    // anchors before emitting any return links, without rendering twice.
+    const definitions = fnNumberedIds.map((id) => {
       const rawContent = fnDefContent.get(id) ?? ''
       const bodyText = rawContent.replace(/^[ \t]/, '') // strip optional leading space
       // Render inline content of the definition.
@@ -1386,9 +1397,18 @@ export function renderHtml(source: string, opts: RenderOptions = {}): RenderResu
       let bodyHtml = bodyParts.join('')
       const singleParagraph = /^<p>([\s\S]*)<\/p>\n?$/.exec(bodyHtml.trim())
       if (singleParagraph) bodyHtml = singleParagraph[1]
+      return { id, bodyHtml }
+    })
+
+    out.push('<section class="footnotes">\n<ol>\n')
+    for (const [index, { id, bodyHtml }] of definitions.entries()) {
       const fnId = escapeAttr(id)
-      const backref = `<a href="#fnref-${fnId}" class="footnote-backref">↩</a>`
-      out.push(`<li id="fn-${fnId}"><p>${bodyHtml} ${backref}</p></li>\n`)
+      const refIds = ctx.fnRefIds[index]
+      const backrefs = refIds.map((refId, occurrence) => {
+        const label = refIds.length > 1 ? `↩${occurrence + 1}` : '↩'
+        return `<a href="#${refId}" class="footnote-backref">${label}</a>`
+      })
+      out.push(`<li id="fn-${fnId}"><p>${bodyHtml} ${backrefs.join(' ')}</p></li>\n`)
     }
     out.push('</ol>\n</section>\n')
   }

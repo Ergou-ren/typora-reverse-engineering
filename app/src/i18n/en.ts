@@ -111,6 +111,7 @@ const en: typeof zh = {
   'card.closeTip': 'Close',
   'card.saved': 'Saved',
   'card.unsaved': 'Unsaved',
+  'card.noFileYet': 'No file yet',
   'card.modeHybrid': 'Hybrid',
   'card.modeSource': 'Source',
   'card.modeSplit': 'Split',
@@ -173,7 +174,6 @@ const en: typeof zh = {
   'palette.ariaLabel': 'Command palette',
   'palette.placeholder': 'Type a command or file name…',
   'palette.empty': 'No matches',
-  'palette.newDocument': 'New Markdown Document',
   'palette.newTerminal': 'New Terminal',
   'palette.homePanel': 'Home Panel',
   'palette.searchPanel': 'Search Panel',
@@ -268,6 +268,7 @@ const en: typeof zh = {
   'dialog.unsaved.save': 'Save',
   'dialog.unsaved.dontSave': "Don't Save",
   'dialog.unsaved.cancel': 'Cancel',
+  'dialog.unsaved.newerEdits': '“{file}” has new unsaved edits and will stay open.',
   'dialog.recovery.message':
     '“{title}” has unsaved changes from {time} that were not saved when Pica last quit.',
   'dialog.recovery.diskChanged':
@@ -289,6 +290,7 @@ const en: typeof zh = {
   'cmd.app.checkForUpdates': 'Check for Updates…',
   'prefs.title': 'Preferences',
   'prefs.general': 'General',
+  'prefs.thirdPartyNotices': 'Third-party software notices',
   'prefs.shelfMotion': 'Shelf & Motion',
   'prefs.keybindings': 'Keybindings',
   'prefs.language': 'Language',

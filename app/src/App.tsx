@@ -2,7 +2,7 @@
 // The Stage owns card chrome and layout; cards own their document logic;
 // open/close decisions live in the card manager. Transient messages are
 // toasts at the bottom center of the stage — there is no global status bar.
-import { t, tn, overrideLocale, onLocaleChange } from './i18n'
+import { t, overrideLocale, onLocaleChange } from './i18n'
 import { stats } from './perf/stats'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { markdownCommands } from './modules/markdown/commands'
@@ -15,7 +15,7 @@ import { tableCommands } from './modules/table/commands'
 import { mindmapCommands } from './modules/mindmap/commands'
 import { startTasksStore } from './modules/tasks/taskStore'
 import { platform } from './platform'
-import { SAMPLE_DOC } from './platform/browser'
+import { welcomeDocument } from './i18n/welcome'
 import { getStatus, setStatus, subscribeStatus } from './store'
 import { nextPaint, logPerf } from './perf'
 import {
@@ -45,7 +45,6 @@ import { Sidebar } from './shell/Sidebar'
 import { resolveTerminalCwd } from './shell/terminalCwd'
 import { Stage } from './shell/stage/Stage'
 import { getUi, notify, setUi, subscribeUi, openSshDialog } from './shell/uiStore'
-import { clampSidebarWidth, SIDEBAR_DEFAULT_WIDTH } from './shell/sidebarResize'
 import {
   createFocusModeEscapeInterceptor,
   focusModeBannerText,
@@ -58,7 +57,7 @@ import { createSshDialogKeyInterceptor } from './shell/sshConnectDialogKeys'
 import type { SshTargetInput } from './platform/types'
 import { listSupportedExtensions } from './shell/modules'
 import { Palette } from './shell/palette/Palette'
-import { parseSession } from './shell/session/model'
+import { restoreWorkbenchSession } from './shell/session/restore'
 import { startSessionSaver } from './shell/session/save'
 import { currentTable, formatKey, type Scope } from './commands'
 import type { CardInstance } from './shell/types'
@@ -468,48 +467,23 @@ export default function App() {
       // Session restore (ADR 0004 §2.8): skipped entirely when dev
       // overrides are set. The focused card loads before first paint; the
       // rest stream in behind it.
-      let restoredCard: CardInstance | null = null
+      let restored = false
       const devOverride = Boolean(dev.openPath || dev.workspace)
       if (!devOverride) {
         try {
-          const text = await platform.sessionLoad()
-          const session = text ? parseSession(text) : null
-          if (session && (session.stage || session.shelf.length > 0)) {
-            if (session.window) {
-              void platform.restoreWindowGeometry(
-                session.window.x,
-                session.window.y,
-                session.window.w,
-                session.window.h,
-              )
-            }
-            setUi({
-              sidebarOpen: session.sidebar.open,
-              sidebarWidth: clampSidebarWidth(
-                session.sidebar.width ?? SIDEBAR_DEFAULT_WIDTH,
-                window.innerWidth,
-              ),
-              sidebarPanel: session.sidebar.panel,
-              homeTab: session.sidebar.homeTab,
-            })
-            if (session.workspaceRoot) void controller.setRoot(session.workspaceRoot)
-            const missing = await manager.restoreSession(session)
-            if (missing > 0) notify('warning', tn('unit.filesNotRestored', missing))
-            restoredCard = manager.focused
-          }
+          restored = await restoreWorkbenchSession(platform, controller, manager)
         } catch (e) {
           console.warn('[session] restore', e)
         }
       }
-      let card = restoredCard
       if (dev.debugCommands && dev.openPath?.toLowerCase().endsWith('.pty-smoke')) {
         void import('./platform/terminalSmoke').then((m) => m.runTerminalPtySmoke(dev.openPath!))
         return
       }
-      if (!card) {
-        card = dev.openPath
+      if (!restored) {
+        const card = dev.openPath
           ? await manager.open(dev.openPath, { mode: 'split' })
-          : await manager.openUntitled(SAMPLE_DOC)
+          : await manager.openUntitled(welcomeDocument())
         if (!card) return
       }
       if (dev.workspace) void controller.setRoot(dev.workspace)
@@ -568,7 +542,7 @@ export default function App() {
 
       await nextPaint()
       if (!destroyed) {
-        card.focus()
+        manager.focused?.focus()
         const ms = Math.round(await platform.startupElapsedMs())
         logPerf('startup-to-editable', `${ms}ms`)
         setStatus({ startupMs: ms })
@@ -690,7 +664,6 @@ export default function App() {
             return entry ? formatKey(entry.key, platform.os) : null
           }}
           actions={{
-            newDocument: () => void shell.manager.openUntitled('', { prompt: true }),
             newCsv: (opts) => tableHooks.openNewCsv(opts),
             newDrawing: (opts) => drawingHooks.openNewDrawing(opts),
             newTerminal: (opts) => openNewTerminal(opts),

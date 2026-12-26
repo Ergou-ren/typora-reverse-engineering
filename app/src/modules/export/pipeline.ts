@@ -16,6 +16,7 @@ export interface ExportDeps {
   renderMath: (tex: string, displayMode: boolean) => string
   /** Shortcode name table; null leaves every `:name:` literal. */
   emojiNames?: EmojiNames | null
+  headingId?: (title: string) => string
   /** Optional WikiLink export resolver (ADR 0017 §2.1). */
   resolveWikiLink?: (parsed: ParsedWikiLink) => ExportWikiLinkResolution | null
   /** document path for resolving relative images; null when untitled */
@@ -129,6 +130,7 @@ export async function runPipeline(
     renderMath: deps.renderMath,
     emojiNames: deps.emojiNames,
     resolveImage,
+    headingId: deps.headingId,
     resolveWikiLink: deps.resolveWikiLink,
   })
 
