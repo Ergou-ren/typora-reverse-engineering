@@ -112,6 +112,7 @@ const en: typeof zh = {
   'card.edited': 'Edited',
   'card.collapseTip': 'Collapse to shelf',
   'card.closeTip': 'Close',
+  'card.dragHandleTip': 'Drag to swap card position',
   'card.saved': 'Saved',
   'card.unsaved': 'Unsaved',
   'card.noFileYet': 'No file yet',

@@ -17,9 +17,9 @@
   align-items: center;
   gap: var(--space-1-5);
   padding: var(--space-1) var(--space-3);
-  background: var(--surface-2);
-  color: var(--ink-2);
-  border-bottom: 1px solid var(--line);
+  background: var(--stage-bar-bg);
+  color: var(--sb-ink-2);
+  border-bottom: 1px solid var(--stage-bar-border);
   font-family: var(--font-ui);
   font-size: var(--text-sm);
   flex-shrink: 0;

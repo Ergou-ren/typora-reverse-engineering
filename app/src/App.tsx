@@ -46,6 +46,12 @@ import { resolveTerminalCwd } from './shell/terminalCwd'
 import { Stage } from './shell/stage/Stage'
 import { getUi, notify, setUi, subscribeUi, openSshDialog } from './shell/uiStore'
 import {
+  formatTopbarTooltip,
+  resolveTopbarShortcut,
+  resolveTopbarWorkspaceTitle,
+} from './shell/topBar'
+import { Icon, Maximize2, Minimize2, PanelLeft, Search } from './ui/Icon'
+import {
   createFocusModeEscapeInterceptor,
   focusModeBannerText,
   toggleFocusMode,
@@ -285,7 +291,9 @@ export default function App() {
   const [, localeRerender] = useState(0)
   const paletteFocusReturn = useRef<HTMLElement | null>(null)
   const status = useSyncExternalStore(subscribeStatus, getStatus)
-  const focusMode = useSyncExternalStore(subscribeUi, () => getUi().focusMode)
+  const ui = useSyncExternalStore(subscribeUi, getUi)
+  const keyTable = useSyncExternalStore(subscribeTable, currentTable)
+  const focusMode = ui.focusMode
   useSyncExternalStore(
     (cb) => shell?.manager.onChange(cb) ?? (() => {}),
     () => shell?.manager.focused ?? null,
@@ -596,22 +604,70 @@ export default function App() {
   }, [])
 
   const focused = shell?.manager.focused ?? null
-  const focusedPath = focused?.path() ?? null
-  const focusBanner = focusMode ? focusModeBannerText(currentTable(), platform.os) : null
+  const focusBanner = focusMode ? focusModeBannerText(keyTable, platform.os) : null
+  const workspaceTitle = resolveTopbarWorkspaceTitle({
+    workspaceRoot: ui.workspaceRoot,
+    focusedTitle: focused?.title() ?? null,
+    appName: t('menu.app'),
+  })
+  const sidebarShortcut = resolveTopbarShortcut(keyTable, 'view.toggleSidebar', platform.os)
+  const paletteShortcut = resolveTopbarShortcut(keyTable, 'palette.toggle', platform.os)
+  const focusShortcut = resolveTopbarShortcut(keyTable, 'view.focusMode', platform.os)
+  const runTopbarCommand = (commandId: string) => {
+    const focusedNow = shell?.manager.focused ?? null
+    void runCommand(
+      commandId,
+      {
+        editor: isMarkdownCard(focusedNow) ? focusedNow.activeEditor() : null,
+        card: focusedNow,
+      },
+      activeScopes(),
+    )
+  }
   return (
     <div className={focusMode ? 'wb-app wb-focus-mode' : 'wb-app'}>
-      <div className="wb-titlestrip" data-tauri-drag-region>
-        {focusBanner ? (
+      <div className="wb-titlestrip" data-tauri-drag-region data-os={platform.os}>
+        <span className="wb-titlestrip-left">
+          <button
+            type="button"
+            className="wb-topbar-btn"
+            data-topbar-action="toggle-sidebar"
+            aria-label={t('cmd.view.toggleSidebar')}
+            aria-pressed={ui.sidebarOpen && !focusMode}
+            title={formatTopbarTooltip(t('cmd.view.toggleSidebar'), sidebarShortcut)}
+            onClick={() => runTopbarCommand('view.toggleSidebar')}
+          >
+            <Icon icon={PanelLeft} size={15} />
+          </button>
+          {!focusBanner && <span className="wb-titlestrip-name">{workspaceTitle}</span>}
+        </span>
+        {focusBanner && (
           <span className="wb-titlestrip-name wb-titlestrip-focus">{focusBanner}</span>
-        ) : (
-          <span className="wb-titlestrip-name">
-            {focused?.title() ?? t('card.untitled')}
-            {focusedPath && <span className="wb-titlestrip-path"> — {focusedPath}</span>}
-            {focused?.dirty() && (
-              <span className="wb-titlestrip-edited"> — {t('card.edited')}</span>
-            )}
-          </span>
         )}
+        <span className="wb-titlestrip-right">
+          <button
+            type="button"
+            className="wb-topbar-cmdpill"
+            data-topbar-action="command-palette"
+            aria-label={t('cmd.palette.toggle')}
+            title={formatTopbarTooltip(t('cmd.palette.toggle'), paletteShortcut)}
+            onClick={() => runTopbarCommand('palette.toggle')}
+          >
+            <Icon icon={Search} size={12} />
+            {paletteShortcut && <kbd className="wb-topbar-kbd">{paletteShortcut}</kbd>}
+          </button>
+          <button
+            type="button"
+            className={focusMode ? 'wb-topbar-btn active' : 'wb-topbar-btn'}
+            data-topbar-action="focus-mode"
+            aria-label={t('cmd.view.focusMode')}
+            aria-pressed={focusMode}
+            title={formatTopbarTooltip(t('cmd.view.focusMode'), focusShortcut)}
+            onClick={() => runTopbarCommand('view.focusMode')}
+          >
+            <Icon icon={focusMode ? Minimize2 : Maximize2} size={14} />
+          </button>
+        </span>
       </div>
       <div className="wb-body">
         {shell && (

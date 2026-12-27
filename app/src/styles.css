@@ -37,16 +37,116 @@ input[type='checkbox'] {
   height: 100%;
 }
 
-/* Top strip: drag region with room for the overlay title bar traffic lights. */
+/* Top strip: 38px unified bar with drag region and macOS traffic-light safe zone (Issue #276). */
 .wb-titlestrip {
-  height: 40px;
+  height: var(--chrome-titlebar-h);
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0 var(--space-3-5);
   position: relative;
+  background: var(--sidebar);
+  border-bottom: 1px solid var(--sb-rail-sep);
   user-select: none;
   -webkit-user-select: none;
+}
+
+.wb-titlestrip[data-os='mac'] {
+  padding-left: 78px;
+}
+
+.wb-titlestrip-left {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  min-width: 0;
+  pointer-events: none;
+}
+
+.wb-titlestrip-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.wb-topbar-btn {
+  pointer-events: auto;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-btn);
+  background: transparent;
+  color: var(--sb-ink-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-topbar-btn:hover {
+  background: var(--sb-hover);
+  color: var(--sb-ink-strong);
+}
+
+.wb-topbar-btn.active {
+  background: var(--sb-c1-pill-bg);
+  color: var(--sb-c1-strong);
+}
+
+.wb-topbar-btn.active:hover {
+  background: var(--sb-c1-pill-hover);
+}
+
+.wb-topbar-cmdpill {
+  pointer-events: auto;
+  height: 24px;
+  padding: 0 7px 0 8px;
+  border-radius: var(--radius-btn);
+  background: var(--stage-pill-bg);
+  border: 1px solid var(--stage-pill-border);
+  box-shadow: var(--stage-pill-shadow);
+  color: var(--sb-ink-3);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  flex-shrink: 0;
+  font-family: var(--font-ui);
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-topbar-cmdpill:hover {
+  background: var(--sb-card-hover);
+  border-color: var(--stage-card-focus-border);
+  color: var(--sb-ink-strong);
+}
+
+.wb-topbar-kbd {
+  font-family: var(--mono-font);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--sb-ink-3);
+  background: var(--stage-kbd-bg);
+  padding: 0.5px 4.5px;
+  border-radius: var(--radius-control);
+  pointer-events: none;
+}
+
+.wb-topbar-btn .wb-icon,
+.wb-topbar-cmdpill .wb-icon {
+  pointer-events: none;
 }
 
 .wb-editor-scroll {
@@ -431,21 +531,25 @@ input[type='checkbox'] {
   color: var(--accent);
 }
 
-/* ---- title strip document name ---- */
+/* ---- title strip workspace / focus label ---- */
 .wb-titlestrip-name {
   font-family: var(--font-ui);
-  font-size: var(--text-ui);
-  color: var(--ink-soft);
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--sb-ink-2);
   pointer-events: none;
-  padding-left: 120px; /* balance the traffic lights so the name is centered */
-  padding-right: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.wb-titlestrip-edited {
-  color: var(--ink-faint);
+.wb-titlestrip-focus {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 260px);
+  font-weight: 500;
+  color: var(--sb-ink-3);
 }
 
 /* ---- hybrid block decorations ---- */
@@ -2053,8 +2157,8 @@ th.wb-table-cell {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background: var(--paper);
-  padding: 0 var(--gap) var(--gap);
+  background: var(--stage-bg);
+  padding: var(--gap);
   position: relative;
 }
 
@@ -2337,11 +2441,6 @@ th.wb-table-cell {
   background: var(--sb-c1-pill-bg);
 }
 
-.wb-titlestrip-path {
-  color: var(--ink-faint);
-  font-size: var(--text-sm);
-}
-
 /* ---- v0.3 step 3a: stage, splits, card chrome, toast, empty state ---- */
 
 .wb-stage-inner {
@@ -2407,29 +2506,46 @@ th.wb-table-cell {
   height: 100%;
   min-width: 0;
   min-height: 0;
-  background: var(--surface);
-  border-radius: var(--radius-card);
+  background: var(--stage-card-bg-unfocused);
+  border-radius: var(--radius);
   overflow: hidden;
-  border: 1px solid var(--card-border);
+  border: 1px solid var(--stage-card-border);
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease;
 }
 .wb-card.focused {
-  border-color: var(--accent-soft);
-  box-shadow: var(--shadow-card-focus);
+  background: var(--surface);
+  border-color: var(--stage-card-focus-border);
+  box-shadow: var(--stage-card-focus-shadow);
 }
 
 .wb-card-titlebar {
-  flex: 0 0 34px;
+  position: relative;
+  flex: 0 0 var(--chrome-card-titlebar-h);
   display: flex;
   align-items: center;
-  gap: var(--space-1-5);
-  padding: 0 8px;
+  gap: 7px;
+  padding: 0 10px 0 13px;
+  background: var(--stage-bar-bg);
   font-size: var(--text-md);
-  color: var(--ink-3);
-  border-bottom: 1px solid var(--card-border);
+  color: var(--sb-ink-3);
+  border-bottom: 1px solid var(--stage-bar-border);
   user-select: none;
 }
 .wb-card.focused .wb-card-titlebar {
-  color: var(--ink);
+  color: var(--sb-ink-strong);
+}
+.wb-card.focused .wb-card-titlebar::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 8px;
+  bottom: 8px;
+  width: 2.5px;
+  border-radius: var(--radius-xs);
+  background: var(--sb-c1);
 }
 .wb-card-titlebar.wb-draggable {
   cursor: grab;
@@ -2448,21 +2564,21 @@ body.wb-card-dragging .wb-card-content {
 .wb-card.wb-card-drag-source {
   opacity: 0.55;
   border-style: dashed;
-  border-color: var(--accent-soft);
+  border-color: var(--sb-c1);
   transition: opacity var(--dur-fast) var(--ease-standard);
 }
 .wb-card.wb-card-drop-target {
-  border-color: var(--accent);
+  border-color: var(--sb-c1);
   box-shadow:
-    0 0 0 2px var(--accent-soft-panel),
-    inset 0 0 0 1px var(--accent);
+    0 0 0 2px var(--stage-drop-ring),
+    inset 0 0 0 1px var(--sb-c1);
   transition:
     border-color var(--dur-fast) var(--ease-standard),
     box-shadow var(--dur-fast) var(--ease-standard);
 }
 .wb-card.wb-card-drop-target .wb-card-titlebar {
-  background: var(--accent-soft-panel);
-  color: var(--ink);
+  background: var(--sb-c1-pill-soft);
+  color: var(--sb-ink-strong);
 }
 .wb-card-drag-ghost {
   position: fixed;
@@ -2475,8 +2591,8 @@ body.wb-card-dragging .wb-card-content {
   padding: 0 10px;
   border-radius: var(--radius-md);
   background: var(--surface);
-  color: var(--ink);
-  border: 1px solid var(--accent-soft);
+  color: var(--sb-ink-strong);
+  border: 1px solid var(--sb-c1);
   box-shadow: var(--shadow-lift);
   font-size: var(--text-md);
   font-weight: 500;
@@ -2502,7 +2618,16 @@ body.wb-card-dragging .wb-card-content {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  opacity: 0.7;
+  color: var(--sb-ink-3);
+}
+.wb-card-icon[data-card-icon-kind='ssh'] {
+  color: var(--sb-c1-icon);
+}
+.wb-card.focused .wb-card-icon .wb-md-badge-icon {
+  stroke: var(--sb-md-active-stroke);
+}
+.wb-card.focused .wb-card-icon .wb-md-badge-rect {
+  fill: var(--sb-md-active-fill);
 }
 .wb-card-title {
   font-weight: 500;
@@ -2510,31 +2635,50 @@ body.wb-card-dragging .wb-card-content {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.wb-card.focused .wb-card-title {
+  font-weight: 600;
+}
 .wb-card-dirtydot {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--sb-dot-dirty);
   flex: 0 0 auto;
 }
 .wb-card-titlespace {
   flex: 1;
 }
-.wb-card-close {
-  border: none;
-  background: transparent;
-  width: 20px;
-  height: 20px;
+.wb-card-drag-grip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius-control);
+  color: var(--sb-ink-faint);
+  flex-shrink: 0;
+  margin-right: 2px;
+  transition: color var(--dur-fast) ease;
+}
+.wb-card-titlebar.wb-draggable:hover .wb-card-drag-grip {
+  color: var(--sb-ink-3);
+}
+.wb-card-close {
+  border: none;
+  background: transparent;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
   cursor: pointer;
-  color: var(--ink-3);
+  color: var(--sb-ink-4);
   padding: 0;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
 }
 .wb-card-close:hover {
-  background: var(--hover);
+  background: var(--sb-hover);
+  color: var(--sb-ink-strong);
 }
 
 .wb-card-content {
@@ -2708,39 +2852,87 @@ body.wb-resizing-row * {
     padding-right: 8px;
   }
   .wb-card-titlebar {
-    padding: 0 5px;
+    padding: 0 8px 0 11px;
   }
 }
 
 .wb-card-bottombar {
-  flex: 0 0 28px;
+  flex: 0 0 var(--chrome-card-footer-h);
   display: flex;
   align-items: center;
-  gap: var(--gap);
-  padding: 0 10px;
+  gap: var(--space-3);
+  padding: 0 var(--space-3);
+  background: var(--stage-bar-bg);
   font-size: var(--text-sm);
-  color: var(--ink-3);
-  border-top: 1px solid var(--card-border);
+  color: var(--sb-ink-3);
+  border-top: 1px solid var(--stage-bar-border);
   user-select: none;
 }
 .wb-modebtn {
+  position: relative;
   border: none;
   background: transparent;
+  font-family: var(--font-ui);
   font-size: var(--text-sm);
-  padding: 2px 5px;
-  border-radius: var(--radius-control);
+  font-weight: 500;
+  padding: 3px 1px;
+  border-radius: 0;
   cursor: pointer;
-  color: var(--ink-3);
+  color: var(--sb-ink-3);
+  transition: color var(--dur-fast) ease;
+}
+.wb-modebtn:hover {
+  color: var(--sb-ink-strong);
 }
 .wb-modebtn.active {
-  background: var(--hover);
-  color: var(--ink);
+  background: transparent;
+  color: var(--sb-ink-strong);
+  font-weight: 600;
+}
+.wb-modebtn.active::after {
+  content: '';
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  bottom: 0;
+  height: 1.8px;
+  border-radius: var(--radius-xs);
+  background: var(--sb-c1);
 }
 .wb-card-words {
-  margin-left: 4px;
+  color: var(--sb-ink-3);
+  font-variant-numeric: tabular-nums;
 }
 .wb-card-savestate {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: var(--text-sm);
+  color: var(--sb-ink-3);
+}
+.wb-card-savestate[data-save-state]::before {
+  content: '';
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 50%;
+  background: var(--sb-dot-open);
+  flex-shrink: 0;
+}
+.wb-card-savestate[data-save-state='dirty'] {
+  color: var(--stage-dirty-fg);
+  font-weight: 500;
+}
+.wb-card-savestate[data-save-state='dirty']::before {
+  background: var(--sb-dot-dirty);
+}
+.wb-card-savestate[data-save-state='saved'] {
+  color: var(--stage-saved-fg);
+}
+.wb-card-savestate[data-save-state='saved']::before {
+  background: var(--sb-dot-term);
+}
+.wb-card-savestate[data-save-state='draft']::before {
+  background: var(--sb-dot-open);
 }
 
 /* Standard component buttons (§10.5) */
@@ -3178,16 +3370,16 @@ body.wb-resizing-row * {
   pointer-events: none;
 }
 .wb-focus-mode .wb-titlestrip-focus {
-  color: var(--ink-3);
+  color: var(--sb-ink-3);
   font-size: var(--text-md);
   letter-spacing: 0.01em;
 }
 .wb-focus-mode .wb-stage {
-  padding: 0 max(24px, 12vw) var(--gap);
+  padding: var(--gap) max(24px, 12vw) var(--gap);
 }
 .wb-focus-mode .wb-stage:has(.wb-card.focused .wb-split-editor[data-split-layout='left-right']),
 .wb-focus-mode .wb-stage:has(.wb-card.focused .wb-split-editor[data-split-layout='right-left']) {
-  padding: 0 max(24px, 4vw) var(--gap);
+  padding: var(--gap) max(24px, 4vw) var(--gap);
 }
 /* Hidden split branches stay mounted with a non-zero box (visibility: hidden,
    never display: none) so WebKit/Chromium never reset sibling cards' scrollTop. */
@@ -3214,6 +3406,10 @@ body.wb-resizing-row * {
 }
 .wb-focus-mode .wb-card[data-card-kind='markdown'] .wb-card-titlebar {
   border-bottom-color: transparent;
+  background: transparent;
+}
+.wb-focus-mode .wb-card.focused .wb-card-titlebar::before {
+  display: none;
 }
 
 /* ---- v0.3 step 3b: shelf (§5) ---- */
@@ -3241,18 +3437,22 @@ body.wb-resizing-row * {
 .wb-card-collapse {
   border: none;
   background: transparent;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-md);
   cursor: pointer;
-  color: var(--ink-3);
+  color: var(--sb-ink-4);
   padding: 0;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
 }
 .wb-card-collapse:hover {
-  background: var(--hover);
+  background: var(--sb-hover);
+  color: var(--sb-ink-strong);
 }
 
 /* real cards hidden while snapshot layers animate (§9.2) */

@@ -61,6 +61,7 @@ describe('React Icon wrapper (lucide-react, Issue #68)', () => {
 
     const svgs = host.querySelectorAll('svg')
     expect(svgs).toHaveLength(2)
+    expect(svgs[0].classList.contains('wb-md-badge-icon')).toBe(true)
     expect(svgs[0].innerHTML).not.toBe(svgs[1].innerHTML)
   })
 })

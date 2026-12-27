@@ -637,15 +637,18 @@ export class MarkdownCard implements CardInstance {
       }
       if (this.mode === 'split') this.applySplitLayoutToDom()
       wordsEl.textContent = tn('unit.words', this.wordCount)
-      saveEl.textContent = this.dirtyCached
-        ? t('card.unsaved')
-        : this.filePath
-          ? t('card.saved')
-          : t('card.noFileYet')
+      const saveState = this.dirtyCached ? 'dirty' : this.filePath ? 'saved' : 'draft'
+      saveEl.dataset.saveState = saveState
+      saveEl.textContent =
+        saveState === 'dirty'
+          ? t('card.unsaved')
+          : saveState === 'saved'
+            ? t('card.saved')
+            : t('card.noFileYet')
     }
 
     sync()
-    el.replaceChildren(hybridBtn, sourceBtn, splitBtn, wordsEl, spacer, saveEl)
+    el.replaceChildren(hybridBtn, sourceBtn, splitBtn, spacer, wordsEl, saveEl)
 
     const unsubCard = this.onChange((e) => {
       if (e.type === 'mode' || e.type === 'words' || e.type === 'dirty') sync()

@@ -13,7 +13,15 @@ import { getCardNotice, subscribeUi, getUi } from '../uiStore'
 import { containsCard } from '../focusMode'
 import { stats } from '../../perf/stats'
 import { Shelf } from '../shelf/Shelf'
-import { ArrowRightToLine, CardKindIcon, FileText, Icon, TriangleAlert, X } from '../../ui/Icon'
+import {
+  ArrowRightToLine,
+  CardKindIcon,
+  FileText,
+  GripVertical,
+  Icon,
+  TriangleAlert,
+  X,
+} from '../../ui/Icon'
 import { isSshTerminalCard } from '../sessionsModel'
 import { EmptyState } from '../../ui/EmptyState'
 import { ToastStack } from '../../ui/ToastStack'
@@ -187,13 +195,18 @@ function CardFrame(props: {
         className={`wb-card-titlebar${canDrag ? ' wb-draggable' : ''}`}
         onPointerDown={(e) => onTitlebarPointerDown(e, cardId)}
       >
-        <span className="wb-card-icon">
+        <span className="wb-card-icon" data-card-icon-kind={isSsh ? 'ssh' : card.kind}>
           <CardKindIcon kind={card.kind} isSsh={isSsh} size={14} />
         </span>
         {isSsh && <span className="wb-ssh-badge">SSH</span>}
         <span className="wb-card-title">{card.title()}</span>
         {dirty && <span className="wb-card-dirtydot" />}
         <span className="wb-card-titlespace" />
+        {canDrag && (
+          <span className="wb-card-drag-grip" aria-hidden="true" title={t('card.dragHandleTip')}>
+            <Icon icon={GripVertical} size={12} />
+          </span>
+        )}
         {(hover || focused) && (
           <button
             className="wb-card-collapse"

@@ -301,6 +301,20 @@ describe('theme tokens', () => {
       '--sb-annot-fg',
       '--sb-annot-bg',
       '--sb-session-exit-bar',
+      '--stage-bg',
+      '--stage-card-bg-unfocused',
+      '--stage-card-border',
+      '--stage-card-focus-border',
+      '--stage-card-focus-shadow',
+      '--stage-bar-bg',
+      '--stage-bar-border',
+      '--stage-kbd-bg',
+      '--stage-pill-bg',
+      '--stage-pill-border',
+      '--stage-pill-shadow',
+      '--stage-dirty-fg',
+      '--stage-saved-fg',
+      '--stage-drop-ring',
     ]
 
     for (const [themeName, varSet] of blocks) {
@@ -461,6 +475,22 @@ describe('theme tokens', () => {
     expect(hiddenRule).not.toMatch(/display\s*:\s*none/)
     expect(cardRule).toMatch(/border-color\s*:\s*transparent/)
     expect(cardRule).toMatch(/box-shadow\s*:\s*none/)
+  })
+
+  it('stage card chrome removes cobalt focus border and uses C1 focus bar & borderless bottom mode underline (Issue #276)', () => {
+    const focusedCard = styles.match(/(?:^|\n)\.wb-card\.focused\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(focusedCard).toContain('var(--stage-card-focus-border)')
+    expect(focusedCard).toContain('var(--stage-card-focus-shadow)')
+    expect(focusedCard).not.toContain('var(--accent-soft)')
+
+    const focusBar =
+      styles.match(/\.wb-card\.focused\s+\.wb-card-titlebar::before\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(focusBar).toContain('var(--sb-c1)')
+
+    const modeActive = styles.match(/(?:^|\n)\.wb-modebtn\.active\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(modeActive).toMatch(/background\s*:\s*transparent/)
+    const modeUnderline = styles.match(/\.wb-modebtn\.active::after\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(modeUnderline).toContain('var(--sb-c1)')
   })
 
   it('forbids hardcoded colors, literal px/rem font sizes, border radii, and motion durations in styles.css (Issue #66)', () => {
@@ -893,6 +923,14 @@ describe('theme tokens', () => {
       ['--sb-ink-strong', '--sb-search-hit-bg', 4.5, '--sb-card-bg'],
       ['--sb-ink-strong', '--sb-search-hit-bg', 4.5, '--sidebar'],
       ['--sb-annot-fg', '--sb-annot-bg', 4.5, '--sb-card-bg'],
+      // Topbar & main stage card chrome (Issue #276) — WCAG AA across all 4 themes
+      ['--sb-ink-strong', '--stage-bar-bg', 4.5],
+      ['--sb-ink-3', '--stage-bar-bg', 4.5],
+      ['--sb-ink-3', '--stage-pill-bg', 4.5],
+      ['--sb-ink-3', '--stage-kbd-bg', 4.5],
+      ['--stage-dirty-fg', '--stage-bar-bg', 4.5],
+      ['--stage-saved-fg', '--stage-bar-bg', 4.5],
+      ['--sb-c1', '--stage-bar-bg', 3.0],
     ]
 
     // Polarity-aware terminal ANSI 7/15 semantic contrast guards (Issue #171):
