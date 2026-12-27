@@ -204,6 +204,10 @@ export class CardManager {
   private cardUnsubscribes = new Map<CardInstance, () => void>()
   private suspended = new Map<CardInstance, SuspendedState>()
   private suspendTimers = new Map<CardInstance, ReturnType<typeof setTimeout>>()
+  /** Restored 1-based scroll top lines for Markdown cards loaded via
+   * `restoreSession()`, cleared once applied on stage, swapped in, snapshotted,
+   * or destroyed (Issue #282). */
+  private restoredScrollLines = new WeakMap<CardInstance, number>()
   private leaveInProgress = false
   private snapshotDepth = 0
 
@@ -687,6 +691,12 @@ export class CardManager {
     return this.suspended.has(card)
   }
 
+  /** Restored 1-based scroll top line recorded by `restoreSession()` for a
+   * Markdown card that has not yet mounted onto the stage (Issue #282). */
+  restoredScrollTopLine(card: CardInstance): number | null {
+    return this.restoredScrollLines.get(card) ?? null
+  }
+
   private clearSuspendTimer(card: CardInstance): void {
     const timer = this.suspendTimers.get(card)
     if (timer) {
@@ -991,6 +1001,7 @@ export class CardManager {
                 width: Math.round(bitmap.width),
                 height: Math.round(bitmap.height),
               })
+              this.restoredScrollLines.delete(card)
               return
             }
           } finally {
@@ -1026,6 +1037,7 @@ export class CardManager {
         width: Math.round(rect.width),
         height: Math.round(rect.height),
       })
+      this.restoredScrollLines.delete(card)
     } catch (e) {
       console.warn('[shelf] snapshot failed, falling back to icon tile', e)
       const old = this.snapshots.get(id)
@@ -1042,12 +1054,33 @@ export class CardManager {
     const card = this.byId(shelfCardId)
     if (!card || !this.shelf.includes(shelfCardId)) return
     this.resumeIfSuspended(card)
+    const restoredLine = this.restoredScrollLines.get(card) ?? null
+    this.restoredScrollLines.delete(card)
+    const applyRestoredScroll = () => {
+      if (!isMarkdownCard(card)) return
+      card.view.requestMeasure()
+      if (restoredLine !== null && restoredLine > 1) {
+        const doc = card.view.state.doc
+        const line = doc.line(Math.min(Math.max(1, restoredLine), doc.lines))
+        void import('@codemirror/view').then(({ EditorView }) => {
+          card.view.dispatch({
+            effects: EditorView.scrollIntoView(line.from, { y: 'start' }),
+          })
+        })
+      }
+    }
     const current = this.focused
     if (!current || !this.tree) {
       // Empty stage: just place it.
       this.shelf = shelfModel.remove(this.shelf, shelfCardId)
       this.placeNewCard(card)
-      if (isMarkdownCard(card)) card.view.requestMeasure()
+      if (isMarkdownCard(card)) {
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(applyRestoredScroll)
+        } else {
+          applyRestoredScroll()
+        }
+      }
       return
     }
     const currentId = this.cardId(current)
@@ -1065,7 +1098,13 @@ export class CardManager {
     this.notify()
     // The host is re-adopted by the stage leaf on the next React render;
     // requestMeasure once it is visible again.
-    if (isMarkdownCard(card)) requestAnimationFrame(() => card.view.requestMeasure())
+    if (isMarkdownCard(card)) {
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(applyRestoredScroll)
+      } else {
+        applyRestoredScroll()
+      }
+    }
     card.focus()
   }
 
@@ -1127,6 +1166,7 @@ export class CardManager {
     }
     this.clearSuspendTimer(card)
     this.suspended.delete(card)
+    this.restoredScrollLines.delete(card)
     card.unmount()
     const host = this.hosts.get(card)
     if (host) {
@@ -1301,11 +1341,13 @@ export class CardManager {
         const scrollTopLine = state.scrollTopLine ?? 1
         const line = doc.line(Math.min(Math.max(1, scrollTopLine), doc.lines))
         if (scrollTopLine > 1) {
+          this.restoredScrollLines.set(card, scrollTopLine)
           let attempts = 0
           const applyWhenAttached = async (): Promise<void> => {
             attempts++
             const host = this.hosts.get(card)
             if (host && host.isConnected && host.clientHeight > 0) {
+              this.restoredScrollLines.delete(card)
               const { EditorView } = await import('@codemirror/view')
               card.view.dispatch({
                 effects: EditorView.scrollIntoView(line.from, { y: 'start' }),
