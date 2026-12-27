@@ -1,11 +1,13 @@
-// Command palette overlay (§7.1): warm panel ~13% from the top, 580px wide.
-// Esc / backdrop closes; focus returns to the previously focused element.
+// Command palette overlay (§7.1 + Issue #286 Scheme 4v2):
+// Translucent frosted floating island with top search + count, color-coded
+// 7-group icons & status dots, pure-React C1 fuzzy match highlights, light-gray
+// + 2.2px C1 left-bar active row, and compact 31px keyboard hint footer bar.
 import { t, type Key } from '../../i18n'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { SshTargetInput } from '../../platform/types'
 import { formatSshSessionTarget, formatSshTargetSubtitle } from '../../modules/terminal/sshTarget'
 import type { CardManager } from '../cardManager'
-import { hasRunningSshTarget } from '../sessionsModel'
+import { hasRunningSshTarget, isSshTerminalCard, isTerminalSessionExited } from '../sessionsModel'
 import {
   getSshHostsState,
   refreshSshHosts,
@@ -18,10 +20,12 @@ import {
   filterPaletteItems,
   fileItems,
   commandItems,
+  highlightPaletteTitle,
   type PaletteItem,
   type PaletteAction,
 } from './paletteModel'
 import { listCommands } from '../../commands/registry'
+import { CardKindIcon, Command, Icon, Plus, Search } from '../../ui/Icon'
 
 export interface PaletteProps {
   manager: CardManager
@@ -44,11 +48,20 @@ function buildItems(props: PaletteProps, sshState: SshHostsState): PaletteItem[]
   for (const cardId of props.manager.shelf) {
     const card = props.manager.cards.find((c) => props.manager.cardId(c) === cardId)
     if (!card) continue
+    const isSsh = isSshTerminalCard(card)
+    const dirty = typeof card.dirty === 'function' ? Boolean(card.dirty()) : false
+    const statusDot: PaletteItem['statusDot'] = dirty
+      ? 'dirty'
+      : card.kind === 'terminal' && !isTerminalSessionExited(card)
+        ? 'running'
+        : null
     items.push({
       id: `shelf:${cardId}`,
       group: 'shelf',
       title: card.title(),
       detail: card.path() ?? undefined,
+      iconKind: isSsh ? 'ssh' : card.kind,
+      statusDot,
       keywords: [],
       action: { kind: 'swapIn', cardId },
     })
@@ -56,12 +69,14 @@ function buildItems(props: PaletteProps, sshState: SshHostsState): PaletteItem[]
   items.push(...fileItems(getWorkspaceFiles()))
   const commands = commandItems(listCommands(), props.shortcutFor)
   const newDocument = commands.find((c) => c.id === 'cmd:file.new')
-  if (newDocument) items.push({ ...newDocument, group: 'create' })
+  if (newDocument) items.push({ ...newDocument, group: 'create', iconKind: 'create' })
   items.push({
     id: 'create:table',
     group: 'create',
     title: t('palette.newCsv'),
     detail: props.shortcutFor('table.newCsv') ?? undefined,
+    iconKind: 'table',
+    isShortcut: true,
     keywords: ['csv', 'table', 'excel', 'xlsx', 'biaoge', 'shuju', 'xinjian', 'new'],
     action: { kind: 'command', commandId: '__palette.newCsv' },
   })
@@ -70,6 +85,8 @@ function buildItems(props: PaletteProps, sshState: SshHostsState): PaletteItem[]
     group: 'create',
     title: t('palette.newDrawing'),
     detail: props.shortcutFor('drawing.new') ?? undefined,
+    iconKind: 'drawing',
+    isShortcut: true,
     keywords: ['drawing', 'excalidraw', 'huatu', 'baiban', 'canvas', 'xinjian', 'new'],
     action: { kind: 'command', commandId: '__palette.newDrawing' },
   })
@@ -77,6 +94,7 @@ function buildItems(props: PaletteProps, sshState: SshHostsState): PaletteItem[]
     id: 'create:terminal',
     group: 'create',
     title: t('palette.newTerminal'),
+    iconKind: 'terminal',
     keywords: ['terminal', 'zhongduan', 'shell', 'cmd', 'pty', 'xinjian', 'new'],
     action: { kind: 'command', commandId: '__palette.newTerminal' },
   })
@@ -103,6 +121,8 @@ function buildItems(props: PaletteProps, sshState: SshHostsState): PaletteItem[]
       group: 'remote',
       title: saved.name,
       detail,
+      iconKind: 'ssh',
+      statusDot: running ? 'running' : null,
       keywords: [
         'ssh',
         'remote',
@@ -128,6 +148,8 @@ function buildItems(props: PaletteProps, sshState: SshHostsState): PaletteItem[]
       group: 'remote',
       title: cfg.alias,
       detail,
+      iconKind: 'ssh',
+      statusDot: running ? 'running' : null,
       keywords: [
         'ssh',
         'remote',
@@ -144,6 +166,8 @@ function buildItems(props: PaletteProps, sshState: SshHostsState): PaletteItem[]
     group: 'remote',
     title: t('palette.newSsh'),
     detail: props.shortcutFor('terminal.newSsh') ?? undefined,
+    iconKind: 'ssh',
+    isShortcut: true,
     keywords: ['ssh', 'remote', 'yuancheng', 'connect', 'lianjie', 'xinjian', 'new', 'server'],
     action: { kind: 'command', commandId: '__palette.newSsh' },
   })
@@ -152,6 +176,7 @@ function buildItems(props: PaletteProps, sshState: SshHostsState): PaletteItem[]
     id: 'panel:home',
     group: 'panels',
     title: t('palette.homePanel'),
+    iconKind: 'command',
     keywords: ['home', 'zhuye'],
     action: { kind: 'command', commandId: '__palette.panelHome' },
   })
@@ -159,6 +184,7 @@ function buildItems(props: PaletteProps, sshState: SshHostsState): PaletteItem[]
     id: 'panel:search',
     group: 'panels',
     title: t('palette.searchPanel'),
+    iconKind: 'command',
     keywords: ['search', 'sousuo'],
     action: { kind: 'command', commandId: '__palette.panelSearch' },
   })
@@ -166,11 +192,11 @@ function buildItems(props: PaletteProps, sshState: SshHostsState): PaletteItem[]
     id: 'panel:sessions',
     group: 'panels',
     title: t('palette.sessionsPanel'),
+    iconKind: 'terminal',
     keywords: ['sessions', 'huihua', 'terminal', 'zhongduan', 'ssh', 'mianban'],
     action: { kind: 'command', commandId: '__palette.panelSessions' },
   })
   for (const cmd of commands) {
-    // `terminal.newSsh`, `drawing.new`, and `table.newCsv` are surfaced directly in dedicated groups above.
     if (
       cmd.action.kind === 'command' &&
       (cmd.action.commandId === 'file.new' ||
@@ -187,6 +213,29 @@ function buildItems(props: PaletteProps, sshState: SshHostsState): PaletteItem[]
     items.push({ ...cmd, group })
   }
   return items
+}
+
+function PaletteRowIcon({ item }: { item: PaletteItem }) {
+  const kind = item.iconKind ?? 'command'
+  if (kind === 'create') {
+    return (
+      <span className="wb-palicon" data-card-icon-kind="create" aria-hidden="true">
+        <Icon icon={Plus} size={14} />
+      </span>
+    )
+  }
+  if (kind === 'command') {
+    return (
+      <span className="wb-palicon" data-card-icon-kind="command" aria-hidden="true">
+        <Icon icon={Command} size={13} />
+      </span>
+    )
+  }
+  return (
+    <span className="wb-palicon" data-card-icon-kind={kind} aria-hidden="true">
+      <CardKindIcon kind={kind === 'ssh' ? 'terminal' : kind} isSsh={kind === 'ssh'} size={14} />
+    </span>
+  )
 }
 
 export function Palette(props: PaletteProps) {
@@ -207,7 +256,7 @@ export function Palette(props: PaletteProps) {
     inputRef.current?.focus()
   }, [])
   useEffect(() => {
-    listRef.current?.querySelector('.wb-palitem.selected')?.scrollIntoView({ block: 'nearest' })
+    listRef.current?.querySelector('.wb-palitem.selected')?.scrollIntoView?.({ block: 'nearest' })
   }, [effectiveSelected])
 
   const runItem = (item: PaletteItem, replace: boolean): void => {
@@ -268,32 +317,45 @@ export function Palette(props: PaletteProps) {
   const groupOfIndex = items.map((item, i) =>
     i === 0 || items[i - 1].group !== item.group ? item.group : null,
   )
+  const isMac = props.manager.platform?.os === 'mac'
+  const replaceKeyLabel = isMac ? '⌘↵' : 'Ctrl+↵'
+  const paletteShortcut = props.shortcutFor('palette.toggle')
+
   return (
     <div
       className="wb-palbackdrop"
       onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}
     >
       <div className="wb-palette" role="dialog" aria-label={t('palette.ariaLabel')}>
-        <input
-          ref={inputRef}
-          className="wb-palinput"
-          placeholder={t('palette.placeholder')}
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value)
-            setSelected(0)
-          }}
-          onKeyDown={onKeyDown}
-        />
+        <div className="wb-palhead">
+          <span className="wb-palhead-icon" aria-hidden="true">
+            <Icon icon={Search} size={15} />
+          </span>
+          <input
+            ref={inputRef}
+            className="wb-palinput"
+            placeholder={t('palette.placeholder')}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value)
+              setSelected(0)
+            }}
+            onKeyDown={onKeyDown}
+          />
+          <span className="wb-palcount" aria-live="polite">
+            {items.length}
+          </span>
+        </div>
         <div className="wb-pallist" ref={listRef}>
-          {items.length === 0 && <div className="wb-palempty">{t('palette.empty')}</div>}
+          {items.length === 0 && <div className="wb-palempty">{t('palette.emptyDetail')}</div>}
           {items.map((item, i) => {
             const header = groupOfIndex[i] ? t(`palette.group.${item.group}` as Key) : null
+            const segments = highlightPaletteTitle(item.title, query)
             return (
               <div key={item.id}>
                 {header && <div className="wb-palgroup">{header}</div>}
                 <div
-                  className={`wb-palitem ${i === effectiveSelected ? 'selected' : ''}`}
+                  className={`wb-palitem ${i === effectiveSelected ? 'selected' : ''}`.trim()}
                   data-palette-group={item.group}
                   onMouseEnter={() => setSelected(i)}
                   onMouseDown={(e) => {
@@ -302,22 +364,67 @@ export function Palette(props: PaletteProps) {
                   }}
                 >
                   <span className="wb-paltitle">
-                    {item.group === 'files' && /\.pdf$/i.test(item.title) && (
-                      <span className="wb-palbadge">PDF</span>
-                    )}
-                    {item.group === 'files' && /\.epub$/i.test(item.title) && (
-                      <span className="wb-palbadge">EPUB</span>
-                    )}
+                    <PaletteRowIcon item={item} />
                     {item.group === 'remote' && item.action.kind === 'connectSsh' && (
                       <span className="wb-ssh-badge">SSH</span>
                     )}
-                    {item.title}
+                    <span className="wb-paltitle-text">
+                      {segments.map((seg, si) =>
+                        seg.hit ? (
+                          <mark key={si} className="wb-palmark">
+                            {seg.text}
+                          </mark>
+                        ) : (
+                          seg.text
+                        ),
+                      )}
+                    </span>
+                    {item.statusDot && (
+                      <span className={`wb-paldot ${item.statusDot}`} aria-hidden="true" />
+                    )}
                   </span>
-                  {item.detail && <span className="wb-paldetail">{item.detail}</span>}
+                  {item.detail && (
+                    <span
+                      className={`wb-paldetail${item.isShortcut ? ' is-shortcut' : ''}`}
+                      title={item.detail}
+                    >
+                      {item.detail}
+                    </span>
+                  )}
                 </div>
               </div>
             )
           })}
+        </div>
+        <div className="wb-palfoot">
+          {items.length > 0 ? (
+            <div className="wb-palfoot-hints">
+              <span className="wb-palfoot-item">
+                <kbd className="wb-palkbd">↑↓</kbd>
+                <span>{t('palette.foot.select')}</span>
+              </span>
+              <span className="wb-palfoot-item">
+                <kbd className="wb-palkbd">↵</kbd>
+                <span>{t('palette.foot.open')}</span>
+              </span>
+              <span className="wb-palfoot-item">
+                <kbd className="wb-palkbd">{replaceKeyLabel}</kbd>
+                <span>{t('palette.foot.replace')}</span>
+              </span>
+            </div>
+          ) : (
+            <div className="wb-palfoot-hints">
+              <span className="wb-palfoot-item">
+                <kbd className="wb-palkbd">Esc</kbd>
+                <span>{t('palette.foot.close')}</span>
+              </span>
+            </div>
+          )}
+          <span className="wb-palfoot-brand">
+            {paletteShortcut
+              ? `${paletteShortcut} ${t('palette.ariaLabel')}`
+              : t('palette.ariaLabel')}
+          </span>
         </div>
       </div>
     </div>

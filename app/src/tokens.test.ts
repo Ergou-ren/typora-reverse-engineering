@@ -344,6 +344,19 @@ describe('theme tokens', () => {
       '--shelf-close-hover-bg',
       '--shelf-preview-shadow',
       '--shelf-fallback-bg',
+      '--prefs-switch-off-bg',
+      '--prefs-switch-thumb',
+      '--prefs-kbd-bg',
+      '--prefs-kbd-border',
+      '--prefs-kbd-shadow',
+      '--prefs-conflict-bg',
+      '--prefs-conflict-border',
+      '--pal-surface',
+      '--pal-border',
+      '--pal-shadow',
+      '--pal-row-active',
+      '--pal-match-bg',
+      '--pal-foot-bg',
     ]
 
     for (const [themeName, varSet] of blocks) {
@@ -1020,6 +1033,12 @@ describe('theme tokens', () => {
       ['--code-dark-lang-fg', '--code-dark-header-bg', 4.5],
       ['--code-dark-btn-fg', '--code-dark-header-bg', 4.5],
       ['--code-dark-copied-fg', '--code-dark-copied-bg', 4.5, '--code-dark-header-bg'],
+      // Preferences, Command Palette & Welcome surfaces (Issue #286)
+      ['--sb-ink-strong', '--pal-row-active', 4.5],
+      ['--sb-c1-strong', '--pal-match-bg', 4.5, '--pal-row-active'],
+      ['--sb-ink-3', '--pal-foot-bg', 4.5],
+      ['--sb-ink-2', '--prefs-kbd-bg', 4.5],
+      ['--danger', '--prefs-conflict-bg', 4.5, '--sb-card-bg'],
     ]
 
     // Polarity-aware terminal ANSI 7/15 semantic contrast guards (Issue #171):

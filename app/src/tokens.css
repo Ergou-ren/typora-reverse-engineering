@@ -331,6 +331,21 @@
   --shelf-close-hover-bg: #e3dbcb;
   --shelf-preview-shadow: 0 12px 32px rgba(60, 45, 25, 0.14), 0 2px 6px rgba(60, 45, 25, 0.07);
   --shelf-fallback-bg: #f8f4ec;
+
+  /* Preferences, Command Palette & Welcome surfaces (Issue #286) — Warm Paper Light */
+  --prefs-switch-off-bg: #d3cbbc;
+  --prefs-switch-thumb: #fffdf9;
+  --prefs-kbd-bg: #fffdf9;
+  --prefs-kbd-border: rgba(60, 45, 25, 0.16);
+  --prefs-kbd-shadow: 0 1px 0 rgba(60, 45, 25, 0.12);
+  --prefs-conflict-bg: rgba(176, 52, 40, 0.08);
+  --prefs-conflict-border: rgba(176, 52, 40, 0.3);
+  --pal-surface: rgba(255, 253, 249, 0.92);
+  --pal-border: rgba(60, 45, 25, 0.13);
+  --pal-shadow: 0 18px 48px rgba(46, 36, 20, 0.16), 0 2px 8px rgba(46, 36, 20, 0.07);
+  --pal-row-active: #f3ede2;
+  --pal-match-bg: rgba(139, 83, 47, 0.14);
+  --pal-foot-bg: #f8f4ec;
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -565,6 +580,21 @@
   --shelf-close-hover-bg: #363028;
   --shelf-preview-shadow: 0 14px 36px rgba(0, 0, 0, 0.58), 0 2px 8px rgba(0, 0, 0, 0.36);
   --shelf-fallback-bg: #26211b;
+
+  /* Preferences, Command Palette & Welcome surfaces (Issue #286) — Warm Paper Dark */
+  --prefs-switch-off-bg: #423b32;
+  --prefs-switch-thumb: #f2ece2;
+  --prefs-kbd-bg: #2a251f;
+  --prefs-kbd-border: rgba(255, 245, 225, 0.16);
+  --prefs-kbd-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+  --prefs-conflict-bg: rgba(229, 107, 94, 0.14);
+  --prefs-conflict-border: rgba(229, 107, 94, 0.38);
+  --pal-surface: rgba(42, 37, 31, 0.92);
+  --pal-border: rgba(255, 245, 225, 0.12);
+  --pal-shadow: 0 20px 54px rgba(0, 0, 0, 0.62), 0 2px 8px rgba(0, 0, 0, 0.36);
+  --pal-row-active: #352f27;
+  --pal-match-bg: rgba(212, 149, 99, 0.16);
+  --pal-foot-bg: #24201a;
 }
 
 /* Pure White palette (Issue #132 — 1A / Issue #280 — Scheme 1): crisp neutral
@@ -802,6 +832,21 @@
   --shelf-close-hover-bg: #e5e5ec;
   --shelf-preview-shadow: 0 12px 32px rgba(24, 24, 27, 0.12), 0 2px 6px rgba(24, 24, 27, 0.06);
   --shelf-fallback-bg: #f9f9fb;
+
+  /* Preferences, Command Palette & Welcome surfaces (Issue #286) — Pure White (anchor palette) */
+  --prefs-switch-off-bg: #d5d5df;
+  --prefs-switch-thumb: #ffffff;
+  --prefs-kbd-bg: #ffffff;
+  --prefs-kbd-border: rgba(24, 24, 27, 0.14);
+  --prefs-kbd-shadow: 0 1px 0 rgba(24, 24, 27, 0.1);
+  --prefs-conflict-bg: rgba(200, 30, 30, 0.075);
+  --prefs-conflict-border: rgba(200, 30, 30, 0.28);
+  --pal-surface: rgba(255, 255, 255, 0.92);
+  --pal-border: rgba(24, 24, 27, 0.1);
+  --pal-shadow: 0 18px 48px rgba(24, 24, 27, 0.13), 0 2px 8px rgba(24, 24, 27, 0.05);
+  --pal-row-active: #f3f4f7;
+  --pal-match-bg: rgba(62, 99, 135, 0.13);
+  --pal-foot-bg: #f8f8fa;
 }
 
 /* True Black palette (Issue #132 — 1A): deep neutral obsidian dark layers
@@ -1034,4 +1079,19 @@
   --shelf-close-hover-bg: #323240;
   --shelf-preview-shadow: 0 14px 36px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.4);
   --shelf-fallback-bg: #18181f;
+
+  /* Preferences, Command Palette & Welcome surfaces (Issue #286) — True Black Dark */
+  --prefs-switch-off-bg: #383844;
+  --prefs-switch-thumb: #f4f4f8;
+  --prefs-kbd-bg: #22222c;
+  --prefs-kbd-border: rgba(255, 255, 255, 0.14);
+  --prefs-kbd-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
+  --prefs-conflict-bg: rgba(248, 113, 113, 0.14);
+  --prefs-conflict-border: rgba(248, 113, 113, 0.36);
+  --pal-surface: rgba(24, 24, 30, 0.92);
+  --pal-border: rgba(255, 255, 255, 0.12);
+  --pal-shadow: 0 20px 54px rgba(0, 0, 0, 0.68), 0 2px 8px rgba(0, 0, 0, 0.42);
+  --pal-row-active: #23232d;
+  --pal-match-bg: rgba(122, 163, 204, 0.2);
+  --pal-foot-bg: #1a1a21;
 }
