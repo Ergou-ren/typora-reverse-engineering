@@ -7,6 +7,11 @@ import {
   thumbCenters,
   cropForThumb,
   dockMagnifyTransforms,
+  computeSpineStackLayout,
+  formatShelfSpineTitle,
+  formatShelfPreviewSubtitle,
+  SPINE_BELOW_GAP,
+  SPINE_EXPANDED_HEIGHT,
 } from './shelfModel'
 import { reducer, initialSwitcher } from './tabSwitcher'
 
@@ -141,5 +146,75 @@ describe('⌃Tab switcher reducer', () => {
   })
   it('release when inactive is a no-op', () => {
     expect(reducer(initialSwitcher, { type: 'release' }).result.kind).toBe('inactive')
+  })
+})
+
+describe('Scheme 7v5 layered spine geometry & labels (Issue #278)', () => {
+  it('stacks compact bottom-over-top spines with increasing z-index and compresses large stacks cleanly', () => {
+    const compact = computeSpineStackLayout(4, null, 700)
+    expect(compact.slots).toHaveLength(4)
+    expect(compact.slots.map((s) => s.zIndex)).toEqual([1, 2, 3, 4])
+    expect(compact.slots.every((s) => !s.expanded)).toBe(true)
+    expect(compact.totalHeight).toBeLessThan(110)
+
+    const dense = computeSpineStackLayout(20, 5, 360)
+    expect(dense.slots).toHaveLength(20)
+    expect(dense.totalHeight).toBeLessThanOrEqual(360)
+  })
+
+  it('expands ONLY the selected spine at top z-index and leaves a breathing gap below it', () => {
+    const mid = computeSpineStackLayout(4, 1, 700)
+    expect(mid.slots[1].expanded).toBe(true)
+    expect(mid.slots[1].height).toBe(SPINE_EXPANDED_HEIGHT)
+    expect(mid.slots[1].zIndex).toBeGreaterThan(mid.slots[3].zIndex)
+    expect(mid.slots[0].expanded).toBe(false)
+    expect(mid.slots[2].expanded).toBe(false)
+    expect(mid.slots[3].expanded).toBe(false)
+    expect(mid.slots[2].top).toBe(mid.slots[1].top + mid.slots[1].height + SPINE_BELOW_GAP)
+
+    const first = computeSpineStackLayout(3, 0, 700)
+    expect(first.slots[0].top).toBe(0)
+    expect(first.slots[1].top).toBe(SPINE_EXPANDED_HEIGHT + SPINE_BELOW_GAP)
+
+    const last = computeSpineStackLayout(3, 2, 700)
+    expect(last.slots[2].expanded).toBe(true)
+    expect(last.slots[2].top).toBe(last.slots[1].top + last.step)
+  })
+
+  it('formats vertical spine titles and preview card footer subtitles cleanly', () => {
+    expect(formatShelfSpineTitle('写作规范.md')).toBe('写作规范')
+    expect(formatShelfSpineTitle('深入浅出 Rust.epub')).toBe('深入浅出 Rust')
+    expect(formatShelfSpineTitle('prod-sg-01')).toBe('prod-sg-01')
+
+    expect(
+      formatShelfPreviewSubtitle({
+        path: '/ws/pica/docs/写作规范.md',
+        workspaceRoot: '/ws/pica',
+        title: '写作规范.md',
+        isSsh: false,
+        sshTarget: null,
+        fallbackLabel: '文档',
+      }),
+    ).toBe('docs/写作规范.md')
+    expect(
+      formatShelfPreviewSubtitle({
+        path: null,
+        workspaceRoot: '/ws/pica',
+        title: 'prod-sg-01',
+        isSsh: true,
+        sshTarget: 'ops@10.24.0.18',
+        fallbackLabel: 'SSH 终端',
+      }),
+    ).toBe('SSH · ops@10.24.0.18')
+    expect(
+      formatShelfPreviewSubtitle({
+        path: null,
+        workspaceRoot: null,
+        title: '未命名',
+        isSsh: false,
+        sshTarget: null,
+        fallbackLabel: '文档',
+      }),
+    ).toBe('文档')
   })
 })

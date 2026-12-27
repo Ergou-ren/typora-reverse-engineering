@@ -207,6 +207,8 @@ const en: typeof zh = {
   'shelf.sshTerminal': 'SSH Terminal',
   'shelf.switchHint': 'Release ⌃ to swap · keep pressing Tab to cycle · Esc to cancel',
   'shelf.swapHint': 'Click to swap with “{title}”',
+  'shelf.clickToSwap': 'Click to swap ⇄',
+  'shelf.releaseToSwap': 'Release ⌃ to switch',
 
   // ---- search panel ----
   'search.placeholder': 'Search in workspace…',

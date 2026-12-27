@@ -203,6 +203,8 @@ const zh = {
   'shelf.sshTerminal': 'SSH 终端',
   'shelf.switchHint': '松开 ⌃ 互换 · 继续按 Tab 切换 · Esc 取消',
   'shelf.swapHint': '点击与「{title}」互换位置',
+  'shelf.clickToSwap': '点击交换 ⇄',
+  'shelf.releaseToSwap': '松开 ⌃ 切换',
 
   // ---- search panel ----
   'search.placeholder': '在工作区中搜索…',
