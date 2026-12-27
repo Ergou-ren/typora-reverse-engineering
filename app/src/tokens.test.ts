@@ -294,6 +294,13 @@ describe('theme tokens', () => {
       '--sb-today-bg',
       '--sb-check-border',
       '--sb-check-bg',
+      '--sb-input-border',
+      '--sb-input-focus-border',
+      '--sb-input-focus-ring',
+      '--sb-search-hit-bg',
+      '--sb-annot-fg',
+      '--sb-annot-bg',
+      '--sb-session-exit-bar',
     ]
 
     for (const [themeName, varSet] of blocks) {
@@ -883,6 +890,9 @@ describe('theme tokens', () => {
       ['--sb-c1-active-fg', '--sb-c1', 4.5],
       ['--sb-overdue-fg', '--sb-overdue-bg', 4.5, '--sb-card-bg'],
       ['--sb-today-fg', '--sb-today-bg', 4.5, '--sb-card-bg'],
+      ['--sb-ink-strong', '--sb-search-hit-bg', 4.5, '--sb-card-bg'],
+      ['--sb-ink-strong', '--sb-search-hit-bg', 4.5, '--sidebar'],
+      ['--sb-annot-fg', '--sb-annot-bg', 4.5, '--sb-card-bg'],
     ]
 
     // Polarity-aware terminal ANSI 7/15 semantic contrast guards (Issue #171):

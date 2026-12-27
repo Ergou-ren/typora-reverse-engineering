@@ -58,6 +58,24 @@ export function fileDisplayName(path: string): string {
   return parts[parts.length - 1] || path
 }
 
+/** Extracts a compact relative parent directory label (e.g. `docs/`), returning
+ * `''` when the file lives directly at the workspace root. */
+export function fileRelativeDir(filePath: string, root: string | null): string {
+  const normFile = normalizeSearchPath(filePath)
+  const lastSlash = normFile.lastIndexOf('/')
+  if (lastSlash <= 0) return ''
+  const dir = normFile.slice(0, lastSlash)
+  if (root) {
+    const normRoot = normalizeSearchPath(root)
+    if (dir === normRoot) return ''
+    if (dir.startsWith(`${normRoot}/`)) {
+      return `${dir.slice(normRoot.length + 1)}/`
+    }
+  }
+  const parts = dir.split('/').filter(Boolean)
+  return parts.length > 0 ? `${parts[parts.length - 1]}/` : ''
+}
+
 /** Normalizes a file path for cross-event identity comparisons (POSIX slashes,
  * lowercase Windows drive letters, and macOS `/private/tmp` -> `/tmp`). */
 export function normalizeSearchPath(path: string): string {

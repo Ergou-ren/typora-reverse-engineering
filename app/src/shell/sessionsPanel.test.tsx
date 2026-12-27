@@ -230,11 +230,22 @@ describe('SessionsPanel (Issue #163)', () => {
     expect(host.querySelector(`[data-ssh-saved-id="${saved.id}"]`)).toBeNull()
     expect(await browserPlatform.sshSavedHostsList()).toHaveLength(0)
 
-    // Click New SSH Connection button -> invokes onNewSsh.
+    // Click New SSH Connection button in SSH section header (no dashed bottom button) -> invokes onNewSsh.
+    expect(host.querySelector('.wb-ssh-newbtn')).toBeNull()
+    const addSshChip = host.querySelector<HTMLButtonElement>(
+      '.wb-ssh-subhead [data-ssh-action="new-connection"]',
+    )!
+    expect(addSshChip).not.toBeNull()
     act(() => {
-      ;(host.querySelector('[data-ssh-action="new-connection"]') as HTMLButtonElement).click()
+      addSshChip.click()
     })
     expect(onNewSsh).toHaveBeenCalledTimes(1)
+
+    // Read-only ~/.ssh/config row displays config tag without edit/delete actions
+    const configRow = host.querySelector('[data-ssh-config-alias="prod-web"]')!
+    expect(configRow.querySelector('[data-ssh-readonly="true"]')?.textContent).toBe('config')
+    expect(configRow.querySelector('[data-ssh-action="edit"]')).toBeNull()
+    expect(configRow.querySelector('[data-ssh-action="delete"]')).toBeNull()
 
     const headerNewBtn = host.querySelector('.wb-sessions-newbtn') as HTMLButtonElement
     expect(headerNewBtn).not.toBeNull()
@@ -298,20 +309,22 @@ describe('SessionsPanel (Issue #163)', () => {
     expect(rows).toHaveLength(2)
     expect(rows[0].dataset.sessionLocation).toBe('shelf')
     expect(rows[0].dataset.sessionState).toBe('running')
+    expect(rows[0].classList.contains('live')).toBe(true)
     expect(rows[0].dataset.sessionKind).toBe('local')
     expect(rows[1].dataset.sessionLocation).toBe('stage')
     expect(rows[1].dataset.sessionKind).toBe('ssh')
     expect(rows[1].querySelector('.wb-ssh-badge')).not.toBeNull()
     expect(rows[1].classList.contains('active')).toBe(true)
 
-    // Exited state flips dot live via onCardEvent
+    // Exited state flips left status bar class live via onCardEvent
     act(() => {
       t2.setExited(true)
     })
     expect(countRunningTerminals(manager)).toBe(1)
-    expect(host.querySelectorAll<HTMLElement>('.wb-session-row')[1].dataset.sessionState).toBe(
-      'exited',
-    )
+    const exitedRow = host.querySelectorAll<HTMLElement>('.wb-session-row')[1]
+    expect(exitedRow.dataset.sessionState).toBe('exited')
+    expect(exitedRow.classList.contains('exited')).toBe(true)
+    expect(exitedRow.classList.contains('live')).toBe(false)
 
     // Click stashed row -> swaps t1 back onto stage and focuses it
     await act(async () => {
