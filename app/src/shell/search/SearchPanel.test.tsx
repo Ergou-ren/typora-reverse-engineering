@@ -588,6 +588,107 @@ describe('SearchPanel PDF & Markdown integration', () => {
     })
     expect(docToString).toHaveBeenCalledTimes(reads)
   })
+
+  it('supports idle state hint chips, clear button, per-file & collapse-all toggles, relative dir labels, and active hit card (Issue #274)', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(platform, 'searchWorkspace').mockResolvedValue(undefined)
+    vi.spyOn(platform, 'metadataSearchPdf').mockResolvedValue({
+      results: [],
+      truncated: false,
+      regexSkipped: false,
+    })
+    vi.spyOn(platform, 'metadataSearchEpub').mockResolvedValue({
+      results: [],
+      truncated: false,
+      regexSkipped: false,
+    })
+
+    const fakeManager = {
+      cards: [
+        {
+          kind: 'markdown',
+          path: () => '/ws/docs/arch.md',
+          onDocChanges: () => () => {},
+          view: {
+            state: { doc: { toString: () => 'Single model overview\nAnother single model line' } },
+          },
+        },
+        {
+          kind: 'markdown',
+          path: () => '/ws/notes.md',
+          onDocChanges: () => () => {},
+          view: { state: { doc: { toString: () => 'Root single model note' } } },
+        },
+      ],
+      open: vi.fn(async () => null),
+    } as unknown as CardManager
+
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => {
+      root!.render(<SearchPanel manager={fakeManager} />)
+    })
+
+    // Initial idle state shows search card + 3 capability chips + no clear button
+    expect(container.querySelector('[data-testid="search-idle"]')).not.toBeNull()
+    expect(container.querySelectorAll('.wb-search-idle-chip')).toHaveLength(3)
+    expect(container.querySelector('.wb-searchclear')).toBeNull()
+
+    const input = container.querySelector<HTMLInputElement>('.wb-searchinput')!
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    act(() => {
+      setValue.call(input, 'single model')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+
+    // Clear button appears, idle state hides, relative dir label omits root prefix
+    expect(container.querySelector('[data-testid="search-idle"]')).toBeNull()
+    expect(container.querySelector('.wb-searchclear')).not.toBeNull()
+    const fileHeaders = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('.wb-searchfilename'),
+    )
+    expect(fileHeaders).toHaveLength(2)
+    expect(fileHeaders[0].querySelector('.wb-searchfilepath')?.textContent).toBe('docs/')
+    expect(fileHeaders[0].getAttribute('title')).toBe('/ws/docs/arch.md')
+    expect(fileHeaders[0].querySelector('.wb-md-badge-icon')).not.toBeNull()
+    expect(fileHeaders[1].querySelector('.wb-searchfilepath')).toBeNull()
+
+    // Clicking a hit activates its floating card + jump arrow
+    const hits = Array.from(container.querySelectorAll<HTMLElement>('.wb-searchmatch'))
+    expect(hits).toHaveLength(3)
+    await act(async () => {
+      hits[0].click()
+      await Promise.resolve()
+    })
+    expect(hits[0].classList.contains('active')).toBe(true)
+    expect(hits[0].querySelector('.wb-searchmatch-arrow')).not.toBeNull()
+    expect(hits[1].classList.contains('active')).toBe(false)
+
+    // Collapsing first file hides its 2 matches while keeping second file expanded
+    act(() => fileHeaders[0].click())
+    expect(fileHeaders[0].getAttribute('aria-expanded')).toBe('false')
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(1)
+
+    // Collapse all -> 0 visible matches; Expand all -> 3 visible matches
+    const collapseAllBtn = container.querySelector<HTMLButtonElement>('.wb-search-collapseall')!
+    expect(collapseAllBtn.textContent).toBe(t('search.collapseAll'))
+    act(() => collapseAllBtn.click())
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(0)
+    expect(collapseAllBtn.textContent).toBe(t('search.expandAll'))
+    act(() => collapseAllBtn.click())
+    expect(container.querySelectorAll('.wb-searchmatch')).toHaveLength(3)
+
+    // Clear button resets query back to idle state
+    act(() => {
+      container!.querySelector<HTMLButtonElement>('.wb-searchclear')!.click()
+    })
+    expect(input.value).toBe('')
+    expect(container.querySelector('[data-testid="search-idle"]')).not.toBeNull()
+  })
 })
 
 describe('SearchPanel live open-card sync and safe jump (Issue #224)', () => {

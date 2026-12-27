@@ -2,7 +2,17 @@
 // input + case/regex/word toggles, debounced on-demand Markdown scanning merged
 // with SQLite FTS5 & annotation search for opened PDFs and EPUBs.
 import { t, tn } from '../../i18n'
-import { FolderOpen, Icon, MessageSquare, Search } from '../../ui/Icon'
+import {
+  ArrowUpRight,
+  BookOpen,
+  ChevronDown,
+  ChevronRight,
+  FolderOpen,
+  Icon,
+  MarkdownBadgeIcon,
+  Search,
+  X,
+} from '../../ui/Icon'
 import { EmptyState } from '../../ui/EmptyState'
 import { activeScopes, runCommand } from '../../commands'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -23,6 +33,7 @@ import {
   countTotals,
   clipLine,
   fileDisplayName,
+  fileRelativeDir,
   pdfResultsToFileResults,
   epubResultsToFileResults,
   resolveMarkdownMatchInDoc,
@@ -64,6 +75,13 @@ export function SearchPanel(props: { manager: CardManager }) {
   const [error, setError] = useState<
     { kind: 'regex'; reason: string } | { kind: 'backend'; message: string } | null
   >(null)
+  const [collapseState, setCollapseState] = useState<{ query: string; paths: Set<string> }>(() => ({
+    query: '',
+    paths: new Set(),
+  }))
+  const [activeHitState, setActiveHitState] = useState<{ query: string; key: string | null }>(
+    () => ({ query: '', key: null }),
+  )
   const inputRef = useRef<HTMLInputElement>(null)
   const activeRequest = useRef(0)
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -572,11 +590,38 @@ export function SearchPanel(props: { manager: CardManager }) {
     })()
   }
 
+  const collapsedPaths = useMemo(
+    () => (collapseState.query === trimmedQuery ? collapseState.paths : new Set<string>()),
+    [collapseState, trimmedQuery],
+  )
+  const activeHitKey = activeHitState.query === trimmedQuery ? activeHitState.key : null
+  const allCollapsed = results.length > 0 && results.every((r) => collapsedPaths.has(r.path))
+
+  const toggleFileCollapsed = (path: string) => {
+    setCollapseState((prev) => {
+      const base = prev.query === trimmedQuery ? prev.paths : new Set<string>()
+      const next = new Set(base)
+      if (next.has(path)) next.delete(path)
+      else next.add(path)
+      return { query: trimmedQuery, paths: next }
+    })
+  }
+
+  const toggleAllCollapsed = () => {
+    if (allCollapsed) {
+      setCollapseState({ query: trimmedQuery, paths: new Set() })
+    } else {
+      setCollapseState({ query: trimmedQuery, paths: new Set(results.map((r) => r.path)) })
+    }
+  }
+
   const toggle = (key: keyof SearchOptions, label: string, active: boolean, tip: string) => (
     <button
       key={key}
+      type="button"
       className={`wb-searchtoggle ${active ? 'active' : ''}`}
       title={tip}
+      aria-pressed={active}
       onClick={() => setOpts((o) => ({ ...o, [key]: !o[key] }))}
     >
       {label}
@@ -586,24 +631,71 @@ export function SearchPanel(props: { manager: CardManager }) {
   return (
     <div className="wb-searchpanel">
       <div className="wb-searchbar">
-        <input
-          ref={inputRef}
-          className="wb-searchinput"
-          placeholder={t('search.placeholder')}
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <div className="wb-searchtoggles">
-          {toggle('caseSensitive', 'Aa', opts.caseSensitive, t('search.matchCase'))}
-          {toggle('regex', '.*', opts.regex, t('search.regex'))}
-          {toggle('wholeWord', '⌈w⌉', opts.wholeWord, t('search.wholeWord'))}
+        <div className={`wb-searchbox ${trimmedQuery ? 'has-query' : ''}`.trim()}>
+          <span className="wb-searchbox-icon" aria-hidden="true">
+            <Icon icon={Search} size={13} />
+          </span>
+          <input
+            ref={inputRef}
+            className="wb-searchinput"
+            placeholder={t('search.placeholder')}
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {query.length > 0 && (
+            <button
+              type="button"
+              className="wb-searchclear"
+              title={t('empty.search.clearQuery')}
+              aria-label={t('empty.search.clearQuery')}
+              onClick={() => {
+                setQuery('')
+                inputRef.current?.focus()
+              }}
+            >
+              <Icon icon={X} size={10} />
+            </button>
+          )}
+          <div className="wb-searchtoggles">
+            {toggle('caseSensitive', 'Aa', opts.caseSensitive, t('search.matchCase'))}
+            {toggle('regex', '.*', opts.regex, t('search.regex'))}
+            {toggle('wholeWord', 'W', opts.wholeWord, t('search.wholeWord'))}
+          </div>
         </div>
       </div>
-      <div className="wb-searchhint">{t('search.pdfScopeHint')}</div>
+      {error ? (
+        <div className="wb-searchsummary" role="alert">
+          <span className="wb-searcherror">
+            {error.kind === 'regex'
+              ? t('search.invalidRegex', { reason: error.reason })
+              : t('search.failed', { message: error.message })}
+          </span>
+        </div>
+      ) : (
+        trimmedQuery &&
+        (root || results.length > 0 || pdfMeta || epubMeta) && (
+          <div className="wb-searchsummary">
+            <span className="wb-searchsummary-text">
+              {t('search.summary', {
+                files: tn('unit.files', totals.files),
+                matches: tn('unit.matches', totals.matches),
+              })}
+              {(done?.truncated || pdfMeta?.truncated || epubMeta?.truncated) &&
+                t('search.truncated')}
+            </span>
+            {results.length > 0 && (
+              <button type="button" className="wb-search-collapseall" onClick={toggleAllCollapsed}>
+                {allCollapsed ? t('search.expandAll') : t('search.collapseAll')}
+              </button>
+            )}
+          </div>
+        )
+      )}
+      <div className="wb-searchdiv" />
       {showRegexPdfNotice && (
         <div className="wb-searchnotice" role="status">
           {t('search.regexExcludesPdf')}
@@ -622,26 +714,19 @@ export function SearchPanel(props: { manager: CardManager }) {
           }}
         />
       )}
-      {error ? (
-        <div className="wb-searchsummary" role="alert">
-          <span className="wb-searcherror">
-            {error.kind === 'regex'
-              ? t('search.invalidRegex', { reason: error.reason })
-              : t('search.failed', { message: error.message })}
-          </span>
-        </div>
-      ) : (
-        trimmedQuery &&
-        (root || results.length > 0 || pdfMeta || epubMeta) && (
-          <div className="wb-searchsummary">
-            {t('search.summary', {
-              files: tn('unit.files', totals.files),
-              matches: tn('unit.matches', totals.matches),
-            })}
-            {(done?.truncated || pdfMeta?.truncated || epubMeta?.truncated) &&
-              t('search.truncated')}
+      {root && !trimmedQuery && !error && (
+        <div className="wb-search-idle" data-testid="search-idle">
+          <div className="wb-search-idle-ico" aria-hidden="true">
+            <Icon icon={Search} size={18} />
           </div>
-        )
+          <div className="wb-search-idle-title">{t('search.idleTitle')}</div>
+          <div className="wb-searchhint wb-search-idle-desc">{t('search.pdfScopeHint')}</div>
+          <div className="wb-search-idle-chips" aria-hidden="true">
+            <span className="wb-search-idle-chip">{`Aa ${t('search.chipCase')}`}</span>
+            <span className="wb-search-idle-chip">{`.* ${t('search.chipRegex')}`}</span>
+            <span className="wb-search-idle-chip">{`W ${t('search.chipWord')}`}</span>
+          </div>
+        </div>
       )}
       {searchSettled && results.length === 0 && (
         <EmptyState
@@ -659,68 +744,127 @@ export function SearchPanel(props: { manager: CardManager }) {
           }}
         />
       )}
-      <div className="wb-searchresults">
-        {results.map((r) => (
-          <div key={r.path} className="wb-searchfile" data-source={r.source}>
-            <div className="wb-searchfilename" title={r.path}>
-              {fileDisplayName(r.path)}
-              <span className="wb-searchfilepath"> {r.path}</span>
-            </div>
-            {r.matches.map((m, i) => {
-              const clipped =
-                r.source === 'open' ||
-                (r.source === 'disk' && !m.clippedStart && !m.clippedEnd && m.line.length > 300)
-                  ? clipLine(m.line, m.ranges)
-                  : {
-                      line: m.line,
-                      lineNumber: m.lineNumber,
-                      ranges: m.ranges,
-                      clippedStart: Boolean(m.clippedStart),
-                      clippedEnd: Boolean(m.clippedEnd),
-                    }
-              const isPdf = r.source === 'pdf'
-              const isEpub = r.source === 'epub'
-              const isAnnot = (isPdf || isEpub) && m.matchKind === 'annotation'
-              const epubChapterLabel = isEpub
-                ? m.chapterTitle || t('search.epubChapter', { chapter: (m.spineIndex ?? 0) + 1 })
-                : ''
-              return (
-                <div
-                  key={i}
-                  className={`wb-searchmatch ${isAnnot ? 'wb-searchmatch-annot' : ''}`}
-                  onClick={() => openAt(r, m)}
+      {results.length > 0 && (
+        <div className="wb-searchresults">
+          {results.map((r) => {
+            const isCollapsed = collapsedPaths.has(r.path)
+            const isReader = r.source === 'pdf' || r.source === 'epub'
+            const relDir = fileRelativeDir(r.path, root)
+            return (
+              <div
+                key={r.path}
+                className={`wb-searchfile ${isCollapsed ? 'collapsed' : ''}`.trim()}
+                data-source={r.source}
+              >
+                <button
+                  type="button"
+                  className="wb-searchfilename"
+                  title={r.path}
+                  aria-expanded={!isCollapsed}
+                  onClick={() => toggleFileCollapsed(r.path)}
                 >
+                  <span className="wb-searchfile-caret" aria-hidden="true">
+                    <Icon icon={isCollapsed ? ChevronRight : ChevronDown} size={11} />
+                  </span>
                   <span
-                    className={isEpub ? 'wb-searchlineno wb-searchchapter' : 'wb-searchlineno'}
-                    title={isEpub ? epubChapterLabel : undefined}
+                    className={`wb-searchfile-icon ${isReader ? 'is-reader' : 'is-md'}`}
+                    aria-hidden="true"
                   >
-                    {isPdf
-                      ? t('search.pdfPage', { page: m.lineNumber })
-                      : isEpub
-                        ? epubChapterLabel
-                        : m.lineNumber}
+                    {isReader ? (
+                      <Icon icon={BookOpen} size={13} />
+                    ) : (
+                      <MarkdownBadgeIcon size={13} />
+                    )}
                   </span>
-                  {isAnnot && (
-                    <span
-                      className="wb-searchannoticon"
-                      title={t('search.pdfAnnotationHit')}
-                      aria-label={t('search.pdfAnnotationHit')}
-                    >
-                      <AnnotationIcon />
-                    </span>
-                  )}
-                  <span className="wb-searchlinetext">
-                    {clipped.clippedStart && '…'}
-                    <HighlightedLine line={clipped.line} ranges={clipped.ranges} />
-                    {clipped.clippedEnd && '…'}
-                  </span>
-                </div>
-              )
-            })}
-            <MoreMatches result={r} />
-          </div>
-        ))}
-      </div>
+                  <span className="wb-searchfile-base">{fileDisplayName(r.path)}</span>
+                  {relDir && <span className="wb-searchfilepath">{relDir}</span>}
+                  <span className="wb-searchfile-count">{r.totalInFile}</span>
+                </button>
+                {!isCollapsed && (
+                  <>
+                    {r.matches.map((m, i) => {
+                      const clipped =
+                        r.source === 'open' ||
+                        (r.source === 'disk' &&
+                          !m.clippedStart &&
+                          !m.clippedEnd &&
+                          m.line.length > 300)
+                          ? clipLine(m.line, m.ranges)
+                          : {
+                              line: m.line,
+                              lineNumber: m.lineNumber,
+                              ranges: m.ranges,
+                              clippedStart: Boolean(m.clippedStart),
+                              clippedEnd: Boolean(m.clippedEnd),
+                            }
+                      const isPdf = r.source === 'pdf'
+                      const isEpub = r.source === 'epub'
+                      const isAnnot = (isPdf || isEpub) && m.matchKind === 'annotation'
+                      const epubChapterLabel = isEpub
+                        ? m.chapterTitle ||
+                          t('search.epubChapter', { chapter: (m.spineIndex ?? 0) + 1 })
+                        : ''
+                      const hitKey = `${r.path}:${m.lineNumber}:${m.matchKind ?? ''}:${m.annotationId ?? ''}:${i}`
+                      const isActive = activeHitKey === hitKey
+                      return (
+                        <div
+                          key={i}
+                          className={`wb-searchmatch ${isAnnot ? 'wb-searchmatch-annot' : ''} ${isActive ? 'active' : ''}`.trim()}
+                          onClick={() => {
+                            setActiveHitState({ query: trimmedQuery, key: hitKey })
+                            openAt(r, m)
+                          }}
+                        >
+                          <div className="wb-searchmatch-meta">
+                            <span
+                              className={
+                                isEpub
+                                  ? 'wb-searchlineno wb-searchchapter'
+                                  : isPdf
+                                    ? 'wb-searchlineno wb-searchpage'
+                                    : 'wb-searchlineno'
+                              }
+                              title={isEpub ? epubChapterLabel : undefined}
+                            >
+                              {isPdf
+                                ? t('search.pdfPage', { page: m.lineNumber })
+                                : isEpub
+                                  ? epubChapterLabel
+                                  : m.lineNumber}
+                            </span>
+                            <span className="wb-searchmatch-badges">
+                              {isAnnot && (
+                                <span
+                                  className="wb-searchannoticon"
+                                  title={t('search.pdfAnnotationHit')}
+                                  aria-label={t('search.pdfAnnotationHit')}
+                                >
+                                  {t('search.annotBadge')}
+                                </span>
+                              )}
+                              {isActive && (
+                                <span className="wb-searchmatch-arrow" aria-hidden="true">
+                                  <Icon icon={ArrowUpRight} size={11} />
+                                </span>
+                              )}
+                            </span>
+                          </div>
+                          <span className="wb-searchlinetext">
+                            {clipped.clippedStart && '…'}
+                            <HighlightedLine line={clipped.line} ranges={clipped.ranges} />
+                            {clipped.clippedEnd && '…'}
+                          </span>
+                        </div>
+                      )
+                    })}
+                    <MoreMatches result={r} />
+                  </>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }
@@ -734,10 +878,6 @@ function MoreMatches({ result }: { result: FileResult }) {
   return remaining > 0 ? (
     <div className="wb-searchmore">{tn('unit.moreMatches', remaining)}</div>
   ) : null
-}
-
-function AnnotationIcon() {
-  return <Icon icon={MessageSquare} size={12} />
 }
 
 function HighlightedLine(props: { line: string; ranges: MatchRange[] }) {

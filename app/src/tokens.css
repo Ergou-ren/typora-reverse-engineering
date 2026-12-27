@@ -250,6 +250,13 @@
   --sb-today-bg: rgba(196, 109, 12, 0.11);
   --sb-check-border: #bfb6a6;
   --sb-check-bg: #fffdf9;
+  --sb-input-border: rgba(60, 45, 25, 0.14);
+  --sb-input-focus-border: rgba(139, 83, 47, 0.42);
+  --sb-input-focus-ring: 0 1px 2.5px rgba(60, 45, 25, 0.05), 0 0 0 2.5px rgba(139, 83, 47, 0.1);
+  --sb-search-hit-bg: rgba(196, 109, 12, 0.18);
+  --sb-annot-fg: #7d4d20;
+  --sb-annot-bg: rgba(145, 93, 44, 0.12);
+  --sb-session-exit-bar: #b8afa0;
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -428,6 +435,13 @@
   --sb-today-bg: rgba(235, 176, 94, 0.14);
   --sb-check-border: #5e5649;
   --sb-check-bg: #25211b;
+  --sb-input-border: rgba(255, 245, 225, 0.12);
+  --sb-input-focus-border: rgba(212, 149, 99, 0.45);
+  --sb-input-focus-ring: 0 1px 2.5px rgba(0, 0, 0, 0.25), 0 0 0 2.5px rgba(212, 149, 99, 0.16);
+  --sb-search-hit-bg: rgba(229, 154, 62, 0.24);
+  --sb-annot-fg: #dfb07a;
+  --sb-annot-bg: rgba(212, 154, 96, 0.16);
+  --sb-session-exit-bar: #5a5346;
 }
 
 /* Pure White palette (Issue #132 — 1A): crisp neutral white surface with
@@ -604,6 +618,13 @@
   --sb-today-bg: rgba(217, 119, 6, 0.11);
   --sb-check-border: #c6c6d2;
   --sb-check-bg: #ffffff;
+  --sb-input-border: rgba(24, 24, 27, 0.11);
+  --sb-input-focus-border: rgba(62, 99, 135, 0.36);
+  --sb-input-focus-ring: 0 1px 2.5px rgba(0, 0, 0, 0.04), 0 0 0 2.5px rgba(62, 99, 135, 0.08);
+  --sb-search-hit-bg: rgba(217, 119, 6, 0.17);
+  --sb-annot-fg: #8c5928;
+  --sb-annot-bg: rgba(150, 98, 48, 0.11);
+  --sb-session-exit-bar: #c4c4cf;
 }
 
 /* True Black palette (Issue #132 — 1A): deep neutral obsidian dark layers
@@ -780,4 +801,11 @@
   --sb-today-bg: rgba(242, 184, 92, 0.15);
   --sb-check-border: #4c4c5c;
   --sb-check-bg: #16161c;
+  --sb-input-border: rgba(255, 255, 255, 0.11);
+  --sb-input-focus-border: rgba(122, 163, 204, 0.45);
+  --sb-input-focus-ring: 0 1px 2.5px rgba(0, 0, 0, 0.32), 0 0 0 2.5px rgba(122, 163, 204, 0.18);
+  --sb-search-hit-bg: rgba(240, 160, 58, 0.24);
+  --sb-annot-fg: #e0ae78;
+  --sb-annot-bg: rgba(207, 147, 92, 0.16);
+  --sb-session-exit-bar: #4c4c5c;
 }
