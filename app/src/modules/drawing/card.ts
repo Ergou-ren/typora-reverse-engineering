@@ -462,6 +462,7 @@ export class DrawingCard implements CardInstance {
       pngBtn.textContent = t('drawing.exportPngBtn')
       pngBtn.title = t('cmd.drawing.exportPng')
       pngBtn.disabled = disabled
+      saveEl.dataset.saveState = this.dirtyFlag ? 'dirty' : 'saved'
       saveEl.textContent = this.dirtyFlag ? t('card.unsaved') : t('card.saved')
     }
 

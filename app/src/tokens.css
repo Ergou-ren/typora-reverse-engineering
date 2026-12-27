@@ -76,9 +76,9 @@
   --space-5: 20px;
   --space-6: 24px;
   --gap: 8px;
-  --chrome-titlebar-h: 40px;
-  --chrome-card-titlebar-h: 34px;
-  --chrome-card-footer-h: 28px;
+  --chrome-titlebar-h: 38px;
+  --chrome-card-titlebar-h: 35px;
+  --chrome-card-footer-h: 30px;
   --chrome-iconrail-w: 44px;
   --chrome-sidebar-w: 256px;
   --chrome-shelf-w: 84px;
@@ -257,6 +257,22 @@
   --sb-annot-fg: #7d4d20;
   --sb-annot-bg: rgba(145, 93, 44, 0.12);
   --sb-session-exit-bar: #b8afa0;
+
+  /* Topbar & main stage card chrome (Issue #276) — Warm Paper Light */
+  --stage-bg: #ebe6db;
+  --stage-card-bg-unfocused: #faf6ee;
+  --stage-card-border: rgba(60, 45, 25, 0.08);
+  --stage-card-focus-border: rgba(60, 45, 25, 0.16);
+  --stage-card-focus-shadow: 0 6px 20px rgba(60, 45, 25, 0.09), 0 1px 3px rgba(60, 45, 25, 0.05);
+  --stage-bar-bg: #faf6ee;
+  --stage-bar-border: #e8e0d2;
+  --stage-kbd-bg: #ebe5d8;
+  --stage-pill-bg: #fffdf9;
+  --stage-pill-border: rgba(60, 45, 25, 0.11);
+  --stage-pill-shadow: 0 1px 2px rgba(60, 45, 25, 0.06);
+  --stage-dirty-fg: #8a4f0f;
+  --stage-saved-fg: #544d44;
+  --stage-drop-ring: rgba(139, 83, 47, 0.24);
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -442,6 +458,22 @@
   --sb-annot-fg: #dfb07a;
   --sb-annot-bg: rgba(212, 154, 96, 0.16);
   --sb-session-exit-bar: #5a5346;
+
+  /* Topbar & main stage card chrome (Issue #276) — Warm Paper Dark */
+  --stage-bg: #231f19;
+  --stage-card-bg-unfocused: #28231d;
+  --stage-card-border: rgba(255, 245, 225, 0.08);
+  --stage-card-focus-border: rgba(255, 245, 225, 0.16);
+  --stage-card-focus-shadow: 0 6px 22px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --stage-bar-bg: #29241e;
+  --stage-bar-border: #38322a;
+  --stage-kbd-bg: #221e18;
+  --stage-pill-bg: #2d2821;
+  --stage-pill-border: rgba(255, 245, 225, 0.11);
+  --stage-pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --stage-dirty-fg: #ebb05e;
+  --stage-saved-fg: #bfb4a1;
+  --stage-drop-ring: rgba(212, 149, 99, 0.28);
 }
 
 /* Pure White palette (Issue #132 — 1A): crisp neutral white surface with
@@ -625,6 +657,22 @@
   --sb-annot-fg: #8c5928;
   --sb-annot-bg: rgba(150, 98, 48, 0.11);
   --sb-session-exit-bar: #c4c4cf;
+
+  /* Topbar & main stage card chrome (Issue #276) — Pure White (anchor palette) */
+  --stage-bg: #f4f4f6;
+  --stage-card-bg-unfocused: #fcfcfd;
+  --stage-card-border: rgba(24, 24, 27, 0.065);
+  --stage-card-focus-border: rgba(24, 24, 27, 0.12);
+  --stage-card-focus-shadow: 0 6px 20px rgba(24, 24, 27, 0.075), 0 1px 3px rgba(24, 24, 27, 0.04);
+  --stage-bar-bg: #fbfbfc;
+  --stage-bar-border: #ececf2;
+  --stage-kbd-bg: #f0f0f5;
+  --stage-pill-bg: #ffffff;
+  --stage-pill-border: rgba(24, 24, 27, 0.09);
+  --stage-pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.045);
+  --stage-dirty-fg: #9a5b13;
+  --stage-saved-fg: #52525b;
+  --stage-drop-ring: rgba(62, 99, 135, 0.24);
 }
 
 /* True Black palette (Issue #132 — 1A): deep neutral obsidian dark layers
@@ -808,4 +856,20 @@
   --sb-annot-fg: #e0ae78;
   --sb-annot-bg: rgba(207, 147, 92, 0.16);
   --sb-session-exit-bar: #4c4c5c;
+
+  /* Topbar & main stage card chrome (Issue #276) — True Black Dark */
+  --stage-bg: #0e0e11;
+  --stage-card-bg-unfocused: #101013;
+  --stage-card-border: rgba(255, 255, 255, 0.07);
+  --stage-card-focus-border: rgba(255, 255, 255, 0.15);
+  --stage-card-focus-shadow: 0 6px 22px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.4);
+  --stage-bar-bg: #16161b;
+  --stage-bar-border: #22222b;
+  --stage-kbd-bg: #262630;
+  --stage-pill-bg: #1d1d24;
+  --stage-pill-border: rgba(255, 255, 255, 0.1);
+  --stage-pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --stage-dirty-fg: #f2b85c;
+  --stage-saved-fg: #b0b0be;
+  --stage-drop-ring: rgba(122, 163, 204, 0.28);
 }

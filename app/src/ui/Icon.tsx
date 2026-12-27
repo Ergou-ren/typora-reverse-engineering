@@ -16,13 +16,17 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  GripVertical,
   House,
   Info,
   Link2,
   ListTodo,
   ListTree,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   Network,
+  PanelLeft,
   PenTool,
   Pencil,
   Plus,
@@ -75,6 +79,9 @@ export function CardKindIcon({
   size?: number
   className?: string
 }) {
+  if (!kind || kind === 'markdown') {
+    return <MarkdownBadgeIcon size={size} className={className} />
+  }
   return (
     <Icon
       icon={
@@ -146,13 +153,17 @@ export {
   FileText,
   Folder,
   FolderOpen,
+  GripVertical,
   House,
   Info,
   Link2,
   ListTodo,
   ListTree,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   Network,
+  PanelLeft,
   PenTool,
   Pencil,
   Plus,

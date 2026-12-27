@@ -684,6 +684,7 @@ export class MindMapCard implements MindMapActionCard {
           this.doc.layout === 'balanced' ? t('mindmap.layoutBalanced') : t('mindmap.layoutRight')
         metaEl.textContent = `${t('mindmap.nodeCount', { count })} · ${layoutLabel}`
       }
+      saveEl.dataset.saveState = this.dirtyFlag ? 'dirty' : 'saved'
       saveEl.textContent = this.dirtyFlag ? t('card.unsaved') : t('card.saved')
     }
 

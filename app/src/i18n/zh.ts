@@ -112,6 +112,7 @@ const zh = {
   'card.edited': '已编辑',
   'card.collapseTip': '折叠到调度区',
   'card.closeTip': '关闭',
+  'card.dragHandleTip': '拖拽交换卡片位置',
   'card.saved': '已保存',
   'card.unsaved': '未保存',
   'card.noFileYet': '尚未创建文件',
