@@ -1516,16 +1516,19 @@ export class PdfCard implements CardInstance {
     const clamped = clampPage(page, this.numPages)
     const { tops } = computePageOffsets(this.scaledHeights())
     const y = tops[clamped - 1] ?? 0
+    const prevPage = this.currentPage
     this.currentPage = clamped
     this.setScrollTop(y)
     this.updateVisiblePages()
     this.repositionAnnotationPopover()
+    if (this.currentPage !== prevPage) this.emit('structure')
     this.notifyUi()
     this.schedulePersistReadingState()
   }
 
   private applyRestoredState(state: PdfReadingState): void {
     this.zoomMode = state.zoom
+    const prevPage = this.currentPage
     this.currentPage = clampPage(state.page, Math.max(1, this.numPages))
     this.recomputeLayout(false)
     const targetTop = resolveRestoredScrollTop(state, this.scaledHeights())
@@ -1536,6 +1539,7 @@ export class PdfCard implements CardInstance {
       this.pendingRestoreState = null
     }
     this.updateVisiblePages()
+    if (this.currentPage !== prevPage) this.emit('structure')
     this.notifyUi()
   }
 
@@ -1580,6 +1584,7 @@ export class PdfCard implements CardInstance {
     this.currentPage = vis.currentPage
     this.lastScrollTop = scrollTop
     if (this.currentPage !== prevPage) {
+      this.emit('structure')
       this.notifyUi()
       this.schedulePersistReadingState()
     } else if (this.userNavigated) {
@@ -2194,6 +2199,7 @@ export class PdfCard implements CardInstance {
       }
     }
 
+    const prevPage = this.currentPage
     this.currentPage = targetPage
     if (this.flashTimer) {
       clearTimeout(this.flashTimer)
@@ -2205,6 +2211,7 @@ export class PdfCard implements CardInstance {
     if (ann && this.rendered.has(targetPage)) {
       this.renderPageHighlights(targetPage)
     }
+    if (this.currentPage !== prevPage) this.emit('structure')
     this.notifyUi()
     this.schedulePersistReadingState()
   }
