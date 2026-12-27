@@ -2860,7 +2860,7 @@ body.wb-resizing-row * {
   flex: 0 0 var(--chrome-card-footer-h);
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--gap);
   padding: 0 var(--space-3);
   background: var(--stage-bar-bg);
   font-size: var(--text-sm);
@@ -2869,35 +2869,17 @@ body.wb-resizing-row * {
   user-select: none;
 }
 .wb-modebtn {
-  position: relative;
   border: none;
   background: transparent;
-  font-family: var(--font-ui);
   font-size: var(--text-sm);
-  font-weight: 500;
-  padding: 3px 1px;
-  border-radius: 0;
+  padding: 2px 5px;
+  border-radius: var(--radius-control);
   cursor: pointer;
-  color: var(--sb-ink-3);
-  transition: color var(--dur-fast) ease;
-}
-.wb-modebtn:hover {
-  color: var(--sb-ink-strong);
+  color: var(--ink-3);
 }
 .wb-modebtn.active {
-  background: transparent;
-  color: var(--sb-ink-strong);
-  font-weight: 600;
-}
-.wb-modebtn.active::after {
-  content: '';
-  position: absolute;
-  left: 1px;
-  right: 1px;
-  bottom: 0;
-  height: 1.8px;
-  border-radius: var(--radius-xs);
-  background: var(--sb-c1);
+  background: var(--hover);
+  color: var(--ink);
 }
 .wb-card-words {
   color: var(--sb-ink-3);

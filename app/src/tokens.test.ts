@@ -477,7 +477,7 @@ describe('theme tokens', () => {
     expect(cardRule).toMatch(/box-shadow\s*:\s*none/)
   })
 
-  it('stage card chrome removes cobalt focus border and uses C1 focus bar & borderless bottom mode underline (Issue #276)', () => {
+  it('stage card chrome removes cobalt focus border, uses C1 focus bar, and keeps original bottom mode pill (Issue #276)', () => {
     const focusedCard = styles.match(/(?:^|\n)\.wb-card\.focused\s*\{([^}]+)\}/)?.[1] ?? ''
     expect(focusedCard).toContain('var(--stage-card-focus-border)')
     expect(focusedCard).toContain('var(--stage-card-focus-shadow)')
@@ -488,9 +488,9 @@ describe('theme tokens', () => {
     expect(focusBar).toContain('var(--sb-c1)')
 
     const modeActive = styles.match(/(?:^|\n)\.wb-modebtn\.active\s*\{([^}]+)\}/)?.[1] ?? ''
-    expect(modeActive).toMatch(/background\s*:\s*transparent/)
-    const modeUnderline = styles.match(/\.wb-modebtn\.active::after\s*\{([^}]+)\}/)?.[1] ?? ''
-    expect(modeUnderline).toContain('var(--sb-c1)')
+    expect(modeActive).toMatch(/background\s*:\s*var\(--hover\)/)
+    expect(modeActive).toMatch(/color\s*:\s*var\(--ink\)/)
+    expect(styles).not.toMatch(/\.wb-modebtn\.active::after/)
   })
 
   it('forbids hardcoded colors, literal px/rem font sizes, border radii, and motion durations in styles.css (Issue #66)', () => {
