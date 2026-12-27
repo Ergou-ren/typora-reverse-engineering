@@ -1,18 +1,17 @@
-// Shelf overlay (§5): floating right-edge thumbnails for stashed cards with
-// auto-hide edge hint, Dock-magnify hover, preview card, click-to-swap and
-// the ⌃Tab switcher. All geometry comes from the pure shelfModel.
+// Shelf overlay (§5, Issue #278 — Scheme 7v5): right-edge compact layered
+// paper-spine tabs ("bottom-over-top") with single-tab pull-out, Pure White
+// preview card, click-to-swap and the ⌃Tab switcher.
 import { t } from '../../i18n'
 import { CardKindIcon, Icon, X } from '../../ui/Icon'
 import { isSshTerminalCard } from '../sessionsModel'
 import { stats } from '../../perf/stats'
 import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from 'react'
 import type { CardManager } from '../cardManager'
+import type { CardInstance } from '../types'
 import {
-  overlapFor,
-  thumbCenters,
-  dockMagnifyTransforms,
-  fanTransforms,
-  pulloutTransforms,
+  computeSpineStackLayout,
+  formatShelfPreviewSubtitle,
+  formatShelfSpineTitle,
 } from './shelfModel'
 import { runSwapAnimation, cancelSwapAnimation } from './swapAnimation'
 import { reducer, initialSwitcher, type SwitcherState } from './tabSwitcher'
@@ -22,7 +21,39 @@ import { useSettings, motionScale } from '../../settings/store'
 import { platform } from '../../platform'
 import { shelfSwitcherApi } from './switcherApi'
 
-const THUMB_H = 44
+type ShelfCardStatus = 'dirty' | 'running' | null
+
+function shelfCardStatus(card: CardInstance | null | undefined): ShelfCardStatus {
+  if (!card) return null
+  const dirty = typeof card.dirty === 'function' ? Boolean(card.dirty()) : false
+  if (dirty) return 'dirty'
+  if (card.kind === 'terminal') {
+    const term = card as { isExited?: () => boolean }
+    const exited = typeof term.isExited === 'function' ? Boolean(term.isExited()) : false
+    return exited ? null : 'running'
+  }
+  return null
+}
+
+function shelfCardSshTarget(card: CardInstance | null | undefined): string | null {
+  if (!card || !isSshTerminalCard(card)) return null
+  const ssh = card as { sshTargetLabel?: () => string | null }
+  return typeof ssh.sshTargetLabel === 'function' ? ssh.sshTargetLabel() : null
+}
+
+function shelfCardIconKind(card: CardInstance | null | undefined): string {
+  if (!card) return 'markdown'
+  if (card.kind === 'terminal' && isSshTerminalCard(card)) return 'ssh'
+  return card.kind
+}
+
+function shelfCardFallbackLabel(card: CardInstance): string {
+  if (card.kind === 'terminal') {
+    return isSshTerminalCard(card) ? t('shelf.sshTerminal') : t('shelf.terminal')
+  }
+  if (card.kind === 'pdf' || card.kind === 'epub') return t('shelf.reader')
+  return t('shelf.document')
+}
 
 export function Shelf(props: {
   manager: CardManager
@@ -33,9 +64,9 @@ export function Shelf(props: {
   stats.shelfRenders++
   const [, force] = useState(0)
   const focusMode = useSyncExternalStore(subscribeUi, () => getUi().focusMode)
+  const workspaceRoot = useSyncExternalStore(subscribeUi, () => getUi().workspaceRoot)
   const appSettings = useSettings()
   const displayMode = appSettings['shelf.displayMode'] // autoHide | float | floatAvoid
-  const hoverEffect = appSettings['shelf.hoverEffect'] // dock | fan | pull
   const swapVariant = appSettings['motion.swap']
   const durScale = motionScale(appSettings['motion.slow'])
   const [revealed, setRevealed] = useState(false)
@@ -49,7 +80,14 @@ export function Shelf(props: {
   const graceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  useEffect(() => manager.onChange(() => force((n) => n + 1)), [manager])
+  useEffect(() => {
+    const unsubChange = manager.onChange(() => force((n) => n + 1))
+    const unsubCard = manager.onCardEvent?.(() => force((n) => n + 1))
+    return () => {
+      unsubChange()
+      unsubCard?.()
+    }
+  }, [manager])
 
   const shelfIds = manager.shelf
   const empty = shelfIds.length === 0
@@ -229,9 +267,14 @@ export function Shelf(props: {
     await manager.swapIn(cardId, { skipOutgoingSnapshot: true })
   }
 
+  // §5.2 display modes: float/floatAvoid never retract; floatAvoid dims and
+  // indents when the user works in the covered card.
+  const alwaysShown = displayMode !== 'autoHide'
+  const shown = alwaysShown || revealed
+
   useEffect(() => {
-    if (revealed) setShelfTop(rootRef.current?.getBoundingClientRect().top ?? 0)
-  }, [revealed, hovered, switcher, shelfIds.length])
+    if (shown) setShelfTop(rootRef.current?.getBoundingClientRect().top ?? 0)
+  }, [shown, hovered, switcher, shelfIds.length])
 
   // float-and-dodge (§5.2): interacting with the stage area under the shelf
   // dims/shrinks/indents it; nearing the right edge (24px) or hovering the
@@ -299,42 +342,70 @@ export function Shelf(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [manager, shelfIds.length, reveal, durScale])
 
-  // §5.2 display modes: float/floatAvoid never retract; floatAvoid dims and
-  // indents when the user works in the covered card.
-  const alwaysShown = displayMode !== 'autoHide'
-  const shown = alwaysShown || revealed
-
   if (empty || focusMode) return null
 
-  // ---- geometry ----
+  // ---- Scheme 7v5 layered spine geometry ----
   const stageH = props.stageRef.current?.clientHeight ?? 600
-  const overlap = overlapFor(shelfIds.length, stageH)
-  const centers = thumbCenters(shelfIds.length, overlap)
-  const selected = switcher.active ? switcher.selected : hovered
-  const transforms =
-    hoverEffect === 'fan'
-      ? fanTransforms(shelfIds.length, selected, stageH)
-      : hoverEffect === 'pull'
-        ? pulloutTransforms(shelfIds.length, selected)
-        : dockMagnifyTransforms(shelfIds.length, selected, overlap)
-  const stackH = centers[centers.length - 1] + THUMB_H / 2
+  const selectedRaw = switcher.active ? switcher.selected : hovered
+  const selected =
+    selectedRaw !== null && selectedRaw >= 0 && selectedRaw < shelfIds.length ? selectedRaw : null
+  const edgeLayout = computeSpineStackLayout(shelfIds.length, null, stageH)
+  const stackLayout = computeSpineStackLayout(shelfIds.length, selected, stageH)
 
   const selectedCard = selected !== null ? manager.byId(shelfIds[selected]) : null
-  const focusedTitle = manager.focused?.title() ?? ''
+  const selectedSlot = selected !== null ? stackLayout.slots[selected] : null
+  const selectedStatus = shelfCardStatus(selectedCard)
+  const selectedIsSsh = isSshTerminalCard(selectedCard)
+  const selectedSnap = selected !== null ? manager.snapshots.get(shelfIds[selected]) : undefined
 
   const previewTop =
-    selected !== null
-      ? Math.max(8, Math.min(window.innerHeight - 320, shelfTop + centers[selected] - 150))
+    selectedSlot !== null
+      ? Math.max(12, Math.min(window.innerHeight - 310, shelfTop + selectedSlot.centerY - 140))
       : 0
 
   return (
     <>
-      {/* edge hint: 5x56 grey bar, hidden when revealed */}
-      {!shown && <div className="wb-shelfedge" onMouseEnter={reveal} />}
+      {/* Unhovered compact layered paper-spine edge (bottom-over-top, no count pill) */}
+      {!shown && (
+        <div
+          className="wb-shelfedge"
+          style={{ height: edgeLayout.totalHeight }}
+          onMouseEnter={reveal}
+        >
+          {shelfIds.map((id, i) => {
+            const card = manager.byId(id)
+            const slot = edgeLayout.slots[i]
+            const isSsh = isSshTerminalCard(card)
+            const statusDot = shelfCardStatus(card)
+            return (
+              <div
+                key={id}
+                className="wb-shelfedge-tab"
+                data-card-kind={card?.kind ?? 'markdown'}
+                data-depth={i < shelfIds.length - 1 ? 'back' : 'front'}
+                style={{
+                  top: slot.top,
+                  height: slot.height,
+                  zIndex: slot.zIndex,
+                }}
+                onMouseEnter={() => {
+                  reveal()
+                  if (!suppressHover && !switcher.active) setHovered(i)
+                }}
+              >
+                <span className="wb-shelfspine-icon" data-card-icon-kind={shelfCardIconKind(card)}>
+                  <CardKindIcon kind={card?.kind} isSsh={isSsh} size={12} />
+                </span>
+                {statusDot && <span className={`wb-shelfspine-dot ${statusDot}`} />}
+              </div>
+            )
+          })}
+        </div>
+      )}
       <div
         ref={rootRef}
         className={`wb-shelf ${shown ? 'revealed' : ''} ${dodged && alwaysShown ? 'dodged' : ''}`}
-        style={{ height: stackH }}
+        style={{ height: stackLayout.totalHeight }}
         onMouseLeave={() => {
           // 120ms grace before treating it as a real leave
           if (graceTimer.current) clearTimeout(graceTimer.current)
@@ -346,21 +417,25 @@ export function Shelf(props: {
         onMouseEnter={() => {
           if (graceTimer.current) clearTimeout(graceTimer.current)
           if (leaveTimer.current) clearTimeout(leaveTimer.current)
+          if (dodged) setDodged(false)
         }}
       >
         {shelfIds.map((id, i) => {
           const card = manager.byId(id)
-          const snap = manager.snapshots.get(id)
-          const tr = transforms[i]
-          const isSel = selected === i
+          const slot = stackLayout.slots[i]
+          const isSel = slot.expanded
+          const isSsh = isSshTerminalCard(card)
+          const statusDot = shelfCardStatus(card)
+          const spineTitle = formatShelfSpineTitle(card?.title() ?? '')
           return (
             <div
               key={id}
               className="wb-shelfslot"
+              data-expanded={isSel ? 'true' : 'false'}
               style={{
-                top: centers[i] - THUMB_H / 2,
-                zIndex: i + 1,
-                height: THUMB_H,
+                top: slot.top,
+                height: slot.height,
+                zIndex: slot.zIndex,
               }}
               onMouseEnter={() => {
                 if (!suppressHover && !switcher.active) setHovered(i)
@@ -369,25 +444,18 @@ export function Shelf(props: {
             >
               <div
                 className={`wb-shelfthumb ${isSel ? 'selected' : ''}`}
-                style={{
-                  transform: `translateY(${tr.shiftY}px) translateX(${tr.shiftX}px) scale(${tr.scale}) rotateY(${tr.tiltDeg}deg)`,
-                }}
+                data-spine-state={isSel ? 'expanded' : 'compact'}
+                data-card-kind={card?.kind ?? 'markdown'}
+                data-depth={i < shelfIds.length - 1 ? 'back' : 'front'}
               >
-                {snap ? (
-                  <img src={snap.url} alt="" draggable={false} />
-                ) : (
-                  <div className="wb-shelftile">
-                    <span className="wb-shelftile-icon">
-                      <CardKindIcon kind={card?.kind} isSsh={isSshTerminalCard(card)} size={14} />
-                    </span>
-                    <span className="wb-shelftile-title">{card?.title() ?? ''}</span>
-                  </div>
-                )}
-                <span className="wb-shelfbadge">
-                  <CardKindIcon kind={card?.kind} isSsh={isSshTerminalCard(card)} size={10} />
+                <span className="wb-shelfspine-icon" data-card-icon-kind={shelfCardIconKind(card)}>
+                  <CardKindIcon kind={card?.kind} isSsh={isSsh} size={isSel ? 14 : 12} />
                 </span>
+                {isSel && <span className="wb-shelfspine-title">{spineTitle}</span>}
+                {statusDot && <span className={`wb-shelfspine-dot ${statusDot}`} />}
                 {isSel && (
                   <button
+                    type="button"
                     className="wb-shelfclose"
                     aria-label={t('card.closeTip')}
                     onClick={(e) => {
@@ -395,7 +463,7 @@ export function Shelf(props: {
                       void manager.closeShelfCard(id)
                     }}
                   >
-                    <Icon icon={X} size={11} />
+                    <Icon icon={X} size={10} />
                   </button>
                 )}
               </div>
@@ -403,7 +471,7 @@ export function Shelf(props: {
           )
         })}
       </div>
-      {/* preview card (§5.4) — not pointer-interactive */}
+      {/* Pure White preview card (§5.4, Issue #278) — not pointer-interactive */}
       {shown && selected !== null && selectedCard && (
         <div
           className="wb-shelfpreview"
@@ -412,44 +480,53 @@ export function Shelf(props: {
           }}
         >
           <div className="wb-shelfpreview-head">
-            <CardKindIcon
-              kind={selectedCard.kind}
-              isSsh={isSshTerminalCard(selectedCard)}
-              size={14}
-            />
-            {isSshTerminalCard(selectedCard) && <span className="wb-ssh-badge">SSH</span>}
+            <span
+              className="wb-shelfpreview-icon"
+              data-card-icon-kind={shelfCardIconKind(selectedCard)}
+            >
+              <CardKindIcon kind={selectedCard.kind} isSsh={selectedIsSsh} size={14} />
+            </span>
+            {selectedIsSsh && <span className="wb-ssh-badge">SSH</span>}
             <span className="wb-shelfpreview-title">{selectedCard.title()}</span>
+            {selectedStatus && <span className={`wb-shelfspine-dot ${selectedStatus}`} />}
+            <span className="wb-shelfpreview-index">
+              {selected + 1} / {shelfIds.length}
+            </span>
           </div>
-          <div className="wb-shelfpreview-meta">
-            {selectedCard.kind === 'terminal'
-              ? isSshTerminalCard(selectedCard)
-                ? t('shelf.sshTerminal')
-                : t('shelf.terminal')
-              : selectedCard.kind === 'pdf' || selectedCard.kind === 'epub'
-                ? t('shelf.reader')
-                : t('shelf.document')}{' '}
-            · {selectedCard.path() ?? selectedCard.title()} · {(selected ?? 0) + 1} /{' '}
-            {shelfIds.length}
-          </div>
-          {manager.snapshots.get(shelfIds[selected]) ? (
-            <img
-              className="wb-shelfpreview-img"
-              src={manager.snapshots.get(shelfIds[selected])!.url}
-              alt=""
-              draggable={false}
-            />
-          ) : (
-            <div className="wb-shelfpreview-img wb-shelfpreview-tile">
-              <CardKindIcon
-                kind={selectedCard.kind}
-                isSsh={isSshTerminalCard(selectedCard)}
-                size={16}
+          <div className="wb-shelfpreview-body">
+            {selectedSnap ? (
+              <img
+                className="wb-shelfpreview-img"
+                src={selectedSnap.url}
+                alt=""
+                draggable={false}
               />
-              <span>{selectedCard.title()}</span>
-            </div>
-          )}
-          <div className="wb-shelfpreview-hint">
-            {switcher.active ? t('shelf.switchHint') : t('shelf.swapHint', { title: focusedTitle })}
+            ) : (
+              <div className="wb-shelfpreview-img wb-shelfpreview-tile">
+                <span
+                  className="wb-shelfpreview-icon"
+                  data-card-icon-kind={shelfCardIconKind(selectedCard)}
+                >
+                  <CardKindIcon kind={selectedCard.kind} isSsh={selectedIsSsh} size={18} />
+                </span>
+                <span className="wb-shelfpreview-tile-title">{selectedCard.title()}</span>
+              </div>
+            )}
+          </div>
+          <div className="wb-shelfpreview-foot">
+            <span className="wb-shelfpreview-meta">
+              {formatShelfPreviewSubtitle({
+                path: selectedCard.path(),
+                workspaceRoot,
+                title: selectedCard.title(),
+                isSsh: selectedIsSsh,
+                sshTarget: shelfCardSshTarget(selectedCard),
+                fallbackLabel: shelfCardFallbackLabel(selectedCard),
+              })}
+            </span>
+            <span className="wb-shelfpreview-hint">
+              {switcher.active ? t('shelf.releaseToSwap') : t('shelf.clickToSwap')}
+            </span>
           </div>
         </div>
       )}

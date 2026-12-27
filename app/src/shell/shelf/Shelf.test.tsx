@@ -175,4 +175,83 @@ describe('Shelf preference demos', () => {
     expect(manager.captureSnapshot).toHaveBeenCalledWith(focused)
     expect(manager.swapIn).toHaveBeenCalledWith('c1', { skipOutgoingSnapshot: true })
   })
+
+  it('renders compact layered edge tabs without count pill, pulls out only the hovered middle tab, and shows Pure White preview card (Issue #278)', () => {
+    vi.useFakeTimers()
+    setUi({ workspaceRoot: '/ws' })
+    const cards: Record<string, unknown> = {
+      c1: {
+        kind: 'markdown',
+        title: () => '写作规范.md',
+        path: () => '/ws/docs/写作规范.md',
+        dirty: () => true,
+      },
+      c2: {
+        kind: 'terminal',
+        title: () => 'prod-sg-01',
+        path: () => null,
+        dirty: () => false,
+        sessionKind: () => 'ssh',
+        sshTargetLabel: () => '10.24.0.18',
+        isExited: () => false,
+      },
+      c3: {
+        kind: 'epub',
+        title: () => '深入浅出 Rust.epub',
+        path: () => '/ws/books/深入浅出 Rust.epub',
+        dirty: () => false,
+      },
+    }
+    const manager = {
+      ...makeManager(['c1', 'c2', 'c3']),
+      byId: (id: string) => cards[id] ?? null,
+    } as unknown as CardManager & { closeShelfCard: ReturnType<typeof vi.fn> }
+
+    mount(manager)
+    act(() => vi.advanceTimersByTime(2000))
+
+    // Unhovered edge renders 3 compact bottom-over-top tabs with status dots and no count badge.
+    const edgeTabs = container.querySelectorAll<HTMLElement>('.wb-shelfedge-tab')
+    expect(edgeTabs).toHaveLength(3)
+    expect(edgeTabs[0].querySelector('.wb-shelfspine-dot.dirty')).not.toBeNull()
+    expect(edgeTabs[1].querySelector('.wb-shelfspine-dot.running')).not.toBeNull()
+    expect(edgeTabs[2].querySelector('.wb-shelfspine-dot')).toBeNull()
+    expect(container.querySelector('.wb-shelfedge')?.textContent).toBe('')
+
+    // Reveal and hover the middle item (c2): ONLY c2 expands, c1 & c3 stay compact.
+    act(() => handler!({ kind: 'thumbs' }))
+    const slots = container.querySelectorAll<HTMLElement>('.wb-shelfslot')
+    act(() => {
+      slots[1].dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    const thumbs = container.querySelectorAll<HTMLElement>('.wb-shelfthumb')
+    expect(thumbs[0].dataset.spineState).toBe('compact')
+    expect(thumbs[1].dataset.spineState).toBe('expanded')
+    expect(thumbs[2].dataset.spineState).toBe('compact')
+    expect(thumbs[0].querySelector('.wb-shelfspine-title')).toBeNull()
+    expect(thumbs[1].querySelector('.wb-shelfspine-title')?.textContent).toBe('prod-sg-01')
+    expect(thumbs[2].querySelector('.wb-shelfspine-title')).toBeNull()
+
+    // Middle expansion leaves breathing room before the item below it.
+    const midBottom = parseFloat(slots[1].style.top) + parseFloat(slots[1].style.height)
+    expect(parseFloat(slots[2].style.top)).toBeGreaterThanOrEqual(midBottom + 4)
+
+    // Preview card renders SSH badge, index pill, SSH target subtitle, and swap hint.
+    const preview = container.querySelector<HTMLElement>('.wb-shelfpreview')!
+    expect(preview).not.toBeNull()
+    expect(preview.querySelector('.wb-ssh-badge')?.textContent).toBe('SSH')
+    expect(preview.querySelector('.wb-shelfpreview-index')?.textContent).toBe('2 / 3')
+    expect(preview.querySelector('.wb-shelfpreview-meta')?.textContent).toBe('SSH · 10.24.0.18')
+    expect(preview.querySelector('.wb-shelfpreview-hint')?.textContent).toBe(t('shelf.clickToSwap'))
+
+    // Close button on the expanded spine calls closeShelfCard without triggering swapIn.
+    const closeBtn = thumbs[1].querySelector<HTMLButtonElement>('.wb-shelfclose')!
+    expect(closeBtn).not.toBeNull()
+    act(() => {
+      closeBtn.click()
+    })
+    expect(manager.closeShelfCard).toHaveBeenCalledWith('c2')
+    expect(manager.swapIn).not.toHaveBeenCalled()
+    setUi({ workspaceRoot: null })
+  })
 })

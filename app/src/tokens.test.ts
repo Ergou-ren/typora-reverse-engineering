@@ -315,6 +315,16 @@ describe('theme tokens', () => {
       '--stage-dirty-fg',
       '--stage-saved-fg',
       '--stage-drop-ring',
+      '--shelf-spine-bg',
+      '--shelf-spine-bg-back',
+      '--shelf-spine-border',
+      '--shelf-spine-shadow',
+      '--shelf-spine-active-border',
+      '--shelf-spine-active-shadow',
+      '--shelf-close-bg',
+      '--shelf-close-hover-bg',
+      '--shelf-preview-shadow',
+      '--shelf-fallback-bg',
     ]
 
     for (const [themeName, varSet] of blocks) {
@@ -491,6 +501,22 @@ describe('theme tokens', () => {
     expect(modeActive).toMatch(/background\s*:\s*var\(--hover\)/)
     expect(modeActive).toMatch(/color\s*:\s*var\(--ink\)/)
     expect(styles).not.toMatch(/\.wb-modebtn\.active::after/)
+  })
+
+  it('shelf uses Scheme 7v5 right-edge layered spines, vertical-rl pull-out, and Pure White preview card (Issue #278)', () => {
+    const shelfRule = styles.match(/(?:^|\n)\.wb-shelf\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(shelfRule).toMatch(/right\s*:\s*0/)
+    expect(shelfRule).not.toContain('perspective')
+
+    const activeAccent = styles.match(/\.wb-shelfthumb\.selected::after\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(activeAccent).toContain('var(--sb-c1)')
+    expect(activeAccent).toMatch(/width\s*:\s*3px/)
+
+    const spineTitle = styles.match(/(?:^|\n)\.wb-shelfspine-title\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(spineTitle).toMatch(/writing-mode\s*:\s*vertical-rl/)
+
+    const previewBar = styles.match(/\.wb-shelfpreview-head::before\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(previewBar).toContain('var(--sb-c1)')
   })
 
   it('forbids hardcoded colors, literal px/rem font sizes, border radii, and motion durations in styles.css (Issue #66)', () => {
@@ -931,6 +957,11 @@ describe('theme tokens', () => {
       ['--stage-dirty-fg', '--stage-bar-bg', 4.5],
       ['--stage-saved-fg', '--stage-bar-bg', 4.5],
       ['--sb-c1', '--stage-bar-bg', 3.0],
+      // Layered spine Shelf & preview card (Issue #278) — WCAG AA across all 4 themes
+      ['--sb-ink-strong', '--shelf-spine-bg', 4.5],
+      ['--sb-ink-3', '--shelf-close-bg', 4.5],
+      ['--sb-ink-3', '--shelf-fallback-bg', 4.5],
+      ['--sb-c1-strong', '--stage-bar-bg', 4.5],
     ]
 
     // Polarity-aware terminal ANSI 7/15 semantic contrast guards (Issue #171):

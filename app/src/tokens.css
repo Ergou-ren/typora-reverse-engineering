@@ -273,6 +273,19 @@
   --stage-dirty-fg: #8a4f0f;
   --stage-saved-fg: #544d44;
   --stage-drop-ring: rgba(139, 83, 47, 0.24);
+
+  /* Layered spine Shelf & preview card (Issue #278) — Warm Paper Light */
+  --shelf-spine-bg: #fffdf9;
+  --shelf-spine-bg-back: #f8f4ec;
+  --shelf-spine-border: rgba(60, 45, 25, 0.13);
+  --shelf-spine-shadow: -2px -2px 6px rgba(60, 45, 25, 0.08), -1px 1px 2px rgba(60, 45, 25, 0.05);
+  --shelf-spine-active-border: rgba(139, 83, 47, 0.36);
+  --shelf-spine-active-shadow:
+    -4px 2px 14px rgba(60, 45, 25, 0.13), -1px -2px 6px rgba(60, 45, 25, 0.07);
+  --shelf-close-bg: #efe9dc;
+  --shelf-close-hover-bg: #e3dbcb;
+  --shelf-preview-shadow: 0 12px 32px rgba(60, 45, 25, 0.14), 0 2px 6px rgba(60, 45, 25, 0.07);
+  --shelf-fallback-bg: #f8f4ec;
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -474,6 +487,18 @@
   --stage-dirty-fg: #ebb05e;
   --stage-saved-fg: #bfb4a1;
   --stage-drop-ring: rgba(212, 149, 99, 0.28);
+
+  /* Layered spine Shelf & preview card (Issue #278) — Warm Paper Dark */
+  --shelf-spine-bg: #2c2720;
+  --shelf-spine-bg-back: #27221c;
+  --shelf-spine-border: rgba(255, 245, 225, 0.11);
+  --shelf-spine-shadow: -2px -2px 8px rgba(0, 0, 0, 0.4), -1px 1px 3px rgba(0, 0, 0, 0.28);
+  --shelf-spine-active-border: rgba(212, 149, 99, 0.42);
+  --shelf-spine-active-shadow: -4px 2px 18px rgba(0, 0, 0, 0.52), -1px -2px 8px rgba(0, 0, 0, 0.32);
+  --shelf-close-bg: #221e18;
+  --shelf-close-hover-bg: #363028;
+  --shelf-preview-shadow: 0 14px 36px rgba(0, 0, 0, 0.58), 0 2px 8px rgba(0, 0, 0, 0.36);
+  --shelf-fallback-bg: #26211b;
 }
 
 /* Pure White palette (Issue #132 — 1A): crisp neutral white surface with
@@ -673,6 +698,19 @@
   --stage-dirty-fg: #9a5b13;
   --stage-saved-fg: #52525b;
   --stage-drop-ring: rgba(62, 99, 135, 0.24);
+
+  /* Layered spine Shelf & preview card (Issue #278) — Pure White (anchor palette) */
+  --shelf-spine-bg: #ffffff;
+  --shelf-spine-bg-back: #f9f9fb;
+  --shelf-spine-border: rgba(24, 24, 27, 0.11);
+  --shelf-spine-shadow: -2px -2px 6px rgba(24, 24, 27, 0.06), -1px 1px 2px rgba(24, 24, 27, 0.04);
+  --shelf-spine-active-border: rgba(62, 99, 135, 0.34);
+  --shelf-spine-active-shadow:
+    -4px 2px 14px rgba(24, 24, 27, 0.11), -1px -2px 6px rgba(24, 24, 27, 0.06);
+  --shelf-close-bg: #f2f2f6;
+  --shelf-close-hover-bg: #e5e5ec;
+  --shelf-preview-shadow: 0 12px 32px rgba(24, 24, 27, 0.12), 0 2px 6px rgba(24, 24, 27, 0.06);
+  --shelf-fallback-bg: #f9f9fb;
 }
 
 /* True Black palette (Issue #132 — 1A): deep neutral obsidian dark layers
@@ -872,4 +910,16 @@
   --stage-dirty-fg: #f2b85c;
   --stage-saved-fg: #b0b0be;
   --stage-drop-ring: rgba(122, 163, 204, 0.28);
+
+  /* Layered spine Shelf & preview card (Issue #278) — True Black Dark */
+  --shelf-spine-bg: #1a1a21;
+  --shelf-spine-bg-back: #16161c;
+  --shelf-spine-border: rgba(255, 255, 255, 0.11);
+  --shelf-spine-shadow: -2px -2px 8px rgba(0, 0, 0, 0.45), -1px 1px 3px rgba(0, 0, 0, 0.3);
+  --shelf-spine-active-border: rgba(122, 163, 204, 0.42);
+  --shelf-spine-active-shadow: -4px 2px 18px rgba(0, 0, 0, 0.58), -1px -2px 8px rgba(0, 0, 0, 0.36);
+  --shelf-close-bg: #262630;
+  --shelf-close-hover-bg: #323240;
+  --shelf-preview-shadow: 0 14px 36px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.4);
+  --shelf-fallback-bg: #18181f;
 }
