@@ -28,6 +28,7 @@ fn defaults() -> Map<String, Value> {
     m.insert("editor.fontSize".into(), json!("14"));
     m.insert("editor.lineWidth".into(), json!("standard"));
     m.insert("editor.tabSize".into(), json!("tab"));
+    m.insert("editor.codeBlockTheme".into(), json!("follow"));
     m.insert("dailyNotes.folder".into(), json!("daily"));
     m.insert("dailyNotes.format".into(), json!("YYYY-MM-DD"));
     m
@@ -44,6 +45,7 @@ fn valid_values(key: &str) -> Option<&'static [&'static str]> {
         "editor.fontSize" => Some(&["12", "13", "14", "15", "16", "17", "18", "20"]),
         "editor.lineWidth" => Some(&["narrow", "standard", "wide", "full"]),
         "editor.tabSize" => Some(&["2", "4", "8", "tab"]),
+        "editor.codeBlockTheme" => Some(&["follow", "dark"]),
         "dailyNotes.format" => Some(&["YYYY-MM-DD", "YYYY/MM/YYYY-MM-DD", "YYYY/YYYY-MM-DD"]),
         _ => None,
     }
@@ -97,6 +99,7 @@ fn known_keys() -> &'static [&'static str] {
         "editor.fontSize",
         "editor.lineWidth",
         "editor.tabSize",
+        "editor.codeBlockTheme",
         "dailyNotes.folder",
         "dailyNotes.format",
     ]
@@ -256,6 +259,7 @@ mod tests {
         assert_eq!(values["editor.fontSize"], json!("14"));
         assert_eq!(values["editor.lineWidth"], json!("standard"));
         assert_eq!(values["editor.tabSize"], json!("tab"));
+        assert_eq!(values["editor.codeBlockTheme"], json!("follow"));
         assert_eq!(values["dailyNotes.folder"], json!("daily"));
         assert_eq!(values["dailyNotes.format"], json!("YYYY-MM-DD"));
         let _ = fs::remove_dir_all(&dir);
@@ -280,6 +284,11 @@ mod tests {
             write_atomic(&dir, &values).unwrap();
             assert_eq!(read_settings(&dir)["editor.tabSize"], json!(choice));
         }
+        for choice in ["follow", "dark"] {
+            values.insert("editor.codeBlockTheme".into(), json!(choice));
+            write_atomic(&dir, &values).unwrap();
+            assert_eq!(read_settings(&dir)["editor.codeBlockTheme"], json!(choice));
+        }
         assert_eq!(read["language"], json!("system")); // untouched default
         let _ = fs::remove_dir_all(&dir);
     }
@@ -293,11 +302,18 @@ mod tests {
         // corrupt the file with an invalid enum + unknown key + missing editor.tabSize
         let raw = json!({
             "version": 1,
-            "values": { "theme": "neon", "theme.palette": "cyber", "hacked": true, "motion.slow": true }
+            "values": {
+                "theme": "neon",
+                "theme.palette": "cyber",
+                "editor.codeBlockTheme": "midnight",
+                "hacked": true,
+                "motion.slow": true
+            }
         });
         fs::write(settings_path(&dir), raw.to_string()).unwrap();
         let read = read_settings(&dir);
         assert_eq!(read["theme"], json!("light")); // invalid ⇒ default
+        assert_eq!(read["editor.codeBlockTheme"], json!("follow")); // invalid ⇒ default
         assert_eq!(read["theme.palette"], json!("pure")); // invalid ⇒ default
         assert_eq!(read["motion.slow"], json!(true)); // valid survives
         assert_eq!(read["editor.tabSize"], json!("tab")); // missing legacy key ⇒ default

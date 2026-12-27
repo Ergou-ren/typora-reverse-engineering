@@ -10,6 +10,7 @@ import {
   getSettings,
   setSettings,
   applyThemeToDocument,
+  applyCodeBlockThemeToDocument,
   applyTypographyToDocument,
 } from './store'
 import { applyLocaleSetting } from '../i18n'
@@ -40,6 +41,7 @@ export async function wireSettings(): Promise<void> {
 
   const applyAppearance = () => {
     const s = getSettings()
+    applyCodeBlockThemeToDocument(s['editor.codeBlockTheme'])
     return applyThemeToDocument(s.theme, document, undefined, refreshMermaid, s['theme.palette'])
   }
 

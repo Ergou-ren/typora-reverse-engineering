@@ -5,6 +5,7 @@ import {
   isValidDailyNotesFolder,
   resolveTheme,
   applyPaletteToDocument,
+  applyCodeBlockThemeToDocument,
   applyThemeToDocument,
   resolveEditorFontSize,
   resolveEditorLineWidth,
@@ -42,6 +43,7 @@ describe('sanitizeSettings', () => {
       'editor.fontSize': '18',
       'editor.lineWidth': 'wide',
       'editor.tabSize': '4',
+      'editor.codeBlockTheme': 'dark',
     })
     expect(out.theme).toBe('dark')
     expect(out['theme.palette']).toBe('warm')
@@ -53,6 +55,10 @@ describe('sanitizeSettings', () => {
     expect(out['editor.fontSize']).toBe('18')
     expect(out['editor.lineWidth']).toBe('wide')
     expect(out['editor.tabSize']).toBe('4')
+    expect(out['editor.codeBlockTheme']).toBe('dark')
+    expect(sanitizeSettings({ 'editor.codeBlockTheme': 'midnight' })['editor.codeBlockTheme']).toBe(
+      'follow',
+    )
     expect(sanitizeSettings({ 'editor.tabSize': '3' })['editor.tabSize']).toBe('tab')
 
     // Daily notes whitelist & traversal guard (ADR 0017 §2.4, Issue #176)
@@ -154,6 +160,15 @@ describe('resolveTheme', () => {
 
     stop()
     expect(listeners.size).toBe(0)
+  })
+
+  it('writes data-code-theme onto documentElement for live code block theme switching (Issue #280)', () => {
+    const dataset: Record<string, string | undefined> = {}
+    const fakeDoc = { documentElement: { dataset } } as unknown as Document
+    applyCodeBlockThemeToDocument('follow', fakeDoc)
+    expect(dataset.codeTheme).toBe('follow')
+    applyCodeBlockThemeToDocument('dark', fakeDoc)
+    expect(dataset.codeTheme).toBe('dark')
   })
 })
 
