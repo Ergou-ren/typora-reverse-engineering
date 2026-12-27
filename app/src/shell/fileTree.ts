@@ -3,6 +3,17 @@
 // the directory lister is injected so the model is unit-testable.
 import type { FsDirEntry } from '../platform/types'
 
+export type FileTreeIconKind = 'markdown' | 'table' | 'drawing' | 'mindmap' | 'reader' | 'other'
+
+export function classifyFileIcon(name: string): FileTreeIconKind {
+  if (/\.m(?:d|arkdown)$/i.test(name)) return 'markdown'
+  if (/\.(?:csv|tsv|xlsx|xls|ods)$/i.test(name)) return 'table'
+  if (/\.excalidraw$/i.test(name)) return 'drawing'
+  if (/\.mindmap$/i.test(name)) return 'mindmap'
+  if (/\.(?:pdf|epub)$/i.test(name)) return 'reader'
+  return 'other'
+}
+
 export interface TreeRow {
   path: string
   name: string

@@ -1,0 +1,304 @@
+// @vitest-environment jsdom
+// Unit & interactive tests for Issue #272 sidebar visual refactor:
+// - Icon rail bottom Preferences gear invokes `app.preferences` via ADR 0002 command system
+// - FileTreePanel differentiates amber dirty dot vs gray open-clean dot live on `dirty` events
+//   and maps Markdown (M2), Table, Excalidraw, Mindmap, Reader (PDF/EPUB), and Folder icons
+// - OutlinePanel supports local branch collapse/expand (chevron collapses without jumping;
+//   row click jumps), renders H1–H6 monospace badges for Markdown, and gracefully omits badges
+//   for non-Markdown cards while preserving right-aligned page numbers.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+import { getCommand, registerCommand } from '../commands/registry'
+import { classifyFileIcon, createTreeModel } from './fileTree'
+import { FileTreePanel } from './FileTreePanel'
+import { OutlinePanel } from './OutlinePanel'
+import { Sidebar } from './Sidebar'
+import type { CardManager } from './cardManager'
+import type { CardEvent, CardInstance, CardLocation, StructureNode } from './types'
+import { setUi } from './uiStore'
+import type { WorkspaceController } from './workspaceController'
+
+function makeMutableCard(opts: {
+  kind: string
+  path: string | null
+  dirty?: boolean
+  structure?: StructureNode[]
+  onLocate?: (loc: CardLocation) => void
+  mode?: 'hybrid' | 'source'
+}) {
+  let isDirty = opts.dirty ?? false
+  const listeners = new Set<(ev: CardEvent) => void>()
+  const card: CardInstance & {
+    mode?: 'hybrid' | 'source'
+    view?: { dom: HTMLElement }
+    setDirty: (next: boolean) => void
+  } = {
+    kind: opts.kind,
+    mode: opts.mode ?? (opts.kind === 'markdown' ? 'hybrid' : undefined),
+    view: opts.kind === 'markdown' ? { dom: document.createElement('div') } : undefined,
+    mount: () => {},
+    unmount: () => {},
+    focus: () => {},
+    path: () => opts.path,
+    title: () => (opts.path ? (opts.path.split('/').pop() ?? opts.path) : 'Untitled'),
+    dirty: () => isDirty,
+    dispose: () => {},
+    structure: () => opts.structure ?? [],
+    locate: (loc) => opts.onLocate?.(loc),
+    onChange: (cb) => {
+      listeners.add(cb)
+      return () => listeners.delete(cb)
+    },
+    setDirty(next) {
+      isDirty = next
+      for (const l of listeners) l({ type: 'dirty' })
+    },
+  }
+  return card
+}
+
+function makeFakeManager(initialCards: CardInstance[], initialFocused: CardInstance | null) {
+  let focused = initialFocused
+  const changeListeners = new Set<() => void>()
+  const cardEventListeners = new Set<(card: CardInstance, ev: CardEvent) => void>()
+  const wireCard = (c: CardInstance) =>
+    c.onChange((ev) => {
+      for (const l of cardEventListeners) l(c, ev)
+    })
+  for (const c of initialCards) wireCard(c)
+
+  const mgr = {
+    cards: [...initialCards],
+    get focused() {
+      return focused
+    },
+    onChange(cb: () => void) {
+      changeListeners.add(cb)
+      return () => changeListeners.delete(cb)
+    },
+    onCardEvent(cb: (card: CardInstance, ev: CardEvent) => void) {
+      cardEventListeners.add(cb)
+      return () => cardEventListeners.delete(cb)
+    },
+    open: vi.fn(async () => null),
+    openUntitled: vi.fn(async () => null),
+    openKind: vi.fn(async () => null),
+    openCalendar: vi.fn(async () => null),
+    openDailyNote: vi.fn(async () => null),
+    setFocused(next: CardInstance | null) {
+      focused = next
+      for (const l of changeListeners) l()
+    },
+  }
+  return mgr
+}
+
+describe('Sidebar refactor (Issue #272)', () => {
+  let host: HTMLDivElement
+  let root: Root | null = null
+  let priorPrefsCmd: ReturnType<typeof getCommand>
+
+  beforeEach(() => {
+    priorPrefsCmd = getCommand('app.preferences')
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    setUi({
+      workspaceRoot: '/ws',
+      sidebarOpen: true,
+      sidebarPanel: 'home',
+      homeTab: 'files',
+      treeVersion: 0,
+    })
+  })
+
+  afterEach(() => {
+    if (root) {
+      act(() => root!.unmount())
+      root = null
+    }
+    host.remove()
+    if (priorPrefsCmd) registerCommand(priorPrefsCmd)
+  })
+
+  it('invokes app.preferences via command system from bottom-left rail gear button', async () => {
+    const prefsSpy = vi.fn(() => true)
+    registerCommand({
+      id: 'app.preferences',
+      title: 'Preferences',
+      scope: 'global',
+      run: prefsSpy,
+    })
+
+    const tree = createTreeModel(async () => [], '/ws')
+    const controller = { tree, openFolder: async () => {} } as unknown as WorkspaceController
+    const termCard = makeMutableCard({ kind: 'terminal', path: null })
+    const mgr = makeFakeManager([termCard], termCard)
+
+    root = createRoot(host)
+    act(() => {
+      root!.render(<Sidebar controller={controller} manager={mgr as unknown as CardManager} />)
+    })
+
+    const prefsBtn = host.querySelector<HTMLButtonElement>('[data-rail-action="preferences"]')
+    expect(prefsBtn).not.toBeNull()
+    await act(async () => {
+      prefsBtn!.click()
+      await Promise.resolve()
+    })
+    expect(prefsSpy).toHaveBeenCalledTimes(1)
+
+    // Terminal running badge renders soft green dot with accessible aria-label & count
+    const badge = host.querySelector('.wb-railbadge')
+    expect(badge).not.toBeNull()
+    expect(badge?.getAttribute('data-count')).toBe('1')
+    expect(badge?.getAttribute('aria-label')).toContain('1')
+  })
+
+  it('maps FileTree icons across all file types and live-updates amber dirty vs gray open-clean dots', async () => {
+    expect(classifyFileIcon('notes.md')).toBe('markdown')
+    expect(classifyFileIcon('guide.markdown')).toBe('markdown')
+    expect(classifyFileIcon('metrics.csv')).toBe('table')
+    expect(classifyFileIcon('report.xlsx')).toBe('table')
+    expect(classifyFileIcon('sheet.ods')).toBe('table')
+    expect(classifyFileIcon('arch.excalidraw')).toBe('drawing')
+    expect(classifyFileIcon('plan.mindmap')).toBe('mindmap')
+    expect(classifyFileIcon('paper.pdf')).toBe('reader')
+    expect(classifyFileIcon('book.epub')).toBe('reader')
+    expect(classifyFileIcon('config.json')).toBe('other')
+
+    const entries = [
+      { path: '/ws/docs', name: 'docs', isDir: true },
+      { path: '/ws/readme.md', name: 'readme.md', isDir: false },
+      { path: '/ws/clean.md', name: 'clean.md', isDir: false },
+      { path: '/ws/data.xlsx', name: 'data.xlsx', isDir: false },
+      { path: '/ws/sketch.excalidraw', name: 'sketch.excalidraw', isDir: false },
+      { path: '/ws/idea.mindmap', name: 'idea.mindmap', isDir: false },
+      { path: '/ws/manual.pdf', name: 'manual.pdf', isDir: false },
+    ]
+    const tree = createTreeModel(async (p) => (p === '/ws' ? entries : []), '/ws')
+    await tree.refreshDir('/ws')
+    const controller = { tree, openFolder: async () => {} } as unknown as WorkspaceController
+
+    const dirtyCard = makeMutableCard({ kind: 'markdown', path: '/ws/readme.md', dirty: true })
+    const cleanCard = makeMutableCard({ kind: 'markdown', path: '/ws/clean.md', dirty: false })
+    const mgr = makeFakeManager([dirtyCard, cleanCard], dirtyCard)
+
+    root = createRoot(host)
+    act(() => {
+      root!.render(
+        <FileTreePanel controller={controller} manager={mgr as unknown as CardManager} />,
+      )
+    })
+
+    expect(host.querySelector('[data-filetype="folder"]')).not.toBeNull()
+    expect(host.querySelector('[data-filetype="markdown"] .wb-md-badge-icon')).not.toBeNull()
+    expect(host.querySelector('[data-filetype="table"]')).not.toBeNull()
+    expect(host.querySelector('[data-filetype="drawing"]')).not.toBeNull()
+    expect(host.querySelector('[data-filetype="mindmap"]')).not.toBeNull()
+    expect(host.querySelector('[data-filetype="reader"]')).not.toBeNull()
+
+    const rows = Array.from(host.querySelectorAll('.wb-treerow'))
+    const readmeRow = rows.find((r) => r.textContent?.includes('readme.md'))!
+    const cleanRow = rows.find((r) => r.textContent?.includes('clean.md'))!
+    const dataRow = rows.find((r) => r.textContent?.includes('data.xlsx'))!
+
+    expect(readmeRow.classList.contains('focused')).toBe(true)
+    expect(readmeRow.querySelector('.wb-treedot')?.getAttribute('data-status')).toBe('dirty')
+    expect(cleanRow.querySelector('.wb-treedot')?.getAttribute('data-status')).toBe('open')
+    expect(dataRow.querySelector('.wb-treedot')).toBeNull()
+
+    // Saving readme.md flips its dot live from dirty (amber) to open (gray)
+    act(() => dirtyCard.setDirty(false))
+    expect(readmeRow.querySelector('.wb-treedot')?.getAttribute('data-status')).toBe('open')
+
+    // Editing clean.md flips its dot live from open (gray) to dirty (amber)
+    act(() => cleanCard.setDirty(true))
+    expect(cleanRow.querySelector('.wb-treedot')?.getAttribute('data-status')).toBe('dirty')
+  })
+
+  it('supports OutlinePanel local collapse/expand without jumping, H1–H6 badges, and non-MD page fallback', () => {
+    const locateSpy = vi.fn()
+    const mdCard = makeMutableCard({
+      kind: 'markdown',
+      path: '/ws/arch.md',
+      onLocate: locateSpy,
+      structure: [
+        { title: 'Architecture', level: 1, line: 1 },
+        { title: 'Editor Model', level: 2, line: 5 },
+        { title: 'Viewport Decorations', level: 3, line: 9 },
+        { title: 'Deep Detail', level: 4, line: 12 },
+        { title: 'Security Layer', level: 2, line: 20 },
+      ],
+    })
+    const mgr = makeFakeManager([mdCard], mdCard)
+
+    root = createRoot(host)
+    act(() => {
+      root!.render(<OutlinePanel manager={mgr as unknown as CardManager} />)
+    })
+
+    // Renders H1–H4 monospace badges for Markdown headings
+    const badges = Array.from(host.querySelectorAll('.wb-outline-badge')).map((b) => b.textContent)
+    expect(badges).toEqual(['H1', 'H2', 'H3', 'H4', 'H2'])
+    expect(host.querySelectorAll('.wb-outlinerow')).toHaveLength(5)
+
+    // Clicking chevron on "Editor Model" (H2) collapses H3 & H4 WITHOUT calling locate()
+    const rows = Array.from(host.querySelectorAll('.wb-outlinerow'))
+    const editorModelRow = rows.find((r) => r.textContent?.includes('Editor Model'))!
+    const caretBtn = editorModelRow.querySelector<HTMLButtonElement>('.wb-outline-caret')!
+    expect(caretBtn.getAttribute('aria-expanded')).toBe('true')
+    act(() => caretBtn.click())
+
+    expect(locateSpy).not.toHaveBeenCalled()
+    expect(caretBtn.getAttribute('aria-expanded')).toBe('false')
+    const collapsedTitles = Array.from(host.querySelectorAll('.wb-outlinerow-title')).map(
+      (el) => el.textContent,
+    )
+    expect(collapsedTitles).toEqual(['Architecture', 'Editor Model', 'Security Layer'])
+
+    // Clicking heading row text DOES jump via locate()
+    act(() => {
+      const secRow = Array.from(host.querySelectorAll<HTMLElement>('.wb-outlinerow')).find((r) =>
+        r.textContent?.includes('Security Layer'),
+      )!
+      secRow.click()
+    })
+    expect(locateSpy).toHaveBeenCalledWith({ line: 20 })
+
+    // Expanding "Editor Model" restores H3 & H4
+    act(() => caretBtn.click())
+    expect(host.querySelectorAll('.wb-outlinerow')).toHaveLength(5)
+
+    // Non-Markdown PDF card gracefully omits H1–H6 badges and preserves right-aligned page numbers
+    const pdfLocate = vi.fn()
+    const pdfCard = makeMutableCard({
+      kind: 'pdf',
+      path: '/ws/paper.pdf',
+      onLocate: pdfLocate,
+      structure: [
+        {
+          title: 'Chapter 1',
+          page: 1,
+          children: [{ title: '1.1 Overview', page: 3 }],
+        },
+      ],
+    })
+    act(() => {
+      mgr.setFocused(pdfCard)
+      root!.render(<OutlinePanel manager={mgr as unknown as CardManager} />)
+    })
+
+    expect(host.querySelectorAll('.wb-outline-badge')).toHaveLength(0)
+    const pages = Array.from(host.querySelectorAll('.wb-outlinerow-page')).map(
+      (el) => el.textContent,
+    )
+    expect(pages).toEqual(['1', '3'])
+    act(() => {
+      host.querySelectorAll<HTMLElement>('.wb-outlinerow')[1].click()
+    })
+    expect(pdfLocate).toHaveBeenCalledWith({ page: 3 })
+  })
+})

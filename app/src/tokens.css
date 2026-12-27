@@ -197,6 +197,59 @@
   --term-ansi-bright-magenta: #8c458a;
   --term-ansi-bright-cyan: #27737a;
   --term-ansi-bright-white: #faf7f0;
+
+  /* Sidebar visual system (Issue #272) — Warm Paper Light */
+  --sb-rail-sep: #ded7c9;
+  --sb-divider: #dcd4c5;
+  --sb-guide: #dcd4c5;
+  --sb-seg-bg: #e1dacd;
+  --sb-card-bg: #fffdf9;
+  --sb-card-hdr-bg: #faf6ee;
+  --sb-card-border: rgba(60, 45, 25, 0.1);
+  --sb-card-divider: #ece5d8;
+  --sb-item-divider: #efe9dc;
+  --sb-card-shadow: 0 1px 3px rgba(60, 45, 25, 0.06);
+  --sb-active-shadow: 0 1px 3px rgba(60, 45, 25, 0.07), 0 1px 1px rgba(60, 45, 25, 0.04);
+  --sb-tab-shadow: 0 1px 2.5px rgba(60, 45, 25, 0.08);
+  --sb-hover: rgba(90, 70, 40, 0.06);
+  --sb-card-hover: #f6f1e8;
+  --sb-ink-strong: #2e2923;
+  --sb-ink: #3b342c;
+  --sb-ink-2: #524a40;
+  --sb-ink-3: #625a4d;
+  --sb-ink-4: #756b5d;
+  --sb-ink-muted: #857b6c;
+  --sb-ink-faint: #968c7c;
+  --sb-ink-outside: #b8afa0;
+  --sb-c1: #8b532f;
+  --sb-c1-strong: #744120;
+  --sb-c1-icon: #965d38;
+  --sb-c1-pill-bg: rgba(139, 83, 47, 0.12);
+  --sb-c1-pill-soft: rgba(139, 83, 47, 0.09);
+  --sb-c1-pill-hover: rgba(139, 83, 47, 0.16);
+  --sb-c1-active-fg: #fffdf9;
+  --sb-md-stroke: #8b532f;
+  --sb-md-fill: rgba(139, 83, 47, 0.09);
+  --sb-md-active-stroke: #744120;
+  --sb-md-active-fill: rgba(116, 65, 32, 0.14);
+  --sb-icon-table: #487542;
+  --sb-icon-drawing: #755799;
+  --sb-icon-mindmap: #4a6a7d;
+  --sb-icon-reader: #915d2c;
+  --sb-dot-dirty: #c46d0c;
+  --sb-dot-open: #8c8273;
+  --sb-dot-done: #b0a797;
+  --sb-dot-term: #488255;
+  --sb-pill-neutral-bg: #e8e1d3;
+  --sb-pill-subtle-bg: #ece6da;
+  --sb-overdue-bar: #b84c44;
+  --sb-overdue-fg: #a63a32;
+  --sb-overdue-bg: rgba(166, 58, 50, 0.1);
+  --sb-today-bar: #c46d0c;
+  --sb-today-fg: #964a0a;
+  --sb-today-bg: rgba(196, 109, 12, 0.11);
+  --sb-check-border: #bfb6a6;
+  --sb-check-bg: #fffdf9;
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -322,6 +375,59 @@
   --term-ansi-bright-magenta: #dba8db;
   --term-ansi-bright-cyan: #86ccc8;
   --term-ansi-bright-white: #f5efe4;
+
+  /* Sidebar visual system (Issue #272) — Warm Paper Dark */
+  --sb-rail-sep: #363128;
+  --sb-divider: #3a342b;
+  --sb-guide: #3b352c;
+  --sb-seg-bg: #1c1914;
+  --sb-card-bg: #2d2821;
+  --sb-card-hdr-bg: #29241e;
+  --sb-card-border: rgba(255, 245, 225, 0.09);
+  --sb-card-divider: #38322a;
+  --sb-item-divider: #342f27;
+  --sb-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  --sb-active-shadow: 0 1px 3px rgba(0, 0, 0, 0.32);
+  --sb-tab-shadow: 0 1px 2.5px rgba(0, 0, 0, 0.3);
+  --sb-hover: rgba(230, 210, 170, 0.07);
+  --sb-card-hover: #342e26;
+  --sb-ink-strong: #ebe3d5;
+  --sb-ink: #d8cfc0;
+  --sb-ink-2: #bfb4a1;
+  --sb-ink-3: #9c9280;
+  --sb-ink-4: #8a806f;
+  --sb-ink-muted: #7a7060;
+  --sb-ink-faint: #6e6556;
+  --sb-ink-outside: #554e42;
+  --sb-c1: #d49563;
+  --sb-c1-strong: #e4aa7b;
+  --sb-c1-icon: #c98c5c;
+  --sb-c1-pill-bg: rgba(212, 149, 99, 0.16);
+  --sb-c1-pill-soft: rgba(212, 149, 99, 0.13);
+  --sb-c1-pill-hover: rgba(212, 149, 99, 0.22);
+  --sb-c1-active-fg: #231f19;
+  --sb-md-stroke: #c98c5c;
+  --sb-md-fill: rgba(201, 140, 92, 0.14);
+  --sb-md-active-stroke: #e4aa7b;
+  --sb-md-active-fill: rgba(228, 170, 123, 0.2);
+  --sb-icon-table: #7cb874;
+  --sb-icon-drawing: #b394d6;
+  --sb-icon-mindmap: #7ba6c2;
+  --sb-icon-reader: #d49a60;
+  --sb-dot-dirty: #e59a3e;
+  --sb-dot-open: #7d7464;
+  --sb-dot-done: #686052;
+  --sb-dot-term: #6fb57d;
+  --sb-pill-neutral-bg: #38322a;
+  --sb-pill-subtle-bg: #353028;
+  --sb-overdue-bar: #e07870;
+  --sb-overdue-fg: #f29088;
+  --sb-overdue-bg: rgba(242, 144, 136, 0.14);
+  --sb-today-bar: #e59a3e;
+  --sb-today-fg: #ebb05e;
+  --sb-today-bg: rgba(235, 176, 94, 0.14);
+  --sb-check-border: #5e5649;
+  --sb-check-bg: #25211b;
 }
 
 /* Pure White palette (Issue #132 — 1A): crisp neutral white surface with
@@ -343,7 +449,7 @@
   --code-type: #0369a1;
   --code-invalid: #c81e1e;
 
-  --sidebar: #f2f2f5;
+  --sidebar: #f4f4f6;
   --surface: #ffffff;
   --surface-2: #f7f7f9;
   --ink-2: #4a4a55;
@@ -445,6 +551,59 @@
   --term-ansi-bright-magenta: #6b21a8;
   --term-ansi-bright-cyan: #155e75;
   --term-ansi-bright-white: #ffffff;
+
+  /* Sidebar visual system (Issue #272) — Pure White (anchor palette) */
+  --sb-rail-sep: #e6e6ec;
+  --sb-divider: #e3e3ea;
+  --sb-guide: #e2e2e8;
+  --sb-seg-bg: #e7e7ee;
+  --sb-card-bg: #ffffff;
+  --sb-card-hdr-bg: #fbfbfc;
+  --sb-card-border: rgba(24, 24, 27, 0.085);
+  --sb-card-divider: #f0f0f5;
+  --sb-item-divider: #f2f2f6;
+  --sb-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  --sb-active-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 1px rgba(0, 0, 0, 0.03);
+  --sb-tab-shadow: 0 1px 2.5px rgba(0, 0, 0, 0.07);
+  --sb-hover: rgba(24, 24, 27, 0.048);
+  --sb-card-hover: #f6f7fa;
+  --sb-ink-strong: #18181b;
+  --sb-ink: #27272a;
+  --sb-ink-2: #3f3f46;
+  --sb-ink-3: #63636e;
+  --sb-ink-4: #71717a;
+  --sb-ink-muted: #9a9aa6;
+  --sb-ink-faint: #a1a1aa;
+  --sb-ink-outside: #c8c8d2;
+  --sb-c1: #3e6387;
+  --sb-c1-strong: #2f5275;
+  --sb-c1-icon: #4a6d8f;
+  --sb-c1-pill-bg: rgba(62, 99, 135, 0.13);
+  --sb-c1-pill-soft: rgba(62, 99, 135, 0.09);
+  --sb-c1-pill-hover: rgba(62, 99, 135, 0.17);
+  --sb-c1-active-fg: #ffffff;
+  --sb-md-stroke: #4a6d8f;
+  --sb-md-fill: rgba(74, 109, 143, 0.08);
+  --sb-md-active-stroke: #2f5275;
+  --sb-md-active-fill: rgba(47, 82, 117, 0.12);
+  --sb-icon-table: #3b7d50;
+  --sb-icon-drawing: #6e52b5;
+  --sb-icon-mindmap: #476c9e;
+  --sb-icon-reader: #966230;
+  --sb-dot-dirty: #d97706;
+  --sb-dot-open: #8a8a96;
+  --sb-dot-done: #b8b8c4;
+  --sb-dot-term: #3b8a5a;
+  --sb-pill-neutral-bg: #eeeef3;
+  --sb-pill-subtle-bg: #f2f2f6;
+  --sb-overdue-bar: #c86464;
+  --sb-overdue-fg: #b44242;
+  --sb-overdue-bg: rgba(185, 66, 66, 0.09);
+  --sb-today-bar: #d97706;
+  --sb-today-fg: #a94d08;
+  --sb-today-bg: rgba(217, 119, 6, 0.11);
+  --sb-check-border: #c6c6d2;
+  --sb-check-bg: #ffffff;
 }
 
 /* True Black palette (Issue #132 — 1A): deep neutral obsidian dark layers
@@ -568,4 +727,57 @@
   --term-ansi-bright-magenta: #d8b4fe;
   --term-ansi-bright-cyan: #67e8f9;
   --term-ansi-bright-white: #fafafa;
+
+  /* Sidebar visual system (Issue #272) — True Black Dark */
+  --sb-rail-sep: #24242d;
+  --sb-divider: #262630;
+  --sb-guide: #282832;
+  --sb-seg-bg: #0f0f13;
+  --sb-card-bg: #1d1d24;
+  --sb-card-hdr-bg: #191920;
+  --sb-card-border: rgba(255, 255, 255, 0.085);
+  --sb-card-divider: #262630;
+  --sb-item-divider: #23232c;
+  --sb-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.36);
+  --sb-active-shadow: 0 1px 3px rgba(0, 0, 0, 0.42);
+  --sb-tab-shadow: 0 1px 2.5px rgba(0, 0, 0, 0.4);
+  --sb-hover: rgba(255, 255, 255, 0.06);
+  --sb-card-hover: #24242d;
+  --sb-ink-strong: #ededf0;
+  --sb-ink: #d6d6df;
+  --sb-ink-2: #b0b0be;
+  --sb-ink-3: #8f8f9e;
+  --sb-ink-4: #7e7e8e;
+  --sb-ink-muted: #727282;
+  --sb-ink-faint: #666676;
+  --sb-ink-outside: #4c4c5a;
+  --sb-c1: #7aa3cc;
+  --sb-c1-strong: #9ac0e6;
+  --sb-c1-icon: #7ca3c9;
+  --sb-c1-pill-bg: rgba(122, 163, 204, 0.18);
+  --sb-c1-pill-soft: rgba(122, 163, 204, 0.14);
+  --sb-c1-pill-hover: rgba(122, 163, 204, 0.24);
+  --sb-c1-active-fg: #101014;
+  --sb-md-stroke: #7ca3c9;
+  --sb-md-fill: rgba(124, 163, 201, 0.14);
+  --sb-md-active-stroke: #9ac0e6;
+  --sb-md-active-fill: rgba(154, 192, 230, 0.2);
+  --sb-icon-table: #5cb87a;
+  --sb-icon-drawing: #a488e8;
+  --sb-icon-mindmap: #77a0d4;
+  --sb-icon-reader: #cf935c;
+  --sb-dot-dirty: #f0a03a;
+  --sb-dot-open: #7b7b8c;
+  --sb-dot-done: #5c5c6c;
+  --sb-dot-term: #4fc478;
+  --sb-pill-neutral-bg: #272732;
+  --sb-pill-subtle-bg: #24242f;
+  --sb-overdue-bar: #e06c6c;
+  --sb-overdue-fg: #f59090;
+  --sb-overdue-bg: rgba(245, 144, 144, 0.14);
+  --sb-today-bar: #f0a03a;
+  --sb-today-fg: #f2b85c;
+  --sb-today-bg: rgba(242, 184, 92, 0.15);
+  --sb-check-border: #4c4c5c;
+  --sb-check-bg: #16161c;
 }

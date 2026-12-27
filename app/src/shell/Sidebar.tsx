@@ -38,7 +38,17 @@ import {
   clampBottomWidgetsHeight,
   defaultBottomWidgetsHeight,
 } from '../modules/calendar/calendarModel'
-import { Download, House, Icon, Plus, RotateCw, Search, Terminal } from '../ui/Icon'
+import {
+  Download,
+  Folder,
+  House,
+  Icon,
+  Plus,
+  RotateCw,
+  Search,
+  Settings,
+  Terminal,
+} from '../ui/Icon'
 
 function updaterTooltip(state: UpdaterState): string {
   switch (state.status) {
@@ -392,14 +402,17 @@ export function Sidebar(props: {
         >
           <Icon icon={Terminal} size={16} />
           {runningTerminals > 0 && (
-            <span className="wb-railbadge" aria-label={String(runningTerminals)}>
-              {runningTerminals}
-            </span>
+            <span
+              className="wb-railbadge"
+              data-count={runningTerminals}
+              aria-label={t('sidebar.runningTerminals', { count: runningTerminals })}
+            />
           )}
         </button>
-        {showUpdateBtn && (
-          <div className="wb-iconrail-bottom">
+        <div className="wb-iconrail-bottom">
+          {showUpdateBtn && (
             <button
+              type="button"
               className={`wb-railbtn wb-update-btn wb-update-${updater.status}`}
               title={updateTip}
               aria-label={updateTip}
@@ -418,8 +431,20 @@ export function Sidebar(props: {
                 <span className="wb-update-pct">{updater.percent}%</span>
               )}
             </button>
-          </div>
-        )}
+          )}
+          <button
+            type="button"
+            className="wb-railbtn wb-rail-prefs-btn"
+            data-rail-action="preferences"
+            title={t('sidebar.preferences')}
+            aria-label={t('sidebar.preferences')}
+            onClick={() =>
+              void runCommand('app.preferences', { editor: null, card: null }, activeScopes())
+            }
+          >
+            <Icon icon={Settings} size={16} />
+          </button>
+        </div>
       </div>
       <div
         ref={sidebarRef}
@@ -443,34 +468,40 @@ export function Sidebar(props: {
           ) : (
             <>
               <div className="wb-hometabs">
-                <button
-                  className={activeHomeTab === 'files' ? 'active' : ''}
-                  onClick={() => setUi({ homeTab: 'files' })}
-                >
-                  {t('sidebar.files')}
-                </button>
-                <button
-                  className={activeHomeTab === 'outline' ? 'active' : ''}
-                  onClick={() => setUi({ homeTab: 'outline' })}
-                >
-                  {t('sidebar.outline')}
-                </button>
-                {contextualTab === 'backlinks' && (
+                <div className="wb-hometabs-track">
                   <button
-                    className={activeHomeTab === 'backlinks' ? 'active' : ''}
-                    onClick={() => setUi({ homeTab: 'backlinks' })}
+                    type="button"
+                    className={activeHomeTab === 'files' ? 'active' : ''}
+                    onClick={() => setUi({ homeTab: 'files' })}
                   >
-                    {t('sidebar.backlinks')}
+                    {t('sidebar.files')}
                   </button>
-                )}
-                {contextualTab === 'annotations' && (
                   <button
-                    className={activeHomeTab === 'annotations' ? 'active' : ''}
-                    onClick={() => setUi({ homeTab: 'annotations' })}
+                    type="button"
+                    className={activeHomeTab === 'outline' ? 'active' : ''}
+                    onClick={() => setUi({ homeTab: 'outline' })}
                   >
-                    {t('sidebar.annotations')}
+                    {t('sidebar.outline')}
                   </button>
-                )}
+                  {contextualTab === 'backlinks' && (
+                    <button
+                      type="button"
+                      className={activeHomeTab === 'backlinks' ? 'active' : ''}
+                      onClick={() => setUi({ homeTab: 'backlinks' })}
+                    >
+                      {t('sidebar.backlinks')}
+                    </button>
+                  )}
+                  {contextualTab === 'annotations' && (
+                    <button
+                      type="button"
+                      className={activeHomeTab === 'annotations' ? 'active' : ''}
+                      onClick={() => setUi({ homeTab: 'annotations' })}
+                    >
+                      {t('sidebar.annotations')}
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="wb-panelbody">
                 {activeHomeTab === 'files' ? (
@@ -518,10 +549,12 @@ export function Sidebar(props: {
                 />
               </div>
               <div className="wb-panelbottom">
-                <span className="wb-wsname" title={ui.workspaceRoot ?? undefined}>
-                  {rootName ?? t('sidebar.noFolder')}
+                <span className="wb-wsinfo" title={ui.workspaceRoot ?? undefined}>
+                  <Icon icon={Folder} size={14} className="wb-wsicon" />
+                  <span className="wb-wsname">{rootName ?? t('sidebar.noFolder')}</span>
                 </span>
                 <button
+                  type="button"
                   className="wb-newdoc"
                   title={t('sidebar.newDocument')}
                   aria-label={t('sidebar.newDocument')}
@@ -529,7 +562,7 @@ export function Sidebar(props: {
                     void runCommand('file.new', { editor: null, card: null }, activeScopes())
                   }
                 >
-                  <Icon icon={Plus} size={15} />
+                  <Icon icon={Plus} size={14} />
                 </button>
               </div>
             </>
