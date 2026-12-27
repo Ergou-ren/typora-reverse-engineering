@@ -247,6 +247,16 @@ function GeneralSection() {
           onChange={(v) => void setSettings({ 'theme.palette': v })}
         />
       </Row>
+      <Row label={t('prefs.codeBlockTheme')}>
+        <Select
+          value={s['editor.codeBlockTheme']}
+          options={[
+            { value: 'follow', label: t('prefs.codeBlockTheme.follow') },
+            { value: 'dark', label: t('prefs.codeBlockTheme.dark') },
+          ]}
+          onChange={(v) => void setSettings({ 'editor.codeBlockTheme': v })}
+        />
+      </Row>
       <Row label={t('prefs.editorFontSize')}>
         <Select
           value={s['editor.fontSize']}

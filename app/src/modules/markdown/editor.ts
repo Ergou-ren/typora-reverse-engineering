@@ -73,8 +73,8 @@ const workbenchHighlight = HighlightStyle.define([
   { tag: tags.heading, fontWeight: '700', color: 'var(--ink)' },
   { tag: tags.strong, fontWeight: '700' },
   { tag: tags.emphasis, fontStyle: 'italic' },
-  { tag: tags.link, color: 'var(--accent)' },
-  { tag: tags.url, color: 'var(--accent-soft)' },
+  { tag: tags.link, color: 'var(--md-link)' },
+  { tag: tags.url, color: 'var(--md-link-underline)' },
   { tag: tags.monospace, fontFamily: 'var(--mono-font)' },
   { tag: tags.strikethrough, textDecoration: 'line-through' },
   { tag: tags.quote, color: 'var(--ink-soft)' },
@@ -82,8 +82,7 @@ const workbenchHighlight = HighlightStyle.define([
   { tag: tags.processingInstruction, color: 'var(--ink-faint)' },
   { tag: tags.punctuation, color: 'var(--ink-faint)' },
   { tag: tags.contentSeparator, color: 'var(--ink-faint)' },
-  // Code tokens — warm palette, readable on the code-block wash in hybrid
-  // mode and on paper in source mode.
+  // Code tokens — palette-driven, readable on light & dark code cards
   { tag: tags.keyword, color: 'var(--code-keyword)' },
   { tag: [tags.string, tags.special(tags.string)], color: 'var(--code-string)' },
   {
@@ -94,11 +93,11 @@ const workbenchHighlight = HighlightStyle.define([
   { tag: [tags.number, tags.integer, tags.float], color: 'var(--code-number)' },
   {
     tag: [tags.function(tags.variableName), tags.function(tags.propertyName)],
-    color: 'var(--accent)',
+    color: 'var(--code-function)',
   },
   { tag: [tags.typeName, tags.className, tags.namespace], color: 'var(--code-type)' },
-  { tag: tags.operator, color: 'var(--ink-soft)' },
-  { tag: [tags.meta, tags.annotation], color: 'var(--ink-soft)' },
+  { tag: tags.operator, color: 'var(--code-operator)' },
+  { tag: [tags.meta, tags.annotation], color: 'var(--code-operator)' },
   { tag: [tags.bool, tags.atom, tags.null], color: 'var(--code-number)' },
   { tag: tags.invalid, color: 'var(--code-invalid)' },
 ])

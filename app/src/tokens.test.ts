@@ -153,6 +153,8 @@ describe('theme tokens', () => {
       '--code-comment',
       '--code-number',
       '--code-type',
+      '--code-function',
+      '--code-operator',
       '--code-invalid',
       '--sidebar',
       '--surface',
@@ -201,9 +203,26 @@ describe('theme tokens', () => {
       '--footnote-def-mark',
       '--mark-bg',
       '--codeblock-bg',
+      '--codeblock-header-bg',
+      '--codeblock-border',
+      '--codeblock-header-rule',
+      '--codeblock-lang-fg',
       '--codeblock-btn-bg',
       '--codeblock-btn-hover-bg',
       '--codeblock-btn-fg',
+      '--md-h1-rule',
+      '--md-link',
+      '--md-link-underline',
+      '--md-checkbox-accent',
+      '--md-inline-code-bg',
+      '--md-inline-code-border',
+      '--md-inline-code-fg',
+      '--md-quote-border',
+      '--md-quote-border-d2',
+      '--md-quote-border-d3',
+      '--md-quote-bg',
+      '--md-table-head-bg',
+      '--md-table-border',
       '--dialog-backdrop',
       '--ok',
       '--danger',
@@ -517,6 +536,26 @@ describe('theme tokens', () => {
 
     const previewBar = styles.match(/\.wb-shelfpreview-head::before\s*\{([^}]+)\}/)?.[1] ?? ''
     expect(previewBar).toContain('var(--sb-c1)')
+  })
+
+  it('pure palette uses Swiss sans-serif --doc-font while warm keeps serif, and dark code card stays scoped to .wb-codeblock (Issue #280)', () => {
+    const pureLightBlock = tokens.match(/(?:^|\n)\[data-palette='pure'\]\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(pureLightBlock).toContain('--doc-font:')
+    expect(pureLightBlock).toContain('sans-serif')
+    expect(pureLightBlock).not.toContain('Charter')
+
+    const warmRootBlock = tokens.match(/^:root\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(warmRootBlock).toContain('Charter')
+
+    const h1LineRule = styles.match(/\.cm-line:has\(\.wb-h1\)\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(h1LineRule).toMatch(/border-bottom\s*:\s*1px solid var\(--md-h1-rule\)/)
+    expect(h1LineRule).not.toMatch(/\bmargin(?:-top|-bottom)?\s*:/)
+
+    const darkCodeScope =
+      styles.match(/\[data-code-theme='dark'\]\s+\.wb-codeblock\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(darkCodeScope).toContain('var(--code-dark-bg)')
+    expect(darkCodeScope).toContain('var(--code-dark-keyword)')
+    expect(styles).not.toMatch(/\[data-code-theme='dark'\]\s*\{/)
   })
 
   it('forbids hardcoded colors, literal px/rem font sizes, border radii, and motion durations in styles.css (Issue #66)', () => {
@@ -962,6 +1001,25 @@ describe('theme tokens', () => {
       ['--sb-ink-3', '--shelf-close-bg', 4.5],
       ['--sb-ink-3', '--shelf-fallback-bg', 4.5],
       ['--sb-c1-strong', '--stage-bar-bg', 4.5],
+      // Markdown prose, inline code, links & Scheme 1/3 code cards (Issue #280)
+      ['--md-link', '--surface', 4.5],
+      ['--md-inline-code-fg', '--md-inline-code-bg', 4.5],
+      ['--code-function', '--codeblock-bg', 4.5],
+      ['--code-operator', '--codeblock-bg', 4.5],
+      ['--codeblock-lang-fg', '--codeblock-header-bg', 4.5],
+      ['--codeblock-btn-fg', '--codeblock-header-bg', 4.5],
+      ['--code-dark-fg', '--code-dark-bg', 4.5],
+      ['--code-dark-keyword', '--code-dark-bg', 4.5],
+      ['--code-dark-type', '--code-dark-bg', 4.5],
+      ['--code-dark-function', '--code-dark-bg', 4.5],
+      ['--code-dark-string', '--code-dark-bg', 4.5],
+      ['--code-dark-number', '--code-dark-bg', 4.5],
+      ['--code-dark-comment', '--code-dark-bg', 4.5],
+      ['--code-dark-operator', '--code-dark-bg', 4.5],
+      ['--code-dark-invalid', '--code-dark-bg', 4.5],
+      ['--code-dark-lang-fg', '--code-dark-header-bg', 4.5],
+      ['--code-dark-btn-fg', '--code-dark-header-bg', 4.5],
+      ['--code-dark-copied-fg', '--code-dark-copied-bg', 4.5, '--code-dark-header-bg'],
     ]
 
     // Polarity-aware terminal ANSI 7/15 semantic contrast guards (Issue #171):

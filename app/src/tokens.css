@@ -18,6 +18,8 @@
   --code-comment: #756857;
   --code-number: #a05c2a;
   --code-type: #7a5c3e;
+  --code-function: #934c22;
+  --code-operator: #6f6558;
   --code-invalid: #b03428;
 }
 
@@ -168,12 +170,55 @@
   /* Highlight `==文字==` (ADR 0012 §2.2) */
   --mark-bg: #f2dc8f;
 
-  /* Code block preview chrome (Issue #112) — lighter wash & distinct button pills */
+  /* Code block preview chrome (Issue #112 / #280) — Warm Paper Light */
   --codeblock-bg: #f6f2ea;
+  --codeblock-header-bg: #f1ebe0;
+  --codeblock-border: #e2d9c9;
+  --codeblock-header-rule: #e2d9c9;
+  --codeblock-lang-fg: #744120;
   --codeblock-btn-bg: rgba(90, 70, 40, 0.06);
   --codeblock-btn-hover-bg: rgba(90, 70, 40, 0.12);
   --codeblock-btn-fg: #6d6457;
   --dialog-backdrop: rgba(46, 41, 35, 0.22);
+
+  /* Markdown document prose, links, inline code, quotes & tables (Issue #280) — Warm Light */
+  --md-h1-rule: #e3dacb;
+  --md-link: #934c22;
+  --md-link-underline: rgba(147, 76, 34, 0.42);
+  --md-checkbox-accent: #8b532f;
+  --md-inline-code-bg: #efe9dc;
+  --md-inline-code-border: #dfd6c5;
+  --md-inline-code-fg: #6b3b1e;
+  --md-quote-border: #9a6844;
+  --md-quote-border-d2: #857865;
+  --md-quote-border-d3: #b5744a;
+  --md-quote-bg: #f8f4ec;
+  --md-table-head-bg: #f7f3eb;
+  --md-table-border: #dfd6c5;
+
+  /* Scheme 3: Deep Slate dark code card tokens (Issue #280, scoped to [data-code-theme='dark'] .wb-codeblock) */
+  --code-dark-bg: #1e212b;
+  --code-dark-header-bg: #262a36;
+  --code-dark-border: #323747;
+  --code-dark-header-rule: #343a4b;
+  --code-dark-fg: #e2e8f0;
+  --code-dark-operator: #a6b4cb;
+  --code-dark-keyword: #93b4e8;
+  --code-dark-type: #7cc7d9;
+  --code-dark-function: #7cc7d9;
+  --code-dark-string: #88c9a1;
+  --code-dark-number: #e5b57d;
+  --code-dark-comment: #8790a3;
+  --code-dark-invalid: #f87171;
+  --code-dark-lang-fg: #93b4e8;
+  --code-dark-btn-bg: rgba(255, 255, 255, 0.08);
+  --code-dark-btn-hover-bg: rgba(255, 255, 255, 0.15);
+  --code-dark-btn-fg: #b4bdd0;
+  --code-dark-btn-hover-fg: #f1f5f9;
+  --code-dark-selection-bg: rgba(147, 180, 232, 0.28);
+  --code-dark-selection-unfocused: rgba(147, 180, 232, 0.16);
+  --code-dark-copied-bg: rgba(136, 201, 161, 0.18);
+  --code-dark-copied-fg: #88c9a1;
 
   /* Terminal palette (ADR 0010 §2.3, Issue #162) — Warm Light */
   --term-bg: #faf7f0;
@@ -307,6 +352,8 @@
   --code-comment: #a19684;
   --code-number: #d8956a;
   --code-type: #c09a70;
+  --code-function: #d9955f;
+  --code-operator: #b3a892;
   --code-invalid: #f27f70;
 
   --sidebar: #231f19;
@@ -382,12 +429,31 @@
   /* Highlight `==文字==` — dark theme */
   --mark-bg: #6a5a20;
 
-  /* Code block preview chrome — dark theme (Issue #112) */
+  /* Code block preview chrome — Warm Paper Dark (Issue #112 / #280) */
   --codeblock-bg: #312c24;
+  --codeblock-header-bg: #2c2720;
+  --codeblock-border: #433c31;
+  --codeblock-header-rule: #433c31;
+  --codeblock-lang-fg: #e4aa7b;
   --codeblock-btn-bg: rgba(230, 210, 170, 0.07);
   --codeblock-btn-hover-bg: rgba(230, 210, 170, 0.14);
   --codeblock-btn-fg: #aea492;
   --dialog-backdrop: rgba(0, 0, 0, 0.52);
+
+  /* Markdown document prose, links, inline code, quotes & tables (Issue #280) — Warm Dark */
+  --md-h1-rule: #3f382e;
+  --md-link: #d9955f;
+  --md-link-underline: rgba(217, 149, 95, 0.48);
+  --md-checkbox-accent: #d49563;
+  --md-inline-code-bg: #332d24;
+  --md-inline-code-border: #463e32;
+  --md-inline-code-fg: #e2ad82;
+  --md-quote-border: #c98c5c;
+  --md-quote-border-d2: #9c9280;
+  --md-quote-border-d3: #d9955f;
+  --md-quote-bg: #2b261f;
+  --md-table-head-bg: #312c24;
+  --md-table-border: #453e33;
 
   /* Terminal palette (ADR 0010 §2.3, Issue #162) — Warm Dark */
   --term-bg: #231f19;
@@ -501,23 +567,29 @@
   --shelf-fallback-bg: #26211b;
 }
 
-/* Pure White palette (Issue #132 — 1A): crisp neutral white surface with
-   cobalt-blue accent, zero warm tint. Activated via [data-palette='pure']. */
+/* Pure White palette (Issue #132 — 1A / Issue #280 — Scheme 1): crisp neutral
+   white surface with unified Swiss sans-serif prose and C1 steel-blue accents. */
 [data-palette='pure'] {
+  --doc-font:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB',
+    'Noto Sans CJK SC', 'Helvetica Neue', sans-serif;
+  --editor-line-height: 1.76;
   --paper: #f5f5f7;
   --paper-raised: #fafafa;
-  --ink: #18181b;
+  --ink: #1c1c21;
   --ink-soft: #52525b;
   --ink-faint: #71717d;
   --accent: #2563eb;
   --accent-soft: #5b82d6;
   --rule: #e4e4ea;
-  --code-bg: #f0f1f5;
-  --code-keyword: #7c3aed;
-  --code-string: #15803d;
-  --code-comment: #636a75;
-  --code-number: #c2410c;
-  --code-type: #0369a1;
+  --code-bg: #f3f4f7;
+  --code-keyword: #47558e;
+  --code-string: #2e7250;
+  --code-comment: #636978;
+  --code-number: #a85828;
+  --code-type: #2e6684;
+  --code-function: #2e6684;
+  --code-operator: #52525b;
   --code-invalid: #c81e1e;
 
   --sidebar: #f4f4f6;
@@ -532,13 +604,13 @@
   --hover: rgba(24, 24, 27, 0.06);
   --ok: #15803d;
   --danger: #c81e1e;
-  --selection-bg: rgba(37, 99, 235, 0.18);
-  --selection-bg-unfocused: rgba(37, 99, 235, 0.1);
+  --selection-bg: rgba(62, 99, 135, 0.19);
+  --selection-bg-unfocused: rgba(62, 99, 135, 0.1);
   --search-match-bg: rgba(250, 204, 21, 0.34);
-  --search-match-selected-bg: rgba(37, 99, 235, 0.24);
+  --search-match-selected-bg: rgba(62, 99, 135, 0.24);
   --search-hit-bg: rgba(250, 204, 21, 0.42);
   --search-flash-bg: rgba(250, 204, 21, 0.28);
-  --active-line-bg: rgba(37, 99, 235, 0.05);
+  --active-line-bg: rgba(62, 99, 135, 0.045);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 3px 12px rgba(0, 0, 0, 0.05);
   --shadow-focus: 0 1px 2px rgba(0, 0, 0, 0.07), 0 10px 28px rgba(0, 0, 0, 0.1);
   --shadow-card-focus: 0 2px 12px rgba(0, 0, 0, 0.08);
@@ -593,12 +665,31 @@
   /* Highlight `==文字==` — Pure White */
   --mark-bg: #fef08a;
 
-  /* Code block preview chrome — Pure White */
+  /* Code block preview chrome — Pure White (Issue #280 Scheme 1) */
   --codeblock-bg: #f7f8fa;
-  --codeblock-btn-bg: rgba(24, 24, 27, 0.06);
-  --codeblock-btn-hover-bg: rgba(24, 24, 27, 0.12);
-  --codeblock-btn-fg: #5c5c68;
+  --codeblock-header-bg: #fbfbfc;
+  --codeblock-border: #e5e7ee;
+  --codeblock-header-rule: #eaecf2;
+  --codeblock-lang-fg: #2f5275;
+  --codeblock-btn-bg: rgba(62, 99, 135, 0.07);
+  --codeblock-btn-hover-bg: rgba(62, 99, 135, 0.14);
+  --codeblock-btn-fg: #5c6370;
   --dialog-backdrop: rgba(24, 24, 27, 0.24);
+
+  /* Markdown document prose, links, inline code, quotes & tables (Issue #280) — Pure White */
+  --md-h1-rule: #ececf2;
+  --md-link: #2f5275;
+  --md-link-underline: rgba(62, 99, 135, 0.42);
+  --md-checkbox-accent: #3e6387;
+  --md-inline-code-bg: #f3f4f7;
+  --md-inline-code-border: #e5e7ee;
+  --md-inline-code-fg: #2f5275;
+  --md-quote-border: #3e6387;
+  --md-quote-border-d2: #6b87a3;
+  --md-quote-border-d3: #8fa6bd;
+  --md-quote-bg: #f8f9fb;
+  --md-table-head-bg: #f7f8fa;
+  --md-table-border: #e5e7ee;
 
   /* Terminal palette (ADR 0010 §2.3, Issue #162) — Pure White */
   --term-bg: #fafafa;
@@ -729,7 +820,9 @@
   --code-string: #4ade80;
   --code-comment: #9098a3;
   --code-number: #fb923c;
-  --code-type: #38bdf8;
+  --code-type: #7cc7d9;
+  --code-function: #7cc7d9;
+  --code-operator: #9fb0c8;
   --code-invalid: #f87171;
 
   --sidebar: #16161b;
@@ -805,12 +898,31 @@
   /* Highlight `==文字==` — True Black */
   --mark-bg: #5c4b14;
 
-  /* Code block preview chrome — True Black */
+  /* Code block preview chrome — True Black (Issue #280) */
   --codeblock-bg: #18181d;
+  --codeblock-header-bg: #1e1f27;
+  --codeblock-border: #2c2e3a;
+  --codeblock-header-rule: #2c2e3a;
+  --codeblock-lang-fg: #9ac0e6;
   --codeblock-btn-bg: rgba(255, 255, 255, 0.08);
   --codeblock-btn-hover-bg: rgba(255, 255, 255, 0.14);
   --codeblock-btn-fg: #9e9ead;
   --dialog-backdrop: rgba(0, 0, 0, 0.64);
+
+  /* Markdown document prose, links, inline code, quotes & tables (Issue #280) — True Black */
+  --md-h1-rule: #262630;
+  --md-link: #9ac0e6;
+  --md-link-underline: rgba(154, 192, 230, 0.48);
+  --md-checkbox-accent: #7aa3cc;
+  --md-inline-code-bg: #1f212a;
+  --md-inline-code-border: #303442;
+  --md-inline-code-fg: #9ac0e6;
+  --md-quote-border: #7aa3cc;
+  --md-quote-border-d2: #5e81a6;
+  --md-quote-border-d3: #496787;
+  --md-quote-bg: #171921;
+  --md-table-head-bg: #1a1b22;
+  --md-table-border: #2a2b35;
 
   /* Terminal palette (ADR 0010 §2.3, Issue #162) — True Black */
   --term-bg: #121215;

@@ -7,6 +7,7 @@ import { useSyncExternalStore } from 'react'
 import { platform } from '../platform'
 
 export type ThemePalette = 'warm' | 'pure'
+export type CodeBlockTheme = 'follow' | 'dark'
 export type DailyNotesFormat = 'YYYY-MM-DD' | 'YYYY/MM/YYYY-MM-DD' | 'YYYY/YYYY-MM-DD'
 
 export interface Settings {
@@ -23,6 +24,7 @@ export interface Settings {
   'editor.fontSize': '12' | '13' | '14' | '15' | '16' | '17' | '18' | '20'
   'editor.lineWidth': 'narrow' | 'standard' | 'wide' | 'full'
   'editor.tabSize': '2' | '4' | '8' | 'tab'
+  'editor.codeBlockTheme': CodeBlockTheme
   'dailyNotes.folder': string
   'dailyNotes.format': DailyNotesFormat
 }
@@ -41,6 +43,7 @@ export const DEFAULT_SETTINGS: Settings = {
   'editor.fontSize': '14',
   'editor.lineWidth': 'standard',
   'editor.tabSize': 'tab',
+  'editor.codeBlockTheme': 'follow',
   'dailyNotes.folder': 'daily',
   'dailyNotes.format': 'YYYY-MM-DD',
 }
@@ -95,6 +98,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     'editor.fontSize': ['12', '13', '14', '15', '16', '17', '18', '20'],
     'editor.lineWidth': ['narrow', 'standard', 'wide', 'full'],
     'editor.tabSize': ['2', '4', '8', 'tab'],
+    'editor.codeBlockTheme': ['follow', 'dark'],
     'dailyNotes.format': ['YYYY-MM-DD', 'YYYY/MM/YYYY-MM-DD', 'YYYY/YYYY-MM-DD'],
   }
   for (const [key, allowed] of Object.entries(enums)) {
@@ -186,6 +190,14 @@ export function resolveTheme(setting: Settings['theme'], prefersDark: boolean): 
 /** Applies the active color palette (`warm` or `pure`) to the document root. */
 export function applyPaletteToDocument(palette: ThemePalette, doc: Document = document): void {
   doc.documentElement.dataset.palette = palette
+}
+
+/** Applies the fenced code block theme (`follow` or `dark`) to the document root (Issue #280). */
+export function applyCodeBlockThemeToDocument(
+  codeTheme: CodeBlockTheme,
+  doc: Document = document,
+): void {
+  doc.documentElement.dataset.codeTheme = codeTheme
 }
 
 /** Applies the resolved theme to the document root and keeps following
