@@ -2,13 +2,70 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { Text } from '@codemirror/state'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 import { Shelf } from './Shelf'
 import { platform } from '../../platform'
 import { __setSettingsForTest } from '../../settings/store'
 import { getUi, setUi } from '../uiStore'
 import { t, setLocale, resetLocaleForTests } from '../../i18n'
-import type { CardManager } from '../cardManager'
+import { CardManager } from '../cardManager'
+import { registerModule, resetModulesForTests } from '../modules'
+import { markdownModuleDefinition } from '../../modules/markdown/module'
+import type { Platform } from '../../platform/types'
+
+function makeRestorePlatform(files: Record<string, string>): Platform {
+  const map = new Map(Object.entries(files))
+  return {
+    kind: 'browser',
+    os: 'mac',
+    canonicalizePath: async (p: string) => p,
+    isPathGranted: async () => true,
+    openExternalUrl: async () => {},
+    snapshotRect: async () => {
+      throw new Error('no snapshots in tests')
+    },
+    listDir: async () => [],
+    watchWorkspace: async () => {},
+    watchFile: async () => {},
+    unwatchFile: async () => {},
+    checkDiskChange: async () => 'unchanged',
+    openFolderDialog: async () => null,
+    onFsChanged: () => () => {},
+    readTextFile: async (p: string) => {
+      const text = map.get(p)
+      if (text === undefined) throw new Error(`missing: ${p}`)
+      return text
+    },
+    writeTextFile: async (p: string, text: string) => {
+      map.set(p, text)
+    },
+    openMarkdownDialog: async () => null,
+    saveMarkdownDialog: async () => null,
+    saveExportDialog: async () => null,
+    startupElapsedMs: async () => 0,
+    devConfig: async () => ({}),
+    readKeybindings: async () => ({ path: '/kb.json', text: null }),
+    openKeybindingsFile: async () => '/kb.json',
+    setMenu: async () => {},
+    setMenuItemChecked: async () => {},
+    onMenuCommand: () => () => {},
+    localImageUrl: () => null,
+    setDocumentState: async () => {},
+    confirmUnsaved: async () => 'discard',
+    finishLeave: async () => {},
+    onCloseRequested: () => () => {},
+    beginRecoverySession: async () => 'sess-1',
+    endRecoverySession: async () => {},
+    writeRecovery: async () => {},
+    importImage: async () => 'assets/x.png',
+    deleteRecovery: async () => {},
+    listOrphanedRecovery: async () => [],
+    readRecovery: async () => ({ text: '', path: null }),
+    confirmRecovery: async () => 'later',
+    onWindowBlur: () => () => {},
+  } as unknown as Platform
+}
 
 function makeManager(shelf: string[] = ['c1']) {
   const card = {
@@ -253,5 +310,167 @@ describe('Shelf preference demos', () => {
     expect(manager.closeShelfCard).toHaveBeenCalledWith('c2')
     expect(manager.swapIn).not.toHaveBeenCalled()
     setUi({ workspaceRoot: null })
+  })
+
+  it('renders live miniature Markdown preview for unsnapshotted Markdown cards, prioritizes real img snapshots, and falls back for empty/mock/non-MD cards (Issue #282)', () => {
+    const richDoc = Text.of([
+      '---',
+      'title: Spec',
+      '---',
+      '# Shelf Restore Spec',
+      'Uses `Text.line(n)` in **O(1)** time.',
+      '> Restored cards render crisp miniature prose.',
+      '```ts',
+      'const preview = true',
+      '```',
+    ])
+    const emptyDoc = Text.of(['---', 'title: Only Frontmatter', '---', ''])
+    const cards: Record<string, unknown> = {
+      mdRich: {
+        kind: 'markdown',
+        title: () => 'spec.md',
+        path: () => '/ws/spec.md',
+        dirty: () => false,
+        view: { state: { doc: richDoc } },
+      },
+      mdSnap: {
+        kind: 'markdown',
+        title: () => 'captured.md',
+        path: () => '/ws/captured.md',
+        dirty: () => false,
+        view: { state: { doc: richDoc } },
+      },
+      mdEmpty: {
+        kind: 'markdown',
+        title: () => 'empty.md',
+        path: () => '/ws/empty.md',
+        dirty: () => false,
+        view: { state: { doc: emptyDoc } },
+      },
+      epubCard: {
+        kind: 'epub',
+        title: () => 'book.epub',
+        path: () => '/ws/book.epub',
+        dirty: () => false,
+      },
+    }
+    const snapshots = new Map<string, { url: string; width: number; height: number }>([
+      ['mdSnap', { url: 'blob:snapshot-1', width: 320, height: 200 }],
+    ])
+    const manager = {
+      ...makeManager(['mdRich', 'mdSnap', 'mdEmpty', 'epubCard']),
+      byId: (id: string) => cards[id] ?? null,
+      snapshots,
+    } as unknown as CardManager
+
+    mount(manager)
+    const slots = container.querySelectorAll<HTMLElement>('.wb-shelfslot')
+
+    // 1. Unsnapshotted rich Markdown card -> renders .wb-shelfpreview-md miniature page
+    act(() => {
+      slots[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    const mdPreview = container.querySelector<HTMLElement>('.wb-shelfpreview-md')
+    expect(mdPreview).not.toBeNull()
+    expect(container.querySelector('.wb-shelfpreview-tile')).toBeNull()
+    expect(mdPreview?.querySelector('.wb-shelfpreview-md-h1')?.textContent).toBe(
+      'Shelf Restore Spec',
+    )
+    expect(mdPreview?.querySelector('.wb-shelfpreview-md-inline-code')?.textContent).toBe(
+      'Text.line(n)',
+    )
+    expect(mdPreview?.querySelector('.wb-shelfpreview-md-quote')?.textContent).toContain(
+      'Restored cards render crisp miniature prose.',
+    )
+    expect(mdPreview?.querySelector('.wb-shelfpreview-md-code-head')?.textContent).toBe('ts')
+    expect(mdPreview?.querySelector('.wb-shelfpreview-md-code-body')?.textContent).toBe(
+      'const preview = true',
+    )
+
+    // 2. Card with a captured real snapshot -> prioritizes <img> over miniature preview
+    act(() => {
+      slots[1].dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    const img = container.querySelector<HTMLImageElement>('img.wb-shelfpreview-img')
+    expect(img).not.toBeNull()
+    expect(img?.getAttribute('src')).toBe('blob:snapshot-1')
+    expect(container.querySelector('.wb-shelfpreview-md')).toBeNull()
+
+    // 3. Frontmatter-only / empty Markdown card -> gracefully falls back to .wb-shelfpreview-tile
+    act(() => {
+      slots[2].dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    expect(container.querySelector('.wb-shelfpreview-md')).toBeNull()
+    expect(container.querySelector('.wb-shelfpreview-tile-title')?.textContent).toBe('empty.md')
+
+    // 4. Non-Markdown card without snapshot -> gracefully falls back to .wb-shelfpreview-tile
+    act(() => {
+      slots[3].dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    expect(container.querySelector('.wb-shelfpreview-md')).toBeNull()
+    expect(container.querySelector('.wb-shelfpreview-tile-title')?.textContent).toBe('book.epub')
+  })
+
+  it('links restored scrollTopLine from CardManager.restoreSession() to Shelf preview and clears it on swapIn (Issue #282)', async () => {
+    resetModulesForTests()
+    registerModule({
+      id: 'markdown',
+      fileExtensions: ['md', 'markdown'],
+      definition: markdownModuleDefinition(),
+    })
+    const longLines = ['# Top Heading']
+    for (let i = 2; i <= 25; i++) longLines.push(`Intro line ${i}`)
+    longLines.push('## Mid Section At Line 26')
+    longLines.push('Restored viewport paragraph.')
+
+    const fakePlatform = makeRestorePlatform({
+      '/ws/stage.md': '# Stage Active\nOn stage.',
+      '/ws/shelved.md': longLines.join('\n'),
+    })
+    const manager = new CardManager({
+      platform: fakePlatform,
+      notify: () => {},
+    })
+
+    await manager.restoreSession({
+      version: 1,
+      workspaceRoot: '/ws',
+      sidebar: { open: true, panel: 'home', homeTab: 'files' },
+      stage: { type: 'leaf', cardId: 'r1' },
+      shelf: ['r2'],
+      focused: 'r1',
+      cards: {
+        r1: { kind: 'markdown', path: '/ws/stage.md', mode: 'hybrid', scrollTopLine: 1 },
+        r2: { kind: 'markdown', path: '/ws/shelved.md', mode: 'hybrid', scrollTopLine: 26 },
+      },
+    })
+
+    // Background shelf restore settles on the next microtasks
+    for (let i = 0; i < 20 && manager.shelf.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    expect(manager.shelf).toHaveLength(1)
+    const shelvedId = manager.shelf[0]
+    const shelvedCard = manager.byId(shelvedId)!
+    expect(manager.restoredScrollTopLine(shelvedCard)).toBe(26)
+
+    mount(manager)
+    const slot = container.querySelector<HTMLElement>('.wb-shelfslot')!
+    act(() => {
+      slot.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+
+    const preview = container.querySelector<HTMLElement>('.wb-shelfpreview-md')
+    expect(preview).not.toBeNull()
+    expect(preview?.querySelector('.wb-shelfpreview-md-h2')?.textContent).toBe(
+      'Mid Section At Line 26',
+    )
+    expect(preview?.textContent).not.toContain('Top Heading')
+
+    // Once swapped onto the stage, the temporary restoredScrollTopLine record is cleared
+    await act(async () => {
+      await manager.swapIn(shelvedId)
+    })
+    expect(manager.restoredScrollTopLine(shelvedCard)).toBeNull()
   })
 })

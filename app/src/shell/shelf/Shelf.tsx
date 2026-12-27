@@ -5,7 +5,7 @@ import { t } from '../../i18n'
 import { CardKindIcon, Icon, X } from '../../ui/Icon'
 import { isSshTerminalCard } from '../sessionsModel'
 import { stats } from '../../perf/stats'
-import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useCallback, useSyncExternalStore } from 'react'
 import type { CardManager } from '../cardManager'
 import type { CardInstance } from '../types'
 import {
@@ -13,6 +13,12 @@ import {
   formatShelfPreviewSubtitle,
   formatShelfSpineTitle,
 } from './shelfModel'
+import {
+  extractMarkdownPreviewBlocks,
+  type PreviewBlock,
+  type PreviewInlineSegment,
+  type PreviewLineDoc,
+} from './markdownPreview'
 import { runSwapAnimation, cancelSwapAnimation } from './swapAnimation'
 import { reducer, initialSwitcher, type SwitcherState } from './tabSwitcher'
 import { getUi, notify, subscribeUi } from '../uiStore'
@@ -53,6 +59,159 @@ function shelfCardFallbackLabel(card: CardInstance): string {
   }
   if (card.kind === 'pdf' || card.kind === 'epub') return t('shelf.reader')
   return t('shelf.document')
+}
+
+function getMarkdownPreviewDoc(card: CardInstance | null | undefined): PreviewLineDoc | null {
+  if (!card || card.kind !== 'markdown') return null
+  const maybe = card as { view?: { state?: { doc?: unknown } } }
+  const doc = maybe.view?.state?.doc
+  if (
+    !doc ||
+    typeof doc !== 'object' ||
+    typeof (doc as { lines?: unknown }).lines !== 'number' ||
+    typeof (doc as { line?: unknown }).line !== 'function'
+  ) {
+    return null
+  }
+  return doc as PreviewLineDoc
+}
+
+function renderPreviewSegments(segments: PreviewInlineSegment[]) {
+  return segments.map((seg, i) => {
+    switch (seg.kind) {
+      case 'code':
+        return (
+          <code key={i} className="wb-shelfpreview-md-inline-code">
+            {seg.text}
+          </code>
+        )
+      case 'strong':
+        return <strong key={i}>{seg.text}</strong>
+      case 'em':
+        return <em key={i}>{seg.text}</em>
+      case 'strike':
+        return <del key={i}>{seg.text}</del>
+      case 'link':
+        return (
+          <span key={i} className="wb-shelfpreview-md-link">
+            {seg.text}
+          </span>
+        )
+      default:
+        return seg.text
+    }
+  })
+}
+
+function renderPreviewBlock(block: PreviewBlock, index: number) {
+  switch (block.kind) {
+    case 'heading':
+      return (
+        <div key={index} className={`wb-shelfpreview-md-h wb-shelfpreview-md-h${block.level}`}>
+          {renderPreviewSegments(block.segments)}
+        </div>
+      )
+    case 'paragraph':
+      return (
+        <p key={index} className="wb-shelfpreview-md-p">
+          {renderPreviewSegments(block.segments)}
+        </p>
+      )
+    case 'quote':
+      return (
+        <blockquote key={index} className="wb-shelfpreview-md-quote">
+          {renderPreviewSegments(block.segments)}
+        </blockquote>
+      )
+    case 'code':
+      return (
+        <div key={index} className="wb-shelfpreview-md-code">
+          {block.lang && <div className="wb-shelfpreview-md-code-head">{block.lang}</div>}
+          <pre className="wb-shelfpreview-md-code-body">{block.lines.join('\n')}</pre>
+        </div>
+      )
+    case 'list':
+      return (
+        <div key={index} className="wb-shelfpreview-md-list">
+          <span className="wb-shelfpreview-md-marker">{block.marker}</span>
+          <span className="wb-shelfpreview-md-list-text">
+            {renderPreviewSegments(block.segments)}
+          </span>
+        </div>
+      )
+    case 'task':
+      return (
+        <div key={index} className="wb-shelfpreview-md-list">
+          <span className={`wb-shelfpreview-md-check ${block.checked ? 'checked' : ''}`}>
+            {block.checked ? '✓' : ''}
+          </span>
+          <span className={`wb-shelfpreview-md-list-text ${block.checked ? 'checked' : ''}`}>
+            {renderPreviewSegments(block.segments)}
+          </span>
+        </div>
+      )
+    case 'table':
+      return (
+        <table key={index} className="wb-shelfpreview-md-table">
+          <thead>
+            <tr>
+              {block.headers.map((cell, ci) => (
+                <th key={ci}>{cell}</th>
+              ))}
+            </tr>
+          </thead>
+          {block.rows.length > 0 && (
+            <tbody>
+              {block.rows.map((row, ri) => (
+                <tr key={ri}>
+                  {block.headers.map((_, ci) => (
+                    <td key={ci}>{row[ci] ?? ''}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          )}
+        </table>
+      )
+    case 'hr':
+      return <div key={index} className="wb-shelfpreview-md-hr" />
+  }
+}
+
+function ShelfPreviewBody(props: {
+  snapUrl: string | undefined
+  doc: PreviewLineDoc | null
+  startLine: number
+  cardKind: CardInstance['kind']
+  iconKind: string
+  isSsh: boolean
+  title: string
+}) {
+  const { snapUrl, doc, startLine, cardKind, iconKind, isSsh, title } = props
+  const mdBlocks = useMemo(
+    () => (doc && !snapUrl ? extractMarkdownPreviewBlocks(doc, { startLine }) : []),
+    [doc, snapUrl, startLine],
+  )
+  if (snapUrl) {
+    return <img className="wb-shelfpreview-img" src={snapUrl} alt="" draggable={false} />
+  }
+  if (mdBlocks.length > 0) {
+    return (
+      <div className="wb-shelfpreview-img wb-shelfpreview-md" aria-hidden="true">
+        <div className="wb-shelfpreview-md-page">
+          {mdBlocks.map((block, idx) => renderPreviewBlock(block, idx))}
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div className="wb-shelfpreview-img wb-shelfpreview-tile">
+      <span className="wb-shelfpreview-icon" data-card-icon-kind={iconKind}>
+        <CardKindIcon kind={cardKind} isSsh={isSsh} size={18} />
+      </span>
+      <span className="wb-shelfpreview-tile-title">{title}</span>
+    </div>
+  )
 }
 
 export function Shelf(props: {
@@ -357,6 +516,10 @@ export function Shelf(props: {
   const selectedStatus = shelfCardStatus(selectedCard)
   const selectedIsSsh = isSshTerminalCard(selectedCard)
   const selectedSnap = selected !== null ? manager.snapshots.get(shelfIds[selected]) : undefined
+  const selectedMdDoc =
+    shown && selected !== null && !selectedSnap ? getMarkdownPreviewDoc(selectedCard) : null
+  const selectedMdStartLine =
+    selectedCard && selectedMdDoc ? (manager.restoredScrollTopLine?.(selectedCard) ?? 1) : 1
 
   const previewTop =
     selectedSlot !== null
@@ -494,24 +657,15 @@ export function Shelf(props: {
             </span>
           </div>
           <div className="wb-shelfpreview-body">
-            {selectedSnap ? (
-              <img
-                className="wb-shelfpreview-img"
-                src={selectedSnap.url}
-                alt=""
-                draggable={false}
-              />
-            ) : (
-              <div className="wb-shelfpreview-img wb-shelfpreview-tile">
-                <span
-                  className="wb-shelfpreview-icon"
-                  data-card-icon-kind={shelfCardIconKind(selectedCard)}
-                >
-                  <CardKindIcon kind={selectedCard.kind} isSsh={selectedIsSsh} size={18} />
-                </span>
-                <span className="wb-shelfpreview-tile-title">{selectedCard.title()}</span>
-              </div>
-            )}
+            <ShelfPreviewBody
+              snapUrl={selectedSnap?.url}
+              doc={selectedMdDoc}
+              startLine={selectedMdStartLine}
+              cardKind={selectedCard.kind}
+              iconKind={shelfCardIconKind(selectedCard)}
+              isSsh={selectedIsSsh}
+              title={selectedCard.title()}
+            />
           </div>
           <div className="wb-shelfpreview-foot">
             <span className="wb-shelfpreview-meta">
