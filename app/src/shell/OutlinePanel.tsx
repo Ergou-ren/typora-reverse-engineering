@@ -3,13 +3,20 @@
 // collapse/expand, H1–H6 monospace badges for Markdown (with graceful fallback
 // for PDF/EPUB/Table/MindMap), and pure floating-card active section highlight.
 import { t } from '../i18n'
-import { useEffect, useState, useSyncExternalStore as useSES } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore as useSES } from 'react'
 import type { CardManager } from './cardManager'
 import { subscribeUi, getUi } from './uiStore'
 import { scrollContainerOf } from '../modules/markdown/card'
-import { currentHeadingIndex } from '../modules/markdown/outline'
 import { isMarkdownCard } from './markdownGuard'
-import type { StructureNode } from './types'
+import type { CardInstance, StructureNode } from './types'
+import {
+  computeTopVisibleLine,
+  cursorLineOfView,
+  isOutlineNavigationKey,
+  resolveActiveOutlineIndex,
+  type OutlinePin,
+  type OutlineViewLike,
+} from './outlineSync'
 import { ChevronDown, ChevronRight, Icon, ListTree } from '../ui/Icon'
 import { EmptyState } from '../ui/EmptyState'
 import { activeScopes, runCommand } from '../commands'
@@ -72,6 +79,26 @@ function filterVisibleOutlineRows(
   return visible
 }
 
+function readPdfPage(card: CardInstance | null): number | undefined {
+  if (!card || card.kind !== 'pdf') return undefined
+  return (card as { getPageNumber?: () => number }).getPageNumber?.()
+}
+
+function readEpubSpine(card: CardInstance | null): number | undefined {
+  if (!card || card.kind !== 'epub') return undefined
+  return (card as { getCurrentSpineIndex?: () => number }).getCurrentSpineIndex?.()
+}
+
+function readTableSheet(card: CardInstance | null): number | undefined {
+  if (!card || card.kind !== 'table') return undefined
+  return (card as { getActiveSheetIndex?: () => number }).getActiveSheetIndex?.()
+}
+
+function readMindmapNodeId(card: CardInstance | null): string | undefined {
+  if (!card || card.kind !== 'mindmap') return undefined
+  return (card as { getSelectedNodeId?: () => string }).getSelectedNodeId?.()
+}
+
 export function OutlinePanel(props: { manager: CardManager }) {
   // Re-render when shell state flips (card replaced etc.).
   useSES(subscribeUi, getUi)
@@ -83,53 +110,208 @@ export function OutlinePanel(props: { manager: CardManager }) {
   }>(() => ({ card, keys: new Set() }))
   const collapsedKeys = collapseState.card === card ? collapseState.keys : new Set<string>()
 
-  // Follow card events (structure refresh, mode flips).
-  useEffect(() => {
-    if (!card) return
-    const unsub = card.onChange(() => forceRender((n) => n + 1))
-    return unsub
-  }, [card])
-
-  const [currentLine, setCurrentLine] = useState(1)
-
   const isMd = Boolean(card && isMarkdownCard(card))
   const cardMode = card && isMarkdownCard(card) ? card.mode : null
+  const previewView = card && isMarkdownCard(card) ? (card.previewView ?? null) : null
 
-  // Scroll-follow: listen on the real scroll container, throttled by rAF.
+  const [currentLine, setCurrentLine] = useState(1)
+  const [pinState, setPinState] = useState<{
+    card: CardInstance | null
+    mode: string | null
+    pin: OutlinePin | null
+  }>({ card: null, mode: null, pin: null })
+
+  const activePin = pinState.card === card && pinState.mode === cardMode ? pinState.pin : null
+  const pinnedRef = useRef<OutlinePin | null>(null)
+
+  useEffect(() => {
+    pinnedRef.current = activePin
+  }, [activePin])
+
+  // Follow card events (structure refresh, mode flips, PDF page changes, EPUB spine changes).
+  useEffect(() => {
+    if (!card) return
+    let lastPdfPage = readPdfPage(card)
+    let lastEpubSpine = readEpubSpine(card)
+    let lastTableSheet = readTableSheet(card)
+    let lastMindmapNodeId = readMindmapNodeId(card)
+
+    const unsub = card.onChange(() => {
+      const pin = pinnedRef.current
+      const nextPdfPage = readPdfPage(card)
+      const nextEpubSpine = readEpubSpine(card)
+      const nextTableSheet = readTableSheet(card)
+      const nextMindmapNodeId = readMindmapNodeId(card)
+
+      let shouldClearPin = false
+      if (
+        pin?.kind === 'pdf' &&
+        nextPdfPage !== undefined &&
+        nextPdfPage !== lastPdfPage &&
+        nextPdfPage !== pin.page
+      ) {
+        shouldClearPin = true
+      } else if (
+        pin?.kind === 'epub' &&
+        nextEpubSpine !== undefined &&
+        nextEpubSpine !== lastEpubSpine &&
+        nextEpubSpine !== pin.spineIndex
+      ) {
+        shouldClearPin = true
+      } else if (
+        pin?.kind === 'table' &&
+        nextTableSheet !== undefined &&
+        nextTableSheet !== lastTableSheet &&
+        nextTableSheet !== pin.sheetIndex
+      ) {
+        shouldClearPin = true
+      } else if (
+        pin?.kind === 'mindmap' &&
+        nextMindmapNodeId !== undefined &&
+        nextMindmapNodeId !== lastMindmapNodeId &&
+        nextMindmapNodeId !== pin.nodeId
+      ) {
+        shouldClearPin = true
+      }
+
+      lastPdfPage = nextPdfPage
+      lastEpubSpine = nextEpubSpine
+      lastTableSheet = nextTableSheet
+      lastMindmapNodeId = nextMindmapNodeId
+
+      if (shouldClearPin) {
+        pinnedRef.current = null
+        setPinState((prev) => (prev.pin === null ? prev : { card, mode: cardMode, pin: null }))
+      }
+      forceRender((n) => n + 1)
+    })
+    return unsub
+  }, [card, cardMode])
+
+  // Scroll-follow & user-interaction unlock for Markdown (hybrid + split panes).
+  // Uses CM6 `lineBlockAtHeight` instead of `document.elementFromPoint`, and
+  // honors Click-Pin while `MarkdownCard.locate()` smooth-scrolls to the target.
   useEffect(() => {
     if (!card || !isMarkdownCard(card)) return
-    const scroller = scrollContainerOf(card.view.dom)
-    if (!scroller) return
-    let raf = 0
-    const update = () => {
-      raf = 0
-      const view = card.view
-      const rect = scroller.getBoundingClientRect()
-      let pos = 0
-      const el = document.elementFromPoint(rect.left + rect.width / 2, rect.top + 8)
-      if (el) {
-        try {
-          pos = view.posAtDOM(el)
-        } catch {
-          pos = 0
+    const primaryScroller = scrollContainerOf(card.view.dom)
+    const surfaces: Array<{
+      view: OutlineViewLike & { dom: HTMLElement; contentDOM: HTMLElement }
+      scroller: HTMLElement
+    }> = []
+    if (primaryScroller) {
+      surfaces.push({ view: card.view, scroller: primaryScroller })
+    }
+    if (cardMode === 'split' && previewView) {
+      const previewScroller = scrollContainerOf(previewView.dom)
+      if (previewScroller && previewScroller !== primaryScroller) {
+        surfaces.push({ view: previewView, scroller: previewScroller })
+      }
+    }
+    if (surfaces.length === 0) return
+
+    let scrollRaf = 0
+    let cursorRaf = 0
+    let scrollScheduled = false
+    let cursorScheduled = false
+    let pendingScrollSurface: (typeof surfaces)[number] | null = null
+    let pendingCursorView: OutlineViewLike | null = null
+
+    const releaseMarkdownPin = () => {
+      if (pinnedRef.current?.kind !== 'markdown') return
+      pinnedRef.current = null
+      setPinState((prev) => (prev.pin === null ? prev : { card, mode: cardMode, pin: null }))
+    }
+
+    const syncFromScroll = (surface: (typeof surfaces)[number]) => {
+      const line = computeTopVisibleLine(surface.view, surface.scroller)
+      if (line !== null) {
+        setCurrentLine((prev) => (prev === line ? prev : line))
+      }
+    }
+
+    const scheduleScrollSync = (surface: (typeof surfaces)[number]) => {
+      pendingScrollSurface = surface
+      if (scrollScheduled) return
+      scrollScheduled = true
+      scrollRaf = requestAnimationFrame(() => {
+        scrollScheduled = false
+        scrollRaf = 0
+        if (pinnedRef.current?.kind === 'markdown') return
+        const target = pendingScrollSurface
+        pendingScrollSurface = null
+        if (target) syncFromScroll(target)
+      })
+    }
+
+    const scheduleCursorSync = (view: OutlineViewLike) => {
+      pendingCursorView = view
+      if (cursorScheduled) return
+      cursorScheduled = true
+      cursorRaf = requestAnimationFrame(() => {
+        cursorScheduled = false
+        cursorRaf = 0
+        if (pinnedRef.current?.kind === 'markdown') return
+        const target = pendingCursorView
+        pendingCursorView = null
+        const line = cursorLineOfView(target)
+        if (line !== null) {
+          setCurrentLine((prev) => (prev === line ? prev : line))
+        }
+      })
+    }
+
+    const cleanups: Array<() => void> = []
+    for (const surface of surfaces) {
+      const { view, scroller } = surface
+      const onScroll = () => {
+        if (pinnedRef.current?.kind === 'markdown') return
+        scheduleScrollSync(surface)
+      }
+      const onWheelOrTouch = () => {
+        releaseMarkdownPin()
+        scheduleScrollSync(surface)
+      }
+      const onPointerDown = (e: PointerEvent) => {
+        releaseMarkdownPin()
+        const target = e.target
+        if (target instanceof Node && view.contentDOM.contains(target)) {
+          scheduleCursorSync(view)
+        } else {
+          scheduleScrollSync(surface)
         }
       }
-      try {
-        setCurrentLine(view.state.doc.lineAt(Math.min(pos, view.state.doc.length)).number)
-      } catch {
-        // geometry not ready — keep previous
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (!isOutlineNavigationKey(e.key)) return
+        releaseMarkdownPin()
+        scheduleCursorSync(view)
       }
+
+      scroller.addEventListener('scroll', onScroll, { passive: true })
+      scroller.addEventListener('wheel', onWheelOrTouch, { passive: true })
+      scroller.addEventListener('touchstart', onWheelOrTouch, { passive: true })
+      scroller.addEventListener('pointerdown', onPointerDown, { passive: true })
+      view.dom.addEventListener('keydown', onKeyDown, { passive: true })
+
+      cleanups.push(() => {
+        scroller.removeEventListener('scroll', onScroll)
+        scroller.removeEventListener('wheel', onWheelOrTouch)
+        scroller.removeEventListener('touchstart', onWheelOrTouch)
+        scroller.removeEventListener('pointerdown', onPointerDown)
+        view.dom.removeEventListener('keydown', onKeyDown)
+      })
     }
-    const onScroll = () => {
-      if (!raf) raf = requestAnimationFrame(update)
+
+    // Initial sync on card/mode mount when not pinned
+    if (pinnedRef.current?.kind !== 'markdown') {
+      syncFromScroll(surfaces[0])
     }
-    scroller.addEventListener('scroll', onScroll, { passive: true })
-    update()
+
     return () => {
-      scroller.removeEventListener('scroll', onScroll)
-      if (raf) cancelAnimationFrame(raf)
+      for (const fn of cleanups) fn()
+      if (scrollRaf) cancelAnimationFrame(scrollRaf)
+      if (cursorRaf) cancelAnimationFrame(cursorRaf)
     }
-  }, [card, cardMode])
+  }, [card, cardMode, previewView])
 
   if (!card) {
     return (
@@ -180,27 +362,22 @@ export function OutlinePanel(props: { manager: CardManager }) {
 
   const allRows = buildOutlineRows(headings)
   const visibleRows = filterVisibleOutlineRows(allRows, collapsedKeys)
-  const epubSpine =
-    card.kind === 'epub'
-      ? (card as { getCurrentSpineIndex?: () => number }).getCurrentSpineIndex?.()
-      : undefined
-  const tableSheet =
-    card.kind === 'table'
-      ? (card as { getActiveSheetIndex?: () => number }).getActiveSheetIndex?.()
-      : undefined
-  const mindmapNodeId =
-    card.kind === 'mindmap'
-      ? (card as { getSelectedNodeId?: () => string }).getSelectedNodeId?.()
-      : undefined
-  const active = isMd
-    ? currentHeadingIndex(headings, currentLine)
-    : epubSpine !== undefined
-      ? allRows.findIndex((r) => r.node.spineIndex === epubSpine)
-      : tableSheet !== undefined
-        ? allRows.findIndex((r) => r.node.sheetIndex === tableSheet)
-        : mindmapNodeId !== undefined
-          ? allRows.findIndex((r) => r.node.nodeId === mindmapNodeId)
-          : -1
+  const active = resolveActiveOutlineIndex({
+    isMd,
+    headings,
+    allRows,
+    currentLine,
+    pin: activePin,
+    pdfPage: readPdfPage(card),
+    epubSpine: readEpubSpine(card),
+    tableSheet: readTableSheet(card),
+    mindmapNodeId: readMindmapNodeId(card),
+  })
+
+  const applyPin = (pin: OutlinePin) => {
+    pinnedRef.current = pin
+    setPinState({ card, mode: cardMode, pin })
+  }
 
   const toggleCollapsed = (key: string) => {
     setCollapseState((prev) => {
@@ -240,14 +417,20 @@ export function OutlinePanel(props: { manager: CardManager }) {
               style={{ paddingLeft: 6 + clampedDepth * 14 }}
               onClick={() => {
                 if (h.nodeId !== undefined) {
+                  applyPin({ kind: 'mindmap', key: row.key, nodeId: h.nodeId })
                   card.locate?.({ nodeId: h.nodeId })
                 } else if (h.sheetIndex !== undefined) {
+                  applyPin({ kind: 'table', key: row.key, sheetIndex: h.sheetIndex })
                   card.locate?.({ sheetIndex: h.sheetIndex })
                 } else if (h.spineIndex !== undefined) {
+                  applyPin({ kind: 'epub', key: row.key, spineIndex: h.spineIndex })
                   card.locate?.({ spineIndex: h.spineIndex, fragment: h.fragment })
                 } else if (h.page !== undefined) {
+                  applyPin({ kind: 'pdf', key: row.key, page: h.page })
                   card.locate?.({ page: h.page })
                 } else if (h.line !== undefined) {
+                  applyPin({ kind: 'markdown', key: row.key, line: h.line })
+                  setCurrentLine(h.line)
                   card.locate?.({ line: h.line })
                 }
               }}
