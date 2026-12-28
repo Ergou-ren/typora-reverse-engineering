@@ -913,6 +913,13 @@ const en: typeof zh = {
   'sessions.emptySshTitle': 'No remote hosts configured',
   'sessions.newSshConnect': 'New SSH Connection',
   'sessions.emptySshNote': 'Automatically reads ~/.ssh/config',
+
+  // ---- EPUB reader paper tone switcher (Issue #292) ----
+  'epub.paperToneGroup': 'EPUB paper background tone',
+  'epub.paperTone.default': 'Pure White (Default)',
+  'epub.paperTone.ivory': 'Soft Ivory',
+  'epub.paperTone.warm': 'Warm Paper',
+  'epub.paperTone.sage': 'Sage Green',
 }
 
 export default en

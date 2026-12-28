@@ -890,6 +890,13 @@ const zh = {
   'sessions.emptySshTitle': '暂未配置远程主机',
   'sessions.newSshConnect': '新建 SSH 连接',
   'sessions.emptySshNote': '支持自动读取 ~/.ssh/config',
+
+  // ---- EPUB reader paper tone switcher (Issue #292) ----
+  'epub.paperToneGroup': 'EPUB 纸面背景色',
+  'epub.paperTone.default': '纯白（默认）',
+  'epub.paperTone.ivory': '柔白',
+  'epub.paperTone.warm': '暖纸',
+  'epub.paperTone.sage': '护眼绿',
 }
 
 export default zh

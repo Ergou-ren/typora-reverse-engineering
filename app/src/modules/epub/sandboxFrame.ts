@@ -18,6 +18,7 @@
 // - Layer 3 (wbepub.rs): Read-only `wbepub:` protocol only serves `image/*`,
 //   `font/*`, and sanitized `text/css` — never JS/HTML/XHTML.
 import type { PlatformOS } from '../../platform/types'
+import type { EpubPaperTone } from '../../settings/store'
 import type { SanitizedEpubChapter } from './sanitize'
 
 export interface EpubThemeVars {
@@ -168,25 +169,57 @@ function themeVarsToCss(vars: EpubThemeVars): string {
 /**
  * Reads active Pica theme variables from the host `document.documentElement`
  * computed styles, falling back cleanly in headless/jsdom tests.
+ *
+ * Uses `--epub-tone-<tone>-*` → `--epub-*` → `--surface` (never `--paper`,
+ * which is cool gray `#f5f5f7` in Pure Light) so the EPUB reader aligns with
+ * Markdown's paper surface by default and hot-switches across the 4 tones
+ * (Issue #292).
  */
-export function readCurrentPicaThemeVars(overrides?: Partial<EpubThemeVars>): EpubThemeVars {
+export function readCurrentPicaThemeVars(
+  overrides?: Partial<EpubThemeVars>,
+  paperTone?: EpubPaperTone,
+): EpubThemeVars {
   const cs =
     typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
       ? window.getComputedStyle(document.documentElement)
       : null
-  const pick = (cssVar: string, fallback: string): string => {
-    const v = cs?.getPropertyValue(cssVar)?.trim()
-    return v || fallback
+  const rawTone =
+    paperTone ??
+    (typeof document !== 'undefined' ? document.documentElement.dataset.epubTone : undefined)
+  const tone: EpubPaperTone =
+    rawTone === 'ivory' || rawTone === 'warm' || rawTone === 'sage' ? rawTone : 'default'
+  const pickFirst = (cssVars: readonly string[], fallback: string): string => {
+    for (const cssVar of cssVars) {
+      const v = cs?.getPropertyValue(cssVar)?.trim()
+      if (v) return v
+    }
+    return fallback
   }
   return {
-    bg: overrides?.bg ?? pick('--paper', DEFAULT_THEME_VARS.bg),
-    ink: overrides?.ink ?? pick('--ink', DEFAULT_THEME_VARS.ink),
-    inkSoft: overrides?.inkSoft ?? pick('--ink-soft', DEFAULT_THEME_VARS.inkSoft),
-    accent: overrides?.accent ?? pick('--accent', DEFAULT_THEME_VARS.accent),
-    rule: overrides?.rule ?? pick('--rule', DEFAULT_THEME_VARS.rule),
-    codeBg: overrides?.codeBg ?? pick('--code-bg', DEFAULT_THEME_VARS.codeBg),
-    fontBody: overrides?.fontBody ?? pick('--doc-font', DEFAULT_THEME_VARS.fontBody),
-    fontMono: overrides?.fontMono ?? pick('--mono-font', DEFAULT_THEME_VARS.fontMono),
+    bg:
+      overrides?.bg ??
+      pickFirst([`--epub-tone-${tone}-bg`, '--epub-bg', '--surface'], DEFAULT_THEME_VARS.bg),
+    ink:
+      overrides?.ink ??
+      pickFirst([`--epub-tone-${tone}-ink`, '--epub-ink', '--ink'], DEFAULT_THEME_VARS.ink),
+    inkSoft:
+      overrides?.inkSoft ??
+      pickFirst(
+        [`--epub-tone-${tone}-ink-soft`, '--epub-ink-soft', '--ink-soft'],
+        DEFAULT_THEME_VARS.inkSoft,
+      ),
+    accent: overrides?.accent ?? pickFirst(['--accent'], DEFAULT_THEME_VARS.accent),
+    rule:
+      overrides?.rule ??
+      pickFirst([`--epub-tone-${tone}-rule`, '--epub-rule', '--rule'], DEFAULT_THEME_VARS.rule),
+    codeBg:
+      overrides?.codeBg ??
+      pickFirst(
+        [`--epub-tone-${tone}-code-bg`, '--epub-code-bg', '--code-bg'],
+        DEFAULT_THEME_VARS.codeBg,
+      ),
+    fontBody: overrides?.fontBody ?? pickFirst(['--doc-font'], DEFAULT_THEME_VARS.fontBody),
+    fontMono: overrides?.fontMono ?? pickFirst(['--mono-font'], DEFAULT_THEME_VARS.fontMono),
     fontSizePx: overrides?.fontSizePx ?? DEFAULT_THEME_VARS.fontSizePx,
     lineHeight: overrides?.lineHeight ?? DEFAULT_THEME_VARS.lineHeight,
     maxWidthPx: overrides?.maxWidthPx ?? DEFAULT_THEME_VARS.maxWidthPx,

@@ -4,12 +4,15 @@ import {
   buildSandboxCsp,
   buildSandboxSrcdoc,
   mountEpubSandboxFrame,
+  readCurrentPicaThemeVars,
   type EpubLinkClick,
 } from './sandboxFrame'
 import { sanitizeEpubChapter } from './sanitize'
 
 afterEach(() => {
   document.body.innerHTML = ''
+  document.documentElement.removeAttribute('data-epub-tone')
+  document.documentElement.style.cssText = ''
 })
 
 describe('EPUB sandbox iframe + strict <meta CSP> (ADR 0016 §2.2)', () => {
@@ -225,5 +228,40 @@ describe('EPUB sandbox iframe + strict <meta CSP> (ADR 0016 §2.2)', () => {
     expect(doc2.documentElement.scrollTop).toBe(120)
 
     handle.destroy()
+  })
+
+  it('resolves --epub-bg / --surface (never --paper) and switches paper tone variables cleanly (Issue #292)', () => {
+    const rootStyle = document.documentElement.style
+    rootStyle.setProperty('--paper', '#f5f5f7')
+    rootStyle.setProperty('--surface', '#ffffff')
+    rootStyle.setProperty('--ink', '#1c1c21')
+
+    // Even when --paper is cool gray, default EPUB background resolves to --surface (#ffffff)
+    expect(readCurrentPicaThemeVars().bg).toBe('#ffffff')
+
+    // Tone-specific tokens take precedence over --epub-bg / --surface
+    rootStyle.setProperty('--epub-bg', '#ffffff')
+    rootStyle.setProperty('--epub-tone-default-bg', '#ffffff')
+    rootStyle.setProperty('--epub-tone-default-ink', '#1c1c21')
+    rootStyle.setProperty('--epub-tone-warm-bg', '#faf7f1')
+    rootStyle.setProperty('--epub-tone-warm-ink', '#26231f')
+    rootStyle.setProperty('--epub-tone-warm-ink-soft', '#61584d')
+    rootStyle.setProperty('--epub-tone-warm-code-bg', '#f1ece2')
+    rootStyle.setProperty('--epub-tone-warm-rule', '#e2dacb')
+    rootStyle.setProperty('--epub-tone-sage-bg', '#f1f6f1')
+    rootStyle.setProperty('--epub-tone-sage-ink', '#1f2922')
+
+    expect(readCurrentPicaThemeVars(undefined, 'default').bg).toBe('#ffffff')
+    const warmVars = readCurrentPicaThemeVars(undefined, 'warm')
+    expect(warmVars.bg).toBe('#faf7f1')
+    expect(warmVars.ink).toBe('#26231f')
+    expect(warmVars.inkSoft).toBe('#61584d')
+    expect(warmVars.codeBg).toBe('#f1ece2')
+    expect(warmVars.rule).toBe('#e2dacb')
+
+    document.documentElement.dataset.epubTone = 'sage'
+    const sageVars = readCurrentPicaThemeVars()
+    expect(sageVars.bg).toBe('#f1f6f1')
+    expect(sageVars.ink).toBe('#1f2922')
   })
 })

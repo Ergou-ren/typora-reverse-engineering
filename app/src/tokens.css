@@ -364,6 +364,37 @@
   --stage-dock-skel: rgba(60, 45, 25, 0.085);
   --stage-dock-swap-bg: rgba(139, 83, 47, 0.08);
   --stage-dock-shadow: 0 8px 24px rgba(60, 45, 25, 0.11), 0 1px 4px rgba(60, 45, 25, 0.06);
+
+  /* EPUB reader paper surface & 4-tone switcher (Issue #292) — Warm Paper Light */
+  --epub-bg: #fffdf9;
+  --epub-ink: #2e2923;
+  --epub-ink-soft: #635a4e;
+  --epub-code-bg: #f6f2ea;
+  --epub-rule: #e2d9c9;
+  --epub-tone-default-bg: #fffdf9;
+  --epub-tone-default-ink: #2e2923;
+  --epub-tone-default-ink-soft: #635a4e;
+  --epub-tone-default-code-bg: #f6f2ea;
+  --epub-tone-default-rule: #e2d9c9;
+  --epub-tone-ivory-bg: #fcfaf5;
+  --epub-tone-ivory-ink: #2a2621;
+  --epub-tone-ivory-ink-soft: #60584d;
+  --epub-tone-ivory-code-bg: #f3efe6;
+  --epub-tone-ivory-rule: #e2dbce;
+  --epub-tone-warm-bg: #f6efe2;
+  --epub-tone-warm-ink: #2e2820;
+  --epub-tone-warm-ink-soft: #635849;
+  --epub-tone-warm-code-bg: #ece3d2;
+  --epub-tone-warm-rule: #ddd2be;
+  --epub-tone-sage-bg: #eef4ed;
+  --epub-tone-sage-ink: #222b23;
+  --epub-tone-sage-ink-soft: #4c5d4e;
+  --epub-tone-sage-code-bg: #e2ece1;
+  --epub-tone-sage-rule: #d0dfd0;
+  --epub-tone-default-swatch: #fffdf9;
+  --epub-tone-ivory-swatch: #f3efe4;
+  --epub-tone-warm-swatch: #ebe0c8;
+  --epub-tone-sage-swatch: #d7e8d6;
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -630,6 +661,37 @@
   --stage-dock-skel: rgba(255, 245, 225, 0.09);
   --stage-dock-swap-bg: rgba(212, 149, 99, 0.12);
   --stage-dock-shadow: 0 10px 28px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.32);
+
+  /* EPUB reader paper surface & 4-tone switcher (Issue #292) — Warm Paper Dark */
+  --epub-bg: #2c2720;
+  --epub-ink: #e8e0d2;
+  --epub-ink-soft: #b5aa95;
+  --epub-code-bg: #352f27;
+  --epub-rule: #474035;
+  --epub-tone-default-bg: #2c2720;
+  --epub-tone-default-ink: #e8e0d2;
+  --epub-tone-default-ink-soft: #b5aa95;
+  --epub-tone-default-code-bg: #352f27;
+  --epub-tone-default-rule: #474035;
+  --epub-tone-ivory-bg: #2a2a2d;
+  --epub-tone-ivory-ink: #e8e8ea;
+  --epub-tone-ivory-ink-soft: #b2b2bc;
+  --epub-tone-ivory-code-bg: #333338;
+  --epub-tone-ivory-rule: #45454d;
+  --epub-tone-warm-bg: #322a20;
+  --epub-tone-warm-ink: #ede3d3;
+  --epub-tone-warm-ink-soft: #bbaea0;
+  --epub-tone-warm-code-bg: #3c3327;
+  --epub-tone-warm-rule: #4f4436;
+  --epub-tone-sage-bg: #212b25;
+  --epub-tone-sage-ink: #e0ece3;
+  --epub-tone-sage-ink-soft: #a5b9aa;
+  --epub-tone-sage-code-bg: #2a362f;
+  --epub-tone-sage-rule: #3a4a40;
+  --epub-tone-default-swatch: #2c2720;
+  --epub-tone-ivory-swatch: #3e3e44;
+  --epub-tone-warm-swatch: #4c3e2c;
+  --epub-tone-sage-swatch: #2c4234;
 }
 
 /* Pure White palette (Issue #132 — 1A / Issue #280 — Scheme 1): crisp neutral
@@ -899,6 +961,37 @@
   --stage-dock-skel: rgba(24, 24, 27, 0.075);
   --stage-dock-swap-bg: rgba(62, 99, 135, 0.07);
   --stage-dock-shadow: 0 8px 24px rgba(24, 24, 27, 0.09), 0 1px 4px rgba(24, 24, 27, 0.05);
+
+  /* EPUB reader paper surface & 4-tone switcher (Issue #292) — Pure White */
+  --epub-bg: #ffffff;
+  --epub-ink: #1c1c21;
+  --epub-ink-soft: #5c5c66;
+  --epub-code-bg: #f7f8fa;
+  --epub-rule: #e5e7eb;
+  --epub-tone-default-bg: #ffffff;
+  --epub-tone-default-ink: #1c1c21;
+  --epub-tone-default-ink-soft: #5c5c66;
+  --epub-tone-default-code-bg: #f7f8fa;
+  --epub-tone-default-rule: #e5e7eb;
+  --epub-tone-ivory-bg: #fcfcfa;
+  --epub-tone-ivory-ink: #1f1f22;
+  --epub-tone-ivory-ink-soft: #5e5d56;
+  --epub-tone-ivory-code-bg: #f4f4f0;
+  --epub-tone-ivory-rule: #e5e4dc;
+  --epub-tone-warm-bg: #faf7f1;
+  --epub-tone-warm-ink: #26231f;
+  --epub-tone-warm-ink-soft: #61584d;
+  --epub-tone-warm-code-bg: #f1ece2;
+  --epub-tone-warm-rule: #e2dacb;
+  --epub-tone-sage-bg: #f1f6f1;
+  --epub-tone-sage-ink: #1f2922;
+  --epub-tone-sage-ink-soft: #4a5d50;
+  --epub-tone-sage-code-bg: #e5efe6;
+  --epub-tone-sage-rule: #d3e2d5;
+  --epub-tone-default-swatch: #ffffff;
+  --epub-tone-ivory-swatch: #f4f3ec;
+  --epub-tone-warm-swatch: #efe6d4;
+  --epub-tone-sage-swatch: #dcecdf;
 }
 
 /* True Black palette (Issue #132 — 1A): deep neutral obsidian dark layers
@@ -1163,4 +1256,35 @@
   --stage-dock-skel: rgba(255, 255, 255, 0.08);
   --stage-dock-swap-bg: rgba(122, 163, 204, 0.12);
   --stage-dock-shadow: 0 10px 28px rgba(0, 0, 0, 0.56), 0 2px 6px rgba(0, 0, 0, 0.36);
+
+  /* EPUB reader paper surface & 4-tone switcher (Issue #292) — True Black Dark */
+  --epub-bg: #121215;
+  --epub-ink: #ededf0;
+  --epub-ink-soft: #a8a8b8;
+  --epub-code-bg: #1c1c22;
+  --epub-rule: #2a2a34;
+  --epub-tone-default-bg: #121215;
+  --epub-tone-default-ink: #ededf0;
+  --epub-tone-default-ink-soft: #a8a8b8;
+  --epub-tone-default-code-bg: #1c1c22;
+  --epub-tone-default-rule: #2a2a34;
+  --epub-tone-ivory-bg: #1b1b1f;
+  --epub-tone-ivory-ink: #ededec;
+  --epub-tone-ivory-ink-soft: #adadb5;
+  --epub-tone-ivory-code-bg: #25252b;
+  --epub-tone-ivory-rule: #36363f;
+  --epub-tone-warm-bg: #201c17;
+  --epub-tone-warm-ink: #f0e8dc;
+  --epub-tone-warm-ink-soft: #b8ae9f;
+  --epub-tone-warm-code-bg: #2b261f;
+  --epub-tone-warm-rule: #3e372e;
+  --epub-tone-sage-bg: #151e18;
+  --epub-tone-sage-ink: #e4efe7;
+  --epub-tone-sage-ink-soft: #a4b8a9;
+  --epub-tone-sage-code-bg: #1f2b23;
+  --epub-tone-sage-rule: #2f3f35;
+  --epub-tone-default-swatch: #141418;
+  --epub-tone-ivory-swatch: #2e2e36;
+  --epub-tone-warm-swatch: #3d3224;
+  --epub-tone-sage-swatch: #22382a;
 }
