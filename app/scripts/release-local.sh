@@ -50,12 +50,13 @@ Options:
   --allow-dirty   Allow running with uncommitted changes in the working tree
   -h, --help      Show this help message and exit
 
-Required signing environment (one of):
+Signing environment (defaults to ~/.tauri/pica.key + macOS Keychain when unset):
   TAURI_SIGNING_PRIVATE_KEY       Minisign private key content
-  TAURI_SIGNING_PRIVATE_KEY_FILE  Path to local private key file (e.g. ~/.tauri/pica.key)
+  TAURI_SIGNING_PRIVATE_KEY_FILE  Path to local private key file (default: ~/.tauri/pica.key)
 
 Optional environment variables:
-  TAURI_SIGNING_PRIVATE_KEY_PASSWORD  Password for encrypted Tauri signing key
+  TAURI_SIGNING_PRIVATE_KEY_PASSWORD  Password for encrypted Tauri signing key (auto-read from macOS Keychain if unset)
+  TAURI_SIGNING_KEYCHAIN_SERVICE      macOS Keychain service name (default: pica-tauri-signing-password)
   RELEASE_REPO                        GitHub slug override (default: parsed from origin)
   APPLE_CERTIFICATE                   Base64-encoded Developer ID .p12 certificate
   APPLE_CERTIFICATE_PASSWORD          Password for APPLE_CERTIFICATE
@@ -234,6 +235,9 @@ echo "Verified tag $TAG (version $RELEASE_VERSION) for $REPO"
 
 # 4. Resolve signing key safely (never echo or write into repository)
 if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+  if [ -z "${TAURI_SIGNING_PRIVATE_KEY_FILE:-}" ] && [ -f "$HOME/.tauri/pica.key" ] && [ -r "$HOME/.tauri/pica.key" ]; then
+    TAURI_SIGNING_PRIVATE_KEY_FILE="$HOME/.tauri/pica.key"
+  fi
   if [ -n "${TAURI_SIGNING_PRIVATE_KEY_FILE:-}" ]; then
     key_file="${TAURI_SIGNING_PRIVATE_KEY_FILE/#\~/$HOME}"
     [ -f "$key_file" ] && [ -r "$key_file" ] || die "TAURI_SIGNING_PRIVATE_KEY_FILE is not readable: $key_file"
@@ -242,6 +246,15 @@ if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
   fi
 fi
 [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || die "Set TAURI_SIGNING_PRIVATE_KEY or TAURI_SIGNING_PRIVATE_KEY_FILE to sign OTA artifacts."
+
+# Auto-read signing key password from macOS Keychain when unset
+if [ -z "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ] && command -v security >/dev/null 2>&1; then
+  keychain_pass="$(security find-generic-password -a "${USER:-$(id -un)}" -s "${TAURI_SIGNING_KEYCHAIN_SERVICE:-pica-tauri-signing-password}" -w 2>/dev/null || true)"
+  if [ -n "$keychain_pass" ]; then
+    export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$keychain_pass"
+  fi
+  unset keychain_pass
+fi
 
 # Optional Apple Developer notarization key (ADR 0014 §2.2)
 if [ -n "${APPLE_API_KEY_P8:-}" ] && [ -z "${APPLE_API_KEY_PATH:-}" ]; then
