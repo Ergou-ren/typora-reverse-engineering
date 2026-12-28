@@ -2520,7 +2520,8 @@ export class PdfCard implements CardInstance {
     noteBtn.type = 'button'
     noteBtn.className = 'wb-pdf-selbtn'
     noteBtn.dataset.action = 'add-note'
-    noteBtn.textContent = t('pdf.annot.addNote')
+    noteBtn.title = t('pdf.annot.addNote')
+    noteBtn.textContent = t('pdf.annot.addNoteShort')
     noteBtn.addEventListener('click', () => {
       window.getSelection?.()?.removeAllRanges()
       this.hideSelectionToolbar()
@@ -2532,7 +2533,9 @@ export class PdfCard implements CardInstance {
     excerptBtn.type = 'button'
     excerptBtn.className = 'wb-pdf-selbtn'
     excerptBtn.dataset.action = 'excerpt'
-    excerptBtn.textContent = t('pdf.annot.excerptToMarkdown')
+    excerptBtn.title = t('pdf.annot.excerptToMarkdown')
+    excerptBtn.appendChild(document.createTextNode(t('pdf.annot.excerptShort')))
+    excerptBtn.appendChild(createDomIcon('arrow-up-right', { size: 11 }))
     excerptBtn.addEventListener('click', () => {
       window.getSelection?.()?.removeAllRanges()
       this.hideSelectionToolbar()
@@ -2699,7 +2702,7 @@ export class PdfCard implements CardInstance {
     saveBtn.type = 'button'
     saveBtn.className = 'wb-pdf-annot-btn primary'
     saveBtn.dataset.action = 'save'
-    saveBtn.textContent = t('pdf.annot.save')
+    saveBtn.textContent = t('pdf.annot.saveNote')
     saveBtn.addEventListener('click', commitSave)
 
     actions.append(cancelBtn, saveBtn)

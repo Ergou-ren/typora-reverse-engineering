@@ -11,6 +11,7 @@ type SvgChildSpec =
 export type DomIconName =
   | 'arrow-up'
   | 'arrow-down'
+  | 'arrow-up-right'
   | 'chevron-left'
   | 'chevron-right'
   | 'x'
@@ -41,6 +42,10 @@ const DOM_ICON_NODES: Record<DomIconName, readonly SvgChildSpec[]> = {
   'arrow-down': [
     ['path', { d: 'M12 5v14' }],
     ['path', { d: 'm19 12-7 7-7-7' }],
+  ],
+  'arrow-up-right': [
+    ['path', { d: 'M7 7h10v10' }],
+    ['path', { d: 'M7 17 17 7' }],
   ],
   'chevron-left': [['path', { d: 'm15 18-6-6 6-6' }]],
   'chevron-right': [['path', { d: 'm9 18 6-6-6-6' }]],
