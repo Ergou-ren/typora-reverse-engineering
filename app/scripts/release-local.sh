@@ -198,6 +198,13 @@ done
 [ "$(uname -s)" = "Darwin" ] || die "release-local.sh must be run on macOS (got: $(uname -s))"
 [ "$(uname -m)" = "arm64" ] || die "release-local.sh requires Apple Silicon arm64 (got: $(uname -m))"
 
+if [ -d "$HOME/.cargo/bin" ]; then
+  case ":$PATH:" in
+    *":$HOME/.cargo/bin:"*) ;;
+    *) export PATH="$HOME/.cargo/bin:$PATH" ;;
+  esac
+fi
+
 require_cmd git
 require_cmd node
 require_cmd npm
