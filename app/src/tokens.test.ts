@@ -810,6 +810,21 @@ describe('theme tokens', () => {
     expect(indexHtml).toMatch(/<html[^>]*data-palette="pure"[^>]*data-theme="light"/)
   })
 
+  it('centers custom CSS checkbox checkmarks from the inner box center without magic left/top offsets (Issue #286)', () => {
+    const mdCheckRule = styles.match(/\.wb-checkbox:checked::after\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(mdCheckRule).toMatch(/\bleft\s*:\s*50%/)
+    expect(mdCheckRule).toMatch(/\btop\s*:\s*50%/)
+    expect(mdCheckRule).toMatch(/\bbox-sizing\s*:\s*border-box/)
+    expect(mdCheckRule).toMatch(/\bborder-width\s*:\s*0\s+0\.14em\s+0\.14em\s+0/)
+    expect(mdCheckRule).toMatch(/\btransform\s*:\s*translate\(-50%,\s*-61%\)\s+rotate\(45deg\)/)
+
+    const twCheckRule = styles.match(/\.wb-tw-check:checked::after\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(twCheckRule).toMatch(/\bleft\s*:\s*50%/)
+    expect(twCheckRule).toMatch(/\btop\s*:\s*50%/)
+    expect(twCheckRule).toMatch(/\bbox-sizing\s*:\s*border-box/)
+    expect(twCheckRule).toMatch(/\btransform\s*:\s*translate\(-50%,\s*-61%\)\s+rotate\(45deg\)/)
+  })
+
   it('meets WCAG 2.1 AA contrast ratios across all 4 theme blocks (4 × 64 = 256 pairs, Issues #71 & #132)', () => {
     type Rgba = [number, number, number, number]
 

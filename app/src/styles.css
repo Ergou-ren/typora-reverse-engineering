@@ -809,6 +809,7 @@ input[type='checkbox'] {
   appearance: none;
   -webkit-appearance: none;
   position: relative;
+  box-sizing: border-box;
   width: 1.15em;
   height: 1.15em;
   margin: 0 0.45em 0 0.1em;
@@ -831,13 +832,14 @@ input[type='checkbox'] {
 .wb-checkbox:checked::after {
   content: '';
   position: absolute;
-  left: 0.3em;
-  top: 0.12em;
+  left: 50%;
+  top: 50%;
   width: 0.32em;
-  height: 0.6em;
+  height: 0.56em;
+  box-sizing: border-box;
   border: solid var(--surface);
-  border-width: 0 2px 2px 0;
-  transform: rotate(42deg);
+  border-width: 0 0.14em 0.14em 0;
+  transform: translate(-50%, -61%) rotate(45deg);
 }
 
 .wb-hr {
@@ -7452,6 +7454,7 @@ body.wb-resizing-row * {
   appearance: none;
   -webkit-appearance: none;
   position: relative;
+  box-sizing: border-box;
   flex: none;
   width: 14px;
   height: 14px;
@@ -7483,13 +7486,14 @@ body.wb-resizing-row * {
 .wb-tw-check:checked::after {
   content: '';
   position: absolute;
-  left: 3.5px;
-  top: 1px;
+  left: 50%;
+  top: 50%;
   width: 4px;
-  height: 7.5px;
-  border-right: 1.7px solid var(--sb-c1-active-fg);
-  border-bottom: 1.7px solid var(--sb-c1-active-fg);
-  transform: rotate(42deg);
+  height: 7px;
+  box-sizing: border-box;
+  border: solid var(--sb-c1-active-fg);
+  border-width: 0 1.7px 1.7px 0;
+  transform: translate(-50%, -61%) rotate(45deg);
 }
 
 .wb-tasks-check {
