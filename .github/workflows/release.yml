@@ -56,7 +56,6 @@ jobs:
         with:
           toolchain: 1.96.0
           targets: aarch64-apple-darwin
-          components: clippy, rustfmt
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -98,7 +97,7 @@ jobs:
 
       - name: Install frontend dependencies
         working-directory: app
-        run: npm ci
+        run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Build signed macOS Apple Silicon DMG and OTA updater bundle
         working-directory: app

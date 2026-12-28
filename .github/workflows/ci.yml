@@ -20,44 +20,179 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  linux:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      frontend: ${{ steps.detect.outputs.frontend }}
+      rust: ${{ steps.detect.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed areas
+        id: detect
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_AFTER_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "workflow_dispatch: running full frontend + rust checks"
+            exit 0
+          fi
+
+          changed_files=""
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            if ! changed_files="$(git diff --name-only "${PR_BASE_SHA}...${PR_HEAD_SHA}" 2>/dev/null)"; then
+              echo "pull_request diff unavailable; falling back to full frontend + rust checks"
+              echo "frontend=true" >> "$GITHUB_OUTPUT"
+              echo "rust=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          elif [ "$EVENT_NAME" = "push" ]; then
+            zero_sha="0000000000000000000000000000000000000000"
+            if [ -z "$PUSH_BEFORE_SHA" ] || [ "$PUSH_BEFORE_SHA" = "$zero_sha" ] || ! git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null; then
+              echo "push before SHA unavailable or all-zero; falling back to full frontend + rust checks"
+              echo "frontend=true" >> "$GITHUB_OUTPUT"
+              echo "rust=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if ! changed_files="$(git diff --name-only "${PUSH_BEFORE_SHA}...${PUSH_AFTER_SHA}" 2>/dev/null)"; then
+              echo "push diff unavailable; falling back to full frontend + rust checks"
+              echo "frontend=true" >> "$GITHUB_OUTPUT"
+              echo "rust=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
+            echo "unhandled event '$EVENT_NAME'; falling back to full frontend + rust checks"
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          frontend=false
+          rust=false
+          while IFS= read -r path; do
+            [ -z "$path" ] && continue
+            case "$path" in
+              .github/workflows/ci.yml)
+                frontend=true
+                rust=true
+                ;;
+              app/src-tauri/*)
+                rust=true
+                ;;
+              app/*)
+                frontend=true
+                ;;
+            esac
+          done <<< "$changed_files"
+
+          echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+          echo "Detected changes: frontend=$frontend rust=$rust"
+          printf '%s\n' "$changed_files"
+
+  linux-frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        id: setup-node
         with:
           node-version-file: app/.nvmrc
           cache: npm
           cache-dependency-path: app/package-lock.json
 
-      - name: Install Tauri Linux prerequisites
+      - name: Cache app/node_modules
+        id: node-modules-cache
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: app/node_modules
+          key: node-modules-${{ runner.os }}-node-${{ steps.setup-node.outputs.node-version }}-${{ hashFiles('app/.nvmrc', 'app/package-lock.json') }}
+
+      - name: Install frontend dependencies
+        if: steps.node-modules-cache.outputs.cache-hit != 'true'
+        working-directory: app
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Frontend checks (parallel)
+        working-directory: app
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+          set -uo pipefail
+          log_dir="$(mktemp -d)"
+          trap 'rm -rf "$log_dir" node_modules/.tmp' EXIT
+
+          npm run lint >"$log_dir/lint.log" 2>&1 &
+          pid_lint=$!
+          npm run format:check >"$log_dir/format.log" 2>&1 &
+          pid_format=$!
+          npm test >"$log_dir/test.log" 2>&1 &
+          pid_test=$!
+          npm run build >"$log_dir/build.log" 2>&1 &
+          pid_build=$!
+
+          failed=0
+          for entry in "lint:$pid_lint" "format:$pid_format" "test:$pid_test" "build:$pid_build"; do
+            name="${entry%%:*}"
+            pid="${entry##*:}"
+            rc=0
+            wait "$pid" || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "::group::[FAIL] $name (exit $rc)"
+              cat "$log_dir/$name.log"
+              echo "::endgroup::"
+              echo "::error::Frontend check '$name' failed with exit code $rc"
+              failed=1
+            else
+              echo "::group::[PASS] $name"
+              cat "$log_dir/$name.log"
+              echo "::endgroup::"
+            fi
+          done
+
+          exit "$failed"
+
+  linux-rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
         with:
           toolchain: 1.96.0
           components: clippy, rustfmt
 
+      - name: Rust format check (fail-fast)
+        working-directory: app/src-tauri
+        run: cargo fmt --check
+
+      - name: Install Tauri Linux prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: app/src-tauri -> target
 
-      - name: Frontend checks
-        working-directory: app
-        run: |
-          npm ci
-          npm run lint
-          npm run format:check
-          npm test
-          npm run build
-
       - name: Rust checks
         working-directory: app/src-tauri
         run: |
-          cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo test
 
