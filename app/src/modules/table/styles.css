@@ -202,6 +202,41 @@
   background: var(--bg);
 }
 
+@supports not selector(::-webkit-scrollbar) {
+  .wb-sheet-viewport {
+    scrollbar-width: thin;
+    scrollbar-color: var(--table-scrollbar-thumb) var(--table-scrollbar-track);
+  }
+}
+
+.wb-sheet-viewport::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.wb-sheet-viewport::-webkit-scrollbar-track {
+  background: var(--table-scrollbar-track);
+}
+
+.wb-sheet-viewport::-webkit-scrollbar-thumb {
+  background-color: var(--table-scrollbar-thumb);
+  border: 2px solid transparent;
+  background-clip: content-box;
+  border-radius: var(--radius-pill);
+}
+
+.wb-sheet-viewport::-webkit-scrollbar-thumb:hover {
+  background-color: var(--table-scrollbar-thumb-hover);
+}
+
+.wb-sheet-viewport::-webkit-scrollbar-thumb:active {
+  background-color: var(--table-scrollbar-thumb-active);
+}
+
+.wb-sheet-viewport::-webkit-scrollbar-corner {
+  background: var(--table-scrollbar-track);
+}
+
 .wb-sheet-canvas {
   position: relative;
   min-width: 100%;

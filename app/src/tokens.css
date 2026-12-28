@@ -395,6 +395,12 @@
   --epub-tone-ivory-swatch: #f3efe4;
   --epub-tone-warm-swatch: #ebe0c8;
   --epub-tone-sage-swatch: #d7e8d6;
+
+  /* Wide table always-visible scrollbars (Issue #294) — Warm Paper Light */
+  --table-scrollbar-track: rgba(60, 45, 25, 0.055);
+  --table-scrollbar-thumb: rgba(111, 101, 88, 0.34);
+  --table-scrollbar-thumb-hover: rgba(139, 83, 47, 0.56);
+  --table-scrollbar-thumb-active: #8b532f;
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -692,6 +698,12 @@
   --epub-tone-ivory-swatch: #3e3e44;
   --epub-tone-warm-swatch: #4c3e2c;
   --epub-tone-sage-swatch: #2c4234;
+
+  /* Wide table always-visible scrollbars (Issue #294) — Warm Paper Dark */
+  --table-scrollbar-track: rgba(255, 245, 225, 0.06);
+  --table-scrollbar-thumb: rgba(191, 180, 161, 0.34);
+  --table-scrollbar-thumb-hover: rgba(212, 149, 99, 0.58);
+  --table-scrollbar-thumb-active: #d49563;
 }
 
 /* Pure White palette (Issue #132 — 1A / Issue #280 — Scheme 1): crisp neutral
@@ -992,6 +1004,12 @@
   --epub-tone-ivory-swatch: #f4f3ec;
   --epub-tone-warm-swatch: #efe6d4;
   --epub-tone-sage-swatch: #dcecdf;
+
+  /* Wide table always-visible scrollbars (Issue #294) — Pure White (anchor palette) */
+  --table-scrollbar-track: rgba(24, 24, 27, 0.048);
+  --table-scrollbar-thumb: rgba(99, 99, 110, 0.34);
+  --table-scrollbar-thumb-hover: rgba(62, 99, 135, 0.58);
+  --table-scrollbar-thumb-active: #3e6387;
 }
 
 /* True Black palette (Issue #132 — 1A): deep neutral obsidian dark layers
@@ -1287,4 +1305,10 @@
   --epub-tone-ivory-swatch: #2e2e36;
   --epub-tone-warm-swatch: #3d3224;
   --epub-tone-sage-swatch: #22382a;
+
+  /* Wide table always-visible scrollbars (Issue #294) — True Black Dark */
+  --table-scrollbar-track: rgba(255, 255, 255, 0.06);
+  --table-scrollbar-thumb: rgba(166, 166, 181, 0.34);
+  --table-scrollbar-thumb-hover: rgba(122, 163, 204, 0.58);
+  --table-scrollbar-thumb-active: #7aa3cc;
 }
