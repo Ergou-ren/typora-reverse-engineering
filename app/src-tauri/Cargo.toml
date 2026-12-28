@@ -58,6 +58,6 @@ opt-level = 3
 
 [profile.release]
 panic = "abort"
-codegen-units = 1
-lto = true
+codegen-units = 4
+lto = "thin"
 opt-level = "s"

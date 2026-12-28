@@ -205,7 +205,24 @@ src/perf/            性能测量工具
 - [ ] 新增依赖时写明用途和许可证
 - [ ] 需要时更新了文档（README、AGENTS.md、本规约、路线图）
 
-持续集成在 `.github/workflows/ci.yml`：Linux 作业在每次推送 main 和每个合并请求时运行上述全部检查；macOS 和 Windows 作业为手动触发（Actions 页面 “Run workflow”），Windows 作业在 checkout 前关闭 core.autocrlf 以避免 CRLF 干扰格式检查。
+持续集成在 `.github/workflows/ci.yml`：每次推送 `main` 或发起合并请求时，先由轻量 `changes` 作业通过内置 `git diff --name-only` 判定变更范围，按需并行触发 `linux-frontend`（仅改动 `app/` 非 `app/src-tauri/` 或 `ci.yml` 时运行，使用 SHA 锁定的 `actions/cache` 缓存 `app/node_modules` 并并行执行 `lint`、`format:check`、`test`、`build`）与 `linux-rust`（仅改动 `app/src-tauri/` 或 `ci.yml` 时运行，`cargo fmt --check` 前置秒级 fail-fast）；纯文档变更无需触发编译。`workflow_dispatch` 手动触发时始终运行全量 `linux-frontend` + `linux-rust`，同时运行 macOS 与 Windows 跨平台作业（Windows 在 checkout 前关闭 `core.autocrlf` 以避免 CRLF 干扰格式检查）。
+
+### 本机 Apple Silicon 一键发版
+
+需要快速验证或在本机复用增量 Cargo 缓存发布 macOS Apple Silicon 版本时，可使用 `app/scripts/release-local.sh`（产物命名、minisign 签名与 `latest.json` 生成逻辑与 `.github/workflows/release.yml` 保持一致）：
+
+```sh
+# 仅本机构建、签名并生成 latest.json，不推送 GitHub Release
+TAURI_SIGNING_PRIVATE_KEY_FILE=~/.tauri/pica.key \
+  app/scripts/release-local.sh --tag v0.10.0-alpha.1 --dry-run
+
+# 构建、签名并发布当前 HEAD 对应 tag 的 GitHub Release（默认不跑测试，可加 --with-tests 或 --draft）
+TAURI_SIGNING_PRIVATE_KEY_FILE=~/.tauri/pica.key \
+  app/scripts/release-local.sh
+```
+
+- 私钥可通过 `TAURI_SIGNING_PRIVATE_KEY` 环境变量或 `TAURI_SIGNING_PRIVATE_KEY_FILE` 指向仓库外的本机私钥文件提供，严禁提交到仓库；可选的 Apple 签名/公证环境变量（`APPLE_CERTIFICATE*`、`APPLE_API_*`）与 `.github/workflows/release.yml` 一致，临时 `.p8` 文件会在退出时自动清理。
+- 常用参数：`--tag <vX.Y.Z>`、`--draft`、`--dry-run`、`--with-tests`、`--allow-dirty`、`--help`。
 
 ## 10. 文档规约
 
