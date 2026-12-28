@@ -2110,7 +2110,9 @@ th.wb-table-cell {
   transition: background-color var(--dur-fast) ease;
 }
 
-.wb-sidebar-resizer:hover::after,
+.wb-sidebar-resizer:hover::after {
+  background: var(--sb-input-focus-border);
+}
 .wb-sidebar-resizer:focus-visible::after,
 .wb-sidebar-resizer.dragging::after {
   background: var(--accent);

@@ -366,13 +366,20 @@ describe('theme tokens', () => {
     }
   })
 
-  it('no cold-blue hex in warm palette blocks while pure palette uses cobalt accents (Issue #132)', () => {
+  it('no cold-blue hex in warm palette blocks and Pure White light uses C1 steel-blue-gray without legacy bright cobalt (Issues #132 & #286)', () => {
     const warmOnly = tokens
       .replace(/\[data-palette='pure'\]\[data-theme='dark'\]\s*\{[^}]+\}/g, '')
       .replace(/\[data-palette='pure'\]\s*\{[^}]+\}/g, '')
     expect(warmOnly).not.toMatch(/#4a7ddb/i)
     expect(warmOnly).not.toMatch(/#2563eb/i)
-    expect(tokens).toMatch(/\[data-palette='pure'\]\s*\{[^}]*--accent:\s*#2563eb/i)
+
+    const pureLightBlock = tokens.match(/(?:^|\n)\[data-palette='pure'\]\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(pureLightBlock).toMatch(/--accent:\s*#3e6387/i)
+    expect(pureLightBlock).toMatch(/--accent-soft:\s*#5f81a3/i)
+    expect(pureLightBlock).toMatch(/--accent-soft-panel:\s*#edf2f7/i)
+    expect(pureLightBlock).not.toMatch(
+      /#2563eb|#3b82f6|#1d4ed8|#5b82d6|#eff6ff|rgba\(\s*37,\s*99,\s*235/i,
+    )
     expect(tokens).toMatch(
       /\[data-palette='pure'\]\[data-theme='dark'\]\s*\{[^}]*--accent:\s*#60a5fa/i,
     )

@@ -60,8 +60,8 @@ describe('terminalTheme (4-theme ANSI 16-color sync)', () => {
     const pureLight = readTerminalTheme(document)
     expect(pureLight.background).toBe('#fafafa')
     expect(pureLight.foreground).toBe('#18181b')
-    expect(pureLight.cursor).toBe('#2563eb')
-    expect(pureLight.brightBlue).toBe('#2563eb')
+    expect(pureLight.cursor).toBe('#3e6387')
+    expect(pureLight.brightBlue).toBe('#4a6d8f')
     expect(pureLight.white).toBe('#e4e4e7')
     expect(pureLight.brightWhite).toBe('#ffffff')
 

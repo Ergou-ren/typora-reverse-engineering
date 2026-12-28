@@ -609,8 +609,8 @@
   --ink: #1c1c21;
   --ink-soft: #52525b;
   --ink-faint: #71717d;
-  --accent: #2563eb;
-  --accent-soft: #5b82d6;
+  --accent: #3e6387;
+  --accent-soft: #5f81a3;
   --rule: #e4e4ea;
   --code-bg: #f3f4f7;
   --code-keyword: #47558e;
@@ -630,7 +630,7 @@
   --ink-4: #b4b4c0;
   --line: #e5e5ea;
   --line-2: #d1d1db;
-  --accent-soft-panel: #eff6ff;
+  --accent-soft-panel: #edf2f7;
   --hover: rgba(24, 24, 27, 0.06);
   --ok: #15803d;
   --danger: #c81e1e;
@@ -660,18 +660,18 @@
   --pdf-page-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
   --pdf-hl-yellow: rgba(250, 204, 21, 0.42);
   --pdf-hl-green: rgba(74, 222, 128, 0.36);
-  --pdf-hl-blue: rgba(96, 165, 250, 0.36);
+  --pdf-hl-blue: rgba(74, 109, 143, 0.24);
   --pdf-hl-pink: rgba(244, 114, 182, 0.36);
   --pdf-hl-yellow-solid: #ca8a04;
   --pdf-hl-green-solid: #16a34a;
-  --pdf-hl-blue-solid: #2563eb;
+  --pdf-hl-blue-solid: #3e6387;
   --pdf-hl-pink-solid: #db2777;
-  --pdf-hl-flash: rgba(37, 99, 235, 0.4);
+  --pdf-hl-flash: rgba(62, 99, 135, 0.34);
 
   /* GFM alert block colors — Pure White */
-  --alert-note-bg: rgba(37, 99, 235, 0.06);
-  --alert-note-border: #3b82f6;
-  --alert-note-title: #1d4ed8;
+  --alert-note-bg: rgba(62, 99, 135, 0.07);
+  --alert-note-border: #3e6387;
+  --alert-note-title: #2f5275;
   --alert-tip-bg: rgba(21, 128, 61, 0.06);
   --alert-tip-border: #22c55e;
   --alert-tip-title: #166534;
@@ -686,8 +686,8 @@
   --alert-caution-title: #b91c1c;
 
   /* Footnote colors — Pure White */
-  --footnote-ref: #2563eb;
-  --footnote-def-mark: #2563eb;
+  --footnote-ref: #2f5275;
+  --footnote-def-mark: #2f5275;
 
   /* Wikilink dangling target color — Pure White (ADR 0017 §2.1) */
   --wikilink-missing: #52525b;
@@ -721,17 +721,17 @@
   --md-table-head-bg: #f7f8fa;
   --md-table-border: #e5e7ee;
 
-  /* Terminal palette (ADR 0010 §2.3, Issue #162) — Pure White */
+  /* Terminal palette (ADR 0010 §2.3, Issue #162 / #286) — Pure White */
   --term-bg: #fafafa;
   --term-fg: #18181b;
-  --term-cursor: #2563eb;
+  --term-cursor: #3e6387;
   --term-cursor-accent: #ffffff;
-  --term-selection: rgba(37, 99, 235, 0.18);
+  --term-selection: rgba(62, 99, 135, 0.2);
   --term-ansi-black: #18181b;
   --term-ansi-red: #b91c1c;
   --term-ansi-green: #15803d;
   --term-ansi-yellow: #854d0e;
-  --term-ansi-blue: #1d4ed8;
+  --term-ansi-blue: #2f5275;
   --term-ansi-magenta: #7e22ce;
   --term-ansi-cyan: #0e7490;
   --term-ansi-white: #e4e4e7;
@@ -739,7 +739,7 @@
   --term-ansi-bright-red: #c81e1e;
   --term-ansi-bright-green: #166534;
   --term-ansi-bright-yellow: #713f12;
-  --term-ansi-bright-blue: #2563eb;
+  --term-ansi-bright-blue: #4a6d8f;
   --term-ansi-bright-magenta: #6b21a8;
   --term-ansi-bright-cyan: #155e75;
   --term-ansi-bright-white: #ffffff;
