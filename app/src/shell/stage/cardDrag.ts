@@ -1,26 +1,49 @@
-// Pointer-Event Stage ↔ Stage card titlebar drag-swap controller (Issue #198).
+// Pointer-Event Stage ↔ Stage card titlebar drag-dock & swap controller
+// (Issues #198 & #290 — Scheme 3 frosted dashed new-card preview).
 //
 // Design invariants:
 // - Pure Pointer Events (never HTML5 `draggable`), so Finder file/image drops
 //   and split gutters never conflict.
 // - 7px activation threshold so short clicks focus normally without dragging.
 // - Zero per-frame React re-renders: floating ghost updates via direct DOM
-//   `translate3d(...)`, drop target highlight toggles via `classList`.
+//   `translate3d(...)`, drop preview overlay (`.wb-card-dock-preview`) mounts
+//   as a single direct DOM node inside `.wb-stage-inner` and only updates when
+//   the resolved drop target changes.
 // - Escape cancel routes through ADR 0002 `registerKeyInterceptor` (never a
 //   raw window keydown listener).
 import { registerKeyInterceptor } from '../../commands/dispatcher'
+import { t, type Key } from '../../i18n'
+import type { DropSide } from './splitTree'
 
 export const CARD_DRAG_THRESHOLD_PX = 7
+export const CARD_EDGE_ZONE_RATIO = 0.26
+export const STAGE_ROOT_EDGE_PX = 16
 
 const INTERACTIVE_SELECTOR = 'button, a, input, select, textarea, [role="button"]'
+
+export type CardDropZone = 'swap' | DropSide
+
+export type StageDropTarget =
+  | { kind: 'swap'; targetCardId: string }
+  | { kind: 'split'; targetCardId: string; side: DropSide }
+  | { kind: 'rootEdge'; side: DropSide }
+
+export interface RectLike {
+  left: number
+  top: number
+  width: number
+  height: number
+}
 
 export interface StageCardDragOptions {
   /** Returns the `.wb-stage-inner` container element. */
   getStageRoot: () => HTMLElement | null
   /** Returns true when dragging is permitted (≥ 2 stage cards and not focus mode). */
   canDrag: () => boolean
-  /** Invoked when a valid drag drops onto another stage card. */
-  onSwap: (sourceCardId: string, targetCardId: string) => void
+  /** Invoked when a valid drag drops onto a swap, edge split, or root edge zone (Issue #290). */
+  onDock?: (sourceCardId: string, target: StageDropTarget) => void
+  /** Legacy swap-only callback retained for backward compatibility with existing callers/tests. */
+  onSwap?: (sourceCardId: string, targetCardId: string) => void
 }
 
 export interface StageCardDragController {
@@ -44,6 +67,13 @@ export interface StageCardDragController {
   dispose(): void
 }
 
+interface ResolvedDrop {
+  target: StageDropTarget
+  key: string
+  targetEl: HTMLElement | null
+  previewRect: RectLike
+}
+
 interface PendingDrag {
   sourceCardId: string
   pointerId: number
@@ -55,9 +85,69 @@ interface PendingDrag {
   titlebarEl: HTMLElement
   active: boolean
   ghostEl: HTMLDivElement | null
+  previewEl: HTMLDivElement | null
   sourceEl: HTMLElement | null
-  targetCardId: string | null
-  targetEl: HTMLElement | null
+  drop: ResolvedDrop | null
+}
+
+/** Pure 5-zone hit test for a single target card (Issue #290):
+ * - Outer 26% trapezoidal perimeter splits cleanly at the four corners by
+ *   comparing normalized horizontal vs vertical edge distance → left/right/top/bottom.
+ * - Center 48% × 48% box → `'swap'`. */
+export function computeCardDropZone(
+  rect: RectLike,
+  clientX: number,
+  clientY: number,
+): CardDropZone {
+  if (rect.width <= 0 || rect.height <= 0) return 'swap'
+  const relX = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
+  const relY = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height))
+  const distLeft = relX
+  const distRight = 1 - relX
+  const distTop = relY
+  const distBottom = 1 - relY
+  const minX = Math.min(distLeft, distRight)
+  const minY = Math.min(distTop, distBottom)
+  if (minX >= CARD_EDGE_ZONE_RATIO && minY >= CARD_EDGE_ZONE_RATIO) {
+    return 'swap'
+  }
+  if (minX < minY) {
+    return distLeft <= distRight ? 'left' : 'right'
+  }
+  return distTop <= distBottom ? 'top' : 'bottom'
+}
+
+/** Pure root-edge cross-split hit test (Issue #290): active only when the
+ * stage holds 3+ visible cards and the pointer lies within `16px` of the outer
+ * perimeter of `.wb-stage-inner`. Corners partition cleanly by nearest edge. */
+export function computeRootEdgeZone(
+  stageRect: RectLike,
+  clientX: number,
+  clientY: number,
+  stageCardCount: number,
+): { kind: 'rootEdge'; side: DropSide } | null {
+  if (stageCardCount < 3 || stageRect.width <= 0 || stageRect.height <= 0) return null
+  const right = stageRect.left + stageRect.width
+  const bottom = stageRect.top + stageRect.height
+  if (clientX < stageRect.left || clientX > right || clientY < stageRect.top || clientY > bottom) {
+    return null
+  }
+  const distLeft = clientX - stageRect.left
+  const distRight = right - clientX
+  const distTop = clientY - stageRect.top
+  const distBottom = bottom - clientY
+  const minX = Math.min(distLeft, distRight)
+  const minY = Math.min(distTop, distBottom)
+  if (minX > STAGE_ROOT_EDGE_PX && minY > STAGE_ROOT_EDGE_PX) return null
+  const side: DropSide =
+    minX < minY
+      ? distLeft <= distRight
+        ? 'left'
+        : 'right'
+      : distTop <= distBottom
+        ? 'top'
+        : 'bottom'
+  return { kind: 'rootEdge', side }
 }
 
 function isInteractiveTarget(target: EventTarget | null): boolean {
@@ -91,19 +181,189 @@ function createGhostElement(titlebarEl: HTMLElement, width: number): HTMLDivElem
   return ghost
 }
 
-function hitTestStageCard(
+function dockHintKey(target: StageDropTarget): Key {
+  if (target.kind === 'swap') return 'card.dock.swap'
+  if (target.kind === 'rootEdge') {
+    if (target.side === 'left') return 'card.dock.rootLeft'
+    if (target.side === 'right') return 'card.dock.rootRight'
+    if (target.side === 'top') return 'card.dock.rootTop'
+    return 'card.dock.rootBottom'
+  }
+  if (target.side === 'left') return 'card.dock.splitLeft'
+  if (target.side === 'right') return 'card.dock.splitRight'
+  if (target.side === 'top') return 'card.dock.splitTop'
+  return 'card.dock.splitBottom'
+}
+
+function computeSplitPreviewRect(
+  stageRect: RectLike,
+  cardRect: RectLike,
+  side: DropSide,
+): RectLike {
+  const inset = 6
+  const gap = 2
+  const relLeft = cardRect.left - stageRect.left
+  const relTop = cardRect.top - stageRect.top
+  const w = Math.max(0, cardRect.width)
+  const h = Math.max(0, cardRect.height)
+  if (side === 'left') {
+    return {
+      left: relLeft + inset,
+      top: relTop + inset,
+      width: Math.max(24, w * 0.5 - inset - gap),
+      height: Math.max(24, h - inset * 2),
+    }
+  }
+  if (side === 'right') {
+    return {
+      left: relLeft + w * 0.5 + gap,
+      top: relTop + inset,
+      width: Math.max(24, w * 0.5 - inset - gap),
+      height: Math.max(24, h - inset * 2),
+    }
+  }
+  if (side === 'top') {
+    return {
+      left: relLeft + inset,
+      top: relTop + inset,
+      width: Math.max(24, w - inset * 2),
+      height: Math.max(24, h * 0.5 - inset - gap),
+    }
+  }
+  return {
+    left: relLeft + inset,
+    top: relTop + h * 0.5 + gap,
+    width: Math.max(24, w - inset * 2),
+    height: Math.max(24, h * 0.5 - inset - gap),
+  }
+}
+
+function computeRootEdgePreviewRect(stageRect: RectLike, side: DropSide): RectLike {
+  const inset = 8
+  const w = Math.max(0, stageRect.width)
+  const h = Math.max(0, stageRect.height)
+  const stripFrac = 0.34
+  if (side === 'left') {
+    return {
+      left: inset,
+      top: inset,
+      width: Math.max(48, Math.round(w * stripFrac)),
+      height: Math.max(48, h - inset * 2),
+    }
+  }
+  if (side === 'right') {
+    const sw = Math.max(48, Math.round(w * stripFrac))
+    return {
+      left: Math.max(inset, w - sw - inset),
+      top: inset,
+      width: sw,
+      height: Math.max(48, h - inset * 2),
+    }
+  }
+  if (side === 'top') {
+    return {
+      left: inset,
+      top: inset,
+      width: Math.max(48, w - inset * 2),
+      height: Math.max(48, Math.round(h * stripFrac)),
+    }
+  }
+  const sh = Math.max(48, Math.round(h * stripFrac))
+  return {
+    left: inset,
+    top: Math.max(inset, h - sh - inset),
+    width: Math.max(48, w - inset * 2),
+    height: sh,
+  }
+}
+
+function computeSwapPreviewRect(stageRect: RectLike, cardRect: RectLike): RectLike {
+  const inset = 8
+  return {
+    left: cardRect.left - stageRect.left + inset,
+    top: cardRect.top - stageRect.top + inset,
+    width: Math.max(24, cardRect.width - inset * 2),
+    height: Math.max(24, cardRect.height - inset * 2),
+  }
+}
+
+/** Builds Scheme 3 frosted dashed card preview overlay DOM (zero innerHTML). */
+function createDockPreviewElement(titlebarEl: HTMLElement): HTMLDivElement {
+  const preview = document.createElement('div')
+  preview.className = 'wb-card-dock-preview'
+  preview.setAttribute('aria-hidden', 'true')
+  preview.hidden = true
+
+  // Split / rootEdge card mockup chrome: micro-titlebar + skeleton prose lines
+  const cardShell = document.createElement('div')
+  cardShell.className = 'wb-card-dock-preview-card'
+
+  const head = document.createElement('div')
+  head.className = 'wb-card-dock-preview-head'
+
+  const iconEl = titlebarEl.querySelector('.wb-card-icon')
+  if (iconEl) {
+    head.appendChild(iconEl.cloneNode(true))
+  }
+  const titleEl = titlebarEl.querySelector('.wb-card-title')
+  const title = document.createElement('span')
+  title.className = 'wb-card-dock-preview-title'
+  title.textContent = titleEl?.textContent ?? ''
+  head.appendChild(title)
+
+  const hint = document.createElement('span')
+  hint.className = 'wb-card-dock-preview-hint'
+  head.appendChild(hint)
+
+  const body = document.createElement('div')
+  body.className = 'wb-card-dock-preview-body'
+  for (const kind of ['h', 'l1', 'l2', 'l3']) {
+    const line = document.createElement('span')
+    line.className = `wb-card-dock-skel wb-card-dock-skel-${kind}`
+    body.appendChild(line)
+  }
+
+  cardShell.appendChild(head)
+  cardShell.appendChild(body)
+  preview.appendChild(cardShell)
+
+  // Swap center pill
+  const swapPill = document.createElement('div')
+  swapPill.className = 'wb-card-dock-swap-pill'
+  swapPill.textContent = t('card.dock.swap')
+  preview.appendChild(swapPill)
+
+  return preview
+}
+
+function resolveDropTarget(
   stageRoot: HTMLElement | null,
   sourceCardId: string,
   clientX: number,
   clientY: number,
-): { id: string; el: HTMLElement } | null {
+): ResolvedDrop | null {
   if (!stageRoot) return null
-  const cards = stageRoot.querySelectorAll<HTMLElement>('.wb-leaf > .wb-card[data-card-id]')
-  for (let i = 0; i < cards.length; i++) {
-    const el = cards[i]
+  const stageRect = stageRoot.getBoundingClientRect()
+  const cards = Array.from(
+    stageRoot.querySelectorAll<HTMLElement>('.wb-leaf > .wb-card[data-card-id]'),
+  ).filter((el) => !el.closest('.wb-focus-hidden'))
+
+  // 1. When 3+ cards are on stage, the outer 16px perimeter of the whole stage
+  //    docks across existing splits as a full-span root edge.
+  const rootEdge = computeRootEdgeZone(stageRect, clientX, clientY, cards.length)
+  if (rootEdge) {
+    return {
+      target: rootEdge,
+      key: `rootEdge:${rootEdge.side}`,
+      targetEl: null,
+      previewRect: computeRootEdgePreviewRect(stageRect, rootEdge.side),
+    }
+  }
+
+  // 2. Otherwise hit-test individual non-source cards with 5-zone partition.
+  for (const el of cards) {
     const id = el.dataset.cardId
     if (!id || id === sourceCardId) continue
-    if (el.closest('.wb-focus-hidden')) continue
     const rect = el.getBoundingClientRect()
     if (rect.width <= 0 || rect.height <= 0) continue
     if (
@@ -112,7 +372,21 @@ function hitTestStageCard(
       clientY >= rect.top &&
       clientY <= rect.bottom
     ) {
-      return { id, el }
+      const zone = computeCardDropZone(rect, clientX, clientY)
+      if (zone === 'swap') {
+        return {
+          target: { kind: 'swap', targetCardId: id },
+          key: `swap:${id}`,
+          targetEl: el,
+          previewRect: computeSwapPreviewRect(stageRect, rect),
+        }
+      }
+      return {
+        target: { kind: 'split', targetCardId: id, side: zone },
+        key: `split:${id}:${zone}`,
+        targetEl: null,
+        previewRect: computeSplitPreviewRect(stageRect, rect, zone),
+      }
     }
   }
   return null
@@ -122,12 +396,56 @@ export function createStageCardDragController(opts: StageCardDragOptions): Stage
   let state: PendingDrag | null = null
   let unregisterKey: (() => void) | null = null
 
-  const clearTarget = (drag: PendingDrag) => {
-    if (drag.targetEl) {
-      drag.targetEl.classList.remove('wb-card-drop-target')
-      drag.targetEl = null
+  const clearDrop = (drag: PendingDrag) => {
+    if (drag.drop?.targetEl) {
+      drag.drop.targetEl.classList.remove('wb-card-drop-target')
     }
-    drag.targetCardId = null
+    drag.drop = null
+    if (drag.previewEl) {
+      drag.previewEl.hidden = true
+      drag.previewEl.removeAttribute('data-dock-kind')
+      drag.previewEl.removeAttribute('data-dock-side')
+      drag.previewEl.removeAttribute('data-dock-target')
+    }
+  }
+
+  const applyDrop = (drag: PendingDrag, next: ResolvedDrop | null) => {
+    if (!next) {
+      if (drag.drop) clearDrop(drag)
+      return
+    }
+    if (drag.drop && drag.drop.key === next.key) return
+    if (drag.drop?.targetEl && drag.drop.targetEl !== next.targetEl) {
+      drag.drop.targetEl.classList.remove('wb-card-drop-target')
+    }
+    drag.drop = next
+    if (next.targetEl) {
+      next.targetEl.classList.add('wb-card-drop-target')
+    }
+    const preview = drag.previewEl
+    if (!preview) return
+    const { target, previewRect } = next
+    preview.hidden = false
+    preview.dataset.dockKind = target.kind
+    if (target.kind === 'swap') {
+      preview.removeAttribute('data-dock-side')
+      preview.dataset.dockTarget = target.targetCardId
+      const pill = preview.querySelector<HTMLElement>('.wb-card-dock-swap-pill')
+      if (pill) pill.textContent = t('card.dock.swap')
+    } else {
+      preview.dataset.dockSide = target.side
+      if (target.kind === 'split') {
+        preview.dataset.dockTarget = target.targetCardId
+      } else {
+        preview.removeAttribute('data-dock-target')
+      }
+      const hint = preview.querySelector<HTMLElement>('.wb-card-dock-preview-hint')
+      if (hint) hint.textContent = t(dockHintKey(target))
+    }
+    preview.style.left = `${Math.round(previewRect.left)}px`
+    preview.style.top = `${Math.round(previewRect.top)}px`
+    preview.style.width = `${Math.round(previewRect.width)}px`
+    preview.style.height = `${Math.round(previewRect.height)}px`
   }
 
   const positionGhost = (drag: PendingDrag, clientX: number, clientY: number) => {
@@ -149,7 +467,7 @@ export function createStageCardDragController(opts: StageCardDragOptions): Stage
       unregisterKey = null
     }
     if (!drag) return
-    clearTarget(drag)
+    clearDrop(drag)
     if (drag.sourceEl) {
       drag.sourceEl.classList.remove('wb-card-drag-source')
       drag.sourceEl = null
@@ -157,6 +475,10 @@ export function createStageCardDragController(opts: StageCardDragOptions): Stage
     if (drag.ghostEl) {
       drag.ghostEl.remove()
       drag.ghostEl = null
+    }
+    if (drag.previewEl) {
+      drag.previewEl.remove()
+      drag.previewEl = null
     }
     document.body.classList.remove('wb-card-dragging')
   }
@@ -177,6 +499,12 @@ export function createStageCardDragController(opts: StageCardDragOptions): Stage
     positionGhost(drag, clientX, clientY)
     document.body.appendChild(ghost)
 
+    if (stageRoot) {
+      const preview = createDockPreviewElement(drag.titlebarEl)
+      drag.previewEl = preview
+      stageRoot.appendChild(preview)
+    }
+
     unregisterKey = registerKeyInterceptor((ev) => {
       if (ev.key === 'Escape') {
         cleanup()
@@ -184,18 +512,6 @@ export function createStageCardDragController(opts: StageCardDragOptions): Stage
       }
       return false
     })
-  }
-
-  const updateTarget = (drag: PendingDrag, clientX: number, clientY: number) => {
-    const hit = hitTestStageCard(opts.getStageRoot(), drag.sourceCardId, clientX, clientY)
-    const nextId = hit?.id ?? null
-    if (nextId === drag.targetCardId) return
-    clearTarget(drag)
-    if (hit) {
-      drag.targetCardId = hit.id
-      drag.targetEl = hit.el
-      hit.el.classList.add('wb-card-drop-target')
-    }
   }
 
   const onPointerMove = (ev: PointerEvent) => {
@@ -212,24 +528,28 @@ export function createStageCardDragController(opts: StageCardDragOptions): Stage
     }
     ev.preventDefault()
     positionGhost(drag, ev.clientX, ev.clientY)
-    updateTarget(drag, ev.clientX, ev.clientY)
+    const next = resolveDropTarget(opts.getStageRoot(), drag.sourceCardId, ev.clientX, ev.clientY)
+    applyDrop(drag, next)
   }
 
   const onPointerUp = (ev: PointerEvent) => {
     const drag = state
     if (!drag || ev.pointerId !== drag.pointerId) return
     const wasActive = drag.active
-    let targetId = drag.targetCardId
+    let resolvedTarget: StageDropTarget | null = drag.drop?.target ?? null
     if (wasActive) {
       // Re-evaluate at the exact release coordinates in case the final move
       // and pointerup landed on different coordinates.
-      const hit = hitTestStageCard(opts.getStageRoot(), drag.sourceCardId, ev.clientX, ev.clientY)
-      targetId = hit?.id ?? null
+      const hit = resolveDropTarget(opts.getStageRoot(), drag.sourceCardId, ev.clientX, ev.clientY)
+      resolvedTarget = hit?.target ?? null
     }
     const sourceId = drag.sourceCardId
     cleanup()
-    if (wasActive && targetId && targetId !== sourceId && opts.canDrag()) {
-      opts.onSwap(sourceId, targetId)
+    if (!wasActive || !resolvedTarget || !opts.canDrag()) return
+    if (opts.onDock) {
+      opts.onDock(sourceId, resolvedTarget)
+    } else if (resolvedTarget.kind === 'swap' && opts.onSwap) {
+      opts.onSwap(sourceId, resolvedTarget.targetCardId)
     }
   }
 
@@ -270,9 +590,9 @@ export function createStageCardDragController(opts: StageCardDragOptions): Stage
         titlebarEl,
         active: false,
         ghostEl: null,
+        previewEl: null,
         sourceEl: null,
-        targetCardId: null,
-        targetEl: null,
+        drop: null,
       }
 
       window.addEventListener('pointermove', onPointerMove)

@@ -552,9 +552,9 @@ export function Stage(props: { manager: CardManager }) {
     const controller = createStageCardDragController({
       getStageRoot: () => rootRef.current,
       canDrag: () => canDragRef.current,
-      onSwap: (sourceId, targetId) => {
+      onDock: (sourceId, target) => {
         if (rootRef.current) snapshotRects(rootRef.current, prevRects.current)
-        managerRef.current.swapStageCards(sourceId, targetId)
+        managerRef.current.dockStageCard(sourceId, target)
       },
     })
     dragControllerRef.current = controller

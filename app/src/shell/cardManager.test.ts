@@ -1325,6 +1325,83 @@ describe('shell excerpt and link services (ADR 0004 §2.3, ADR 0009 §2.5)', () 
     c3.dispose()
   })
 
+  it('dockStageCard moves cards to new edge splits and root edges while keeping hosts live, focus on dragged card, and no-oping equivalent layouts (Issue #290)', async () => {
+    const m = new CardManager({
+      platform: fakePlatform({
+        readTextFile: async (p: string) => `# ${p}`,
+      }),
+      notify: () => {},
+    })
+
+    const c1 = (await m.open('/ws/a.md'))!
+    const c2 = (await m.open('/ws/b.md'))!
+    const c3 = (await m.open('/ws/c.md'))!
+    const id1 = m.cardId(c1)
+    const id2 = m.cardId(c2)
+    const id3 = m.cardId(c3)
+    const host1 = m.hostFor(c1)
+    const host2 = m.hostFor(c2)
+    const host3 = m.hostFor(c3)
+    const dispose1 = vi.spyOn(c1, 'dispose')
+    const unmount1 = vi.spyOn(c1, 'unmount')
+
+    let changeCount = 0
+    const off = m.onChange(() => {
+      changeCount++
+    })
+
+    // 1. Dock c3 to full-width bottom root edge across existing split
+    expect(m.dockStageCard(id3, { kind: 'rootEdge', side: 'bottom' })).toBe(true)
+    expect(changeCount).toBe(1)
+    expect(m.focused).toBe(c3)
+    expect(m.stageTree).toMatchObject({
+      type: 'split',
+      dir: 'column',
+      b: { type: 'leaf', cardId: id3 },
+    })
+
+    // Equivalent root edge dock is a no-op
+    expect(m.dockStageCard(id3, { kind: 'rootEdge', side: 'bottom' })).toBe(false)
+    expect(changeCount).toBe(1)
+
+    // 2. Dock c1 to top of c2 -> collapses old top row, splits c2 vertically [c1, c2]
+    expect(m.dockStageCard(id1, { kind: 'split', targetCardId: id2, side: 'top' })).toBe(true)
+    expect(changeCount).toBe(2)
+    expect(m.focused).toBe(c1)
+    expect(leaves(m.stageTree)).toEqual([id1, id2, id3])
+    expect(m.stageTree).toMatchObject({
+      type: 'split',
+      dir: 'column',
+      a: {
+        type: 'split',
+        dir: 'column',
+        a: { type: 'leaf', cardId: id1 },
+        b: { type: 'leaf', cardId: id2 },
+      },
+      b: { type: 'leaf', cardId: id3 },
+    })
+
+    // 3. Equivalent split dock is a no-op; self/missing targets are rejected
+    expect(m.dockStageCard(id1, { kind: 'split', targetCardId: id2, side: 'top' })).toBe(false)
+    expect(m.dockStageCard(id1, { kind: 'split', targetCardId: id1, side: 'bottom' })).toBe(false)
+    expect(m.dockStageCard(id1, { kind: 'split', targetCardId: 'missing', side: 'left' })).toBe(
+      false,
+    )
+    expect(changeCount).toBe(2)
+
+    // 4. Live hosts and instances survive completely intact
+    expect(m.hostFor(c1)).toBe(host1)
+    expect(m.hostFor(c2)).toBe(host2)
+    expect(m.hostFor(c3)).toBe(host3)
+    expect(dispose1).not.toHaveBeenCalled()
+    expect(unmount1).not.toHaveBeenCalled()
+
+    off()
+    c1.dispose()
+    c2.dispose()
+    c3.dispose()
+  })
+
   it('guards external conflict saves across ⌘S, close-card, app-quit, reload, keep-mine, Save As, and two-card isolation (Issue #222)', async () => {
     const disk = new Map<string, string>([
       ['/ws/DraftA.md', 'A initial'],
