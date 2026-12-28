@@ -14,7 +14,13 @@ import { registerModule, resetModulesForTests } from '../modules'
 import { browserPlatform } from '../../platform/browser'
 import { installDispatcher } from '../../commands/dispatcher'
 import type { CardEvent, CardInstance } from '../types'
-import { CARD_DRAG_THRESHOLD_PX, createStageCardDragController } from './cardDrag'
+import {
+  CARD_DRAG_THRESHOLD_PX,
+  computeCardDropZone,
+  computeRootEdgeZone,
+  createStageCardDragController,
+} from './cardDrag'
+import { t } from '../../i18n'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -231,8 +237,9 @@ describe('Stage card titlebar drag-swap (Issue #198)', () => {
     expect(document.querySelector('.wb-card-drag-ghost')).toBeNull()
     expect(document.body.classList.contains('wb-card-dragging')).toBe(false)
 
-    // Cross threshold (>= 7px) and hover over card B: ghost + source + target highlight appear.
-    firePointer(window, 'pointermove', { clientX: 620, clientY: 120 })
+    // Cross threshold (>= 7px) and hover over center of card B (swap zone):
+    // ghost + source + target highlight + Scheme 3 swap preview appear.
+    firePointer(window, 'pointermove', { clientX: 758, clientY: 300 })
     const ghost = document.querySelector<HTMLElement>('.wb-card-drag-ghost')
     expect(ghost).not.toBeNull()
     expect(ghost!.textContent).toContain('a.md')
@@ -240,6 +247,11 @@ describe('Stage card titlebar drag-swap (Issue #198)', () => {
     expect(document.body.classList.contains('wb-card-dragging')).toBe(true)
     expect(frameA.classList.contains('wb-card-drag-source')).toBe(true)
     expect(frameB.classList.contains('wb-card-drop-target')).toBe(true)
+    const preview = host.querySelector<HTMLElement>('.wb-card-dock-preview')
+    expect(preview).not.toBeNull()
+    expect(preview!.hidden).toBe(false)
+    expect(preview!.dataset.dockKind).toBe('swap')
+    expect(preview!.textContent).toContain(t('card.dock.swap'))
 
     // Simulate WebKit scrollTop reset to 0 upon appendChild(host) to prove Stage restores it.
     const origAppend = HTMLElement.prototype.appendChild
@@ -255,15 +267,16 @@ describe('Stage card titlebar drag-swap (Issue #198)', () => {
 
     try {
       act(() => {
-        firePointer(window, 'pointerup', { clientX: 620, clientY: 120 })
+        firePointer(window, 'pointerup', { clientX: 758, clientY: 300 })
       })
     } finally {
       appendSpy.mockRestore()
     }
 
-    // Cards swapped, ghost & classes cleaned up.
+    // Cards swapped, ghost & preview & classes cleaned up.
     expect(leaves(manager.stageTree)).toEqual([idB, idA])
     expect(document.querySelector('.wb-card-drag-ghost')).toBeNull()
+    expect(host.querySelector('.wb-card-dock-preview')).toBeNull()
     expect(document.body.classList.contains('wb-card-dragging')).toBe(false)
     expect(host.querySelector('.wb-card-drag-source')).toBeNull()
     expect(host.querySelector('.wb-card-drop-target')).toBeNull()
@@ -394,5 +407,155 @@ describe('Stage card titlebar drag-swap (Issue #198)', () => {
     firePointer(window, 'pointermove', { clientX: 620, clientY: 120, pointerId: 9 })
     expect(ctrl.isDragging()).toBe(false)
     ctrl.dispose()
+  })
+
+  it('pure computeCardDropZone partitions center 48% swap and four 26% trapezoidal edges with diagonal corners (Issue #290)', () => {
+    const rect = { left: 100, top: 50, width: 400, height: 200 }
+    // Center 48% -> swap
+    expect(computeCardDropZone(rect, 300, 150)).toBe('swap')
+    expect(computeCardDropZone(rect, 210, 105)).toBe('swap')
+    // Pure four edges -> left/right/top/bottom
+    expect(computeCardDropZone(rect, 140, 150)).toBe('left')
+    expect(computeCardDropZone(rect, 460, 150)).toBe('right')
+    expect(computeCardDropZone(rect, 300, 70)).toBe('top')
+    expect(computeCardDropZone(rect, 300, 230)).toBe('bottom')
+    // Top-left corner diagonal comparison: relX=0.05 vs relY=0.20 -> left; relX=0.20 vs relY=0.05 -> top
+    expect(computeCardDropZone(rect, 120, 90)).toBe('left')
+    expect(computeCardDropZone(rect, 180, 60)).toBe('top')
+    // Bottom-right corner diagonal comparison: distRight=0.05 vs distBottom=0.20 -> right; distRight=0.20 vs distBottom=0.05 -> bottom
+    expect(computeCardDropZone(rect, 480, 210)).toBe('right')
+    expect(computeCardDropZone(rect, 420, 240)).toBe('bottom')
+  })
+
+  it('pure computeRootEdgeZone activates only for 3+ cards within 16px of stage outer edges (Issue #290)', () => {
+    const stageRect = { left: 0, top: 0, width: 1000, height: 600 }
+    // Inactive with < 3 cards
+    expect(computeRootEdgeZone(stageRect, 8, 300, 2)).toBeNull()
+    expect(computeRootEdgeZone(stageRect, 500, 592, 2)).toBeNull()
+    // Active for 3+ cards within 16px of all 4 edges
+    expect(computeRootEdgeZone(stageRect, 10, 300, 3)).toEqual({ kind: 'rootEdge', side: 'left' })
+    expect(computeRootEdgeZone(stageRect, 990, 300, 3)).toEqual({ kind: 'rootEdge', side: 'right' })
+    expect(computeRootEdgeZone(stageRect, 500, 10, 3)).toEqual({ kind: 'rootEdge', side: 'top' })
+    expect(computeRootEdgeZone(stageRect, 500, 590, 3)).toEqual({
+      kind: 'rootEdge',
+      side: 'bottom',
+    })
+    // Inside > 16px or outside stage -> null
+    expect(computeRootEdgeZone(stageRect, 50, 300, 3)).toBeNull()
+    expect(computeRootEdgeZone(stageRect, -5, 300, 3)).toBeNull()
+  })
+
+  it('docks a 2-card row into a vertical split with Scheme 3 frosted dashed card preview and cleans up on drop/Escape (Issue #290)', async () => {
+    const { manager, cA, cB, idA, idB, barA } = await mountTwoCardStage()
+    const stageInner = host.querySelector<HTMLElement>('.wb-stage-inner')!
+    mockCardRect(stageInner, { left: 0, top: 0, width: 1008, height: 600 })
+    const hostA = manager.hostFor(cA)!
+    const hostB = manager.hostFor(cB)!
+
+    // Drag card A onto bottom edge of card B (y=540 inside 0..600 -> relY=0.90 -> bottom split)
+    firePointer(barA, 'pointerdown', { clientX: 100, clientY: 16 })
+    firePointer(window, 'pointermove', { clientX: 758, clientY: 540 })
+
+    const preview = host.querySelector<HTMLElement>('.wb-card-dock-preview')!
+    expect(preview).not.toBeNull()
+    expect(preview.hidden).toBe(false)
+    expect(preview.dataset.dockKind).toBe('split')
+    expect(preview.dataset.dockSide).toBe('bottom')
+    expect(preview.dataset.dockTarget).toBe(idB)
+    expect(preview.querySelector('.wb-card-dock-preview-title')?.textContent).toBe('a.md')
+    expect(preview.querySelector('.wb-card-dock-preview-hint')?.textContent).toBe(
+      t('card.dock.splitBottom'),
+    )
+    expect(preview.querySelectorAll('.wb-card-dock-skel').length).toBe(4)
+
+    // Move to top edge of card B -> preview updates in place without remounting
+    firePointer(window, 'pointermove', { clientX: 758, clientY: 40 })
+    expect(host.querySelector<HTMLElement>('.wb-card-dock-preview')).toBe(preview)
+    expect(preview.dataset.dockSide).toBe('top')
+    expect(preview.querySelector('.wb-card-dock-preview-hint')?.textContent).toBe(
+      t('card.dock.splitTop'),
+    )
+
+    // Move back to bottom edge and release -> row [A, B] converts to column [B, A]
+    firePointer(window, 'pointermove', { clientX: 758, clientY: 540 })
+    act(() => {
+      firePointer(window, 'pointerup', { clientX: 758, clientY: 540 })
+    })
+
+    expect(host.querySelector('.wb-card-dock-preview')).toBeNull()
+    expect(manager.stageTree).toMatchObject({
+      type: 'split',
+      dir: 'column',
+      ratio: 0.5,
+      a: { type: 'leaf', cardId: idB },
+      b: { type: 'leaf', cardId: idA },
+    })
+    expect(manager.focused).toBe(cA)
+    expect(manager.hostFor(cA)).toBe(hostA)
+    expect(manager.hostFor(cB)).toBe(hostB)
+  })
+
+  it('supports 3-card outer 16px stage rootEdge cross-split docking and Escape preview cleanup (Issue #290)', async () => {
+    const manager = new CardManager({
+      platform: {
+        ...browserPlatform,
+        canonicalizePath: async (p: string) => p,
+        isPathGranted: async () => true,
+        readTextFile: async () => 'content',
+      },
+      notify: () => {},
+    })
+    const cA = (await manager.open('/ws/a.md'))!
+    const cB = (await manager.open('/ws/b.md'))!
+    const cC = (await manager.open('/ws/c.md'))!
+    const idA = manager.cardId(cA)
+    const idB = manager.cardId(cB)
+    const idC = manager.cardId(cC)
+
+    act(() => {
+      root.render(<Stage manager={manager} />)
+    })
+
+    const stageInner = host.querySelector<HTMLElement>('.wb-stage-inner')!
+    const frameA = host.querySelector<HTMLElement>(`.wb-card[data-card-id="${idA}"]`)!
+    const frameB = host.querySelector<HTMLElement>(`.wb-card[data-card-id="${idB}"]`)!
+    const frameC = host.querySelector<HTMLElement>(`.wb-card[data-card-id="${idC}"]`)!
+    const barC = frameC.querySelector<HTMLElement>('.wb-card-titlebar')!
+    mockCardRect(stageInner, { left: 0, top: 0, width: 1000, height: 600 })
+    mockCardRect(frameA, { left: 0, top: 0, width: 496, height: 600 })
+    mockCardRect(frameB, { left: 504, top: 0, width: 496, height: 296 })
+    mockCardRect(frameC, { left: 504, top: 304, width: 496, height: 296 })
+    mockCardRect(barC, { left: 504, top: 304, width: 496, height: 34 })
+
+    // Hover outer bottom 16px edge -> rootEdge bottom preview, then cancel with Escape
+    firePointer(barC, 'pointerdown', { clientX: 600, clientY: 320 })
+    firePointer(window, 'pointermove', { clientX: 500, clientY: 592 })
+    const preview = host.querySelector<HTMLElement>('.wb-card-dock-preview')!
+    expect(preview.hidden).toBe(false)
+    expect(preview.dataset.dockKind).toBe('rootEdge')
+    expect(preview.dataset.dockSide).toBe('bottom')
+    expect(preview.querySelector('.wb-card-dock-preview-hint')?.textContent).toBe(
+      t('card.dock.rootBottom'),
+    )
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    )
+    expect(host.querySelector('.wb-card-dock-preview')).toBeNull()
+
+    // Drag again and drop at outer bottom 16px edge -> full-width root bottom split
+    firePointer(barC, 'pointerdown', { clientX: 600, clientY: 320 })
+    firePointer(window, 'pointermove', { clientX: 500, clientY: 592 })
+    act(() => {
+      firePointer(window, 'pointerup', { clientX: 500, clientY: 592 })
+    })
+    expect(host.querySelector('.wb-card-dock-preview')).toBeNull()
+    expect(manager.stageTree).toMatchObject({
+      type: 'split',
+      dir: 'column',
+      ratio: 0.5,
+      b: { type: 'leaf', cardId: idC },
+    })
+    expect(leaves(manager.stageTree)).toEqual([idA, idB, idC])
+    expect(manager.focused).toBe(cC)
   })
 })

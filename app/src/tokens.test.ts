@@ -365,6 +365,11 @@ describe('theme tokens', () => {
       '--annot-bar-bg',
       '--annot-bar-border',
       '--annot-pop-shadow',
+      '--stage-dock-bg',
+      '--stage-dock-head-bg',
+      '--stage-dock-skel',
+      '--stage-dock-swap-bg',
+      '--stage-dock-shadow',
     ]
 
     for (const [themeName, varSet] of blocks) {
@@ -1076,6 +1081,10 @@ describe('theme tokens', () => {
       ['--sb-c1-strong', '--annot-bar-bg', 4.5],
       ['--sb-overdue-fg', '--sb-card-hdr-bg', 4.5],
       ['--sb-ink-3', '--sb-card-hdr-bg', 4.5],
+      // Stage drag dock preview — Scheme 3 (Issue #290)
+      ['--sb-ink-strong', '--stage-dock-head-bg', 4.5, '--surface'],
+      ['--sb-c1-strong', '--stage-dock-head-bg', 4.5, '--surface'],
+      ['--sb-c1-strong', '--stage-dock-bg', 4.5, '--surface'],
     ]
 
     // Polarity-aware terminal ANSI 7/15 semantic contrast guards (Issue #171):

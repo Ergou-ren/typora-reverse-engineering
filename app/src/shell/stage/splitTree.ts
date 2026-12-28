@@ -4,6 +4,8 @@
 
 export type SplitDir = 'row' | 'column'
 
+export type DropSide = 'left' | 'right' | 'top' | 'bottom'
+
 export interface LeafNode {
   type: 'leaf'
   cardId: string
@@ -113,6 +115,114 @@ export function swapLeaves(tree: StageNode | null, idA: string, idB: string): St
     return { ...node, a, b }
   }
   return visit(tree)
+}
+
+function sideToDir(side: DropSide): SplitDir {
+  return side === 'left' || side === 'right' ? 'row' : 'column'
+}
+
+function isBeforeSide(side: DropSide): boolean {
+  return side === 'left' || side === 'top'
+}
+
+function isAlreadyAdjacentInOrder(
+  node: StageNode,
+  firstId: string,
+  secondId: string,
+  dir: SplitDir,
+): boolean {
+  if (node.type === 'leaf') return false
+  if (
+    node.dir === dir &&
+    node.a.type === 'leaf' &&
+    node.a.cardId === firstId &&
+    node.b.type === 'leaf' &&
+    node.b.cardId === secondId
+  ) {
+    return true
+  }
+  return (
+    isAlreadyAdjacentInOrder(node.a, firstId, secondId, dir) ||
+    isAlreadyAdjacentInOrder(node.b, firstId, secondId, dir)
+  )
+}
+
+function splitLeafAtSide(
+  node: StageNode,
+  targetId: string,
+  sourceId: string,
+  side: DropSide,
+): StageNode {
+  if (node.type === 'leaf') {
+    if (node.cardId !== targetId) return node
+    const before = isBeforeSide(side)
+    return {
+      type: 'split',
+      id: nextSplitId(),
+      dir: sideToDir(side),
+      ratio: 0.5,
+      a: before ? leaf(sourceId) : leaf(targetId),
+      b: before ? leaf(targetId) : leaf(sourceId),
+    }
+  }
+  const a = splitLeafAtSide(node.a, targetId, sourceId, side)
+  const b = splitLeafAtSide(node.b, targetId, sourceId, side)
+  if (a === node.a && b === node.b) return node
+  return { ...node, a, b }
+}
+
+/** Moves an existing stage leaf `sourceId` to a new 50/50 split on `side` of
+ * `targetId` (Issue #290). Safely removes `sourceId` first (collapsing its old
+ * parent split so no empty branches remain), then splits `targetId`. Returns
+ * the original tree reference unchanged when invalid, identical, or already in
+ * the equivalent adjacent split layout. */
+export function moveLeafToSplit(
+  tree: StageNode | null,
+  sourceId: string,
+  targetId: string,
+  side: DropSide,
+): StageNode | null {
+  if (!tree || sourceId === targetId) return tree
+  const all = leaves(tree)
+  if (!all.includes(sourceId) || !all.includes(targetId)) return tree
+  const dir = sideToDir(side)
+  const before = isBeforeSide(side)
+  const firstId = before ? sourceId : targetId
+  const secondId = before ? targetId : sourceId
+  if (isAlreadyAdjacentInOrder(tree, firstId, secondId, dir)) return tree
+  const withoutSource = removeLeaf(tree, sourceId)
+  if (!withoutSource) return tree
+  return splitLeafAtSide(withoutSource, targetId, sourceId, side)
+}
+
+/** Moves an existing stage leaf `sourceId` to span the full outer edge (`side`)
+ * of the entire stage root (Issue #290, for 3+ card cross-split docking).
+ * Returns the original tree reference unchanged when `< 2` leaves, missing, or
+ * already docked at that exact root edge. */
+export function moveLeafToRootEdge(
+  tree: StageNode | null,
+  sourceId: string,
+  side: DropSide,
+): StageNode | null {
+  if (!tree) return tree
+  const all = leaves(tree)
+  if (all.length < 2 || !all.includes(sourceId)) return tree
+  const dir = sideToDir(side)
+  const before = isBeforeSide(side)
+  if (tree.type === 'split' && tree.dir === dir) {
+    const edgeChild = before ? tree.a : tree.b
+    if (edgeChild.type === 'leaf' && edgeChild.cardId === sourceId) return tree
+  }
+  const rest = removeLeaf(tree, sourceId)
+  if (!rest) return tree
+  return {
+    type: 'split',
+    id: nextSplitId(),
+    dir,
+    ratio: 0.5,
+    a: before ? leaf(sourceId) : rest,
+    b: before ? rest : leaf(sourceId),
+  }
 }
 
 /** Sets a split's ratio, clamped 20–80%. */

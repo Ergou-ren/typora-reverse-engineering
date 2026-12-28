@@ -33,13 +33,22 @@ import {
   removeLeaf,
   replaceLeaf,
   swapLeaves,
+  moveLeafToSplit,
+  moveLeafToRootEdge,
   hasLeaf,
+  leaves,
   chooseDirection,
   setRatio,
   neighborOf,
   type StageNode,
   type SplitDir,
+  type DropSide,
 } from './stage/splitTree'
+
+export type StageDockTarget =
+  | { kind: 'swap'; targetCardId: string }
+  | { kind: 'split'; targetCardId: string; side: DropSide }
+  | { kind: 'rootEdge'; side: DropSide }
 
 export interface CardManagerDeps {
   platform: Platform
@@ -264,8 +273,49 @@ export class CardManager {
     this.tree = nextTree
     this.recordFocused(cardA)
     this.notify()
+    this.remeasureStageCards([cardA, cardB])
+    return true
+  }
+
+  /** Docks an on-stage card into a swap slot, a 50/50 split on one side of a
+   * target card, or a full-span root edge split (Issue #290). Reuses persistent
+   * DOM hosts so editor state, scroll offsets, live terminal/SSH PTYs, and
+   * reader views stay alive across layout changes. */
+  dockStageCard(sourceCardId: string, target: StageDockTarget): boolean {
+    if (target.kind === 'swap') {
+      return this.swapStageCards(sourceCardId, target.targetCardId)
+    }
+    if (!this.tree) return false
+    const sourceCard = this.byId(sourceCardId)
+    if (!sourceCard || this.isStashed(sourceCard) || !hasLeaf(this.tree, sourceCardId)) {
+      return false
+    }
+    let nextTree: StageNode | null
+    if (target.kind === 'split') {
+      if (target.targetCardId === sourceCardId) return false
+      const targetCard = this.byId(target.targetCardId)
+      if (!targetCard || this.isStashed(targetCard) || !hasLeaf(this.tree, target.targetCardId)) {
+        return false
+      }
+      nextTree = moveLeafToSplit(this.tree, sourceCardId, target.targetCardId, target.side)
+    } else {
+      nextTree = moveLeafToRootEdge(this.tree, sourceCardId, target.side)
+    }
+    if (!nextTree || nextTree === this.tree) return false
+    this.tree = nextTree
+    this.recordFocused(sourceCard)
+    sourceCard.focus()
+    this.notify()
+    const stageCards = leaves(this.tree)
+      .map((id) => this.byId(id))
+      .filter((c): c is CardInstance => c !== null)
+    this.remeasureStageCards(stageCards)
+    return true
+  }
+
+  private remeasureStageCards(cards: CardInstance[]): void {
     const remeasure = () => {
-      for (const c of [cardA, cardB]) {
+      for (const c of cards) {
         if (isMarkdownCard(c)) {
           c.view?.requestMeasure?.()
           c.previewView?.requestMeasure?.()
@@ -277,7 +327,6 @@ export class CardManager {
     } else {
       remeasure()
     }
-    return true
   }
 
   private notify(): void {

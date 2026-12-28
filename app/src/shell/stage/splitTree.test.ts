@@ -5,6 +5,8 @@ import {
   removeLeaf,
   replaceLeaf,
   swapLeaves,
+  moveLeafToSplit,
+  moveLeafToRootEdge,
   setRatio,
   leaves,
   chooseDirection,
@@ -135,5 +137,113 @@ describe('swapLeaves (Issue #198)', () => {
     expect(swapLeaves(t, 'a', 'a')).toBe(t)
     expect(swapLeaves(t, 'a', 'missing')).toBe(t)
     expect(swapLeaves(t, 'missing', 'b')).toBe(t)
+  })
+})
+
+describe('moveLeafToSplit & moveLeafToRootEdge (Issue #290)', () => {
+  it('converts a 2-card horizontal row split into vertical column split (top/bottom) and flips row order', () => {
+    let t = insertSplit(null, 'x', 'a', 'row')
+    t = insertSplit(t, 'a', 'b', 'row')
+    // Drag a to bottom of b -> column [b, a]
+    const bottom = moveLeafToSplit(t, 'a', 'b', 'bottom')
+    expect(bottom).toMatchObject({
+      type: 'split',
+      dir: 'column',
+      ratio: 0.5,
+      a: { type: 'leaf', cardId: 'b' },
+      b: { type: 'leaf', cardId: 'a' },
+    })
+    // Drag a to top of b -> column [a, b]
+    const top = moveLeafToSplit(t, 'a', 'b', 'top')
+    expect(top).toMatchObject({
+      type: 'split',
+      dir: 'column',
+      ratio: 0.5,
+      a: { type: 'leaf', cardId: 'a' },
+      b: { type: 'leaf', cardId: 'b' },
+    })
+    // Drag a to right of b -> row [b, a]
+    const right = moveLeafToSplit(t, 'a', 'b', 'right')
+    expect(right).toMatchObject({
+      type: 'split',
+      dir: 'row',
+      ratio: 0.5,
+      a: { type: 'leaf', cardId: 'b' },
+      b: { type: 'leaf', cardId: 'a' },
+    })
+  })
+
+  it('returns the original tree reference unchanged (no-op) when moveLeafToSplit matches current adjacent layout or invalid inputs', () => {
+    expect(moveLeafToSplit(null, 'a', 'b', 'left')).toBeNull()
+    let t = insertSplit(null, 'x', 'a', 'row')
+    t = insertSplit(t, 'a', 'b', 'row')
+    // [a | b]: placing a on left of b or b on right of a is already equivalent
+    expect(moveLeafToSplit(t, 'a', 'b', 'left')).toBe(t)
+    expect(moveLeafToSplit(t, 'b', 'a', 'right')).toBe(t)
+    expect(moveLeafToSplit(t, 'a', 'a', 'bottom')).toBe(t)
+    expect(moveLeafToSplit(t, 'a', 'missing', 'bottom')).toBe(t)
+    expect(moveLeafToSplit(t, 'missing', 'b', 'bottom')).toBe(t)
+  })
+
+  it('collapses old parent split in a 3-card nested tree without leaving empty splits', () => {
+    let t = insertSplit(null, 'x', 'a', 'row')
+    t = insertSplit(t, 'a', 'b', 'row')
+    t = insertSplit(t, 'b', 'c', 'column')
+    // Tree is row(a, column(b, c)). Move c to top of a -> row(column(c, a), b).
+    const next = moveLeafToSplit(t, 'c', 'a', 'top')
+    expect(leaves(next)).toEqual(['c', 'a', 'b'])
+    expect(next).toMatchObject({
+      type: 'split',
+      dir: 'row',
+      a: {
+        type: 'split',
+        dir: 'column',
+        ratio: 0.5,
+        a: { type: 'leaf', cardId: 'c' },
+        b: { type: 'leaf', cardId: 'a' },
+      },
+      b: { type: 'leaf', cardId: 'b' },
+    })
+  })
+
+  it('moveLeafToRootEdge docks a leaf across existing splits at all 4 root edges and no-ops when already at that edge', () => {
+    expect(moveLeafToRootEdge(null, 'a', 'bottom')).toBeNull()
+    const single = leaf('a')
+    expect(moveLeafToRootEdge(single, 'a', 'bottom')).toBe(single)
+
+    let t = insertSplit(null, 'x', 'a', 'row')
+    t = insertSplit(t, 'a', 'b', 'row')
+    t = insertSplit(t, 'b', 'c', 'column')
+    // Root is row(a, column(b, c)): a is already root left edge -> no-op
+    expect(moveLeafToRootEdge(t, 'a', 'left')).toBe(t)
+    expect(moveLeafToRootEdge(t, 'missing', 'bottom')).toBe(t)
+
+    // Dock c to full-width bottom root edge -> column(row(a, b), c)
+    const dockedBottom = moveLeafToRootEdge(t, 'c', 'bottom')
+    expect(leaves(dockedBottom)).toEqual(['a', 'b', 'c'])
+    expect(dockedBottom).toMatchObject({
+      type: 'split',
+      dir: 'column',
+      ratio: 0.5,
+      a: {
+        type: 'split',
+        dir: 'row',
+        a: { type: 'leaf', cardId: 'a' },
+        b: { type: 'leaf', cardId: 'b' },
+      },
+      b: { type: 'leaf', cardId: 'c' },
+    })
+    // Docking c to bottom again is now an exact root no-op
+    expect(moveLeafToRootEdge(dockedBottom, 'c', 'bottom')).toBe(dockedBottom)
+
+    // Dock c to full-height right root edge -> row(row(a, b), c)
+    const dockedRight = moveLeafToRootEdge(dockedBottom, 'c', 'right')
+    expect(dockedRight).toMatchObject({
+      type: 'split',
+      dir: 'row',
+      ratio: 0.5,
+      b: { type: 'leaf', cardId: 'c' },
+    })
+    expect(leaves(dockedRight)).toEqual(['a', 'b', 'c'])
   })
 })
