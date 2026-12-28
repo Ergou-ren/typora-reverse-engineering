@@ -41,7 +41,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDBGMTdCQzc5MjRCNjFDODMKUldTREhMWWtlYndYRDVLcDg0bVBTU2F0Sm5iNDdVcE9wNURZQzdaTnFha3AvRDc1alZXQm91Z0UK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI1RDUwQUM0MUQyQzk1MkMKUldRc2xTd2R4QXJWSmFzR21MWEdLT3pJVG1HRTU3WEpRaGo3bWswQVZOTkZmMU9FdElIWnBDRW0K",
       "endpoints": [
         "https://github.com/Ergou-ren/typora-reverse-engineering/releases/latest/download/latest.json"
       ]
