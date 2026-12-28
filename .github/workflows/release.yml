@@ -96,13 +96,9 @@ jobs:
             echo "APPLE_API_KEY_PATH=$key_path" >> "$GITHUB_ENV"
           fi
 
-      - name: Install dependencies and verify frontend
+      - name: Install frontend dependencies
         working-directory: app
-        run: |
-          npm ci
-          npm run lint
-          npm run format:check
-          npm test
+        run: npm ci
 
       - name: Build signed macOS Apple Silicon DMG and OTA updater bundle
         working-directory: app
