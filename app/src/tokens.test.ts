@@ -357,6 +357,14 @@ describe('theme tokens', () => {
       '--pal-row-active',
       '--pal-match-bg',
       '--pal-foot-bg',
+      '--annot-card-hover-border',
+      '--annot-card-hover-shadow',
+      '--annot-unlocated-bg',
+      '--annot-unlocated-fg',
+      '--annot-unlocated-border',
+      '--annot-bar-bg',
+      '--annot-bar-border',
+      '--annot-pop-shadow',
     ]
 
     for (const [themeName, varSet] of blocks) {
@@ -1061,6 +1069,13 @@ describe('theme tokens', () => {
       ['--sb-ink-3', '--pal-foot-bg', 4.5],
       ['--sb-ink-2', '--prefs-kbd-bg', 4.5],
       ['--danger', '--prefs-conflict-bg', 4.5, '--sb-card-bg'],
+      // Annotations panel & reader popover surfaces (Issue #288)
+      ['--annot-unlocated-fg', '--annot-unlocated-bg', 4.5, '--sb-card-bg'],
+      ['--sb-ink', '--annot-bar-bg', 4.5],
+      ['--sb-ink-2', '--annot-bar-bg', 4.5],
+      ['--sb-c1-strong', '--annot-bar-bg', 4.5],
+      ['--sb-overdue-fg', '--sb-card-hdr-bg', 4.5],
+      ['--sb-ink-3', '--sb-card-hdr-bg', 4.5],
     ]
 
     // Polarity-aware terminal ANSI 7/15 semantic contrast guards (Issue #171):

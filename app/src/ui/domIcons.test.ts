@@ -8,6 +8,7 @@ describe('DOM SVG icon builder (Issue #68)', () => {
   const ALL_NAMES: DomIconName[] = [
     'arrow-up',
     'arrow-down',
+    'arrow-up-right',
     'x',
     'chevron-down',
     'image-off',

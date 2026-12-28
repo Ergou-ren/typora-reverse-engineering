@@ -239,7 +239,8 @@ export class EpubAnnotationOverlay {
     noteBtn.type = 'button'
     noteBtn.className = 'wb-pdf-selbtn'
     noteBtn.dataset.action = 'add-note'
-    noteBtn.textContent = t('pdf.annot.addNote')
+    noteBtn.title = t('pdf.annot.addNote')
+    noteBtn.textContent = t('pdf.annot.addNoteShort')
     noteBtn.addEventListener('click', () => {
       this.showCreateNotePopover(anchor, 'yellow', anchorRect)
     })
@@ -252,8 +253,8 @@ export class EpubAnnotationOverlay {
       excerptBtn.dataset.action = 'excerpt'
       const label = t('pdf.annot.excerptToMarkdown')
       excerptBtn.title = label
-      excerptBtn.appendChild(createDomIcon('quote', { size: 12 }))
-      excerptBtn.appendChild(document.createTextNode(label))
+      excerptBtn.appendChild(document.createTextNode(t('pdf.annot.excerptShort')))
+      excerptBtn.appendChild(createDomIcon('arrow-up-right', { size: 11 }))
       excerptBtn.addEventListener('click', () => {
         this.hideToolbar()
         this.callbacks.onExcerpt?.(anchor)
@@ -380,9 +381,9 @@ export class EpubAnnotationOverlay {
 
     const saveBtn = document.createElement('button')
     saveBtn.type = 'button'
-    saveBtn.className = 'wb-pdf-annot-btn wb-pdf-annot-btn-primary'
+    saveBtn.className = 'wb-pdf-annot-btn primary wb-pdf-annot-btn-primary'
     saveBtn.dataset.action = 'save'
-    saveBtn.textContent = t('pdf.annot.save')
+    saveBtn.textContent = t('pdf.annot.saveNote')
     saveBtn.addEventListener('click', commit)
 
     actions.appendChild(cancelBtn)

@@ -170,7 +170,11 @@ describe('EmptyState and unified empty surfaces (Issue #69)', () => {
       root!.render(<AnnotationsPanel manager={pdfManager} />)
     })
     expect(container!.textContent).toContain(t('annotations.empty'))
-    act(() => container!.querySelector<HTMLButtonElement>('.wb-emptystate-btn')!.click())
+    act(() =>
+      container!
+        .querySelector<HTMLButtonElement>('[data-annotations-action="import-annotations"]')!
+        .click(),
+    )
     expect(importSpy).toHaveBeenCalledTimes(1)
   })
 
