@@ -203,7 +203,7 @@ describe('export css', () => {
   it('includes the design tokens so values cannot drift', async () => {
     const css = await buildExportCss(false)
     expect(css).toContain('--surface: #ffffff')
-    expect(css).toContain('--accent: #2563eb')
+    expect(css).toContain('--accent: #3e6387')
     expect(css).toContain('.wb-export')
     expect(css).not.toContain('@font-face')
   })
@@ -253,7 +253,7 @@ describe('export css', () => {
     expect(css).not.toContain('prefers-color-scheme: dark')
     expect(css).not.toContain('--mark-bg: #6a5a20')
     expect(css).not.toContain('--paper: #26221c')
-    expect(css).not.toContain('--accent: #2563eb')
+    expect(css).not.toContain('--accent: #3e6387')
     expect(css).toContain(":root,\n:root[data-theme='dark'] {")
     expect(css).toContain('--mark-bg: #f2dc8f')
     expect(css).toContain('--paper: #f3efe7')
@@ -262,7 +262,7 @@ describe('export css', () => {
   it('default pure palette HTML export emits Pure White base with True Black screen dark fallback and strips warm dark tokens (Issue #132)', async () => {
     const css = await buildExportCss(false)
     expect(css).toContain('--surface: #ffffff;')
-    expect(css).toContain('--accent: #2563eb;')
+    expect(css).toContain('--accent: #3e6387;')
     expect(css).not.toMatch(/\[data-palette=['"]pure['"]\]\s*\{/)
     expect(css).not.toContain('--paper: #26221c;')
 
@@ -292,7 +292,7 @@ describe('export css', () => {
     expect(css).not.toContain('--paper: #26221c;')
     expect(css).toContain(":root[data-palette='pure'][data-theme='dark'],")
     expect(css).toContain('--surface: #ffffff;')
-    expect(css).toContain('--accent: #2563eb;')
+    expect(css).toContain('--accent: #3e6387;')
   })
 
   it('transformExportTokens handles double-quoted selectors and leaves comment :root untouched', () => {

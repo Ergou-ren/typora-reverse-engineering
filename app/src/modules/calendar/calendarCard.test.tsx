@@ -179,6 +179,13 @@ describe('CalendarCard, commands, and Daily Notes preferences', () => {
       await Promise.resolve()
     })
 
+    // Daily notes settings live under the "Editor & Typography" tab (Issue #286)
+    const editorTab = container.querySelector<HTMLButtonElement>('[data-prefs-section="editor"]')!
+    expect(editorTab).not.toBeNull()
+    act(() => {
+      editorTab.click()
+    })
+
     const folderInput = container.querySelector<HTMLInputElement>('input.prefs-input')!
     expect(folderInput.value).toBe('daily')
 

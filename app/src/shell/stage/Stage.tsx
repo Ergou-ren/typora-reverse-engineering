@@ -15,17 +15,22 @@ import { stats } from '../../perf/stats'
 import { Shelf } from '../shelf/Shelf'
 import {
   ArrowRightToLine,
+  Calendar,
   CardKindIcon,
-  FileText,
+  Command,
+  Folder,
+  FolderOpen,
   GripVertical,
   Icon,
+  Plus,
+  Terminal,
   TriangleAlert,
   X,
 } from '../../ui/Icon'
 import { isSshTerminalCard } from '../sessionsModel'
-import { EmptyState } from '../../ui/EmptyState'
 import { ToastStack } from '../../ui/ToastStack'
-import { activeScopes, runCommand } from '../../commands'
+import { activeScopes, currentTable, runCommand, subscribeTable } from '../../commands'
+import { resolveTopbarShortcut } from '../topBar'
 
 const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
 
@@ -387,6 +392,136 @@ function SplitContainer(props: {
   )
 }
 
+function StageWelcome(props: { manager: CardManager; workspaceRoot: string | null }) {
+  const { manager, workspaceRoot } = props
+  const table = useSyncExternalStore(subscribeTable, currentTable)
+  const os = manager.platform?.os ?? 'mac'
+  const shelfCount = manager.shelf.length
+  const topShelfId = shelfCount > 0 ? manager.shelf[0] : null
+  const topShelfCard = topShelfId ? manager.byId(topShelfId) : null
+
+  const keyFor = (commandId: string) => resolveTopbarShortcut(table, commandId, os)
+  const exec = (commandId: string) =>
+    runCommand(commandId, { editor: null, card: null }, activeScopes())
+
+  const stateKind = shelfCount > 0 ? 'shelf' : workspaceRoot ? 'workspace' : 'no-workspace'
+  const title =
+    stateKind === 'shelf'
+      ? t('stage.welcome.shelfTitle', { count: shelfCount })
+      : stateKind === 'no-workspace'
+        ? t('stage.welcome.firstRunTitle')
+        : t('stage.welcome.brandTitle')
+  const desc =
+    stateKind === 'shelf'
+      ? t('stage.welcome.shelfDesc')
+      : stateKind === 'no-workspace'
+        ? t('stage.welcome.firstRunDesc')
+        : t('stage.welcome.emptyStageDesc')
+
+  interface WelcomeAction {
+    id: string
+    label: string
+    icon: typeof Plus
+    shortcut: string | null
+    primary?: boolean
+    onClick: () => void
+  }
+
+  const actions: WelcomeAction[] = []
+  if (stateKind === 'shelf' && topShelfId && topShelfCard) {
+    actions.push({
+      id: 'recall-shelf',
+      label: t('stage.welcome.recallCard', { title: topShelfCard.title() }),
+      icon: ArrowRightToLine,
+      shortcut: keyFor('shelf.next'),
+      primary: true,
+      onClick: () => void manager.swapIn(topShelfId),
+    })
+  } else if (stateKind === 'no-workspace') {
+    actions.push({
+      id: 'open-workspace',
+      label: t('stage.welcome.openWorkspace'),
+      icon: Folder,
+      shortcut: keyFor('workspace.openFolder'),
+      primary: true,
+      onClick: () => exec('workspace.openFolder'),
+    })
+  }
+
+  actions.push(
+    {
+      id: 'new-markdown',
+      label: t('stage.welcome.newMarkdown'),
+      icon: Plus,
+      shortcut: keyFor('file.new'),
+      primary: stateKind === 'workspace',
+      onClick: () => exec('file.new'),
+    },
+    {
+      id: 'open-file',
+      label: t('stage.welcome.openLocalFile'),
+      icon: FolderOpen,
+      shortcut: keyFor('file.open'),
+      onClick: () => exec('file.open'),
+    },
+    {
+      id: 'open-palette',
+      label: t('stage.welcome.openPalette'),
+      icon: Command,
+      shortcut: keyFor('palette.toggle'),
+      onClick: () => exec('palette.toggle'),
+    },
+  )
+
+  if (stateKind === 'workspace') {
+    actions.push(
+      {
+        id: 'daily-note',
+        label: t('stage.welcome.openDailyNote'),
+        icon: Calendar,
+        shortcut: keyFor('dailyNotes.openToday'),
+        onClick: () => exec('dailyNotes.openToday'),
+      },
+      {
+        id: 'new-terminal',
+        label: t('stage.welcome.newTerminal'),
+        icon: Terminal,
+        shortcut: keyFor('terminal.new'),
+        onClick: () => exec('terminal.new'),
+      },
+    )
+  }
+
+  return (
+    <div className="wb-empty">
+      <div className="wb-stage-welcome" data-welcome-state={stateKind}>
+        <div className="wb-stage-welcome-badge" aria-hidden="true">
+          <CardKindIcon kind="markdown" size={18} />
+        </div>
+        <h2 className="wb-stage-welcome-title">{title}</h2>
+        <p className="wb-stage-welcome-desc">{desc}</p>
+        <div className="wb-stage-welcome-list">
+          {actions.map((act) => (
+            <button
+              key={act.id}
+              type="button"
+              data-welcome-action={act.id}
+              className={`wb-stage-welcome-item${act.primary ? ' is-primary' : ''}`}
+              onClick={act.onClick}
+            >
+              <span className="wb-stage-welcome-item-icon" aria-hidden="true">
+                <Icon icon={act.icon} size={14} />
+              </span>
+              <span className="wb-stage-welcome-item-label">{act.label}</span>
+              {act.shortcut && <kbd className="wb-stage-welcome-kbd">{act.shortcut}</kbd>}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function Stage(props: { manager: CardManager }) {
   // oxlint-disable-next-line -- bench-only counter, not reactive state
   stats.stageRenders++
@@ -484,23 +619,7 @@ export function Stage(props: { manager: CardManager }) {
   return (
     <div className="wb-stage-inner" ref={rootRef}>
       {!tree ? (
-        <div className="wb-empty">
-          <EmptyState
-            variant="stage"
-            icon={FileText}
-            title={t('empty.stage.title')}
-            description={t('stage.emptyHint')}
-            action={{
-              label: t('stage.newDocument'),
-              variant: 'primary',
-              onClick: () => runCommand('file.new', { editor: null, card: null }, activeScopes()),
-            }}
-            secondaryAction={{
-              label: t('cmd.file.open'),
-              onClick: () => runCommand('file.open', { editor: null, card: null }, activeScopes()),
-            }}
-          />
-        </div>
+        <StageWelcome manager={manager} workspaceRoot={ui.workspaceRoot} />
       ) : (
         <SplitView
           manager={manager}

@@ -10,7 +10,6 @@ import type { Platform, SshConfigHost, SshSavedHost, SshTargetInput } from '../p
 import { formatSshTargetSubtitle } from '../modules/terminal/sshTarget'
 import type { CardManager } from './cardManager'
 import type { CardInstance } from './types'
-import { EmptyState } from '../ui/EmptyState'
 import {
   ArrowUpRight,
   ChevronDown,
@@ -128,17 +127,20 @@ export function SessionsPanel(props: {
             </span>
           </div>
           {terminals.length === 0 ? (
-            <EmptyState
-              variant="panel"
-              icon={Terminal}
-              title={t('empty.sessions.title')}
-              description={t('empty.sessions.desc')}
-              action={{
-                label: t('sessions.newTerminal'),
-                variant: 'primary',
-                onClick: onNewTerminal,
-              }}
-            />
+            <div className="wb-sessions-empty-flow" data-sessions-empty="running">
+              <div className="wb-sessions-empty-hint">{t('sessions.emptyRunning')}</div>
+              <button
+                type="button"
+                className="wb-sessions-empty-action"
+                data-sessions-action="new-local-terminal"
+                onClick={onNewTerminal}
+              >
+                <span className="wb-sessions-empty-plus" aria-hidden="true">
+                  <Icon icon={Plus} size={12} />
+                </span>
+                <span>{t('sessions.newLocalTerminal')}</span>
+              </button>
+            </div>
           ) : (
             <div className="wb-sessions-list" role="list" aria-label={t('sessions.runningTitle')}>
               {terminals.map((card) => {
@@ -347,7 +349,21 @@ export function SessionsPanel(props: {
               )}
 
               {totalSshHosts === 0 && sshState.loaded && (
-                <div className="wb-ssh-empty">{t('sessions.sshEmpty')}</div>
+                <div className="wb-sessions-empty-flow wb-ssh-empty-flow" data-sessions-empty="ssh">
+                  <div className="wb-sessions-empty-hint">{t('sessions.emptySshTitle')}</div>
+                  <button
+                    type="button"
+                    className="wb-sessions-empty-action"
+                    data-sessions-action="new-ssh-empty"
+                    onClick={openNewSshModal}
+                  >
+                    <span className="wb-sessions-empty-plus" aria-hidden="true">
+                      <Icon icon={Plus} size={12} />
+                    </span>
+                    <span>{t('sessions.newSshConnect')}</span>
+                  </button>
+                  <div className="wb-sessions-empty-note">{t('sessions.emptySshNote')}</div>
+                </div>
               )}
             </div>
           )}

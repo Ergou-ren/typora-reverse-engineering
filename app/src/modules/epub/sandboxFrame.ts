@@ -78,7 +78,7 @@ const DEFAULT_THEME_VARS: EpubThemeVars = {
   bg: '#ffffff',
   ink: '#1a1a1a',
   inkSoft: '#595959',
-  accent: '#0969da',
+  accent: '#3e6387',
   rule: '#e5e7eb',
   codeBg: '#f6f8fa',
   fontBody: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif',

@@ -344,6 +344,19 @@ describe('theme tokens', () => {
       '--shelf-close-hover-bg',
       '--shelf-preview-shadow',
       '--shelf-fallback-bg',
+      '--prefs-switch-off-bg',
+      '--prefs-switch-thumb',
+      '--prefs-kbd-bg',
+      '--prefs-kbd-border',
+      '--prefs-kbd-shadow',
+      '--prefs-conflict-bg',
+      '--prefs-conflict-border',
+      '--pal-surface',
+      '--pal-border',
+      '--pal-shadow',
+      '--pal-row-active',
+      '--pal-match-bg',
+      '--pal-foot-bg',
     ]
 
     for (const [themeName, varSet] of blocks) {
@@ -353,13 +366,20 @@ describe('theme tokens', () => {
     }
   })
 
-  it('no cold-blue hex in warm palette blocks while pure palette uses cobalt accents (Issue #132)', () => {
+  it('no cold-blue hex in warm palette blocks and Pure White light uses C1 steel-blue-gray without legacy bright cobalt (Issues #132 & #286)', () => {
     const warmOnly = tokens
       .replace(/\[data-palette='pure'\]\[data-theme='dark'\]\s*\{[^}]+\}/g, '')
       .replace(/\[data-palette='pure'\]\s*\{[^}]+\}/g, '')
     expect(warmOnly).not.toMatch(/#4a7ddb/i)
     expect(warmOnly).not.toMatch(/#2563eb/i)
-    expect(tokens).toMatch(/\[data-palette='pure'\]\s*\{[^}]*--accent:\s*#2563eb/i)
+
+    const pureLightBlock = tokens.match(/(?:^|\n)\[data-palette='pure'\]\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(pureLightBlock).toMatch(/--accent:\s*#3e6387/i)
+    expect(pureLightBlock).toMatch(/--accent-soft:\s*#5f81a3/i)
+    expect(pureLightBlock).toMatch(/--accent-soft-panel:\s*#edf2f7/i)
+    expect(pureLightBlock).not.toMatch(
+      /#2563eb|#3b82f6|#1d4ed8|#5b82d6|#eff6ff|rgba\(\s*37,\s*99,\s*235/i,
+    )
     expect(tokens).toMatch(
       /\[data-palette='pure'\]\[data-theme='dark'\]\s*\{[^}]*--accent:\s*#60a5fa/i,
     )
@@ -790,6 +810,21 @@ describe('theme tokens', () => {
     expect(indexHtml).toMatch(/<html[^>]*data-palette="pure"[^>]*data-theme="light"/)
   })
 
+  it('centers custom CSS checkbox checkmarks from the inner box center without magic left/top offsets (Issue #286)', () => {
+    const mdCheckRule = styles.match(/\.wb-checkbox:checked::after\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(mdCheckRule).toMatch(/\bleft\s*:\s*50%/)
+    expect(mdCheckRule).toMatch(/\btop\s*:\s*50%/)
+    expect(mdCheckRule).toMatch(/\bbox-sizing\s*:\s*border-box/)
+    expect(mdCheckRule).toMatch(/\bborder-width\s*:\s*0\s+0\.14em\s+0\.14em\s+0/)
+    expect(mdCheckRule).toMatch(/\btransform\s*:\s*translate\(-50%,\s*-61%\)\s+rotate\(45deg\)/)
+
+    const twCheckRule = styles.match(/\.wb-tw-check:checked::after\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(twCheckRule).toMatch(/\bleft\s*:\s*50%/)
+    expect(twCheckRule).toMatch(/\btop\s*:\s*50%/)
+    expect(twCheckRule).toMatch(/\bbox-sizing\s*:\s*border-box/)
+    expect(twCheckRule).toMatch(/\btransform\s*:\s*translate\(-50%,\s*-61%\)\s+rotate\(45deg\)/)
+  })
+
   it('meets WCAG 2.1 AA contrast ratios across all 4 theme blocks (4 × 64 = 256 pairs, Issues #71 & #132)', () => {
     type Rgba = [number, number, number, number]
 
@@ -1020,6 +1055,12 @@ describe('theme tokens', () => {
       ['--code-dark-lang-fg', '--code-dark-header-bg', 4.5],
       ['--code-dark-btn-fg', '--code-dark-header-bg', 4.5],
       ['--code-dark-copied-fg', '--code-dark-copied-bg', 4.5, '--code-dark-header-bg'],
+      // Preferences, Command Palette & Welcome surfaces (Issue #286)
+      ['--sb-ink-strong', '--pal-row-active', 4.5],
+      ['--sb-c1-strong', '--pal-match-bg', 4.5, '--pal-row-active'],
+      ['--sb-ink-3', '--pal-foot-bg', 4.5],
+      ['--sb-ink-2', '--prefs-kbd-bg', 4.5],
+      ['--danger', '--prefs-conflict-bg', 4.5, '--sb-card-bg'],
     ]
 
     // Polarity-aware terminal ANSI 7/15 semantic contrast guards (Issue #171):

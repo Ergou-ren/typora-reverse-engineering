@@ -197,7 +197,7 @@ describe('SessionsPanel (Issue #163)', () => {
       await Promise.resolve()
     })
 
-    expect(host.querySelector('.wb-emptystate')).not.toBeNull()
+    expect(host.querySelector('[data-sessions-empty="running"]')).not.toBeNull()
     expect(host.querySelector('[data-ssh-config-alias="prod-web"]')).not.toBeNull()
     expect(host.querySelector(`[data-ssh-saved-id="${saved.id}"]`)).not.toBeNull()
 
@@ -254,7 +254,9 @@ describe('SessionsPanel (Issue #163)', () => {
     })
     expect(onNewTerminal).toHaveBeenCalledTimes(1)
 
-    const emptyCta = host.querySelector('.wb-emptystate-actions button') as HTMLButtonElement
+    const emptyCta = host.querySelector(
+      '[data-sessions-action="new-local-terminal"]',
+    ) as HTMLButtonElement
     expect(emptyCta).not.toBeNull()
     act(() => {
       emptyCta.click()
