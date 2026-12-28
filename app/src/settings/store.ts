@@ -9,6 +9,8 @@ import { platform } from '../platform'
 export type ThemePalette = 'warm' | 'pure'
 export type CodeBlockTheme = 'follow' | 'dark'
 export type DailyNotesFormat = 'YYYY-MM-DD' | 'YYYY/MM/YYYY-MM-DD' | 'YYYY/YYYY-MM-DD'
+export type EpubPaperTone = 'default' | 'ivory' | 'warm' | 'sage'
+export const EPUB_PAPER_TONES: readonly EpubPaperTone[] = ['default', 'ivory', 'warm', 'sage']
 
 export interface Settings {
   language: 'system' | 'zh' | 'en'
@@ -27,6 +29,7 @@ export interface Settings {
   'editor.codeBlockTheme': CodeBlockTheme
   'dailyNotes.folder': string
   'dailyNotes.format': DailyNotesFormat
+  'epub.paperTone': EpubPaperTone
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -46,6 +49,7 @@ export const DEFAULT_SETTINGS: Settings = {
   'editor.codeBlockTheme': 'follow',
   'dailyNotes.folder': 'daily',
   'dailyNotes.format': 'YYYY-MM-DD',
+  'epub.paperTone': 'default',
 }
 
 /**
@@ -100,6 +104,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     'editor.tabSize': ['2', '4', '8', 'tab'],
     'editor.codeBlockTheme': ['follow', 'dark'],
     'dailyNotes.format': ['YYYY-MM-DD', 'YYYY/MM/YYYY-MM-DD', 'YYYY/YYYY-MM-DD'],
+    'epub.paperTone': ['default', 'ivory', 'warm', 'sage'],
   }
   for (const [key, allowed] of Object.entries(enums)) {
     const v = r[key]
@@ -198,6 +203,14 @@ export function applyCodeBlockThemeToDocument(
   doc: Document = document,
 ): void {
   doc.documentElement.dataset.codeTheme = codeTheme
+}
+
+/** Applies the EPUB reader paper tone (`default` | `ivory` | `warm` | `sage`) to the document root (Issue #292). */
+export function applyEpubPaperToneToDocument(
+  paperTone: EpubPaperTone,
+  doc: Document = document,
+): void {
+  doc.documentElement.dataset.epubTone = paperTone
 }
 
 /** Applies the resolved theme to the document root and keeps following

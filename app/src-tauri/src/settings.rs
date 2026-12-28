@@ -31,6 +31,7 @@ fn defaults() -> Map<String, Value> {
     m.insert("editor.codeBlockTheme".into(), json!("follow"));
     m.insert("dailyNotes.folder".into(), json!("daily"));
     m.insert("dailyNotes.format".into(), json!("YYYY-MM-DD"));
+    m.insert("epub.paperTone".into(), json!("default"));
     m
 }
 
@@ -47,6 +48,7 @@ fn valid_values(key: &str) -> Option<&'static [&'static str]> {
         "editor.tabSize" => Some(&["2", "4", "8", "tab"]),
         "editor.codeBlockTheme" => Some(&["follow", "dark"]),
         "dailyNotes.format" => Some(&["YYYY-MM-DD", "YYYY/MM/YYYY-MM-DD", "YYYY/YYYY-MM-DD"]),
+        "epub.paperTone" => Some(&["default", "ivory", "warm", "sage"]),
         _ => None,
     }
 }
@@ -102,6 +104,7 @@ fn known_keys() -> &'static [&'static str] {
         "editor.codeBlockTheme",
         "dailyNotes.folder",
         "dailyNotes.format",
+        "epub.paperTone",
     ]
 }
 
@@ -428,7 +431,36 @@ mod tests {
         assert!(valid_entry("dailyNotes.format", &json!("YYYY/YYYY-MM-DD")));
         assert!(!valid_entry("dailyNotes.format", &json!("DD-MM-YYYY")));
         assert!(!valid_entry("dailyNotes.format", &json!(2026)));
+        assert!(valid_entry("epub.paperTone", &json!("default")));
+        assert!(valid_entry("epub.paperTone", &json!("ivory")));
+        assert!(valid_entry("epub.paperTone", &json!("warm")));
+        assert!(valid_entry("epub.paperTone", &json!("sage")));
+        assert!(!valid_entry("epub.paperTone", &json!("sepia")));
+        assert!(!valid_entry("epub.paperTone", &json!(123)));
         assert!(!valid_entry("unknown.key", &json!("x")));
+    }
+
+    #[test]
+    fn epub_paper_tone_persists_valid_values_and_falls_back_on_invalid() {
+        let dir = tempdir();
+        let raw = json!({
+            "version": 1,
+            "values": {
+                "epub.paperTone": "neon-green"
+            }
+        });
+        fs::write(settings_path(&dir), raw.to_string()).unwrap();
+        let read = read_settings(&dir);
+        assert_eq!(read["epub.paperTone"], json!("default"));
+
+        for tone in ["default", "ivory", "warm", "sage"] {
+            let mut valid = defaults();
+            valid.insert("epub.paperTone".into(), json!(tone));
+            write_atomic(&dir, &valid).unwrap();
+            let read_valid = read_settings(&dir);
+            assert_eq!(read_valid["epub.paperTone"], json!(tone));
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -16,6 +16,7 @@ import { browserPlatform } from '../../platform/browser'
 import { EpubCard, EPUB_MAX_FONT_SCALE, EPUB_MIN_FONT_SCALE } from './card'
 import { epubModuleDefinition } from './module'
 import { epubCommands } from './commands'
+import { __setSettingsForTest, getSettings } from '../../settings/store'
 
 const activeCards: EpubCard[] = []
 
@@ -27,7 +28,9 @@ afterEach(() => {
   document.body.innerHTML = ''
   document.documentElement.removeAttribute('data-theme')
   document.documentElement.removeAttribute('data-palette')
+  document.documentElement.removeAttribute('data-epub-tone')
   document.documentElement.style.cssText = ''
+  __setSettingsForTest({})
   vi.restoreAllMocks()
 })
 
@@ -354,12 +357,12 @@ describe('EpubCard lifecycle, ±1 virtualization & navigation (Issue #149)', () 
     expect(card.getCurrentSpineIndex()).toBe(1)
 
     // Theme attribute change triggers MutationObserver -> live-updates iframe style
-    document.documentElement.style.setProperty('--paper', '#000000')
+    document.documentElement.style.setProperty('--epub-bg', '#121215')
     document.documentElement.setAttribute('data-theme', 'dark')
     await flushMicrotasks()
     const active = card.getActiveChapter()
     const themeCss = active?.doc.querySelector('style[data-pica-epub-theme]')?.textContent ?? ''
-    expect(themeCss).toContain('--pica-epub-bg: #000000')
+    expect(themeCss).toContain('--pica-epub-bg: #121215')
   })
 
   it('persists and restores ADR 0005 reading_state, handles metadata identity merge, and supports suspend/resume', async () => {
@@ -996,5 +999,83 @@ describe('EpubCard lifecycle, ±1 virtualization & navigation (Issue #149)', () 
     expect(card.getActiveChapter()!.doc).toBe(reloadedDoc)
     expect(scrollIntoViewSpy).toHaveBeenCalled()
     expect(reloadedDoc.querySelector('p')?.classList.contains('wb-epub-jump-flash')).toBe(true)
+  })
+
+  it('renders 4-dot paper tone radiogroup in bottom bar and hot-switches across open EPUB cards without iframe reload or scroll loss (Issue #292)', async () => {
+    const rootStyle = document.documentElement.style
+    rootStyle.setProperty('--paper', '#f5f5f7')
+    rootStyle.setProperty('--epub-tone-default-bg', '#ffffff')
+    rootStyle.setProperty('--epub-tone-default-ink', '#1c1c21')
+    rootStyle.setProperty('--epub-tone-ivory-bg', '#fcfcfa')
+    rootStyle.setProperty('--epub-tone-ivory-ink', '#1f1f22')
+    rootStyle.setProperty('--epub-tone-warm-bg', '#faf7f1')
+    rootStyle.setProperty('--epub-tone-warm-ink', '#26231f')
+    rootStyle.setProperty('--epub-tone-sage-bg', '#f1f6f1')
+    rootStyle.setProperty('--epub-tone-sage-ink', '#1f2922')
+
+    const { platform } = makeMockPlatform()
+    const first = mountCard(platform, '/books/guide-a.epub')
+    const second = mountCard(platform, '/books/guide-b.epub')
+    await flushMicrotasks(12)
+    hydrateMountedIframes(first.host)
+    hydrateMountedIframes(second.host)
+    await flushMicrotasks(8)
+
+    const group1 = first.bottomBar.querySelector<HTMLElement>(
+      '.wb-epub-bar-tones[role="radiogroup"]',
+    )
+    expect(group1).not.toBeNull()
+    // Positioned immediately before zoom controls
+    expect(group1?.nextElementSibling?.classList.contains('wb-epub-bar-zoom')).toBe(true)
+
+    const dots1 = Array.from(
+      first.bottomBar.querySelectorAll<HTMLButtonElement>('.wb-epub-tone-dot[role="radio"]'),
+    )
+    const dots2 = Array.from(
+      second.bottomBar.querySelectorAll<HTMLButtonElement>('.wb-epub-tone-dot[role="radio"]'),
+    )
+    expect(dots1.map((d) => d.dataset.tone)).toEqual(['default', 'ivory', 'warm', 'sage'])
+    expect(dots1[0].getAttribute('aria-checked')).toBe('true')
+    expect(dots1[0].tabIndex).toBe(0)
+    expect(dots1[2].tabIndex).toBe(-1)
+
+    // Verify default iframe bg is #ffffff (NOT --paper #f5f5f7)
+    const active1 = first.card.getActiveChapter()!
+    const active2 = second.card.getActiveChapter()!
+    const iframeRef1 = active1.iframe
+    const docRef1 = active1.doc
+    docRef1.documentElement.scrollTop = 240
+    expect(docRef1.querySelector('style[data-pica-epub-theme]')?.textContent).toContain(
+      '--pica-epub-bg: #ffffff',
+    )
+
+    // Click warm tone dot in card 1 -> persists setting, updates BOTH cards without reloading iframe or resetting scroll
+    dots1[2].click()
+    await flushMicrotasks(8)
+
+    expect(getSettings()['epub.paperTone']).toBe('warm')
+    expect(dots1[2].getAttribute('aria-checked')).toBe('true')
+    expect(dots1[0].getAttribute('aria-checked')).toBe('false')
+    expect(dots2[2].getAttribute('aria-checked')).toBe('true')
+    expect(first.host.querySelector<HTMLElement>('.wb-epub-root')?.dataset.epubTone).toBe('warm')
+    expect(second.host.querySelector<HTMLElement>('.wb-epub-root')?.dataset.epubTone).toBe('warm')
+    expect(first.card.getActiveChapter()!.iframe).toBe(iframeRef1)
+    expect(first.card.getActiveChapter()!.doc).toBe(docRef1)
+    expect(docRef1.documentElement.scrollTop).toBe(240)
+    expect(docRef1.querySelector('style[data-pica-epub-theme]')?.textContent).toContain(
+      '--pica-epub-bg: #faf7f1',
+    )
+    expect(active2.doc.querySelector('style[data-pica-epub-theme]')?.textContent).toContain(
+      '--pica-epub-bg: #faf7f1',
+    )
+
+    // Keyboard ArrowRight cycles warm -> sage and moves radio state
+    dots1[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    await flushMicrotasks(8)
+    expect(getSettings()['epub.paperTone']).toBe('sage')
+    expect(dots1[3].getAttribute('aria-checked')).toBe('true')
+    expect(docRef1.querySelector('style[data-pica-epub-theme]')?.textContent).toContain(
+      '--pica-epub-bg: #f1f6f1',
+    )
   })
 })

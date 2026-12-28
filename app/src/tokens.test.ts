@@ -370,6 +370,35 @@ describe('theme tokens', () => {
       '--stage-dock-skel',
       '--stage-dock-swap-bg',
       '--stage-dock-shadow',
+      '--epub-bg',
+      '--epub-ink',
+      '--epub-ink-soft',
+      '--epub-code-bg',
+      '--epub-rule',
+      '--epub-tone-default-bg',
+      '--epub-tone-default-ink',
+      '--epub-tone-default-ink-soft',
+      '--epub-tone-default-code-bg',
+      '--epub-tone-default-rule',
+      '--epub-tone-ivory-bg',
+      '--epub-tone-ivory-ink',
+      '--epub-tone-ivory-ink-soft',
+      '--epub-tone-ivory-code-bg',
+      '--epub-tone-ivory-rule',
+      '--epub-tone-warm-bg',
+      '--epub-tone-warm-ink',
+      '--epub-tone-warm-ink-soft',
+      '--epub-tone-warm-code-bg',
+      '--epub-tone-warm-rule',
+      '--epub-tone-sage-bg',
+      '--epub-tone-sage-ink',
+      '--epub-tone-sage-ink-soft',
+      '--epub-tone-sage-code-bg',
+      '--epub-tone-sage-rule',
+      '--epub-tone-default-swatch',
+      '--epub-tone-ivory-swatch',
+      '--epub-tone-warm-swatch',
+      '--epub-tone-sage-swatch',
     ]
 
     for (const [themeName, varSet] of blocks) {
@@ -553,6 +582,16 @@ describe('theme tokens', () => {
     expect(modeActive).toMatch(/background\s*:\s*var\(--hover\)/)
     expect(modeActive).toMatch(/color\s*:\s*var\(--ink\)/)
     expect(styles).not.toMatch(/\.wb-modebtn\.active::after/)
+  })
+
+  it('EPUB reader containers use semantic --epub-bg (not --paper) and style the 4-tone switcher cleanly (Issue #292)', () => {
+    for (const cls of ['.wb-epub-root', '.wb-epub-stage', '.wb-epub-frame', '.wb-epub-status']) {
+      const rule = styles.match(new RegExp(`(?:^|\\n)\\${cls}\\s*\\{([^}]+)\\}`))?.[1] ?? ''
+      expect(rule, `${cls} must use var(--epub-bg)`).toContain('background: var(--epub-bg)')
+      expect(rule, `${cls} must not use var(--paper)`).not.toContain('var(--paper)')
+    }
+    expect(styles).toMatch(/\.wb-epub-bar-tones\s*\{/)
+    expect(styles).toMatch(/\.wb-epub-tone-dot\[aria-checked='true'\]\s*\{[^}]*var\(--sb-c1\)/)
   })
 
   it('shelf uses Scheme 7v5 right-edge layered spines, vertical-rl pull-out, and Pure White preview card (Issue #278)', () => {
@@ -1085,6 +1124,22 @@ describe('theme tokens', () => {
       ['--sb-ink-strong', '--stage-dock-head-bg', 4.5, '--surface'],
       ['--sb-c1-strong', '--stage-dock-head-bg', 4.5, '--surface'],
       ['--sb-c1-strong', '--stage-dock-bg', 4.5, '--surface'],
+      // EPUB reader default & 4-tone paper surfaces across all 4 themes (Issue #292)
+      ['--epub-ink', '--epub-bg', 4.5],
+      ['--epub-ink-soft', '--epub-bg', 4.5],
+      ['--epub-ink', '--epub-code-bg', 4.5],
+      ['--epub-tone-default-ink', '--epub-tone-default-bg', 4.5],
+      ['--epub-tone-default-ink-soft', '--epub-tone-default-bg', 4.5],
+      ['--epub-tone-default-ink', '--epub-tone-default-code-bg', 4.5],
+      ['--epub-tone-ivory-ink', '--epub-tone-ivory-bg', 4.5],
+      ['--epub-tone-ivory-ink-soft', '--epub-tone-ivory-bg', 4.5],
+      ['--epub-tone-ivory-ink', '--epub-tone-ivory-code-bg', 4.5],
+      ['--epub-tone-warm-ink', '--epub-tone-warm-bg', 4.5],
+      ['--epub-tone-warm-ink-soft', '--epub-tone-warm-bg', 4.5],
+      ['--epub-tone-warm-ink', '--epub-tone-warm-code-bg', 4.5],
+      ['--epub-tone-sage-ink', '--epub-tone-sage-bg', 4.5],
+      ['--epub-tone-sage-ink-soft', '--epub-tone-sage-bg', 4.5],
+      ['--epub-tone-sage-ink', '--epub-tone-sage-code-bg', 4.5],
     ]
 
     // Polarity-aware terminal ANSI 7/15 semantic contrast guards (Issue #171):
@@ -1110,6 +1165,25 @@ describe('theme tokens', () => {
     expect(warmLightVars.get('--term-ansi-bright-white')).toBe('#faf7f0')
     expect(pureLightVars.get('--term-ansi-white')).toBe('#e4e4e7')
     expect(pureLightVars.get('--term-ansi-bright-white')).toBe('#ffffff')
+
+    // EPUB reader default aligns with each theme's card --surface (never cool gray --paper in Pure Light),
+    // and dark themes keep dark eye-care backgrounds for all 4 paper tones (Issue #292).
+    expect(pureLightVars.get('--epub-bg')).toBe('#ffffff')
+    expect(pureLightVars.get('--epub-bg')).toBe(pureLightVars.get('--surface'))
+    expect(warmLightVars.get('--epub-bg')).toBe(warmLightVars.get('--surface'))
+    expect(warmDarkVars.get('--epub-bg')).toBe(warmDarkVars.get('--surface'))
+    expect(pureDarkVars.get('--epub-bg')).toBe(pureDarkVars.get('--surface'))
+    for (const [darkName, vars] of [
+      ['warm-dark', warmDarkVars],
+      ['pure-dark', pureDarkVars],
+    ] as const) {
+      for (const tone of ['default', 'ivory', 'warm', 'sage'] as const) {
+        const bgLum = relLuminance(parseColor(vars.get(`--epub-tone-${tone}-bg`)!))
+        expect(bgLum, `${darkName} ${tone} bg must remain dark (relLuminance < 0.08)`).toBeLessThan(
+          0.08,
+        )
+      }
+    }
 
     for (const [themeName, vars, polarity] of [
       ['warm-light', warmLightVars, 'light'],

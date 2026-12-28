@@ -6,6 +6,7 @@ import {
   resolveTheme,
   applyPaletteToDocument,
   applyCodeBlockThemeToDocument,
+  applyEpubPaperToneToDocument,
   applyThemeToDocument,
   resolveEditorFontSize,
   resolveEditorLineWidth,
@@ -85,6 +86,14 @@ describe('sanitizeSettings', () => {
     expect(sanitizeSettings({ 'dailyNotes.format': 'MM/DD/YYYY' })['dailyNotes.format']).toBe(
       'YYYY-MM-DD',
     )
+
+    // EPUB paper tone whitelist (Issue #292)
+    expect(DEFAULT_SETTINGS['epub.paperTone']).toBe('default')
+    for (const tone of ['default', 'ivory', 'warm', 'sage']) {
+      expect(sanitizeSettings({ 'epub.paperTone': tone })['epub.paperTone']).toBe(tone)
+    }
+    expect(sanitizeSettings({ 'epub.paperTone': 'sepia' })['epub.paperTone']).toBe('default')
+    expect(sanitizeSettings({ 'epub.paperTone': 42 })['epub.paperTone']).toBe('default')
   })
   it('drops wrong-typed values', () => {
     const out = sanitizeSettings({
@@ -169,6 +178,15 @@ describe('resolveTheme', () => {
     expect(dataset.codeTheme).toBe('follow')
     applyCodeBlockThemeToDocument('dark', fakeDoc)
     expect(dataset.codeTheme).toBe('dark')
+  })
+
+  it('writes data-epub-tone onto documentElement for live EPUB paper tone switching (Issue #292)', () => {
+    const dataset: Record<string, string | undefined> = {}
+    const fakeDoc = { documentElement: { dataset } } as unknown as Document
+    for (const tone of ['default', 'ivory', 'warm', 'sage'] as const) {
+      applyEpubPaperToneToDocument(tone, fakeDoc)
+      expect(dataset.epubTone).toBe(tone)
+    }
   })
 })
 

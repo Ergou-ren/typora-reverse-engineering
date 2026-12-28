@@ -23,9 +23,15 @@ import type {
   EpubBookMeta,
   EpubTocItem,
 } from '../../platform/types'
-import { t } from '../../i18n'
+import { onLocaleChange, t, type Key } from '../../i18n'
 import { createDomIcon } from '../../ui/domIcons'
-import { subscribeSettings } from '../../settings/store'
+import {
+  EPUB_PAPER_TONES,
+  getSettings,
+  setSettings,
+  subscribeSettings,
+  type EpubPaperTone,
+} from '../../settings/store'
 import { createPdfFindPanel, type PdfFindPanel, type PdfFindPanelState } from '../pdf/findPanel'
 import { stepMatchIndex } from '../pdf/documentFind'
 import { sanitizeEpubChapter, type SanitizedEpubChapter } from './sanitize'
@@ -296,6 +302,7 @@ export class EpubCard implements CardInstance {
       const root = document.createElement('div')
       root.className = 'wb-epub-root'
       root.tabIndex = -1
+      root.dataset.epubTone = getSettings()['epub.paperTone']
 
       const stage = document.createElement('div')
       stage.className = 'wb-epub-stage'
@@ -614,6 +621,39 @@ export class EpubCard implements CardInstance {
 
     nav.append(prevBtn, chapterLabel, progressLabel, nextBtn)
 
+    const tones = document.createElement('div')
+    tones.className = 'wb-epub-bar-tones'
+    tones.setAttribute('role', 'radiogroup')
+
+    const toneLabelKey = (tone: EpubPaperTone): Key => `epub.paperTone.${tone}`
+    const selectTone = (tone: EpubPaperTone, focusBtn?: HTMLButtonElement) => {
+      void setSettings({ 'epub.paperTone': tone })
+      focusBtn?.focus()
+    }
+    const toneBtns: Array<{ tone: EpubPaperTone; btn: HTMLButtonElement }> = EPUB_PAPER_TONES.map(
+      (tone, idx) => {
+        const btn = document.createElement('button')
+        btn.type = 'button'
+        btn.className = 'wb-epub-tone-dot'
+        btn.dataset.tone = tone
+        btn.setAttribute('role', 'radio')
+        btn.addEventListener('click', () => selectTone(tone))
+        btn.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+            e.preventDefault()
+            const nextIdx = (idx + 1) % EPUB_PAPER_TONES.length
+            selectTone(EPUB_PAPER_TONES[nextIdx], toneBtns[nextIdx]?.btn)
+          } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+            e.preventDefault()
+            const prevIdx = (idx - 1 + EPUB_PAPER_TONES.length) % EPUB_PAPER_TONES.length
+            selectTone(EPUB_PAPER_TONES[prevIdx], toneBtns[prevIdx]?.btn)
+          }
+        })
+        tones.appendChild(btn)
+        return { tone, btn }
+      },
+    )
+
     const zoom = document.createElement('div')
     zoom.className = 'wb-epub-bar-zoom'
 
@@ -641,7 +681,20 @@ export class EpubCard implements CardInstance {
 
     zoom.append(zoomOutBtn, zoomResetBtn, zoomInBtn)
 
-    el.replaceChildren(nav, zoom)
+    el.replaceChildren(nav, tones, zoom)
+
+    const syncTones = () => {
+      const activeTone = getSettings()['epub.paperTone']
+      tones.setAttribute('aria-label', t('epub.paperToneGroup'))
+      for (const { tone, btn } of toneBtns) {
+        const label = t(toneLabelKey(tone))
+        const active = tone === activeTone
+        btn.title = label
+        btn.setAttribute('aria-label', label)
+        btn.setAttribute('aria-checked', String(active))
+        btn.tabIndex = active ? 0 : -1
+      }
+    }
 
     const sync = () => {
       const total = this.meta?.spine.length ?? 0
@@ -656,11 +709,16 @@ export class EpubCard implements CardInstance {
       zoomResetBtn.textContent = `${Math.round(this.fontScale * 100)}%`
       zoomOutBtn.disabled = this.fontScale <= EPUB_MIN_FONT_SCALE
       zoomInBtn.disabled = this.fontScale >= EPUB_MAX_FONT_SCALE
+      syncTones()
     }
     sync()
     this.uiListeners.add(sync)
+    const unsubToneSettings = subscribeSettings(syncTones)
+    const unsubLocale = onLocaleChange(sync)
     return () => {
       this.uiListeners.delete(sync)
+      unsubToneSettings()
+      unsubLocale()
       el.replaceChildren()
     }
   }
@@ -673,17 +731,28 @@ export class EpubCard implements CardInstance {
     for (const fn of Array.from(this.uiListeners)) fn()
   }
 
-  private currentThemeVars(): EpubThemeVars {
-    return readCurrentPicaThemeVars({
-      fontSizePx: Math.round(EPUB_BASE_FONT_PX * this.fontScale),
-    })
+  private currentThemeVars(explicitTone?: EpubPaperTone): EpubThemeVars {
+    const domTone = document.documentElement.dataset.epubTone
+    const resolvedTone: EpubPaperTone =
+      explicitTone ??
+      (domTone === 'ivory' || domTone === 'warm' || domTone === 'sage'
+        ? domTone
+        : getSettings()['epub.paperTone'])
+    return readCurrentPicaThemeVars(
+      {
+        fontSizePx: Math.round(EPUB_BASE_FONT_PX * this.fontScale),
+      },
+      resolvedTone,
+    )
   }
 
   private attachThemeWatchers(): void {
     if (!this.unsubSettings) {
       this.unsubSettings = subscribeSettings(() => {
+        const tone = getSettings()['epub.paperTone']
+        if (this.root) this.root.dataset.epubTone = tone
         // Defer one microtask so `applyThemeToDocument` has updated attributes.
-        queueMicrotask(() => this.applyThemeToMountedChapters())
+        queueMicrotask(() => this.applyThemeToMountedChapters(tone))
       })
     }
     if (!this.themeObserver && typeof MutationObserver !== 'undefined') {
@@ -692,7 +761,7 @@ export class EpubCard implements CardInstance {
       })
       this.themeObserver.observe(document.documentElement, {
         attributes: true,
-        attributeFilter: ['data-theme', 'data-palette', 'style'],
+        attributeFilter: ['data-theme', 'data-palette', 'data-epub-tone', 'style'],
       })
     }
   }
@@ -704,9 +773,12 @@ export class EpubCard implements CardInstance {
     this.themeObserver = null
   }
 
-  private applyThemeToMountedChapters(): void {
+  private applyThemeToMountedChapters(explicitTone?: EpubPaperTone): void {
     if (this.disposed) return
-    const vars = this.currentThemeVars()
+    if (this.root && explicitTone) {
+      this.root.dataset.epubTone = explicitTone
+    }
+    const vars = this.currentThemeVars(explicitTone)
     for (const ch of this.mountedChapters.values()) {
       ch.handle.updateTheme(vars)
       if (ch.doc && this.root) {
