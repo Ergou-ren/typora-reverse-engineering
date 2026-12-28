@@ -399,6 +399,10 @@ describe('theme tokens', () => {
       '--epub-tone-ivory-swatch',
       '--epub-tone-warm-swatch',
       '--epub-tone-sage-swatch',
+      '--table-scrollbar-track',
+      '--table-scrollbar-thumb',
+      '--table-scrollbar-thumb-hover',
+      '--table-scrollbar-thumb-active',
     ]
 
     for (const [themeName, varSet] of blocks) {
@@ -875,6 +879,53 @@ describe('theme tokens', () => {
     expect(twCheckRule).toMatch(/\btop\s*:\s*50%/)
     expect(twCheckRule).toMatch(/\bbox-sizing\s*:\s*border-box/)
     expect(twCheckRule).toMatch(/\btransform\s*:\s*translate\(-50%,\s*-61%\)\s+rotate\(45deg\)/)
+  })
+
+  it('declares themed always-visible scrollbars for wide Markdown and sheet tables (Issue #294)', () => {
+    const tableStyles = css('modules/table/styles.css')
+    const mdScroll = styles.match(/\.wb-table-scroll\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(mdScroll).toMatch(/overflow-x\s*:\s*auto/)
+    expect(mdScroll).toMatch(/overflow-y\s*:\s*hidden/)
+    expect(styles).toMatch(/\.wb-table-scroll::-webkit-scrollbar\s*\{[^}]*height\s*:\s*10px/)
+    expect(styles).toMatch(
+      /\.wb-table-scroll::-webkit-scrollbar-track\s*\{[^}]*var\(--table-scrollbar-track\)/,
+    )
+    expect(styles).toMatch(
+      /\.wb-table-scroll::-webkit-scrollbar-thumb\s*\{[^}]*var\(--table-scrollbar-thumb\)[^}]*background-clip\s*:\s*content-box[^}]*var\(--radius-pill\)/,
+    )
+    expect(styles).toMatch(
+      /\.wb-table-scroll::-webkit-scrollbar-thumb:hover\s*\{[^}]*var\(--table-scrollbar-thumb-hover\)/,
+    )
+    expect(styles).toMatch(
+      /\.wb-table-scroll::-webkit-scrollbar-thumb:active\s*\{[^}]*var\(--table-scrollbar-thumb-active\)/,
+    )
+    expect(styles).toMatch(
+      /@supports\s+not\s+selector\(::-webkit-scrollbar\)\s*\{[^}]*\.wb-table-scroll\s*\{[^}]*scrollbar-width\s*:\s*thin[^}]*scrollbar-color\s*:\s*var\(--table-scrollbar-thumb\)\s+var\(--table-scrollbar-track\)/,
+    )
+
+    expect(tableStyles).toMatch(
+      /\.wb-sheet-viewport::-webkit-scrollbar\s*\{[^}]*width\s*:\s*10px[^}]*height\s*:\s*10px/,
+    )
+    expect(tableStyles).toMatch(
+      /\.wb-sheet-viewport::-webkit-scrollbar-track\s*\{[^}]*var\(--table-scrollbar-track\)/,
+    )
+    expect(tableStyles).toMatch(
+      /\.wb-sheet-viewport::-webkit-scrollbar-thumb\s*\{[^}]*var\(--table-scrollbar-thumb\)[^}]*background-clip\s*:\s*content-box[^}]*var\(--radius-pill\)/,
+    )
+    expect(tableStyles).toMatch(
+      /\.wb-sheet-viewport::-webkit-scrollbar-thumb:hover\s*\{[^}]*var\(--table-scrollbar-thumb-hover\)/,
+    )
+    expect(tableStyles).toMatch(
+      /\.wb-sheet-viewport::-webkit-scrollbar-thumb:active\s*\{[^}]*var\(--table-scrollbar-thumb-active\)/,
+    )
+    expect(tableStyles).toMatch(
+      /\.wb-sheet-viewport::-webkit-scrollbar-corner\s*\{[^}]*var\(--table-scrollbar-track\)/,
+    )
+    expect(tableStyles).toMatch(
+      /@supports\s+not\s+selector\(::-webkit-scrollbar\)\s*\{[^}]*\.wb-sheet-viewport\s*\{[^}]*scrollbar-width\s*:\s*thin/,
+    )
+    expect(findHardcodedColors(tableStyles)).toEqual([])
+    expect(findLiteralBorderRadii(tableStyles)).toEqual([])
   })
 
   it('meets WCAG 2.1 AA contrast ratios across all 4 theme blocks (4 × 64 = 256 pairs, Issues #71 & #132)', () => {
