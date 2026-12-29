@@ -557,6 +557,11 @@ describe('theme tokens', () => {
       '--ms-banner-bg',
       '--ms-banner-fg',
       '--ms-banner-border',
+      '--ms-seq-lifeline',
+      '--ms-seq-row-hl',
+      '--ms-seq-note-bg',
+      '--ms-seq-note-border',
+      '--ms-seq-note-fg',
     ]
 
     for (const [themeName, varSet] of blocks) {
@@ -1515,12 +1520,13 @@ describe('theme tokens', () => {
       ['--mm-action-fg', '--mm-action-bg', 4.5],
       ['--mm-action-hover-fg', '--mm-action-hover-bg', 4.5],
       ['--mm-collapse-fg', '--mm-collapse-bg', 4.5],
-      // Mermaid Visual Studio — Scheme 3 Dotted Dual-Pane Studio (ADR 0022, Issue #311)
+      // Mermaid Visual Studio — Scheme 3 Dotted Dual-Pane Studio (ADR 0022, Issues #311 & #313)
       ['--ms-node-fg', '--ms-node-bg', 4.5],
       ['--ms-node-diamond-fg', '--ms-node-diamond-bg', 4.5],
       ['--ms-node-fg', '--ms-node-selected-bg', 4.5],
       ['--ms-banner-fg', '--ms-banner-bg', 4.5],
       ['--sb-c1-strong', '--ms-source-hl-bg', 4.5, '--ms-source-bg'],
+      ['--ms-seq-note-fg', '--ms-seq-note-bg', 4.5],
     ]
 
     // Polarity-aware terminal ANSI 7/15 semantic contrast guards (Issue #171):

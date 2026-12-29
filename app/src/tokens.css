@@ -518,6 +518,11 @@
   --ms-banner-bg: #f7f2e7;
   --ms-banner-fg: #6b4d1d;
   --ms-banner-border: #e0d3bc;
+  --ms-seq-lifeline: #d6cbb8;
+  --ms-seq-row-hl: rgba(139, 83, 47, 0.08);
+  --ms-seq-note-bg: #faf4e6;
+  --ms-seq-note-border: #d6c29a;
+  --ms-seq-note-fg: #5e4318;
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -938,6 +943,11 @@
   --ms-banner-bg: #383024;
   --ms-banner-fg: #e6c68a;
   --ms-banner-border: #564935;
+  --ms-seq-lifeline: #4b4337;
+  --ms-seq-row-hl: rgba(212, 149, 99, 0.12);
+  --ms-seq-note-bg: #362e21;
+  --ms-seq-note-border: #7a623c;
+  --ms-seq-note-fg: #ebd09b;
 }
 
 /* Pure White palette (Issue #132 — 1A / Issue #280 — Scheme 1): crisp neutral
@@ -1361,6 +1371,11 @@
   --ms-banner-bg: #f4f7fa;
   --ms-banner-fg: #345473;
   --ms-banner-border: #d5e1ed;
+  --ms-seq-lifeline: #d2d8e2;
+  --ms-seq-row-hl: rgba(62, 99, 135, 0.08);
+  --ms-seq-note-bg: #faf7ef;
+  --ms-seq-note-border: #d6c5a3;
+  --ms-seq-note-fg: #5c451d;
 }
 
 /* True Black palette (Issue #132 — 1A): deep neutral obsidian dark layers
@@ -1779,4 +1794,9 @@
   --ms-banner-bg: #1b2431;
   --ms-banner-fg: #a6c8e8;
   --ms-banner-border: #2f4057;
+  --ms-seq-lifeline: #343746;
+  --ms-seq-row-hl: rgba(122, 163, 204, 0.14);
+  --ms-seq-note-bg: #231f17;
+  --ms-seq-note-border: #6b5a3c;
+  --ms-seq-note-fg: #e6cf9c;
 }
