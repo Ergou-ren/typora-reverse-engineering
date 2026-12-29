@@ -3,18 +3,21 @@
 // folders expand/collapse. Open files carry a neutral gray dot; unsaved dirty
 // files carry an amber dot; the focused file renders as a pure floating card.
 import { t } from '../i18n'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getUi, setUi, subscribeUi } from './uiStore'
-import { classifyFileIcon } from './fileTree'
+import { classifyFileIcon, computeRelativePath } from './fileTree'
 import type { WorkspaceController } from './workspaceController'
 import type { CardManager } from './cardManager'
 import { normalizePath } from './cardManager'
 import { platform } from '../platform'
 import { runCommand, activeScopes } from '../commands'
+import { FileContextMenu, copyPathToClipboard } from './FileContextMenu'
 import {
   BookOpen,
+  Check,
   ChevronDown,
   ChevronRight,
+  Copy,
   FileText,
   Folder,
   FolderOpen,
@@ -80,6 +83,23 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
   const ui = useSyncExternalStore(subscribeUi, getUi)
   void ui.treeVersion // re-render trigger
   const [, setCardTick] = useState(0)
+  const [copiedPath, setCopiedPath] = useState<string | null>(null)
+  const copiedTimerRef = useRef<number | null>(null)
+  const [contextMenu, setContextMenu] = useState<{
+    x: number
+    y: number
+    path: string
+  } | null>(null)
+
+  const closeContextMenu = useCallback(() => setContextMenu(null), [])
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current)
+      }
+    }
+  }, [])
 
   // Live-sync open & dirty status dots without touching stage or whole-doc state.
   useEffect(() => {
@@ -91,6 +111,19 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
       u2?.()
     }
   }, [props.manager])
+
+  const triggerQuickCopy = async (path: string) => {
+    const ok = await copyPathToClipboard(path, 'absolute')
+    if (!ok) return
+    setCopiedPath(path)
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current)
+    }
+    copiedTimerRef.current = window.setTimeout(() => {
+      copiedTimerRef.current = null
+      setCopiedPath(null)
+    }, 1200)
+  }
 
   if (!ui.workspaceRoot) {
     return (
@@ -171,6 +204,11 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
                   })
                 }
               }}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                setContextMenu({ x: e.clientX, y: e.clientY, path: row.path })
+              }}
             >
               {row.isDir ? (
                 <>
@@ -207,10 +245,50 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
                   aria-label={t('fileTree.openClean')}
                 />
               ) : null}
+              <button
+                type="button"
+                className={`wb-treecopy${copiedPath === row.path ? ' is-copied' : ''}`}
+                data-tree-action="copy-path"
+                title={t('fileTree.copyPath')}
+                aria-label={t('fileTree.copyPath')}
+                onClick={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  void triggerQuickCopy(row.path)
+                }}
+              >
+                <Icon icon={copiedPath === row.path ? Check : Copy} size={13} />
+              </button>
             </div>
           </div>
         )
       })}
+      {contextMenu && (
+        <FileContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          onClose={closeContextMenu}
+          items={[
+            {
+              id: 'copy-path',
+              label: t('fileTree.copyPath'),
+              onSelect: () => {
+                void copyPathToClipboard(contextMenu.path, 'absolute')
+              },
+            },
+            {
+              id: 'copy-relative-path',
+              label: t('fileTree.copyRelativePath'),
+              onSelect: () => {
+                void copyPathToClipboard(
+                  computeRelativePath(ui.workspaceRoot ?? '', contextMenu.path),
+                  'relative',
+                )
+              },
+            },
+          ]}
+        />
+      )}
     </div>
   )
 }

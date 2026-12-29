@@ -25,6 +25,7 @@ import type { WorkspaceController } from './workspaceController'
 import type { CardManager } from './cardManager'
 import type { SshTargetInput } from '../platform/types'
 import { FileTreePanel } from './FileTreePanel'
+import { FileContextMenu, copyPathToClipboard } from './FileContextMenu'
 import { OutlinePanel } from './OutlinePanel'
 import { AnnotationsPanel } from './AnnotationsPanel'
 import { BacklinksPanel } from './BacklinksPanel'
@@ -92,6 +93,7 @@ export function Sidebar(props: {
   const [focusedKind, setFocusedKind] = useState<string | null>(
     () => props.manager.focused?.kind ?? null,
   )
+  const [wsContextMenu, setWsContextMenu] = useState<{ x: number; y: number } | null>(null)
   useEffect(() => {
     const sync = () => {
       setRunningTerminals(countRunningTerminals(props.manager))
@@ -549,10 +551,37 @@ export function Sidebar(props: {
                 />
               </div>
               <div className="wb-panelbottom">
-                <span className="wb-wsinfo" title={ui.workspaceRoot ?? undefined}>
+                <span
+                  className="wb-wsinfo"
+                  title={ui.workspaceRoot ?? undefined}
+                  onContextMenu={(e) => {
+                    if (!ui.workspaceRoot) return
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setWsContextMenu({ x: e.clientX, y: e.clientY })
+                  }}
+                >
                   <Icon icon={Folder} size={14} className="wb-wsicon" />
                   <span className="wb-wsname">{rootName ?? t('sidebar.noFolder')}</span>
                 </span>
+                {wsContextMenu && ui.workspaceRoot && (
+                  <FileContextMenu
+                    x={wsContextMenu.x}
+                    y={wsContextMenu.y}
+                    onClose={() => setWsContextMenu(null)}
+                    items={[
+                      {
+                        id: 'copy-path',
+                        label: t('fileTree.copyPath'),
+                        onSelect: () => {
+                          if (ui.workspaceRoot) {
+                            void copyPathToClipboard(ui.workspaceRoot, 'absolute')
+                          }
+                        },
+                      },
+                    ]}
+                  />
+                )}
                 <button
                   type="button"
                   className="wb-newdoc"

@@ -2373,6 +2373,7 @@ th.wb-table-cell {
   background: var(--sb-dot-open);
   margin-left: auto;
   flex: none;
+  transition: opacity var(--dur-fast) ease;
 }
 
 .wb-treedot-dirty {
@@ -2385,6 +2386,105 @@ th.wb-table-cell {
   width: 5px;
   height: 5px;
   background: var(--sb-dot-open);
+}
+
+/* File-tree inline hover quick copy button & context menu (Issue #305). */
+.wb-treecopy {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-input);
+  background: transparent;
+  color: var(--sb-ink-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--dur-fast) ease,
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-treerow:hover .wb-treecopy,
+.wb-treerow:focus-within .wb-treecopy,
+.wb-treecopy.is-copied {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.wb-treerow:hover .wb-treedot,
+.wb-treerow:focus-within .wb-treedot,
+.wb-treerow:has(.wb-treecopy.is-copied) .wb-treedot {
+  opacity: 0;
+}
+
+.wb-treerow:hover .wb-treename,
+.wb-treerow:focus-within .wb-treename,
+.wb-treerow:has(.wb-treecopy.is-copied) .wb-treename {
+  padding-right: 22px;
+}
+
+.wb-treecopy:hover {
+  background: var(--hover);
+  color: var(--sb-ink);
+}
+
+.wb-treecopy:focus-visible {
+  outline: 1.5px solid var(--sb-c1);
+  outline-offset: 1px;
+}
+
+.wb-treecopy.is-copied,
+.wb-treecopy.is-copied:hover {
+  color: var(--sb-c1);
+}
+
+.wb-ctxmenu {
+  position: fixed;
+  z-index: 60;
+  min-width: 156px;
+  padding: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-popover);
+  font-family: var(--font-ui);
+  user-select: none;
+}
+
+.wb-ctxmenu-item {
+  width: 100%;
+  border: none;
+  border-radius: var(--radius-input);
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  line-height: 1.4;
+  text-align: left;
+  padding: 5px 10px;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-ctxmenu-item:hover,
+.wb-ctxmenu-item:focus-visible {
+  background: var(--hover);
+  color: var(--ink);
+  outline: none;
 }
 
 .wb-treeempty,

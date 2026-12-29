@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { createTreeModel } from './fileTree'
+import { createTreeModel, computeRelativePath, clampContextMenuPosition } from './fileTree'
 import type { FsDirEntry } from '../platform/types'
 
 function fakeLister(map: Record<string, FsDirEntry[]>) {
@@ -100,5 +100,43 @@ describe('file tree model', () => {
     model.reset('/other')
     expect(model.rows()).toEqual([])
     expect(model.root).toBe('/other')
+  })
+})
+
+describe('computeRelativePath (Issue #305)', () => {
+  it('computes clean relative paths for nested POSIX files and folders', () => {
+    expect(computeRelativePath('/ws', '/ws/a.md')).toBe('a.md')
+    expect(computeRelativePath('/ws', '/ws/docs')).toBe('docs')
+    expect(computeRelativePath('/ws', '/ws/docs/deep/x.md')).toBe('docs/deep/x.md')
+    expect(computeRelativePath('/ws/', '/ws/docs/sub/')).toBe('docs/sub')
+    expect(computeRelativePath('/', '/etc/hosts')).toBe('etc/hosts')
+  })
+
+  it('handles Windows backslash separators, trailing slashes, and drive-letter casing', () => {
+    expect(computeRelativePath('C:\\Users\\dev\\notes', 'C:\\Users\\dev\\notes\\docs\\a.md')).toBe(
+      'docs/a.md',
+    )
+    expect(computeRelativePath('C:\\Users\\dev\\notes\\', 'c:\\Users\\dev\\notes\\docs\\')).toBe(
+      'docs',
+    )
+    expect(computeRelativePath('C:\\', 'C:\\docs\\readme.md')).toBe('docs/readme.md')
+  })
+
+  it('prevents sibling-prefix false positives and falls back when target is outside root', () => {
+    expect(computeRelativePath('/ws', '/ws-other/a.md')).toBe('/ws-other/a.md')
+    expect(computeRelativePath('/ws', '/outside/a.md')).toBe('/outside/a.md')
+    expect(computeRelativePath('C:\\ws', 'C:\\ws2\\a.md')).toBe('C:\\ws2\\a.md')
+    expect(computeRelativePath('', '/ws/a.md')).toBe('/ws/a.md')
+  })
+})
+
+describe('clampContextMenuPosition (Issue #305)', () => {
+  it('keeps coordinates inside viewport bounds with margin', () => {
+    expect(clampContextMenuPosition(100, 120, 160, 72, 1200, 800)).toEqual({ left: 100, top: 120 })
+    expect(clampContextMenuPosition(1180, 790, 160, 72, 1200, 800)).toEqual({
+      left: 1032,
+      top: 720,
+    })
+    expect(clampContextMenuPosition(-20, 0, 160, 72, 1200, 800)).toEqual({ left: 8, top: 8 })
   })
 })

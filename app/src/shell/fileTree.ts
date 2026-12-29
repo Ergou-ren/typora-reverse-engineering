@@ -14,6 +14,56 @@ export function classifyFileIcon(name: string): FileTreeIconKind {
   return 'other'
 }
 
+function normalizePathForRelative(p: string): string {
+  const slashed = p.replace(/\\/g, '/')
+  if (/^[A-Za-z]:\/+$/.test(slashed)) return `${slashed.slice(0, 2)}/`
+  if (/^\/+$/.test(slashed)) return '/'
+  return slashed.replace(/\/+$/, '')
+}
+
+/**
+ * Computes a clean relative path from `workspaceRoot` to `targetPath` without a
+ * leading slash (Issue #305). Handles POSIX `/` and Windows `\` separators,
+ * trailing slashes, nested files/folders, and prevents sibling-prefix false
+ * positives (e.g. `/ws` vs `/ws-other/a.md`). Falls back to `targetPath` when
+ * outside `workspaceRoot`.
+ */
+export function computeRelativePath(workspaceRoot: string, targetPath: string): string {
+  if (!workspaceRoot || !targetPath) return targetPath
+  const normRoot = normalizePathForRelative(workspaceRoot)
+  const normTarget = normalizePathForRelative(targetPath)
+  const isWindowsDrive = /^[A-Za-z]:\//.test(normRoot) && /^[A-Za-z]:\//.test(normTarget)
+
+  const rootCmp = isWindowsDrive ? normRoot.toLowerCase() : normRoot
+  const targetCmp = isWindowsDrive ? normTarget.toLowerCase() : normTarget
+
+  if (targetCmp === rootCmp) return ''
+
+  const prefix = rootCmp.endsWith('/') ? rootCmp : `${rootCmp}/`
+  if (targetCmp.startsWith(prefix)) {
+    return normTarget.slice(prefix.length)
+  }
+  return targetPath
+}
+
+/** Clamps a fixed-position context menu inside the viewport with margin. */
+export function clampContextMenuPosition(
+  x: number,
+  y: number,
+  menuWidth: number,
+  menuHeight: number,
+  viewportWidth: number,
+  viewportHeight: number,
+  margin = 8,
+): { left: number; top: number } {
+  const maxLeft = Math.max(margin, viewportWidth - menuWidth - margin)
+  const maxTop = Math.max(margin, viewportHeight - menuHeight - margin)
+  return {
+    left: Math.min(Math.max(margin, x), maxLeft),
+    top: Math.min(Math.max(margin, y), maxTop),
+  }
+}
+
 export interface TreeRow {
   path: string
   name: string
