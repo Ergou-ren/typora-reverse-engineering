@@ -3,18 +3,21 @@
 // folders expand/collapse. Open files carry a neutral gray dot; unsaved dirty
 // files carry an amber dot; the focused file renders as a pure floating card.
 import { t } from '../i18n'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getUi, setUi, subscribeUi } from './uiStore'
-import { classifyFileIcon } from './fileTree'
+import { classifyFileIcon, computeRelativePath } from './fileTree'
 import type { WorkspaceController } from './workspaceController'
 import type { CardManager } from './cardManager'
 import { normalizePath } from './cardManager'
 import { platform } from '../platform'
 import { runCommand, activeScopes } from '../commands'
+import { copyPathToClipboard } from './copyPath'
 import {
   BookOpen,
+  Check,
   ChevronDown,
   ChevronRight,
+  Copy,
   FileText,
   Folder,
   FolderOpen,
@@ -80,6 +83,16 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
   const ui = useSyncExternalStore(subscribeUi, getUi)
   void ui.treeVersion // re-render trigger
   const [, setCardTick] = useState(0)
+  const [copiedPath, setCopiedPath] = useState<string | null>(null)
+  const copiedTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current)
+      }
+    }
+  }, [])
 
   // Live-sync open & dirty status dots without touching stage or whole-doc state.
   useEffect(() => {
@@ -91,6 +104,20 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
       u2?.()
     }
   }, [props.manager])
+
+  const triggerQuickCopy = async (path: string, relative: boolean) => {
+    const target = relative ? computeRelativePath(ui.workspaceRoot ?? '', path) : path
+    const ok = await copyPathToClipboard(target, relative ? 'relative' : 'absolute')
+    if (!ok) return
+    setCopiedPath(path)
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current)
+    }
+    copiedTimerRef.current = window.setTimeout(() => {
+      copiedTimerRef.current = null
+      setCopiedPath(null)
+    }, 1200)
+  }
 
   if (!ui.workspaceRoot) {
     return (
@@ -207,6 +234,20 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
                   aria-label={t('fileTree.openClean')}
                 />
               ) : null}
+              <button
+                type="button"
+                className={`wb-treecopy${copiedPath === row.path ? ' is-copied' : ''}`}
+                data-tree-action="copy-path"
+                title={t('fileTree.copyPathHint')}
+                aria-label={t('fileTree.copyPathHint')}
+                onClick={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  void triggerQuickCopy(row.path, e.altKey)
+                }}
+              >
+                <Icon icon={copiedPath === row.path ? Check : Copy} size={13} />
+              </button>
             </div>
           </div>
         )

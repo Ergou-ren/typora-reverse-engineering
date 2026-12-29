@@ -2239,8 +2239,52 @@ th.wb-table-cell {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
   font-weight: 600;
   color: var(--sb-ink-2);
+}
+
+.wb-wscopy {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-input);
+  background: transparent;
+  color: var(--sb-ink-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--dur-fast) ease,
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-wsinfo:hover .wb-wscopy,
+.wb-wsinfo:focus-within .wb-wscopy,
+.wb-wscopy.is-copied {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.wb-wscopy:hover {
+  background: var(--hover);
+  color: var(--sb-ink);
+}
+
+.wb-wscopy:focus-visible {
+  outline: 1.5px solid var(--sb-c1);
+  outline-offset: 1px;
+}
+
+.wb-wscopy.is-copied,
+.wb-wscopy.is-copied:hover {
+  color: var(--sb-c1);
 }
 
 .wb-newdoc {
@@ -2373,6 +2417,7 @@ th.wb-table-cell {
   background: var(--sb-dot-open);
   margin-left: auto;
   flex: none;
+  transition: opacity var(--dur-fast) ease;
 }
 
 .wb-treedot-dirty {
@@ -2385,6 +2430,65 @@ th.wb-table-cell {
   width: 5px;
   height: 5px;
   background: var(--sb-dot-open);
+}
+
+/* File-tree inline hover quick copy button (Issue #305). */
+.wb-treecopy {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-input);
+  background: transparent;
+  color: var(--sb-ink-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--dur-fast) ease,
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-treerow:hover .wb-treecopy,
+.wb-treerow:focus-within .wb-treecopy,
+.wb-treecopy.is-copied {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.wb-treerow:hover .wb-treedot,
+.wb-treerow:focus-within .wb-treedot,
+.wb-treerow:has(.wb-treecopy.is-copied) .wb-treedot {
+  opacity: 0;
+}
+
+.wb-treerow:hover .wb-treename,
+.wb-treerow:focus-within .wb-treename,
+.wb-treerow:has(.wb-treecopy.is-copied) .wb-treename {
+  padding-right: 22px;
+}
+
+.wb-treecopy:hover {
+  background: var(--hover);
+  color: var(--sb-ink);
+}
+
+.wb-treecopy:focus-visible {
+  outline: 1.5px solid var(--sb-c1);
+  outline-offset: 1px;
+}
+
+.wb-treecopy.is-copied,
+.wb-treecopy.is-copied:hover {
+  color: var(--sb-c1);
 }
 
 .wb-treeempty,

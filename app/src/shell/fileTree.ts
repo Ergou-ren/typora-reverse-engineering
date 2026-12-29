@@ -14,6 +14,38 @@ export function classifyFileIcon(name: string): FileTreeIconKind {
   return 'other'
 }
 
+function normalizePathForRelative(p: string): string {
+  const slashed = p.replace(/\\/g, '/')
+  if (/^[A-Za-z]:\/+$/.test(slashed)) return `${slashed.slice(0, 2)}/`
+  if (/^\/+$/.test(slashed)) return '/'
+  return slashed.replace(/\/+$/, '')
+}
+
+/**
+ * Computes a clean relative path from `workspaceRoot` to `targetPath` without a
+ * leading slash (Issue #305). Handles POSIX `/` and Windows `\` separators,
+ * trailing slashes, nested files/folders, and prevents sibling-prefix false
+ * positives (e.g. `/ws` vs `/ws-other/a.md`). Falls back to `targetPath` when
+ * outside `workspaceRoot`.
+ */
+export function computeRelativePath(workspaceRoot: string, targetPath: string): string {
+  if (!workspaceRoot || !targetPath) return targetPath
+  const normRoot = normalizePathForRelative(workspaceRoot)
+  const normTarget = normalizePathForRelative(targetPath)
+  const isWindowsDrive = /^[A-Za-z]:\//.test(normRoot) && /^[A-Za-z]:\//.test(normTarget)
+
+  const rootCmp = isWindowsDrive ? normRoot.toLowerCase() : normRoot
+  const targetCmp = isWindowsDrive ? normTarget.toLowerCase() : normTarget
+
+  if (targetCmp === rootCmp) return targetPath
+
+  const prefix = rootCmp.endsWith('/') ? rootCmp : `${rootCmp}/`
+  if (targetCmp.startsWith(prefix)) {
+    return normTarget.slice(prefix.length)
+  }
+  return targetPath
+}
+
 export interface TreeRow {
   path: string
   name: string
