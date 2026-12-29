@@ -86,6 +86,7 @@ describe('theme tokens', () => {
   const exportStyles = css('./modules/export/export.css')
   const terminalStyles = css('./modules/terminal/styles.css')
   const mindmapStyles = css('./modules/mindmap/styles.css')
+  const mermaidStudioStyles = css('./modules/markdown/blocks/mermaidStudio.css')
   const defined = definedVars(tokens)
 
   it('no undefined variables referenced in styles.css', () => {
@@ -134,6 +135,25 @@ describe('theme tokens', () => {
       ".wb-mindmap-node[data-depth='3']:not(.is-selected):not(.is-drop-target):hover",
     )
     expect(mindmapStyles).not.toMatch(/\.wb-mindmap-node\[data-depth='3'\]:hover\b/)
+  })
+
+  it('no undefined variables or hardcoded tokens in modules/markdown/blocks/mermaidStudio.css (Issue #311)', () => {
+    const missing = new Set<string>()
+    for (const m of mermaidStudioStyles.matchAll(/var\((--[\w-]+)/g)) {
+      if (!defined.has(m[1])) missing.add(m[1])
+    }
+    expect([...missing]).toEqual([])
+    expect(findHardcodedColors(mermaidStudioStyles)).toEqual([])
+    expect(findLiteralFontSizes(mermaidStudioStyles)).toEqual([])
+    expect(findLiteralBorderRadii(mermaidStudioStyles)).toEqual([])
+    expect(findLiteralDurations(mermaidStudioStyles)).toEqual([])
+    expect(mermaidStudioStyles).toContain('background-color: var(--ms-canvas-bg)')
+    expect(mermaidStudioStyles).toContain('radial-gradient(circle, var(--ms-canvas-dot)')
+    const worldRule = mermaidStudioStyles.match(/\.wb-ms-world\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(worldRule).not.toMatch(/\bwidth\s*:\s*0\b/)
+    expect(worldRule).not.toMatch(/\bheight\s*:\s*0\b/)
+    expect(mermaidStudioStyles).toMatch(/\.wb-ms-fallback-svg\s+svg\s*\{[^}]*display\s*:\s*block/)
+    expect(styles).toContain('.wb-mermaid-hoverbar')
   })
 
   it('all four theme blocks define the complete core token set (Issue #132)', () => {
@@ -511,6 +531,32 @@ describe('theme tokens', () => {
       '--mm-float-bg',
       '--mm-float-border',
       '--mm-float-shadow',
+      '--ms-backdrop',
+      '--ms-surface',
+      '--ms-canvas-bg',
+      '--ms-canvas-dot',
+      '--ms-topbar-bg',
+      '--ms-panel-bg',
+      '--ms-border',
+      '--ms-node-bg',
+      '--ms-node-border',
+      '--ms-node-fg',
+      '--ms-node-diamond-bg',
+      '--ms-node-diamond-border',
+      '--ms-node-diamond-fg',
+      '--ms-node-selected-bg',
+      '--ms-node-selected-border',
+      '--ms-node-selected-ring',
+      '--ms-edge',
+      '--ms-edge-active',
+      '--ms-source-bg',
+      '--ms-source-hl-bg',
+      '--ms-pill-bg',
+      '--ms-pill-border',
+      '--ms-pill-shadow',
+      '--ms-banner-bg',
+      '--ms-banner-fg',
+      '--ms-banner-border',
     ]
 
     for (const [themeName, varSet] of blocks) {
@@ -1469,6 +1515,12 @@ describe('theme tokens', () => {
       ['--mm-action-fg', '--mm-action-bg', 4.5],
       ['--mm-action-hover-fg', '--mm-action-hover-bg', 4.5],
       ['--mm-collapse-fg', '--mm-collapse-bg', 4.5],
+      // Mermaid Visual Studio — Scheme 3 Dotted Dual-Pane Studio (ADR 0022, Issue #311)
+      ['--ms-node-fg', '--ms-node-bg', 4.5],
+      ['--ms-node-diamond-fg', '--ms-node-diamond-bg', 4.5],
+      ['--ms-node-fg', '--ms-node-selected-bg', 4.5],
+      ['--ms-banner-fg', '--ms-banner-bg', 4.5],
+      ['--sb-c1-strong', '--ms-source-hl-bg', 4.5, '--ms-source-bg'],
     ]
 
     // Polarity-aware terminal ANSI 7/15 semantic contrast guards (Issue #171):
@@ -1510,6 +1562,13 @@ describe('theme tokens', () => {
     expect(warmLightVars.get('--mm-canvas-bg')).toBe(warmLightVars.get('--surface'))
     expect(warmDarkVars.get('--mm-canvas-bg')).toBe(warmDarkVars.get('--surface'))
     expect(pureDarkVars.get('--mm-canvas-bg')).toBe(pureDarkVars.get('--surface'))
+
+    // Mermaid Visual Studio Scheme 3 canvas aligns with Pure Light pure white #ffffff (Issue #311).
+    expect(pureLightVars.get('--ms-canvas-bg')).toBe('#ffffff')
+    expect(pureLightVars.get('--ms-canvas-bg')).toBe(pureLightVars.get('--surface'))
+    expect(warmLightVars.get('--ms-canvas-bg')).toBe(warmLightVars.get('--surface'))
+    expect(warmDarkVars.get('--ms-canvas-bg')).toBe(warmDarkVars.get('--surface'))
+    expect(pureDarkVars.get('--ms-canvas-bg')).toBe(pureDarkVars.get('--surface'))
 
     // EPUB reader default aligns with each theme's card --surface (never cool gray --paper in Pure Light),
     // and dark themes keep dark eye-care backgrounds for all 4 paper tones (Issue #292).

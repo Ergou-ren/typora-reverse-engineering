@@ -1446,6 +1446,7 @@ input[type='checkbox'] {
 
 /* Mermaid diagrams: rendered replacement + live preview under raw source. */
 .wb-mermaid {
+  position: relative;
   display: block;
   padding: 10px 14px;
   margin: 4px 0;
@@ -1455,9 +1456,80 @@ input[type='checkbox'] {
   background: var(--paper-raised);
 }
 
+.wb-mermaid-body {
+  display: block;
+}
+
 .wb-mermaid svg {
   max-width: 100%;
   height: auto;
+}
+
+/* Hover action pill on rendered Mermaid blocks (ADR 0022, Issue #311): zero noise at rest */
+.wb-mermaid-hoverbar {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  padding: var(--space-0-5);
+  border-radius: var(--radius-btn);
+  border: 1px solid var(--ms-pill-border);
+  background: var(--ms-pill-bg);
+  box-shadow: var(--ms-pill-shadow);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-standard);
+}
+
+.wb-mermaid:hover .wb-mermaid-hoverbar,
+.wb-mermaid:focus-within .wb-mermaid-hoverbar {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.wb-mermaid-hover-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-input);
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
+}
+
+.wb-mermaid-hover-btn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.wb-mermaid-hover-btn-primary {
+  background: var(--sb-c1-pill-soft);
+  color: var(--sb-c1-strong);
+  font-weight: 500;
+}
+
+.wb-mermaid-hover-btn-primary:hover {
+  background: var(--sb-c1-pill-hover);
+  color: var(--sb-c1-strong);
+}
+
+.wb-mermaid-hover-sep {
+  width: 1px;
+  height: 12px;
+  background: var(--line);
 }
 
 .wb-mermaid-preview {

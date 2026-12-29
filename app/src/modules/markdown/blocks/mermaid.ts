@@ -1,15 +1,17 @@
 // Mermaid block renderer: a fenced code block whose info string is exactly
-// `mermaid` becomes a diagram block (ADR 0008). Unrevealed blocks are
-// replaced by the rendered SVG; revealed blocks show raw fence source (the
-// inline layer's fence chrome applies) plus a debounced live preview after
-// the block. While typing, the preview keeps showing the previous
-// successful SVG until the new render is ready — no placeholder flicker.
+// `mermaid` becomes a diagram block (ADR 0008, ADR 0022). Unrevealed blocks are
+// replaced by the rendered SVG with a quiet hover action pill (`Visual Edit` |
+// `Source` | `SVG`); revealed blocks show raw fence source (the inline layer's
+// fence chrome applies) plus a debounced live preview after the block. While
+// typing, the preview keeps showing the previous successful SVG until the new
+// render is ready — no placeholder flicker.
 import { t } from '../../../i18n'
 import type { EditorState } from '@codemirror/state'
 import { WidgetType, type EditorView } from '@codemirror/view'
 import { syntaxTree } from '@codemirror/language'
 import { registerBlockRenderer, type Block } from './registry'
 import { renderMermaid, cachedMermaidSvg, debounce } from '../mermaidrender'
+import { scopeMermaidSvg } from '../mermaidSvg'
 
 /** Info string extraction — exposed for tests. */
 export function mermaidInfoMatch(info: string): boolean {
@@ -64,6 +66,85 @@ function contentStartPos(state: EditorState, block: Block): number {
   return pos
 }
 
+interface MermaidCodeTextRange {
+  from: number
+  to: number
+  text: string
+  empty: boolean
+}
+
+function findMermaidCodeTextRange(
+  state: EditorState,
+  approxPos: number,
+  expectedSource: string,
+): MermaidCodeTextRange | null {
+  const tree = syntaxTree(state)
+  const candidates: Array<{ dist: number; range: MermaidCodeTextRange }> = []
+
+  tree.iterate({
+    enter(node) {
+      if (node.name !== 'FencedCode') return
+      if (!mermaidInfoMatch(fenceInfo(state, node.from, node.to))) return false
+
+      let codeFrom = -1
+      let codeTo = -1
+      tree.iterate({
+        from: node.from,
+        to: node.to,
+        enter(child) {
+          if (child.name === 'CodeText') {
+            codeFrom = child.from
+            codeTo = child.to
+            return false
+          }
+        },
+      })
+
+      if (codeFrom >= 0 && codeTo >= codeFrom) {
+        const text = state.doc.sliceString(codeFrom, codeTo)
+        const dist = Math.abs(node.from - approxPos)
+        candidates.push({ dist, range: { from: codeFrom, to: codeTo, text, empty: false } })
+      } else {
+        // Empty mermaid fence (e.g. ```mermaid\n```): insert right after opening fence line
+        const openLine = state.doc.lineAt(node.from)
+        const insertPos = Math.min(openLine.to, node.to)
+        const dist = Math.abs(node.from - approxPos)
+        candidates.push({ dist, range: { from: insertPos, to: insertPos, text: '', empty: true } })
+      }
+      return false
+    },
+  })
+
+  if (candidates.length === 0) return null
+  candidates.sort((a, b) => a.dist - b.dist)
+  // Prefer an exact source match closest to the original block position
+  const exact = candidates.find((c) => c.range.text === expectedSource)
+  return (exact ?? candidates[0]).range
+}
+
+/**
+ * Replaces the `CodeText` slice of the target Mermaid fenced block in a single
+ * minimal CM6 transaction so native `Mod-z` undo/redo stays intact (ADR 0022).
+ */
+export function replaceMermaidBlockSource(
+  view: EditorView,
+  approxPos: number,
+  expectedPrevSource: string,
+  nextSource: string,
+): boolean {
+  if (view.state.readOnly) return false
+  const range = findMermaidCodeTextRange(view.state, approxPos, expectedPrevSource)
+  if (!range) return false
+  const normalized = nextSource.replace(/\r\n/g, '\n')
+  if (normalized === range.text) return false
+
+  const insert = range.empty ? `\n${normalized}` : normalized
+  view.dispatch({
+    changes: { from: range.from, to: range.to, insert },
+  })
+  return true
+}
+
 // Tracks the last successfully rendered SVG per block start position, so a
 // recreated preview widget can keep showing it while the debounced render
 // of the edited source runs. lineFrom is stable across intra-block edits.
@@ -106,14 +187,29 @@ class MermaidWidget extends WidgetType {
   toDOM(view: EditorView): HTMLElement {
     const div = document.createElement('div')
     div.className = this.preview ? 'wb-mermaid wb-mermaid-preview' : 'wb-mermaid'
+    const body = document.createElement('div')
+    body.className = 'wb-mermaid-body'
+    div.appendChild(body)
+
     const lineFrom = this.lineFrom
+    const src = this.src
+
+    const revealSource = () => {
+      const pos = view.posAtDOM(div)
+      if (pos < 0) return
+      const line = view.state.doc.lineAt(pos)
+      const target = Math.min(line.to + 1, view.state.doc.length)
+      view.dispatch({ selection: { anchor: target } })
+      view.focus()
+    }
+
     // Theme change (7b): the SVG cache is cleared and mermaid re-initialized
     // with the new palette; re-render this diagram in place.
     const onTheme = () => {
       if (!div.isConnected) return
-      void renderMermaid(this.src).then((result) => {
+      void renderMermaid(src).then((result) => {
         if (div.isConnected && result.ok && result.svg !== undefined) {
-          div.innerHTML = result.svg
+          body.innerHTML = scopeMermaidSvg(result.svg)
           if (this.preview) rememberGood(lineFrom, result.svg)
           view.requestMeasure()
         }
@@ -123,23 +219,22 @@ class MermaidWidget extends WidgetType {
     ;(div as unknown as { __wbMermaidCleanup?: () => void }).__wbMermaidCleanup = () =>
       window.removeEventListener('wb-mermaid-theme', onTheme)
 
-    const cached = cachedMermaidSvg(this.src)
+    const cached = cachedMermaidSvg(src)
     if (cached !== undefined) {
-      div.innerHTML = cached
+      body.innerHTML = scopeMermaidSvg(cached)
       if (this.preview) rememberGood(lineFrom, cached)
     } else {
       // Placeholder: previous good SVG for the preview (no flicker), else a
       // quiet fixed-size note.
       const prior = this.preview ? lastGood.get(lineFrom) : undefined
       if (prior !== undefined) {
-        div.innerHTML = prior
+        body.innerHTML = scopeMermaidSvg(prior)
       } else {
         const ph = document.createElement('div')
         ph.className = 'wb-mermaid-pending'
         ph.textContent = t('block.rendering')
-        div.appendChild(ph)
+        body.appendChild(ph)
       }
-      const src = this.src
       const swap = () => {
         // Checked at fire time, not construction — CM inserts the div after
         // toDOM returns, so a synchronous check would abort every render.
@@ -147,14 +242,14 @@ class MermaidWidget extends WidgetType {
         void renderMermaid(src).then((result) => {
           if (!div.isConnected) return
           if (result.ok && result.svg !== undefined) {
-            div.innerHTML = result.svg
+            body.innerHTML = scopeMermaidSvg(result.svg)
             if (this.preview) rememberGood(lineFrom, result.svg)
           } else {
-            div.textContent = ''
+            body.textContent = ''
             const err = document.createElement('div')
             err.className = 'wb-mermaid-error'
             err.textContent = result.error ?? t('block.mermaidFailed')
-            div.appendChild(err)
+            body.appendChild(err)
           }
           view.requestMeasure()
         })
@@ -168,14 +263,82 @@ class MermaidWidget extends WidgetType {
     }
 
     if (!this.preview) {
-      div.addEventListener('mousedown', (e) => {
+      // Quiet hover action pill (ADR 0022, Issue #311): hidden at rest, floats on hover/focus.
+      const hoverBar = document.createElement('div')
+      hoverBar.className = 'wb-mermaid-hoverbar'
+      hoverBar.addEventListener('mousedown', (e) => {
         e.preventDefault()
-        const pos = view.posAtDOM(div)
-        if (pos < 0) return
-        const line = view.state.doc.lineAt(pos)
-        const target = Math.min(line.to + 1, view.state.doc.length)
-        view.dispatch({ selection: { anchor: target } })
-        view.focus()
+        e.stopPropagation()
+      })
+
+      const makeHoverBtn = (
+        label: string,
+        action: string,
+        primary: boolean,
+        onClick: () => void,
+      ): HTMLButtonElement => {
+        const btn = document.createElement('button')
+        btn.type = 'button'
+        btn.className = primary
+          ? 'wb-mermaid-hover-btn wb-mermaid-hover-btn-primary'
+          : 'wb-mermaid-hover-btn'
+        btn.dataset.mermaidAction = action
+        btn.textContent = label
+        btn.addEventListener('mousedown', (e) => {
+          e.preventDefault()
+          e.stopPropagation()
+        })
+        btn.addEventListener('click', (e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          onClick()
+        })
+        return btn
+      }
+
+      const makeSep = (): HTMLSpanElement => {
+        const sep = document.createElement('span')
+        sep.className = 'wb-mermaid-hover-sep'
+        sep.setAttribute('aria-hidden', 'true')
+        return sep
+      }
+
+      if (!view.state.readOnly) {
+        hoverBar.appendChild(
+          makeHoverBtn(t('mermaid.hover.visualEdit'), 'visual-edit', true, () => {
+            const approxPos = Math.max(0, view.posAtDOM(div))
+            void import('./mermaidStudioHost').then((mod) => {
+              mod.openMermaidVisualStudio({
+                initialSource: src,
+                onApply: (nextSource) => {
+                  replaceMermaidBlockSource(view, approxPos, src, nextSource)
+                  view.focus()
+                },
+                onClose: () => {
+                  view.focus()
+                },
+              })
+            })
+          }),
+        )
+        hoverBar.appendChild(makeSep())
+      }
+
+      hoverBar.appendChild(makeHoverBtn(t('mermaid.hover.source'), 'source', false, revealSource))
+      hoverBar.appendChild(makeSep())
+      hoverBar.appendChild(
+        makeHoverBtn(t('mermaid.hover.exportSvg'), 'export-svg', false, () => {
+          void import('./mermaidStudioHost').then((mod) => mod.exportMermaidSvg(src))
+        }),
+      )
+
+      div.appendChild(hoverBar)
+
+      div.addEventListener('mousedown', (e) => {
+        const target = e.target as HTMLElement | null
+        if (target?.closest('.wb-mermaid-hoverbar')) return
+        e.preventDefault()
+        revealSource()
       })
     }
     return div
