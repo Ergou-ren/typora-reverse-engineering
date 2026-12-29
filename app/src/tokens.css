@@ -955,22 +955,22 @@
   --pdf-hl-pink-solid: #db2777;
   --pdf-hl-flash: rgba(62, 99, 135, 0.34);
 
-  /* GFM alert block colors — Pure White */
-  --alert-note-bg: rgba(62, 99, 135, 0.07);
-  --alert-note-border: #3e6387;
-  --alert-note-title: #2f5275;
-  --alert-tip-bg: rgba(21, 128, 61, 0.06);
-  --alert-tip-border: #22c55e;
-  --alert-tip-title: #166534;
-  --alert-important-bg: rgba(124, 58, 237, 0.06);
-  --alert-important-border: #8b5cf6;
-  --alert-important-title: #6d28d9;
-  --alert-warning-bg: rgba(202, 138, 4, 0.08);
-  --alert-warning-border: #eab308;
-  --alert-warning-title: #854d0e;
-  --alert-caution-bg: rgba(200, 30, 30, 0.06);
-  --alert-caution-border: #ef4444;
-  --alert-caution-title: #b91c1c;
+  /* GFM alert block colors — Pure White (Scheme 3 Warm Stone Pastel, Issue #309) */
+  --alert-note-bg: #f6f8fa;
+  --alert-note-border: #7b95ae;
+  --alert-note-title: #435e79;
+  --alert-tip-bg: #f5f8f6;
+  --alert-tip-border: #7a9b87;
+  --alert-tip-title: #436652;
+  --alert-important-bg: #f8f7fa;
+  --alert-important-border: #9487a8;
+  --alert-important-title: #5f5275;
+  --alert-warning-bg: #faf8f4;
+  --alert-warning-border: #bba06c;
+  --alert-warning-title: #7c612e;
+  --alert-caution-bg: #faf6f6;
+  --alert-caution-border: #bc8282;
+  --alert-caution-title: #854848;
 
   /* Footnote colors — Pure White */
   --footnote-ref: #2f5275;
@@ -1001,10 +1001,10 @@
   --md-inline-code-bg: #f3f4f7;
   --md-inline-code-border: #e5e7ee;
   --md-inline-code-fg: #2f5275;
-  --md-quote-border: #3e6387;
-  --md-quote-border-d2: #6b87a3;
-  --md-quote-border-d3: #8fa6bd;
-  --md-quote-bg: #f8f9fb;
+  --md-quote-border: #c6c9d1;
+  --md-quote-border-d2: #dbdde3;
+  --md-quote-border-d3: #e7e8ed;
+  --md-quote-bg: #fafafb;
   --md-table-head-bg: #f7f8fa;
   --md-table-border: #e5e7ee;
 
@@ -1346,22 +1346,22 @@
   --pdf-hl-pink-solid: #f472b6;
   --pdf-hl-flash: rgba(96, 165, 250, 0.55);
 
-  /* GFM alert block colors — True Black */
-  --alert-note-bg: rgba(96, 165, 250, 0.09);
-  --alert-note-border: #3b82f6;
-  --alert-note-title: #93c5fd;
-  --alert-tip-bg: rgba(74, 222, 128, 0.09);
-  --alert-tip-border: #22c55e;
-  --alert-tip-title: #4ade80;
-  --alert-important-bg: rgba(192, 132, 252, 0.09);
-  --alert-important-border: #a855f7;
-  --alert-important-title: #c084fc;
-  --alert-warning-bg: rgba(250, 204, 21, 0.09);
-  --alert-warning-border: #eab308;
-  --alert-warning-title: #facc15;
-  --alert-caution-bg: rgba(248, 113, 113, 0.09);
-  --alert-caution-border: #ef4444;
-  --alert-caution-title: #fca5a5;
+  /* GFM alert block colors — True Black (low-saturation Warm Stone dark, Issue #309) */
+  --alert-note-bg: rgba(123, 149, 174, 0.09);
+  --alert-note-border: #6f8aa6;
+  --alert-note-title: #9bb8d4;
+  --alert-tip-bg: rgba(122, 155, 135, 0.09);
+  --alert-tip-border: #6f917d;
+  --alert-tip-title: #97bfa8;
+  --alert-important-bg: rgba(148, 135, 168, 0.09);
+  --alert-important-border: #8b7da1;
+  --alert-important-title: #b9accf;
+  --alert-warning-bg: rgba(187, 160, 108, 0.09);
+  --alert-warning-border: #ad9462;
+  --alert-warning-title: #d4bc8c;
+  --alert-caution-bg: rgba(188, 130, 130, 0.09);
+  --alert-caution-border: #ad7676;
+  --alert-caution-title: #d49d9d;
 
   /* Footnote colors — True Black */
   --footnote-ref: #60a5fa;
@@ -1392,10 +1392,10 @@
   --md-inline-code-bg: #1f212a;
   --md-inline-code-border: #303442;
   --md-inline-code-fg: #9ac0e6;
-  --md-quote-border: #7aa3cc;
-  --md-quote-border-d2: #5e81a6;
-  --md-quote-border-d3: #496787;
-  --md-quote-bg: #171921;
+  --md-quote-border: #596778;
+  --md-quote-border-d2: #475260;
+  --md-quote-border-d3: #38414d;
+  --md-quote-bg: #17181d;
   --md-table-head-bg: #1a1b22;
   --md-table-border: #2a2b35;
 

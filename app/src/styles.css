@@ -690,6 +690,14 @@ input[type='checkbox'] {
   border-left-color: var(--md-quote-border-d3);
 }
 
+.wb-quote + .wb-quote {
+  border-top-right-radius: 0;
+}
+
+.wb-quote:has(+ .wb-quote) {
+  border-bottom-right-radius: 0;
+}
+
 /* Prose indent and inline tabs in hybrid mode (ADR 0012 §2.5):
    each marked `\t` renders at exact 2em (2 CJK characters) scaling live with
    --editor-font-size, while preserving the native U+0009 character for 1-step
@@ -700,12 +708,22 @@ input[type='checkbox'] {
   tab-size: 2em;
 }
 
-/* GFM alert blocks (ADR 0012 §2.3) */
+/* GFM alert blocks (ADR 0012 §2.3, Issue #309) */
 .wb-alert {
   padding-left: 16px;
   padding-right: 12px;
   padding-top: 0.16em;
   padding-bottom: 0.16em;
+  border-top-right-radius: var(--radius-md);
+  border-bottom-right-radius: var(--radius-md);
+}
+
+.wb-alert + .wb-alert {
+  border-top-right-radius: 0;
+}
+
+.wb-alert:has(+ .wb-alert) {
+  border-bottom-right-radius: 0;
 }
 
 .wb-alert-note {
