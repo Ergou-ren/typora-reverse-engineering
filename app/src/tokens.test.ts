@@ -539,6 +539,52 @@ describe('theme tokens', () => {
     )
   })
 
+  it('Pure White & True Black blockquotes and 5 GFM alerts use low-saturation Warm Stone Pastel without legacy neon colors (Issue #309)', () => {
+    const pureLightBlock = tokens.match(/(?:^|\n)\[data-palette='pure'\]\s*\{([^}]+)\}/)?.[1] ?? ''
+    const pureDarkBlock =
+      tokens.match(/\[data-palette='pure'\]\[data-theme='dark'\]\s*\{([^}]+)\}/)?.[1] ?? ''
+
+    // Zero legacy high-saturation Tailwind neon alert hexes in Pure White & True Black.
+    const bannedNeon = /#22c55e|#8b5cf6|#a855f7|#eab308|#ef4444/i
+    expect(pureLightBlock).not.toMatch(bannedNeon)
+    expect(pureDarkBlock).not.toMatch(bannedNeon)
+    expect(pureDarkBlock).not.toMatch(/--alert-note-border:\s*#3b82f6/i)
+
+    // Scheme 3 Warm Stone Pastel exact values in Pure White Light.
+    expect(pureLightBlock).toMatch(/--md-quote-border:\s*#c6c9d1/i)
+    expect(pureLightBlock).toMatch(/--md-quote-border-d2:\s*#dbdde3/i)
+    expect(pureLightBlock).toMatch(/--md-quote-border-d3:\s*#e7e8ed/i)
+    expect(pureLightBlock).toMatch(/--md-quote-bg:\s*#fafafb/i)
+    expect(pureLightBlock).toMatch(/--alert-note-border:\s*#7b95ae/i)
+    expect(pureLightBlock).toMatch(/--alert-note-title:\s*#435e79/i)
+    expect(pureLightBlock).toMatch(/--alert-note-bg:\s*#f6f8fa/i)
+    expect(pureLightBlock).toMatch(/--alert-tip-border:\s*#7a9b87/i)
+    expect(pureLightBlock).toMatch(/--alert-tip-title:\s*#436652/i)
+    expect(pureLightBlock).toMatch(/--alert-tip-bg:\s*#f5f8f6/i)
+    expect(pureLightBlock).toMatch(/--alert-important-border:\s*#9487a8/i)
+    expect(pureLightBlock).toMatch(/--alert-important-title:\s*#5f5275/i)
+    expect(pureLightBlock).toMatch(/--alert-important-bg:\s*#f8f7fa/i)
+    expect(pureLightBlock).toMatch(/--alert-warning-border:\s*#bba06c/i)
+    expect(pureLightBlock).toMatch(/--alert-warning-title:\s*#7c612e/i)
+    expect(pureLightBlock).toMatch(/--alert-warning-bg:\s*#faf8f4/i)
+    expect(pureLightBlock).toMatch(/--alert-caution-border:\s*#bc8282/i)
+    expect(pureLightBlock).toMatch(/--alert-caution-title:\s*#854848/i)
+    expect(pureLightBlock).toMatch(/--alert-caution-bg:\s*#faf6f6/i)
+
+    // True Black Dark aligned neutral stone blockquotes.
+    expect(pureDarkBlock).toMatch(/--md-quote-border:\s*#596778/i)
+    expect(pureDarkBlock).toMatch(/--md-quote-border-d2:\s*#475260/i)
+    expect(pureDarkBlock).toMatch(/--md-quote-border-d3:\s*#38414d/i)
+    expect(pureDarkBlock).toMatch(/--md-quote-bg:\s*#17181d/i)
+
+    // Zero vertical margin on .wb-quote and .wb-alert .cm-line decorations.
+    const quoteRule = styles.match(/(?:^|\n)\.wb-quote\s*\{([^}]+)\}/)?.[1] ?? ''
+    const alertRule = styles.match(/(?:^|\n)\.wb-alert\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(quoteRule).not.toMatch(/\bmargin(?:-top|-bottom)?\s*:/)
+    expect(alertRule).not.toMatch(/\bmargin(?:-top|-bottom)?\s*:/)
+    expect(alertRule).toMatch(/border-top-right-radius\s*:\s*var\(--radius-md\)/)
+  })
+
   it('codeblock preview styles follow Issue #112 (lighter bg, header divider kept, no bottom rule, lang pill & transparent copy)', () => {
     // Light & dark themes both define all 4 codeblock preview tokens (count >= 2)
     for (const v of [
@@ -1260,6 +1306,8 @@ describe('theme tokens', () => {
       ['--alert-important-title', '--alert-important-bg', 4.5, '--paper'],
       ['--alert-warning-title', '--alert-warning-bg', 4.5, '--paper'],
       ['--alert-caution-title', '--alert-caution-bg', 4.5, '--paper'],
+      ['--ink', '--md-quote-bg', 4.5],
+      ['--ink-soft', '--md-quote-bg', 4.5],
       ['--footnote-ref', '--surface', 4.5],
       ['--footnote-ref', '--paper', 4.5],
       ['--wikilink-missing', '--surface', 4.5],
