@@ -14,14 +14,16 @@ import { blockField } from './field'
 
 const renderMermaidMock =
   vi.fn<(src: string) => Promise<{ ok: boolean; svg?: string; error?: string }>>()
+const cachedMermaidSvgMock = vi.fn<(src: string) => string | undefined>()
 
 vi.mock('../mermaidrender', () => ({
   renderMermaid: (src: string) => renderMermaidMock(src),
-  cachedMermaidSvg: () => '<svg data-cached-mermaid="1"><rect /></svg>',
+  cachedMermaidSvg: (src: string) => cachedMermaidSvgMock(src),
   debounce: <T extends () => void>(fn: T) => fn,
 }))
 
 import { MermaidVisualStudio, type MermaidVisualStudioProps } from './MermaidVisualStudio'
+import { openMermaidVisualStudio } from './mermaidStudioHost'
 import { replaceMermaidBlockSource } from './mermaid'
 
 function mountStudio(props: Partial<MermaidVisualStudioProps> = {}) {
@@ -92,11 +94,16 @@ describe('MermaidVisualStudio & CM6 hover pill (Issue #311)', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     renderMermaidMock.mockReset()
+    cachedMermaidSvgMock.mockReset()
+    cachedMermaidSvgMock.mockReturnValue(undefined)
     renderMermaidMock.mockImplementation(async (src: string) => {
       if (src.includes('%%ERROR%%')) {
         return { ok: false, error: 'Syntax error in mermaid diagram' }
       }
-      return { ok: true, svg: `<svg data-fallback-svg="${src.length}"></svg>` }
+      return {
+        ok: true,
+        svg: `<svg id="wbmm2" width="100%" style="max-width: 450px;" viewBox="-50 -10 450 269" data-fallback-svg="${src.length}"><style>#wbmm2{font-family:sans-serif;}</style><rect /></svg>`,
+      }
     })
   })
 
@@ -110,6 +117,11 @@ describe('MermaidVisualStudio & CM6 hover pill (Issue #311)', () => {
 
     expect(container.querySelector('[role="dialog"][aria-modal="true"]')).toBeTruthy()
     expect(container.querySelectorAll('[data-studio-node]').length).toBe(2)
+
+    // Flowchart edges SVG uses explicit pixel dimensions derived from layout.bounds (never 1x1)
+    const edgesSvg = container.querySelector('.wb-ms-edges-svg') as SVGElement
+    expect(Number(edgesSvg.getAttribute('width'))).toBeGreaterThan(100)
+    expect(Number(edgesSvg.getAttribute('height'))).toBeGreaterThan(100)
 
     // Click node A -> shows floating micro property bar + highlights source line
     const nodeA = container.querySelector('[data-studio-node="A"]') as HTMLElement
@@ -361,17 +373,29 @@ describe('MermaidVisualStudio & CM6 hover pill (Issue #311)', () => {
   })
 
   it('safely falls back for sequenceDiagram and subgraph without altering source, keeping last valid SVG on syntax error', async () => {
+    // Renders cached Mermaid 12 SVG synchronously (0ms) with explicit pixel size and unique IDs
     const seqSource = 'sequenceDiagram\n  Alice->>Bob: Hello\n  Bob-->>Alice: Hi'
+    const cachedSeqSvg =
+      '<svg id="wbmm2" width="100%" style="max-width: 450px;" viewBox="-50 -10 450 269" data-fallback-svg="cached"><style>#wbmm2 .actor{stroke:#333;}</style><defs><marker id="arrowhead"><path d="M0,0 L10,5 L0,10 z"/></marker></defs><line marker-end="url(#arrowhead)" /></svg>'
+    cachedMermaidSvgMock.mockImplementation((src) => (src === seqSource ? cachedSeqSvg : undefined))
+
     const { container, onApply, unmount } = mountStudio({ initialSource: seqSource })
 
     expect(container.querySelector('[data-testid="mermaid-fallback-banner"]')).toBeTruthy()
     expect(container.querySelector('[data-action="studio-add-node"]')).toBeNull()
 
-    await act(async () => {
-      vi.advanceTimersByTime(200)
-      await Promise.resolve()
-    })
-    expect(container.querySelector('[data-fallback-svg]')).toBeTruthy()
+    // Immediate frame-0 render on cache hit — zero timer advance needed!
+    const svgEl = container.querySelector('[data-fallback-svg]') as SVGElement
+    expect(svgEl).toBeTruthy()
+    expect(svgEl.getAttribute('width')).toBe('450')
+    expect(svgEl.getAttribute('height')).toBe('269')
+    expect(svgEl.getAttribute('id')).not.toBe('wbmm2')
+    expect(svgEl.getAttribute('style') ?? '').not.toContain('max-width')
+    const previewBox = container.querySelector(
+      '[data-testid="mermaid-fallback-preview"]',
+    ) as HTMLElement
+    expect(previewBox.style.width).toBe('450px')
+    expect(previewBox.style.height).toBe('269px')
 
     // Inject syntax error: previous valid SVG must stay rendered (no blank flicker)
     const textarea = container.querySelector(
@@ -429,6 +453,10 @@ describe('MermaidVisualStudio & CM6 hover pill (Issue #311)', () => {
       '',
       'After paragraph.',
     ].join('\n')
+
+    cachedMermaidSvgMock.mockReturnValue(
+      '<svg id="wbmm7" width="100%" viewBox="0 0 240 120"><style>#wbmm7{color:inherit;}</style><rect /></svg>',
+    )
 
     const { view, parent } = createMarkdownView(doc, false)
     const hoverBar = parent.querySelector('.wb-mermaid-hoverbar')
@@ -491,5 +519,80 @@ describe('MermaidVisualStudio & CM6 hover pill (Issue #311)', () => {
     ).toBe(false)
     ro.view.destroy()
     ro.parent.remove()
+  })
+
+  it('handles repeated open -> close -> reopen and Apply & Close cycles across flowchart, sequence, and state diagrams with unique scoped SVG IDs', () => {
+    const flowSrc = 'flowchart LR\n  A[Request] --> B[Response]'
+    const seqSrc = 'sequenceDiagram\n  Client->>Server: GET /api\n  Server-->>Client: 200 OK'
+    const stateSrc = 'stateDiagram-v2\n  [*] --> Idle\n  Idle --> Running'
+
+    cachedMermaidSvgMock.mockImplementation((src) => {
+      if (src === seqSrc) {
+        return '<svg id="wbmm10" width="100%" style="max-width: 420px;" viewBox="-20 0 420 220" data-kind="seq"><rect /></svg>'
+      }
+      if (src === stateSrc) {
+        return '<svg id="wbmm11" width="100%" style="max-width: 360px;" viewBox="0 0 360 180" data-kind="state"><rect /></svg>'
+      }
+      return '<svg id="wbmm9" width="100%" viewBox="0 0 300 120" data-kind="flow"><rect /></svg>'
+    })
+
+    // Mount two simultaneous CM6 widgets of the same sequenceDiagram to verify zero duplicate DOM IDs
+    const multiDoc = `\`\`\`mermaid\n${seqSrc}\n\`\`\`\n\n\`\`\`mermaid\n${seqSrc}\n\`\`\``
+    const { view, parent } = createMarkdownView(multiDoc, false)
+    const widgetSvgs = Array.from(parent.querySelectorAll('.wb-mermaid-body svg'))
+    expect(widgetSvgs.length).toBe(2)
+    const wId1 = widgetSvgs[0].getAttribute('id')
+    const wId2 = widgetSvgs[1].getAttribute('id')
+    expect(wId1).toBeTruthy()
+    expect(wId2).toBeTruthy()
+    expect(wId1).not.toBe(wId2)
+    expect(wId1).not.toBe('wbmm10')
+
+    const seenStudioSvgIds = new Set<string>([wId1!, wId2!])
+    const openAndVerify = (
+      src: string,
+      expectedKind: 'flowchart' | 'seq' | 'state',
+      action: 'cancel' | 'apply',
+    ) => {
+      const onApply = vi.fn()
+      const onClose = vi.fn()
+      act(() => {
+        openMermaidVisualStudio({ initialSource: src, onApply, onClose })
+      })
+      const dialog = document.body.querySelector('[role="dialog"]')
+      expect(dialog).toBeTruthy()
+      if (expectedKind === 'flowchart') {
+        expect(dialog!.querySelectorAll('[data-studio-node]').length).toBe(2)
+      } else {
+        const svg = dialog!.querySelector(`[data-kind="${expectedKind}"]`) as SVGElement
+        expect(svg).toBeTruthy()
+        expect(Number(svg.getAttribute('width'))).toBeGreaterThan(100)
+        expect(Number(svg.getAttribute('height'))).toBeGreaterThan(100)
+        const id = svg.getAttribute('id')!
+        expect(seenStudioSvgIds.has(id)).toBe(false)
+        seenStudioSvgIds.add(id)
+      }
+      act(() => {
+        ;(
+          dialog!.querySelector(
+            action === 'apply' ? '[data-action="studio-apply"]' : '[data-action="studio-cancel"]',
+          ) as HTMLButtonElement
+        ).click()
+      })
+      expect(document.body.querySelector('.wb-ms-portal-host')).toBeNull()
+      expect(onClose).toHaveBeenCalledTimes(1)
+      if (action === 'apply') expect(onApply).toHaveBeenCalledTimes(1)
+    }
+
+    // 9.1 -> close -> 9.1 -> close -> 9.2 -> close -> 9.3 -> close -> 9.1 (apply) -> 9.2 (reopen)
+    openAndVerify(flowSrc, 'flowchart', 'cancel')
+    openAndVerify(flowSrc, 'flowchart', 'cancel')
+    openAndVerify(seqSrc, 'seq', 'cancel')
+    openAndVerify(stateSrc, 'state', 'cancel')
+    openAndVerify(flowSrc, 'flowchart', 'apply')
+    openAndVerify(seqSrc, 'seq', 'cancel')
+
+    view.destroy()
+    parent.remove()
   })
 })

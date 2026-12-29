@@ -149,6 +149,10 @@ describe('theme tokens', () => {
     expect(findLiteralDurations(mermaidStudioStyles)).toEqual([])
     expect(mermaidStudioStyles).toContain('background-color: var(--ms-canvas-bg)')
     expect(mermaidStudioStyles).toContain('radial-gradient(circle, var(--ms-canvas-dot)')
+    const worldRule = mermaidStudioStyles.match(/\.wb-ms-world\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(worldRule).not.toMatch(/\bwidth\s*:\s*0\b/)
+    expect(worldRule).not.toMatch(/\bheight\s*:\s*0\b/)
+    expect(mermaidStudioStyles).toMatch(/\.wb-ms-fallback-svg\s+svg\s*\{[^}]*display\s*:\s*block/)
     expect(styles).toContain('.wb-mermaid-hoverbar')
   })
 

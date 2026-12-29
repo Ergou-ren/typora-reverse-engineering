@@ -3,9 +3,10 @@
 // rendered Mermaid block. Strictly element-scoped keyboard handling (zero
 // window keydown listeners) and single-transaction CM6 writeback on Apply.
 import './mermaidStudio.css'
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react'
 import { t, type Key } from '../../../i18n'
-import { renderMermaid } from '../mermaidrender'
+import { cachedMermaidSvg, renderMermaid } from '../mermaidrender'
+import { prepareFallbackSvg, type PreparedMermaidSvg } from '../mermaidSvg'
 import {
   addDownstreamNode,
   addFlowchartEdge,
@@ -46,6 +47,31 @@ const MAX_ZOOM = 2.2
 
 function clampZoom(z: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
+}
+
+function computeFitViewport(
+  canvasW: number,
+  canvasH: number,
+  bounds: { minX: number; minY: number; width: number; height: number },
+  topReserve = 48,
+): { x: number; y: number; zoom: number } {
+  const w = canvasW > 80 ? canvasW : 680
+  const h = canvasH > 80 ? canvasH : 520
+  const padX = 56
+  const padBottom = 56
+  const availW = Math.max(120, w - padX * 2)
+  const availH = Math.max(120, h - topReserve - padBottom)
+  const zoom = clampZoom(
+    Math.min(availW / Math.max(1, bounds.width), availH / Math.max(1, bounds.height), 1),
+  )
+  const cx = bounds.minX + bounds.width / 2
+  const cy = bounds.minY + bounds.height / 2
+  const centerY = topReserve + availH / 2
+  return {
+    x: Math.round(w / 2 - cx * zoom),
+    y: Math.round(centerY - cy * zoom),
+    zoom,
+  }
 }
 
 function pushSourceHistory(h: HistoryState, next: string): HistoryState {
@@ -222,10 +248,14 @@ export function MermaidVisualStudio({
   onClose,
   onExportSvg,
 }: MermaidVisualStudioProps) {
+  const instanceUid = useId().replace(/[^A-Za-z0-9_-]/g, '')
+  const arrowMarkerId = `wb-ms-arrow-${instanceUid}`
+  const arrowActiveMarkerId = `wb-ms-arrow-active-${instanceUid}`
   const dialogRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLDivElement | null>(null)
   const edgeLabelInputRef = useRef<HTMLInputElement | null>(null)
   const sourceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const lastFittedKeyRef = useRef<string | null>(null)
 
   const [history, setHistory] = useState<HistoryState>(() => ({
     past: [],
@@ -238,6 +268,7 @@ export function MermaidVisualStudio({
   const [connectMode, setConnectMode] = useState(false)
   const [connectSourceId, setConnectSourceId] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'source' | 'list'>('source')
+  const [fitToken, setFitToken] = useState(0)
   const [viewport, setViewport] = useState({ x: 32, y: 48, zoom: 1 })
   const [panState, setPanState] = useState<{
     startX: number
@@ -246,14 +277,35 @@ export function MermaidVisualStudio({
     originY: number
   } | null>(null)
 
-  // Live fallback SVG state (preserves last valid SVG on syntax errors — zero flicker)
-  const [fallbackSvg, setFallbackSvg] = useState<string>('')
+  // Live fallback SVG state (preserves last valid SVG on syntax errors — zero flicker;
+  // initializes synchronously from cache on mount for instant 0ms preview).
+  const [fallbackState, setFallbackState] = useState<{
+    source: string
+    prepared: PreparedMermaidSvg
+  } | null>(() => {
+    const initParsed = parseFlowchart(initialSource)
+    if (initParsed.supported) return null
+    const hit = cachedMermaidSvg(initialSource)
+    if (!hit) return null
+    return { source: initialSource, prepared: prepareFallbackSvg(hit) }
+  })
   const [fallbackError, setFallbackError] = useState<{ source: string; message: string } | null>(
     null,
   )
 
   const parsed = useMemo(() => parseFlowchart(history.present), [history.present])
   const layout = useMemo(() => (parsed.supported ? layoutFlowchart(parsed.model) : null), [parsed])
+  const syncCachedFallback = useMemo(() => {
+    if (parsed.supported) return null
+    const hit = cachedMermaidSvg(history.present)
+    if (!hit) return null
+    return prepareFallbackSvg(hit)
+  }, [history.present, parsed.supported])
+  const displayedFallback: PreparedMermaidSvg | null = parsed.supported
+    ? null
+    : fallbackState?.source === history.present
+      ? fallbackState.prepared
+      : (syncCachedFallback ?? fallbackState?.prepared ?? null)
   const activeFallbackError =
     !parsed.supported && fallbackError?.source === history.present ? fallbackError.message : null
 
@@ -264,16 +316,33 @@ export function MermaidVisualStudio({
     }
   }, [])
 
-  // Render live SVG via renderMermaid() whenever in safe fallback mode
+  // Render live SVG via renderMermaid() whenever in safe fallback mode.
+  // Cache hits resolve via microtask (already painted synchronously via syncCachedFallback);
+  // cache misses render immediately if no preview exists yet, or debounce 140ms while typing.
   useEffect(() => {
     if (parsed.supported) return
     let cancelled = false
     const targetSource = history.present
+    const cachedHit = cachedMermaidSvg(targetSource)
+    if (cachedHit !== undefined) {
+      void Promise.resolve(cachedHit).then((svg) => {
+        if (cancelled) return
+        setFallbackState((prev) =>
+          prev?.source === targetSource
+            ? prev
+            : { source: targetSource, prepared: prepareFallbackSvg(svg) },
+        )
+        setFallbackError(null)
+      })
+      return () => {
+        cancelled = true
+      }
+    }
     const timer = setTimeout(() => {
       void renderMermaid(targetSource).then((res) => {
         if (cancelled) return
         if (res.ok && res.svg !== undefined) {
-          setFallbackSvg(res.svg)
+          setFallbackState({ source: targetSource, prepared: prepareFallbackSvg(res.svg) })
           setFallbackError(null)
         } else {
           setFallbackError({
@@ -288,6 +357,43 @@ export function MermaidVisualStudio({
       clearTimeout(timer)
     }
   }, [history.present, parsed.supported])
+
+  // Auto-fit & center on initial open, template switch, or mode switch (both flowchart & fallback)
+  const fitKey =
+    parsed.supported && layout
+      ? `flowchart:${fitToken}`
+      : !parsed.supported && displayedFallback
+        ? `fallback:${fitToken}:${displayedFallback.width}x${displayedFallback.height}`
+        : null
+
+  useEffect(() => {
+    if (!fitKey || lastFittedKeyRef.current === fitKey) return
+    let cancelled = false
+    const raf = requestAnimationFrame(() => {
+      if (cancelled) return
+      const rect = canvasRef.current?.getBoundingClientRect()
+      const w = rect?.width ?? 680
+      const h = rect?.height ?? 520
+      if (parsed.supported && layout) {
+        lastFittedKeyRef.current = fitKey
+        setViewport(computeFitViewport(w, h, layout.bounds, 48))
+      } else if (!parsed.supported && displayedFallback) {
+        lastFittedKeyRef.current = fitKey
+        setViewport(
+          computeFitViewport(
+            w,
+            h,
+            { minX: 0, minY: 0, width: displayedFallback.width, height: displayedFallback.height },
+            64,
+          ),
+        )
+      }
+    })
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(raf)
+    }
+  }, [fitKey, parsed.supported, layout, displayedFallback])
 
   const commitSource = (nextSource: string) => {
     if (sourceTimerRef.current !== null) {
@@ -341,28 +447,25 @@ export function MermaidVisualStudio({
   }
 
   const handleFit = () => {
-    if (!layout) {
-      setViewport({ x: 32, y: 48, zoom: 1 })
+    const rect = canvasRef.current?.getBoundingClientRect()
+    const w = rect?.width ?? 680
+    const h = rect?.height ?? 520
+    if (parsed.supported && layout) {
+      setViewport(computeFitViewport(w, h, layout.bounds, 48))
       return
     }
-    const rect = canvasRef.current?.getBoundingClientRect()
-    const w = rect && rect.width > 80 ? rect.width : 680
-    const h = rect && rect.height > 80 ? rect.height : 520
-    const pad = 64
-    const zoom = clampZoom(
-      Math.min(
-        (w - pad * 2) / Math.max(1, layout.bounds.width),
-        (h - pad * 2) / Math.max(1, layout.bounds.height),
-        1,
-      ),
-    )
-    const cx = layout.bounds.minX + layout.bounds.width / 2
-    const cy = layout.bounds.minY + layout.bounds.height / 2
-    setViewport({
-      x: Math.round(w / 2 - cx * zoom),
-      y: Math.round(h / 2 - cy * zoom),
-      zoom,
-    })
+    if (!parsed.supported && displayedFallback) {
+      setViewport(
+        computeFitViewport(
+          w,
+          h,
+          { minX: 0, minY: 0, width: displayedFallback.width, height: displayedFallback.height },
+          64,
+        ),
+      )
+      return
+    }
+    setViewport({ x: 32, y: 48, zoom: 1 })
   }
 
   const handleDirectionChange = (dir: FlowchartDirection) => {
@@ -418,6 +521,7 @@ export function MermaidVisualStudio({
     setEditingNodeId(null)
     setConnectMode(false)
     setConnectSourceId(null)
+    setFitToken((n) => n + 1)
     commitSource(t(TEMPLATE_SOURCE_KEYS[found.id]))
   }
 
@@ -688,10 +792,15 @@ export function MermaidVisualStudio({
             >
               {parsed.supported && layout ? (
                 <>
-                  <svg className="wb-ms-edges-svg" width="1" height="1" aria-hidden="true">
+                  <svg
+                    className="wb-ms-edges-svg"
+                    width={Math.max(1, Math.ceil(layout.bounds.maxX + 120))}
+                    height={Math.max(1, Math.ceil(layout.bounds.maxY + 120))}
+                    aria-hidden="true"
+                  >
                     <defs>
                       <marker
-                        id="wb-ms-arrow"
+                        id={arrowMarkerId}
                         viewBox="0 0 10 10"
                         refX="8.5"
                         refY="5"
@@ -702,7 +811,7 @@ export function MermaidVisualStudio({
                         <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--ms-edge)" />
                       </marker>
                       <marker
-                        id="wb-ms-arrow-active"
+                        id={arrowActiveMarkerId}
                         viewBox="0 0 10 10"
                         refX="8.5"
                         refY="5"
@@ -736,7 +845,9 @@ export function MermaidVisualStudio({
                             ]
                               .filter(Boolean)
                               .join(' ')}
-                            markerEnd={isSel ? 'url(#wb-ms-arrow-active)' : 'url(#wb-ms-arrow)'}
+                            markerEnd={
+                              isSel ? `url(#${arrowActiveMarkerId})` : `url(#${arrowMarkerId})`
+                            }
                           />
                         </g>
                       )
@@ -933,9 +1044,20 @@ export function MermaidVisualStudio({
                   )}
                 </>
               ) : (
-                <div className="wb-ms-fallback-svg" data-testid="mermaid-fallback-preview">
-                  {fallbackSvg ? (
-                    <div dangerouslySetInnerHTML={{ __html: fallbackSvg }} />
+                <div
+                  className="wb-ms-fallback-svg"
+                  data-testid="mermaid-fallback-preview"
+                  style={
+                    displayedFallback
+                      ? {
+                          width: `${displayedFallback.width}px`,
+                          height: `${displayedFallback.height}px`,
+                        }
+                      : undefined
+                  }
+                >
+                  {displayedFallback ? (
+                    <div dangerouslySetInnerHTML={{ __html: displayedFallback.html }} />
                   ) : (
                     <div className="wb-ms-fallback-empty">{t('block.rendering')}</div>
                   )}

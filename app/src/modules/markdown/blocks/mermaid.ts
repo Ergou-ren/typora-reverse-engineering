@@ -11,6 +11,7 @@ import { WidgetType, type EditorView } from '@codemirror/view'
 import { syntaxTree } from '@codemirror/language'
 import { registerBlockRenderer, type Block } from './registry'
 import { renderMermaid, cachedMermaidSvg, debounce } from '../mermaidrender'
+import { scopeMermaidSvg } from '../mermaidSvg'
 
 /** Info string extraction — exposed for tests. */
 export function mermaidInfoMatch(info: string): boolean {
@@ -208,7 +209,7 @@ class MermaidWidget extends WidgetType {
       if (!div.isConnected) return
       void renderMermaid(src).then((result) => {
         if (div.isConnected && result.ok && result.svg !== undefined) {
-          body.innerHTML = result.svg
+          body.innerHTML = scopeMermaidSvg(result.svg)
           if (this.preview) rememberGood(lineFrom, result.svg)
           view.requestMeasure()
         }
@@ -220,14 +221,14 @@ class MermaidWidget extends WidgetType {
 
     const cached = cachedMermaidSvg(src)
     if (cached !== undefined) {
-      body.innerHTML = cached
+      body.innerHTML = scopeMermaidSvg(cached)
       if (this.preview) rememberGood(lineFrom, cached)
     } else {
       // Placeholder: previous good SVG for the preview (no flicker), else a
       // quiet fixed-size note.
       const prior = this.preview ? lastGood.get(lineFrom) : undefined
       if (prior !== undefined) {
-        body.innerHTML = prior
+        body.innerHTML = scopeMermaidSvg(prior)
       } else {
         const ph = document.createElement('div')
         ph.className = 'wb-mermaid-pending'
@@ -241,7 +242,7 @@ class MermaidWidget extends WidgetType {
         void renderMermaid(src).then((result) => {
           if (!div.isConnected) return
           if (result.ok && result.svg !== undefined) {
-            body.innerHTML = result.svg
+            body.innerHTML = scopeMermaidSvg(result.svg)
             if (this.preview) rememberGood(lineFrom, result.svg)
           } else {
             body.textContent = ''
