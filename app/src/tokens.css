@@ -455,6 +455,41 @@
   --table-scrollbar-thumb: rgba(111, 101, 88, 0.34);
   --table-scrollbar-thumb-hover: rgba(139, 83, 47, 0.56);
   --table-scrollbar-thumb-active: #8b532f;
+
+  /* Mind map card — Scheme 3 Swiss Monochrome Wireframe (Issue #307) — Warm Paper Light */
+  --mm-canvas-bg: #fffdf9;
+  --mm-edge: #d4cab9;
+  --mm-edge-soft: #e2dacb;
+  --mm-edge-active: #8b532f;
+  --mm-root-bg: #fffdf9;
+  --mm-root-border: #dcd3c4;
+  --mm-root-accent: #8b532f;
+  --mm-root-fg: #2e2923;
+  --mm-root-shadow: 0 3px 12px rgba(60, 45, 25, 0.08), 0 1px 2px rgba(60, 45, 25, 0.05);
+  --mm-l1-bg: #f4ebe0;
+  --mm-l1-border: #e2d1be;
+  --mm-l1-fg: #6b3b1e;
+  --mm-l2-bg: #fffdf9;
+  --mm-l2-border: #dfd7c8;
+  --mm-l2-fg: #2e2923;
+  --mm-l2-shadow: 0 1px 3px rgba(60, 45, 25, 0.05);
+  --mm-leaf-fg: #4b433a;
+  --mm-leaf-hover-bg: #f6f1e8;
+  --mm-selected-bg: #f7efe5;
+  --mm-selected-border: #8b532f;
+  --mm-selected-ring: 0 0 0 3px rgba(139, 83, 47, 0.16);
+  --mm-drop-bg: #f4ebe0;
+  --mm-action-bg: #fffdf9;
+  --mm-action-border: #d5c9b6;
+  --mm-action-fg: #744120;
+  --mm-action-hover-bg: #8b532f;
+  --mm-action-hover-fg: #fffdf9;
+  --mm-collapse-bg: #f4ebe0;
+  --mm-collapse-border: #d8c0a8;
+  --mm-collapse-fg: #744120;
+  --mm-float-bg: rgba(255, 253, 249, 0.92);
+  --mm-float-border: rgba(60, 45, 25, 0.12);
+  --mm-float-shadow: 0 4px 14px rgba(60, 45, 25, 0.09), 0 1px 2px rgba(60, 45, 25, 0.05);
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -812,6 +847,41 @@
   --table-scrollbar-thumb: rgba(191, 180, 161, 0.34);
   --table-scrollbar-thumb-hover: rgba(212, 149, 99, 0.58);
   --table-scrollbar-thumb-active: #d49563;
+
+  /* Mind map card — Scheme 3 Swiss Monochrome Wireframe (Issue #307) — Warm Paper Dark */
+  --mm-canvas-bg: #2c2720;
+  --mm-edge: #574f42;
+  --mm-edge-soft: #484136;
+  --mm-edge-active: #d49563;
+  --mm-root-bg: #342e26;
+  --mm-root-border: #4d4539;
+  --mm-root-accent: #d49563;
+  --mm-root-fg: #f0e8da;
+  --mm-root-shadow: 0 4px 16px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.28);
+  --mm-l1-bg: #3a3025;
+  --mm-l1-border: #5a4835;
+  --mm-l1-fg: #ebb688;
+  --mm-l2-bg: #312c24;
+  --mm-l2-border: #4a4337;
+  --mm-l2-fg: #e8e0d2;
+  --mm-l2-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  --mm-leaf-fg: #cfc5b4;
+  --mm-leaf-hover-bg: #363028;
+  --mm-selected-bg: #3d3226;
+  --mm-selected-border: #d49563;
+  --mm-selected-ring: 0 0 0 3px rgba(212, 149, 99, 0.22);
+  --mm-drop-bg: #403325;
+  --mm-action-bg: #332d25;
+  --mm-action-border: #595042;
+  --mm-action-fg: #e4aa7b;
+  --mm-action-hover-bg: #d49563;
+  --mm-action-hover-fg: #231f19;
+  --mm-collapse-bg: #3b3126;
+  --mm-collapse-border: #634f3b;
+  --mm-collapse-fg: #e8b284;
+  --mm-float-bg: rgba(44, 39, 32, 0.92);
+  --mm-float-border: rgba(255, 245, 225, 0.11);
+  --mm-float-shadow: 0 4px 16px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.28);
 }
 
 /* Pure White palette (Issue #132 — 1A / Issue #280 — Scheme 1): crisp neutral
@@ -1172,6 +1242,41 @@
   --table-scrollbar-thumb: rgba(99, 99, 110, 0.34);
   --table-scrollbar-thumb-hover: rgba(62, 99, 135, 0.58);
   --table-scrollbar-thumb-active: #3e6387;
+
+  /* Mind map card — Scheme 3 Swiss Monochrome Wireframe (Issue #307) — Pure White (anchor palette) */
+  --mm-canvas-bg: #ffffff;
+  --mm-edge: #cbd5e1;
+  --mm-edge-soft: #dce2ea;
+  --mm-edge-active: #3e6387;
+  --mm-root-bg: #ffffff;
+  --mm-root-border: #d9dfe8;
+  --mm-root-accent: #3e6387;
+  --mm-root-fg: #18181b;
+  --mm-root-shadow: 0 3px 12px rgba(24, 24, 27, 0.065), 0 1px 2px rgba(24, 24, 27, 0.04);
+  --mm-l1-bg: #edf2f7;
+  --mm-l1-border: #d4e0ec;
+  --mm-l1-fg: #2c4b68;
+  --mm-l2-bg: #ffffff;
+  --mm-l2-border: #dfe3ea;
+  --mm-l2-fg: #1c1c21;
+  --mm-l2-shadow: 0 1px 3px rgba(24, 24, 27, 0.04);
+  --mm-leaf-fg: #3f3f46;
+  --mm-leaf-hover-bg: #f4f6f8;
+  --mm-selected-bg: #f2f6fa;
+  --mm-selected-border: #3e6387;
+  --mm-selected-ring: 0 0 0 3px rgba(62, 99, 135, 0.16);
+  --mm-drop-bg: #edf2f7;
+  --mm-action-bg: #ffffff;
+  --mm-action-border: #cfd8e3;
+  --mm-action-fg: #3e6387;
+  --mm-action-hover-bg: #3e6387;
+  --mm-action-hover-fg: #ffffff;
+  --mm-collapse-bg: #edf2f7;
+  --mm-collapse-border: #bdd0e2;
+  --mm-collapse-fg: #2f5275;
+  --mm-float-bg: rgba(255, 255, 255, 0.92);
+  --mm-float-border: rgba(24, 24, 27, 0.09);
+  --mm-float-shadow: 0 4px 14px rgba(24, 24, 27, 0.06), 0 1px 2px rgba(24, 24, 27, 0.04);
 }
 
 /* True Black palette (Issue #132 — 1A): deep neutral obsidian dark layers
@@ -1527,4 +1632,39 @@
   --table-scrollbar-thumb: rgba(166, 166, 181, 0.34);
   --table-scrollbar-thumb-hover: rgba(122, 163, 204, 0.58);
   --table-scrollbar-thumb-active: #7aa3cc;
+
+  /* Mind map card — Scheme 3 Swiss Monochrome Wireframe (Issue #307) — True Black Dark */
+  --mm-canvas-bg: #121215;
+  --mm-edge: #353746;
+  --mm-edge-soft: #292b37;
+  --mm-edge-active: #7aa3cc;
+  --mm-root-bg: #1b1c22;
+  --mm-root-border: #30323f;
+  --mm-root-accent: #7aa3cc;
+  --mm-root-fg: #f0f0f5;
+  --mm-root-shadow: 0 4px 18px rgba(0, 0, 0, 0.52), 0 1px 3px rgba(0, 0, 0, 0.36);
+  --mm-l1-bg: #1b2431;
+  --mm-l1-border: #2e4057;
+  --mm-l1-fg: #a6c8e8;
+  --mm-l2-bg: #18181e;
+  --mm-l2-border: #2c2d39;
+  --mm-l2-fg: #ededf0;
+  --mm-l2-shadow: 0 1px 3px rgba(0, 0, 0, 0.38);
+  --mm-leaf-fg: #c2c2d0;
+  --mm-leaf-hover-bg: #1e1f28;
+  --mm-selected-bg: #1c2533;
+  --mm-selected-border: #7aa3cc;
+  --mm-selected-ring: 0 0 0 3px rgba(122, 163, 204, 0.24);
+  --mm-drop-bg: #1c2838;
+  --mm-action-bg: #1c1d24;
+  --mm-action-border: #383a49;
+  --mm-action-fg: #9ac0e6;
+  --mm-action-hover-bg: #7aa3cc;
+  --mm-action-hover-fg: #101014;
+  --mm-collapse-bg: #1c2533;
+  --mm-collapse-border: #354b66;
+  --mm-collapse-fg: #9ec3e8;
+  --mm-float-bg: rgba(24, 24, 30, 0.92);
+  --mm-float-border: rgba(255, 255, 255, 0.1);
+  --mm-float-shadow: 0 4px 18px rgba(0, 0, 0, 0.52), 0 1px 3px rgba(0, 0, 0, 0.36);
 }

@@ -1,6 +1,7 @@
-/* MindMapCard styles (ADR 0021 3A, Issue #208).
+/* MindMapCard styles — Scheme 3 Swiss Monochrome Wireframe + Quick "+" Add-Child
+ * (ADR 0021 3A, Issue #208, Issue #307).
  * Lazily loaded with the mindmap module chunk; 100% tokenized against
- * `tokens.css` across all Pica themes (light/dark, warm/pure) with zero
+ * `tokens.css` across all 4 Pica themes (light/dark, warm/pure) with zero
  * hardcoded colors, font sizes, radii, or durations. */
 
 .wb-mindmap-root {
@@ -8,7 +9,7 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: var(--paper);
+  background: var(--mm-canvas-bg);
   color: var(--ink);
   font-family: var(--font-ui);
   outline: none;
@@ -47,20 +48,28 @@
 
 .wb-mindmap-edge {
   fill: none;
-  stroke: var(--line-2);
-  stroke-width: 1.75;
+  stroke: var(--mm-edge);
+  stroke-width: 1.5;
   stroke-linecap: round;
-  transition: stroke var(--dur-fast) var(--ease-standard);
+  transition:
+    stroke var(--dur-fast) var(--ease-standard),
+    stroke-width var(--dur-fast) var(--ease-standard);
+}
+
+.wb-mindmap-edge[data-edge-depth='2'],
+.wb-mindmap-edge[data-edge-depth='3'] {
+  stroke: var(--mm-edge-soft);
+  stroke-width: 1.35;
 }
 
 .wb-mindmap-edge.is-highlighted {
-  stroke: var(--accent);
-  stroke-width: 2;
+  stroke: var(--mm-edge-active);
+  stroke-width: 2.1;
 }
 
 .wb-mindmap-drag-preview-line {
   fill: none;
-  stroke: var(--accent);
+  stroke: var(--mm-edge-active);
   stroke-width: 2;
   stroke-dasharray: 5 4;
   stroke-linecap: round;
@@ -74,14 +83,15 @@
   justify-content: center;
   padding: var(--space-2) var(--space-3-5);
   border-radius: var(--radius-card);
-  border: 1px solid var(--line-2);
-  background: var(--surface);
-  color: var(--ink);
+  border: 1px solid var(--mm-l2-border);
+  background: var(--mm-l2-bg);
+  color: var(--mm-l2-fg);
   font-size: var(--text-ui);
   line-height: 1.48;
-  box-shadow: var(--shadow);
+  box-shadow: var(--mm-l2-shadow);
   cursor: pointer;
   outline: none;
+  overflow: visible;
   transition:
     border-color var(--dur-fast) var(--ease-standard),
     background var(--dur-fast) var(--ease-standard),
@@ -89,31 +99,70 @@
     opacity var(--dur-fast) var(--ease-standard);
 }
 
-.wb-mindmap-node:hover {
-  border-color: var(--ink-3);
-}
-
+/* Depth 0 (Root): tactile card with top 3px C1 accent bar and soft diffused shadow */
+.wb-mindmap-node[data-depth='0'],
 .wb-mindmap-node.is-root {
   padding: var(--space-3) var(--space-5);
-  border: 2px solid var(--accent);
-  background: var(--accent-soft-panel);
-  color: var(--ink);
+  border: 1px solid var(--mm-root-border);
+  border-top: 3px solid var(--mm-root-accent);
+  background: var(--mm-root-bg);
+  color: var(--mm-root-fg);
   font-size: var(--text-lg);
   font-weight: 600;
   border-radius: var(--radius);
+  box-shadow: var(--mm-root-shadow);
+}
+
+/* Depth 1 (Primary branch): soft steel-blue / warm accent block with deep primary ink */
+.wb-mindmap-node[data-depth='1'] {
+  border: 1px solid var(--mm-l1-border);
+  background: var(--mm-l1-bg);
+  color: var(--mm-l1-fg);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+/* Depth 2 (Secondary node): crisp hairline card */
+.wb-mindmap-node[data-depth='2'] {
+  border: 1px solid var(--mm-l2-border);
+  background: var(--mm-l2-bg);
+  color: var(--mm-l2-fg);
+  box-shadow: var(--mm-l2-shadow);
+}
+
+/* Depth 3+ (Leaf / minimalist plain text node): borderless at rest, mist hover */
+.wb-mindmap-node[data-depth='3'] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--mm-leaf-fg);
+  box-shadow: none;
+}
+
+.wb-mindmap-node:hover {
+  border-color: var(--mm-selected-border);
+}
+
+.wb-mindmap-node[data-depth='3']:hover {
+  border-color: transparent;
+  background: var(--mm-leaf-hover-bg);
 }
 
 .wb-mindmap-node.is-selected {
-  border-color: var(--accent);
-  box-shadow:
-    0 0 0 2px var(--selection-bg),
-    var(--shadow-sm);
+  border-color: var(--mm-selected-border);
+  background: var(--mm-selected-bg);
+  box-shadow: var(--mm-selected-ring);
+}
+
+.wb-mindmap-node.is-root.is-selected {
+  border-top: 3px solid var(--mm-root-accent);
+  background: var(--mm-root-bg);
+  box-shadow: var(--mm-selected-ring);
 }
 
 .wb-mindmap-node.is-drop-target {
-  border: 2px dashed var(--accent);
-  background: var(--accent-soft-panel);
-  box-shadow: 0 0 0 3px var(--selection-bg);
+  border: 2px dashed var(--mm-selected-border);
+  background: var(--mm-drop-bg);
+  box-shadow: var(--mm-selected-ring);
 }
 
 .wb-mindmap-node.is-dragging {
@@ -141,7 +190,7 @@
   margin: 0;
   border: none;
   background: transparent;
-  color: var(--ink);
+  color: inherit;
   font-family: var(--font-ui);
   font-size: inherit;
   font-weight: inherit;
@@ -154,50 +203,119 @@
   text-align: center;
 }
 
-.wb-mindmap-collapse-btn {
+/* Unified outer-edge action container: collapse pill/button + quick "+" add-child button */
+.wb-mindmap-node-actions {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  min-width: 20px;
-  height: 20px;
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--line-2);
-  background: var(--surface-2);
-  color: var(--ink-2);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  z-index: 3;
+}
+
+.wb-mindmap-node-actions.is-right {
+  left: calc(100% + 6px);
+}
+
+.wb-mindmap-node-actions.is-left {
+  right: calc(100% + 6px);
+  flex-direction: row-reverse;
+}
+
+/* Invisible hover bridge covering the 6px gap so moving pointer from node -> "+" never drops :hover */
+.wb-mindmap-node-actions::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  width: 10px;
+}
+
+.wb-mindmap-node-actions.is-right::before {
+  right: 100%;
+}
+
+.wb-mindmap-node-actions.is-left::before {
+  left: 100%;
+}
+
+.wb-mindmap-collapse-btn,
+.wb-mindmap-add-child-btn {
+  box-sizing: border-box;
   font-family: var(--font-ui);
-  font-size: var(--text-xs);
-  font-weight: 600;
   line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  z-index: 2;
+  flex: 0 0 auto;
+  opacity: 0;
+  pointer-events: none;
   transition:
+    opacity var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
     background var(--dur-fast) var(--ease-standard),
-    color var(--dur-fast) var(--ease-standard);
+    color var(--dur-fast) var(--ease-standard),
+    transform var(--dur-fast) var(--ease-standard);
 }
 
-.wb-mindmap-collapse-btn.is-right {
-  right: -12px;
-}
-
-.wb-mindmap-collapse-btn.is-left {
-  left: -12px;
-}
-
-.wb-mindmap-collapse-btn:hover {
-  border-color: var(--accent);
-  background: var(--accent-soft-panel);
-  color: var(--accent);
+.wb-mindmap-collapse-btn {
+  min-width: 19px;
+  height: 19px;
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--mm-action-border);
+  background: var(--mm-action-bg);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
 }
 
 .wb-mindmap-collapse-btn.is-collapsed {
-  border-color: var(--accent);
-  background: var(--accent-soft-panel);
-  color: var(--accent);
+  opacity: 1;
+  pointer-events: auto;
+  border-color: var(--mm-collapse-border);
+  background: var(--mm-collapse-bg);
+  color: var(--mm-collapse-fg);
+}
+
+.wb-mindmap-collapse-btn:hover,
+.wb-mindmap-collapse-btn:focus-visible {
+  outline: none;
+  border-color: var(--mm-selected-border);
+  background: var(--mm-collapse-bg);
+  color: var(--mm-collapse-fg);
+}
+
+.wb-mindmap-add-child-btn {
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--mm-action-border);
+  background: var(--mm-action-bg);
+  color: var(--mm-action-fg);
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+
+.wb-mindmap-node:hover .wb-mindmap-collapse-btn,
+.wb-mindmap-node.is-selected .wb-mindmap-collapse-btn,
+.wb-mindmap-node:focus-within .wb-mindmap-collapse-btn,
+.wb-mindmap-node:hover .wb-mindmap-add-child-btn,
+.wb-mindmap-node.is-selected .wb-mindmap-add-child-btn,
+.wb-mindmap-node:focus-within .wb-mindmap-add-child-btn {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.wb-mindmap-add-child-btn:hover,
+.wb-mindmap-add-child-btn:focus-visible {
+  outline: none;
+  border-color: var(--mm-action-hover-bg);
+  background: var(--mm-action-hover-bg);
+  color: var(--mm-action-hover-fg);
 }
 
 .wb-mindmap-drag-ghost {
@@ -206,11 +324,11 @@
   pointer-events: none;
   padding: var(--space-1-5) var(--space-3);
   border-radius: var(--radius-card);
-  border: 1px solid var(--accent);
-  background: var(--surface-translucent-strong);
+  border: 1px solid var(--mm-selected-border);
+  background: var(--mm-float-bg);
   color: var(--ink);
   font-size: var(--text-md);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--mm-float-shadow);
   max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -223,13 +341,13 @@
   z-index: 10;
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-0-5);
   padding: var(--space-1);
   border-radius: var(--radius-card);
-  border: 1px solid var(--card-border);
-  background: var(--surface-translucent-strong);
-  box-shadow: var(--shadow-sm);
-  backdrop-filter: blur(8px);
+  border: 1px solid var(--mm-float-border);
+  background: var(--mm-float-bg);
+  box-shadow: var(--mm-float-shadow);
+  backdrop-filter: blur(10px);
 }
 
 .wb-mindmap-toolbar {
@@ -246,7 +364,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 26px;
+  height: 24px;
   padding: 0 var(--space-2);
   border-radius: var(--radius-md);
   border: 1px solid transparent;
@@ -269,24 +387,24 @@
 }
 
 .wb-mindmap-btn:disabled {
-  opacity: 0.42;
+  opacity: 0.38;
   cursor: not-allowed;
 }
 
 .wb-mindmap-btn-primary {
-  background: var(--accent-soft-panel);
-  border-color: var(--accent);
-  color: var(--accent);
+  background: var(--sb-c1-pill-soft);
+  border-color: transparent;
+  color: var(--sb-c1-strong);
   font-weight: 500;
 }
 
 .wb-mindmap-btn-primary:hover:not(:disabled) {
-  background: var(--accent-soft-panel);
-  color: var(--ink);
+  background: var(--sb-c1-pill-hover);
+  color: var(--sb-c1-strong);
 }
 
 .wb-mindmap-zoom-label {
-  min-width: 40px;
+  min-width: 38px;
   text-align: center;
   font-size: var(--text-sm);
   color: var(--ink-2);
@@ -295,9 +413,9 @@
 
 .wb-mindmap-sep {
   width: 1px;
-  height: 14px;
+  height: 13px;
   background: var(--line);
-  margin: 0 var(--space-0-5);
+  margin: 0 var(--space-1);
 }
 
 .wb-mindmap-error {
@@ -326,10 +444,18 @@
   word-break: break-word;
 }
 
+/* 29px frameless bottom bar metadata & text actions (Scheme 3) */
 .wb-mindmap-bar-meta {
   font-size: var(--text-sm);
   color: var(--ink-3);
   white-space: nowrap;
+}
+
+.wb-mindmap-bar-dot {
+  color: var(--ink-4);
+  font-size: var(--text-sm);
+  padding: 0 var(--space-0-5);
+  user-select: none;
 }
 
 .wb-mindmap-bar-btn {
@@ -337,41 +463,37 @@
   align-items: center;
   justify-content: center;
   height: 20px;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-1-5);
   border-radius: var(--radius-control);
-  border: 1px solid var(--line-2);
-  background: var(--surface);
-  color: var(--ink-2);
+  border: none;
+  background: transparent;
+  color: var(--ink-3);
   font-family: var(--font-ui);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   line-height: 1;
   cursor: pointer;
   white-space: nowrap;
   transition:
     background var(--dur-fast) var(--ease-standard),
-    border-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard);
 }
 
 .wb-mindmap-bar-btn:hover:not(:disabled) {
   background: var(--hover);
-  border-color: var(--ink-3);
   color: var(--ink);
 }
 
 .wb-mindmap-bar-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
   cursor: not-allowed;
 }
 
 .wb-mindmap-bar-btn-primary {
-  background: var(--accent-soft-panel);
-  border-color: var(--accent);
-  color: var(--accent);
-  font-weight: 500;
+  color: var(--sb-c1-strong);
+  font-weight: 600;
 }
 
 .wb-mindmap-bar-btn-primary:hover:not(:disabled) {
-  background: var(--accent-soft-panel);
-  color: var(--ink);
+  background: var(--sb-c1-pill-soft);
+  color: var(--sb-c1-strong);
 }

@@ -85,6 +85,7 @@ describe('theme tokens', () => {
   const styles = css('./styles.css')
   const exportStyles = css('./modules/export/export.css')
   const terminalStyles = css('./modules/terminal/styles.css')
+  const mindmapStyles = css('./modules/mindmap/styles.css')
   const defined = definedVars(tokens)
 
   it('no undefined variables referenced in styles.css', () => {
@@ -113,6 +114,21 @@ describe('theme tokens', () => {
     expect(findLiteralFontSizes(terminalStyles)).toEqual([])
     expect(findLiteralBorderRadii(terminalStyles)).toEqual([])
     expect(findLiteralDurations(terminalStyles)).toEqual([])
+  })
+
+  it('no undefined variables or hardcoded tokens in modules/mindmap/styles.css (Issue #307)', () => {
+    const missing = new Set<string>()
+    for (const m of mindmapStyles.matchAll(/var\((--[\w-]+)/g)) {
+      if (!defined.has(m[1])) missing.add(m[1])
+    }
+    expect([...missing]).toEqual([])
+    expect(findHardcodedColors(mindmapStyles)).toEqual([])
+    expect(findLiteralFontSizes(mindmapStyles)).toEqual([])
+    expect(findLiteralBorderRadii(mindmapStyles)).toEqual([])
+    expect(findLiteralDurations(mindmapStyles)).toEqual([])
+    expect(mindmapStyles).toContain('background: var(--mm-canvas-bg)')
+    expect(mindmapStyles).toContain('.wb-mindmap-node-actions::before')
+    expect(mindmapStyles).toContain('.wb-mindmap-add-child-btn')
   })
 
   it('all four theme blocks define the complete core token set (Issue #132)', () => {
@@ -457,6 +473,39 @@ describe('theme tokens', () => {
       '--table-scrollbar-thumb',
       '--table-scrollbar-thumb-hover',
       '--table-scrollbar-thumb-active',
+      '--mm-canvas-bg',
+      '--mm-edge',
+      '--mm-edge-soft',
+      '--mm-edge-active',
+      '--mm-root-bg',
+      '--mm-root-border',
+      '--mm-root-accent',
+      '--mm-root-fg',
+      '--mm-root-shadow',
+      '--mm-l1-bg',
+      '--mm-l1-border',
+      '--mm-l1-fg',
+      '--mm-l2-bg',
+      '--mm-l2-border',
+      '--mm-l2-fg',
+      '--mm-l2-shadow',
+      '--mm-leaf-fg',
+      '--mm-leaf-hover-bg',
+      '--mm-selected-bg',
+      '--mm-selected-border',
+      '--mm-selected-ring',
+      '--mm-drop-bg',
+      '--mm-action-bg',
+      '--mm-action-border',
+      '--mm-action-fg',
+      '--mm-action-hover-bg',
+      '--mm-action-hover-fg',
+      '--mm-collapse-bg',
+      '--mm-collapse-border',
+      '--mm-collapse-fg',
+      '--mm-float-bg',
+      '--mm-float-border',
+      '--mm-float-shadow',
     ]
 
     for (const [themeName, varSet] of blocks) {
@@ -1355,6 +1404,18 @@ describe('theme tokens', () => {
       ],
       ['--term-exitbar-fg', '--term-exitbar-bg', 4.5],
       ['--term-exitbar-btn-fg', '--term-exitbar-btn-bg', 4.5],
+      // Mind map card — Scheme 3 Swiss Monochrome Wireframe (Issue #307)
+      ['--mm-root-fg', '--mm-root-bg', 4.5],
+      ['--mm-l1-fg', '--mm-l1-bg', 4.5],
+      ['--mm-l2-fg', '--mm-l2-bg', 4.5],
+      ['--mm-leaf-fg', '--mm-canvas-bg', 4.5],
+      ['--mm-leaf-fg', '--mm-leaf-hover-bg', 4.5],
+      ['--mm-l2-fg', '--mm-selected-bg', 4.5],
+      ['--mm-l1-fg', '--mm-selected-bg', 4.5],
+      ['--mm-l2-fg', '--mm-drop-bg', 4.5],
+      ['--mm-action-fg', '--mm-action-bg', 4.5],
+      ['--mm-action-hover-fg', '--mm-action-hover-bg', 4.5],
+      ['--mm-collapse-fg', '--mm-collapse-bg', 4.5],
     ]
 
     // Polarity-aware terminal ANSI 7/15 semantic contrast guards (Issue #171):
@@ -1389,6 +1450,13 @@ describe('theme tokens', () => {
     expect(pureLightVars.get('--term-tone-mist-bg')).toBe('#f7f8fa')
     expect(pureLightVars.get('--term-tone-slate-bg')).toBe('#1e212b')
     expect(warmLightVars.get('--term-bg')).toBe(warmLightVars.get('--surface'))
+
+    // Mind map Scheme 3 canvas aligns with each theme's card --surface (pure white #ffffff in Pure Light) (Issue #307).
+    expect(pureLightVars.get('--mm-canvas-bg')).toBe('#ffffff')
+    expect(pureLightVars.get('--mm-canvas-bg')).toBe(pureLightVars.get('--surface'))
+    expect(warmLightVars.get('--mm-canvas-bg')).toBe(warmLightVars.get('--surface'))
+    expect(warmDarkVars.get('--mm-canvas-bg')).toBe(warmDarkVars.get('--surface'))
+    expect(pureDarkVars.get('--mm-canvas-bg')).toBe(pureDarkVars.get('--surface'))
 
     // EPUB reader default aligns with each theme's card --surface (never cool gray --paper in Pure Light),
     // and dark themes keep dark eye-care backgrounds for all 4 paper tones (Issue #292).

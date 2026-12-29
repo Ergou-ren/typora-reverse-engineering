@@ -28,7 +28,7 @@ export interface MindMapCanvasViewProps {
   onToggleCollapse: (nodeId: string) => void
   onReparent: (draggedId: string, targetParentId: string) => void
   onViewportChange: (next: MindMapViewport) => void
-  onAddChild: () => void
+  onAddChild: (parentId?: string) => void
   onAddSibling: () => void
   onToggleLayout: () => void
   onUndo: () => void
@@ -264,7 +264,12 @@ export function MindMapCanvasView(props: MindMapCanvasViewProps) {
   const handleNodePointerDown = (e: React.PointerEvent<HTMLDivElement>, node: LayoutNode) => {
     if (e.button !== 0) return
     const target = e.target as HTMLElement | null
-    if (target?.closest('.wb-mindmap-collapse-btn') || target?.closest('.wb-mindmap-node-input')) {
+    if (
+      target?.closest('.wb-mindmap-node-actions') ||
+      target?.closest('.wb-mindmap-collapse-btn') ||
+      target?.closest('.wb-mindmap-add-child-btn') ||
+      target?.closest('.wb-mindmap-node-input')
+    ) {
       return
     }
     e.stopPropagation()
@@ -302,6 +307,13 @@ export function MindMapCanvasView(props: MindMapCanvasViewProps) {
     return `M ${tx} ${ty} L ${dragState.worldX} ${dragState.worldY}`
   })()
 
+  const highlightedEdgeTargets = new Set<string>()
+  let cursorNode = props.layout.nodeMap.get(props.selectedId)
+  while (cursorNode?.parentId) {
+    highlightedEdgeTargets.add(cursorNode.id)
+    cursorNode = props.layout.nodeMap.get(cursorNode.parentId)
+  }
+
   const zoomPercent = `${Math.round(props.viewport.zoom * 100)}%`
 
   return (
@@ -323,7 +335,8 @@ export function MindMapCanvasView(props: MindMapCanvasViewProps) {
       >
         <svg className="wb-mindmap-edges" width="1" height="1" aria-hidden="true">
           {props.layout.edges.map((edge) => {
-            const highlighted = edge.toId === props.selectedId || edge.fromId === props.selectedId
+            const highlighted = highlightedEdgeTargets.has(edge.toId)
+            const edgeDepth = props.layout.nodeMap.get(edge.toId)?.depth ?? 1
             return (
               <path
                 key={edge.id}
@@ -331,6 +344,7 @@ export function MindMapCanvasView(props: MindMapCanvasViewProps) {
                 className={`wb-mindmap-edge${highlighted ? ' is-highlighted' : ''}`}
                 data-edge-from={edge.fromId}
                 data-edge-to={edge.toId}
+                data-edge-depth={Math.min(edgeDepth, 3)}
               />
             )
           })}
@@ -339,12 +353,13 @@ export function MindMapCanvasView(props: MindMapCanvasViewProps) {
 
         {props.layout.nodes.map((node) => {
           const isRoot = node.depth === 0
+          const depthTier = Math.min(node.depth, 3)
           const isSelected = node.id === props.selectedId
           const isEditing = node.id === props.editingId
           const isDragging = dragState?.active === true && dragState.nodeId === node.id
           const isDropTarget = dragState?.active === true && dragState.dropTargetId === node.id
           const showCollapseBtn = node.childCount > 0 && !isRoot
-          const collapseSide = node.side === 'left' ? 'is-left' : 'is-right'
+          const actionsSide = node.side === 'left' ? 'is-left' : 'is-right'
 
           return (
             <div
@@ -354,8 +369,10 @@ export function MindMapCanvasView(props: MindMapCanvasViewProps) {
               aria-expanded={node.childCount > 0 ? !node.collapsed : undefined}
               data-node-id={node.id}
               data-node-depth={node.depth}
+              data-depth={depthTier}
               className={[
                 'wb-mindmap-node',
+                `is-depth-${depthTier}`,
                 isRoot ? 'is-root' : '',
                 isSelected ? 'is-selected' : '',
                 isDragging ? 'is-dragging' : '',
@@ -392,25 +409,47 @@ export function MindMapCanvasView(props: MindMapCanvasViewProps) {
                 <span className="wb-mindmap-node-label">{node.text}</span>
               )}
 
-              {showCollapseBtn && (
+              <div
+                className={`wb-mindmap-node-actions ${actionsSide}${showCollapseBtn && node.collapsed ? ' has-collapsed' : ''}`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
+                {showCollapseBtn && (
+                  <button
+                    type="button"
+                    className={`wb-mindmap-collapse-btn${node.collapsed ? ' is-collapsed' : ''}`}
+                    data-collapse-node={node.id}
+                    title={node.collapsed ? t('mindmap.expandBranch') : t('mindmap.collapseBranch')}
+                    aria-label={
+                      node.collapsed ? t('mindmap.expandBranch') : t('mindmap.collapseBranch')
+                    }
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      props.onToggleCollapse(node.id)
+                      props.onFocusRoot()
+                    }}
+                  >
+                    {node.collapsed ? `+${node.hiddenDescendantCount}` : '−'}
+                  </button>
+                )}
                 <button
                   type="button"
-                  className={`wb-mindmap-collapse-btn ${collapseSide}${node.collapsed ? ' is-collapsed' : ''}`}
-                  data-collapse-node={node.id}
-                  title={node.collapsed ? t('mindmap.expandBranch') : t('mindmap.collapseBranch')}
-                  aria-label={
-                    node.collapsed ? t('mindmap.expandBranch') : t('mindmap.collapseBranch')
-                  }
+                  className="wb-mindmap-add-child-btn"
+                  data-add-child-node={node.id}
+                  title={t('mindmap.quickAddChild')}
+                  aria-label={t('mindmap.quickAddChild')}
                   onPointerDown={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation()
-                    props.onToggleCollapse(node.id)
-                    props.onFocusRoot()
+                    props.onAddChild(node.id)
                   }}
                 >
-                  {node.collapsed ? `+${node.hiddenDescendantCount}` : '−'}
+                  +
                 </button>
-              )}
+              </div>
             </div>
           )
         })}

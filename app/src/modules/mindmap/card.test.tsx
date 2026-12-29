@@ -432,3 +432,120 @@ describe('MindMapCard pointer drag-to-reparent, pan/zoom, outline locate & lifec
     corruptCard.dispose()
   })
 })
+
+describe('MindMapCard Scheme 3 visual hierarchy, full-path highlight & quick "+" add-child (Issue #307)', () => {
+  it('assigns 4-level data-depth attributes and highlights the full root-to-selected C1 path', () => {
+    const { ctx } = makeCtx()
+    let doc = createDefaultMindMapDocument('Pica', 'right')
+    doc = addChild(doc, 'root', 'Markdown', 'l1a').doc
+    doc = addChild(doc, 'l1a', 'Single Model', 'l2a').doc
+    doc = addChild(doc, 'l2a', 'Hybrid Mode', 'l3a').doc
+    doc = addChild(doc, 'l3a', 'Deep Leaf', 'l4a').doc
+    doc = addChild(doc, 'root', 'Other Branch', 'l1b').doc
+    doc = addChild(doc, 'l1b', 'Other Child', 'l2b').doc
+
+    const card = new MindMapCard(ctx, { path: '/ws/scheme3.mindmap' }, { initialDoc: doc })
+    mountFocusedCard(card)
+
+    // 4-tier depth attributes (0, 1, 2, 3+ clamped to data-depth="3")
+    expect(document.querySelector('[data-node-id="root"]')?.getAttribute('data-depth')).toBe('0')
+    expect(document.querySelector('[data-node-id="l1a"]')?.getAttribute('data-depth')).toBe('1')
+    expect(document.querySelector('[data-node-id="l2a"]')?.getAttribute('data-depth')).toBe('2')
+    expect(document.querySelector('[data-node-id="l3a"]')?.getAttribute('data-depth')).toBe('3')
+    expect(document.querySelector('[data-node-id="l4a"]')?.getAttribute('data-depth')).toBe('3')
+
+    // Select depth-3 leaf `l3a` -> full root -> l1a -> l2a -> l3a edges are highlighted, sibling branch is not
+    act(() => {
+      card.locate({ nodeId: 'l3a' })
+    })
+    const highlightedTargets = Array.from(
+      document.querySelectorAll<SVGPathElement>('.wb-mindmap-edge.is-highlighted'),
+    ).map((p) => p.getAttribute('data-edge-to'))
+    expect(highlightedTargets.sort()).toEqual(['l1a', 'l2a', 'l3a'])
+    expect(highlightedTargets).not.toContain('l1b')
+    expect(highlightedTargets).not.toContain('l2b')
+    expect(highlightedTargets).not.toContain('l4a')
+
+    act(() => {
+      card.dispose()
+    })
+  })
+
+  it('quick "+" button creates a child directly on unselected or collapsed nodes, enters inline edit, and never triggers drag/pan', () => {
+    const { ctx } = makeCtx()
+    let doc = createDefaultMindMapDocument('Pica', 'balanced')
+    doc = addChild(doc, 'root', 'Right Branch', 'r1').doc
+    doc = addChild(doc, 'root', 'Left Branch', 'l1').doc
+    doc = addChild(doc, 'l1', 'Existing Child', 'l1c1').doc
+    doc = toggleCollapse(doc, 'l1').doc
+
+    const card = new MindMapCard(ctx, { path: '/ws/quick-add.mindmap' }, { initialDoc: doc })
+    mountFocusedCard(card)
+
+    // Initially `root` is selected; `r1` and collapsed `l1` are NOT selected
+    expect(card.getSelectedNodeId()).toBe('root')
+
+    // Balanced layout places left-branch actions on `.is-left` and right/root actions on `.is-right`
+    const rootActions = document.querySelector('[data-node-id="root"] .wb-mindmap-node-actions')
+    const rightActions = document.querySelector('[data-node-id="r1"] .wb-mindmap-node-actions')
+    const leftActions = document.querySelector('[data-node-id="l1"] .wb-mindmap-node-actions')
+    expect(rootActions?.classList.contains('is-right')).toBe(true)
+    expect(rightActions?.classList.contains('is-right')).toBe(true)
+    expect(leftActions?.classList.contains('is-left')).toBe(true)
+
+    // Pointer interaction on `+` button MUST NOT start node dragging or viewport panning
+    const viewport = document.querySelector<HTMLElement>('[data-testid="mindmap-viewport"]')!
+    const beforeVp = card.getViewport()
+    const rightPlusBtn = document.querySelector<HTMLButtonElement>('[data-add-child-node="r1"]')!
+    expect(rightPlusBtn.getAttribute('aria-label')).toBeTruthy()
+    act(() => {
+      rightPlusBtn.dispatchEvent(makePointerEvent('pointerdown', { clientX: 100, clientY: 100 }))
+      viewport.dispatchEvent(makePointerEvent('pointermove', { clientX: 180, clientY: 150 }))
+      viewport.dispatchEvent(makePointerEvent('pointerup', { clientX: 180, clientY: 150 }))
+    })
+    expect(document.querySelector('[data-node-id="r1"]')?.classList.contains('is-dragging')).toBe(
+      false,
+    )
+    expect(card.getViewport()).toEqual(beforeVp)
+    // Selection was not accidentally changed by pointerdown on the `+` button
+    expect(card.getSelectedNodeId()).toBe('root')
+
+    // Clicking `+` on unselected `r1` directly adds a child under `r1`, selects it, and opens inline edit
+    act(() => {
+      rightPlusBtn.click()
+    })
+    const r1Node = findNode(card.getDocument().root, 'r1')!
+    expect(r1Node.children).toHaveLength(1)
+    expect(card.getSelectedNodeId()).toBe(r1Node.children[0].id)
+    expect(card.isEditingNode()).toBe(true)
+    expect(document.querySelector<HTMLInputElement>('.wb-mindmap-node-input')).toBeTruthy()
+
+    // Clicking `+` on collapsed `l1` auto-expands `l1`, appends a new child, selects it, and enters inline edit
+    const leftPlusBtn = document.querySelector<HTMLButtonElement>('[data-add-child-node="l1"]')!
+    act(() => {
+      leftPlusBtn.click()
+    })
+    const l1Node = findNode(card.getDocument().root, 'l1')!
+    expect(l1Node.collapsed).toBeUndefined()
+    expect(l1Node.children).toHaveLength(2)
+    expect(card.getSelectedNodeId()).toBe(l1Node.children[1].id)
+    expect(card.isEditingNode()).toBe(true)
+
+    // Bottom bar renders metadata on the left and frameless text actions on the right
+    const bar = document.createElement('div')
+    document.body.appendChild(bar)
+    const unmountBar = card.mountBottomBar(bar)
+    const children = Array.from(bar.children)
+    expect(children[0].className).toBe('wb-mindmap-bar-meta')
+    expect(bar.querySelector('.wb-mindmap-bar-dot')).toBeTruthy()
+    expect(bar.querySelector('[data-action="embed-markdown"]')).toBeTruthy()
+    expect(bar.querySelector('[data-action="export-markdown"]')).toBeTruthy()
+    expect(bar.querySelector('[data-action="export-svg"]')).toBeTruthy()
+    expect(bar.querySelector('[data-action="export-png"]')).toBeTruthy()
+
+    unmountBar()
+    act(() => {
+      card.dispose()
+    })
+  })
+})
