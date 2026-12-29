@@ -129,6 +129,11 @@ describe('theme tokens', () => {
     expect(mindmapStyles).toContain('background: var(--mm-canvas-bg)')
     expect(mindmapStyles).toContain('.wb-mindmap-node-actions::before')
     expect(mindmapStyles).toContain('.wb-mindmap-add-child-btn')
+    // Leaf hover must not override higher-priority selected or drop-target C1 borders
+    expect(mindmapStyles).toContain(
+      ".wb-mindmap-node[data-depth='3']:not(.is-selected):not(.is-drop-target):hover",
+    )
+    expect(mindmapStyles).not.toMatch(/\.wb-mindmap-node\[data-depth='3'\]:hover\b/)
   })
 
   it('all four theme blocks define the complete core token set (Issue #132)', () => {

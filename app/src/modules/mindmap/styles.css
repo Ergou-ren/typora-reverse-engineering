@@ -142,7 +142,7 @@
   border-color: var(--mm-selected-border);
 }
 
-.wb-mindmap-node[data-depth='3']:hover {
+.wb-mindmap-node[data-depth='3']:not(.is-selected):not(.is-drop-target):hover {
   border-color: transparent;
   background: var(--mm-leaf-hover-bg);
 }
