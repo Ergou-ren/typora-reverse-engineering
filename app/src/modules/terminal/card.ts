@@ -6,7 +6,15 @@ import '@xterm/xterm/css/xterm.css'
 import { FitAddon } from '@xterm/addon-fit'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebLinksAddon } from '@xterm/addon-web-links'
-import { t } from '../../i18n'
+import { onLocaleChange, t, type Key } from '../../i18n'
+import {
+  applyTerminalSurfaceToneToDocument,
+  getSettings,
+  setSettings,
+  subscribeSettings,
+  TERMINAL_SURFACE_TONES,
+  type TerminalSurfaceTone,
+} from '../../settings/store'
 import type { CardContext, CardEvent, CardInput, CardInstance } from '../../shell/types'
 import type { SshTargetInput } from '../../platform/types'
 import { openConfirmDialog, type ConfirmDialogOptions } from '../../shell/uiStore'
@@ -22,6 +30,7 @@ import type { TerminalControllableCard } from './commands'
 import { classifyTerminalKey, formatBracketedPaste, isSafeWebLinkUrl } from './keyPolicy'
 import {
   readTerminalColorScheme,
+  readTerminalSurfaceTone,
   readTerminalTheme,
   resolveTerminalFontFamily,
   subscribeTerminalTheme,
@@ -124,6 +133,7 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
   private sshTarget: SshTargetInput | null
   private sessionKindValue: 'local' | 'ssh'
   private sshLabel: string | null
+  private shellName: string | null = null
 
   private container: HTMLElement | null = null
   private rootEl: HTMLElement | null = null
@@ -152,6 +162,7 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
   private disposed = false
   private currentTitle: string
   private listeners = new Set<(event: CardEvent) => void>()
+  private uiListeners = new Set<() => void>()
 
   constructor(ctx: CardContext, input: CardInput, deps: TerminalCardDeps = {}) {
     this.ctx = ctx
@@ -207,11 +218,29 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     for (const l of Array.from(this.listeners)) l({ type })
   }
 
+  private notifyUi(): void {
+    for (const fn of Array.from(this.uiListeners)) fn()
+  }
+
+  private scheduleFit(): void {
+    if (this.disposed) return
+    if (this.resizeRaf !== null) return
+    if (typeof requestAnimationFrame === 'function') {
+      this.resizeRaf = requestAnimationFrame(() => {
+        this.resizeRaf = null
+        this.fitNow(true)
+      })
+    } else {
+      this.fitNow(true)
+    }
+  }
+
   private setTitle(next: string): void {
     const trimmed = next.trim()
     if (!trimmed || trimmed === this.currentTitle) return
     this.currentTitle = trimmed
     this.emit('title')
+    this.notifyUi()
   }
 
   mount(container: HTMLElement): void {
@@ -219,10 +248,13 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     this.container = container
     container.innerHTML = ''
 
+    const initialTone = readTerminalSurfaceTone()
     const root = document.createElement('div')
     root.className = 'wb-terminal'
     root.dataset.cardKind = 'terminal'
     root.dataset.sessionKind = this.sessionKindValue
+    root.dataset.termTone = initialTone
+    root.dataset.exited = this.exited ? 'true' : 'false'
 
     const exitBar = document.createElement('div')
     exitBar.className = 'wb-terminal-exitbar'
@@ -237,7 +269,7 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
 
     const restartBtn = document.createElement('button')
     restartBtn.type = 'button'
-    restartBtn.className = 'wb-btn wb-btn-primary'
+    restartBtn.className = 'wb-terminal-exitbar-btn wb-terminal-exitbar-primary'
     restartBtn.dataset.terminalAction = 'restart'
     restartBtn.textContent =
       this.sessionKindValue === 'ssh' ? t('terminal.sshReconnect') : t('terminal.restart')
@@ -247,7 +279,7 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
 
     const closeBtn = document.createElement('button')
     closeBtn.type = 'button'
-    closeBtn.className = 'wb-btn'
+    closeBtn.className = 'wb-terminal-exitbar-btn wb-terminal-exitbar-close'
     closeBtn.dataset.terminalAction = 'close'
     closeBtn.textContent = t('terminal.close')
     closeBtn.addEventListener('click', () => {
@@ -281,6 +313,10 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
       void this.copySelection()
     })
 
+    const selDivider = document.createElement('span')
+    selDivider.className = 'wb-terminal-sel-divider'
+    selDivider.setAttribute('aria-hidden', 'true')
+
     const insertMdBtn = document.createElement('button')
     insertMdBtn.type = 'button'
     insertMdBtn.className = 'wb-terminal-sel-btn wb-terminal-sel-btn-primary'
@@ -299,26 +335,16 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
       this.insertSelectionToMarkdown()
     })
 
-    selectionBar.append(copySelBtn, insertMdBtn)
+    selectionBar.append(copySelBtn, selDivider, insertMdBtn)
+
+    const stage = document.createElement('div')
+    stage.className = 'wb-terminal-stage'
 
     const viewport = document.createElement('div')
     viewport.className = 'wb-terminal-viewport'
 
-    if (this.sessionKindValue === 'ssh') {
-      const sshBar = document.createElement('div')
-      sshBar.className = 'wb-terminal-sshbar'
-      sshBar.dataset.sshBanner = 'true'
-      const badge = document.createElement('span')
-      badge.className = 'wb-ssh-badge'
-      badge.textContent = 'SSH'
-      const targetSpan = document.createElement('span')
-      targetSpan.className = 'wb-terminal-sshbar-target'
-      targetSpan.textContent = this.sshLabel ?? this.currentTitle
-      sshBar.append(badge, targetSpan)
-      root.append(sshBar, exitBar, selectionBar, viewport)
-    } else {
-      root.append(exitBar, selectionBar, viewport)
-    }
+    stage.append(selectionBar, viewport)
+    root.append(exitBar, stage)
     container.appendChild(root)
 
     this.rootEl = root
@@ -329,7 +355,7 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     this.viewportEl = viewport
     this.errorEl = null
 
-    const theme = readTerminalTheme()
+    const theme = readTerminalTheme(document, initialTone)
     const fontFamily = resolveTerminalFontFamily()
     const { term, fitAddon } = this.createTerminalFn({
       theme,
@@ -356,10 +382,15 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
         this.syncSelectionBar()
       }) ?? null
 
-    this.unsubTheme = subscribeTerminalTheme((nextTheme) => {
-      if (this.term && !this.disposed) {
+    this.unsubTheme = subscribeTerminalTheme((nextTheme, nextTone) => {
+      if (this.disposed) return
+      if (this.rootEl) {
+        this.rootEl.dataset.termTone = nextTone
+      }
+      if (this.term) {
         this.term.options.theme = nextTheme
       }
+      this.scheduleFit()
     })
 
     this.fitNow(false)
@@ -372,6 +403,129 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     }
     this.syncExitBanner()
     this.syncSelectionBar()
+  }
+
+  /**
+   * Renders the unified 29px card bottom bar (Issue #301):
+   * live status dot + local/SSH session status on the left; lightweight Clear
+   * button + 3-tone canvas switcher (`default` / `mist` / `slate`) on the right.
+   */
+  mountBottomBar(el: HTMLElement): () => void {
+    const status = document.createElement('div')
+    status.className = 'wb-term-bar-status'
+
+    const statusDot = document.createElement('span')
+    statusDot.className = 'wb-term-status-dot'
+    statusDot.setAttribute('aria-hidden', 'true')
+
+    const statusText = document.createElement('span')
+    statusText.className = 'wb-term-status-text'
+    status.append(statusDot, statusText)
+
+    const right = document.createElement('div')
+    right.className = 'wb-term-bar-right'
+
+    const clearBtn = document.createElement('button')
+    clearBtn.type = 'button'
+    clearBtn.className = 'wb-term-bar-btn'
+    clearBtn.dataset.terminalAction = 'clear'
+    clearBtn.addEventListener('click', () => {
+      this.clear()
+      this.focus()
+    })
+
+    const sep = document.createElement('span')
+    sep.className = 'wb-term-bar-sep'
+    sep.setAttribute('aria-hidden', 'true')
+    sep.textContent = '·'
+
+    const tones = document.createElement('div')
+    tones.className = 'wb-term-bar-tones'
+    tones.setAttribute('role', 'radiogroup')
+
+    const toneLabelKey = (tone: TerminalSurfaceTone): Key => `terminal.surfaceTone.${tone}`
+    const selectTone = (tone: TerminalSurfaceTone, focusBtn?: HTMLButtonElement) => {
+      applyTerminalSurfaceToneToDocument(tone)
+      void setSettings({ 'terminal.surfaceTone': tone })
+      focusBtn?.focus()
+    }
+    const toneBtns: Array<{ tone: TerminalSurfaceTone; btn: HTMLButtonElement }> =
+      TERMINAL_SURFACE_TONES.map((tone, idx) => {
+        const btn = document.createElement('button')
+        btn.type = 'button'
+        btn.className = 'wb-term-tone-dot'
+        btn.dataset.tone = tone
+        btn.setAttribute('role', 'radio')
+        btn.addEventListener('click', () => selectTone(tone))
+        btn.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+            e.preventDefault()
+            const nextIdx = (idx + 1) % TERMINAL_SURFACE_TONES.length
+            selectTone(TERMINAL_SURFACE_TONES[nextIdx], toneBtns[nextIdx]?.btn)
+          } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+            e.preventDefault()
+            const prevIdx =
+              (idx - 1 + TERMINAL_SURFACE_TONES.length) % TERMINAL_SURFACE_TONES.length
+            selectTone(TERMINAL_SURFACE_TONES[prevIdx], toneBtns[prevIdx]?.btn)
+          }
+        })
+        tones.appendChild(btn)
+        return { tone, btn }
+      })
+
+    right.append(clearBtn, sep, tones)
+    el.replaceChildren(status, right)
+
+    const syncTones = () => {
+      const activeTone = getSettings()['terminal.surfaceTone']
+      tones.setAttribute('aria-label', t('terminal.surfaceToneGroup'))
+      for (const { tone, btn } of toneBtns) {
+        const label = t(toneLabelKey(tone))
+        const active = tone === activeTone
+        btn.title = label
+        btn.setAttribute('aria-label', label)
+        btn.setAttribute('aria-checked', String(active))
+        btn.tabIndex = active ? 0 : -1
+      }
+    }
+
+    const sync = () => {
+      statusDot.dataset.state = this.exited ? 'exited' : 'running'
+      if (this.exited) {
+        if (this.sessionKindValue === 'ssh') {
+          statusText.textContent =
+            this.exitCode !== null
+              ? t('terminal.barSshDisconnectedCode', { code: this.exitCode })
+              : t('terminal.barSshDisconnected')
+        } else {
+          statusText.textContent =
+            this.exitCode !== null
+              ? t('terminal.barExitedCode', { code: this.exitCode })
+              : t('terminal.barExited')
+        }
+      } else if (this.sessionKindValue === 'ssh') {
+        statusText.textContent = t('terminal.barSshConnected', {
+          target: this.sshLabel ?? this.currentTitle,
+        })
+      } else {
+        statusText.textContent = this.shellName
+          ? t('terminal.barLocal', { shell: this.shellName })
+          : t('terminal.defaultTitle')
+      }
+      clearBtn.textContent = t('terminal.barClear')
+      syncTones()
+    }
+
+    sync()
+    this.uiListeners.add(sync)
+    const unsubToneSettings = subscribeSettings(syncTones)
+    const unsubLocale = onLocaleChange(sync)
+    return () => {
+      this.uiListeners.delete(sync)
+      unsubToneSettings()
+      unsubLocale()
+      el.replaceChildren()
+    }
   }
 
   unmount(): void {
@@ -561,6 +715,7 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
       void this.backend.kill(sid).catch(() => {})
     }
     this.listeners.clear()
+    this.uiListeners.clear()
   }
 
   private handleCustomKey(ev: KeyboardEvent): boolean {
@@ -628,8 +783,13 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
         this.sessionId = info.sessionId
         if (info.cwd) this.cwd = info.cwd
         if (info.sshTarget) this.sshLabel = info.sshTarget
+        if (info.shell) {
+          const base = info.shell.split(/[\\/]/).filter(Boolean).pop()
+          if (base) this.shellName = base
+        }
         if (info.title) this.setTitle(info.title)
         for (const ev of bufferedBeforeId) this.handleOutputEvent(activeId, ev)
+        this.notifyUi()
         this.fitNow(true)
         return info.sessionId
       } catch (err) {
@@ -668,6 +828,10 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
   }
 
   private syncExitBanner(): void {
+    if (this.rootEl) {
+      this.rootEl.dataset.exited = this.exited ? 'true' : 'false'
+    }
+    this.notifyUi()
     if (!this.exitBarEl || !this.exitTextEl) return
     if (!this.exited) {
       this.exitBarEl.hidden = true
@@ -711,16 +875,7 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
   private installResizeObserver(viewport: HTMLElement): void {
     if (typeof ResizeObserver === 'undefined') return
     this.resizeObserver = new ResizeObserver(() => {
-      if (this.disposed) return
-      if (this.resizeRaf !== null) return
-      if (typeof requestAnimationFrame === 'function') {
-        this.resizeRaf = requestAnimationFrame(() => {
-          this.resizeRaf = null
-          this.fitNow(true)
-        })
-      } else {
-        this.fitNow(true)
-      }
+      this.scheduleFit()
     })
     this.resizeObserver.observe(viewport)
   }

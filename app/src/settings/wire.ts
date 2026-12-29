@@ -12,6 +12,7 @@ import {
   applyThemeToDocument,
   applyCodeBlockThemeToDocument,
   applyEpubPaperToneToDocument,
+  applyTerminalSurfaceToneToDocument,
   applyTypographyToDocument,
 } from './store'
 import { applyLocaleSetting } from '../i18n'
@@ -44,6 +45,7 @@ export async function wireSettings(): Promise<void> {
     const s = getSettings()
     applyCodeBlockThemeToDocument(s['editor.codeBlockTheme'])
     applyEpubPaperToneToDocument(s['epub.paperTone'])
+    applyTerminalSurfaceToneToDocument(s['terminal.surfaceTone'])
     return applyThemeToDocument(s.theme, document, undefined, refreshMermaid, s['theme.palette'])
   }
 

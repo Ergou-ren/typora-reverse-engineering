@@ -1,4 +1,4 @@
-/* Local terminal card styles (ADR 0010, Issue #162).
+/* Local & SSH terminal card styles (ADR 0010, Issues #162 & #301).
    Lazily loaded alongside the terminal module so startup CSS stays untouched. */
 .wb-terminal {
   position: relative;
@@ -7,32 +7,9 @@
   width: 100%;
   height: 100%;
   min-height: 0;
-  background: var(--term-bg);
+  background: var(--surface);
   color: var(--term-fg);
   overflow: hidden;
-}
-
-.wb-terminal-sshbar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  padding: var(--space-1) var(--space-3);
-  background: var(--stage-bar-bg);
-  color: var(--sb-ink-2);
-  border-bottom: 1px solid var(--stage-bar-border);
-  font-family: var(--font-ui);
-  font-size: var(--text-sm);
-  flex-shrink: 0;
-}
-
-.wb-terminal-sshbar-target {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--mono-font);
-  font-size: var(--text-sm);
-  color: var(--ink);
 }
 
 .wb-terminal-exitbar {
@@ -40,10 +17,10 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: var(--space-1-5) var(--space-3);
-  background: var(--notice-bg);
-  color: var(--notice-text);
-  border-bottom: 1px solid var(--line);
+  padding: var(--space-2) var(--space-4);
+  background: var(--term-exitbar-bg);
+  color: var(--term-exitbar-fg);
+  border-bottom: 1px solid var(--term-exitbar-border);
   font-family: var(--font-ui);
   font-size: var(--text-md);
   flex-shrink: 0;
@@ -58,6 +35,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-weight: 500;
 }
 
 .wb-terminal-exitbar-actions {
@@ -67,22 +45,116 @@
   flex-shrink: 0;
 }
 
+.wb-terminal-exitbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: var(--radius-input);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: 1.3;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-terminal-exitbar-btn:focus-visible {
+  outline: 1.5px solid var(--sb-c1);
+  outline-offset: 1px;
+}
+
+.wb-terminal-exitbar-primary {
+  background: var(--sb-c1);
+  color: var(--sb-c1-active-fg);
+  border: 1px solid var(--sb-c1);
+  font-weight: 500;
+}
+
+.wb-terminal-exitbar-primary:hover {
+  background: var(--sb-c1-strong);
+  border-color: var(--sb-c1-strong);
+}
+
+.wb-terminal-exitbar-close {
+  background: var(--term-exitbar-btn-bg);
+  color: var(--term-exitbar-btn-fg);
+  border: 1px solid var(--term-exitbar-btn-border);
+}
+
+.wb-terminal-exitbar-close:hover {
+  background: var(--hover);
+}
+
+.wb-terminal-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--term-bg);
+  overflow: hidden;
+}
+
+.wb-terminal[data-term-tone='mist'] .wb-terminal-stage {
+  background: var(--term-tone-mist-bg);
+}
+
+.wb-terminal[data-term-tone='slate'] .wb-terminal-stage {
+  background: var(--term-tone-slate-bg);
+}
+
 .wb-terminal-viewport {
   flex: 1 1 auto;
   min-height: 0;
-  padding: var(--space-2) var(--space-2-5);
+  padding: 15px 18px 12px;
   box-sizing: border-box;
   overflow: hidden;
   background: var(--term-bg);
 }
 
+.wb-terminal[data-term-tone='mist'] .wb-terminal-viewport {
+  background: var(--term-tone-mist-bg);
+}
+
+.wb-terminal[data-term-tone='slate'] .wb-terminal-viewport {
+  background: var(--term-tone-slate-bg);
+}
+
+/* Light theme + Deep Slate tone: inset rounded dark console framed by card surface (Issue #301). */
+:root:not([data-theme='dark']) .wb-terminal[data-term-tone='slate'] .wb-terminal-stage {
+  padding: 7px 8px;
+  background: var(--surface);
+}
+
+:root:not([data-theme='dark']) .wb-terminal[data-term-tone='slate'] .wb-terminal-viewport {
+  padding: 13px 16px 10px;
+  border-radius: var(--radius-btn);
+  border: 1px solid var(--term-inset-border);
+}
+
 .wb-terminal-viewport .xterm {
   height: 100%;
   width: 100%;
+  transition: opacity var(--dur-fast) ease;
+}
+
+.wb-terminal[data-exited='true'] .wb-terminal-viewport .xterm {
+  opacity: 0.72;
 }
 
 .wb-terminal-viewport .xterm-viewport {
   background-color: var(--term-bg) !important;
+}
+
+.wb-terminal[data-term-tone='mist'] .wb-terminal-viewport .xterm-viewport {
+  background-color: var(--term-tone-mist-bg) !important;
+}
+
+.wb-terminal[data-term-tone='slate'] .wb-terminal-viewport .xterm-viewport {
+  background-color: var(--term-tone-slate-bg) !important;
 }
 
 .wb-terminal-error {
@@ -92,26 +164,38 @@
   color: var(--danger);
 }
 
-/* Floating selection action bar (ADR 0010 §2.4, Issue #164). */
+/* Floating selection action pill (ADR 0010 §2.4, Issues #164 & #301). */
 .wb-terminal-selection-bar {
   position: absolute;
-  top: var(--space-2);
-  right: var(--space-3);
+  top: var(--space-3);
+  right: var(--space-4);
   z-index: 4;
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: 3px;
   padding: 3px;
-  background: var(--surface);
-  border: 1px solid var(--line-2);
+  background: var(--term-selbar-bg);
+  border: 1px solid var(--term-selbar-border);
   border-radius: var(--radius-card);
-  box-shadow: var(--shadow-popover);
+  box-shadow: var(--shadow-sm);
   font-family: var(--font-ui);
   user-select: none;
 }
 
+:root:not([data-theme='dark']) .wb-terminal[data-term-tone='slate'] .wb-terminal-selection-bar {
+  top: 17px;
+  right: 20px;
+}
+
 .wb-terminal-selection-bar[hidden] {
   display: none;
+}
+
+.wb-terminal-sel-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--term-selbar-divider);
+  flex-shrink: 0;
 }
 
 .wb-terminal-sel-btn {
@@ -121,7 +205,7 @@
   border: none;
   border-radius: var(--radius-input);
   background: transparent;
-  color: var(--ink-2);
+  color: var(--term-selbar-fg);
   font-family: var(--font-ui);
   font-size: var(--text-sm);
   line-height: 1.4;
@@ -133,20 +217,173 @@
 }
 
 .wb-terminal-sel-btn:hover {
-  background: var(--hover);
-  color: var(--ink);
+  background: var(--term-selbar-hover);
 }
 
 .wb-terminal-sel-btn:focus-visible {
-  outline: 1.5px solid var(--accent);
+  outline: 1.5px solid var(--sb-c1);
   outline-offset: 1px;
 }
 
 .wb-terminal-sel-btn-primary {
-  color: var(--accent);
+  background: var(--term-selbar-primary-bg);
+  color: var(--term-selbar-primary-fg);
+  font-weight: 500;
 }
 
 .wb-terminal-sel-btn-primary:hover {
-  background: var(--accent-soft-panel);
-  color: var(--accent);
+  background: var(--term-selbar-primary-hover);
+  color: var(--term-selbar-primary-fg);
+}
+
+/* Dark frosted floating pill on Deep Slate surface or Dark theme (Issue #301). */
+.wb-terminal[data-term-tone='slate'] .wb-terminal-selection-bar,
+[data-theme='dark'] .wb-terminal .wb-terminal-selection-bar {
+  background: var(--term-selbar-dark-bg);
+  border-color: var(--term-selbar-dark-border);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.wb-terminal[data-term-tone='slate'] .wb-terminal-sel-divider,
+[data-theme='dark'] .wb-terminal .wb-terminal-sel-divider {
+  background: var(--term-selbar-dark-divider);
+}
+
+.wb-terminal[data-term-tone='slate'] .wb-terminal-sel-btn,
+[data-theme='dark'] .wb-terminal .wb-terminal-sel-btn {
+  color: var(--term-selbar-dark-fg);
+}
+
+.wb-terminal[data-term-tone='slate'] .wb-terminal-sel-btn:hover,
+[data-theme='dark'] .wb-terminal .wb-terminal-sel-btn:hover {
+  background: var(--term-selbar-dark-hover);
+}
+
+.wb-terminal[data-term-tone='slate'] .wb-terminal-sel-btn-primary,
+[data-theme='dark'] .wb-terminal .wb-terminal-sel-btn-primary {
+  background: var(--term-selbar-dark-primary-bg);
+  color: var(--term-selbar-dark-primary-fg);
+}
+
+.wb-terminal[data-term-tone='slate'] .wb-terminal-sel-btn-primary:hover,
+[data-theme='dark'] .wb-terminal .wb-terminal-sel-btn-primary:hover {
+  background: var(--term-selbar-dark-primary-hover);
+  color: var(--term-selbar-dark-primary-fg);
+}
+
+/* Unified 29px card bottom bar contents (Issue #301, aligned with Markdown & EPUB). */
+.wb-term-bar-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.wb-term-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--term-dot-running);
+  flex: 0 0 auto;
+}
+
+.wb-term-status-dot[data-state='exited'] {
+  background: var(--term-dot-exited);
+}
+
+.wb-term-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sb-ink-3);
+  font-size: var(--text-sm);
+}
+
+.wb-term-bar-right {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.wb-term-bar-btn {
+  border: none;
+  background: transparent;
+  color: var(--sb-ink-3);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: 1.3;
+  padding: 2px 6px;
+  border-radius: var(--radius-input);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-term-bar-btn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.wb-term-bar-btn:focus-visible {
+  outline: 1.5px solid var(--sb-c1);
+  outline-offset: 1px;
+}
+
+.wb-term-bar-sep {
+  color: var(--ink-4);
+  font-size: var(--text-sm);
+  line-height: 1;
+  user-select: none;
+}
+
+.wb-term-bar-tones {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+
+.wb-term-tone-dot {
+  width: 11px;
+  height: 11px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-2);
+  background: var(--term-tone-dot-default);
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition:
+    transform var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard);
+}
+
+.wb-term-tone-dot[data-tone='default'] {
+  background: var(--term-tone-dot-default);
+}
+
+.wb-term-tone-dot[data-tone='mist'] {
+  background: var(--term-tone-dot-mist);
+}
+
+.wb-term-tone-dot[data-tone='slate'] {
+  background: var(--term-tone-dot-slate);
+}
+
+.wb-term-tone-dot:hover {
+  border-color: var(--ink-3);
+  transform: scale(1.08);
+}
+
+.wb-term-tone-dot[aria-checked='true'],
+.wb-term-tone-dot:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 1.5px var(--stage-bar-bg),
+    0 0 0 2.75px var(--sb-c1);
 }

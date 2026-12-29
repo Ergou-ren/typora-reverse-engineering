@@ -7,6 +7,7 @@ import {
   applyPaletteToDocument,
   applyCodeBlockThemeToDocument,
   applyEpubPaperToneToDocument,
+  applyTerminalSurfaceToneToDocument,
   applyThemeToDocument,
   resolveEditorFontSize,
   resolveEditorLineWidth,
@@ -94,6 +95,16 @@ describe('sanitizeSettings', () => {
     }
     expect(sanitizeSettings({ 'epub.paperTone': 'sepia' })['epub.paperTone']).toBe('default')
     expect(sanitizeSettings({ 'epub.paperTone': 42 })['epub.paperTone']).toBe('default')
+
+    // Terminal surface tone whitelist (Issue #301)
+    expect(DEFAULT_SETTINGS['terminal.surfaceTone']).toBe('default')
+    for (const tone of ['default', 'mist', 'slate']) {
+      expect(sanitizeSettings({ 'terminal.surfaceTone': tone })['terminal.surfaceTone']).toBe(tone)
+    }
+    expect(sanitizeSettings({ 'terminal.surfaceTone': 'obsidian' })['terminal.surfaceTone']).toBe(
+      'default',
+    )
+    expect(sanitizeSettings({ 'terminal.surfaceTone': 42 })['terminal.surfaceTone']).toBe('default')
   })
   it('drops wrong-typed values', () => {
     const out = sanitizeSettings({
@@ -186,6 +197,15 @@ describe('resolveTheme', () => {
     for (const tone of ['default', 'ivory', 'warm', 'sage'] as const) {
       applyEpubPaperToneToDocument(tone, fakeDoc)
       expect(dataset.epubTone).toBe(tone)
+    }
+  })
+
+  it('writes data-term-tone onto documentElement for live terminal surface tone switching (Issue #301)', () => {
+    const dataset: Record<string, string | undefined> = {}
+    const fakeDoc = { documentElement: { dataset } } as unknown as Document
+    for (const tone of ['default', 'mist', 'slate'] as const) {
+      applyTerminalSurfaceToneToDocument(tone, fakeDoc)
+      expect(dataset.termTone).toBe(tone)
     }
   })
 })

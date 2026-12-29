@@ -6,7 +6,9 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
   DEFAULT_LIGHT_THEME,
+  DEFAULT_SLATE_THEME,
   readTerminalColorScheme,
+  readTerminalSurfaceTone,
   readTerminalTheme,
   resolveTerminalFontFamily,
   subscribeTerminalTheme,
@@ -26,19 +28,21 @@ describe('terminalTheme (4-theme ANSI 16-color sync)', () => {
     document.head.appendChild(styleEl)
     delete document.documentElement.dataset.theme
     delete document.documentElement.dataset.palette
+    delete document.documentElement.dataset.termTone
   })
 
   afterEach(() => {
     styleEl.remove()
     delete document.documentElement.dataset.theme
     delete document.documentElement.dataset.palette
+    delete document.documentElement.dataset.termTone
     __setSettingsForTest({})
   })
 
   it('reads distinct complete ANSI 16-color palettes across all 4 themes', () => {
     // 1. Warm Light (:root)
     const warmLight = readTerminalTheme(document)
-    expect(warmLight.background).toBe('#faf7f0')
+    expect(warmLight.background).toBe('#fffdf9')
     expect(warmLight.foreground).toBe('#2e2923')
     expect(warmLight.cursor).toBe('#934c22')
     expect(warmLight.blue).toBe('#2f5b7c')
@@ -58,12 +62,28 @@ describe('terminalTheme (4-theme ANSI 16-color sync)', () => {
     document.documentElement.dataset.theme = 'light'
     document.documentElement.dataset.palette = 'pure'
     const pureLight = readTerminalTheme(document)
-    expect(pureLight.background).toBe('#fafafa')
-    expect(pureLight.foreground).toBe('#18181b')
+    expect(pureLight.background).toBe('#ffffff')
+    expect(pureLight.foreground).toBe('#1c1c21')
     expect(pureLight.cursor).toBe('#3e6387')
+    expect(pureLight.selectionBackground).toBe('rgba(62, 99, 135, 0.16)')
     expect(pureLight.brightBlue).toBe('#4a6d8f')
     expect(pureLight.white).toBe('#e4e4e7')
     expect(pureLight.brightWhite).toBe('#ffffff')
+
+    // 3b. Pure White — Mist & Deep Slate surface tones (Issue #301)
+    document.documentElement.dataset.termTone = 'mist'
+    const pureMist = readTerminalTheme(document)
+    expect(pureMist.background).toBe('#f7f8fa')
+    expect(pureMist.foreground).toBe('#1c1c21')
+
+    document.documentElement.dataset.termTone = 'slate'
+    const pureSlate = readTerminalTheme(document)
+    expect(pureSlate.background).toBe('#1e212b')
+    expect(pureSlate.foreground).toBe('#e3e7f0')
+    expect(pureSlate.cursor).toBe('#7fb2e0')
+    expect(pureSlate.selectionBackground).toBe('rgba(122, 174, 224, 0.24)')
+    expect(DEFAULT_SLATE_THEME.background).toBe('#1e212b')
+    delete document.documentElement.dataset.termTone
 
     // 4. True Black ([data-palette="pure"][data-theme="dark"])
     document.documentElement.dataset.theme = 'dark'
@@ -114,35 +134,57 @@ describe('terminalTheme (4-theme ANSI 16-color sync)', () => {
     expect(resolveTerminalFontFamily(document)).toBe(TERMINAL_FALLBACK_FONT)
   })
 
-  it('pushes live updates on settings changes and data-theme/data-palette DOM mutations', async () => {
-    const seen: string[] = []
-    const unsub = subscribeTerminalTheme((theme) => {
-      if (theme.background) seen.push(theme.background)
+  it('pushes live updates on settings changes and data-theme/data-palette/data-term-tone DOM mutations', async () => {
+    const seen: Array<{ bg?: string; tone: string }> = []
+    const unsub = subscribeTerminalTheme((theme, tone) => {
+      seen.push({ bg: theme.background, tone })
     }, document)
 
     // Settings store change
     document.documentElement.dataset.theme = 'dark'
     __setSettingsForTest({ theme: 'dark', 'theme.palette': 'warm' })
-    expect(seen.at(-1)).toBe('#231f19')
+    expect(seen.at(-1)).toEqual({ bg: '#231f19', tone: 'default' })
 
     // Direct DOM attribute mutation (e.g. OS prefers-color-scheme change)
     document.documentElement.dataset.palette = 'pure'
     await new Promise((r) => setTimeout(r, 0))
-    expect(seen.at(-1)).toBe('#121215')
+    expect(seen.at(-1)).toEqual({ bg: '#121215', tone: 'default' })
+
+    // Direct data-term-tone DOM mutation in Pure Light (Issue #301)
+    document.documentElement.dataset.theme = 'light'
+    document.documentElement.dataset.termTone = 'slate'
+    await new Promise((r) => setTimeout(r, 0))
+    expect(seen.at(-1)).toEqual({ bg: '#1e212b', tone: 'slate' })
+
+    // Settings store terminal.surfaceTone change
+    __setSettingsForTest({
+      theme: 'light',
+      'theme.palette': 'pure',
+      'terminal.surfaceTone': 'mist',
+    })
+    expect(seen.at(-1)).toEqual({ bg: '#f7f8fa', tone: 'mist' })
 
     const countBeforeUnsub = seen.length
     unsub()
     document.documentElement.dataset.theme = 'light'
+    document.documentElement.dataset.termTone = 'default'
     __setSettingsForTest({ theme: 'light', 'theme.palette': 'pure' })
     await new Promise((r) => setTimeout(r, 0))
     expect(seen.length).toBe(countBeforeUnsub)
   })
 
-  it('reads active colorScheme polarity from html[data-theme]', () => {
+  it('reads active colorScheme polarity from html[data-theme] and data-term-tone (Issue #301)', () => {
+    expect(readTerminalSurfaceTone(document)).toBe('default')
     expect(readTerminalColorScheme(document)).toBe('light')
     document.documentElement.dataset.theme = 'light'
+    document.documentElement.dataset.termTone = 'mist'
+    expect(readTerminalSurfaceTone(document)).toBe('mist')
     expect(readTerminalColorScheme(document)).toBe('light')
+    document.documentElement.dataset.termTone = 'slate'
+    expect(readTerminalSurfaceTone(document)).toBe('slate')
+    expect(readTerminalColorScheme(document)).toBe('dark')
     document.documentElement.dataset.theme = 'dark'
+    document.documentElement.dataset.termTone = 'default'
     expect(readTerminalColorScheme(document)).toBe('dark')
   })
 
@@ -184,7 +226,7 @@ describe('terminalTheme (4-theme ANSI 16-color sync)', () => {
       const replies: string[] = []
       const sub = term.onData((data) => replies.push(data))
 
-      // Write OSC 10 (fg) and OSC 11 (bg) queries in Pure White (#18181b / #fafafa).
+      // Write OSC 10 (fg) and OSC 11 (bg) queries in Pure White (#1c1c21 / #ffffff).
       await new Promise<void>((resolveWrite) => {
         ;(term as unknown as { write(d: string, cb?: () => void): void }).write(
           '\x1b]10;?\x07\x1b]11;?\x07',
@@ -192,8 +234,8 @@ describe('terminalTheme (4-theme ANSI 16-color sync)', () => {
         )
       })
       expect(replies).toEqual([
-        '\x1b]10;rgb:1818/1818/1b1b\x1b\\',
-        '\x1b]11;rgb:fafa/fafa/fafa\x1b\\',
+        '\x1b]10;rgb:1c1c/1c1c/2121\x1b\\',
+        '\x1b]11;rgb:ffff/ffff/ffff\x1b\\',
       ])
 
       // Live-switch theme to True Black (#ededf0 / #121215) without recreating Terminal.
