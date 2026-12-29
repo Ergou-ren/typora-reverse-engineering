@@ -298,11 +298,15 @@ export class MindMapCard implements MindMapActionCard {
     this.focus()
   }
 
-  addChildNode(): boolean {
+  addChildNode(parentId?: string): boolean {
     if (this.disposed || this.loadError) return false
-    const res = addChild(this.doc, this.selectedId, t('mindmap.newNode'))
+    const targetParentId = parentId ?? this.selectedId
+    const expanded = expandAncestors(this.doc, targetParentId)
+    const baseDoc = expanded.changed ? expanded.doc : this.doc
+    const res = addChild(baseDoc, targetParentId, t('mindmap.newNode'))
     if (!res.changed) return false
     this.commitModelChange(res.doc, res.selectedId)
+    this.ensureNodeInView(res.selectedId)
     this.startEditing(res.selectedId)
     return true
   }
@@ -437,16 +441,25 @@ export class MindMapCard implements MindMapActionCard {
       return val.length > 0 ? val : fallback
     }
     return {
-      bg: pick('--paper', DEFAULT_MINDMAP_SVG_PALETTE.bg),
-      surface: pick('--surface', DEFAULT_MINDMAP_SVG_PALETTE.surface),
-      rootBg: pick('--accent-soft-panel', DEFAULT_MINDMAP_SVG_PALETTE.rootBg),
-      rootBorder: pick('--accent', DEFAULT_MINDMAP_SVG_PALETTE.rootBorder),
-      nodeBorder: pick('--line-2', DEFAULT_MINDMAP_SVG_PALETTE.nodeBorder),
-      edgeColor: pick('--line-2', DEFAULT_MINDMAP_SVG_PALETTE.edgeColor),
-      ink: pick('--ink', DEFAULT_MINDMAP_SVG_PALETTE.ink),
-      badgeBg: pick('--accent-soft-panel', DEFAULT_MINDMAP_SVG_PALETTE.badgeBg),
-      badgeBorder: pick('--accent', DEFAULT_MINDMAP_SVG_PALETTE.badgeBorder),
-      badgeInk: pick('--accent', DEFAULT_MINDMAP_SVG_PALETTE.badgeInk),
+      bg: pick('--mm-canvas-bg', pick('--surface', DEFAULT_MINDMAP_SVG_PALETTE.bg)),
+      surface: pick('--mm-l2-bg', pick('--surface', DEFAULT_MINDMAP_SVG_PALETTE.surface)),
+      rootBg: pick('--mm-root-bg', pick('--surface', DEFAULT_MINDMAP_SVG_PALETTE.rootBg)),
+      rootBorder: pick(
+        '--mm-root-accent',
+        pick('--accent', DEFAULT_MINDMAP_SVG_PALETTE.rootBorder),
+      ),
+      nodeBorder: pick('--mm-l2-border', pick('--line-2', DEFAULT_MINDMAP_SVG_PALETTE.nodeBorder)),
+      edgeColor: pick('--mm-edge', pick('--line-2', DEFAULT_MINDMAP_SVG_PALETTE.edgeColor)),
+      ink: pick('--mm-root-fg', pick('--ink', DEFAULT_MINDMAP_SVG_PALETTE.ink)),
+      badgeBg: pick(
+        '--mm-collapse-bg',
+        pick('--accent-soft-panel', DEFAULT_MINDMAP_SVG_PALETTE.badgeBg),
+      ),
+      badgeBorder: pick(
+        '--mm-collapse-border',
+        pick('--accent', DEFAULT_MINDMAP_SVG_PALETTE.badgeBorder),
+      ),
+      badgeInk: pick('--mm-collapse-fg', pick('--accent', DEFAULT_MINDMAP_SVG_PALETTE.badgeInk)),
       fontFamily: pick('--font-ui', DEFAULT_MINDMAP_SVG_PALETTE.fontFamily),
     }
   }
@@ -652,6 +665,11 @@ export class MindMapCard implements MindMapActionCard {
       void this.exportPngToFile()
     })
 
+    const dotSep = document.createElement('span')
+    dotSep.className = 'wb-mindmap-bar-dot'
+    dotSep.setAttribute('aria-hidden', 'true')
+    dotSep.textContent = '·'
+
     const metaEl = document.createElement('span')
     metaEl.className = 'wb-mindmap-bar-meta'
 
@@ -688,7 +706,7 @@ export class MindMapCard implements MindMapActionCard {
       saveEl.textContent = this.dirtyFlag ? t('card.unsaved') : t('card.saved')
     }
 
-    el.replaceChildren(embedBtn, mdBtn, svgBtn, pngBtn, spacer, metaEl, saveEl)
+    el.replaceChildren(metaEl, saveEl, spacer, embedBtn, dotSep, mdBtn, svgBtn, pngBtn)
     syncBar()
     const unsubCard = this.onChange((ev) => {
       if (ev.type === 'dirty' || ev.type === 'structure' || ev.type === 'path') syncBar()
@@ -720,10 +738,22 @@ export class MindMapCard implements MindMapActionCard {
       if (!ctx2d) return null
 
       const styles = getComputedStyle(this.rootEl ?? document.documentElement)
-      const bg = styles.getPropertyValue('--paper').trim() || '#f3efe7'
-      const surface = styles.getPropertyValue('--surface').trim() || '#fffdf9'
-      const line = styles.getPropertyValue('--line-2').trim() || '#d3cbbc'
-      const accent = styles.getPropertyValue('--accent').trim() || '#934c22'
+      const bg =
+        styles.getPropertyValue('--mm-canvas-bg').trim() ||
+        styles.getPropertyValue('--surface').trim() ||
+        '#ffffff'
+      const surface =
+        styles.getPropertyValue('--mm-l2-bg').trim() ||
+        styles.getPropertyValue('--surface').trim() ||
+        '#ffffff'
+      const line =
+        styles.getPropertyValue('--mm-edge').trim() ||
+        styles.getPropertyValue('--line-2').trim() ||
+        '#cbd5e1'
+      const accent =
+        styles.getPropertyValue('--mm-root-accent').trim() ||
+        styles.getPropertyValue('--accent').trim() ||
+        '#3e6387'
 
       ctx2d.fillStyle = bg
       ctx2d.fillRect(0, 0, width, height)
@@ -1081,8 +1111,8 @@ export class MindMapCard implements MindMapActionCard {
           this.viewport = next
           this.render()
         },
-        onAddChild: () => {
-          this.addChildNode()
+        onAddChild: (parentId) => {
+          this.addChildNode(parentId)
         },
         onAddSibling: () => {
           this.addSiblingNode()

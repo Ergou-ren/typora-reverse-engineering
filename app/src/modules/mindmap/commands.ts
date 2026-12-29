@@ -12,7 +12,7 @@ export interface MindMapCommandHooks {
 export interface MindMapActionCard extends CardInstance {
   readonly kind: 'mindmap'
   isEditingNode(): boolean
-  addChildNode(): boolean
+  addChildNode(parentId?: string): boolean
   addSiblingNode(): boolean
   beginEditSelectedNode(): boolean
   deleteSelectedNode(): boolean
