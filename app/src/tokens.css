@@ -490,6 +490,34 @@
   --mm-float-bg: rgba(255, 253, 249, 0.92);
   --mm-float-border: rgba(60, 45, 25, 0.12);
   --mm-float-shadow: 0 4px 14px rgba(60, 45, 25, 0.09), 0 1px 2px rgba(60, 45, 25, 0.05);
+
+  /* Mermaid Visual Studio — Scheme 3 Dotted Dual-Pane Studio (ADR 0022, Issue #311) — Warm Paper Light */
+  --ms-backdrop: rgba(46, 41, 35, 0.28);
+  --ms-surface: #fffdf9;
+  --ms-canvas-bg: #fffdf9;
+  --ms-canvas-dot: rgba(60, 45, 25, 0.14);
+  --ms-topbar-bg: #faf6ee;
+  --ms-panel-bg: #faf7f0;
+  --ms-border: #e2dacb;
+  --ms-node-bg: #fffdf9;
+  --ms-node-border: #d5c9b6;
+  --ms-node-fg: #2e2923;
+  --ms-node-diamond-bg: #faf4e6;
+  --ms-node-diamond-border: #caa66a;
+  --ms-node-diamond-fg: #6b4d1d;
+  --ms-node-selected-bg: #f4ebe0;
+  --ms-node-selected-border: #8b532f;
+  --ms-node-selected-ring: 0 0 0 3px rgba(139, 83, 47, 0.16);
+  --ms-edge: #9d907e;
+  --ms-edge-active: #8b532f;
+  --ms-source-bg: #fffdf9;
+  --ms-source-hl-bg: rgba(139, 83, 47, 0.12);
+  --ms-pill-bg: rgba(255, 253, 249, 0.96);
+  --ms-pill-border: rgba(60, 45, 25, 0.14);
+  --ms-pill-shadow: 0 4px 14px rgba(60, 45, 25, 0.11), 0 1px 2px rgba(60, 45, 25, 0.05);
+  --ms-banner-bg: #f7f2e7;
+  --ms-banner-fg: #6b4d1d;
+  --ms-banner-border: #e0d3bc;
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -882,6 +910,34 @@
   --mm-float-bg: rgba(44, 39, 32, 0.92);
   --mm-float-border: rgba(255, 245, 225, 0.11);
   --mm-float-shadow: 0 4px 16px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.28);
+
+  /* Mermaid Visual Studio — Scheme 3 Dotted Dual-Pane Studio (ADR 0022, Issue #311) — Warm Paper Dark */
+  --ms-backdrop: rgba(12, 10, 8, 0.56);
+  --ms-surface: #2c2720;
+  --ms-canvas-bg: #2c2720;
+  --ms-canvas-dot: rgba(232, 224, 210, 0.12);
+  --ms-topbar-bg: #29241e;
+  --ms-panel-bg: #24201a;
+  --ms-border: #3d372d;
+  --ms-node-bg: #322c24;
+  --ms-node-border: #554c3f;
+  --ms-node-fg: #ede5d8;
+  --ms-node-diamond-bg: #3a3123;
+  --ms-node-diamond-border: #8a6c3e;
+  --ms-node-diamond-fg: #e8c98e;
+  --ms-node-selected-bg: #3e3226;
+  --ms-node-selected-border: #d49563;
+  --ms-node-selected-ring: 0 0 0 3px rgba(212, 149, 99, 0.22);
+  --ms-edge: #938876;
+  --ms-edge-active: #d49563;
+  --ms-source-bg: #2a251f;
+  --ms-source-hl-bg: rgba(212, 149, 99, 0.18);
+  --ms-pill-bg: rgba(44, 39, 32, 0.96);
+  --ms-pill-border: rgba(255, 245, 225, 0.14);
+  --ms-pill-shadow: 0 6px 20px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.28);
+  --ms-banner-bg: #383024;
+  --ms-banner-fg: #e6c68a;
+  --ms-banner-border: #564935;
 }
 
 /* Pure White palette (Issue #132 — 1A / Issue #280 — Scheme 1): crisp neutral
@@ -1277,6 +1333,34 @@
   --mm-float-bg: rgba(255, 255, 255, 0.92);
   --mm-float-border: rgba(24, 24, 27, 0.09);
   --mm-float-shadow: 0 4px 14px rgba(24, 24, 27, 0.06), 0 1px 2px rgba(24, 24, 27, 0.04);
+
+  /* Mermaid Visual Studio — Scheme 3 Dotted Dual-Pane Studio (ADR 0022, Issue #311) — Pure White */
+  --ms-backdrop: rgba(24, 24, 27, 0.28);
+  --ms-surface: #ffffff;
+  --ms-canvas-bg: #ffffff;
+  --ms-canvas-dot: rgba(24, 24, 27, 0.11);
+  --ms-topbar-bg: #fbfbfc;
+  --ms-panel-bg: #f8f9fb;
+  --ms-border: #e5e7ee;
+  --ms-node-bg: #ffffff;
+  --ms-node-border: #cfd6e0;
+  --ms-node-fg: #1c1c21;
+  --ms-node-diamond-bg: #faf6ed;
+  --ms-node-diamond-border: #c5a872;
+  --ms-node-diamond-fg: #6b5324;
+  --ms-node-selected-bg: #edf2f7;
+  --ms-node-selected-border: #3e6387;
+  --ms-node-selected-ring: 0 0 0 3px rgba(62, 99, 135, 0.16);
+  --ms-edge: #8d97a6;
+  --ms-edge-active: #3e6387;
+  --ms-source-bg: #ffffff;
+  --ms-source-hl-bg: rgba(62, 99, 135, 0.13);
+  --ms-pill-bg: rgba(255, 255, 255, 0.96);
+  --ms-pill-border: rgba(24, 24, 27, 0.11);
+  --ms-pill-shadow: 0 4px 14px rgba(24, 24, 27, 0.08), 0 1px 2px rgba(24, 24, 27, 0.04);
+  --ms-banner-bg: #f4f7fa;
+  --ms-banner-fg: #345473;
+  --ms-banner-border: #d5e1ed;
 }
 
 /* True Black palette (Issue #132 — 1A): deep neutral obsidian dark layers
@@ -1667,4 +1751,32 @@
   --mm-float-bg: rgba(24, 24, 30, 0.92);
   --mm-float-border: rgba(255, 255, 255, 0.1);
   --mm-float-shadow: 0 4px 18px rgba(0, 0, 0, 0.52), 0 1px 3px rgba(0, 0, 0, 0.36);
+
+  /* Mermaid Visual Studio — Scheme 3 Dotted Dual-Pane Studio (ADR 0022, Issue #311) — True Black Dark */
+  --ms-backdrop: rgba(0, 0, 0, 0.64);
+  --ms-surface: #141419;
+  --ms-canvas-bg: #121215;
+  --ms-canvas-dot: rgba(255, 255, 255, 0.1);
+  --ms-topbar-bg: #18181f;
+  --ms-panel-bg: #16161c;
+  --ms-border: #282a36;
+  --ms-node-bg: #1c1d25;
+  --ms-node-border: #383b4a;
+  --ms-node-fg: #ededf0;
+  --ms-node-diamond-bg: #262118;
+  --ms-node-diamond-border: #8a7248;
+  --ms-node-diamond-fg: #e6cb94;
+  --ms-node-selected-bg: #1d2838;
+  --ms-node-selected-border: #7aa3cc;
+  --ms-node-selected-ring: 0 0 0 3px rgba(122, 163, 204, 0.24);
+  --ms-edge: #7b8294;
+  --ms-edge-active: #7aa3cc;
+  --ms-source-bg: #181920;
+  --ms-source-hl-bg: rgba(122, 163, 204, 0.2);
+  --ms-pill-bg: rgba(26, 26, 34, 0.96);
+  --ms-pill-border: rgba(255, 255, 255, 0.12);
+  --ms-pill-shadow: 0 8px 24px rgba(0, 0, 0, 0.54), 0 1px 3px rgba(0, 0, 0, 0.36);
+  --ms-banner-bg: #1b2431;
+  --ms-banner-fg: #a6c8e8;
+  --ms-banner-border: #2f4057;
 }
