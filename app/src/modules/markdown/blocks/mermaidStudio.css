@@ -288,6 +288,7 @@
 .wb-ms-node.is-selected {
   border-color: var(--ms-node-selected-border);
   background: var(--ms-node-selected-bg);
+  color: var(--ms-node-fg);
   box-shadow: var(--ms-node-selected-ring);
   z-index: 5;
 }

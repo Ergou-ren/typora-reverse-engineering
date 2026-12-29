@@ -200,11 +200,22 @@ describe('MermaidVisualStudio & CM6 hover pill (Issue #311)', () => {
     })
     expect(textarea.value).toContain('A -.-> C')
 
+    const editLabelBtn = container.querySelector(
+      '[data-testid="mermaid-edge-propbar"] [data-action="edge-edit-label"]',
+    ) as HTMLButtonElement
+    expect(editLabelBtn).toBeTruthy()
+    act(() => {
+      editLabelBtn.click()
+    })
     const edgeLabelInput = container.querySelector(
       '[data-testid="mermaid-edge-label-input"]',
     ) as HTMLInputElement
+    expect(document.activeElement).toBe(edgeLabelInput)
     act(() => {
       setNativeValue(edgeLabelInput, 'fallback')
+    })
+    act(() => {
+      edgeLabelInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     })
     expect(textarea.value).toContain('A -.->|fallback| C')
 
@@ -215,6 +226,102 @@ describe('MermaidVisualStudio & CM6 hover pill (Issue #311)', () => {
     })
     expect(onApply).toHaveBeenCalledTimes(1)
     expect(onApply.mock.calls[0][0]).toContain('A -.->|fallback| C')
+
+    unmount()
+  })
+
+  it('supports multi-word spaces, empty-and-refill, IME guard, Escape revert, and single-step undo in inspector inputs', () => {
+    const { container, onClose, unmount } = mountStudio()
+    const textarea = container.querySelector(
+      '[data-testid="mermaid-studio-source"]',
+    ) as HTMLTextAreaElement
+
+    // Select node A and edit label in inspector
+    act(() => {
+      ;(container.querySelector('[data-studio-node="A"]') as HTMLElement).click()
+    })
+    const nodeInput = container.querySelector(
+      '[data-testid="mermaid-node-label-input"]',
+    ) as HTMLInputElement
+    expect(nodeInput.value).toBe('Start')
+
+    // Clearing mid-edit must keep empty string (no bounce back) and NOT push undo history
+    act(() => {
+      setNativeValue(nodeInput, '')
+    })
+    expect(nodeInput.value).toBe('')
+    expect(
+      (container.querySelector('[data-action="studio-undo"]') as HTMLButtonElement).disabled,
+    ).toBe(true)
+
+    // Typing spaces mid-edit must keep trailing space cleanly
+    act(() => {
+      setNativeValue(nodeInput, 'API ')
+    })
+    expect(nodeInput.value).toBe('API ')
+
+    // Chinese IME composing Enter must NOT commit prematurely
+    act(() => {
+      nodeInput.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+      setNativeValue(nodeInput, 'API Gateway')
+      nodeInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    expect(textarea.value).not.toContain('API Gateway')
+
+    // Ending composition and pressing Enter commits ONCE
+    act(() => {
+      nodeInput.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))
+      nodeInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    expect(textarea.value).toContain('A["API Gateway"]')
+
+    // A single Undo click reverts the entire multi-character edit
+    const undoBtn = container.querySelector('[data-action="studio-undo"]') as HTMLButtonElement
+    expect(undoBtn.disabled).toBe(false)
+    act(() => {
+      undoBtn.click()
+    })
+    expect(textarea.value).toContain('A[Start] --> B[End]')
+    expect(undoBtn.disabled).toBe(true)
+
+    // Pressing Escape inside inspector input reverts draft without closing studio dialog
+    const refreshedInput = container.querySelector(
+      '[data-testid="mermaid-node-label-input"]',
+    ) as HTMLInputElement
+    act(() => {
+      setNativeValue(refreshedInput, 'Unsaved Draft')
+    })
+    act(() => {
+      refreshedInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(refreshedInput.value).toBe('Start')
+    expect(onClose).not.toHaveBeenCalled()
+
+    // Select edge and test edge label spaces + blur single-step commit/undo
+    act(() => {
+      ;(container.querySelector('[data-studio-edge]') as SVGElement).dispatchEvent(
+        new MouseEvent('click', { bubbles: true }),
+      )
+    })
+    const edgeInput = container.querySelector(
+      '[data-testid="mermaid-edge-label-input"]',
+    ) as HTMLInputElement
+    act(() => {
+      edgeInput.focus()
+      setNativeValue(edgeInput, 'Retry ')
+    })
+    expect(edgeInput.value).toBe('Retry ')
+    act(() => {
+      setNativeValue(edgeInput, 'Retry Request')
+    })
+    act(() => {
+      edgeInput.blur()
+    })
+    expect(textarea.value).toContain('A -->|Retry Request| B')
+    act(() => {
+      ;(container.querySelector('[data-action="studio-undo"]') as HTMLButtonElement).click()
+    })
+    expect(textarea.value).not.toContain('Retry Request')
 
     unmount()
   })

@@ -3,7 +3,7 @@
 // rendered Mermaid block. Strictly element-scoped keyboard handling (zero
 // window keydown listeners) and single-transaction CM6 writeback on Apply.
 import './mermaidStudio.css'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { t, type Key } from '../../../i18n'
 import { renderMermaid } from '../mermaidrender'
 import {
@@ -148,6 +148,74 @@ function InlineLabelInput({ initialValue, onCommit, onCancel }: InlineLabelInput
   )
 }
 
+interface InspectorTextInputProps {
+  initialValue: string
+  testId: string
+  inputRef?: RefObject<HTMLInputElement | null>
+  normalize?: (raw: string) => string
+  onCommit: (next: string) => void
+}
+
+function InspectorTextInput({
+  initialValue,
+  testId,
+  inputRef,
+  normalize,
+  onCommit,
+}: InspectorTextInputProps) {
+  const [draft, setDraft] = useState(initialValue)
+  const composingRef = useRef(false)
+  const skipBlurRef = useRef(false)
+
+  const commitDraft = (val: string) => {
+    const next = normalize ? normalize(val) : val
+    setDraft(next)
+    if (next !== initialValue) {
+      onCommit(next)
+    }
+  }
+
+  return (
+    <input
+      ref={inputRef}
+      type="text"
+      className="wb-ms-inspector-input"
+      data-testid={testId}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onCompositionStart={() => {
+        composingRef.current = true
+      }}
+      onCompositionEnd={() => {
+        composingRef.current = false
+      }}
+      onKeyDown={(e) => {
+        if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          e.stopPropagation()
+          skipBlurRef.current = true
+          commitDraft(draft)
+          e.currentTarget.blur()
+        } else if (e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          skipBlurRef.current = true
+          setDraft(initialValue)
+          e.currentTarget.blur()
+        }
+      }}
+      onBlur={() => {
+        if (skipBlurRef.current) {
+          skipBlurRef.current = false
+          return
+        }
+        commitDraft(draft)
+      }}
+    />
+  )
+}
+
 export function MermaidVisualStudio({
   initialSource,
   onApply,
@@ -156,6 +224,7 @@ export function MermaidVisualStudio({
 }: MermaidVisualStudioProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLDivElement | null>(null)
+  const edgeLabelInputRef = useRef<HTMLInputElement | null>(null)
   const sourceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const [history, setHistory] = useState<HistoryState>(() => ({
@@ -179,10 +248,14 @@ export function MermaidVisualStudio({
 
   // Live fallback SVG state (preserves last valid SVG on syntax errors — zero flicker)
   const [fallbackSvg, setFallbackSvg] = useState<string>('')
-  const [fallbackError, setFallbackError] = useState<string | null>(null)
+  const [fallbackError, setFallbackError] = useState<{ source: string; message: string } | null>(
+    null,
+  )
 
   const parsed = useMemo(() => parseFlowchart(history.present), [history.present])
   const layout = useMemo(() => (parsed.supported ? layoutFlowchart(parsed.model) : null), [parsed])
+  const activeFallbackError =
+    !parsed.supported && fallbackError?.source === history.present ? fallbackError.message : null
 
   useEffect(() => {
     dialogRef.current?.focus({ preventScroll: true })
@@ -193,19 +266,20 @@ export function MermaidVisualStudio({
 
   // Render live SVG via renderMermaid() whenever in safe fallback mode
   useEffect(() => {
-    if (parsed.supported) {
-      setFallbackError(null)
-      return
-    }
+    if (parsed.supported) return
     let cancelled = false
+    const targetSource = history.present
     const timer = setTimeout(() => {
-      void renderMermaid(history.present).then((res) => {
+      void renderMermaid(targetSource).then((res) => {
         if (cancelled) return
         if (res.ok && res.svg !== undefined) {
           setFallbackSvg(res.svg)
           setFallbackError(null)
         } else {
-          setFallbackError(res.error ?? t('block.mermaidFailed'))
+          setFallbackError({
+            source: targetSource,
+            message: res.error ?? t('block.mermaidFailed'),
+          })
         }
       })
     }, 140)
@@ -435,7 +509,7 @@ export function MermaidVisualStudio({
     if (parsed.supported) {
       return { kind: 'valid' as const, text: t('mermaid.studio.statusValid') }
     }
-    if (fallbackError) {
+    if (activeFallbackError) {
       return { kind: 'error' as const, text: t('mermaid.studio.statusError') }
     }
     if (parsed.reason === 'advanced_syntax') {
@@ -835,6 +909,17 @@ export function MermaidVisualStudio({
                       <span className="wb-ms-sep" aria-hidden="true" />
                       <button
                         type="button"
+                        className="wb-ms-prop-btn"
+                        data-action="edge-edit-label"
+                        onClick={() => {
+                          edgeLabelInputRef.current?.focus({ preventScroll: true })
+                          edgeLabelInputRef.current?.select()
+                        }}
+                      >
+                        {t('mermaid.studio.editLabel')}
+                      </button>
+                      <button
+                        type="button"
                         className="wb-ms-prop-btn is-danger"
                         data-action="edge-delete"
                         onClick={() => {
@@ -1002,15 +1087,15 @@ export function MermaidVisualStudio({
                 </div>
                 <div className="wb-ms-inspector-row">
                   <span className="wb-ms-inspector-k">{t('mermaid.studio.labelField')}</span>
-                  <input
-                    type="text"
-                    className="wb-ms-inspector-input"
-                    data-testid="mermaid-node-label-input"
-                    value={selectedNode.label}
-                    onChange={(e) =>
+                  <InspectorTextInput
+                    key={`node:${selectedNode.id}:${selectedNode.label}`}
+                    initialValue={selectedNode.label}
+                    testId="mermaid-node-label-input"
+                    normalize={(raw) => raw.trim() || selectedNode.id}
+                    onCommit={(nextLabel) =>
                       commitModel(
                         updateFlowchartNode(parsed.model, selectedNode.id, {
-                          label: e.target.value,
+                          label: nextLabel,
                         }),
                       )
                     }
@@ -1048,15 +1133,16 @@ export function MermaidVisualStudio({
                 </div>
                 <div className="wb-ms-inspector-row">
                   <span className="wb-ms-inspector-k">{t('mermaid.studio.edgeLabelField')}</span>
-                  <input
-                    type="text"
-                    className="wb-ms-inspector-input"
-                    data-testid="mermaid-edge-label-input"
-                    value={selectedEdge.label}
-                    onChange={(e) =>
+                  <InspectorTextInput
+                    key={`edge:${selectedEdge.id}:${selectedEdge.label}`}
+                    initialValue={selectedEdge.label}
+                    testId="mermaid-edge-label-input"
+                    inputRef={edgeLabelInputRef}
+                    normalize={(raw) => raw.trim()}
+                    onCommit={(nextLabel) =>
                       commitModel(
                         updateFlowchartEdge(parsed.model, selectedEdge.id, {
-                          label: e.target.value,
+                          label: nextLabel,
                         }),
                       )
                     }
