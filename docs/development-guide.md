@@ -205,7 +205,7 @@ src/perf/            性能测量工具
 - [ ] 新增依赖时写明用途和许可证
 - [ ] 需要时更新了文档（README、AGENTS.md、本规约、路线图）
 
-持续集成在 `.github/workflows/ci.yml`：每次推送 `main` 或发起合并请求时，先由轻量 `changes` 作业通过内置 `git diff --name-only` 判定变更范围，按需并行触发 `linux-frontend`（仅改动 `app/` 非 `app/src-tauri/` 或 `ci.yml` 时运行，使用 SHA 锁定的 `actions/cache` 缓存 `app/node_modules` 并并行执行 `lint`、`format:check`、`test`、`build`）与 `linux-rust`（仅改动 `app/src-tauri/` 或 `ci.yml` 时运行，`cargo fmt --check` 前置秒级 fail-fast）；纯文档变更无需触发编译。`workflow_dispatch` 手动触发时始终运行全量 `linux-frontend` + `linux-rust`，同时运行 macOS 与 Windows 跨平台作业（Windows 在 checkout 前关闭 `core.autocrlf` 以避免 CRLF 干扰格式检查）。
+持续集成在 `.github/workflows/ci.yml`：每次推送 `main` 或发起合并请求时，先由轻量 `changes` 作业通过内置 `git diff --name-only` 判定变更范围，按需并行触发 `linux-frontend-checks`（运行 `lint`、`format:check`、`build`）、`linux-frontend-test`（独占 runner 单独运行 `vitest` 避免 CPU 争抢，与 `linux-frontend-checks` 共用 SHA 锁定的 `actions/cache` 缓存 `app/node_modules`，仅改动 `app/` 非 `app/src-tauri/` 或 `ci.yml` 时运行）与 `linux-rust`（仅改动 `app/src-tauri/` 或 `ci.yml` 时运行，`cargo fmt --check` 前置秒级 fail-fast）；纯文档变更无需触发编译。`workflow_dispatch` 手动触发时始终运行全量 `linux-frontend-checks` + `linux-frontend-test` + `linux-rust`，同时运行 macOS 与 Windows 跨平台作业（Windows 在 checkout 前关闭 `core.autocrlf` 以避免 CRLF 干扰格式检查）。
 
 ### 本机 Apple Silicon 一键发版
 

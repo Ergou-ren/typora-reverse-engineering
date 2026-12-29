@@ -101,7 +101,7 @@ jobs:
           echo "Detected changes: frontend=$frontend rust=$rust"
           printf '%s\n' "$changed_files"
 
-  linux-frontend:
+  linux-frontend-checks:
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
@@ -127,7 +127,7 @@ jobs:
         working-directory: app
         run: npm ci --prefer-offline --no-audit --no-fund
 
-      - name: Frontend checks (parallel)
+      - name: Frontend static checks & build (parallel)
         working-directory: app
         shell: bash
         run: |
@@ -139,13 +139,11 @@ jobs:
           pid_lint=$!
           npm run format:check >"$log_dir/format.log" 2>&1 &
           pid_format=$!
-          npm test >"$log_dir/test.log" 2>&1 &
-          pid_test=$!
           npm run build >"$log_dir/build.log" 2>&1 &
           pid_build=$!
 
           failed=0
-          for entry in "lint:$pid_lint" "format:$pid_format" "test:$pid_test" "build:$pid_build"; do
+          for entry in "lint:$pid_lint" "format:$pid_format" "build:$pid_build"; do
             name="${entry%%:*}"
             pid="${entry##*:}"
             rc=0
@@ -164,6 +162,36 @@ jobs:
           done
 
           exit "$failed"
+
+  linux-frontend-test:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        id: setup-node
+        with:
+          node-version-file: app/.nvmrc
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Cache app/node_modules
+        id: node-modules-cache
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: app/node_modules
+          key: node-modules-${{ runner.os }}-node-${{ steps.setup-node.outputs.node-version }}-${{ hashFiles('app/.nvmrc', 'app/package-lock.json') }}
+
+      - name: Install frontend dependencies
+        if: steps.node-modules-cache.outputs.cache-hit != 'true'
+        working-directory: app
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Frontend unit tests (dedicated runner)
+        working-directory: app
+        run: npm test
 
   linux-rust:
     needs: changes
