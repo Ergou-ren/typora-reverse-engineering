@@ -3,7 +3,7 @@
 // folders expand/collapse. Open files carry a neutral gray dot; unsaved dirty
 // files carry an amber dot; the focused file renders as a pure floating card.
 import { t } from '../i18n'
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getUi, setUi, subscribeUi } from './uiStore'
 import { classifyFileIcon, computeRelativePath } from './fileTree'
 import type { WorkspaceController } from './workspaceController'
@@ -11,7 +11,6 @@ import type { CardManager } from './cardManager'
 import { normalizePath } from './cardManager'
 import { platform } from '../platform'
 import { runCommand, activeScopes } from '../commands'
-import { FileContextMenu } from './FileContextMenu'
 import { copyPathToClipboard } from './copyPath'
 import {
   BookOpen,
@@ -86,13 +85,6 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
   const [, setCardTick] = useState(0)
   const [copiedPath, setCopiedPath] = useState<string | null>(null)
   const copiedTimerRef = useRef<number | null>(null)
-  const [contextMenu, setContextMenu] = useState<{
-    x: number
-    y: number
-    path: string
-  } | null>(null)
-
-  const closeContextMenu = useCallback(() => setContextMenu(null), [])
 
   useEffect(() => {
     return () => {
@@ -113,8 +105,9 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
     }
   }, [props.manager])
 
-  const triggerQuickCopy = async (path: string) => {
-    const ok = await copyPathToClipboard(path, 'absolute')
+  const triggerQuickCopy = async (path: string, relative: boolean) => {
+    const target = relative ? computeRelativePath(ui.workspaceRoot ?? '', path) : path
+    const ok = await copyPathToClipboard(target, relative ? 'relative' : 'absolute')
     if (!ok) return
     setCopiedPath(path)
     if (copiedTimerRef.current !== null) {
@@ -205,11 +198,6 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
                   })
                 }
               }}
-              onContextMenu={(e) => {
-                e.preventDefault()
-                e.stopPropagation()
-                setContextMenu({ x: e.clientX, y: e.clientY, path: row.path })
-              }}
             >
               {row.isDir ? (
                 <>
@@ -250,12 +238,12 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
                 type="button"
                 className={`wb-treecopy${copiedPath === row.path ? ' is-copied' : ''}`}
                 data-tree-action="copy-path"
-                title={t('fileTree.copyPath')}
-                aria-label={t('fileTree.copyPath')}
+                title={t('fileTree.copyPathHint')}
+                aria-label={t('fileTree.copyPathHint')}
                 onClick={(e) => {
                   e.preventDefault()
                   e.stopPropagation()
-                  void triggerQuickCopy(row.path)
+                  void triggerQuickCopy(row.path, e.altKey)
                 }}
               >
                 <Icon icon={copiedPath === row.path ? Check : Copy} size={13} />
@@ -264,32 +252,6 @@ export function FileTreePanel(props: { controller: WorkspaceController; manager:
           </div>
         )
       })}
-      {contextMenu && (
-        <FileContextMenu
-          x={contextMenu.x}
-          y={contextMenu.y}
-          onClose={closeContextMenu}
-          items={[
-            {
-              id: 'copy-path',
-              label: t('fileTree.copyPath'),
-              onSelect: () => {
-                void copyPathToClipboard(contextMenu.path, 'absolute')
-              },
-            },
-            {
-              id: 'copy-relative-path',
-              label: t('fileTree.copyRelativePath'),
-              onSelect: () => {
-                void copyPathToClipboard(
-                  computeRelativePath(ui.workspaceRoot ?? '', contextMenu.path),
-                  'relative',
-                )
-              },
-            },
-          ]}
-        />
-      )}
     </div>
   )
 }

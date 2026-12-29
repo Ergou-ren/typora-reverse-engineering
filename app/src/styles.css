@@ -2239,8 +2239,52 @@ th.wb-table-cell {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
   font-weight: 600;
   color: var(--sb-ink-2);
+}
+
+.wb-wscopy {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-input);
+  background: transparent;
+  color: var(--sb-ink-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--dur-fast) ease,
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-wsinfo:hover .wb-wscopy,
+.wb-wsinfo:focus-within .wb-wscopy,
+.wb-wscopy.is-copied {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.wb-wscopy:hover {
+  background: var(--hover);
+  color: var(--sb-ink);
+}
+
+.wb-wscopy:focus-visible {
+  outline: 1.5px solid var(--sb-c1);
+  outline-offset: 1px;
+}
+
+.wb-wscopy.is-copied,
+.wb-wscopy.is-copied:hover {
+  color: var(--sb-c1);
 }
 
 .wb-newdoc {
@@ -2388,7 +2432,7 @@ th.wb-table-cell {
   background: var(--sb-dot-open);
 }
 
-/* File-tree inline hover quick copy button & context menu (Issue #305). */
+/* File-tree inline hover quick copy button (Issue #305). */
 .wb-treecopy {
   position: absolute;
   right: 4px;
@@ -2445,46 +2489,6 @@ th.wb-table-cell {
 .wb-treecopy.is-copied,
 .wb-treecopy.is-copied:hover {
   color: var(--sb-c1);
-}
-
-.wb-ctxmenu {
-  position: fixed;
-  z-index: 60;
-  min-width: 156px;
-  padding: var(--space-1);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-0-5);
-  background: var(--surface);
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-popover);
-  font-family: var(--font-ui);
-  user-select: none;
-}
-
-.wb-ctxmenu-item {
-  width: 100%;
-  border: none;
-  border-radius: var(--radius-input);
-  background: transparent;
-  color: var(--ink-2);
-  font-family: var(--font-ui);
-  font-size: var(--text-md);
-  line-height: 1.4;
-  text-align: left;
-  padding: 5px 10px;
-  cursor: pointer;
-  transition:
-    background-color var(--dur-fast) ease,
-    color var(--dur-fast) ease;
-}
-
-.wb-ctxmenu-item:hover,
-.wb-ctxmenu-item:focus-visible {
-  background: var(--hover);
-  color: var(--ink);
-  outline: none;
 }
 
 .wb-treeempty,

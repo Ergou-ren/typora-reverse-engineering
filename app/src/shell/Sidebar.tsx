@@ -3,7 +3,6 @@
 import { t } from '../i18n'
 import { activeScopes, runCommand } from '../commands'
 import {
-  useCallback,
   useEffect,
   useRef,
   useState,
@@ -26,7 +25,6 @@ import type { WorkspaceController } from './workspaceController'
 import type { CardManager } from './cardManager'
 import type { SshTargetInput } from '../platform/types'
 import { FileTreePanel } from './FileTreePanel'
-import { FileContextMenu } from './FileContextMenu'
 import { copyPathToClipboard } from './copyPath'
 import { OutlinePanel } from './OutlinePanel'
 import { AnnotationsPanel } from './AnnotationsPanel'
@@ -42,6 +40,8 @@ import {
   defaultBottomWidgetsHeight,
 } from '../modules/calendar/calendarModel'
 import {
+  Check,
+  Copy,
   Download,
   Folder,
   House,
@@ -95,8 +95,27 @@ export function Sidebar(props: {
   const [focusedKind, setFocusedKind] = useState<string | null>(
     () => props.manager.focused?.kind ?? null,
   )
-  const [wsContextMenu, setWsContextMenu] = useState<{ x: number; y: number } | null>(null)
-  const closeWsContextMenu = useCallback(() => setWsContextMenu(null), [])
+  const [wsCopied, setWsCopied] = useState(false)
+  const wsCopiedTimerRef = useRef<number | null>(null)
+  useEffect(() => {
+    return () => {
+      if (wsCopiedTimerRef.current !== null) {
+        window.clearTimeout(wsCopiedTimerRef.current)
+      }
+    }
+  }, [])
+  const triggerWorkspaceCopy = async (rootPath: string) => {
+    const ok = await copyPathToClipboard(rootPath, 'absolute')
+    if (!ok) return
+    setWsCopied(true)
+    if (wsCopiedTimerRef.current !== null) {
+      window.clearTimeout(wsCopiedTimerRef.current)
+    }
+    wsCopiedTimerRef.current = window.setTimeout(() => {
+      wsCopiedTimerRef.current = null
+      setWsCopied(false)
+    }, 1200)
+  }
   useEffect(() => {
     const sync = () => {
       setRunningTerminals(countRunningTerminals(props.manager))
@@ -554,37 +573,28 @@ export function Sidebar(props: {
                 />
               </div>
               <div className="wb-panelbottom">
-                <span
-                  className="wb-wsinfo"
-                  title={ui.workspaceRoot ?? undefined}
-                  onContextMenu={(e) => {
-                    if (!ui.workspaceRoot) return
-                    e.preventDefault()
-                    e.stopPropagation()
-                    setWsContextMenu({ x: e.clientX, y: e.clientY })
-                  }}
-                >
+                <span className="wb-wsinfo" title={ui.workspaceRoot ?? undefined}>
                   <Icon icon={Folder} size={14} className="wb-wsicon" />
                   <span className="wb-wsname">{rootName ?? t('sidebar.noFolder')}</span>
+                  {ui.workspaceRoot && (
+                    <button
+                      type="button"
+                      className={`wb-wscopy${wsCopied ? ' is-copied' : ''}`}
+                      data-workspace-action="copy-path"
+                      title={t('fileTree.copyPath')}
+                      aria-label={t('fileTree.copyPath')}
+                      onClick={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        if (ui.workspaceRoot) {
+                          void triggerWorkspaceCopy(ui.workspaceRoot)
+                        }
+                      }}
+                    >
+                      <Icon icon={wsCopied ? Check : Copy} size={13} />
+                    </button>
+                  )}
                 </span>
-                {wsContextMenu && ui.workspaceRoot && (
-                  <FileContextMenu
-                    x={wsContextMenu.x}
-                    y={wsContextMenu.y}
-                    onClose={closeWsContextMenu}
-                    items={[
-                      {
-                        id: 'copy-path',
-                        label: t('fileTree.copyPath'),
-                        onSelect: () => {
-                          if (ui.workspaceRoot) {
-                            void copyPathToClipboard(ui.workspaceRoot, 'absolute')
-                          }
-                        },
-                      },
-                    ]}
-                  />
-                )}
                 <button
                   type="button"
                   className="wb-newdoc"

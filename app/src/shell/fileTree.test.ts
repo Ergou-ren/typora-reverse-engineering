@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { createTreeModel, computeRelativePath, clampContextMenuPosition } from './fileTree'
+import { createTreeModel, computeRelativePath } from './fileTree'
 import type { FsDirEntry } from '../platform/types'
 
 function fakeLister(map: Record<string, FsDirEntry[]>) {
@@ -129,16 +129,5 @@ describe('computeRelativePath (Issue #305)', () => {
     expect(computeRelativePath('/ws', '/outside/a.md')).toBe('/outside/a.md')
     expect(computeRelativePath('C:\\ws', 'C:\\ws2\\a.md')).toBe('C:\\ws2\\a.md')
     expect(computeRelativePath('', '/ws/a.md')).toBe('/ws/a.md')
-  })
-})
-
-describe('clampContextMenuPosition (Issue #305)', () => {
-  it('keeps coordinates inside viewport bounds with margin', () => {
-    expect(clampContextMenuPosition(100, 120, 160, 72, 1200, 800)).toEqual({ left: 100, top: 120 })
-    expect(clampContextMenuPosition(1180, 790, 160, 72, 1200, 800)).toEqual({
-      left: 1032,
-      top: 720,
-    })
-    expect(clampContextMenuPosition(-20, 0, 160, 72, 1200, 800)).toEqual({ left: 8, top: 8 })
   })
 })

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-// Component tests for FileTreePanel & Sidebar copy-path UX (Issue #305):
-// hover quick-copy (with stopPropagation + 1.2s Check feedback), right-click
-// context menu (absolute & relative path, keyboard nav, Escape/outside close),
-// workspace root footer right-click copy, and clipboard success/error toasts.
+// Component tests for FileTreePanel & Sidebar hover quick-copy UX (Issue #305,
+// Scheme 1): inline hover copy (absolute path on click, relative path on
+// Option/Alt-click, stopPropagation, 1.2s C1 Check feedback), workspace root
+// footer hover copy, native contextmenu preservation (never preventDefault),
+// and clipboard success/error toasts.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -63,7 +64,7 @@ function flushToasts(): void {
   })
 }
 
-describe('FileTreePanel & Sidebar copy-path UX (Issue #305)', () => {
+describe('FileTreePanel & Sidebar hover quick-copy UX (Issue #305)', () => {
   let host: HTMLDivElement
   let root: Root
 
@@ -86,7 +87,7 @@ describe('FileTreePanel & Sidebar copy-path UX (Issue #305)', () => {
     resetLocaleForTests()
   })
 
-  it('hover quick-copy copies absolute path for files and folders with stopPropagation and 1.2s Check feedback', async () => {
+  it('copies absolute path on click and relative path on Option/Alt-click for files & folders with stopPropagation and 1.2s Check feedback', async () => {
     vi.useFakeTimers()
     const writeSpy = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue(true)
     const controller = await makeController('/ws')
@@ -104,10 +105,13 @@ describe('FileTreePanel & Sidebar copy-path UX (Issue #305)', () => {
       'readme.md',
     ])
 
-    // Click inline copy on a folder -> copies absolute path, does NOT toggle folder.
+    // Tooltip clearly explains both regular click & Option/Alt-click.
     const folderCopyBtn = rows[0].querySelector<HTMLButtonElement>(
       '[data-tree-action="copy-path"]',
     )!
+    expect(folderCopyBtn.title).toBe(t('fileTree.copyPathHint'))
+
+    // Regular click on folder -> copies absolute path, does NOT toggle folder.
     await act(async () => {
       folderCopyBtn.click()
       await Promise.resolve()
@@ -127,112 +131,100 @@ describe('FileTreePanel & Sidebar copy-path UX (Issue #305)', () => {
     })
     expect(folderCopyBtn.classList.contains('is-copied')).toBe(false)
 
-    // Click inline copy on a file -> copies absolute path, does NOT open the file.
+    // Option/Alt-click on nested file -> copies relative path, does NOT open file.
     const fileCopyBtn = rows[1].querySelector<HTMLButtonElement>('[data-tree-action="copy-path"]')!
     await act(async () => {
-      fileCopyBtn.click()
-      await Promise.resolve()
-    })
-    expect(writeSpy).toHaveBeenCalledWith('/ws/docs/guide.md')
-    expect(manager.openSpy).not.toHaveBeenCalled()
-    expect(fileCopyBtn.classList.contains('is-copied')).toBe(true)
-  })
-
-  it('right-click context menu copies absolute and relative paths, supports keyboard navigation, and closes on Escape / outside click', async () => {
-    const writeSpy = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue(true)
-    const controller = await makeController('/ws')
-    const manager = makeManager()
-
-    await act(async () => {
-      root.render(<FileTreePanel controller={controller} manager={manager} />)
-    })
-
-    const fileRow = Array.from(host.querySelectorAll<HTMLElement>('.wb-treerow'))[1] // /ws/docs/guide.md
-
-    // Open context menu via right-click
-    act(() => {
-      fileRow.dispatchEvent(
-        new MouseEvent('contextmenu', {
-          bubbles: true,
-          cancelable: true,
-          clientX: 90,
-          clientY: 120,
-        }),
+      fileCopyBtn.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, altKey: true }),
       )
-    })
-
-    const menu = document.body.querySelector<HTMLElement>('[role="menu"]')
-    expect(menu).not.toBeNull()
-    const items = Array.from(menu!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
-    expect(items.map((el) => el.dataset.menuAction)).toEqual(['copy-path', 'copy-relative-path'])
-    expect(document.activeElement).toBe(items[0])
-
-    // Keyboard ArrowDown + Enter invokes "Copy Relative Path" and closes menu.
-    await act(async () => {
-      menu!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
-    })
-    expect(document.activeElement).toBe(items[1])
-
-    await act(async () => {
-      menu!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
       await Promise.resolve()
     })
     expect(writeSpy).toHaveBeenLastCalledWith('docs/guide.md')
-    expect(document.body.querySelector('[role="menu"]')).toBeNull()
+    expect(manager.openSpy).not.toHaveBeenCalled()
+    expect(fileCopyBtn.classList.contains('is-copied')).toBe(true)
     expect(getUi().notifications.at(-1)).toMatchObject({
       level: 'info',
       message: t('fileTree.copiedRelativePath'),
     })
 
-    // Re-open on folder, click "Copy Path"
-    const folderRow = Array.from(host.querySelectorAll<HTMLElement>('.wb-treerow'))[0]
-    act(() => {
-      folderRow.dispatchEvent(
-        new MouseEvent('contextmenu', {
-          bubbles: true,
-          cancelable: true,
-          clientX: 60,
-          clientY: 80,
-        }),
-      )
-    })
-    const copyAbsBtn = document.body.querySelector<HTMLButtonElement>(
-      '[data-menu-action="copy-path"]',
-    )!
+    // Option/Alt-click on folder -> copies folder relative path, does NOT toggle folder.
     await act(async () => {
-      copyAbsBtn.click()
+      folderCopyBtn.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, altKey: true }),
+      )
       await Promise.resolve()
     })
-    expect(writeSpy).toHaveBeenLastCalledWith('/ws/docs')
+    expect(writeSpy).toHaveBeenLastCalledWith('docs')
+    expect(toggleSpy).not.toHaveBeenCalled()
+  })
+
+  it('preserves native contextmenu on file tree rows and workspace footer without calling preventDefault', async () => {
+    const controller = await makeController('/ws')
+    const manager = makeManager()
+
+    await act(async () => {
+      root.render(<Sidebar controller={controller} manager={manager} />)
+    })
+
+    const fileRow = Array.from(host.querySelectorAll<HTMLElement>('.wb-treerow'))[1]
+    const treeCtxEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    act(() => {
+      fileRow.dispatchEvent(treeCtxEvent)
+    })
+    expect(treeCtxEvent.defaultPrevented).toBe(false)
     expect(document.body.querySelector('[role="menu"]')).toBeNull()
 
-    // Escape dismisses menu and restores previously focused element.
-    const priorBtn = host.querySelector<HTMLButtonElement>('[data-tree-action="copy-path"]')!
-    priorBtn.focus()
-    expect(document.activeElement).toBe(priorBtn)
+    const wsInfo = host.querySelector<HTMLElement>('.wb-panelbottom .wb-wsinfo')!
+    const wsCtxEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
     act(() => {
-      fileRow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+      wsInfo.dispatchEvent(wsCtxEvent)
     })
-    const menuEsc = document.body.querySelector<HTMLElement>('[role="menu"]')!
-    expect(document.activeElement).not.toBe(priorBtn)
-    act(() => {
-      menuEsc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-    })
-    expect(document.body.querySelector('[role="menu"]')).toBeNull()
-    expect(document.activeElement).toBe(priorBtn)
-
-    // Outside mousedown dismisses menu
-    act(() => {
-      fileRow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
-    })
-    expect(document.body.querySelector('[role="menu"]')).not.toBeNull()
-    act(() => {
-      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-    })
+    expect(wsCtxEvent.defaultPrevented).toBe(false)
     expect(document.body.querySelector('[role="menu"]')).toBeNull()
   })
 
-  it('shows error toast and never fakes success when clipboard write fails or throws', async () => {
+  it('Sidebar workspace footer renders hover copy button only when workspace is open and copies root path', async () => {
+    vi.useFakeTimers()
+    const writeSpy = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue(true)
+    const controller = await makeController('/ws')
+    const manager = makeManager()
+
+    await act(async () => {
+      root.render(<Sidebar controller={controller} manager={manager} />)
+    })
+
+    const wsCopyBtn = host.querySelector<HTMLButtonElement>(
+      '.wb-panelbottom .wb-wsinfo [data-workspace-action="copy-path"]',
+    )!
+    expect(wsCopyBtn).not.toBeNull()
+    expect(wsCopyBtn.title).toBe(t('fileTree.copyPath'))
+
+    await act(async () => {
+      wsCopyBtn.click()
+      await Promise.resolve()
+    })
+    expect(writeSpy).toHaveBeenCalledWith('/ws')
+    expect(wsCopyBtn.classList.contains('is-copied')).toBe(true)
+    expect(getUi().notifications.at(-1)).toMatchObject({
+      level: 'info',
+      message: t('fileTree.copiedPath'),
+    })
+
+    act(() => {
+      vi.advanceTimersByTime(1250)
+    })
+    expect(wsCopyBtn.classList.contains('is-copied')).toBe(false)
+
+    // When no workspace is open, the workspace copy button is not rendered.
+    await act(async () => {
+      setUi({ workspaceRoot: null })
+    })
+    expect(
+      host.querySelector('.wb-panelbottom .wb-wsinfo [data-workspace-action="copy-path"]'),
+    ).toBeNull()
+  })
+
+  it('shows error toast and never fakes Check state when clipboard write fails or throws', async () => {
     const writeSpy = vi.spyOn(platform, 'writeClipboardText').mockResolvedValueOnce(false)
     const controller = await makeController('/ws')
     const manager = makeManager()
@@ -266,51 +258,5 @@ describe('FileTreePanel & Sidebar copy-path UX (Issue #305)', () => {
       level: 'error',
       message: t('fileTree.copyPathFailed'),
     })
-  })
-
-  it('Sidebar workspace footer supports right-click copy of workspace root path when a workspace is open', async () => {
-    const writeSpy = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue(true)
-    const controller = await makeController('/ws')
-    const manager = makeManager()
-
-    await act(async () => {
-      root.render(<Sidebar controller={controller} manager={manager} />)
-    })
-
-    const wsInfo = host.querySelector<HTMLElement>('.wb-panelbottom .wb-wsinfo')!
-    act(() => {
-      wsInfo.dispatchEvent(
-        new MouseEvent('contextmenu', {
-          bubbles: true,
-          cancelable: true,
-          clientX: 50,
-          clientY: 600,
-        }),
-      )
-    })
-
-    const items = Array.from(
-      document.body.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]'),
-    )
-    expect(items.map((el) => el.dataset.menuAction)).toEqual(['copy-path'])
-
-    await act(async () => {
-      items[0].click()
-      await Promise.resolve()
-    })
-    expect(writeSpy).toHaveBeenCalledWith('/ws')
-    expect(getUi().notifications.at(-1)).toMatchObject({
-      level: 'info',
-      message: t('fileTree.copiedPath'),
-    })
-
-    // When no workspace is open, right-click on footer does NOT open a menu.
-    await act(async () => {
-      setUi({ workspaceRoot: null })
-    })
-    act(() => {
-      wsInfo.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
-    })
-    expect(document.body.querySelector('[role="menu"]')).toBeNull()
   })
 })
