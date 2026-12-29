@@ -32,6 +32,7 @@ fn defaults() -> Map<String, Value> {
     m.insert("dailyNotes.folder".into(), json!("daily"));
     m.insert("dailyNotes.format".into(), json!("YYYY-MM-DD"));
     m.insert("epub.paperTone".into(), json!("default"));
+    m.insert("terminal.surfaceTone".into(), json!("default"));
     m
 }
 
@@ -49,6 +50,7 @@ fn valid_values(key: &str) -> Option<&'static [&'static str]> {
         "editor.codeBlockTheme" => Some(&["follow", "dark"]),
         "dailyNotes.format" => Some(&["YYYY-MM-DD", "YYYY/MM/YYYY-MM-DD", "YYYY/YYYY-MM-DD"]),
         "epub.paperTone" => Some(&["default", "ivory", "warm", "sage"]),
+        "terminal.surfaceTone" => Some(&["default", "mist", "slate"]),
         _ => None,
     }
 }
@@ -105,6 +107,7 @@ fn known_keys() -> &'static [&'static str] {
         "dailyNotes.folder",
         "dailyNotes.format",
         "epub.paperTone",
+        "terminal.surfaceTone",
     ]
 }
 
@@ -437,7 +440,35 @@ mod tests {
         assert!(valid_entry("epub.paperTone", &json!("sage")));
         assert!(!valid_entry("epub.paperTone", &json!("sepia")));
         assert!(!valid_entry("epub.paperTone", &json!(123)));
+        assert!(valid_entry("terminal.surfaceTone", &json!("default")));
+        assert!(valid_entry("terminal.surfaceTone", &json!("mist")));
+        assert!(valid_entry("terminal.surfaceTone", &json!("slate")));
+        assert!(!valid_entry("terminal.surfaceTone", &json!("dark")));
+        assert!(!valid_entry("terminal.surfaceTone", &json!(42)));
         assert!(!valid_entry("unknown.key", &json!("x")));
+    }
+
+    #[test]
+    fn terminal_surface_tone_persists_valid_values_and_falls_back_on_invalid() {
+        let dir = tempdir();
+        let raw = json!({
+            "version": 1,
+            "values": {
+                "terminal.surfaceTone": "obsidian"
+            }
+        });
+        fs::write(settings_path(&dir), raw.to_string()).unwrap();
+        let read = read_settings(&dir);
+        assert_eq!(read["terminal.surfaceTone"], json!("default"));
+
+        for tone in ["default", "mist", "slate"] {
+            let mut valid = defaults();
+            valid.insert("terminal.surfaceTone".into(), json!(tone));
+            write_atomic(&dir, &valid).unwrap();
+            let read_valid = read_settings(&dir);
+            assert_eq!(read_valid["terminal.surfaceTone"], json!(tone));
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

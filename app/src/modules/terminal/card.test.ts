@@ -661,19 +661,33 @@ describe('TerminalCard', () => {
     expect(fakeBackend.spawnSshCalls).toHaveLength(1)
     expect(fakeBackend.spawnCalls).toHaveLength(0)
     expect(host.querySelector('.wb-terminal')?.getAttribute('data-session-kind')).toBe('ssh')
-    expect(host.querySelector('.wb-terminal-sshbar .wb-ssh-badge')?.textContent).toBe('SSH')
+    // Redundant internal `.wb-terminal-sshbar` removed (Issue #301); SSH status lives in the unified bottom bar.
+    expect(host.querySelector('.wb-terminal-sshbar')).toBeNull()
+
+    const bottomBar = document.createElement('div')
+    document.body.appendChild(bottomBar)
+    const unmountBar = card.mountBottomBar(bottomBar)
+    expect(bottomBar.querySelector('.wb-term-status-dot')?.getAttribute('data-state')).toBe(
+      'running',
+    )
+    expect(bottomBar.querySelector('.wb-term-status-text')?.textContent).toContain('prod-web')
 
     // Active SSH close prompts confirmation dialog with remote target name.
     expect(await card.confirmClose()).toBe(false)
     expect(confirmDialog).toHaveBeenCalledTimes(1)
     expect(confirmDialog.mock.calls[0][0].message).toContain('prod-web')
 
-    // Disconnect shows SSH disconnected banner + Reconnect button, and closes silently once exited.
+    // Disconnect shows SSH disconnected banner + Reconnect button, updates bottom bar dot, and closes silently once exited.
     fakeBackend.emit('ssh-1', { type: 'exit', exitCode: 255 })
     expect(card.isExited()).toBe(true)
+    expect(host.querySelector('.wb-terminal')?.getAttribute('data-exited')).toBe('true')
     const exitBar = host.querySelector('.wb-terminal-exitbar') as HTMLElement
     expect(exitBar.hidden).toBe(false)
     expect(exitBar.textContent).toContain('255')
+    expect(bottomBar.querySelector('.wb-term-status-dot')?.getAttribute('data-state')).toBe(
+      'exited',
+    )
+    expect(bottomBar.querySelector('.wb-term-status-text')?.textContent).toContain('255')
     expect(await card.confirmClose()).toBe(true)
 
     // Clicking Reconnect calls backend.spawnSsh again with the same target.
@@ -683,6 +697,11 @@ describe('TerminalCard', () => {
     expect(fakeBackend.spawnSshCalls).toHaveLength(2)
     expect(card.isExited()).toBe(false)
     expect(card.getSessionId()).toBe('ssh-2')
+    expect(bottomBar.querySelector('.wb-term-status-dot')?.getAttribute('data-state')).toBe(
+      'running',
+    )
+    unmountBar()
+    bottomBar.remove()
 
     // Never persisted to session.json on app restart.
     resetModulesForTests()
@@ -700,5 +719,111 @@ describe('TerminalCard', () => {
 
     card.dispose()
     for (const c of manager.cards) c.dispose()
+  })
+
+  it('mounts unified bottom bar with live status, Clear button, and 3-tone hot switcher with zero PTY rebuild (Issue #301)', async () => {
+    document.documentElement.dataset.palette = 'pure'
+    document.documentElement.dataset.theme = 'light'
+    delete document.documentElement.dataset.termTone
+    __setSettingsForTest({
+      theme: 'light',
+      'theme.palette': 'pure',
+      'terminal.surfaceTone': 'default',
+    })
+
+    const fakeBackend = createFakeBackend()
+    const { factory, instances } = createFakeTerminalFactory()
+    const fitSpy = vi.fn()
+    const card = new TerminalCard(
+      { platform: makePlatform(), notify: vi.fn() },
+      { path: null },
+      {
+        backend: fakeBackend.backend,
+        createTerminal: (opts) => {
+          const created = factory!(opts)
+          created.fitAddon.fit = fitSpy
+          return created
+        },
+      },
+    )
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    card.mount(host)
+    // Simulate non-zero viewport dimensions so fitNow invokes fitAddon.fit().
+    const viewport = host.querySelector('.wb-terminal-viewport') as HTMLElement
+    Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: 640 })
+    Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: 360 })
+
+    const bottomBar = document.createElement('div')
+    document.body.appendChild(bottomBar)
+    const unmountBar = card.mountBottomBar(bottomBar)
+    await flushMicrotasks()
+
+    // Left status displays running dot + detected shell basename (`zsh`).
+    expect(bottomBar.querySelector('.wb-term-status-dot')?.getAttribute('data-state')).toBe(
+      'running',
+    )
+    expect(bottomBar.querySelector('.wb-term-status-text')?.textContent).toContain('zsh')
+    expect(host.querySelector('.wb-terminal-sel-divider')).not.toBeNull()
+
+    // Right Clear button clears xterm without respawning PTY.
+    const clearBtn = bottomBar.querySelector('[data-terminal-action="clear"]') as HTMLButtonElement
+    clearBtn.click()
+    expect(instances[0].clearedCount).toBe(1)
+    expect(fakeBackend.spawnCalls).toHaveLength(1)
+
+    // 3-dot radiogroup defaults to `default` (Pure White #ffffff).
+    const dots = Array.from(
+      bottomBar.querySelectorAll<HTMLButtonElement>('.wb-term-tone-dot[role="radio"]'),
+    )
+    expect(dots.map((d) => d.dataset.tone)).toEqual(['default', 'mist', 'slate'])
+    expect(dots[0].getAttribute('aria-checked')).toBe('true')
+    expect(instances[0].term.options.theme?.background).toBe('#ffffff')
+
+    // Click Deep Slate dot -> hot-swaps xterm theme to #1e212b, updates root data-term-tone,
+    // triggers fitAddon.fit(), and does NOT respawn, kill, or clear the running PTY.
+    fitSpy.mockClear()
+    const origRaf = globalThis.requestAnimationFrame
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      cb(0)
+      return 1
+    }) as typeof requestAnimationFrame
+    try {
+      dots[2].click()
+      await flushMicrotasks()
+      expect(document.documentElement.dataset.termTone).toBe('slate')
+      expect(host.querySelector('.wb-terminal')?.getAttribute('data-term-tone')).toBe('slate')
+      expect(dots[2].getAttribute('aria-checked')).toBe('true')
+      expect(dots[0].getAttribute('aria-checked')).toBe('false')
+      expect(instances[0].term.options.theme?.background).toBe('#1e212b')
+      expect(instances[0].term.options.theme?.foreground).toBe('#e3e7f0')
+      expect(fitSpy).toHaveBeenCalled()
+      expect(fakeBackend.spawnCalls).toHaveLength(1)
+      expect(fakeBackend.killCalls).toEqual([])
+      expect(instances[0].clearedCount).toBe(1)
+
+      // Keyboard ArrowRight wraps slate -> default; ArrowRight again selects mist (#f7f8fa).
+      dots[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+      await flushMicrotasks()
+      expect(dots[0].getAttribute('aria-checked')).toBe('true')
+      expect(instances[0].term.options.theme?.background).toBe('#ffffff')
+
+      dots[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+      await flushMicrotasks()
+      expect(dots[1].getAttribute('aria-checked')).toBe('true')
+      expect(instances[0].term.options.theme?.background).toBe('#f7f8fa')
+
+      // ArrowLeft moves mist -> default.
+      dots[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+      await flushMicrotasks()
+      expect(dots[0].getAttribute('aria-checked')).toBe('true')
+    } finally {
+      globalThis.requestAnimationFrame = origRaf
+      unmountBar()
+      bottomBar.remove()
+      delete document.documentElement.dataset.termTone
+      card.dispose()
+    }
   })
 })

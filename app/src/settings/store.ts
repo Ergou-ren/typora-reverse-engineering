@@ -11,6 +11,8 @@ export type CodeBlockTheme = 'follow' | 'dark'
 export type DailyNotesFormat = 'YYYY-MM-DD' | 'YYYY/MM/YYYY-MM-DD' | 'YYYY/YYYY-MM-DD'
 export type EpubPaperTone = 'default' | 'ivory' | 'warm' | 'sage'
 export const EPUB_PAPER_TONES: readonly EpubPaperTone[] = ['default', 'ivory', 'warm', 'sage']
+export type TerminalSurfaceTone = 'default' | 'mist' | 'slate'
+export const TERMINAL_SURFACE_TONES: readonly TerminalSurfaceTone[] = ['default', 'mist', 'slate']
 
 export interface Settings {
   language: 'system' | 'zh' | 'en'
@@ -30,6 +32,7 @@ export interface Settings {
   'dailyNotes.folder': string
   'dailyNotes.format': DailyNotesFormat
   'epub.paperTone': EpubPaperTone
+  'terminal.surfaceTone': TerminalSurfaceTone
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -50,6 +53,7 @@ export const DEFAULT_SETTINGS: Settings = {
   'dailyNotes.folder': 'daily',
   'dailyNotes.format': 'YYYY-MM-DD',
   'epub.paperTone': 'default',
+  'terminal.surfaceTone': 'default',
 }
 
 /**
@@ -105,6 +109,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     'editor.codeBlockTheme': ['follow', 'dark'],
     'dailyNotes.format': ['YYYY-MM-DD', 'YYYY/MM/YYYY-MM-DD', 'YYYY/YYYY-MM-DD'],
     'epub.paperTone': ['default', 'ivory', 'warm', 'sage'],
+    'terminal.surfaceTone': ['default', 'mist', 'slate'],
   }
   for (const [key, allowed] of Object.entries(enums)) {
     const v = r[key]
@@ -211,6 +216,14 @@ export function applyEpubPaperToneToDocument(
   doc: Document = document,
 ): void {
   doc.documentElement.dataset.epubTone = paperTone
+}
+
+/** Applies the terminal card surface tone (`default` | `mist` | `slate`) to the document root (Issue #301). */
+export function applyTerminalSurfaceToneToDocument(
+  surfaceTone: TerminalSurfaceTone,
+  doc: Document = document,
+): void {
+  doc.documentElement.dataset.termTone = surfaceTone
 }
 
 /** Applies the resolved theme to the document root and keeps following

@@ -262,6 +262,60 @@ describe('theme tokens', () => {
       '--term-ansi-bright-magenta',
       '--term-ansi-bright-cyan',
       '--term-ansi-bright-white',
+      '--term-tone-mist-bg',
+      '--term-tone-mist-fg',
+      '--term-tone-mist-cursor',
+      '--term-tone-mist-cursor-accent',
+      '--term-tone-mist-selection',
+      '--term-tone-slate-bg',
+      '--term-tone-slate-fg',
+      '--term-tone-slate-cursor',
+      '--term-tone-slate-cursor-accent',
+      '--term-tone-slate-selection',
+      '--term-slate-ansi-black',
+      '--term-slate-ansi-red',
+      '--term-slate-ansi-green',
+      '--term-slate-ansi-yellow',
+      '--term-slate-ansi-blue',
+      '--term-slate-ansi-magenta',
+      '--term-slate-ansi-cyan',
+      '--term-slate-ansi-white',
+      '--term-slate-ansi-bright-black',
+      '--term-slate-ansi-bright-red',
+      '--term-slate-ansi-bright-green',
+      '--term-slate-ansi-bright-yellow',
+      '--term-slate-ansi-bright-blue',
+      '--term-slate-ansi-bright-magenta',
+      '--term-slate-ansi-bright-cyan',
+      '--term-slate-ansi-bright-white',
+      '--term-tone-dot-default',
+      '--term-tone-dot-mist',
+      '--term-tone-dot-slate',
+      '--term-inset-border',
+      '--term-dot-running',
+      '--term-dot-exited',
+      '--term-selbar-bg',
+      '--term-selbar-border',
+      '--term-selbar-divider',
+      '--term-selbar-fg',
+      '--term-selbar-hover',
+      '--term-selbar-primary-bg',
+      '--term-selbar-primary-fg',
+      '--term-selbar-primary-hover',
+      '--term-selbar-dark-bg',
+      '--term-selbar-dark-border',
+      '--term-selbar-dark-divider',
+      '--term-selbar-dark-fg',
+      '--term-selbar-dark-hover',
+      '--term-selbar-dark-primary-bg',
+      '--term-selbar-dark-primary-fg',
+      '--term-selbar-dark-primary-hover',
+      '--term-exitbar-bg',
+      '--term-exitbar-border',
+      '--term-exitbar-fg',
+      '--term-exitbar-btn-bg',
+      '--term-exitbar-btn-border',
+      '--term-exitbar-btn-fg',
       '--sb-rail-sep',
       '--sb-divider',
       '--sb-guide',
@@ -474,6 +528,60 @@ describe('theme tokens', () => {
       '--term-ansi-bright-magenta',
       '--term-ansi-bright-cyan',
       '--term-ansi-bright-white',
+      '--term-tone-mist-bg',
+      '--term-tone-mist-fg',
+      '--term-tone-mist-cursor',
+      '--term-tone-mist-cursor-accent',
+      '--term-tone-mist-selection',
+      '--term-tone-slate-bg',
+      '--term-tone-slate-fg',
+      '--term-tone-slate-cursor',
+      '--term-tone-slate-cursor-accent',
+      '--term-tone-slate-selection',
+      '--term-slate-ansi-black',
+      '--term-slate-ansi-red',
+      '--term-slate-ansi-green',
+      '--term-slate-ansi-yellow',
+      '--term-slate-ansi-blue',
+      '--term-slate-ansi-magenta',
+      '--term-slate-ansi-cyan',
+      '--term-slate-ansi-white',
+      '--term-slate-ansi-bright-black',
+      '--term-slate-ansi-bright-red',
+      '--term-slate-ansi-bright-green',
+      '--term-slate-ansi-bright-yellow',
+      '--term-slate-ansi-bright-blue',
+      '--term-slate-ansi-bright-magenta',
+      '--term-slate-ansi-bright-cyan',
+      '--term-slate-ansi-bright-white',
+      '--term-tone-dot-default',
+      '--term-tone-dot-mist',
+      '--term-tone-dot-slate',
+      '--term-inset-border',
+      '--term-dot-running',
+      '--term-dot-exited',
+      '--term-selbar-bg',
+      '--term-selbar-border',
+      '--term-selbar-divider',
+      '--term-selbar-fg',
+      '--term-selbar-hover',
+      '--term-selbar-primary-bg',
+      '--term-selbar-primary-fg',
+      '--term-selbar-primary-hover',
+      '--term-selbar-dark-bg',
+      '--term-selbar-dark-border',
+      '--term-selbar-dark-divider',
+      '--term-selbar-dark-fg',
+      '--term-selbar-dark-hover',
+      '--term-selbar-dark-primary-bg',
+      '--term-selbar-dark-primary-fg',
+      '--term-selbar-dark-primary-hover',
+      '--term-exitbar-bg',
+      '--term-exitbar-border',
+      '--term-exitbar-fg',
+      '--term-exitbar-btn-bg',
+      '--term-exitbar-btn-border',
+      '--term-exitbar-btn-fg',
     ]) {
       expect(defined.get(v), `expected light + dark definition for ${v}`).toBeGreaterThanOrEqual(2)
     }
@@ -596,6 +704,16 @@ describe('theme tokens', () => {
     }
     expect(styles).toMatch(/\.wb-epub-bar-tones\s*\{/)
     expect(styles).toMatch(/\.wb-epub-tone-dot\[aria-checked='true'\]\s*\{[^}]*var\(--sb-c1\)/)
+  })
+
+  it('terminal card removes redundant sshbar, uses 3-tone surface tokens, and styles bottom tone dots cleanly (Issue #301)', () => {
+    expect(terminalStyles).not.toContain('.wb-terminal-sshbar')
+    expect(terminalStyles).toContain('.wb-term-bar-tones')
+    expect(terminalStyles).toMatch(/\.wb-term-tone-dot\[aria-checked='true'\]/)
+    expect(terminalStyles).toContain('var(--term-tone-mist-bg)')
+    expect(terminalStyles).toContain('var(--term-tone-slate-bg)')
+    expect(terminalStyles).toContain('var(--term-exitbar-bg)')
+    expect(terminalStyles).toContain('var(--term-selbar-dark-bg)')
   })
 
   it('shelf uses Scheme 7v5 right-edge layered spines, vertical-rl pull-out, and Pure White preview card (Issue #278)', () => {
@@ -1191,6 +1309,52 @@ describe('theme tokens', () => {
       ['--epub-tone-sage-ink', '--epub-tone-sage-bg', 4.5],
       ['--epub-tone-sage-ink-soft', '--epub-tone-sage-bg', 4.5],
       ['--epub-tone-sage-ink', '--epub-tone-sage-code-bg', 4.5],
+      // Terminal 3-tone surface variants, selection pill & exit banner (Issue #301)
+      ['--term-tone-mist-fg', '--term-tone-mist-bg', 4.5],
+      ['--term-tone-mist-fg', '--term-tone-mist-selection', 4.5, '--term-tone-mist-bg'],
+      ['--term-tone-mist-cursor', '--term-tone-mist-bg', 4.5],
+      ['--term-ansi-red', '--term-tone-mist-bg', 4.5],
+      ['--term-ansi-green', '--term-tone-mist-bg', 4.5],
+      ['--term-ansi-yellow', '--term-tone-mist-bg', 4.5],
+      ['--term-ansi-blue', '--term-tone-mist-bg', 4.5],
+      ['--term-ansi-magenta', '--term-tone-mist-bg', 4.5],
+      ['--term-ansi-cyan', '--term-tone-mist-bg', 4.5],
+      ['--term-ansi-bright-black', '--term-tone-mist-bg', 4.5],
+      ['--term-ansi-bright-red', '--term-tone-mist-bg', 4.5],
+      ['--term-ansi-bright-green', '--term-tone-mist-bg', 4.5],
+      ['--term-ansi-bright-yellow', '--term-tone-mist-bg', 4.5],
+      ['--term-ansi-bright-blue', '--term-tone-mist-bg', 4.5],
+      ['--term-ansi-bright-magenta', '--term-tone-mist-bg', 4.5],
+      ['--term-ansi-bright-cyan', '--term-tone-mist-bg', 4.5],
+      ['--term-tone-slate-fg', '--term-tone-slate-bg', 4.5],
+      ['--term-tone-slate-fg', '--term-tone-slate-selection', 4.5, '--term-tone-slate-bg'],
+      ['--term-tone-slate-cursor', '--term-tone-slate-bg', 4.5],
+      ['--term-slate-ansi-red', '--term-tone-slate-bg', 4.5],
+      ['--term-slate-ansi-green', '--term-tone-slate-bg', 4.5],
+      ['--term-slate-ansi-yellow', '--term-tone-slate-bg', 4.5],
+      ['--term-slate-ansi-blue', '--term-tone-slate-bg', 4.5],
+      ['--term-slate-ansi-magenta', '--term-tone-slate-bg', 4.5],
+      ['--term-slate-ansi-cyan', '--term-tone-slate-bg', 4.5],
+      ['--term-slate-ansi-white', '--term-tone-slate-bg', 4.5],
+      ['--term-slate-ansi-bright-black', '--term-tone-slate-bg', 4.5],
+      ['--term-slate-ansi-bright-red', '--term-tone-slate-bg', 4.5],
+      ['--term-slate-ansi-bright-green', '--term-tone-slate-bg', 4.5],
+      ['--term-slate-ansi-bright-yellow', '--term-tone-slate-bg', 4.5],
+      ['--term-slate-ansi-bright-blue', '--term-tone-slate-bg', 4.5],
+      ['--term-slate-ansi-bright-magenta', '--term-tone-slate-bg', 4.5],
+      ['--term-slate-ansi-bright-cyan', '--term-tone-slate-bg', 4.5],
+      ['--term-slate-ansi-bright-white', '--term-tone-slate-bg', 4.5],
+      ['--term-selbar-fg', '--term-selbar-bg', 4.5, '--term-bg'],
+      ['--term-selbar-primary-fg', '--term-selbar-primary-bg', 4.5, '--term-bg'],
+      ['--term-selbar-dark-fg', '--term-selbar-dark-bg', 4.5, '--term-tone-slate-bg'],
+      [
+        '--term-selbar-dark-primary-fg',
+        '--term-selbar-dark-primary-bg',
+        4.5,
+        '--term-tone-slate-bg',
+      ],
+      ['--term-exitbar-fg', '--term-exitbar-bg', 4.5],
+      ['--term-exitbar-btn-fg', '--term-exitbar-btn-bg', 4.5],
     ]
 
     // Polarity-aware terminal ANSI 7/15 semantic contrast guards (Issue #171):
@@ -1216,6 +1380,15 @@ describe('theme tokens', () => {
     expect(warmLightVars.get('--term-ansi-bright-white')).toBe('#faf7f0')
     expect(pureLightVars.get('--term-ansi-white')).toBe('#e4e4e7')
     expect(pureLightVars.get('--term-ansi-bright-white')).toBe('#ffffff')
+
+    // Terminal Pure White default aligns with card surface (#ffffff), Mist with light code block,
+    // and Slate with Scheme 3 dark code card (#1e212b) (Issue #301).
+    expect(pureLightVars.get('--term-bg')).toBe('#ffffff')
+    expect(pureLightVars.get('--term-bg')).toBe(pureLightVars.get('--surface'))
+    expect(pureLightVars.get('--term-fg')).toBe('#1c1c21')
+    expect(pureLightVars.get('--term-tone-mist-bg')).toBe('#f7f8fa')
+    expect(pureLightVars.get('--term-tone-slate-bg')).toBe('#1e212b')
+    expect(warmLightVars.get('--term-bg')).toBe(warmLightVars.get('--surface'))
 
     // EPUB reader default aligns with each theme's card --surface (never cool gray --paper in Pure Light),
     // and dark themes keep dark eye-care backgrounds for all 4 paper tones (Issue #292).
