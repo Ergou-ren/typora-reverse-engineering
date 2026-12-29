@@ -3,6 +3,7 @@
 import { t } from '../i18n'
 import { activeScopes, runCommand } from '../commands'
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -25,7 +26,8 @@ import type { WorkspaceController } from './workspaceController'
 import type { CardManager } from './cardManager'
 import type { SshTargetInput } from '../platform/types'
 import { FileTreePanel } from './FileTreePanel'
-import { FileContextMenu, copyPathToClipboard } from './FileContextMenu'
+import { FileContextMenu } from './FileContextMenu'
+import { copyPathToClipboard } from './copyPath'
 import { OutlinePanel } from './OutlinePanel'
 import { AnnotationsPanel } from './AnnotationsPanel'
 import { BacklinksPanel } from './BacklinksPanel'
@@ -94,6 +96,7 @@ export function Sidebar(props: {
     () => props.manager.focused?.kind ?? null,
   )
   const [wsContextMenu, setWsContextMenu] = useState<{ x: number; y: number } | null>(null)
+  const closeWsContextMenu = useCallback(() => setWsContextMenu(null), [])
   useEffect(() => {
     const sync = () => {
       setRunningTerminals(countRunningTerminals(props.manager))
@@ -568,7 +571,7 @@ export function Sidebar(props: {
                   <FileContextMenu
                     x={wsContextMenu.x}
                     y={wsContextMenu.y}
-                    onClose={() => setWsContextMenu(null)}
+                    onClose={closeWsContextMenu}
                     items={[
                       {
                         id: 'copy-path',

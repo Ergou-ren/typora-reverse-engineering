@@ -1,12 +1,9 @@
-// Shared fixed-position context menu and clipboard helper for the workspace
-// file tree & footer bar (Issue #305). Keyboard navigation stays strictly
-// element-scoped (`onKeyDown` on the menu container) so ADR 0002's single
-// window keydown dispatcher invariant holds.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+// Shared fixed-position context menu for the workspace file tree & footer bar
+// (Issue #305). Keyboard navigation stays strictly element-scoped (`onKeyDown`
+// on the menu container) so ADR 0002's single window keydown dispatcher holds.
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '../i18n'
-import { platform } from '../platform'
-import { notify } from './uiStore'
 import { clampContextMenuPosition } from './fileTree'
 
 export interface FileContextMenuItem {
@@ -25,31 +22,10 @@ export interface FileContextMenuProps {
 const FALLBACK_MENU_WIDTH = 176
 const FALLBACK_MENU_HEIGHT = 72
 
-/** Writes a path string through the platform abstraction and shows a toast. */
-export async function copyPathToClipboard(
-  text: string,
-  kind: 'absolute' | 'relative' = 'absolute',
-): Promise<boolean> {
-  let ok = false
-  try {
-    ok = await platform.writeClipboardText(text)
-  } catch {
-    ok = false
-  }
-  if (ok) {
-    notify(
-      'info',
-      kind === 'relative' ? t('fileTree.copiedRelativePath') : t('fileTree.copiedPath'),
-    )
-  } else {
-    notify('error', t('fileTree.copyPathFailed'))
-  }
-  return ok
-}
-
 export function FileContextMenu({ x, y, items, onClose }: FileContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null)
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const prevFocusRef = useRef<HTMLElement | null>(null)
   const [activeIndex, setActiveIndex] = useState(0)
   const initialPos = clampContextMenuPosition(
     x,
@@ -59,6 +35,15 @@ export function FileContextMenu({ x, y, items, onClose }: FileContextMenuProps) 
     typeof window !== 'undefined' ? window.innerWidth : 1024,
     typeof window !== 'undefined' ? window.innerHeight : 768,
   )
+
+  const closeAndRestoreFocus = useCallback(() => {
+    const prev = prevFocusRef.current
+    prevFocusRef.current = null
+    onClose()
+    if (prev && prev.isConnected) {
+      prev.focus()
+    }
+  }, [onClose])
 
   useLayoutEffect(() => {
     const el = menuRef.current
@@ -79,16 +64,25 @@ export function FileContextMenu({ x, y, items, onClose }: FileContextMenuProps) 
   }, [x, y, items.length])
 
   useEffect(() => {
+    const active = document.activeElement
+    prevFocusRef.current = active instanceof HTMLElement ? active : null
     itemRefs.current[0]?.focus()
+    return () => {
+      const prev = prevFocusRef.current
+      prevFocusRef.current = null
+      if (prev && prev.isConnected) {
+        prev.focus()
+      }
+    }
   }, [])
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as Node | null
       if (menuRef.current && target && menuRef.current.contains(target)) return
-      onClose()
+      closeAndRestoreFocus()
     }
-    const onDismiss = () => onClose()
+    const onDismiss = () => closeAndRestoreFocus()
     document.addEventListener('mousedown', onPointerDown, true)
     window.addEventListener('scroll', onDismiss, true)
     window.addEventListener('blur', onDismiss)
@@ -99,7 +93,7 @@ export function FileContextMenu({ x, y, items, onClose }: FileContextMenuProps) 
       window.removeEventListener('blur', onDismiss)
       window.removeEventListener('resize', onDismiss)
     }
-  }, [onClose])
+  }, [closeAndRestoreFocus])
 
   const focusItem = (idx: number) => {
     const next = ((idx % items.length) + items.length) % items.length
@@ -122,7 +116,7 @@ export function FileContextMenu({ x, y, items, onClose }: FileContextMenuProps) 
         if (e.key === 'Escape' || e.key === 'Tab') {
           e.preventDefault()
           e.stopPropagation()
-          onClose()
+          closeAndRestoreFocus()
           return
         }
         if (e.key === 'ArrowDown') {
@@ -153,7 +147,7 @@ export function FileContextMenu({ x, y, items, onClose }: FileContextMenuProps) 
           e.preventDefault()
           e.stopPropagation()
           const item = items[activeIndex]
-          onClose()
+          closeAndRestoreFocus()
           item?.onSelect()
         }
       }}
@@ -173,7 +167,7 @@ export function FileContextMenu({ x, y, items, onClose }: FileContextMenuProps) 
           onClick={(e) => {
             e.preventDefault()
             e.stopPropagation()
-            onClose()
+            closeAndRestoreFocus()
             item.onSelect()
           }}
         >

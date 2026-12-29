@@ -122,7 +122,9 @@ describe('computeRelativePath (Issue #305)', () => {
     expect(computeRelativePath('C:\\', 'C:\\docs\\readme.md')).toBe('docs/readme.md')
   })
 
-  it('prevents sibling-prefix false positives and falls back when target is outside root', () => {
+  it('prevents sibling-prefix false positives and falls back when target is outside or equal to root', () => {
+    expect(computeRelativePath('/ws', '/ws')).toBe('/ws')
+    expect(computeRelativePath('/ws/', '/ws')).toBe('/ws')
     expect(computeRelativePath('/ws', '/ws-other/a.md')).toBe('/ws-other/a.md')
     expect(computeRelativePath('/ws', '/outside/a.md')).toBe('/outside/a.md')
     expect(computeRelativePath('C:\\ws', 'C:\\ws2\\a.md')).toBe('C:\\ws2\\a.md')

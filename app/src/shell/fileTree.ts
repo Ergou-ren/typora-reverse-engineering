@@ -37,7 +37,7 @@ export function computeRelativePath(workspaceRoot: string, targetPath: string): 
   const rootCmp = isWindowsDrive ? normRoot.toLowerCase() : normRoot
   const targetCmp = isWindowsDrive ? normTarget.toLowerCase() : normTarget
 
-  if (targetCmp === rootCmp) return ''
+  if (targetCmp === rootCmp) return targetPath
 
   const prefix = rootCmp.endsWith('/') ? rootCmp : `${rootCmp}/`
   if (targetCmp.startsWith(prefix)) {

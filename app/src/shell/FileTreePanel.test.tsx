@@ -206,15 +206,20 @@ describe('FileTreePanel & Sidebar copy-path UX (Issue #305)', () => {
     expect(writeSpy).toHaveBeenLastCalledWith('/ws/docs')
     expect(document.body.querySelector('[role="menu"]')).toBeNull()
 
-    // Escape dismisses menu
+    // Escape dismisses menu and restores previously focused element.
+    const priorBtn = host.querySelector<HTMLButtonElement>('[data-tree-action="copy-path"]')!
+    priorBtn.focus()
+    expect(document.activeElement).toBe(priorBtn)
     act(() => {
       fileRow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
     })
     const menuEsc = document.body.querySelector<HTMLElement>('[role="menu"]')!
+    expect(document.activeElement).not.toBe(priorBtn)
     act(() => {
       menuEsc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     })
     expect(document.body.querySelector('[role="menu"]')).toBeNull()
+    expect(document.activeElement).toBe(priorBtn)
 
     // Outside mousedown dismisses menu
     act(() => {

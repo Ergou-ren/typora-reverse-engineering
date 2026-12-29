@@ -11,7 +11,8 @@ import type { CardManager } from './cardManager'
 import { normalizePath } from './cardManager'
 import { platform } from '../platform'
 import { runCommand, activeScopes } from '../commands'
-import { FileContextMenu, copyPathToClipboard } from './FileContextMenu'
+import { FileContextMenu } from './FileContextMenu'
+import { copyPathToClipboard } from './copyPath'
 import {
   BookOpen,
   Check,
