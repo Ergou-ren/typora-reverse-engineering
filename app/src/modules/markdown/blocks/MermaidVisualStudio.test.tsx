@@ -372,17 +372,20 @@ describe('MermaidVisualStudio & CM6 hover pill (Issue #311)', () => {
     unmount()
   })
 
-  it('safely falls back for sequenceDiagram and subgraph without altering source, keeping last valid SVG on syntax error', async () => {
+  it('safely falls back for stateDiagram-v2, advanced sequenceDiagram (loop/alt), and subgraph without altering source, keeping last valid SVG on syntax error', async () => {
     // Renders cached Mermaid 12 SVG synchronously (0ms) with explicit pixel size and unique IDs
-    const seqSource = 'sequenceDiagram\n  Alice->>Bob: Hello\n  Bob-->>Alice: Hi'
-    const cachedSeqSvg =
+    const stateSource = 'stateDiagram-v2\n  [*] --> Idle\n  Idle --> Running'
+    const cachedStateSvg =
       '<svg id="wbmm2" width="100%" style="max-width: 450px;" viewBox="-50 -10 450 269" data-fallback-svg="cached"><style>#wbmm2 .actor{stroke:#333;}</style><defs><marker id="arrowhead"><path d="M0,0 L10,5 L0,10 z"/></marker></defs><line marker-end="url(#arrowhead)" /></svg>'
-    cachedMermaidSvgMock.mockImplementation((src) => (src === seqSource ? cachedSeqSvg : undefined))
+    cachedMermaidSvgMock.mockImplementation((src) =>
+      src === stateSource ? cachedStateSvg : undefined,
+    )
 
-    const { container, onApply, unmount } = mountStudio({ initialSource: seqSource })
+    const { container, onApply, unmount } = mountStudio({ initialSource: stateSource })
 
     expect(container.querySelector('[data-testid="mermaid-fallback-banner"]')).toBeTruthy()
     expect(container.querySelector('[data-action="studio-add-node"]')).toBeNull()
+    expect(container.querySelector('[data-action="studio-seq-add-participant"]')).toBeNull()
 
     // Immediate frame-0 render on cache hit — zero timer advance needed!
     const svgEl = container.querySelector('[data-fallback-svg]') as SVGElement
@@ -402,7 +405,7 @@ describe('MermaidVisualStudio & CM6 hover pill (Issue #311)', () => {
       '[data-testid="mermaid-studio-source"]',
     ) as HTMLTextAreaElement
     await act(async () => {
-      setNativeValue(textarea, `${seqSource}\n%%ERROR%%`)
+      setNativeValue(textarea, `${stateSource}\n%%ERROR%%`)
       vi.advanceTimersByTime(220)
     })
     await act(async () => {
@@ -412,7 +415,7 @@ describe('MermaidVisualStudio & CM6 hover pill (Issue #311)', () => {
     expect(container.querySelector('[data-fallback-svg]')).toBeTruthy()
     expect(container.querySelector('.wb-ms-status-dot.is-error')).toBeTruthy()
 
-    // Subgraph advanced flowchart also preserves original source verbatim
+    // Subgraph advanced flowchart preserves original source verbatim
     unmount()
     const subSource = 'flowchart LR\n  subgraph Core\n    A --> B\n  end'
     const second = mountStudio({ initialSource: subSource })
@@ -422,7 +425,276 @@ describe('MermaidVisualStudio & CM6 hover pill (Issue #311)', () => {
     })
     expect(second.onApply).toHaveBeenCalledWith(subSource)
     second.unmount()
+
+    // Advanced sequenceDiagram (loop / alt / activate) safely falls back & preserves source verbatim
+    const advSeqSource = 'sequenceDiagram\n  loop Retry\n    A->>B: Ping\n  end'
+    const third = mountStudio({ initialSource: advSeqSource })
+    expect(third.container.querySelector('[data-testid="mermaid-fallback-banner"]')).toBeTruthy()
+    expect(third.container.querySelector('[role="dialog"]')?.getAttribute('data-studio-mode')).toBe(
+      'fallback',
+    )
+    act(() => {
+      ;(third.container.querySelector('[data-action="studio-apply"]') as HTMLButtonElement).click()
+    })
+    expect(third.onApply).toHaveBeenCalledWith(advSeqSource)
+    third.unmount()
     expect(onApply).not.toHaveBeenCalled()
+  })
+
+  it('opens Pica §9.2 sequenceDiagram directly into visual mode with CRUD, reorder, swap, autonumber, notes, IME/undo, and template switching (Issue #313)', () => {
+    const demo92 = [
+      'sequenceDiagram',
+      '  participant U as 用户',
+      '  participant UI as 终端卡片底栏',
+      '  participant S as Settings Store',
+      '  participant X as xterm.js 实例',
+      '  U->>UI: 点击「深炭」色点',
+      "  UI->>S: setSettings({ terminal.surfaceTone: 'slate' })",
+      '  S-->>X: MutationObserver / 订阅通知',
+      '  X->>X: 热更新 options.theme + fitAddon.fit()',
+      '  Note over X: 零 PTY 重建、零清屏、零断连',
+    ].join('\n')
+
+    const { container, onApply, onClose, unmount } = mountStudio({ initialSource: demo92 })
+
+    // Opens directly into sequence visual mode (NOT fallback!)
+    const dialog = container.querySelector('[role="dialog"]') as HTMLDivElement
+    expect(dialog.getAttribute('data-studio-mode')).toBe('sequence')
+    expect(container.querySelector('[data-testid="mermaid-fallback-banner"]')).toBeNull()
+    expect(container.querySelector('[data-testid="mermaid-studio-sequence-badge"]')).toBeTruthy()
+    expect(container.querySelectorAll('[data-studio-participant]').length).toBe(4)
+    expect(container.querySelectorAll('[data-studio-seq-message]').length).toBe(4)
+    expect(container.querySelectorAll('[data-studio-seq-note]').length).toBe(1)
+
+    // Sequence SVG uses explicit pixel dimensions (never 1x1 WebKit collapse)
+    const seqSvg = container.querySelector('.wb-ms-seq-svg') as SVGElement
+    expect(Number(seqSvg.getAttribute('width'))).toBeGreaterThan(200)
+    expect(Number(seqSvg.getAttribute('height'))).toBeGreaterThan(200)
+
+    const textarea = container.querySelector(
+      '[data-testid="mermaid-studio-source"]',
+    ) as HTMLTextAreaElement
+
+    // Select participant U -> floating micro bar + line hint + actor toggle + move right
+    act(() => {
+      ;(container.querySelector('[data-studio-participant="U"]') as HTMLElement).click()
+    })
+    expect(container.querySelector('[data-testid="mermaid-seq-participant-propbar"]')).toBeTruthy()
+    expect(
+      container.querySelector('[data-testid="mermaid-source-line-hint"]')?.textContent,
+    ).toContain('participant U as 用户')
+
+    act(() => {
+      ;(
+        container.querySelector(
+          '[data-testid="mermaid-seq-participant-propbar"] [data-participant-kind-option="actor"]',
+        ) as HTMLButtonElement
+      ).click()
+    })
+    expect(textarea.value).toContain('actor U as 用户')
+
+    act(() => {
+      ;(
+        container.querySelector(
+          '[data-testid="mermaid-seq-participant-propbar"] [data-action="seq-participant-right"]',
+        ) as HTMLButtonElement
+      ).click()
+    })
+    const orderedIds = Array.from(container.querySelectorAll('[data-studio-participant]')).map(
+      (el) => el.getAttribute('data-studio-participant'),
+    )
+    expect(orderedIds).toEqual(['UI', 'U', 'S', 'X'])
+
+    // Toggle Autonumber -> sequence numbers render on messages
+    const autoBtn = container.querySelector(
+      '[data-action="studio-seq-autonumber"]',
+    ) as HTMLButtonElement
+    act(() => {
+      autoBtn.click()
+    })
+    expect(textarea.value).toContain('  autonumber')
+    expect(container.querySelector('[data-testid="seq-autonum-s-1"]')?.textContent).toBe('1')
+    expect(container.querySelector('[data-testid="seq-autonum-s-4"]')?.textContent).toBe('4')
+
+    // Select message s-1 -> swap endpoints + change arrow to --x in inspector + edit label with IME guard
+    act(() => {
+      ;(container.querySelector('[data-studio-seq-message="s-1"]') as HTMLElement).click()
+    })
+    expect(container.querySelector('[data-testid="mermaid-seq-message-propbar"]')).toBeTruthy()
+    act(() => {
+      ;(
+        container.querySelector(
+          '[data-testid="mermaid-seq-message-propbar"] [data-action="seq-message-swap"]',
+        ) as HTMLButtonElement
+      ).click()
+    })
+    expect(textarea.value).toContain('UI->>U: 点击「深炭」色点')
+
+    // Move message s-1 down -> selection follows moved step to s-2
+    act(() => {
+      ;(
+        container.querySelector(
+          '[data-testid="mermaid-seq-message-propbar"] [data-action="seq-step-down"]',
+        ) as HTMLButtonElement
+      ).click()
+    })
+    expect(
+      container.querySelector('[data-studio-seq-message="s-2"]')?.classList.contains('is-selected'),
+    ).toBe(true)
+
+    const arrowSelect = container.querySelector(
+      '[data-testid="mermaid-seq-msg-arrow"]',
+    ) as HTMLSelectElement
+    act(() => {
+      arrowSelect.value = '--x'
+      arrowSelect.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(textarea.value).toContain('UI--xU: 点击「深炭」色点')
+
+    // IME composing Enter inside message inspector input must NOT commit prematurely
+    const msgInput = container.querySelector(
+      '[data-testid="mermaid-seq-msg-label-input"]',
+    ) as HTMLInputElement
+    act(() => {
+      msgInput.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+      setNativeValue(msgInput, '已触发深炭主题')
+      msgInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    expect(textarea.value).not.toContain('已触发深炭主题')
+    act(() => {
+      msgInput.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))
+      msgInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    expect(textarea.value).toContain('UI--xU: 已触发深炭主题')
+
+    // Single Undo reverts that message edit cleanly
+    act(() => {
+      ;(container.querySelector('[data-action="studio-undo"]') as HTMLButtonElement).click()
+    })
+    expect(textarea.value).toContain('UI--xU: 点击「深炭」色点')
+
+    // Select Note s-5 -> change to span over S,X via inspector & Escape in note input must not close dialog
+    act(() => {
+      ;(container.querySelector('[data-studio-seq-note="s-5"]') as HTMLElement).click()
+    })
+    expect(container.querySelector('[data-testid="mermaid-seq-note-propbar"]')).toBeTruthy()
+    const noteP2 = container.querySelector(
+      '[data-testid="mermaid-seq-note-p2"]',
+    ) as HTMLSelectElement
+    act(() => {
+      noteP2.value = 'S'
+      noteP2.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(textarea.value).toContain('Note over X,S: 零 PTY 重建、零清屏、零断连')
+
+    const noteInput = container.querySelector(
+      '[data-testid="mermaid-seq-note-text-input"]',
+    ) as HTMLInputElement
+    act(() => {
+      setNativeValue(noteInput, 'Unsaved note draft')
+      noteInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(noteInput.value).toBe('零 PTY 重建、零清屏、零断连')
+    expect(onClose).not.toHaveBeenCalled()
+
+    // Add participant via canvas "+" button & add message & add note via topbar
+    act(() => {
+      ;(
+        container.querySelector(
+          '[data-action="studio-seq-canvas-add-participant"]',
+        ) as HTMLButtonElement
+      ).click()
+    })
+    const inlineP = container.querySelector('.wb-ms-node-input') as HTMLInputElement | null
+    if (inlineP) {
+      act(() => {
+        inlineP.blur()
+      })
+    }
+    expect(container.querySelectorAll('[data-studio-participant]').length).toBe(5)
+
+    // Switch to Structure tab and delete the newly added participant P1
+    act(() => {
+      ;(container.querySelector('[data-tab="list"]') as HTMLButtonElement).click()
+    })
+    const seqList = container.querySelector('[data-testid="mermaid-studio-seq-list"]')!
+    expect(seqList).toBeTruthy()
+    const p1Del = seqList.querySelector(
+      '[data-seq-list-participant="P1"] .wb-ms-prop-btn.is-danger',
+    ) as HTMLButtonElement
+    act(() => {
+      p1Del.click()
+    })
+    expect(container.querySelectorAll('[data-studio-participant]').length).toBe(4)
+
+    // Switch back to Source tab and apply
+    act(() => {
+      ;(container.querySelector('[data-tab="source"]') as HTMLButtonElement).click()
+    })
+    act(() => {
+      ;(container.querySelector('[data-action="studio-apply"]') as HTMLButtonElement).click()
+    })
+    expect(onApply).toHaveBeenCalledTimes(1)
+    expect(onApply.mock.calls[0][0]).toContain('actor U as 用户')
+
+    // Template switching: Sequence -> Architecture Flowchart -> State Fallback -> Sequence seamlessly
+    const tplSelect = container.querySelector(
+      '[data-testid="mermaid-studio-template"]',
+    ) as HTMLSelectElement
+    act(() => {
+      tplSelect.value = 'architecture'
+      tplSelect.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(dialog.getAttribute('data-studio-mode')).toBe('flowchart')
+    expect(container.querySelectorAll('[data-studio-node]').length).toBeGreaterThan(0)
+
+    act(() => {
+      tplSelect.value = 'state'
+      tplSelect.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(dialog.getAttribute('data-studio-mode')).toBe('fallback')
+
+    act(() => {
+      tplSelect.value = 'sequence'
+      tplSelect.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(dialog.getAttribute('data-studio-mode')).toBe('sequence')
+    expect(container.querySelectorAll('[data-studio-participant]').length).toBe(3)
+
+    unmount()
+  })
+
+  it('writes edited sequenceDiagram back to CM6 in a single transaction that reverts byte-for-byte on one Mod-z undo', () => {
+    const originalSeq = [
+      'sequenceDiagram',
+      '  participant U as 用户',
+      '  participant S as 服务',
+      '  U->>S: 请求',
+    ].join('\n')
+    const editedSeq = [
+      'sequenceDiagram',
+      '  autonumber',
+      '  actor U as 用户',
+      '  participant S as 服务',
+      '  U->>S: 请求',
+      '  S-->>U: 响应',
+    ].join('\n')
+    const doc = `# Seq Doc\n\n\`\`\`mermaid\n${originalSeq}\n\`\`\`\n\nTail.\n`
+
+    cachedMermaidSvgMock.mockReturnValue(
+      '<svg id="wbmm21" width="100%" viewBox="0 0 280 140"><rect /></svg>',
+    )
+    const { view, parent } = createMarkdownView(doc, false)
+    const ok = replaceMermaidBlockSource(view, 11, originalSeq, editedSeq)
+    expect(ok).toBe(true)
+    expect(view.state.doc.toString()).toBe(
+      `# Seq Doc\n\n\`\`\`mermaid\n${editedSeq}\n\`\`\`\n\nTail.\n`,
+    )
+    undo(view)
+    expect(view.state.doc.toString()).toBe(doc)
+
+    view.destroy()
+    parent.remove()
   })
 
   it('closes without applying on Cancel or Escape key', () => {
@@ -562,7 +834,15 @@ describe('MermaidVisualStudio & CM6 hover pill (Issue #311)', () => {
       const dialog = document.body.querySelector('[role="dialog"]')
       expect(dialog).toBeTruthy()
       if (expectedKind === 'flowchart') {
+        expect(dialog!.getAttribute('data-studio-mode')).toBe('flowchart')
         expect(dialog!.querySelectorAll('[data-studio-node]').length).toBe(2)
+      } else if (expectedKind === 'seq') {
+        expect(dialog!.getAttribute('data-studio-mode')).toBe('sequence')
+        expect(dialog!.querySelectorAll('[data-studio-participant]').length).toBe(2)
+        const seqSvg = dialog!.querySelector('.wb-ms-seq-svg') as SVGElement
+        expect(seqSvg).toBeTruthy()
+        expect(Number(seqSvg.getAttribute('width'))).toBeGreaterThan(100)
+        expect(Number(seqSvg.getAttribute('height'))).toBeGreaterThan(100)
       } else {
         const svg = dialog!.querySelector(`[data-kind="${expectedKind}"]`) as SVGElement
         expect(svg).toBeTruthy()

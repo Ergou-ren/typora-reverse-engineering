@@ -1,12 +1,22 @@
-// Scheme 3 Dotted Dual-Pane Mermaid Visual Studio (ADR 0022, Issue #311).
+// Scheme 3 Dotted Dual-Pane Mermaid Visual Studio (ADR 0022, Issues #311 & #313).
 // Lazily loaded via dynamic import() when the user clicks "Visual Edit" on a
-// rendered Mermaid block. Strictly element-scoped keyboard handling (zero
-// window keydown listeners) and single-transaction CM6 writeback on Apply.
+// rendered Mermaid block. Supports full bidirectional visual editing for both
+// Flowchart/Graph and Sequence Diagrams, with seamless live SVG + Source safe
+// fallback for advanced directives and other Mermaid diagram kinds.
+// Strictly element-scoped keyboard handling (zero window keydown listeners)
+// and single-transaction CM6 writeback on Apply.
 import './mermaidStudio.css'
-import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { t, type Key } from '../../../i18n'
 import { cachedMermaidSvg, renderMermaid } from '../mermaidrender'
 import { prepareFallbackSvg, type PreparedMermaidSvg } from '../mermaidSvg'
+import { InlineLabelInput, InspectorTextInput } from './MermaidStudioInputs'
+import {
+  MermaidSequenceCanvas,
+  type SequenceInlineEdit,
+  type SequenceSelection,
+} from './MermaidSequenceCanvas'
+import { MermaidSequenceInspector, MermaidSequenceStructureList } from './MermaidSequencePanel'
 import {
   addDownstreamNode,
   addFlowchartEdge,
@@ -25,6 +35,17 @@ import {
   type FlowchartModel,
   type FlowchartShape,
 } from './mermaidFlowchart'
+import {
+  addSequenceMessage,
+  addSequenceNote,
+  addSequenceParticipant,
+  layoutSequence,
+  moveSequenceStep,
+  parseSequence,
+  serializeSequence,
+  toggleSequenceAutonumber,
+  type SequenceModel,
+} from './mermaidSequence'
 
 export interface MermaidVisualStudioProps {
   initialSource: string
@@ -33,7 +54,12 @@ export interface MermaidVisualStudioProps {
   onExportSvg?: (source: string) => Promise<void> | void
 }
 
-type StudioSelection = { kind: 'node'; id: string } | { kind: 'edge'; id: string } | null
+type StudioSelection =
+  | { kind: 'node'; id: string }
+  | { kind: 'edge'; id: string }
+  | { kind: 'participant'; id: string }
+  | { kind: 'step'; id: string }
+  | null
 
 interface HistoryState {
   past: string[]
@@ -110,138 +136,6 @@ const EDGE_STYLES: readonly { value: FlowchartEdgeStyle; labelKey: Key }[] = [
   { value: 'thick', labelKey: 'mermaid.studio.edgeThick' },
 ]
 
-interface InlineLabelInputProps {
-  initialValue: string
-  onCommit: (next: string) => void
-  onCancel: () => void
-}
-
-function InlineLabelInput({ initialValue, onCommit, onCancel }: InlineLabelInputProps) {
-  const inputRef = useRef<HTMLInputElement | null>(null)
-  const settledRef = useRef(false)
-  const composingRef = useRef(false)
-  const [draft, setDraft] = useState(initialValue)
-
-  useEffect(() => {
-    const el = inputRef.current
-    if (el) {
-      el.focus({ preventScroll: true })
-      el.select()
-    }
-  }, [])
-
-  const finishCommit = (val: string) => {
-    if (settledRef.current) return
-    settledRef.current = true
-    onCommit(val)
-  }
-
-  const finishCancel = () => {
-    if (settledRef.current) return
-    settledRef.current = true
-    onCancel()
-  }
-
-  return (
-    <input
-      ref={inputRef}
-      type="text"
-      className="wb-ms-node-input"
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onPointerDown={(e) => e.stopPropagation()}
-      onClick={(e) => e.stopPropagation()}
-      onCompositionStart={() => {
-        composingRef.current = true
-      }}
-      onCompositionEnd={() => {
-        composingRef.current = false
-      }}
-      onKeyDown={(e) => {
-        if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return
-        if (e.key === 'Enter') {
-          e.preventDefault()
-          e.stopPropagation()
-          finishCommit(draft)
-        } else if (e.key === 'Escape') {
-          e.preventDefault()
-          e.stopPropagation()
-          finishCancel()
-        }
-      }}
-      onBlur={() => finishCommit(draft)}
-    />
-  )
-}
-
-interface InspectorTextInputProps {
-  initialValue: string
-  testId: string
-  inputRef?: RefObject<HTMLInputElement | null>
-  normalize?: (raw: string) => string
-  onCommit: (next: string) => void
-}
-
-function InspectorTextInput({
-  initialValue,
-  testId,
-  inputRef,
-  normalize,
-  onCommit,
-}: InspectorTextInputProps) {
-  const [draft, setDraft] = useState(initialValue)
-  const composingRef = useRef(false)
-  const skipBlurRef = useRef(false)
-
-  const commitDraft = (val: string) => {
-    const next = normalize ? normalize(val) : val
-    setDraft(next)
-    if (next !== initialValue) {
-      onCommit(next)
-    }
-  }
-
-  return (
-    <input
-      ref={inputRef}
-      type="text"
-      className="wb-ms-inspector-input"
-      data-testid={testId}
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onCompositionStart={() => {
-        composingRef.current = true
-      }}
-      onCompositionEnd={() => {
-        composingRef.current = false
-      }}
-      onKeyDown={(e) => {
-        if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return
-        if (e.key === 'Enter') {
-          e.preventDefault()
-          e.stopPropagation()
-          skipBlurRef.current = true
-          commitDraft(draft)
-          e.currentTarget.blur()
-        } else if (e.key === 'Escape') {
-          e.preventDefault()
-          e.stopPropagation()
-          skipBlurRef.current = true
-          setDraft(initialValue)
-          e.currentTarget.blur()
-        }
-      }}
-      onBlur={() => {
-        if (skipBlurRef.current) {
-          skipBlurRef.current = false
-          return
-        }
-        commitDraft(draft)
-      }}
-    />
-  )
-}
-
 export function MermaidVisualStudio({
   initialSource,
   onApply,
@@ -265,6 +159,7 @@ export function MermaidVisualStudio({
   const [sourceDraft, setSourceDraft] = useState(initialSource)
   const [selection, setSelection] = useState<StudioSelection>(null)
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null)
+  const [seqEditing, setSeqEditing] = useState<SequenceInlineEdit>(null)
   const [connectMode, setConnectMode] = useState(false)
   const [connectSourceId, setConnectSourceId] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'source' | 'list'>('source')
@@ -283,8 +178,9 @@ export function MermaidVisualStudio({
     source: string
     prepared: PreparedMermaidSvg
   } | null>(() => {
-    const initParsed = parseFlowchart(initialSource)
-    if (initParsed.supported) return null
+    if (parseFlowchart(initialSource).supported || parseSequence(initialSource).supported) {
+      return null
+    }
     const hit = cachedMermaidSvg(initialSource)
     if (!hit) return null
     return { source: initialSource, prepared: prepareFallbackSvg(hit) }
@@ -293,21 +189,42 @@ export function MermaidVisualStudio({
     null,
   )
 
-  const parsed = useMemo(() => parseFlowchart(history.present), [history.present])
-  const layout = useMemo(() => (parsed.supported ? layoutFlowchart(parsed.model) : null), [parsed])
+  const parsedFlow = useMemo(() => parseFlowchart(history.present), [history.present])
+  const parsedSeq = useMemo(
+    () => (parsedFlow.supported ? null : parseSequence(history.present)),
+    [history.present, parsedFlow.supported],
+  )
+  const studioMode: 'flowchart' | 'sequence' | 'fallback' = parsedFlow.supported
+    ? 'flowchart'
+    : parsedSeq?.supported
+      ? 'sequence'
+      : 'fallback'
+
+  const flowLayout = useMemo(
+    () => (parsedFlow.supported ? layoutFlowchart(parsedFlow.model) : null),
+    [parsedFlow],
+  )
+  const seqLayout = useMemo(
+    () => (parsedSeq?.supported ? layoutSequence(parsedSeq.model) : null),
+    [parsedSeq],
+  )
+
   const syncCachedFallback = useMemo(() => {
-    if (parsed.supported) return null
+    if (studioMode !== 'fallback') return null
     const hit = cachedMermaidSvg(history.present)
     if (!hit) return null
     return prepareFallbackSvg(hit)
-  }, [history.present, parsed.supported])
-  const displayedFallback: PreparedMermaidSvg | null = parsed.supported
-    ? null
-    : fallbackState?.source === history.present
-      ? fallbackState.prepared
-      : (syncCachedFallback ?? fallbackState?.prepared ?? null)
+  }, [history.present, studioMode])
+  const displayedFallback: PreparedMermaidSvg | null =
+    studioMode !== 'fallback'
+      ? null
+      : fallbackState?.source === history.present
+        ? fallbackState.prepared
+        : (syncCachedFallback ?? fallbackState?.prepared ?? null)
   const activeFallbackError =
-    !parsed.supported && fallbackError?.source === history.present ? fallbackError.message : null
+    studioMode === 'fallback' && fallbackError?.source === history.present
+      ? fallbackError.message
+      : null
 
   useEffect(() => {
     dialogRef.current?.focus({ preventScroll: true })
@@ -317,10 +234,8 @@ export function MermaidVisualStudio({
   }, [])
 
   // Render live SVG via renderMermaid() whenever in safe fallback mode.
-  // Cache hits resolve via microtask (already painted synchronously via syncCachedFallback);
-  // cache misses render immediately if no preview exists yet, or debounce 140ms while typing.
   useEffect(() => {
-    if (parsed.supported) return
+    if (studioMode !== 'fallback') return
     let cancelled = false
     const targetSource = history.present
     const cachedHit = cachedMermaidSvg(targetSource)
@@ -356,15 +271,17 @@ export function MermaidVisualStudio({
       cancelled = true
       clearTimeout(timer)
     }
-  }, [history.present, parsed.supported])
+  }, [history.present, studioMode])
 
-  // Auto-fit & center on initial open, template switch, or mode switch (both flowchart & fallback)
+  // Auto-fit & center on initial open, template switch, or mode switch (flowchart / sequence / fallback)
   const fitKey =
-    parsed.supported && layout
+    studioMode === 'flowchart' && flowLayout
       ? `flowchart:${fitToken}`
-      : !parsed.supported && displayedFallback
-        ? `fallback:${fitToken}:${displayedFallback.width}x${displayedFallback.height}`
-        : null
+      : studioMode === 'sequence' && seqLayout
+        ? `sequence:${fitToken}`
+        : studioMode === 'fallback' && displayedFallback
+          ? `fallback:${fitToken}:${displayedFallback.width}x${displayedFallback.height}`
+          : null
 
   useEffect(() => {
     if (!fitKey || lastFittedKeyRef.current === fitKey) return
@@ -374,10 +291,13 @@ export function MermaidVisualStudio({
       const rect = canvasRef.current?.getBoundingClientRect()
       const w = rect?.width ?? 680
       const h = rect?.height ?? 520
-      if (parsed.supported && layout) {
+      if (studioMode === 'flowchart' && flowLayout) {
         lastFittedKeyRef.current = fitKey
-        setViewport(computeFitViewport(w, h, layout.bounds, 48))
-      } else if (!parsed.supported && displayedFallback) {
+        setViewport(computeFitViewport(w, h, flowLayout.bounds, 48))
+      } else if (studioMode === 'sequence' && seqLayout) {
+        lastFittedKeyRef.current = fitKey
+        setViewport(computeFitViewport(w, h, seqLayout.bounds, 48))
+      } else if (studioMode === 'fallback' && displayedFallback) {
         lastFittedKeyRef.current = fitKey
         setViewport(
           computeFitViewport(
@@ -393,7 +313,7 @@ export function MermaidVisualStudio({
       cancelled = true
       cancelAnimationFrame(raf)
     }
-  }, [fitKey, parsed.supported, layout, displayedFallback])
+  }, [fitKey, studioMode, flowLayout, seqLayout, displayedFallback])
 
   const commitSource = (nextSource: string) => {
     if (sourceTimerRef.current !== null) {
@@ -404,8 +324,13 @@ export function MermaidVisualStudio({
     setHistory((h) => pushSourceHistory(h, nextSource))
   }
 
-  const commitModel = (nextModel: FlowchartModel) => {
+  const commitFlowModel = (nextModel: FlowchartModel) => {
     const serialized = serializeFlowchart(nextModel)
+    commitSource(serialized.source)
+  }
+
+  const commitSeqModel = (nextModel: SequenceModel) => {
+    const serialized = serializeSequence(nextModel)
     commitSource(serialized.source)
   }
 
@@ -420,6 +345,7 @@ export function MermaidVisualStudio({
 
   const handleUndo = () => {
     setEditingNodeId(null)
+    setSeqEditing(null)
     setHistory((h) => {
       if (h.past.length === 0) return h
       const prev = h.past[h.past.length - 1]
@@ -434,6 +360,7 @@ export function MermaidVisualStudio({
 
   const handleRedo = () => {
     setEditingNodeId(null)
+    setSeqEditing(null)
     setHistory((h) => {
       if (h.future.length === 0) return h
       const next = h.future[0]
@@ -450,11 +377,15 @@ export function MermaidVisualStudio({
     const rect = canvasRef.current?.getBoundingClientRect()
     const w = rect?.width ?? 680
     const h = rect?.height ?? 520
-    if (parsed.supported && layout) {
-      setViewport(computeFitViewport(w, h, layout.bounds, 48))
+    if (studioMode === 'flowchart' && flowLayout) {
+      setViewport(computeFitViewport(w, h, flowLayout.bounds, 48))
       return
     }
-    if (!parsed.supported && displayedFallback) {
+    if (studioMode === 'sequence' && seqLayout) {
+      setViewport(computeFitViewport(w, h, seqLayout.bounds, 48))
+      return
+    }
+    if (studioMode === 'fallback' && displayedFallback) {
       setViewport(
         computeFitViewport(
           w,
@@ -468,43 +399,44 @@ export function MermaidVisualStudio({
     setViewport({ x: 32, y: 48, zoom: 1 })
   }
 
+  // Flowchart handlers
   const handleDirectionChange = (dir: FlowchartDirection) => {
-    if (!parsed.supported) return
-    commitModel(setFlowchartDirection(parsed.model, dir))
+    if (!parsedFlow.supported) return
+    commitFlowModel(setFlowchartDirection(parsedFlow.model, dir))
   }
 
   const handleAddNode = () => {
-    if (!parsed.supported) return
-    const res = addFlowchartNode(parsed.model, {
+    if (!parsedFlow.supported) return
+    const res = addFlowchartNode(parsedFlow.model, {
       label: t('mermaid.studio.newNodeDefault'),
       shape: 'rounded',
     })
-    commitModel(res.model)
+    commitFlowModel(res.model)
     setSelection({ kind: 'node', id: res.nodeId })
     setEditingNodeId(res.nodeId)
   }
 
   const handleAddDownstream = (parentId: string) => {
-    if (!parsed.supported) return
-    const res = addDownstreamNode(parsed.model, parentId, {
+    if (!parsedFlow.supported) return
+    const res = addDownstreamNode(parsedFlow.model, parentId, {
       label: t('mermaid.studio.newNodeDefault'),
       shape: 'rect',
     })
-    commitModel(res.model)
+    commitFlowModel(res.model)
     setSelection({ kind: 'node', id: res.nodeId })
     setEditingNodeId(res.nodeId)
   }
 
   const handleNodeClick = (nodeId: string) => {
-    if (connectMode && parsed.supported) {
+    if (connectMode && parsedFlow.supported) {
       if (!connectSourceId) {
         setConnectSourceId(nodeId)
         setSelection({ kind: 'node', id: nodeId })
         return
       }
       if (connectSourceId !== nodeId) {
-        const res = addFlowchartEdge(parsed.model, connectSourceId, nodeId, { style: 'solid' })
-        commitModel(res.model)
+        const res = addFlowchartEdge(parsedFlow.model, connectSourceId, nodeId, { style: 'solid' })
+        commitFlowModel(res.model)
         setSelection({ kind: 'edge', id: res.edgeId })
       }
       setConnectMode(false)
@@ -514,11 +446,65 @@ export function MermaidVisualStudio({
     setSelection({ kind: 'node', id: nodeId })
   }
 
+  // Sequence handlers
+  const handleSeqAddParticipant = () => {
+    if (!parsedSeq?.supported) return
+    const res = addSequenceParticipant(parsedSeq.model, {
+      label: t('mermaid.studio.seqNewParticipantDefault'),
+      kind: 'participant',
+    })
+    commitSeqModel(res.model)
+    setSelection({ kind: 'participant', id: res.participantId })
+    setSeqEditing({ kind: 'participant', id: res.participantId })
+  }
+
+  const handleSeqAddMessage = () => {
+    if (!parsedSeq?.supported) return
+    const defaultFrom =
+      selection?.kind === 'participant' ? selection.id : parsedSeq.model.participants[0]?.id
+    const defaultTo =
+      parsedSeq.model.participants.find((p) => p.id !== defaultFrom)?.id ?? defaultFrom
+    const res = addSequenceMessage(parsedSeq.model, {
+      from: defaultFrom,
+      to: defaultTo,
+      arrow: '->>',
+      label: t('mermaid.studio.seqNewMessageDefault'),
+    })
+    commitSeqModel(res.model)
+    setSelection({ kind: 'step', id: res.stepId })
+    setSeqEditing({ kind: 'step', id: res.stepId })
+  }
+
+  const handleSeqAddNote = () => {
+    if (!parsedSeq?.supported) return
+    const target =
+      selection?.kind === 'participant' ? selection.id : parsedSeq.model.participants[0]?.id
+    const res = addSequenceNote(parsedSeq.model, {
+      placement: 'over',
+      participants: target ? [target] : undefined,
+      text: t('mermaid.studio.seqNewNoteDefault'),
+    })
+    commitSeqModel(res.model)
+    setSelection({ kind: 'step', id: res.stepId })
+    setSeqEditing({ kind: 'step', id: res.stepId })
+  }
+
+  const handleSeqMoveStep = (stepId: string, delta: -1 | 1) => {
+    if (!parsedSeq?.supported) return
+    const idx = parsedSeq.model.steps.findIndex((s) => s.id === stepId)
+    if (idx < 0) return
+    const targetIdx = idx + delta
+    if (targetIdx < 0 || targetIdx >= parsedSeq.model.steps.length) return
+    commitSeqModel(moveSequenceStep(parsedSeq.model, stepId, delta))
+    setSelection({ kind: 'step', id: `s-${targetIdx + 1}` })
+  }
+
   const handleTemplateSelect = (templateId: string) => {
     const found = MERMAID_TEMPLATES.find((tpl) => tpl.id === templateId)
     if (!found) return
     setSelection(null)
     setEditingNodeId(null)
+    setSeqEditing(null)
     setConnectMode(false)
     setConnectSourceId(null)
     setFitToken((n) => n + 1)
@@ -526,24 +512,38 @@ export function MermaidVisualStudio({
   }
 
   const selectedNode =
-    parsed.supported && selection?.kind === 'node'
-      ? (parsed.model.nodes.find((n) => n.id === selection.id) ?? null)
+    parsedFlow.supported && selection?.kind === 'node'
+      ? (parsedFlow.model.nodes.find((n) => n.id === selection.id) ?? null)
       : null
   const selectedLayoutNode =
-    layout && selectedNode ? (layout.nodeMap.get(selectedNode.id) ?? null) : null
+    flowLayout && selectedNode ? (flowLayout.nodeMap.get(selectedNode.id) ?? null) : null
 
   const selectedEdge =
-    parsed.supported && selection?.kind === 'edge'
-      ? (parsed.model.edges.find((e) => e.id === selection.id) ?? null)
+    parsedFlow.supported && selection?.kind === 'edge'
+      ? (parsedFlow.model.edges.find((e) => e.id === selection.id) ?? null)
       : null
   const selectedLayoutEdge =
-    layout && selectedEdge ? (layout.edges.find((e) => e.id === selectedEdge.id) ?? null) : null
+    flowLayout && selectedEdge
+      ? (flowLayout.edges.find((e) => e.id === selectedEdge.id) ?? null)
+      : null
+
+  const seqSelection: SequenceSelection =
+    selection?.kind === 'participant' || selection?.kind === 'step' ? selection : null
 
   const sourceLines = sourceDraft.split(/\r?\n/)
   const highlightedLineNo = (() => {
-    if (!parsed.supported || !selection) return null
-    if (selection.kind === 'node') return parsed.nodeLines[selection.id] ?? null
-    return parsed.edgeLines[selection.id] ?? null
+    if (!selection) return null
+    if (parsedFlow.supported) {
+      if (selection.kind === 'node') return parsedFlow.nodeLines[selection.id] ?? null
+      if (selection.kind === 'edge') return parsedFlow.edgeLines[selection.id] ?? null
+      return null
+    }
+    if (parsedSeq?.supported) {
+      if (selection.kind === 'participant') return parsedSeq.participantLines[selection.id] ?? null
+      if (selection.kind === 'step') return parsedSeq.stepLines[selection.id] ?? null
+      return null
+    }
+    return null
   })()
   const highlightedLineText =
     highlightedLineNo && highlightedLineNo <= sourceLines.length
@@ -555,6 +555,10 @@ export function MermaidVisualStudio({
     const target = e.target as HTMLElement | null
     if (
       target?.closest('.wb-ms-node') ||
+      target?.closest('.wb-ms-seq-participant') ||
+      target?.closest('.wb-ms-seq-add-col') ||
+      target?.closest('.wb-ms-seq-msg-label') ||
+      target?.closest('.wb-ms-seq-note') ||
       target?.closest('.wb-ms-propbar') ||
       target?.closest('.wb-ms-zoombar') ||
       target?.closest('.wb-ms-edge-label') ||
@@ -565,6 +569,7 @@ export function MermaidVisualStudio({
     }
     setSelection(null)
     setEditingNodeId(null)
+    setSeqEditing(null)
     setPanState({
       startX: e.clientX,
       startY: e.clientY,
@@ -596,8 +601,9 @@ export function MermaidVisualStudio({
     if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
-      if (editingNodeId) {
+      if (editingNodeId || seqEditing) {
         setEditingNodeId(null)
+        setSeqEditing(null)
         return
       }
       if (connectMode) {
@@ -609,19 +615,37 @@ export function MermaidVisualStudio({
     }
   }
 
+  const fallbackMeta = (() => {
+    if (studioMode !== 'fallback') return null
+    if (parsedSeq && !parsedSeq.supported && parsedSeq.diagramKind === 'sequenceDiagram') {
+      return {
+        diagramKind: 'sequenceDiagram',
+        reason: parsedSeq.reason,
+        isSequenceAdvanced: parsedSeq.reason === 'advanced_syntax',
+      }
+    }
+    return {
+      diagramKind: parsedFlow.supported ? 'flowchart' : parsedFlow.diagramKind,
+      reason: parsedFlow.supported ? 'parse_error' : parsedFlow.reason,
+      isSequenceAdvanced: false,
+    }
+  })()
+
   const statusInfo = (() => {
-    if (parsed.supported) {
+    if (studioMode !== 'fallback') {
       return { kind: 'valid' as const, text: t('mermaid.studio.statusValid') }
     }
     if (activeFallbackError) {
       return { kind: 'error' as const, text: t('mermaid.studio.statusError') }
     }
-    if (parsed.reason === 'advanced_syntax') {
+    if (fallbackMeta?.reason === 'advanced_syntax') {
       return { kind: 'fallback' as const, text: t('mermaid.studio.statusFallbackAdvanced') }
     }
     return {
       kind: 'fallback' as const,
-      text: t('mermaid.studio.statusFallbackDiagram', { kind: parsed.diagramKind }),
+      text: t('mermaid.studio.statusFallbackDiagram', {
+        kind: fallbackMeta?.diagramKind ?? 'unknown',
+      }),
     }
   })()
 
@@ -639,18 +663,19 @@ export function MermaidVisualStudio({
         role="dialog"
         aria-modal="true"
         aria-label={t('mermaid.studio.dialogTitle')}
+        data-studio-mode={studioMode}
         tabIndex={-1}
         onKeyDown={handleDialogKeyDown}
       >
         <div className="wb-ms-topbar">
           <div className="wb-ms-top-left">
-            {parsed.supported ? (
+            {studioMode === 'flowchart' && parsedFlow.supported ? (
               <>
                 <select
                   className="wb-ms-select"
                   data-testid="mermaid-studio-direction"
                   aria-label={t('mermaid.studio.flowchartLabel')}
-                  value={parsed.model.direction === 'TB' ? 'TD' : parsed.model.direction}
+                  value={parsedFlow.model.direction === 'TB' ? 'TD' : parsedFlow.model.direction}
                   onChange={(e) => handleDirectionChange(e.target.value as FlowchartDirection)}
                 >
                   <option value="LR">{t('mermaid.studio.dirLR')}</option>
@@ -679,8 +704,47 @@ export function MermaidVisualStudio({
                   {t('mermaid.studio.addEdge')}
                 </button>
               </>
+            ) : studioMode === 'sequence' && parsedSeq?.supported ? (
+              <>
+                <span className="wb-ms-mode-badge" data-testid="mermaid-studio-sequence-badge">
+                  {t('mermaid.studio.sequenceLabel')}
+                </span>
+                <button
+                  type="button"
+                  className="wb-ms-btn wb-ms-btn-soft"
+                  data-action="studio-seq-add-participant"
+                  onClick={handleSeqAddParticipant}
+                >
+                  {t('mermaid.studio.seqAddParticipant')}
+                </button>
+                <button
+                  type="button"
+                  className="wb-ms-btn"
+                  data-action="studio-seq-add-message"
+                  onClick={handleSeqAddMessage}
+                >
+                  {t('mermaid.studio.seqAddMessage')}
+                </button>
+                <button
+                  type="button"
+                  className="wb-ms-btn"
+                  data-action="studio-seq-add-note"
+                  onClick={handleSeqAddNote}
+                >
+                  {t('mermaid.studio.seqAddNote')}
+                </button>
+                <button
+                  type="button"
+                  className={`wb-ms-btn${parsedSeq.model.autonumber ? ' is-active' : ''}`}
+                  data-action="studio-seq-autonumber"
+                  aria-pressed={parsedSeq.model.autonumber}
+                  onClick={() => commitSeqModel(toggleSequenceAutonumber(parsedSeq.model))}
+                >
+                  {t('mermaid.studio.seqAutonumber')}
+                </button>
+              </>
             ) : (
-              <span className="wb-ms-list-id">{parsed.diagramKind}</span>
+              <span className="wb-ms-list-id">{fallbackMeta?.diagramKind}</span>
             )}
             <select
               className="wb-ms-select"
@@ -756,7 +820,7 @@ export function MermaidVisualStudio({
         <div className="wb-ms-body">
           <div
             ref={canvasRef}
-            className={`wb-ms-canvas-pane${panState ? ' is-panning' : ''}${connectMode ? ' is-connect-mode' : ''}`}
+            className={`wb-ms-canvas-pane${panState ? ' is-panning' : ''}${connectMode && studioMode === 'flowchart' ? ' is-connect-mode' : ''}`}
             data-testid="mermaid-studio-canvas"
             onPointerDown={handleCanvasPointerDown}
             onPointerMove={handleCanvasPointerMove}
@@ -764,7 +828,7 @@ export function MermaidVisualStudio({
             onPointerCancel={() => setPanState(null)}
             onWheel={handleCanvasWheel}
           >
-            {connectMode && parsed.supported && (
+            {connectMode && studioMode === 'flowchart' && (
               <div className="wb-ms-banner" data-testid="mermaid-connect-banner">
                 <span>
                   {connectSourceId
@@ -774,12 +838,16 @@ export function MermaidVisualStudio({
               </div>
             )}
 
-            {!parsed.supported && (
+            {studioMode === 'fallback' && fallbackMeta && (
               <div className="wb-ms-banner" data-testid="mermaid-fallback-banner">
                 <span>
-                  {parsed.reason === 'advanced_syntax'
-                    ? t('mermaid.studio.fallbackBannerAdvanced')
-                    : t('mermaid.studio.fallbackBannerDiagram', { kind: parsed.diagramKind })}
+                  {fallbackMeta.isSequenceAdvanced
+                    ? t('mermaid.studio.fallbackBannerSequenceAdvanced')
+                    : fallbackMeta.reason === 'advanced_syntax'
+                      ? t('mermaid.studio.fallbackBannerAdvanced')
+                      : t('mermaid.studio.fallbackBannerDiagram', {
+                          kind: fallbackMeta.diagramKind,
+                        })}
                 </span>
               </div>
             )}
@@ -790,12 +858,12 @@ export function MermaidVisualStudio({
                 transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
               }}
             >
-              {parsed.supported && layout ? (
+              {studioMode === 'flowchart' && parsedFlow.supported && flowLayout ? (
                 <>
                   <svg
                     className="wb-ms-edges-svg"
-                    width={Math.max(1, Math.ceil(layout.bounds.maxX + 120))}
-                    height={Math.max(1, Math.ceil(layout.bounds.maxY + 120))}
+                    width={Math.max(1, Math.ceil(flowLayout.bounds.maxX + 120))}
+                    height={Math.max(1, Math.ceil(flowLayout.bounds.maxY + 120))}
                     aria-hidden="true"
                   >
                     <defs>
@@ -822,7 +890,7 @@ export function MermaidVisualStudio({
                         <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--ms-edge-active)" />
                       </marker>
                     </defs>
-                    {layout.edges.map((edge) => {
+                    {flowLayout.edges.map((edge) => {
                       const isSel = selection?.kind === 'edge' && selection.id === edge.id
                       return (
                         <g key={edge.id}>
@@ -854,7 +922,7 @@ export function MermaidVisualStudio({
                     })}
                   </svg>
 
-                  {layout.edges.map((edge) => {
+                  {flowLayout.edges.map((edge) => {
                     if (!edge.label) return null
                     const isSel = selection?.kind === 'edge' && selection.id === edge.id
                     return (
@@ -873,7 +941,7 @@ export function MermaidVisualStudio({
                     )
                   })}
 
-                  {layout.nodes.map((node) => {
+                  {flowLayout.nodes.map((node) => {
                     const isSel = selection?.kind === 'node' && selection.id === node.id
                     const isEditing = editingNodeId === node.id
                     const isConnSrc = connectMode && connectSourceId === node.id
@@ -912,8 +980,8 @@ export function MermaidVisualStudio({
                             onCommit={(nextVal) => {
                               setEditingNodeId(null)
                               const trimmed = nextVal.trim() || node.id
-                              commitModel(
-                                updateFlowchartNode(parsed.model, node.id, { label: trimmed }),
+                              commitFlowModel(
+                                updateFlowchartNode(parsedFlow.model, node.id, { label: trimmed }),
                               )
                             }}
                             onCancel={() => setEditingNodeId(null)}
@@ -957,8 +1025,8 @@ export function MermaidVisualStudio({
                           className={`wb-ms-prop-btn${selectedNode.shape === s.value ? ' is-active' : ''}`}
                           data-shape-option={s.value}
                           onClick={() =>
-                            commitModel(
-                              updateFlowchartNode(parsed.model, selectedNode.id, {
+                            commitFlowModel(
+                              updateFlowchartNode(parsedFlow.model, selectedNode.id, {
                                 shape: s.value,
                               }),
                             )
@@ -981,7 +1049,7 @@ export function MermaidVisualStudio({
                         className="wb-ms-prop-btn is-danger"
                         data-action="node-delete"
                         onClick={() => {
-                          commitModel(deleteFlowchartNode(parsed.model, selectedNode.id))
+                          commitFlowModel(deleteFlowchartNode(parsedFlow.model, selectedNode.id))
                           setSelection(null)
                         }}
                       >
@@ -1007,8 +1075,8 @@ export function MermaidVisualStudio({
                           className={`wb-ms-prop-btn${selectedEdge.style === st.value ? ' is-active' : ''}`}
                           data-edge-style-option={st.value}
                           onClick={() =>
-                            commitModel(
-                              updateFlowchartEdge(parsed.model, selectedEdge.id, {
+                            commitFlowModel(
+                              updateFlowchartEdge(parsedFlow.model, selectedEdge.id, {
                                 style: st.value,
                               }),
                             )
@@ -1034,7 +1102,7 @@ export function MermaidVisualStudio({
                         className="wb-ms-prop-btn is-danger"
                         data-action="edge-delete"
                         onClick={() => {
-                          commitModel(deleteFlowchartEdge(parsed.model, selectedEdge.id))
+                          commitFlowModel(deleteFlowchartEdge(parsedFlow.model, selectedEdge.id))
                           setSelection(null)
                         }}
                       >
@@ -1043,6 +1111,19 @@ export function MermaidVisualStudio({
                     </div>
                   )}
                 </>
+              ) : studioMode === 'sequence' && parsedSeq?.supported && seqLayout ? (
+                <MermaidSequenceCanvas
+                  model={parsedSeq.model}
+                  layout={seqLayout}
+                  selection={seqSelection}
+                  editing={seqEditing}
+                  onSelect={(nextSel) => setSelection(nextSel)}
+                  onStartEdit={(target) => setSeqEditing(target)}
+                  onStopEdit={() => setSeqEditing(null)}
+                  onCommitModel={commitSeqModel}
+                  onMoveStep={handleSeqMoveStep}
+                  onAddParticipant={handleSeqAddParticipant}
+                />
               ) : (
                 <div
                   className="wb-ms-fallback-svg"
@@ -1102,7 +1183,7 @@ export function MermaidVisualStudio({
               >
                 {t('mermaid.studio.tabSource')}
               </button>
-              {parsed.supported && (
+              {studioMode === 'flowchart' && parsedFlow.supported && (
                 <button
                   type="button"
                   role="tab"
@@ -1111,13 +1192,27 @@ export function MermaidVisualStudio({
                   data-tab="list"
                   onClick={() => setActiveTab('list')}
                 >
-                  {t('mermaid.studio.tabList', { count: parsed.model.nodes.length })}
+                  {t('mermaid.studio.tabList', { count: parsedFlow.model.nodes.length })}
+                </button>
+              )}
+              {studioMode === 'sequence' && parsedSeq?.supported && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'list'}
+                  className={`wb-ms-tab${activeTab === 'list' ? ' is-active' : ''}`}
+                  data-tab="list"
+                  onClick={() => setActiveTab('list')}
+                >
+                  {t('mermaid.studio.tabStructure', {
+                    count: parsedSeq.model.participants.length + parsedSeq.model.steps.length,
+                  })}
                 </button>
               )}
             </div>
 
             <div className="wb-ms-side-content">
-              {activeTab === 'source' || !parsed.supported ? (
+              {activeTab === 'source' || studioMode === 'fallback' ? (
                 <div className="wb-ms-source-wrap">
                   {highlightedLineNo && highlightedLineText && (
                     <div className="wb-ms-source-hint" data-testid="mermaid-source-line-hint">
@@ -1139,10 +1234,10 @@ export function MermaidVisualStudio({
                     }}
                   />
                 </div>
-              ) : (
+              ) : studioMode === 'flowchart' && parsedFlow.supported ? (
                 <div className="wb-ms-list" data-testid="mermaid-studio-node-list">
                   <div className="wb-ms-list-section">{t('mermaid.studio.listNodes')}</div>
-                  {parsed.model.nodes.map((n) => (
+                  {parsedFlow.model.nodes.map((n) => (
                     <div
                       key={n.id}
                       className={`wb-ms-list-row${selection?.kind === 'node' && selection.id === n.id ? ' is-selected' : ''}`}
@@ -1155,7 +1250,7 @@ export function MermaidVisualStudio({
                         className="wb-ms-prop-btn is-danger"
                         onClick={(e) => {
                           e.stopPropagation()
-                          commitModel(deleteFlowchartNode(parsed.model, n.id))
+                          commitFlowModel(deleteFlowchartNode(parsedFlow.model, n.id))
                           if (selection?.kind === 'node' && selection.id === n.id) {
                             setSelection(null)
                           }
@@ -1165,10 +1260,10 @@ export function MermaidVisualStudio({
                       </button>
                     </div>
                   ))}
-                  {parsed.model.edges.length > 0 && (
+                  {parsedFlow.model.edges.length > 0 && (
                     <>
                       <div className="wb-ms-list-section">{t('mermaid.studio.listEdges')}</div>
-                      {parsed.model.edges.map((ed) => (
+                      {parsedFlow.model.edges.map((ed) => (
                         <div
                           key={ed.id}
                           className={`wb-ms-list-row${selection?.kind === 'edge' && selection.id === ed.id ? ' is-selected' : ''}`}
@@ -1183,7 +1278,7 @@ export function MermaidVisualStudio({
                             className="wb-ms-prop-btn is-danger"
                             onClick={(e) => {
                               e.stopPropagation()
-                              commitModel(deleteFlowchartEdge(parsed.model, ed.id))
+                              commitFlowModel(deleteFlowchartEdge(parsedFlow.model, ed.id))
                               if (selection?.kind === 'edge' && selection.id === ed.id) {
                                 setSelection(null)
                               }
@@ -1196,10 +1291,18 @@ export function MermaidVisualStudio({
                     </>
                   )}
                 </div>
-              )}
+              ) : studioMode === 'sequence' && parsedSeq?.supported ? (
+                <MermaidSequenceStructureList
+                  model={parsedSeq.model}
+                  selection={seqSelection}
+                  onSelect={(nextSel) => setSelection(nextSel)}
+                  onCommitModel={commitSeqModel}
+                  onMoveStep={handleSeqMoveStep}
+                />
+              ) : null}
             </div>
 
-            {selectedNode && parsed.supported && (
+            {selectedNode && parsedFlow.supported && (
               <div className="wb-ms-inspector" data-testid="mermaid-node-inspector">
                 <div className="wb-ms-inspector-row">
                   <span className="wb-ms-inspector-k">{t('mermaid.studio.selectedNode')}</span>
@@ -1215,8 +1318,8 @@ export function MermaidVisualStudio({
                     testId="mermaid-node-label-input"
                     normalize={(raw) => raw.trim() || selectedNode.id}
                     onCommit={(nextLabel) =>
-                      commitModel(
-                        updateFlowchartNode(parsed.model, selectedNode.id, {
+                      commitFlowModel(
+                        updateFlowchartNode(parsedFlow.model, selectedNode.id, {
                           label: nextLabel,
                         }),
                       )
@@ -1232,8 +1335,10 @@ export function MermaidVisualStudio({
                         type="button"
                         className={`wb-ms-prop-btn${selectedNode.shape === s.value ? ' is-active' : ''}`}
                         onClick={() =>
-                          commitModel(
-                            updateFlowchartNode(parsed.model, selectedNode.id, { shape: s.value }),
+                          commitFlowModel(
+                            updateFlowchartNode(parsedFlow.model, selectedNode.id, {
+                              shape: s.value,
+                            }),
                           )
                         }
                       >
@@ -1245,7 +1350,7 @@ export function MermaidVisualStudio({
               </div>
             )}
 
-            {selectedEdge && parsed.supported && (
+            {selectedEdge && parsedFlow.supported && (
               <div className="wb-ms-inspector" data-testid="mermaid-edge-inspector">
                 <div className="wb-ms-inspector-row">
                   <span className="wb-ms-inspector-k">{t('mermaid.studio.selectedEdge')}</span>
@@ -1262,8 +1367,8 @@ export function MermaidVisualStudio({
                     inputRef={edgeLabelInputRef}
                     normalize={(raw) => raw.trim()}
                     onCommit={(nextLabel) =>
-                      commitModel(
-                        updateFlowchartEdge(parsed.model, selectedEdge.id, {
+                      commitFlowModel(
+                        updateFlowchartEdge(parsedFlow.model, selectedEdge.id, {
                           label: nextLabel,
                         }),
                       )
@@ -1279,8 +1384,10 @@ export function MermaidVisualStudio({
                         type="button"
                         className={`wb-ms-prop-btn${selectedEdge.style === st.value ? ' is-active' : ''}`}
                         onClick={() =>
-                          commitModel(
-                            updateFlowchartEdge(parsed.model, selectedEdge.id, { style: st.value }),
+                          commitFlowModel(
+                            updateFlowchartEdge(parsedFlow.model, selectedEdge.id, {
+                              style: st.value,
+                            }),
                           )
                         }
                       >
@@ -1290,6 +1397,14 @@ export function MermaidVisualStudio({
                   </div>
                 </div>
               </div>
+            )}
+
+            {studioMode === 'sequence' && parsedSeq?.supported && (
+              <MermaidSequenceInspector
+                model={parsedSeq.model}
+                selection={seqSelection}
+                onCommitModel={commitSeqModel}
+              />
             )}
 
             <div className="wb-ms-status">
