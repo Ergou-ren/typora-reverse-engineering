@@ -3,6 +3,7 @@
 // renderer so Codex and Antigravity share identical XSS-free rendering,
 // workspace `file:line` jump links, and pure-paper backflow controls.
 
+import { memo } from 'react'
 import { AgentMarkdown, type AgentBackflowHandlers } from './agentMarkdown'
 
 export interface CodexMarkdownProps {
@@ -12,7 +13,7 @@ export interface CodexMarkdownProps {
   backflow?: AgentBackflowHandlers
 }
 
-export function CodexMarkdown({
+export const CodexMarkdown = memo(function CodexMarkdown({
   text,
   streaming,
   onOpenExternalUrl,
@@ -27,4 +28,4 @@ export function CodexMarkdown({
       backflow={backflow}
     />
   )
-}
+})

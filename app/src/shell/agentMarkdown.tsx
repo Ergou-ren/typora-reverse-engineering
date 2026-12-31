@@ -11,7 +11,7 @@
 //   all 4 themes, honoring streaming state (only Copy shown while streaming to avoid
 //   writing partial chunks).
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from '../i18n'
 import { Check, Copy, Icon } from '../ui/Icon'
 import {
@@ -297,7 +297,7 @@ function renderInline(
   return nodes
 }
 
-export function AgentMarkdown({
+export const AgentMarkdown = memo(function AgentMarkdown({
   text,
   variant,
   streaming = false,
@@ -319,14 +319,19 @@ export function AgentMarkdown({
 
   while (i < lines.length) {
     const line = lines[i]
+    const trimmedLine = line.trim()
 
-    // Fenced code block ```lang
-    const fenceMatch = /^```([^\s`]*)\s*$/.exec(line.trim())
+    // Fenced code block: 3+ backticks with optional info string (e.g. ```ts title="x" or ````markdown).
+    // Per CommonMark, info strings cannot contain backticks so inline ```foo``` stays a paragraph.
+    const fenceMatch = /^(`{3,})([^`]*)$/.exec(trimmedLine)
     if (fenceMatch) {
-      const lang = fenceMatch[1] || ''
+      const fenceLen = fenceMatch[1].length
+      const infoStr = fenceMatch[2].trim()
+      const lang = infoStr ? infoStr.split(/\s+/)[0] : ''
+      const closeFenceRe = new RegExp(`^\`{${fenceLen},}\\s*$`)
       const codeLines: string[] = []
       i += 1
-      while (i < lines.length && !/^```\s*$/.test(lines[i].trim())) {
+      while (i < lines.length && !closeFenceRe.test(lines[i].trim())) {
         codeLines.push(lines[i])
         i += 1
       }
@@ -370,14 +375,14 @@ export function AgentMarkdown({
       continue
     }
 
-    if (line.trim() === '') {
+    if (trimmedLine === '') {
       i += 1
       continue
     }
 
-    // Headings # .. ####
-    const headingMatch = /^(#{1,4})\s+(.+)$/.exec(line)
-    if (headingMatch) {
+    // Headings # .. ###### (streaming empty prefix like "## " falls through to paragraph safely).
+    const headingMatch = /^(#{1,6})\s+(.+)$/.exec(line)
+    if (headingMatch && headingMatch[2].trim().length > 0) {
       const level = headingMatch[1].length
       const content = renderInline(
         headingMatch[2].trim(),
@@ -410,8 +415,9 @@ export function AgentMarkdown({
           )
         }
       } else {
+        const clampedLevel = Math.min(level, 4)
         blocks.push(
-          <div key={key} className={`wb-codex-md-h wb-codex-md-h${level}`}>
+          <div key={key} className={`wb-codex-md-h wb-codex-md-h${clampedLevel}`}>
             {content}
           </div>,
         )
@@ -509,13 +515,16 @@ export function AgentMarkdown({
       continue
     }
 
-    // Paragraph (consecutive plain lines)
-    const paraLines: string[] = []
+    // Paragraph: ALWAYS consume the current line unconditionally first so the
+    // outer `while (i < lines.length)` loop is mathematically guaranteed to make
+    // forward progress on every possible streaming prefix (Issue #341 P0 fix).
+    const paraLines: string[] = [line]
+    i += 1
     while (
       i < lines.length &&
       lines[i].trim() !== '' &&
-      !/^```/.test(lines[i].trim()) &&
-      !/^#{1,4}\s+/.test(lines[i]) &&
+      !/^`{3,}[^`]*$/.test(lines[i].trim()) &&
+      !/^#{1,6}\s+\S/.test(lines[i]) &&
       !/^>\s?/.test(lines[i]) &&
       !/^\s*[-*+]\s+/.test(lines[i]) &&
       !/^\s*\d+\.\s+/.test(lines[i])
@@ -550,4 +559,4 @@ export function AgentMarkdown({
       )}
     </div>
   )
-}
+})

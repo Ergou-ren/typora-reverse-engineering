@@ -3,6 +3,8 @@
 // or paper outline tokens across all 4 themes.
 
 import {
+  memo,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -193,7 +195,7 @@ function ApprovalCard(props: { approval: CodexApprovalEntry; platform: Platform 
   )
 }
 
-function TurnView(props: {
+const TurnView = memo(function TurnView(props: {
   turn: CodexTurnEntry
   onOpenChangedFile: (file: CodexChangedFile) => void
   onOpenExternalUrl: (url: string) => void
@@ -306,7 +308,7 @@ function TurnView(props: {
       )}
     </div>
   )
-}
+})
 
 export function CodexPanel(props: {
   manager: CardManager
@@ -483,30 +485,36 @@ export function CodexPanel(props: {
     }
   }
 
-  const handleOpenChangedFile = (file: CodexChangedFile) => {
-    const root = ui.workspaceRoot
-    if (!root) return
-    const relPath = toWorkspaceRelPath(file.path, root)
-    const git = getGitState()
-    if (git.status?.isRepo && git.workspaceRoot === root) {
-      void props.manager.openKind('git-diff', {
-        path: null,
-        gitDiffTarget: {
-          workspaceRoot: root,
-          relPath,
-          staged: false,
-        },
-      })
-    } else {
-      const sep = root.endsWith('/') ? '' : '/'
-      const fullPath = file.path.startsWith('/') ? file.path : `${root}${sep}${relPath}`
-      void props.manager.open(fullPath)
-    }
-  }
+  const handleOpenChangedFile = useCallback(
+    (file: CodexChangedFile) => {
+      const root = ui.workspaceRoot
+      if (!root) return
+      const relPath = toWorkspaceRelPath(file.path, root)
+      const git = getGitState()
+      if (git.status?.isRepo && git.workspaceRoot === root) {
+        void props.manager.openKind('git-diff', {
+          path: null,
+          gitDiffTarget: {
+            workspaceRoot: root,
+            relPath,
+            staged: false,
+          },
+        })
+      } else {
+        const sep = root.endsWith('/') ? '' : '/'
+        const fullPath = file.path.startsWith('/') ? file.path : `${root}${sep}${relPath}`
+        void props.manager.open(fullPath)
+      }
+    },
+    [props.manager, ui.workspaceRoot],
+  )
 
-  const handleOpenExternalUrl = (url: string) => {
-    void plat.openExternalUrl(url).catch(() => {})
-  }
+  const handleOpenExternalUrl = useCallback(
+    (url: string) => {
+      void plat.openExternalUrl(url).catch(() => {})
+    },
+    [plat],
+  )
 
   const backflowHandlers = useAgentBackflowHandlers(props.manager, ui.workspaceRoot, plat)
 

@@ -23,9 +23,20 @@ import {
   tokenizeWorkspaceFileRefs,
 } from './agentBackflow'
 import { AntigravityPanel } from './AntigravityPanel'
-import { resetAntigravityStoreForTest } from './antigravityStore'
+import {
+  applyAntigravityEvent,
+  getAntigravityState,
+  resetAntigravityStoreForTest,
+  subscribeAntigravity,
+} from './antigravityStore'
+import { AgentMarkdown } from './agentMarkdown'
 import { CodexPanel } from './CodexPanel'
-import { resetCodexStoreForTest } from './codexStore'
+import {
+  applyCodexEvent,
+  getCodexState,
+  resetCodexStoreForTest,
+  subscribeCodex,
+} from './codexStore'
 import { CardManager } from './cardManager'
 import { registerModule, resetModulesForTests } from './modules'
 import { createTreeModel } from './fileTree'
@@ -693,6 +704,199 @@ describe('Dual-panel Backflow Integration — AntigravityPanel & CodexPanel (Iss
       expect(editorHarness.view.state.doc.toString()).toBe(initial)
     } finally {
       editorHarness.cleanup()
+    }
+  })
+})
+
+describe('Streaming safety & performance regressions (Issue #341 P0 fix)', () => {
+  let host: HTMLDivElement
+  let root: Root | null = null
+
+  beforeEach(() => {
+    resetAntigravityStoreForTest()
+    resetCodexStoreForTest()
+    host = document.createElement('div')
+    document.body.appendChild(host)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    if (root) {
+      act(() => root!.unmount())
+      root = null
+    }
+    host.remove()
+    resetAntigravityStoreForTest()
+    resetCodexStoreForTest()
+  })
+
+  it('never enters an infinite loop on any character-by-character streaming Markdown prefix', () => {
+    const samples = [
+      '## ',
+      '###   ',
+      '###### ',
+      '```ts title="foo"\nconst x = 1\n```',
+      '````markdown\n```ts\nconst inner = true\n```\n````',
+      '```inline```',
+      '- ',
+      '1. ',
+      '> ',
+      [
+        '# Heading 1',
+        '## ',
+        '### Title with `src/App.tsx:42`',
+        '#### Level 4',
+        '##### Level 5',
+        '###### Level 6',
+        '',
+        '> Quote line 1',
+        '> Quote line 2',
+        '',
+        '- item 1',
+        '- ',
+        '1. ordered 1',
+        '2. ',
+        '',
+        'Inline ```triple``` text and docs/adr/0025.md:10-20.',
+        '',
+        '```ts title="example.ts" linenos',
+        'export const answer = 42',
+        '```',
+        '',
+        '````markdown',
+        '```sh',
+        'echo nested',
+        '```',
+        '````',
+      ].join('\n'),
+    ]
+
+    root = createRoot(host)
+    for (const sample of samples) {
+      for (let len = 1; len <= sample.length; len++) {
+        const prefix = sample.slice(0, len)
+        act(() => {
+          root!.render(<AgentMarkdown text={prefix} variant="agy" streaming />)
+        })
+      }
+      // Also verify completed render with Codex variant.
+      act(() => {
+        root!.render(<AgentMarkdown text={sample} variant="codex" streaming={false} />)
+      })
+    }
+
+    // Final full document rendered heading, nested 4-backtick code block, and valid file:line ref.
+    expect(host.querySelectorAll('pre').length).toBeGreaterThanOrEqual(2)
+    expect(host.textContent).toContain('echo nested')
+    expect(host.textContent).toContain('export const answer = 42')
+  })
+
+  it('batches high-frequency Antigravity assistantDelta bursts and flushes synchronously on turnCompleted', () => {
+    vi.useFakeTimers()
+    const notifySpy = vi.fn()
+    const unsub = subscribeAntigravity(notifySpy)
+    try {
+      // 20 rapid tokens arrive inside a single 32ms frame.
+      for (let k = 0; k < 20; k++) {
+        applyAntigravityEvent({
+          type: 'assistantDelta',
+          sessionId: 'sess-batch',
+          turnId: 'turn-batch',
+          delta: `t${k} `,
+        })
+      }
+      // Leading edge emitted immediately once; remaining 19 chunks are buffered.
+      expect(notifySpy).toHaveBeenCalledTimes(1)
+      expect(getAntigravityState().messagesBySession['sess-batch'][0].text).toBe('t0 ')
+
+      // Trailing edge flushes all 19 buffered tokens in a single emit after 32ms.
+      vi.advanceTimersByTime(35)
+      expect(notifySpy).toHaveBeenCalledTimes(2)
+      expect(getAntigravityState().messagesBySession['sess-batch'][0].text).toBe(
+        Array.from({ length: 20 }, (_, k) => `t${k} `).join(''),
+      )
+
+      // Mid-window buffered tokens flush synchronously before turnCompleted.
+      applyAntigravityEvent({
+        type: 'assistantDelta',
+        sessionId: 'sess-batch',
+        turnId: 'turn-batch',
+        delta: 'tail1 ',
+      })
+      applyAntigravityEvent({
+        type: 'assistantDelta',
+        sessionId: 'sess-batch',
+        turnId: 'turn-batch',
+        delta: 'tail2',
+      })
+      applyAntigravityEvent({
+        type: 'turnCompleted',
+        sessionId: 'sess-batch',
+        turnId: 'turn-batch',
+        stopReason: 'end_turn',
+      })
+      const finalMsg = getAntigravityState().messagesBySession['sess-batch'][0]
+      expect(finalMsg.text.endsWith('tail1 tail2')).toBe(true)
+      expect(finalMsg.streaming).toBe(false)
+    } finally {
+      unsub()
+    }
+  })
+
+  it('batches high-frequency Codex assistantDelta bursts and flushes synchronously on turnCompleted', () => {
+    vi.useFakeTimers()
+    applyCodexEvent({
+      type: 'threadUpdated',
+      thread: {
+        id: 'thr-batch',
+        title: 'Batch',
+        createdAt: null,
+        updatedAt: null,
+        cwd: '/ws',
+      },
+    })
+    applyCodexEvent({ type: 'turnStarted', threadId: 'thr-batch', turnId: 'turn-b1' })
+
+    const notifySpy = vi.fn()
+    const unsub = subscribeCodex(notifySpy)
+    try {
+      for (let k = 0; k < 15; k++) {
+        applyCodexEvent({
+          type: 'assistantDelta',
+          threadId: 'thr-batch',
+          turnId: 'turn-b1',
+          itemId: 'msg-1',
+          delta: `c${k}-`,
+        })
+      }
+      expect(notifySpy).toHaveBeenCalledTimes(1)
+      expect(getCodexState().turnsByThread['thr-batch'][0].assistantText).toBe('c0-')
+
+      vi.advanceTimersByTime(35)
+      expect(notifySpy).toHaveBeenCalledTimes(2)
+      expect(getCodexState().turnsByThread['thr-batch'][0].assistantText).toBe(
+        Array.from({ length: 15 }, (_, k) => `c${k}-`).join(''),
+      )
+
+      applyCodexEvent({
+        type: 'assistantDelta',
+        threadId: 'thr-batch',
+        turnId: 'turn-b1',
+        itemId: 'msg-1',
+        delta: 'END',
+      })
+      applyCodexEvent({
+        type: 'turnCompleted',
+        threadId: 'thr-batch',
+        turnId: 'turn-b1',
+        status: 'completed',
+        finalText: null,
+      })
+      const finalTurn = getCodexState().turnsByThread['thr-batch'][0]
+      expect(finalTurn.assistantText.endsWith('END')).toBe(true)
+      expect(finalTurn.status).toBe('completed')
+    } finally {
+      unsub()
     }
   })
 })
